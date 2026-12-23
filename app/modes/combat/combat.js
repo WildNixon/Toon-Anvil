@@ -12,7 +12,7 @@
 
 import { getState, setState, el, sign, toast } from '../../core/store.js';
 import { changeRecord, compendium } from '../../core/db.js';
-import { log } from '../../core/events.js';
+import { log, logAfter } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
 import { applyDamage, deathSave, setExhaustion, DAMAGE_TYPES } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
@@ -546,7 +546,7 @@ function quickPanel(d) {
 
 /** Log what an act did, and say it. */
 async function tell({ events, told }) {
-  for (const ev of events) await log(ev.type, ev.payload);
+  for (const ev of events) await logAfter(ev.type, ev.payload);
   for (const t of told) toast(t.text, t.tone);
 }
 

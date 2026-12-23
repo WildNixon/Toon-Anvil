@@ -19,6 +19,26 @@ let ticked = new Set();
 let smiteWith = null;       // the key of the slot picked for it
 let whose = null;
 
+/**
+ * A thumb that bounces is one tap, not two slots. `secondTap` is true for a tap
+ * on the same thing within half a second, or while the first is being saved.
+ */
+const BOUNCE_MS = 450;
+const lastTap = new Map();
+const saving = new Set();
+export function secondTap(what) {
+  const now = performance.now();
+  if (saving.has(what) || now - (lastTap.get(what) ?? -BOUNCE_MS) < BOUNCE_MS) return true;
+  lastTap.set(what, now);
+  return false;
+}
+/** Run `fn` with every other tap on `what` turned away until it is done. */
+export async function oneAtATime(what, fn) {
+  if (saving.has(what)) return null;
+  saving.add(what);
+  try { return await fn(); } finally { saving.delete(what); }
+}
+
 /** Another hero in hand starts with nothing ticked. */
 function own(d) {
   if (whose !== d.id) { whose = d.id; ticked = new Set(); smiteWith = null; }
@@ -64,7 +84,7 @@ export function extrasBar(d, redraw) {
     ways.map((w) => el('option', { value: w.key, selected: w === now },
       `${w.key === 'free' ? 'Free' : `Level ${w.level} slot`}: ${w.dice}`))) : null;
     boxes.push(box({ name: SMITE.name, dice: now?.dice, on, off: !ways.length, more: pick, onTick: flip(SMITING),
-      hint: ways.length ? 'after a melee hit, as your bonus action. Rolling with it spends the slot'
+      hint: ways.length ? 'after a melee hit, as your bonus action. Rolling with it spends the slot. To wait for the hit, cast it from Spells'
         : 'no slot left' }));
   }
 
@@ -74,7 +94,10 @@ export function extrasBar(d, redraw) {
     const left = d.resources.find((r) => r.name === 'Rage')?.current ?? 0;
     boxes.unshift(box({ name: 'Rage', on, off: !on && (Boolean(rage.blocked) || left < 1),
       hint: rage.blocked || (on ? 'the bonus is in your Strength attacks already' : left ? `spends 1 of the ${left} left` : 'none left'),
-      onTick: async (want) => { await stand('rage', want ? 'raging' : 'calm'); redraw(); } }));
+      onTick: async (want) => {
+        if (!secondTap('rage')) await oneAtATime('rage', () => stand('rage', want ? 'raging' : 'calm'));
+        redraw();
+      } }));
   }
   return boxes.length ? el('div', { class: 'extras', role: 'group', 'aria-label': 'Extra dice' }, boxes) : null;
 }
@@ -98,6 +121,14 @@ export async function stand(key, value) {
  * the slot is spent, because a natural 1 is a miss and a miss smites nobody.
  */
 export async function swing(atk, d) {
+  if (paidLast && performance.now() - paidLast < BOUNCE_MS) return null;
+  return oneAtATime('swing', () => swingNow(atk, d));
+}
+
+/** When a smite was last paid for: a bounce after it is no second attack. */
+let paidLast = 0;
+
+async function swingNow(atk, d) {
   const { extras, smite } = chosen(atk, d);
   const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis',
     extraDamage: acts.asDamage(atk, extras) });
@@ -108,6 +139,7 @@ export async function swing(atk, d) {
       Object.assign(c, paid.patch);
     });
     if (!saved) return null;
+    paidLast = performance.now();
     await logAfter('spell_cast', { spell: SMITE.name, level: smite.level });
   }
   takeRollMode();

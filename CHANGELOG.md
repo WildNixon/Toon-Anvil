@@ -26,6 +26,7 @@ and are left as they are.
   return on a long one. Exhaustion and temporary hit points can be entered.
 - **Daily copies.** The server keeps a week of copies of heroes, campaigns,
   homebrew and maps, and Settings can put one back.
+- **A player can leave the table** from the Lobby, and the hero is free again.
 - **The DM can hand a hero over** to another player, and type an initiative.
   A phone's own initiative roll reaches the fight.
 
@@ -48,7 +49,9 @@ and are left as they are.
 - Monster vulnerability doubles damage. +1, +2 and +3 items have their own
   prices. Importing a subclass can no longer weaken a hero.
 - "Met someone" keeps what was known. Selling takes one unless you say more.
-- Two DM screens no longer undo each other, except for map pins.
+- Two DM screens no longer undo each other, on the map as well.
+- A tap on a map pin opens it. The map used to take the mouse at the press.
+- A double tap on a spell, a smite or Rage pays once.
 
 ### Added
 - **Every class has its own look.** Colours, a crest, a heading face and a

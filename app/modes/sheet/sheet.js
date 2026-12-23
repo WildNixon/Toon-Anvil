@@ -31,7 +31,7 @@ import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
-import { addedDice, extrasBar, stand, swing } from './extras.js';
+import { addedDice, extrasBar, stand, swing, oneAtATime, secondTap } from './extras.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -1063,7 +1063,8 @@ async function rollAttack(atk, d) {
   const res = await swing(atk, d);
   if (!res) return;
   // The Story before the card, as with every other roll.
-  for (const ev of res.events) await log(ev.type, ev.payload);
+  // A line the Story misses must not cost the player the roll they paid for.
+  for (const ev of res.events) await logAfter(ev.type, ev.payload);
   // The damage itemisation only earns its space when something other than
   // the weapon contributed - otherwise "9 damage" and "9 slashing" are the
   // same sentence twice.
@@ -1505,7 +1506,7 @@ async function slotBack(level) {
 let mechanics = null;
 function spellNumbers() {
   mechanics ||= dataFile('spell-mechanics.json').then((x) => x.mechanics)
-    .catch(() => { mechanics = null; return {}; });
+    .catch(() => { mechanics = null; return null; });
   return mechanics;
 }
 
@@ -1519,7 +1520,9 @@ function spellNumbers() {
  * bigger slot is there and does more, the player says which.
  */
 async function castSpell(spell, how = {}) {
-  const mech = (await spellNumbers())[spell.id];
+  if (secondTap('cast')) return;
+  const numbers = await spellNumbers();
+  const mech = numbers?.[spell.id];
   let pay = how;
   if (spell.level > 0 && !how.free && !how.pool) {
     const { derived: d } = getState();
@@ -1537,7 +1540,7 @@ async function castSpell(spell, how = {}) {
   let now;
   // Nothing is rolled until the slot is paid for: a refused casting that left
   // its dice on the screen would be played.
-  const saved = await saveWorked((c, d) => {
+  const saved = await oneAtATime('cast', () => saveWorked((c, d) => {
     const paid = payFor(c, d, spell, pay);
     if (paid.error) throw new Error(paid.error);
     now = d;
@@ -1545,7 +1548,7 @@ async function castSpell(spell, how = {}) {
     hampered = d.hampered.length > 0;
     Object.assign(c, paid.patch);
     if (spell.concentration) c.concentration = spell.name;
-  });
+  }));
   if (!saved) return;
   const plan = planSpell(spell, mech, now, { slotLevel: lvl });
   const res = plan && rollSpell(plan, now, plan.kind === 'attack' ? rollMode() : {});
@@ -1558,6 +1561,7 @@ async function castSpell(spell, how = {}) {
     await tell({ events: [], told: res.told });
   }
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
+  if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
   // Said, not refused: the table may have trained them some way we cannot read.
   if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();

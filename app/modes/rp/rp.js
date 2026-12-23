@@ -420,24 +420,27 @@ function visited() {
  */
 function people() {
   const told = new Map();
+  // As writePerson() reads them: "old tom" is Old Tom.
+  const key = (s) => String(s || '').trim().toLowerCase();
   for (const ev of events) {
     const name = ev.payload?.name || ev.payload?.npc;
     if (!name || ev.cat !== 'rp' || ev.type === 'location_visited') continue;
-    const was = told.get(name) || {};
-    told.set(name, {
+    const was = told.get(key(name)) || {};
+    told.set(key(name), {
+      name: was.name || name,
       last: ev,
       met: ev.type === 'npc_met' ? ev : was.met,
       mood: ev.type === 'npc_relationship' && Number.isFinite(Number(ev.payload.disposition)) ? ev : was.mood,
     });
   }
   const list = npcs.map((n) => {
-    const { last, mood } = told.get(n.name) || {};
+    const { last, mood } = told.get(key(n.name)) || {};
     const newer = mood && String(mood.ts) > String(n.updatedAt || n.firstMet || '');
     return { ...n, last, disposition: newer ? Number(mood.payload.disposition) : Number(n.disposition) || 0 };
   });
-  const known = new Set(npcs.map((n) => n.name));
-  for (const [name, { met, last, mood }] of told) {
-    if (known.has(name) || !met) continue;
+  const known = new Set(npcs.map((n) => key(n.name)));
+  for (const [id, { name, met, last, mood }] of told) {
+    if (known.has(id) || !met) continue;
     list.push({ name, where: met.payload.where, want: met.payload.want, last, own: true,
       disposition: Number(mood?.payload.disposition) || 0 });
   }

@@ -301,7 +301,8 @@ let marked = false;
  */
 export async function mark() {
   const res = await fetch(`${serverBase()}/api/changes?since=0`);
-  if (!res.ok) return;
+  // Said, so that whoever asked can ask again.
+  if (!res.ok) throw Object.assign(new Error('the change feed did not answer'), { status: res.status });
   const now = await res.json();
   rev = now.rev || 0;
   run = now.run || null;

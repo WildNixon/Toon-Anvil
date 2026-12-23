@@ -352,6 +352,144 @@ class TwoScreens(Screens):
                          (14, ["The ritual"], ["The Ledger", "The Cult"], ["Salt March", "High Fell"], ["t2"]))
 
 
+    def test_both_keep_their_pins(self):
+        self.keep("maps", {"id": "map-c", "name": "Salt March", "w": 400, "h": 200, "pins": [
+            {"id": "p1", "x": 0.5, "y": 0.8, "kind": "location", "label": "Old mill"}], "image":
+            "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='200'/%3E"})
+        self.keep("campaigns", {**CAMPAIGN, "mapId": "map-c"})
+        laptop, tablet = self.desk("dm-deck"), self.desk("dm-deck")
+        for page, at in ((laptop, 80), (tablet, 240)):
+            page.click("main button:has-text('+ location')")
+            page.locator(".map-img").click(position={"x": at, "y": 40})
+            page.fill("input[aria-label='Pin label']", f"Pin {at}")
+            page.press("input[aria-label='Pin label']", "Tab")
+        self.came(lambda: sorted(p["label"] for p in self.disk("maps", "map-c")["pins"]),
+                  ["Old mill", "Pin 240", "Pin 80"])
+        # Taken off on one screen, it is not put back by the other.
+        laptop.click(".map-pin[aria-label^='Old mill']")
+        self.assertEqual(laptop.input_value("input[aria-label='Pin label']"), "Old mill")
+        self.press(laptop, "Remove")
+        self.came(lambda: len(self.disk("maps", "map-c")["pins"]), 2)
+        tablet.fill("input[aria-label='Pin label']", "The weir")
+        tablet.press("input[aria-label='Pin label']", "Tab")
+        self.came(lambda: sorted(p["label"] for p in self.disk("maps", "map-c")["pins"]), ["Pin 80", "The weir"])
+
+
+class Paid(Screens):
+    """What was paid for is shown, and a bouncing thumb pays once."""
+
+    def caster(self, cls, level, spells, fair=0.6):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": cls, "level": level}],
+                                 "abilities": {"str": 16, "dex": 10, "con": 14, "int": 16, "wis": 10, "cha": 16},
+                                 "spells": {"known": [], "prepared": spells}})
+        page = self.open("sheet")
+        # No natural 1 and no 20, whichever the app draws from.
+        page.evaluate("(x) => { Math.random = () => x; crypto.getRandomValues = (a) => a.fill("
+                      "Math.floor(x * (2 ** (8 * a.BYTES_PER_ELEMENT) - 1))); }", fair)
+        return page
+
+    def twice(self, page, where):
+        """Two taps as a thumb bounces, whatever the screen did in between."""
+        page.evaluate("""async (w) => { const at = () => [...document.querySelectorAll(w)].find((b) => b.checkVisibility());
+          at().click(); await new Promise((r) => { setTimeout(r, 600); }); at()?.click(); }""", where)
+        page.wait_for_timeout(700)
+
+    def test_a_smite_the_story_missed_is_still_rolled(self):
+        page = self.caster("paladin", 5, ["divine-smite"])
+        page.locator("main .extra", has_text="Divine Smite").locator("input").check()
+        page.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
+        page.locator("main .attack", has_text="Unarmed Strike").locator("button").last.click()
+        self.shows(page, "Unarmed Strike to hit")
+        self.until(page, "() => !document.querySelector(\"main .extra input[aria-label='Divine Smite']\").checked")
+        self.assertEqual(self.disk("characters", "kim")["resourceState"], {"Free Divine Smite": 0})
+
+    def test_a_double_tap_pays_once(self):
+        page = self.caster("wizard", 5, ["fireball"])
+        page.click("main .tabs button:has-text('Spells')")
+        page.wait_for_selector("main .spell:has-text('Fireball') button.act")
+        self.twice(page, "main .spell button.act")
+        self.came(lambda: len(self.story("spell_cast")), 1)
+        self.assertEqual(self.disk("characters", "kim")["slotState"], {"3": 1})
+
+    def test_a_double_tap_on_rage_stays_raging(self):
+        page = self.caster("barbarian", 3, [])
+        self.twice(page, "main .extra input[aria-label='Rage']")
+        self.assertTrue(page.locator("main .extra input[aria-label='Rage']").is_checked())
+
+    def test_a_smite_can_wait_for_the_hit(self):
+        page = self.caster("paladin", 5, ["divine-smite"])
+        page.click("main .tabs button:has-text('Spells')")
+        page.locator("main .spell", has_text="Divine Smite").locator("button.act").first.click()
+        if page.locator(".action-sheet").count():
+            page.click(".action-sheet button:has-text('2d8')")
+        self.came(lambda: ["radiant damage" in e["payload"].get("result", "") for e in self.story("spell_cast")], [True])
+
+    def test_dice_that_did_not_load_are_owned_up_to(self):
+        page = self.caster("wizard", 5, ["fireball"])
+        page.route("**/spell-mechanics.json*", lambda r: r.abort())
+        page.click("main .tabs button:has-text('Spells')")
+        page.click("main .spell:has-text('Fireball') button.act")
+        self.told(page, "Roll it by hand from its text.")
+
+
+class Doors(Screens):
+    def test_a_screen_that_did_not_arrive(self):
+        page = self.open("sheet")
+        page.route("**/modes/shop/shop.js*", lambda r: r.abort())
+        page.evaluate("() => { location.hash = '#shop'; }")
+        self.shows(page, "Part of the app did not arrive.", "main")
+        self.assertNotIn("http", page.inner_text("main"))
+        page.unroute("**/modes/shop/shop.js*")
+        self.press(page, "Try again")
+        self.shows(page, "Wick's", "main")
+
+    def test_one_person_under_two_spellings(self):
+        self.keep("npcs", {"id": "npc-old-tom", "name": "Old Tom", "disposition": 4, "notes": []})
+        page = self.open("rp")
+        People.meet(self, page, "old tom", "The docks")
+        self.shows(page, "1 person you know", "main")
+
+    def test_the_end_of_the_night_is_written_once(self):
+        self.host()
+        page = self.open("lobby", role="dm", token=self.dm)
+        for _ in range(2):
+            self.drop(page, "/api/table/close$")
+            self.press(page, "Close the table")
+            self.told(page, "The server is not answering")
+            page.evaluate("() => { window.said.length = 0; }")
+        self.press(page, "Close the table")
+        self.shows(page, "The table is closed")
+        self.came(lambda: len(self.story("session_end")), 1)
+
+    def test_a_player_can_leave(self):
+        self.host()
+        token = self.seat("Kim", claim="kim")
+        page = self.open("lobby", token=token)
+        self.press(page, "Leave the table")
+        page.click(".action-sheet button:has-text('Leave')")
+        self.shows(page, "You have left the table")
+        self.assertIsNone(page.evaluate("() => localStorage.getItem('toonanvil.token')"))
+        self.seat("Ada", claim="kim")
+
+    def test_a_feed_that_stumbles_is_asked_again(self):
+        page = self.page(last="kim")
+        asked = []
+
+        def once(route):
+            asked.append("count")
+            route.fulfill(status=500, body="{}") if len(asked) == 1 else route.fallback()
+
+        def read(route):
+            asked.append("heroes")
+            route.fallback()
+        page.route("**/api/changes?since=0*", once)
+        page.route("**/api/characters", read)
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("#hp-amount")
+        # The count first, or a hit between the two is never heard of.
+        self.assertEqual(asked[:3], ["count", "count", "heroes"])
+
+
 class LongLog(Screens):
     """6,000 lines of dice, none of which the Market has any use for."""
 

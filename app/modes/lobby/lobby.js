@@ -25,6 +25,7 @@
 import { getState, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
+import { actionSheet } from '../../ui/kit.js';
 import { qrSvg } from '../../ui/qr.js';
 import { listCampaigns, activeCampaign, setActive } from '../../core/campaign.js';
 import { listShelf, uploadPdf, verdictLine } from '../../core/shelf.js';
@@ -427,6 +428,23 @@ function arrival(p, heroes, me) {
   return row;
 }
 
+let endSaid = false;        // the end of tonight is in the Story already
+
+/** Give the seat up. The hero is free for whoever sits down next. */
+const leaveButton = () => el('button', {
+  class: 'act ghost',
+  onClick: async () => {
+    const sure = await actionSheet({ title: 'Leave the table? Your hero is kept, and is free for anyone to pick.',
+      actions: [{ id: 'leave', label: 'Leave' }] });
+    if (sure !== 'leave') return;
+    const out = await session.leave();
+    if (out.offline) { toast(out.error, 'bad'); return; }
+    await refreshChrome().catch(() => {});
+    toast('You have left the table', 'ok');
+    draw();
+  },
+}, 'Leave the table');
+
 /** A player's own business: which character am I? */
 function pickCard(status) {
   const panel = el('div', { class: 'panel rivets accent' });
@@ -443,7 +461,7 @@ function pickCard(status) {
     panel.append(el('div', { class: 'btnrow' }, el('button', {
       class: 'act ghost',
       onClick: async () => { await selectCharacter(mine[0]); go('sheet'); },
-    }, 'Look at my sheet')));
+    }, 'Look at my sheet'), leaveButton()));
     return panel;
   }
 
@@ -483,6 +501,7 @@ function pickCard(status) {
     panel.append(el('p', { class: 'muted' },
       'The forge is shut, so ask the DM to open it or to hand you one.'));
   }
+  panel.append(el('div', { class: 'btnrow' }, leaveButton()));
   return panel;
 }
 
@@ -534,13 +553,15 @@ function dmControls(status, started) {
     class: 'act ghost',
     onClick: async () => {
       // Written while the table is still open, so it belongs to tonight.
-      if (started) {
+      // Once: a table that would not close is closed again a moment later.
+      if (started && !endSaid) {
         const campaignId = session.current()?.campaignId;
-        await log('session_end', { at: new Date().toISOString(), via: 'lobby' },
-          { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
+        endSaid = await log('session_end', { at: new Date().toISOString(), via: 'lobby' },
+          { characterId: null, ...(campaignId ? { campaignId } : {}) }).then(() => true, () => false);
       }
       const out = await session.closeTable();
       if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return; }
+      endSaid = false;
       await refreshChrome().catch(() => {});
       toast('The table is closed', 'ok');
       draw();

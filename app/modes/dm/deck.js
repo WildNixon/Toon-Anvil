@@ -27,7 +27,7 @@ import { statTile, sheetPrompt } from '../../ui/kit.js';
 import { draw as drawChart, dial } from '../../ui/charts/index.js';
 import { buildMetric, boardOf } from '../../core/chartdata.js';
 import { mapView, mapIdle, PIN_KINDS } from '../../ui/map.js';
-import { db } from '../../core/db.js';
+import { changeRecord, db } from '../../core/db.js';
 import { detect, parse } from '../../homebrew/adapters.js';
 import {
   uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
@@ -120,6 +120,7 @@ async function refresh() {
     ? await db.get('maps', campaign.mapId)
       .catch(() => (mapRecord?.id === campaign.mapId ? mapRecord : null))
     : null;
+  mapSaved = structuredClone(mapRecord);
   // Read before the draw, so every chart comes with its numbers and nothing
   // on the page moves when they arrive.
   events = await wholeLog().catch(() => events);
@@ -508,8 +509,43 @@ function dialsPanel() {
 /* the map                                                             */
 /* ------------------------------------------------------------------ */
 
+let mapSaved = null;        // the map as the server last had it
+let mapSaves = 0;
+
+/**
+ * Save what was done to the pins here, and only that: another screen of the
+ * DM's may have moved, added or removed one in the same moment.
+ */
 async function saveMap() {
-  if (mapRecord) await db.put('maps', mapRecord);
+  const map = mapRecord;
+  if (!map) return;
+  const was = new Map((mapSaved?.pins || []).map((p) => [p.id, p]));
+  const now = structuredClone(map.pins || []);
+  const gone = new Set([...was.keys()].filter((id) => !now.some((p) => p.id === id)));
+  const touched = now.map((p) => {
+    const old = was.get(p.id);
+    return { pin: p, fresh: !old, keys: Object.keys(p).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(old?.[k])) };
+  }).filter((t) => t.fresh || t.keys.length);
+  if (!gone.size && !touched.length) return;
+  mapSaves += 1;
+  let saved = null;
+  try {
+    saved = await changeRecord('maps', mapSaved || map, (m) => {
+      m.pins = (m.pins || []).filter((p) => !gone.has(p.id));
+      for (const { pin, fresh, keys } of touched) {
+        const there = m.pins.find((p) => p.id === pin.id);
+        if (there) for (const k of keys) there[k] = pin[k];
+        else if (fresh) m.pins.push(structuredClone(pin));
+      }
+      return m;
+    });
+  } catch (err) { toast(err.message || String(err), 'bad'); }
+  mapSaves -= 1;
+  if (!saved || mapRecord !== map) return;
+  mapSaved = structuredClone(saved);
+  // Kept as the same objects: the pin's own editor is holding one of them.
+  if (mapSaves) return;
+  map.pins = (saved.pins || []).map((p) => Object.assign((map.pins || []).find((x) => x.id === p.id) || {}, p));
 }
 
 function mapPanel() {
@@ -623,6 +659,7 @@ async function adoptImage(src, name) {
       await amend((c) => { c.mapId = map.id; });
     } catch (err) { toast(err.message || String(err), 'bad'); return; }
     mapRecord = map;
+    mapSaved = structuredClone(map);
     toast('The map is on the table', 'ok');
     draw();
   };

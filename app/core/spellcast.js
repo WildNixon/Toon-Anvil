@@ -71,6 +71,12 @@ function sumOf(dice, more) {
  * times, toHit, advantage, save, dc, half, also, then, note}.
  */
 export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
+  // A smite cast once the hit is known. It has no attack roll and no save, so
+  // the file, which was made for the simulator, leaves its dice out.
+  if (spell.id === 'divine-smite') {
+    return { name: spell.name, kind: 'auto', times: 1, dice: `${1 + slotLevel}d8`, type: 'radiant',
+      note: 'after a critical hit roll these dice once more; 1d8 more against a Fiend or an Undead' };
+  }
   if (!mech?.executable || LATER.has(mech.id)) return null;
   const m = { ...mech, ...PUT_RIGHT[mech.id] };
   const by = castingFor(d, spell);

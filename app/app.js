@@ -495,10 +495,15 @@ async function renderMode() {
     console.error(`[app] mode "${entry.id}" failed`, err);
     view.innerHTML = `<div class="panel accent rivets">
       <span class="lvl accent">Error</span>
-      <h3>${esc(entry.label)} failed to load</h3>
-      <p class="mono">${esc(err.message)}</p>
-      <p class="muted">The rest of the app still works - switch modes above.</p>
+      <h3>${esc(entry.label)} did not open</h3>
+      <p>${err.detail ? esc(err.message) : err instanceof TypeError && /fetch|import|load/i.test(err.message)
+    ? 'Part of the app did not arrive. Check the connection, then try again.'
+    : 'Something in this screen went wrong. Your heroes are safe.'}</p>
+      <p class="muted">The rest of the app still works. Pick another screen above.</p>
+      <button type="button" class="act">Try again</button>
     </div>`;
+    // The whole page: a browser remembers a file that failed to arrive.
+    view.querySelector('button').addEventListener('click', () => location.reload());
   }
   renderNav();
 }

@@ -118,9 +118,7 @@ export function mapView(host, {
     };
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', release);
-    // try/catch: synthetic pointer events (the UI tests) have no active
-    // pointer to capture, and a throw here would kill the drag machinery.
-    try { frame.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+    drag.from = { x: e.clientX, y: e.clientY };
   });
   const layerPoint = (e) => {
     const rect = layer.getBoundingClientRect();
@@ -131,6 +129,15 @@ export function mapView(host, {
   };
   frame.addEventListener('pointermove', (e) => {
     if (!drag) return;
+    if (drag.from) {
+      // A tap that trembles is a tap. And the pointer is taken only now: taken
+      // at the press, the click went to the frame, and no pin ever opened.
+      if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < 4) return;
+      drag.from = null;
+      // try/catch: synthetic pointer events (the UI tests) have no active
+      // pointer to capture, and a throw here would kill the drag machinery.
+      try { frame.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+    }
     if (drag.kind === 'pan') {
       px = e.clientX - drag.x;
       py = e.clientY - drag.y;
