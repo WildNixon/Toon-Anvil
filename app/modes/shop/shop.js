@@ -6,12 +6,16 @@
  */
 
 import { getState, el, keeping, sign, toast } from '../../core/store.js';
-import { compendium, compendiumWithCustom } from '../../core/db.js';
-import { log } from '../../core/events.js';
+import { db } from '../../core/db.js';
+import { log, wholeLog } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
 import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { unitPrice, sellBack } from './pricing.js';
+import {
+  SHOP_TYPES, SETTLEMENT, carry, loadCatalog, makeShop, shopsOf, standing,
+} from './stock.js';
+import * as session from '../../core/session.js';
 import {
   activeCampaign, currentRegion, priceModFor, stampDay,
 } from '../../core/campaign.js';
@@ -21,22 +25,10 @@ import * as live from '../../core/live.js';
 
 export const title = 'Market';
 
-const SHOP_TYPES = {
-  general:   { label: 'General store', kinds: ['gear'], markup: 1.0 },
-  smith:     { label: 'Smith',         kinds: ['weapon', 'armor'], markup: 1.05 },
-  alchemist: { label: 'Alchemist',     kinds: ['gear'], filter: /potion|acid|alchemist|antitoxin|oil/i, markup: 1.2 },
-  arcane:    { label: 'Arcane dealer', kinds: ['magic'], markup: 1.5 },
-};
-
-const SETTLEMENT = {
-  hamlet:   { label: 'Hamlet',   stock: 8,  variance: 0.25 },
-  village:  { label: 'Village',  stock: 16, variance: 0.18 },
-  town:     { label: 'Town',     stock: 30, variance: 0.12 },
-  city:     { label: 'City',     stock: 55, variance: 0.08 },
-};
-
 let container = null;
 let shop = null;
+let kept = [];
+let events = [];
 let catalog = null;
 let campaign = null;
 let dmTables = null;
@@ -46,6 +38,7 @@ export async function render(root) {
   container = root;
   catalog = await loadCatalog();
   campaign = await activeCampaign();
+  await readShops();
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
   draw();
 
@@ -53,49 +46,42 @@ export async function render(root) {
   // accepts a new magic item; an open Market must feel it without a reload.
   // The shop already on screen keeps its stock: new goods come with a new one.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'custom-items'], async ({ changes, gap }) => {
+  unsubscribe = live.subscribe(['campaigns', 'custom-items', 'shops', 'events'], async ({ changes, gap }) => {
     if (container.dataset.rendered !== 'shop') {
       unsubscribe?.(); unsubscribe = null; return;
     }
     if (gap || changes.some((c) => c.kind === 'custom-items')) catalog = await loadCatalog();
-    if (!gap && !changes.some((c) => c.kind === 'campaigns')) return;
-    campaign = await activeCampaign();
+    if (!gap && !changes.some((c) => ['campaigns', 'shops', 'events'].includes(c.kind))) return;
+    const before = onShow();
+    const world = gap || changes.some((c) => c.kind === 'campaigns');
+    if (world) campaign = await activeCampaign();
+    await readShops();
+    // Every die anybody rolls is an event. Only a sale here changes this screen.
+    if (!world && onShow() === before) return;
     if (container.dataset.rendered === 'shop') keeping(container, draw);
   });
 }
 
-const RARITY_CP = { common: 10000, uncommon: 50000, rare: 500000,
-  'very rare': 5000000, legendary: 50000000 };
-
-/**
- * What a magic item costs, or null when nobody can say. An item from a book
- * is priced by its rarity; a DM's own may carry its own price instead. One
- * with neither is not put on the counter at a price we made up, and an
- * artifact is not for sale at all.
- */
-export function magicPrice(item) {
-  if (item.custom && Number(item.costCp) > 0) return Number(item.costCp);
-  return RARITY_CP[String(item.rarity || '').trim().toLowerCase()] || null;
+/** A kept shop that has gone, or is another campaign's, leaves the counter. */
+async function readShops() {
+  const was = kept.some((s) => s.id === shop?.id);
+  const [all, log_] = await Promise.all([
+    db.list('shops').catch(() => null), wholeLog().catch(() => events)]);
+  events = log_;
+  if (!all) return;
+  kept = shopsOf(all, campaign);
+  if (was) shop = kept.find((s) => s.id === shop.id) || null;
 }
 
-export async function loadCatalog() {
-  const [equipment, magic] = await Promise.all([
-    compendium('equipment'), compendiumWithCustom('magic-items'),
-  ]);
-  return [
-    ...equipment.weapons.map((w) => ({ ...w, kind: 'weapon' })),
-    ...equipment.armor.map((a) => ({ ...a, kind: 'armor' })),
-    ...equipment.gear.map((g) => ({ ...g, kind: 'gear' })),
-    ...magic.filter(magicPrice).map((m) => ({
-      ...m, kind: 'magic', costCp: magicPrice(m),
-    })),
-  ];
-}
+const counter = () => standing(shop, events, getState().characterId);
+const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]), shop && counter()]);
 
 function draw() {
   container.innerHTML = '';
   const strip = regionStrip();
   if (strip) container.append(strip);
+  const open = keptPanel();
+  if (open) container.append(open);
   container.append(generatorPanel());
   if (shop) container.append(stockPanel());
   container.append(pursePanel());
@@ -155,46 +141,40 @@ function wrap(label, control) {
   return d;
 }
 
-const VENDORS = ['Aldric', 'Brenna', 'Corvin', 'Delphine', 'Ewan', 'Fenna',
-  'Gorm', 'Hilde', 'Ilric', 'Jessa', 'Karn', 'Lisbet'];
-
 function generate(typeKey, sizeKey) {
-  const type = SHOP_TYPES[typeKey];
-  const size = SETTLEMENT[sizeKey];
-  let pool = catalog.filter((i) => type.kinds.includes(i.kind));
-  if (type.filter) pool = pool.filter((i) => type.filter.test(i.name));
-  // Cheap things are common; a hamlet does not stock plate armour.
-  const affordable = pool.filter((i) => (i.costCp || 0) <= ({
-    hamlet: 5000, village: 25000, town: 200000, city: 100000000,
-  }[sizeKey]));
-  const chosen = shuffle(affordable.length > 4 ? affordable : pool).slice(0, size.stock);
-
-  shop = {
-    name: `${VENDORS[Math.floor(Math.random() * VENDORS.length)]}'s ${type.label}`,
-    vendor: VENDORS[Math.floor(Math.random() * VENDORS.length)],
-    type: typeKey,
-    size: sizeKey,
-    attitude: 0,
-    stock: chosen.map((item) => {
-      const swing = 1 + (Math.random() * 2 - 1) * size.variance;
-      return {
-        ...item,
-        qty: item.kind === 'gear' ? 1 + Math.floor(Math.random() * 5) : 1,
-        priceCp: Math.max(1, Math.round((item.costCp || 100) * type.markup * swing)),
-      };
-    }),
-  };
+  shop = makeShop(catalog, typeKey, sizeKey, { campaignId: campaign?.id || null });
   toast(`${shop.name} - ${shop.stock.length} items in stock`);
   draw();
 }
 
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+/** The shops that are written down: the DM's at a table, your own alone. */
+function keptPanel() {
+  if (!kept.length) return null;
+  const panel = el('div', { class: 'panel rivets' });
+  panel.append(el('span', { class: 'lvl' }, 'Open shops'));
+  panel.append(el('div', { class: 'btnrow' }, ...kept.map((s) => el('button', {
+    class: `act small${shop?.id === s.id ? '' : ' ghost'}`,
+    'aria-pressed': String(shop?.id === s.id),
+    onClick: () => { shop = s; draw(); },
+  }, s.name))));
+  return panel;
+}
+
+async function keepShop() {
+  try { await db.put('shops', shop); } catch (err) {
+    toast(String(err.message || err), 'bad'); return;
   }
-  return a;
+  await readShops();
+  toast(`${shop.name} will be here next time`, 'ok');
+  draw();
+}
+
+async function closeShop() {
+  await db.del('shops', shop.id);
+  toast(`${shop.name} has closed`, 'ok');
+  shop = null;
+  await readShops();
+  draw();
 }
 
 /* ------------------------------------------------------------------ */
@@ -203,31 +183,43 @@ function stockPanel() {
   const { derived } = getState();
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Stock'));
+  const { left, attitude } = counter();
 
   const head = el('div', { class: 'btnrow', style: 'margin-bottom:12px' });
   head.append(el('button', { class: 'act ghost small', onClick: haggle }, 'Haggle'));
-  if (shop.attitude) {
-    head.append(el('span', { class: `chip ${shop.attitude > 0 ? 'ok' : 'bad'}` },
-      `${shop.attitude > 0 ? 'Discount' : 'Markup'} ${Math.abs(shop.attitude)}%`));
+  if (attitude) {
+    head.append(el('span', { class: `chip ${attitude > 0 ? 'ok' : 'bad'}` },
+      `${attitude > 0 ? 'Discount' : 'Markup'} ${Math.abs(attitude)}%`));
+  }
+  const mine = !session.isOpen() || session.isDm();
+  const isKept = kept.some((s) => s.id === shop.id);
+  if (mine) {
+    head.append(el('button', {
+      class: 'act ghost small', onClick: isKept ? closeShop : keepShop,
+    }, isKept ? 'Close this shop' : 'Keep this shop'));
   }
   panel.append(head);
+  if (!mine && !isKept) {
+    panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
+      'This shop is on your screen only. The DM can open one for everybody.'));
+  }
 
   const wrapEl = el('div', { class: 'scroll-x' });
   const table = el('table');
   table.innerHTML = '<tr><th>Item</th><th>Kind</th><th>Price</th><th>Qty</th><th></th></tr>';
   for (const item of shop.stock) {
-    const price = unitPrice(item.priceCp, shop.attitude, priceModFor(campaign));
+    const price = unitPrice(item.priceCp, attitude, priceModFor(campaign));
     const canAfford = derived ? derived.copper >= price : false;
     const tr = el('tr');
     tr.append(el('td', {}, item.name));
     tr.append(el('td', { class: 'muted', style: 'font-size:13px' }, item.kind));
     tr.append(el('td', { class: 'mono' }, fromCopper(price)));
-    tr.append(el('td', { class: 'mono' }, String(item.qty)));
+    tr.append(el('td', { class: 'mono' }, String(left[item.key])));
     const cell = el('td');
     cell.append(el('button', {
       class: `act small ${canAfford ? '' : 'ghost'}`,
-      disabled: !derived || item.qty <= 0,
-      title: canAfford ? '' : 'Not enough coin',
+      disabled: !derived || left[item.key] <= 0,
+      title: left[item.key] <= 0 ? 'Sold out' : canAfford ? '' : 'Not enough coin',
       onClick: () => buy(item, price),
     }, 'Buy'));
     tr.append(cell);
@@ -245,40 +237,49 @@ async function haggle() {
   const r = d20({ mod });
   const dc = 12 + Math.floor(Math.random() * 5);
   const won = r.total >= dc;
-  shop.attitude = won ? Math.min(20, shop.attitude + 5 + Math.floor(r.nat / 5))
-    : Math.max(-15, shop.attitude - 5);
+  const now = counter().attitude;
+  const attitude = won ? Math.min(20, now + 5 + Math.floor(r.nat / 5)) : Math.max(-15, now - 5);
   await log('haggle', {
-    vendor: shop.name, roll: r.total, dc, success: won, attitude: shop.attitude,
+    vendor: shop.name, shopId: shop.id, roll: r.total, dc, success: won, attitude,
   });
+  events = await wholeLog();
   toast(`Persuasion ${fmt(r)} vs DC ${dc} - ${won ? 'they soften' : 'they bristle'}`,
     won ? 'ok' : 'bad');
   draw();
   return null;
 }
 
+let paying = false;
+
 async function buy(item, priceCp) {
-  const { derived, character } = getState();
+  if (paying) return null;
+  paying = true;
+  try { return await pay(item, priceCp); } finally { paying = false; }
+}
+
+async function pay(item, priceCp) {
+  const { derived } = getState();
   if (!derived) return toast('Select a character first', 'bad');
   if (derived.copper < priceCp) return toast('Not enough coin', 'bad');
+  // Somebody else may have had the last one since this was drawn.
+  events = await wholeLog();
+  if (counter().left[item.key] <= 0) {
+    draw();
+    return toast(`The last ${item.name} has been sold`, 'bad');
+  }
 
   await saveCharacter((c) => {
     c.currency = subtractCoins(c.currency || {}, priceCp);
-    c.inventory = [...(c.inventory || []), {
-      id: `it-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      name: item.name, kind: item.kind, qty: 1,
-      weight: item.weight, damage: item.damage, properties: item.properties,
-      mastery: item.mastery, ac: item.ac, rarity: item.rarity,
-      attunement: item.attunement, equipped: false, costCp: priceCp,
-    }];
+    c.inventory = [...(c.inventory || []), carry(item, priceCp)];
     return c;
   });
-  item.qty -= 1;
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
   await log('purchase', stampDay({
     item: item.name, price: fromCopper(priceCp), priceCp,
-    vendor: shop.name, kind: item.kind,
+    vendor: shop.name, shopId: shop.id, stockKey: item.key, kind: item.kind,
   }, campaign), { campaignId: campaign?.id });
+  events = await wholeLog();
   toast(`Bought ${item.name} for ${fromCopper(priceCp)}`, 'ok');
   draw();
   return null;
@@ -335,7 +336,9 @@ function pursePanel() {
     panel.append(el('div', { class: 'eyebrow', style: 'margin-bottom:8px' }, 'Sell back'));
     const list = el('div', { class: 'btnrow' });
     for (const item of derived.inventory) {
-      const back = sellBack(item.costCp, priceModFor(campaign));
+      // A gem or a painting fetches all it is worth, anything else half.
+      const back = sellBack(item.valueGp ? item.valueGp * 200 : item.costCp,
+        priceModFor(campaign));
       list.append(el('button', {
         class: 'act ghost small',
         // Equipment fetches half its cost when sold (SRD), scaled by where

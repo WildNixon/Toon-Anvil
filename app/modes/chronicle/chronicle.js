@@ -186,7 +186,15 @@ function journalPanel() {
         await reload();
         toast('Session marked', 'ok');
       },
-    }, 'Mark session start')));
+    }, 'Mark session start'),
+    el('button', {
+      class: 'act ghost',
+      onClick: async () => {
+        await log('session_end', { at: new Date().toISOString() });
+        await reload();
+        toast('Session closed', 'ok');
+      },
+    }, 'Mark session end')));
   return panel;
 }
 

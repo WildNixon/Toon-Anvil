@@ -16,6 +16,21 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Shops stay open.** The DM stocks a shop in World and it stands in every
+  player's Market; what one of them buys is gone for the others. Alone, a shop
+  can be kept in the Market. Haggling is remembered for each hero.
+- **A portrait for somebody the party met**, drawn by Stable Diffusion on the
+  DM's own machine, from Roleplay or Improvise. An improvised person can join
+  People, without their secret.
+- **A sound for the moment** on the Stage: found with a Freesound key, credit
+  shown, or made with an ElevenLabs key, price shown.
+- **A book can be taken off the shelf** from the Deck, if it was uploaded there.
+- **Nine kinds of Story entry are written at last**: the end of a session, what
+  a level gave, Heroic Inspiration gained and used, things found, dropped and
+  attuned to, and quests from first step to last. A quest is an open thread
+  until it is finished.
+- **The side panel can use a server on another computer**: Settings takes its
+  address, and keeps it only when Toon Anvil answers there.
 - **The Python side has tests of its own.** `python -m unittest discover -s
   tests -t .` runs a stdlib suite against a sandboxed data directory: the
   server's pure rules (the idle-stop ceiling, the change feed's gap
@@ -155,6 +170,15 @@ and are left as they are.
   box's starting 5 for the number just typed.
 - **Saving while a phone is reading the same hero** no longer fails on Windows
   (tested against an imitation of Windows' rule).
+- **The DM can use a connector while a table is open.** The calls never said
+  who was asking, so the server told the DM to join their own table.
+- **A bought bow is shot with Dexterity.** Market and Build forgot what kind of
+  weapon it was. Bows already bought are right too.
+- **Gems, art and looted magic items can be sold.** The Market offered nothing
+  for them.
+- **The Deck reads the bookshelf each time it opens**, not once.
+- **The side panel reaches a server on any port.** The server did not allow a
+  header the app always sends.
 - **Two Stage tabs agree.** An idle tab could push an old turn, or a monster's
   old hit points, over the fight. A step built on an older fight is now
   refused, and the DM is asked to do it again.

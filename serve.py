@@ -606,7 +606,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS")
         self.send_header("Access-Control-Allow-Headers",
-                 "Content-Type,Authorization,X-Toon-Token,X-Filename")
+                 "Content-Type,Authorization,X-Toon-Token,"
+                 "X-Toon-Client,X-Filename")
 
     def _send_json(self, payload, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

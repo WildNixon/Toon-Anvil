@@ -7,7 +7,7 @@
 
 import { getState, setState, esc, el, sign, toast } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
-import { log } from '../../core/events.js';
+import { log, newFeatures } from '../../core/events.js';
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, abilityMod,
   parseStartingEquipment, pointBuySpend, arrayAssignment,
@@ -20,6 +20,7 @@ import {
 } from '../../core/feats.js';
 import { saveCharacter, selectCharacter, recompute, go } from '../../app.js';
 import * as session from '../../core/session.js';
+import { carry } from '../shop/stock.js';
 import {
   asCopy, blankHero, clashFor, readFile, tidyHero,
 } from '../../core/transfer.js';
@@ -432,16 +433,13 @@ function spellsPanel(ch, compendium) {
 
 /** An option item as the same record shape the Market writes. */
 function packItem(it) {
-  const base = it.ref || {};
-  return {
-    id: `it-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-    name: it.ref ? it.ref.name : it.name,
-    kind: base.kind || 'gear',
-    qty: it.qty || 1,
-    weight: base.weight, damage: base.damage, properties: base.properties,
-    mastery: base.mastery, ac: base.ac, rarity: base.rarity,
-    attunement: base.attunement, equipped: false, costCp: base.costCp || 0,
-  };
+  return { ...carry(it.ref || it), qty: it.qty || 1 };
+}
+
+/** What a level or a subclass has just given them, for the Story. */
+function tellGains(was) {
+  const features = newFeatures(was, getState().derived);
+  if (features.length) log('feature_gained', { features });
 }
 
 const totalLevel = (c) => (c.classes || []).reduce((n, x) => n + (x.level || 0), 0) || 1;
@@ -668,7 +666,11 @@ function classRow(entry, index, compendium, homebrew) {
   const subs = [...srdSubs, ...brewSubs];
 
   row.append(field('Subclass', picker(subs, entry.subclass,
-    (v) => update((c) => { c.classes[index].subclass = v || null; return c; }),
+    (v) => {
+      const was = getState().derived;
+      return update((c) => { c.classes[index].subclass = v || null; return c; })
+        .then(() => { if (v) tellGains(was); });
+    },
     subs.length ? 'Choose...' : 'None available'), `subclass:${index}`));
 
   row.append(field('Level', el('input', {
@@ -683,6 +685,7 @@ function classRow(entry, index, compendium, homebrew) {
         const after = totalLevel(next);
         if (after > before) {
           log('level_up', { level: after, class: entry.class });
+          tellGains(was);
         }
       });
     },

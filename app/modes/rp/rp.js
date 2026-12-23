@@ -7,9 +7,11 @@
  */
 
 import { getState, el, esc, toast } from '../../core/store.js';
-import { db } from '../../core/db.js';
+import { changeRecord, db } from '../../core/db.js';
 import { log, query, openThreads } from '../../core/events.js';
 import * as live from '../../core/live.js';
+import * as session from '../../core/session.js';
+import { drawPortrait } from '../../core/portraits.js';
 
 export const title = 'Roleplay';
 
@@ -74,6 +76,8 @@ function actionsPanel() {
   row.append(el('button', { class: 'act ghost', onClick: usedSecret }, 'Used a secret'));
   row.append(el('button', { class: 'act ghost', onClick: madeChoice }, 'Made a choice'));
   row.append(el('button', { class: 'act ghost', onClick: visited }, 'Visited somewhere'));
+  row.append(el('button', { class: 'act ghost', onClick: questStep }, 'Quest progress'));
+  row.append(el('button', { class: 'act ghost', onClick: questDone }, 'Finished a quest'));
   panel.append(row);
   return panel;
 }
@@ -128,6 +132,12 @@ function formPanel(spec) {
       }
     } else {
       input = el('input', { type: 'text', placeholder: f.placeholder || '' });
+      if (f.suggest?.length) {
+        const list = el('datalist', { id: `beat-${f.key}` },
+          ...f.suggest.map((value) => el('option', { value })));
+        input.setAttribute('list', list.id);
+        wrap.append(list);
+      }
     }
     input.addEventListener('input', () => { values[f.key] = input.value; });
     values[f.key] = f.value || (f.type === 'select' ? f.options?.[0]?.value : '');
@@ -314,6 +324,50 @@ function madeChoice() {
   });
 }
 
+const openQuests = () => openThreads(events).filter((t) => t.kind === 'quest');
+const questKey = (name) => `quest:${name.toLowerCase()}`;
+
+function questStep() {
+  beatForm({
+    title: 'Quest progress',
+    hint: 'A quest stays on your open threads until you finish it.',
+    fields: [
+      { key: 'quest', label: 'Which quest?', required: true,
+        placeholder: 'The missing lighthouse keeper',
+        suggest: openQuests().map((t) => t.payload.quest) },
+      { key: 'step', label: 'What happened?', required: true,
+        placeholder: 'Found the keeper\'s boat' },
+    ],
+    async onSubmit({ quest, step }) {
+      await log('quest_step', { quest, step, threadKey: questKey(quest) });
+      toast('Quest noted', 'ok');
+      await reload();
+    },
+  });
+}
+
+function questDone() {
+  const open = openQuests();
+  if (!open.length) return toast('No open quests', 'warn');
+  beatForm({
+    title: 'Finish a quest',
+    submit: 'Finish it',
+    fields: [
+      { key: 'which', label: 'Which quest?', type: 'select',
+        options: open.map((t, i) => ({ value: String(i), label: t.payload.quest })) },
+      { key: 'how', label: 'How did it end?', placeholder: 'The keeper is home' },
+    ],
+    async onSubmit({ which, how }) {
+      const chosen = open[Number(which)];
+      if (!chosen) return;
+      await log('quest_complete', { quest: chosen.payload.quest, how, threadKey: chosen.key });
+      toast('Quest finished', 'ok');
+      await reload();
+    },
+  });
+  return null;
+}
+
 function visited() {
   beatForm({
     title: 'Visited somewhere',
@@ -354,6 +408,12 @@ function npcPanel() {
       style: 'background:var(--paper);padding:14px;border-radius:2px;'
         + 'border-left:4px solid var(--accent-2)',
     });
+    if (/^data:image\//.test(npc.portrait || '')) {
+      card.append(el('img', {
+        src: npc.portrait, alt: `Portrait of ${npc.name}`, width: '96', height: '96',
+        style: 'float:right;margin:0 0 8px 10px;border-radius:2px',
+      }));
+    }
     const head = el('div', {
       style: 'display:flex;justify-content:space-between;align-items:baseline;gap:8px',
     });
@@ -377,11 +437,36 @@ function npcPanel() {
     disp.append(el('button', {
       class: 'act ghost small', onClick: () => talkTo(npc),
     }, 'Talked to them'));
+    // The picture is drawn on the DM's machine and the list is the DM's.
+    if (!session.isOpen() || session.isDm()) {
+      disp.append(el('button', {
+        class: 'act ghost small', disabled: drawing === npc.id,
+        onClick: () => portray(npc),
+      }, drawing === npc.id ? 'Drawing...' : npc.portrait ? 'Draw again' : 'Draw a portrait'));
+    }
     card.append(disp);
     grid.append(card);
   }
   panel.append(grid);
   return panel;
+}
+
+let drawing = null;
+
+async function portray(npc) {
+  if (drawing) return;
+  const paint = () => container.querySelector('[data-people]')?.replaceWith(npcPanel());
+  drawing = npc.id;
+  paint();
+  const r = await drawPortrait(npc.name, [npc.where && `Seen at ${npc.where}`]);
+  try {
+    if (!r.ok) throw new Error(r.reason || 'no answer');
+    // Saved onto the person as they are now: drawing takes a minute.
+    const saved = await changeRecord('npcs', npc, (n) => ({ ...n, portrait: r.portrait }));
+    npcs = npcs.map((n) => (n.id === npc.id ? saved : n));
+  } catch (err) { toast(String(err.message || err), 'bad'); }
+  drawing = null;
+  paint();
 }
 
 async function shift(npc, delta) {

@@ -1587,6 +1587,100 @@ export const SUITES = [
         },
       },
       {
+        id: 'shops_are_counted_from_the_story',
+        title: 'A kept shop knows what is left without anybody rewriting it',
+        why: 'WIRING-7: a shop lived on one screen. Kept, only the DM may write '
+           + 'it at a table, so what a player bought never left the shelf.',
+        async run(c, { sources }) {
+          c.feature('shop', 'inventory');
+          const { derive } = await import('../core/derive.js');
+          const stock = await import('../modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          const shop = stock.makeShop(catalog, 'smith', 'city', { campaignId: 'c1' });
+          const all = Math.min(55, catalog.filter((i) => ['weapon', 'armor'].includes(i.kind)).length);
+          c.eq(shop.stock.length, all, 'a city smith has all it can hold');
+          c.eq(new Set(shop.stock.map((i) => i.key)).size, all, 'each with its own place on the shelf');
+          const [first, second] = shop.stock;
+          const at = (type, payload, characterId = 'h1') => ({ type, characterId, payload: { shopId: shop.id, ...payload } });
+          const log = [at('purchase', { stockKey: first.key }), at('purchase', { stockKey: first.key }),
+            at('haggle', { attitude: 10 }), at('haggle', { attitude: -5 }, 'h2'),
+            { type: 'purchase', payload: { item: second.name } }];
+          const mine = stock.standing(shop, log, 'h1');
+          c.eq(mine.left[first.key], 0, 'one sold twice is gone, and not below zero');
+          c.eq(mine.left[second.key], second.qty, 'a sale somewhere else takes nothing here');
+          c.eq([mine.attitude, stock.standing(shop, log, 'h2').attitude, stock.standing(shop, log, 'h3').attitude],
+            [10, -5, 0], 'and the vendor remembers each hero apart');
+          c.eq(stock.shopsOf([shop, { ...shop, id: 'x', campaignId: null }], { id: 'c1' }).length, 1,
+            'a campaign has its own shops');
+
+          const bow = stock.carry(catalog.find((i) => i.name === 'Shortbow'));
+          const hero = (item) => derive({ id: 'g', name: 'G', classes: [{ class: 'fighter', level: 1 }],
+            abilities: { str: 8, dex: 16, con: 10, int: 10, wis: 10, cha: 10 },
+            inventory: [{ ...item, equipped: true }] }, sources).attacks.find((a) => a.name === 'Shortbow').ability;
+          c.eq(hero(bow), 'dex', 'a bought bow is shot with Dexterity');
+          const { category, ...old } = bow;
+          c.eq(hero(old), 'dex', 'also one bought before the category was kept');
+          c.ok(stock.carry(first).id !== stock.carry(first).id, 'and two of one thing are two things');
+        },
+      },
+      {
+        id: 'quests_and_nights_close',
+        title: 'A quest is open until it is finished, and closing a night is not another night',
+        why: 'WIRING-11: nine kinds of entry were read, coloured and counted, and never written.',
+        run(c, { events }) {
+          c.feature('events', 'chronicle');
+          const ev = (type, payload = {}, more = {}) => ({ id: `${type}${payload.step || ''}`, ts: '2026-01-01', type,
+            cat: events.EVENT_TYPES[type].cat, payload, summary: events.describe(type, payload), ...more });
+          const step = (s) => ev('quest_step', { quest: 'The keeper', step: s, threadKey: 'quest:the keeper' });
+          const open = events.openThreads([step('a boat'), step('a light')]);
+          c.eq(open.map((t) => [t.kind, t.summary]), [['quest', 'The keeper: a light']], 'one quest, as far as its last step');
+          c.eq(events.openThreads([step('a boat'),
+            ev('quest_complete', { quest: 'The keeper', threadKey: 'quest:the keeper' })]).length, 0, 'finished, it is closed');
+          const night = events.numberSessions([ev('session_start', {}, { sessionId: 's1' }),
+            ev('session_end', {}, { sessionId: 's1' }), ev('session_end', {}, { sessionId: 's2' })]);
+          c.eq(night.count, 1, 'an end by itself is no night');
+          c.eq(events.newFeatures({ features: [{ name: 'Rage' }] },
+            { features: [{ name: 'Rage' }, { name: 'Rage' }, { name: 'Danger Sense' }] }),
+          ['Rage', 'Danger Sense'], 'what a level gave is what was not there before');
+          for (const t of ['session_end', 'feature_gained', 'inspiration_gained', 'inspiration_spent', 'item_gained',
+            'item_lost', 'attuned', 'quest_step', 'quest_complete', 'gold_change']) {
+            c.ok(!/undefined|NaN/.test(events.describe(t, {})), `${t} reads as words with nothing filled in`, events.describe(t, {}));
+          }
+        },
+      },
+      {
+        id: 'server_address_is_checked',
+        title: 'A server address is tidied, and kept only when it answers',
+        why: 'WIRING-12: the app would use another address, and no screen could set one.',
+        async run(c) {
+          c.feature('storage');
+          const d = await import('../core/db.js');
+          for (const [typed, want] of [['192.168.1.20:7801', 'http://192.168.1.20:7801'],
+            [' http://192.168.1.20 ', 'http://192.168.1.20:7801'], ['https://anvil.example/app/', 'https://anvil.example'],
+            ['localhost', 'http://localhost:7801'], ['http://anvil:80/', 'http://anvil']]) {
+            c.eq(d.cleanServerAddress(typed), want, `"${typed}" is understood`);
+          }
+          for (const bad of ['', 'ftp://x', 'javascript:alert(1)//', 'http://me:pw@host', 'a b']) {
+            let said = '';
+            try { d.cleanServerAddress(bad); } catch (err) { said = err.message; }
+            c.ok(said, `"${bad}" is refused with a reason`);
+          }
+          const key = 'toonanvil.serverBase';
+          const was = localStorage.getItem(key);
+          try {
+            localStorage.setItem(key, 'http://before:7801');
+            let said = '';
+            try { await d.setServerBase('127.0.0.1:9'); } catch (err) { said = err.message; }
+            c.ok(/did not answer/.test(said), 'nobody there is said out loud');
+            c.eq(localStorage.getItem(key), 'http://before:7801', 'and the old address stays');
+            await d.setServerBase(location.host);
+            c.eq(localStorage.getItem(key), location.origin, 'one that answers is kept');
+            await d.setServerBase('');
+            c.eq(localStorage.getItem(key), null, 'and empty goes back to this computer');
+          } finally { if (was) localStorage.setItem(key, was); else localStorage.removeItem(key); }
+        },
+      },
+      {
         id: 'roleplay_closes_secrets_and_hears_of_people',
         title: 'A secret can be used, and a new NPC joins an open screen',
         why: 'WIRING-3 and 6: nothing wrote secret_used, so a secret stayed '
@@ -3667,7 +3761,8 @@ export const SUITES = [
           // the capability id. A row cannot claim to be built unless some
           // module actually asks for it by name.
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
-            '/modes/sheet/sheet.js', '/modes/dm/deck.js'];
+            '/modes/sheet/sheet.js', '/modes/dm/deck.js',
+            '/core/portraits.js', '/modes/dm/soundboard.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
@@ -3691,6 +3786,26 @@ export const SUITES = [
         title: 'Nothing configured is a clean answer, not an exception',
         async run(c, { providers }) {
           c.feature('connectors');
+          // At an open table only the DM may spend. No call said who was
+          // asking, so the DM was told to join their own table.
+          const real = window.fetch;
+          const was = localStorage.getItem('toonanvil.token');
+          const keys = [];
+          try {
+            localStorage.setItem('toonanvil.token', 'gym-seat');
+            window.fetch = async (url, o) => {
+              keys.push(o?.headers?.['X-Toon-Token']);
+              return new Response('{}', { status: 200 });
+            };
+            await providers.generateText({ prompt: 'hello' });
+            await providers.generateImage({ prompt: 'a door' });
+            await providers.searchSounds({ query: 'rain' });
+            await providers.generateSound({ prompt: 'a bell' });
+          } finally {
+            window.fetch = real;
+            if (was) localStorage.setItem('toonanvil.token', was); else localStorage.removeItem('toonanvil.token');
+          }
+          c.eq(keys, Array(4).fill('gym-seat'), 'every call says which seat it comes from');
           // Every one of these sits beside something that already works
           // offline. A thrown error would take the working thing down with it,
           // so failure has to be a VALUE.

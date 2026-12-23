@@ -541,7 +541,7 @@ function dmControls(status, started) {
         sfx.play('session-start');
         const campaignId = session.current()?.campaignId;
         await log('session_start', { at: new Date().toISOString(), via: 'lobby' },
-          campaignId ? { campaignId } : {}).catch(() => {});
+          { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
       }
       draw();
       if (!started) go('dm-stage');
@@ -551,6 +551,12 @@ function dmControls(status, started) {
   row.append(el('button', {
     class: 'act ghost',
     onClick: async () => {
+      // Written while the table is still open, so it belongs to tonight.
+      if (started) {
+        const campaignId = session.current()?.campaignId;
+        await log('session_end', { at: new Date().toISOString(), via: 'lobby' },
+          { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
+      }
       await session.closeTable();
       await refreshChrome().catch(() => {});
       toast('The table is closed', 'ok');

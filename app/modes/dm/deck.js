@@ -30,7 +30,7 @@ import { mapView, PIN_KINDS } from '../../ui/map.js';
 import { db } from '../../core/db.js';
 import { detect, parse } from '../../homebrew/adapters.js';
 import {
-  uploadPdf, listShelf, getSections, refileBook, verdictLine,
+  uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
 import { dmData } from './shared.js';
@@ -68,6 +68,8 @@ function ensureShelfListing() {
 }
 
 export async function render(root) {
+  // A book may have come or gone since the last visit.
+  shelfListing = null;
   container = root;
   ({ tables } = await dmData());
   // Entering the mode re-reads the shelf: it is server state another surface
@@ -1004,6 +1006,23 @@ function shelfBlock() {
       draw();
     });
     row.append(sel);
+    // A book put on the shelf from a folder is the only copy, and the server
+    // keeps it. One that was dropped here is still where it came from.
+    if (b.origin === 'upload') {
+      let sure = false;
+      row.append(el('button', {
+        class: 'act ghost small', 'aria-label': `Remove ${b.name}`,
+        title: 'Your own copy of the file is not touched',
+        onClick: async (e) => {
+          if (!sure) { sure = true; e.target.textContent = 'Really remove?'; return; }
+          const out = await removeBook(b.hash);
+          if (out.status !== 200) toast(out.error || 'Could not remove that', 'bad');
+          else toast(`${b.name} is off the shelf. What you accepted from it stays.`, 'ok');
+          shelfListing = null;
+          draw();
+        },
+      }, 'Remove'));
+    }
     box.append(row);
   }
   return box;

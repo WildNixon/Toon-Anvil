@@ -57,6 +57,12 @@ class OtherWebsites(LiveServer):
         res = self.get("/api/health", headers=ext)
         self.assertEqual((res.status, res.headers.get("Access-Control-Allow-Origin")),
                          (200, ext["Origin"]))
+        # Every header the app adds has to be on the list, or the browser
+        # refuses the call before it is made.
+        asked = self.request("OPTIONS", "/api/health", None, headers=ext)
+        allowed = asked.headers["Access-Control-Allow-Headers"].lower()
+        for name in ("X-Toon-Token", "X-Toon-Client", "X-Filename"):
+            self.assertIn(name.lower(), allowed)
 
 
 class Hidden(LiveServer):

@@ -29,6 +29,7 @@ import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
 import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
 import { soundButton } from '../../ui/soundtoggle.js';
+import { soundboard } from './soundboard.js';
 import * as speak from '../../core/speak.js';
 
 // dm-tables.json, for today's sky. Fetched once, lazily, and the screen
@@ -338,6 +339,7 @@ function ambiencePanel() {
         }, `${BEDS[fit].label} for today's sky`)));
     }
   }
+  panel.append(soundboard(() => { if (box?.isConnected) keeping(box, draw); }));
   panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
     'Plays on this machine\'s speakers only.'));
   return panel;

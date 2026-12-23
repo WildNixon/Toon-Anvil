@@ -217,8 +217,10 @@ export function derive(character, sources = {}) {
   for (const item of (ch.inventory || [])) {
     if (!item.equipped || item.kind !== 'weapon') continue;
     const finesse = /finesse/i.test(item.properties || '');
-    const ranged = /ammunition|thrown/i.test(item.properties || '')
-      && /ranged/i.test(item.category || '');
+    // Whatever fires ammunition is ranged, also when an older purchase forgot
+    // its category; a thrown one is only when the book lists it so.
+    const ranged = /ammunition/i.test(item.properties || '')
+      || (/thrown/i.test(item.properties || '') && /ranged/i.test(item.category || ''));
     let ab = ranged ? 'dex' : finesse && mods.dex > mods.str ? 'dex' : 'str';
     const melee = /melee/i.test(item.category || '');
     const monkish = monkArts && melee

@@ -15,6 +15,10 @@ import { changeRecord, db } from '../../core/db.js';
 import { rollHoard, applyToCharacter } from './loot.js';
 import * as gen from './generators.js';
 import { generateText } from '../../core/providers.js';
+import { drawPortrait } from '../../core/portraits.js';
+import { log } from '../../core/events.js';
+import { activeCampaign, stampDay } from '../../core/campaign.js';
+import { toCopper } from '../../core/rules2024.js';
 
 /** Label + control, matching the layout dm.js uses elsewhere. */
 function field(label, control) {
@@ -147,6 +151,12 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
             await saveCharacter((c) => applyToCharacter(c, h));
           } else await changeRecord('characters', now, (c) => applyToCharacter(c, h));
           setState({ characters: await db.list('characters') });
+          const got = [...h.items, ...h.valuables].map((x) => x.name);
+          const cp = toCopper(Object.fromEntries(h.coins.map((x) => [x.unit, x.amount])));
+          const camp = await activeCampaign().catch(() => null);
+          const whose = { characterId: ch.id, campaignId: camp?.id };
+          if (got.length) await log('item_gained', stampDay({ items: got }, camp), whose);
+          if (cp) await log('gold_change', stampDay({ delta: cp }, camp), whose);
           toast(`${h.totalGp.toLocaleString()} gp of loot to ${ch.name}`, 'ok');
         },
       }, `Give to ${ch.name || 'Unnamed'}`));
@@ -242,6 +252,51 @@ function npcVoice(npc, redraw) {
 }
 
 
+/**
+ * A picture, and a place in the People list. Their secret stays here: every
+ * player can read that list.
+ */
+function npcFace(npc, redraw) {
+  const box = el('div', { style: 'margin:2px 0 10px' });
+  if (npc._face) {
+    box.append(el('img', {
+      src: npc._face, alt: `Portrait of ${npc.name}`, width: '128', height: '128',
+      style: 'display:block;border-radius:2px;margin-bottom:8px',
+    }));
+  }
+  box.append(el('div', { class: 'btnrow' },
+    el('button', {
+      class: 'act ghost small', disabled: Boolean(npc._drawing),
+      onClick: async () => {
+        npc._drawing = true;
+        redraw();
+        const r = await drawPortrait(npc.name, [npc.trait]);
+        npc._drawing = false;
+        if (r.ok) npc._face = r.portrait; else toast(r.reason || 'no answer', 'bad');
+        redraw();
+      },
+    }, npc._drawing ? 'Drawing...' : npc._face ? 'Draw again' : 'Draw a portrait'),
+    el('button', {
+      class: 'act ghost small',
+      onClick: async () => {
+        const id = `npc-${npc.name.toLowerCase().replace(/\W+/g, '-')}`;
+        const known = await db.get('npcs', id).catch(() => null);
+        const base = known || {
+          id, name: npc.name, disposition: 0, notes: [], firstMet: new Date().toISOString(),
+        };
+        try {
+          const add = (n) => ({
+            ...n, want: n.want || npc.want, ...(npc._face ? { portrait: npc._face } : {}),
+          });
+          if (known) await changeRecord('npcs', known, add);
+          else await db.put('npcs', add(base));
+        } catch (err) { toast(String(err.message || err), 'bad'); return; }
+        toast(`${npc.name} is in People now, without their secret`, 'ok');
+      },
+    }, 'Add to People')));
+  return box;
+}
+
 export function improvPanel({ tables, monsters, improv, redraw, sendToFight }) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Improvise'));
@@ -315,6 +370,7 @@ export function improvPanel({ tables, monsters, improv, redraw, sendToFight }) {
     `Secret: ${r.npc.secret}`,
   ], 'authored');
   panel.append(npcVoice(r.npc, redraw));
+  panel.append(npcFace(r.npc, redraw));
 
   block(r.tavern.name, [r.tavern.detail, `Kept by ${r.tavern.keeper}`], 'authored');
 

@@ -139,6 +139,16 @@ class Log(LiveServer):
             self.post("/api/events", [line(2)], token=dm["token"])
             self.assertEqual(self.last()["sessionId"] == one, same, hours)
 
+    def test_closing_up_the_morning_after_ends_last_night(self):
+        dm = self.open_table("DM")
+        self.post("/api/events", [line(1)], token=dm["token"])
+        one = self.last()["sessionId"]
+        log = self.sandbox.data / "events.jsonl"
+        then = time.time() - 9 * 3600
+        os.utime(log, (then, then))
+        self.post("/api/events", [line(2, "session_end")], token=dm["token"])
+        self.assertEqual(self.last()["sessionId"], one)
+
     def test_nobody_seated_is_nobodys_session(self):
         self.post("/api/events", [line(1)])
         self.assertNotIn("sessionId", self.last())

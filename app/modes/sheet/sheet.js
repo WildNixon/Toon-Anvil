@@ -6,7 +6,8 @@
  */
 
 import { getState, setState, esc, el, sign, md, toast, keeping } from '../../core/store.js';
-import { log } from '../../core/events.js';
+import { log, newFeatures } from '../../core/events.js';
+import { carry } from '../shop/stock.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
   resolveAttack, fireTriggers, applyDamage as engineApplyDamage,
@@ -379,6 +380,15 @@ function vitalsPanel(d) {
   }, 'Long rest'));
   panel.append(hpRow);
 
+  // You have it or you do not: there is never a second one waiting.
+  const inspired = Boolean(ch.inspiration);
+  panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' },
+    el('span', { class: 'eyebrow' }, 'Heroic Inspiration'),
+    inspired ? el('span', { class: 'chip ok' }, 'ready') : null,
+    el('button', {
+      class: `act small${inspired ? '' : ' ghost'}`, onClick: () => inspire(!inspired),
+    }, inspired ? 'Use it' : 'Gain it')));
+
   // Rolled maximums. hp.override wins inside derive when set; clearing it
   // hands the maximum back to the 2024 fixed-value rule. This row sits
   // BELOW Adjust HP on purpose: the gym (and muscle memory) reach for the
@@ -497,10 +507,31 @@ async function rest(kind) {
   const saved = await saveWorked((c, d) => {
     res = (kind === 'long' ? engineLongRest : engineShortRest)(c, d);
     Object.assign(c, res.patch);
+    // A Human wakes up inspired.
+    if (kind === 'long' && !c.inspiration
+        && d.features.some((f) => /gain Heroic Inspiration whenever you finish a Long Rest/i.test(f.text || ''))) {
+      c.inspiration = true;
+      res.events.push({ type: 'inspiration_gained', payload: {} });
+    }
   });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast(`${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
+  draw();
+}
+
+async function inspire(gain) {
+  let moved = false;
+  await saveCharacter((c) => {
+    moved = Boolean(c.inspiration) !== gain;
+    c.inspiration = gain;
+    return c;
+  });
+  if (moved) {
+    await log(gain ? 'inspiration_gained' : 'inspiration_spent');
+    toast(gain ? 'You have Heroic Inspiration'
+      : 'Roll that die again, and keep the new roll', 'ok');
+  }
   draw();
 }
 
@@ -1169,10 +1200,13 @@ function subclassPanels() {
         onClick: async () => {
           if (!pick.value) { toast('Pick your subclass first', 'bad'); return; }
           const { value } = pick;
+          const was = getState().derived;
           await saveCharacter((c) => {
             c.classes[i].subclass = value;
             return c;
           });
+          const features = newFeatures(was, getState().derived);
+          if (features.length) await log('feature_gained', { features });
           draw();
         },
       }, 'Choose'),
@@ -1489,11 +1523,12 @@ function inventoryPanel(d) {
 
   if (!d.inventory.length) {
     panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
+    panel.append(findRow());
     return panel;
   }
   const wrap = el('div', { class: 'scroll-x' });
   const table = el('table');
-  table.innerHTML = '<tr><th>Item</th><th>Qty</th><th>Weight</th><th>Equipped</th></tr>';
+  table.innerHTML = '<tr><th>Item</th><th>Qty</th><th>Weight</th><th>Equipped</th><th></th></tr>';
   for (const it of d.inventory) {
     const tr = el('tr');
     tr.append(el('td', {}, it.name));
@@ -1512,11 +1547,79 @@ function inventoryPanel(d) {
       },
     }));
     tr.append(cell);
+    const more = el('div', { class: 'btnrow' });
+    if (it.attunement || it.attuned) {
+      more.append(el('button', {
+        class: `act small${it.attuned ? '' : ' ghost'}`, 'aria-pressed': String(Boolean(it.attuned)),
+        onClick: () => attune(it),
+      }, it.attuned ? 'Attuned' : 'Attune'));
+    }
+    more.append(el('button', {
+      class: 'act ghost small', 'aria-label': `Drop ${it.name}`, onClick: () => dropItem(it),
+    }, 'Drop'));
+    tr.append(el('td', {}, more));
     table.append(tr);
   }
   wrap.append(table);
   panel.append(wrap);
+  panel.append(findRow());
   return panel;
+}
+
+/** Something found, given or looted, that no shop sold. */
+function findRow() {
+  const what = el('input', {
+    type: 'text', placeholder: 'A silver key', 'aria-label': 'Something you found',
+    'data-keep': `${getState().characterId}:found`, style: 'flex:1;min-width:140px',
+  });
+  return el('div', { class: 'btnrow', style: 'margin-top:12px;align-items:center' },
+    el('span', { class: 'eyebrow' }, 'Found something'), what,
+    el('button', {
+      class: 'act ghost small',
+      onClick: async () => {
+        const name = what.value.trim();
+        if (!name) { toast('Say what it is first', 'warn'); return; }
+        what.value = '';
+        await saveCharacter((c) => {
+          c.inventory = [...(c.inventory || []), carry({ name })];
+          return c;
+        });
+        await log('item_gained', { items: [name] });
+        draw();
+      },
+    }, 'Add it'));
+}
+
+async function attune(it) {
+  const had = Boolean(it.attuned);
+  let moved = false;
+  const saved = await saveWorked((c, d) => {
+    const item = c.inventory.find((x) => x.id === it.id);
+    moved = Boolean(item) && Boolean(item.attuned) === had;
+    if (!moved) return;
+    if (!had && d.attuned >= d.attunementLimit) {
+      throw new Error(`Attuned to ${d.attuned} things already. End one first.`);
+    }
+    item.attuned = !had;
+  });
+  if (!saved || !moved) return;
+  if (!had) await log('attuned', { item: it.name });
+  toast(had ? `No longer attuned to ${it.name}` : `Attuned to ${it.name}`, 'ok');
+  draw();
+}
+
+async function dropItem(it) {
+  let gone = false;
+  await saveCharacter((c) => {
+    const i = c.inventory.findIndex((x) => x.id === it.id);
+    gone = i >= 0;
+    if (!gone) return c;
+    const n = c.inventory[i].qty || 1;
+    if (n > 1) c.inventory[i].qty = n - 1; else c.inventory.splice(i, 1);
+    return c;
+  });
+  if (gone) await log('item_lost', { item: it.name });
+  draw();
 }
 
 const cap = (s) => String(s || '').replace(/^./, (m) => m.toUpperCase());

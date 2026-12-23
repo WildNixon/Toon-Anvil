@@ -1139,6 +1139,25 @@ export const FLOWS = [
           'the purchased item is being carried',
           `${start.carried} -> ${after.carried} lb`);
       }
+
+      // Kept, a shop is there on the way back with the sale still counted.
+      const left = () => [...doc.querySelectorAll('main .scroll-x td:nth-child(4)')]
+        .reduce((n, td) => n + Number(td.textContent), 0);
+      const count = left();
+      const name = [...doc.querySelectorAll('main h3')].map((h) => h.textContent)
+        .find((t) => /'s General store/.test(t));
+      button(doc, 'Keep this shop')?.click();
+      c.ok(!!await waitFor(() => button(doc, 'Close this shop')), 'a shop can be kept');
+      await goToMode(doc, 'Chronicle');
+      await goToMode(doc, 'Market', 'Generate stock');
+      button(doc, 'Generate stock')?.click();
+      await waitUntilSettled(doc);
+      const back = await waitFor(() => button(doc, name));
+      c.ok(!!back, 'it is still listed after leaving', name);
+      back?.click();
+      c.ok(!!await waitFor(() => left() === count), 'with the same number of things left', `${left()} of ${count}`);
+      button(doc, 'Close this shop')?.click();
+      c.ok(!!await waitFor(() => !button(doc, name)), 'and it can be closed');
     },
   },
 
@@ -2028,6 +2047,78 @@ export const FLOWS = [
   },
 
   {
+    id: 'dm_opens_a_shop',
+    title: 'A shop the DM opens stands in the Market',
+    async run(c, { doc }) {
+      c.feature('ui', 'shop', 'market');
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      c.ok(await goToMode(doc, 'World'), 'World opens');
+      button(doc, 'Shops')?.click();
+      (await waitFor(() => button(doc, 'Stock a shop')))?.click();
+      const name = await waitFor(() => doc.querySelector('main input[aria-label="Shop name"]'));
+      c.ok(!!name, 'a shop is stocked to look at first');
+      if (!name) return;
+      setField(name, 'The Gilded Gym');
+      button(doc, 'Open this shop')?.click();
+      c.ok(!!await waitFor(() => [...doc.querySelectorAll('main summary')]
+        .some((s) => s.textContent === 'The Gilded Gym')), 'opened, it is on the list');
+
+      c.ok(await ensureSeat(doc, 'player'), 'over to the player');
+      c.ok(await goToMode(doc, 'Market', 'Generate stock'), 'the Market opens');
+      const there = await waitFor(() => button(doc, 'The Gilded Gym'));
+      c.ok(!!there, "the DM's shop is there");
+      there?.click();
+      c.ok(!!await waitFor(() => button(doc, 'Buy')), 'with things to buy');
+
+      await ensureSeat(doc, 'dm');
+      await goToMode(doc, 'World');
+      button(doc, 'Shops')?.click();
+      (await waitFor(() => button(doc, 'Close this shop')))?.click();
+      button(doc, 'Close it for good?')?.click();
+      c.ok(!!await waitFor(() => !/The Gilded Gym/.test(doc.querySelector('main').textContent)), 'and closing takes it away');
+      button(doc, 'Bestiary')?.click();
+      await ensureSeat(doc, 'player');
+    },
+  },
+
+  {
+    id: 'pack_and_inspiration',
+    title: 'Something found, dropped and used is in the Chronicle',
+    async run(c, { doc }) {
+      c.feature('ui', 'inventory', 'chronicle');
+      c.ok(await ensureSeat(doc, 'player'), 'the player app is on');
+      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
+      if (button(doc, 'Use it')) { button(doc, 'Use it').click(); await waitFor(() => button(doc, 'Gain it')); }
+      button(doc, 'Gain it')?.click();
+      const use = await waitFor(() => button(doc, 'Use it'));
+      c.ok(!!use, 'inspiration gained is waiting to be used');
+      use?.click();
+      c.ok(!!await waitFor(() => button(doc, 'Gain it')), 'and used, it is gone');
+
+      button(doc, 'Inventory')?.click();
+      const found = await waitFor(() => doc.querySelector('main input[aria-label="Something you found"]'));
+      c.ok(!!found, 'the pack takes something no shop sold');
+      if (!found) return;
+      setField(found, 'Gym silver key');
+      button(doc, 'Add it')?.click();
+      const drop = await waitFor(() => doc.querySelector('main button[aria-label="Drop Gym silver key"]'));
+      c.ok(!!drop, 'it is carried');
+      drop?.click();
+      c.ok(!!await waitFor(() => !doc.querySelector('main button[aria-label="Drop Gym silver key"]')), 'and can be dropped');
+      button(doc, 'Overview')?.click();
+
+      await goToMode(doc, 'Chronicle');
+      button(doc, 'Mark session end')?.click();
+      const told = await waitFor(() => {
+        const t = mainText(doc);
+        return ['Gained Heroic Inspiration', 'Spent Heroic Inspiration', 'Gained Gym silver key',
+          'Lost Gym silver key', 'Session ended'].every((x) => t.includes(x));
+      });
+      c.ok(!!told, 'the Chronicle tells all five');
+    },
+  },
+
+  {
     id: 'deck_shelf_ingest',
     title: 'A shelved book is one click from the Deck review rows',
     async run(c, { doc }) {
@@ -2085,12 +2176,18 @@ export const FLOWS = [
       c.ok(!!filed, 'and says so on the row');
       button(doc, 'Done - clear the bench')?.click();
 
-      // Leave no trace on the real shelf.
-      const gone = await fetch('/api/shelf/remove', {
+      // Off the shelf again, with the screen's own button and its second ask.
+      const off = () => doc.querySelector(`main button[aria-label="Remove ${FIXTURE_NAME}"]`);
+      off()?.click();
+      c.ok(/Really/.test(off()?.textContent || ''), 'removing a book asks first');
+      off()?.click();
+      c.ok(!!await waitFor(() => /Empty|Drop a/.test(mainText(doc)) && !off(), { timeout: 8000 }),
+        'and then the row is gone');
+      const again = await fetch('/api/shelf/remove', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hash }),
       }).then((r) => r.status).catch(() => 0);
-      c.eq(gone, 200, 'cleanup: the fixture leaves the shelf');
+      c.eq(again, 404, 'from the server too');
     },
   },
 
@@ -2111,6 +2208,8 @@ export const FLOWS = [
         'the fixture book is on the shelf', up.category);
 
       c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      // The Deck may be the screen already open. The shelf is read on arrival.
+      await goToMode(doc, 'Story');
       c.ok(await goToMode(doc, 'Deck', 'campaign'), 'the Deck opens');
       // Gym Realm exists from the earlier deck flows; found it if isolated.
       if (!/Gym Realm/.test(mainText(doc))) {

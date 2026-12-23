@@ -14,6 +14,7 @@
 
 import { seededRng } from '../../core/rng.js';
 import { roll } from '../../core/dice.js';
+import { magicPrice, packId } from '../shop/stock.js';
 
 /** Coin totals are written as dice expressions with a multiplier: "6d6*100". */
 export function rollCoinExpr(expr, rng) {
@@ -132,13 +133,14 @@ export function applyToCharacter(character, hoard) {
   const inventory = [...(character.inventory || [])];
   for (const item of hoard.items) {
     inventory.push({
-      id: item.id, name: item.name, qty: 1, equipped: false,
+      id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
+      costCp: magicPrice(item) || 0,
       magical: true, rarity: item.rarity, attunement: item.attunement,
     });
   }
   for (const v of hoard.valuables) {
     inventory.push({
-      id: `${v.kind}-${v.name.replace(/\W+/g, '-')}`, name: v.name,
+      id: packId(), name: v.name,
       qty: 1, equipped: false, valueGp: v.gp, kind: v.kind,
     });
   }

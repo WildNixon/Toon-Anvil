@@ -78,8 +78,8 @@ export const EVENT_TYPES = {
   promise_broken:     { cat: 'rp', label: 'Broke a promise', thread: 'close', notable: true },
   secret_learned:     { cat: 'rp', label: 'Learned a secret', thread: 'open', notable: true },
   secret_used:        { cat: 'rp', label: 'Used a secret', thread: 'close' },
-  quest_step:         { cat: 'rp', label: 'Quest progressed' },
-  quest_complete:     { cat: 'rp', label: 'Quest completed', thread: 'close' },
+  quest_step:         { cat: 'rp', label: 'Quest progressed', thread: 'open' },
+  quest_complete:     { cat: 'rp', label: 'Quest completed', thread: 'close', notable: true },
   location_visited:   { cat: 'rp', label: 'Visited somewhere' },
 
   // --- manual
@@ -183,6 +183,16 @@ export async function log(type, payload = {}, opts = {}) {
   return ev;
 }
 
+/** The names of what a hero can do now and could not before. */
+export function newFeatures(was, now) {
+  const had = (was?.features || []).map((f) => f.name);
+  return (now?.features || []).map((f) => f.name).filter((name) => {
+    const i = had.indexOf(name);
+    if (i >= 0) had.splice(i, 1);
+    return i < 0;
+  });
+}
+
 /** Subscribe to newly logged events. Returns an unsubscribe function. */
 export function subscribe(fn) {
   subscribers.add(fn);
@@ -229,7 +239,13 @@ export function describe(type, p = {}) {
     case 'secret_learned': return `Learned: ${p.what}`;
     case 'choice_made': return p.what || 'Made a choice';
     case 'location_visited': return `Visited ${p.name}`;
-    case 'quest_step':  return `${p.quest}: ${p.step}`;
+    case 'quest_step':  return `${p.quest || 'A quest'}: ${p.step || 'a step further'}`;
+    case 'quest_complete': return `Finished: ${p.quest || 'a quest'}${p.how ? ` - ${p.how}` : ''}`;
+    case 'feature_gained': return `Gained ${(p.features || []).join(', ') || 'a feature'}`;
+    case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
+    case 'item_lost':   return `Lost ${p.item || 'an item'}`;
+    case 'attuned':     return `Attuned to ${p.item || 'an item'}`;
+    case 'gold_change': return `${p.delta < 0 ? 'Lost' : 'Gained'} ${Math.abs(p.delta || 0) / 100} GP`;
     case 'homebrew_trigger': return `${p.feature} triggered${p.result ? ` - ${p.result}` : ''}`;
     case 'turn_done':   return `${p.who || 'Someone'} is done${p.round ? ` (round ${p.round})` : ''}`;
     case 'rest_short':  return 'Took a short rest';
@@ -322,6 +338,8 @@ export function openThreads(events) {
     if (meta?.thread === 'open') {
       if (!opened.has(key)) opened.set(key, { key, event: ev, count: 0 });
       opened.get(key).count += 1;
+      // A quest is as far along as its last step.
+      if (ev.type === 'quest_step') opened.get(key).event = ev;
     } else if (meta?.thread === 'close') {
       closed.add(key);
       if (ev.payload?.threadKey) closed.add(ev.payload.threadKey);
@@ -344,7 +362,7 @@ export function openThreads(events) {
   const threads = [...opened.values()]
     .filter((t) => !closed.has(t.key))
     .map((t) => ({
-      kind: t.event.type === 'secret_learned' ? 'secret' : 'promise',
+      kind: { secret_learned: 'secret', quest_step: 'quest' }[t.event.type] || 'promise',
       key: t.key,
       summary: t.event.summary,
       since: t.event.ts,
@@ -420,7 +438,7 @@ export function numberSessions(events) {
   let count = 0;
   for (const e of events) {
     if (e.sessionId) {
-      if (e.cat !== 'world' && !of.has(e.sessionId)) of.set(e.sessionId, count += 1);
+      if (e.cat !== 'world' && e.type !== 'session_end' && !of.has(e.sessionId)) of.set(e.sessionId, count += 1);
     } else if (e.type === 'session_start') count += 1;
   }
   return { count, of };

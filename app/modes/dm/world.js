@@ -18,6 +18,7 @@ import { go, saveCharacter } from '../../app.js';
 import { tabs, field } from '../../ui/kit.js';
 import { addMonsters, bringToFight } from './runner.js';
 import { lootPanel, improvPanel } from './panels.js';
+import { readShops, shopsPanel } from './shops.js';
 import * as session from '../../core/session.js';
 
 let sub = 'bestiary';
@@ -35,6 +36,7 @@ export function render(root, context) {
   box = root;
   ctx = context;
   draw();
+  if (sub === 'shops') readShops().then(() => { if (sub === 'shops') draw(); }, () => {});
 }
 
 function draw() {
@@ -46,11 +48,15 @@ function draw() {
     + 'all offline'));
   bar.append(tabs({
     items: Object.entries({
-      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure',
+      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops',
       improv: 'Improvise', reference: 'Rules reference',
     }).map(([id, label]) => ({ id, label })),
     active: sub,
-    onSelect: (id) => { sub = id; draw(); },
+    onSelect: async (id) => {
+      sub = id;
+      if (id === 'shops') await readShops().catch((err) => toast(String(err.message || err), 'bad'));
+      if (sub === id) draw();
+    },
   }));
   box.append(bar);
 
@@ -64,6 +70,8 @@ function draw() {
       tables: ctx.tables, magicItems: ctx.magicItems, loot,
       redraw: draw, saveCharacter,
     }));
+  } else if (sub === 'shops') {
+    box.append(shopsPanel(draw));
   } else if (sub === 'improv') {
     box.append(improvPanel({
       tables: ctx.tables, monsters: ctx.monsters, improv, redraw: draw,

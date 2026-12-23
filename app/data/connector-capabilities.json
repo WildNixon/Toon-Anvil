@@ -157,7 +157,7 @@
       "title": "A face for an NPC",
       "forSeat": "dm",
       "kind": "image",
-      "status": "planned",
+      "status": "built",
       "contentClass": "none",
       "providers": [
         "sd-local"
@@ -173,7 +173,7 @@
       "title": "A sound for the moment",
       "forSeat": "dm",
       "kind": "sfx",
-      "status": "planned",
+      "status": "built",
       "contentClass": "none",
       "providers": [
         "freesound",

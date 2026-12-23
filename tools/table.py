@@ -799,7 +799,9 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
         data = read()
         if not data.get("open"):
             return events
-        if not data.get("sessionId") or idle > SESSION_GAP:
+        # Closing up the morning after ends last night; it is not a new one.
+        closing = all(e.get("type") == "session_end" for e in events)
+        if not data.get("sessionId") or (idle > SESSION_GAP and not closing):
             data["sessionId"] = "s-" + secrets.token_hex(6)
             _write(data)
     try:

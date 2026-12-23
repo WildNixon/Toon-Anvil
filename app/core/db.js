@@ -388,7 +388,45 @@ export const CLIENT_ID = `c-${Math.random().toString(36).slice(2, 10)}`;
 export function serverBase() {
   // Served by serve.py: same origin. Inside the extension: the localhost server.
   if (location.protocol.startsWith('http')) return location.origin;
-  return localStorage.getItem('toonanvil.serverBase') || DEFAULT_SERVER;
+  return localStorage.getItem(BASE_KEY) || DEFAULT_SERVER;
+}
+
+const BASE_KEY = 'toonanvil.serverBase';
+
+/** A page the server itself sent has its address already; only others choose. */
+export const choosesServer = () => !location.protocol.startsWith('http');
+
+/**
+ * What somebody typed, as an address to call. Throws words for them to read.
+ * "192.168.1.20:7801" is what the server prints and what a person types.
+ */
+export function cleanServerAddress(text) {
+  const typed = String(text || '').trim();
+  let url;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
+  } catch { throw new Error('That is not an address. It looks like 192.168.1.20:7801.'); }
+  if (!/^https?:$/.test(url.protocol)) throw new Error('The address starts with http:// or https://.');
+  if (!/^([\w.-]+|\[[\da-f:.]+\])$/i.test(url.hostname)) {
+    throw new Error('That is not an address. It looks like 192.168.1.20:7801.');
+  }
+  if (url.username || url.password) throw new Error('Leave the name and password out of the address.');
+  if (!url.port && url.protocol === 'http:' && !/:80\/?$/.test(typed)) url.port = '7801';
+  return url.origin;
+}
+
+/** Remember which server to use, once it has answered. Empty: this computer. */
+export async function setServerBase(text) {
+  if (!String(text || '').trim()) { localStorage.removeItem(BASE_KEY); return DEFAULT_SERVER; }
+  const base = cleanServerAddress(text);
+  let health = null;
+  try {
+    const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(5000) });
+    health = res.ok ? await res.json() : null;
+  } catch { /* nobody there */ }
+  if (!health?.ok) throw new Error(`Toon Anvil did not answer at ${base}. Nothing was changed.`);
+  localStorage.setItem(BASE_KEY, base);
+  return base;
 }
 
 let adapter = null;

@@ -85,6 +85,13 @@ export async function isConfigured(id) {
 /* calling                                                             */
 /* ------------------------------------------------------------------ */
 
+/** At an open table only the DM may spend, so the server has to know who asks. */
+function seated() {
+  let token = null;
+  try { token = localStorage.getItem('toonanvil.token'); } catch { /* no storage */ }
+  return token ? { 'X-Toon-Token': token } : {};
+}
+
 /**
  * Post to a connector endpoint.
  *
@@ -98,7 +105,7 @@ async function call(path, body, { timeout = 60000 } = {}) {
   try {
     const res = await fetch(`${serverBase()}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...seated() },
       body: JSON.stringify(body),
       signal: ctl.signal,
     });
@@ -161,11 +168,13 @@ export async function generateText({
  * to spend real money by accident, and this is a tool that otherwise costs
  * nothing to run.
  */
-export async function generateImage({ prompt, provider = null, size = '512x512' } = {}) {
+export async function generateImage({
+  prompt, provider = null, size = '512x512', capability = null,
+} = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to draw' };
   }
-  return call('/api/image', { prompt, provider, size }, { timeout: 180000 });
+  return call('/api/image', { prompt, provider, size, capability }, { timeout: 180000 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -173,19 +182,19 @@ export async function generateImage({ prompt, provider = null, size = '512x512' 
 /* ------------------------------------------------------------------ */
 
 /** Search a CC-licensed sound library. Attribution comes back with the result. */
-export async function searchSounds({ query, limit = 8 } = {}) {
+export async function searchSounds({ query, limit = 8, capability = null } = {}) {
   if (!query || !String(query).trim()) {
     return { ok: false, reason: 'nothing to search for' };
   }
-  return call('/api/sfx/search', { query, limit }, { timeout: 30000 });
+  return call('/api/sfx/search', { query, limit, capability }, { timeout: 30000 });
 }
 
 /** Generate a sound effect from a description. */
-export async function generateSound({ prompt, seconds = 4 } = {}) {
+export async function generateSound({ prompt, seconds = 4, capability = null } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to make a sound of' };
   }
-  return call('/api/sfx/generate', { prompt, seconds }, { timeout: 120000 });
+  return call('/api/sfx/generate', { prompt, seconds, capability }, { timeout: 120000 });
 }
 
 /* ------------------------------------------------------------------ */
