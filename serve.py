@@ -16,13 +16,16 @@ Stdlib only. No dependencies, no build step.
 from __future__ import annotations
 
 import argparse
+import errno
 import functools
 import hashlib
 import gzip
 import io
 import json
 import mimetypes
+import os
 import re
+import secrets
 import shutil
 import socket
 import sys
@@ -85,6 +88,9 @@ TOOLS = ROOT / "tools"
 # question anyone asks at setup: what do the players type?
 BANNER_NOTES: list[str] = []
 
+# --solo-lan: with no table open, let other devices do what this one may.
+SOLO_LAN = False
+
 
 def tools_on_path() -> None:
     """Make `import table` and friends work, exactly once per process."""
@@ -94,7 +100,8 @@ def tools_on_path() -> None:
 
 
 tools_on_path()
-from table import FileBusy, patiently                      # noqa: E402
+from table import (Damaged, FileBusy, patiently, plain_json,  # noqa: E402
+                   read_record, set_aside, write_whole)
 
 
 def saves(route):
@@ -105,7 +112,18 @@ def saves(route):
             return route(self)
         except FileBusy as err:
             return self._send_json({"error": f"not saved - {err.args[0]}"}, 500)
+        except ConnectionError:
+            raise                      # the caller went away: nobody to tell
+        except OSError as err:
+            sys.stderr.write(f"  not saved: {err}\n")
+            why = "the disk is full" if err.errno in DISK_FULL \
+                else (err.strerror or type(err).__name__)
+            return self._send_json({"error": f"not saved: {why}"}, 500)
     return answer
+
+
+# No room, over a quota, and a file past the size the system allows.
+DISK_FULL = {getattr(errno, n, None) for n in ("ENOSPC", "EDQUOT", "EFBIG")} - {None}
 
 
 def split_host(host: str) -> tuple[str, str]:
@@ -139,51 +157,24 @@ def own_name(host: str) -> bool:
                                                   # network, 10 s on a Mac
 
 
-class NotPlain(ValueError):
-    """JSON that parses here and breaks a browser, or a disk."""
-
-
-def plain_json(text: str):
-    """Parse a request body, refusing what no browser could read back.
-
-    Python accepts NaN and 1e999 and writes them out again, and JSON.parse
-    does not: one such number in one hero stopped the app for everybody. Half
-    an emoji parses too, and then cannot be written as UTF-8.
-    """
-    def number(raw):
-        value = float(raw)
-        if value in (float("inf"), float("-inf")):
-            raise NotPlain(raw)
-        return value
-
-    def never(raw):
-        raise NotPlain(raw)
-    out = json.loads(text, parse_constant=never, parse_float=number)
-    if "\\ud" in text.lower():
-        json.dumps(out, ensure_ascii=False).encode("utf-8")
-    return out
-
-
 class Server(ThreadingHTTPServer):
     # On Windows "reuse" lets a second server take a port that is in use, and
     # the two then share the game between them. Everywhere else it only means
     # not waiting a minute after a restart.
     allow_reuse_address = sys.platform != "win32"
+    # How many may knock at once. The usual 5 made a table arriving together
+    # wait one or two seconds for the system to knock again.
+    request_queue_size = 128
 
 
 def read_manifest() -> dict:
-    if MANIFEST.exists():
-        try:
-            return json.loads(MANIFEST.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            pass
-    return {"processed": {}}
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    return shelf_mod.read_manifest({"manifest": MANIFEST})
 
 
 def write_manifest(man: dict) -> None:
-    LIBRARY.mkdir(parents=True, exist_ok=True)
-    MANIFEST.write_text(json.dumps(man, ensure_ascii=False, indent=1),
-                        encoding="utf-8")
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    shelf_mod.write_manifest(man, {"manifest": MANIFEST})
 
 
 def file_hash(path) -> str:
@@ -263,6 +254,9 @@ def autosplit_inbox() -> list[dict]:
 # by re-fetching everything - which is the correct response to "the server you
 # were talking to went away".
 _rev = 0
+# Which run of the server this is. The counter starts again with it, so a
+# phone that slept through a restart can hold a number this run has passed.
+RUN = secrets.token_hex(4)
 _changes: list[dict] = []
 _rev_lock = threading.Lock()
 _rev_wake = threading.Condition(_rev_lock)
@@ -293,18 +287,19 @@ def bump(kind: str, rid: str | None = None, by: str | None = None) -> int:
         return _rev
 
 
-def changes_since(since: int) -> tuple[int, list[dict], bool]:
+def changes_since(since: int, run: str | None = None) -> tuple[int, list[dict], bool]:
     """(current rev, changes after `since`, whether the gap was too large).
 
     `gap` is the honest answer to "you have been away longer than my memory".
     A client that sees it re-fetches everything rather than believing it is up
-    to date on the strength of a partial list.
+    to date on the strength of a partial list. `run` is the server run the
+    client counted in; another one than this is a gap, whatever the numbers.
     """
     with _rev_lock:
         # A client AHEAD of us means this process restarted and the counter
         # reset. Everything they believe may be stale, so that is a gap too -
         # not "nothing new since 99".
-        if since > _rev:
+        if since > _rev or (run and run != RUN):
             return _rev, [], True
         if not _changes:
             return _rev, [], False
@@ -347,8 +342,8 @@ def lines_back(path: Path, block: int = 65536):
 
 def parse_event(line: bytes) -> dict | None:
     try:
-        ev = json.loads(line.decode("utf-8")) if line.strip() else None
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        ev = plain_json(line.decode("utf-8").strip()) if line.strip() else None
+    except (ValueError, RecursionError):
         return None                      # a torn line must not kill the log
     return ev if isinstance(ev, dict) else None
 
@@ -401,11 +396,46 @@ def restore_events(events: list[dict]) -> int:
         digits = re.sub(r"[^0-9]", "", str(new[-1].get("ts") or ""))[:14].ljust(14, "0")
         n = len(list(DATA.glob("events-*-restored-*.jsonl")))
         path = DATA / f"events-{digits[:8]}-{digits[8:]}-restored-{n:04d}.jsonl"
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text("".join(json.dumps(ev, ensure_ascii=False) + "\n" for ev in new),
-                       encoding="utf-8")
-        patiently(tmp.replace, path)
+        write_whole(path, "".join(json.dumps(ev, ensure_ascii=False) + "\n" for ev in new))
     return len(new)
+
+
+def append_events(events: list[dict]) -> None:
+    """Add lines to the live log. Called under _write_lock.
+
+    A crash can leave half a line at the end. What is written next must not be
+    glued to it, or both are lost. And lines that do not fit on the disk are
+    taken back whole, because the browser is told they were not saved.
+    """
+    data = "".join(json.dumps(ev, ensure_ascii=False) + "\n" for ev in events).encode("utf-8")
+    with EVENT_LOG.open("ab+", buffering=0) as fh:
+        end = fh.seek(0, 2)
+        if end:
+            fh.seek(end - 1)
+            if fh.read(1) != b"\n":
+                data = b"\n" + data
+        try:
+            rest = memoryview(data)
+            while rest:
+                rest = rest[fh.write(rest):]
+        except OSError:
+            fh.truncate(end)
+            raise
+
+
+def moment(ts) -> str | None:
+    """A time as text that sorts: UTC, without its zone. None if it is not one."""
+    if not isinstance(ts, str):
+        return None
+    if ts.endswith("Z"):
+        ts = ts[:-1] + "+00:00"        # Python 3.9 does not read the Z
+    try:
+        when = datetime.fromisoformat(ts)
+        if when.tzinfo:
+            when = when.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+    return when.replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
 def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
@@ -523,6 +553,211 @@ def _clamp(raw, low: float, high: float, default: float) -> float:
     return max(low, min(high, val))
 
 
+# --------------------------------------------------------------------------
+# daily copies
+# --------------------------------------------------------------------------
+#
+# data/copies/<day>/<kind>/<id>.json is that record as it was last seen on that
+# day. Nothing lists this folder but the two routes under /api/copies, so a
+# copy is never a hero and never part of a backup. A copy is a kindness: it
+# costs a save next to nothing, and one that fails is not a failed save.
+#
+# Seats are left out, as they are from a backup. So is the Story, which is only
+# ever added to: a damaged line there loses that line.
+COPY_KINDS = KINDS - {"profiles"}
+COPY_DAYS = 14
+COPY_BYTES = 200 * 1024 * 1024
+COPY_EVERY = 600                  # seconds between copies of a record in play
+DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
+_copied = 0                       # bytes copied since the last tidying
+_tidying = threading.Lock()
+
+
+def day_of(when: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(when))
+
+
+def damaged_dir() -> Path:
+    return DATA / "copies" / "damaged"
+
+
+def keep_copy(kind: str, rid: str, text: str, when: float, every: float = 0) -> None:
+    """Keep `text` as the copy for the day of `when`. Called under _write_lock."""
+    global _copied                                             # noqa: PLW0603
+    if kind not in COPY_KINDS:
+        return
+    path = DATA / "copies" / day_of(when) / kind / f"{rid}.json"
+    try:
+        new_day = not path.parent.parent.exists()
+        if every and path.exists() and abs(when - path.stat().st_mtime) < every:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Not flushed: it is a second copy already, and flushing costs a save.
+        write_whole(path, text, sync=False)
+        os.utime(path, (when, when))
+    except OSError:
+        return
+    _copied += len(text)
+    if new_day or _copied > COPY_BYTES // 10:
+        _copied = 0
+        threading.Thread(target=tidy_copies, args=(DATA,), daemon=True).start()
+
+
+def keep_yesterday(kind: str, rid: str, path: Path) -> None:
+    """Before the first change of a day: how the record ended the day before."""
+    try:
+        when = path.stat().st_mtime
+        if day_of(when) != day_of(time.time()):
+            keep_copy(kind, rid, patiently(path.read_text, "utf-8"), when)
+    except (OSError, ValueError):
+        pass
+
+
+def copy_files(data: Path) -> list[tuple[str, str, str, Path]]:
+    """Every copy as (day, kind, id, path), newest day first."""
+    out = []
+    root = data / "copies"
+    for day in sorted(root.iterdir(), reverse=True) if root.exists() else []:
+        if DAY_RE.fullmatch(day.name):
+            out += [(day.name, p.parent.name, p.stem, p) for p in sorted(day.glob("*/*.json"))]
+    return out
+
+
+def tidy_copies(data: Path) -> None:
+    """Drop copies past COPY_DAYS, then the oldest until they fit COPY_BYTES.
+
+    The newest copy of a record that still exists stays whatever its age: a
+    hero nobody has opened for a month is the one nobody would miss in time.
+    """
+    if not _tidying.acquire(blocking=False):
+        return
+    try:
+        oldest, seen, rest, total = day_of(time.time() - COPY_DAYS * 86400), set(), [], 0
+        for day, kind, rid, path in copy_files(data):
+            newest = (kind, rid) not in seen and (data / kind / f"{rid}.json").exists()
+            seen.add((kind, rid))
+            try:
+                if day < oldest and not newest:
+                    path.unlink()
+                    continue
+                size = path.stat().st_size
+            except OSError:
+                continue
+            total += size
+            rest.append((newest, day, str(path), size))
+        for _, _, path, size in sorted(rest):
+            if total <= COPY_BYTES:
+                break
+            try:
+                os.unlink(path)
+                total -= size
+            except OSError:
+                pass
+        for folder in sorted((data / "copies").glob("*/*"), reverse=True):
+            for d in (folder, folder.parent):
+                try:
+                    if d.is_dir() and DAY_RE.match(d.relative_to(data / "copies").parts[0]):
+                        d.rmdir()             # refuses unless it is empty
+                except OSError:
+                    pass
+    finally:
+        _tidying.release()
+
+
+def copy_all() -> None:
+    """At start: a copy of everything that has changed since its last one."""
+    for kind in sorted(COPY_KINDS):
+        for path in sorted((DATA / kind).glob("*.json")):
+            try:
+                with _write_lock:
+                    when = path.stat().st_mtime
+                    have = DATA / "copies" / day_of(when) / kind / path.name
+                    if have.exists() and have.stat().st_mtime >= when:
+                        continue
+                    read_record(path)
+                    keep_copy(kind, path.stem, patiently(path.read_text, "utf-8"), when)
+            except (Damaged, OSError):
+                continue
+    tidy_copies(DATA)
+
+
+def _plain_name(rec: dict | None) -> str | None:
+    name = rec.get("name") if rec else None
+    return name if isinstance(name, str) and name else None
+
+
+def copies_kept() -> list[dict]:
+    """What could be put back: each record that is damaged, gone or different
+    from one of its copies, with the days it differs on, newest first."""
+    kept: dict[tuple, list] = {}
+    for day, kind, rid, path in copy_files(DATA):
+        if kind in COPY_KINDS and safe_id(rid):
+            kept.setdefault((kind, rid), []).append((day, path))
+    for kind in COPY_KINDS:
+        for path in (DATA / kind).glob("*.json"):
+            kept.setdefault((kind, path.stem), [])
+
+    def content(rec: dict) -> dict:
+        return {k: v for k, v in rec.items() if k not in ("updatedAt", "active")}
+
+    out = []
+    for (kind, rid), copies in sorted(kept.items()):
+        path = DATA / kind / f"{rid}.json"
+        now, state = None, "saved"
+        try:
+            now = read_record(path)
+        except FileNotFoundError:
+            state = "gone"
+        except (Damaged, OSError):
+            state = "damaged"
+        days, last, name = [], now, _plain_name(now)
+        for day, copy in copies:
+            try:
+                rec = read_record(copy)
+            except (Damaged, OSError):
+                continue
+            name = name or _plain_name(rec)
+            if all(r is None or content(rec) != content(r) for r in (now, last)):
+                days.append({"day": day, "at": rec.get("updatedAt")})
+            last = rec
+        if days or state == "damaged":
+            out.append({"kind": kind, "id": rid, "name": name or rid, "now": state,
+                        "updatedAt": now.get("updatedAt") if now else None, "days": days})
+    return out
+
+
+def restore_copy(kind: str, rid: str, day: str) -> dict:
+    """Put one day's copy back. What it replaces is kept first: as today's copy,
+    or, when it is damaged, to one side."""
+    path = kind_dir(kind) / f"{rid}.json"
+    with _write_lock:
+        rec = read_record(DATA / "copies" / day / kind / f"{rid}.json")
+        now = None
+        try:
+            now = read_record(path)
+        except FileNotFoundError:
+            pass
+        except Damaged:
+            set_aside(path, damaged_dir())
+        if now is not None:
+            keep_copy(kind, rid, patiently(path.read_text, "utf-8"), time.time())
+        if kind == "campaigns":
+            # One campaign is being played at a time: the one being played now.
+            rec["active"] = bool(now.get("active")) if now else bool(rec.get("active")) \
+                and not any(_active(p) for p in kind_dir(kind).glob("*.json"))
+        rec["id"] = rid
+        rec["updatedAt"] = write_stamp()
+        write_whole(path, json.dumps(rec, ensure_ascii=False, indent=1))
+    return rec
+
+
+def _active(path: Path) -> bool:
+    try:
+        return bool(read_record(path).get("active"))
+    except (Damaged, OSError):
+        return False
+
+
 def safe_id(raw: str) -> str | None:
     """Reject anything that could escape the data directory."""
     if not isinstance(raw, str) or not ID_RE.fullmatch(raw):
@@ -613,6 +848,13 @@ class Handler(SimpleHTTPRequestHandler):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if len(body) >= self._GZIP_FLOOR:
+            self.send_header("Vary", "Accept-Encoding")
+            if "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
+                # The quickest setting: JSON is mostly repeated keys, and the
+                # laptop answers a whole table at once.
+                body = gzip.compress(body, 1)
+                self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self._cors()
         self.end_headers()
@@ -660,12 +902,38 @@ class Handler(SimpleHTTPRequestHandler):
         """The profile the redactors should judge this reader by."""
         mod = self._table()
         if mod is None:
-            return None
+            return None if self._is_local() else dict(self.UNSEATED)
         who = mod.whoami(self._token())
         if who is not None:
             return who
-        # Open table + no valid token: least privilege, not most.
-        return dict(self.UNSEATED) if mod.read().get("open") else None
+        # Open table + no valid token: least privilege, not most. The same for
+        # another device while no table is open.
+        data = mod.read()
+        return dict(self.UNSEATED) if data.get("open") or self._waits(data) else None
+
+    CLOSED = ({"error": "The table is closed.", "waiting": True}, 403)
+
+    def _waits(self, data: dict | None = None) -> bool:
+        """Is this another device, with no table open for it to sit at?
+
+        "No table" means solo play, and solo play has no login: whoever asks
+        may read and change everything. That is right at this computer and
+        wrong for the phones that are still on the wifi after the DM closes
+        the table. They wait for the next one. `--solo-lan` is for one person
+        with a second device; a damaged table file is not a closed table, so
+        that flag does not open one.
+        """
+        if self._is_local():
+            return False
+        if data is None:
+            mod = self._table()
+            data = mod.read() if mod else {}
+        return not data.get("open") and not (SOLO_LAN and not data.get("damaged"))
+
+    # What a waiting device may still ask for: a seat, or something that has
+    # its own refusal.
+    WAITING_POSTS = {"/api/quit", "/api/table/join", "/api/table/leave",
+                     "/api/table/open", "/api/table/close"}
 
     def _dm_or_here(self) -> bool:
         """The DM, or this machine: who may write what only the tools use."""
@@ -691,10 +959,10 @@ class Handler(SimpleHTTPRequestHandler):
         path = kind_dir("characters") / f"{cid}.json"
         with _write_lock:
             try:
-                hero = json.loads(patiently(path.read_text, "utf-8"))
-            except (json.JSONDecodeError, OSError):
+                hero = read_record(path)
+            except (Damaged, OSError):
                 hero = None
-            named = hero.get("ownerId") if isinstance(hero, dict) else None
+            named = hero.get("ownerId") if hero else None
             seats = (mod.read().get("profiles") or {})
             if named and named != profile and named in seats and not is_dm:
                 return {"ok": False, "error":
@@ -702,9 +970,7 @@ class Handler(SimpleHTTPRequestHandler):
             out = mod.set_owner(profile, cid, force=is_dm)
             if out.get("ok") and named and named != profile:
                 hero.pop("ownerId")
-                tmp = path.with_suffix(".json.tmp")
-                tmp.write_text(json.dumps(hero, ensure_ascii=False, indent=1), encoding="utf-8")
-                patiently(tmp.replace, path)
+                write_whole(path, json.dumps(hero, ensure_ascii=False, indent=1))
         return out
 
     def _guard_write(self, kind: str, rid: str, incoming=None):
@@ -721,18 +987,17 @@ class Handler(SimpleHTTPRequestHandler):
         from disk alone.
         """
         mod = self._table()
-        if mod is None:
-            return True, None
-        if not mod.read().get("open"):
-            return True, None                              # solo: unchanged
+        data = mod.read() if mod else {}
+        if not data.get("open"):
+            return (False, self.CLOSED) if self._waits(data) else (True, None)
 
         path = kind_dir(kind) / f"{rid}.json"
         exists = path.exists()
         stored = None
         if exists:
             try:
-                stored = json.loads(patiently(path.read_text, "utf-8"))
-            except (json.JSONDecodeError, OSError):
+                stored = read_record(path)
+            except (Damaged, OSError):
                 stored = None
 
         who = mod.whoami(self._token())
@@ -788,14 +1053,20 @@ class Handler(SimpleHTTPRequestHandler):
         open the door is open - solo must not grow a login - and the moment a
         table exists, filing books is strictly the DM's token. Deliberately no
         local-machine bypass: every browser on the DM's machine is local."""
+        return self._dm_or_solo("only the DM files books on the shelf")
+
+    def _dm_or_solo(self, refusal: str):
+        """(allowed, response_tuple) for what is the DM's at a table, and
+        yours when you play alone."""
         mod = self._table()
-        if mod is None or not mod.read().get("open"):
-            return True, None
+        data = mod.read() if mod else {}
+        if not data.get("open"):
+            return (False, self.CLOSED) if self._waits(data) else (True, None)
         who = mod.whoami(self._token())
         if not who:
             return False, ({"error": "join first", "needsJoin": True}, 401)
         if who.get("role") != "dm":
-            return False, ({"error": "only the DM files books on the shelf"}, 403)
+            return False, ({"error": refusal}, 403)
         return True, None
 
     def end_headers(self) -> None:
@@ -977,27 +1248,35 @@ class Handler(SimpleHTTPRequestHandler):
 
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
-            if changed and path.exists():
+            stored, damaged = None, False
+            try:
+                stored = read_record(path)
+            except FileNotFoundError:
+                pass
+            except Damaged:
+                damaged = True
+            if changed and stored is not None:
                 # Only what the sender changed. Two people hold the same hero -
                 # the player taking a hit, the DM handing out loot - and a whole
                 # record from either one used to undo the other.
-                try:
-                    stored = json.loads(patiently(path.read_text, "utf-8"))
-                except (json.JSONDecodeError, OSError):
-                    stored = None
-                if isinstance(stored, dict):
-                    if isinstance(was, dict) and any(
-                            stored.get(k) != was.get(k) for k in changed[0].split(",")):
-                        held = dict(stored)
-                    for key in changed[0].split(","):
-                        if key in payload:
-                            stored[key] = payload[key]
-                        else:
-                            stored.pop(key, None)
-                    stored["id"] = rid
-                    payload = stored
+                if isinstance(was, dict) and any(
+                        stored.get(k) != was.get(k) for k in changed[0].split(",")):
+                    held = dict(stored)
+                for key in changed[0].split(","):
+                    if key in payload:
+                        stored[key] = payload[key]
+                    else:
+                        stored.pop(key, None)
+                stored["id"] = rid
+                payload = stored
 
             allowed, refusal = self._guard_write(parts[1], rid, payload)
+            if damaged and (allowed or not refusal[0].get("needsJoin", refusal is self.CLOSED)):
+                # Part of a hero saved over a file nobody can read left a hero
+                # with an id and hit points and nothing else.
+                return self._send_json(
+                    {"error": "not saved: the saved file is damaged. A daily copy "
+                              "can be put back in Settings.", "damaged": True}, 409)
             if not allowed:
                 return self._send_json(*refusal)
             if held is not None:
@@ -1010,11 +1289,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "that is not saved here any more"}, 404)
 
             payload["updatedAt"] = write_stamp()
-            tmp = path.with_suffix(".json.tmp")
-            tmp.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
-            )
-            patiently(tmp.replace, path)  # atomic: never leave a half-written character
+            text = json.dumps(payload, ensure_ascii=False, indent=1)
+            keep_yesterday(parts[1], rid, path)
+            write_whole(path, text)       # atomic: never leave a half-written character
+            keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
         rev = bump(parts[1], rid, self._client())
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
@@ -1043,6 +1321,32 @@ class Handler(SimpleHTTPRequestHandler):
     @saves
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+
+        if parsed.path not in self.WAITING_POSTS and self._waits():
+            if self._read_bytes() is None:
+                self.close_connection = True   # empty, or too much to drain
+            return self._send_json(*self.CLOSED)
+
+        if parsed.path == "/api/copies/restore":
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._dm_or_solo("only the DM can put back a daily copy")
+            if not allowed:
+                return self._send_json(*err)
+            payload = payload or {}
+            kind, rid = payload.get("kind"), safe_id(payload.get("id"))
+            day = payload.get("day")
+            if not isinstance(kind, str) or kind not in COPY_KINDS or not rid \
+                    or not isinstance(day, str) or not DAY_RE.fullmatch(day):
+                return self._send_json({"error": "bad copy"}, 400)
+            try:
+                rec = restore_copy(kind, rid, day)
+            except FileNotFoundError:
+                return self._send_json({"error": "that copy is not kept any more"}, 404)
+            except Damaged:
+                return self._send_json({"error": "that copy is damaged too"}, 409)
+            # Authorless: every screen has to read it again, the asker's too.
+            return self._send_json({"ok": True, "id": rid, "updatedAt": rec["updatedAt"],
+                                    "rev": bump(kind, rid, None)})
 
         if parsed.path == "/api/quit":
             # Stopping is something the app can ASK for, so that closing it
@@ -1459,8 +1763,8 @@ class Handler(SimpleHTTPRequestHandler):
                     if not path.exists():
                         continue
                     try:
-                        stored = json.loads(patiently(path.read_text, "utf-8"))
-                    except (json.JSONDecodeError, OSError):
+                        stored = read_record(path)
+                    except (Damaged, OSError):
                         continue
                     cur = mod.total_level(stored)
                     try:
@@ -1662,10 +1966,15 @@ class Handler(SimpleHTTPRequestHandler):
         # faction shift writes DM prep into every seat's Chronicle, and the
         # redactor on the way out cannot tell a forged event from a real one.
         # The DM authors the world; everybody authors their own play.
+        # And everybody is somebody with a seat: 9,999 damage to Kim was taken
+        # from a device that had never joined.
         mod = self._table()
         if mod is not None and mod.read().get("open"):
             who = mod.whoami(self._token())
-            if not who or who.get("role") != "dm":
+            if not who:
+                return self._send_json(
+                    {"error": "join the table first", "needsJoin": True}, 401)
+            if who.get("role") != "dm":
                 world = getattr(mod, "WORLD_TYPES", set())
                 forged = [e for e in events if isinstance(e, dict)
                           and e.get("type") in world]
@@ -1685,10 +1994,9 @@ class Handler(SimpleHTTPRequestHandler):
             if mod is not None:
                 idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
                 events = mod.stamp_events(events, mod.whoami(self._token()), idle)
-            with EVENT_LOG.open("a", encoding="utf-8") as fh:
-                for ev in events:
-                    ev.setdefault("ts", now_iso())
-                    fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
+            for ev in events:
+                ev.setdefault("ts", now_iso())
+            append_events(events)
         return self._send_json({"ok": True, "written": len(events),
                                 "rev": bump("events", None, self._client())})
 
@@ -1708,11 +2016,18 @@ class Handler(SimpleHTTPRequestHandler):
         if not allowed:
             return self._send_json(*refusal)
 
-        if path.exists():
-            patiently(path.unlink)
-            return self._send_json({"ok": True, "deleted": rid,
-                                    "rev": bump(parts[1], rid, self._client())})
-        return self._send_json({"error": "not found"}, 404)
+        with _write_lock:
+            if not path.exists():
+                return self._send_json({"error": "not found"}, 404)
+            try:
+                read_record(path)
+                text, when = patiently(path.read_text, "utf-8"), path.stat().st_mtime
+                patiently(path.unlink)
+                keep_copy(parts[1], rid, text, when)
+            except Damaged:
+                set_aside(path, damaged_dir())
+        return self._send_json({"ok": True, "deleted": rid,
+                                "rev": bump(parts[1], rid, self._client())})
 
     # ---- the change stream ----------------------------------------------
     #
@@ -1758,8 +2073,8 @@ class Handler(SimpleHTTPRequestHandler):
                     f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8"))
                 self.wfile.flush()
 
-            rev, items, gap = changes_since(since)
-            send({"type": "hello", "rev": rev, "gap": gap, "changes": items})
+            rev, items, gap = changes_since(since, (query.get("run") or [None])[0])
+            send({"type": "hello", "run": RUN, "rev": rev, "gap": gap, "changes": items})
 
             deadline = time.time() + self.STREAM_SECONDS
             last = rev
@@ -1770,7 +2085,7 @@ class Handler(SimpleHTTPRequestHandler):
                     current = _rev
                 if current != last:
                     rev, items, gap = changes_since(last)
-                    send({"type": "change", "rev": rev, "gap": gap, "changes": items})
+                    send({"type": "change", "run": RUN, "rev": rev, "gap": gap, "changes": items})
                     last = rev
                 else:
                     # Somebody is holding this stream open, so they are
@@ -1801,6 +2116,12 @@ class Handler(SimpleHTTPRequestHandler):
         # An empty value is an answer here: `cursor=` asks from the beginning.
         query = parse_qs(parsed.query, keep_blank_values=True)
 
+        # The Story and the copies are what a backup is made of; a hero is
+        # refused rather than "not found", which would read as deleted.
+        if (parts[:2] in (["api", "events"], ["api", "copies"])
+                or (len(parts) > 2 and parts[:2] == ["api", "characters"])) and self._waits():
+            return self._send_json(*self.CLOSED)
+
         # A book is the DM's: whole chapters, the villain's name included.
         if parts[:2] in (["api", "library"], ["api", "drop"], ["api", "shelf"]) \
                 or parts[:1] in (["library"], ["drop"]):
@@ -1812,10 +2133,19 @@ class Handler(SimpleHTTPRequestHandler):
             counts = {k: len(list(kind_dir(k).glob("*.json"))) for k in sorted(KINDS)}
             return self._send_json({
                 "ok": True, "app": "toon-anvil", "version": VERSION,
-                "time": now_iso(),
+                "time": now_iso(), "run": RUN,
+                # Can other devices reach this run? run.py asks before it
+                # tells a DM that the app is already running.
+                "lan": self.server.server_address[0] in ("0.0.0.0", ""),
                 "dataDir": str(DATA), "counts": counts,
                 "events": EVENT_LOG.stat().st_size if EVENT_LOG.exists() else 0,
             })
+
+        if parts == ["api", "copies"]:
+            allowed, err = self._dm_or_solo("only the DM can see the daily copies")
+            if not allowed:
+                return self._send_json(*err)
+            return self._send_json({"copies": copies_kept(), "days": COPY_DAYS})
 
         if parts == ["api", "shelf"]:
             # The whole collection grouped by what each book IS. Deliberately
@@ -1840,7 +2170,7 @@ class Handler(SimpleHTTPRequestHandler):
                         if rep_fp.is_file():
                             written = json.loads(rep_fp.read_text(
                                 encoding="utf-8")).get("written", written)
-                    except (OSError, json.JSONDecodeError):
+                    except (OSError, ValueError):
                         pass
                 cats.setdefault(e["category"], []).append({
                     "name": e.get("file"), "hash": digest,
@@ -1925,7 +2255,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if rp.exists():
                         try:
                             report = json.loads(rp.read_text(encoding="utf-8"))
-                        except json.JSONDecodeError:
+                        except ValueError:
                             report = {}
                     contents = {}
                     for f in sorted(d.glob("*.json")):
@@ -1934,7 +2264,7 @@ class Handler(SimpleHTTPRequestHandler):
                         try:
                             items = json.loads(f.read_text(encoding="utf-8"))
                             contents[f.stem] = len(items) if isinstance(items, list) else 1
-                        except json.JSONDecodeError:
+                        except ValueError:
                             contents[f.stem] = 0
                     # Monsters, items and spells alongside subclasses. Only a
                     # title and a size go in the listing; the text is fetched
@@ -1947,7 +2277,7 @@ class Handler(SimpleHTTPRequestHandler):
                             continue
                         try:
                             rows = json.loads(f.read_text(encoding="utf-8"))
-                        except json.JSONDecodeError:
+                        except ValueError:
                             continue
                         if isinstance(rows, list) and rows:
                             other[kind] = [
@@ -2004,8 +2334,8 @@ class Handler(SimpleHTTPRequestHandler):
                 since = int((query.get("since") or ["0"])[0])
             except ValueError:
                 since = 0
-            rev, items, gap = changes_since(since)
-            return self._send_json({"rev": rev, "changes": items, "gap": gap})
+            rev, items, gap = changes_since(since, (query.get("run") or [None])[0])
+            return self._send_json({"run": RUN, "rev": rev, "changes": items, "gap": gap})
 
         if parts == ["api", "stream"]:
             return self._stream(query)
@@ -2015,6 +2345,10 @@ class Handler(SimpleHTTPRequestHandler):
             if mod is None:
                 return self._send_json({"open": False, "me": None, "profiles": []})
             out = mod.status(self._token())
+            if not out["open"] and self._waits():
+                # Not `open: false`: that is what solo play looks like, and a
+                # phone that reads it offers its owner the DM's seat.
+                return self._send_json({"waiting": True, "me": None, "profiles": []})
             # The code goes to the machine running the server, or to whoever
             # holds the DM token: the DM who opened the table at the desk and
             # then sat on the couch with a laptop is still the DM. Players
@@ -2086,7 +2420,7 @@ class Handler(SimpleHTTPRequestHandler):
                     continue
                 try:
                     rows.append(json.loads(line))
-                except json.JSONDecodeError:
+                except ValueError:
                     continue
             return self._send_json(rows[-200:])
 
@@ -2094,7 +2428,10 @@ class Handler(SimpleHTTPRequestHandler):
             vp = LIBRARY / "_vectors.json"
             if not vp.exists():
                 return self._send_json({"error": "no vectors yet"}, 404)
-            return self._send_json(json.loads(vp.read_text(encoding="utf-8")))
+            try:
+                return self._send_json(plain_json(vp.read_text(encoding="utf-8")))
+            except ValueError:
+                return self._send_json({"error": "the vectors file is damaged"}, 500)
 
         if len(parts) == 4 and parts[0] == "library" and parts[1] == "extracted":
             doc, name = parts[2], parts[3]
@@ -2103,7 +2440,10 @@ class Handler(SimpleHTTPRequestHandler):
             path = EXTRACTED / doc / name
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
-            return self._send_json(json.loads(path.read_text(encoding="utf-8")))
+            try:
+                return self._send_json(plain_json(path.read_text(encoding="utf-8")))
+            except ValueError:
+                return self._send_json({"error": "unreadable record"}, 500)
 
         if len(parts) == 3 and parts[0] in ("library", "drop"):
             origin, name = parts[1], parts[2]
@@ -2214,6 +2554,34 @@ class Handler(SimpleHTTPRequestHandler):
             return None
 
         if parts == ["api", "events"]:
+            # ?character= ?campaign= ?type=a,b   as they say; `type` takes a list
+            # ?session=s-1a2b                    one night, by its sessionId
+            # ?since=2026-03-01T19:00:00Z        from that time on, by the
+            #     event's own `ts`; an event without a readable one is left out
+            # ?limit=N   the newest N that match, 2000 unless given, 0 for all
+            # ?cursor=   only what is new since the last answer, and then the
+            #     reply is {events, cursor, reset} instead of a plain list. The
+            #     filters above choose from it; `limit` does not apply.
+            # Filters only ever take away. What a seat may read is decided
+            # after them, on every one of these answers.
+            want_char = (query.get("character") or [None])[0]
+            want_campaign = (query.get("campaign") or [None])[0]
+            want_session = (query.get("session") or [None])[0]
+            types = {t for t in (query.get("type") or [""])[0].split(",") if t}
+            since = (query.get("since") or [""])[0].replace(" ", "+")   # + in a URL
+            if since:
+                since = moment(since)
+                if since is None:
+                    return self._send_json({"error": "since is a time like "
+                                            "2026-03-01T19:00:00Z"}, 400)
+
+            def want(ev: dict) -> bool:
+                return ((not types or ev.get("type") in types)
+                        and (not want_char or ev.get("characterId") == want_char)
+                        and (not want_campaign or ev.get("campaignId") == want_campaign)
+                        and (not want_session or ev.get("sessionId") == want_session)
+                        and (not since or (moment(ev.get("ts")) or "") >= since))
+
             if "cursor" in query:
                 me = self._viewer()
                 key = "all" if me is None or me.get("role") == "dm" \
@@ -2221,22 +2589,15 @@ class Handler(SimpleHTTPRequestHandler):
                 # A restore puts files in front of the ones a cursor counts.
                 key += f"+{len(list(DATA.glob('events-*-restored-*.jsonl')))}"
                 found, place, fresh = events_after(query["cursor"][0], key)
+                found = [ev for ev in found if want(ev)]
                 mod = self._table()
                 if mod:
                     found = mod.redact_events(found, me)
                 return self._send_json({"events": found, "cursor": place, "reset": fresh})
-            want_char = (query.get("character") or [None])[0]
-            want_campaign = (query.get("campaign") or [None])[0]
-            types = {t for t in (query.get("type") or [""])[0].split(",") if t}
             try:
                 limit = int((query.get("limit") or ["2000"])[0])
             except ValueError:
                 limit = 2000
-
-            def want(ev: dict) -> bool:
-                return ((not types or ev.get("type") in types)
-                        and (not want_char or ev.get("characterId") == want_char)
-                        and (not want_campaign or ev.get("campaignId") == want_campaign))
 
             out = read_events(want, limit)
             # The kind routes have redacted since the beginning. This one
@@ -2255,47 +2616,47 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(out)
 
         if len(parts) >= 2 and parts[0] == "api" and parts[1] in KINDS:
-            d = kind_dir(parts[1])
+            d, mod = kind_dir(parts[1]), self._table()
+            # One mapping for the list and the single record, because the list
+            # was missed once and the leak was silent.
+            fn = {"encounters": mod.redact_encounter, "campaigns": mod.redact_campaign,
+                  "npcs": mod.redact_npc, "maps": mod.redact_map}.get(parts[1]) if mod else None
+            me = self._viewer() if fn else None
+
+            def shown(path: Path) -> dict:
+                """The record as this reader may see it. One that cannot be
+                read, or whose insides are not what they should be, is one
+                damaged entry and never the end of the whole list."""
+                rec = read_record(path)
+                try:
+                    return fn(rec, me) if fn else rec
+                except Exception as err:                   # noqa: BLE001
+                    raise Damaged(path.name) from err
+
             if len(parts) == 2:
                 records = []
+                if parts[1] == "characters" and self._waits():
+                    return self._send_json(records)
                 for p in sorted(d.glob("*.json")):
                     try:
-                        records.append(json.loads(patiently(p.read_text, "utf-8")))
-                    except json.JSONDecodeError:
-                        records.append({"id": p.stem, "_error": "unreadable"})
-                # The list endpoint reads the same files as the single-record
-                # route, so it needs the same redaction - one mapping for
-                # both, because the list route was missed once and the leak
-                # was silent.
-                mod = self._table()
-                if mod:
-                    fn = {"encounters": mod.redact_encounter,
-                          "campaigns": mod.redact_campaign,
-                          "npcs": mod.redact_npc,
-                          "maps": mod.redact_map}.get(parts[1])
-                    if fn:
-                        me = self._viewer()
-                        records = [fn(r, me) for r in records]
+                        records.append(shown(p))
+                    except FileNotFoundError:
+                        continue                           # deleted this moment
+                    except (Damaged, OSError):
+                        records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
+                                        "_error": "unreadable"})
                 return self._send_json(records)
             rid = safe_id(parts[2])
             if not rid:
                 return self._send_json({"error": "bad id"}, 400)
-            path = d / f"{rid}.json"
-            if not path.exists():
-                return self._send_json({"error": "not found"}, 404)
             try:
-                record = json.loads(patiently(path.read_text, "utf-8"))
-            except json.JSONDecodeError:
+                return self._send_json(shown(d / f"{rid}.json"))
+            except FileNotFoundError:
+                return self._send_json({"error": "not found"}, 404)
+            except Damaged:
                 return self._send_json({"error": "unreadable record"}, 500)
-            mod = self._table()
-            if mod:
-                fn = {"encounters": mod.redact_encounter,
-                      "campaigns": mod.redact_campaign,
-                      "npcs": mod.redact_npc,
-                      "maps": mod.redact_map}.get(parts[1])
-                if fn:
-                    record = fn(record, self._viewer())
-            return self._send_json(record)
+            except FileBusy:
+                return self._send_json({"error": "the file is in use, ask again"}, 503)
 
         return self._send_json({"error": "unknown endpoint"}, 404)
 
@@ -2347,6 +2708,19 @@ def _should_stop(quiet: float, seconds: float,
     return (not seated) or quiet >= ceiling
 
 
+IDLE_NAP = 5
+
+
+def _overslept(nap: float) -> bool:
+    """Did the clock jump while the watchdog slept?
+
+    A laptop shut for dinner wakes with 45 minutes on its clock that nobody
+    could have used, and the phones have not had a second to ask for anything
+    yet. A clock that is set by hand does the same, in either direction.
+    """
+    return nap < 0 or nap > IDLE_NAP * 4
+
+
 def _idle_watch(srv, seconds: float) -> None:
     """Stop when the app has gone, so the server does not outlive it.
 
@@ -2370,7 +2744,11 @@ def _idle_watch(srv, seconds: float) -> None:
     """
     ceiling = max(seconds * 15, 1800)
     while True:
-        time.sleep(5)
+        lay_down = time.time()
+        time.sleep(IDLE_NAP)
+        if _overslept(time.time() - lay_down):
+            touch()               # everybody gets the full time again
+            continue
         quiet = time.time() - LAST_SEEN
         if not _should_stop(quiet, seconds, _players_seated(), ceiling):
             continue
@@ -2391,7 +2769,12 @@ def main() -> int:
                     metavar="SECONDS",
                     help="stop once no browser has called for this long "
                          "and no players are seated. 0 never exits.")
+    ap.add_argument("--solo-lan", action="store_true",
+                    help="let another device use everything here with no table open, "
+                         "for one person with a second device")
     args = ap.parse_args()
+    global SOLO_LAN                                            # noqa: PLW0603
+    SOLO_LAN = args.solo_lan
 
     if not APP.exists():
         print(f"missing {APP}", file=sys.stderr)
@@ -2445,7 +2828,11 @@ def main() -> int:
     for line in BANNER_NOTES:
         print(line)
     print(f"  data      ->  {DATA}")
+    if SOLO_LAN:
+        print("  WARNING   ->  --solo-lan: with no table open, anyone on this network "
+              "can read and delete everything")
     print("  ctrl-c to stop\n")
+    threading.Thread(target=copy_all, daemon=True).start()
     if args.exit_when_idle > 0:
         threading.Thread(target=_idle_watch, daemon=True,
                          args=(srv, args.exit_when_idle)).start()
