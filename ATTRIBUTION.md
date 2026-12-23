@@ -106,10 +106,29 @@ transmits it anywhere. Exported homebrew carries no Toon Anvil licence terms.
 
 ## Typefaces
 
-Cinzel (Natanael Gama), Alegreya (Juan Pablo del Peral / Huerta Tipográfica)
-and IBM Plex Mono (IBM) are bundled locally as woff2 under the
-**SIL Open Font License 1.1**. They are self-hosted rather than loaded from a
-CDN so the app works fully offline.
+These are bundled locally as woff2 (latin subset, unmodified otherwise) under the
+**SIL Open Font License 1.1**, <https://openfontlicense.org>. They are self-hosted
+rather than loaded from a CDN so the app works fully offline.
+
+| Face | By | Used for |
+|---|---|---|
+| Alegreya | Juan Pablo del Peral / Huerta Tipográfica | reading text for players |
+| Alegreya Sans | Juan Pablo del Peral / Huerta Tipográfica | labels, controls and tables; everything on the DM's desk |
+| IBM Plex Mono | IBM | join codes and addresses |
+| Cinzel | Natanael Gama | the wordmark, the house style, cleric, fighter, paladin |
+| Almendra | Ana Sanfelippo | bard, ranger |
+| Grenze Gotisch | Renata Polastri / Omnibus-Type | warlock |
+| IM Fell English SC | Igino Marini | wizard |
+| Metamorphous | James Grieshaber | monk, sorcerer |
+| Modern Antiqua | Wojciech Kalinowski (wmk69) | druid |
+| New Rocker | Pablo Impallari, Brenda Gallo, Rodrigo Fuenzalida | barbarian |
+| Pirata One | Rodrigo Fuenzalida, Nicolas Massi | rogue |
+
+## Crests, patterns and frames
+
+The twelve class crests, the page patterns and the panel frames are original
+drawings made for Toon Anvil and are covered by its MIT licence. They do not
+copy or derive from Wizards of the Coast's class symbols, logos or artwork.
 
 ## Vendored code
 
