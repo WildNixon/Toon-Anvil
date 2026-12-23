@@ -66,9 +66,9 @@
 </div>
 
 <script type="module">
-import { runLogic, grade, publishRun, loadHistory, runMutations, Check, BARS }
-  from './appgym.js';
-import { runFlows } from './uiflows.js';
+import { runLogic, grade, publishRun, loadHistory, runMutations, Check, BARS, MUTATIONS,
+  joinParts } from './appgym.js';
+import { runFlows, journeyGroups, journeyIds } from './uiflows.js';
 import { initDb, MemoryAdapter, db, KINDS, compendia, dataFile,
   compendiumWithCustom, CLIENT_ID, pickEvents } from '../core/db.js';
 import * as engine from '../core/engine.js';
@@ -324,8 +324,8 @@ async function buildCtx() {
  * import. Now it clicks, types and asserts on what the screen says afterwards,
  * against an EPHEMERAL boot so nothing it does touches real data.
  */
-async function runUi() {
-  return runFlows(Check, { onProgress: ({ flow }) => log(`  ui ${flow}`) });
+async function runUi(only = null) {
+  return runFlows(Check, { only, onProgress: ({ flow }) => log(`  ui ${flow}`) });
 }
 
 function drawBars(g) {
@@ -497,11 +497,48 @@ $('#mut').onclick = () => { $('#log').textContent = ''; mutate().catch(() => {})
 $('#run').onclick = () => run(false).catch(() => {});
 $('#runui').onclick = () => run(true).catch(() => {});
 
+const tidySuites = (suites) => suites.map((s) => ({ id: s.id, passed: s.passed, total: s.total,
+  checks: s.checks, checksPassed: s.checksPassed }));
+
+/** What there is to share out between instances. */
+window.__gymPlan = () => ({ groups: journeyGroups(), mutations: MUTATIONS.map((m) => m.id) });
+
+/** One instance's share: the logic tier, some journeys, some mutations. */
+async function runPart(params) {
+  const named = (key) => (params.get(key) || '').split(',').filter(Boolean);
+  const part = { suites: null, ui: null, mutations: null };
+  if (params.get('logic') === '1') {
+    part.suites = await runLogic(await buildCtx(), {
+      onProgress: ({ suite, scenario }) => log(`  ${suite}/${scenario}`) });
+  }
+  if (named('journeys').length) part.ui = await runUi(named('journeys'));
+  if (named('mutations').length) {
+    part.mutations = (await runMutations(await buildCtx(), {
+      only: named('mutations'), onProgress: (id) => log(`  mutated: ${id}`) })).results;
+  }
+  return part;
+}
+
+/** Grade the shares as the one run they are. */
+window.__gymJoin = (parts, { ui: withUi, mutate: withMutations }) => {
+  const suites = parts.flatMap((p) => p.suites || []);
+  const ui = withUi ? joinParts(journeyIds(), parts.map((p) => p.ui || []), (id, why) => ({
+    id, title: id, ok: false, passed: 0, total: 0, failures: [], features: [], metrics: [],
+    error: why, empty: false, ms: 0 })) : null;
+  const results = withMutations ? joinParts(MUTATIONS.map((m) => m.id),
+    parts.map((p) => p.mutations || []), (id, why) => ({
+      id, what: `never tried: it ${why}`, caught: false, signals: 0, firstFailure: '' })) : null;
+  return { grade: grade(suites, ui, results), bars: BARS, suites: tidySuites(suites), ui,
+    mutations: results && { results, escaped: results.filter((r) => !r.caught).length } };
+};
+
 /**
  * The isolation guard, then the headless entry.
  *
  * tools/gym.py opens this page with ?auto=logic or ?auto=ui, plus &mutate=1
- * for the mutation check, and waits for window.__GYM_DONE. A harness error
+ * for the mutation check, and waits for window.__GYM_DONE. Side by side, each
+ * instance gets ?auto=part with its share named, and one page joins them. A
+ * harness error
  * lands in window.__GYM_ERROR instead, so a run that dies is a red exit and
  * never a hang.
  */
@@ -523,6 +560,7 @@ $('#runui').onclick = () => run(true).catch(() => {});
   const auto = params.get('auto');
   if (!auto) return;
   try {
+    if (auto === 'part') { window.__GYM_DONE = await runPart(params); return; }
     const result = await run(auto === 'ui');
     let mutations = null;
     if (params.get('mutate') === '1') {
@@ -534,8 +572,7 @@ $('#runui').onclick = () => run(true).catch(() => {});
     }
     window.__GYM_DONE = {
       grade: result.grade, bars: result.bars,
-      suites: result.suites.map((s) => ({ id: s.id, passed: s.passed, total: s.total,
-        checks: s.checks, checksPassed: s.checksPassed })),
+      suites: tidySuites(result.suites),
       ui: result.ui,
       mutations,
     };

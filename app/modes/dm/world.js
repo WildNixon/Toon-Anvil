@@ -12,15 +12,14 @@
  * encounter picker.
  */
 
-import { getState, setState, el, md, sign, toast } from '../../core/store.js';
+import { getState, el, md, sign, toast } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
-import { go, saveCharacter } from '../../app.js';
+import { saveCharacter } from '../../app.js';
 import { tabs, field } from '../../ui/kit.js';
 import { addMonsters, bringToFight, budgetGauge } from './runner.js';
 import { derive } from '../../core/derive.js';
 import { lootPanel, improvPanel } from './panels.js';
 import { readShops, shopsPanel } from './shops.js';
-import * as session from '../../core/session.js';
 
 let sub = 'bestiary';
 // partyLevels null: nobody has typed any, so it is the party's own.
@@ -159,30 +158,26 @@ function budgetPanel() {
       }, '+'));
       panel.append(line);
     }
-    // At a table the shared runner IS the fight, so the picks go there and
-    // the lens flips to Stage. Solo keeps the old bridge to the Combat mode,
-    // which still exists solo.
-    const send = session.isOpen()
-      ? el('button', {
-        class: 'act',
-        onClick: async () => {
-          // Taken off the list first, so a second tap cannot send them twice.
-          const picks = build.picks;
-          build.picks = [];
-          let sent = 0;
-          const there = await bringToFight(() => {
-            sent = 0;
-            for (const p of picks) {
-              const m = ctx.monsters.find((x) => x.id === p.id);
-              if (m) { addMonsters(m, p.count); sent += p.count; }
-            }
-          });
-          if (!there) { build.picks = [...picks, ...build.picks]; draw(); return; }
-          toast(`${sent} ${sent === 1 ? 'creature' : 'creatures'} added to the fight`, 'ok');
-          ctx.goToLens('stage');
-        },
-      }, 'Send to the fight')
-      : el('button', { class: 'act', onClick: pushToCombat }, 'Send to Combat tracker');
+    // The runner on the Stage is the fight, at a table and without one.
+    const send = el('button', {
+      class: 'act',
+      onClick: async () => {
+        // Taken off the list first, so a second tap cannot send them twice.
+        const picks = build.picks;
+        build.picks = [];
+        let sent = 0;
+        const there = await bringToFight(() => {
+          sent = 0;
+          for (const p of picks) {
+            const m = ctx.monsters.find((x) => x.id === p.id);
+            if (m) { addMonsters(m, p.count); sent += p.count; }
+          }
+        });
+        if (!there) { build.picks = [...picks, ...build.picks]; draw(); return; }
+        toast(`${sent} ${sent === 1 ? 'creature' : 'creatures'} added to the fight`, 'ok');
+        ctx.goToLens('stage');
+      },
+    }, 'Send to the fight');
     panel.append(el('div', { class: 'btnrow' },
       send,
       el('button', {
@@ -190,32 +185,6 @@ function budgetPanel() {
       }, 'Clear')));
   }
   return panel;
-}
-
-function pushToCombat() {
-  const combatants = [];
-  for (const p of build.picks) {
-    const m = ctx.monsters.find((x) => x.id === p.id);
-    for (let i = 0; i < p.count; i += 1) {
-      combatants.push({
-        id: `c-${p.id}-${i}`,
-        name: p.count > 1 ? `${p.name} ${i + 1}` : p.name,
-        side: 'enemy', ac: m?.ac || 10, hp: m?.hp || 10, hpMax: m?.hp || 10,
-        temp: 0, initiative: null, conditions: [], concentrating: null,
-        initiativeMod: m?.initiative ?? (m?.abilities?.dex?.mod || 0),
-        monsterId: p.id,
-      });
-    }
-  }
-  setState({
-    encounter: {
-      id: `enc-${Date.now().toString(36)}`,
-      name: `Encounter (${combatants.length})`,
-      round: 0, turn: 0, started: false, combatants,
-    },
-  });
-  toast(`${combatants.length} ${combatants.length === 1 ? 'creature' : 'creatures'} sent to Combat`, 'ok');
-  go('combat');
 }
 
 /* ------------------------------------------------------------------ */
