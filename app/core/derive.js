@@ -17,7 +17,7 @@
 import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, exhaustionPenalty,
-  ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug,
+  ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug, spellName,
 } from './rules2024.js';
 import { isActive, resolveFormula } from '../homebrew/effects.js';
 import { applyIncreases, capstones, castingNote, heroFeats } from './feats.js';
@@ -190,12 +190,15 @@ export function derive(character, sources = {}) {
   const critRange = byType('crit_range')
     .reduce((lo, e) => Math.min(lo, Number(e.range) || 20), 20);
 
-  const unarmedOverride = byType('unarmed_strike').at(-1);
-  const unarmedAbility = unarmedOverride?.ability || 'str';
-  const unarmedDie = unarmedOverride
-    ? (classFormula(unarmedOverride.die, unarmedOverride._from?.classLevel ?? totalLevel)
-       ?? unarmedOverride.die)
-    : '1';
+  // The die and the ability are the best anything gives: another feature may
+  // say what a fist does, but it does not take a monk's own away.
+  const strikes = byType('unarmed_strike');
+  const unarmedOverride = strikes.at(-1);
+  const unarmedAbility = strikes.reduce((best, e) => (
+    mods[e.ability] > mods[best] ? e.ability : best), 'str');
+  const unarmedDie = strikes.length ? strikes.map((e) => (
+    classFormula(e.die, e._from?.classLevel ?? totalLevel) ?? e.die))
+    .reduceRight((best, die) => biggerDie(best, die)) : '1';
   const attacks = [{
     name: 'Unarmed Strike',
     kind: 'unarmed',
@@ -203,8 +206,8 @@ export function derive(character, sources = {}) {
     attackBonus: modFor(unarmedAbility, 'attack') + pb + d20Penalty,
     damage: unarmedDie,
     damageBonus: modFor(unarmedAbility, 'attack'),
-    damageTypes: unarmedOverride?.types || ['bludgeoning'],
-    magical: Boolean(unarmedOverride?.magical),
+    damageTypes: strikes.filter((e) => e.types?.length).at(-1)?.types || ['bludgeoning'],
+    magical: strikes.some((e) => e.magical),
     source: unarmedOverride?._from?.name || 'Base rules',
   }];
 
@@ -308,7 +311,8 @@ export function derive(character, sources = {}) {
     for (const [lvl, names] of Object.entries(e.byLevel || {})) {
       // A class's list goes by that class's level; a species' by the hero's.
       if ((e._from?.classLevel ?? totalLevel) >= Number(lvl)) {
-        for (const n of names) {
+        // Whatever capitals an import gave them.
+        for (const n of names.map(spellName)) {
           // Free at will, or free while its pool lasts; otherwise a slot.
           const free = { ...(e.atWill ? { atWill: true } : {}), ...(e.pool ? { pool: e.pool } : {}) };
           const had = alwaysPrepared.find((s) => s.name === n);

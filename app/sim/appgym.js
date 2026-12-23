@@ -1936,6 +1936,67 @@ export const SUITES = [
         },
       },
       {
+        id: 'an_import_never_makes_a_hero_worse',
+        title: 'An imported subclass adds to a hero and takes nothing away',
+        why: 'A monk whose new subclass said "Unarmed Strikes deal 1d6 Force" fell '
+           + 'from 1d12+5 to 1d6+0. "While you are Raging" was on all day. And '
+           + '"Cone Of Cold" is no spell: it lost its level and its text.',
+        async run(c, { hb, sources }) {
+          c.feature('homebrew', 'mapping', 'spells');
+          const mapping = await import('../homebrew/mapping.js');
+          const spells = await (await import('../core/db.js')).compendium('spells');
+          const read = (text, cls = 'monk') => {
+            const brew = hb.accept(hb.suggest(hb.parse('markdown',
+              ['## Gym Path', '### Gift', text].join('\n\n'), { filename: 'g.md' })));
+            brew.class = cls;
+            return brew;
+          };
+          const monk = (brew) => derive(makeChar({
+            classes: [{ class: 'monk', level: 17, subclass: brew?.id || null }],
+            abilities: { str: 10, dex: 20, con: 10, int: 10, wis: 10, cha: 16 },
+          }), { ...sources, homebrew: brew ? [brew] : [] }).attacks[0];
+          const own = monk(null);
+          c.eq([own.damage, own.damageBonus], ['1d12', 5], 'the monk to begin with');
+          const force = monk(read('At 3rd level, your Unarmed Strikes deal 1d6 Force damage.'));
+          c.eq([force.damage, force.damageBonus, force.attackBonus], [own.damage, own.damageBonus, own.attackBonus],
+            'a smaller die leaves them their own, and Dexterity');
+          c.eq(force.damageTypes, ['force'], 'and the new kind of damage arrives');
+          const old = read('x');
+          old.features[0].effects = [{ type: 'unarmed_strike', die: '1d6', types: ['bludgeoning'], ability: 'str', magical: true }];
+          c.eq([monk(old).damage, monk(old).attackBonus, monk(old).magical], [own.damage, own.attackBonus, true],
+            'also a subclass imported before this');
+          old.features[0].effects = [{ type: 'unarmed_strike', die: '2d8', types: ['force'], ability: 'cha' }];
+          c.eq([monk(old).damage, monk(old).damageBonus], ['2d8', 5], 'a bigger die counts');
+
+          const takes = (text) => read(text).features.flatMap((f) => f.effects.map((e) => e.type))
+            .filter((t) => ['resistance', 'speed_grant', 'crit_range', 'ac_formula'].includes(t));
+          for (const [text, want] of [
+            ['While you are Raging, you have Resistance to Psychic damage.', []],
+            ['For 1 minute, you gain Resistance to Fire damage and a Fly Speed equal to your Speed.', []],
+            ['You burn for 1 minute. You have Resistance to Fire damage.', []],
+            ['You have Resistance to Fire damage until the start of your next turn.', []],
+            ['When you reach level 6, you gain Resistance to Cold damage.', ['resistance']],
+            ['You have Resistance to Poison damage. While you are Raging, you growl.', ['resistance']],
+            ["While you aren't wearing armor, your base AC equals 13 + your Dexterity modifier.", ['ac_formula']],
+          ]) c.eq(takes(text), want, `"${text}" gives ${want.join() || 'nothing by itself'}`);
+          const asked = mapping.suggestForFeature({ name: 'G', text: 'While you are Raging, you have Resistance to Psychic damage.' });
+          c.eq(asked.map((s) => [s.effect.type, s.confidence]), [['resistance', 0.5]], 'but it is offered to tick');
+          c.ok(asked[0].evidence.includes('While you are Raging'), 'with the reason', asked[0].evidence);
+
+          const lost = [];
+          for (const { name } of spells) {
+            for (const typed of [name, name.toLowerCase(), name.toUpperCase()]) {
+              const got = mapping.spellTableFrom(`| Level | Spells |\n|---|---|\n| 3 | ${typed} |`)[3]?.[0];
+              if (got !== name) lost.push(`${typed} -> ${got}`);
+            }
+          }
+          c.ok(spells.length === 339 && !lost.length, 'every spell name survives, whatever its capitals', lost.slice(0, 5).join('; '));
+          old.features[0].effects = [{ type: 'always_prepared_spells', byLevel: { 3: ['Cone Of Cold', "Hunter'S Mark", 'Zap II'] } }];
+          c.eq(derive(makeChar({ classes: [{ class: 'monk', level: 5, subclass: old.id }] }), { ...sources, homebrew: [old] })
+            .grantedSpells.map((s) => s.name), ['Cone of Cold', "Hunter's Mark", 'Zap II'], 'also from an import made before this');
+        },
+      },
+      {
         id: 'executable_registry',
         title: 'The executable registry is honest about what runs, per reaction',
         async run(c, { hb, exec }) {

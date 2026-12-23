@@ -273,6 +273,20 @@ export function classFormula(name, classLevel = 1) {
   return null;
 }
 
+const SMALL = /^(a|an|and|at|by|for|from|in|into|of|on|or|the|to|via|with|without)$/i;
+
+/**
+ * A spell's name with the capitals the book gives it, whoever typed it:
+ * "cone of cold" and "Cone Of Cold" are both "Cone of Cold". The rest of a
+ * word is left alone, because a homebrew name may mean its capitals.
+ */
+export function spellName(name) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  return (n === n.toUpperCase() ? n.toLowerCase() : n.replace(/'S\b/g, "'s"))
+    .replace(/[^\s/]+/g, (word, at) => (at && SMALL.test(word) ? word.toLowerCase()
+      : word.replace(/^./, (c) => c.toUpperCase())));
+}
+
 /* ------------------------------------------------------------------ */
 /* starting equipment                                                  */
 /* ------------------------------------------------------------------ */
