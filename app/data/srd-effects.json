@@ -144,6 +144,9 @@
       ],
       "Breath Weapon": [
         {"type": "resource", "name": "Breath Weapon", "max": "proficiencyBonus", "recharge": "long"}
+      ],
+      "Draconic Flight": [
+        {"type": "resource", "name": "Draconic Flight", "max": [[5, 1]], "recharge": "long"}
       ]
     },
     "dwarf": {
@@ -152,6 +155,9 @@
       ],
       "Dwarven Toughness": [
         {"type": "hp_bonus", "value": "level"}
+      ],
+      "Stonecunning": [
+        {"type": "resource", "name": "Stonecunning", "max": "proficiencyBonus", "recharge": "long"}
       ]
     },
     "elf": {
@@ -188,6 +194,20 @@
           {"key": "stone", "label": "Stone giant (Stone's Endurance)", "effects": [{"type": "resource", "name": "Stone's Endurance", "max": "proficiencyBonus", "recharge": "long"}]},
           {"key": "storm", "label": "Storm giant (Storm's Thunder)", "effects": [{"type": "resource", "name": "Storm's Thunder", "max": "proficiencyBonus", "recharge": "long"}]}
         ] }
+      ],
+      "Large Form": [
+        {"type": "resource", "name": "Large Form", "max": [[5, 1]], "recharge": "long"}
+      ],
+      "Powerful Build": [
+        {"type": "carry_size", "value": 1}
+      ]
+    },
+    "orc": {
+      "Adrenaline Rush": [
+        {"type": "resource", "name": "Adrenaline Rush", "max": "proficiencyBonus", "recharge": "short"}
+      ],
+      "Relentless Endurance": [
+        {"type": "resource", "name": "Relentless Endurance", "max": "1", "recharge": "long"}
       ]
     },
     "tiefling": {
@@ -239,7 +259,7 @@
     ],
     "Rage": [
       { "type": "resource", "name": "Rage", "max": "rageUses", "recharge": "long", "shortRest": 1 },
-      { "type": "toggle", "name": "Rage", "key": "rage", "default": "calm",
+      { "type": "toggle", "name": "Rage", "key": "rage", "unless": "heavy", "default": "calm",
         "options": [{ "key": "calm", "label": "Calm" }, { "key": "raging", "label": "Raging" }] },
       { "type": "resistance", "types": ["bludgeoning", "piercing", "slashing"],
         "requiresToggle": "rage:raging" },
@@ -279,7 +299,8 @@
   "cleric": {
     "Divine Order": [
       {"type": "choice", "key": "divine-order", "name": "Divine order", "options": [
-        {"key": "protector", "label": "Protector", "text": "Proficiency with Martial weapons and training with Heavy armor."},
+        {"key": "protector", "label": "Protector", "text": "Proficiency with Martial weapons and training with Heavy armor.",
+          "effects": [{"type": "proficiency", "kind": "weapon", "values": ["martial"]}, {"type": "proficiency", "kind": "armor", "values": ["heavy"]}]},
         {"key": "thaumaturge", "label": "Thaumaturge", "text": "One extra Cleric cantrip, and your Wisdom modifier (at least +1) on Arcana and Religion checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "religion"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Thaumaturge cantrip", "from": "spells", "lists": ["cleric"], "levels": [0]}]}
       ]}
     ],
@@ -307,7 +328,8 @@
     "Primal Order": [
       {"type": "choice", "key": "primal-order", "name": "Primal order", "options": [
         {"key": "magician", "label": "Magician", "text": "One extra Druid cantrip, and your Wisdom modifier (at least +1) on Arcana and Nature checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "nature"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Magician cantrip", "from": "spells", "lists": ["druid"], "levels": [0]}]},
-        {"key": "warden", "label": "Warden", "text": "Proficiency with Martial weapons and training with Medium armor."}
+        {"key": "warden", "label": "Warden", "text": "Proficiency with Martial weapons and training with Medium armor.",
+          "effects": [{"type": "proficiency", "kind": "weapon", "values": ["martial"]}, {"type": "proficiency", "kind": "armor", "values": ["medium"]}]}
       ]}
     ],
     "Wild Resurgence": [

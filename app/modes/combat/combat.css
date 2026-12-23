@@ -35,13 +35,15 @@
 :where([data-seat='player']) .fighter-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 :where([data-seat='player']) .fighter-hands { display: flex; gap: 6px; }
 :where([data-seat='player']) .fighter-hands input { width: 64px; padding: 5px 8px; }
+:where([data-seat='player']) .fighter-hands select { width: auto; min-width: 0; max-width: 130px; }
 :where([data-seat='player']) .hit-facts { font-weight: 400; }
 :where([data-seat='player']) .act-head { margin: 14px 0 6px; }
 
 @media (max-width: 720px) {
   :where([data-seat='player']) .fight-top .btnrow { width: 100%; }
   :where([data-seat='player']) .fight-top .btnrow .act { flex: 1; }
-  :where([data-seat='player']) .fighter-hands { width: 100%; }
+  :where([data-seat='player']) .fighter-hands { width: 100%; flex-wrap: wrap; }
+  :where([data-seat='player']) .fighter-hands select { order: 1; width: 100%; max-width: none; }
   :where([data-seat='player']) .fighter-hands input { flex: 1; min-width: 0; }
   :where([data-seat='player']) .fighter-hands .act { min-width: 60px; }
 }

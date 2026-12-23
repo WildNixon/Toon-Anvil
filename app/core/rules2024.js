@@ -188,22 +188,38 @@ export function fromCopper(cp) {
   return parts.length ? parts.join(', ') : '0 CP';
 }
 
+const SIZE_CARRIES = { Tiny: 0.5, Small: 1, Medium: 1, Large: 2, Huge: 4, Gargantuan: 8 };
+
 /** Carrying capacity in pounds. */
-export function carryCapacity(strScore) {
-  return Number(strScore || 10) * 15;
+export function carryCapacity(strScore, size = 'Medium') {
+  return Number(strScore || 10) * 15 * (SIZE_CARRIES[size] ?? 1);
 }
 
-export function encumbrance(strScore, pounds) {
-  const str = Number(strScore || 10);
+/** "3 lb.", "1/4 lb.", "1 1/2 lb.", 3: what one of them weighs, in pounds. */
+export function pounds(weight) {
+  const m = /^\s*(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)/.exec(String(weight ?? ''));
+  return m ? Number(m[1] || 0) + Number(m[2]) / (Number(m[3]) || 1) : parseFloat(weight) || 0;
+}
+
+export function encumbrance(strScore, pounds, size = 'Medium') {
+  const str = Number(strScore || 10) * (SIZE_CARRIES[size] ?? 1);
   if (pounds > str * 15) return 'over capacity';
   if (pounds > str * 10) return 'heavily encumbered';
   if (pounds > str * 5) return 'encumbered';
   return 'unencumbered';
 }
 
+/** The bare word among a hero's conditions, from before levels were kept. */
+export const isExhaustion = (condition) => /^exhaustion$/i.test(String(condition));
+
 /** Exhaustion in 2024 is a flat -2 per level on all d20 tests. */
 export function exhaustionPenalty(level) {
   return -2 * Math.max(0, Math.min(6, Number(level) || 0));
+}
+
+/** And 5 feet of every speed for each level. */
+export function exhaustionSlows(level) {
+  return 5 * Math.max(0, Math.min(6, Number(level) || 0));
 }
 
 export const ATTUNEMENT_LIMIT = 3;

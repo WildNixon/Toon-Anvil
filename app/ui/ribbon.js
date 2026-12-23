@@ -34,18 +34,20 @@ let last = { id: null, hp: null, max: null };
 
 /**
  * What kind of damage, offered only to somebody it makes a difference to:
- * the types this character resists or ignores, and what each does. Null for
+ * the types this character resists, ignores or is weak to, and what each does. Null for
  * everybody else, whose two-tap hit stays two taps.
  */
 export function damageKind(derived, keep) {
   const immune = derived.immunities || [];
   const half = (derived.resistances || []).filter((t) => !immune.includes(t));
-  if (!immune.length && !half.length) return null;
+  const weak = (derived.vulnerabilities || []).filter((t) => !immune.includes(t) && !half.includes(t));
+  if (!immune.length && !half.length && !weak.length) return null;
   return el('select', {
     'aria-label': 'Damage type', 'data-keep': keep,
   // Short on purpose: the ribbon's row on a phone has the room of one word.
   }, el('option', { value: '' }, 'any other'),
   ...half.map((t) => el('option', { value: t }, `${t}, half`)),
+  ...weak.map((t) => el('option', { value: t }, `${t}, double`)),
   ...immune.map((t) => el('option', { value: t }, `${t}, none`)));
 }
 
@@ -186,7 +188,8 @@ function paint() {
   host.append(row);
 
   /* -------- conditions (spans, never buttons) ----------------------- */
-  const conditions = derived.conditions || [];
+  const conditions = [...(derived.conditions || []),
+    ...(derived.exhaustion ? [`Exhaustion ${derived.exhaustion}`] : [])];
   if (conditions.length) {
     const wrap = el('div', { class: 'rb-conds' });
     for (const name of conditions.slice(0, 3)) {

@@ -656,6 +656,76 @@ export const FLOWS = [
   },
 
   {
+    id: 'play_rest_temp_tired',
+    title: 'Hit Dice, temporary hit points and exhaustion on the sheet',
+    why: 'The rules knew all three and no screen could reach them.',
+    async run(c, { doc }) {
+      c.feature('ui', 'play', 'rests', 'exhaustion', 'temporary-hp');
+      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
+      const main = () => mainText(doc).replace(/\s+/g, ' ');
+      const hp = () => readNumberAfter(doc, 'HP');
+      const dice = () => Number(/(\d+) of \d+ left, d\d+/.exec(main())?.[1]);
+      const becomes = (read, want) => waitFor(() => (read() === want ? true : null));
+      const press = (n, word) => {
+        setField(doc.querySelector('main input[type=number]'), String(n));
+        button(doc, word)?.click();
+      };
+      const max = await waitFor(() => (Number.isFinite(hp()) ? hp() : null));
+      const had = dice();
+      c.ok(had > 0, 'the sheet says how many Hit Dice are left', String(had));
+
+      press(max - 1, 'Damage');
+      c.ok(await becomes(hp, 1), 'down to 1');
+      button(doc, 'Short rest')?.click();
+      const sheet = await waitFor(() => doc.querySelector('.action-sheet'));
+      c.ok(/how many do you spend/.test(sheet?.textContent || ''), 'a short rest asks how many');
+      const count = () => Number(sheet.querySelector('.stepper strong').textContent);
+      c.ok(count() > 0, 'and suggests some', String(count()));
+      const step = (word) => [...sheet.querySelectorAll('.stepper button')]
+        .find((b) => b.getAttribute('aria-label').startsWith(word));
+      while (count() > 1) step('Less').click();
+      button(doc, 'Take the rest')?.click();
+      c.ok(await waitFor(() => (hp() > 1 ? true : null)), 'the die heals', String(hp()));
+      c.eq(dice(), had - 1, 'and is gone');
+
+      button(doc, 'Long rest')?.click();
+      c.ok(await becomes(hp, max), 'a night heals the rest');
+      c.eq(dice(), had, 'and brings the die back');
+
+      press(8, 'Temp');
+      c.ok(await waitFor(() => (/8 temporary, lost first/.test(main()) ? true : null)), 'temporary ones can be given');
+      press(10, 'Damage');
+      c.ok(await becomes(hp, max - 2), '10 damage on 8 temporary costs 2', String(hp()));
+
+      const tired = (word) => doc.querySelector(`main [aria-label="${word} exhaustion"]`);
+      const level = () => Number(tired('More')?.parentElement.querySelector('strong').textContent);
+      const speed = () => Number(doc.querySelector('main .is-speed .v')?.textContent);
+      const feet = speed();
+      for (const n of [1, 2, 3]) {
+        tired('More')?.click();
+        // eslint-disable-next-line no-await-in-loop
+        c.ok(await becomes(level, n), `exhaustion ${n}`);
+      }
+      c.eq(speed(), feet - 15, 'three levels cost 15 feet');
+      c.ok(/Exhaustion 3: -6 on every d20 roll/.test(main()), 'and 6 on every roll, in words');
+      for (const n of [2, 1, 0]) {
+        tired('Less')?.click();
+        // eslint-disable-next-line no-await-in-loop
+        c.ok(await becomes(level, n), `back to ${n}`);
+      }
+
+      press(max, 'Damage');
+      c.ok(await becomes(hp, 0), 'at 0');
+      button(doc, 'Long rest')?.click();
+      c.ok(await waitFor(() => (/Nobody can rest at 0/.test(doc.body.textContent) ? true : null)),
+        'a rest is refused, and says why');
+      c.eq(hp(), 0, 'and heals nothing');
+      press(max, 'Heal');
+      c.ok(await becomes(hp, max), 'healed again');
+    },
+  },
+
+  {
     id: 'play_hp_override',
     title: 'A table that rolls hit points can say so on the sheet',
     async run(c, { doc }) {
@@ -1208,6 +1278,51 @@ export const FLOWS = [
       c.ok(/round|turn|initiative/i.test(t),
         'the encounter shows turn order once started');
       c.eq(doc.querySelectorAll('main .fighter[aria-current="true"]').length, 1, 'and marks one of them as acting');
+    },
+  },
+
+  {
+    id: 'combat_and_play_share_hit_points',
+    title: 'Solo Combat hits the hero Play shows',
+    why: 'Combat kept a copy: 20 damage on Play, then 1 in Combat, saved 43 of 44.',
+    async run(c, { doc }) {
+      c.feature('ui', 'combat', 'play', 'damage');
+      c.ok(await goToMode(doc, 'Combat', 'Add combatants'), 'Combat opens');
+      if (!doc.querySelector('main .fighter.is-hero')) {
+        button(doc, 'New encounter')?.click();
+        await waitUntilSettled(doc);
+        allButtons(doc).find((b) => /^Add /.test(b.textContent.trim()))?.click();
+      }
+      const row = () => doc.querySelector('main .fighter.is-hero');
+      const inRow = () => parseInt(row()?.querySelector('.life-said strong')?.textContent, 10);
+      const start = await waitFor(() => (Number.isFinite(inRow()) ? inRow() : null));
+      c.ok(start > 4, 'the hero is in the fight', String(start));
+
+      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play opens');
+      setField(doc.querySelector('main input[type=number]'), '3');
+      button(doc, 'Damage')?.click();
+      const hp = () => readNumberAfter(doc, 'HP');
+      c.ok(await waitFor(() => (hp() === start - 3 ? true : null)), '3 damage on Play');
+
+      c.ok(await goToMode(doc, 'Combat', 'Add combatants'), 'back to Combat');
+      c.eq(inRow(), start - 3, 'the row has it');
+      setField(row().querySelector('input[type=number]'), '1');
+      row().querySelector('button[aria-label^="Hit "]').click();
+      c.ok(await waitFor(() => (inRow() === start - 4 ? true : null)), 'one more in Combat', String(inRow()));
+
+      setField(row().querySelector('input[type=number]'), String(start));
+      row().querySelector('button[aria-label^="Hit "]').click();
+      c.ok(await waitFor(() => (inRow() === 0 ? true : null)), 'down');
+      setField(row().querySelector('input[type=number]'), '1');
+      row().querySelector('button[aria-label^="Hit "]').click();
+      c.ok(await waitFor(() => (/1 failed/.test(row().textContent) ? true : null)),
+        'a hit while down is a failed death save');
+
+      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'Play again');
+      c.eq([hp(), doc.querySelectorAll('main .pip.bad.filled').length], [0, 1], 'and it is the same hero');
+      setField(doc.querySelector('main input[type=number]'), '999');
+      button(doc, 'Heal')?.click();
+      c.ok(await waitFor(() => (hp() > 0 ? true : null)), 'healed');
     },
   },
 
