@@ -23,6 +23,7 @@ import json
 import re
 import secrets
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,6 +31,26 @@ ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "data" / "table.json"
 
 _lock = threading.Lock()
+
+
+class FileBusy(PermissionError):
+    """Another program or request held a file for too long to change it."""
+
+
+def patiently(act, *args):
+    """Replace, rename or remove a file that somebody may be reading.
+
+    Windows refuses all three while the file is open, and a phone refreshing
+    has it open for a moment. So ask again for about half a second. A file
+    held longer than that is a failure, and it says so.
+    """
+    for wait in (.01, .02, .04, .08, .15, .2, None):
+        try:
+            return act(*args)
+        except PermissionError as err:
+            if wait is None:
+                raise FileBusy(f"{err.strerror or err}: the file is in use") from err
+            time.sleep(wait)
 
 # Deliberately short and readable aloud: a DM says this across a table.
 # No vowels that turn into words, no 0/O or 1/I confusion.
@@ -60,7 +81,9 @@ def read() -> dict:
     if not TABLE.exists():
         return _blank()
     try:
-        data = json.loads(TABLE.read_text(encoding="utf-8"))
+        # Asked again too: a table that cannot be read looks closed, and a
+        # closed table lets everybody write.
+        data = json.loads(patiently(lambda: TABLE.read_text(encoding="utf-8")))
         return data if isinstance(data, dict) else _blank()
     except (json.JSONDecodeError, OSError):
         return _blank()
@@ -68,8 +91,11 @@ def read() -> dict:
 
 def _write(data: dict) -> None:
     TABLE.parent.mkdir(parents=True, exist_ok=True)
-    TABLE.write_text(json.dumps(data, ensure_ascii=False, indent=1),
-                     encoding="utf-8")
+    # Swapped in whole, so nobody reads half a table and thinks it is closed.
+    tmp = TABLE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    patiently(tmp.replace, TABLE)
 
 
 def new_code() -> str:

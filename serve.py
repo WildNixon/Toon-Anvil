@@ -16,6 +16,7 @@ Stdlib only. No dependencies, no build step.
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import gzip
 import io
@@ -90,6 +91,28 @@ def tools_on_path() -> None:
     p = str(TOOLS)
     if p not in sys.path:
         sys.path.insert(0, p)
+
+
+tools_on_path()
+from table import FileBusy, patiently                      # noqa: E402
+
+
+def saves(route):
+    """A save that could not land answers with an error, never with silence."""
+    @functools.wraps(route)
+    def answer(self):
+        try:
+            return route(self)
+        except FileBusy as err:
+            return self._send_json({"error": f"not saved - {err.args[0]}"}, 500)
+    return answer
+
+
+class Server(ThreadingHTTPServer):
+    # On Windows "reuse" lets a second server take a port that is in use, and
+    # the two then share the game between them. Everywhere else it only means
+    # not waiting a minute after a restart.
+    allow_reuse_address = sys.platform != "win32"
 
 
 def read_manifest() -> dict:
@@ -321,7 +344,7 @@ def restore_events(events: list[dict]) -> int:
         tmp = path.with_suffix(".tmp")
         tmp.write_text("".join(json.dumps(ev, ensure_ascii=False) + "\n" for ev in new),
                        encoding="utf-8")
-        tmp.replace(path)
+        patiently(tmp.replace, path)
     return len(new)
 
 
@@ -791,6 +814,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
         return super().do_GET()
 
+    @saves
     def do_PUT(self) -> None:
         parsed = urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
@@ -834,7 +858,7 @@ class Handler(SimpleHTTPRequestHandler):
             tmp.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
             )
-            tmp.replace(path)  # atomic: never leave a half-written character
+            patiently(tmp.replace, path)  # atomic: never leave a half-written character
         rev = bump(parts[1], rid, self._client())
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
@@ -860,6 +884,7 @@ class Handler(SimpleHTTPRequestHandler):
             out["record"] = payload
         return self._send_json(out)
 
+    @saves
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
 
@@ -934,7 +959,7 @@ class Handler(SimpleHTTPRequestHandler):
                                               name=name)
                 # alreadyKnown returns early without moving; drop the temp.
                 if tmp.exists():
-                    tmp.unlink()
+                    patiently(tmp.unlink)
                 return self._send_json({
                     "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
                     "name": entry.get("file"), "hash": entry.get("hash", digest),
@@ -1022,7 +1047,7 @@ class Handler(SimpleHTTPRequestHandler):
                 removed = []
                 src = Path(entry["shelfPath"]).resolve()
                 if SHELF.resolve() in src.parents and src.exists():
-                    src.unlink()
+                    patiently(src.unlink)
                     removed.append("pdf")
                 out_dir = entry.get("outputDir")
                 if out_dir:
@@ -1470,7 +1495,10 @@ class Handler(SimpleHTTPRequestHandler):
         with _write_lock:
             if EVENT_LOG.exists() and EVENT_LOG.stat().st_size > MAX_LOG_BYTES:
                 stamp = time.strftime("%Y%m%d-%H%M%S")
-                shutil.move(str(EVENT_LOG), str(DATA / f"events-{stamp}.jsonl"))
+                try:
+                    patiently(EVENT_LOG.rename, DATA / f"events-{stamp}.jsonl")
+                except FileBusy:
+                    pass   # nothing is lost: it grows, and the next event tries again
             if mod is not None:
                 idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
                 events = mod.stamp_events(events, mod.whoami(self._token()), idle)
@@ -1481,6 +1509,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self._send_json({"ok": True, "written": len(events),
                                 "rev": bump("events", None, self._client())})
 
+    @saves
     def do_DELETE(self) -> None:
         parts = [p for p in urlparse(self.path).path.split("/") if p]
         if len(parts) != 3 or parts[0] != "api" or parts[1] not in KINDS:
@@ -1497,7 +1526,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(*refusal)
 
         if path.exists():
-            path.unlink()
+            patiently(path.unlink)
             return self._send_json({"ok": True, "deleted": rid,
                                     "rev": bump(parts[1], rid, self._client())})
         return self._send_json({"error": "not found"}, 404)
@@ -2212,7 +2241,7 @@ def main() -> int:
     else:
         print("compendium: MISSING - run python tools/srd_convert.py")
 
-    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    srv = Server((args.host, args.port), Handler)
     if args.host in ("0.0.0.0", ""):
         # 0.0.0.0 is a bind address, not a place a browser can go - print
         # the two URLs people actually type.

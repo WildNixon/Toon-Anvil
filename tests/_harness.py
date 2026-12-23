@@ -11,7 +11,7 @@ Stdlib only, like everything else here. Two things every test file needs:
     module globals for the life of one test and puts them back afterwards.
     Nothing a test writes can reach the real data/ folder.
 
-The live-server fixture starts a real ThreadingHTTPServer on a free port and
+The live-server fixture starts a real server on a free port and
 speaks raw HTTP to it. That is deliberate: the interesting failures are the
 ones a hand-crafted request causes, and a helper that only sends what the app
 sends would never find them - the fuzz tool's whole lesson.
@@ -25,7 +25,6 @@ import sys
 import tempfile
 import threading
 import unittest
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,7 +105,7 @@ class LiveServer(unittest.TestCase):
 
     def setUp(self):
         self.sandbox = Sandbox().__enter__()
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        self.srv = serve.Server(("127.0.0.1", 0), QuietHandler)
         self.port = self.srv.server_address[1]
         self.thread = threading.Thread(target=self.srv.serve_forever,
                                        kwargs={"poll_interval": 0.05},
