@@ -780,6 +780,10 @@ def touch() -> None:
 
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # An answer goes out as its head and then its body. Left to itself the system
+    # holds the second back until the first is acknowledged, and the other side
+    # waits 40 ms before it does that: every small answer took 44 ms, not 3.
+    disable_nagle_algorithm = True
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(APP), **kw)

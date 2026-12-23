@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+import http.client
 import json
 import socket
 import threading
@@ -125,6 +126,19 @@ class Smaller(LiveServer):
         self.assertLess(len(small.raw), len(plain.raw) / 5)
         self.assertEqual(json.loads(gzip.decompress(small.raw)), plain.body)
         self.assertNotIn("Content-Encoding", self.fetch("/api/table").headers, "under a kilobyte")
+
+    def test_a_small_answer_is_not_held_back(self):
+        """Its two halves used to wait for each other, 40 ms every time."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        took = []
+        for _ in range(15):
+            begin = time.perf_counter()
+            conn.request("GET", "/api/table")
+            conn.getresponse().read()
+            took.append(time.perf_counter() - begin)
+        conn.close()
+        self.assertTrue(serve.Handler.disable_nagle_algorithm)
+        self.assertLess(sorted(took)[7], .03)
 
     def test_a_refusal_is_the_same_either_way(self):
         self.open_table()
