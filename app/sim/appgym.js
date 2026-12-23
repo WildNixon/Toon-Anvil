@@ -5996,6 +5996,91 @@ export const SUITES = [
         },
       },
       {
+        id: 'which_class_a_hero_wears',
+        title: 'A hero wears the class with the most levels',
+        why: 'The whole page is dressed from this one answer, so a tie or a '
+           + 'homebrew class must not leave two phones showing one hero in '
+           + 'two different looks.',
+        async run(c) {
+          c.feature('theme', 'classes');
+          const { CLASSES, classOf, otherClasses } = await import('/ui/classes.js');
+          const hero = (...pairs) => ({ classes: pairs.map(([k, level]) => ({ class: k, level })) });
+          c.eq(Object.keys(CLASSES).length, 12, 'there are twelve looks');
+          for (const id of Object.keys(CLASSES)) {
+            c.eq(classOf(hero([id, 1]), []), id, `a ${id} wears ${id}`);
+          }
+          const mixed = hero(['rogue', 3], ['wizard', 5], ['warlock', 1]);
+          c.eq(classOf(mixed, []), 'wizard', 'most levels wins, wherever it stands in the list');
+          c.eq(otherClasses(mixed, []), ['rogue', 'warlock'], 'and the rest are left for small crests');
+          c.eq(classOf(hero(['monk', 4], ['cleric', 4]), []), 'monk', 'a tie goes to the first taken');
+          c.eq(classOf(hero(['cleric', 4], ['monk', 4]), []), 'cleric', 'whichever that was');
+          c.eq(classOf(null, []), null, 'no hero is the house style');
+          c.eq(classOf({}, []), null, 'and so is a hero with no class yet');
+
+          const brew = [{ id: 'hexblade-knight', kind: 'class', baseClass: 'Paladin' },
+            { id: 'clockmaker', kind: 'class' }];
+          c.eq(classOf(hero(['hexblade-knight', 5]), brew), 'paladin',
+            'a homebrew class wears the class it is built on');
+          c.eq(classOf({ classes: [{ class: 'x', level: 2, basedOn: 'bard' }] }, []), 'bard',
+            'also when the hero carries the answer');
+          c.eq(classOf(hero(['clockmaker', 5]), brew), null, 'one that does not say is the house style');
+          c.eq(classOf(hero(['clockmaker', 5], ['druid', 1]), brew), null,
+            'and one dipped level does not dress it');
+        },
+      },
+      {
+        id: 'twelve_crests',
+        title: 'Every class has a crest of its own, and it is silent unless named',
+        async run(c) {
+          c.feature('theme', 'classes');
+          const { CLASSES, crest } = await import('/ui/classes.js');
+          const drawn = new Set();
+          for (const [id, look] of Object.entries(CLASSES)) {
+            const svg = crest(id, { size: 20 });
+            c.ok(svg instanceof SVGElement && svg.querySelectorAll('path').length > 2,
+              `${id}: a drawing`);
+            c.eq(svg.getAttribute('width'), '20', `${id}: at the size asked for`);
+            c.eq(svg.dataset.class, id, `${id}: in its own colours`);
+            c.eq(svg.getAttribute('aria-hidden'), 'true', `${id}: decoration by default`);
+            c.ok(!/#(?!000)[0-9a-f]{3}/i.test(look.crest), `${id}: with no colour of its own in it`);
+            c.eq(svg.textContent, '', `${id}: and no words for a text probe to find`);
+            c.ok(look.voice && !/\d/.test(look.voice), `${id}: one line of voice, without a digit`);
+            drawn.add(svg.innerHTML);
+          }
+          c.eq(drawn.size, 12, 'no two are the same');
+          const named = crest('bard', { label: 'Bard' });
+          c.eq(named.getAttribute('aria-label'), 'Bard', 'a label is spoken');
+          c.eq(named.hasAttribute('aria-hidden'), false, 'and then it is not hidden');
+          c.eq(crest('clockmaker'), null, 'a class with no look has no crest');
+        },
+      },
+      {
+        id: 'wearing_a_class',
+        title: 'Wearing a class dresses the page, and nothing undresses it',
+        async run(c) {
+          c.feature('theme', 'classes');
+          const { wearClass, WORN_KEY } = await import('/ui/classes.js');
+          const root = document.documentElement;
+          const before = localStorage.getItem(WORN_KEY);
+          const wasWorn = root.dataset.class;
+          try {
+            wearClass('druid');
+            c.eq(root.dataset.class, 'druid', 'the page wears it');
+            c.eq(localStorage.getItem(WORN_KEY), 'druid', 'and remembers it for the next first paint');
+            wearClass('clockmaker');
+            c.eq(root.dataset.class, undefined, 'a class nobody drew is the house style');
+            wearClass('rogue');
+            wearClass(null);
+            c.eq(root.dataset.class, undefined, 'null takes it off');
+            c.eq(localStorage.getItem(WORN_KEY), null, 'and forgets it');
+          } finally {
+            if (wasWorn) root.dataset.class = wasWorn; else delete root.dataset.class;
+            if (before === null) localStorage.removeItem(WORN_KEY);
+            else localStorage.setItem(WORN_KEY, before);
+          }
+        },
+      },
+      {
         id: 'theme_resolution',
         title: 'An explicit choice beats the operating system, in both directions',
         run(c, { theme }) {

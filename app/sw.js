@@ -37,6 +37,8 @@ const SHELL = [
   './manifest.webmanifest',
   './icons/icon.svg',
   './ui/design.css',
+  './ui/class-themes.css',
+  './ui/classes.js',
   './ui/theme.js',
   './ui/kit.js',
   './ui/map.js',
@@ -158,6 +160,18 @@ const SHELL = [
   './data/fonts/alegreya-italic-400.woff2',
   './data/fonts/plex-mono-400.woff2',
   './data/fonts/plex-mono-600.woff2',
+  './data/fonts/alegreya-sans-400.woff2',
+  './data/fonts/alegreya-sans-500.woff2',
+  './data/fonts/alegreya-sans-700.woff2',
+  // One heading face per class look. A page only asks for the face of the
+  // class it wears, but a hero can be switched on a train.
+  './data/fonts/almendra-700.woff2',
+  './data/fonts/grenze-gotisch-600.woff2',
+  './data/fonts/im-fell-english-sc-400.woff2',
+  './data/fonts/metamorphous-400.woff2',
+  './data/fonts/modern-antiqua-400.woff2',
+  './data/fonts/new-rocker-400.woff2',
+  './data/fonts/pirata-one-400.woff2',
   // The sound-effects pack: seventeen short MP3s and their manifest,
   // under 400 KB together - smaller than one compendium file, and the
   // difference between a table that chimes offline and one that does not.

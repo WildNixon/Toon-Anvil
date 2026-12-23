@@ -13,9 +13,14 @@
  *
  * index.html carries a tiny inline copy of apply() that runs before the
  * stylesheet loads, so a candlelight user never sees a parchment flash.
+ *
+ * The second choice kept here is whether this device wears a hero's class
+ * colours at all. It is about the screen in your hand, not the hero, so it is
+ * stored like the theme and never travels with a character.
  */
 
 const KEY = 'toonanvil.theme';
+const COLOURS = 'toonanvil.classColours';
 
 export function stored() {
   try {
@@ -53,7 +58,30 @@ export function setTheme(choice) {
     else localStorage.removeItem(KEY);
   } catch { /* private mode: applies for this tab, forgets on close */ }
   apply(value);
+  paintBrowserBar();
   return applied();
+}
+
+/** Does this device wear the hero's class? On unless somebody turned it off. */
+export function classColours() {
+  try { return localStorage.getItem(COLOURS) !== 'off'; } catch { return true; }
+}
+
+export function setClassColours(on) {
+  try {
+    if (on) localStorage.removeItem(COLOURS);
+    else localStorage.setItem(COLOURS, 'off');
+  } catch { /* storage denied: the default stands */ }
+}
+
+/**
+ * The strip a phone paints around the page takes the colour of our top bar,
+ * whichever look is on. Read back from the stylesheet, so no colour lives in
+ * two places.
+ */
+export function paintBrowserBar() {
+  const bar = getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim();
+  if (bar) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
 }
 
 /** Apply the stored choice and keep following the OS while unset. */
@@ -65,6 +93,7 @@ export function init() {
         // Only relevant while following the system; an explicit choice pins
         // the attribute and the stylesheet ignores the media query anyway.
         if (!stored()) apply(null);
+        paintBrowserBar();
       });
   } catch { /* older engines: the initial apply stands */ }
 }

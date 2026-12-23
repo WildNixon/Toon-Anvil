@@ -5,7 +5,9 @@ breaks the moment the app is offline - and "works on a plane / in a basement"
 is a requirement here. Self-hosting also removes a third-party request from
 every page load.
 
-Fonts: Cinzel (SIL OFL 1.1), Alegreya (SIL OFL 1.1), IBM Plex Mono (SIL OFL 1.1).
+Every face is SIL OFL 1.1: Cinzel, Alegreya, Alegreya Sans, IBM Plex Mono, and
+the class heading faces (Almendra, Grenze Gotisch, IM Fell English SC,
+Metamorphous, Modern Antiqua, New Rocker, Pirata One).
 Redistribution is permitted under the OFL; see ATTRIBUTION.md.
 
     python tools/fetch_fonts.py [--force]
@@ -38,6 +40,18 @@ WANTED = [
     ("alegreya-italic-400.woff2", "Alegreya:ital,wght@1,400",  "400"),
     ("plex-mono-400.woff2",       "IBM+Plex+Mono:wght@400",    "400"),
     ("plex-mono-600.woff2",       "IBM+Plex+Mono:wght@600",    "600"),
+    # Controls, labels and tables in both seats, and every word on the DM's desk.
+    ("alegreya-sans-400.woff2",   "Alegreya+Sans:wght@400",    "400"),
+    ("alegreya-sans-500.woff2",   "Alegreya+Sans:wght@500",    "500"),
+    ("alegreya-sans-700.woff2",   "Alegreya+Sans:wght@700",    "700"),
+    # Heading faces, one per class look (Cinzel above serves three of them).
+    ("almendra-700.woff2",        "Almendra:wght@700",         "700"),
+    ("grenze-gotisch-600.woff2",  "Grenze+Gotisch:wght@600",   "600"),
+    ("im-fell-english-sc-400.woff2", "IM+Fell+English+SC",     "400"),
+    ("metamorphous-400.woff2",    "Metamorphous",              "400"),
+    ("modern-antiqua-400.woff2",  "Modern+Antiqua",            "400"),
+    ("new-rocker-400.woff2",      "New+Rocker",                "400"),
+    ("pirata-one-400.woff2",      "Pirata+One",                "400"),
 ]
 
 
@@ -77,7 +91,7 @@ def main() -> int:
         dest = OUT / filename
         if dest.exists() and not force:
             total += dest.stat().st_size
-            print(f"  skip  {filename:<22} {dest.stat().st_size:>8,} B")
+            print(f"  skip  {filename:<28} {dest.stat().st_size:>8,} B")
             continue
         css_url = f"https://fonts.googleapis.com/css2?family={family}&display=swap"
         try:
@@ -88,16 +102,16 @@ def main() -> int:
             blob = get(font_url)
         except (urllib.error.URLError, RuntimeError) as exc:
             failed.append(f"{filename} ({exc})")
-            print(f"  FAIL  {filename:<22} {exc}")
+            print(f"  FAIL  {filename:<28} {exc}")
             continue
         dest.write_bytes(blob)
         total += len(blob)
-        print(f"  ok    {filename:<22} {len(blob):>8,} B")
+        print(f"  ok    {filename:<28} {len(blob):>8,} B")
 
     print(f"\ntotal: {total:,} bytes in {OUT}")
     if failed:
         print("\nSome fonts failed. The app still works - design.css falls back to "
-              "Impact / Consolas / Georgia.", file=sys.stderr)
+              "Georgia / Consolas / the system sans.", file=sys.stderr)
         return 1
     return 0
 
