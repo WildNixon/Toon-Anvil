@@ -94,7 +94,8 @@ function checklist() {
     onClick: async () => {
       if (!window.confirm('Close the table? Every player is disconnected '
         + 'and every join token stops working.')) return;
-      await session.closeTable();
+      const out = await session.closeTable();
+      if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return; }
       toast('The table is closed', 'ok');
       await refreshChrome();
       ctx.redraw();
@@ -154,7 +155,8 @@ function forgeButton(forge) {
   return el('button', {
     class: `act${forge ? '' : ' ghost'} small`,
     onClick: async () => {
-      await session.setForge(!forge);
+      const out = await session.setForge(!forge);
+      if (!out.ok) { toast(out.error || 'The forge did not change. Try again.', 'bad'); return; }
       toast(forge ? 'The forge is closed. The campaign is on.'
         : 'The forge is open - players may build.', 'ok');
       await refreshChrome();

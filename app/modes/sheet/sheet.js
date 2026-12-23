@@ -6,7 +6,7 @@
  */
 
 import { getState, setState, esc, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
-import { describe, log, newFeatures, getContext } from '../../core/events.js';
+import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, smithy, unmade } from '../shop/magic.js';
 import { d20, fmt } from '../../core/dice.js';
@@ -1548,11 +1548,11 @@ async function castSpell(spell, how = {}) {
   const plan = planSpell(spell, mech, now, { slotLevel: lvl });
   const res = plan && rollSpell(plan, now, plan.kind === 'attack' ? rollMode() : {});
   const payload = { spell: spell.name, level: lvl };
-  await log('spell_cast', res ? { ...payload, result: res.line } : payload,
+  await logAfter('spell_cast', res ? { ...payload, result: res.line } : payload,
     res ? { summary: `${describe('spell_cast', payload)}: ${res.line}` } : {});
   if (res) {
-    for (const ev of res.events) await log(ev.type, ev.payload);
     for (const one of res.rolls) tellSpell(one);
+    for (const ev of res.events) await logAfter(ev.type, ev.payload);
     await tell({ events: [], told: res.told });
   }
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
@@ -1568,7 +1568,7 @@ function tellSpell(one) {
   // would be counted among the d20s.
   const model = cardModel({ label: one.label, roll: { total: one.total ?? 'Save' }, extra: one.extra, why: one.why });
   showCard({ ...model, faces: one.faces.length > 12 ? [] : one.faces.map((v) => ({ v, used: true })) });
-  if (one.total !== null) log('roll', safeRollPayload({ kind: 'spell', label: one.label, total: one.total }));
+  if (one.total !== null) logAfter('roll', safeRollPayload({ kind: 'spell', label: one.label, total: one.total }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1690,7 +1690,7 @@ function findRow() {
           c.inventory = [...(c.inventory || []), item];
           return c;
         });
-        await log('item_gained', { items: [item.name] });
+        await logAfter('item_gained', { items: [item.name] });
         draw();
       },
     }, 'Add it'));
@@ -1701,7 +1701,7 @@ function findRow() {
 /* ------------------------------------------------------------------ */
 
 // Only what the two charts count, so a long campaign's log is not carried to
-// a phone for the sake of one fold.
+// a phone for the sake of one fold: these types, and one day of them.
 const COUNTED = ['session_start', 'session_end', 'damage_dealt', 'damage_taken', 'healed',
   'roll', 'attack', 'death_save'];
 let tonight = null;       // { id, night, dice } as last worked out
@@ -1721,7 +1721,9 @@ function tonightFold(d, open = false) {
   };
   const read = async () => {
     const campaign = { id: getContext().campaignId || character.campaignId || null };
+    // One evening is within a day. inRange() finds where it begins.
     const events = await db.queryEvents({ type: COUNTED,
+      since: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
       ...(campaign.id ? { campaignId: campaign.id } : {}) }).catch(() => null);
     if (!events || !box.isConnected) return;
     const ctx = { heroes: [{ id: character.id, name: d.name }], who: [character.id], range: 'tonight',

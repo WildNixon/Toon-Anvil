@@ -12,11 +12,11 @@
  * DM must not have to go looking for.
  */
 
-import { el, keeping, setState } from '../../core/store.js';
+import { el, keeping, setState, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
-import { activeCampaign } from '../../core/campaign.js';
+import { activeCampaign, changeCampaign } from '../../core/campaign.js';
 import { recover, hearFight, hearRolls } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
@@ -92,8 +92,14 @@ function paint() {
   container.append(box);
   stage.render(box, makeCtx({ redraw: draw }), campaign, {
     npcs,
-    // The Voice fold saves to the campaign; give it a way to persist and
-    // re-adopt exactly as saveTemplates does.
-    onCampaign: async (next) => { await db.put('campaigns', next); campaign = next; draw(); },
+    // Voices and prepared fights are kept on the campaign. True when saved.
+    onCampaign: async (change) => {
+      try { campaign = await changeCampaign(campaign, change); } catch (err) {
+        toast(err.message, 'bad');
+        return false;
+      }
+      draw();
+      return true;
+    },
   });
 }

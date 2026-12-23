@@ -11,7 +11,7 @@
  * other machines must find the campaign the DM means.
  */
 
-import { db } from './db.js';
+import { changeRecord, db } from './db.js';
 import { setContext } from './events.js';
 
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
@@ -49,9 +49,44 @@ async function pickActive() {
   return all[0];
 }
 
+/** Write a NEW campaign. One that exists is changed by changeCampaign(). */
 export async function saveCampaign(c) {
   await db.put('campaigns', c);
   return c;
+}
+
+/**
+ * Change a campaign, and get it back as saved. Every change goes this way: a
+ * DM has a laptop and a tablet, and a whole record from either one undid what
+ * the other had just done. `change` works from the campaign it is given, which
+ * may be newer than the one on screen, and may run more than once. It changes
+ * that one, or returns another.
+ */
+export const changeCampaign = (c, change) => changeRecord('campaigns', c, (now) => change(now) ?? now);
+
+/**
+ * Write somebody down among the people. Somebody already known keeps what is
+ * known of them: only what was empty is filled in, and a note is added to the
+ * notes. `more` goes on top of either, for what the person asked for by name.
+ */
+export async function writePerson({ name, note = null, ...known }, more = {}) {
+  const everybody = await db.list('npcs');
+  const plain = (s) => String(s || '').trim().toLowerCase();
+  const id = `npc-${plain(name).replace(/\W+/g, '-').slice(0, 60)}`;
+  const had = everybody.find((n) => plain(n.name) === plain(name));
+  if (had) {
+    return changeRecord('npcs', had, (n) => {
+      for (const [k, v] of Object.entries(known)) if (v && !n[k]) n[k] = v;
+      if (note && !(n.notes || []).includes(note)) n.notes = [...(n.notes || []), note];
+      return { ...n, ...more };
+    });
+  }
+  return db.put('npcs', {
+    // Two names can come to one id: every Cyrillic one comes to "npc--".
+    id: everybody.some((n) => n.id === id) ? `${id}-${Date.now().toString(36)}` : id,
+    name, disposition: 0, firstMet: new Date().toISOString(), notes: note ? [note] : [],
+    ...known, ...more,
+  });
 }
 
 /** DM only in effect: flips `active` onto one record, off the rest. */
@@ -61,7 +96,7 @@ export async function setActive(id) {
     const should = c.id === id;
     if (Boolean(c.active) !== should) {
       // eslint-disable-next-line no-await-in-loop
-      await db.put('campaigns', { ...c, active: should });
+      await changeCampaign(c, (now) => { now.active = should; });
     }
   }
   try { localStorage.setItem(CAMPAIGN_KEY, id); } catch { /* fine */ }

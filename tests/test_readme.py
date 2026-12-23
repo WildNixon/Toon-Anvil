@@ -35,7 +35,7 @@ def counts() -> dict:
     suites = between(gym, "export const SUITES = [", "export async function runLogic")
     mutations = between(gym, "export const MUTATIONS = [", "export async function runMutations")
     flows = between(ui, "export const FLOWS = [", "export async function runFlows")
-    standalone = len(re.findall(r"results\.push\(await run", ui))
+    standalone = len(re.findall(r"^  \['", between(ui, "const TABLE_FLOWS = [", "\n];"), re.M))
     return {
         "suites": len(ENTRY.findall(suites)),
         "mutations": len(ENTRY.findall(mutations)),

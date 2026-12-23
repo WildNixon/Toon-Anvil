@@ -12,9 +12,11 @@ failed, loot that undoes a wound.
 Scenes:
     clean   three phones hit and heal on a good network
     wifi    requests lost, replies lost, phones reloading mid-play
+    reads   the DM hits heroes while the phones lose what they ask for
     race    a wound and a share of the loot land on one hero together
     fight   the DM hits and heals in the runner while phones do the same
     news    what the DM saves shows on screens that are already open
+    order   a phone rolls initiative, the DM types one, and both stand
     stage   two Stage tabs, monsters sent from World, a lost answer, a lucky die
 
 How it judges: every tap is predicted first by a model of one line, then the
@@ -32,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -44,7 +47,8 @@ import gym  # noqa: E402
 
 HEROES = ("kim", "ren", "ash")
 HP_MAX = 76
-SCENES = ("clean", "wifi", "race", "fight", "news", "stage")
+SCENES = ("clean", "wifi", "reads", "race", "fight", "news", "order", "stage")
+SCRIPTED = ("news", "order", "stage")     # a list of steps, not taps until time is up
 CALL = """async ([method, path, body, token]) => (await fetch(path, {method,
   headers: {'Content-Type': 'application/json', ...(token ? {'X-Toon-Token': token} : {})},
   body: JSON.stringify(body)})).json()"""
@@ -77,6 +81,10 @@ LUCK = """async (on) => { const { defaultRng } = await import('/core/rng.js');
   window.__dice = window.__dice || crypto.getRandomValues.bind(crypto);
   crypto.getRandomValues = on ? (a) => a.fill(4294967295) : window.__dice;
   for (let i = 0; i < 256 || (defaultRng.float() > .9999) !== on; i += 1) if (i < 256) defaultRng.float(); }"""
+# What the order of a fight says beside a name, and the order itself.
+INIT = """(name) => [...document.querySelectorAll('main .combatant')]
+  .find((r) => r.querySelector('strong').textContent.startsWith(name))?.querySelector('.c-init')?.textContent"""
+LINE = "[...document.querySelectorAll('main .combatant')].map((r) => r.querySelector('strong').textContent.split(' ')[0])"
 MARKED = "[...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort()"
 MARKS = ("Prone", "Grappled", "Restrained", "Frightened", "Poisoned", "Stunned")
 
@@ -132,11 +140,14 @@ class Night:
             call("POST", "/api/table/claim", {"characterId": hid}, token)
             page = self.open(token, "sheet", **self.phone)
             page.wait_for_selector("#hp-amount")
-            page.route("**/api/characters/*", self.wifi)
+            page.route(re.compile("/api/characters") if self.scene == "reads"
+                       else "**/api/characters/*", self.wifi)
             self.phones[hid] = page
         self.set_forge = lambda is_open: call("POST", "/api/table/forge", {"open": is_open}, dm)
         self.save = lambda kind, rec: call("PUT", f"/api/{kind}/{rec['id']}", rec, dm)
-        self.dm = self.open(dm, "dm-stage" if self.scene in ("fight", "stage") else "dm-world",
+        self.hurt = lambda hid, hp: call("PUT", f"/api/characters/{hid}?changed=hp",
+                                         {"id": hid, "hp": {"max": HP_MAX, "current": hp}}, dm)
+        self.dm = self.open(dm, "dm-stage" if self.scene in ("fight", "order", "stage") else "dm-world",
                             viewport={"width": 1300, "height": 1000})
         if self.scene in ("fight", "stage"):
             for hid in HEROES:
@@ -155,6 +166,11 @@ class Night:
         return page
 
     def wifi(self, route):
+        if self.scene == "reads":
+            if self.lossy and route.request.method == "GET" and (self.lossy == "all" or self.rng.random() < .4):
+                self.faults["read lost"] += 1
+                return route.abort()
+            return route.continue_()
         roll = self.rng.random() if self.lossy and route.request.method == "PUT" else 1
         if roll < .12:
             self.faults["request lost"] += 1
@@ -222,6 +238,20 @@ class Night:
             if page.input_value("#hp-amount") == n:
                 return
             self.faults["typed again"] += 1
+
+    def shown(self, hid) -> list[str]:
+        return (self.phones[hid].evaluate("[...document.querySelectorAll('main .stat')]"
+                                          ".map((s) => s.innerText).find((t) => /^HP/i.test(t))") or "").split()
+
+    def hits_from_afar(self, hid):
+        """The DM's hit is news a phone has to go and read. Its own is not."""
+        if self.rng.random() < .25:
+            return self.hits(hid)
+        now, n = self.hp(hid), self.rng.randint(1, 6)
+        self.hurt(hid, now + n if now < 30 else now - n)
+        self.faults["hit by the DM"] += 1
+        self.phones[hid].wait_for_timeout(self.rng.choice((30, 120, 500)))
+        return None
 
     def loot_and_wound(self, hid):
         page, give = self.phones[hid], f"Give to {hid.title()}"
@@ -406,6 +436,52 @@ class Night:
         except Exception:  # noqa: BLE001
             self.wrong.append("6 a secret cannot be used")
 
+    def order(self):
+        """Initiative from both hands: rolled on a phone, typed by the DM."""
+        dm, kim = self.dm, self.phones["kim"]
+
+        def expect(what, ok, saw=""):
+            self.taps += 1
+            if not ok:
+                self.wrong.append(f"{what}: {saw}")
+
+        def says(name, want, ms=6000):
+            end = time.time() + ms / 1000
+            while (got := dm.evaluate(INIT, name)) != str(want) and time.time() < end:
+                dm.wait_for_timeout(50)
+            return got
+        for hid in HEROES:
+            dm.evaluate(TAP, f"+ {hid.title()}")
+        expect("a number before anybody rolled", says("Kim", "--") == "--", dm.evaluate(INIT, "Kim"))
+        dm.wait_for_timeout(500)
+        kim.locator("main .is-init").first.click()
+        end, rolled = time.time() + 5, []
+        while not rolled and time.time() < end:
+            kim.wait_for_timeout(50)
+            log = self.inst / "data/events.jsonl"
+            lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+            rolled = [e["payload"]["total"] for e in map(json.loads, lines) if e["type"] == "initiative"]
+        if not rolled:
+            self.wrong.append("the phone's roll never reached the Story")
+            return
+        expect(f"Kim's phone rolled {rolled[-1]}, the DM sees", says("Kim", rolled[-1]) == str(rolled[-1]),
+               dm.evaluate(INIT, "Kim"))
+        expect("and Ren, who did not roll", dm.evaluate(INIT, "Ren") == "--", dm.evaluate(INIT, "Ren"))
+        dm.click("button[aria-label^='Initiative for Ren']")
+        dm.keyboard.type("31")
+        dm.keyboard.press("Enter")
+        expect("the DM typed 31 for Ren", says("Ren", 31) == "31", dm.evaluate(INIT, "Ren"))
+        dm.evaluate(TAP, "Roll initiative & start")
+        dm.wait_for_selector("main button:text-is('Next turn')")
+        dm.wait_for_timeout(500)
+        got = {h: dm.evaluate(INIT, h.title()) for h in HEROES}
+        expect("starting the fight rolled over them", (got["kim"], got["ren"]) == (str(rolled[-1]), "31"), got)
+        expect("nobody rolled for Ash", got["ash"] not in (None, "--"), got)
+        line = dm.evaluate(LINE)
+        by_number = sorted(got, key=lambda h: -int(got[h] or 0))
+        expect("the order", line[0] == "Ren" and [int(got[h.lower()]) for h in line]
+               == [int(got[h]) for h in by_number], (line, got))
+
     def shared(self):
         """The fight the server holds: the turn, and each row's hit points."""
         f = json.loads((self.inst / "data/encounters/current.json").read_text(encoding="utf-8"))
@@ -587,25 +663,37 @@ class Night:
                    log.count('"death_save"') == (0 if heal else 1), log.count('"death_save"'))
 
     def play(self, seconds: float):
-        if self.scene in ("news", "stage"):
+        if self.scene in SCRIPTED:
             return getattr(self, self.scene)()
-        self.lossy = self.scene == "wifi"
-        act = {"race": self.loot_and_wound, "fight": self.blows}.get(self.scene, self.hits)
+        self.lossy = self.scene in ("wifi", "reads")
+        act = {"reads": self.hits_from_afar, "race": self.loot_and_wound, "fight": self.blows}.get(self.scene, self.hits)
         end = time.time() + seconds
         while time.time() < end and self.taps < 60:
             act(self.rng.choice(HEROES))
+        if self.scene == "reads":
+            # And one hit each that no phone hears the end of: nothing after it
+            # brings the number by luck, so a phone has to ask again.
+            self.lossy = "all"
+            for hid in HEROES:
+                self.hurt(hid, self.hp(hid) - 7 if self.hp(hid) > 30 else self.hp(hid) + 7)
+            self.dm.wait_for_timeout(700)
         self.lossy = False
         self.dm.wait_for_timeout(1200)
+        if self.scene == "reads":
+            # The last read may have been lost. A phone asks again within 5 s,
+            # and nothing else happens here that could tell it.
+            end = time.time() + 9
+            while time.time() < end and any(str(self.hp(h)) not in self.shown(h) for h in HEROES):
+                self.dm.wait_for_timeout(100)
 
     def verdict(self) -> list[str]:
         out = list(self.wrong)
-        if self.scene in ("news", "stage"):
+        if self.scene in SCRIPTED:
             return out + [f"page error: {e}" for e in self.errors]
-        for hid, page in self.phones.items():
-            shown = page.evaluate("[...document.querySelectorAll('main .stat')]"
-                                  ".map((s) => s.innerText).find((t) => /^HP/i.test(t))") or ""
-            if str(self.hp(hid)) not in shown.split():
-                out.append(f"{hid}'s phone shows {shown.split()}, the server has {self.hp(hid)}")
+        for hid in self.phones:
+            shown = self.shown(hid)
+            if str(self.hp(hid)) not in shown:
+                out.append(f"{hid}'s phone shows {shown}, the server has {self.hp(hid)}")
         log = (self.inst / "data/events.jsonl").read_text(encoding="utf-8").splitlines()
         told = self.told()
         landed = self.taps - self.faults["request lost"]
@@ -615,6 +703,8 @@ class Night:
             out += self.agree([json.loads(x) for x in log])
         if self.scene == "wifi" and not (self.faults["request lost"] and self.faults["reply lost"]):
             out.append("the wifi never failed, so this proved nothing")
+        if self.scene == "reads" and not (self.faults["read lost"] and self.faults["hit by the DM"]):
+            out.append("no read was lost, so this proved nothing")
         return out + [f"page error: {e}" for e in self.errors]
 
 

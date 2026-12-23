@@ -8,7 +8,7 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { log } from '../../core/events.js';
+import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, payFor, smites } from '../../core/spellcast.js';
 import { saveWorked } from '../../app.js';
@@ -88,7 +88,7 @@ export async function stand(key, value) {
     Object.assign(c, res.patch);
   });
   if (!saved) return false;
-  for (const ev of res.events) await log(ev.type, ev.payload);
+  for (const ev of res.events) await logAfter(ev.type, ev.payload);
   return true;
 }
 
@@ -108,7 +108,7 @@ export async function swing(atk, d) {
       Object.assign(c, paid.patch);
     });
     if (!saved) return null;
-    await log('spell_cast', { spell: SMITE.name, level: smite.level });
+    await logAfter('spell_cast', { spell: SMITE.name, level: smite.level });
   }
   takeRollMode();
   const used = res.fumble ? [] : extras.filter((x) => x.once);

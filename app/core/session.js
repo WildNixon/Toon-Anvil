@@ -348,6 +348,7 @@ export function started() { return Boolean(cached?.started); }
 
 export async function closeTable() {
   const out = await api('/api/table/close', { method: 'POST' });
+  if (!out.ok) return out;      // still open, and still theirs to close
   setToken(null);
   await settled();
   return out;
@@ -363,9 +364,12 @@ export async function join({ code, name, profileId = null }) {
 }
 
 export async function leave() {
-  await api('/api/table/leave', { method: 'POST' }).catch(() => {});
+  const out = await api('/api/table/leave', { method: 'POST' });
+  // Not heard: the seat, and the hero in it, are still taken in this name.
+  if (out.offline) return out;
   setToken(null);
   await settled();
+  return out;
 }
 
 /** Bind a character to a profile - mine, or anyone's if I am the DM. */

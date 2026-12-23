@@ -4150,6 +4150,37 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_shared_out_run_is_the_whole_run',
+        title: 'A gym run in several instances loses nothing on the way',
+        why: 'tools/gym.py runs the journeys side by side. A journey in no share, or in an instance that '
+           + 'died, would make the run quicker and just as green.',
+        async run(c) {
+          c.feature('gym');
+          const { journeyIds, journeyGroups, runFlows } = await import('./uiflows.js');
+          const ids = journeyIds();
+          c.eq(new Set(ids).size, ids.length, 'every journey has a name of its own');
+          const groups = journeyGroups();
+          c.ok(groups.length > 1, 'there is more than one share', String(groups.length));
+          c.eq(groups.flat(), ids, 'the shares together are every journey, once, in order');
+          const refused = await runFlows(Check, { only: ['no_such_journey'] }).then(() => '', (e) => e.message);
+          c.ok(/no_such_journey/.test(refused), 'a name nobody knows is refused, not skipped');
+          const wrong = await runMutations({}, { only: ['no_such_mutation'] }).then(() => '', (e) => e.message);
+          c.ok(/no_such_mutation/.test(wrong), 'for a mutation too');
+
+          const ran = (id) => ({ id, ok: true, passed: 2, total: 2, failures: [], features: [] });
+          const lost = (id, why) => ({ ...ran(id), ok: false, error: why });
+          const join = (...parts) => joinParts(['a', 'b', 'c'], parts, lost);
+          const passes = (rows) => grade([], rows).bars.find((b) => b.id === 'uiFlowsPassing').ok;
+          c.eq(join([ran('c')], [ran('a'), ran('b')]).map((r) => r.id), ['a', 'b', 'c'], 'joined in list order');
+          c.ok(passes(join([ran('a'), ran('b')], [ran('c')])), 'all there is a pass');
+          c.ok(!passes(join([ran('a'), ran('b')], [])), 'a share that never came back is a failure');
+          c.eq(join([ran('a'), ran('b')], []).at(-1).error, 'did not run', 'and says so');
+          c.ok(!passes(join([ran('a'), ran('b')], [ran('b'), ran('c')])), 'one that ran twice is a failure');
+          c.ok(!passes(join([ran('a'), ran('b'), ran('c')], [{ ...ran('boot'), ok: false }])),
+            'an instance whose app never started is a failure');
+        },
+      },
+      {
         id: 'answering_from_cache_starts_no_download',
         title: 'An immutable hit is answered from cache, with nothing fetched behind it',
         why: 'Fonts, icons, sfx and the compendium are about 1.7 MB and change '
@@ -9647,9 +9678,11 @@ export const MUTATIONS = [
  * `escaped` is the number that ran without turning the board red. It should be
  * zero; anything else names a defect class this gym cannot see.
  */
-export async function runMutations(ctx, { onProgress = () => {} } = {}) {
+export async function runMutations(ctx, { only = null, onProgress = () => {} } = {}) {
+  const unknown = (only || []).filter((id) => !MUTATIONS.some((m) => m.id === id));
+  if (unknown.length) throw new Error(`no such mutation: ${unknown.join(', ')}`);
   const out = [];
-  for (const m of MUTATIONS) {
+  for (const m of MUTATIONS.filter((x) => !only || only.includes(x.id))) {
     const g = grade(await runLogic({ ...ctx, ...m.patch(ctx) }));
     out.push({
       id: m.id,
@@ -9661,6 +9694,25 @@ export async function runMutations(ctx, { onProgress = () => {} } = {}) {
     onProgress(m.id);
   }
   return { results: out, escaped: out.filter((r) => !r.caught).length };
+}
+
+/**
+ * Put back together what several instances each ran a share of.
+ *
+ * `ids` is everything that should have run, in order. Whatever came back not
+ * at all, or twice, gets the row `lost` makes for it, which has to be a failing
+ * one: an instance that died must cost its whole share, never shorten the list.
+ */
+export function joinParts(ids, parts, lost) {
+  const rows = parts.flat();
+  return [
+    ...rows.filter((r) => !ids.includes(r.id)),
+    ...ids.map((id) => {
+      const got = rows.filter((r) => r.id === id);
+      return got.length === 1 ? got[0]
+        : lost(id, got.length ? `ran ${got.length} times` : 'did not run');
+    }),
+  ];
 }
 
 /** Persist a graded run so the loop can be graphed over time. */

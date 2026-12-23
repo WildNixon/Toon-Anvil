@@ -5,6 +5,7 @@
     python tools/gym.py --logic         # the logic tier only: the fast gate
     python tools/gym.py --no-mutations  # skip the mutation check
     python tools/gym.py --no-offline    # skip the offline reload check
+    python tools/gym.py --one-at-a-time # everything in one instance, in order
     python tools/gym.py --fuzz          # also run tools/fuzz.py at the instance
     python tools/gym.py --open          # start an isolated instance and open the
                                         # gym in your browser; ctrl-c stops it
@@ -15,6 +16,13 @@ Exit status is 0 only when every bar is met, every mutation was caught, the
 app reloads offline with every shell module served from cache, and the fuzz
 sweep (if asked for) found nothing. Anything else is 1, with the reason
 printed last.
+
+SIDE BY SIDE
+------------
+The journeys and the mutation check are shared out between instances that run
+at the same time, each with its own copy, server and browser context, and the
+page joins the shares into one graded result. An instance that dies, hangs or
+skips something is red, and what it did not run is listed as failed.
 
 WHAT THIS RUNS AGAINST
 ----------------------
@@ -113,6 +121,31 @@ def start_server(inst: Path, port: int, log_path: Path) -> subprocess.Popen:
     raise SystemExit(f"the server on :{port} never came up - see {log_path}")
 
 
+class Instance:
+    """A copy of the tree with its own server, data folder and logs."""
+
+    def __init__(self) -> None:
+        self.path = build_instance()
+        self.server_log = self.path / "gym-server.log"
+        self.console_log = self.path / "gym-console.log"
+        port = free_port()
+        self.base = f"http://127.0.0.1:{port}"
+        print(f"instance {self.path}")
+        self.proc = start_server(self.path, port, self.server_log)
+        print(f"serving  {self.base}  (dataDir is isolated)")
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def close(self, keep: bool) -> None:
+        stop_server(self.proc)
+        if keep:
+            print(f"\ninstance kept at {self.path}\n  server log:  {self.server_log}\n"
+                  f"  console log: {self.console_log}")
+        else:
+            shutil.rmtree(self.path, ignore_errors=True)
+
+
 def stop_server(proc: subprocess.Popen) -> None:
     if proc.poll() is None:
         proc.terminate()
@@ -148,33 +181,112 @@ def tail(path: Path, n: int = 40) -> str:
     return "\n".join(lines[-n:])
 
 
-def run_gym(browser, base: str, *, ui: bool, mutate: bool, console_log: Path) -> dict:
-    """Open the gym with ?auto= and wait for it to say it is done."""
-    page = browser.new_page(viewport={"width": 1280, "height": 1000})
+# True in the page once it has finished, one way or the other.
+FINISHED = "() => Boolean(window.__GYM_DONE || window.__GYM_ERROR)"
+
+
+def open_gym(browser, base: str, query: str, console_log: Path):
+    """Open the gym page in a browser context of its own. It starts by itself."""
+    page = browser.new_context(viewport={"width": 1280, "height": 1000}).new_page()
     log = console_log.open("a", encoding="utf-8")
     page.on("console", lambda m: log.write(f"[{m.type}] {m.text}\n"))
     page.on("pageerror", lambda e: log.write(f"[pageerror] {e}\n"))
-    url = f"{base}/sim/gym.html?auto={'ui' if ui else 'logic'}&mutate={1 if mutate else 0}"
-    print(f"  opening {url}")
+    page.on("close", lambda _: log.close())
+    url = f"{base}/sim/gym.html{query}"
+    print(f"  opening {url if len(url) < 100 else url[:97] + '...'}")
     page.goto(url)
+    return page
+
+
+def why_stopped(page, alive) -> str | None:
+    """Has this page finished? "" for yes, the reason if it never will, else None."""
     try:
-        # The mutation check re-runs the whole logic tier once per mutation,
-        # so it gets the long budget whichever tier it rides on.
-        page.wait_for_function("() => window.__GYM_DONE || window.__GYM_ERROR",
-                               timeout=TIMEOUT_MS["ui" if (ui or mutate) else "logic"])
+        page.wait_for_function(FINISHED, timeout=500)
     except Exception as exc:                                     # noqa: BLE001
-        log.close()
-        raise SystemExit(f"the gym never finished: {type(exc).__name__}\n"
-                         f"--- last console lines ---\n{tail(console_log)}") from None
+        if type(exc).__name__ != "TimeoutError":
+            return f"the page stopped: {str(exc).splitlines()[0]}"
+        return None if alive() else "its server stopped"
     error = page.evaluate("() => window.__GYM_ERROR || null")
-    if error:
-        log.close()
-        raise SystemExit(f"the gym reported a harness error:\n{error}\n"
+    return f"harness error: {error}" if error else ""
+
+
+def wait_for_all(pages: list, alive: list, timeout_ms: int) -> list[tuple]:
+    """Wait for every page: [(what it handed over or None, why not, seconds)].
+
+    They take turns being asked, so one that dies early is known at once and
+    does not wait for the others, nor they for it.
+    """
+    t0 = time.monotonic()
+    out: list = [None] * len(pages)
+    while None in out:
+        for i, page in enumerate(pages):
+            if out[i] is not None:
+                continue
+            why = why_stopped(page, alive[i])
+            took = time.monotonic() - t0
+            if why is None and took * 1000 > timeout_ms:
+                why = "it never finished"
+            if why is not None:
+                out[i] = (None if why else page.evaluate("() => window.__GYM_DONE"), why, took)
+    return out
+
+
+def run_gym(browser, base: str, *, ui: bool, mutate: bool, console_log: Path) -> dict:
+    """Everything in one page, in order."""
+    page = open_gym(browser, base,
+                    f"?auto={'ui' if ui else 'logic'}&mutate={1 if mutate else 0}", console_log)
+    # The mutation check re-runs the whole logic tier once per mutation,
+    # so it gets the long budget whichever tier it rides on.
+    [(result, why, _)] = wait_for_all([page], [lambda: True],
+                                      TIMEOUT_MS["ui" if (ui or mutate) else "logic"])
+    page.context.close()
+    if why:
+        raise SystemExit(f"the gym did not finish: {why}\n"
                          f"--- last console lines ---\n{tail(console_log)}")
-    result = page.evaluate("() => window.__GYM_DONE")
-    log.close()
-    page.close()
     return result
+
+
+def share_out(plan: dict, *, ui: bool, mutate: bool) -> list[dict]:
+    """What each instance runs. The last group is the shortest: it takes the logic tier."""
+    groups = plan["groups"] if ui else [[] for _ in plan["groups"]]
+    n = len(groups)
+    return [{"logic": i == n - 1, "journeys": groups[i],
+             "mutations": plan["mutations"][i::n] if mutate else []} for i in range(n)]
+
+
+def run_side_by_side(browser, start, *, ui: bool, mutate: bool) -> tuple[dict, list[str]]:
+    """Share the run out between instances and join it: (result, reasons it is red).
+
+    `start()` gives one more running Instance.
+    """
+    first = start()
+    page = open_gym(browser, first.base, "", first.console_log)
+    plan = page.evaluate("async () => { for (let i = 0; !window.__gymPlan && i < 200; i += 1)"
+                         " await new Promise((r) => setTimeout(r, 100));"
+                         " return window.__gymPlan(); }")
+    shares = share_out(plan, ui=ui, mutate=mutate)
+    runs = [first] + [start() for _ in shares[1:]]
+    pages = [open_gym(browser, run.base, "?auto=part" + "".join(
+        f"&{key}={'1' if value is True else ','.join(value)}"
+        for key, value in share.items() if value), run.console_log)
+        for run, share in zip(runs, shares)]
+    ended = wait_for_all(pages, [run.alive for run in runs], TIMEOUT_MS["ui"])
+    red = []
+    print()
+    for i, (run, share, (_, why, took)) in enumerate(zip(runs, shares, ended), 1):
+        what = ", ".join(w for w in (
+            "logic" if share["logic"] else "",
+            f"{len(share['journeys'])} journeys" if share["journeys"] else "",
+            f"{len(share['mutations'])} mutations" if share["mutations"] else "") if w)
+        print(f"  instance {i}: {what}, {took:.0f} s{f' - {why}' if why else ''}")
+        if why:
+            red.append(f"instance {i} ({what}): {why}")
+            print(f"--- last console lines ---\n{tail(run.console_log)}")
+    result = page.evaluate("([parts, opts]) => window.__gymJoin(parts, opts)", [
+        [part or {} for part, _, _ in ended], {"ui": ui, "mutate": mutate}])
+    result["instances"] = [{**share, "seconds": round(took, 1), "stopped": why or None}
+                           for share, (_, why, took) in zip(shares, ended)]
+    return result, red
 
 
 def print_grade(result: dict) -> list[str]:
@@ -310,6 +422,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--logic", action="store_true", help="logic tier only")
     ap.add_argument("--no-mutations", action="store_true")
     ap.add_argument("--no-offline", action="store_true")
+    ap.add_argument("--one-at-a-time", action="store_true",
+                    help="run everything in one instance, in order")
     ap.add_argument("--fuzz", action="store_true", help="also run tools/fuzz.py")
     ap.add_argument("--open", action="store_true",
                     help="start an isolated instance, open the gym, keep serving")
@@ -317,24 +431,22 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--keep", action="store_true", help="keep the instance directory")
     args = ap.parse_args(argv[1:])
 
-    inst = build_instance()
-    port = free_port()
-    base = f"http://127.0.0.1:{port}"
-    server_log = inst / "gym-server.log"
-    console_log = inst / "gym-console.log"
-    print(f"instance {inst}")
-    proc = start_server(inst, port, server_log)
-    print(f"serving  {base}  (dataDir is isolated)")
+    t0 = time.monotonic()
+    instances: list[Instance] = []
+
+    def start() -> Instance:
+        instances.append(Instance())
+        return instances[-1]
 
     red: list[str] = []
     result: dict = {}
     try:
         if args.open:
-            url = f"{base}/sim/gym.html"
+            url = f"{start().base}/sim/gym.html"
             print(f"\n  {url}\n  ctrl-c to stop\n")
             webbrowser.open(url)
             try:
-                while proc.poll() is None:
+                while instances[0].alive():
                     time.sleep(1)
             except KeyboardInterrupt:
                 pass
@@ -346,37 +458,43 @@ def main(argv: list[str]) -> int:
             raise SystemExit("playwright is not installed: pip install playwright "
                              "&& playwright install chromium") from None
 
+        ui, mutate = not args.logic, not args.no_mutations
         with sync_playwright() as pw:
             browser = launch(pw)
             try:
-                print(f"running the {'logic tier' if args.logic else 'logic and UI tiers'}"
-                      f"{'' if args.no_mutations else ' and the mutation check'}…")
-                result = run_gym(browser, base, ui=not args.logic,
-                                 mutate=not args.no_mutations, console_log=console_log)
+                print(f"running the {'logic and UI tiers' if ui else 'logic tier'}"
+                      f"{' and the mutation check' if mutate else ''}...")
+                # The logic tier alone is ten seconds: nothing to share out.
+                if args.one_at_a_time or not (ui or mutate):
+                    first = start()
+                    result = run_gym(browser, first.base, ui=ui, mutate=mutate,
+                                     console_log=first.console_log)
+                else:
+                    result, red = run_side_by_side(browser, start, ui=ui, mutate=mutate)
                 red += print_grade(result)
                 if not args.no_offline:
-                    result["offline"] = check_offline(browser, base, console_log)
+                    result["offline"] = check_offline(browser, instances[0].base,
+                                                      instances[0].console_log)
                     red += result["offline"]
             finally:
                 browser.close()
 
         if args.fuzz:
-            print("\nfuzzing the instance…")
-            code = subprocess.call([sys.executable, str(ROOT / "tools" / "fuzz.py"), base])
+            print("\nfuzzing the instance...")
+            code = subprocess.call([sys.executable, str(ROOT / "tools" / "fuzz.py"),
+                                    instances[0].base])
             result["fuzz"] = code
             if code:
                 red.append(f"fuzz.py exit {code}")
 
+        result["seconds"] = round(time.monotonic() - t0, 1)
+        print(f"\n  {result['seconds']:.0f} s in all")
         if args.json:
             Path(args.json).write_text(json.dumps(result, indent=1), encoding="utf-8")
             print(f"\nwrote {args.json}")
     finally:
-        stop_server(proc)
-        if args.keep or (red and not args.open):
-            print(f"\ninstance kept at {inst}\n  server log:  {server_log}\n"
-                  f"  console log: {console_log}")
-        else:
-            shutil.rmtree(inst, ignore_errors=True)
+        for inst in instances:
+            inst.close(keep=args.keep or bool(red and not args.open))
 
     if red:
         print(f"\nRED - {len(red)} reason{'s' if len(red) != 1 else ''}:")

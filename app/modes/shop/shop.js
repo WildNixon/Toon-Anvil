@@ -7,7 +7,7 @@
 
 import { getState, el, keeping, sign, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
-import { log, wholeLog } from '../../core/events.js';
+import { log, logAfter, logOf } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
 import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
@@ -63,11 +63,14 @@ export async function render(root) {
   });
 }
 
+/** What a counter is worked out from: what was sold there, and the haggling. */
+const shopLog = () => logOf(['purchase', 'haggle']);
+
 /** A kept shop that has gone, or is another campaign's, leaves the counter. */
 async function readShops() {
   const was = kept.some((s) => s.id === shop?.id);
   const [all, log_] = await Promise.all([
-    db.list('shops').catch(() => null), wholeLog().catch(() => events)]);
+    db.list('shops').catch(() => null), shopLog().catch(() => events)]);
   events = log_;
   if (!all) return;
   kept = shopsOf(all, campaign);
@@ -302,7 +305,7 @@ async function haggle() {
   await log('haggle', {
     vendor: shop.name, shopId: shop.id, roll: r.total, dc, success: won, attitude,
   });
-  events = await wholeLog();
+  events = await shopLog().catch(() => events);
   toast(`Persuasion ${fmt(r)} vs DC ${dc} - ${won ? 'they soften' : 'they bristle'}`,
     won ? 'ok' : 'bad');
   draw();
@@ -322,7 +325,7 @@ async function pay(item, priceCp) {
   if (!derived) return toast('Select a character first', 'bad');
   if (derived.copper < priceCp) return toast('Not enough coin', 'bad');
   // Somebody else may have had the last one since this was drawn.
-  events = await wholeLog();
+  events = await shopLog();
   if (counter().left[item.key] <= 0) {
     draw();
     return toast(`The last ${item.name} has been sold`, 'bad');
@@ -335,7 +338,7 @@ async function pay(item, priceCp) {
     if (books) bought = await askMade(bought, books);
     if (!bought) return null;
     // The question may have stood a while, and the last one be sold.
-    events = await wholeLog();
+    events = await shopLog();
     if (counter().left[item.key] <= 0 || getState().derived.copper < priceCp) {
       draw();
       return toast(`${item.name} can no longer be bought`, 'bad');
@@ -347,14 +350,14 @@ async function pay(item, priceCp) {
     c.inventory = [...(c.inventory || []), bought];
     return c;
   });
+  toast(`Bought ${bought.name} for ${fromCopper(priceCp)}`, 'ok');
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
-  await log('purchase', stampDay({
+  await logAfter('purchase', stampDay({
     item: bought.name, price: fromCopper(priceCp), priceCp,
     vendor: shop.name, shopId: shop.id, stockKey: item.key, kind: item.kind,
   }, campaign), { campaignId: campaign?.id });
-  events = await wholeLog();
-  toast(`Bought ${bought.name} for ${fromCopper(priceCp)}`, 'ok');
+  events = await shopLog().catch(() => events);
   draw();
   return null;
 }
@@ -373,6 +376,9 @@ function subtractCoins(purse, cp) {
 
 /* ------------------------------------------------------------------ */
 
+/** How many of it there are. A stack from before counts were kept is one. */
+const countOf = (item) => Math.max(1, Math.floor(Number(item.qty)) || 1);
+
 function sellPanel(derived) {
   const panel = el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Sell from your pack'));
   if (!derived.inventory.length) {
@@ -384,9 +390,15 @@ function sellPanel(derived) {
     // A gem or a painting fetches all it is worth, anything else half (SRD),
     // scaled by where you are standing - a cheap region buys cheap too.
     const back = sellBack(item.valueGp ? item.valueGp * 200 : item.costCp, priceModFor(campaign));
-    return el('li', {}, el('span', {}, item.name, item.equipped ? el('small', {}, 'in use') : null),
-      el('button', { class: 'act ghost small', 'aria-label': `Sell ${item.name} for ${fromCopper(back)}`,
-        onClick: () => sell(item, back) }, `Sell for ${fromCopper(back)}`));
+    const n = countOf(item);
+    const press = (many, words) => el('button', { class: 'act ghost small',
+      'aria-label': words.replace(' for ', ` ${item.name} for `),
+      onClick: () => sell(item, many, back) }, words);
+    return el('li', {},
+      el('span', {}, item.name, n > 1 ? el('b', { class: 'pack-count' }, ` ×${n}`) : null,
+        item.equipped ? el('small', {}, 'in use') : null),
+      n > 1 ? el('span', { class: 'pack-sell' }, press(1, `Sell one for ${fromCopper(back)}`),
+        press(n, `Sell all for ${fromCopper(back * n)}`)) : press(1, `Sell for ${fromCopper(back)}`));
   };
   const list = derived.inventory;
   panel.append(el('ul', { class: 'pack-lines' }, list.slice(0, 8).map(row)));
@@ -418,20 +430,37 @@ async function adjustPurse(cp) {
     c.currency = subtractCoins(c.currency || {}, derived.copper - next);
     return c;
   });
-  await log('gold_change', stampDay({ delta: cp, total: fromCopper(next) },
+  await logAfter('gold_change', stampDay({ delta: cp, total: fromCopper(next) },
     campaign), { campaignId: campaign?.id });
   draw();
 }
 
-async function sell(item, priceCp) {
-  await saveCharacter((c) => {
-    c.inventory = (c.inventory || []).filter((i) => i.id !== item.id);
-    c.currency = subtractCoins(c.currency || {}, -priceCp);
-    return c;
-  });
-  await log('sale', stampDay(
-    { item: item.name, price: fromCopper(priceCp), priceCp }, campaign),
-  { campaignId: campaign?.id });
-  toast(`Sold ${item.name} for ${fromCopper(priceCp)}`, 'ok');
+let selling = false;
+
+/** Sell `many` of a stack, each for `eachCp`. */
+async function sell(item, many, eachCp) {
+  if (selling) return;
+  selling = true;
+  let sold = 0;
+  try {
+    await saveCharacter((c) => {
+      // As the pack is now: a drop on another screen may have left fewer.
+      const mine = (c.inventory || []).find((i) => i.id === item.id);
+      sold = mine ? Math.min(many, countOf(mine)) : 0;
+      if (!sold) return c;
+      if (sold < countOf(mine)) mine.qty = countOf(mine) - sold;
+      else c.inventory = c.inventory.filter((i) => i !== mine);
+      c.currency = subtractCoins(c.currency || {}, -sold * eachCp);
+      return c;
+    });
+    if (sold) {
+      const priceCp = sold * eachCp;
+      const price = fromCopper(priceCp);
+      const what = `Sold ${sold > 1 ? `${sold} × ` : ''}${item.name} for ${price}`;
+      toast(what, 'ok');
+      await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold }, campaign),
+        { campaignId: campaign?.id, summary: what });
+    } else toast(`${item.name} is not in your pack any more`, 'warn');
+  } finally { selling = false; }
   draw();
 }

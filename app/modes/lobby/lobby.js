@@ -523,7 +523,8 @@ function dmControls(status, started) {
   row.append(el('button', {
     class: 'act ghost',
     onClick: async () => {
-      await session.setForge(!session.forgeOpen());
+      const out = await session.setForge(!session.forgeOpen());
+      if (!out.ok) { toast(out.error || 'The forge did not change. Try again.', 'bad'); return; }
       await refreshChrome().catch(() => {});
       draw();
     },
@@ -538,7 +539,8 @@ function dmControls(status, started) {
         await log('session_end', { at: new Date().toISOString(), via: 'lobby' },
           { characterId: null, ...(campaignId ? { campaignId } : {}) }).catch(() => {});
       }
-      await session.closeTable();
+      const out = await session.closeTable();
+      if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return; }
       await refreshChrome().catch(() => {});
       toast('The table is closed', 'ok');
       draw();

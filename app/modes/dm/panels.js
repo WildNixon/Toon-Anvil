@@ -17,7 +17,7 @@ import * as gen from './generators.js';
 import { generateText } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { log } from '../../core/events.js';
-import { activeCampaign, stampDay } from '../../core/campaign.js';
+import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
 import { toCopper } from '../../core/rules2024.js';
 
 /** Label + control, matching the layout dm.js uses elsewhere. */
@@ -279,17 +279,8 @@ function npcFace(npc, redraw) {
     el('button', {
       class: 'act ghost small',
       onClick: async () => {
-        const id = `npc-${npc.name.toLowerCase().replace(/\W+/g, '-')}`;
-        const known = await db.get('npcs', id).catch(() => null);
-        const base = known || {
-          id, name: npc.name, disposition: 0, notes: [], firstMet: new Date().toISOString(),
-        };
         try {
-          const add = (n) => ({
-            ...n, want: n.want || npc.want, ...(npc._face ? { portrait: npc._face } : {}),
-          });
-          if (known) await changeRecord('npcs', known, add);
-          else await db.put('npcs', add(base));
+          await writePerson({ name: npc.name, want: npc.want }, npc._face ? { portrait: npc._face } : {});
         } catch (err) { toast(String(err.message || err), 'bad'); return; }
         toast(`${npc.name} is in People now, without their secret`, 'ok');
       },

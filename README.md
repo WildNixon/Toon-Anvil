@@ -693,9 +693,9 @@ Three things run before a commit, and the same three run in CI on every push
 (`.github/workflows/checks.yml`):
 
 ```bash
-python -m unittest discover -s tests -t .   # the Python side, ~2 s
+python -m unittest discover -s tests -t .   # the Python side, ~1 min
 python run.py --check                        # the setup and the version mirrors
-python tools/gym.py                          # the app, headless, ~15 min
+python tools/gym.py                          # the app, headless, ~5 min
 python tools/gym.py --logic --no-mutations   # the fast gate, ~30 s
 python tools/session.py                      # a DM and three phones on bad wifi, ~1 min
 ```
@@ -771,7 +771,7 @@ Two rules keep it honest:
 - **The coverage bar rises when the suite grows.** A fixed bar goes green
   forever while the ratio of tested to shipped quietly falls.
 
-**Include UI tier** drives the real app the way a person does — 59 journeys
+**Include UI tier** drives the real app the way a person does — 66 journeys
 that click, type, and then check what the *screen* says. It builds a
 character, levels it, damages it, rests it off, toggles conditions, generates
 a shop and buys something, runs an encounter through initiative, records a
