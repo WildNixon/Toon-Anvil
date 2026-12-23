@@ -92,7 +92,7 @@
 .hero-player { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hero-player[style]::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--seat); }
 .hero-state { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; font-family: var(--ui); font-size: 14px; }
-.hero-state li { padding: 1px 8px; border-radius: var(--tag-radius); background: var(--warn-fill); color: var(--zinc); overflow-wrap: anywhere; }
+.hero-state li { padding: 1px 8px; border-radius: var(--tag-radius); background: var(--bad-fill); color: var(--zinc); overflow-wrap: anywhere; }
 .hero-new { color: var(--muted); font-size: 15px; margin: 8px 0; }
 .party-waiting { font-family: var(--ui); font-size: 14px; color: var(--muted); margin: 10px 2px 0; }
 .shown-board > h3 { margin-bottom: 16px; }

@@ -55,6 +55,7 @@
   font: var(--heading-weight) 34px/1 var(--heading-face);
 }
 :where([data-seat='player']) .panel.hero h3 { font-size: calc(34px * var(--heading-scale)); line-height: 1.05; margin: 0; overflow-wrap: anywhere; }
+:where([data-seat='player']) .panel.hero h3.long-name { font-size: calc(clamp(20px, 5.6vw, 30px) * var(--heading-scale)); }
 :where([data-seat='player']) .hero-line { margin: 4px 0 0; font-weight: 600; }
 :where([data-seat='player']) .hero-line .crest { margin-left: 6px; }
 :where([data-seat='player']) .hero-blurb { margin: 2px 0 0; color: var(--muted); font-style: italic; }
@@ -137,7 +138,9 @@
 :where([data-seat='player']) .hero-max input { width: 96px; }
 
 @media (min-width: 760px) {
-  :where([data-seat='player']) .hero-body { grid-template-columns: minmax(340px, 1fr) minmax(300px, 1fr); align-items: start; }
+  /* Side by side only where the card itself is wide enough: with the side
+     column open it is narrower than the screen says. */
+  :where([data-seat='player']) .hero-body { grid-template-columns: repeat(auto-fit, minmax(min(316px, 100%), 1fr)); align-items: start; }
   :where([data-seat='player']) .panel.hero h3 { font-size: calc(42px * var(--heading-scale)); }
 }
 @media (max-width: 720px) { :where([data-seat='player']) .hero-adjust input { font-size: 16px; } }
@@ -154,7 +157,7 @@
 
 :where([data-seat='player']) .play-columns { display: grid; gap: 0 18px; align-items: start; }
 :where([data-seat='player']) .play-columns > div { min-width: 0; }
-@media (min-width: 760px) { :where([data-seat='player']) .play-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (min-width: 760px) { :where([data-seat='player']) .play-columns { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); } }
 
 /* ---------- attacks and actions ---------- */
 

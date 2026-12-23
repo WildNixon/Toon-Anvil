@@ -5316,6 +5316,17 @@ export async function runPhoneLayout(CheckClass) {
     };
 
     check.ok(await goToMode(doc, 'Play', 'Abilities'), 'the sheet opens');
+    // A narrow window with the side column open: the card is slimmer than the
+    // screen says, and its buttons once lay across the next column.
+    frame.style.width = '1000px';
+    await waitUntilSettled(doc);
+    const card = doc.querySelector('main .panel.hero')?.getBoundingClientRect();
+    const out = [...doc.querySelectorAll('main .panel.hero button')]
+      .filter((b) => b.getBoundingClientRect().right > card.right + 1);
+    check.ok(card?.width > 0, 'the hero card stands at 1000 pixels');
+    check.eq(out.map((b) => b.textContent.trim()).join(', '), '', 'and holds all its buttons');
+    frame.style.width = '390px';
+    await waitUntilSettled(doc);
     noSideScroll('the sheet');
 
     // The nameplate is allowed one short row: every pixel of its height

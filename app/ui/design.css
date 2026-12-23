@@ -1260,6 +1260,9 @@ button.chip { cursor: pointer; }
 
 /* ---------- phones ---------- */
 
+/* The groups keep their dividers and lose their names before a row is lost. */
+@media (max-width: 1160px) { .navgroup-label { display: none; } }
+
 /* Up to a tablet, and a phone held sideways, where the height is dearer. */
 @media (max-width: 980px) {
   /* Ten labels cannot wrap under a sticky bar without eating the screen:

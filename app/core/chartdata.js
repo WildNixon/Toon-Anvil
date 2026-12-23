@@ -112,13 +112,22 @@ function cast({ heroes = [], who = 'all' }) {
 
 const OTHERS = [['?', 'Heroes no longer here'], ['', 'No one named']];
 
-/** Grouped by hero: one series per tally. */
+/**
+ * Grouped by hero: one series per tally. With the whole party asked for, a
+ * hero with nothing in any of them is named in `quiet` instead of drawn as a
+ * row of zeros. A hero who was picked by name is always drawn.
+ */
 function byHero(people, series) {
+  const some = (h) => series.some((q) => q.tally.get(h.id));
+  const drawn = people.all && people.seated.some(some) ? people.seated.filter(some) : people.seated;
+  const still = people.seated.filter((h) => !drawn.includes(h)).map((h) => h.name || 'Unnamed');
   const extra = OTHERS.filter(([id]) => series.some((q) => q.tally.get(id)));
-  const ids = [...people.seated.map((h) => h.id), ...extra.map(([id]) => id)];
+  const ids = [...drawn.map((h) => h.id), ...extra.map(([id]) => id)];
   return {
-    groups: [...people.seated.map((h) => ({ label: h.name || 'Unnamed' })),
+    groups: [...drawn.map((h) => ({ label: h.name || 'Unnamed' })),
       ...extra.map(([, label]) => ({ label }))],
+    drawn: drawn.length,
+    quiet: still.length ? ` Nothing yet for ${still.join(', ')}.` : '',
     series: series.map(({ tally, ...q }) => ({ ...q, values: ids.map((id) => tally.get(id) || 0) })),
     rowHead: 'Hero',
   };
@@ -210,13 +219,13 @@ export const METRICS = {
       const out = byHero(people, [{ label: 'Dealt', tally: dealt }, { label: 'Taken', tally: taken },
         { label: 'Healed', tally: healed }]);
       const best = top(out.groups.map((g, i) => ({ label: g.label, value: out.series[0].values[i] }))
-        .slice(0, people.seated.length));
+        .slice(0, out.drawn));
       const nobody = out.groups.at(-1)?.label === 'No one named';
       if (nobody) out.groups.at(-1).note = 'No hero was named when these hits went in.';
       return { ...out,
         answer: best ? `${best.label} dealt the most with a name on it: ${best.value.toLocaleString()}.` : '',
         note: `Damage as it landed, after resistance. Healed is healing received, as it was entered.${
-          nobody ? ' No one named: hits that went in without a hero\'s name.' : ''}`,
+          nobody ? ' No one named: hits that went in without a hero\'s name.' : ''}${out.quiet}`,
         empty: 'No blows on the record yet. The first hit starts this chart.' };
     },
   },
@@ -226,9 +235,10 @@ export const METRICS = {
     build(events, ctx) {
       const people = cast(ctx);
       const count = (type) => people.split(() => 1, events.filter((e) => e.type === type));
-      return { ...byHero(people, [{ label: 'Critical hits', colour: '--chart-4', tally: count('crit') },
-        { label: 'Natural 1s', colour: '--chart-2', tally: count('fumble') }]),
-      note: 'On attack rolls. Checks and saves are in the d20 chart.',
+      const out = byHero(people, [{ label: 'Critical hits', colour: '--chart-4', tally: count('crit') },
+        { label: 'Natural 1s', colour: '--chart-2', tally: count('fumble') }]);
+      return { ...out,
+      note: `On attack rolls. Checks and saves are in the d20 chart.${out.quiet}`,
       empty: 'No critical hits and no natural 1s yet. The dice are waiting.' };
     },
   },

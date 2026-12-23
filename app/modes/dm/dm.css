@@ -158,7 +158,7 @@
 :where([data-seat='dm']) .party-who[style] { box-shadow: inset 3px 0 0 var(--seat); padding-left: 8px !important; }
 :where([data-seat='dm']) .party-hp { min-width: 62px; }
 :where([data-seat='dm']) .party .is-key { font-weight: 700; }
-:where([data-seat='dm']) .party-said { color: var(--warn); font-size: 14px; font-weight: 500; }
+:where([data-seat='dm']) .party-said { color: var(--bad); font-size: 14px; font-weight: 500; }
 :where([data-seat='dm']) .party-saves th[scope='row'] { border-bottom-color: var(--etch); color: var(--ink); overflow-wrap: anywhere; }
 :where([data-seat='dm']) .party-saves :is(td, th[scope='col']:not(:first-child)) { text-align: right; }
 :root[data-seat='dm'] .party-saves :is(th, td) { padding: 4px 3px; }

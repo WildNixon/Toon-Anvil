@@ -326,7 +326,8 @@ function heroPanel(d) {
     el('div', { class: 'hero-crest' }, mine ? crest(mine, { size: 78 })
       : el('span', { class: 'hero-initial', 'aria-hidden': 'true' }, (d.name || '?').trim().charAt(0))),
     el('div', { class: 'hero-who' },
-      el('h3', {}, d.name || 'Unnamed'),
+      // A long word is set smaller before it is broken.
+      el('h3', { class: /\S{13}/.test(d.name || '') ? 'long-name' : null }, d.name || 'Unnamed'),
       el('p', { class: 'hero-line' }, [classLine(d), ch.pronouns].filter(Boolean).join(' · '),
         ...otherClasses(ch).map((id) => crest(id, { size: 20 }))),
       ch.blurb ? el('p', { class: 'hero-blurb' }, ch.blurb) : null),
@@ -747,6 +748,7 @@ function abilitiesPanel(d) {
     el('button', {
       type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
       'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}`,
+      title: saveWhy || null,
       onClick: () => {
         const r = d20({ mod: save.mod, ...rollMode(save.disadvantage) });
         log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
