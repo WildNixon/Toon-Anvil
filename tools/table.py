@@ -580,11 +580,17 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # No table, or the DM: nothing to hide from.
     if profile is None or profile.get("role") == "dm":
         return record
+    def secret(c):
+        # A hero's defences are on the hero's own sheet. A foe's are for the
+        # players to find out.
+        return ("xp",) if c.get("kind") == "pc" else (
+            "xp", "resistances", "immunities", "vulnerabilities")
+
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points.
     record = {k: v for k, v in record.items() if k != "gone"}
     record["combatants"] = [
-        {k: v for k, v in c.items() if k != "xp"} if isinstance(c, dict) else c
+        {k: v for k, v in c.items() if k not in secret(c)} if isinstance(c, dict) else c
         for c in record.get("combatants") or []]
     if record.get("showMonsterHp"):
         return record

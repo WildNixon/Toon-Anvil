@@ -15,7 +15,7 @@
  */
 
 import { average } from '../core/dice.js';
-import { CONDITIONS } from '../core/rules2024.js';
+import { CONDITIONS, spellName } from '../core/rules2024.js';
 
 const ABIL = {
   strength: 'str', dexterity: 'dex', constitution: 'con',
@@ -183,8 +183,7 @@ export function spellTableFrom(text) {
       .split(/\s*,\s*/)
       .map((s) => s.replace(/\*/g, '').trim())
       .filter((s) => s && s.length < 48 && /[a-z]/i.test(s))
-      // Title-case so they match compendium spell names.
-      .map((s) => s.replace(/\b\w/g, (c) => c.toUpperCase()));
+      .map(spellName);
     if (!names.length) continue;
 
     byLevel[lvl] = [...new Set([...(byLevel[lvl] || []), ...names])];
@@ -194,6 +193,33 @@ export function spellTableFrom(text) {
 
 /** @typedef {{effect:object, confidence:number, evidence:string}} Suggestion */
 
+// What an effect that is simply on would get wrong: these have no switch.
+const ALWAYS_ON = new Set(['ac_formula', 'unarmed_strike', 'resistance', 'immunity',
+  'condition_immunity', 'speed_grant', 'proficiency', 'crit_range']);
+
+// "While you aren't wearing armor" is a rule the sheet knows, and "when you
+// reach level 6" is only how the feature arrives.
+const NO_LIMIT = new RegExp("(?:while|when|if|as long as) you(?:'re| are|'re not| aren't| are not)?"
+  + "(?: not)? (?:wearing|wielding)[^,.;]*|when(?:ever)? you (?:reach|gain|choose|select|finish|hit|make|score)[^,.;]*"
+  + "|if you (?:already|don't already|lack)[^,.;]*", 'gi');
+
+/**
+ * The words that say something is not always so, or null. They are looked for
+ * in the sentence itself, and a time limit also in the one before it: "You
+ * burn for 1 minute. You have Resistance to Fire damage."
+ */
+function onlyWhile(text, evidence) {
+  const at = text.indexOf(evidence);
+  if (at < 0) return null;
+  const from = Math.max(text.lastIndexOf('. ', at), text.lastIndexOf('\n', at)) + 1;
+  const end = text.indexOf('.', at + evidence.length);
+  const own = text.slice(from, end < 0 ? undefined : end).replace(NO_LIMIT, '');
+  const before = text.slice(0, from).split(/(?<=\.)\s|\n/).filter(Boolean).at(-1) || '';
+  const lasts = /\b(?:for (?:up to )?(?:\d+|one|ten|an?) (?:rounds?|minutes?|hours?)|for the duration|until (?:the|your|it|you)\b[^,.;]*)/i;
+  return (/\b(?:while|when|whenever|if|during|as long as)\b[^,.;]*/i.exec(own)
+    || lasts.exec(own) || lasts.exec(before))?.[0].trim() || null;
+}
+
 /**
  * Suggest effects for one feature.
  * @returns {Suggestion[]}
@@ -201,7 +227,13 @@ export function spellTableFrom(text) {
 export function suggestForFeature(feature, brew = {}) {
   const text = feature.text || '';
   const out = [];
-  const add = (effect, confidence, evidence) => out.push({ effect, confidence, evidence });
+  // What holds only at times is offered and not taken: a sheet that has it on
+  // all day is wrong without saying so. 0.7 is where a suggestion is accepted.
+  const add = (effect, confidence, evidence) => {
+    const when = ALWAYS_ON.has(effect.type) ? onlyWhile(text, evidence) : null;
+    out.push({ effect, confidence: when ? Math.min(confidence, 0.5) : confidence,
+      evidence: when && !evidence.includes(when) ? `${evidence} (${when})` : evidence });
+  };
 
   /* ---- AC formula ------------------------------------------------ */
   // "your base AC equals 13 + your Dexterity modifier"
@@ -226,11 +258,13 @@ export function suggestForFeature(feature, brew = {}) {
     const abilityM = new RegExp(
       `use\\s+(?:\\*\\*)?(${ABIL_RE})(?:\\*\\*)?\\s+for\\s+the\\s+attack`, 'i',
     ).exec(text);
+    // Say only what the text says: with no die named it stays what it was,
+    // and with no ability named the hero uses the best they have.
     add({
       type: 'unarmed_strike',
-      die: unarmedDie?.[1] || '1d6',
-      types: types.length ? types : ['bludgeoning'],
-      ability: abilityM ? ab(abilityM[1]) : 'str',
+      die: unarmedDie?.[1] || '1',
+      ...(types.length ? { types } : {}),
+      ...(abilityM ? { ability: ab(abilityM[1]) } : {}),
       magical: /count as magical/i.test(text),
     }, unarmedDie ? 0.9 : 0.55, unarmedDie?.[0] || 'Unarmed Strikes count as magical');
   }

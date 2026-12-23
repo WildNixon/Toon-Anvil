@@ -555,6 +555,22 @@ function chartsButton() {
   }, 'Charts for the players', el('span', { class: 'chip' }, n ? `${n} shown` : 'none shown'));
 }
 
+/** A list of players: choosing one makes the hero theirs. */
+function giveTo(ch, players, label, first) {
+  const sel = el('select', { 'aria-label': label });
+  sel.append(el('option', { value: '' }, first));
+  for (const p of players) sel.append(el('option', { value: p.id }, p.name));
+  sel.addEventListener('change', async () => {
+    const to = players.find((p) => p.id === sel.value);
+    if (!to) return;
+    const out = await session.claim(ch.id, to.id).catch(() => null);
+    if (out?.ok) toast(`${ch.name || 'Unnamed'} now belongs to ${to.name}`, 'ok');
+    else toast(out?.error || 'Not changed: the server did not answer', 'bad');
+    ctx.redraw();
+  });
+  return sel;
+}
+
 function tableStrip() {
   if (!session.isOpen()) {
     // Solo: one quiet line, not a panel shouting about something that does
@@ -661,6 +677,8 @@ function tableStrip() {
           },
         }, `Grant level ${lvl + 1}`));
       }
+      const others = players.filter((p) => p.id !== prof.id);
+      if (others.length) row.append(giveTo(ch, others, `Give ${ch.name || 'Unnamed'} to`, 'Give to...'));
     }
     panel.append(row);
   }
@@ -670,20 +688,7 @@ function tableStrip() {
     const row = el('div', { class: 'desk-row' });
     row.append(el('span', { class: 'eyebrow' }, 'Unclaimed'));
     for (const ch of unclaimed) {
-      const sel = el('select', {
-        'aria-label': `Assign ${ch.name || 'Unnamed'}`,
-      });
-      sel.append(el('option', { value: '' }, `${ch.name || 'Unnamed'} → ...`));
-      for (const p of players) {
-        sel.append(el('option', { value: p.id }, p.name));
-      }
-      sel.addEventListener('change', async () => {
-        if (!sel.value) return;
-        await session.claim(ch.id, sel.value);
-        toast(`${ch.name || 'Unnamed'} assigned`, 'ok');
-        ctx.redraw();
-      });
-      row.append(sel);
+      row.append(giveTo(ch, players, `Assign ${ch.name || 'Unnamed'}`, `${ch.name || 'Unnamed'} → ...`));
     }
     panel.append(row);
   }

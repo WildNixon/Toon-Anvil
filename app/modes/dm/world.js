@@ -419,7 +419,8 @@ function statBlock(m) {
 
   for (const [label, value] of [
     ['Skills', m.skills], ['Senses', m.senses], ['Languages', m.languages],
-    ['Resistances', m.resistances], ['Immunities', m.immunities], ['Gear', m.gear],
+    ['Resistances', m.resistances], ['Immunities', m.immunities],
+    ['Vulnerabilities', m.vulnerabilities], ['Gear', m.gear],
   ]) {
     if (value) {
       card.append(el('p', { class: 'statblock-text' },

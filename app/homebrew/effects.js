@@ -239,7 +239,7 @@ export function describeEffect(effect) {
       return `AC = ${effect.base} + ${(effect.ability || '').toUpperCase()} mod`
         + (effect.allowShield ? ' (shield allowed)' : '');
     case 'unarmed_strike':
-      return `Unarmed strike ${effect.die} using ${(effect.ability || '').toUpperCase()}`;
+      return `Unarmed strike ${effect.die}${effect.ability ? ` using ${effect.ability.toUpperCase()}` : ''}`;
     case 'ability_substitution':
       return `${(effect.with || '').toUpperCase()} in place of `
         + `${(effect.replace || '').toUpperCase()} for `
