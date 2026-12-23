@@ -74,7 +74,7 @@ export function diceRail(characters = []) {
   panel.append(list);
   // Scoped to this table's own session - see rollRows().
   const since = current()?.createdAt || null;
-  db.queryEvents({ limit: 400 }).then((events) => {
+  db.queryEvents({ type: 'roll', limit: 20 }).then((events) => {
     const rows = rollRows(events, characters, 20, since);
     if (!rows.length) {
       list.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0' },

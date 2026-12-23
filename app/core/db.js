@@ -77,6 +77,23 @@ function tx(db, store, mode, fn) {
   });
 }
 
+/**
+ * The events a query asks for, out of a whole log. The limit counts matches:
+ * cutting first and filtering after is how a chart of purchases loses its
+ * early days to the dice rolled since. No limit, or 0, is all of them - the
+ * server's rule too (read_events in serve.py).
+ */
+export function pickEvents(all, { characterId, campaignId, type, limit = 0 } = {}) {
+  const types = type ? [].concat(type) : null;
+  const out = all.filter((e) => (!types || types.includes(e.type))
+    && (!characterId || e.characterId === characterId)
+    && (!campaignId || e.campaignId === campaignId));
+  return limit > 0 && Number.isFinite(limit) ? out.slice(-limit) : out;
+}
+
+/** eventsAfter() for a store that hands over its whole log at once. */
+const allAgain = (events) => ({ events: [...events], cursor: '', reset: true });
+
 class IndexedDBAdapter {
   constructor() { this.mode = 'local'; this.label = 'This device'; }
 
@@ -103,13 +120,9 @@ class IndexedDBAdapter {
     });
     return events.length;
   }
-  async queryEvents({ characterId, campaignId, limit = 5000 } = {}) {
-    const all = await tx(this.db, EVENT_STORE, 'readonly', (s) => s.getAll());
-    let out = all;
-    if (characterId) out = out.filter((e) => e.characterId === characterId);
-    if (campaignId) out = out.filter((e) => e.campaignId === campaignId);
-    return out.slice(-limit);
-  }
+  async #log() { return tx(this.db, EVENT_STORE, 'readonly', (st) => st.getAll()); }
+  async queryEvents(filter = {}) { return pickEvents(await this.#log(), filter); }
+  async eventsAfter() { return allAgain(await this.#log()); }
 }
 
 /* ------------------------------------------------------------------ */
@@ -153,12 +166,9 @@ export class MemoryAdapter {
     return events.length;
   }
 
-  async queryEvents({ characterId, campaignId, limit = Infinity } = {}) {
-    let out = this.events;
-    if (characterId) out = out.filter((e) => e.characterId === characterId);
-    if (campaignId) out = out.filter((e) => e.campaignId === campaignId);
-    return Number.isFinite(limit) ? out.slice(-limit) : out;
-  }
+  async queryEvents(filter = {}) { return pickEvents(this.events, filter); }
+
+  async eventsAfter() { return allAgain(this.events); }
 
   /** Drop everything - called between simulated campaigns. */
   reset() {
@@ -251,12 +261,18 @@ class ServerAdapter {
     return events.length;
   }
 
-  queryEvents({ characterId, campaignId, limit = 5000 } = {}) {
+  queryEvents({ characterId, campaignId, type, limit = 0 } = {}) {
     const q = new URLSearchParams();
     if (characterId) q.set('character', characterId);
     if (campaignId) q.set('campaign', campaignId);
+    if (type) q.set('type', [].concat(type).join(','));
     q.set('limit', String(limit));
     return this.#json(`/api/events?${q}`);
+  }
+
+  /** What the log has gained since `cursor`: { events, cursor, reset }. */
+  eventsAfter(cursor = '') {
+    return this.#json(`/api/events?cursor=${encodeURIComponent(cursor)}`);
   }
 }
 

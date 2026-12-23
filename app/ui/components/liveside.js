@@ -340,7 +340,7 @@ export function doneStrip(round = 0) {
   // here to avoid.
   const from = session.current()?.createdAt
     ? Date.parse(session.current().createdAt) : null;
-  db.queryEvents({ limit: 200 }).then((events) => {
+  db.queryEvents({ type: 'turn_done', limit: 60 }).then((events) => {
     const seen = new Set();
     for (const e of events || []) {
       if (e.type !== 'turn_done') continue;

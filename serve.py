@@ -238,6 +238,88 @@ _write_lock = threading.Lock()
 _shelving: set[str] = set()
 
 
+def event_files() -> list[Path]:
+    """The whole log, oldest file first. At MAX_LOG_BYTES the live file is set
+    aside as events-<stamp>.jsonl; it is still the campaign's history, and
+    reading only the live one made every total start again from nothing."""
+    old = sorted(DATA.glob("events-*.jsonl"))
+    return old + ([EVENT_LOG] if EVENT_LOG.exists() else [])
+
+
+def lines_back(path: Path, block: int = 65536):
+    """A file's lines, last first, reading only as far back as the caller goes."""
+    with path.open("rb") as fh:
+        fh.seek(0, 2)
+        at, tail = fh.tell(), b""
+        while at > 0:
+            step = min(block, at)
+            at -= step
+            fh.seek(at)
+            parts = (fh.read(step) + tail).split(b"\n")
+            tail = parts[0]
+            yield from reversed(parts[1:])
+        yield tail
+
+
+def parse_event(line: bytes) -> dict | None:
+    try:
+        ev = json.loads(line.decode("utf-8")) if line.strip() else None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None                      # a torn line must not kill the log
+    return ev if isinstance(ev, dict) else None
+
+
+def read_events(want, limit: int) -> list[dict]:
+    """The newest `limit` events that `want` accepts, oldest first; every one
+    of them when limit is 0. The limit counts MATCHES. It used to cut the log
+    first and filter after, so a chart of purchases lost its early days to
+    whatever dice had been rolled since."""
+    if limit <= 0:
+        out = []
+        for path in event_files():
+            with path.open("rb") as fh:
+                out += [ev for ev in map(parse_event, fh) if ev and want(ev)]
+        return out
+    out = []
+    for path in reversed(event_files()):
+        for line in lines_back(path):
+            ev = parse_event(line)
+            if ev and want(ev):
+                out.append(ev)
+                if len(out) >= limit:
+                    return out[::-1]
+    return out[::-1]
+
+
+def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
+    """(events since `cursor`, the next cursor, whether to forget the rest).
+
+    The log only grows, so a screen that totals all of it can keep what it has
+    and ask for the new lines. The cursor names the reader as well: what a DM
+    may see and what a player may see are different logs, and a browser that
+    changed seats must start over. So must one whose place is past the end,
+    because the log it was reading is gone."""
+    files, at, offset = event_files(), 0, 0
+    who, _, place = cursor.rpartition("|")
+    fresh = True
+    try:
+        n, o = (int(x) for x in place.split(":"))
+        if who == viewer and 0 <= n < len(files) and 0 <= o <= files[n].stat().st_size:
+            at, offset, fresh = n, o, False
+    except ValueError:
+        pass
+    out = []
+    for i in range(at, len(files)):
+        with files[i].open("rb") as fh:
+            fh.seek(offset if i == at else 0)
+            data = fh.read()
+        whole = data[:data.rfind(b"\n") + 1]     # never half a line
+        out += [ev for ev in map(parse_event, whole.split(b"\n")) if ev]
+        if i == len(files) - 1:
+            offset = (offset if i == at else 0) + len(whole)
+    return out, f"{viewer}|{max(0, len(files) - 1)}:{offset}", fresh
+
+
 def safe_name(raw: str) -> bool:
     """Filenames may contain spaces and parentheses; they may not traverse."""
     if not raw or ".." in raw or "/" in raw or "\\" in raw:
@@ -1432,7 +1514,8 @@ class Handler(SimpleHTTPRequestHandler):
         # "Monster Manual" arrived as "Monster%20Manual" and was rejected by
         # safe_name() - every file with a space in its name was unreachable.
         parts = [unquote(p) for p in parsed.path.split("/") if p]
-        query = parse_qs(parsed.query)
+        # An empty value is an answer here: `cursor=` asks from the beginning.
+        query = parse_qs(parsed.query, keep_blank_values=True)
 
         if parts == ["api", "health"]:
             counts = {k: len(list(kind_dir(k).glob("*.json"))) for k in sorted(KINDS)}
@@ -1840,30 +1923,29 @@ class Handler(SimpleHTTPRequestHandler):
             return None
 
         if parts == ["api", "events"]:
-            if not EVENT_LOG.exists():
-                return self._send_json([])
+            if "cursor" in query:
+                me = self._viewer()
+                key = "all" if me is None or me.get("role") == "dm" \
+                    else f"{me.get('role')}-{me.get('id')}"
+                found, place, fresh = events_after(query["cursor"][0], key)
+                mod = self._table()
+                if mod:
+                    found = mod.redact_events(found, me)
+                return self._send_json({"events": found, "cursor": place, "reset": fresh})
             want_char = (query.get("character") or [None])[0]
             want_campaign = (query.get("campaign") or [None])[0]
+            types = {t for t in (query.get("type") or [""])[0].split(",") if t}
             try:
                 limit = int((query.get("limit") or ["2000"])[0])
             except ValueError:
                 limit = 2000
-            out = []
-            with EVENT_LOG.open("r", encoding="utf-8") as fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        ev = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue  # a torn last line must not kill the log
-                    if want_char and ev.get("characterId") != want_char:
-                        continue
-                    if want_campaign and ev.get("campaignId") != want_campaign:
-                        continue
-                    out.append(ev)
-            out = out[-limit:]
+
+            def want(ev: dict) -> bool:
+                return ((not types or ev.get("type") in types)
+                        and (not want_char or ev.get("characterId") == want_char)
+                        and (not want_campaign or ev.get("campaignId") == want_campaign))
+
+            out = read_events(want, limit)
             # The kind routes have redacted since the beginning. This one
             # never did, and it sits ABOVE them in the dispatch, so it was
             # never going to inherit it - which is how a secret clock's

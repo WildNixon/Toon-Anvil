@@ -13,7 +13,7 @@
 
 import { getState, el } from '../../core/store.js';
 import {
-  query, openThreads, summarise, CATEGORIES, EVENT_TYPES,
+  wholeLog, openThreads, summarise, CATEGORIES, EVENT_TYPES,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
 
@@ -28,7 +28,9 @@ export async function render(root) {
 
 async function draw() {
   if (!box) return;
-  const events = await query({ limit: 1000 });
+  // All of it. The headline says "on the record", and it used to mean the
+  // last thousand things that happened to anybody.
+  const events = await wholeLog();
   campaign = await activeCampaign();
   box.innerHTML = '';
   box.append(headlinePanel(events));
@@ -103,7 +105,13 @@ function threadsPanel(events) {
       'No dangling promises or unused secrets.'));
     return panel;
   }
-  for (const t of threads.slice(0, 12)) {
+  // The newest: an old campaign's twelve oldest promises are the ones
+  // everybody has already forgotten on purpose.
+  if (threads.length > 12) {
+    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 6px' },
+      `The newest 12 of ${threads.length}.`));
+  }
+  for (const t of threads.slice(-12).reverse()) {
     const row = el('div', {
       style: 'display:flex;gap:10px;align-items:baseline;padding:5px 0;'
         + 'border-bottom:1px solid var(--etch)',
@@ -143,7 +151,12 @@ function feedPanel(events) {
   if (filter.notableOnly) {
     list = list.filter((ev) => EVENT_TYPES[ev.type]?.notable);
   }
+  const matching = list.length;
   list = list.slice(-200).reverse();
+  if (matching > list.length) {
+    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 6px' },
+      `The newest ${list.length} of ${matching}. The totals above count them all.`));
+  }
 
   if (!list.length) {
     panel.append(el('div', { class: 'empty' }, 'Nothing matches this filter.'));

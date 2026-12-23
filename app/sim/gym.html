@@ -70,7 +70,7 @@ import { runLogic, grade, publishRun, loadHistory, runMutations, Check, BARS }
   from './appgym.js';
 import { runFlows } from './uiflows.js';
 import { initDb, MemoryAdapter, db, KINDS, compendia, dataFile,
-  compendiumWithCustom, CLIENT_ID } from '../core/db.js';
+  compendiumWithCustom, CLIENT_ID, pickEvents } from '../core/db.js';
 import * as engine from '../core/engine.js';
 import * as events from '../core/events.js';
 import * as adapters from '../homebrew/adapters.js';
@@ -190,6 +190,7 @@ async function buildCtx() {
     ribbon,
     map: { mapView, PIN_KINDS },
     clientId: CLIENT_ID,
+    pickEvents,
     rules: { parseStartingEquipment, pointBuySpend, arrayAssignment,
       spellBudget, spellbookProblems },
     vec,

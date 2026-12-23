@@ -57,6 +57,14 @@ and are left as they are.
   or more.
 
 ### Fixed
+- **Totals count the whole campaign** (soak NIGHT-1). Screens read the last
+  so-many events and then looked for what they wanted, so Story's kills and
+  damage were those of the last thousand events by about day 38, and the
+  Deck's spending chart lost its early days to the dice rolled since. The
+  server filters first now, Story reads everything once and then only what is
+  new, and a list that shows only the newest says how many there are.
+- **History survives the log's 100 MB roll-over.** The older file was set
+  aside and nothing read it again, so every total started from zero.
 - **A DM who reloaded on a bad connection could wipe the fight.** The Stage
   could not read the shared fight, took that for an empty one, and published
   it over everybody's. Nothing is sent now until the shared fight has been

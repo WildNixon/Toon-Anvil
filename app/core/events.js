@@ -226,6 +226,28 @@ export function describe(type, p = {}) {
 /* reading                                                             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Every event there is, for a screen that totals them.
+ *
+ * Kept between calls and topped up with only what is new, so the DM's Story
+ * can count a two-year campaign exactly and still redraw on every roll. The
+ * store says when to start over: another seat, or another log.
+ */
+const book = { events: [], cursor: '', reading: null };
+
+export function wholeLog() {
+  // One read at a time: two in flight would both append the same lines.
+  book.reading = (book.reading || Promise.resolve()).catch(() => {}).then(async () => {
+    const got = await db.eventsAfter(book.cursor);
+    if (got.reset) book.events = [];
+    for (const ev of got.events) book.events.push(ev);
+    book.cursor = got.cursor;
+    return [...book.events];
+  });
+  return book.reading;
+}
+
+/** Events that match, oldest first. All of them unless `limit` says fewer. */
 export async function query(filter = {}) {
   const events = await db.queryEvents(filter);
   let out = events;

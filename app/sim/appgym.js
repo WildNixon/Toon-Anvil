@@ -5873,6 +5873,29 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_limit_counts_what_was_asked_for',
+        title: 'Old purchases are not pushed off the chart by new dice',
+        why: 'NIGHT-1: the log was cut to its last events first and filtered '
+           + 'after, so every total quietly became a total of lately.',
+        async run(c, { events, pickEvents }) {
+          c.feature('events', 'totals');
+          const all = [{ id: 'a', type: 'purchase', campaignId: 'c' },
+            ...Array.from({ length: 6000 }, (_, i) => ({ id: `r${i}`, type: 'roll' }))];
+          c.eq(pickEvents(all, { type: 'purchase', limit: 50 }).map((e) => e.id), ['a'],
+            'the first purchase outlives six thousand rolls');
+          c.eq(pickEvents(all, { type: ['roll'], limit: 2 }).map((e) => e.id),
+            ['r5998', 'r5999'], 'a limit takes the newest');
+          c.eq(pickEvents(all).length, 6001, 'and no limit is all of them');
+          const before = (await events.wholeLog()).length;
+          await events.log('journal', { text: 'one more' });
+          const after = await events.wholeLog();
+          c.eq(after.length, before + 1, 'the whole log gains exactly the new line');
+          const [x, y] = await Promise.all([events.wholeLog(), events.wholeLog()]);
+          c.eq([x.length, y.length], [after.length, after.length],
+            'and two screens asking at once do not count it twice');
+        },
+      },
+      {
         id: 'store_el_builds_what_it_is_told',
         title: 'el() sets attributes, handlers, datasets and children as asked',
         async run(c, { store }) {
