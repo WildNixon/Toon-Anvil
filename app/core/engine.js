@@ -309,6 +309,7 @@ export function applyDamage(state, delta, opts = {}) {
   let hp = Number(state.hp?.current ?? state.hp ?? 0);
   let temp = Number(state.temp ?? state.hp?.temp ?? 0);
   const before = hp;
+  let taken = 0;
   const events = [];
 
   if (delta < 0) {
@@ -320,6 +321,7 @@ export function applyDamage(state, delta, opts = {}) {
       resistances, immunities, vulnerabilities,
     });
     const incoming = mitigation.amount;
+    taken = incoming;
     const absorbed = Math.min(temp, incoming);
     temp -= absorbed;
     hp = Math.max(0, hp - incoming + absorbed);
@@ -338,10 +340,10 @@ export function applyDamage(state, delta, opts = {}) {
 
   const result = { hp, temp, downed: hp === 0 && before > 0, events };
 
-  // Concentration is checked by the caller with the pre-absorption amount,
-  // because temp HP does not spare you the save.
-  if (delta < 0 && state.concentrating) {
-    result.concentrationDc = Math.max(10, Math.floor(-delta / 2));
+  // The damage taken: after resistance, and before temporary hit points,
+  // which do not spare you the save. An immune hero took none, so no save.
+  if (taken > 0 && state.concentrating) {
+    result.concentrationDc = Math.max(10, Math.floor(taken / 2));
   }
   return result;
 }

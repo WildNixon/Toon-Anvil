@@ -343,6 +343,21 @@ def total_level(record: dict | None) -> int:
     return total
 
 
+def odd_level(record: dict | None) -> bool:
+    """A level that is not a whole number from 1 to 20.
+
+    total_level() reads those as nothing, which let "20.5" through a grant for
+    level 4, and a -16 beside a 20 count as 4.
+    """
+    classes = record.get("classes") if isinstance(record, dict) else None
+    if not isinstance(classes, (list, type(None))):
+        return True
+    return any(not isinstance(c, dict) or isinstance(c.get("level"), bool)
+               or not isinstance(c.get("level"), (int, float))
+               or c["level"] != int(c["level"]) or not 1 <= c["level"] <= 20
+               for c in classes or [])
+
+
 def set_forge(open_: bool) -> dict:
     """Open or close the forge. While open, players create and rebuild."""
     with _lock:
@@ -609,6 +624,9 @@ def may_write(profile: dict | None, kind: str, record_id: str,
                 return False, ("that choice was made at the forge. Ask the DM "
                                "to open it to change your mind.")
 
+        if not forge and _canon(incoming.get("classes")) != _canon((existing or {}).get("classes")) \
+                and odd_level(incoming):
+            return False, "a level is a whole number from 1 to 20."
         new_total = total_level(incoming)
         old_total = total_level(existing)
         if new_total > old_total and not forge:
@@ -648,6 +666,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         if isinstance(f, dict) and f.get("public")
     ]
     out.pop("lore", None)
+    # A region filed out of a book carries the first page of its chapter.
+    out["regions"] = [{k: v for k, v in r.items() if k != "note"} if isinstance(r, dict) else r
+                      for r in (record.get("regions") or [])]
     # Prepared encounters are the DM's ambush drawer. They live on the
     # campaign record precisely BECAUSE kinds are read-open to seated
     # players - a new "templates" kind would have leaked by default.

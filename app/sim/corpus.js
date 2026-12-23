@@ -15,19 +15,20 @@ import { parse, FIDELITY } from '../homebrew/adapters.js';
 import { suggestAll, acceptSuggestions, mappingStats } from '../homebrew/mapping.js';
 import { derive } from '../core/derive.js';
 import { serverBase } from '../core/db.js';
+import { authHeaders } from '../core/session.js';
 
 /** Load the corpus index and every archetype file. */
 export async function loadCorpus() {
-  const listing = await (await fetch(`${serverBase()}/api/drop`)).json();
+  const listing = await (await fetch(`${serverBase()}/api/drop`, { headers: authHeaders() })).json();
   // Skip the corpus index - it is metadata, not an archetype, and counting it
   // as a failed ingest overstates the failure rate.
-  const files = listing.files.filter(
+  const files = (listing.files || []).filter(
     (f) => f.origin === 'corpus' && !f.name.startsWith('_'),
   );
   const out = [];
   for (const f of files) {
     try {
-      const json = await (await fetch(`${serverBase()}${f.url}`)).json();
+      const json = await (await fetch(`${serverBase()}${f.url}`, { headers: authHeaders() })).json();
       out.push({ file: f.name, json });
     } catch (err) {
       out.push({ file: f.name, error: err.message });

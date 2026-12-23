@@ -155,6 +155,16 @@ and are left as they are.
   box's starting 5 for the number just typed.
 - **Saving while a phone is reading the same hero** no longer fails on Windows
   (tested against an imitation of Windows' rule).
+- **Other websites are shut out.** Any page open in the DM's browser could read
+  the join code, open a table of its own, and stop the game. Requests from
+  another site are now refused; the app and the extension are let in.
+- **What the DM hides stays hidden.** A region's notes and the text of whole
+  books went to any phone that asked. Both are the DM's while a table is open.
+- **One bad number cannot stop the app.** A NaN saved into one hero kept the
+  DM's app from starting. The server now refuses it.
+- **Closing the table ends its fight**, so the next table does not open on
+  round 4 of the last one. An immune hero is not asked for a concentration
+  save. A hero has one owner after the DM hands them over.
 - **Players no longer receive an NPC's notes**, which can hold the DM's text.
 - **"No owner yet" was said of heroes that had one.**
 - **One blow counted twice.** The player who rolled it and the DM who pressed

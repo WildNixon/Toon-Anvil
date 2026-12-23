@@ -6254,7 +6254,7 @@ export const SUITES = [
       {
         id: 'runner_sides_and_concentration',
         title: 'The shared fight knows friend from foe and asks for the save',
-        run(c, { dm, monsters }) {
+        async run(c, { dm, monsters }) {
           c.feature('shared', 'encounter', 'concentration');
           const runner = dm.runner;
           runner.reset();
@@ -6295,6 +6295,12 @@ export const SUITES = [
           const heavy = runner.applyTo('c2', -22);
           c.eq(heavy.concentrationDc, 11,
             'a heavy hit asks for half the raw damage');
+          const engine = await import('../core/engine.js');
+          const fire = (more) => engine.applyDamage({ hp: 50, hpMax: 50, concentrating: 'Bless' }, -60,
+            { damageType: 'fire', ...more }).concentrationDc;
+          c.eq(fire({}), 30, 'sixty fire damage asks for a DC 30 save');
+          c.eq(fire({ resistances: ['fire'] }), 15, 'half of it, when resistant');
+          c.eq(fire({ immunities: ['fire'] }), undefined, 'and an immune hero took none, so no save');
           const heal = runner.applyTo('c2', 4);
           c.ok(!heal.concentrationDc, 'healing never asks for the save');
           runner.setConcentration('c1', '');

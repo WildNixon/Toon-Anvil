@@ -9,6 +9,7 @@
 
 import { getState, setState, el, esc, md, toast } from '../core/store.js';
 import { db, serverBase } from '../core/db.js';
+import { authHeaders } from '../core/session.js';
 import { scrapeFile, scrape } from './scraper.js';
 import { extract } from './ingest.js';
 import { suggestAll, acceptSuggestions, mappingStats } from './mapping.js';
@@ -176,7 +177,9 @@ let examples = null;
 
 async function loadDrop() {
   try {
-    dropListing = await (await fetch(`${serverBase()}/api/library`)).json();
+    const res = await fetch(`${serverBase()}/api/library`, { headers: authHeaders() });
+    dropListing = res.status === 401 || res.status === 403
+      ? { refused: true } : await res.json();
   } catch {
     dropListing = { error: 'needs serve.py running', inbox: [], documents: [] };
   }
@@ -215,6 +218,11 @@ function dropPanel() {
   if (!dropListing) {
     panel.append(el('p', { class: 'muted' }, 'Loading...'));
     loadDrop();
+    return panel;
+  }
+  if (dropListing.refused) {
+    panel.append(el('div', { class: 'empty' },
+      'The books on this computer are the DM\'s while a table is open.'));
     return panel;
   }
   if (dropListing.error) {
@@ -424,7 +432,7 @@ function dropPanel() {
 async function ingestDropFile(f) {
   toast(`Reading ${f.name}...`);
   try {
-    const res = await fetch(`${serverBase()}${f.url}`);
+    const res = await fetch(`${serverBase()}${f.url}`, { headers: authHeaders() });
     let brew;
 
     if (f.kind === 'content') {
@@ -964,7 +972,7 @@ function outputsBlock(rawBrew) {
       try {
         const sheet = sheetJson(brew, lvl, sources());
         const res = await fetch(`${serverBase()}/api/pdf`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ sheet }),
         });
         if (!res.ok) {
