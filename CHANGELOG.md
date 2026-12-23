@@ -16,6 +16,19 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Every class has its own look.** Colours, a crest, a heading face and a
+  pattern for each of the twelve classes, in light and dark, worn by the
+  player's whole screen. Settings can turn it off. The DM's five screens wear
+  a plain desk instead. `DESIGN.md` is the guide.
+- **A kit of charts.** Hit points as a flask, slots as gems, clocks as dials,
+  and plain bars and lines for the record. Each has its numbers as a table.
+- **The DM's chart board.** On the Deck the DM picks a question, names the
+  chart, chooses the nights and heroes, orders the board, and turns each chart
+  on for the players. A chart that is off is never sent to them. Standings,
+  prices and clocks are changed on the chart itself.
+- **Hits the DM enters carry a hero's name**: whoever's turn it is, or whoever
+  the DM picks.
+- **A spent spell slot can be given back** on Play.
 - **Shops stay open.** The DM stocks a shop in World and it stands in every
   player's Market; what one of them buys is gone for the others. Alone, a shop
   can be kept in the Market. Haggling is remembered for each hero.

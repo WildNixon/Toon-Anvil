@@ -169,15 +169,16 @@ homebrew site.
 
 ## The look, and finding your way
 
-Two themes, both offline like everything else: **parchment** (aged page, sepia
-ink, heraldic crimson, gilt ornament) and **candlelight** (soot brown, ember
-and gold, for the evening session). Settings → Appearance switches them; the
-default follows your device. Type is Cinzel and Alegreya with IBM Plex Mono
-for numbers — all SIL OFL, bundled as woff2, no CDN.
+**A player's app looks like their class.** Each of the twelve classes has its
+own colours, crest and pattern, and a heading face that suits it, in light and
+dark.
+The DM's desk is plain and quiet instead: slate, one typeface, more on the
+screen. Settings → Appearance switches light and dark, which otherwise follow
+your device, and can turn the class look off. Every font is SIL OFL and
+bundled as woff2, no CDN. `DESIGN.md` is the guide the screens are built to.
 
 **Two apps, one world.** The seat picks the whole app, and the **seat
-plaque** in the top bar says which at all times — oak-gold **HERO** or
-crimson **DUNGEON MASTER**, the entire chrome retinting with it. Solo,
+plaque** in the top bar says which at all times. Solo,
 clicking the plaque flips the app; at a table it is a lock, because the
 table decides. The Hero app is Play, Party, Roleplay, Market, Chronicle —
 plus Build when the forge is open or a level-up waits — with the **hero
@@ -271,7 +272,7 @@ working with no network.
 | Screen | What it shows |
 |---|---|
 | **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
-| **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standing sliders, public toggles and SECRET agendas plus a standing-over-days chart, and the **economy**: a price dial per region that the players' Market actually charges — turn it and their open screens re-price, live. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
+| **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart, public toggles and SECRET agendas plus a standing-over-days chart, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Story** | The whole party's event log as it happens — every roll, purchase and promise with the character's name on it — plus the open threads: promises unkept, secrets unused, NPCs met once. Headed by day and session, searchable, one campaign at a time, and exported whole as Markdown, a printable page or JSON. Read-only: the story is what the table did. |
 | **Lobby** | Where a session starts, for both seats: the DM sets the campaign (resume one, begin from a book, drop a PDF, or start blank), opens the table — the code shows big, with a join link and QR, and only to the DM's seat — and everyone waits in one queue that shows who has arrived, what they picked, and what the room is playing. |
