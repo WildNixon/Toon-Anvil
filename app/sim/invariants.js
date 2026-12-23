@@ -11,6 +11,8 @@
  * report can point at a reproduction rather than a count.
  */
 
+import { slug } from '../core/rules2024.js';
+
 export const INVARIANTS = [
   {
     id: 'hp_within_bounds',
@@ -61,8 +63,11 @@ export const INVARIANTS = [
     check: (s) => {
       const sc = s.derived.spellcasting;
       if (!sc || !sc.budget) return null;
-      const known = (s.character.spells?.known || []).length;
-      const prepared = (s.character.spells?.prepared || []).length;
+      // A spell that came with a feature is on top of the allowance.
+      const extra = new Set((sc.alwaysPrepared || []).map((x) => slug(x.name)));
+      const own = (ids) => (ids || []).filter((id) => !extra.has(id)).length;
+      const known = own(s.character.spells?.known);
+      const prepared = own(s.character.spells?.prepared);
       if (known > sc.budget.cantrips) {
         return `${known} cantrips of ${sc.budget.cantrips} allowed`;
       }

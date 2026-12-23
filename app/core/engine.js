@@ -54,7 +54,8 @@ export function resolveAttack(attack, opts = {}) {
     damage = roll(expr, { crit: hitRoll.isCrit, rng });
     damageParts.push({
       source: attack.name,
-      amount: damage.total,
+      // A weak arm can do nothing. It cannot heal: 1 - 2 is no damage.
+      amount: Math.max(0, damage.total),
       type: attack.damageTypes?.[0] || 'bludgeoning',
     });
     for (const extra of extraDamage) {
@@ -576,9 +577,8 @@ export function useRecovery(character, derived, name) {
 
 /**
  * The highest ordinary slot level with a slot still available, or null.
- * Pact slots are left out: only the simulator asks, and its campaign loop
- * writes back `slotState` alone, so a pact slot it was told of would never
- * run out.
+ * Pact slots are left out: they come at one level only, so whoever asks has
+ * to treat them apart (see slotToSpend in app/sim/policy.js).
  */
 export function highestAvailableSlot(character, derived) {
   const slots = derived.spellcasting?.slots || [];

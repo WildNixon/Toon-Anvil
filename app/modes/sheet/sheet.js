@@ -866,6 +866,9 @@ function attacksPanel(d) {
   // and a Rogue could not see that Sneak Attack exists.
   const facts = [];
   if (d.attacksPerAction > 1) facts.push(`${d.attacksPerAction} attacks per action`);
+  for (const a of d.attacks) {
+    if (a.perAction > d.attacksPerAction) facts.push(`${a.perAction} attacks per action with your ${a.name}`);
+  }
   if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
   for (const r of d.damageRiders || []) {
     facts.push(`${r.dice || ''} ${r.source || 'rider'}`.trim());
@@ -942,7 +945,8 @@ function actBar() {
     for (const atk of atks) {
       wrap.append(el('button', {
         class: 'act small', onClick: () => rollAttack(atk, d),
-      }, `${atk.name} ${sign(atk.attackBonus)}`));
+      }, `${atk.name} ${sign(atk.attackBonus)}`
+        + `${atk.perAction > d.attacksPerAction ? `, ${atk.perAction} per action` : ''}`));
     }
   }
 
@@ -957,7 +961,7 @@ function actBar() {
     const always = new Set(sc.alwaysPrepared.map((s) => s.name));
     const castable = [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)),
       ...[...byId.values()].filter((s) => always.has(s.name))])].filter(Boolean)
-      .filter((s) => s.level === 0 || slotForSpell(sc, s.level) !== null)
+      .filter((s) => s.level === 0 || freeCast(d, s.name) || slotForSpell(sc, s.level) !== null)
       .slice(0, 8);
     if (castable.length) {
       const wrap = row('Spells');
@@ -965,7 +969,8 @@ function actBar() {
         wrap.append(el('button', {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
-          onClick: () => castSpell(s),
+          // The free casting first: it is there to save a slot.
+          onClick: () => castSpell(s, (s.level && freeCast(d, s.name)) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
@@ -1096,16 +1101,14 @@ function grouped(list) {
  * Of a group, only the first open one is shown: a new level 5 warlock has
  * five invocations to pick, and five lists of 28 fill a phone.
  *
- * With `all` it is Build's version: every pick, made or not, saved as it is
- * changed. Feats are drawn by Build itself, so they are left out of that one.
+ * Build draws its own list, made picks included, and writes them down with
+ * the same setChoice.
  */
-export function choicesPanel(d, { all = false, save = null } = {}) {
-  const list = (d.choices || []).filter((c) => (all ? c.panel !== 'feats' : !c.value));
+function choicesPanel(d) {
+  const list = (d.choices || []).filter((c) => !c.value);
   if (!list.length) return null;
-  const put = save || (async (fn) => { await saveCharacter(fn); draw(); });
-  const panel = el('div', { class: `panel rivets${all ? '' : ' accent'}` });
-  panel.append(el('span', { class: `lvl${all ? '' : ' accent'}` },
-    all ? 'Class and species choices' : 'Still to choose'));
+  const panel = el('div', { class: 'panel rivets accent' });
+  panel.append(el('span', { class: 'lvl accent' }, 'Still to choose'));
 
   for (const mine of grouped(list)) {
     const whole = (d.choices || []).filter((c) => (c.group || c.key) === (mine[0].group || mine[0].key));
@@ -1113,35 +1116,22 @@ export function choicesPanel(d, { all = false, save = null } = {}) {
     const box = el('div', { style: 'margin-top:12px' });
     box.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' },
       whole.length > 1 ? `${mine[0].groupName}: ${done} of ${whole.length} chosen` : mine[0].name));
-    for (const c of all ? mine : mine.slice(0, 1)) {
-      if (!c.options.length) {
-        box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0' },
-          /expertise/.test(c.key) ? 'Pick skills to be proficient in first, in Build.'
-            : 'Nothing to pick from yet.'));
-        break;
-      }
-      if (all) {
-        const f = choiceField(c, d, (v) => put((next) => setChoice(next, c, v)));
-        box.append(el('div', { style: 'margin-bottom:8px' }, f.pick, f.text));
-        continue;
-      }
-      const f = choiceField(c, d);
-      box.append(f.pick, f.text, el('button', {
-        class: 'act', style: 'margin-top:8px',
-        onClick: async () => {
-          if (!f.pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
-          const { value } = f.pick;
-          await put((next) => setChoice(next, c, value));
-        },
-      }, 'Choose'));
-    }
+    const [c] = mine;
+    const f = choiceField(c, d);
+    box.append(f.pick, f.text, el('button', {
+      class: 'act', style: 'margin-top:8px',
+      onClick: async () => {
+        if (!f.pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
+        const { value } = f.pick;
+        await saveCharacter((next) => setChoice(next, c, value));
+        draw();
+      },
+    }, 'Choose'));
     panel.append(box);
   }
-  if (!all) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
-      'This is part of who they are. Changing it later is done in Build, '
-      + 'except what a rest can change: that is on the Features tab.'));
-  }
+  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
+    'This is part of who they are. Changing it later is done in Build, '
+    + 'except what a rest can change: that is on the Features tab.'));
   return panel;
 }
 
@@ -1345,8 +1335,9 @@ function spellPanel(d) {
     }
   };
   const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
-  section('Cantrips', named(sc.known), true);
-  section('Prepared', named(sc.prepared), true);
+  const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
+  section('Cantrips', named(sc.known), granted);
+  section('Prepared', named(sc.prepared), granted);
   if (!sc.known.length && !sc.prepared.length) {
     panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
@@ -1355,9 +1346,16 @@ function spellPanel(d) {
   // Prepared by a feature rather than picked. Castable like any other: they
   // were a row of names nobody could cast from.
   const byName = new Map([...byId.values()].map((s) => [s.name, s]));
-  const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
   section('Always prepared', [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
   return panel;
+}
+
+/** How to cast a granted spell without a slot, or null: at will, or its pool. */
+function freeCast(d, name) {
+  const granted = d.grantedSpells.find((s) => s.name === name);
+  if (granted?.atWill) return { free: true };
+  const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
+  return pool?.current > 0 ? { pool } : null;
 }
 
 /** A bare slot tile click: the slot is spent on something unnamed. */

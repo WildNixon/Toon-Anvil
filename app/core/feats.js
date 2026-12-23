@@ -50,10 +50,43 @@ export function raise(scores, add, max) {
   return scores;
 }
 
-/** Every ability increase, lowest limit first, so a boon's 30 comes last. */
+/**
+ * Every ability increase, lowest limit first, so a boon's 30 comes after the
+ * feats. What a class gives at level 20 (to 25) is last of all: the boon was
+ * level 19, and taken after the 25 it would lift a score past it.
+ */
 export function applyIncreases(scores, effects) {
-  for (const e of [...effects].sort((a, b) => a.max - b.max)) raise(scores, e.add, e.max);
+  const when = (e) => (e._from?.level >= 20 ? Infinity : e.max);
+  for (const e of [...effects].sort((a, b) => (when(a) > when(b)) - (when(a) < when(b)))) {
+    raise(scores, e.add, e.max);
+  }
   return scores;
+}
+
+/**
+ * What a class adds at level 20 (Primal Champion, Body and Mind), for heroes
+ * whose scores were typed: it may be in them already. A score over 20 says it
+ * may well be, so then it waits for an answer; otherwise it is added, and Build
+ * still lets them say it was there. An epic boon chosen here can pass 20 by
+ * itself, so that is left out of the judging.
+ */
+export function capstones(ch, effects, scores) {
+  const mine = (e) => Boolean(e._from?.className);
+  if (!effects.some(mine) || !typedIn(ch)) return { effects, choices: [] };
+  const before = applyIncreases({ ...scores }, effects.filter((e) => !mine(e) && e.max <= 20));
+  const choices = [];
+  const kept = effects.filter((e) => {
+    if (!mine(e)) return true;
+    const key = `capstone:${e._from.className.toLowerCase()}`;
+    const all = Object.entries(e.add).map(([ab, n]) => `${ab}+${n}`).join(',');
+    const stored = [all, IN_SCORES].find((v) => v === ch.choices?.[key]);
+    const value = stored || (Object.keys(e.add).some((ab) => before[ab] > 20) ? null : all);
+    choices.push({ key, name: e._from.name, value, panel: 'feats', from: e._from.origin,
+      options: [increaseOption(before, all), { key: IN_SCORES, label: 'Already in my scores' }],
+      assumed: Boolean(value) && !stored });
+    return value === all;
+  });
+  return { effects: kept, choices };
 }
 
 function increaseOption(scores, value) {
@@ -86,6 +119,13 @@ export function backgroundGifts(bg) {
       .map((s) => s.trim()).filter(Boolean) };
 }
 
+/** Said beside an increase chosen here, when the old text box holds some too. */
+function typedToo(ch) {
+  const list = Object.entries(ch.abilityBonuses || {}).filter(([, v]) => v)
+    .map(([a, v]) => `${ABILITY_NAMES[a] || a} ${v < 0 ? '' : '+'}${v}`);
+  return `Bonuses typed by hand also count: ${list.join(', ')}. Clear them if they are the same increase.`;
+}
+
 function backgroundIncrease(ch, bg, scores) {
   const { spreads } = backgroundGifts(bg);
   const hand = Object.entries(ch.abilityBonuses || {}).filter(([, v]) => v);
@@ -103,11 +143,12 @@ function backgroundIncrease(ch, bg, scores) {
   // The old text box, holding exactly what this background allows, IS the
   // choice already made. Asking again would invite counting it twice.
   const value = options.some((o) => o.key === stored) ? stored : same ? IN_SCORES : null;
+  const twice = value && value !== IN_SCORES && hand.length > 0;
   return {
+    settled: twice || Boolean(value === IN_SCORES && same),
     choice: { key: 'background:increase', name: 'Background ability scores', options, value,
-      panel: 'feats', from: `Background (${bg.name})`, typed: Boolean(same),
-      problem: value && value !== IN_SCORES && same
-        ? 'The bonuses typed by hand are the same kind. Clear them if they are counted twice.' : null },
+      panel: 'feats', from: `Background (${bg.name})`,
+      clear: twice, problem: twice ? typedToo(ch) : null },
     effects: value && value !== IN_SCORES
       ? [{ type: 'ability_increase', add: parseIncrease(value), max: 20 }] : [],
   };
@@ -180,7 +221,7 @@ function barred(feat, slot, scores, taken) {
 
 const plain = (list) => list.map((x) => ({ key: x, label: x }));
 
-function askIncrease(ch, key, rule, scores, ask) {
+function askIncrease(ch, key, rule, scores, ask, state) {
   const { abilities, max, points = 1 } = rule;
   const free = abilities.filter((a) => scores[a] < max);
   const every = (list) => (points === 1 ? list.map((a) => `${a}+1`)
@@ -195,29 +236,38 @@ function askIncrease(ch, key, rule, scores, ask) {
   if (spent) options.push(increaseOption(scores, stored));
   const value = ask('increase', 'Ability increase', [...options, ...extra],
     spent ? `A score there is already ${max}, so part of this adds nothing.` : null);
+  // Once is enough: the first increase chosen says it.
+  if (value && value !== IN_SCORES && !state.settled && Object.values(ch.abilityBonuses || {}).some(Boolean)) {
+    const c = state.choices.at(-1);
+    Object.assign(c, { clear: true, problem: [c.problem, typedToo(ch)].filter(Boolean).join(' ') });
+    state.settled = true;
+  }
   return value && value !== IN_SCORES
     ? [{ type: 'ability_increase', add: parseIncrease(value), max }] : [];
 }
 
 /** Ask what a taken feat asks. Returns the effects and a line of what was picked. */
 function takeFeat(ch, slot, feat, scores, state) {
+  // Once however many roads led to it, unless the feat says it repeats.
+  if (!feat.repeatable && state.applied.has(feat.id)) return { effects: [], picked: [] };
+  state.applied.add(feat.id);
   const rule = RULES.feats?.[feat.id] || {};
-  // A fighting style's rule lives with the class that teaches it, and counts
-  // once however many roads led to it.
-  const style = state.have.includes(feat.id) ? [] : state.styles[feat.id] || [];
+  // A fighting style's rule lives with the class that teaches it.
+  const style = state.styles[feat.id] || [];
   const effects = [...(rule.effects || []), ...style];
   const picked = [];
   const ask = (part, label, options, problem = null) => {
     const key = `${slot.key}:${part}`;
     const stored = ch.choices?.[key];
     const value = options.some((o) => o.key === stored) ? stored : null;
+    if (!options.length) return null;     // Grappler, with both scores at 20
     state.choices.push({ key, name: `${feat.name}: ${label}`, options, value, panel: 'feats',
       parent: slot.key, from: slot.origin, problem });
     if (value) picked.push(options.find((o) => o.key === value).label);
     return value;
   };
   if (rule.increase) {
-    effects.push(...askIncrease(ch, `${slot.key}:increase`, rule.increase, scores, ask));
+    effects.push(...askIncrease(ch, `${slot.key}:increase`, rule.increase, scores, ask, state));
   }
 
   if (rule.picks) {
@@ -232,16 +282,19 @@ function takeFeat(ch, slot, feat, scores, state) {
     }).filter(Boolean);
     const skills = got.filter((v) => v.toLowerCase() in SKILLS);
     const tools = got.filter((v) => !skills.includes(v));
-    skills.forEach((s) => state.skills.add(s.toLowerCase()));
+    skills.forEach((s) => { state.skills.add(s.toLowerCase()); state.given.add(s.toLowerCase()); });
     if (skills.length) effects.push({ type: 'proficiency', kind: 'skill', values: skills });
     if (tools.length) effects.push({ type: 'proficiency', kind: 'tool', values: tools });
   }
 
   let castWith = null;
   if (rule.spells) {
-    const lists = Object.keys(RULES.spellLists || {}).filter((l) => !state.lists.includes(l));
-    const list = slot.list || ask('list', 'spell list',
-      lists.map((l) => ({ key: `list-${l.toLowerCase()}`, label: l })))?.slice(5);
+    // A different list each time, whichever of them is answered first.
+    const others = state.magic.filter((k) => k !== slot.key).map((k) => ch.choices?.[`${k}:list`]);
+    const lists = Object.keys(RULES.spellLists || {}).filter((l) => !state.lists.includes(l))
+      .map((l) => ({ key: `list-${l.toLowerCase()}`, label: l }))
+      .filter((o) => o.key === ch.choices?.[`${slot.key}:list`] || !others.includes(o.key));
+    const list = slot.list || ask('list', 'spell list', lists)?.slice(5);
     const real = Object.keys(RULES.spellLists || {})
       .find((l) => l.toLowerCase() === String(list || '').toLowerCase());
     if (real) {
@@ -252,11 +305,12 @@ function takeFeat(ch, slot, feat, scores, state) {
       const first = ask('cantrip-1', 'first cantrip', plain(cantrips));
       const second = ask('cantrip-2', 'second cantrip', plain(cantrips.filter((x) => x !== first)));
       const spell = ask('spell', 'level 1 spell', plain(level1));
-      const known = [first, second, spell].filter(Boolean);
+      const known = [first, second].filter(Boolean);
       if (known.length) effects.push({ type: 'always_prepared_spells', byLevel: { 1: known } });
       if (spell) {
-        effects.push({ type: 'resource', name: `${spell} without a slot (${real})`,
-          max: 1, recharge: 'long' });
+        const name = `${spell} without a slot (${real})`;
+        effects.push({ type: 'always_prepared_spells', byLevel: { 1: [spell] }, pool: name },
+          { type: 'resource', name, max: 1, recharge: 'long' });
       }
     }
   }
@@ -271,15 +325,38 @@ function takeFeat(ch, slot, feat, scores, state) {
  *
  * `held` is the features of feats that came by another road: a fighting style,
  * or the origin feat of a warlock's invocation. The second has questions too.
+ * `skills` is what they picked for their class, so Skilled does not offer it.
  *
- * @returns {{features: object[], choices: object[]}}
+ * `holds` in the answer is the feats that may not be taken again by another
+ * road, and `skills` the ones that came with Skilled.
+ *
+ * @returns {{features: object[], choices: object[], holds: Set, skills: Set}}
  */
-export function heroFeats(ch, sources, totalLevel, held = []) {
+export function heroFeats(ch, sources, totalLevel, held = [], skills = []) {
   const feats = sources.feats || [];
   const byId = (id) => feats.find((f) => f.id === id);
   const features = [];
-  const have = held.map((f) => f.id.slice(5));
-  const state = { choices: [], skills: new Set(), lists: [], have,
+  const slots = featSlots(ch, sources, totalLevel);
+  const answer = (slot) => {
+    const id = ch.choices?.[slot.key];
+    return byId(id) && (!slot.fixed || slot.fixed === id)
+      && (!slot.only || byId(id).category === slot.only) ? id : null;
+  };
+  const listed = (ch.feats || []).filter((id) => byId(id));
+  const chosen = [...listed, ...slots.map(answer)].filter(Boolean);
+  const holds = new Set(chosen.filter((id) => !byId(id).repeatable));
+  // A fighting style counts from the class. An origin feat counts from its
+  // slot, and an invocation that brings it again is the one that is spare.
+  const isStyle = (id) => byId(id)?.category === 'Fighting Style';
+  const have = held.map((f) => f.id.slice(5)).filter((id) => isStyle(id) || !holds.has(id));
+  const casts = (id) => Boolean(RULES.feats?.[id]?.spells);
+  const allLists = Object.keys(RULES.spellLists || {}).length;
+  for (const id of chosen) if (casts(id) && chosen.filter((x) => x === id).length >= allLists) holds.add(id);
+  const state = { choices: [], skills: new Set(skills), given: new Set(), lists: [],
+    applied: new Set(have.filter(isStyle)),
+    magic: [...have.filter(casts).map((id) => `feat:held:${id}`),
+      ...listed.flatMap((id, i) => (casts(id) ? [`feat:listed-${i + 1}`] : [])),
+      ...slots.filter((s) => casts(answer(s))).map((s) => s.key)],
     styles: sources.srdEffects?.feats || {} };
   const scores = Object.fromEntries(ABILITIES.map((a) => [a,
     Number(ch.abilities?.[a] ?? 10) + Number(ch.abilityBonuses?.[a] ?? 0)]));
@@ -291,8 +368,13 @@ export function heroFeats(ch, sources, totalLevel, held = []) {
   };
 
   const bg = (sources.backgrounds || []).find((b) => b.id === ch.background);
-  if (bg && backgroundGifts(bg).spreads.length) {
-    const { choice, effects } = backgroundIncrease(ch, bg, scores);
+  // Magic Initiate takes another spell list each time, and the background's
+  // is not a choice, so it is spoken for before anybody is asked.
+  const gift = backgroundGifts(bg);
+  if (gift.list && ch.choices?.['feat:background'] === gift.feat) state.lists.push(gift.list);
+  if (bg && gift.spreads.length) {
+    const { choice, effects, settled } = backgroundIncrease(ch, bg, scores);
+    state.settled = settled;
     state.choices.push(choice);
     if (effects.length) {
       feature({ id: 'background-increase', name: 'Background ability scores', text: '' },
@@ -303,19 +385,13 @@ export function heroFeats(ch, sources, totalLevel, held = []) {
 
   for (const f of held) {
     const feat = byId(f.id.slice(5));
-    if (!feat || feat.category === 'Fighting Style') continue;
+    if (!feat || isStyle(feat.id)) continue;
+    if (!have.includes(feat.id)) { f.effects = []; continue; }
     const slot = { key: `feat:held:${feat.id}`, origin: f.origin, level: f.level };
     const { effects, castWith } = takeFeat(ch, slot, feat, scores, state);
     Object.assign(f, { effects, castWith });
   }
 
-  const slots = featSlots(ch, sources, totalLevel);
-  const answer = (slot) => {
-    const id = ch.choices?.[slot.key];
-    return byId(id) && (!slot.fixed || slot.fixed === id)
-      && (!slot.only || byId(id).category === slot.only) ? id : null;
-  };
-  const listed = (ch.feats || []).filter((id) => byId(id));
   // Written into the hero's old feat list by hand, before there was a picker.
   listed.forEach((id, i) => {
     const slot = { key: `feat:listed-${i + 1}`, origin: 'Feat', level: 1 };
@@ -329,19 +405,23 @@ export function heroFeats(ch, sources, totalLevel, held = []) {
     const blocked = [];
     for (const f of feats) {
       if (slot.fixed ? f.id !== slot.fixed : slot.only && f.category !== slot.only) continue;
-      const why = slot.fixed ? null : barred(f, slot, scores, taken);
+      const why = slot.fixed ? null : barred(f, slot, scores, taken)
+        || (casts(f.id) && taken.filter((id) => id === f.id).length >= allLists
+          ? 'you already have every spell list' : null);
       if (!why || f.id === value) options.push({ key: f.id, label: f.name, group: f.category });
       if (why) blocked.push({ key: f.id, label: f.name, why });
     }
-    const wrong = value && blocked.find((b) => b.key === value);
+    const again = value && !byId(value).repeatable && state.applied.has(value);
+    const wrong = value && blocked.find((b) => b.key === value
+      && (again || b.why !== 'you already have it'));
     state.choices.push({ key: slot.key, name: slot.name, options, value, panel: 'feats',
       from: slot.origin, feat: true, blocked,
       // Flagged, never stripped: the same rule as an overfull spellbook.
-      problem: wrong ? `${wrong.label} ${wrong.why === 'you already have it'
-        ? 'is taken twice' : wrong.why}.` : null });
+      problem: again ? `${byId(value).name} is taken twice. It counts once.`
+        : wrong ? `${wrong.label} ${wrong.why}.` : null });
     if (value) feature(byId(value), slot, takeFeat(ch, slot, byId(value), scores, state));
   }
-  return { features, choices: state.choices };
+  return { features, choices: state.choices, holds, skills: state.given };
 }
 
 /**
@@ -384,7 +464,8 @@ export function levelChanges(before, after) {
   const plus = (n) => `+${n}`;
   add('Hit points', before.hp.max, after.hp.max);
   add('Proficiency', before.proficiencyBonus, after.proficiencyBonus, plus);
-  add('Attacks each turn', before.attacksPerAction, after.attacksPerAction);
+  const swings = (d) => Math.max(d.attacksPerAction, ...d.attacks.map((a) => a.perAction || 1));
+  add('Attacks each turn', swings(before), swings(after));
   const [x, y] = [before.spellcasting, after.spellcasting];
   for (let i = 0; i < 9; i += 1) {
     add(`Level ${i + 1} spell slots`, x?.slots?.[i] || 0, y?.slots?.[i] || 0);
@@ -426,11 +507,12 @@ export function openQuestions(ch, derived, compendium) {
   const skills = skillsOwed(ch, compendium);
   if (skills) out.push({ key: 'skills', text: skills });
 
-  const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || []);
+  const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || [],
+    (derived?.grantedSpells || []).map((s) => s.name));
   if (book.caster) {
     const left = (n, one, many) => n > 0 && out.push({ key: 'spells', text: `${n} ${n === 1 ? one : many}` });
-    left(book.budget.cantrips - (ch.spells?.known || []).length, 'cantrip', 'cantrips');
-    left(book.budget.prepared - (ch.spells?.prepared || []).length, 'prepared spell', 'prepared spells');
+    left(book.budget.cantrips - book.count.cantrips, 'cantrip', 'cantrips');
+    left(book.budget.prepared - book.count.prepared, 'prepared spell', 'prepared spells');
   }
   return out;
 }

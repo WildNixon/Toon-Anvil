@@ -461,10 +461,17 @@ export function spellBudget(clsDef, classLevel = 1) {
  * counts over budget. Pure; ids resolve against the spells compendium.
  * Used for badges and honest counts - imports over budget are FLAGGED by
  * this, never stripped.
+ *
+ * `granted` is the names of spells the hero always has: a subclass's list, the
+ * cantrips of a Pact of the Tome. The rules put those on top of the allowance,
+ * so one that is also written in the book is not counted against it.
+ *
+ * `cantripLists` and `spellLists` are the classes to pick from.
  */
-export function spellbookProblems(ch, classesDef = [], spells = []) {
+export function spellbookProblems(ch, classesDef = [], spells = [], granted = []) {
   const byId = new Map(spells.map((s) => [s.id, s]));
   const classNames = new Set();
+  const secrets = new Set();
   let cantripBudget = 0;
   let preparedBudget = 0;
   let caster = false;
@@ -477,14 +484,18 @@ export function spellbookProblems(ch, classesDef = [], spells = []) {
     cantripBudget += b.cantrips;
     preparedBudget += b.prepared;
     classNames.add(def.name);
-    // Magical Secrets: from level 10 a bard takes from these lists too.
+    // Magical Secrets: from level 10 a bard prepares from these lists too.
+    // Prepared spells only. Their cantrips are still a bard's.
     if (def.id === 'bard' && entry.level >= 10) {
-      for (const n of ['Cleric', 'Druid', 'Wizard']) classNames.add(n);
+      for (const n of ['Cleric', 'Druid', 'Wizard']) secrets.add(n);
     }
   }
+  const spellLists = new Set([...classNames, ...secrets]);
 
-  const known = ch.spells?.known || [];
-  const prepared = ch.spells?.prepared || [];
+  const extra = new Set(granted);
+  const ownPick = (id) => !extra.has(byId.get(id)?.name);
+  const known = (ch.spells?.known || []).filter(ownPick);
+  const prepared = (ch.spells?.prepared || []).filter(ownPick);
   const wrongClass = [];
   const wrongLevel = [];
   const unknownIds = [];
@@ -493,7 +504,8 @@ export function spellbookProblems(ch, classesDef = [], spells = []) {
       const s = byId.get(id);
       if (!s) { unknownIds.push(id); continue; }
       if ((s.level === 0) !== wantCantrip) wrongLevel.push(id);
-      if (!(s.classes || []).some((n) => classNames.has(n))) wrongClass.push(id);
+      const lists = wantCantrip ? classNames : spellLists;
+      if (!(s.classes || []).some((n) => lists.has(n))) wrongClass.push(id);
     }
   };
   checkList(known, true);
@@ -502,6 +514,9 @@ export function spellbookProblems(ch, classesDef = [], spells = []) {
   return {
     caster,
     budget: caster ? { cantrips: cantripBudget, prepared: preparedBudget } : null,
+    count: { cantrips: known.length, prepared: prepared.length },
+    cantripLists: [...classNames],
+    spellLists: [...spellLists],
     overCantrips: caster && known.length > cantripBudget,
     overPrepared: caster && prepared.length > preparedBudget,
     wrongClass,

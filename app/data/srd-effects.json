@@ -86,7 +86,6 @@
       ],
       "Eldritch Spear": [
         {"type": "choice", "key": "cantrip", "name": "Eldritch Spear cantrip", "pool": "Eldritch Spear cantrip", "options": [
-          {"key": "chill-touch", "label": "Chill Touch"},
           {"key": "eldritch-blast", "label": "Eldritch Blast"},
           {"key": "poison-spray", "label": "Poison Spray"}
         ]}
@@ -116,8 +115,8 @@
         {"type": "always_prepared_spells", "byLevel": {"1": ["Water Breathing"]}, "pool": "Free Water Breathing"}
       ],
       "Pact of the Blade": [{"type": "pact_weapon"}],
-      "Thirsting Blade": [{"type": "extra_attacks", "value": 2}],
-      "Devouring Blade": [{"type": "extra_attacks", "value": 3}],
+      "Thirsting Blade": [{"type": "extra_attacks", "value": 2, "weapons": "pact"}],
+      "Devouring Blade": [{"type": "extra_attacks", "value": 3, "weapons": "pact"}],
       "Lifedrinker": [{"type": "damage_rider", "dice": "1d6", "damageType": "necrotic", "trigger": "on_hit", "oncePerTurn": true}],
       "Lessons of the First Ones": [{"type": "choice", "key": "feat", "name": "Origin feat from Lessons", "from": "origin feats", "pool": "origin-feat"}],
       "Pact of the Tome": [
@@ -150,21 +149,31 @@
     "dwarf": {
       "Dwarven Resilience": [
         {"type": "resistance", "types": ["poison"]}
+      ],
+      "Dwarven Toughness": [
+        {"type": "hp_bonus", "value": "level"}
       ]
     },
     "elf": {
       "Elven Lineage": [
         { "type": "choice", "key": "elven-lineage", "name": "Elven lineage", "options": [
-          {"key": "drow", "label": "Drow", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Dancing Lights"], "3": ["Faerie Fire"], "5": ["Darkness"]}}]},
-          {"key": "high-elf", "label": "High Elf", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Prestidigitation"], "3": ["Detect Magic"], "5": ["Misty Step"]}}]},
-          {"key": "wood-elf", "label": "Wood Elf", "effects": [{"type": "speed_grant", "mode": "walk", "value": 35}, {"type": "always_prepared_spells", "byLevel": {"1": ["Druidcraft"], "3": ["Longstrider"], "5": ["Pass without Trace"]}}]}
+          {"key": "drow", "label": "Drow", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Dancing Lights"]}},
+            {"type": "resource", "name": "Free Faerie Fire", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Faerie Fire"]}, "pool": "Free Faerie Fire"},
+            {"type": "resource", "name": "Free Darkness", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Darkness"]}, "pool": "Free Darkness"}]},
+          {"key": "high-elf", "label": "High Elf", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Prestidigitation"]}},
+            {"type": "resource", "name": "Free Detect Magic", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Detect Magic"]}, "pool": "Free Detect Magic"},
+            {"type": "resource", "name": "Free Misty Step", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Misty Step"]}, "pool": "Free Misty Step"}]},
+          {"key": "wood-elf", "label": "Wood Elf", "effects": [{"type": "speed_grant", "mode": "walk", "value": 35}, {"type": "always_prepared_spells", "byLevel": {"1": ["Druidcraft"]}},
+            {"type": "resource", "name": "Free Longstrider", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Longstrider"]}, "pool": "Free Longstrider"},
+            {"type": "resource", "name": "Free Pass without Trace", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Pass without Trace"]}, "pool": "Free Pass without Trace"}]}
         ] }
       ]
     },
     "gnome": {
       "Gnomish Lineage": [
         { "type": "choice", "key": "gnomish-lineage", "name": "Gnomish lineage", "options": [
-          {"key": "forest", "label": "Forest Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Minor Illusion", "Speak with Animals"]}}]},
+          {"key": "forest", "label": "Forest Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Minor Illusion"]}},
+            {"type": "resource", "name": "Free Speak with Animals", "max": "proficiencyBonus", "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Animals"]}, "pool": "Free Speak with Animals"}]},
           {"key": "rock", "label": "Rock Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Mending", "Prestidigitation"]}}]}
         ] }
       ]
@@ -184,9 +193,15 @@
     "tiefling": {
       "Fiendish Legacy": [
         { "type": "choice", "key": "fiendish-legacy", "name": "Fiendish legacy", "options": [
-          {"key": "abyssal", "label": "Abyssal (poison)", "effects": [{"type": "resistance", "types": ["poison"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Poison Spray"], "3": ["Ray of Sickness"], "5": ["Hold Person"]}}]},
-          {"key": "chthonic", "label": "Chthonic (necrotic)", "effects": [{"type": "resistance", "types": ["necrotic"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Chill Touch"], "3": ["False Life"], "5": ["Ray of Enfeeblement"]}}]},
-          {"key": "infernal", "label": "Infernal (fire)", "effects": [{"type": "resistance", "types": ["fire"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Fire Bolt"], "3": ["Hellish Rebuke"], "5": ["Darkness"]}}]}
+          {"key": "abyssal", "label": "Abyssal (poison)", "effects": [{"type": "resistance", "types": ["poison"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Poison Spray"]}},
+            {"type": "resource", "name": "Free Ray of Sickness", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Ray of Sickness"]}, "pool": "Free Ray of Sickness"},
+            {"type": "resource", "name": "Free Hold Person", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Hold Person"]}, "pool": "Free Hold Person"}]},
+          {"key": "chthonic", "label": "Chthonic (necrotic)", "effects": [{"type": "resistance", "types": ["necrotic"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Chill Touch"]}},
+            {"type": "resource", "name": "Free False Life", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["False Life"]}, "pool": "Free False Life"},
+            {"type": "resource", "name": "Free Ray of Enfeeblement", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Ray of Enfeeblement"]}, "pool": "Free Ray of Enfeeblement"}]},
+          {"key": "infernal", "label": "Infernal (fire)", "effects": [{"type": "resistance", "types": ["fire"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Fire Bolt"]}},
+            {"type": "resource", "name": "Free Hellish Rebuke", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Hellish Rebuke"]}, "pool": "Free Hellish Rebuke"},
+            {"type": "resource", "name": "Free Darkness", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Darkness"]}, "pool": "Free Darkness"}]}
         ] }
       ]
     }
@@ -634,8 +649,8 @@
       {"type": "choice", "key": "expertise-wizard", "name": "Expertise", "from": "expertise", "count": [[2, 1]], "only": ["arcana", "history", "investigation", "medicine", "nature", "religion"]}
     ],
     "Spell Mastery": [
-      {"type": "choice", "key": "spell-mastery-1", "name": "Spell Mastery, level 1", "from": "spells", "lists": ["wizard"], "levels": [1], "atWill": true},
-      {"type": "choice", "key": "spell-mastery-2", "name": "Spell Mastery, level 2", "from": "spells", "lists": ["wizard"], "levels": [2], "atWill": true}
+      {"type": "choice", "key": "spell-mastery-1", "name": "Spell Mastery, level 1", "from": "spells", "lists": ["wizard"], "levels": [1], "atWill": true, "exclude": ["Alarm", "Expeditious Retreat", "Feather Fall", "Find Familiar", "Identify", "Illusory Script", "Jump", "Shield"]},
+      {"type": "choice", "key": "spell-mastery-2", "name": "Spell Mastery, level 2", "from": "spells", "lists": ["wizard"], "levels": [2], "atWill": true, "exclude": ["Augury", "Dragon's Breath", "Magic Mouth", "Magic Weapon", "Misty Step"]}
     ],
     "Signature Spells": [
       {"type": "resource", "name": "Signature spell 1", "max": "1", "recharge": "short"},
