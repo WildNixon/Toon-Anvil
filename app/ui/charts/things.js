@@ -165,7 +165,7 @@ export function gems({ items = [], title = 'What you can spend', onSpend = null,
     let busy = false;
     const draw = () => {
       const many = Math.max(it.max, it.left);
-      const cut = CUTS[i % CUTS.length];
+      const cut = CUTS[(it.cut ?? i) % CUTS.length];
       const pile = many > 16
         ? [stone(cut, it.left > 0), el('span', { class: 'gem-bar' }, (() => {
           const bar = el('span', {});

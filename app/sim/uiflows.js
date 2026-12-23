@@ -640,6 +640,14 @@ export const FLOWS = [
         { timeout: 4000 });
       c.ok(!!restMoment, 'a long rest is a moment');
       c.ok(!doc.querySelector('main .moment'), 'outside main');
+
+      // The evening's numbers are worked out when asked for, and not before.
+      const fold = () => doc.querySelector('main .tonight');
+      c.eq(fold()?.querySelectorAll('.chart').length, 0, 'Tonight costs nothing while it is shut');
+      fold()?.querySelector('summary').click();
+      c.ok(!!await waitFor(() => (fold()?.querySelectorAll('.chart').length === 2 ? true : null),
+        { timeout: 6000 }), 'opened, it draws the blows and the dice');
+      fold()?.querySelector('summary').click();
     },
   },
 
@@ -982,12 +990,12 @@ export const FLOWS = [
       const flat = () => mainText(doc).replace(/\s+/g, ' ');
       c.ok(/Fire Bolt/.test(flat()) && /Magic Missile/.test(flat()),
         'both spells are on the Spells page');
-      // Read the tile's own nodes: adjacent divs concatenate in textContent
-      // ('Level 12of 2'), so a page regex cannot split label from value.
+      // Read the stones' own nodes: adjacent nodes concatenate in textContent
+      // ('Level 12 / 2'), so a page regex cannot split label from value.
       const slotLeft = () => {
-        const tile = [...doc.querySelectorAll('main .stat')]
-          .find((s) => s.querySelector('.k')?.textContent === 'Level 1');
-        return tile?.querySelector('.v')?.textContent ?? null;
+        const tile = [...doc.querySelectorAll('main .is-slots .gem-row')]
+          .find((s) => s.querySelector('.gem-name')?.textContent === 'Level 1');
+        return tile?.querySelector('.gem-count strong')?.textContent ?? null;
       };
       c.eq(slotLeft(), '2', 'a level-1 wizard holds two slots');
 
@@ -1001,6 +1009,14 @@ export const FLOWS = [
       const spent = await waitFor(() => (slotLeft() === '1' ? true : null),
         { timeout: 6000 });
       c.ok(!!spent, 'casting spends the slot on the tile');
+
+      // A slip of the thumb is one tap to undo, and a stone is a slot too.
+      doc.querySelector('main .is-slots .stone-back')?.click();
+      c.ok(!!await waitFor(() => (slotLeft() === '2' ? true : null), { timeout: 6000 }),
+        '+1 gives the slot back');
+      doc.querySelector('main .is-slots .gem-row')?.click();
+      c.ok(!!await waitFor(() => (slotLeft() === '1' && doc.querySelector('main .is-slots .stone-back')
+        ? true : null), { timeout: 6000 }), 'and tapping the stones spends one');
 
       // The Chronicle names the spell - it used to read "Cast undefined".
       c.ok(await goToMode(doc, 'Chronicle'), 'Chronicle opens');
@@ -1187,6 +1203,7 @@ export const FLOWS = [
       const t = mainText(doc);
       c.ok(/round|turn|initiative/i.test(t),
         'the encounter shows turn order once started');
+      c.eq(doc.querySelectorAll('main .fighter[aria-current="true"]').length, 1, 'and marks one of them as acting');
     },
   },
 
@@ -2549,6 +2566,13 @@ export const FLOWS = [
         await make('druid');
         c.ok(ground() !== teal, 'and the bar at the top changes with it', `${teal} ${ground()}`);
         c.eq(doc.querySelector('#modehead .crest')?.dataset.class, 'druid', 'the heading has the crest');
+        const cards = () => [...doc.querySelectorAll('main .gallery-card')];
+        c.eq(new Set(cards().map((x) => x.dataset.class)).size, 12, 'twelve classes stand in their own colours');
+        cards().find((x) => x.dataset.class === 'bard')?.click();
+        c.ok(await wears('bard'), 'tapping a crest turns the page to that class');
+        await waitUntilSettled(doc);
+        c.eq(cards().filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => x.dataset.class),
+          ['bard'], 'and marks that one');
 
         setField(switcher(), wizard);
         c.ok(await wears('wizard'), 'picking up the other hero changes the look');

@@ -47,6 +47,9 @@ const SHELL = [
   // shows on an airplane-mode load, which is exactly why it lists here now.
   './ui/chart.js',
   './ui/charts/charts.css',
+  './modes/sheet/sheet.css',
+  './modes/build/build.css',
+  './modes/combat/combat.css',
   './ui/charts/index.js',
   './ui/charts/frame.js',
   './ui/charts/edit.js',
