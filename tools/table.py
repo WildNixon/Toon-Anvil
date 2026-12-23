@@ -618,6 +618,8 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
 # play must never need the DM's permission.
 FROZEN_FIELDS = ("name", "species", "background", "abilities", "abilityBonuses",
                  "abilityMethod", "classes", "skills", "expertise", "feats")
+FIELD_WORDS = {"abilities": "ability scores", "abilityBonuses": "ability scores",
+               "abilityMethod": "ability scores", "classes": "class and level"}
 
 
 def _canon(v):
@@ -730,7 +732,7 @@ def may_write(profile: dict | None, kind: str, record_id: str,
                 if f == "classes" and _only_names_subclass(now, was):
                     continue
                 if _canon(now) != _canon(was):
-                    return False, (f"'{f}' is set at the forge. Ask the DM to "
+                    return False, (f"The {FIELD_WORDS.get(f, f)} can only change at the forge. Ask the DM to "
                                    "open it, or to grant a level-up.")
 
             # Filling a blank is not changing an answer: heroes made before

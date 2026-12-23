@@ -174,6 +174,20 @@ class Refused(Screens):
         self.shows(page, "Playing: The Bell", "main")
         self.assertEqual(page.input_value("input[aria-label='Campaign name']"), "")
 
+    def test_a_table_that_did_not_close_is_still_the_dms(self):
+        self.host()
+        page = self.open("lobby", role="dm", token=self.dm)
+        for path, words in (("/api/table/close$", "Close the table"),
+                            ("/api/table/forge$", "Close the forge")):
+            lost = self.drop(page, path)
+            self.press(page, words)
+            self.shows(page, "The server is not answering")
+            self.assertEqual(len(lost), 1)
+            self.assertNotIn("The table is closed", page.inner_text("body"))
+        self.assertEqual(page.evaluate("() => localStorage.getItem('toonanvil.token')"), self.dm)
+        self.press(page, "Close the table")
+        self.shows(page, "The table is closed")
+
     def test_the_deck_does_not_count_a_day_that_was_not_saved(self):
         page = self.open("dm-deck", role="dm")
         self.cut(page)

@@ -633,7 +633,7 @@ function tableStrip() {
     class: 'act ghost small',
     onClick: async () => {
       const out = await session.setForge(!forge);
-      if (out.status === 403) toast(out.error || 'Only the DM does that', 'bad');
+      if (!out.ok) toast(out.error || 'The forge did not change. Try again.', 'bad');
       ctx.redraw();
     },
   }, forge ? 'Close the forge' : 'Open the forge'));
