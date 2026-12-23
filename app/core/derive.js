@@ -38,7 +38,7 @@ export function derive(character, sources = {}) {
   const picks = resolveChoices(features, ch, sources);
   // Feats and the background's gifts, with whatever they still ask.
   const feats = heroFeats(ch, sources, totalLevel,
-    features.filter((f) => /^feat:/.test(f.id)));
+    features.filter((f) => /^feat:/.test(f.id)), picks.skills);
   features.push(...feats.features);
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
   const effects = features
@@ -312,7 +312,8 @@ export function derive(character, sources = {}) {
   const resources = [];
   for (const e of byType('resource')) {
     // Class resources scale with THAT class's level, not the character's total.
-    const max = amount(e, e.max);
+    // Never below none: a negative Charisma modifier is not a debt.
+    const max = Math.max(0, amount(e, e.max));
     if (Array.isArray(e.max) && max <= 0) continue;   // not at this level yet
     // A later feature can improve a pool rather than add one (Font of
     // Inspiration). Two classes' pools of one name are two pools: a
@@ -324,7 +325,7 @@ export function derive(character, sources = {}) {
     const pool = {
       name: e.name,
       max,
-      current: current === undefined ? max : Math.min(current, max),
+      current: current === undefined ? max : Math.max(0, Math.min(current, max)),
       recharge: e.recharge || 'long',
       source: e._from?.name,
       origin: e._from?.origin,
@@ -480,6 +481,8 @@ function resolveChoices(features, ch, sources) {
   const effects = new Map();        // feature -> effects its picks brought
   const taken = new Map();          // pool -> Set of option keys
   const take = (pool) => taken.get(pool) || taken.set(pool, new Set()).get(pool);
+  const asked = new Map();          // pool -> how many picks are drawn from it
+  const offer = [];                 // fills in the options, once all is known
   for (const f of features) if (/^feat:/.test(f.id)) take('fighting-style').add(f.id.slice(5));
   for (const id of ch.feats || []) take('fighting-style').add(id);
 
@@ -512,8 +515,7 @@ function resolveChoices(features, ch, sources) {
       name: most > 1 ? `${e.name} ${i + 1}` : e.name,
       from: f.origin,
       value,
-      options: all.filter((o) => allowed(o.key, values) && (o.key === value || o.repeatable
-        || (!values.includes(o.key) && !take(pool).has(o.key)))),
+      options: [],
       group: base,
       groupName: e.name,
       slot: i + 1,
@@ -521,6 +523,18 @@ function resolveChoices(features, ch, sources) {
       atLevel: e.count?.find(([, n]) => n > i)?.[0] ?? f.level,
       ...(e.changes ? { changes: e.changes } : {}),
     }));
+    asked.set(pool, (asked.get(pool) || 0) + entries.length);
+    // An option that asks for something in turn is closed when every answer
+    // to that is spoken for: a warlock has three cantrips that deal damage,
+    // so Agonizing Blast can be taken three times.
+    const spent = (o) => (o.effects || []).some((x) => x.type === 'choice' && x.pool
+      && (asked.get(x.pool) || 0) >= choiceOptions(x, f, ch, sources).length);
+    offer.push(() => {
+      for (const c of entries) {
+        c.options = all.filter((o) => allowed(o.key, values) && (o.key === c.value
+          || ((o.repeatable || !take(pool).has(o.key)) && !spent(o))));
+      }
+    });
     for (const c of entries) {
       Object.defineProperty(c, 'from_', { value: { e, pool }, enumerable: false });
       list.push(c);
@@ -541,9 +555,11 @@ function resolveChoices(features, ch, sources) {
   for (const f of [...features]) {
     for (const e of f.effects || []) if (e.type === 'choice') visit(f, e);
   }
+  offer.forEach((fill) => fill());
 
   return {
     list,
+    skills: [...take('skill')],
     effectsOf: (f) => effects.get(f) || [],
     /** Is this a kind of weapon whose mastery they have practised? */
     masters: (name) => [...take('weapon-mastery')].some(
@@ -573,6 +589,9 @@ function resolveChoices(features, ch, sources) {
           .filter((s) => s === c.value || (fits(c, s) && !expertise.has(s)))
           .map((s) => ({ key: s, label: capital(s) }));
       }
+      // Nobody can answer a question that has no answers. It comes back when
+      // there is one: expertise waits for a skill to be proficient in.
+      list.splice(0, list.length, ...list.filter((c) => c.value || c.options.length));
     },
   };
 }
@@ -585,7 +604,9 @@ function choiceOptions(e, f, ch, sources) {
     case undefined: return e.options || [];
     case 'expertise': return [];                  // settleExpertise fills these
     case 'skills': {
-      const have = new Set((ch.skills || []).map((s) => s.toLowerCase()));
+      // Ticked in Build, or picked with the Skilled feat.
+      const have = new Set([...(ch.skills || []), ...Object.entries(ch.choices || {})
+        .filter(([k]) => /^feat:.*:pick-\d$/.test(k)).map(([, v]) => v)].map((s) => s.toLowerCase()));
       return Object.keys(SKILLS)
         .filter((s) => (!e.only || e.only.includes(s)) && !have.has(s))
         .map((s) => ({ key: s, label: capital(s),
@@ -596,8 +617,17 @@ function choiceOptions(e, f, ch, sources) {
         .map((x) => ({ key: x.id, label: x.name, text: x.text,
           effects: overlay.feats?.[x.id] || [] })),
       ...(e.options || [])];
-    case 'origin feats': return (sources.feats || []).filter((x) => x.category === 'Origin')
-      .map((x) => ({ key: x.id, label: x.name, text: x.text, repeatable: x.repeatable }));
+    case 'origin feats': {
+      // "A different Origin feat" each time, so none of them repeats here, and
+      // one the hero has from elsewhere is out unless the feat itself repeats.
+      const roads = ['background', 'species', ...(ch.classes || []).map((c) => String(c.class).toLowerCase())];
+      const had = [...(ch.feats || []), ...Object.entries(ch.choices || {})
+        .filter(([k]) => /^feat:[^:]+(:\d+)?$/.test(k) && roads.includes(k.split(':')[1]))
+        .map(([, v]) => v)];
+      return (sources.feats || [])
+        .filter((x) => x.category === 'Origin' && (x.repeatable || !had.includes(x.id)))
+        .map((x) => ({ key: x.id, label: x.name, text: x.text }));
+    }
     case 'weapons': return (overlay.lists?.weapons || [])
       .filter((w) => !e.match || new RegExp(e.match, 'i').test(w.kind))
       .map((w) => ({ key: slug(w.name), label: `${w.name} (${w.mastery})` }));

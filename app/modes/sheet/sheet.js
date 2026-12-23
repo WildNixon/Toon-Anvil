@@ -1096,16 +1096,14 @@ function grouped(list) {
  * Of a group, only the first open one is shown: a new level 5 warlock has
  * five invocations to pick, and five lists of 28 fill a phone.
  *
- * With `all` it is Build's version: every pick, made or not, saved as it is
- * changed. Feats are drawn by Build itself, so they are left out of that one.
+ * Build draws its own list, made picks included, and writes them down with
+ * the same setChoice.
  */
-export function choicesPanel(d, { all = false, save = null } = {}) {
-  const list = (d.choices || []).filter((c) => (all ? c.panel !== 'feats' : !c.value));
+function choicesPanel(d) {
+  const list = (d.choices || []).filter((c) => !c.value);
   if (!list.length) return null;
-  const put = save || (async (fn) => { await saveCharacter(fn); draw(); });
-  const panel = el('div', { class: `panel rivets${all ? '' : ' accent'}` });
-  panel.append(el('span', { class: `lvl${all ? '' : ' accent'}` },
-    all ? 'Class and species choices' : 'Still to choose'));
+  const panel = el('div', { class: 'panel rivets accent' });
+  panel.append(el('span', { class: 'lvl accent' }, 'Still to choose'));
 
   for (const mine of grouped(list)) {
     const whole = (d.choices || []).filter((c) => (c.group || c.key) === (mine[0].group || mine[0].key));
@@ -1113,35 +1111,22 @@ export function choicesPanel(d, { all = false, save = null } = {}) {
     const box = el('div', { style: 'margin-top:12px' });
     box.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' },
       whole.length > 1 ? `${mine[0].groupName}: ${done} of ${whole.length} chosen` : mine[0].name));
-    for (const c of all ? mine : mine.slice(0, 1)) {
-      if (!c.options.length) {
-        box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0' },
-          /expertise/.test(c.key) ? 'Pick skills to be proficient in first, in Build.'
-            : 'Nothing to pick from yet.'));
-        break;
-      }
-      if (all) {
-        const f = choiceField(c, d, (v) => put((next) => setChoice(next, c, v)));
-        box.append(el('div', { style: 'margin-bottom:8px' }, f.pick, f.text));
-        continue;
-      }
-      const f = choiceField(c, d);
-      box.append(f.pick, f.text, el('button', {
-        class: 'act', style: 'margin-top:8px',
-        onClick: async () => {
-          if (!f.pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
-          const { value } = f.pick;
-          await put((next) => setChoice(next, c, value));
-        },
-      }, 'Choose'));
-    }
+    const [c] = mine;
+    const f = choiceField(c, d);
+    box.append(f.pick, f.text, el('button', {
+      class: 'act', style: 'margin-top:8px',
+      onClick: async () => {
+        if (!f.pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
+        const { value } = f.pick;
+        await saveCharacter((next) => setChoice(next, c, value));
+        draw();
+      },
+    }, 'Choose'));
     panel.append(box);
   }
-  if (!all) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
-      'This is part of who they are. Changing it later is done in Build, '
-      + 'except what a rest can change: that is on the Features tab.'));
-  }
+  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
+    'This is part of who they are. Changing it later is done in Build, '
+    + 'except what a rest can change: that is on the Features tab.'));
   return panel;
 }
 

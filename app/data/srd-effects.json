@@ -150,6 +150,9 @@
     "dwarf": {
       "Dwarven Resilience": [
         {"type": "resistance", "types": ["poison"]}
+      ],
+      "Dwarven Toughness": [
+        {"type": "hp_bonus", "value": "level"}
       ]
     },
     "elf": {

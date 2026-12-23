@@ -50,9 +50,16 @@ export function raise(scores, add, max) {
   return scores;
 }
 
-/** Every ability increase, lowest limit first, so a boon's 30 comes last. */
+/**
+ * Every ability increase, lowest limit first, so a boon's 30 comes after the
+ * feats. What a class gives at level 20 (to 25) is last of all: the boon was
+ * level 19, and taken after the 25 it would lift a score past it.
+ */
 export function applyIncreases(scores, effects) {
-  for (const e of [...effects].sort((a, b) => a.max - b.max)) raise(scores, e.add, e.max);
+  const when = (e) => (e._from?.level >= 20 ? Infinity : e.max);
+  for (const e of [...effects].sort((a, b) => (when(a) > when(b)) - (when(a) < when(b)))) {
+    raise(scores, e.add, e.max);
+  }
   return scores;
 }
 
@@ -211,6 +218,7 @@ function takeFeat(ch, slot, feat, scores, state) {
     const key = `${slot.key}:${part}`;
     const stored = ch.choices?.[key];
     const value = options.some((o) => o.key === stored) ? stored : null;
+    if (!options.length) return null;     // Grappler, with both scores at 20
     state.choices.push({ key, name: `${feat.name}: ${label}`, options, value, panel: 'feats',
       parent: slot.key, from: slot.origin, problem });
     if (value) picked.push(options.find((o) => o.key === value).label);
@@ -271,15 +279,16 @@ function takeFeat(ch, slot, feat, scores, state) {
  *
  * `held` is the features of feats that came by another road: a fighting style,
  * or the origin feat of a warlock's invocation. The second has questions too.
+ * `skills` is what they picked for their class, so Skilled does not offer it.
  *
  * @returns {{features: object[], choices: object[]}}
  */
-export function heroFeats(ch, sources, totalLevel, held = []) {
+export function heroFeats(ch, sources, totalLevel, held = [], skills = []) {
   const feats = sources.feats || [];
   const byId = (id) => feats.find((f) => f.id === id);
   const features = [];
   const have = held.map((f) => f.id.slice(5));
-  const state = { choices: [], skills: new Set(), lists: [], have,
+  const state = { choices: [], skills: new Set(skills), lists: [], have,
     styles: sources.srdEffects?.feats || {} };
   const scores = Object.fromEntries(ABILITIES.map((a) => [a,
     Number(ch.abilities?.[a] ?? 10) + Number(ch.abilityBonuses?.[a] ?? 0)]));
@@ -291,7 +300,11 @@ export function heroFeats(ch, sources, totalLevel, held = []) {
   };
 
   const bg = (sources.backgrounds || []).find((b) => b.id === ch.background);
-  if (bg && backgroundGifts(bg).spreads.length) {
+  // Magic Initiate takes another spell list each time, and the background's
+  // is not a choice, so it is spoken for before anybody is asked.
+  const gift = backgroundGifts(bg);
+  if (gift.list && ch.choices?.['feat:background'] === gift.feat) state.lists.push(gift.list);
+  if (bg && gift.spreads.length) {
     const { choice, effects } = backgroundIncrease(ch, bg, scores);
     state.choices.push(choice);
     if (effects.length) {
@@ -329,7 +342,10 @@ export function heroFeats(ch, sources, totalLevel, held = []) {
     const blocked = [];
     for (const f of feats) {
       if (slot.fixed ? f.id !== slot.fixed : slot.only && f.category !== slot.only) continue;
-      const why = slot.fixed ? null : barred(f, slot, scores, taken);
+      const lists = Object.keys(RULES.spellLists || {}).length;
+      const why = slot.fixed ? null : barred(f, slot, scores, taken)
+        || (RULES.feats?.[f.id]?.spells && taken.filter((id) => id === f.id).length >= lists
+          ? 'you already have every spell list' : null);
       if (!why || f.id === value) options.push({ key: f.id, label: f.name, group: f.category });
       if (why) blocked.push({ key: f.id, label: f.name, why });
     }
@@ -426,11 +442,12 @@ export function openQuestions(ch, derived, compendium) {
   const skills = skillsOwed(ch, compendium);
   if (skills) out.push({ key: 'skills', text: skills });
 
-  const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || []);
+  const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || [],
+    (derived?.grantedSpells || []).map((s) => s.name));
   if (book.caster) {
     const left = (n, one, many) => n > 0 && out.push({ key: 'spells', text: `${n} ${n === 1 ? one : many}` });
-    left(book.budget.cantrips - (ch.spells?.known || []).length, 'cantrip', 'cantrips');
-    left(book.budget.prepared - (ch.spells?.prepared || []).length, 'prepared spell', 'prepared spells');
+    left(book.budget.cantrips - book.count.cantrips, 'cantrip', 'cantrips');
+    left(book.budget.prepared - book.count.prepared, 'prepared spell', 'prepared spells');
   }
   return out;
 }

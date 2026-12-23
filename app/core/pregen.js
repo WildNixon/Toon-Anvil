@@ -189,7 +189,10 @@ function forgeOne(recipe, sources, rng, seed, i) {
   const gifts = backgroundGifts(bg);
   const hitDie = cls?.hitDie || 8;
   const conTotal = abilities.con + (recipe.bonuses.con || 0);
-  const maxHp = hitDie + abilityMod(conTotal);
+  // The one species whose trait is in the hit points (Dwarven Toughness).
+  const species = (sources.species || []).find((s) => s.id === recipe.speciesId);
+  const tough = (species?.traits || []).some((t) => t.name === 'Dwarven Toughness') ? 1 : 0;
+  const maxHp = hitDie + abilityMod(conTotal) + tough;
 
   const spellIds = new Set((sources.spells || []).map((s) => s.id));
   const keepReal = (ids) => (ids || []).filter((id) => spellIds.has(id));

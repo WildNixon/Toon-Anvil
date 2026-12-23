@@ -9,12 +9,12 @@ import { getState, setState, esc, el, sign, toast } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log } from '../../core/events.js';
 import {
-  ABILITIES, ABILITY_NAMES, SKILLS, abilityMod, proficiencyBonus,
+  ABILITIES, ABILITY_NAMES, SKILLS, abilityMod,
   parseStartingEquipment, pointBuySpend, arrayAssignment,
   POINT_BUY_BUDGET, STANDARD_ARRAY, spellbookProblems,
 } from '../../core/rules2024.js';
 import { rollAbilityScores } from '../../core/dice.js';
-import * as rules from '../../core/derive.js';
+import { setChoice } from '../../core/derive.js';
 import {
   IN_SCORES, forget, levelChanges, openQuestions, pickBackground,
 } from '../../core/feats.js';
@@ -287,7 +287,9 @@ let spellSearch = '';
 
 function spellsPanel(ch, compendium) {
   const spells = spellPool || compendium.spells || [];
-  const problems = spellbookProblems(ch, compendium.classes || [], spells);
+  // What a subclass, a lineage or a Book of Shadows brings is on top.
+  const granted = new Set((getState().derived?.grantedSpells || []).map((s) => s.name));
+  const problems = spellbookProblems(ch, compendium.classes || [], spells, [...granted]);
   if (!problems.caster) return null;   // martials: zero DOM change
   if (spellPool === null) {
     spellPool = compendium.spells || [];
@@ -296,15 +298,19 @@ function spellsPanel(ch, compendium) {
 
   const known = ch.spells?.known || [];
   const prepared = ch.spells?.prepared || [];
-  const { budget } = problems;
+  const { budget, count } = problems;
   const byId = new Map(spells.map((s) => [s.id, s]));
 
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Spellbook'));
   panel.dataset.choice = 'spells';
   panel.append(el('h3', {},
-    `Cantrips ${known.length} of ${budget.cantrips} · `
-    + `Prepared ${prepared.length} of ${budget.prepared}`));
+    `Cantrips ${count.cantrips} of ${budget.cantrips} · `
+    + `Prepared ${count.prepared} of ${budget.prepared}`));
+  if (granted.size) {
+    panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
+      `Always yours, and not counted: ${[...granted].sort().join(', ')}.`));
+  }
 
   // Honesty about what is already wrong - flagged, never stripped.
   const gripes = [];
@@ -325,6 +331,7 @@ function spellsPanel(ch, compendium) {
         + 'border-bottom:1px solid var(--etch)',
     });
     row.append(el('span', { style: 'flex:1' }, s ? s.name : id));
+    if (granted.has(s?.name)) row.append(el('span', { class: 'chip' }, 'not counted'));
     if (s && problems.wrongClass.includes(id)) {
       row.append(el('span', { class: 'chip warn', title: 'Not on your class lists' },
         'off-list'));
@@ -349,13 +356,8 @@ function spellsPanel(ch, compendium) {
     for (const id of prepared) panel.append(chosenRow(id, false));
   }
 
-  // The picker: class-filtered search over the compendium.
-  const classNames = new Set();
-  for (const entry of ch.classes || []) {
-    const def = (compendium.classes || []).find(
-      (x) => x.id === String(entry.class).toLowerCase());
-    if (def) classNames.add(def.name);
-  }
+  // The picker: class-filtered search over the compendium. The lists come from
+  // the check above, so what is offered here is never called off-list there.
   const box = el('input', {
     type: 'text', value: spellSearch,
     placeholder: 'Search your class lists... ("bolt", "L2", a school)',
@@ -375,8 +377,8 @@ function spellsPanel(ch, compendium) {
       return;
     }
     const lvlMatch = /^l(\d)$/.exec(q);
-    const mine = spells.filter((s) => (s.classes || [])
-      .some((n) => classNames.has(n)));
+    const mine = spells.filter((s) => (s.classes || []).some((n) => (
+      s.level === 0 ? problems.cantripLists : problems.spellLists).includes(n)));
     const list = mine.filter((s) => {
       if (lvlMatch) return s.level === Number(lvlMatch[1]);
       return s.name.toLowerCase().includes(q)
@@ -389,8 +391,8 @@ function spellsPanel(ch, compendium) {
     for (const s of list) {
       const isCantrip = s.level === 0;
       const have = isCantrip ? known.includes(s.id) : prepared.includes(s.id);
-      const full = isCantrip ? known.length >= budget.cantrips
-        : prepared.length >= budget.prepared;
+      const full = isCantrip ? count.cantrips >= budget.cantrips
+        : count.prepared >= budget.prepared;
       const row = el('div', {
         style: 'display:flex;gap:8px;align-items:center;padding:3px 0;'
           + 'border-bottom:1px solid var(--etch)',
@@ -399,8 +401,8 @@ function spellsPanel(ch, compendium) {
       row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
         `${isCantrip ? 'cantrip' : `L${s.level}`} · ${s.school}`
         + `${s.custom ? ' · custom' : ''}`));
-      if (have) {
-        row.append(el('span', { class: 'chip ok' }, 'in the book'));
+      if (have || granted.has(s.name)) {
+        row.append(el('span', { class: 'chip ok' }, have ? 'in the book' : 'always yours'));
       } else {
         const btn = el('button', {
           class: 'act ghost small',
@@ -876,10 +878,14 @@ function choiceField(c) {
   return box;
 }
 
+/**
+ * Written down by setChoice, as Play does it: a pick a rest can change goes
+ * with the stances, and one that is part of who they are does not.
+ */
 function answer(next, c, v) {
-  if (c.panel !== 'feats' && rules.setChoice) return rules.setChoice(next, c, v || '');
+  setChoice(next, c, v || '');
+  if (c.panel !== 'feats') return next;
   next.choices = { ...(next.choices || {}) };
-  if (v) next.choices[c.key] = v; else delete next.choices[c.key];
   // Another feat asks other questions, and another spell list has other spells.
   if (c.feat) forget(next.choices, c.key);
   if (c.key.endsWith(':list')) {
@@ -1049,9 +1055,7 @@ function skillsPanel(ch, compendium) {
     panel.append(el('p', { class: 'muted' }, cls.skillChoices));
   }
 
-  const pb = proficiencyBonus(totalLevel(ch));
   const chosen = new Set((ch.skills || []).map((s) => s.toLowerCase()));
-  const expert = new Set((ch.expertise || []).map((s) => s.toLowerCase()));
   const { derived } = getState();
 
   const grid = el('div', {
@@ -1059,11 +1063,10 @@ function skillsPanel(ch, compendium) {
   });
   for (const [skill, ab] of Object.entries(SKILLS)) {
     const prof = chosen.has(skill);
-    const exp = expert.has(skill);
+    const exp = Boolean(derived?.skills?.[skill]?.expertise);
     // A skill that came with a feat is theirs without a tick here.
     const given = !prof && derived?.skills?.[skill]?.proficient;
-    const mod = abilityMod(derived?.abilities?.[ab] ?? ch.abilities?.[ab] ?? 10)
-      + (exp ? pb * 2 : prof || given ? pb : 0);
+    const mod = derived?.skills?.[skill]?.mod ?? abilityMod(ch.abilities?.[ab] ?? 10);
     const row = el('label', {
       style: 'display:flex;align-items:center;gap:8px;padding:4px 6px;cursor:pointer',
     });
@@ -1073,6 +1076,8 @@ function skillsPanel(ch, compendium) {
         const set = new Set((c.skills || []).map((s) => s.toLowerCase()));
         if (set.has(skill)) set.delete(skill); else set.add(skill);
         c.skills = [...set];
+        // Expertise in a skill they do not have is worth nothing.
+        if (!set.has(skill)) c.expertise = (c.expertise || []).filter((s) => s.toLowerCase() !== skill);
         return c;
       }),
     }));
@@ -1080,18 +1085,13 @@ function skillsPanel(ch, compendium) {
     if (given) row.append(el('span', { class: 'chip ok' }, 'has it'));
     row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
       `${ab.toUpperCase()} ${sign(mod)}`));
-    if (prof) {
+    if (prof || given) {
       row.append(el('button', {
         class: 'act ghost small', style: 'padding:2px 6px;font-size:9px',
         title: 'Toggle expertise',
         onClick: (e) => {
           e.preventDefault();
-          update((c) => {
-            const set = new Set((c.expertise || []).map((s) => s.toLowerCase()));
-            if (set.has(skill)) set.delete(skill); else set.add(skill);
-            c.expertise = [...set];
-            return c;
-          });
+          update((c) => toggleExpertise(c, skill, exp));
         },
       }, exp ? 'EXP' : '+'));
     }
@@ -1099,6 +1099,22 @@ function skillsPanel(ch, compendium) {
   }
   panel.append(grid);
   return panel;
+}
+
+/**
+ * The same pick as the class's own Expertise question, from the other side.
+ * This button used to write the old `expertise` list whatever the question
+ * said, so one skill could be answered in two places. The list is now only
+ * for expertise no class here gives, such as a DM's gift.
+ */
+function toggleExpertise(c, skill, has) {
+  const asked = (getState().derived?.choices || []).filter((x) => /expertise/.test(x.group || ''));
+  const mine = asked.find((x) => (has ? x.value === skill
+    : !x.value && x.options.some((o) => o.key === skill)));
+  if (mine) return setChoice(c, mine, has ? '' : skill);
+  const rest = (c.expertise || []).filter((s) => s.toLowerCase() !== skill);
+  c.expertise = has ? rest : [...rest, skill];
+  return c;
 }
 
 /* ------------------------------------------------------------------ */
