@@ -1312,6 +1312,43 @@ export const FLOWS = [
   },
 
   {
+    id: 'chronicle_recap',
+    title: 'The Chronicle opens with a recap, under one row of filters',
+    async run(c, { doc }) {
+      c.feature('ui', 'chronicle', 'charts');
+      c.ok(await ensureSeat(doc, 'player'), 'the player shell is on');
+      c.ok(await goToMode(doc, 'Play', 'Adjust HP'), 'the sheet opens');
+      button(doc, 'Long rest')?.click();
+      await waitUntilSettled(doc);
+      c.ok(await goToMode(doc, 'Chronicle', 'recorded events'), 'the Chronicle opens');
+      const recap = () => doc.querySelector('main .recap');
+      c.ok(recap()?.querySelector('.recap-title')?.textContent.trim(), 'the recap has a title');
+      const who = recap().querySelector('select[aria-label="Whose story"]');
+      c.ok(!!who, 'and asks whose story');
+      if (!who) return;
+      const counted = () => mainText(doc).match(/(\d+) recorded events/)?.[1];
+      const before = counted();
+      who.value = [...who.options].at(-1).value;
+      who.dispatchEvent(new Event('change'));
+      await waitUntilSettled(doc);
+      const now = recap().querySelector('select[aria-label="Whose story"]');
+      c.eq(now.selectedOptions[0].textContent, 'Everyone', 'it can be everyone\'s');
+      c.eq(counted(), before, 'and the hero\'s own record, which the exports use, is the same');
+      const range = [...recap().querySelectorAll('.seg button')].at(-1);
+      range?.click();
+      await waitUntilSettled(doc);
+      c.ok(!range || [...recap().querySelectorAll('.seg button')].at(-1).getAttribute('aria-pressed') === 'true',
+        'the nights can be changed');
+      const ids = [...doc.querySelectorAll('main [id]')].map((n) => n.id);
+      c.eq(ids.length, new Set(ids).size, 'no two charts share an id');
+      const back = recap().querySelector('select[aria-label="Whose story"]');
+      back.value = back.options[0].value;
+      back.dispatchEvent(new Event('change'));
+      await waitUntilSettled(doc);
+    },
+  },
+
+  {
     id: 'dm_run_a_fight',
     title: 'Run a fight through the encounter runner',
     async run(c, { doc }) {
@@ -3603,6 +3640,29 @@ export async function runPlayerView(CheckClass) {
     check.ok(/The siege tightens/.test(worldText),
       'the public clock shows on the players\' world strip', worldText.slice(0, 120));
     check.ok(!/SECRETCLOCK/.test(worldText), 'and the secret one does not');
+
+    // --- what the DM shows arrives, and leaves, by itself -----------------
+    const board = async (list) => {
+      const now = await api('/api/campaigns/gym-pv-camp', { headers: { 'X-Toon-Token': dmToken } });
+      return api('/api/campaigns/gym-pv-camp', { method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Toon-Token': dmToken },
+        body: JSON.stringify({ ...now.body, board: list }) });
+    };
+    const shownBoard = () => doc.querySelector('main [data-board]');
+    check.ok(!shownBoard(), 'with nothing on the board there is no board on the screen');
+    await board([
+      { id: 'g1', metric: 'clocks', title: 'Gym second thoughts', who: 'all', range: 'all', shown: true },
+      { id: 'g2', metric: 'd20', title: 'UNSHOWNCHART', who: 'all', range: 'all', shown: false },
+      { id: 'g3', metric: 'd20', title: 'Gym luck', who: 'all', range: 'all', shown: true }]);
+    const drawn = await waitFor(() => (/Gym luck/.test(shownBoard()?.textContent || '')
+      ? shownBoard().textContent : null), { timeout: 8000 });
+    check.ok(!!drawn, 'a chart the DM shows appears without a reload');
+    check.ok(drawn?.indexOf('Gym second thoughts') >= 0
+      && drawn.indexOf('Gym second thoughts') < drawn.indexOf('Gym luck'), 'in the DM\'s order, under the DM\'s titles');
+    check.ok(!/UNSHOWNCHART|SECRETCLOCK/.test(mainText(doc)), 'and nothing the DM kept back');
+    await board([]);
+    check.ok(!!(await waitFor(() => (shownBoard() ? null : true), { timeout: 8000 })),
+      'taken off the board, it is gone from the screen');
 
     const mapWire = await fetch('/api/maps/gym-pv-map', {
       headers: { 'X-Toon-Token': joined.body.token },

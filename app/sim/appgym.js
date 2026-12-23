@@ -7874,6 +7874,39 @@ export const SUITES = [
         },
       },
       {
+        id: 'recap_tells_the_night_from_the_record',
+        title: 'The recap picks its nights, its title and its numbers from the record',
+        async run(c, { events: ev }) {
+          c.feature('charts', 'events', 'chronicle');
+          const { storyOf, rangesOf, titleOf, numbersOf, bestBlow, chartsOf } = await import('../modes/chronicle/recap.js');
+          const now = Date.parse('2026-03-29T22:00:00Z');
+          let n = 0;
+          const put = (night, type, characterId, payload = {}, campaignId = 'camp') => ({ id: `r${n += 1}`, v: 2, type,
+            cat: ev.EVENT_TYPES[type].cat, characterId, campaignId, sessionId: `s${night}`, fightId: null,
+            ts: new Date(now - (4 - night) * 7 * 864e5 - 36e5 + n * 1000).toISOString(), payload });
+          const night = (k) => [put(k, 'session_start', null), put(k, 'damage_dealt', 'a', { amount: 6 + k, target: 'an ogre' }),
+            put(k, 'roll', 'a', { faces: [k], nat: k, total: k })];
+          const log = [1, 2, 3, 4].flatMap(night);
+          const names = new Map([['a', 'Ann']]);
+          c.eq(rangesOf(log, now), ['tonight', 'last', 'last3', 'all'], 'four nights, one of them on');
+          c.eq(rangesOf(log, now + 3 * 864e5), ['last', 'last3', 'all'], 'days later tonight is last night');
+          c.eq(rangesOf(night(4).slice(0, 1), now + 3 * 864e5).at(-1), 'all', 'there is always all of it');
+          c.eq(rangesOf([], now), ['all'], 'and nothing else for a new hero');
+          const old = [{ id: 'o', type: 'journal', cat: 'journal', characterId: 'a', summary: 'x', payload: {} }];
+          c.eq(storyOf(old, { hero: 'a', campaign: { id: 'camp' } }), old, 'a hero\'s events from before campaigns were tracked stay in the story');
+          c.eq(storyOf([...log, put(4, 'journal', 'b', {}, 'elsewhere')], { hero: 'a' }).length, log.length, 'another campaign is another story');
+          c.eq(titleOf([], names), 'A quiet night', 'nothing happened, and it says so');
+          c.eq(titleOf([put(4, 'encounter_end', null, { outcome: 'won' }), put(4, 'downed', 'a')], names), 'The night Ann fell', 'a fall outranks a win');
+          c.ok(titleOf([put(4, 'quest_complete', 'a', { quest: 'x'.repeat(300) })], names).length < 80, 'a long quest still fits a title');
+          const ctx = { heroes: [{ id: 'a', name: 'Ann', hp: {} }], hero: 'a' };
+          const { built, full } = chartsOf(log, ctx);
+          c.eq(full, ['d20', 'damage'], 'only the charts with something in them');
+          c.eq(numbersOf(built, log)[0], { label: 'damage dealt', value: 7 + 8 + 9 + 10 }, 'the big number is the chart\'s own sum');
+          c.eq(numbersOf(chartsOf([], ctx).built, []), [], 'and no zeros are cheered');
+          c.eq(bestBlow(log, names), 'The biggest hit: 10 on an ogre, by Ann.', 'the biggest hit, in a sentence');
+        },
+      },
+      {
         id: 'chart_board_is_cleaned_and_has_defaults',
         title: 'The chart board keeps what it knows, and shows players nothing by itself',
         async run(c) {
