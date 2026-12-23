@@ -15,6 +15,7 @@ import { unitPrice, sellBack } from './pricing.js';
 import {
   SHOP_TYPES, SETTLEMENT, carry, loadCatalog, makeShop, shopsOf, standing,
 } from './stock.js';
+import { askMade, smithy } from './magic.js';
 import * as session from '../../core/session.js';
 import {
   activeCampaign, currentRegion, priceModFor, stampDay,
@@ -330,16 +331,30 @@ async function pay(item, priceCp) {
     return toast(`The last ${item.name} has been sold`, 'bad');
   }
 
+  // "Weapon, +1" is a longsword or a bow: said before the coin goes.
+  let bought = carry(item, priceCp);
+  if (item.kind === 'magic') {
+    const books = await smithy().catch(() => null);
+    if (books) bought = await askMade(bought, books);
+    if (!bought) return null;
+    // The question may have stood a while, and the last one be sold.
+    events = await shopLog();
+    if (counter().left[item.key] <= 0 || getState().derived.copper < priceCp) {
+      draw();
+      return toast(`${item.name} can no longer be bought`, 'bad');
+    }
+  }
+
   await saveCharacter((c) => {
     c.currency = subtractCoins(c.currency || {}, priceCp);
-    c.inventory = [...(c.inventory || []), carry(item, priceCp)];
+    c.inventory = [...(c.inventory || []), bought];
     return c;
   });
-  toast(`Bought ${item.name} for ${fromCopper(priceCp)}`, 'ok');
+  toast(`Bought ${bought.name} for ${fromCopper(priceCp)}`, 'ok');
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
   await logAfter('purchase', stampDay({
-    item: item.name, price: fromCopper(priceCp), priceCp,
+    item: bought.name, price: fromCopper(priceCp), priceCp,
     vendor: shop.name, shopId: shop.id, stockKey: item.key, kind: item.kind,
   }, campaign), { campaignId: campaign?.id });
   events = await shopLog().catch(() => events);

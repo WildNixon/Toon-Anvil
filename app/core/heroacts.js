@@ -31,6 +31,70 @@ export function rollAttack(atk, d, {
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }
 
+const weapon = (a) => a.kind === 'weapon';
+
+/**
+ * The extra dice whose words matter: what each is called on the box, when it
+ * counts, and which attacks it goes with. `type: null` is the weapon's own.
+ * `always` needs no box: it is in every such hit.
+ */
+const RIDERS = {
+  'Sneak Attack': { type: null, when: 'once a turn, with advantage or an ally near',
+    fits: (a) => weapon(a) && (a.ranged || /finesse/i.test(a.properties || '')) },
+  Frenzy: { type: null, when: 'once a turn, after a Reckless Attack', fits: (a) => a.ability === 'str' },
+  'Blessed Strikes': { name: 'Divine Strike', when: 'once a turn', fits: weapon },
+  'Elemental Fury': { name: 'Primal Strike', when: 'once a turn', fits: weapon },
+  "Hunter's Prey": { name: 'Colossus Slayer', type: null, when: 'once a turn, on a foe already hurt', fits: weapon },
+  'Radiant Strikes': { always: true, when: 'on every melee hit', fits: (a) => a.melee || a.kind === 'unarmed' },
+  'Eldritch Invocations': { name: 'Lifedrinker', when: 'once a turn', fits: (a) => a.source === 'Pact weapon' },
+};
+
+/** Spells that add dice to every hit on one foe, for as long as they are held. */
+const MARKS = {
+  "Hunter's Mark": { type: 'force', when: 'on the foe you marked' },
+  Hex: { type: 'necrotic', when: 'on the foe you cursed' },
+};
+
+/**
+ * The dice this hero can add to a hit, besides Divine Smite, which is paid for
+ * (smites() in spellcast.js): [{key, name, dice, type, when, once, always, fits}].
+ */
+export function extrasFor(d) {
+  const out = (d.damageRiders || []).filter((r) => r.dice).map((r) => {
+    const known = RIDERS[r.source];
+    const name = known?.name || r.source || 'Extra damage';
+    return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
+      when: r.oncePerTurn ? 'once a turn' : 'on a hit', always: false, fits: () => true, ...known };
+  });
+  const mark = MARKS[d.concentration];
+  if (mark) {
+    const big = d.concentration === "Hunter's Mark" && d.features.some((f) => f.name === 'Foe Slayer');
+    out.push({ key: d.concentration, name: d.concentration, dice: big ? '1d10' : '1d6', once: false,
+      always: false, fits: () => true, ...mark });
+  }
+  return out;
+}
+
+/** Extra dice as rollAttack takes them; without a type of its own, the weapon's. */
+export const asDamage = (atk, extras) => extras.map((x) => ({
+  dice: x.dice, type: x.type || atk.damageTypes?.[0], source: x.name }));
+
+/** Stances that cost something to enter. Leaving one gives nothing back. */
+const STANCE_COST = { rage: { on: 'raging', resource: 'Rage', amount: 1 } };
+
+/** Change a stance: {patch, events}, or {error} when it cannot be paid for. */
+export function setStance(hero, d, key, value) {
+  const now = d.toggleState[key] ?? d.toggles.find((t) => t.key === key)?.default;
+  const cost = STANCE_COST[key];
+  let paid = { events: [] };
+  if (cost && value === cost.on && now !== value && d.resources.some((r) => r.name === cost.resource)) {
+    paid = spendResource(hero, d, cost.resource, cost.amount);
+    if (paid.error) return { error: `No ${cost.resource} left` };
+  }
+  return { events: paid.events, patch: { toggles: { ...(hero.toggles || {}), [key]: value },
+    ...(paid.resourceState ? { resourceState: paid.resourceState } : {}) } };
+}
+
 /** Homebrew that a die face sets off: {told: [{text, tone}], events}. */
 export function natTriggers(d, nat, rng) {
   const { fired, events } = fireTriggers(d, nat, rng);

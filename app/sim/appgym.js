@@ -25,6 +25,8 @@
 import { seededRng } from '../core/rng.js';
 import { d20 } from '../core/dice.js';
 import * as heroacts from '../core/heroacts.js';
+import { byName, entriesNamed, forge, madeOn, unmade } from '../modes/shop/magic.js';
+import * as spellcast from '../core/spellcast.js';
 import { derive, setChoice } from '../core/derive.js';
 import * as feats from '../core/feats.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
@@ -2584,6 +2586,212 @@ export const SUITES = [
           c.ok(heroacts.useAction(costly, spent, derive(spent, sources)).error, 'or refused');
           c.eq(heroacts.takeDeathSave({ hp: { current: 4 } }, { outcome: 'revive' }).counted, false,
             'a death save rolled for somebody healed meanwhile does not count');
+        },
+      },
+      {
+        id: 'casting_rolls_the_spell',
+        title: 'A casting rolls its dice at the slot used, and names the save',
+        why: 'Cast spent the slot and rolled nothing.',
+        run(c, { sources, mechanics, spells }) {
+          c.feature('combat', 'spells', 'casting');
+          const always = (n) => ({ die: (sides) => Math.min(n, sides) });
+          const abilities = { str: 10, dex: 10, con: 10, int: 18, wis: 14, cha: 16 };
+          const hero = (cls, level, more = {}) => derive(makeChar({ abilities, classes: [{ class: cls, level }], ...more }), sources);
+          const wizard = hero('wizard', 9);
+          const plan = (name, d = wizard, slotLevel = undefined) => {
+            const spell = spells.find((x) => x.name === name);
+            return spellcast.planSpell(spell, mechanics[spell.id], d, { slotLevel });
+          };
+          const words = (...a) => spellcast.planWords(plan(...a));
+
+          c.eq(words('Fireball'), '8d6 fire, DEX save DC 16', 'Fireball at its own level');
+          c.eq(words('Fireball', wizard, 5), '10d6 fire, DEX save DC 16', 'and from a level 5 slot');
+          const boom = spellcast.rollSpell(plan('Fireball', wizard, 5), wizard, { rng: always(3) });
+          c.eq([boom.sum, boom.rolls.length, boom.rolls[0].faces.length], [30, 1, 10], 'ten dice are rolled');
+          c.eq(boom.line, '30 fire damage, DEX save DC 16', 'and it says so in one line');
+          c.eq(boom.rolls[0].why, 'half on a save', 'with what a save does');
+
+          c.eq([1, 5, 11, 17].map((n) => plan('Fire Bolt', hero('wizard', n)).dice), ['1d10', '2d10', '3d10', '4d10'],
+            'a cantrip grows with the caster');
+          const lock = hero('warlock', 5);
+          const blast = spellcast.rollSpell(plan('Eldritch Blast', lock), lock, { rng: always(20) });
+          c.eq(blast.rolls.map((x) => [x.total, x.crit, x.extra]), [[26, true, '20 force damage'], [26, true, '20 force damage']],
+            'two beams, two attack rolls, and a critical hit doubles the dice');
+          c.eq(blast.events.map((e) => e.type), ['crit', 'crit'], 'each on the record, with no weapon attack beside it');
+          const agony = { ...lock, spellcasting: { ...lock.spellcasting,
+            damageBonuses: [{ spell: 'Eldritch Blast', bonus: 3 }] } };
+          c.eq(plan('Eldritch Blast', agony).dice, '1d10+3', 'Agonizing Blast is in it');
+          c.eq(spellcast.rollSpell(plan('Fire Bolt'), wizard, { rng: always(1) }).rolls[0].extra, 'A miss', 'a natural 1 deals nothing');
+
+          c.eq(words('Magic Missile', wizard, 3), '5 x 1d4+1 force', 'darts by the slot, with no roll to hit');
+          c.eq(words('Cure Wounds', hero('cleric', 5), 2), 'heals 4d8+2', 'healing, with the Wisdom in it');
+          c.eq(words('False Life', wizard, 2), '2d4+9 temporary hit points', 'temporary ones');
+          c.eq(words('Heal', hero('cleric', 13), 7), 'heals 80', 'and healing with no dice');
+          c.eq(words('Hold Person'), 'WIS save DC 16', 'a spell without damage names its save');
+          c.eq(words('Spiritual Weapon', hero('cleric', 5)), '1d8+2 force', 'the modifier its text adds');
+          c.eq(words('Flame Strike', hero('cleric', 11), 6), '6d6 fire and 6d6 radiant, DEX save DC 14', 'two kinds of damage in one');
+          c.eq(words('Ice Knife', wizard, 2), '1d10 piercing, then 3d6 cold, DEX save DC 16', 'and a burst after');
+          c.eq(plan('Sunburst', hero('wizard', 15)).half, true, 'half on a save, where only the text says so');
+          c.eq(['Teleport', 'Wish', 'Contact Other Plane', 'Shield', 'Bless', 'Glyph of Warding'].map((n) => plan(n)),
+            [null, null, null, null, null, null], 'what rolls nothing when it is cast stays text');
+          c.eq(plan('Fire Bolt', hero('sorcerer', 1, { toggles: { 'innate-sorcery': 'on' } })).advantage, true, 'Innate Sorcery gives advantage');
+          c.eq(plan('Fire Bolt').advantage, false, 'to nobody else');
+
+          const both = hero('cleric', 1);
+          const two = derive(makeChar({ abilities, classes: [{ class: 'cleric', level: 5 }, { class: 'wizard', level: 3 }] }), sources);
+          c.eq([plan('Fireball', two).dc, plan('Sacred Flame', two).dc, plan('Sacred Flame', both).dc], [15, 13, 12], 'the DC of its own class');
+
+          // Whatever is rolled has to stand in the book.
+          let ran = 0;
+          const wrong = [];
+          const all = { ...wizard, level: 1, saveDcs: ['Bard', 'Cleric', 'Druid', 'Paladin', 'Ranger', 'Sorcerer', 'Warlock', 'Wizard']
+            .map((name) => ({ name, spells: true, mod: 0, saveDc: 13, attackBonus: 5 })) };
+          for (const spell of spells) {
+            const p = spellcast.planSpell(spell, mechanics[spell.id], all);
+            if (!p) continue;
+            ran += 1;
+            const book = spell.text.replace(/\s+/g, ' ');
+            for (const x of [p, p.also, p.then].filter((y) => y?.dice)) {
+              if (p.kind === 'temp' && p.dice === '0') continue;
+              const [dice, flat] = x.dice.split('+');
+              if (!book.includes(dice) || (flat && !book.includes(flat))) wrong.push(`${spell.name}: ${x.dice}`);
+              if (x.type && !new RegExp(`\\b${x.type}\\b`, 'i').test(book)) wrong.push(`${spell.name}: ${x.type}`);
+            }
+            const names = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+            if (p.save && !new RegExp(`${names[p.save]} sav`, 'i').test(book)) wrong.push(`${spell.name}: ${p.save}`);
+            const said = /half as much damage|half the initial damage/i.test(book);
+            if (p.save && p.dice && p.half !== said && spell.name !== 'Storm of Vengeance') wrong.push(`${spell.name}: half`);
+          }
+          c.eq(wrong, [], 'dice, damage type, save and half all stand in the spell\'s own text');
+          c.ok(ran > 100, 'for a hundred spells and more', String(ran));
+        },
+      },
+      {
+        id: 'paying_for_a_spell',
+        title: 'Which slot, and what it costs',
+        run(c, { sources, spells }) {
+          c.feature('combat', 'spells', 'slots');
+          const hero = makeChar({ classes: [{ class: 'wizard', level: 9 }], slotState: { 3: 3 } });
+          const d = derive(hero, sources);
+          const spell = (name) => spells.find((x) => x.name === name);
+          c.eq(spellcast.slotChoices(d.spellcasting, spell('Fireball')).map((x) => x.level), [4, 5], 'the slots that are left');
+          c.eq(spellcast.slotChoices(d.spellcasting, spell('Shield')).map((x) => x.level), [1], 'one answer when more does nothing');
+          c.eq(spellcast.payFor(hero, d, spell('Fireball')), { level: 4, patch: { slotState: { 3: 3, 4: 1 } } }, 'the lowest that fits');
+          c.eq(spellcast.payFor(hero, d, spell('Fireball'), { slot: { level: 5, pact: false } }).patch.slotState, { 3: 3, 5: 1 }, 'or the one picked');
+          c.ok(spellcast.payFor(hero, d, spell('Fireball'), { slot: { level: 3, pact: false } }).error, 'which may be gone by now');
+          c.eq(spellcast.payFor(hero, d, spell('Fire Bolt')), { level: 0, patch: {} }, 'a cantrip is free');
+          const none = { ...hero, slotState: { 1: 4, 2: 3, 3: 3, 4: 3, 5: 1 } };
+          c.ok(/No slot/.test(spellcast.payFor(none, derive(none, sources), spell('Shield')).error), 'nothing left, nothing cast');
+
+          const lock = derive(makeChar({ classes: [{ class: 'warlock', level: 5 }, { class: 'wizard', level: 5 }] }), sources);
+          const kinds = (pact) => spellcast.slotChoices(lock.spellcasting, spell('Fireball'), pact);
+          c.eq([kinds(true), kinds(false)], [[{ level: 3, pact: true }], [{ level: 3, pact: false }]], 'each kind of slot by itself');
+        },
+      },
+      {
+        id: 'extra_dice_on_an_attack',
+        title: 'Sneak Attack, Divine Smite and Rage ride on an attack',
+        why: 'The dice were worked out and shown as text, and a critical hit was doubled by hand.',
+        run(c, { sources }) {
+          c.feature('combat', 'attacks', 'extra-dice');
+          const always = (n) => ({ die: (sides) => Math.min(n, sides) });
+          const gear = (name) => ({ ...sources.equipment.weapons.find((x) => x.name === name), kind: 'weapon', id: name, equipped: true, qty: 1 });
+          const abilities = { str: 16, dex: 16, con: 10, int: 10, wis: 14, cha: 16 };
+          const hero = (cls, level, more = {}, names = ['Rapier', 'Greatclub', 'Shortbow']) => derive(makeChar({ abilities,
+            inventory: names.map(gear), classes: [{ class: cls, level, subclass: null }], ...more }), sources);
+          const atk = (d, name) => d.attacks.find((a) => a.name === name);
+          const fits = (d, x) => d.attacks.filter(x.fits).map((a) => a.name).sort();
+
+          const rogue = hero('rogue', 5);
+          const [sneak] = heroacts.extrasFor(rogue);
+          c.eq([sneak.name, sneak.dice, sneak.once], ['Sneak Attack', '3d6', true], 'a level 5 rogue has 3d6');
+          c.eq(fits(rogue, sneak), ['Rapier', 'Shortbow'], 'with a finesse or a ranged weapon');
+          c.eq(heroacts.asDamage(atk(rogue, 'Rapier'), [sneak])[0].type, 'piercing', 'of the weapon\'s own kind');
+          const roll = (n) => heroacts.rollAttack(atk(rogue, 'Rapier'), rogue, { rng: always(n),
+            extraDamage: heroacts.asDamage(atk(rogue, 'Rapier'), [sneak]) });
+          c.eq([roll(6).damageParts[1].amount, roll(20).damageParts[1].amount], [18, 36], 'and a critical hit doubles them');
+
+          const paladin = hero('paladin', 5, {}, ['Longsword']);
+          c.eq(spellcast.smites(paladin).map((w) => [w.key, w.dice]), [['free', '2d8'], ['slot-1', '2d8'], ['slot-2', '3d8']],
+            'a smite is free once, then by slot');
+          const spent = hero('paladin', 5, { resourceState: { 'Free Divine Smite': 0 }, slotState: { 1: 4, 2: 2 } }, ['Longsword']);
+          c.eq(spellcast.smites(spent), [], 'and there is none with nothing left');
+          c.eq(spellcast.smites(rogue), null, 'nor for a rogue');
+          const [radiant] = heroacts.extrasFor(hero('paladin', 11, {}, ['Longsword']));
+          c.eq([radiant.name, radiant.always, radiant.once], ['Radiant Strikes', true, false], 'Radiant Strikes is in every melee hit');
+
+          c.eq(heroacts.extrasFor(hero('ranger', 5, { concentration: "Hunter's Mark" })).map((x) => [x.name, x.dice, x.once]),
+            [["Hunter's Mark", '1d6', false]], 'a mark that is held adds its die');
+          c.eq(heroacts.extrasFor(hero('ranger', 5)), [], 'and one that is not does not');
+
+          const barb = makeChar({ classes: [{ class: 'barbarian', level: 5 }] });
+          const calm = derive(barb, sources);
+          const on = heroacts.setStance(barb, calm, 'rage', 'raging');
+          c.eq([on.patch.resourceState, on.patch.toggles.rage, on.events.length], [{ Rage: 2 }, 'raging', 1], 'raging spends one of three');
+          const mad = { ...barb, ...on.patch };
+          c.eq(derive(mad, sources).attacks[0].damageBonus - calm.attacks[0].damageBonus, 2, 'and its bonus is in the attack');
+          c.eq(heroacts.setStance(mad, derive(mad, sources), 'rage', 'raging').patch.resourceState, undefined, 'once, not twice');
+          c.eq(heroacts.setStance(mad, derive(mad, sources), 'rage', 'calm').patch.resourceState, undefined, 'calming down gives none back');
+          const tired = { ...barb, resourceState: { Rage: 0 } };
+          c.ok(heroacts.setStance(tired, derive(tired, sources), 'rage', 'raging').error, 'and with none left there is no raging');
+        },
+      },
+      {
+        id: 'magic_weapon_in_the_pack',
+        title: 'A +1 longsword hits and hurts for one more, and +1 armour adds one',
+        why: 'A magic weapon was a name in the pack, with no attack.',
+        run(c, { sources, magicItems }) {
+          c.feature('inventory', 'magic-items', 'attacks');
+          const books = { equipment: sources.equipment, items: magicItems };
+          const entry = (name) => magicItems.find((m) => m.name === name);
+          const on = (name, base) => {
+            const made = madeOn(entry(name), books.equipment);
+            return { ...forge(entry(name), made.bases.find((b) => b.name === base) || made.bases[0], made), equipped: true };
+          };
+          const hero = (...inventory) => derive(makeChar({ classes: [{ class: 'fighter', level: 5 }],
+            abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 10, cha: 10 }, inventory,
+            toggles: { 'weapon-mastery-fighter-2': 'longsword' } }), sources);
+          const swing = (...inventory) => {
+            const a = hero(...inventory).attacks.find((x) => x.kind === 'weapon');
+            return [a.name, a.attackBonus, a.damage, a.damageBonus, a.damageTypes[0]];
+          };
+          c.eq(swing(on('Weapon, +1', 'Longsword')), ['Longsword, +1', 7, '1d8', 4, 'slashing'], 'Str 16 at level 5: +7 and 1d8+4');
+          c.ok(hero(on('Weapon, +1', 'Longsword')).attacks.find((x) => x.kind === 'weapon').masteryReady, 'its mastery is the longsword\'s');
+          const tongue = on('Berserker Axe', 'Greataxe');
+          c.eq(swing(tongue), ['Berserker Axe (Greataxe)', 6, '1d12', 3, 'slashing'], 'a bonus that asks for attunement waits for it');
+          c.eq(swing({ ...tongue, attuned: true }).slice(1, 4), [7, '1d12', 4], 'and then counts');
+          c.eq(swing({ ...on('Sun Blade'), attuned: true }), ['Sun Blade', 8, '1d8', 5, 'radiant'], 'the entry\'s own kind of damage');
+          c.eq(swing({ ...on('Staff of Striking'), attuned: true }), ['Staff of Striking', 9, '1d6', 6, 'bludgeoning'], 'a staff that is wielded');
+          c.eq(swing({ ...on('Weapon, +1', 'Longsword'), bonus: 40 })[1], 9, 'no bonus is more than 3');
+
+          c.eq(hero(on('Armor, +2', 'Plate Armor')).ac, 20, 'plate and two');
+          c.eq(hero(on('Armor, +1', 'Chain Shirt')).ac, 16, 'the Dexterity of a chain shirt, and one');
+          c.eq(hero(on('Shield, +3')).ac, 17, 'a shield, and three more');
+          c.eq(hero(on('Armor, +1', 'Plate Armor'), on('Shield, +1')).ac, 22, 'both at once');
+          c.eq(hero(on('Shield of the Cavalier')).ac, 14, 'an unattuned shield is a shield');
+          c.eq(madeOn(entry('Arrow-Catching Shield'), books.equipment).bonus, 0, 'a bonus against arrows only is not one to AC');
+
+          const bases = (name) => madeOn(entry(name), books.equipment)?.bases.map((b) => b.name);
+          c.eq(bases('Vorpal Sword'), ['Glaive', 'Greatsword', 'Longsword', 'Scimitar'], 'the ones its entry names');
+          c.eq(bases('Weapon, +1').length, 38, 'any weapon is any weapon');
+          c.ok(!bases('Defender').includes('Longbow') && bases('Defender').includes('Whip'), 'a melee one is melee');
+          c.eq([bases('Mithral Armor').includes('Hide Armor'), bases('Mithral Armor').length], [false, 8], 'except means except');
+          c.eq([bases('Ammunition, +1'), bases('Cloak of Protection')], [undefined, undefined], 'an arrow and a cloak are neither');
+          const none = magicItems.filter((m) => ['Weapon', 'Armor'].includes(m.kind) && !/Ammunition/.test(m.name) && !bases(m.name)?.length);
+          c.eq(none.map((m) => m.name), [], 'every weapon and armour in the book can be made');
+          const own = (kind, text = '') => madeOn({ name: 'X', kind, text }, books.equipment);
+          c.eq([own('Weapon (longsword)', 'You gain a +2 bonus to attack and damage rolls made with this magic weapon.').bonus,
+            own('Weapon (any sword)').bases.map((b) => b.name)],
+          [2, ['Greatsword', 'Longsword', 'Rapier', 'Scimitar', 'Shortsword']], 'a DM\'s own, as an import writes it');
+
+          c.eq(entriesNamed('Weapon, +1, +2, or +3', magicItems).map((m) => m.name), ['Weapon, +1', 'Weapon, +2', 'Weapon, +3'], 'an old pack\'s one name is three');
+          c.ok(unmade({ name: 'Flame Tongue', kind: 'magic' }, books), 'what a hoard gave can be made from the pack');
+          c.eq([unmade(tongue, books), unmade({ name: 'Rope', kind: 'gear' }, books)], [null, null], 'once, and only magic');
+          c.eq(['+1 longsword', 'Longsword +1', 'plate armor, +2', 'longsword'].map((n) => byName(n, books)?.item.name),
+            ['Longsword, +1', 'Longsword, +1', 'Plate Armor, +2', 'Longsword'], 'typed in, whichever way round');
+          c.eq(byName('A silver key', books), null, 'and a key is a key');
+          const plain = { ...sources.equipment.weapons.find((w) => w.name === 'Longsword'), kind: 'weapon', equipped: true };
+          c.eq(swing(plain).slice(1, 4), [6, '1d8', 3], 'an old sword is what it was');
         },
       },
       {
@@ -8421,6 +8629,7 @@ export const SUITES = [
             put(2, 'purchase', 'a', { priceCp: 250, day: 2 }), put(2, 'sale', 'a', { priceCp: 100, day: 2 }),
             put(2, 'gold_change', 'b', { delta: 1000, day: 4 }), put(2, 'gold_change', 'b', { delta: -300 }),
             put(2, 'spell_cast', 'b', { spell: 'Bless', level: 1 }), put(2, 'spell_cast', 'b', { spell: 'Bless', level: 1 }),
+            put(2, 'roll', 'b', { kind: 'spell', label: 'Fireball', total: 18 }),
             put(2, 'spell_cast', 'b', { level: 2, slotUsed: true }), put(2, 'resource_spent', 'a', { resource: 'Ki', amount: 3 }),
             put(2, 'faction_standing', null, { factionId: 'f', value: 3, day: 2 }),
             put(2, 'faction_standing', null, { factionId: 'f', value: 4, day: 2 }),
@@ -8459,7 +8668,8 @@ export const SUITES = [
           c.eq(ask('clocks', { form: 'bars' }).rows.map((r) => [r.value, r.max]), [[5, 6], [1, 4]], 'the DM has both, in either form');
           c.eq(ask('prices').rows[0].value, 1.5, 'the price dial as it stands');
           c.eq(ask('party').items.map((r) => [r.value, r.max, r.temp]), [[3, 10, 2], [8, 8, 0]], 'hit points with the temporary ones');
-          // Ann: attack, two blows, purchase, sale, Ki. Bo: save, two attacks, hurt, healed, two purses, three spells.
+          // Ann: attack, two blows, purchase, sale, Ki. Bo: save, two attacks, hurt, healed, two purses, three spells, and
+          // the damage one of them rolled is part of its casting.
           c.eq(ask('spotlight').rows.map((r) => r.value), [6, 10], 'one moment for one thing done');
 
           c.eq(faces(ask('d20', { range: 'tonight' })), [], 'tonight is the second night, which rolled nothing');

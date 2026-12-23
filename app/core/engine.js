@@ -16,7 +16,7 @@
 
 import { d20, roll, average } from './dice.js';
 import { defaultRng } from './rng.js';
-import { isExhaustion } from './rules2024.js';
+import { atSteps, isExhaustion } from './rules2024.js';
 
 /* ------------------------------------------------------------------ */
 /* attacks                                                             */
@@ -108,6 +108,39 @@ export function expectedDamage(attack, targetAc = 13, extraDamage = []) {
 /* ------------------------------------------------------------------ */
 
 /**
+ * The dice of one casting: extra dice, or extra projectiles, for each slot
+ * level above the spell's own, and a cantrip's by the caster's level when that
+ * is given. The simulator does not give it.
+ */
+export function spellDice(spell, mech, { slotLevel = null, casterLevel = null } = {}) {
+  const steps = (slotLevel && slotLevel > spell.level) ? slotLevel - spell.level : 0;
+  let dice = mech.damage || null;
+  let healDice = mech.healing || null;
+  let projectiles = mech.projectiles || 1;
+
+  if (steps && mech.upcast) {
+    const { kind, perLevel } = mech.upcast;
+    if (kind === 'damage' && dice) dice = moreDice(dice, perLevel, steps);
+    if (kind === 'healing' && healDice) healDice = moreDice(healDice, perLevel, steps);
+    if (kind === 'projectiles') projectiles += (Number(perLevel) || 1) * steps;
+  }
+  if (casterLevel && mech.beamsByLevel) {
+    projectiles = atSteps(mech.beamsByLevel, casterLevel);
+  } else if (casterLevel && spell.level === 0 && dice) {
+    dice = (mech.cantripScaling || []).filter(([at]) => at <= casterLevel).at(-1)?.[1] || dice;
+  }
+  return { dice, healDice, projectiles, steps };
+}
+
+/** 8d6 and 1d6 more for each of 2 levels: 10d6. Other dice are left alone. */
+export function moreDice(base, per, steps) {
+  const m = /^(\d+)d(\d+)$/.exec(per);
+  const b = /^(\d+)d(\d+)$/.exec(base);
+  if (!m || !b || m[2] !== b[2]) return base;
+  return `${parseInt(b[1], 10) + parseInt(m[1], 10) * steps}d${b[2]}`;
+}
+
+/**
  * Resolve a spell from its extracted mechanics.
  *
  * @param {object} spell     compendium entry
@@ -126,30 +159,7 @@ export function resolveSpell(spell, mech, opts = {}) {
     };
   }
 
-  const steps = (slotLevel && slotLevel > spell.level) ? slotLevel - spell.level : 0;
-
-  // Upcast scaling: extra dice, or extra projectiles, per slot level above base.
-  let dice = mech.damage || null;
-  let healDice = mech.healing || null;
-  let projectiles = mech.projectiles || 1;
-
-  if (steps && mech.upcast) {
-    const bump = (base, per) => {
-      const m = /^(\d+)d(\d+)$/.exec(per);
-      const b = /^(\d+)d(\d+)$/.exec(base);
-      if (m && b && m[2] === b[2]) {
-        return `${parseInt(b[1], 10) + parseInt(m[1], 10) * steps}d${b[2]}`;
-      }
-      return base;
-    };
-    if (mech.upcast.kind === 'damage' && dice) dice = bump(dice, mech.upcast.perLevel);
-    if (mech.upcast.kind === 'healing' && healDice) {
-      healDice = bump(healDice, mech.upcast.perLevel);
-    }
-    if (mech.upcast.kind === 'projectiles') {
-      projectiles += (Number(mech.upcast.perLevel) || 1) * steps;
-    }
-  }
+  const { dice, healDice, projectiles } = spellDice(spell, mech, { slotLevel });
 
   /* ---- healing and temp HP resolve per target, no rolls to hit ---- */
   if (healDice || mech.tempHp) {

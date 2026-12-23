@@ -6,8 +6,9 @@
  */
 
 import { getState, setState, esc, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
-import { log, newFeatures, getContext } from '../../core/events.js';
+import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
+import { askMade, byName, smithy, unmade } from '../shop/magic.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest,
@@ -15,20 +16,22 @@ import {
   suggestHitDice, gainTemp, setExhaustion,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
+import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
-import { db } from '../../core/db.js';
+import { dataFile, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { setChoice } from '../../core/derive.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
-import { tabs, askSheet } from '../../ui/kit.js';
+import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
+import { addedDice, extrasBar, stand, swing } from './extras.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -56,13 +59,7 @@ function rollMode(hampered = false) {
  * because the event stream reaches every seat at the table.
  */
 function tellTable(kind, label, r, extra = null, why = null) {
-  const card = pushRollCard(cardModel({ label, roll: r, extra, why }));
-  const seat = session.colourOf(getState().characterId);
-  if (seat) {
-    card.dataset.colour = seat;
-    // A crit's gold border outranks identity - the moment beats the seat.
-    if (!r.isCrit && !r.isFumble) card.style.borderLeftColor = seat;
-  }
+  showCard(cardModel({ label, roll: r, extra, why }));
   log('roll', safeRollPayload({
     kind,
     label,
@@ -74,6 +71,15 @@ function tellTable(kind, label, r, extra = null, why = null) {
     crit: r.isCrit,
     fumble: r.isFumble,
   }));
+}
+
+function showCard(model) {
+  const card = pushRollCard(model);
+  const seat = session.colourOf(getState().characterId);
+  if (!seat) return;
+  card.dataset.colour = seat;
+  // A crit's gold border outranks identity - the moment beats the seat.
+  if (!model.crit && !model.fumble) card.style.borderLeftColor = seat;
 }
 
 /**
@@ -923,9 +929,8 @@ function attacksPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Attacks'));
 
-  // derive() has always worked these three out and the sheet has never
-  // shown any of them, so a Champion could not see their own crit range
-  // and a Rogue could not see that Sneak Attack exists.
+  // derive() has always worked these out and the sheet has never shown them,
+  // so a Champion could not see their own crit range.
   const facts = [];
   if (d.attacksPerAction > 1) facts.push(`${d.attacksPerAction} attacks per action`);
   for (const a of d.attacks) {
@@ -933,12 +938,12 @@ function attacksPanel(d) {
   }
   for (const x of d.saveDcs.filter((s) => !s.spells)) facts.push(`${x.name} save DC ${x.saveDc}`);
   if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
-  for (const r of d.damageRiders || []) {
-    facts.push(`${r.dice || ''} ${r.source || 'rider'}`.trim());
-  }
   if (facts.length) {
     panel.append(el('p', { class: 'attack-facts' }, facts.map((f) => el('span', {}, f))));
   }
+
+  const extras = extrasBar(d, draw);
+  if (extras) panel.append(extras);
 
   // Fists last: a hero with a sword reaches for the sword.
   const fists = (a) => (/^unarmed/i.test(a.name) ? 1 : 0);
@@ -954,7 +959,7 @@ function attacksPanel(d) {
         small ? el('small', {}, small) : null),
       el('div', { class: 'attack-hit' }, el('strong', {}, sign(atk.attackBonus)), el('small', {}, 'to hit')),
       el('div', { class: 'attack-dice' }, el('strong', {}, dice),
-        el('small', {}, atk.damageTypes.join(' or '))),
+        el('small', {}, atk.damageTypes.join(' or ')), el('strong', {}, addedDice(atk, d))),
       el('button', {
         class: 'act', 'aria-label': `Roll ${atk.name}`, onClick: () => rollAttack(atk, d),
       }, 'Roll')));
@@ -999,10 +1004,12 @@ function actBar() {
   if (atks.length) {
     const wrap = row(d.attacksPerAction > 1
       ? `Attacks (${d.attacksPerAction} per action)` : 'Attacks');
+    const extras = extrasBar(d, draw);
+    if (extras) wrap.before(extras);
     for (const atk of atks) {
       wrap.append(el('button', {
         class: 'act small', onClick: () => rollAttack(atk, d),
-      }, `${atk.name} ${sign(atk.attackBonus)}`
+      }, `${atk.name} ${sign(atk.attackBonus)}${addedDice(atk, d)}`
         + `${atk.perAction > d.attacksPerAction ? `, ${atk.perAction} per action` : ''}`));
     }
   }
@@ -1051,7 +1058,8 @@ function actBar() {
 
 /** Solo Combat rolls the same attack: see core/heroacts.js. */
 async function rollAttack(atk, d) {
-  const res = acts.rollAttack(atk, d, takeRollMode());
+  const res = await swing(atk, d);
+  if (!res) return;
   // The Story before the card, as with every other roll.
   for (const ev of res.events) await log(ev.type, ev.payload);
   // The damage itemisation only earns its space when something other than
@@ -1066,6 +1074,8 @@ async function rollAttack(atk, d) {
   ].filter(Boolean).join(' · ');
   tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why);
   await tell({ events: [], told: res.told });
+  // The boxes that were used are empty again, and so is the slot.
+  if (res.usedUp) draw();
 }
 
 /**
@@ -1082,6 +1092,7 @@ function attackWhy(atk, d) {
   const parts = [
     { n: d.mods[atk.ability], what: (atk.ability || '').toUpperCase() },
     { n: atk.proficient ? d.proficiencyBonus : 0, what: 'prof' },
+    { n: atk.magic, what: 'magic' },
     { n: atk.extraToHit, what: 'bonus' },
     { n: d.d20Penalty, what: 'exhausted' },
   ];
@@ -1360,11 +1371,7 @@ async function recover(r) {
 }
 
 async function setToggle(key, value) {
-  await saveCharacter((c) => {
-    c.toggles = { ...(c.toggles || {}), [key]: value };
-    return c;
-  });
-  toast(`${key}: ${value}`);
+  if (await stand(key, value)) toast(`${key}: ${value}`);
   draw();
 }
 
@@ -1424,7 +1431,7 @@ function spellPanel(d) {
     if (granted?.atWill && s.level) return [add('Cast free', { free: true })];
     const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
     const out = [];
-    if (pool && pool.current > 0) out.push(add('Cast free', { pool }));
+    if (pool && pool.current > 0) out.push(add('Cast free', { pool: pool.name }));
     const both = s.level && sc.slots.length && pickSlot({ ...sc, slots: [] }, s.level)
       && pickSlot({ ...sc, pact: null }, s.level);
     if (both) out.push(add('Cast', { pact: false }), add('Cast (pact)', { pact: true }));
@@ -1462,7 +1469,7 @@ function freeCast(d, name) {
   const granted = d.grantedSpells.find((s) => s.name === name);
   if (granted?.atWill) return { free: true };
   const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
-  return pool?.current > 0 ? { pool } : null;
+  return pool?.current > 0 ? { pool: pool.name } : null;
 }
 
 /** A tap on a slot's stones: it is spent on something unnamed. */
@@ -1488,40 +1495,80 @@ async function slotBack(level) {
   draw();
 }
 
-/** Cast a CHOSEN spell: consumes the lowest slot that fits, names the
- *  spell in the chronicle (which used to read "Cast undefined"), and
- *  takes up concentration when the spell asks for it.
+/**
+ * What the spells do in numbers. A big file that only casting needs, so it is
+ * asked for when there is something to cast and not when the page opens. When
+ * it cannot be had, a spell is cast as its text and nothing is rolled.
+ */
+let mechanics = null;
+function spellNumbers() {
+  mechanics ||= dataFile('spell-mechanics.json').then((x) => x.mechanics)
+    .catch(() => { mechanics = null; return {}; });
+  return mechanics;
+}
+
+/**
+ * Cast a CHOSEN spell: pays for it, names it in the chronicle (which used to
+ * read "Cast undefined"), takes up concentration when the spell asks for it,
+ * and rolls what the caster rolls.
  *
- *  `how` is empty for "whatever fits", {pact: true|false} for one kind of
- *  slot, {pool} for a feature's own free casting, {free} for at will. */
+ * `how` is empty for "whatever fits", {pact: true|false} for one kind of
+ * slot, {pool} for a feature's own free casting, {free} for at will. When a
+ * bigger slot is there and does more, the player says which.
+ */
 async function castSpell(spell, how = {}) {
-  let lvl = spell.level;
-  let hampered = false;
-  const saved = await saveWorked((c, d) => {
-    lvl = spell.level;
-    hampered = d.hampered.length > 0;
-    if (how.pool) {
-      const left = d.resources.find((r) => r.name === how.pool.name)?.current || 0;
-      if (left < 1) throw new Error(`${how.pool.name} is used up`);
-      c.resourceState = { ...(c.resourceState || {}), [how.pool.name]: left - 1 };
-    } else if (spell.level > 0 && !how.free) {
-      const slot = pickSlot({ ...d.spellcasting,
-        ...(how.pact === true ? { slots: [] } : {}),
-        ...(how.pact === false ? { pact: null } : {}) }, spell.level);
-      if (!slot) throw new Error('No slot high enough is left');
-      lvl = slot.level;
-      const { error, events, ...spent } = engineUseSlot(c, d, lvl, { pact: slot.pact });
-      if (error) throw new Error(error);
-      Object.assign(c, spent);
+  const mech = (await spellNumbers())[spell.id];
+  let pay = how;
+  if (spell.level > 0 && !how.free && !how.pool) {
+    const { derived: d } = getState();
+    const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
+    if (slots.length > 1) {
+      const pick = await actionSheet({ title: `${spell.name}: which slot?`,
+        actions: slots.map((slot, i) => ({ id: String(i), label: [`Level ${slot.level}${slot.pact ? ' pact' : ''}`,
+          planWords(planSpell(spell, mech, d, { slotLevel: slot.level }))].filter(Boolean).join(': ') })) });
+      if (pick === null) return;
+      pay = { slot: slots[Number(pick)] };
     }
+  }
+  let lvl;
+  let hampered = false;
+  let now;
+  // Nothing is rolled until the slot is paid for: a refused casting that left
+  // its dice on the screen would be played.
+  const saved = await saveWorked((c, d) => {
+    const paid = payFor(c, d, spell, pay);
+    if (paid.error) throw new Error(paid.error);
+    now = d;
+    lvl = paid.level;
+    hampered = d.hampered.length > 0;
+    Object.assign(c, paid.patch);
     if (spell.concentration) c.concentration = spell.name;
   });
   if (!saved) return;
-  await log('spell_cast', { spell: spell.name, level: lvl });
+  const plan = planSpell(spell, mech, now, { slotLevel: lvl });
+  const res = plan && rollSpell(plan, now, plan.kind === 'attack' ? rollMode() : {});
+  const payload = { spell: spell.name, level: lvl };
+  await logAfter('spell_cast', res ? { ...payload, result: res.line } : payload,
+    res ? { summary: `${describe('spell_cast', payload)}: ${res.line}` } : {});
+  if (res) {
+    for (const one of res.rolls) tellSpell(one);
+    for (const ev of res.events) await logAfter(ev.type, ev.payload);
+    await tell({ events: [], told: res.told });
+  }
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
   // Said, not refused: the table may have trained them some way we cannot read.
   if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();
+}
+
+/** One thing a spell rolled, on the card and in the table's dice. */
+function tellSpell(one) {
+  if (one.d20) { tellTable('spell', one.label, one.d20, one.extra, one.why); return; }
+  // Damage is not a d20. Its faces stay off the record, where a 6 on a d6
+  // would be counted among the d20s.
+  const model = cardModel({ label: one.label, roll: { total: one.total ?? 'Save' }, extra: one.extra, why: one.why });
+  showCard({ ...model, faces: one.faces.length > 12 ? [] : one.faces.map((v) => ({ v, used: true })) });
+  if (one.total !== null) logAfter('roll', safeRollPayload({ kind: 'spell', label: one.label, total: one.total }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1545,6 +1592,31 @@ function featuresPanel(d) {
   return panel;
 }
 
+/**
+ * The books of gear, read once for a pack that holds something magic nobody
+ * has yet said the make of. Without them the pack is as it always was.
+ */
+let books = null;
+let reading = null;
+const readBooks = () => {
+  reading ||= smithy().then((b) => { books = b; return b; }).catch(() => { reading = null; return null; });
+  return reading;
+};
+
+/** "Which weapon?": puts what was picked in the place of the bare entry. */
+async function sayWhich(it) {
+  const made = await askMade(it, books);
+  if (!made || made === it) return;
+  await saveCharacter((c) => {
+    const i = c.inventory.findIndex((x) => x.id === it.id);
+    // As it is now: it may have been equipped, or attuned to, meanwhile.
+    if (i >= 0) c.inventory[i] = { ...c.inventory[i], ...made, equipped: c.inventory[i].equipped, attuned: c.inventory[i].attuned };
+    return c;
+  });
+  toast(`${made.name} is ready to equip`, 'ok');
+  draw();
+}
+
 function inventoryPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Inventory'));
@@ -1559,11 +1631,18 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
+  if (!books && d.inventory.some((it) => it.kind === 'magic')) {
+    readBooks().then((b) => { if (b && panel.isConnected) draw(); });
+  }
   for (const it of d.inventory) {
     const n = it.qty || 1;
+    const could = books && unmade(it, books);
     panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
-        it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null),
+        it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
+        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null),
+      could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
+        could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
       el('label', { class: 'item-on' }, el('input', {
         type: 'checkbox', checked: Boolean(it.equipped), 'aria-label': `${it.name} equipped`,
         onChange: async () => {
@@ -1600,12 +1679,18 @@ function findRow() {
       onClick: async () => {
         const name = what.value.trim();
         if (!name) { toast('Say what it is first', 'warn'); return; }
+        // A sword is a sword, with its dice, when a book has one by that name.
+        const b = await readBooks();
+        const known = b && byName(name, b);
+        const { entry } = known || {};
+        const item = known?.item || (entry ? await askMade(carry({ ...entry, kind: 'magic' }), b) : carry({ name }));
+        if (!item) return;
         what.value = '';
         await saveCharacter((c) => {
-          c.inventory = [...(c.inventory || []), carry({ name })];
+          c.inventory = [...(c.inventory || []), item];
           return c;
         });
-        await log('item_gained', { items: [name] });
+        await logAfter('item_gained', { items: [item.name] });
         draw();
       },
     }, 'Add it'));

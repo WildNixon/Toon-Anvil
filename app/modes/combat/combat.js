@@ -21,7 +21,8 @@ import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
 import { saveCharacter, saveWorked, sources } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { rollModeBar, takeRollMode } from '../sheet/rollmode.js';
+import { rollModeBar } from '../sheet/rollmode.js';
+import { addedDice, extrasBar, stand, swing } from '../sheet/extras.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
@@ -487,11 +488,13 @@ function quickPanel(d) {
   panel.append(el('h3', {}, d.name));
 
   panel.append(rollModeBar());
+  const extras = extrasBar(d, draw);
+  if (extras) panel.append(extras);
   const atk = el('div', { class: 'btnrow' });
   for (const a of d.attacks) {
     atk.append(el('button', {
       class: 'act ghost small', onClick: () => rollAttack(a, d),
-    }, `${a.name} ${sign(a.attackBonus)}`));
+    }, `${a.name} ${sign(a.attackBonus)}${addedDice(a, d)}`));
   }
   panel.append(atk);
 
@@ -519,11 +522,7 @@ function quickPanel(d) {
             type: 'button', 'aria-pressed': String(active === o.key),
             disabled: Boolean(t.blocked) && active !== o.key,
             onClick: async () => {
-              await saveCharacter((c) => {
-                c.toggles = { ...(c.toggles || {}), [t.key]: o.key };
-                return c;
-              });
-              toast(`${t.name}: ${o.label}`);
+              if (await stand(t.key, o.key)) toast(`${t.name}: ${o.label}`);
               draw();
             },
           }, o.label))),
@@ -552,10 +551,12 @@ async function tell({ events, told }) {
 }
 
 async function rollAttack(a, d) {
-  const res = acts.rollAttack(a, d, takeRollMode());
+  const res = await swing(a, d);
+  if (!res) return;
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
     + `${res.crit ? ' (CRIT)' : ''}`, res.crit ? 'ok' : 'info');
   await tell(res);
+  if (res.usedUp) draw();
 }
 
 async function useAction(a) {
