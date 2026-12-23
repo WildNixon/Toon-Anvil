@@ -9,16 +9,30 @@
 import { getState, el, esc, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { log, query, openThreads } from '../../core/events.js';
+import * as live from '../../core/live.js';
 
 export const title = 'Roleplay';
 
 let container = null;
 let npcs = [];
 let events = [];
+let unsubscribe = null;
 
 export async function render(root) {
   container = root;
   await reload();
+
+  // Somebody the DM has just written down belongs on an open screen too. Only
+  // the People panel is renewed: a half-written beat above it is left alone.
+  if (unsubscribe) unsubscribe();
+  unsubscribe = live.subscribe(['npcs'], async () => {
+    const left = () => container.dataset.rendered !== 'rp';
+    if (left()) { unsubscribe?.(); unsubscribe = null; return; }
+    const known = await db.list('npcs').catch(() => null);
+    if (!known || left()) return;
+    npcs = known;
+    container.querySelector('[data-people]')?.replaceWith(npcPanel());
+  });
 }
 
 async function reload() {
@@ -57,6 +71,7 @@ function actionsPanel() {
   row.append(el('button', { class: 'act ghost', onClick: madePromise }, 'Made a promise'));
   row.append(el('button', { class: 'act ghost', onClick: keptPromise }, 'Kept a promise'));
   row.append(el('button', { class: 'act ghost', onClick: learnedSecret }, 'Learned a secret'));
+  row.append(el('button', { class: 'act ghost', onClick: usedSecret }, 'Used a secret'));
   row.append(el('button', { class: 'act ghost', onClick: madeChoice }, 'Made a choice'));
   row.append(el('button', { class: 'act ghost', onClick: visited }, 'Visited somewhere'));
   panel.append(row);
@@ -257,6 +272,32 @@ function learnedSecret() {
   });
 }
 
+/** Closes a secret the way keptPromise closes a promise. */
+function usedSecret() {
+  const open = openThreads(events).filter((t) => t.kind === 'secret');
+  if (!open.length) return toast('No open secrets', 'warn');
+  beatForm({
+    title: 'Use a secret',
+    submit: 'Close it',
+    fields: [
+      { key: 'which', label: 'Which secret?', type: 'select',
+        options: open.map((t, i) => ({ value: String(i), label: t.summary || t.key })) },
+      { key: 'how', label: 'What did you do with it?',
+        placeholder: 'Told the harbourmaster we know' },
+    ],
+    async onSubmit({ which, how }) {
+      const chosen = open[Number(which)];
+      if (!chosen) return;
+      const what = chosen.payload?.what || chosen.key;
+      await log('secret_used', { what, how, threadKey: chosen.key },
+        { summary: `Used a secret: ${what}${how ? ` - ${how}` : ''}` });
+      toast('Secret closed', 'ok');
+      await reload();
+    },
+  });
+  return null;
+}
+
 function madeChoice() {
   beatForm({
     title: 'Made a choice',
@@ -292,7 +333,7 @@ function visited() {
 /* ------------------------------------------------------------------ */
 
 function npcPanel() {
-  const panel = el('div', { class: 'panel rivets' });
+  const panel = el('div', { class: 'panel rivets', 'data-people': '' });
   panel.append(el('span', { class: 'lvl' }, 'People'));
   panel.append(el('h3', {}, `${npcs.length} known`));
 

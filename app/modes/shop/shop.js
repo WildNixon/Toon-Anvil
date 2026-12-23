@@ -5,8 +5,8 @@
  * spent 340 GP on rope and antitoxin and none on armour.
  */
 
-import { getState, el, sign, toast } from '../../core/store.js';
-import { compendium } from '../../core/db.js';
+import { getState, el, keeping, sign, toast } from '../../core/store.js';
+import { compendium, compendiumWithCustom } from '../../core/db.js';
 import { log } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
 import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
@@ -44,35 +44,50 @@ let unsubscribe = null;
 
 export async function render(root) {
   container = root;
-  catalog = catalog || await loadCatalog();
+  catalog = await loadCatalog();
   campaign = await activeCampaign();
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
   draw();
 
-  // The DM's Deck turns a region's price dial or moves the party; an open
-  // Market must feel it without a reload.
+  // The DM's Deck turns a region's price dial or moves the party, or the DM
+  // accepts a new magic item; an open Market must feel it without a reload.
+  // The shop already on screen keeps its stock: new goods come with a new one.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns'], async () => {
+  unsubscribe = live.subscribe(['campaigns', 'custom-items'], async ({ changes, gap }) => {
     if (container.dataset.rendered !== 'shop') {
       unsubscribe?.(); unsubscribe = null; return;
     }
+    if (gap || changes.some((c) => c.kind === 'custom-items')) catalog = await loadCatalog();
+    if (!gap && !changes.some((c) => c.kind === 'campaigns')) return;
     campaign = await activeCampaign();
-    draw();
+    if (container.dataset.rendered === 'shop') keeping(container, draw);
   });
 }
 
-async function loadCatalog() {
+const RARITY_CP = { common: 10000, uncommon: 50000, rare: 500000,
+  'very rare': 5000000, legendary: 50000000 };
+
+/**
+ * What a magic item costs, or null when nobody can say. An item from a book
+ * is priced by its rarity; a DM's own may carry its own price instead. One
+ * with neither is not put on the counter at a price we made up, and an
+ * artifact is not for sale at all.
+ */
+export function magicPrice(item) {
+  if (item.custom && Number(item.costCp) > 0) return Number(item.costCp);
+  return RARITY_CP[String(item.rarity || '').trim().toLowerCase()] || null;
+}
+
+export async function loadCatalog() {
   const [equipment, magic] = await Promise.all([
-    compendium('equipment'), compendium('magic-items'),
+    compendium('equipment'), compendiumWithCustom('magic-items'),
   ]);
   return [
     ...equipment.weapons.map((w) => ({ ...w, kind: 'weapon' })),
     ...equipment.armor.map((a) => ({ ...a, kind: 'armor' })),
     ...equipment.gear.map((g) => ({ ...g, kind: 'gear' })),
-    ...magic.filter((m) => m.rarity).map((m) => ({
-      ...m, kind: 'magic',
-      costCp: { Common: 10000, Uncommon: 50000, Rare: 500000,
-        'Very Rare': 5000000, Legendary: 50000000 }[m.rarity] || 10000,
+    ...magic.filter(magicPrice).map((m) => ({
+      ...m, kind: 'magic', costCp: magicPrice(m),
     })),
   ];
 }
@@ -298,7 +313,8 @@ function pursePanel() {
     `Carrying ${derived.carried} / ${derived.capacity} lb - ${derived.encumbrance}`));
 
   const row = el('div', { class: 'btnrow', style: 'margin-top:10px;align-items:center' });
-  const amt = el('input', { type: 'number', value: '10', style: 'width:80px' });
+  const amt = el('input', { type: 'number', value: '10', style: 'width:80px',
+    'data-keep': 'purse' });
   const coin = el('select', { style: 'width:80px' });
   for (const c of ['cp', 'sp', 'gp', 'pp']) {
     coin.append(el('option', { value: c, selected: c === 'gp' }, c.toUpperCase()));

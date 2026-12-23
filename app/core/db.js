@@ -215,6 +215,19 @@ class ServerAdapter {
     this.base = base.replace(/\/$/, '');
     this.mode = 'server';
     this.label = this.base;
+    this.heroes = new Map();   // the newest copy of each hero seen here
+  }
+
+  /**
+   * Answers do not arrive in the order they were asked for. A list read before
+   * a hit and delivered after it would put the old number back on the screen,
+   * and the next hit would start from it. So a hero never goes back in time.
+   */
+  #newest(hero) {
+    const had = this.heroes.get(hero?.id);
+    if (had && String(hero.updatedAt || '') < String(had.updatedAt || '')) return had;
+    if (hero?.id) this.heroes.set(hero.id, hero);
+    return hero;
   }
 
   /**
@@ -246,13 +259,16 @@ class ServerAdapter {
       // A refusal from the table carries a reason worth showing: "that is
       // somebody else's character" is far more use than "PUT -> 403".
       let detail = '';
+      let body = null;
       try {
-        const body = await res.json();
+        body = await res.json();
         if (body?.error) detail = ` - ${body.error}`;
       } catch { /* not json */ }
       const err = new Error(`${opts?.method || 'GET'} ${path} -> ${res.status}${detail}`);
       err.status = res.status;
       err.refused = res.status === 401 || res.status === 403;
+      // 409: the record as it stands, for whoever has to try again.
+      if (res.status === 409 && body?.record) err.stored = body.record;
       throw err;
     }
     return res.json();
@@ -260,14 +276,19 @@ class ServerAdapter {
 
   async init() { await this.#json('/api/health'); return this; }
 
-  list(kind) { return this.#json(`/api/${kind}`); }
+  async list(kind) {
+    const rows = await this.#json(`/api/${kind}`);
+    return kind === 'characters' ? rows.map((r) => this.#newest(r)) : rows;
+  }
 
   async get(kind, id) {
     // Only "there is no such record" is an answer. A refusal, a broken server
     // and a dropped wifi used to come back as the same undefined, so a blip
     // read as "the fight is over" and the screen believed it.
-    try { return await this.#json(`/api/${kind}/${encodeURIComponent(id)}`); }
-    catch (err) {
+    try {
+      const rec = await this.#json(`/api/${kind}/${encodeURIComponent(id)}`);
+      return kind === 'characters' ? this.#newest(rec) : rec;
+    } catch (err) {
       if (err.status === 404) return undefined;
       throw err;
     }
@@ -277,14 +298,27 @@ class ServerAdapter {
    * `base` is the record this edit started from. With it, only what changed
    * is written, and what comes back holds whatever anyone else changed
    * meanwhile. Without it the record is written whole.
+   *
+   * With `check` too, the server says 409 instead of writing over a field
+   * somebody else changed since `base`. changeRecord() below is the caller.
    */
-  async put(kind, record, base = null) {
+  async put(kind, record, base = null, { check = false } = {}) {
     const keys = base ? changedKeys(base, record) : [];
+    if (check && !keys.length) return base;
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : '';
-    const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}${only}`, {
-      method: 'PUT', body: JSON.stringify(record),
-    });
-    return out?.record || record;
+    const body = check
+      ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
+    try {
+      const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}${only}`, {
+        method: 'PUT', body: JSON.stringify(body),
+      });
+      if (!out?.record) return record;
+      return kind === 'characters' ? this.#newest(out.record) : out.record;
+    } catch (err) {
+      // What the server holds is the truth, whatever its date says.
+      if (err.stored && kind === 'characters') this.heroes.set(record.id, err.stored);
+      throw err;
+    }
   }
 
   async del(kind, id) {
@@ -435,6 +469,65 @@ export const db = new Proxy({}, {
     return typeof v === 'function' ? v.bind(adapter) : v;
   },
 });
+
+/**
+ * Change a record that somebody else may be changing in the same moment.
+ *
+ * `fn` gets a copy of the record and returns it changed. When another hand
+ * got to the same field first, it runs again on what they left: a hit for 10
+ * and a hit for 7 are 17, whichever arrives second. So `fn` works from what
+ * it is given and never from a number read earlier.
+ *
+ * Changes to one record wait their turn. The second of two quick ones used to
+ * start from the record as it was before the first: here it starts from what
+ * the first one left. One that is refused leaves nothing and stops nobody.
+ * `read` fetches the record when the turn comes, for a caller with no copy.
+ */
+export function changeRecord(kind, base, fn, { read = null } = {}) {
+  const key = `${kind}/${base.id}`;
+  const line = lines.get(key) || { waiting: 0, left: null, last: Promise.resolve() };
+  lines.set(key, line);
+  line.waiting += 1;
+  const turn = line.last.then(async () => {
+    try {
+      line.left = await changeNow(kind, read ? await read() : line.left || base, fn);
+      return line.left;
+    } catch (err) {
+      if (err.stored) line.left = err.stored;
+      throw err;
+    } finally {
+      line.waiting -= 1;
+      if (!line.waiting) lines.delete(key);
+    }
+  });
+  line.last = turn.catch(() => {});
+  return turn;
+}
+
+const lines = new Map();   // one for each record being changed right now
+
+async function changeNow(kind, base, fn) {
+  let from = base;
+  for (let tries = 1; ; tries += 1) {
+    const next = fn(structuredClone(from));
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await db.put(kind, next, from, { check: true });
+    } catch (err) {
+      // Refused is an answer. Silence is not: on bad wifi the save can land
+      // and only the reply be lost, and a phone that then kept the old number
+      // wrote it back over the new one with the next tap. So look.
+      if (err.refused) throw err;
+      // eslint-disable-next-line no-await-in-loop
+      err.stored = err.stored || await db.get(kind, base.id).catch(() => null);
+      if (!err.stored) throw err;
+      if (err.status === 409 && tries < 10) { from = err.stored; continue; }
+      if (changedKeys(from, next).every(
+        (k) => JSON.stringify(err.stored[k]) === JSON.stringify(next[k]))) return err.stored;
+      throw err;
+    }
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* compendium (read-only, cached)                                      */

@@ -23,6 +23,7 @@ import json
 import re
 import secrets
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,6 +31,30 @@ ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "data" / "table.json"
 
 _lock = threading.Lock()
+_files = threading.Lock()    # taken last and held least: see patiently()
+
+
+class FileBusy(PermissionError):
+    """Another program or request held a file for too long to change it."""
+
+
+def patiently(act, *args):
+    """Read a record, or replace, rename or remove one, without a collision.
+
+    Windows refuses the last three while the file is open. Inside this server
+    the short lock keeps them apart: it is held for one read or one swap,
+    never while a reply is sent. Asking again covers whatever else may hold
+    the file, a virus scanner or a backup, for about half a second. Longer
+    than that is a failure, and it says so.
+    """
+    for wait in (.01, .02, .04, .08, .15, .2, None):
+        try:
+            with _files:
+                return act(*args)
+        except PermissionError as err:
+            if wait is None:
+                raise FileBusy(f"{err.strerror or err}: the file is in use") from err
+            time.sleep(wait)
 
 # Deliberately short and readable aloud: a DM says this across a table.
 # No vowels that turn into words, no 0/O or 1/I confusion.
@@ -60,7 +85,9 @@ def read() -> dict:
     if not TABLE.exists():
         return _blank()
     try:
-        data = json.loads(TABLE.read_text(encoding="utf-8"))
+        # Asked again too: a table that cannot be read looks closed, and a
+        # closed table lets everybody write.
+        data = json.loads(patiently(TABLE.read_text, "utf-8"))
         return data if isinstance(data, dict) else _blank()
     except (json.JSONDecodeError, OSError):
         return _blank()
@@ -68,8 +95,11 @@ def read() -> dict:
 
 def _write(data: dict) -> None:
     TABLE.parent.mkdir(parents=True, exist_ok=True)
-    TABLE.write_text(json.dumps(data, ensure_ascii=False, indent=1),
-                     encoding="utf-8")
+    # Swapped in whole, so nobody reads half a table and thinks it is closed.
+    tmp = TABLE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    patiently(tmp.replace, TABLE)
 
 
 def new_code() -> str:
@@ -636,6 +666,18 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     return out
 
 
+def redact_npc(record: dict, profile: dict | None) -> dict:
+    """Players meet the person, not the DM's page about them.
+
+    An NPC filed out of a book carries the start of that page in `notes`.
+    """
+    if not isinstance(record, dict):
+        return record
+    if profile is None or profile.get("role") == "dm":
+        return record
+    return {k: v for k, v in record.items() if k != "notes"}
+
+
 def redact_map(record: dict, profile: dict | None) -> dict:
     """Players see only revealed pins, and never a pin's DM note.
 
@@ -691,7 +733,7 @@ def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
     else:
         path = ROOT / "data" / "campaigns" / f"{campaign_id}.json"
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            record = json.loads(patiently(path.read_text, "utf-8"))
         except (OSError, json.JSONDecodeError):
             record = None
         cache[campaign_id] = record
@@ -740,8 +782,8 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
             data["sessionId"] = "s-" + secrets.token_hex(6)
             _write(data)
     try:
-        fight = json.loads((ROOT / "data" / "encounters" / "current.json")
-                           .read_text(encoding="utf-8"))
+        current = ROOT / "data" / "encounters" / "current.json"
+        fight = json.loads(patiently(current.read_text, "utf-8"))
         fight_id = fight.get("fightId") if fight.get("started") else None
     except (OSError, ValueError, AttributeError):
         fight_id = None

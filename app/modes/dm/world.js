@@ -4,8 +4,8 @@
  * Everything the DM reaches for between scenes: the bestiary, the encounter
  * budgeter, treasure, the improvisation generators and the rules reference,
  * behind one row of sub-tabs. Nothing here is live state; it is the workshop,
- * so the shell never redraws it off the change feed - a half-typed monster
- * search surviving a player's die roll matters more than freshness.
+ * so nothing a player does redraws it - a half-typed monster search surviving
+ * a die roll matters more than freshness.
  *
  * Each searchable panel owns its own search string. They used to share one,
  * which meant typing "dragon" in the bestiary silently pre-filtered the
@@ -96,7 +96,7 @@ function budgetPanel() {
     style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px',
   });
   const party = el('input', {
-    type: 'text', value: build.partyLevels.join(', '),
+    type: 'text', value: build.partyLevels.join(', '), 'data-keep': 'party-levels',
     onChange: (e) => {
       build.partyLevels = e.target.value.split(/[, ]+/)
         .map((n) => parseInt(n, 10)).filter(Number.isFinite);
@@ -223,7 +223,7 @@ function pickerPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Add monsters'));
 
   const box_ = el('input', {
-    type: 'text', value: searches.picker,
+    type: 'text', value: searches.picker, 'data-keep': 'picker',
     placeholder: 'Search by name, type, or CR (e.g. "dragon", "cr 5")',
     onInput: (e) => { searches.picker = e.target.value; renderHits(); },
   });
@@ -288,7 +288,7 @@ function bestiaryPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Bestiary'));
   const box_ = el('input', {
     type: 'text', placeholder: 'Look up a monster, a type, or "cr 5"...',
-    value: searches.bestiary,
+    value: searches.bestiary, 'data-keep': 'bestiary',
     onInput: (e) => { searches.bestiary = e.target.value; renderOut(); },
   });
   panel.append(box_);
@@ -446,7 +446,7 @@ function referencePanel() {
   panel.append(el('span', { class: 'lvl' }, 'Reference'));
   const box_ = el('input', {
     type: 'text', placeholder: 'Search conditions, actions, rules terms...',
-    value: searches.reference,
+    value: searches.reference, 'data-keep': 'reference',
     onInput: (e) => { searches.reference = e.target.value; renderOut(); },
   });
   panel.append(box_);

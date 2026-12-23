@@ -16,7 +16,7 @@
  * whatever a screen offers, and these panels do not offer it.
  */
 
-import { getState, el, sign } from '../../core/store.js';
+import { getState, setState, el, sign } from '../../core/store.js';
 import { rollHistory, onRoll } from './rollcard.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
@@ -67,6 +67,10 @@ export const LIVE_KINDS = ['encounters', 'table', 'characters', 'campaigns',
   'maps', 'events'];
 
 export async function refreshLive() {
+  // The heroes in the fight show their own records, so those are read too.
+  // Failing leaves the last ones: the fight below says when touch was lost.
+  const heroes = await db.list('characters').catch(() => null);
+  if (heroes) setState({ characters: heroes });
   try {
     record = await pull();
     // A cleared encounter comes back as null. Adopting an empty snapshot
@@ -128,8 +132,16 @@ export function turnBanner() {
 }
 
 export function fightPanel(redraw) {
+  const { characters, compendium: c, homebrew } = getState();
   const panel = runnerPanel({
     readOnly: true,
+    characters: characters || [],
+    sources: {
+      classes: c.classes || [], species: c.species || [],
+      backgrounds: c.backgrounds || [], feats: c.feats || [],
+      srdEffects: c.srdEffects || {}, equipment: c.equipment,
+      homebrew: homebrew || [],
+    },
     mine: session.ownedCharacterIds(),
     redraw,
   });

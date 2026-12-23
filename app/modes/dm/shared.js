@@ -18,16 +18,21 @@ let glossary = [];
 let magicItems = [];
 let tables = null;
 
-/** Load the DM's reference data once per session. */
+/** The stores that extend it. A DM screen that is open re-reads on these. */
+export const DM_CUSTOM = ['custom-monsters', 'custom-items'];
+
+/**
+ * Load the DM's reference data. The books are read once and kept (db.js);
+ * the DM's own monsters and items are asked for every time, so one accepted
+ * in Setup is in the bestiary on the next screen and not the next reload.
+ */
 export async function dmData() {
-  if (!monsters.length) {
-    // Custom content is appended, so a DM's own monsters show up in the
-    // bestiary, the encounter runner and the random tables alongside the SRD.
-    [monsters, glossary, magicItems] = await Promise.all([
-      compendiumWithCustom('monsters'), compendium('glossary'),
-      compendiumWithCustom('magic-items'),
-    ]);
-  }
+  // Custom content is appended, so a DM's own monsters show up in the
+  // bestiary, the encounter runner and the random tables alongside the SRD.
+  [monsters, glossary, magicItems] = await Promise.all([
+    compendiumWithCustom('monsters'), compendium('glossary'),
+    compendiumWithCustom('magic-items'),
+  ]);
   if (!tables) tables = await dataFile('dm-tables.json', null);
   return { monsters, glossary, magicItems, tables };
 }

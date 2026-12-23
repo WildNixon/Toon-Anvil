@@ -6,7 +6,7 @@
  * export `title`.
  */
 
-import { initDb, db, compendia, getDataSource, setDataSource, openRealStore }
+import { initDb, db, changeRecord, compendia, getDataSource, setDataSource, openRealStore }
   from './core/db.js';
 import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
   captureFields, restoreFields }
@@ -109,19 +109,26 @@ function visibleModes() {
 /* derived character - recomputed whenever the character changes       */
 /* ------------------------------------------------------------------ */
 
-export function recompute() {
-  const { character, compendium, homebrew } = getState();
-  if (!character) return setState({ derived: null });
-  const derived = derive(character, {
+function sources({ compendium, homebrew } = getState()) {
+  return {
     classes: compendium.classes || [],
     species: compendium.species || [],
     backgrounds: compendium.backgrounds || [],
     feats: compendium.feats || [],
     srdEffects: compendium.srdEffects || {},
     homebrew: homebrew || [],
-  });
-  return setState({ derived });
+  };
 }
+
+export function recompute() {
+  const { character } = getState();
+  return setState({ derived: character ? derive(character, sources()) : null });
+}
+
+// The DM's fight and a homebrew rule both change the hero in hand without
+// passing through saveCharacter.
+watch('character', () => { recompute(); });
+watch('homebrew', () => { recompute(); });
 
 /**
  * Damage or heal the active character. Negative is damage.
@@ -131,29 +138,16 @@ export function recompute() {
  * does - temp HP spent first, the floor at 0, concentration prompted. It runs
  * through the same engine the simulator uses.
  */
-let hpLine = Promise.resolve();
-/** One at a time: a second tap starts from what the first one left. */
-export function adjustHp(delta, damageType = null) {
-  const turn = hpLine.then(() => changeHp(delta, damageType));
-  hpLine = turn.catch(() => {});
-  return turn;
-}
-
-async function changeHp(delta, damageType) {
-  const { derived } = getState();
-  if (!delta || !derived) return null;
-  const { applyDamage } = await import('./core/engine.js');
-  const res = applyDamage(
-    { hp: derived.hp, hpMax: derived.hp.max, temp: derived.hp.temp,
-      concentrating: derived.concentration },
-    // The defences too: without them a typed hit was never halved here, while
-    // the DM's fight honoured the same character's resistance.
-    delta, { name: derived.name, damageType,
-      resistances: derived.resistances, immunities: derived.immunities },
-  );
+export async function adjustHp(delta, damageType) {
+  if (!delta || !getState().derived) return null;
+  const { strikeHero } = await import('./modes/dm/runner.js');
+  let res = null;
+  // Worked out inside the save, from the hero it is given: when the DM's hit
+  // lands in the same moment this runs again on what that hit left.
   await saveCharacter((c) => {
-    c.hp = { ...c.hp, current: res.hp, temp: res.temp };
-    return c;
+    const out = strikeHero(c, sources(), delta, damageType);
+    res = out.res;
+    return out.hero;
   });
   const { log } = await import('./core/events.js');
   for (const ev of res.events) await log(ev.type, ev.payload);
@@ -171,45 +165,43 @@ async function changeHp(delta, damageType) {
 /** Counts this browser's own saves, so a re-read knows it was overtaken. */
 let saves = 0;
 
-/** Persist the active character and refresh its derived sheet. */
+/**
+ * Persist the active character and refresh its derived sheet.
+ *
+ * Saves of one hero wait their turn (changeRecord), so a function gets the
+ * hero as the save before it left them. Anything that adds to a list or a
+ * number has to be a function: a plain object is what this screen saw.
+ */
 export async function saveCharacter(patch) {
   const { character } = getState();
   if (!character) return null;
-  const edited = typeof patch === 'function'
-    ? patch(structuredClone(character))
-    : { ...character, ...patch };
-  // Reconcile on every save, not just on load. Levelling up in Build is an
-  // edit, and without this the character keeps its old current HP against its
-  // new maximum - a level 5 fighter reading 10 of 34 and looking wounded when
-  // it has never been hit.
-  let next = settleDeathSaves(reconcileHp(edited));
+  let next;
   try {
     saves += 1;
-    next = await db.put('characters', next, character).catch(async (err) => {
-      // Refused is an answer. Silence is not: on bad wifi the save can land
-      // and only the reply be lost, and a phone that then kept the old number
-      // wrote it back over the new one with the next tap. So look.
-      if (err.refused) throw err;
-      const stored = await db.get('characters', next.id).catch(() => null);
-      const kept = (k) => JSON.stringify(stored[k]) === JSON.stringify(next[k]);
-      if (stored && Object.keys(next).every((k) => k === 'updatedAt' || kept(k)
-        || JSON.stringify(next[k]) === JSON.stringify(character[k]))) return stored;
-      if (stored) { setState({ character: stored }); recompute(); }
-      throw err;
+    next = await changeRecord('characters', character, (c) => {
+      const edited = typeof patch === 'function' ? patch(c) : { ...c, ...patch };
+      // Reconcile on every save, not just on load. Levelling up in Build is an
+      // edit, and without this the character keeps its old current HP against
+      // its new maximum - a level 5 fighter reading 10 of 34 and looking
+      // wounded when it has never been hit.
+      return settleDeathSaves(reconcileHp(edited));
     });
   } catch (err) {
     // The server said no - the level gate, a frozen field, somebody else's
     // sheet. Its reason is written for a person; show it and keep the
     // stored state untouched rather than pretending the save happened.
     toast(String(err.message || err), 'bad');
+    if (err.stored && getState().character?.id === character.id) {
+      setState({ character: err.stored });
+    }
     renderMode();
     // And stop whoever asked. Carrying on wrote hits that never landed into
     // the Story, and put "Bought Longsword" over the top of the reason.
     throw Object.assign(new Error(`not saved: ${err.message || err}`), { told: true });
   }
   saves += 1;
-  setState({ character: next });
-  recompute();
+  // Unless another hero was picked up while this one was being saved.
+  if (getState().character?.id === next.id) setState({ character: next });
   const list = await db.list('characters');
   setState({ characters: list });
   return next;
@@ -234,14 +226,10 @@ export async function saveCharacter(patch) {
  * as full and heal itself on every render.
  */
 function reconcileHp(character, state = getState()) {
-  const { compendium, homebrew } = state;
+  const { compendium } = state;
   if (!character?.classes?.length || !compendium?.classes) return character;
   const storedMax = Number(character.hp?.max || 0);
-  const d = derive(character, {
-    classes: compendium.classes || [], species: compendium.species || [],
-    backgrounds: compendium.backgrounds || [], feats: compendium.feats || [],
-    srdEffects: compendium.srdEffects || {}, homebrew: homebrew || [],
-  });
+  const d = derive(character, sources(state));
   if (storedMax === d.hp.max) return character;
 
   const wasFull = character.hp?.current === undefined
@@ -376,7 +364,8 @@ async function renderMode() {
   // outside this call because a repaint can itself be overtaken by another.
   if (kind === 'repaint') {
     const now = captureFields(modeRoot);
-    if (now.size || kept?.mode !== entry.id) kept = { mode: entry.id, fields: now };
+    const waiting = kept?.mode === entry.id ? kept.fields : [];
+    kept = { mode: entry.id, fields: new Map([...waiting, ...now]) };
   } else kept = null;
   const root = newModeRoot(entry.id);
   view.innerHTML = '<div class="empty">Loading&hellip;</div>';
@@ -387,6 +376,19 @@ async function renderMode() {
     loadedModes.add(entry.id);
     const t1 = performance.now();
     view.replaceChildren(root);
+    // Put back the moment there is somewhere to put it, not when the render
+    // is over. An action that ends while this render waits draws the screen
+    // early, and a tap then took the damage box's starting 5 for the number
+    // typed. An observer runs before the next tap can.
+    const putBack = () => {
+      if (seq !== renderSeq || !kept) return;
+      const { fields } = kept;
+      const here = [...root.querySelectorAll('[data-keep]')].map((n) => n.dataset.keep);
+      restoreFields(root, new Map([...fields].filter(([k]) => here.includes(k))));
+      here.forEach((k) => fields.delete(k));   // once: what is typed next is newer
+    };
+    const early = new MutationObserver(putBack);
+    early.observe(root, { childList: true, subtree: true });
     // Paint is WATCHED, not awaited. A mode may put its screen up in one frame
     // and resolve seconds later - settings paints, then probes every connector
     // - so the watcher starts here, before the render, and stops at the first
@@ -399,9 +401,9 @@ async function renderMode() {
     // wait as paint, because that is exactly what the DM sits through.
     const alive = () => seq === renderSeq;
     const paint = perf.watchPaint(root, alive, t1);
-    await mod.render(root);
+    try { await mod.render(root); } finally { early.disconnect(); }
     if (seq !== renderSeq) { paint.stop(); return; }
-    restoreFields(root, kept?.fields);
+    putBack();
     kept = null;
     // This render won, so this mode is now the one on the screen. Set here and
     // nowhere earlier: a render that returned above put nothing on the glass.
@@ -698,12 +700,20 @@ async function watchTheTable() {
       } while (before !== saves);
       if (fresh && getState().characterId === mine) {
         setState({ character: fresh });
-        recompute();
         // Only the screens this character is ON. The DM's screens listen for
         // themselves, and World promises a half-typed search is never wiped.
         if (HERO_SCREENS.includes(getState().mode)) await renderMode();
       }
     }
+    renderWho();
+  });
+
+  // Homebrew the DM accepts changes heroes that are already open.
+  live.subscribe(['homebrew'], async () => {
+    const homebrew = await db.list('homebrew').catch(() => null);
+    if (!homebrew) return;
+    setState({ homebrew });
+    if (HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderWho();
   });
 }
