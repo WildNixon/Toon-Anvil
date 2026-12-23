@@ -148,6 +148,10 @@ def autosplit_inbox() -> list[dict]:
                 "written": report.get("written", {}),
             }
             results.append(report)
+        except ImportError:
+            # No PDF packages. Not recorded as done, so the file is split on
+            # the first visit after they are installed.
+            break
         except Exception as exc:                               # noqa: BLE001
             fresh[digest] = {"file": path.name, "at": now_iso(),
                              "error": f"{type(exc).__name__}: {exc}"}
@@ -373,9 +377,12 @@ def extract_pdf_text(path) -> tuple[str, str | None]:
     we get and flag it rather than pretending it is clean.
     """
     try:
+        tools_on_path()
+        from extras import READ_PDF, require
+        require(READ_PDF[:1], "Reading PDFs")
         from pypdf import PdfReader
-    except ImportError:
-        return "", "pypdf is not installed"
+    except ImportError as exc:
+        return "", str(exc)
     try:
         reader = PdfReader(str(path))
         pages = []
@@ -946,6 +953,9 @@ class Handler(SimpleHTTPRequestHandler):
                     "pages": entry.get("pages"),
                     "error": entry.get("error"),
                 })
+            except ImportError as exc:
+                tmp.unlink(missing_ok=True)
+                return self._send_json({"error": str(exc)}, 501)
             except Exception as exc:                           # noqa: BLE001
                 return self._send_json(
                     {"error": f"{type(exc).__name__}: {exc}"}, 500)
@@ -1079,10 +1089,11 @@ class Handler(SimpleHTTPRequestHandler):
             sheet = dict(sheet, name=name)
             try:
                 tools_on_path()
+                from extras import WRITE_PDF, require     # noqa: PLC0415
+                require(WRITE_PDF, "Saving a sheet as PDF")
                 from make_pdf import build as build_pdf   # noqa: PLC0415
-            except Exception as exc:                       # noqa: BLE001
-                return self._send_json(
-                    {"error": f"reportlab unavailable: {exc}"}, 500)
+            except ImportError as exc:
+                return self._send_json({"error": str(exc)}, 501)
 
             out_dir = DATA / "sheets"
             out_dir.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,10 @@
+# Everything: the PDF packages, plus what the offline reports and the
+# developer tools use. The app never needs these.
+#
+#     python -m pip install -r requirements-reports.txt
+
+-r requirements.txt
+
+numpy>=2.0              # tools/grade.py (bootstrap intervals), tools/make_sfx.py
+matplotlib>=3.8         # tools/charts.py: offline charts; no CDN, no browser
+pillow>=10.0            # tools/make_icons.py

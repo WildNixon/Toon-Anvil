@@ -11,10 +11,14 @@ import json
 import sys
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt          # noqa: E402
-import numpy as np                        # noqa: E402
+try:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+except ImportError as exc:
+    import extras
+    extras.stop(exc, "tools/charts.py")
 
 ROOT = Path(__file__).resolve().parent.parent
 SIM = ROOT / "data" / "sim"

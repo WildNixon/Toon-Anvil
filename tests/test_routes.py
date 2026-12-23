@@ -12,6 +12,7 @@ import json
 import unittest
 
 from tests._harness import LiveServer, serve, table
+import extras
 
 
 class Health(LiveServer):
@@ -234,6 +235,8 @@ class LocalOnly(LiveServer):
         self.assertEqual(self.get("/api/health").status, 200)
 
 
+@unittest.skipIf(extras.missing(extras.WRITE_PDF),
+                 "reportlab is not installed; test_without_packages covers that case")
 class PdfExport(LiveServer):
     """API-2: a long name must not turn the sheet export into a 500."""
 
