@@ -57,7 +57,8 @@ function openings(brew, sources) {
 
     const options = d.attacks.map((a) => ({
       label: a.name,
-      value: expectedDamage(a, ac) * (d.attacksPerAction || 1),
+      value: expectedDamage(a, ac) * (a.perAction || 1),
+      swings: a.perAction || 1,
       kind: 'attack',
     }));
     for (const act of d.actions) {
@@ -79,7 +80,7 @@ function openings(brew, sources) {
         'measured',
         `${tier.name} (level ${tier.at}): lead with ${best.label}`,
         `About ${best.value.toFixed(1)} expected damage per action against AC ${ac}`
-        + `${d.attacksPerAction > 1 ? `, across ${d.attacksPerAction} attacks` : ''}.`
+        + `${best.swings > 1 ? `, across ${best.swings} attacks` : ''}.`
         + (feature ? ` ${feature.label} is your bonus-action play (${feature.cost}).` : ''),
         { level: tier.at, expected: +best.value.toFixed(2) },
       ));

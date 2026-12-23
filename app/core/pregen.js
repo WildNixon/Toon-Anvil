@@ -5,20 +5,20 @@
  * module forges table-grade level-1 characters in one tap: recipes are DATA
  * (class, species, background, ability priority, skill picks, kit, spells,
  * names), and forgeParty() turns them into records that are born complete -
- * species, background and ability bonuses populated - because those fields
- * FREEZE the moment a player claims a seat and the server will refuse to
- * fill them in later.
+ * species, background, origin feat and ability bonuses chosen - because a
+ * hero's identity FREEZES the moment a player claims a seat, and a choice
+ * once made cannot be taken back at the table.
  *
  * Deterministic on purpose: same seed, same party, byte for byte. The gym
  * relies on it, and "reroll the party" is just a new seed.
  *
- * Deliberately NOT modelled: origin feats (the background names one; tables
- * that use them can add them in Build before the claim) and levels above 1.
+ * Deliberately NOT modelled: levels above 1.
  * Every id below is validated against the loaded compendium at forge time -
  * a renamed SRD item drops out of the kit rather than shipping a ghost.
  */
 
 import { seededRng } from './rng.js';
+import { backgroundGifts } from './feats.js';
 
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -26,8 +26,10 @@ const abilityMod = (score) => Math.floor((score - 10) / 2);
 
 /**
  * Eight archetypes. `skills` are the CLASS choices (the background adds its
- * own two on top); `bonuses` come from the background's three listed
- * abilities, 2024-style (+2/+1). Names are authored here - original, short,
+ * own two on top) and `extraSkill` is the one a human or an elf adds;
+ * `bonuses` come from the background's three listed abilities, 2024-style
+ * (+2/+1). The background's feat follows from the background, so `magic` only
+ * says which spells Magic Initiate brings. Names are authored here - original, short,
  * shoutable across a couch.
  */
 export const RECIPES = [
@@ -36,7 +38,8 @@ export const RECIPES = [
     speciesId: 'human', backgroundId: 'soldier',
     priority: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
     bonuses: { str: 2, con: 1 },
-    skills: ['Perception', 'Insight'],
+    choices: { 'feat:species': 'alert' },
+    skills: ['Perception', 'Insight'], extraSkill: 'Survival',
     kit: { weapon: 'Greatsword', armor: 'Chain Mail' },
     spells: null,
     names: ['Berrick', 'Maren', 'Aldous', 'Petra', 'Corvin', 'Sable', 'Odo', 'Wren'],
@@ -47,7 +50,8 @@ export const RECIPES = [
     speciesId: 'elf', backgroundId: 'sage',
     priority: ['int', 'con', 'dex', 'wis', 'cha', 'str'],
     bonuses: { int: 2, con: 1 },
-    skills: ['Investigation', 'Insight'],
+    skills: ['Investigation', 'Insight'], extraSkill: 'Perception',
+    magic: { ability: 'int', cantrips: ['Minor Illusion', 'Ray of Frost'], spell: 'Mage Armor' },
     kit: { weapon: 'Quarterstaff' },
     spells: {
       prepared: ['magic-missile', 'shield', 'sleep'],
@@ -61,6 +65,7 @@ export const RECIPES = [
     priority: ['wis', 'con', 'str', 'dex', 'cha', 'int'],
     bonuses: { wis: 2, cha: 1 },
     skills: ['Medicine', 'Persuasion'],
+    magic: { ability: 'wis', cantrips: ['Light', 'Spare the Dying'], spell: 'Shield of Faith' },
     kit: { weapon: 'Mace', armor: 'Chain Shirt', shield: true },
     spells: {
       prepared: ['cure-wounds', 'bless', 'guiding-bolt'],
@@ -96,6 +101,7 @@ export const RECIPES = [
     priority: ['cha', 'dex', 'con', 'wis', 'int', 'str'],
     bonuses: { cha: 2, wis: 1 },
     skills: ['Persuasion', 'Performance', 'Deception'],
+    magic: { ability: 'cha', cantrips: ['Guidance', 'Sacred Flame'], spell: 'Bless' },
     kit: { weapon: 'Rapier', armor: 'Leather Armor' },
     spells: {
       prepared: ['healing-word', 'charm-person', 'heroism'],
@@ -126,10 +132,18 @@ export const RECIPES = [
   },
 ];
 
-/** "Insight and Religion" -> ['Insight', 'Religion'] */
-function backgroundSkills(bg) {
-  return String(bg?.skillProficiencies || '')
-    .split(/\s+and\s+|,/i).map((s) => s.trim()).filter(Boolean);
+/** The answers a recipe gives, as Build would have written them. */
+function madeChoices(recipe, gifts) {
+  const out = { ...(recipe.choices || {}),
+    'background:increase': Object.entries(recipe.bonuses).map(([a, n]) => `${a}+${n}`).join(',') };
+  if (gifts.feat) out['feat:background'] = gifts.feat;
+  if (recipe.magic) {
+    const [one, two] = recipe.magic.cantrips;
+    Object.assign(out, { 'feat:background:ability': recipe.magic.ability,
+      'feat:background:cantrip-1': one, 'feat:background:cantrip-2': two,
+      'feat:background:spell': recipe.magic.spell });
+  }
+  return out;
 }
 
 function kitItems(kit, equipment) {
@@ -172,9 +186,13 @@ function forgeOne(recipe, sources, rng, seed, i) {
 
   const cls = (sources.classes || []).find((c) => c.id === recipe.classId);
   const bg = (sources.backgrounds || []).find((b) => b.id === recipe.backgroundId);
+  const gifts = backgroundGifts(bg);
   const hitDie = cls?.hitDie || 8;
   const conTotal = abilities.con + (recipe.bonuses.con || 0);
-  const maxHp = hitDie + abilityMod(conTotal);
+  // The one species whose trait is in the hit points (Dwarven Toughness).
+  const species = (sources.species || []).find((s) => s.id === recipe.speciesId);
+  const tough = (species?.traits || []).some((t) => t.name === 'Dwarven Toughness') ? 1 : 0;
+  const maxHp = hitDie + abilityMod(conTotal) + tough;
 
   const spellIds = new Set((sources.spells || []).map((s) => s.id));
   const keepReal = (ids) => (ids || []).filter((id) => spellIds.has(id));
@@ -185,13 +203,14 @@ function forgeOne(recipe, sources, rng, seed, i) {
     ruleset: '2024',
     pregen: recipe.id,
     species: recipe.speciesId,
-    choices: { ...(recipe.choices || {}) },
+    choices: madeChoices(recipe, gifts),
     background: recipe.backgroundId,
     classes: [{ class: recipe.classId, subclass: null, level: 1 }],
     abilities,
-    abilityBonuses: { ...recipe.bonuses },
+    abilityBonuses: {},
     abilityMethod: 'array',
-    skills: [...new Set([...recipe.skills, ...backgroundSkills(bg)])],
+    skills: [...new Set([...recipe.skills, ...gifts.skills,
+      ...(recipe.extraSkill ? [recipe.extraSkill] : [])])],
     expertise: [],
     feats: [],
     hp: { max: maxHp, current: maxHp, temp: 0 },

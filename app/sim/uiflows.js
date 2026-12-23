@@ -1008,6 +1008,56 @@ export const FLOWS = [
         .test(mainText(doc)) ? true : null), { timeout: 6000 });
       c.ok(!!named, 'the cast is on the record, by name');
 
+      // A Sage: the spell from Magic Initiate has a casting of its own, which
+      // once sat unused while the button spent a slot.
+      c.ok(await goToMode(doc, 'Build', 'Roster'), 'back to Build');
+      const pick = async (key, value) => {
+        const find = () => doc.querySelector(`main [data-choice="${key}"] select`);
+        const old = await waitFor(find, { timeout: 6000 });
+        setField(old, value);
+        // The box shows the pick at once; a new box shows that it was saved.
+        await waitFor(() => (find() !== old ? true : null), { timeout: 6000 });
+        await waitUntilSettled(doc);
+        return find()?.value === value;
+      };
+      c.ok(await pick('background', 'sage') && await pick('feat:background', 'magic-initiate')
+        && await pick('feat:background:spell', 'Shield'), 'the background feat takes a spell');
+
+      // The + beside a skill answers the class's own question, not a second list.
+      const level = async (n) => {
+        const box = () => [...doc.querySelectorAll('main input[type=number]')]
+          .find((x) => x.previousElementSibling?.textContent === 'Level');
+        const old = box();
+        setField(old, String(n));
+        await waitFor(() => (box() !== old ? true : null), { timeout: 6000 });
+        await waitUntilSettled(doc);
+      };
+      await level(2);
+      const arcana = () => [...doc.querySelectorAll('main [data-choice=skills] label')]
+        .find((l) => /arcana/i.test(l.textContent));
+      if (!arcana()?.querySelector('button')) arcana()?.querySelector('input')?.click();
+      const plus = await waitFor(() => (arcana()?.querySelector('button')
+        && doc.querySelector('main [data-choice="expertise-wizard"]')
+        ? arcana().querySelector('button') : null), { timeout: 6000 });
+      await waitUntilSettled(doc);
+      const plain = arcana()?.textContent.match(/[+-]\d+/)?.[0];
+      (arcana()?.querySelector('button') || plus)?.click();
+      c.ok(!!await waitFor(() => (doc.querySelector('main [data-choice="expertise-wizard"] select')
+        ?.value === 'arcana' ? true : null), { timeout: 6000 }), 'the + is the same pick as the Expertise question');
+      c.eq(Number(arcana()?.textContent.match(/[+-]\d+/)?.[0]), Number(plain) + 2, 'and the number beside it goes up by 2');
+      await level(1);
+
+      c.ok(await goToMode(doc, 'Play', (d = doc) => /Fire Bolt|Spells/
+        .test(mainText(d))), 'to Play with it');
+      button(doc, 'Spells')?.click();
+      const free = () => [...doc.querySelectorAll('main button')].find((b) => b.textContent.trim() === 'Cast free'
+        && b.parentElement?.textContent.includes('Shield'));
+      c.ok(!!await waitFor(free, { timeout: 6000 }), 'Shield is offered free');
+      const before = slotLeft();
+      free()?.click();
+      c.ok(!!await waitFor(() => (free() ? null : true), { timeout: 6000 }), 'once');
+      c.eq(slotLeft(), before, 'and it takes no slot');
+
       // Leave Play on Overview for every flow after us.
       c.ok(await goToMode(doc, 'Play', (d = doc) => /Fire Bolt|Spells/
         .test(mainText(d))), 'back to Play');

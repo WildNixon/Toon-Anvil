@@ -134,6 +134,39 @@ class SetOwner(WithTable):
 class MayWrite(WithTable):
     """Ownership comes from DISK, never from the request body."""
 
+    def test_an_empty_subclass_may_be_filled_in_once(self):
+        """The forge is closed and nobody has a grant."""
+        def ask(now, was):
+            old = {"id": "kim-1", "ownerId": KIM["id"], "classes": was}
+            return table.may_write(KIM, "characters", "kim-1", old, True,
+                                   {**old, "classes": now})[0]
+
+        def cls(sub, level=3, name="fighter", **more):
+            return {"class": name, "subclass": sub, "level": level, **more}
+
+        self.assertTrue(ask([cls("champion")], [cls(None)]))
+        self.assertTrue(ask([cls("champion")], [{"class": "fighter", "level": 3}]),
+                        "never stored at all")
+        self.assertTrue(ask([cls("champion"), cls("thief", 4, "rogue")],
+                            [cls("champion"), cls("", 4, "rogue")]))
+        for now, was, why in (
+            ([cls("champion")], [cls("other")], "changed"),
+            ([cls(None)], [cls("champion")], "taken back"),
+            ([cls("champion", 4)], [cls(None)], "with a level"),
+            ([cls("champion", 2)], [cls(None)], "with a level fewer"),
+            ([cls("champion", 2)], [cls(None, 2)], "before it opens"),
+            ([cls("champion", name="wizard")], [cls(None)], "with another class"),
+            ([cls("champion", hitDie=20)], [cls(None)], "with a field of its own"),
+            ([cls("champion"), cls(None, 1, "rogue")], [cls(None)], "with a second class"),
+            ([], [cls(None)], "emptied"),
+            ([cls({"id": "champion"})], [cls(None)], "not a name"),
+            ([cls("  ")], [cls(None)], "a blank name"),
+            ([cls("champion"), cls("x", 4, "rogue")], [cls(None), cls("thief", 4, "rogue")],
+             "one filled, one changed"),
+        ):
+            with self.subTest(why):
+                self.assertFalse(ask(now, was))
+
     def test_no_seat_no_write(self):
         ok, why = table.may_write(None, "characters", "x")
         self.assertFalse(ok)

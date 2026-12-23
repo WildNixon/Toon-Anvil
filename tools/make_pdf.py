@@ -17,14 +17,20 @@ import json
 import sys
 from pathlib import Path
 
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import LETTER
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.platypus import (
-    BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Table, TableStyle,
-    KeepTogether,
-)
+try:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import LETTER
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (
+        BaseDocTemplate, Frame, PageTemplate, Paragraph, Spacer, Table,
+        TableStyle, KeepTogether,
+    )
+except ImportError as exc:
+    if __name__ != "__main__":
+        raise                    # the server imports this and answers for itself
+    import extras
+    extras.stop(exc, "tools/make_pdf.py")
 
 IRON = colors.HexColor("#1c2124")
 SLAG = colors.HexColor("#3a4247")

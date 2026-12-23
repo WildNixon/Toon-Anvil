@@ -25,8 +25,9 @@ leaves the machine.
 python run.py
 ```
 
-That's the whole setup, after `pip install -r requirements.txt`. It health-checks
-itself, starts a local server and opens the app.
+That's the whole setup: it needs Python and nothing else. It health-checks
+itself, starts a local server and opens the app. Never used Python? Start at
+[Install](#install).
 
 ---
 
@@ -133,9 +134,10 @@ judged by a ruler that lives in the repo:
 These are the edges, not bugs. Nothing here is hidden at runtime; the app
 reports each one where it matters.
 
-1. **Warlock Pact Magic is not modelled** — casting says so rather than
-   faking it — and species cantrips and SRD domain/oath lists exist only as
-   prose, so they are not auto-granted.
+1. **Some class features are still only words.** 108 of the 232 change the
+   sheet or a pool; most of the rest are tactics or story, but about twenty
+   (Relentless Rage, Disciple of Life, Deflect Attacks) have a number you
+   still work out yourself. Metamagic does not spend Sorcery Points for you.
 2. **The reaction model is bounded.** Reactions to misses, to an ally being
    hit, to spells, and to rolls stay inert, and the play guide names the
    reason per instance. Unparsed riders on a trigger ("before your first
@@ -193,18 +195,71 @@ change, exactly as before.
 
 ## Install
 
-Needs Python 3.10+.
+You need one computer. Phones and tablets only need a browser. The rules and
+fonts come with the app, so after this it works with no internet.
 
-```bash
-git clone https://github.com/WildNixon/Toon-Anvil.git
-cd Toon-Anvil
-pip install -r requirements.txt
-python run.py
-```
+**1. Get Python** (3.9 or newer; it is free).
 
-The rules data and fonts are committed, so there's nothing to download and
-nothing to break when an upstream URL moves. If a dependency is missing,
-`python run.py --check` tells you exactly which and what to do.
+- **Windows:** from [python.org/downloads/windows](https://www.python.org/downloads/windows/)
+  get the newest **Windows installer (64-bit)** and open it. Tick
+  **Add python.exe to PATH** at the bottom of the first screen, then press
+  **Install Now**.
+- **macOS:** from [python.org/downloads](https://www.python.org/downloads/) get
+  the macOS installer, open it and keep pressing Continue.
+- **Linux:** you almost certainly have it. `python3 --version` in a terminal
+  shows which.
+
+**2. Get the app.** Download
+[this ZIP file](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip)
+and unpack it: on Windows right-click it and choose **Extract All**; elsewhere
+double-click it. You get a folder named `Toon-Anvil-main`, with a file named
+`run.py` in it. Put it anywhere you like.
+
+**3. Open a terminal in that folder.** This is a window you type commands into.
+
+- **Windows:** open the folder, click the address bar at the top, type `cmd`
+  and press Enter.
+- **macOS:** open the Terminal app, type `cd` and a space, drag the folder
+  onto the window and press Enter.
+- **Linux:** right-click inside the folder and choose **Open in Terminal**, or
+  `cd` to it.
+
+**4. Start it.** Type this and press Enter:
+
+| Windows | macOS and Linux |
+|---|---|
+| `py run.py` | `python3 run.py` |
+
+You should see a list of checks, most of them marked `OK`, and then your
+browser opens on the Lobby. A `NOTE` is fine: it names something extra that is
+off. Leave the terminal window open while you play; closing it stops the app.
+Next time, only steps 3 and 4 are needed.
+
+**5. Let phones join.** Press Ctrl-C to stop the app, then start it with
+`--lan` on the end: `py run.py --lan` or `python3 run.py --lan`. If the
+computer asks whether Python may use the network, say yes, for **Private**
+networks. Host a game in the Lobby, and each player scans the square code on
+your screen. More in [Playing together](#playing-together-on-one-network).
+
+**Reading PDFs is extra.** Dropping in a PDF, or saving a sheet as one, needs a
+few more packages (about 60 MB). Start the app with `--check` on the end; it
+prints the lines to type for your computer.
+
+**Your heroes live in the `data` folder.** When you download a newer version,
+copy that folder into the new one.
+
+**If something goes wrong**
+
+| What you see | What to do |
+|---|---|
+| `py` or `python3` is "not recognized" or "not found" | Python is not installed, or the window was open before you installed it. Do step 1, then open a new window. |
+| `can't open file ... run.py` | The window is in the wrong folder. Look for the folder that has `run.py` in it, and on Windows check that you unpacked the ZIP rather than opening it. |
+| No browser opens | Go to `http://127.0.0.1:7801`, or the address the window shows. |
+| "Toon Anvil is ALREADY running" | It is, in another window, and that one is opened for you. To stop it, start with `--stop` on the end. |
+| A phone cannot connect | Start with `--lan`, put the phone on the same wifi (not a guest one), and allow Python through the [firewall](#playing-together-on-one-network). |
+
+Using git instead? `git clone https://github.com/WildNixon/Toon-Anvil.git`,
+then step 3.
 
 ---
 
@@ -547,7 +602,7 @@ Both level phrasings are handled — `Level 3:` (2024) and `At 3rd level` (2014)
 python run.py
 ```
 
-Open **Homebrew**, drop in `examples/storm-herald-fighter.html`, press
+Open **Homebrew**, drop in `examples/kindled-blade-fighter.html`, press
 **Analyse**. It's deliberately a little overtuned, so you'll see the balance
 verdict actually object to something, propose a change, and show you the
 measurement behind it.
@@ -623,6 +678,9 @@ python tools/grade.py       # grade a sweep
 python tools/charts.py      # render the report
 ```
 
+The last two need `requirements-reports.txt` (another 120 MB or so). The gym
+needs Playwright, and says so.
+
 Three things run before a commit, and the same three run in CI on every push
 (`.github/workflows/checks.yml`):
 
@@ -633,6 +691,9 @@ python tools/gym.py                          # the app, headless, ~15 min
 python tools/gym.py --logic --no-mutations   # the fast gate, ~30 s
 python tools/session.py                      # a DM and three phones on bad wifi, ~1 min
 ```
+
+CI also runs the first two on Windows, macOS and Linux with no packages
+installed, and starts the app there (`python tools/smoke.py`).
 
 The unit tests cover what the browser cannot reach as a function call: the
 server's pure rules (the idle-stop ceiling, the change feed's gap semantics,

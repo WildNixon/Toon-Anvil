@@ -16,7 +16,7 @@
  * never waste a high slot on a nearly-dead target.
  */
 
-import { expectedDamage, highestAvailableSlot, canAfford } from '../core/engine.js';
+import { expectedDamage, highestAvailableSlot, canAfford, pactLeft } from '../core/engine.js';
 import { average } from '../core/dice.js';
 import { reactionVerdict } from './executable.js';
 
@@ -98,6 +98,18 @@ function riderDice(derived) {
 }
 
 /**
+ * The slot to cast a spell of this level with, or null: the highest one left,
+ * but at most `over` levels above the spell. A warlock has no such choice.
+ * Every pact slot is the same level, and the spell is cast at that level.
+ */
+function slotToSpend(character, derived, level, over) {
+  const plain = highestAvailableSlot(character, derived);
+  if (plain !== null && plain >= level) return Math.min(plain, level + over);
+  const sc = derived.spellcasting;
+  return pactLeft(sc) > 0 && sc.pact.lvl >= level ? sc.pact.lvl : null;
+}
+
+/**
  * Best damaging spell we can pay for.
  *
  * Slot choice is deliberately conservative: never burn a slot bigger than the
@@ -120,10 +132,9 @@ function bestDamageSpell(ctx, target, living, serious) {
     let slotLevel = null;
     if (spell.level > 0) {
       if (!serious) continue;
-      slotLevel = highestAvailableSlot(character, derived);
-      if (slotLevel === null || slotLevel < spell.level) continue;
       // Do not overcast: cap the slot at 2 above the base level.
-      slotLevel = Math.min(slotLevel, spell.level + 2);
+      slotLevel = slotToSpend(character, derived, spell.level, 2);
+      if (slotLevel === null) continue;
     }
 
     const targetsHit = mech.area ? Math.min(living.length, 4) : 1;
@@ -152,11 +163,11 @@ function bestHealingSpell(ctx) {
     const mech = mechanics[spell.id];
     if (!mech?.executable || !mech.healing) continue;
     if (spell.level > 0) {
-      const slot = highestAvailableSlot(character, derived);
-      if (slot === null || slot < spell.level) continue;
+      const slotLevel = slotToSpend(character, derived, spell.level, 1);
+      if (slotLevel === null) continue;
       const score = average(String(mech.healing));
       if (!best || score > best.score) {
-        best = { spell, mech, slotLevel: Math.min(slot, spell.level + 1), score };
+        best = { spell, mech, slotLevel, score };
       }
     }
   }
@@ -173,7 +184,8 @@ function bestHealingSpell(ctx) {
 function preparedList(ctx) {
   const { derived, classLevel, classDef } = ctx;
   const out = [...(derived.spellcasting?.alwaysPrepared || [])];
-  const maxLevel = (derived.spellcasting?.slots || []).length;
+  const maxLevel = Math.max((derived.spellcasting?.slots || []).length,
+    derived.spellcasting?.pact?.lvl || 0);
   const list = classDef?.spellList || [];
   for (const s of list) {
     if (s.level === null || s.level > maxLevel) continue;
@@ -246,7 +258,10 @@ export function chooseReaction(derived, event) {
 export function shouldShortRest(derived, encountersSinceRest) {
   const hpFrac = derived.hp.current / Math.max(1, derived.hp.max);
   const shortResources = derived.resources.filter((r) => r.recharge === 'short');
-  const depleted = shortResources.some((r) => r.current / Math.max(1, r.max) < 0.34);
+  // Pact slots are a short-rest pool like any other.
+  const pact = derived.spellcasting?.pact;
+  const depleted = shortResources.some((r) => r.current / Math.max(1, r.max) < 0.34)
+    || Boolean(pact) && pactLeft(derived.spellcasting) / pact.n < 0.34;
   return hpFrac < 0.6 || depleted || encountersSinceRest >= 3;
 }
 

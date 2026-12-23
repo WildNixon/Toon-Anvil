@@ -88,15 +88,16 @@ export const CASTER_PROGRESSION = {
 };
 
 /**
- * Multiclass spell slots. Half-casters contribute half their level, ROUNDED
- * DOWN, and a character with only a single half-caster level contributes 0 -
- * which is why this floors the per-class contribution rather than the sum.
+ * Spell slots, one class or several. Paladins and rangers count for half
+ * their level, ROUNDED UP - the 2024 rule, and it is what makes one paladin
+ * level worth two slots, as the Paladin table says. (2014 rounded down.)
+ * Rounded per class, not on the sum.
  */
 export function spellSlotsFor(classes = []) {
   let casterLevel = 0;
   for (const c of classes) {
     const rate = CASTER_PROGRESSION[String(c.class || '').toLowerCase()] ?? 0;
-    casterLevel += rate === 1 ? c.level : Math.floor(c.level * rate);
+    casterLevel += rate === 1 ? c.level : Math.ceil(c.level * rate);
   }
   if (casterLevel <= 0) return [];
   return FULL_CASTER_SLOTS[Math.min(20, casterLevel)] || [];
@@ -219,10 +220,15 @@ export const ATTUNEMENT_LIMIT = 3;
 const STEPS = {
   rageUses:        [[1, 2], [3, 3], [6, 4], [12, 5], [17, 6]],
   channelUses:     [[1, 2], [6, 3], [18, 4]],
+  paladinChannel:  [[3, 2], [11, 3]],
   wildShapeUses:   [[1, 2], [6, 3], [17, 4]],
   secondWindUses:  [[1, 2], [4, 3], [10, 4]],
   actionSurgeUses: [[1, 1], [17, 2]],
   favoredEnemy:    [[1, 2], [5, 3], [9, 4], [13, 5], [17, 6]],
+  rageDamage:      [[1, 2], [9, 3], [16, 4]],
+  frenzyDice:      [[1, '2d6'], [9, '3d6'], [16, '4d6']],
+  divineStrike:    [[7, '1d8'], [14, '2d8']],
+  primalStrike:    [[7, '1d8'], [15, '2d8']],
 };
 
 const MARTIAL_ARTS_DIE = [[1, '1d6'], [5, '1d8'], [11, '1d10'], [17, '1d12']];
@@ -231,6 +237,19 @@ function stepValue(table, level) {
   let value = table[0][1];
   for (const [min, v] of table) if (level >= min) value = v;
   return value;
+}
+
+/**
+ * What a [[level, value], ...] table gives at a level: 0 before it starts.
+ * The same shape as STEPS, for tables written out in srd-effects.json.
+ */
+export function atSteps(table, level) {
+  return level < table[0][0] ? 0 : stepValue(table, level);
+}
+
+/** "Hunter's Mark" -> "hunter-s-mark", the compendium's own ids. */
+export function slug(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 /** The Monk's Martial Arts die at a given Monk level. */
@@ -442,10 +461,17 @@ export function spellBudget(clsDef, classLevel = 1) {
  * counts over budget. Pure; ids resolve against the spells compendium.
  * Used for badges and honest counts - imports over budget are FLAGGED by
  * this, never stripped.
+ *
+ * `granted` is the names of spells the hero always has: a subclass's list, the
+ * cantrips of a Pact of the Tome. The rules put those on top of the allowance,
+ * so one that is also written in the book is not counted against it.
+ *
+ * `cantripLists` and `spellLists` are the classes to pick from.
  */
-export function spellbookProblems(ch, classesDef = [], spells = []) {
+export function spellbookProblems(ch, classesDef = [], spells = [], granted = []) {
   const byId = new Map(spells.map((s) => [s.id, s]));
   const classNames = new Set();
+  const secrets = new Set();
   let cantripBudget = 0;
   let preparedBudget = 0;
   let caster = false;
@@ -458,10 +484,18 @@ export function spellbookProblems(ch, classesDef = [], spells = []) {
     cantripBudget += b.cantrips;
     preparedBudget += b.prepared;
     classNames.add(def.name);
+    // Magical Secrets: from level 10 a bard prepares from these lists too.
+    // Prepared spells only. Their cantrips are still a bard's.
+    if (def.id === 'bard' && entry.level >= 10) {
+      for (const n of ['Cleric', 'Druid', 'Wizard']) secrets.add(n);
+    }
   }
+  const spellLists = new Set([...classNames, ...secrets]);
 
-  const known = ch.spells?.known || [];
-  const prepared = ch.spells?.prepared || [];
+  const extra = new Set(granted);
+  const ownPick = (id) => !extra.has(byId.get(id)?.name);
+  const known = (ch.spells?.known || []).filter(ownPick);
+  const prepared = (ch.spells?.prepared || []).filter(ownPick);
   const wrongClass = [];
   const wrongLevel = [];
   const unknownIds = [];
@@ -470,7 +504,8 @@ export function spellbookProblems(ch, classesDef = [], spells = []) {
       const s = byId.get(id);
       if (!s) { unknownIds.push(id); continue; }
       if ((s.level === 0) !== wantCantrip) wrongLevel.push(id);
-      if (!(s.classes || []).some((n) => classNames.has(n))) wrongClass.push(id);
+      const lists = wantCantrip ? classNames : spellLists;
+      if (!(s.classes || []).some((n) => lists.has(n))) wrongClass.push(id);
     }
   };
   checkList(known, true);
@@ -479,6 +514,9 @@ export function spellbookProblems(ch, classesDef = [], spells = []) {
   return {
     caster,
     budget: caster ? { cantrips: cantripBudget, prepared: preparedBudget } : null,
+    count: { cantrips: known.length, prepared: prepared.length },
+    cantripLists: [...classNames],
+    spellLists: [...spellLists],
     overCantrips: caster && known.length > cantripBudget,
     overPrepared: caster && prepared.length > preparedBudget,
     wrongClass,

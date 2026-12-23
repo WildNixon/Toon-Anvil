@@ -52,7 +52,8 @@ class Log(LiveServer):
     def test_reading_backwards_never_splits_a_line(self):
         want = [f"é{i}ß" * (i % 7 + 1) for i in range(200)]
         path = self.sandbox.data / "x.txt"
-        path.write_text("\n".join(want) + "\n", encoding="utf-8")
+        # As bytes: written as text, Windows would end the lines with CRLF.
+        path.write_bytes(("\n".join(want) + "\n").encode("utf-8"))
         for block in (1, 2, 7, 64, 65536):
             got = [b.decode("utf-8") for b in serve.lines_back(path, block)]
             self.assertEqual(got[::-1], want + [""], block)

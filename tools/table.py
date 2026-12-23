@@ -494,6 +494,31 @@ def _canon(v):
     return json.dumps(v, sort_keys=True, ensure_ascii=False) if v is not None else None
 
 
+def _only_names_subclass(now, was) -> bool:
+    """Is the one difference an empty subclass, filled in?
+
+    A subclass that opens at the table is a blank like any other, but it is
+    stored inside `classes`, which is frozen whole. Everything beside it (which
+    classes, in what order, at what level) must be exactly as it was, and the
+    level must be one that has a subclass to name.
+    """
+    if not isinstance(now, list) or not isinstance(was, list) or len(now) != len(was):
+        return False
+    for a, b in zip(now, was):
+        if _canon(a) == _canon(b):
+            continue
+        if not isinstance(a, dict) or not isinstance(b, dict):
+            return False
+        name, level = a.get("subclass"), b.get("level")
+        if b.get("subclass") or not isinstance(name, str) or not name.strip():
+            return False
+        if not isinstance(level, (int, float)) or level < 3:
+            return False
+        if _canon({**a, "subclass": None}) != _canon({**b, "subclass": None}):
+            return False
+    return True
+
+
 def may_write(profile: dict | None, kind: str, record_id: str,
               existing: dict | None = None, exists: bool = False,
               incoming: dict | None = None) -> tuple[bool, str]:
@@ -569,7 +594,10 @@ def may_write(profile: dict | None, kind: str, record_id: str,
         unlocked = forge or record_id in grants
         if not unlocked:
             for f in FROZEN_FIELDS:
-                if _canon(incoming.get(f)) != _canon((existing or {}).get(f)):
+                now, was = incoming.get(f), (existing or {}).get(f)
+                if f == "classes" and _only_names_subclass(now, was):
+                    continue
+                if _canon(now) != _canon(was):
                     return False, (f"'{f}' is set at the forge. Ask the DM to "
                                    "open it, or to grant a level-up.")
 

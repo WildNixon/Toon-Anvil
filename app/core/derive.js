@@ -17,9 +17,10 @@
 import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, exhaustionPenalty,
-  ATTUNEMENT_LIMIT, classFormula, spellBudget,
+  ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug,
 } from './rules2024.js';
 import { isActive, resolveFormula } from '../homebrew/effects.js';
+import { applyIncreases, capstones, castingNote, heroFeats } from './feats.js';
 
 /**
  * @param {object} character
@@ -34,9 +35,15 @@ export function derive(character, sources = {}) {
 
   /* ---- 1. gather every contributing feature ------------------------ */
   const features = collectFeatures(ch, sources);
+  const picks = resolveChoices(features, ch, sources);
+  // Feats and the background's gifts, with whatever they still ask.
+  const feats = heroFeats(ch, sources, totalLevel,
+    features.filter((f) => /^feat:/.test(f.id)), picks.skills);
+  features.push(...feats.features);
+  picks.settleOptions(feats.holds, feats.skills);
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
   const effects = features
-    .flatMap((f) => [...(f.effects || []), ...chosen(f, ch)].map((e) => ({ ...e, _from: f })))
+    .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
     .filter((e) => isActive(e, ctx0));
 
   const byType = (t) => effects.filter((e) => e.type === t);
@@ -47,7 +54,10 @@ export function derive(character, sources = {}) {
     scores[ab] = Number(ch.abilities?.[ab] ?? 10)
       + Number(ch.abilityBonuses?.[ab] ?? 0);
   }
+  const grown = capstones(ch, byType('ability_increase'), scores);
+  applyIncreases(scores, grown.effects);
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])]));
+  for (const f of features) if (f.castWith) f.text += castingNote(f.castWith, mods, pb);
 
   // Substitutions are resolved before anything consumes a modifier, because
   // "use Con in place of Wis" has to reach AC, save DC and everything after.
@@ -66,6 +76,15 @@ export function derive(character, sources = {}) {
   const ctx = { level: totalLevel, proficiencyBonus: pb, abilities: scores, toggles };
   const exhaustion = Number(ch.exhaustion || 0);
   const d20Penalty = exhaustionPenalty(exhaustion);
+
+  /** An effect's number: 2, "cha", "classLevel" or [[level, value], ...]. */
+  const amount = (e, v = e.value) => {
+    const level = e._from?.classLevel ?? totalLevel;
+    const n = Array.isArray(v) ? atSteps(v, level)
+      : classFormula(v, level) ?? resolveFormula(v, { ...ctx, level });
+    return Math.max(Number(e.min ?? -Infinity), Number(n) || 0);
+  };
+  const totalOf = (list) => list.reduce((n, e) => n + amount(e), 0);
 
   /* ---- 3. armour class --------------------------------------------- */
   const shieldWorn = (ch.inventory || []).some(
@@ -93,6 +112,7 @@ export function derive(character, sources = {}) {
     // An unarmored formula only applies when no armour is worn - the usual
     // "while you aren't wearing armor" clause.
     if (armorWorn && e.requiresNoArmor !== false) continue;
+    if (shieldWorn && e.requiresNoShield) continue;
     let v = Number(e.base || 10) + modFor(e.ability || 'dex', 'unarmored_defense');
     if (e.secondAbility) v += modFor(e.secondAbility, 'unarmored_defense');
     acOptions.push({ label: e._from?.name || 'Feature', value: v,
@@ -100,21 +120,38 @@ export function derive(character, sources = {}) {
   }
   const best = acOptions.reduce((a, b) => (b.value > a.value ? b : a));
   const ac = best.value + (shieldWorn && best.shield ? 2 : 0)
+    + (armorWorn ? totalOf(byType('ac_bonus')) : 0)
     + Number(ch.acBonus || 0);
 
   /* ---- 4. hit points, speed, senses -------------------------------- */
-  const speeds = { walk: Number(ch.speed || sources.speciesSpeed || 30) };
-  for (const e of byType('speed_grant')) {
-    speeds[e.mode] = e.value === 'equal' ? speeds.walk : Number(e.value) || 0;
+  const speeds = { walk: Number(ch.speed || speciesSpeed(ch, sources)) };
+  // What the class forbids wearing, for the bonuses that name it.
+  const burdened = {
+    heavy: Boolean(armorWorn) && isHeavy(armorWorn),
+    armor: Boolean(armorWorn),
+    'armor or shield': Boolean(armorWorn) || shieldWorn,
+  };
+  // The walk first, then what is added to it, then what is equal to it.
+  const grants = byType('speed_grant');
+  for (const e of grants.filter((x) => x.mode === 'walk')) speeds.walk = Number(e.value) || 0;
+  for (const e of byType('speed_bonus')) if (!burdened[e.unless]) speeds.walk += amount(e);
+  for (const e of grants.filter((x) => x.mode !== 'walk')) {
+    const v = e.value === 'equal' ? speeds.walk : Number(e.value) || 0;
+    speeds[e.mode] = Math.max(speeds[e.mode] || 0, v);
   }
 
   /* ---- 5. saves and skills ----------------------------------------- */
   const saveProfs = new Set(ch.savingThrows || classSaves(ch, sources));
+  for (const e of byType('proficiency')) {
+    if (e.kind === 'save') for (const v of e.values || []) saveProfs.add(v);
+  }
+  const saveBonus = totalOf(byType('save_bonus'));
   const saves = Object.fromEntries(ABILITIES.map((ab) => {
     const prof = saveProfs.has(ab);
     return [ab, {
       proficient: prof,
-      mod: modFor(ab, 'save') + (prof ? pb : 0) + d20Penalty,
+      bonus: saveBonus,
+      mod: modFor(ab, 'save') + (prof ? pb : 0) + saveBonus + d20Penalty,
     }];
   }));
 
@@ -123,6 +160,12 @@ export function derive(character, sources = {}) {
   for (const e of byType('proficiency')) {
     if (e.kind === 'skill') for (const v of e.values || []) skillProfs.add(v.toLowerCase());
   }
+  picks.settleExpertise(skillProfs, expertise);
+  const skillBonus = {};
+  for (const e of byType('skill_bonus')) {
+    for (const s of e.skills) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
+  }
+  const jack = byType('half_proficiency').length ? Math.floor(pb / 2) : 0;
   const skills = Object.fromEntries(Object.entries(SKILLS).map(([skill, ab]) => {
     const prof = skillProfs.has(skill);
     const exp = expertise.has(skill);
@@ -130,7 +173,10 @@ export function derive(character, sources = {}) {
       ability: ab,
       proficient: prof,
       expertise: exp,
-      mod: mods[ab] + (exp ? pb * 2 : prof ? pb : 0) + d20Penalty,
+      half: exp || prof ? 0 : jack,
+      bonus: skillBonus[skill] || 0,
+      mod: mods[ab] + (exp ? pb * 2 : prof ? pb : jack)
+        + (skillBonus[skill] || 0) + d20Penalty,
     }];
   }));
 
@@ -162,24 +208,51 @@ export function derive(character, sources = {}) {
     source: unarmedOverride?._from?.name || 'Base rules',
   }];
 
+  // Weapons a monk uses the Monk way, and the warlock's one pact weapon. The
+  // app does not ask which weapon is bonded, so it takes the first in hand.
+  const monkArts = burdened['armor or shield'] ? null
+    : byType('unarmed_strike').find((e) => e.monkWeapons);
+  let pactBond = byType('pact_weapon')[0] || null;
+
   for (const item of (ch.inventory || [])) {
     if (!item.equipped || item.kind !== 'weapon') continue;
     const finesse = /finesse/i.test(item.properties || '');
     const ranged = /ammunition|thrown/i.test(item.properties || '')
       && /ranged/i.test(item.category || '');
-    const ab = ranged ? 'dex' : finesse && mods.dex > mods.str ? 'dex' : 'str';
+    let ab = ranged ? 'dex' : finesse && mods.dex > mods.str ? 'dex' : 'str';
+    const melee = /melee/i.test(item.category || '');
+    const monkish = monkArts && melee
+      && (/simple/i.test(item.category) || /light/i.test(item.properties || ''));
+    if (monkish && mods.dex > mods[ab]) ab = 'dex';
+    const pactWeapon = Boolean(pactBond) && melee;
+    if (pactWeapon) {
+      pactBond = null;
+      if (mods.cha > mods[ab]) ab = 'cha';
+    }
     attacks.push({
       name: item.name,
       kind: 'weapon',
       ability: ab,
       attackBonus: modFor(ab, 'attack') + pb + d20Penalty,
-      damage: (item.damage || '').replace(/\s*[A-Za-z]+$/, '') || '1d4',
+      damage: biggerDie((item.damage || '').replace(/\s*[A-Za-z]+$/, '') || '1d4',
+        monkish ? unarmedDie : null),
       damageBonus: modFor(ab, 'attack'),
       damageTypes: [(item.damage || '').match(/[A-Za-z]+$/)?.[0]?.toLowerCase() || 'bludgeoning'],
       properties: item.properties,
       mastery: item.mastery,
-      source: item.name,
+      masteryReady: picks.masters(item.name),
+      melee,
+      ranged,
+      source: pactWeapon ? 'Pact weapon' : item.name,
     });
+  }
+  // Bonuses that belong to some attacks and not others: a bow for Archery,
+  // anything swung with Strength for a raging barbarian.
+  for (const atk of attacks) {
+    const fits = (e) => (!e.weapons || atk[e.weapons]) && (!e.ability || e.ability === atk.ability);
+    atk.extraToHit = totalOf(byType('attack_bonus').filter(fits));
+    atk.attackBonus += atk.extraToHit;
+    atk.damageBonus += totalOf(byType('damage_bonus').filter(fits));
   }
 
   // Rider dice may be a named class progression (Sneak Attack scales 1d6 ->
@@ -194,27 +267,39 @@ export function derive(character, sources = {}) {
   // Extra Attack is a plain class feature with no effect attached, but it is
   // worth 2-4x a martial's entire damage output. Reading it off the feature
   // list keeps it in one place rather than special-cased in the simulator.
-  let attacksPerAction = 1;
+  const extra = (weapons) => Math.max(1, ...byType('extra_attacks')
+    .filter((e) => e.weapons === weapons).map((e) => e.value));
+  let attacksPerAction = extra(undefined);
   for (const f of features) {
-    if (/^Extra Attack/i.test(f.name)) {
+    if (/^((Two|Three) )?Extra Attacks?\b/i.test(f.name)) {
       const m = /(twice|three times|four times)/i.exec(f.text || '');
       const n = m ? ({ twice: 2, 'three times': 3, 'four times': 4 })[m[1].toLowerCase()] : 2;
       attacksPerAction = Math.max(attacksPerAction, n);
     }
   }
 
+  // Thirsting Blade is for the pact weapon and no other.
+  for (const atk of attacks) {
+    atk.perAction = Math.max(attacksPerAction, atk.source === 'Pact weapon' ? extra('pact') : 1);
+  }
+
   /* ---- 7. spellcasting ---------------------------------------------- */
   const castingAbility = ch.spellcastingAbility
     || classCastingAbility(ch, sources);
   const castMod = castingAbility ? modFor(castingAbility, 'save_dc') : 0;
-  const spellSaveDc = castingAbility ? 8 + pb + castMod : null;
+  const spellSaveDc = castingAbility
+    ? 8 + pb + castMod + totalOf(byType('spell_dc')) : null;
   const spellAttack = castingAbility ? pb + modFor(castingAbility, 'spell_attack') : null;
 
   const slots = spellSlotsFor(ch.classes || []);
   const warlockLevel = (ch.classes || [])
     .filter((c) => String(c.class).toLowerCase() === 'warlock')
     .reduce((n, c) => n + c.level, 0);
-  const pact = warlockLevel ? PACT_SLOTS[Math.min(20, warlockLevel)] : null;
+  // Kept apart from the ordinary slots, because they come back on a short
+  // rest: `pactUsed` on the character, `used` here.
+  const pactRow = warlockLevel ? PACT_SLOTS[Math.min(20, warlockLevel)] : null;
+  const pact = pactRow && { ...pactRow,
+    used: Math.max(0, Math.min(pactRow.n, Number(ch.pactUsed) || 0)) };
 
   const alwaysPrepared = [];
   for (const e of byType('always_prepared_spells')) {
@@ -222,7 +307,11 @@ export function derive(character, sources = {}) {
       // A class's list goes by that class's level; a species' by the hero's.
       if ((e._from?.classLevel ?? totalLevel) >= Number(lvl)) {
         for (const n of names) {
-          alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl) });
+          // Free at will, or free while its pool lasts; otherwise a slot.
+          const free = { ...(e.atWill ? { atWill: true } : {}), ...(e.pool ? { pool: e.pool } : {}) };
+          const had = alwaysPrepared.find((s) => s.name === n);
+          if (had) Object.assign(had, free);
+          else alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl), ...free });
         }
       }
     }
@@ -232,17 +321,30 @@ export function derive(character, sources = {}) {
   const resources = [];
   for (const e of byType('resource')) {
     // Class resources scale with THAT class's level, not the character's total.
-    const lvl = e._from?.classLevel ?? totalLevel;
-    const max = classFormula(e.max, lvl)
-      ?? resolveFormula(e.max, { ...ctx, level: lvl });
+    // Never below none: a negative Charisma modifier is not a debt.
+    const max = Math.max(0, amount(e, e.max));
+    if (Array.isArray(e.max) && max <= 0) continue;   // not at this level yet
+    // A later feature can improve a pool rather than add one (Font of
+    // Inspiration). Two classes' pools of one name are two pools: a
+    // cleric/paladin has both Channel Divinities.
+    const twin = resources.find((r) => r.name === e.name);
+    if (twin && !e.replaces && twin.source === e._from?.name
+      && twin.origin !== e._from?.origin) e.name = `${e.name} (${e._from.className})`;
     const current = ch.resourceState?.[e.name];
-    resources.push({
+    const pool = {
       name: e.name,
       max,
-      current: current === undefined ? max : Math.min(current, max),
+      current: current === undefined ? max : Math.max(0, Math.min(current, max)),
       recharge: e.recharge || 'long',
       source: e._from?.name,
-    });
+      origin: e._from?.origin,
+    };
+    // How many a short rest gives back, when it is not all of them.
+    if (e.shortRest) pool.shortRest = e.shortRest;
+    // What using it gives back: slots, or another pool.
+    if (e.gives) pool.gives = { ...e.gives, amount: amount(e, e.gives.amount ?? 0) };
+    if (twin && e.replaces) Object.assign(twin, pool);
+    else resources.push(pool);
   }
 
   /* ---- 9. defences --------------------------------------------------- */
@@ -264,16 +366,20 @@ export function derive(character, sources = {}) {
     .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle')
       .map((e) => ({ ...e, from: f.name })));
 
-  const choices = features.flatMap((f) => (f.effects || [])
-    .filter((e) => e.type === 'choice')
-    .map((e) => ({ key: e.key, name: e.name, options: e.options, from: f.origin,
-      value: e.options.some((o) => o.key === ch.choices?.[e.key]) ? ch.choices[e.key] : null })));
+  const choices = picks.list;
+  choices.push(...feats.choices, ...grown.choices);
 
   /* ---- 11. inventory ------------------------------------------------- */
   const carried = (ch.inventory || []).reduce(
     (n, i) => n + (parseFloat(i.weight) || 0) * (i.qty || 1), 0,
   );
   const attuned = (ch.inventory || []).filter((i) => i.attuned);
+
+  /* ---- 12. small rules the sheet asks about --------------------------- */
+  const initiativeAdvantage = advantages.some((a) => a.on === 'Initiative');
+  const spellDamage = byType('spell_damage').map((e) => ({
+    spell: e.spell || null, cantripsOf: e.cantripsOf || null,
+    bonus: amount(e), from: e._from?.name }));
 
   return {
     id: ch.id,
@@ -291,9 +397,11 @@ export function derive(character, sources = {}) {
     acOptions,
     acSource: best.label,
     shieldWorn,
-    initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty,
+    initiativeAdvantage,
+    initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
+      + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
     speeds,
-    hp: hitPoints(ch, sources, modFor('con')),
+    hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus'))),
     hitDice: ch.hitDice || {},
     deathSaves: ch.deathSaves || { successes: 0, failures: 0 },
 
@@ -314,6 +422,7 @@ export function derive(character, sources = {}) {
       slots,
       slotState: ch.slotState || {},
       pact,
+      damageBonuses: spellDamage,
       alwaysPrepared,
       prepared: ch.spells?.prepared || [],
       known: ch.spells?.known || [],
@@ -333,6 +442,7 @@ export function derive(character, sources = {}) {
     triggers,
     advantages,
     toggles: toggleDefs,
+    shortRestEasesExhaustion: byType('rest_exhaustion').length > 0,
     choices,
     grantedSpells: alwaysPrepared,
     toggleState: toggles,
@@ -345,7 +455,7 @@ export function derive(character, sources = {}) {
     capacity: carryCapacity(scores.str),
     encumbrance: encumbrance(scores.str, carried),
     attuned: attuned.length,
-    attunementLimit: ATTUNEMENT_LIMIT,
+    attunementLimit: Math.max(ATTUNEMENT_LIMIT, ...byType('attunement').map((e) => e.value)),
 
     // Anything the ingest could not map still reaches the sheet as prose.
     unmappedFeatures: features.filter(
@@ -354,14 +464,257 @@ export function derive(character, sources = {}) {
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* choices                                                             */
+/* ------------------------------------------------------------------ */
+
 /**
- * What a permanent choice brought with it: the ancestry's resistance, the
- * lineage's spells. `choice` is for the bundled rules only (srd-effects.json),
- * and unlike a toggle it is made once - see `choices` in tools/table.py.
+ * Everything the rules ask this hero to pick, one entry per pick.
+ *
+ * "Choose three" is three entries, not one entry holding a list. That way
+ * each can be filled once and then kept (the server freezes a made choice,
+ * see may_write in tools/table.py), a level that opens a fourth leaves the
+ * first three alone, and any screen that can draw one choice can draw them
+ * all.
+ *
+ * A `choice` effect is for the bundled rules only (srd-effects.json):
+ *   key, name    what it is stored under and called
+ *   options      written out, or `from`: where to find them (choiceOptions)
+ *   count        [[level, how many], ...] by class level; one when absent
+ *   pool         picks in one pool are never the same twice
+ *   changes      'rest' when the rules let it change on a rest
+ * An option may carry effects, and one of those may be a further choice.
  */
-function chosen(feature, ch) {
-  return (feature.effects || []).filter((e) => e.type === 'choice')
-    .flatMap((e) => e.options.find((o) => o.key === ch.choices?.[e.key])?.effects || []);
+function resolveChoices(features, ch, sources) {
+  const list = [];
+  const effects = new Map();        // feature -> effects its picks brought
+  const taken = new Map();          // pool -> Set of option keys
+  const take = (pool) => taken.get(pool) || taken.set(pool, new Set()).get(pool);
+  const asked = new Map();          // pool -> how many picks are drawn from it
+  const offer = [];                 // fills in the options, once all is known
+  for (const f of features) if (/^feat:/.test(f.id)) take('fighting-style').add(f.id.slice(5));
+  for (const id of ch.feats || []) take('fighting-style').add(id);
+
+  const visit = (f, e, prefix = '') => {
+    const lvl = f.classLevel ?? 20;
+    const of = e.count ? atSteps(e.count, lvl) : 1;
+    const most = e.count ? e.count.at(-1)[1] : 1;
+    const base = prefix + e.key;
+    const pool = e.pool || base;
+    const all = choiceOptions(e, f, ch, sources);
+    const keyOf = (n) => (most > 1 ? `${base}-${n}` : base);
+    const stored = (n) => ch.toggles?.[keyOf(n)] ?? ch.choices?.[keyOf(n)] ?? null;
+    // Which of them still stand. An option can need another ("Thirsting
+    // Blade" needs "Pact of the Blade"), so this runs until nothing falls.
+    let values = [];
+    for (let n = 1; n <= of; n += 1) values.push(stored(n));
+    const known = new Map(all.map((o) => [o.key, o]));
+    const allowed = (v, mine) => {
+      const o = known.get(v);
+      return Boolean(o) && (o.level || 0) <= lvl && (o.needs || []).every((k) => mine.includes(k));
+    };
+    for (let again = true; again;) {
+      const next = values.map((v, i) => (allowed(v, values) && !take(pool).has(v)
+        && (known.get(v).repeatable || values.indexOf(v) === i) ? v : null));
+      again = next.some((v, i) => v !== values[i]);
+      values = next;
+    }
+    const entries = values.map((value, i) => ({
+      key: keyOf(i + 1),
+      name: most > 1 ? `${e.name} ${i + 1}` : e.name,
+      from: f.origin,
+      value,
+      options: [],
+      group: base,
+      groupName: e.name,
+      slot: i + 1,
+      of,
+      atLevel: e.count?.find(([, n]) => n > i)?.[0] ?? f.level,
+      ...(e.changes ? { changes: e.changes } : {}),
+    }));
+    asked.set(pool, (asked.get(pool) || 0) + entries.length);
+    // An option that asks for something in turn is closed when every answer
+    // to that is spoken for: a warlock has three cantrips that deal damage,
+    // so Agonizing Blast can be taken three times.
+    offer.push((holds, featSkills) => {
+      // Theirs already by way of a feat slot, or the Skilled feat.
+      const had = (x, key) => (/^(styles|origin feats)$/.test(x.from) && holds.has(key))
+        || (x.from === 'skills' && featSkills.has(key));
+      const spent = (o) => (o.effects || []).some((x) => x.type === 'choice' && x.pool
+        && (asked.get(x.pool) || 0) >= choiceOptions(x, f, ch, sources)
+          .filter((y) => !had(x, y.key)).length);
+      for (const c of entries) {
+        c.options = all.filter((o) => allowed(o.key, values) && (o.key === c.value
+          || ((o.repeatable || !take(pool).has(o.key)) && !spent(o) && !had(e, o.key))));
+        // A pick from before is kept and said, not taken away: with the forge
+        // closed nobody could put another in its place.
+        if (c.value && e.from !== 'styles' && had(e, c.value)) {
+          c.problem = `${known.get(c.value).label} is taken twice. It counts once.`;
+        }
+      }
+    });
+    for (const c of entries) {
+      Object.defineProperty(c, 'from_', { value: { e, pool }, enumerable: false });
+      list.push(c);
+      if (!c.value) continue;
+      take(pool).add(c.value);
+      const got = known.get(c.value);
+      if (/^(styles|origin feats)$/.test(e.from) && !features.some((x) => x.id === `feat:${c.value}`)) {
+        features.push({ ...f, id: `feat:${c.value}`, name: got.label, text: got.text,
+          effects: got.effects || [] });
+      } else if (got.effects) {
+        effects.set(f, [...(effects.get(f) || []), ...got.effects]);
+      }
+      for (const deeper of got.effects || []) {
+        if (deeper.type === 'choice') visit(f, deeper, `${c.key}-`);
+      }
+    }
+  };
+  for (const f of [...features]) {
+    for (const e of f.effects || []) if (e.type === 'choice') visit(f, e);
+  }
+
+  return {
+    list,
+    skills: [...take('skill')],
+    /** Before settleExpertise: what may still be picked, once the feats are known. */
+    settleOptions: (holds, featSkills) => offer.forEach((fill) => fill(holds, featSkills)),
+    effectsOf: (f) => effects.get(f) || [],
+    /** Is this a kind of weapon whose mastery they have practised? */
+    masters: (name) => [...take('weapon-mastery')].some(
+      (k) => `-${slug(name)}-`.includes(`-${k}-`)),    // so "Longsword +1" counts
+    /**
+     * Expertise waits until the skills are known, because it can only be
+     * taken in one of them. Heroes from before it was asked for have theirs
+     * in `expertise`: those fill the first empty places.
+     */
+    settleExpertise(skillProfs, expertise) {
+      const slots = list.filter((c) => c.from_.e.from === 'expertise');
+      const mine = new Set();
+      const fits = (c, s) => s && skillProfs.has(s) && !mine.has(s)
+        && (!c.from_.e.only || c.from_.e.only.includes(s));
+      for (const c of slots) {
+        const s = ch.choices?.[c.key];
+        if (fits(c, s)) { c.value = s; mine.add(s); }
+      }
+      for (const c of slots) {
+        if (c.value) continue;
+        const s = [...expertise].find((x) => fits(c, x));
+        if (s) { c.value = s; mine.add(s); }
+      }
+      for (const s of mine) expertise.add(s);
+      for (const c of slots) {
+        c.options = Object.keys(SKILLS)
+          .filter((s) => s === c.value || (fits(c, s) && !expertise.has(s)))
+          .map((s) => ({ key: s, label: capital(s) }));
+      }
+      // Nobody can answer a question that has no answers. It comes back when
+      // there is one: expertise waits for a skill to be proficient in.
+      list.splice(0, list.length, ...list.filter((c) => c.value || c.options.length));
+    },
+  };
+}
+
+/** The options of one `choice` effect, as [{key, label, text?, effects?}]. */
+function choiceOptions(e, f, ch, sources) {
+  const overlay = sources.srdEffects || {};
+  const classes = sources.classes || [];
+  switch (e.from) {
+    case undefined: return e.options || [];
+    case 'expertise': return [];                  // settleExpertise fills these
+    case 'skills': {
+      const have = new Set((ch.skills || []).map((s) => s.toLowerCase()));
+      return Object.keys(SKILLS)
+        .filter((s) => (!e.only || e.only.includes(s)) && !have.has(s))
+        .map((s) => ({ key: s, label: capital(s),
+          effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] }));
+    }
+    case 'styles': return [
+      ...(sources.feats || []).filter((x) => x.category === 'Fighting Style')
+        .map((x) => ({ key: x.id, label: x.name, text: x.text,
+          effects: overlay.feats?.[x.id] || [] })),
+      ...(e.options || [])];
+    // "Choose a different Origin feat" each time, so not even one that repeats.
+    case 'origin feats': return (sources.feats || []).filter((x) => x.category === 'Origin')
+      .map((x) => ({ key: x.id, label: x.name, text: x.text }));
+    case 'weapons': return (overlay.lists?.weapons || [])
+      .filter((w) => !e.match || new RegExp(e.match, 'i').test(w.kind))
+      .map((w) => ({ key: slug(w.name), label: `${w.name} (${w.mastery})` }));
+    case 'languages': return (overlay.lists?.languages || [])
+      .map((n) => ({ key: slug(n), label: n }));
+    case 'class options': {
+      // The compendium's own list, so its words and its prerequisites are
+      // the rulebook's; the overlay adds only what an option does.
+      const cls = classes.find((c) => c.id === e.class);
+      return (cls?.options?.[e.list] || []).map((o) => {
+        const need = o.prerequisite || '';
+        return { key: slug(o.name), label: o.name,
+          text: [o.cost, need, o.text].filter(Boolean).join('\n\n'),
+          level: Number(/Level (\d+)\+/.exec(need)?.[1]) || 0,
+          needs: [...need.matchAll(/, ([A-Z][A-Za-z' ]+) Invocation/g)].map((m) => slug(m[1])),
+          repeatable: /_Repeatable\._/.test(o.text),
+          effects: overlay.options?.[e.list]?.[o.name] || [] };
+      });
+    }
+    case 'spells': {
+      // From the class lists, which every screen has; not the spell texts.
+      const top = Math.min(9, Math.ceil((f.classLevel || 1) / 2));
+      const seen = new Map();
+      for (const cls of classes) {
+        if (e.lists && !e.lists.includes(cls.id)) continue;
+        for (const s of cls.spellList || []) {
+          if ((e.ritual && !s.ritual) || e.exclude?.includes(s.name)) continue;
+          if (e.levels ? !e.levels.includes(s.level) : s.level > top) continue;
+          seen.set(s.name, s);
+        }
+      }
+      return [...seen.values()]
+        .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+        .map((s) => ({ key: slug(s.name),
+          label: s.level ? `${s.name} (level ${s.level})` : `${s.name} (cantrip)`,
+          effects: [{ type: 'always_prepared_spells', byLevel: { 1: [s.name] },
+            ...(e.atWill ? { atWill: true } : {}), ...(e.usesPool ? { pool: e.usesPool } : {}) }] }));
+    }
+    default: return [];
+  }
+}
+
+/**
+ * Write one pick down, on the copy of the hero about to be saved.
+ *
+ * A pick the rules let you change on a rest is kept with the stances
+ * (`toggles`), which are never frozen; the rest is part of who they are and
+ * goes in `choices`. An empty value takes the pick back.
+ */
+export function setChoice(character, choice, value) {
+  const [home, other] = choice.changes ? ['toggles', 'choices'] : ['choices', 'toggles'];
+  for (const k of [home, other]) {
+    if (character[k] && choice.key in character[k]) {
+      character[k] = { ...character[k] };
+      delete character[k][choice.key];
+    }
+  }
+  if (value) character[home] = { ...(character[home] || {}), [choice.key]: value };
+  // An expertise ticked before it was a choice moves out, or it would stay.
+  if (choice.value && choice.value !== value && /expertise/.test(choice.key)
+    && (character.expertise || []).length) {
+    character.expertise = character.expertise.filter((s) => s.toLowerCase() !== choice.value);
+  }
+  return character;
+}
+
+const capital = (s) => s.replace(/^./, (m) => m.toUpperCase());
+
+/** Heavy by its category; old saved armour without one, by its name. */
+function isHeavy(item) {
+  return /heavy/i.test(item.category || '')
+    || /^(ring mail|chain mail|splint|plate)/i.test(item.name || '');
+}
+
+/** The better of two single-size dice expressions. */
+function biggerDie(a, b) {
+  const top = (x) => { const m = /^(\d+)d(\d+)$/.exec(x || ''); return m ? m[1] * m[2] : 0; };
+  return top(b) > top(a) ? b : a;
 }
 
 /* ------------------------------------------------------------------ */
@@ -404,7 +757,7 @@ function collectFeatures(ch, sources) {
         // SRD features carry no effects of their own; the overlay supplies the
         // mechanically load-bearing ones (resource pools, unarmored defense).
         push({ ...f, effects: classEffects[f.name] || [] },
-          `${cls.name} ${f.level}`, f.level, { classLevel: entry.level });
+          `${cls.name} ${f.level}`, f.level, { classLevel: entry.level, className: cls.name });
       }
       // Subclass: homebrew FIRST, then bundled. On an id collision the
       // ingested version wins - the user (or the corpus harness) put it
@@ -425,19 +778,24 @@ function collectFeatures(ch, sources) {
           // effects from ingest, so this only fills in bundled content.
           push(
             { ...f, effects: (f.effects || []).length ? f.effects : (classEffects[f.name] || []) },
-            `${sub.name} ${f.level}`, f.level, { classLevel: entry.level },
+            `${sub.name} ${f.level}`, f.level, { classLevel: entry.level, className: cls.name },
           );
         }
       }
     }
   }
 
-  for (const featId of ch.feats || []) {
-    const feat = (sources.feats || []).find((f) => f.id === featId);
-    if (feat) push(feat, 'Feat', 1);
-  }
-
+  // Feats, the hero's old `feats` list included, come from heroFeats().
   for (const f of ch.customFeatures || []) push(f, 'Custom', f.level);
+
+  // A Fighting Style works the same however it was come by, and once.
+  const styles = new Set();
+  for (const f of out) {
+    const id = /^feat:(.+)$/.exec(f.id)?.[1];
+    if (!id || !overlay.feats?.[id]) continue;
+    f.effects = styles.has(id) ? [] : overlay.feats[id];
+    styles.add(id);
+  }
   return out;
 }
 
@@ -460,7 +818,7 @@ function collectFeatures(ch, sources) {
  * those are play state and deriving them would undo every point of damage on
  * the next render.
  */
-export function hitPoints(ch, sources, conMod = 0) {
+export function hitPoints(ch, sources, conMod = 0, bonus = 0) {
   const stored = {
     current: Number(ch.hp?.current ?? 0),
     temp: Number(ch.hp?.temp || 0),
@@ -482,7 +840,7 @@ export function hitPoints(ch, sources, conMod = 0) {
     first = false;
   }
   // A negative Con on a low-level character must not produce 0 or less.
-  max = Math.max(1, override || max || Number(ch.hp?.max || 0));
+  max = Math.max(1, override || (max && max + bonus) || Number(ch.hp?.max || 0));
 
   // Current HP is play state, so it is taken as-is and only clamped to the
   // maximum. Nothing clever here on purpose: an earlier version tried to infer
@@ -501,6 +859,12 @@ export function hitPoints(ch, sources, conMod = 0) {
     temp: stored.temp,
     derived: !override,
   };
+}
+
+/** Feet a turn, which the compendium has only in the species' own words. */
+function speciesSpeed(ch, sources) {
+  const species = (sources.species || []).find((s) => s.id === ch.species);
+  return Number(/\*\*Speed:\*\*\s*(\d+)/.exec(species?.text || '')?.[1]) || 30;
 }
 
 function classSaves(ch, sources) {

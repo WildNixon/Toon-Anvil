@@ -12,12 +12,13 @@ import {
   resolveAttack, fireTriggers, applyDamage as engineApplyDamage,
   shortRest as engineShortRest, longRest as engineLongRest,
   useSlot as engineUseSlot, deathSave as engineDeathSave, rollOnTable,
-  slotForSpell,
+  slotForSpell, pickSlot, pactLeft, useRecovery,
 } from '../../core/engine.js';
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, CONDITIONS,
 } from '../../core/rules2024.js';
 import { dataFile } from '../../core/db.js';
+import { setChoice } from '../../core/derive.js';
 import { saveCharacter, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tabs } from '../../ui/kit.js';
@@ -221,6 +222,7 @@ function paint() {
     }
     main.append(rollModeBar());
     main.append(vitalsPanel(derived));
+    main.append(...subclassPanels());
     const undecided = choicesPanel(derived);
     if (undecided) main.append(undecided);
     main.append(el('div', { class: 'grid two' },
@@ -250,6 +252,8 @@ function paint() {
     if (kit) main.append(kit);
     const ready = readinessPanel(derived);
     if (ready) main.append(ready);
+    const made = madeChoicesPanel(derived);
+    if (made) main.append(made);
     main.append(featuresPanel(derived));
   } else {
     main.append(inventoryPanel(derived));
@@ -329,8 +333,10 @@ function vitalsPanel(d) {
     last?.append(el('span', { class: 'chip accent', style: 'margin-top:4px' },
       'rolled'));
   }
-  add('Initiative', sign(d.initiative), 'click to roll', () => {
-    const r = d20({ mod: d.initiative, ...takeRollMode() });
+  add('Initiative', sign(d.initiative), d.initiativeAdvantage ? 'with advantage' : 'click to roll', () => {
+    const mode = takeRollMode();
+    const r = d20({ mod: d.initiative, ...mode,
+      advantage: mode.advantage || d.initiativeAdvantage });
     log('initiative', { total: r.total, nat: r.nat });
     tellTable('initiative', 'Initiative', r);
   });
@@ -611,6 +617,7 @@ function abilitiesPanel(d) {
     const why = breakdown([
       { n: d.mods[ab], what: ab.toUpperCase() },
       { n: save.proficient ? d.proficiencyBonus : 0, what: 'prof' },
+      { n: save.bonus, what: 'aura' },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
     if (why) cell.append(el('div', { class: 'sub muted' }, `save ${why}`));
@@ -635,6 +642,7 @@ function abilitiesPanel(d) {
         tellTable('save', `${ab.toUpperCase()} save`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
           { n: d.saves[ab].proficient ? d.proficiencyBonus : 0, what: 'prof' },
+          { n: d.saves[ab].bonus, what: 'aura' },
           { n: d.d20Penalty, what: 'exhausted' },
         ]));
       },
@@ -665,6 +673,8 @@ function skillsPanel(d) {
       { n: info.expertise ? d.proficiencyBonus * 2
         : info.proficient ? d.proficiencyBonus : 0,
       what: info.expertise ? 'expertise' : 'prof' },
+      { n: info.half, what: 'half prof' },
+      { n: info.bonus, what: 'order' },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
     const row = el('div', {
@@ -860,6 +870,9 @@ function attacksPanel(d) {
   // and a Rogue could not see that Sneak Attack exists.
   const facts = [];
   if (d.attacksPerAction > 1) facts.push(`${d.attacksPerAction} attacks per action`);
+  for (const a of d.attacks) {
+    if (a.perAction > d.attacksPerAction) facts.push(`${a.perAction} attacks per action with your ${a.name}`);
+  }
   if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
   for (const r of d.damageRiders || []) {
     facts.push(`${r.dice || ''} ${r.source || 'rider'}`.trim());
@@ -880,7 +893,9 @@ function attacksPanel(d) {
     tr.append(el('td', { class: 'mono' },
       `${atk.damage}${atk.damageBonus ? sign(atk.damageBonus) : ''} `
       + `${atk.damageTypes.join('/')}`));
-    tr.append(el('td', { class: 'mono muted' }, atk.mastery || '-'));
+    // The weapon has the property; whether THEY can use it is a choice.
+    tr.append(el('td', { class: `mono${atk.mastery && atk.masteryReady ? '' : ' muted'}` },
+      atk.mastery ? `${atk.mastery}${atk.masteryReady ? '' : ' (not practised)'}` : '-'));
     tr.append(el('td', { class: 'muted', style: 'font-size:13px' }, atk.source));
     const cell = el('td');
     cell.append(el('button', {
@@ -934,7 +949,8 @@ function actBar() {
     for (const atk of atks) {
       wrap.append(el('button', {
         class: 'act small', onClick: () => rollAttack(atk, d),
-      }, `${atk.name} ${sign(atk.attackBonus)}`));
+      }, `${atk.name} ${sign(atk.attackBonus)}`
+        + `${atk.perAction > d.attacksPerAction ? `, ${atk.perAction} per action` : ''}`));
     }
   }
 
@@ -946,9 +962,10 @@ function actBar() {
   const sc = d.spellcasting;
   if (sc) {
     const byId = new Map((getState().compendium?.spells || []).map((s) => [s.id, s]));
-    const castable = [...sc.known, ...sc.prepared]
-      .map((id) => byId.get(id)).filter(Boolean)
-      .filter((s) => s.level === 0 || slotForSpell(sc, s.level) !== null)
+    const always = new Set(sc.alwaysPrepared.map((s) => s.name));
+    const castable = [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)),
+      ...[...byId.values()].filter((s) => always.has(s.name))])].filter(Boolean)
+      .filter((s) => s.level === 0 || freeCast(d, s.name) || slotForSpell(sc, s.level) !== null)
       .slice(0, 8);
     if (castable.length) {
       const wrap = row('Spells');
@@ -956,7 +973,8 @@ function actBar() {
         wrap.append(el('button', {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
-          onClick: () => castSpell(s),
+          // The free casting first: it is there to save a slot.
+          onClick: () => castSpell(s, (s.level && freeCast(d, s.name)) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
@@ -1021,6 +1039,7 @@ function attackWhy(atk, d) {
   const parts = [
     { n: d.mods[atk.ability], what: (atk.ability || '').toUpperCase() },
     { n: d.proficiencyBonus, what: 'prof' },
+    { n: atk.extraToHit, what: 'bonus' },
     { n: d.d20Penalty, what: 'exhausted' },
   ];
   const sum = parts.reduce((n, p) => n + (p.n || 0), 0);
@@ -1053,36 +1072,132 @@ function grantedPanel(d) {
   return panel;
 }
 
+/** One pick, drawn as a list to choose from with its rules text below. */
+function choiceField(c, d, onPick) {
+  const byId = (id) => c.options.find((o) => o.key === id);
+  const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}`,
+    style: 'width:100%' },
+  el('option', { value: '' }, 'Not chosen yet'),
+  ...c.options.map((o) => el('option', { value: o.key }, o.label)));
+  pick.value = c.value || '';
+  const text = el('div', { class: 'muted', style: 'font-size:13px;margin-top:6px' });
+  const explain = () => { text.innerHTML = md(byId(pick.value)?.text || ''); };
+  pick.addEventListener('change', () => { explain(); onPick?.(pick.value); });
+  explain();
+  return { pick, text };
+}
+
+/** Choices by group: three weapon masteries are one question, asked thrice. */
+function grouped(list) {
+  const by = new Map();
+  for (const c of list) {
+    const k = c.group || c.key;
+    by.set(k, [...(by.get(k) || []), c]);
+  }
+  return [...by.values()];
+}
+
 /**
  * Choices the rules ask for and nobody has made. Heroes from before the app
  * recorded them have a blank here, and no resistance until it is filled -
  * which the server allows even with the forge closed.
+ *
+ * Of a group, only the first open one is shown: a new level 5 warlock has
+ * five invocations to pick, and five lists of 28 fill a phone.
+ *
+ * Build draws its own list, made picks included, and writes them down with
+ * the same setChoice.
  */
 function choicesPanel(d) {
-  const open = (d.choices || []).filter((c) => !c.value);
-  if (!open.length) return null;
+  const list = (d.choices || []).filter((c) => !c.value);
+  if (!list.length) return null;
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'Still to choose'));
-  for (const c of open) {
-    const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}` },
-      el('option', { value: '' }, `${c.name}...`),
-      ...c.options.map((o) => el('option', { value: o.key }, o.label)));
-    panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px' }, pick,
+
+  for (const mine of grouped(list)) {
+    const whole = (d.choices || []).filter((c) => (c.group || c.key) === (mine[0].group || mine[0].key));
+    const done = whole.filter((c) => c.value).length;
+    const box = el('div', { style: 'margin-top:12px' });
+    box.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' },
+      whole.length > 1 ? `${mine[0].groupName}: ${done} of ${whole.length} chosen` : mine[0].name));
+    const [c] = mine;
+    const f = choiceField(c, d);
+    box.append(f.pick, f.text, el('button', {
+      class: 'act', style: 'margin-top:8px',
+      onClick: async () => {
+        if (!f.pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
+        const { value } = f.pick;
+        await saveCharacter((next) => setChoice(next, c, value));
+        draw();
+      },
+    }, 'Choose'));
+    panel.append(box);
+  }
+  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
+    'This is part of who they are. Changing it later is done in Build, '
+    + 'except what a rest can change: that is on the Features tab.'));
+  return panel;
+}
+
+/**
+ * A subclass that opened at the table, asked where the player is. Only an
+ * empty one: with the forge closed the server takes the first answer and no
+ * second, so it waits for the button, and a slip of the thumb picks nothing.
+ */
+function subclassPanels() {
+  const { character, compendium, homebrew } = getState();
+  return (character.classes || []).flatMap((entry, i) => {
+    const id = String(entry.class).toLowerCase();
+    const def = (compendium?.classes || []).find((x) => x.id === id);
+    const all = [...(def?.subclasses || []), ...(homebrew || []).filter((h) => h.class === id)];
+    if (entry.subclass || entry.level < 3 || !all.length) return [];
+    const pick = el('select', { 'aria-label': `${def?.name || id} subclass` },
+      el('option', { value: '' }, 'Not chosen yet'),
+      ...all.map((s) => el('option', { value: s.id }, s.name)));
+    return [el('div', { class: 'panel rivets accent' },
+      el('span', { class: 'lvl accent' }, `${def?.name || id} subclass`),
+      pick,
       el('button', {
-        class: 'act',
+        class: 'act', style: 'margin-top:8px',
         onClick: async () => {
-          if (!pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
-          const value = pick.value;
-          await saveCharacter((next) => {
-            next.choices = { ...(next.choices || {}), [c.key]: value };
-            return next;
+          if (!pick.value) { toast('Pick your subclass first', 'bad'); return; }
+          const { value } = pick;
+          await saveCharacter((c) => {
+            c.classes[i].subclass = value;
+            return c;
           });
           draw();
         },
-      }, 'Choose')));
+      }, 'Choose'),
+      el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
+        'This is part of who they are. Changing it later is done in Build.'))];
+  });
+}
+
+/** What they chose, and the picks a rest lets them change. */
+function madeChoicesPanel(d) {
+  const made = (d.choices || []).filter((c) => c.value);
+  if (!made.length) return null;
+  const panel = el('div', { class: 'panel rivets' });
+  panel.append(el('span', { class: 'lvl' }, 'Choices'));
+  const label = (c) => c.options.find((o) => o.key === c.value)?.label || c.value;
+  for (const group of grouped(made)) {
+    const head = group[0].groupName || group[0].name;
+    if (!group[0].changes) {
+      panel.append(el('p', { style: 'margin:6px 0;font-size:14px' },
+        el('strong', {}, `${head}: `), group.map(label).join(', ')));
+      continue;
+    }
+    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 6px' },
+      `${head} (can change on a rest)`));
+    for (const c of group) {
+      const f = choiceField(c, d, async (v) => {
+        await saveCharacter((next) => setChoice(next, c, v));
+        draw();
+      });
+      panel.append(el('div', { style: 'margin-bottom:8px' }, f.pick));
+    }
   }
-  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:8px 0 0' },
-    'This is part of who they are. Changing it later is done in Build.'));
   return panel;
 }
 
@@ -1094,12 +1209,15 @@ function resourcesPanel(d) {
     const row = el('div', {
       style: 'display:flex;gap:10px;align-items:center;margin-bottom:8px',
     });
-    row.append(el('span', { style: 'flex:1' }, r.name));
+    const back = r.shortRest ? `${r.shortRest} back on a short rest`
+      : r.recharge === 'short' ? 'back on a short rest' : 'back on a long rest';
+    row.append(el('span', { style: 'flex:1' }, r.name,
+      el('span', { class: 'muted', style: 'display:block;font-size:11px' }, back)));
     row.append(el('span', { class: 'mono' }, `${r.current} / ${r.max}`));
     row.append(el('button', {
       class: 'act ghost small', disabled: r.current <= 0,
-      onClick: () => spendResource(r, 1),
-    }, 'Spend 1'));
+      onClick: () => (r.gives ? recover(r) : spendResource(r, 1)),
+    }, r.gives ? 'Use' : 'Spend 1'));
     row.append(el('button', {
       class: 'act ghost small', disabled: r.current >= r.max,
       onClick: () => spendResource(r, -1),
@@ -1137,6 +1255,18 @@ async function spendResource(r, amount) {
   draw();
 }
 
+/** Magical Cunning and its kind: use it, and the slots or points are back. */
+async function recover(r) {
+  const { character, derived } = getState();
+  const res = useRecovery(character, derived, r.name);
+  if (res.error) return toast(res.error, 'warn');
+  await saveCharacter((c) => Object.assign(c, res.patch));
+  for (const ev of res.events) await log(ev.type, ev.payload);
+  toast(`${r.name}: ${res.back} back`, 'ok');
+  draw();
+  return null;
+}
+
 async function setToggle(key, value) {
   await saveCharacter((c) => {
     c.toggles = { ...(c.toggles || {}), [key]: value };
@@ -1169,24 +1299,26 @@ function spellPanel(d) {
   panel.append(el('span', { class: 'lvl' }, 'Spellcasting'));
   panel.append(el('h3', {}, `${sc.ability.toUpperCase()} · DC ${sc.saveDc} · ${sign(sc.attackBonus)} to hit`));
 
-  if (sc.slots.length) {
+  if (sc.slots.length || sc.pact) {
     const slots = el('div', { class: 'grid stats' });
+    const tile = (label, left, sub, onClick) => {
+      const cell = el('div', { class: 'stat clickable' });
+      cell.addEventListener('click', onClick);
+      cell.append(el('div', { class: 'k' }, label));
+      cell.append(el('div', { class: 'v' }, `${left}`));
+      cell.append(el('div', { class: 'sub' }, sub));
+      slots.append(cell);
+    };
     sc.slots.forEach((max, i) => {
       const lvl = i + 1;
-      const used = sc.slotState[lvl] || 0;
-      const cell = el('div', { class: 'stat clickable' });
-      cell.addEventListener('click', () => spendSlot(lvl));
-      cell.append(el('div', { class: 'k' }, `Level ${lvl}`));
-      cell.append(el('div', { class: 'v' }, `${max - used}`));
-      cell.append(el('div', { class: 'sub' }, `of ${max}`));
-      slots.append(cell);
+      tile(`Level ${lvl}`, max - (sc.slotState[lvl] || 0), `of ${max}`,
+        () => spendSlot(lvl, false));
     });
+    if (sc.pact) {
+      tile(`Pact, level ${sc.pact.lvl}`, pactLeft(sc), `of ${sc.pact.n}, short rest`,
+        () => spendSlot(sc.pact.lvl, true));
+    }
     panel.append(slots);
-  }
-  if (sc.pact && !sc.slots.length) {
-    panel.append(el('p', { class: 'mono muted', style: 'font-size:12px' },
-      `Pact Magic (${sc.pact.n} × level ${sc.pact.lvl}) is not modelled `
-      + 'yet - casting below will say so rather than fake it.'));
   }
 
   const spellChips = (s) => {
@@ -1197,11 +1329,32 @@ function spellPanel(d) {
       bits.push(el('span', { class: 'chip accent',
         title: 'This spell resolves in the campaign simulator' }, 'sim'));
     }
+    const plus = (sc.damageBonuses || []).filter((b) => b.spell === s.name
+      || (s.level === 0 && (s.classes || []).includes(b.cantripsOf)));
+    const n = plus.reduce((sum, b) => sum + b.bonus, 0);
+    if (n) bits.push(el('span', { class: 'chip ok', title: plus.map((b) => b.from).join(', ') },
+      `${sign(n)} damage`));
     return bits;
   };
 
-  const section = (label, ids, castable) => {
-    const list = ids.map((id) => byId.get(id)).filter(Boolean);
+  // How it can be cast. A warlock with a second caster class has two kinds of
+  // slot and either will do, so when both would the choice is theirs.
+  const castButtons = (s, granted) => {
+    const add = (label, how) => el('button', {
+      class: 'act ghost small', onClick: () => castSpell(s, how),
+    }, label);
+    if (granted?.atWill && s.level) return [add('Cast free', { free: true })];
+    const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
+    const out = [];
+    if (pool && pool.current > 0) out.push(add('Cast free', { pool }));
+    const both = s.level && sc.slots.length && pickSlot({ ...sc, slots: [] }, s.level)
+      && pickSlot({ ...sc, pact: null }, s.level);
+    if (both) out.push(add('Cast', { pact: false }), add('Cast (pact)', { pact: true }));
+    else if (!out.length || pickSlot(sc, s.level)) out.push(add('Cast', {}));
+    return out;
+  };
+
+  const section = (label, list, castable) => {
     if (!list.length) return;
     panel.append(el('div', { class: 'rule' }));
     panel.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' }, label));
@@ -1215,39 +1368,41 @@ function spellPanel(d) {
         s.level === 0 ? 'cantrip' : `L${s.level} · ${s.school}`));
       for (const chip of spellChips(s)) row.append(chip);
       if (castable) {
-        row.append(el('button', {
-          class: 'act ghost small', onClick: () => castSpell(s),
-        }, 'Cast'));
+        for (const b of castButtons(s, castable.get?.(s.name))) row.append(b);
       }
       panel.append(row);
     }
   };
-  section('Cantrips', sc.known, true);
-  section('Prepared', sc.prepared, true);
+  const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
+  const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
+  section('Cantrips', named(sc.known), granted);
+  section('Prepared', named(sc.prepared), granted);
   if (!sc.known.length && !sc.prepared.length) {
     panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
   }
 
-  if (sc.alwaysPrepared.length) {
-    panel.append(el('div', { class: 'rule' }));
-    panel.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' },
-      'Always prepared'));
-    const chips = el('div', { class: 'btnrow' });
-    for (const s of sc.alwaysPrepared) {
-      chips.append(el('span', { class: 'chip accent', title: `from ${s.from}` }, s.name));
-    }
-    panel.append(chips);
-  }
+  // Prepared by a feature rather than picked. Castable like any other: they
+  // were a row of names nobody could cast from.
+  const byName = new Map([...byId.values()].map((s) => [s.name, s]));
+  section('Always prepared', [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
   return panel;
 }
 
+/** How to cast a granted spell without a slot, or null: at will, or its pool. */
+function freeCast(d, name) {
+  const granted = d.grantedSpells.find((s) => s.name === name);
+  if (granted?.atWill) return { free: true };
+  const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
+  return pool?.current > 0 ? { pool } : null;
+}
+
 /** A bare slot tile click: the slot is spent on something unnamed. */
-async function spendSlot(level) {
+async function spendSlot(level, pact) {
   const { character, derived } = getState();
-  const res = engineUseSlot(character, derived, level);
-  if (res.error) return toast(res.error, 'bad');
-  await saveCharacter((c) => { c.slotState = res.slotState; return c; });
+  const { error, events, ...state } = engineUseSlot(character, derived, level, { pact });
+  if (error) return toast(error, 'bad');
+  await saveCharacter((c) => Object.assign(c, state));
   await log('spell_cast', { level, slotUsed: true });
   draw();
   return null;
@@ -1255,34 +1410,33 @@ async function spendSlot(level) {
 
 /** Cast a CHOSEN spell: consumes the lowest slot that fits, names the
  *  spell in the chronicle (which used to read "Cast undefined"), and
- *  takes up concentration when the spell asks for it. */
-async function castSpell(spell) {
+ *  takes up concentration when the spell asks for it.
+ *
+ *  `how` is empty for "whatever fits", {pact: true|false} for one kind of
+ *  slot, {pool} for a feature's own free casting, {free} for at will. */
+async function castSpell(spell, how = {}) {
   const { character, derived } = getState();
   const sc = derived.spellcasting;
-  if (spell.level === 0) {
-    await log('spell_cast', { spell: spell.name, level: 0 });
-    toast(`${spell.name} cast`, 'ok');
-    draw();
-    return;
+  let lvl = spell.level;
+  let state = {};
+  if (how.pool) {
+    state = { resourceState: { ...(character.resourceState || {}),
+      [how.pool.name]: how.pool.current - 1 } };
+  } else if (spell.level > 0 && !how.free) {
+    const slot = pickSlot({ ...sc,
+      ...(how.pact === true ? { slots: [] } : {}),
+      ...(how.pact === false ? { pact: null } : {}) }, spell.level);
+    if (!slot) { toast('No slot high enough is left', 'warn'); return; }
+    lvl = slot.level;
+    const { error, events, ...spent } = engineUseSlot(character, derived, lvl, { pact: slot.pact });
+    if (error) { toast(error, 'bad'); return; }
+    state = spent;
   }
-  const lvl = slotForSpell(sc, spell.level);
-  if (lvl === null) {
-    toast(sc.pact
-      ? 'Pact Magic is not modelled yet - spend it narratively'
-      : 'No slot high enough is left', 'warn');
-    return;
-  }
-  const res = engineUseSlot(character, derived, lvl);
-  if (res.error) return toast(res.error, 'bad');
-  await saveCharacter((c) => {
-    c.slotState = res.slotState;
-    if (spell.concentration) c.concentration = spell.name;
-    return c;
-  });
+  if (spell.concentration) state.concentration = spell.name;
+  if (Object.keys(state).length) await saveCharacter((c) => Object.assign(c, state));
   await log('spell_cast', { spell: spell.name, level: lvl });
-  toast(`${spell.name} cast at level ${lvl}`, 'ok');
+  toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
   draw();
-  return null;
 }
 
 /* ------------------------------------------------------------------ */

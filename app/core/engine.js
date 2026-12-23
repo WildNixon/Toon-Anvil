@@ -54,7 +54,8 @@ export function resolveAttack(attack, opts = {}) {
     damage = roll(expr, { crit: hitRoll.isCrit, rng });
     damageParts.push({
       source: attack.name,
-      amount: damage.total,
+      // A weak arm can do nothing. It cannot heal: 1 - 2 is no damage.
+      amount: Math.max(0, damage.total),
       type: attack.damageTypes?.[0] || 'bludgeoning',
     });
     for (const extra of extraDamage) {
@@ -455,20 +456,39 @@ export function spendResource(character, derived, name, amount = 1) {
   };
 }
 
-/** Consume a spell slot. Returns {slotState, events} or {error}. */
-export function useSlot(character, derived, level) {
-  const slots = derived.spellcasting?.slots || [];
-  const max = slots[level - 1] || 0;
-  const used = character.slotState?.[level] || 0;
-  if (used >= max) return { error: `no level ${level} slots left` };
-  return {
-    slotState: { ...(character.slotState || {}), [level]: used + 1 },
-    events: [],
-  };
+/** Pact Magic slots still unspent. They are all one level: `pact.lvl`. */
+export function pactLeft(spellcasting) {
+  const pact = spellcasting?.pact;
+  return pact ? Math.max(0, pact.n - (pact.used || 0)) : 0;
 }
 
 /**
- * The lowest slot a spell of this level could be cast with, or null.
+ * Consume a spell slot. Returns {slotState, events}, {pactUsed, events} for a
+ * Pact Magic slot, or {error}. Spread the state onto the character either way.
+ *
+ * `pact` says which kind: true or false when somebody chose, and left out it
+ * is an ordinary slot if there is one of that level, else a pact slot big
+ * enough. A warlock with another caster class has both kinds, and either
+ * casts either class's spells.
+ */
+export function useSlot(character, derived, level, { pact = null } = {}) {
+  const sc = derived.spellcasting;
+  const max = sc?.slots?.[level - 1] || 0;
+  const used = character.slotState?.[level] || 0;
+  if (pact !== true && used < max) {
+    return {
+      slotState: { ...(character.slotState || {}), [level]: used + 1 },
+      events: [],
+    };
+  }
+  if (pact !== false && pactLeft(sc) > 0 && sc.pact.lvl >= level) {
+    return { pactUsed: (sc.pact.used || 0) + 1, events: [] };
+  }
+  return { error: pact ? 'no Pact Magic slots left' : `no level ${level} slots left` };
+}
+
+/**
+ * The slot a spell of this level would be cast with: {level, pact}, or null.
  *
  * This is the upcast rule: a level 1 spell with no level 1 slots left is
  * cast from a level 2 slot. It lives here because two callers need it and
@@ -477,21 +497,89 @@ export function useSlot(character, derived, level) {
  * twice they drift, and the shape of that drift is a button whose only job
  * is to answer "no slot high enough is left".
  *
+ * The lowest slot that will do, of either kind. On a tie the pact slot goes
+ * first, because it is the one a short rest brings back.
+ *
  * Reads slotState off `spellcasting` rather than the character, because the
  * act bar has a derived object and the cast path has both; derive() keeps
  * the two in step.
  */
-export function slotForSpell(spellcasting, level) {
+export function pickSlot(spellcasting, level) {
   if (!spellcasting || !level) return null;
   const slots = spellcasting.slots || [];
   const used = spellcasting.slotState || {};
-  for (let i = level; i <= slots.length; i += 1) {
-    if ((slots[i - 1] || 0) - (used[i] || 0) > 0) return i;
+  let plain = null;
+  for (let i = level; i <= slots.length && plain === null; i += 1) {
+    if ((slots[i - 1] || 0) - (used[i] || 0) > 0) plain = i;
   }
-  return null;
+  const pact = pactLeft(spellcasting) > 0 && spellcasting.pact.lvl >= level
+    ? spellcasting.pact.lvl : null;
+  if (pact !== null && (plain === null || pact <= plain)) return { level: pact, pact: true };
+  return plain === null ? null : { level: plain, pact: false };
 }
 
-/** The highest slot level with a slot still available, or null. */
+/** Just the level of that slot, or null. */
+export function slotForSpell(spellcasting, level) {
+  return pickSlot(spellcasting, level)?.level ?? null;
+}
+
+/**
+ * Use a feature whose whole point is getting something back: Magical Cunning,
+ * Arcane Recovery, Sorcerous Restoration. Returns {patch, back, events} or
+ * {error}; with nothing to get back it costs nothing.
+ *
+ * Recovered slots are taken from the highest that fits downwards, none above
+ * level 5, which is the most the rule can give.
+ */
+export function useRecovery(character, derived, name) {
+  const res = (derived.resources || []).find((r) => r.name === name);
+  const gives = res?.gives;
+  if (!gives) return { error: `${name} gives nothing back` };
+  if (res.current < 1) return { error: `${name} is spent until a ${res.recharge} rest` };
+  const patch = {};
+  let back = '';
+  const pact = derived.spellcasting?.pact;
+  if (gives.pact && pact) {
+    const n = Math.min(pact.used, gives.pact === 'all' ? pact.n : Math.ceil(pact.n / 2));
+    if (n) {
+      patch.pactUsed = pact.used - n;
+      back = `${n} Pact Magic slot${n > 1 ? 's' : ''}`;
+    }
+  } else if (gives.slots) {
+    const slotState = { ...(character.slotState || {}) };
+    const got = [];
+    let left = gives.amount;
+    for (let lvl = Math.min(5, left); lvl >= 1; lvl = Math.min(lvl - 1, left)) {
+      while (left >= lvl && (slotState[lvl] || 0) > 0) {
+        slotState[lvl] -= 1;
+        left -= lvl;
+        got.push(lvl);
+      }
+    }
+    if (got.length) {
+      patch.slotState = slotState;
+      back = `slot${got.length > 1 ? 's' : ''} of level ${got.join(', ')}`;
+    }
+  } else if (gives.pool) {
+    const pool = derived.resources.find((r) => r.name === gives.pool);
+    const n = pool ? Math.min(gives.amount, pool.max - pool.current) : 0;
+    if (n > 0) {
+      patch.resourceState = { [pool.name]: pool.current + n };
+      back = `${n} ${pool.name}`;
+    }
+  }
+  if (!back) return { error: 'nothing spent to get back' };
+  patch.resourceState = { ...(character.resourceState || {}), ...patch.resourceState,
+    [name]: res.current - 1 };
+  return { patch, back,
+    events: [{ type: 'resource_spent', payload: { resource: name, amount: 1 } }] };
+}
+
+/**
+ * The highest ordinary slot level with a slot still available, or null.
+ * Pact slots are left out: they come at one level only, so whoever asks has
+ * to treat them apart (see slotToSpend in app/sim/policy.js).
+ */
 export function highestAvailableSlot(character, derived) {
   const slots = derived.spellcasting?.slots || [];
   for (let lvl = slots.length; lvl >= 1; lvl -= 1) {
@@ -523,7 +611,11 @@ export function settleDeathSaves(character) {
 export function shortRest(character, derived, { spendHitDice = 0, rng = defaultRng } = {}) {
   const resourceState = { ...(character.resourceState || {}) };
   for (const r of derived.resources || []) {
-    if (r.recharge === 'short') delete resourceState[r.name];
+    // Rage, Channel Divinity, Wild Shape and Second Wind give back one use,
+    // not all of them.
+    if (r.shortRest) {
+      if (r.current < r.max) resourceState[r.name] = Math.min(r.max, r.current + r.shortRest);
+    } else if (r.recharge === 'short') delete resourceState[r.name];
   }
 
   let hp = derived.hp.current;
@@ -542,6 +634,9 @@ export function shortRest(character, derived, { spendHitDice = 0, rng = defaultR
       resourceState,
       hp: { ...character.hp, current: hp },
       hitDice: { ...(character.hitDice || {}), die, remaining: hitDiceLeft - spend },
+      ...(derived.spellcasting?.pact ? { pactUsed: 0 } : {}),
+      ...(derived.shortRestEasesExhaustion && character.exhaustion
+        ? { exhaustion: character.exhaustion - 1 } : {}),
     },
     healed,
     events: [{ type: 'rest_short', payload: { healed, hitDiceSpent: spend } }],
@@ -556,6 +651,7 @@ export function longRest(character, derived) {
     patch: {
       hp: { ...character.hp, current: derived.hp.max, temp: 0 },
       slotState: {},
+      ...(character.pactUsed ? { pactUsed: 0 } : {}),
       resourceState: {},
       exhaustion: Math.max(0, (character.exhaustion || 0) - 1),
       deathSaves: { successes: 0, failures: 0 },

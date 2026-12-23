@@ -222,7 +222,9 @@ def sniff_pdf(path: Path, first: int = 6,
     """Sampled page text for the detector: the front matter plus a few spread
     pages, so a bestiary without a helpful filename still shows its density.
     pypdf, not pdfplumber - this is a sniff, not the extraction."""
-    from pypdf import PdfReader   # local: the CLI --selftest needs no PDF lib
+    from extras import READ_PDF, require
+    require(READ_PDF, "Reading PDFs")
+    from pypdf import PdfReader   # local: the detector itself needs no PDF lib
     reader = PdfReader(str(path))
     total = len(reader.pages)
     idx = sorted({*range(min(first, total)),
@@ -292,6 +294,11 @@ def shelve_file(src: Path, category: str | None = None, *,
     shelf_path = Path(entry["shelfPath"]) if entry and entry.get("shelfPath") else None
     if entry and entry.get("category") and shelf_path and shelf_path.exists():
         return {**entry, "alreadyKnown": True}
+
+    # Before anything moves. Filing a book nobody can read would leave it on
+    # the shelf unsplit, and its hash would then count as done for good.
+    from extras import READ_PDF, require                   # noqa: PLC0415
+    require(READ_PDF, "Reading PDFs")
 
     # The book's identity is the caller's name for it, not whatever staging
     # name the file arrived under - the upload route stages bytes as
@@ -486,6 +493,13 @@ def main(argv: list[str]) -> int:
             mark = "seeded" if row["seeded"] else "-"
             print(f"  {mark:7s} {row['file']}  ({row['reason']})")
         return 0
+
+    from extras import READ_PDF, Missing, require         # noqa: PLC0415
+    try:
+        require(READ_PDF, "Reading PDFs")
+    except Missing as exc:
+        print(exc, file=sys.stderr)
+        return 1
 
     if "--apply" in flags:
         for f in files:

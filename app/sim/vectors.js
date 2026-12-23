@@ -48,8 +48,10 @@ export const AXIS_LABEL = {
  * in how the simulator resolves it. v1 records were measured while bundled
  * SRD subclasses shadowed same-id corpus brews (derive resolved SRD first),
  * so their numbers describe the compendium's effect lists, not the mapper's.
+ * v2 warlocks never cast with a slot, and hit points from a class feature
+ * (Primal Champion) were missing.
  */
-export const MEASURE_VERSION = 2;
+export const MEASURE_VERSION = 3;
 
 /**
  * Stable content hash of a mapped brew.

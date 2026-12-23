@@ -18,7 +18,6 @@ import {
   resolveAttack, resolveSpell, applyDamage, deathSave, fireTriggers,
   shortRest, longRest, spendResource, useSlot, expectedDamage,
 } from '../core/engine.js';
-import { abilityMod, proficiencyBonus } from '../core/rules2024.js';
 import { buildEncounter, monsterTurn } from './encounter.js';
 import {
   chooseAction, chooseReaction, shouldShortRest, hitDiceToSpend,
@@ -123,13 +122,8 @@ export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
 
   const cls = (sources.classes || []).find((c) => c.id === classId);
   const hitDie = cls?.hitDie || 8;
-  const con = abilityMod(abilities.con);
-  // Fixed HP progression (average roll), which is what most tables use and
-  // removes a large source of variance that would otherwise swamp the signal.
-  const perLevel = Math.floor(hitDie / 2) + 1 + con;
-  const maxHp = hitDie + con + perLevel * (level - 1);
 
-  return {
+  const hero = {
     id: `sim-${classId}-${subclassId || 'none'}-${level}`,
     name: `${classId}/${subclassId || 'base'}`,
     ruleset: '2024',
@@ -137,7 +131,7 @@ export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
     abilities,
     skills: (cls?.savingThrows || []).slice(0, 2),
     feats: [],
-    hp: { max: maxHp, current: maxHp, temp: 0 },
+    hp: {},
     hitDice: { die: hitDie, remaining: level },
     inventory: opts.inventory || startingInventory(classId, sources.equipment),
     currency: { gp: 10 + level * 50 },
@@ -150,6 +144,18 @@ export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
     deathSaves: { successes: 0, failures: 0 },
     campaignId: 'sim',
   };
+  fillHp(hero, sources);
+  return hero;
+}
+
+/**
+ * Full hit points, by the sheet's own arithmetic. The simulator had a copy of
+ * it, and the copy did not know that a level 20 barbarian's Constitution goes
+ * up by 4, or that a draconic sorcerer has a hit point more each level.
+ */
+function fillHp(character, sources) {
+  const { max } = derive(character, sources).hp;
+  character.hp = { temp: 0, ...character.hp, max, current: max };
 }
 
 /* ------------------------------------------------------------------ */
@@ -270,7 +276,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
           // Extra Attack multiplies weapon attacks only - a spell is still one
           // spell, which is exactly the martial/caster tradeoff the game makes.
           const swings = action.kind === 'attack'
-            ? (state.derived.attacksPerAction || 1) : 1;
+            ? (action.attack.perAction || 1) : 1;
           for (let i = 0; i < swings; i += 1) {
             const living = enemies.filter((e) => e.hp > 0);
             if (!living.length) break;
@@ -544,7 +550,11 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
 
     if (action.slotLevel) {
       const slot = useSlot(character, derived, action.slotLevel);
-      if (!slot.error) character.slotState = slot.slotState;
+      // Ordinary slots or pact slots: whichever paid is the one written back.
+      if (!slot.error) {
+        const { events, ...spent } = slot;
+        Object.assign(character, spent);
+      }
     }
     for (const r of res.results) {
       const target = targets.find((t) => t && t.name === r.target);
@@ -654,13 +664,8 @@ export function runCampaign(cfg) {
 
   for (let level = 1; level <= maxLevel; level += 1) {
     character.classes[0].level = level;
-    // Recompute max HP for the new level.
-    const hitDie = classDef?.hitDie || 8;
-    const con = abilityMod(character.abilities.con);
-    const perLvl = Math.floor(hitDie / 2) + 1 + con;
-    character.hp.max = hitDie + con + perLvl * (level - 1);
-    character.hp.current = character.hp.max;
-    character.hitDice = { die: hitDie, remaining: level };
+    fillHp(character, activeSources);
+    character.hitDice = { die: classDef?.hitDie || 8, remaining: level };
     state.derived = derive(character, activeSources);
 
     const levelStats = {

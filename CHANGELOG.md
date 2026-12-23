@@ -62,6 +62,32 @@ and are left as they are.
   restore adds what is missing and never changes what differs without a yes;
   a yes saves a copy of the present first. Seats, API keys and the bookshelf
   are not in the file, and the screen says so.
+- **Easier to install.** Toon Anvil starts on a plain Python 3.9 or newer with
+  no packages. Reading PDFs and saving sheets as PDF are extras
+  (`requirements.txt`, about 60 MB); the balance reports need
+  `requirements-reports.txt`, about 120 MB more. `run.py --check` says what is
+  off and how to turn it on. The README's install steps are written for
+  someone new to Python, and CI starts the app on Windows, macOS and Linux
+  with nothing installed.
+- **Heroes take feats.** Build asks for every feat at the right level, checks
+  who qualifies, and the sheet follows: Alert adds to initiative, ability
+  increases stop at 20, epic boons at 30. A background gives its origin feat
+  and its ability increase, for quick-party heroes too. A feat you get twice
+  counts once, and says so. A feat already written in an older hero's file now
+  counts.
+- **A level-up guide.** Raise a level and Build shows what changed and what is
+  still to choose, with a button to each choice. Older heroes are asked about
+  the choices they are missing.
+- **Warlocks can cast.** Pact slots are spent, return on a short rest, and work
+  beside another class's slots. Simulated warlocks cast with them too, so
+  their balance figures change; measure your reference library again.
+- **Every class choice is asked for**, from fighting styles and weapon mastery
+  to invocations and metamagic, in Build and on the sheet. A subclass that
+  opens at the table can be picked there once.
+- **Many more class features change the sheet**: extra attacks, critical range,
+  speed, saves, auras and uses per rest. 108 of 232 now carry rules, up
+  from 24.
+- **Free castings** from feats and lineages are used before a spell slot.
 - **A pretend game night.** `python tools/session.py` seats a DM and three
   phones at one server, drops requests, loses replies, reloads phones and
   lands two people's changes on one hero at once, then checks that the disk,
@@ -108,6 +134,12 @@ and are left as they are.
   hero while its own save was on the way.
 - **The damage box could change under your finger** (*session*). For a moment
   during a redraw it held its starting 5, or joined the 5 to what was typed.
+- **Stopping and restarting with `--lan`** keeps the same port, and a folder
+  name a Windows console cannot print no longer stops the launch.
+- **Paladin and ranger slots** were a step behind at odd levels, fighters
+  stopped at two attacks, and a short rest gave back too much Rage and
+  Channel Divinity.
+- **Dwarves** get their extra hit point each level, and goliaths walk 35 feet.
 - **"No owner yet" was said of heroes that had one.**
 - **One blow counted twice.** The player who rolled it and the DM who pressed
   Hit both wrote it down. Within a fight the Stage's score is the score.

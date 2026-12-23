@@ -1,0 +1,115 @@
+{
+  "_comment": [
+    "What the SRD's origin, general and epic boon feats DO, beside the compendium's text of them.",
+    "Hand-written, like srd-effects.json: srd_convert.py overwrites compendium/ and must not know this file.",
+    "'needs' is the prerequisite line, which the converted feats.json leaves empty: level is the hero's level when the feat is taken.",
+    "'increase' asks which score goes up. 'spells' and 'picks' ask for Magic Initiate's spells and Skilled's three.",
+    "'effects' use the vocabulary in homebrew/effects.js, plus two only bundled rules may use: ability_increase and initiative_bonus.",
+    "A feat with none of those is situational. Its text is shown as it stands, and nothing here pretends otherwise.",
+    "'spellLists' repeats names from spells.json because derive() is not given the spells; the gym checks the two agree."
+  ],
+  "feats": {
+    "alert": {"effects": [{"type": "initiative_bonus", "value": "pb"}]},
+    "magic-initiate": {"spells": true},
+    "savage-attacker": {},
+    "skilled": {"picks": 3},
+    "ability-score-improvement": {
+      "needs": {"level": 4},
+      "increase": {"abilities": ["str", "dex", "con", "int", "wis", "cha"], "max": 20, "points": 2}
+    },
+    "grappler": {
+      "needs": {"level": 4, "anyScore": {"str": 13, "dex": 13}},
+      "increase": {"abilities": ["str", "dex"], "max": 20},
+      "effects": [
+        {
+          "type": "advantage_rule",
+          "mode": "advantage",
+          "on": "attack rolls",
+          "when": "against a creature Grappled by you"
+        }
+      ]
+    },
+    "archery": {"needs": {"feature": "Fighting Style"}},
+    "defense": {"needs": {"feature": "Fighting Style"}},
+    "great-weapon-fighting": {"needs": {"feature": "Fighting Style"}},
+    "two-weapon-fighting": {"needs": {"feature": "Fighting Style"}},
+    "boon-of-combat-prowess": {"needs": {"level": 19}, "increase": {"abilities": ["str", "dex", "con", "int", "wis", "cha"], "max": 30}},
+    "boon-of-dimensional-travel": {"needs": {"level": 19}, "increase": {"abilities": ["str", "dex", "con", "int", "wis", "cha"], "max": 30}},
+    "boon-of-fate": {
+      "needs": {"level": 19},
+      "increase": {"abilities": ["str", "dex", "con", "int", "wis", "cha"], "max": 30},
+      "effects": [{"type": "resource", "name": "Improve Fate", "max": 1, "recharge": "short"}]
+    },
+    "boon-of-irresistible-offense": {"needs": {"level": 19}, "increase": {"abilities": ["str", "dex"], "max": 30}},
+    "boon-of-spell-recall": {
+      "needs": {"level": 19, "feature": "Spellcasting"},
+      "increase": {"abilities": ["int", "wis", "cha"], "max": 30}
+    },
+    "boon-of-the-night-spirit": {
+      "needs": {"level": 19},
+      "increase": {"abilities": ["str", "dex", "con", "int", "wis", "cha"], "max": 30},
+      "effects": [
+        {
+          "type": "toggle",
+          "name": "Night Spirit",
+          "key": "night-spirit",
+          "default": "light",
+          "options": [{"key": "light", "label": "In the light"}, {"key": "dark", "label": "In Dim Light or Darkness"}]
+        },
+        {
+          "type": "resistance",
+          "types": [
+            "acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison",
+            "slashing", "thunder"
+          ],
+          "requiresToggle": "night-spirit:dark"
+        }
+      ]
+    },
+    "boon-of-truesight": {"needs": {"level": 19}, "increase": {"abilities": ["str", "dex", "con", "int", "wis", "cha"], "max": 30}}
+  },
+  "tools": [
+    "Alchemist's Supplies", "Brewer's Supplies", "Calligrapher's Supplies", "Carpenter's Tools",
+    "Cartographer's Tools", "Cobbler's Tools", "Cook's Utensils", "Glassblower's Tools", "Jeweler's Tools",
+    "Leatherworker's Tools", "Mason's Tools", "Painter's Supplies", "Potter's Tools", "Smith's Tools",
+    "Tinker's Tools", "Weaver's Tools", "Woodcarver's Tools", "Disguise Kit", "Forgery Kit", "Gaming Set",
+    "Herbalism Kit", "Musical Instrument", "Navigator's Tools", "Poisoner's Kit", "Thieves' Tools"
+  ],
+  "spellLists": {
+    "Cleric": {
+      "cantrips": ["Guidance", "Light", "Mending", "Resistance", "Sacred Flame", "Spare the Dying", "Thaumaturgy"],
+      "level1": [
+        "Bane", "Bless", "Command", "Create or Destroy Water", "Cure Wounds", "Detect Evil and Good",
+        "Detect Magic", "Detect Poison and Disease", "Guiding Bolt", "Healing Word", "Inflict Wounds",
+        "Protection from Evil and Good", "Purify Food and Drink", "Sanctuary", "Shield of Faith"
+      ]
+    },
+    "Druid": {
+      "cantrips": [
+        "Druidcraft", "Elementalism", "Guidance", "Mending", "Message", "Poison Spray", "Produce Flame",
+        "Resistance", "Shillelagh", "Spare the Dying", "Starry Wisp"
+      ],
+      "level1": [
+        "Animal Friendship", "Charm Person", "Create or Destroy Water", "Cure Wounds", "Detect Magic",
+        "Detect Poison and Disease", "Entangle", "Faerie Fire", "Fog Cloud", "Goodberry", "Healing Word",
+        "Ice Knife", "Jump", "Longstrider", "Protection from Evil and Good", "Purify Food and Drink",
+        "Speak with Animals", "Thunderwave"
+      ]
+    },
+    "Wizard": {
+      "cantrips": [
+        "Acid Splash", "Chill Touch", "Dancing Lights", "Elementalism", "Fire Bolt", "Light", "Mage Hand",
+        "Mending", "Message", "Minor Illusion", "Poison Spray", "Prestidigitation", "Ray of Frost",
+        "Shocking Grasp", "True Strike"
+      ],
+      "level1": [
+        "Alarm", "Burning Hands", "Charm Person", "Chromatic Orb", "Color Spray", "Comprehend Languages",
+        "Detect Magic", "Disguise Self", "Expeditious Retreat", "False Life", "Feather Fall",
+        "Find Familiar", "Floating Disk", "Fog Cloud", "Grease", "Hideous Laughter", "Ice Knife", "Identify",
+        "Illusory Script", "Jump", "Longstrider", "Mage Armor", "Magic Missile",
+        "Protection from Evil and Good", "Ray of Sickness", "Shield", "Silent Image", "Sleep", "Thunderwave",
+        "Unseen Servant"
+      ]
+    }
+  }
+}

@@ -16,9 +16,115 @@
     "'max' formulas resolve against the level of THAT CLASS, not total character",
     "level, so a Sorcerer 5 / Fighter 3 gets 5 Sorcery Points and not 8.",
     "",
-    "A 'choice' is made once, in Build, and each option carries the effects it",
-    "brings. What can change on a rest is a 'toggle' instead."
+    "A 'choice' is made once, and each option carries the effects it brings.",
+    "What can change on a rest is a 'toggle', or a choice with changes: rest.",
+    "Its fields are explained at resolveChoices() in app/core/derive.js.",
+    "",
+    "A table such as [[1, 2], [4, 3]] reads: 2 from level 1, 3 from level 4.",
+    "'shortRest' on a pool is how many a short rest gives back when it is not",
+    "all of them; 'gives' is what using the pool gives back; a spell with a",
+    "'pool' is cast from that pool before it costs a slot."
   ],
+
+  "lists": {
+    "languages": ["Common Sign Language", "Draconic", "Dwarvish", "Elvish", "Giant", "Gnomish", "Goblin", "Halfling", "Orc", "Abyssal", "Celestial", "Deep Speech", "Druidic", "Infernal", "Primordial", "Sylvan", "Thieves' Cant", "Undercommon"],
+    "weapons": [
+      {"name": "Club", "mastery": "Slow", "kind": "simple melee light"},
+      {"name": "Dagger", "mastery": "Nick", "kind": "simple melee light finesse"},
+      {"name": "Greatclub", "mastery": "Push", "kind": "simple melee"},
+      {"name": "Handaxe", "mastery": "Vex", "kind": "simple melee light"},
+      {"name": "Javelin", "mastery": "Slow", "kind": "simple melee"},
+      {"name": "Light Hammer", "mastery": "Nick", "kind": "simple melee light"},
+      {"name": "Mace", "mastery": "Sap", "kind": "simple melee"},
+      {"name": "Quarterstaff", "mastery": "Topple", "kind": "simple melee"},
+      {"name": "Sickle", "mastery": "Nick", "kind": "simple melee light"},
+      {"name": "Spear", "mastery": "Sap", "kind": "simple melee"},
+      {"name": "Dart", "mastery": "Vex", "kind": "simple ranged finesse"},
+      {"name": "Light Crossbow", "mastery": "Slow", "kind": "simple ranged"},
+      {"name": "Shortbow", "mastery": "Vex", "kind": "simple ranged"},
+      {"name": "Sling", "mastery": "Slow", "kind": "simple ranged"},
+      {"name": "Battleaxe", "mastery": "Topple", "kind": "martial melee"},
+      {"name": "Flail", "mastery": "Sap", "kind": "martial melee"},
+      {"name": "Glaive", "mastery": "Graze", "kind": "martial melee"},
+      {"name": "Greataxe", "mastery": "Cleave", "kind": "martial melee"},
+      {"name": "Greatsword", "mastery": "Graze", "kind": "martial melee"},
+      {"name": "Halberd", "mastery": "Cleave", "kind": "martial melee"},
+      {"name": "Lance", "mastery": "Topple", "kind": "martial melee"},
+      {"name": "Longsword", "mastery": "Sap", "kind": "martial melee"},
+      {"name": "Maul", "mastery": "Topple", "kind": "martial melee"},
+      {"name": "Morningstar", "mastery": "Sap", "kind": "martial melee"},
+      {"name": "Pike", "mastery": "Push", "kind": "martial melee"},
+      {"name": "Rapier", "mastery": "Vex", "kind": "martial melee finesse"},
+      {"name": "Scimitar", "mastery": "Nick", "kind": "martial melee light finesse"},
+      {"name": "Shortsword", "mastery": "Vex", "kind": "martial melee light finesse"},
+      {"name": "Trident", "mastery": "Topple", "kind": "martial melee"},
+      {"name": "Warhammer", "mastery": "Push", "kind": "martial melee"},
+      {"name": "War Pick", "mastery": "Sap", "kind": "martial melee"},
+      {"name": "Whip", "mastery": "Slow", "kind": "martial melee finesse"},
+      {"name": "Blowgun", "mastery": "Vex", "kind": "martial ranged"},
+      {"name": "Hand Crossbow", "mastery": "Vex", "kind": "martial ranged light"},
+      {"name": "Heavy Crossbow", "mastery": "Push", "kind": "martial ranged"},
+      {"name": "Longbow", "mastery": "Slow", "kind": "martial ranged"},
+      {"name": "Musket", "mastery": "Slow", "kind": "martial ranged"},
+      {"name": "Pistol", "mastery": "Vex", "kind": "martial ranged"}
+    ]
+  },
+
+  "feats": {
+    "archery": [{"type": "attack_bonus", "value": 2, "weapons": "ranged"}],
+    "defense": [{"type": "ac_bonus", "value": 1}]
+  },
+
+  "options": {
+    "eldritch-invocation-options": {
+      "Agonizing Blast": [
+        {"type": "choice", "key": "cantrip", "name": "Agonizing Blast cantrip", "pool": "Agonizing Blast cantrip", "options": [
+          {"key": "chill-touch", "label": "Chill Touch", "effects": [{"type": "spell_damage", "spell": "Chill Touch", "value": "cha"}]},
+          {"key": "eldritch-blast", "label": "Eldritch Blast", "effects": [{"type": "spell_damage", "spell": "Eldritch Blast", "value": "cha"}]},
+          {"key": "poison-spray", "label": "Poison Spray", "effects": [{"type": "spell_damage", "spell": "Poison Spray", "value": "cha"}]}
+        ]}
+      ],
+      "Eldritch Spear": [
+        {"type": "choice", "key": "cantrip", "name": "Eldritch Spear cantrip", "pool": "Eldritch Spear cantrip", "options": [
+          {"key": "eldritch-blast", "label": "Eldritch Blast"},
+          {"key": "poison-spray", "label": "Poison Spray"}
+        ]}
+      ],
+      "Repelling Blast": [
+        {"type": "choice", "key": "cantrip", "name": "Repelling Blast cantrip", "pool": "Repelling Blast cantrip", "options": [
+          {"key": "chill-touch", "label": "Chill Touch"},
+          {"key": "eldritch-blast", "label": "Eldritch Blast"},
+          {"key": "poison-spray", "label": "Poison Spray"}
+        ]}
+      ],
+      "Armor of Shadows": [{"type": "always_prepared_spells", "byLevel": {"1": ["Mage Armor"]}, "atWill": true}],
+      "Ascendant Step": [{"type": "always_prepared_spells", "byLevel": {"1": ["Levitate"]}, "atWill": true}],
+      "Fiendish Vigor": [{"type": "always_prepared_spells", "byLevel": {"1": ["False Life"]}, "atWill": true}],
+      "Mask of Many Faces": [{"type": "always_prepared_spells", "byLevel": {"1": ["Disguise Self"]}, "atWill": true}],
+      "Master of Myriad Forms": [{"type": "always_prepared_spells", "byLevel": {"1": ["Alter Self"]}, "atWill": true}],
+      "Misty Visions": [{"type": "always_prepared_spells", "byLevel": {"1": ["Silent Image"]}, "atWill": true}],
+      "One with Shadows": [{"type": "always_prepared_spells", "byLevel": {"1": ["Invisibility"]}, "atWill": true}],
+      "Otherworldly Leap": [{"type": "always_prepared_spells", "byLevel": {"1": ["Jump"]}, "atWill": true}],
+      "Visions of Distant Realms": [{"type": "always_prepared_spells", "byLevel": {"1": ["Arcane Eye"]}, "atWill": true}],
+      "Whispers of the Grave": [{"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Dead"]}, "atWill": true}],
+      "Pact of the Chain": [{"type": "always_prepared_spells", "byLevel": {"1": ["Find Familiar"]}, "atWill": true}],
+      "Eldritch Mind": [{"type": "advantage_rule", "mode": "advantage", "on": "Constitution saves to keep Concentration"}],
+      "Gift of the Depths": [
+        {"type": "speed_grant", "mode": "swim", "value": "equal"},
+        {"type": "resource", "name": "Free Water Breathing", "max": "1", "recharge": "long"},
+        {"type": "always_prepared_spells", "byLevel": {"1": ["Water Breathing"]}, "pool": "Free Water Breathing"}
+      ],
+      "Pact of the Blade": [{"type": "pact_weapon"}],
+      "Thirsting Blade": [{"type": "extra_attacks", "value": 2, "weapons": "pact"}],
+      "Devouring Blade": [{"type": "extra_attacks", "value": 3, "weapons": "pact"}],
+      "Lifedrinker": [{"type": "damage_rider", "dice": "1d6", "damageType": "necrotic", "trigger": "on_hit", "oncePerTurn": true}],
+      "Lessons of the First Ones": [{"type": "choice", "key": "feat", "name": "Origin feat from Lessons", "from": "origin feats", "pool": "origin-feat"}],
+      "Pact of the Tome": [
+        {"type": "choice", "key": "cantrip", "name": "Book of Shadows cantrip", "from": "spells", "levels": [0], "count": [[1, 3]], "changes": "rest"},
+        {"type": "choice", "key": "ritual", "name": "Book of Shadows ritual", "from": "spells", "levels": [1], "ritual": true, "count": [[1, 2]], "changes": "rest"}
+      ]
+    }
+  },
 
   "species": {
     "dragonborn": {
@@ -43,21 +149,31 @@
     "dwarf": {
       "Dwarven Resilience": [
         {"type": "resistance", "types": ["poison"]}
+      ],
+      "Dwarven Toughness": [
+        {"type": "hp_bonus", "value": "level"}
       ]
     },
     "elf": {
       "Elven Lineage": [
         { "type": "choice", "key": "elven-lineage", "name": "Elven lineage", "options": [
-          {"key": "drow", "label": "Drow", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Dancing Lights"], "3": ["Faerie Fire"], "5": ["Darkness"]}}]},
-          {"key": "high-elf", "label": "High Elf", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Prestidigitation"], "3": ["Detect Magic"], "5": ["Misty Step"]}}]},
-          {"key": "wood-elf", "label": "Wood Elf", "effects": [{"type": "speed_grant", "mode": "walk", "value": 35}, {"type": "always_prepared_spells", "byLevel": {"1": ["Druidcraft"], "3": ["Longstrider"], "5": ["Pass without Trace"]}}]}
+          {"key": "drow", "label": "Drow", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Dancing Lights"]}},
+            {"type": "resource", "name": "Free Faerie Fire", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Faerie Fire"]}, "pool": "Free Faerie Fire"},
+            {"type": "resource", "name": "Free Darkness", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Darkness"]}, "pool": "Free Darkness"}]},
+          {"key": "high-elf", "label": "High Elf", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Prestidigitation"]}},
+            {"type": "resource", "name": "Free Detect Magic", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Detect Magic"]}, "pool": "Free Detect Magic"},
+            {"type": "resource", "name": "Free Misty Step", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Misty Step"]}, "pool": "Free Misty Step"}]},
+          {"key": "wood-elf", "label": "Wood Elf", "effects": [{"type": "speed_grant", "mode": "walk", "value": 35}, {"type": "always_prepared_spells", "byLevel": {"1": ["Druidcraft"]}},
+            {"type": "resource", "name": "Free Longstrider", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Longstrider"]}, "pool": "Free Longstrider"},
+            {"type": "resource", "name": "Free Pass without Trace", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Pass without Trace"]}, "pool": "Free Pass without Trace"}]}
         ] }
       ]
     },
     "gnome": {
       "Gnomish Lineage": [
         { "type": "choice", "key": "gnomish-lineage", "name": "Gnomish lineage", "options": [
-          {"key": "forest", "label": "Forest Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Minor Illusion", "Speak with Animals"]}}]},
+          {"key": "forest", "label": "Forest Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Minor Illusion"]}},
+            {"type": "resource", "name": "Free Speak with Animals", "max": "proficiencyBonus", "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Animals"]}, "pool": "Free Speak with Animals"}]},
           {"key": "rock", "label": "Rock Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Mending", "Prestidigitation"]}}]}
         ] }
       ]
@@ -77,20 +193,58 @@
     "tiefling": {
       "Fiendish Legacy": [
         { "type": "choice", "key": "fiendish-legacy", "name": "Fiendish legacy", "options": [
-          {"key": "abyssal", "label": "Abyssal (poison)", "effects": [{"type": "resistance", "types": ["poison"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Poison Spray"], "3": ["Ray of Sickness"], "5": ["Hold Person"]}}]},
-          {"key": "chthonic", "label": "Chthonic (necrotic)", "effects": [{"type": "resistance", "types": ["necrotic"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Chill Touch"], "3": ["False Life"], "5": ["Ray of Enfeeblement"]}}]},
-          {"key": "infernal", "label": "Infernal (fire)", "effects": [{"type": "resistance", "types": ["fire"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Fire Bolt"], "3": ["Hellish Rebuke"], "5": ["Darkness"]}}]}
+          {"key": "abyssal", "label": "Abyssal (poison)", "effects": [{"type": "resistance", "types": ["poison"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Poison Spray"]}},
+            {"type": "resource", "name": "Free Ray of Sickness", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Ray of Sickness"]}, "pool": "Free Ray of Sickness"},
+            {"type": "resource", "name": "Free Hold Person", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Hold Person"]}, "pool": "Free Hold Person"}]},
+          {"key": "chthonic", "label": "Chthonic (necrotic)", "effects": [{"type": "resistance", "types": ["necrotic"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Chill Touch"]}},
+            {"type": "resource", "name": "Free False Life", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["False Life"]}, "pool": "Free False Life"},
+            {"type": "resource", "name": "Free Ray of Enfeeblement", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Ray of Enfeeblement"]}, "pool": "Free Ray of Enfeeblement"}]},
+          {"key": "infernal", "label": "Infernal (fire)", "effects": [{"type": "resistance", "types": ["fire"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Fire Bolt"]}},
+            {"type": "resource", "name": "Free Hellish Rebuke", "max": [[3, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"3": ["Hellish Rebuke"]}, "pool": "Free Hellish Rebuke"},
+            {"type": "resource", "name": "Free Darkness", "max": [[5, 1]], "recharge": "long"}, {"type": "always_prepared_spells", "byLevel": {"5": ["Darkness"]}, "pool": "Free Darkness"}]}
         ] }
       ]
     }
   },
   "barbarian": {
+    "Weapon Mastery": [
+      {"type": "choice", "key": "weapon-mastery-barbarian", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2], [4, 3], [10, 4]], "pool": "weapon-mastery", "changes": "rest", "match": "melee"}
+    ],
+    "Danger Sense": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity saving throws"}
+    ],
+    "Primal Knowledge": [
+      {"type": "choice", "key": "primal-knowledge", "name": "Primal Knowledge skill", "from": "skills", "only": ["animal handling", "athletics", "intimidation", "nature", "perception", "survival"], "pool": "skill"}
+    ],
+    "Fast Movement": [
+      {"type": "speed_bonus", "value": 10, "unless": "heavy"}
+    ],
+    "Feral Instinct": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Initiative"}
+    ],
+    "Persistent Rage": [
+      {"type": "resource", "name": "Persistent Rage", "max": "1", "recharge": "long", "gives": {"pool": "Rage", "amount": "rageUses"}}
+    ],
+    "Primal Champion": [
+      {"type": "ability_increase", "add": {"str": 4, "con": 4}, "max": 25}
+    ],
+    "Frenzy": [
+      {"type": "damage_rider", "dice": "frenzyDice", "damageType": "slashing", "trigger": "on_hit", "oncePerTurn": true, "requiresToggle": "rage:raging"}
+    ],
+    "Mindless Rage": [
+      {"type": "condition_immunity", "conditions": ["Charmed", "Frightened"], "requiresToggle": "rage:raging"}
+    ],
+    "Intimidating Presence": [
+      {"type": "resource", "name": "Intimidating Presence", "max": "1", "recharge": "long"}
+    ],
     "Rage": [
-      { "type": "resource", "name": "Rage", "max": "rageUses", "recharge": "long" },
+      { "type": "resource", "name": "Rage", "max": "rageUses", "recharge": "long", "shortRest": 1 },
       { "type": "toggle", "name": "Rage", "key": "rage", "default": "calm",
         "options": [{ "key": "calm", "label": "Calm" }, { "key": "raging", "label": "Raging" }] },
       { "type": "resistance", "types": ["bludgeoning", "piercing", "slashing"],
-        "requiresToggle": "rage:raging" }
+        "requiresToggle": "rage:raging" },
+      { "type": "damage_bonus", "value": "rageDamage", "ability": "str", "requiresToggle": "rage:raging" },
+      { "type": "advantage_rule", "mode": "advantage", "on": "Strength checks and saves", "requiresToggle": "rage:raging" }
     ],
     "Unarmored Defense": [
       { "type": "ac_formula", "base": 10, "ability": "dex", "secondAbility": "con",
@@ -99,18 +253,79 @@
   },
 
   "bard": {
+    "Expertise": [
+      {"type": "choice", "key": "expertise-bard", "name": "Expertise", "from": "expertise", "count": [[2, 2], [9, 4]]}
+    ],
+    "Jack of All Trades": [
+      {"type": "half_proficiency"}
+    ],
+    "Font of Inspiration": [
+      {"type": "resource", "name": "Bardic Inspiration", "max": "cha", "recharge": "short", "min": 1, "replaces": true}
+    ],
+    "Words of Creation": [
+      {"type": "always_prepared_spells", "byLevel": {"20": ["Power Word Heal", "Power Word Kill"]}}
+    ],
+    "Bonus Proficiencies": [
+      {"type": "choice", "key": "lore-skill", "name": "College of Lore skill", "from": "skills", "count": [[3, 3]], "pool": "skill"}
+    ],
+    "Magical Discoveries": [
+      {"type": "choice", "key": "magical-discovery", "name": "Magical Discovery", "from": "spells", "lists": ["cleric", "druid", "wizard"], "count": [[6, 2]]}
+    ],
     "Bardic Inspiration": [
-      { "type": "resource", "name": "Bardic Inspiration", "max": "cha", "recharge": "short" }
+      { "type": "resource", "name": "Bardic Inspiration", "max": "cha", "min": 1, "recharge": "long" }
     ]
   },
 
   "cleric": {
+    "Divine Order": [
+      {"type": "choice", "key": "divine-order", "name": "Divine order", "options": [
+        {"key": "protector", "label": "Protector", "text": "Proficiency with Martial weapons and training with Heavy armor."},
+        {"key": "thaumaturge", "label": "Thaumaturge", "text": "One extra Cleric cantrip, and your Wisdom modifier (at least +1) on Arcana and Religion checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "religion"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Thaumaturge cantrip", "from": "spells", "lists": ["cleric"], "levels": [0]}]}
+      ]}
+    ],
+    "Blessed Strikes": [
+      {"type": "choice", "key": "blessed-strikes", "name": "Blessed Strikes", "options": [
+        {"key": "divine-strike", "label": "Divine Strike", "text": "Once on each of your turns, a weapon hit deals extra Necrotic or Radiant damage: 1d8, or 2d8 from level 14.", "effects": [{"type": "damage_rider", "dice": "divineStrike", "damageType": "radiant", "trigger": "on_hit", "oncePerTurn": true}]},
+        {"key": "potent-spellcasting", "label": "Potent Spellcasting", "text": "Add your Wisdom modifier to the damage of any Cleric cantrip.", "effects": [{"type": "spell_damage", "cantripsOf": "Cleric", "value": "wis"}]}
+      ]}
+    ],
+    "Divine Intervention": [
+      {"type": "resource", "name": "Divine Intervention", "max": "1", "recharge": "long"}
+    ],
+    "Life Domain Spells": [
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Aid", "Bless", "Cure Wounds", "Lesser Restoration"], "5": ["Mass Healing Word", "Revivify"], "7": ["Aura of Life", "Death Ward"], "9": ["Greater Restoration", "Mass Cure Wounds"]}}
+    ],
     "Channel Divinity": [
-      { "type": "resource", "name": "Channel Divinity", "max": "channelUses", "recharge": "short" }
+      { "type": "resource", "name": "Channel Divinity", "max": "channelUses", "recharge": "short", "shortRest": 1 }
     ]
   },
 
   "druid": {
+    "Druidic": [
+      {"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Animals"]}}
+    ],
+    "Primal Order": [
+      {"type": "choice", "key": "primal-order", "name": "Primal order", "options": [
+        {"key": "magician", "label": "Magician", "text": "One extra Druid cantrip, and your Wisdom modifier (at least +1) on Arcana and Nature checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "nature"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Magician cantrip", "from": "spells", "lists": ["druid"], "levels": [0]}]},
+        {"key": "warden", "label": "Warden", "text": "Proficiency with Martial weapons and training with Medium armor."}
+      ]}
+    ],
+    "Wild Resurgence": [
+      {"type": "resource", "name": "Wild Resurgence slot", "max": "1", "recharge": "long"}
+    ],
+    "Elemental Fury": [
+      {"type": "choice", "key": "elemental-fury", "name": "Elemental Fury", "options": [
+        {"key": "potent-spellcasting", "label": "Potent Spellcasting", "text": "Add your Wisdom modifier to the damage of any Druid cantrip.", "effects": [{"type": "spell_damage", "cantripsOf": "Druid", "value": "wis"}]},
+        {"key": "primal-strike", "label": "Primal Strike", "text": "Once on each of your turns, a weapon or Beast-form hit deals extra Cold, Fire, Lightning or Thunder damage: 1d8, or 2d8 from level 15.", "effects": [{"type": "damage_rider", "dice": "primalStrike", "damageType": "cold", "trigger": "on_hit", "oncePerTurn": true}]}
+      ]}
+    ],
+    "Archdruid": [
+      {"type": "resource", "name": "Nature Magician", "max": "1", "recharge": "long"}
+    ],
+    "Natural Recovery": [
+      {"type": "resource", "name": "Free circle spell", "max": "1", "recharge": "long"},
+      {"type": "resource", "name": "Natural Recovery", "max": "1", "recharge": "long", "gives": {"slots": true, "amount": "(level+1)/2"}}
+    ],
     "Circle of the Land Spells": [
       {"type": "toggle", "name": "Circle land", "key": "land", "options": [{"key": "arid", "label": "Arid"}, {"key": "polar", "label": "Polar"}, {"key": "temperate", "label": "Temperate"}, {"key": "tropical", "label": "Tropical"}]},
       {"type": "always_prepared_spells", "byLevel": {"3": ["Blur", "Burning Hands", "Fire Bolt"], "5": ["Fireball"], "7": ["Blight"], "9": ["Wall of Stone"]}, "requiresToggle": "land:arid"},
@@ -126,16 +341,38 @@
       {"type": "resistance", "types": ["poison"], "requiresToggle": "land:tropical"}
     ],
     "Wild Shape": [
-      { "type": "resource", "name": "Wild Shape", "max": "wildShapeUses", "recharge": "short" }
-    ],
-    "Channel Nature": [
-      { "type": "resource", "name": "Channel Nature", "max": "2", "recharge": "short" }
+      { "type": "resource", "name": "Wild Shape", "max": "wildShapeUses", "recharge": "short", "shortRest": 1 }
     ]
   },
 
   "fighter": {
+    "Fighting Style": [
+      {"type": "choice", "key": "fighting-style-fighter", "name": "Fighting style", "from": "styles", "pool": "fighting-style"}
+    ],
+    "Additional Fighting Style": [
+      {"type": "choice", "key": "fighting-style-champion", "name": "Fighting style", "from": "styles", "pool": "fighting-style"}
+    ],
+    "Weapon Mastery": [
+      {"type": "choice", "key": "weapon-mastery-fighter", "name": "Weapon mastery", "from": "weapons", "count": [[1, 3], [4, 4], [10, 5], [16, 6]], "pool": "weapon-mastery", "changes": "rest"}
+    ],
+    "Indomitable": [
+      {"type": "resource", "name": "Indomitable", "max": [[9, 1], [13, 2], [17, 3]], "recharge": "long"}
+    ],
+    "Improved Critical": [
+      {"type": "crit_range", "range": 19}
+    ],
+    "Superior Critical": [
+      {"type": "crit_range", "range": 18}
+    ],
+    "Remarkable Athlete": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Initiative"},
+      {"type": "advantage_rule", "mode": "advantage", "on": "Athletics checks"}
+    ],
+    "Survivor": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Death saving throws"}
+    ],
     "Second Wind": [
-      { "type": "resource", "name": "Second Wind", "max": "secondWindUses", "recharge": "short" }
+      { "type": "resource", "name": "Second Wind", "max": "secondWindUses", "recharge": "short", "shortRest": 1 }
     ],
     "Action Surge": [
       { "type": "resource", "name": "Action Surge", "max": "actionSurgeUses", "recharge": "short" }
@@ -143,6 +380,24 @@
   },
 
   "monk": {
+    "Unarmored Movement": [
+      {"type": "speed_bonus", "value": [[2, 10], [6, 15], [10, 20], [14, 25], [18, 30]], "unless": "armor or shield"}
+    ],
+    "Uncanny Metabolism": [
+      {"type": "resource", "name": "Uncanny Metabolism", "max": "1", "recharge": "long", "gives": {"pool": "Focus Points", "amount": "classLevel"}}
+    ],
+    "Empowered Strikes": [
+      {"type": "unarmed_strike", "die": "martialArtsDie", "types": ["bludgeoning", "force"], "ability": "dex", "magical": true}
+    ],
+    "Disciplined Survivor": [
+      {"type": "proficiency", "kind": "save", "values": ["str", "dex", "con", "int", "wis", "cha"]}
+    ],
+    "Body and Mind": [
+      {"type": "ability_increase", "add": {"dex": 4, "wis": 4}, "max": 25}
+    ],
+    "Wholeness of Body": [
+      {"type": "resource", "name": "Wholeness of Body", "max": "wis", "recharge": "long", "min": 1}
+    ],
     "Superior Defense": [
       {"type": "toggle", "name": "Superior Defense", "key": "superior-defense", "default": "off", "options": [{"key": "off", "label": "Off"}, {"key": "on", "label": "On"}]},
       {"type": "resistance", "types": ["acid", "bludgeoning", "cold", "fire", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"], "requiresToggle": "superior-defense:on"}
@@ -152,11 +407,11 @@
     ],
     "Unarmored Defense": [
       { "type": "ac_formula", "base": 10, "ability": "dex", "secondAbility": "wis",
-        "allowShield": false, "requiresNoArmor": true }
+        "allowShield": false, "requiresNoArmor": true, "requiresNoShield": true }
     ],
     "Martial Arts": [
       { "type": "unarmed_strike", "die": "martialArtsDie", "types": ["bludgeoning"],
-        "ability": "dex", "magical": false }
+        "ability": "dex", "magical": false, "monkWeapons": true }
     ],
     "Open Hand Technique": [
       { "type": "action_option", "name": "Open Hand Technique", "action": "bonus",
@@ -167,21 +422,126 @@
   },
 
   "paladin": {
+    "Weapon Mastery": [
+      {"type": "choice", "key": "weapon-mastery-paladin", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2]], "pool": "weapon-mastery", "changes": "rest"}
+    ],
+    "Fighting Style": [
+      {"type": "choice", "key": "fighting-style-paladin", "name": "Fighting style", "from": "styles", "pool": "fighting-style", "options": [
+        {"key": "blessed-warrior", "label": "Blessed Warrior", "text": "You learn two Cleric cantrips of your choice.", "effects": [{"type": "choice", "key": "cantrip", "name": "Blessed Warrior cantrip", "from": "spells", "lists": ["cleric"], "levels": [0], "count": [[1, 2]]}]}
+      ]}
+    ],
+    "Paladin's Smite": [
+      {"type": "resource", "name": "Free Divine Smite", "max": "1", "recharge": "long"},
+      {"type": "always_prepared_spells", "byLevel": {"2": ["Divine Smite"]}, "pool": "Free Divine Smite"}
+    ],
+    "Faithful Steed": [
+      {"type": "resource", "name": "Free Find Steed", "max": "1", "recharge": "long"},
+      {"type": "always_prepared_spells", "byLevel": {"5": ["Find Steed"]}, "pool": "Free Find Steed"}
+    ],
+    "Aura of Protection": [
+      {"type": "save_bonus", "value": "cha", "min": 1}
+    ],
+    "Aura of Courage": [
+      {"type": "condition_immunity", "conditions": ["Frightened"]}
+    ],
+    "Radiant Strikes": [
+      {"type": "damage_rider", "dice": "1d8", "damageType": "radiant", "trigger": "on_hit"}
+    ],
+    "Oath of Devotion Spells": [
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Protection from Evil and Good", "Shield of Faith"], "5": ["Aid", "Zone of Truth"], "9": ["Beacon of Hope", "Dispel Magic"], "13": ["Freedom of Movement", "Guardian of Faith"], "17": ["Commune", "Flame Strike"]}}
+    ],
+    "Sacred Weapon": [
+      {"type": "toggle", "name": "Sacred Weapon", "key": "sacred-weapon", "default": "off", "options": [
+        {"key": "off", "label": "Off"},
+        {"key": "on", "label": "On"}
+      ]},
+      {"type": "attack_bonus", "value": "cha", "min": 1, "weapons": "melee", "requiresToggle": "sacred-weapon:on"}
+    ],
+    "Aura of Devotion": [
+      {"type": "condition_immunity", "conditions": ["Charmed"]}
+    ],
+    "Holy Nimbus": [
+      {"type": "resource", "name": "Holy Nimbus", "max": "1", "recharge": "long"}
+    ],
     "Lay On Hands": [
       { "type": "resource", "name": "Lay On Hands", "max": "layOnHands", "recharge": "long" }
     ],
     "Channel Divinity": [
-      { "type": "resource", "name": "Channel Divinity", "max": "channelUses", "recharge": "short" }
+      { "type": "resource", "name": "Channel Divinity", "max": "paladinChannel", "recharge": "short", "shortRest": 1 }
     ]
   },
 
   "ranger": {
+    "Weapon Mastery": [
+      {"type": "choice", "key": "weapon-mastery-ranger", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2]], "pool": "weapon-mastery", "changes": "rest"}
+    ],
+    "Deft Explorer": [
+      {"type": "choice", "key": "expertise-ranger-deft", "name": "Expertise", "from": "expertise", "count": [[2, 1]]},
+      {"type": "choice", "key": "language-ranger", "name": "Language", "from": "languages", "count": [[2, 2]], "pool": "language"}
+    ],
+    "Fighting Style": [
+      {"type": "choice", "key": "fighting-style-ranger", "name": "Fighting style", "from": "styles", "pool": "fighting-style", "options": [
+        {"key": "druidic-warrior", "label": "Druidic Warrior", "text": "You learn two Druid cantrips of your choice.", "effects": [{"type": "choice", "key": "cantrip", "name": "Druidic Warrior cantrip", "from": "spells", "lists": ["druid"], "levels": [0], "count": [[1, 2]]}]}
+      ]}
+    ],
+    "Roving": [
+      {"type": "speed_bonus", "value": 10, "unless": "heavy"},
+      {"type": "speed_grant", "mode": "climb", "value": "equal"},
+      {"type": "speed_grant", "mode": "swim", "value": "equal"}
+    ],
+    "Expertise": [
+      {"type": "choice", "key": "expertise-ranger", "name": "Expertise", "from": "expertise", "count": [[9, 2]]}
+    ],
+    "Tireless": [
+      {"type": "resource", "name": "Tireless", "max": "wis", "recharge": "long", "min": 1},
+      {"type": "rest_exhaustion"}
+    ],
+    "Nature's Veil": [
+      {"type": "resource", "name": "Nature's Veil", "max": "wis", "recharge": "long", "min": 1}
+    ],
+    "Precise Hunter": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "attacks against your Hunter's Mark target"}
+    ],
+    "Hunter's Prey": [
+      {"type": "choice", "key": "hunters-prey", "name": "Hunter's Prey", "changes": "rest", "options": [
+        {"key": "colossus-slayer", "label": "Colossus Slayer", "text": "Once per turn, a weapon hit deals 1d8 more to a creature that is missing any Hit Points.", "effects": [{"type": "damage_rider", "dice": "1d8", "damageType": "slashing", "trigger": "on_hit", "oncePerTurn": true}]},
+        {"key": "horde-breaker", "label": "Horde Breaker", "text": "Once on each of your turns, make another attack with the same weapon against a second creature within 5 feet of the first."}
+      ]}
+    ],
+    "Defensive Tactics": [
+      {"type": "choice", "key": "defensive-tactics", "name": "Defensive Tactics", "changes": "rest", "options": [
+        {"key": "escape-the-horde", "label": "Escape the Horde", "text": "Opportunity Attacks have Disadvantage against you."},
+        {"key": "multiattack-defense", "label": "Multiattack Defense", "text": "A creature that hits you has Disadvantage on its other attacks against you this turn."}
+      ]}
+    ],
     "Favored Enemy": [
-      { "type": "resource", "name": "Hunter's Mark", "max": "favoredEnemy", "recharge": "long" }
+      { "type": "resource", "name": "Hunter's Mark", "max": "favoredEnemy", "recharge": "long" },
+      {"type": "always_prepared_spells", "byLevel": {"1": ["Hunter's Mark"]}, "pool": "Hunter's Mark"}
     ]
   },
 
   "rogue": {
+    "Expertise": [
+      {"type": "choice", "key": "expertise-rogue", "name": "Expertise", "from": "expertise", "count": [[1, 2], [6, 4]]}
+    ],
+    "Thieves' Cant": [
+      {"type": "choice", "key": "language-rogue", "name": "Language", "from": "languages", "pool": "language"}
+    ],
+    "Weapon Mastery": [
+      {"type": "choice", "key": "weapon-mastery-rogue", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2]], "pool": "weapon-mastery", "changes": "rest", "match": "simple|light|finesse"}
+    ],
+    "Slippery Mind": [
+      {"type": "proficiency", "kind": "save", "values": ["wis", "cha"]}
+    ],
+    "Stroke of Luck": [
+      {"type": "resource", "name": "Stroke of Luck", "max": "1", "recharge": "short"}
+    ],
+    "Second-Story Work": [
+      {"type": "speed_grant", "mode": "climb", "value": "equal"}
+    ],
+    "Use Magic Device": [
+      {"type": "attunement", "value": 4}
+    ],
     "Sneak Attack": [
       { "type": "damage_rider", "dice": "sneakAttackDice", "damageType": "piercing",
         "trigger": "on_hit", "oncePerTurn": true }
@@ -189,6 +549,31 @@
   },
 
   "sorcerer": {
+    "Metamagic": [
+      {"type": "choice", "key": "metamagic", "name": "Metamagic", "from": "class options", "class": "sorcerer", "list": "metamagic-options", "count": [[2, 2], [10, 4], [17, 6]]}
+    ],
+    "Sorcerous Restoration": [
+      {"type": "resource", "name": "Sorcerous Restoration", "max": "1", "recharge": "long", "gives": {"pool": "Sorcery Points", "amount": "level/2"}}
+    ],
+    "Draconic Resilience": [
+      {"type": "hp_bonus", "value": "classLevel"},
+      {"type": "ac_formula", "base": 10, "ability": "dex", "secondAbility": "cha", "allowShield": true, "requiresNoArmor": true}
+    ],
+    "Draconic Spells": [
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Alter Self", "Chromatic Orb", "Command", "Dragon's Breath"], "5": ["Fear", "Fly"], "7": ["Arcane Eye", "Charm Monster"], "9": ["Legend Lore", "Summon Dragon"]}}
+    ],
+    "Dragon Wings": [
+      {"type": "resource", "name": "Dragon Wings", "max": "1", "recharge": "long"},
+      {"type": "toggle", "name": "Dragon Wings", "key": "dragon-wings", "default": "off", "options": [
+        {"key": "off", "label": "Off"},
+        {"key": "on", "label": "On"}
+      ]},
+      {"type": "speed_grant", "mode": "fly", "value": 60, "requiresToggle": "dragon-wings:on"}
+    ],
+    "Dragon Companion": [
+      {"type": "resource", "name": "Free Summon Dragon", "max": "1", "recharge": "long"},
+      {"type": "always_prepared_spells", "byLevel": {"18": ["Summon Dragon"]}, "pool": "Free Summon Dragon"}
+    ],
     "Elemental Affinity": [
       { "type": "choice", "key": "elemental-affinity", "name": "Elemental affinity", "options": [
         {"key": "acid", "label": "Acid", "effects": [{"type": "resistance", "types": ["acid"]}]},
@@ -202,11 +587,43 @@
       { "type": "resource", "name": "Sorcery Points", "max": "classLevel", "recharge": "long" }
     ],
     "Innate Sorcery": [
-      { "type": "resource", "name": "Innate Sorcery", "max": "2", "recharge": "long" }
+      { "type": "resource", "name": "Innate Sorcery", "max": "2", "recharge": "long" },
+      {"type": "toggle", "name": "Innate Sorcery", "key": "innate-sorcery", "default": "off", "options": [{"key": "off", "label": "Off"}, {"key": "on", "label": "On"}]},
+      {"type": "spell_dc", "value": 1, "requiresToggle": "innate-sorcery:on"},
+      {"type": "advantage_rule", "mode": "advantage", "on": "Sorcerer spell attacks", "requiresToggle": "innate-sorcery:on"}
     ]
   },
 
   "warlock": {
+    "Eldritch Invocations": [
+      {"type": "choice", "key": "eldritch-invocation", "name": "Eldritch invocation", "from": "class options", "class": "warlock", "list": "eldritch-invocation-options", "count": [[1, 1], [2, 3], [5, 5], [7, 6], [9, 7], [12, 8], [15, 9], [18, 10]]}
+    ],
+    "Contact Patron": [
+      {"type": "resource", "name": "Free Contact Other Plane", "max": "1", "recharge": "long"},
+      {"type": "always_prepared_spells", "byLevel": {"9": ["Contact Other Plane"]}, "pool": "Free Contact Other Plane"}
+    ],
+    "Mystic Arcanum": [
+      {"type": "resource", "name": "Mystic Arcanum 6", "max": [[11, 1]], "recharge": "long"},
+      {"type": "choice", "key": "mystic-arcanum-6", "name": "Mystic Arcanum, level 6", "from": "spells", "lists": ["warlock"], "levels": [6], "count": [[11, 1]], "usesPool": "Mystic Arcanum 6"},
+      {"type": "resource", "name": "Mystic Arcanum 7", "max": [[13, 1]], "recharge": "long"},
+      {"type": "choice", "key": "mystic-arcanum-7", "name": "Mystic Arcanum, level 7", "from": "spells", "lists": ["warlock"], "levels": [7], "count": [[13, 1]], "usesPool": "Mystic Arcanum 7"},
+      {"type": "resource", "name": "Mystic Arcanum 8", "max": [[15, 1]], "recharge": "long"},
+      {"type": "choice", "key": "mystic-arcanum-8", "name": "Mystic Arcanum, level 8", "from": "spells", "lists": ["warlock"], "levels": [8], "count": [[15, 1]], "usesPool": "Mystic Arcanum 8"},
+      {"type": "resource", "name": "Mystic Arcanum 9", "max": [[17, 1]], "recharge": "long"},
+      {"type": "choice", "key": "mystic-arcanum-9", "name": "Mystic Arcanum, level 9", "from": "spells", "lists": ["warlock"], "levels": [9], "count": [[17, 1]], "usesPool": "Mystic Arcanum 9"}
+    ],
+    "Eldritch Master": [
+      {"type": "resource", "name": "Magical Cunning", "max": "1", "recharge": "long", "gives": {"pact": "all"}, "replaces": true}
+    ],
+    "Fiend Spells": [
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Burning Hands", "Command", "Scorching Ray", "Suggestion"], "5": ["Fireball", "Stinking Cloud"], "7": ["Fire Shield", "Wall of Fire"], "9": ["Geas", "Insect Plague"]}}
+    ],
+    "Dark One's Own Luck": [
+      {"type": "resource", "name": "Dark One's Own Luck", "max": "cha", "recharge": "long", "min": 1}
+    ],
+    "Hurl Through Hell": [
+      {"type": "resource", "name": "Hurl Through Hell", "max": "1", "recharge": "long"}
+    ],
     "Fiendish Resilience": [
       {"type": "toggle", "name": "Fiendish Resilience", "key": "fiendish-resilience", "options": [{"key": "acid", "label": "Acid"}, {"key": "bludgeoning", "label": "Bludgeoning"}, {"key": "cold", "label": "Cold"}, {"key": "fire", "label": "Fire"}, {"key": "lightning", "label": "Lightning"}, {"key": "necrotic", "label": "Necrotic"}, {"key": "piercing", "label": "Piercing"}, {"key": "poison", "label": "Poison"}, {"key": "psychic", "label": "Psychic"}, {"key": "radiant", "label": "Radiant"}, {"key": "slashing", "label": "Slashing"}, {"key": "thunder", "label": "Thunder"}]},
       {"type": "resistance", "types": ["acid"], "requiresToggle": "fiendish-resilience:acid"},
@@ -223,13 +640,26 @@
       {"type": "resistance", "types": ["thunder"], "requiresToggle": "fiendish-resilience:thunder"}
     ],
     "Magical Cunning": [
-      { "type": "resource", "name": "Magical Cunning", "max": "1", "recharge": "long" }
+      { "type": "resource", "name": "Magical Cunning", "max": "1", "recharge": "long", "gives": {"pact": "half"} }
     ]
   },
 
   "wizard": {
+    "Scholar": [
+      {"type": "choice", "key": "expertise-wizard", "name": "Expertise", "from": "expertise", "count": [[2, 1]], "only": ["arcana", "history", "investigation", "medicine", "nature", "religion"]}
+    ],
+    "Spell Mastery": [
+      {"type": "choice", "key": "spell-mastery-1", "name": "Spell Mastery, level 1", "from": "spells", "lists": ["wizard"], "levels": [1], "atWill": true, "exclude": ["Alarm", "Expeditious Retreat", "Feather Fall", "Find Familiar", "Identify", "Illusory Script", "Jump", "Shield"]},
+      {"type": "choice", "key": "spell-mastery-2", "name": "Spell Mastery, level 2", "from": "spells", "lists": ["wizard"], "levels": [2], "atWill": true, "exclude": ["Augury", "Dragon's Breath", "Magic Mouth", "Magic Weapon", "Misty Step"]}
+    ],
+    "Signature Spells": [
+      {"type": "resource", "name": "Signature spell 1", "max": "1", "recharge": "short"},
+      {"type": "choice", "key": "signature-spell-1", "name": "Signature spell 1", "from": "spells", "lists": ["wizard"], "levels": [3], "pool": "signature-spell", "usesPool": "Signature spell 1"},
+      {"type": "resource", "name": "Signature spell 2", "max": "1", "recharge": "short"},
+      {"type": "choice", "key": "signature-spell-2", "name": "Signature spell 2", "from": "spells", "lists": ["wizard"], "levels": [3], "pool": "signature-spell", "usesPool": "Signature spell 2"}
+    ],
     "Arcane Recovery": [
-      { "type": "resource", "name": "Arcane Recovery", "max": "1", "recharge": "long" }
+      { "type": "resource", "name": "Arcane Recovery", "max": "1", "recharge": "long", "gives": {"slots": true, "amount": "(level+1)/2"} }
     ]
   }
 }

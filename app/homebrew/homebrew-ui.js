@@ -967,7 +967,12 @@ function outputsBlock(rawBrew) {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ sheet }),
         });
-        if (!res.ok) throw new Error(`server said ${res.status}`);
+        if (!res.ok) {
+          // The server says it in words: which packages, and how to get them.
+          const said = await res.json().catch(() => ({}));
+          toast(said.error || `The PDF was not made (${res.status})`, 'bad');
+          return;
+        }
         const blob = await res.blob();
         const a = el('a', {
           href: URL.createObjectURL(blob),
