@@ -589,7 +589,7 @@ class Handler(SimpleHTTPRequestHandler):
         stored = None
         if exists:
             try:
-                stored = json.loads(path.read_text(encoding="utf-8"))
+                stored = json.loads(patiently(path.read_text, "utf-8"))
             except (json.JSONDecodeError, OSError):
                 stored = None
 
@@ -837,7 +837,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # the player taking a hit, the DM handing out loot - and a whole
                 # record from either one used to undo the other.
                 try:
-                    stored = json.loads(path.read_text(encoding="utf-8"))
+                    stored = json.loads(patiently(path.read_text, "utf-8"))
                 except (json.JSONDecodeError, OSError):
                     stored = None
                 if isinstance(stored, dict):
@@ -1284,7 +1284,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if not path.exists():
                         continue
                     try:
-                        stored = json.loads(path.read_text(encoding="utf-8"))
+                        stored = json.loads(patiently(path.read_text, "utf-8"))
                     except (json.JSONDecodeError, OSError):
                         continue
                     cur = mod.total_level(stored)
@@ -2070,7 +2070,7 @@ class Handler(SimpleHTTPRequestHandler):
                 records = []
                 for p in sorted(d.glob("*.json")):
                     try:
-                        records.append(json.loads(p.read_text(encoding="utf-8")))
+                        records.append(json.loads(patiently(p.read_text, "utf-8")))
                     except json.JSONDecodeError:
                         records.append({"id": p.stem, "_error": "unreadable"})
                 # The list endpoint reads the same files as the single-record
@@ -2093,7 +2093,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
             try:
-                record = json.loads(path.read_text(encoding="utf-8"))
+                record = json.loads(patiently(path.read_text, "utf-8"))
             except json.JSONDecodeError:
                 return self._send_json({"error": "unreadable record"}, 500)
             mod = self._table()

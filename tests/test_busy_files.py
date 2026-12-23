@@ -5,6 +5,8 @@ server does about it, not that Windows behaves this way.
 """
 from __future__ import annotations
 
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -49,6 +51,43 @@ class BusyFiles(LiveServer):
         self.assertIn("not saved", res.body["error"])
         res = self.put("/api/characters/kim", {"id": "kim", "hp": {"current": 6}})
         self.assertEqual((res.status, self.hp()), (200, 6), "and the lock was let go")
+
+    def test_no_reader_has_the_file_open_while_it_is_swapped(self):
+        """Phones refresh the whole time. Counted here, because Linux allows it."""
+        real_read, real_swap, reading, met = Path.read_text, Path.replace, [], []
+
+        def read(path, *args, **kw):
+            if path.name != "kim.json":
+                return real_read(path, *args, **kw)
+            reading.append(1)
+            time.sleep(.002)
+            try:
+                return real_read(path, *args, **kw)
+            finally:
+                reading.pop()
+
+        def swap(path, *args):
+            met.append(len(reading))
+            return real_swap(path, *args)
+
+        done = threading.Event()
+        served = []
+
+        def phone():
+            while not done.is_set():
+                served.append(self.get("/api/characters/kim").status)
+        with mock.patch.object(Path, "read_text", read), mock.patch.object(Path, "replace", swap):
+            phones = [threading.Thread(target=phone) for _ in range(4)]
+            for t in phones:
+                t.start()
+            saved = [self.put("/api/characters/kim", {"id": "kim", "hp": {"current": n}}).status
+                     for n in range(30)]
+            done.set()
+            for t in phones:
+                t.join()
+        self.assertEqual((saved, met), ([200] * 30, [0] * 30))
+        self.assertGreater(len(served), 30, "the phones really were reading")
+        self.assertEqual(set(served), {200})
 
     def test_a_delete_does_the_same(self):
         patch, _ = busy("unlink", 2, "kim")

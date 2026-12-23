@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "data" / "table.json"
 
 _lock = threading.Lock()
+_files = threading.Lock()    # taken last and held least: see patiently()
 
 
 class FileBusy(PermissionError):
@@ -38,15 +39,18 @@ class FileBusy(PermissionError):
 
 
 def patiently(act, *args):
-    """Replace, rename or remove a file that somebody may be reading.
+    """Read a record, or replace, rename or remove one, without a collision.
 
-    Windows refuses all three while the file is open, and a phone refreshing
-    has it open for a moment. So ask again for about half a second. A file
-    held longer than that is a failure, and it says so.
+    Windows refuses the last three while the file is open. Inside this server
+    the short lock keeps them apart: it is held for one read or one swap,
+    never while a reply is sent. Asking again covers whatever else may hold
+    the file, a virus scanner or a backup, for about half a second. Longer
+    than that is a failure, and it says so.
     """
     for wait in (.01, .02, .04, .08, .15, .2, None):
         try:
-            return act(*args)
+            with _files:
+                return act(*args)
         except PermissionError as err:
             if wait is None:
                 raise FileBusy(f"{err.strerror or err}: the file is in use") from err
@@ -83,7 +87,7 @@ def read() -> dict:
     try:
         # Asked again too: a table that cannot be read looks closed, and a
         # closed table lets everybody write.
-        data = json.loads(patiently(lambda: TABLE.read_text(encoding="utf-8")))
+        data = json.loads(patiently(TABLE.read_text, "utf-8"))
         return data if isinstance(data, dict) else _blank()
     except (json.JSONDecodeError, OSError):
         return _blank()
@@ -689,7 +693,7 @@ def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
     else:
         path = ROOT / "data" / "campaigns" / f"{campaign_id}.json"
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            record = json.loads(patiently(path.read_text, "utf-8"))
         except (OSError, json.JSONDecodeError):
             record = None
         cache[campaign_id] = record
@@ -738,8 +742,8 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
             data["sessionId"] = "s-" + secrets.token_hex(6)
             _write(data)
     try:
-        fight = json.loads((ROOT / "data" / "encounters" / "current.json")
-                           .read_text(encoding="utf-8"))
+        current = ROOT / "data" / "encounters" / "current.json"
+        fight = json.loads(patiently(current.read_text, "utf-8"))
         fight_id = fight.get("fightId") if fight.get("started") else None
     except (OSError, ValueError, AttributeError):
         fight_id = None
