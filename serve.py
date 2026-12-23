@@ -108,6 +108,61 @@ def saves(route):
     return answer
 
 
+def split_host(host: str) -> tuple[str, str]:
+    """("name", "port") from a Host header or the end of an Origin."""
+    m = re.fullmatch(r"(\[[0-9a-f:.]+\]|[^:\[\]]*)(?::(\d+))?", host)
+    return (m[1].strip("[]").rstrip("."), m[2] or "80") if m else (host, "")
+
+
+def port_of(host: str) -> str:
+    return split_host(host)[1]
+
+
+def is_loopback(host: str) -> bool:
+    return split_host(host)[0] in ("localhost", "127.0.0.1", "::1")
+
+
+def own_name(host: str) -> bool:
+    """Could this Host be a machine at home, and not a website?
+
+    An address, a bare machine name, or a name ending the way routers end
+    them. A name with a public ending is a site that has pointed itself here.
+    """
+    name = split_host(host)[0]
+    if "." not in name or ":" in name:
+        return True
+    if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", name):
+        return True
+    return name.endswith((".local", ".lan", ".home", ".internal", ".localdomain",
+                          ".home.arpa", ".localhost")) \
+        or name in (socket.gethostname().lower(), socket.getfqdn().lower())
+
+
+class NotPlain(ValueError):
+    """JSON that parses here and breaks a browser, or a disk."""
+
+
+def plain_json(text: str):
+    """Parse a request body, refusing what no browser could read back.
+
+    Python accepts NaN and 1e999 and writes them out again, and JSON.parse
+    does not: one such number in one hero stopped the app for everybody. Half
+    an emoji parses too, and then cannot be written as UTF-8.
+    """
+    def number(raw):
+        value = float(raw)
+        if value in (float("inf"), float("-inf")):
+            raise NotPlain(raw)
+        return value
+
+    def never(raw):
+        raise NotPlain(raw)
+    out = json.loads(text, parse_constant=never, parse_float=number)
+    if "\\ud" in text.lower():
+        json.dumps(out, ensure_ascii=False).encode("utf-8")
+    return out
+
+
 class Server(ThreadingHTTPServer):
     # On Windows "reuse" lets a second server take a port that is in use, and
     # the two then share the game between them. Everywhere else it only means
@@ -509,7 +564,31 @@ class Handler(SimpleHTTPRequestHandler):
         # would be attached to the next file served - which is how a browser
         # ends up holding monsters.json under design.css's ETag.
         self._etag = None
+        if ok and self._from_elsewhere():
+            self.close_connection = True        # any body is left unread
+            self._send_json({"error": "that request came from another website"}, 403)
+            return False
         return ok
+
+    def _from_elsewhere(self) -> bool:
+        """Was this sent by a web page that is not this app?
+
+        Any site open on the DM's machine can send requests to this one, and
+        they arrive from 127.0.0.1 like the DM's own. Being local is what
+        opens a table, stops the server and reads the lore, so a page from
+        somewhere else must not count as local. Two things give it away: the
+        Origin it cannot leave out, and - when a site points its own name at
+        this machine - the Host.
+        """
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host and not own_name(host):
+            return True
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if not origin or origin.startswith("chrome-extension://"):
+            return False
+        there = origin.partition("://")[2]
+        return there != host and not (is_loopback(there) and is_loopback(host)
+                                      and port_of(there) == port_of(host))
 
     def log_message(self, fmt: str, *args) -> None:
         if getattr(self, "_quiet", False):
@@ -517,8 +596,13 @@ class Handler(SimpleHTTPRequestHandler):
         sys.stderr.write(f"  {self.address_string()} - {fmt % args}\n")
 
     def _cors(self) -> None:
-        # The extension runs on chrome-extension://<id>; let it talk to us.
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # The extension runs on chrome-extension://<id>; let it talk to us, and
+        # nobody else: "*" let any web page read the join code.
+        origin = self.headers.get("Origin") or ""
+        if not origin.lower().startswith("chrome-extension://"):
+            return
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS")
         self.send_header("Access-Control-Allow-Headers",
                  "Content-Type,Authorization,X-Toon-Token,X-Filename")
@@ -581,11 +665,45 @@ class Handler(SimpleHTTPRequestHandler):
         # Open table + no valid token: least privilege, not most.
         return dict(self.UNSEATED) if mod.read().get("open") else None
 
+    def _dm_or_here(self) -> bool:
+        """The DM, or this machine: who may write what only the tools use."""
+        if self._is_local():
+            return True
+        mod = self._table()
+        who = mod.whoami(self._token()) if mod else None
+        return bool(who and who.get("role") == "dm")
+
     def _token(self) -> str | None:
         auth = self.headers.get("Authorization") or ""
         if auth.lower().startswith("bearer "):
             return auth[7:].strip() or None
         return self.headers.get("X-Toon-Token") or None
+
+    def _claim(self, mod, profile: str, cid: str, is_dm: bool) -> dict:
+        """Give a hero to a seat, and settle an owner written on the hero.
+
+        The claim list and `ownerId` both name an owner. Only the first was
+        asked, so a hero that said Alice could be claimed by Bob, and stayed
+        Alice's as well after the DM handed them over.
+        """
+        path = kind_dir("characters") / f"{cid}.json"
+        with _write_lock:
+            try:
+                hero = json.loads(patiently(path.read_text, "utf-8"))
+            except (json.JSONDecodeError, OSError):
+                hero = None
+            named = hero.get("ownerId") if isinstance(hero, dict) else None
+            seats = (mod.read().get("profiles") or {})
+            if named and named != profile and named in seats and not is_dm:
+                return {"ok": False, "error":
+                        f"{seats[named].get('name')} is already playing that character."}
+            out = mod.set_owner(profile, cid, force=is_dm)
+            if out.get("ok") and named and named != profile:
+                hero.pop("ownerId")
+                tmp = path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(hero, ensure_ascii=False, indent=1), encoding="utf-8")
+                patiently(tmp.replace, path)
+        return out
 
     def _guard_write(self, kind: str, rid: str, incoming=None):
         """(allowed, response_tuple_or_None). Open door when no table.
@@ -640,8 +758,8 @@ class Handler(SimpleHTTPRequestHandler):
         if n <= 0 or n > 32 * 1024 * 1024:
             return None
         try:
-            payload = json.loads(self.rfile.read(n).decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
+            payload = plain_json(self.rfile.read(n).decode("utf-8"))
+        except (ValueError, RecursionError):        # NotPlain and bad UTF-8 too
             return None
         if isinstance(payload, dict):
             return payload
@@ -848,7 +966,7 @@ class Handler(SimpleHTTPRequestHandler):
         payload = self._read_json()
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
-        payload.setdefault("id", rid)
+        payload["id"] = rid       # the address decides, so no hero poses as another
         path = kind_dir(parts[1]) / f"{rid}.json"
         changed = parse_qs(parsed.query).get("changed")
         # What the sender believed those fields held before. Never stored.
@@ -874,7 +992,7 @@ class Handler(SimpleHTTPRequestHandler):
                             stored[key] = payload[key]
                         else:
                             stored.pop(key, None)
-                    stored["id"] = payload["id"]
+                    stored["id"] = rid
                     payload = stored
 
             allowed, refusal = self._guard_write(parts[1], rid, payload)
@@ -1098,6 +1216,9 @@ class Handler(SimpleHTTPRequestHandler):
                 write_manifest(man)
             return self._send_json({"ok": True, "removed": removed})
 
+        if parsed.path == "/api/vectors" and not self._dm_or_here():
+            self._read_bytes()
+            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/vectors":
             payload = self._read_json()
             if payload is None:
@@ -1130,6 +1251,8 @@ class Handler(SimpleHTTPRequestHandler):
             # Render a derived sheet to PDF. The numbers arrive pre-computed by
             # derive.js so there is exactly one rules engine, not two.
             payload = self._read_json()
+            if not self._is_local() and self._viewer() == self.UNSEATED:
+                return self._send_json({"error": "join the table first"}, 401)
             if payload is None:
                 return self._send_json({"error": "bad json body"}, 400)
             sheet = payload.get("sheet") or payload
@@ -1172,6 +1295,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return None
 
+        if parsed.path == "/api/variant" and not self._dm_or_here():
+            self._read_bytes()
+            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/variant":
             # Tuned homebrew variants are versioned alongside the originals,
             # never over them. The source .html files the user authored are
@@ -1225,6 +1351,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if not self._is_local() and (not who or who.get("role") != "dm"):
                     return self._send_json({"error": "only the DM can close the table"}, 403)
                 out = mod.close_table()
+                # Its fight goes with it, or the next table's phones open on
+                # round 4 of a battle they were never in.
+                fight = kind_dir("encounters") / "current.json"
+                with _write_lock:
+                    if fight.exists():
+                        patiently(fight.unlink)
+                        bump("encounters", "current", self._client())
                 bump("table", None, self._client())
                 return self._send_json(out)
 
@@ -1232,8 +1365,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # profileId is deliberately NOT forwarded any more - see
                 # table.join(). A payload naming a profile is not evidence
                 # it owns it, and "p-dm" is a profile like any other.
-                out = mod.join(payload.get("code") or "",
-                               payload.get("name") or "Player")
+                out = mod.join(str(payload.get("code") or ""),
+                               str(payload.get("name") or "Player"))
                 if out.get("ok"):
                     bump("table", None, self._client())
                 return self._send_json(out, 200 if out.get("ok") else 403)
@@ -1255,7 +1388,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json({"error": "bad character id"}, 400)
                 # Only the DM may take a character off another player, and
                 # that is a handover rather than a second claim.
-                out = mod.set_owner(target or who["id"], cid, force=is_dm)
+                out = self._claim(mod, str(target or who["id"]), cid, is_dm)
                 if not out.get("ok"):
                     return self._send_json(out, 409)
                 bump("table", cid, self._client())
@@ -1457,6 +1590,9 @@ class Handler(SimpleHTTPRequestHandler):
                         cap, out.get("provider"), prices) if cap else None)
             return self._send_json(out, 200 if out.get("ok") else 502)
 
+        if parsed.path == "/api/appgym" and not self._dm_or_here():
+            self._read_bytes()
+            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/appgym":
             payload = self._read_json()
             if payload is None:
@@ -1470,6 +1606,9 @@ class Handler(SimpleHTTPRequestHandler):
                     fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
             return self._send_json({"ok": True, "at": payload["at"]})
 
+        if parsed.path == "/api/sim" and not self._dm_or_here():
+            self._read_bytes()
+            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/sim":
             payload = self._read_json()
             if payload is None:
@@ -1511,6 +1650,8 @@ class Handler(SimpleHTTPRequestHandler):
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
         events = payload if isinstance(payload, list) else [payload]
+        if not all(isinstance(e.get("type", ""), str) for e in events):
+            return self._send_json({"error": "an event's type is a word"}, 400)
 
         # The log is ungated ON PURPOSE - a seated player's roleplay beat has
         # to land even though the npcs KIND is the DM's (see rp.js). That is
@@ -1657,6 +1798,13 @@ class Handler(SimpleHTTPRequestHandler):
         parts = [unquote(p) for p in parsed.path.split("/") if p]
         # An empty value is an answer here: `cursor=` asks from the beginning.
         query = parse_qs(parsed.query, keep_blank_values=True)
+
+        # A book is the DM's: whole chapters, the villain's name included.
+        if parts[:2] in (["api", "library"], ["api", "drop"], ["api", "shelf"]) \
+                or parts[:1] in (["library"], ["drop"]):
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
 
         if parts == ["api", "health"]:
             counts = {k: len(list(kind_dir(k).glob("*.json"))) for k in sorted(KINDS)}
