@@ -25,6 +25,7 @@
 import { seededRng } from '../core/rng.js';
 import { d20 } from '../core/dice.js';
 import * as heroacts from '../core/heroacts.js';
+import { byName, entriesNamed, forge, madeOn, unmade } from '../modes/shop/magic.js';
 import * as spellcast from '../core/spellcast.js';
 import { derive, setChoice } from '../core/derive.js';
 import * as feats from '../core/feats.js';
@@ -2727,6 +2728,64 @@ export const SUITES = [
           c.eq(heroacts.setStance(mad, derive(mad, sources), 'rage', 'calm').patch.resourceState, undefined, 'calming down gives none back');
           const tired = { ...barb, resourceState: { Rage: 0 } };
           c.ok(heroacts.setStance(tired, derive(tired, sources), 'rage', 'raging').error, 'and with none left there is no raging');
+        },
+      },
+      {
+        id: 'magic_weapon_in_the_pack',
+        title: 'A +1 longsword hits and hurts for one more, and +1 armour adds one',
+        why: 'A magic weapon was a name in the pack, with no attack.',
+        run(c, { sources, magicItems }) {
+          c.feature('inventory', 'magic-items', 'attacks');
+          const books = { equipment: sources.equipment, items: magicItems };
+          const entry = (name) => magicItems.find((m) => m.name === name);
+          const on = (name, base) => {
+            const made = madeOn(entry(name), books.equipment);
+            return { ...forge(entry(name), made.bases.find((b) => b.name === base) || made.bases[0], made), equipped: true };
+          };
+          const hero = (...inventory) => derive(makeChar({ classes: [{ class: 'fighter', level: 5 }],
+            abilities: { str: 16, dex: 14, con: 14, int: 10, wis: 10, cha: 10 }, inventory,
+            toggles: { 'weapon-mastery-fighter-2': 'longsword' } }), sources);
+          const swing = (...inventory) => {
+            const a = hero(...inventory).attacks.find((x) => x.kind === 'weapon');
+            return [a.name, a.attackBonus, a.damage, a.damageBonus, a.damageTypes[0]];
+          };
+          c.eq(swing(on('Weapon, +1', 'Longsword')), ['Longsword, +1', 7, '1d8', 4, 'slashing'], 'Str 16 at level 5: +7 and 1d8+4');
+          c.ok(hero(on('Weapon, +1', 'Longsword')).attacks.find((x) => x.kind === 'weapon').masteryReady, 'its mastery is the longsword\'s');
+          const tongue = on('Berserker Axe', 'Greataxe');
+          c.eq(swing(tongue), ['Berserker Axe (Greataxe)', 6, '1d12', 3, 'slashing'], 'a bonus that asks for attunement waits for it');
+          c.eq(swing({ ...tongue, attuned: true }).slice(1, 4), [7, '1d12', 4], 'and then counts');
+          c.eq(swing({ ...on('Sun Blade'), attuned: true }), ['Sun Blade', 8, '1d8', 5, 'radiant'], 'the entry\'s own kind of damage');
+          c.eq(swing({ ...on('Staff of Striking'), attuned: true }), ['Staff of Striking', 9, '1d6', 6, 'bludgeoning'], 'a staff that is wielded');
+          c.eq(swing({ ...on('Weapon, +1', 'Longsword'), bonus: 40 })[1], 9, 'no bonus is more than 3');
+
+          c.eq(hero(on('Armor, +2', 'Plate Armor')).ac, 20, 'plate and two');
+          c.eq(hero(on('Armor, +1', 'Chain Shirt')).ac, 16, 'the Dexterity of a chain shirt, and one');
+          c.eq(hero(on('Shield, +3')).ac, 17, 'a shield, and three more');
+          c.eq(hero(on('Armor, +1', 'Plate Armor'), on('Shield, +1')).ac, 22, 'both at once');
+          c.eq(hero(on('Shield of the Cavalier')).ac, 14, 'an unattuned shield is a shield');
+          c.eq(madeOn(entry('Arrow-Catching Shield'), books.equipment).bonus, 0, 'a bonus against arrows only is not one to AC');
+
+          const bases = (name) => madeOn(entry(name), books.equipment)?.bases.map((b) => b.name);
+          c.eq(bases('Vorpal Sword'), ['Glaive', 'Greatsword', 'Longsword', 'Scimitar'], 'the ones its entry names');
+          c.eq(bases('Weapon, +1').length, 38, 'any weapon is any weapon');
+          c.ok(!bases('Defender').includes('Longbow') && bases('Defender').includes('Whip'), 'a melee one is melee');
+          c.eq([bases('Mithral Armor').includes('Hide Armor'), bases('Mithral Armor').length], [false, 8], 'except means except');
+          c.eq([bases('Ammunition, +1'), bases('Cloak of Protection')], [undefined, undefined], 'an arrow and a cloak are neither');
+          const none = magicItems.filter((m) => ['Weapon', 'Armor'].includes(m.kind) && !/Ammunition/.test(m.name) && !bases(m.name)?.length);
+          c.eq(none.map((m) => m.name), [], 'every weapon and armour in the book can be made');
+          const own = (kind, text = '') => madeOn({ name: 'X', kind, text }, books.equipment);
+          c.eq([own('Weapon (longsword)', 'You gain a +2 bonus to attack and damage rolls made with this magic weapon.').bonus,
+            own('Weapon (any sword)').bases.map((b) => b.name)],
+          [2, ['Greatsword', 'Longsword', 'Rapier', 'Scimitar', 'Shortsword']], 'a DM\'s own, as an import writes it');
+
+          c.eq(entriesNamed('Weapon, +1, +2, or +3', magicItems).map((m) => m.name), ['Weapon, +1', 'Weapon, +2', 'Weapon, +3'], 'an old pack\'s one name is three');
+          c.ok(unmade({ name: 'Flame Tongue', kind: 'magic' }, books), 'what a hoard gave can be made from the pack');
+          c.eq([unmade(tongue, books), unmade({ name: 'Rope', kind: 'gear' }, books)], [null, null], 'once, and only magic');
+          c.eq(['+1 longsword', 'Longsword +1', 'plate armor, +2', 'longsword'].map((n) => byName(n, books)?.item.name),
+            ['Longsword, +1', 'Longsword, +1', 'Plate Armor, +2', 'Longsword'], 'typed in, whichever way round');
+          c.eq(byName('A silver key', books), null, 'and a key is a key');
+          const plain = { ...sources.equipment.weapons.find((w) => w.name === 'Longsword'), kind: 'weapon', equipped: true };
+          c.eq(swing(plain).slice(1, 4), [6, '1d8', 3], 'an old sword is what it was');
         },
       },
       {

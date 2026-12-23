@@ -2423,6 +2423,31 @@ export const FLOWS = [
       c.ok(!!drop, 'it is carried');
       drop?.click();
       c.ok(!!await waitFor(() => !doc.querySelector('main button[aria-label="Drop Gym silver key"]')), 'and can be dropped');
+
+      const find = async (name) => {
+        const box = await waitFor(() => doc.querySelector('main input[aria-label="Something you found"]'));
+        setField(box, name);
+        button(doc, 'Add it')?.click();
+      };
+      const drops = async (name) => {
+        const b = await waitFor(() => doc.querySelector(`main button[aria-label="Drop ${name}"]`), { timeout: 6000 });
+        b?.click();
+        return !!b && !!await waitFor(() => !doc.querySelector(`main button[aria-label="Drop ${name}"]`));
+      };
+      await find('Longsword +1');
+      const on = await waitFor(() => doc.querySelector('main input[aria-label="Longsword, +1 equipped"]'), { timeout: 6000 });
+      c.ok(!!on, 'a +1 longsword is known for one');
+      on?.click();
+      await waitFor(() => doc.querySelector('main input[aria-label="Longsword, +1 equipped"]')?.checked);
+      button(doc, 'Overview')?.click();
+      c.ok(!!await waitFor(() => doc.querySelector('main [aria-label="Roll Longsword, +1"]')), 'and equipped it is an attack');
+      button(doc, 'Inventory')?.click();
+      c.ok(await drops('Longsword, +1'), 'dropped again');
+      await find('Vorpal Sword');
+      const ask = await waitFor(() => doc.querySelector('.action-sheet'), { timeout: 6000 });
+      c.ok(/which weapon/.test(ask?.textContent || ''), 'one that may be several asks which');
+      button(ask, 'Scimitar')?.click();
+      c.ok(await drops('Vorpal Sword (Scimitar)'), 'and is that');
       button(doc, 'Overview')?.click();
 
       await goToMode(doc, 'Chronicle');

@@ -8,6 +8,7 @@
 import { getState, setState, esc, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { describe, log, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
+import { askMade, byName, smithy, unmade } from '../shop/magic.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest,
@@ -1091,6 +1092,7 @@ function attackWhy(atk, d) {
   const parts = [
     { n: d.mods[atk.ability], what: (atk.ability || '').toUpperCase() },
     { n: atk.proficient ? d.proficiencyBonus : 0, what: 'prof' },
+    { n: atk.magic, what: 'magic' },
     { n: atk.extraToHit, what: 'bonus' },
     { n: d.d20Penalty, what: 'exhausted' },
   ];
@@ -1590,6 +1592,31 @@ function featuresPanel(d) {
   return panel;
 }
 
+/**
+ * The books of gear, read once for a pack that holds something magic nobody
+ * has yet said the make of. Without them the pack is as it always was.
+ */
+let books = null;
+let reading = null;
+const readBooks = () => {
+  reading ||= smithy().then((b) => { books = b; return b; }).catch(() => { reading = null; return null; });
+  return reading;
+};
+
+/** "Which weapon?": puts what was picked in the place of the bare entry. */
+async function sayWhich(it) {
+  const made = await askMade(it, books);
+  if (!made || made === it) return;
+  await saveCharacter((c) => {
+    const i = c.inventory.findIndex((x) => x.id === it.id);
+    // As it is now: it may have been equipped, or attuned to, meanwhile.
+    if (i >= 0) c.inventory[i] = { ...c.inventory[i], ...made, equipped: c.inventory[i].equipped, attuned: c.inventory[i].attuned };
+    return c;
+  });
+  toast(`${made.name} is ready to equip`, 'ok');
+  draw();
+}
+
 function inventoryPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Inventory'));
@@ -1604,11 +1631,18 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
+  if (!books && d.inventory.some((it) => it.kind === 'magic')) {
+    readBooks().then((b) => { if (b && panel.isConnected) draw(); });
+  }
   for (const it of d.inventory) {
     const n = it.qty || 1;
+    const could = books && unmade(it, books);
     panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
-        it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null),
+        it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
+        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null),
+      could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
+        could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
       el('label', { class: 'item-on' }, el('input', {
         type: 'checkbox', checked: Boolean(it.equipped), 'aria-label': `${it.name} equipped`,
         onChange: async () => {
@@ -1645,12 +1679,18 @@ function findRow() {
       onClick: async () => {
         const name = what.value.trim();
         if (!name) { toast('Say what it is first', 'warn'); return; }
+        // A sword is a sword, with its dice, when a book has one by that name.
+        const b = await readBooks();
+        const known = b && byName(name, b);
+        const { entry } = known || {};
+        const item = known?.item || (entry ? await askMade(carry({ ...entry, kind: 'magic' }), b) : carry({ name }));
+        if (!item) return;
         what.value = '';
         await saveCharacter((c) => {
-          c.inventory = [...(c.inventory || []), carry({ name })];
+          c.inventory = [...(c.inventory || []), item];
           return c;
         });
-        await log('item_gained', { items: [name] });
+        await log('item_gained', { items: [item.name] });
         draw();
       },
     }, 'Add it'));

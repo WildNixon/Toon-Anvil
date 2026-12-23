@@ -124,11 +124,15 @@ export function derive(character, sources = {}) {
   const shieldCounts = (ch.inventory || []).some(
     (i) => i.equipped && isShield(i) && training.wears(i));
 
+  // What a magic shield or armour adds: a "+1" is a base and a bonus.
+  const shieldBonus = Math.max(0, ...(ch.inventory || []).filter(
+    (i) => i.equipped && isShield(i) && training.wears(i)).map(magicBonus));
+
   const acOptions = [];
   if (armorWorn) {
     acOptions.push({
       label: armorWorn.name,
-      value: armorAc(armorWorn, mods.dex),
+      value: armorAc(armorWorn, mods.dex) + magicBonus(armorWorn),
       shield: true,
     });
   } else {
@@ -145,7 +149,7 @@ export function derive(character, sources = {}) {
                      shield: e.allowShield !== false });
   }
   const best = acOptions.reduce((a, b) => (b.value > a.value ? b : a));
-  const ac = best.value + (shieldCounts && best.shield ? 2 : 0)
+  const ac = best.value + (shieldCounts && best.shield ? 2 + shieldBonus : 0)
     + (armorWorn ? totalOf(byType('ac_bonus')) : 0)
     + Number(ch.acBonus || 0);
 
@@ -267,20 +271,22 @@ export function derive(character, sources = {}) {
       if (mods.cha > mods[ab]) ab = 'cha';
     }
     const proficient = pactWeapon || training.wields(item);
+    const magic = magicBonus(item);
     attacks.push({
       name: item.name,
       kind: 'weapon',
       ability: ab,
-      attackBonus: modFor(ab, 'attack') + (proficient ? pb : 0) + d20Penalty,
+      attackBonus: modFor(ab, 'attack') + (proficient ? pb : 0) + d20Penalty + magic,
       proficient,
       disadvantage: hampers(ab),
       damage: biggerDie((item.damage || '').replace(/\s*[A-Za-z]+$/, '') || '1d4',
         monkish ? unarmedDie : null),
-      damageBonus: modFor(ab, 'attack'),
+      damageBonus: modFor(ab, 'attack') + magic,
+      magic,
       damageTypes: [(item.damage || '').match(/[A-Za-z]+$/)?.[0]?.toLowerCase() || 'bludgeoning'],
       properties: item.properties,
       mastery: item.mastery,
-      masteryReady: picks.masters(item.name),
+      masteryReady: picks.masters(item.base || item.name),
       melee,
       ranged,
       source: pactWeapon ? 'Pact weapon' : item.name,
@@ -772,7 +778,7 @@ const capital = (s) => s.replace(/^./, (m) => m.toUpperCase());
 /** Heavy by its category; old saved armour without one, by its name. */
 function isHeavy(item) {
   return /heavy/i.test(item.category || '')
-    || /^(ring mail|chain mail|splint|plate)/i.test(item.name || '');
+    || /^(ring mail|chain mail|splint|plate)/i.test(item.base || item.name || '');
 }
 
 /**
@@ -781,7 +787,7 @@ function isHeavy(item) {
  * amulet of a Shield Guardian.
  */
 function isShield(item) {
-  const name = item.name || '';
+  const name = item.base || item.name || '';
   return /\bshield(?=$|,|\s*[+(]|\s+(of|with)\b)/i.test(name)
     && !/\b(amulet|brooch|potion|ring|scroll|spell|wand)\b/i.test(name);
 }
@@ -790,7 +796,7 @@ function isShield(item) {
 function strengthNeeded(item) {
   const said = /(\d+)/.exec(item?.strength || '')?.[1];
   if (said) return Number(said);
-  const name = item?.name || '';
+  const name = item?.base || item?.name || '';
   return /^chain mail/i.test(name) ? 13 : /^(splint|plate)/i.test(name) ? 15 : 0;
 }
 
@@ -819,7 +825,7 @@ function trainingOf(ch, sources, features, granted) {
   return {
     wields(item) {
       if (unknown) return true;
-      const book = known.find((w) => new RegExp(`\\b${w.name}\\b`, 'i').test(item.name || ''));
+      const book = known.find((w) => new RegExp(`\\b${w.name}\\b`, 'i').test(item.base || item.name || ''));
       const kind = /simple|martial/i.test(item.category || '')
         ? `${item.category} ${item.properties || ''}` : book?.kind || '';
       const group = /simple|martial/i.exec(kind)?.[0];
@@ -834,7 +840,7 @@ function trainingOf(ch, sources, features, granted) {
     },
     wears(item) {
       if (unknown) return true;
-      const name = item.name || '';
+      const name = item.base || item.name || '';
       const kind = isShield(item) ? 'shield'
         : /\b(light|medium|heavy)\b/i.exec(item.category || '')?.[1]
           || (isHeavy(item) ? 'heavy'
@@ -1062,6 +1068,12 @@ function spellBudgetFor(ch, sources) {
     budget.prepared += b.prepared;
   }
   return budget;
+}
+
+/** What a magic weapon or armour adds, 0 to 3, once it is attuned to if it asks for that. */
+function magicBonus(item) {
+  if (item.attunement && !item.attuned) return 0;
+  return Math.min(3, Math.max(0, Math.trunc(Number(item.bonus)) || 0));
 }
 
 function armorAc(item, dexMod) {
