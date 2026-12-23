@@ -29,6 +29,20 @@ def is_local(self):
     return "X-Test-Far" not in self.headers
 
 
+class ThisComputer(unittest.TestCase):
+    """Which callers are the machine the server runs on."""
+
+    def test_by_loopback_or_its_own_address_and_nobody_else(self):
+        for caller, reached, here in (("127.0.0.1", "127.0.0.1", True), ("::1", "::1", True),
+                                      ("192.168.1.20", "192.168.1.20", True),
+                                      ("192.168.1.31", "192.168.1.20", False),
+                                      ("", "", False)):
+            handler = serve.Handler.__new__(serve.Handler)
+            handler.client_address = (caller, 5)
+            handler.connection = mock.Mock(getsockname=lambda r=reached: (r, 7801))
+            self.assertIs(serve.Handler._is_local(handler), here, caller)
+
+
 class AnotherDevice(LiveServer):
     """Every request with FAR comes from a phone; the rest from this computer."""
 

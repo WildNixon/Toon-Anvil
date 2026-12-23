@@ -887,7 +887,14 @@ class Handler(SimpleHTTPRequestHandler):
         out of their own game.
         """
         host = (self.client_address[0] if self.client_address else "")
-        return host in ("127.0.0.1", "::1", "localhost")
+        if host in ("127.0.0.1", "::1", "localhost"):
+            return True
+        # The DM who opened the address meant for the phones: a caller whose
+        # address is the one it reached us on is this same machine.
+        try:
+            return bool(host) and host == self.connection.getsockname()[0]
+        except (AttributeError, OSError):
+            return False
 
     def _client(self) -> str | None:
         """Which browser tab sent this. Absent for curl, which is fine."""
