@@ -152,9 +152,11 @@ class Log(LiveServer):
     def test_nobody_seated_is_nobodys_session(self):
         self.post("/api/events", [line(1)])
         self.assertNotIn("sessionId", self.last())
+        # With a table open, a device without a seat does not write at all
+        # (tests/test_waiting.py); it used to, as nobody's session.
         self.open_table("DM")
-        self.post("/api/events", [line(2)])
-        self.assertNotIn("sessionId", self.last())
+        self.assertEqual(self.post("/api/events", [line(2)]).status, 401)
+        self.assertEqual(self.last()["id"], "e1")
 
     def test_players_never_learn_how_hard_a_fight_was(self):
         dm = self.open_table("DM")

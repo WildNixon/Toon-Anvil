@@ -64,7 +64,9 @@ MONSTER_SECTIONS = {
 
 def norm(text: str) -> str:
     """Normalise the corpus's typographic quirks into plain ASCII-ish text."""
-    text = unicodedata.normalize("NFKC", text)
+    # NFKC turns "1½" into "11⁄2", which reads as eleven halves.
+    text = re.sub(r"(?<=\d)(?=[¼½¾])", " ", text)
+    text = unicodedata.normalize("NFKC", text).replace("\u2044", "/")
     # U+2212 MINUS SIGN is used for negative modifiers throughout the stat
     # blocks. int("−1") raises; int("-1") does not.
     text = text.replace("−", "-").replace("–", "-").replace("—", "--")
@@ -305,7 +307,7 @@ def parse_spells(blocks: list[Block]) -> list[dict[str, Any]]:
         # Strip the signature line and the labelled header lines from the text.
         desc = re.sub(r"^\s*_.+?_\s*$", "", body, count=1, flags=re.M)
         desc = re.sub(
-            r"^\s*\*\*(Casting Time|Range|Components|Duration):\*\*.*$",
+            r"^\s*\*\*(Casting Time|Range|Components?|Duration):\*\*.*$",
             "", desc, flags=re.M | re.I,
         )
         higher = None
@@ -321,7 +323,8 @@ def parse_spells(blocks: list[Block]) -> list[dict[str, Any]]:
         cm = re.search(r"_Cantrip Upgrade\._\s*(.+?)(?=\n\s*\n|\Z)",
                        norm(b.body), flags=re.S | re.I)
 
-        components = labelled(body, "Components") or ""
+        # Twelve spells say "Component:", also when they list several.
+        components = labelled(body, "Components") or labelled(body, "Component") or ""
         material = None
         mm = re.search(r"M\s*\((.+?)\)\s*$", components)
         if mm:
@@ -406,9 +409,10 @@ def parse_cr(text: str) -> dict[str, Any]:
     else:
         cr = None
     xp = None
-    xm = re.search(r"XP\s*([\d,]+)", detail)
+    # "XP 700" nearly everywhere, "700 XP" for four dragons.
+    xm = re.search(r"XP\s*([\d,]+)|([\d,]+)\s*XP", detail)
     if xm:
-        xp = int(xm.group(1).replace(",", ""))
+        xp = int((xm.group(1) or xm.group(2)).replace(",", ""))
     pb = None
     pm = re.search(r"PB\s*\+?(-?\d+)", detail)
     if pm:
@@ -749,7 +753,60 @@ MI_SIG = re.compile(
 )
 
 
-def parse_magic_items(blocks: list[Block]) -> list[dict[str, Any]]:
+RARITY = r"(Very Rare|Uncommon|Common|Rare|Legendary|Artifact)"
+
+
+def versions(item: dict[str, Any], sig: str, body: str,
+             prices: dict[str, int]) -> list[dict[str, Any]]:
+    """One entry for each version of an item whose rarity depends on it.
+
+    A +1 weapon and a +3 weapon share a heading in the source, and one entry
+    for both priced the first like the second. Three shapes occur: "Uncommon
+    (+1), Rare (+2)" in the type line, a table with a Rarity column, and a
+    named paragraph for each. ``replaces`` is the id the shared entry had.
+    """
+    def one(name: str, rarity: str, text: str, **more: Any) -> dict[str, Any]:
+        out = {**item, "id": slug(name), "name": name, "rarity": rarity,
+               "text": clean(text), "replaces": item["id"], **more}
+        if name.lower() in prices:
+            out["costCp"] = prices[name.lower()]
+        return out
+
+    plus = re.findall(rf"{RARITY} \(\+(\d)\)", sig)
+    if plus:
+        stem = re.sub(r",? \+1, \+2, or \+3$", "", item["name"])
+        return [one(f"{stem}, +{n}", rarity, body, bonus=int(n)) for rarity, n in plus]
+    if item["rarity"] or "rarity varies" not in sig.lower():
+        return [item]
+
+    table = re.search(r"<table.*?</table>", body, flags=re.S | re.I)
+    named = list(re.finditer(rf"^(?:_|\*\*)([^_*\n]+?) \({RARITY}\)\.?(?:_|\*\*)\.?\s*",
+                             body, flags=re.M))
+    if named:
+        lead = body[:named[0].start()]
+        ends = [m.start() for m in named[1:]] + [len(body)]
+        return [one(f"{item['name']} ({m.group(1).lower()})", m.group(2),
+                    lead + re.split(r"\n\s*(?:\*\*[^*\n]+\*\*\s*\n\s*)?<table",
+                                    body[m.end():end], maxsplit=1)[0])
+                for m, end in zip(named, ends)]
+    if not table:
+        return [item]
+    head, *rows = parse_html_tables(table.group(0))[0]
+    at = [h.lower() for h in head].index("rarity")
+    out = []
+    for row in rows:
+        name = row[0]
+        if head[0] == "Spell Level":
+            name = f"{item['name']} ({'Level ' if name.isdigit() else ''}{name})"
+        facts = "\n".join(f"{h}: {c}" for i, (h, c) in enumerate(zip(head, row))
+                          if i not in (0, at))
+        out.append(one(name, row[at],
+                       f"{body[:table.start()]}\n{facts}\n{body[table.end():]}"))
+    return out
+
+
+def parse_magic_items(blocks: list[Block],
+                      prices: dict[str, int] | None = None) -> list[dict[str, Any]]:
     items = []
     for b in blocks:
         sig = b.first_italic()
@@ -767,7 +824,7 @@ def parse_magic_items(blocks: list[Block]) -> list[dict[str, Any]]:
                 rarity = r
                 break
         body = re.sub(r"^\s*_.+?_\s*$", "", b.body, count=1, flags=re.M)
-        items.append({
+        items.extend(versions({
             "id": slug(b.title),
             "name": b.title,
             "kind": kind.title(),
@@ -780,7 +837,7 @@ def parse_magic_items(blocks: list[Block]) -> list[dict[str, Any]]:
             ),
             "text": clean(body),
             "source": "SRD 5.2.1",
-        })
+        }, sig, body, prices or {}))
     return items
 
 
@@ -822,7 +879,87 @@ def money_to_cp(text: str) -> int | None:
     return int(round(amount * mult))
 
 
-def parse_equipment(blocks: list[Block], raw: str) -> dict[str, Any]:
+def pounds(text: str | None) -> str | None:
+    """A weight a reader can add up: "58 1/2 lb." is "58.5 lb.". None: it has none."""
+    m = re.match(r"^(?:(\d+)(?!/))?\s*(?:(\d)/(\d))?\s*lb\.(.*)$", (text or "").strip())
+    if not m:
+        return None
+    n = int(m.group(1) or 0) + (int(m.group(2)) / int(m.group(3)) if m.group(2) else 0)
+    return f"{n:g} lb.{m.group(4)}"
+
+
+def tables_with(raw: str, first: str) -> list[list[list[str]]]:
+    """The rows under every table whose first column has this heading."""
+    return [rows[1:] for rows in parse_html_tables(norm(raw)) if rows[0][0] == first]
+
+
+def gear_table(raw: str) -> dict[str, tuple[str | None, int | None]]:
+    """The Adventuring Gear table: what each thing weighs and costs."""
+    for rows in tables_with(raw, "Item"):
+        if any(row[0] == "Backpack" for row in rows):
+            return {row[0].lower(): (pounds(row[1]), money_to_cp(row[2])) for row in rows}
+    return {}
+
+
+def gear_entry(name: str, cost: str | None, weight: str | None, text: str,
+               **more: Any) -> dict[str, Any]:
+    return {"id": slug(name), "name": name, "cost": cost, "costCp": money_to_cp(cost or ""),
+            "weight": pounds(weight), "text": text, "kind": "gear",
+            "source": "SRD 5.2.1", **more}
+
+
+TOOL = re.compile(
+    r"^\*\*([^*\n(]+?) \(([^)]+)\)\*\*\s+(\*\*Ability:\*\*.*?\*\*Weight:\*\* *([^\n]*)"
+    r".*?)(?=\n\s*\n|\Z)", re.S | re.M)
+
+
+def parse_tools(raw: str) -> list[dict[str, Any]]:
+    """Tools are bold lines under one heading, not a heading each."""
+    part = re.search(r"^## Tools$(.*?)^## ", norm(raw), flags=re.S | re.M)
+    return [gear_entry(m.group(1), m.group(2), m.group(4), clean(m.group(3)), category="Tools")
+            for m in TOOL.finditer(part.group(1) if part else "")]
+
+
+def parse_forms(raw: str, gear: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The crystal, the orb and the rest: a focus is bought in one of its forms."""
+    texts = {g["name"]: g["text"].split("\n")[0] for g in gear}
+    out = []
+    for name, first in (("Arcane Focus", "Focus"), ("Druidic Focus", "Focus"),
+                        ("Holy Symbol", "Symbol")):
+        at = raw.find(f"#### {name} (")
+        rows = tables_with(raw[at:raw.find("\n#### ", at + 1)], first) if at >= 0 else []
+        for form, weight, cost in (rows[0] if rows else []):
+            # "Staff (also a Quarterstaff)" is the one a starting kit names.
+            form = re.sub(r".*\(also a (\w+)\)", r"\1", form).split(" (")[0]
+            label = form if form == "Quarterstaff" else form.lower()
+            out.append(gear_entry(f"{name} ({label})", cost, weight, texts.get(name, "")))
+    return out
+
+
+def parse_ammunition(raw: str) -> list[dict[str, Any]]:
+    """Ammunition is counted singly in a pack and sold by the bundle."""
+    out = []
+    for rows in tables_with(raw, "Type"):
+        for many, amount, storage, weight, cost in rows:
+            n, lb = int(amount), float((pounds(weight) or "0").split()[0])
+            each = re.sub(r"s\b", "", many, count=1)
+            out.append({
+                **gear_entry(each, f"{cost} for {n}", None,
+                             f"Typically kept in a {storage}, which is bought separately."),
+                "costCp": money_to_cp(cost) // n, "weight": f"{lb / n:g} lb.",
+                "bundle": {"name": f"{many} ({n})", "costCp": money_to_cp(cost),
+                           "weight": pounds(weight)},
+            })
+    return out
+
+
+def parse_spellbook(raw: str) -> list[dict[str, Any]]:
+    """The Wizard's own feature is the only place that says what one weighs."""
+    m = re.search(r"^_Spellbook\._ (.*?weighs (\d+) pounds.*)$", norm(raw), flags=re.M)
+    return [gear_entry("Spellbook", None, f"{m.group(2)} lb.", clean(m.group(1)))] if m else []
+
+
+def parse_equipment(blocks: list[Block], raw: str, classes_raw: str = "") -> dict[str, Any]:
     weapons: list[dict[str, Any]] = []
     armor: list[dict[str, Any]] = []
     gear: list[dict[str, Any]] = []
@@ -890,7 +1027,9 @@ def parse_equipment(blocks: list[Block], raw: str) -> dict[str, Any]:
                         "source": "SRD 5.2.1",
                     })
 
-    # Adventuring gear: price lives in the heading, e.g. "#### Rope (1 GP)"
+    # Adventuring gear: price lives in the heading, e.g. "#### Rope (1 GP)",
+    # and the weight in one table for all of it.
+    table = gear_table(raw)
     for b in blocks:
         m = PRICE_TITLE.match(b.title)
         if not m:
@@ -904,11 +1043,14 @@ def parse_equipment(blocks: list[Block], raw: str) -> dict[str, Any]:
             "name": name,
             "cost": price,
             "costCp": cp,
-            "weight": labelled(b.body, "Weight"),
+            "weight": table.get(name.lower(), (None, None))[0],
             "text": clean(b.body),
             "kind": "gear",
             "source": "SRD 5.2.1",
         })
+
+    gear += (parse_forms(raw, gear) + parse_ammunition(raw)
+             + parse_tools(raw) + parse_spellbook(classes_raw))
 
     return {
         "weapons": weapons, "armor": armor, "gear": gear,
@@ -964,12 +1106,13 @@ def main() -> int:
         "monsters",
         parse_monsters(mon_blocks, overrides) + parse_monsters(ani_blocks, overrides),
     )
-    equipment = parse_equipment(eq_blocks, eq_raw)
+    equipment = parse_equipment(eq_blocks, eq_raw, classes_raw)
     REPORT.counts["weapons"] = len(equipment["weapons"])
     REPORT.counts["armor"] = len(equipment["armor"])
     REPORT.counts["gear"] = len(equipment["gear"])
     REPORT.counts["masteryProperties"] = len(equipment["masteryProperties"])
-    magic_items = REPORT.record("magicItems", parse_magic_items(mi_blocks))
+    prices = {name: cp for name, (_, cp) in gear_table(eq_raw).items() if cp}
+    magic_items = REPORT.record("magicItems", parse_magic_items(mi_blocks, prices))
     feats = REPORT.record("feats", parse_feats(feat_blocks))
     species = REPORT.record("species", parse_species(orig_blocks))
     backgrounds = REPORT.record("backgrounds", parse_backgrounds(orig_blocks))
@@ -1053,6 +1196,17 @@ def main() -> int:
                 f"{len(heavy)} {kind} whose weight looks like money "
                 f"(cost/weight swapped): {heavy[:4]}"
             )
+
+    for label, bad in (
+        ("spells without components", [s["name"] for s in spells if not s["components"]]),
+        ("monsters without XP", [m["name"] for m in monsters if m["xp"] is None]),
+        ("magic items without a rarity", [i["name"] for i in magic_items if not i["rarity"]]),
+        ("duplicate magic item or gear ids",
+         [i for part in (magic_items, equipment["gear"])
+          for i, c in Counter(x["id"] for x in part).items() if c > 1]),
+    ):
+        if bad:
+            problems.append(f"{len(bad)} {label}: {bad[:4]}")
 
     cantrips = [s for s in spells if s["level"] == 0]
     if not cantrips:

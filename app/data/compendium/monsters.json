@@ -7730,7 +7730,7 @@
   "gear": null,
   "cr": 3,
   "crText": "3",
-  "xp": null,
+  "xp": 700,
   "pb": 2,
   "traits": [
    {
@@ -15566,7 +15566,7 @@
   "gear": null,
   "cr": 2,
   "crText": "2",
-  "xp": null,
+  "xp": 450,
   "pb": 2,
   "traits": [],
   "actions": [
@@ -19016,7 +19016,7 @@
   "gear": null,
   "cr": 2,
   "crText": "2",
-  "xp": null,
+  "xp": 450,
   "pb": 2,
   "traits": [
    {
@@ -19098,7 +19098,7 @@
   "gear": null,
   "cr": 6,
   "crText": "6",
-  "xp": null,
+  "xp": 2300,
   "pb": 3,
   "traits": [
    {

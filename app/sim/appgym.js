@@ -976,6 +976,22 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_daily_copy_says_what_it_replaces',
+        title: 'Daily copies: the damaged first, and a question that names what goes',
+        async run(c) {
+          c.feature('storage', 'backup');
+          const { copiesInOrder, restoreQuestion } = await import('../core/transfer.js');
+          const row = (name, now, kind = 'characters') => ({ kind, id: name, name, now, updatedAt: 'T1', days: [] });
+          c.eq(copiesInOrder([row('Ash', 'saved'), row('Ren', 'gone'), row('Vale', 'damaged', 'campaigns'),
+            row('Kim', 'damaged')]).map((r) => r.name), ['Kim', 'Vale', 'Ren', 'Ash'], 'the order of need');
+          const saved = restoreQuestion(row('Kim', 'saved'), 'Monday', (t) => `at ${t}`);
+          c.ok(/Replace Kim \(hero\)/.test(saved) && /at T1/.test(saved), 'what is there now, and since when', saved);
+          c.ok(/undone/.test(saved) && /today's copy/.test(saved), 'what is lost, and how to get it back');
+          c.ok(/damaged file is kept/.test(restoreQuestion(row('Kim', 'damaged'), 'Monday')), 'a damaged one');
+          c.ok(/nothing is replaced/.test(restoreQuestion(row('Kim', 'gone'), 'Monday')), 'a deleted one');
+        },
+      },
+      {
         id: 'list_and_delete',
         title: 'Listing and deletion behave',
         async run(c, { db }) {
@@ -1592,6 +1608,59 @@ export const SUITES = [
         },
       },
       {
+        id: 'each_version_has_its_price',
+        title: 'A +1 weapon costs what a +1 weapon costs, and a kit names things that exist',
+        why: 'One entry stood for +1, +2 and +3 and was priced by the +3: a +1 '
+           + 'sword was 50,000 gp. Seven more had no rarity, so nobody sold or '
+           + 'found one. Arrows and tools were in no list at all.',
+        async run(c, { sources, rules, tables, magicItems, dm }) {
+          c.feature('shop', 'loot', 'starting-gear');
+          const stock = await import('../modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          const gp = (name) => catalog.filter((i) => i.name === name).map((i) => i.costCp / 100);
+          c.eq(['Weapon, +1', 'Weapon, +2', 'Weapon, +3', 'Armor, +1'].map(gp),
+            [[500], [5000], [50000], [5000]], 'each version by its own rarity');
+          c.eq([gp('Potion of Healing'), gp('Potion of Healing (greater)'), gp('Spell Scroll (Level 1)')],
+            [[50], [500], [50]], 'the price the book prints wins, and one potion is not sold at two');
+          c.eq([gp('Arrows (20)'), gp('Arrow'), gp('Arcane Focus'), gp('Arcane Focus (orb)')],
+            [[1], [], [], [20]], 'arrows by the twenty, and nothing without a price');
+          c.eq(catalog.filter((i) => !(i.costCp > 0)).map((i) => i.name), [], 'all of it has a price');
+          c.eq([stock.magicItem(magicItems, 'weapon-1-2-or-3')?.name,
+            stock.magicItem(magicItems, 'weapon-3')?.name, stock.magicItem(magicItems, 'none')],
+          ['Weapon, +1', 'Weapon, +3', null], 'an id from before still finds one');
+
+          const found = new Set();
+          for (const cr of [3, 8, 14, 20]) {
+            const { rarities } = dm.loot.bandFor(tables, cr).magicItems;
+            for (let seed = 0; seed < 150; seed += 1) {
+              for (const i of dm.loot.rollHoard({ tables, magicItems, cr, seed }).items) {
+                found.add(i.name);
+                if (!rarities.includes(i.rarity)) c.ok(false, `${i.name} belongs in a CR ${cr} hoard`);
+              }
+            }
+          }
+          c.ok(found.has('Weapon, +1') && [...found].some((n) => n.startsWith('Ioun Stone (')),
+            'hoards hold a +1 weapon and a stone of a kind', `${found.size} different things`);
+          const kept = dm.loot.applyToCharacter({}, { coins: [], valuables: [], items: [
+            { id: 'potion-of-healing', name: 'Potion of Healing', rarity: 'Common', costCp: 5000 },
+            { id: 'x', name: 'From an old hoard', rarity: 'Rare' }] });
+          c.eq(kept.inventory.map((i) => i.costCp), [5000, 500000], 'and are kept at that price');
+
+          const loose = [];
+          for (const x of [...sources.classes, ...sources.backgrounds]) {
+            const kit = rules.parseStartingEquipment(x.startingEquipment || x.equipment, sources.equipment);
+            for (const o of kit.options) loose.push(...o.items.filter((i) => !i.resolved).map((i) => `${x.id}: ${i.name}`));
+          }
+          c.eq(loose, ["monk: Artisan's Tools or Musical Instrument chosen for the tool proficiency above"],
+            'only the monk still has a choice to make');
+          const kit = (id) => rules.parseStartingEquipment(sources.classes.find((x) => x.id === id)
+            .startingEquipment, sources.equipment).options[0].items.map((i) => i.ref?.name);
+          c.ok(kit('rogue').includes('Arrow') && kit('rogue').includes("Thieves' Tools")
+            && kit('sorcerer').includes('Arcane Focus (crystal)') && kit('warlock').includes('Book'),
+          'a rogue has arrows and tools, and a sorcerer a crystal');
+        },
+      },
+      {
         id: 'shops_are_counted_from_the_story',
         title: 'A kept shop knows what is left without anybody rewriting it',
         why: 'WIRING-7: a shop lived on one screen. Kept, only the DM may write '
@@ -1885,6 +1954,67 @@ export const SUITES = [
           const d2 = derive(ch2, { ...sources, homebrew: [shadow] });
           c.ok(d2.resistances.includes('cold'),
             'on an id collision the ingested brew beats the bundled copy');
+        },
+      },
+      {
+        id: 'an_import_never_makes_a_hero_worse',
+        title: 'An imported subclass adds to a hero and takes nothing away',
+        why: 'A monk whose new subclass said "Unarmed Strikes deal 1d6 Force" fell '
+           + 'from 1d12+5 to 1d6+0. "While you are Raging" was on all day. And '
+           + '"Cone Of Cold" is no spell: it lost its level and its text.',
+        async run(c, { hb, sources }) {
+          c.feature('homebrew', 'mapping', 'spells');
+          const mapping = await import('../homebrew/mapping.js');
+          const spells = await (await import('../core/db.js')).compendium('spells');
+          const read = (text, cls = 'monk') => {
+            const brew = hb.accept(hb.suggest(hb.parse('markdown',
+              ['## Gym Path', '### Gift', text].join('\n\n'), { filename: 'g.md' })));
+            brew.class = cls;
+            return brew;
+          };
+          const monk = (brew) => derive(makeChar({
+            classes: [{ class: 'monk', level: 17, subclass: brew?.id || null }],
+            abilities: { str: 10, dex: 20, con: 10, int: 10, wis: 10, cha: 16 },
+          }), { ...sources, homebrew: brew ? [brew] : [] }).attacks[0];
+          const own = monk(null);
+          c.eq([own.damage, own.damageBonus], ['1d12', 5], 'the monk to begin with');
+          const force = monk(read('At 3rd level, your Unarmed Strikes deal 1d6 Force damage.'));
+          c.eq([force.damage, force.damageBonus, force.attackBonus], [own.damage, own.damageBonus, own.attackBonus],
+            'a smaller die leaves them their own, and Dexterity');
+          c.eq(force.damageTypes, ['force'], 'and the new kind of damage arrives');
+          const old = read('x');
+          old.features[0].effects = [{ type: 'unarmed_strike', die: '1d6', types: ['bludgeoning'], ability: 'str', magical: true }];
+          c.eq([monk(old).damage, monk(old).attackBonus, monk(old).magical], [own.damage, own.attackBonus, true],
+            'also a subclass imported before this');
+          old.features[0].effects = [{ type: 'unarmed_strike', die: '2d8', types: ['force'], ability: 'cha' }];
+          c.eq([monk(old).damage, monk(old).damageBonus], ['2d8', 5], 'a bigger die counts');
+
+          const takes = (text) => read(text).features.flatMap((f) => f.effects.map((e) => e.type))
+            .filter((t) => ['resistance', 'speed_grant', 'crit_range', 'ac_formula'].includes(t));
+          for (const [text, want] of [
+            ['While you are Raging, you have Resistance to Psychic damage.', []],
+            ['For 1 minute, you gain Resistance to Fire damage and a Fly Speed equal to your Speed.', []],
+            ['You burn for 1 minute. You have Resistance to Fire damage.', []],
+            ['You have Resistance to Fire damage until the start of your next turn.', []],
+            ['When you reach level 6, you gain Resistance to Cold damage.', ['resistance']],
+            ['You have Resistance to Poison damage. While you are Raging, you growl.', ['resistance']],
+            ["While you aren't wearing armor, your base AC equals 13 + your Dexterity modifier.", ['ac_formula']],
+          ]) c.eq(takes(text), want, `"${text}" gives ${want.join() || 'nothing by itself'}`);
+          const asked = mapping.suggestForFeature({ name: 'G', text: 'While you are Raging, you have Resistance to Psychic damage.' });
+          c.eq(asked.map((s) => [s.effect.type, s.confidence]), [['resistance', 0.5]], 'but it is offered to tick');
+          c.ok(asked[0].evidence.includes('While you are Raging'), 'with the reason', asked[0].evidence);
+
+          const lost = [];
+          for (const { name } of spells) {
+            for (const typed of [name, name.toLowerCase(), name.toUpperCase()]) {
+              const got = mapping.spellTableFrom(`| Level | Spells |\n|---|---|\n| 3 | ${typed} |`)[3]?.[0];
+              if (got !== name) lost.push(`${typed} -> ${got}`);
+            }
+          }
+          c.ok(spells.length === 339 && !lost.length, 'every spell name survives, whatever its capitals', lost.slice(0, 5).join('; '));
+          old.features[0].effects = [{ type: 'always_prepared_spells', byLevel: { 3: ['Cone Of Cold', "Hunter'S Mark", 'Zap II'] } }];
+          c.eq(derive(makeChar({ classes: [{ class: 'monk', level: 5, subclass: old.id }] }), { ...sources, homebrew: [old] })
+            .grantedSpells.map((s) => s.name), ['Cone of Cold', "Hunter's Mark", 'Zap II'], 'also from an import made before this');
         },
       },
       {
@@ -3469,6 +3599,160 @@ export const SUITES = [
               'the DM can play on, and nothing brings the hero back');
           } finally {
             await db.del('characters', 'gym-kim');
+            store.setState({ characters: before });
+            R.reset();
+          }
+        },
+      },
+      {
+        id: 'a_weak_spot_hurts_twice',
+        title: 'A skeleton hit with a hammer takes double',
+        why: 'The book gives fifteen monsters a weak spot. The engine knew what to do '
+           + 'with one, and the runner never told it.',
+        run(c, { dm, monsters }) {
+          c.feature('dm', 'runner', 'combat', 'resistance');
+          const R = dm.runner;
+          const panel = () => R.runnerPanel({ characters: [], sources: null, monsters: [], redraw() {} });
+          try {
+            R.reset();
+            R.addMonsters(monsters.find((m) => m.name === 'Skeleton'), 1);
+            const it = R.state.combatants[0];
+            c.ok(panel().textContent.includes('vulnerable to bludgeoning'), 'the row says so', it.vulnerabilities?.join());
+            R.applyTo(it.id, -5, 'bludgeoning');
+            c.eq([it.hp, it.hpMax], [3, 13], '5 bludgeoning leaves 3 of 13');
+            R.applyTo(it.id, -2, 'fire');
+            c.eq(it.hp, 1, 'other damage is as it was');
+            R.reset();
+            R.addMonsters(monsters.find((m) => m.name === 'Rakshasa'), 1);
+            c.ok(!panel().textContent.includes('_'), 'and no marks from the book on the screen');
+            // A fight saved before rows knew their weak spots.
+            R.adopt({ round: 1, turn: 0, started: true, fightId: 'f-old', combatants: [
+              { id: 'c1', kind: 'monster', name: 'Old', init: 9, initMod: 0, ac: 10, hp: 9, hpMax: 9, temp: 0,
+                conditions: [], resistances: ['fire'], immunities: [] }] });
+            panel();
+            R.applyTo('c1', -4, 'fire');
+            c.eq(R.state.combatants[0].hp, 7, 'an old fight plays on');
+          } finally { R.reset(); }
+        },
+      },
+      {
+        id: 'initiative_is_theirs_and_the_dms',
+        title: 'A player\'s roll takes its place, and the DM may type any number',
+        why: 'Players roll their own initiative. The app rolled it again for them, '
+           + 'without the advantage some have, and no number could be changed.',
+        run(c, { dm }) {
+          c.feature('dm', 'runner', 'combat', 'initiative');
+          const R = dm.runner;
+          const order = () => R.state.combatants.map((x) => `${x.name} ${x.init}`);
+          const of = (name) => R.state.combatants.find((x) => x.name === name);
+          const at = (min) => new Date(Date.now() - min * 60000).toISOString();
+          const roll = (characterId, total, min = 1) => ({ type: 'initiative', characterId, ts: at(min), payload: { total } });
+          const pc = (id) => ({ id, kind: 'pc', characterId: id, name: id, side: 'ally', init: null, initMod: 0,
+            ac: 10, hp: 9, hpMax: 9, temp: 0, conditions: [], resistances: [], immunities: [] });
+          const setUp = () => {
+            R.reset();
+            R.adopt({ round: 0, turn: 0, started: false, combatants: [pc('kim'), pc('ren')] });
+            R.addCustom({ name: 'Ogre', hp: 50, initMod: -1 });
+          };
+          try {
+            const heard = R.rollsFor([roll('kim', 3), { type: 'encounter_end', ts: at(0) }, roll('kim', 9),
+              roll('kim', 14), roll('ren', 20, 60), { type: 'roll', characterId: 'ren', ts: at(0), payload: { total: 5 } }]);
+            c.eq([...heard], [['kim', 14]], 'the last roll since the last fight, and none from an hour ago');
+
+            setUp();
+            c.ok(R.takeRolls(heard), 'a phone\'s total arrives while the DM sets up');
+            c.eq(of('kim').init, 14, 'in the hero\'s row');
+            c.ok(!R.takeRolls(heard), 'and hearing it again changes nothing');
+            R.setInitiative('kim', 2);
+            R.takeRolls(new Map([['kim', 19], ['ren', 7]]));
+            c.eq([of('kim').init, of('ren').init], [2, 7], 'the DM\'s own number stays');
+            R.setInitiative('kim', null);
+            R.takeRolls();
+            c.eq(of('kim').init, 19, 'until the DM empties it');
+            R.rollInitiative();
+            c.eq([of('kim').init, of('ren').init], [19, 7], 'starting keeps both');
+            c.ok(of('Ogre').init >= 0 && of('Ogre').init <= 19, 'and rolls for the rest', String(of('Ogre').init));
+            c.ok(!R.takeRolls(new Map([['kim', 1]])), 'a roll during the fight moves nobody');
+
+            R.state.turn = R.state.combatants.indexOf(of('ren'));
+            R.setInitiative(of('Ogre').id, 30);
+            c.eq([order()[0], R.state.combatants[R.state.turn].name], ['Ogre 30', 'ren'], 'moved in the fight, and it is still ren\'s turn');
+            R.setInitiative('ren', -5);
+            c.eq([R.state.combatants.at(-1).name, R.state.turn], ['ren', 2], 'also when the one who is up moves');
+
+            const mean = (has) => {
+              let sum = 0;
+              for (let i = 0; i < 300; i += 1) {
+                R.reset();
+                R.adopt({ round: 0, turn: 0, started: false, combatants: [{ ...pc('kim'), ...has }] });
+                R.rollInitiative();
+                sum += of('kim').init;
+              }
+              return sum / 300;
+            };
+            const up = mean({ initAdvantage: true });
+            const down = mean({ initDisadvantage: true });
+            const both = mean({ initAdvantage: true, initDisadvantage: true });
+            c.ok(up > 12.2, 'the runner rolls with advantage for who has it', String(up));
+            c.ok(down < 8.8, 'with disadvantage for who has that', String(down));
+            c.ok(both > 8.8 && both < 12.2, 'and plainly for who has both', String(both));
+          } finally { R.reset(); }
+        },
+      },
+      {
+        id: 'the_dm_marks_exhaustion_and_temp_hp',
+        title: 'Exhaustion and temporary hit points are saved to the hero',
+        async run(c, { dm, db, sources, store, events }) {
+          c.feature('dm', 'runner', 'heroes');
+          const R = dm.runner;
+          const before = store.getState().characters;
+          const hero = async () => db.get('characters', 'gym-tired');
+          const list = async () => store.setState({ characters: await db.list('characters') });
+          const panel = () => R.runnerPanel({ characters: store.getState().characters, sources, monsters: [], redraw() {} });
+          try {
+            R.reset();
+            const max = derive(makeChar({ id: 'gym-tired' }), sources).hp.max;
+            await db.put('characters', makeChar({ id: 'gym-tired', name: 'Tia', hp: { max, current: max },
+              conditions: ['Exhaustion', 'Prone'] }));
+            await list();
+            R.addCharacter(store.getState().characters.find((x) => x.id === 'gym-tired'), sources);
+            const id = R.state.combatants[0].id;
+            c.ok(panel().textContent.includes('Prone, Exhaustion\u00a01'), 'the old word counts as level 1');
+            c.eq(await R.changeHeroExhaustion(id, 1), 2, 'one more');
+            c.eq([(await hero()).exhaustion, (await hero()).conditions], [2, ['Prone']], 'on the hero, as a level');
+            panel();
+            c.eq(R.state.combatants[0].exhaustion, 2, 'and in the row');
+            await R.changeHeroExhaustion(id, 9);
+            c.eq((await hero()).exhaustion, 6, 'six is the most');
+            await R.changeHeroExhaustion(id, -9);
+            c.eq((await hero()).exhaustion, 0, 'and none is the least');
+            c.eq((await events.query({ type: 'condition_gained' }))
+              .filter((e) => e.characterId === 'gym-tired').map((e) => e.payload.level), [2, 6], 'the Story has the levels');
+
+            c.eq([await R.setTemp(id, 8), await R.setTemp(id, 5)], [8, 8], 'the higher number stays');
+            await R.applyToHero(id, -3);
+            c.eq([(await hero()).hp.temp, (await hero()).hp.current], [5, max], 'a hit takes those first');
+            await R.setTemp(id, 0);
+            c.eq((await hero()).hp.temp, 0, 'and 0 takes them away');
+            R.addCustom({ name: 'Ogre', hp: 50 });
+            const ogre = R.state.combatants.find((x) => x.name === 'Ogre');
+            c.eq([await R.setTemp(ogre.id, 7), ogre.temp], [7, 7], 'a monster can have them too');
+
+            // Enter saves. The press must end there: the button that opened the
+            // sheet has the focus back, and a press that goes on opens it again.
+            const { sheetPrompt } = await import('../ui/kit.js');
+            const asked = sheetPrompt({ title: 'Gym', label: 'Gym', type: 'number' });
+            const box = document.querySelector('.action-sheet input');
+            box.value = '4';
+            const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+            box.dispatchEvent(enter);
+            c.eq([await asked, enter.defaultPrevented], ['4', true], 'Enter answers once');
+
+            // The gym and the DM both find damage as the first number field.
+            const first = panel().querySelector('input[type=number]');
+            c.ok(!!first?.closest('.c-act'), 'the first number to type is still the damage');
+          } finally {
+            await db.del('characters', 'gym-tired');
             store.setState({ characters: before });
             R.reset();
           }
@@ -6021,14 +6305,15 @@ export const SUITES = [
           c.eq(rec.status, 403,
             'the npcs record is the DM\'s ledger - players are refused');
 
-          const ev = await fetch('/api/events', {
+          const beat = (token) => fetch('/api/events', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Toon-Token': token } : {}) },
             body: JSON.stringify([{ id: `gym-npc-ev-${Date.now()}`,
               type: 'npc_met', cat: 'rp',
               summary: 'Toon Anvil self-test: met Ilse (gym probe)' }]),
           });
-          c.ok(ev.ok, 'while the npc_met EVENT always lands - the beat is theirs');
+          c.ok((await beat(kim.token)).ok, 'while the npc_met EVENT always lands - the beat is theirs');
+          c.eq((await beat(null)).status, 401, 'and a device with no seat has no beat to tell');
 
           await table.close();
         },
@@ -7633,6 +7918,56 @@ export const SUITES = [
             c.eq(narrow[1]?.changes?.length, 1,
               'with everything the server sent, unfiltered - a partial list is worse than none');
           } finally { un1(); un2(); }
+        },
+      },
+      {
+        id: 'feed_notices_a_restart_and_asks_from_here',
+        title: 'A restart is a gap whatever the number, and a new stream asks from now',
+        async run(c) {
+          c.feature('live', 'changes');
+          // A copy of the module, so the app's own feed is not disturbed.
+          const feed = await import('../core/live.js?gym=restart');
+          const real = { ES: globalThis.EventSource, fetch: globalThis.fetch };
+          const streams = [];
+          globalThis.EventSource = class {
+            constructor(url) { this.url = url; this.readyState = 0; streams.push(this); }
+            close() { this.readyState = 2; }
+          };
+          globalThis.EventSource.CLOSED = 2;
+          globalThis.fetch = async (url, ...more) => (/\/api\/(changes|health)/.test(url)
+            ? new Response(JSON.stringify({ rev: 7, run: 'one', changes: [] })) : real.fetch(url, ...more));
+          const heard = [];
+          const say = (stream, what) => stream.onmessage({ data: JSON.stringify(what) });
+          const next = async (n) => {
+            for (let i = 0; i < 100 && streams.length < n; i += 1) await new Promise((r) => { setTimeout(r, 5); });
+            return streams.length;
+          };
+          try {
+            await feed.start({ shared: true });
+            feed.subscribe(null, (m) => heard.push(m));
+            c.eq(new URL(streams[0].url).search, '?since=7&run=one', 'the first stream says where and in which run');
+            streams[0].onopen();
+            say(streams[0], { type: 'hello', run: 'one', rev: 7, changes: [] });
+            for (let i = 0; i < 600; i += 1) say(streams[0], { type: 'change', run: 'one', rev: 8 + i, changes: [] });
+            say(streams[0], { type: 'bye', rev: 607 });
+            c.eq(await next(2), 2, 'a stream that says goodbye is followed by another');
+            c.eq(streams[0].readyState, 2, 'and not by one of the browser\'s own, with its old address');
+            c.eq(new URL(streams[1].url).search, '?since=607&run=one', 'which asks from here, not from the page load');
+            streams[1].onopen();
+            say(streams[1], { type: 'hello', run: 'one', rev: 607, changes: [] });
+            c.eq(heard.length, 0, 'so a quiet reconnect reads nothing');
+            say(streams[1], { type: 'change', run: 'two', rev: 900, changes: [] });
+            c.eq([heard.length, heard[0]?.gap], [1, true], 'another run is a gap, though the number only grew');
+            c.eq(feed.status().rev, 900, 'and its count is ours now');
+            say(streams[1], { type: 'change', run: 'two', rev: 901, changes: [] });
+            c.eq(heard.length, 1, 'said once');
+            streams[1].onerror();
+            c.eq([streams[1].readyState, feed.status().mode], [2, 'poll'], 'a broken stream is closed and polling takes over');
+          } finally {
+            feed.stop();
+            globalThis.EventSource = real.ES;
+            globalThis.fetch = real.fetch;
+          }
         },
       },
       {

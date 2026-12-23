@@ -3437,6 +3437,103 @@ export async function runJoinGate(CheckClass) {
 }
 
 /**
+ * The DM's side of an open table: a hero changes hands, a player's initiative
+ * arrives in the order, and the DM types over it.
+ */
+export async function runDmSetsTheTable(CheckClass) {
+  const check = new CheckClass('dm_sets_the_table');
+  const t0 = performance.now();
+  let error = null;
+  let frame = null;
+  let dmToken = null;
+  const as = (token, method, path, body) => api(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Toon-Token': token },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  try {
+    check.feature('ui', 'dm', 'runner', 'initiative', 'permissions');
+    await api('/api/table/close', { method: 'POST' });
+    const opened = await api('/api/table/open', { method: 'POST', body: JSON.stringify({ name: 'Gym DM' }) });
+    dmToken = opened.body.token;
+    const seat = async (name) => (await api('/api/table/join', {
+      method: 'POST', body: JSON.stringify({ code: opened.body.code, name }),
+    })).body;
+    const ann = await seat('Gym Ann');
+    const bo = await seat('Gym Bo');
+    await as(dmToken, 'PUT', '/api/characters/gym-hand', { id: 'gym-hand', name: 'Gym Handed',
+      classes: [{ class: 'fighter', subclass: null, level: 3 }],
+      abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 } });
+    await as(ann.token, 'POST', '/api/table/claim', { characterId: 'gym-hand' });
+
+    frame = document.createElement('iframe');
+    frame.src = '/index.html';
+    frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:1000px;border:0';
+    document.body.append(frame);
+    await new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
+    frame.contentWindow.localStorage.setItem('toonanvil.token', dmToken);
+    frame.contentWindow.location.hash = '#dm-stage';
+    frame.contentWindow.location.reload();
+    await new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
+    const doc = frame.contentDocument;
+    const row = () => [...doc.querySelectorAll('main .combatant')]
+      .find((r) => r.textContent.includes('Gym Handed')) || null;
+
+    const give = await waitFor(() => doc.querySelector('main select[aria-label="Give Gym Handed to"]') || null,
+      { timeout: 15000 });
+    check.ok(!!give, 'a hero with a player can be given to another');
+    check.eq([...(give?.options || [])].map((o) => o.textContent), ['Give to...', 'Gym Bo'],
+      'the list holds the other players');
+    if (give) setField(give, bo.profile.id);
+    const owner = async (seated) => (await as(seated.token, 'GET', '/api/table')).body.me?.characterIds || [];
+    let now = [];
+    for (let i = 0; i < 40 && !now.includes('gym-hand'); i += 1) {
+      now = await owner(bo);
+      await new Promise((r) => { setTimeout(r, 100); });
+    }
+    check.eq([now, await owner(ann)], [['gym-hand'], []], 'and it is theirs, and no longer the other\'s');
+
+    const add = await waitFor(() => button(doc, '+ Gym Handed') || null, { timeout: 8000 });
+    add?.click();
+    check.ok(!!await waitFor(row), 'the hero is in the order');
+    // What Play writes when a player taps Initiative.
+    await as(bo.token, 'POST', '/api/events', { type: 'initiative', cat: 'combat', characterId: 'gym-hand',
+      payload: { total: 23, nat: 20 } });
+    const says = () => row()?.querySelector('.c-init')?.textContent;
+    check.ok(!!await waitFor(() => (says() === '23' ? true : null), { timeout: 12000 }),
+      'the roll on the phone arrives in the order by itself', says());
+
+    row()?.querySelector('.c-init')?.click();
+    const typed = await waitFor(() => doc.querySelector('.action-sheet input') || null);
+    check.ok(!!typed, 'the number opens to be typed over');
+    if (typed) setField(typed, '4');
+    button(doc, 'OK', { within: doc.querySelector('.action-sheet') })?.click();
+    check.ok(!!await waitFor(() => (says() === '4' ? true : null)), 'and is what the DM typed', says());
+
+    [...(row()?.querySelectorAll('button') || [])].find((b) => /^More/.test(b.textContent.trim()))?.click();
+    const more = await waitFor(() => doc.querySelector('main button[aria-label="More exhaustion for Gym Handed"]') || null);
+    check.ok(!!more, 'exhaustion is under More');
+    more?.click();
+    check.ok(!!await waitFor(() => (/Exhaustion\s1/.test(row()?.textContent || '') ? true : null)), 'one level shows in the row');
+    const saved = (await as(dmToken, 'GET', '/api/characters/gym-hand')).body;
+    check.eq(saved.exhaustion, 1, 'and is saved to the hero');
+  } catch (err) {
+    error = `${err.name}: ${err.message}`;
+  } finally {
+    drainFrom(frame);
+    frame?.remove();
+    try {
+      await as(dmToken, 'DELETE', '/api/characters/gym-hand');
+      await as(dmToken, 'DELETE', '/api/encounters/current');
+      await api('/api/table/close', { method: 'POST' });
+    } catch { /* the server went away */ }
+  }
+  return flowResult(check, {
+    id: 'dm_sets_the_table', title: 'A hero changes hands and a phone\'s initiative takes its place', error, t0,
+  });
+}
+
+/**
  * The whole level-up ceremony, across two roles.
  *
  * A joined player with a sealed sheet: no Build in the nav, no banner. The
@@ -4957,6 +5054,8 @@ export async function runFlows(CheckClass, { onProgress = () => {} } = {}) {
   onProgress({ flow: 'join_gate' });
   results.push(await runLevelUpFlow(CheckClass));
   onProgress({ flow: 'level_up_flow' });
+  results.push(await runDmSetsTheTable(CheckClass));
+  onProgress({ flow: 'dm_sets_the_table' });
   results.push(await runTwoClient(CheckClass));
   onProgress({ flow: 'two_clients_stay_in_step' });
   results.push(await runPlayerView(CheckClass));

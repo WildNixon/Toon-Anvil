@@ -40,6 +40,9 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from table import Damaged, read_record, set_aside, write_whole  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "library"
 EXTRACTED = LIBRARY / "extracted"
@@ -84,20 +87,36 @@ def slug_for(name: str) -> str:
 
 
 def read_manifest(paths: dict | None = None) -> dict:
+    """The list of books. One that cannot be read is answered from the copy
+    kept at the last change, so a damaged list costs one book and not the shelf."""
     p = (paths or default_paths())["manifest"]
-    if p.exists():
+    for path in (p, _previous(p)):
         try:
-            return json.loads(p.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            man = read_record(path)
+            if isinstance(man.get("processed", {}), dict):
+                return man
+        except FileNotFoundError:
+            if path == p:
+                break                    # no list yet, or somebody removed it
+        except (Damaged, OSError):
             pass
     return {"processed": {}}
+
+
+def _previous(p: Path) -> Path:
+    return p.with_name(p.stem + ".prev.json")
 
 
 def write_manifest(man: dict, paths: dict | None = None) -> None:
     p = (paths or default_paths())["manifest"]
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(man, ensure_ascii=False, indent=1),
-                 encoding="utf-8")
+    if p.exists():
+        try:
+            read_record(p)
+            write_whole(_previous(p), p.read_text(encoding="utf-8"))
+        except Damaged:
+            set_aside(p, p.parent / "damaged")
+    write_whole(p, json.dumps(man, ensure_ascii=False, indent=1))
 
 
 # --------------------------------------------------------------------------
@@ -387,7 +406,7 @@ def _seed_locked(files, paths: dict) -> list[dict]:
             continue
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        except ValueError:
             report = {}
         done[digest] = {
             "file": f.name, "hash": digest, "at": now_iso(),
@@ -429,7 +448,7 @@ def sections_for(slug: str, include_all: bool = False,
             continue
         try:
             data = json.loads(fp.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        except ValueError:
             continue
         if kind == "subclasses":
             for sub in data:

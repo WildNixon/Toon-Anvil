@@ -11,6 +11,8 @@ tool that says "missing compendium" and stops has told you nothing useful.
     python run.py --check      run the checks and exit
     python run.py --no-browser start the server without opening a browser
     python run.py --port 8080  use a different port
+    python run.py --lan        let the players' phones join
+    python run.py --solo-lan   play alone, from a second device too
 """
 from __future__ import annotations
 
@@ -312,6 +314,26 @@ def stop_running(port: int) -> int:
     return 1 if stubborn else 0
 
 
+def closed_to_phones(mine: dict, port: int) -> bool:
+    """Said when --lan finds a running app that only this computer can reach.
+
+    It used to say "already running" and open that one, so the DM read out an
+    address that refused every phone. It is not restarted here: somebody may
+    be in the middle of something in it.
+    """
+    if mine.get("lan"):
+        return False
+    at = f" --port {port}" if port != 7801 else ""
+    print(f"\n{YELLOW}Toon Anvil is already running, but only for this "
+          f"computer. Phones cannot join it.{OFF}")
+    print("  To let them in, stop it and start it again:\n")
+    print(f"      {extras.RUN} --stop{at}")
+    print(f"      {extras.RUN} --lan{at}\n")
+    print(f"{DIM}  Nothing saved is lost. Reload the page in your browser "
+          f"afterwards.{OFF}\n")
+    return True
+
+
 def free_port(port: int, host: str = "127.0.0.1") -> bool:
     """Can this port actually be BOUND on the interface we will serve on?
 
@@ -372,7 +394,11 @@ def main() -> int:
                          "and nobody is seated)")
     ap.add_argument("--lan", action="store_true",
                     help="let other devices on your network join this table")
+    ap.add_argument("--solo-lan", action="store_true",
+                    help="like --lan, for one person with a second device: with no "
+                         "table open, any device can use and change everything")
     args = ap.parse_args()
+    args.lan = args.lan or args.solo_lan
 
     width = shutil.get_terminal_size((70, 20)).columns
     print("\n" + "=" * min(62, width))
@@ -408,6 +434,8 @@ def main() -> int:
     port = args.port
     if not free_port(port, host):
         mine = already_running(port)
+        if mine and args.lan and closed_to_phones(mine, port):
+            return 1
         if mine:
             # Almost always the real answer: an earlier run is still up.
             # Starting a second server on another port would leave two
@@ -485,6 +513,8 @@ def main() -> int:
         ).start()
 
     sys.argv = [sys.argv[0], "--port", str(port), "--host", host]
+    if args.solo_lan:
+        sys.argv.append("--solo-lan")
     # Close together. Only when WE opened the browser: --no-browser is
     # how somebody runs this as a plain server, and exiting under them
     # because nothing has connected yet would be a bad surprise. The

@@ -108,6 +108,9 @@
 :where([data-seat='dm']) .combatant.is-down { opacity: 1; }
 :where([data-seat='dm']) .combatant.is-down :is(.c-mark, .c-who strong, .c-init) { opacity: .62; }
 :where([data-seat='dm']) .c-init { font-weight: 700; font-size: 16px; text-align: right; padding-right: 4px; }
+:where([data-seat='dm']) button.c-init { border: 0; border-bottom: 1px dotted var(--line); background: none; color: inherit; padding: 3px 4px 3px 0; cursor: text; }
+:where([data-seat='dm']) button.c-init:hover { border-bottom-style: solid; }
+:where([data-seat='dm']) .c-tired { margin-top: 6px; }
 :where([data-seat='dm']) .c-mark { display: grid; place-items: center; }
 :where([data-seat='dm']) .side-mark { fill: var(--muted); }
 :where([data-seat='dm']) .side-mark.is-foe { fill: var(--bad); }
@@ -233,6 +236,7 @@
   :where([data-seat='dm']) .c-act select { flex: 1 1 78px; min-width: 0; width: 78px; padding-inline: 4px; }
   :where([data-seat='dm']) .c-act button { padding-inline: 9px; }
   :where([data-seat='dm']) .hp-figure { min-height: 44px; min-width: 60px; }
+  :where([data-seat='dm']) button.c-init { min-height: 44px; }
   :where([data-seat='dm']) .credit-one, :where([data-seat='dm']) .pick, :where([data-seat='dm']) button.chip { min-height: 44px; border-radius: 22px; padding-inline: 13px; }
   :where([data-seat='dm']) .builder { grid-template-columns: minmax(0, 1fr); }
   :where([data-seat='dm']) .desk-fold > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

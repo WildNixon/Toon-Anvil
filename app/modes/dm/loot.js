@@ -1,7 +1,7 @@
 /**
  * Treasure.
  *
- * Pure functions over the bundled tables and the 258 magic items already in
+ * Pure functions over the bundled tables and the magic items already in
  * the compendium - no network, no invention. Rolling is seeded so a hoard can
  * be reproduced: a DM who rolls something they like before the session can
  * write down the seed and get it back at the table.
@@ -105,6 +105,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
         items.push({
           id: pick.id, name: pick.name, rarity: pick.rarity,
           kind: pick.kind, attunement: pick.attunement, source: 'srd',
+          costCp: magicPrice(pick) || 0,
         });
       }
     }
@@ -134,7 +135,7 @@ export function applyToCharacter(character, hoard) {
   for (const item of hoard.items) {
     inventory.push({
       id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
-      costCp: magicPrice(item) || 0,
+      costCp: item.costCp ?? (magicPrice(item) || 0),
       magical: true, rarity: item.rarity, attunement: item.attunement,
     });
   }

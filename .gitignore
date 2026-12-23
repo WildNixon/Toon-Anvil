@@ -32,6 +32,8 @@ data/maps/
 # Who is at the table, and every join token. Ending a session deletes it;
 # it must never reach a commit.
 data/table.json
+# Daily copies of the same personal records (serve.py).
+data/copies/
 data/_table_test.json
 data/events-*.jsonl
 
@@ -65,7 +67,8 @@ inbox/*
 # clone has no "plays most like" at all.
 library/corpus/
 data/corpus/
-library/_manifest.json
+library/_manifest*.json
+library/damaged/
 # The server's safety copy of the previous vectors artifact - measurement
 # data like _vectors.json, but a backup is not for the repo.
 library/_vectors.prev.json

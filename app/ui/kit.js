@@ -88,7 +88,9 @@ export function sheetPrompt({ title, label, value = '', type = 'text' }) {
     sheet.append(el('label', { class: 'field' }, label));
     sheet.append(input);
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') done(input.value);
+      if (e.key !== 'Enter') return;
+      e.preventDefault();   // or the same press opens the sheet again: the button has the focus back
+      done(input.value);
     });
     const row = el('div', { class: 'btnrow', style: 'margin-top:10px' });
     row.append(el('button', {

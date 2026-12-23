@@ -32,12 +32,14 @@
 
 import { el, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { applyDamage, DAMAGE_TYPES, settleDeathSaves } from '../../core/engine.js';
+import {
+  applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
+} from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
 import { instantiate } from '../../sim/encounter.js';
 import { cryptoRng } from '../../core/rng.js';
-import { log, setContext } from '../../core/events.js';
+import { log, query, setContext } from '../../core/events.js';
 import { CONDITIONS, CR_XP, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { changeRecord, db, CLIENT_ID } from '../../core/db.js';
 import * as session from '../../core/session.js';
@@ -255,7 +257,8 @@ function setTrouble(next, { quiet = false } = {}) {
 
 /** What a hero's record decides, in a row. See heroNumbers(). */
 const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
-  'conditions', 'concentrating', 'resistances', 'immunities']);
+  'conditions', 'concentrating', 'resistances', 'immunities', 'exhaustion',
+  'initMod', 'initAdvantage', 'initDisadvantage', 'vulnerabilities']);
 
 /**
  * The fight as something to compare. A hero's own numbers are left out: they
@@ -528,13 +531,77 @@ function keepTurn(fn) {
  */
 function admit(combatant) {
   state.combatants.push(combatant);
-  if (!state.started) return combatant;
-  if (combatant.init === null) {
-    combatant.init = d20({ mod: combatant.initMod, rng: cryptoRng('init') }).total;
-  }
+  if (!state.started) { takeRolls(); return combatant; }
+  if (combatant.init === null) combatant.init = rollFor(combatant, cryptoRng('init'));
   // Sorting renumbers everybody, so the marker rides across by identity.
   keepTurn(sort);
   return combatant;
+}
+
+/** Initiative for one of them, with the advantage or disadvantage they have. */
+const rollFor = (c, rng) => d20({
+  mod: c.initMod, advantage: Boolean(c.initAdvantage),
+  disadvantage: Boolean(c.initDisadvantage), rng,
+}).total;
+
+/* ---------- initiative the players rolled themselves ---------- */
+
+// What each hero last rolled on their own phone for the fight being set up.
+let rolled = new Map();
+// A tap on Initiative an hour ago was not for this fight.
+const ROLL_KEEPS_MS = 15 * 60 * 1000;
+
+/**
+ * The rolls that belong to the next fight, from the Story: each hero's last
+ * one since a fight began or ended. The order of the log decides that, not
+ * the clocks, because every phone has its own.
+ */
+export function rollsFor(events, now = Date.now()) {
+  const out = new Map();
+  for (const ev of events || []) {
+    if (ev.type === 'encounter_start' || ev.type === 'encounter_end') out.clear();
+    const total = ev.payload?.total;
+    if (ev.type === 'initiative' && ev.characterId && Number.isFinite(total)
+      && now - Date.parse(ev.ts) < ROLL_KEEPS_MS) out.set(ev.characterId, total);
+  }
+  return out;
+}
+
+/** Put them in the rows. A number the DM typed stays. True when one changed. */
+export function takeRolls(rolls = rolled) {
+  rolled = rolls;
+  if (state.started) return false;
+  let changed = false;
+  for (const c of state.combatants) {
+    const total = c.kind === 'pc' ? rolled.get(c.characterId) : undefined;
+    if (total === undefined || c.initBy === 'dm' || c.init === total) continue;
+    c.init = total;
+    c.initBy = 'player';
+    changed = true;
+  }
+  if (changed) sort();
+  return changed;
+}
+
+/** Read the players' rolls while the DM is setting up. True when a row changed. */
+export async function hearRolls() {
+  if (!isShared() || !session.isDm() || state.started) return false;
+  const events = await query({
+    type: ['initiative', 'encounter_start', 'encounter_end'], limit: 60,
+  }).catch(() => null);
+  return Boolean(events) && takeRolls(rollsFor(events));
+}
+
+/**
+ * The DM's own number, before the fight or in it. Nobody loses their turn by
+ * it: the marker stays on whoever is up. Null lets the app roll after all.
+ */
+export function setInitiative(id, value) {
+  const c = state.combatants.find((x) => x.id === id);
+  if (!c || (value === null && state.started)) return;
+  c.init = value;
+  c.initBy = value === null ? null : 'dm';
+  keepTurn(sort);
 }
 
 /** The part of a row that belongs to the hero and not to the fight. */
@@ -550,6 +617,11 @@ function heroNumbers(character, d) {
     concentrating: d.concentration || null,
     resistances: d.resistances || [],
     immunities: d.immunities || [],
+    vulnerabilities: d.vulnerabilities || [],
+    exhaustion: d.exhaustion,
+    initMod: d.initiative,
+    initAdvantage: Boolean(d.initiativeAdvantage),
+    initDisadvantage: Boolean(d.initiativeDisadvantage),
   };
 }
 
@@ -561,7 +633,6 @@ export function addCharacter(character, sources) {
     kind: 'pc',
     characterId: character.id,
     side: 'ally',
-    initMod: d.initiative,
     init: null,
     notes: '',
     ...heroNumbers(character, d),
@@ -659,6 +730,7 @@ export function parseDefences(value) {
   if (!value) return [];
   if (Array.isArray(value)) return value.map((s) => String(s).toLowerCase());
   return String(value)
+    .replace(/_/g, '')
     .split(';')[0]
     .split(',')
     .map((s) => s.trim().toLowerCase())
@@ -696,6 +768,7 @@ export function addMonsters(monster, count = 1) {
       // every monster no resistances at all.
       resistances: parseDefences(monster.resistances),
       immunities: parseDefences(monster.immunities),
+      vulnerabilities: parseDefences(monster.vulnerabilities),
       stat: monster,
       notes: '',
     });
@@ -739,8 +812,9 @@ export function remove(id) {
 export function rollInitiative() {
   const rng = cryptoRng('init');
   for (const c of state.combatants) {
-    if (c.init === null) c.init = d20({ mod: c.initMod, rng }).total;
+    if (c.init === null) c.init = rollFor(c, rng);
   }
+  rolled = new Map();   // they were for this fight
   sort();
   state.round = 1;
   state.turn = 0;
@@ -830,7 +904,8 @@ export function applyTo(id, delta, damageType = null) {
       concentrating: c.concentrating },
     delta,
     { name: c.name, damageType,
-      resistances: c.resistances, immunities: c.immunities },
+      resistances: c.resistances, immunities: c.immunities,
+      vulnerabilities: c.vulnerabilities },
   );
   c.hp = res.hp;
   c.temp = res.temp;
@@ -880,6 +955,38 @@ export async function setHeroCondition(id, condition, on) {
     await log(on ? 'condition_gained' : 'condition_cleared', { condition },
       { characterId: c.characterId });
   }
+}
+
+/** One level of exhaustion more or less, on the hero. Resolves to the level. */
+export async function changeHeroExhaustion(id, by) {
+  const c = state.combatants.find((x) => x.id === id);
+  if (!c) return null;
+  let was = 0;
+  let level = 0;
+  await changeHero(c, (hero) => {
+    was = derive(hero, rules || {}).exhaustion;
+    const now = setExhaustion(hero, was + by);
+    level = now.exhaustion;
+    return now;
+  });
+  if (level !== was) {
+    await log(level > was ? 'condition_gained' : 'condition_cleared',
+      { condition: 'Exhaustion', level }, { characterId: c.characterId });
+  }
+  return level;
+}
+
+/**
+ * Temporary hit points do not add up: the higher number stays. Zero takes
+ * them away. Resolves to what they have now.
+ */
+export async function setTemp(id, amount) {
+  const c = state.combatants.find((x) => x.id === id);
+  if (!c) return null;
+  const give = (who) => (amount > 0 ? gainTemp(who, amount) : { ...who, hp: { ...who.hp, temp: 0 } });
+  if (!isLinked(c)) { c.temp = give({ hp: { temp: c.temp } }).hp.temp; return c.temp; }
+  const hero = await changeHero(c, give);
+  return hero.hp.temp;
 }
 
 export function toggleCondition(id, condition) {
@@ -1255,6 +1362,48 @@ function hpCell(c, b, set, redraw) {
   return cell;
 }
 
+/** A number somebody typed, or null when it is none. */
+const wholeNumber = (typed) => (typed === null || String(typed).trim() === ''
+  || !Number.isFinite(Number(typed)) ? null : Math.round(Number(typed)));
+
+/** Where they come in the order. For the DM it is a button: a tap types it. */
+function initCell(c, redraw, readOnly) {
+  const says = c.init === null || c.init === undefined ? '--' : String(c.init);
+  if (readOnly) return el('span', { class: 'c-init mono' }, says);
+  return el('button', {
+    class: 'c-init mono', type: 'button', 'data-keep': `init:${c.id}`,
+    'aria-label': `Initiative for ${c.name}: ${c.init ?? 'not rolled'}`,
+    title: { dm: 'Typed by you', player: 'Rolled by the player' }[c.initBy] || 'Type the initiative',
+    onClick: async () => {
+      const typed = await sheetPrompt({
+        title: `Initiative for ${c.name}`, type: 'number', value: c.init ?? '',
+        label: state.started ? 'Their number in the order' : 'Their number. Leave it empty to have it rolled.',
+      });
+      if (typed === null) return;
+      setInitiative(c.id, wholeNumber(typed));
+      redraw();
+    },
+  }, says);
+}
+
+/** Exhaustion has levels, so it is counted and not switched. */
+function exhaustionRow(c, redraw, notSaved) {
+  const level = c.exhaustion || 0;
+  const step = (by, sign, says) => el('button', {
+    class: 'act ghost small', type: 'button', 'data-keep': `tired${by}:${c.id}`,
+    'aria-label': `${says} exhaustion for ${c.name}`, disabled: by < 0 ? level <= 0 : level >= 6,
+    onClick: () => {
+      changeHeroExhaustion(c.id, by).then((now) => {
+        if (now === 6 && by > 0) toast(`${c.name} dies: exhaustion level 6`, 'bad');
+        redraw();
+      }, notSaved);
+    },
+  }, sign);
+  return el('div', { class: 'btnrow c-tired', role: 'group', 'aria-label': `Exhaustion for ${c.name}` },
+    el('span', {}, 'Exhaustion'), step(-1, '−', 'Less'),
+    el('strong', { class: 'mono' }, String(level)), step(1, '+', 'More'));
+}
+
 function combatantRow(c, index, redraw, { readOnly = false, mine = null, characters = [] } = {}) {
   const active = state.started && index === state.turn;
   // `hpHidden` arrives from the server on a redacted record. Reading c.hp
@@ -1286,8 +1435,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   });
   if (seat && !yours) row.style.setProperty('--seat', seat);
 
-  row.append(el('span', { class: 'c-init mono' },
-    c.init === null || c.init === undefined ? '--' : String(c.init)));
+  row.append(initCell(c, redraw, readOnly));
   row.append(el('span', { class: 'c-mark' }, (look && crest(look, { size: 24 })) || sideMark(c)));
 
   const who = el('div', { class: 'c-who' });
@@ -1316,9 +1464,9 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       title: 'What players see while enemy hit points are hidden' },
     `players see: ${BAND_LABEL[b] || b}`));
   }
-  if (c.conditions?.length) {
-    who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${c.conditions.join(', ')}`));
-  }
+  const has = c.exhaustion
+    ? [...c.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : c.conditions || [];
+  if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`));
   row.append(who);
 
   const ac = el('span', { class: 'c-ac mono' }, `AC ${c.ac}`);
@@ -1373,7 +1521,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   };
   const landed = (delta, res, by) => {
     if (res?.mitigation) {
-      toast(`${c.name} is ${res.mitigation} — took ${res.landed}`, 'ok');
+      toast(`${c.name} is ${res.mitigation.replace('+', ' and ')} — took ${res.landed}`, 'ok');
     }
     if (res?.concentrationDc) {
       toast(`${c.name} must make a DC ${res.concentrationDc} Constitution `
@@ -1426,7 +1574,8 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   const names = (CONDITIONS || []).map((x) => (typeof x === 'string' ? x : x.name));
   const list = names.length ? names : COMMON;
   const conds = el('div', { class: 'btnrow' });
-  for (const name of list.filter((n) => COMMON.includes(n) || c.conditions.includes(n))) {
+  for (const name of list.filter((n) => COMMON.includes(n)
+    || (c.conditions.includes(n) && !(linked && n === 'Exhaustion')))) {
     const on = c.conditions.includes(name);
     conds.append(el('button', {
       class: `act ${on ? '' : 'ghost '}small`, 'aria-pressed': String(on),
@@ -1453,6 +1602,20 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       redraw();
     },
   }, 'conc'), el('button', {
+    class: 'act ghost small', 'aria-label': `Temporary hit points for ${c.name}`,
+    title: 'Temporary hit points',
+    onClick: async () => {
+      const n = wholeNumber(await sheetPrompt({
+        title: `Temporary hit points for ${c.name}`, type: 'number', value: c.temp || '',
+        label: 'How many? The higher number stays. 0 takes them away.',
+      }));
+      if (n === null) return;
+      await setTemp(c.id, n).then((now) => {
+        if (now > n && n > 0) toast(`${c.name} keeps the ${now} they had`, 'ok');
+      }, notSaved);
+      redraw();
+    },
+  }, 'temp HP'), el('button', {
     class: 'act ghost small', 'aria-label': `Take ${c.name} out of the fight`,
     title: 'Take them out of the fight',
     onClick: () => {
@@ -1463,6 +1626,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
     },
   }, '×'));
   more.append(conds);
+  if (linked) more.append(exhaustionRow(c, redraw, notSaved));
   row.append(more);
 
   // What this creature actually shrugs off. Without it the picker is a
@@ -1470,6 +1634,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   const defences = [];
   if (c.resistances?.length) defences.push(`resists ${c.resistances.join(', ')}`);
   if (c.immunities?.length) defences.push(`immune to ${c.immunities.join(', ')}`);
+  if (c.vulnerabilities?.length) defences.push(`vulnerable to ${c.vulnerabilities.join(', ')}`);
   if (defences.length) who.append(el('div', { class: 'muted c-defs' }, defences.join(' · ')));
   return row;
 }
