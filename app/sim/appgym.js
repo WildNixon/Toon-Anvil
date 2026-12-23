@@ -7683,6 +7683,238 @@ export const SUITES = [
           } finally { canvas.remove(); }
         },
       },
+      {
+        id: 'chart_data_counts_what_the_story_counts',
+        title: 'Every question against a small record added up by hand',
+        async run(c, { events: ev }) {
+          c.feature('charts', 'events');
+          const { METRICS, buildMetric, nightsOf } = await import('../core/chartdata.js');
+          let n = 0;
+          const t0 = Date.parse('2026-03-01T19:00:00Z');
+          // [night, type, hero, payload, more]: a minute apart, a week between nights.
+          const put = (night, type, characterId, payload = {}, more = {}) => ({ id: `x${n += 1}`, v: 2, type,
+            cat: ev.EVENT_TYPES[type].cat, characterId, campaignId: 'camp', sessionId: `s${night}`, fightId: null,
+            ts: new Date(t0 + night * 7 * 864e5 + n * 60000).toISOString(), payload, ...more });
+          const log = [
+            put(1, 'session_start', null),
+            // From the sheet: the attack and its roll are one die.
+            put(1, 'attack', 'a', { nat: 20, total: 25, damage: 9 }), put(1, 'crit', 'a'),
+            put(1, 'roll', 'a', { kind: 'attack', faces: [20], nat: 20, total: 25 }),
+            // With advantage both dice were thrown.
+            put(1, 'roll', 'b', { kind: 'save', faces: [4, 17], nat: 17, total: 19 }),
+            // From the solo tracker: the attack alone, and with advantage only the better die.
+            put(1, 'attack', 'b', { nat: 1, total: 3 }), put(1, 'fumble', 'b'),
+            put(1, 'attack', 'b', { nat: 15, total: 19, advantage: true }),
+            // One fight, one blow written by both screens; the Stage has the say.
+            put(1, 'damage_dealt', 'a', { amount: 9 }, { fightId: 'f1' }),
+            put(1, 'damage_dealt', null, { amount: 7, via: 'stage' }, { fightId: 'f1' }),
+            put(1, 'damage_dealt', 'a', { amount: 5 }),
+            put(1, 'damage_taken', 'b', { amount: 6 }), put(1, 'healed', 'b', { amount: 4 }),
+            put(1, 'healed', null, { amount: 50, via: 'stage' }),
+            put(1, 'kill', null), put(1, 'encounter_end', null),
+            put(2, 'purchase', 'a', { priceCp: 250, day: 2 }), put(2, 'sale', 'a', { priceCp: 100, day: 2 }),
+            put(2, 'gold_change', 'b', { delta: 1000, day: 4 }), put(2, 'gold_change', 'b', { delta: -300 }),
+            put(2, 'spell_cast', 'b', { spell: 'Bless', level: 1 }), put(2, 'spell_cast', 'b', { spell: 'Bless', level: 1 }),
+            put(2, 'spell_cast', 'b', { level: 2, slotUsed: true }), put(2, 'resource_spent', 'a', { resource: 'Ki', amount: 3 }),
+            put(2, 'faction_standing', null, { factionId: 'f', value: 3, day: 2 }),
+            put(2, 'faction_standing', null, { factionId: 'f', value: 4, day: 2 }),
+            put(2, 'purchase', 'zz', { priceCp: 9900, day: 2 }, { campaignId: 'another' }),
+          ];
+          const campaign = { id: 'camp', day: 6, currentRegionId: 'r',
+            factions: [{ id: 'f', name: 'Wardens', standing: 5, colour: '#2f5d50', public: true }, { id: 'g', name: 'Veiled Hand', standing: -2 }],
+            clocks: [{ id: 'k', label: 'Harvest', filled: 5, size: 6, public: true }, { id: 'h', label: 'Ritual', filled: 1, size: 4 }],
+            regions: [{ id: 'r', name: 'Coast', priceMod: 1.5 }] };
+          const heroes = [{ id: 'a', name: 'Ann', hp: { current: 3, max: 10, temp: 2 } }, { id: 'b', name: 'Bo', hp: { current: 8, max: 8 } }];
+          const now = Date.parse(log.at(-1).ts) + 60000;
+          const ask = (id, more = {}) => buildMetric(id, log, { campaign, heroes, now, ...more });
+          const by = (b) => Object.fromEntries(b.groups.map((g, i) => [g.label, b.series.map((q) => q.values[i])]));
+          const mine = ev.forCampaign(log, 'camp').events;
+          const told = ev.summarise(mine);
+
+          const faces = (b) => b.counts.flatMap((k, i) => Array(k).fill(i + 1));
+          c.eq(faces(ask('d20')), [1, 4, 17, 20], 'four dice: a paired attack once, both dice of an advantage, no half of one');
+          c.eq(faces(ask('d20', { who: ['a'] })), [20], 'one hero\'s own dice');
+          c.near(ask('d20').expected, 0.2, 1e-9, 'an even die would put a twentieth on each face');
+          c.eq(by(ask('damage')), { Ann: [5, 0, 0], Bo: [0, 6, 4], 'No one named': [7, 0, 0] },
+            'the blow in the fight is counted once and has no hero, a foe\'s healing is not the party\'s');
+          c.eq(ask('damage').series[0].values.reduce((a, b) => a + b, 0), told.damageDealt, 'dealt adds up to the Story\'s total');
+          c.eq(ask('damage').series[1].values.reduce((a, b) => a + b, 0), told.damageTaken, 'and so does taken');
+          c.eq(by(ask('damage', { who: ['b'] })), { Bo: [0, 6, 4] }, 'one hero is only that hero');
+          c.eq(by(ask('crits')), { Ann: [1, 0], Bo: [0, 1] }, 'crits and natural 1s on attacks');
+          c.eq(by(ask('coin')), { 'No day': [0, 3], 'Day 2': [1, 2.5], 'Day 4': [10, 0] },
+            'coin by day in gp, undated said to be so, another campaign\'s left out');
+          c.eq(by(ask('nights')), { 'Night 1': [1, 1], 'Night 2': [0, 0] }, 'fights and foes, night by night');
+          c.eq(ask('used').rows.map((r) => [r.label, r.value, r.note]),
+            [['Bless', 2, ''], ['A slot, spell not named', 1, ''], ['Ki', 1, '3 points']], 'uses, most first');
+          c.eq(ask('standings').series.map((q) => q.points), [[{ x: 2, y: 4 }, { x: 6, y: 5 }], [{ x: 6, y: -2 }]],
+            'the last word of each day, then today, and nothing before the first change');
+          c.eq(ask('standings', { seat: 'player' }).series.map((q) => q.label), ['Wardens'], 'a secret faction is not in a player\'s chart');
+          c.eq(ask('clocks', { seat: 'player' }).items.map((q) => q.label), ['Harvest'], 'nor is a hidden clock');
+          c.eq(ask('clocks', { form: 'bars' }).rows.map((r) => [r.value, r.max]), [[5, 6], [1, 4]], 'the DM has both, in either form');
+          c.eq(ask('prices').rows[0].value, 1.5, 'the price dial as it stands');
+          c.eq(ask('party').items.map((r) => [r.value, r.max, r.temp]), [[3, 10, 2], [8, 8, 0]], 'hit points with the temporary ones');
+          // Ann: attack, two blows, purchase, sale, Ki. Bo: save, two attacks, hurt, healed, two purses, three spells.
+          c.eq(ask('spotlight').rows.map((r) => r.value), [6, 10], 'one moment for one thing done');
+
+          c.eq(faces(ask('d20', { range: 'tonight' })), [], 'tonight is the second night, which rolled nothing');
+          c.eq(faces(ask('d20', { range: 'last' })).length, 4, 'last night is the first');
+          c.eq(faces(ask('d20', { range: 'last', now: now + 9 * 36e5 })), [], 'by the next morning, last night is the second');
+          c.eq(faces(ask('d20', { range: 'night:1' })).length, 4, 'a night by its number');
+          c.eq(by(ask('nights', { range: 'night:2' })), { 'Night 2': [0, 0] }, 'and it keeps that number alone');
+          c.ok(ask('d20', { range: 'last' }).note.startsWith('Last night.'), 'the note says which nights were counted');
+
+          // Before anything was stamped: marks without an id, and silence between.
+          const old = (type, hours, payload = {}) => ({ id: `o${n += 1}`, type, cat: ev.EVENT_TYPES[type].cat,
+            characterId: 'a', ts: new Date(t0 - 9e8 + hours * 36e5).toISOString(), payload });
+          const before = [old('roll', 0, { nat: 7 }), old('session_start', 1), old('roll', 2, { faces: [9, 'x', 44], nat: 9 }),
+            old('session_end', 3), old('kill', 30), old('session_start', 31), old('kill', 32)];
+          const whole = [...before, ...mine];
+          const nights = nightsOf(whole);
+          c.eq(nights.map((x) => x.n), [1, 2, 3, 4], 'the marked nights come first');
+          c.eq(nights.length, ev.numberSessions(whole).count, 'as many as the Story counts');
+          c.eq(nights[0].events.length, 3, 'a silence ends a night');
+          const then = buildMetric('d20', whole, { campaign, heroes, now });
+          c.eq(faces(then), [1, 4, 7, 9, 17, 20], 'untracked rolls count, with what is not a face left out');
+          c.ok(/before campaigns were tracked/.test(then.note), 'and the note says that they are in');
+
+          for (const [id, m] of Object.entries(METRICS)) {
+            for (const form of m.forms) {
+              const none = buildMetric(id, [], { form });
+              const amounts = [none.rows, none.items, none.counts?.filter(Boolean),
+                none.series?.flatMap((q) => q.values || q.points)].flat().filter(Boolean);
+              c.ok(none.form === form && none.title === m.question && none.empty && !amounts.length,
+                `${id} as ${form} makes nothing up from an empty record`, JSON.stringify(none));
+            }
+          }
+        },
+      },
+      {
+        id: 'chart_board_is_cleaned_and_has_defaults',
+        title: 'The chart board keeps what it knows, and shows players nothing by itself',
+        async run(c) {
+          c.feature('charts', 'campaign');
+          const { cleanBoard, boardOf, newEntry, METRICS } = await import('../core/chartdata.js');
+          const good = { id: 'a', metric: 'standings', title: 'Friends', form: 'diverging', who: ['f1'], range: 'last3', shown: true };
+          c.same(cleanBoard([good]), [good], 'a good entry comes back as it was');
+          c.eq(cleanBoard([{ ...good, extra: 1, form: 'pie', range: 'never', who: 'x', title: 7 }]),
+            [{ id: 'a', metric: 'standings', title: '', form: 'lines', who: 'all', range: 'all', shown: true }], 'what it does not know becomes the usual');
+          c.eq(cleanBoard([null, 3, {}, { ...good, metric: 'toString' }, { ...good, id: 'a b' }, good, { ...good, title: 'twin' }]).length, 1,
+            'what is not an entry goes, and so does a second one with the same id');
+          c.eq(cleanBoard([{ id: 's', metric: 'spotlight', shown: true }])[0].shown, false, 'a DM\'s question is never marked as shown');
+          for (const none of [null, undefined, 'x', {}]) c.eq(cleanBoard(none), [], 'no list, no entries');
+          c.ok(boardOf({}).length > 3 && boardOf({}).every((e) => !e.shown && METRICS[e.metric]), 'an old campaign gets defaults, none shown');
+          c.eq(boardOf({ board: [] }), [], 'a board somebody cleared stays clear');
+          c.eq(boardOf({}, { seat: 'player' }), [], 'a player has no defaults');
+          c.eq(newEntry('d20', { shown: true, range: 'tonight' })?.shown, false, 'a new chart starts out unseen');
+        },
+      },
+      {
+        id: 'chart_table_says_what_the_picture_says',
+        title: 'Each chart has its table, its spoken summary and a sentence when empty',
+        async run(c) {
+          c.feature('charts');
+          const kit = await import('../ui/charts/index.js');
+          const host = document.createElement('div');
+          host.style.width = '320px';
+          document.body.append(host);
+          const cells = (fig) => [...fig.querySelectorAll('tbody tr')].map((r) => [...r.children].map((x) => x.textContent));
+          const nasty = '<img src=x onerror=alert(1)>';
+          const cases = {
+            flask: [{ value: 9, max: 24, temp: 3 }, [['Hit points', '9', '24', '3']]],
+            flasks: [{ items: [{ label: nasty, value: 0, max: 5 }] }, [[nasty, '0', '5', '0']]],
+            gems: [{ items: [{ label: 'Rage', left: 2, max: 4 }] }, [['Rage', '2', '4']]],
+            dial: [{ label: 'Siege', filled: 2, size: 6 }, [['Siege', '2', '6']]],
+            dials: [{ items: [{ label: nasty, filled: 9, size: 6 }] }, [[nasty, '9', '6']]],
+            bars: [{ rows: [{ label: nasty, value: 250, max: 212 }, { label: 'b', value: 0, max: 3 }] }, [[nasty, '250', '212'], ['b', '0', '3']]],
+            diverging: [{ rows: [{ label: 'w', value: -7 }, { label: 'x', value: 14 }] }, [['w', '-7'], ['x', '+14']]],
+            lines: [{ step: true, series: [{ label: nasty, points: [{ x: 5, y: 2 }, { x: 1, y: 1 }] }, { label: 'b', points: [{ x: 3, y: 0 }] }] },
+              [['1', '1', ''], ['3', '1', '0'], ['5', '2', '0']]],
+            columns: [{ groups: ['Day 1', nasty], series: [{ label: 'In', values: [1, 2.5] }, { label: 'Out', values: [0] }] }, [['Day 1', '1', '0'], [nasty, '2.5', '0']]],
+            histogram: [{ counts: [3, 0, 1], expected: 4 / 3 }, [['1', '3', '1.3'], ['2', '0', '1.3'], ['3', '1', '1.3']]],
+            gauge: [{ value: 450, bands: [{ to: 400, label: 'Low', status: 'good' }, { label: 'High', status: 'bad' }] }, [['Low', '0', '400', ''], ['High', '400', 'and up', '450']]],
+            abilityShape: [{ scores: ['STR', 'DEX', 'CON'].map((label, i) => ({ label, value: 8 + i, mod: -1 })) }, [['STR', '8', '-1'], ['DEX', '9', '-1'], ['CON', '10', '-1']]],
+          };
+          try {
+            for (const [form, [args, table]] of Object.entries(cases)) {
+              const fig = kit.draw({ ...args, form, title: 'T' });
+              host.append(fig);
+              c.ok(fig.matches('figure.chart') && fig.dataset.chart === form, `${form} is a figure`);
+              c.eq(cells(fig), table, `${form}: the table holds what was given`);
+              c.ok(fig.querySelector('details > summary')?.textContent === 'Show the numbers' && !fig.querySelector('details').open, `${form}: one tap away`);
+              const said = fig.querySelector('svg[role=img]')?.getAttribute('aria-label') || fig.querySelector('.vh')?.textContent || '';
+              c.ok(said.length > 6, `${form}: has a spoken summary`, said);
+              c.ok(!fig.querySelector('img') && !/NaN|undefined|Infinity/.test(fig.outerHTML), `${form}: names stay text, numbers stay numbers`);
+              const none = kit[form]({ title: 'T' });
+              c.ok(none.querySelector('.chart-empty')?.textContent.length > 10 && !none.querySelector('svg, table'),
+                `${form}: a sentence and no picture when there is nothing`);
+            }
+          } finally { host.remove(); }
+        },
+      },
+      {
+        id: 'chart_edits_save_once_or_go_back',
+        title: 'A value changed on a chart is saved once, survives a redraw, and returns if the save fails',
+        async run(c) {
+          c.feature('charts', 'campaign');
+          const kit = await import('../ui/charts/index.js');
+          const host = document.createElement('div');
+          document.body.append(host);
+          const calls = [];
+          let refuse = false;
+          const build = (value = 3) => host.replaceChildren(kit.diverging({ id: 'gym-edit', title: 'Standing',
+            rows: [{ id: 'f', label: 'Wardens', value }], edit: { min: -10, max: 10, step: 1, label: (r) => `${r.label} standing`,
+              onCommit: async (row, v) => { calls.push([row.id, v]); if (refuse) throw new Error('offline'); } } }));
+          const dot = () => host.querySelector('[role=slider]');
+          const box = () => host.querySelector('input[type=number]');
+          const press = (node, key) => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          const type = (v) => { box().value = v; box().dispatchEvent(new Event('input', { bubbles: true })); };
+          const reads = () => [dot().getAttribute('aria-valuenow'), box().value, host.querySelector('td').textContent];
+          const settle = () => new Promise((r) => { setTimeout(r, 5); });
+          try {
+            build();
+            c.eq([dot().getAttribute('aria-label'), dot().getAttribute('aria-valuetext'), dot().getAttribute('aria-valuemin'), box().getAttribute('aria-label')],
+              ['Wardens standing', '+3', '-10', 'Wardens standing value'], 'the handle and the box say what they are');
+            press(dot(), 'ArrowRight'); press(dot(), 'ArrowRight'); press(dot(), 'ArrowUp');
+            c.eq(reads(), ['6', '6', '+6'], 'three presses show at once, in the picture and the table');
+            await settle();
+            c.eq(calls, [], 'and nothing is saved while somebody is still choosing');
+            build();
+            c.eq(reads(), ['6', '6', '+6'], 'a redraw in the middle keeps the choice');
+            press(dot(), 'Enter'); press(dot(), 'Enter');
+            await settle();
+            c.eq(calls, [['f', 6]], 'Enter saves it, once');
+            press(dot(), 'End'); press(dot(), 'Escape');
+            await settle();
+            c.eq([reads()[0], calls.length], ['6', 1], 'Escape puts it back and saves nothing');
+            build(6);
+            type('99');
+            press(box(), 'Enter');
+            box().dispatchEvent(new Event('change', { bubbles: true }));
+            await settle();
+            c.eq(calls.slice(1), [['f', 10]], 'a typed number is held to the range, and Enter with its change event is one save');
+            refuse = true;
+            build(10);
+            type('-4');
+            c.eq(reads()[2], '-4', 'the picture follows the typing');
+            press(box(), 'Enter');
+            await settle();
+            c.eq([calls.length, ...reads()], [3, '10', '10', '+10'], 'a save that fails gives the old value back everywhere');
+            c.ok(/did not save/.test(host.querySelector('.chart-word').textContent), 'and says so');
+
+            const spent = [];
+            const list = [{ id: 'r', label: 'Rage', left: 2, max: 4 }];
+            host.replaceChildren(kit.gems({ id: 'gym-gems', items: list, onSpend: async (it) => { spent.push(it.id); if (refuse) throw new Error('offline'); } }));
+            const lit = () => host.querySelectorAll('.gem.is-lit').length;
+            host.querySelector('button.gem-row').click();
+            c.eq(lit(), 1, 'a stone goes dark when it is spent');
+            await settle();
+            c.eq([lit(), spent.length], [2, 1], 'and lights up again when the save fails');
+            refuse = false;
+            for (let i = 0; i < 4; i += 1) { host.querySelector('button.gem-row').click(); await settle(); } // eslint-disable-line no-await-in-loop
+            c.eq([lit(), spent.length, host.querySelector('td').textContent], [0, 3, '0'], 'two left is two more spends, not four');
+          } finally { host.remove(); }
+        },
+      },
     ],
   },
   {
