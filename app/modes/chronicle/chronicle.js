@@ -23,9 +23,8 @@ import { fromCopper } from '../../core/rules2024.js';
 import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
 import { activeCampaign } from '../../core/campaign.js';
 import { inRange, nightsOf } from '../../core/chartdata.js';
-import { draw as chart } from '../../ui/charts/index.js';
 import { classOf, crest, heroTag } from '../../ui/classes.js';
-import { chartHeroes } from '../table/board.js';
+import { chartHeroes, chartWall } from '../table/board.js';
 import { mark } from './marks.js';
 import {
   storyOf, rangesOf, titleOf, numbersOf, bestBlow, chartsOf,
@@ -101,7 +100,7 @@ function recapPanel({ hero, story, ranges, range, part }) {
   const heroes = chartHeroes(characters || [], story, hero ? [hero] : []);
   const names = new Map((characters || []).map((c) => [c.id, c.name]));
   const mine = hero ? part.filter((e) => e.characterId === hero) : part;
-  const { built, full } = chartsOf(part, { heroes, hero, campaign });
+  const { built, full, held, wait } = chartsOf(part, { heroes, hero, campaign });
 
   const panel = el('div', { class: 'panel rivets accent recap' });
   panel.append(el('div', { class: 'recap-over' },
@@ -140,7 +139,7 @@ function recapPanel({ hero, story, ranges, range, part }) {
   }
   if (row.childNodes.length) panel.append(row);
 
-  const numbers = numbersOf(built, mine);
+  const numbers = numbersOf(built, mine, held);
   if (numbers.length) {
     panel.append(el('dl', { class: 'recap-numbers' }, numbers.map((n) => el('div', {},
       el('dd', {}, n.value.toLocaleString()), el('dt', {}, n.label)))));
@@ -148,14 +147,15 @@ function recapPanel({ hero, story, ranges, range, part }) {
   const blow = bestBlow(mine, names);
   if (blow) panel.append(el('p', { class: 'recap-blow' }, blow));
 
+  const waiting = wait ? el('p', { class: 'recap-quiet' }, wait) : null;
   if (!full.length) {
-    panel.append(el('p', { class: 'recap-quiet' }, one && hero && !mine.length
+    panel.append(waiting || el('p', { class: 'recap-quiet' }, one && hero && !mine.length
       ? `${names.get(hero) || 'This hero'} sat this one out.`
       : 'No dice, no blows and no coin here yet. Play, and the charts draw themselves.'));
     return panel;
   }
-  panel.append(el('div', { class: 'chart-wall' },
-    full.map((id) => chart(built[id], { id: `chronicle:${id}` }))));
+  panel.append(chartWall(full.map((id) => [`chronicle:${id}`, built[id]])));
+  if (waiting) panel.append(waiting);
   return panel;
 }
 

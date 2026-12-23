@@ -124,8 +124,15 @@ function paint() {
   const up = banner ? null : upNow();
   if (banner || up) container.append(banner || up);
 
+  // While it lasts the fight comes before the heroes: on a phone the order of
+  // turns is what everybody is waiting on. A wide screen shows both at once.
   const cols = el('div', { class: 'party-cols' });
-  cols.append(heroesPanel(), el('div', { class: 'party-side' }, sidePanels()));
+  const heroes = heroesPanel();
+  const side = el('div', { class: 'party-side' }, sidePanels());
+  const dice = side.querySelector(':scope > .party-dice');
+  if (liveRecord()?.started) cols.append(side, heroes);
+  else cols.append(heroes, side);
+  if (dice) cols.append(dice);
   const board = boardPanel({ campaign: liveCampaign(), events, hpOf: (c) => sheet(c).hp });
   if (board) cols.append(board);
   container.append(cols);
@@ -265,7 +272,7 @@ function sidePanels() {
     const here = all.filter((c) => claimed.has(c.id));
     return [bar, partyPanel(here.length ? here : all, sources())];
   }
-  return [bar, fightPanel(draw), dicePanel()];
+  return [bar, fightPanel(draw), el('div', { class: 'party-dice' }, dicePanel())];
 }
 
 function mapPanel(mapRecord) {

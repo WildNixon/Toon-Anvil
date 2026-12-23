@@ -7900,7 +7900,18 @@ export const SUITES = [
           c.ok(titleOf([put(4, 'quest_complete', 'a', { quest: 'x'.repeat(300) })], names).length < 80, 'a long quest still fits a title');
           const ctx = { heroes: [{ id: 'a', name: 'Ann', hp: {} }], hero: 'a' };
           const { built, full } = chartsOf(log, ctx);
-          c.eq(full, ['d20', 'damage'], 'only the charts with something in them');
+          c.eq(full, ['damage'], 'four nights of blows are a chart, four dice are not');
+          const dice = (k) => Array.from({ length: k }, () => put(4, 'roll', 'a', { faces: [9], nat: 9, total: 9 }));
+          c.eq([7, 8].map((k) => chartsOf(dice(k), ctx).full.length), [0, 1], 'eight dice are');
+          const thin = [put(4, 'damage_taken', 'a', { amount: 5 }), put(4, 'healed', 'a', { amount: 3 }), put(4, 'fumble', 'a'),
+            put(4, 'gold_change', 'a', { delta: 500, day: 2 }), put(4, 'spell_cast', 'a', { spell: 'Light' }), ...dice(1)];
+          const small = chartsOf(thin, ctx);
+          c.eq(small.full, [], 'one hero on one night draws no chart');
+          c.eq(numbersOf(small.built, thin, small.held).map((x) => `${x.value} ${x.label}`),
+            ['5 damage taken', '3 hit points healed', '1 natural 1', '1 d20 rolled', '5 gp gained'], 'its numbers carry it');
+          c.ok(/^Charts join in with eight d20s, .+ or three different spells or features\.$/.test(small.wait), 'and it says what the charts wait for', small.wait);
+          const two = { ...ctx, hero: null, heroes: [...ctx.heroes, { id: 'b', name: 'Bo', hp: {} }] };
+          c.eq(chartsOf([...thin, put(4, 'damage_taken', 'b', { amount: 2 })], two).full, ['damage'], 'two heroes are something to compare');
           c.eq(numbersOf(built, log)[0], { label: 'damage dealt', value: 7 + 8 + 9 + 10 }, 'the big number is the chart\'s own sum');
           c.eq(numbersOf(chartsOf([], ctx).built, []), [], 'and no zeros are cheered');
           c.eq(bestBlow(log, names), 'The biggest hit: 10 on an ogre, by Ann.', 'the biggest hit, in a sentence');

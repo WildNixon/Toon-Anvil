@@ -61,21 +61,32 @@ export function titleOf(events, names = new Map()) {
   return 'A quiet night';
 }
 
-/** One row of numbers a table would cheer at. Nothing is said about a zero. */
-export function numbersOf(built, events) {
+/**
+ * One row of numbers a table would cheer at. Nothing is said about a zero.
+ * Four, unless a chart was held back: then its numbers are all here instead.
+ */
+export function numbersOf(built, events, held = []) {
   const s = summarise(events);
   const total = (key, i) => (built[key]?.series?.[i]?.values || []).reduce((a, b) => a + b, 0);
   const dice = (built.d20?.counts || []).reduce((a, b) => a + b, 0);
-  return [
-    ['damage dealt', total('damage', 0)],
+  const crits = total('crits', 0);
+  const ones = total('crits', 1);
+  const all = [
+    ['damage dealt', total('damage', 0), 'damage'],
     [s.kills === 1 ? 'foe beaten' : 'foes beaten', s.kills],
-    [total('crits', 0) === 1 ? 'critical hit' : 'critical hits', total('crits', 0)],
-    [dice === 1 ? 'd20 rolled' : 'd20s rolled', dice],
+    [crits === 1 ? 'critical hit' : 'critical hits', crits, 'crits'],
+    ['damage taken', total('damage', 1), 'damage'],
+    ['hit points healed', total('damage', 2), 'damage'],
+    [ones === 1 ? 'natural 1' : 'natural 1s', ones, 'crits'],
+    [dice === 1 ? 'd20 rolled' : 'd20s rolled', dice, 'd20'],
+    ['gp gained', Math.round(total('coin', 0)), 'coin'],
+    ['gp spent', Math.round(s.copperSpent / 100), 'coin'],
     [s.spellsCast === 1 ? 'spell cast' : 'spells cast', s.spellsCast],
-    ['hit points healed', total('damage', 2)],
     [s.npcsMet === 1 ? 'person met' : 'people met', s.npcsMet],
-    ['gp spent', Math.round(s.copperSpent / 100)],
-  ].filter(([, n]) => n > 0).slice(0, 4).map(([label, value]) => ({ label, value }));
+  ].filter(([, n]) => n > 0);
+  const must = all.filter(([, , chart]) => held.includes(chart));
+  const rest = all.filter((x) => !must.includes(x)).slice(0, Math.max(0, 4 - must.length));
+  return all.filter((x) => must.includes(x) || rest.includes(x)).map(([label, value]) => ({ label, value }));
 }
 
 /** The biggest blow, in a sentence, or ''. */
@@ -95,13 +106,36 @@ const CHARTS = ['d20', 'damage', 'crits', 'coin', 'used'];
 const holds = (b) => (b.counts || []).some((n) => n > 0) || (b.rows || []).length > 0
   || (b.series || []).some((q) => q.values.some((n) => n > 0));
 
+/** What each chart waits for, and how that is said. */
+const WAITS = { d20: 'eight d20s', damage: 'a second night or hero to compare', crits: 'a second night or hero to compare',
+  coin: 'a second day of coin', used: 'three different spells or features' };
+
+/** Enough to be worth a picture. One bar says less than its number does. */
+function worth(id, b, part, hero) {
+  if (id === 'd20') return b.counts.reduce((x, y) => x + y, 0) >= 8;
+  if (id === 'coin') return b.groups.length >= 2;
+  if (id === 'used') return b.rows.length >= 3;
+  const heroes = b.groups.filter((g, i) => g.label !== 'No one named' && b.series.some((q) => q.values[i] > 0));
+  const types = id === 'crits' ? ['crit', 'fumble'] : ['damage_dealt', 'damage_taken', 'healed'];
+  return heroes.length >= 2 || nightsOf(part)
+    .filter((n) => n.events.some((e) => types.includes(e.type) && (!hero || e.characterId === hero))).length >= 2;
+}
+
 /**
- * The charts of one stretch of the story. `part` is already cut to the nights
- * asked for, so the nights are worked out once and not once a chart.
+ * The charts of one stretch of the story: `full` are worth drawing, `held`
+ * have something in them but not yet enough, and `wait` says what is missing.
+ * `part` is already cut to the nights asked for, so the nights are worked out
+ * once and not once a chart.
  */
 export function chartsOf(part, { heroes, hero = null, campaign = null }) {
   const built = Object.fromEntries(CHARTS.map((id) => [id, buildMetric(id, part, {
     seat: 'player', heroes, who: hero ? [hero] : 'all', campaign, everything: Boolean(hero) || !campaign,
   })]));
-  return { built, full: CHARTS.filter((id) => holds(built[id])) };
+  const some = CHARTS.filter((id) => holds(built[id]));
+  const full = some.filter((id) => worth(id, built[id], part, hero));
+  const held = some.filter((id) => !full.includes(id));
+  const words = [...new Set(held.map((id) => WAITS[id]))];
+  const wait = !words.length ? '' : `${full.length ? 'More charts' : 'Charts'} join in with ${
+    words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words.at(-1)}` : words[0]}.`;
+  return { built, full, held, wait };
 }

@@ -31,6 +31,18 @@ export function chartHeroes(characters, events, also = [], hpOf = null) {
   }));
 }
 
+/**
+ * Charts side by side, from [id, built]. With a big party a column apiece is
+ * a tall stack beside an empty space, so that chart takes the whole row.
+ */
+export function chartWall(list) {
+  return el('div', { class: 'chart-wall' }, list.map(([id, b]) => {
+    const fig = chart(b, { id });
+    if (b.groups?.length >= 6 && !b.ordered) fig.classList.add('is-wide');
+    return fig;
+  }));
+}
+
 /** The section, or null with nothing on the board. */
 export function boardPanel({ campaign, events, hpOf }) {
   const board = boardOf(campaign, { seat: 'player' });
@@ -46,6 +58,6 @@ export function boardPanel({ campaign, events, hpOf }) {
   // What it says, so a push that changes none of it leaves it alone.
   panel.says = JSON.stringify(built);
   panel.append(el('h3', {}, 'What the DM is showing you'),
-    el('div', { class: 'chart-wall' }, built.map(([id, b]) => chart(b, { id: `board:${id}` }))));
+    chartWall(built.map(([id, b]) => [`board:${id}`, b])));
   return panel;
 }
