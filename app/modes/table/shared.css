@@ -393,7 +393,7 @@ details.time-what ul { margin: 6px 0; padding-left: 18px; font-family: var(--ui)
   background: var(--paper); border: 2px solid var(--chrome); border-radius: 5px;
 }
 .desk-bar { grid-column: 1 / -1; background: var(--chrome); }
-.desk-list { margin-left: 8px; background: repeating-linear-gradient(var(--line) 0 5px, transparent 5px 12px); }
+.desk-picture .desk-list { margin-left: 8px; background: repeating-linear-gradient(var(--line) 0 5px, transparent 5px 12px); }
 .desk-chart { margin-right: 8px; background: linear-gradient(var(--accent-2), var(--accent-2)) 0 100% / 22% 45% no-repeat, linear-gradient(var(--accent-2), var(--accent-2)) 50% 100% / 22% 90% no-repeat, linear-gradient(var(--accent), var(--accent)) 100% 100% / 22% 65% no-repeat; }
 
 .hero-picks { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); margin: 12px 0; text-align: left; }

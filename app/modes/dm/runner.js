@@ -30,7 +30,7 @@
  * the UI is still a number sitting in the payload.
  */
 
-import { el, esc, getState, setState, toast } from '../../core/store.js';
+import { el, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { applyDamage, DAMAGE_TYPES, settleDeathSaves } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
@@ -38,11 +38,15 @@ import { d20 } from '../../core/dice.js';
 import { instantiate } from '../../sim/encounter.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, setContext } from '../../core/events.js';
-import { CONDITIONS, CR_XP, fightDifficulty } from '../../core/rules2024.js';
+import { CONDITIONS, CR_XP, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { changeRecord, db, CLIENT_ID } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
+import { classOf, crest } from '../../ui/classes.js';
+import { gauge } from '../../ui/charts/index.js';
+import { editor } from '../../ui/charts/edit.js';
+import { s } from '../../ui/charts/frame.js';
 
 /* ------------------------------------------------------------------ */
 /* state                                                               */
@@ -78,6 +82,9 @@ export function reset() {
   state.fightId = null;
   state.gone = [];
   lastBands.clear();
+  openRows.clear();
+  typingHp = null;
+  namedFor = null;
   lastActiveId = null;
   lastRound = 0;
   syncFightMood();
@@ -895,7 +902,86 @@ export function summary() {
 /* rendering                                                           */
 /* ------------------------------------------------------------------ */
 
-const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;
+const heroOf = (c, characters) => (c.kind === 'pc'
+  && (characters || []).find((x) => x.id === c.characterId)) || null;
+
+/* ---------- whose blow it was ---------- */
+
+// Who the DM said it was, for one turn. The next turn starts from whoever is up.
+let namedFor = null;
+
+const turnKey = () => `${state.fightId}|${state.round}|${state.combatants[state.turn]?.id}`;
+
+/**
+ * The hero a hit on a foe counts for: the one whose turn it is, unless the
+ * DM said otherwise. On a foe's turn, and before initiative, nobody.
+ */
+export function creditedHero() {
+  if (!state.started) return null;
+  if (namedFor?.turn === turnKey()) return namedFor.hero;
+  const up = state.combatants[state.turn];
+  return (up?.kind === 'pc' && up.characterId) || null;
+}
+
+/** Say whose blows these are, until the turn moves on. Null is nobody. */
+export function creditTo(hero) { namedFor = { turn: turnKey(), hero: hero || null }; }
+
+function creditRow(characters, redraw) {
+  const heroes = state.combatants.filter((c) => c.kind === 'pc' && c.characterId);
+  if (!state.started || !heroes.length || !state.combatants.some((c) => c.side === 'enemy')) return null;
+  const now = creditedHero();
+  const row = el('div', { class: 'credit', role: 'group', 'aria-label': 'Who hits on a foe count for' },
+    el('span', { class: 'credit-ask' }, 'Hits on foes count for'));
+  const choice = (id, label, mark = null) => el('button', {
+    class: 'credit-one', type: 'button', 'aria-pressed': String(now === id),
+    'data-keep': `credit:${id || 'nobody'}`,
+    onClick: () => { creditTo(id); redraw(); },
+  }, mark, label);
+  for (const c of heroes) {
+    const look = classOf(heroOf(c, characters));
+    row.append(choice(c.characterId, c.name, look && crest(look, { size: 18 })));
+  }
+  row.append(choice(null, 'No one'));
+  return row;
+}
+
+/* ---------- how hard it is ---------- */
+
+/**
+ * The gauge beside the builder. The same three budgets fightDifficulty()
+ * reads, against the heroes in the fight - or the whole party before any of
+ * them is in it, because that is who is about to be.
+ */
+function difficultyGauge(characters, sources) {
+  const { xp, unrated } = fightReport();
+  let levels = [...state.combatants, ...state.gone]
+    .filter((c) => c.kind === 'pc').map((c) => c.level).filter(Boolean);
+  const guessed = !levels.length;
+  if (guessed) levels = (characters || []).map((ch) => derive(ch, sources).level).filter(Boolean);
+  const said = [];
+  if (guessed && levels.length) said.push('Weighed against the whole party until somebody is added.');
+  if (unrated) said.push(`${unrated} typed in by hand, not counted.`);
+  return budgetGauge({ id: 'stage-difficulty', levels, xp, note: said.join(' ') });
+}
+
+/** The three budgets as a dial, and where this much XP puts the needle. */
+export function budgetGauge({ id, levels, xp, note = '' }) {
+  const to = (d) => encounterBudget(levels, d);
+  return gauge({
+    id, title: 'How hard this is', unit: 'XP', note,
+    value: levels.length && xp ? xp : null,
+    empty: levels.length ? 'Add some foes to see how hard the fight is.'
+      : 'Once there is a party, this shows how hard the fight is.',
+    bands: [
+      { to: to('low'), label: 'Low', status: 'good' },
+      { to: to('moderate'), label: 'Moderate' },
+      { to: to('high'), label: 'High', status: 'warn' },
+      { label: 'Beyond high', status: 'bad' },
+    ],
+  });
+}
+
+/* ---------- the panel ---------- */
 
 /**
  * One renderer for both sides of the screen.
@@ -909,7 +995,7 @@ const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;
  */
 export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   readOnly = false, mine = null }) {
-  const panel = el('div', { class: 'panel rivets' });
+  const panel = el('div', { class: 'panel rivets fight' });
   panel.append(el('span', { class: 'lvl' },
     readOnly ? 'The fight' : 'Encounter'));
   followHeroes(characters, sources);
@@ -917,52 +1003,56 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   // whether the round has turned.
   noteTurn();
 
+  const empty = !state.combatants.length;
+  const current = state.combatants[state.turn];
+  const rows = () => {
+    const list = el('div', { class: `order${readOnly ? ' is-read' : ''}` });
+    list.append(el('div', { class: 'order-head', 'aria-hidden': 'true' },
+      el('span', {}, 'Turn'), el('span', {}, 'Name'), el('span', {}, 'Hit points'),
+      el('span', {}, 'AC'), readOnly ? null : el('span', {}, 'Damage or healing')));
+    for (const [i, c] of state.combatants.entries()) {
+      list.append(combatantRow(c, i, redraw, { readOnly, mine, characters }));
+    }
+    return list;
+  };
+
   if (readOnly) {
-    if (!state.combatants.length) {
+    if (empty) {
       panel.append(el('h3', {}, 'No fight running'));
-      panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
+      panel.append(el('p', { class: 'muted fine' },
         'When the DM starts an encounter it appears here, with the turn '
         + 'order and whose turn it is.'));
       return panel;
     }
-    const current = state.combatants[state.turn];
     panel.append(el('h3', {}, state.started
       ? `Round ${state.round}${current ? ` - ${current.name}'s turn` : ''}`
       : `${state.combatants.length} in the fight - initiative not rolled`));
     if (!state.showMonsterHp) {
-      panel.append(el('p', { class: 'muted', style: 'font-size:12px' },
+      panel.append(el('p', { class: 'muted fine' },
         'The DM is keeping enemy hit points hidden. You see how hurt they '
         + 'look, which is what you would see from where you are standing.'));
     }
-    for (const [i, c] of state.combatants.entries()) {
-      panel.append(combatantRow(c, i, redraw, { readOnly: true, mine }));
-    }
+    panel.append(rows());
     return panel;
   }
 
-  // --- headline first: what is happening ------------------------------
-  // The screen reads top to bottom in the order a fight is run: where we
-  // are, then the action that fits this moment, then the list, then adding.
-  // A Roll Initiative button above an empty list was the old order, and it
-  // put the one control you could not use yet in the most prominent spot.
-  const empty = !state.combatants.length;
+  // --- where we are, and the one action that fits this moment -----------
+  const head = el('div', { class: 'fight-head' });
+  const say = el('div', { class: 'fight-now' });
   if (state.started) {
-    const current = state.combatants[state.turn];
-    panel.append(el('h3', {},
+    say.append(el('h3', {},
       `Round ${state.round}${current ? ` — ${current.name}'s turn` : ''}`));
+    const after = state.combatants[(state.turn + 1) % state.combatants.length];
+    if (after && after !== current) say.append(el('p', { class: 'muted fine' }, `Then ${after.name}`));
   } else if (empty) {
-    panel.append(el('h3', {}, 'No fight yet'));
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
-      'Add the party and the monsters below, then roll initiative. Damage '
-      + 'goes through the same engine as everything else, so resistances '
-      + 'are applied for you.'));
+    say.append(el('h3', {}, 'No fight yet'));
+    say.append(el('p', { class: 'muted fine' },
+      'Add the party and the foes, then roll initiative. Resistances are worked out for you.'));
   } else {
-    panel.append(el('h3', {}, `${state.combatants.length} in the fight`));
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
-      'Roll initiative when everyone is in.'));
+    say.append(el('h3', {}, `${state.combatants.length} in the fight`));
+    say.append(el('p', { class: 'muted fine' }, 'Roll initiative when everyone is in.'));
   }
 
-  // --- controls that fit the moment ------------------------------------
   const controls = el('div', { class: 'btnrow' });
   if (!state.started && !empty) {
     controls.append(el('button', {
@@ -977,15 +1067,27 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     }, 'Roll initiative & start'));
   } else if (state.started) {
     controls.append(el('button', {
-      class: 'act', onClick: () => { nextTurn(); redraw(); },
+      class: 'act', 'data-keep': 'fight:next', onClick: () => { nextTurn(); redraw(); },
     }, 'Next turn'));
     controls.append(el('button', {
-      class: 'act ghost', onClick: () => { prevTurn(); redraw(); },
+      class: 'act ghost', 'data-keep': 'fight:back', onClick: () => { prevTurn(); redraw(); },
     }, 'Back'));
+  }
+  if (isShared() && !empty) {
+    controls.append(el('button', {
+      class: 'act ghost small',
+      title: 'Whether players see enemy hit points as numbers or as a band',
+      onClick: () => {
+        state.showMonsterHp = !state.showMonsterHp;
+        publish();
+        redraw();
+      },
+    }, state.showMonsterHp ? 'Enemy HP: shown' : 'Enemy HP: hidden'));
   }
   if (!empty) {
     controls.append(el('button', {
-      class: 'act ghost',
+      class: 'act ghost small',
+      title: 'End the fight and take everyone out of it',
       onClick: () => {
         if (state.started && !window.confirm('End the encounter and clear everyone?')) return;
         // Shared as well as local: leaving a finished fight on the players'
@@ -995,53 +1097,54 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
       },
     }, 'Clear'));
   }
-  if (isShared()) {
-    controls.append(el('button', {
-      class: `act ${state.showMonsterHp ? '' : 'ghost'} small`,
-      title: 'Whether players see enemy hit points as numbers or as a band',
-      onClick: () => {
-        state.showMonsterHp = !state.showMonsterHp;
-        publish();
-        redraw();
-      },
-    }, state.showMonsterHp ? 'Enemy HP: shown' : 'Enemy HP: hidden'));
+  head.append(say, controls);
+  panel.append(head);
+
+  if (!empty) {
+    const credit = creditRow(characters, redraw);
+    if (credit) panel.append(credit);
+    panel.append(rows());
   }
-  if (controls.children.length) panel.append(controls);
+  panel.append(builder({ characters, sources, monsters, redraw }));
+  return panel;
+}
 
-  // --- the list --------------------------------------------------------
-  for (const [i, c] of state.combatants.entries()) {
-    panel.append(combatantRow(c, i, redraw));
-  }
-
-
-  // --- adding ----------------------------------------------------------
-  panel.append(el('h3', { style: 'margin-top:18px' }, 'Add'));
+/** Who else is in it, and what that does to how hard it is. */
+function builder({ characters, sources, monsters, redraw }) {
+  const box = el('div', { class: 'builder' });
+  const make = el('div', { class: 'builder-make' });
+  box.append(make, el('div', { class: 'builder-gauge' }, difficultyGauge(characters, sources)));
+  make.append(el('h3', {}, 'Add'));
 
   const addRow = el('div', { class: 'btnrow' });
-  for (const ch of characters) {
-    if (state.combatants.some((c) => c.characterId === ch.id)) continue;
+  const out = characters.filter((ch) => !state.combatants.some((c) => c.characterId === ch.id));
+  for (const ch of out) {
     addRow.append(el('button', {
       class: 'act ghost small',
       onClick: () => { addCharacter(ch, sources); redraw(); },
     }, `+ ${ch.name || 'Unnamed'}`));
   }
-  if (characters.length && characters.every(
-    (ch) => state.combatants.some((c) => c.characterId === ch.id))) {
-    addRow.append(el('span', { class: 'muted', style: 'font-size:12px' },
-      'every character is already in'));
+  if (out.length > 1) {
+    addRow.append(el('button', {
+      class: 'act small',
+      onClick: () => { for (const ch of out) addCharacter(ch, sources); redraw(); },
+    }, 'Everyone'));
   }
-  panel.append(addRow);
+  if (characters.length && !out.length) {
+    addRow.append(el('span', { class: 'muted fine' }, 'Every hero is already in.'));
+  }
+  if (addRow.children.length) make.append(addRow);
 
   // Monster search: type, pick, choose how many.
   const search = el('input', {
     type: 'text', placeholder: 'Add a monster by name...', 'data-keep': 'monster-search',
+    'aria-label': 'Monster name',
   });
-  const results = el('div', { style: 'margin:6px 0' });
+  const results = el('div', { class: 'btnrow builder-found' });
   const countInput = el('input', {
-    type: 'number', min: '1', max: '20', value: '1', style: 'width:70px',
+    type: 'number', min: '1', max: '20', value: '1', 'aria-label': 'How many',
     'data-keep': 'monster-count',
   });
-
   search.addEventListener('input', () => {
     const q = search.value.trim().toLowerCase();
     results.innerHTML = '';
@@ -1051,7 +1154,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
       .slice(0, 8);
     for (const m of hits) {
       results.append(el('button', {
-        class: 'act ghost small', style: 'margin:2px',
+        class: 'act ghost small',
         onClick: () => {
           addMonsters(m, Math.max(1, Math.min(20, Number(countInput.value) || 1)));
           search.value = ''; countInput.value = '1'; results.innerHTML = '';
@@ -1059,51 +1162,100 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
         },
       }, `${m.name} (CR ${m.cr})`));
     }
-    if (!hits.length) results.append(el('span', { class: 'muted' }, 'nothing matches'));
+    if (!hits.length) results.append(el('span', { class: 'muted fine' }, 'Nothing by that name.'));
   });
-
-  const monsterRow = el('div', {
-    style: 'display:flex;gap:8px;align-items:center;margin-top:8px',
-  });
-  monsterRow.append(el('span', { class: 'eyebrow' }, 'How many'));
-  monsterRow.append(countInput);
-  monsterRow.append(search);
-  panel.append(monsterRow);
-  panel.append(results);
+  make.append(el('div', { class: 'builder-line' }, el('label', {}, 'How many', countInput), search), results);
 
   // Custom combatant, for the thing that is not in any book.
   const cName = el('input', { type: 'text', placeholder: 'Name', 'data-keep': 'custom-name' });
-  const cAc = el('input', { type: 'number', value: '12', style: 'width:70px', 'data-keep': 'custom-ac' });
-  const cHp = el('input', { type: 'number', value: '15', style: 'width:80px', 'data-keep': 'custom-hp' });
-  const custom = el('div', {
-    style: 'display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap',
-  });
-  custom.append(el('span', { class: 'eyebrow' }, 'Custom'));
-  custom.append(cName);
-  custom.append(el('span', { class: 'eyebrow' }, 'AC'));
-  custom.append(cAc);
-  custom.append(el('span', { class: 'eyebrow' }, 'HP'));
-  custom.append(cHp);
-  custom.append(el('button', {
-    class: 'act ghost small',
-    onClick: () => {
-      if (!cName.value.trim()) return toast('Give it a name', 'warn');
-      addCustom({ name: cName.value.trim(), ac: cAc.value, hp: cHp.value });
-      cName.value = ''; cAc.value = '12'; cHp.value = '15';
-      redraw();
-      return null;
-    },
-  }, 'Add'));
-  panel.append(custom);
-
-  return panel;
+  const cAc = el('input', { type: 'number', value: '12', 'data-keep': 'custom-ac' });
+  const cHp = el('input', { type: 'number', value: '15', 'data-keep': 'custom-hp' });
+  make.append(el('div', { class: 'builder-line is-custom' },
+    el('label', { class: 'grow' }, 'Not in a book', cName),
+    el('label', {}, 'AC', cAc),
+    el('label', {}, 'HP', cHp),
+    el('button', {
+      class: 'act ghost small',
+      onClick: () => {
+        if (!cName.value.trim()) return toast('Give it a name', 'warn');
+        addCustom({ name: cName.value.trim(), ac: cAc.value, hp: cHp.value });
+        cName.value = ''; cAc.value = '12'; cHp.value = '15';
+        redraw();
+        return null;
+      },
+    }, 'Add')));
+  return box;
 }
+
+/* ---------- one line of the order ---------- */
 
 // What a band looks like when the number is withheld.
 const BAND_LABEL = { unhurt: 'Unhurt', hurt: 'Hurt', bloodied: 'Bloodied',
   down: 'Down' };
 
-function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) {
+// The six conditions a fight actually uses. A line shows these and any other
+// it already has.
+const COMMON = ['Prone', 'Grappled', 'Restrained', 'Frightened',
+  'Poisoned', 'Stunned'];
+
+const openRows = new Set();   // whose further controls are open, on this screen
+let typingHp = null;          // whose hit points are being typed
+
+/** Three claw marks for a foe, an open hand's worth of dots for a friend. */
+function sideMark(c) {
+  const mark = s('svg', { viewBox: '0 0 24 24', width: 22, height: 22, 'aria-hidden': 'true',
+    class: `side-mark is-${c.side === 'enemy' ? 'foe' : 'friend'}` });
+  mark.append(c.side === 'enemy'
+    ? s('path', { d: 'M4 3c3 5 4 11 3 18 3-6 3-13-1-18zM10 2c3 6 4 13 2 20 4-6 4-14 0-20zM16 3c3 5 4 11 2 18 4-6 4-13 0-18z' })
+    : s('path', { d: 'M12 2l8 3v6c0 5-3 9-8 11-5-2-8-6-8-11V5z' }));
+  return mark;
+}
+
+/**
+ * Hit points as a bar the DM can take hold of. The bar is the slider; the
+ * number is a button that turns into a field. Neither puts a number field in
+ * front of the damage box until it is asked for.
+ */
+function hpCell(c, b, set, redraw) {
+  const cell = el('div', { class: 'c-hp' });
+  const words = (v) => `${v}/${c.hpMax}`;
+  const fill = el('span', { class: `hp-fill is-${b}` });
+  const track = el('div', { class: 'hp-track' }, fill);
+  let ed = null;
+  const paint = () => {
+    const v = ed ? ed.value() : c.hp;
+    fill.style.width = `${c.hpMax ? Math.max(0, Math.min(100, (v / c.hpMax) * 100)) : 0}%`;
+    if (ed) figure.textContent = `${words(v)}${c.temp ? ` (+${c.temp})` : ''}`;
+  };
+  const figure = el('button', {
+    class: `hp-figure mono hp-${b}`, type: 'button', 'data-keep': `hp-figure:${c.id}`,
+    title: 'Type the hit points',
+    onClick: () => { typingHp = c.id; redraw(); },
+  }, `${words(c.hp)}${c.temp ? ` (+${c.temp})` : ''}`);
+  ed = editor(`stage-hp/${state.fightId || ''}/${c.id}`, {
+    row: c, value: c.hp, target: track, text: words, changed: () => paint(),
+    toValue: (ev) => {
+      const box = track.getBoundingClientRect();
+      return ((ev.clientX - box.left) / (box.width || 1)) * c.hpMax;
+    },
+    edit: { min: 0, max: Math.max(c.hpMax, c.hp), step: 1, label: () => `${c.name} hit points`,
+      valueText: (_, v) => `${v} of ${c.hpMax}`, onCommit: (_, v) => { if (typingHp === c.id) typingHp = null; set(v); } },
+  });
+  const typing = typingHp === c.id;
+  if (typing) {
+    const done = () => { if (typingHp === c.id) { typingHp = null; redraw(); } };
+    ed.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') queueMicrotask(done); });
+    ed.input.addEventListener('blur', () => setTimeout(() => { if (ed.input.isConnected) done(); }, 0));
+    queueMicrotask(() => {
+      if (ed.input.isConnected && document.activeElement !== ed.input) { ed.input.focus(); ed.input.select(); }
+    });
+  }
+  cell.append(track, typing ? ed.input : figure, ed.word);
+  paint();
+  return cell;
+}
+
+function combatantRow(c, index, redraw, { readOnly = false, mine = null, characters = [] } = {}) {
   const active = state.started && index === state.turn;
   // `hpHidden` arrives from the server on a redacted record. Reading c.hp
   // there would compare undefined and quietly call everything down.
@@ -1122,79 +1274,66 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
   if (crossed && b === 'down' && !readOnly) sfx.play('downed');
   // State as classes, never inline colour: the sweep, the flash and the
   // alarm are CSS, and CSS cannot animate what it cannot select.
+  const look = classOf(heroOf(c, characters));
   const row = el('div', {
     class: 'combatant' + (active ? ' is-active' : '') + (down ? ' is-down' : '')
+      + (yours ? ' is-yours' : '')
       + (c.id === sweepId ? ' turn-sweep' : '')
       + (crossed && b === 'bloodied' ? ' just-bloodied' : '')
       + (crossed && b === 'down' ? ' just-down' : ''),
     dataset: seat ? { colour: seat } : {},
-    style: (yours ? 'border-left:3px solid var(--accent);padding-left:8px;'
-      : seat ? `border-left:3px solid ${seat};padding-left:8px;` : ''),
+    ...(active ? { 'aria-current': 'true' } : {}),
   });
+  if (seat && !yours) row.style.setProperty('--seat', seat);
 
-  const top = el('div', {
-    style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap',
-  });
-  top.append(el('span', {
-    class: 'mono', style: 'width:34px;font-weight:700',
-  }, c.init === null || c.init === undefined ? '--' : String(c.init)));
-  top.append(el('span', { class: 'chip' }, c.kind === 'pc' ? 'PC' : c.kind));
-  // Whose side this line fights on. PCs are always allies; anything else can
+  row.append(el('span', { class: 'c-init mono' },
+    c.init === null || c.init === undefined ? '--' : String(c.init)));
+  row.append(el('span', { class: 'c-mark' }, (look && crest(look, { size: 24 })) || sideMark(c)));
+
+  const who = el('div', { class: 'c-who' });
+  who.append(el('strong', {}, `${c.name}${down ? ' (down)' : ''}${yours ? ' - you' : ''}`));
+  // Whose side this line fights on. Heroes are always allies; anything else can
   // be flipped - the summoned bear and the charmed guard fight FOR the party.
   if (c.kind !== 'pc') {
     const ally = c.side === 'ally';
-    top.append(el('span', {
-      class: `chip${ally ? ' ok' : ''}`,
-      style: readOnly ? '' : 'cursor:pointer',
+    who.append(el(readOnly ? 'span' : 'button', {
+      class: `chip${ally ? ' ok' : ''}`, ...(readOnly ? {} : { type: 'button' }),
       title: readOnly ? '' : 'Tap to flip which side this one fights on',
       onClick: readOnly ? null : () => { toggleSide(c.id); redraw(); },
     }, ally ? 'ally' : 'foe'));
   }
-  top.append(el('strong', { style: 'flex:1;min-width:140px' },
-    `${c.name}${down ? ' (down)' : ''}${yours ? ' - you' : ''}`));
   if (c.concentrating) {
-    top.append(el('span', { class: 'chip warn', style: 'font-size:10px' },
-      `conc: ${c.concentrating}`));
+    who.append(el('span', { class: 'chip warn', title: 'Concentrating' }, `conc: ${c.concentrating}`));
   }
   if (!readOnly && c.kind === 'pc' && !isLinked(c)) {
-    top.append(el('span', { class: 'chip warn', style: 'font-size:10px',
+    who.append(el('span', { class: 'chip warn',
       title: 'Their saved sheet is gone, so changes here stay in this fight' }, 'no sheet'));
   }
-  top.append(el('span', { class: 'mono', style: 'font-size:12px' }, `AC ${c.ac}`));
-
-  if (c.hpHidden) {
-    // No number to show, and none was sent. A band is the whole answer.
-    top.append(el('span', {
-      class: `mono band-${b}`, style: 'font-size:12px',
-    }, BAND_LABEL[b] || b));
-  } else {
-    // HP, coloured by band, with temp shown separately so it is not
-    // mistaken for real.
-    top.append(el('span', {
-      class: `mono hp-${b}`, style: 'font-weight:700',
-    }, `${c.hp}/${c.hpMax}${c.temp ? ` (+${c.temp})` : ''}`));
-    // On the DM's screen, show what the players are seeing instead - so
-    // "hidden" is a visible state rather than something you have to remember.
-    if (!readOnly && isShared() && !state.showMonsterHp && c.kind !== 'pc') {
-      top.append(el('span', {
-        class: 'chip', style: 'font-size:10px',
-        title: 'What players see while enemy hit points are hidden',
-      }, `players see: ${BAND_LABEL[band(c)] || band(c)}`));
-    }
+  // On the DM's screen, show what the players are seeing instead - so
+  // "hidden" is a visible state rather than something you have to remember.
+  if (!readOnly && isShared() && !state.showMonsterHp && c.kind !== 'pc') {
+    who.append(el('span', { class: 'muted fine',
+      title: 'What players see while enemy hit points are hidden' },
+    `players see: ${BAND_LABEL[b] || b}`));
   }
+  if (c.conditions?.length) {
+    who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${c.conditions.join(', ')}`));
+  }
+  row.append(who);
 
+  const ac = el('span', { class: 'c-ac mono' }, `AC ${c.ac}`);
   if (readOnly) {
-    row.append(top);
-    if (c.conditions?.length) {
-      row.append(el('div', { class: 'muted', style: 'font-size:11px;margin-top:3px' },
-        `Conditions: ${esc(c.conditions.join(', '))}`));
-    }
+    // HP, coloured by band, with temp shown separately so it is not mistaken
+    // for real. Hidden, a band is the whole answer: no number was sent.
+    row.append(el('div', { class: 'c-hp' }, c.hpHidden
+      ? el('span', { class: `mono band-${b}` }, BAND_LABEL[b] || b)
+      : el('span', { class: `mono hp-${b}` }, `${c.hp}/${c.hpMax}${c.temp ? ` (+${c.temp})` : ''}`)), ac);
     return row;
   }
 
   // One field, two buttons: the fastest form of "the ogre hits for 13".
   const amount = el('input', {
-    type: 'number', value: '', placeholder: '0', style: 'width:66px',
+    type: 'number', value: '', placeholder: '0', 'aria-label': `Amount for ${c.name}`,
     'data-keep': `amount:${c.id}`,
   });
 
@@ -1208,28 +1347,31 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
   const dmgType = el('select', {
     'aria-label': `Damage type for ${c.name}`,
     'data-keep': `type:${c.id}`,
-    style: 'max-width:106px',
   }, el('option', { value: '' }, 'untyped'),
   ...DAMAGE_TYPES.map((t) => el('option', { value: t }, t)));
 
   const linked = isLinked(c);
+  /** One blow or one healing, saved and then told. */
+  const change = async (delta, type = null) => {
+    // Read before the save: by the time it lands the turn may have moved on.
+    const by = creditedHero();
+    const res = linked ? await applyToHero(c.id, delta, type) : applyTo(c.id, delta, type);
+    landed(delta, res, by);
+  };
   const apply = (mult) => {
     const n = Number(amount.value);
     if (!n) return;
-    const delta = mult * Math.abs(n);
     // Healing has no damage type, whatever the picker happens to say.
     const type = mult < 0 ? (dmgType.value || null) : null;
     amount.value = '';
     dmgType.value = '';   // the type belonged to that hit, not to the next
-    if (!linked) { landed(mult, applyTo(c.id, delta, type), n); return; }
-    // Said and written down only once it is saved.
-    applyToHero(c.id, delta, type).then((res) => landed(mult, res, n), notSaved);
+    change(mult * Math.abs(n), type).catch(notSaved);
   };
   const notSaved = (err) => {
     toast(String(err.message || err), 'bad');
     redraw();
   };
-  const landed = (mult, res, n) => {
+  const landed = (delta, res, by) => {
     if (res?.mitigation) {
       toast(`${c.name} is ${res.mitigation} — took ${res.landed}`, 'ok');
     }
@@ -1239,37 +1381,64 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
     }
     if (res?.downed) toast(`${c.name} is down`, 'bad');
     if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
-    sfx.play(mult < 0 ? 'hit' : 'heal');
-    // Whose it was. A blow to the party is damage TAKEN, by that hero; one to
-    // a foe is the table's, because nobody here knows which hand it came from.
+    sfx.play(delta < 0 ? 'hit' : 'heal');
+    // Whose it was. A blow to the party is damage TAKEN, by that hero. One to
+    // a foe is dealt by the hero whose turn it is, or by whoever the DM named;
+    // on a foe's turn it is nobody's. Healing a foe is nobody's either.
     const ours = c.side !== 'enemy';
-    const who = { characterId: c.characterId || (isShared() || ours ? null : undefined) };
+    const who = { characterId: ours ? c.characterId || null : delta < 0 ? by : null };
     // `via: stage` marks the DM's own score, which replaces what the players
-    // logged of the same blows (damage() in events.js). A linked hero has one
-    // set of hit points, so a hit here and a hit on their phone are two blows
-    // and both count.
-    log(mult > 0 ? 'healed' : ours ? 'damage_taken' : 'damage_dealt',
-      { target: c.name, amount: res?.landed ?? Math.abs(n), via: linked ? 'dm' : 'stage' }, who);
+    // logged of the same blows (damage() in events.js), so a named blow still
+    // counts once. A linked hero has one set of hit points, so a hit here and
+    // a hit on their phone are two blows and both count.
+    log(delta > 0 ? 'healed' : ours ? 'damage_taken' : 'damage_dealt',
+      { target: c.name, amount: res?.landed ?? Math.abs(delta), via: linked ? 'dm' : 'stage' }, who);
     if (res?.downed) log(ours ? 'downed' : 'kill', { name: c.name, target: c.name }, who);
     redraw();
   };
-  top.append(amount);
-  top.append(dmgType);
-  // What this creature actually shrugs off. Without it the picker is a
-  // guess: the defences live in the statblock, which is not on this screen.
-  const defences = [];
-  if (c.resistances?.length) defences.push(`resists ${c.resistances.join(', ')}`);
-  if (c.immunities?.length) defences.push(`immune to ${c.immunities.join(', ')}`);
-  if (defences.length) {
-    top.append(el('span', {
-      class: 'muted', style: 'font-size:12px;align-self:center',
-    }, defences.join(' · ')));
+
+  // Setting the bar is a blow or a healing of the difference, so it is saved
+  // and told like any other. Temporary hit points go first, as they always do.
+  row.append(hpCell(c, b, (v) => {
+    const now = state.combatants.find((x) => x.id === c.id) || c;
+    if (v === now.hp) return null;
+    return change(v < now.hp ? v - now.hp - (now.temp || 0) : v - now.hp)
+      .catch((err) => { notSaved(err); throw err; });
+  }, redraw), ac);
+
+  const open = openRows.has(c.id);
+  const more = el('div', { class: 'c-more', hidden: !open });
+  const toggle = el('button', {
+    class: 'act ghost small', 'aria-expanded': String(open), 'data-keep': `more:${c.id}`,
+    'aria-label': `Conditions and more for ${c.name}`,
+    onClick: () => {
+      const now = !openRows.has(c.id);
+      if (now) openRows.add(c.id); else openRows.delete(c.id);
+      more.hidden = !now;
+      toggle.setAttribute('aria-expanded', String(now));
+    },
+  }, 'More');
+  row.append(el('div', { class: 'c-act' }, amount, dmgType,
+    el('button', { class: 'act small', onClick: () => apply(-1) }, 'Hit'),
+    el('button', { class: 'act ghost small', onClick: () => apply(+1) }, 'Heal'),
+    toggle));
+
+  const names = (CONDITIONS || []).map((x) => (typeof x === 'string' ? x : x.name));
+  const list = names.length ? names : COMMON;
+  const conds = el('div', { class: 'btnrow' });
+  for (const name of list.filter((n) => COMMON.includes(n) || c.conditions.includes(n))) {
+    const on = c.conditions.includes(name);
+    conds.append(el('button', {
+      class: `act ${on ? '' : 'ghost '}small`, 'aria-pressed': String(on),
+      onClick: () => {
+        if (linked) { setHeroCondition(c.id, name, !on).then(redraw, notSaved); return; }
+        toggleCondition(c.id, name); redraw();
+      },
+    }, name));
   }
-  top.append(el('button', { class: 'act small', onClick: () => apply(-1) }, 'Hit'));
-  top.append(el('button', { class: 'act ghost small', onClick: () => apply(+1) }, 'Heal'));
-  top.append(el('button', {
+  conds.append(el('span', { class: 'c-gap' }), el('button', {
     class: 'act ghost small',
-    'aria-label': `Set concentration for ${c.name}`,
+    'aria-label': `Set concentration for ${c.name}`, title: 'What they are concentrating on',
     onClick: async () => {
       const what = await sheetPrompt({
         title: 'Concentration',
@@ -1283,39 +1452,24 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
       } else setConcentration(c.id, what);
       redraw();
     },
-  }, 'conc'));
-  top.append(el('button', {
-    class: 'act ghost small', onClick: () => {
+  }, 'conc'), el('button', {
+    class: 'act ghost small', 'aria-label': `Take ${c.name} out of the fight`,
+    title: 'Take them out of the fight',
+    onClick: () => {
       remove(c.id);
       // The last one out ends it. An empty round four is nobody's fight.
       if (state.started && !state.combatants.length) endFight().then(redraw);
       redraw();
     },
   }, '×'));
-  row.append(top);
+  more.append(conds);
+  row.append(more);
 
-  // Conditions: the six a fight actually uses, then the rest behind a toggle.
-  const COMMON = ['Prone', 'Grappled', 'Restrained', 'Frightened',
-    'Poisoned', 'Stunned'];
-  const conds = el('div', { style: 'margin-top:5px;display:flex;gap:4px;flex-wrap:wrap' });
-  const names = (CONDITIONS || []).map((x) => (typeof x === 'string' ? x : x.name));
-  const list = names.length ? names : COMMON;
-  for (const name of list.filter((n) => COMMON.includes(n) || c.conditions.includes(n))) {
-    const on = c.conditions.includes(name);
-    conds.append(el('button', {
-      class: `act ${on ? '' : 'ghost'} small`,
-      style: 'font-size:10px;padding:2px 7px',
-      onClick: () => {
-        if (linked) { setHeroCondition(c.id, name, !on).then(redraw, notSaved); return; }
-        toggleCondition(c.id, name); redraw();
-      },
-    }, name));
-  }
-  row.append(conds);
-
-  if (c.conditions.length) {
-    row.append(el('div', { class: 'muted', style: 'font-size:11px;margin-top:3px' },
-      `Conditions: ${esc(c.conditions.join(', '))}`));
-  }
+  // What this creature actually shrugs off. Without it the picker is a
+  // guess: the defences live in the statblock, which is not on this screen.
+  const defences = [];
+  if (c.resistances?.length) defences.push(`resists ${c.resistances.join(', ')}`);
+  if (c.immunities?.length) defences.push(`immune to ${c.immunities.join(', ')}`);
+  if (defences.length) who.append(el('div', { class: 'muted c-defs' }, defences.join(' · ')));
   return row;
 }

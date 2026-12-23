@@ -3,112 +3,112 @@
  * feature rows are in ../sheet/sheet.css, which every page loads.
  */
 
-.gap-above { margin-top: 12px; }
-.gap-below { margin-bottom: 14px; }
-.said { margin: 0; }
-.sub-head { margin: 18px 0 6px; }
-.fine.is-warn { color: var(--warn); font-weight: 600; }
-.fold-text { white-space: pre-wrap; max-width: 68ch; font-size: 15px; }
+:where([data-seat='player']) .gap-above { margin-top: 12px; }
+:where([data-seat='player']) .gap-below { margin-bottom: 14px; }
+:where([data-seat='player']) .said { margin: 0; }
+:where([data-seat='player']) .sub-head { margin: 18px 0 6px; }
+:where([data-seat='player']) .fine.is-warn { color: var(--warn); font-weight: 600; }
+:where([data-seat='player']) .fold-text { white-space: pre-wrap; max-width: 68ch; font-size: 15px; }
 
 /* ---------- the roster, each in their own colours ---------- */
 
-.roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px; }
-.roster-card {
+:where([data-seat='player']) .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+:where([data-seat='player']) .roster-card {
   display: flex; align-items: center; gap: 12px; margin: 0; min-height: 68px; padding: 10px 12px; text-align: left;
   border: 1px solid var(--line); border-left: 5px solid var(--accent); background: var(--panel); font: inherit;
 }
-.roster-card.active { box-shadow: 0 0 0 2px var(--accent); }
-.roster-words { flex: 1; min-width: 0; }
-.roster-card .v { display: block; font-size: 18px; line-height: 1.2; color: var(--accent-text); overflow-wrap: anywhere; }
-.roster-card :is(.k, .sub) { display: block; font-size: 14px; color: var(--muted); }
-.roster-card .k .crest { margin-left: 5px; }
-.roster-initial {
+:where([data-seat='player']) .roster-card.active { box-shadow: 0 0 0 2px var(--accent); }
+:where([data-seat='player']) .roster-words { flex: 1; min-width: 0; }
+:where([data-seat='player']) .roster-card .v { display: block; font-size: 18px; line-height: 1.2; color: var(--accent-text); overflow-wrap: anywhere; }
+:where([data-seat='player']) .roster-card :is(.k, .sub) { display: block; font-size: 14px; color: var(--muted); }
+:where([data-seat='player']) .roster-card .k .crest { margin-left: 5px; }
+:where([data-seat='player']) .roster-initial {
   display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%;
   background: var(--accent); color: var(--on-accent); font: 700 20px/1 var(--ui);
 }
-.roster-open { background: var(--accent); color: var(--on-accent); }
-.clash { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; margin-bottom: 14px; }
-.clash p { margin: 0 0 6px; }
+:where([data-seat='player']) .roster-open { background: var(--accent); color: var(--on-accent); }
+:where([data-seat='player']) .clash { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; margin-bottom: 14px; }
+:where([data-seat='player']) .clash p { margin: 0 0 6px; }
 
 /* ---------- the twelve ---------- */
 
-.gallery { border: 0; scroll-margin-top: 170px; }
-.gallery[open] { padding: 0; }
-.gallery > summary h3 { margin: 0; }
-.gallery-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; margin-top: 8px; }
-.gallery-card {
+:where([data-seat='player']) .gallery { border: 0; scroll-margin-top: 170px; }
+:where([data-seat='player']) .gallery[open] { padding: 0; }
+:where([data-seat='player']) .gallery > summary h3 { margin: 0; }
+:where([data-seat='player']) .gallery-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; margin-top: 8px; }
+:where([data-seat='player']) .gallery-card {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 2px 14px; margin: 0; padding: 14px;
   text-align: left; cursor: pointer; font: inherit; border-left-width: 1px; border-top: 5px solid var(--accent);
 }
-.gallery-card .crest { grid-row: 1 / 3; }
-.gallery-name {
+:where([data-seat='player']) .gallery-card .crest { grid-row: 1 / 3; }
+:where([data-seat='player']) .gallery-name {
   align-self: end; font: var(--heading-weight) calc(25px * var(--heading-scale))/1.05 var(--heading-face); color: var(--accent-text);
 }
-.gallery-voice { font-size: 15px; font-style: italic; line-height: 1.25; color: var(--muted); }
-.gallery-facts { grid-column: 1 / -1; display: grid; gap: 1px; margin-top: 8px; font-size: 14px; line-height: 1.35; }
-.gallery-card:hover { box-shadow: 0 0 0 2px var(--accent); }
-.gallery-card.is-mine { box-shadow: 0 0 0 3px var(--accent); cursor: default; }
-.gallery-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
-.gallery-mine { position: absolute; top: 8px; right: 8px; }
+:where([data-seat='player']) .gallery-voice { font-size: 15px; font-style: italic; line-height: 1.25; color: var(--muted); }
+:where([data-seat='player']) .gallery-facts { grid-column: 1 / -1; display: grid; gap: 1px; margin-top: 8px; font-size: 14px; line-height: 1.35; }
+:where([data-seat='player']) .gallery-card:hover { box-shadow: 0 0 0 2px var(--accent); }
+:where([data-seat='player']) .gallery-card.is-mine { box-shadow: 0 0 0 3px var(--accent); cursor: default; }
+:where([data-seat='player']) .gallery-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+:where([data-seat='player']) .gallery-mine { position: absolute; top: 8px; right: 8px; }
 
 /* ---------- the steps ---------- */
 
-.class-row { display: grid; grid-template-columns: 1fr 1fr 90px auto; gap: 8px; align-items: end; }
-.class-row > * { min-width: 0; }
-.class-row label.field { margin-top: 0; }
-.class-row :is(select, input) { width: 100%; }
-.class-row .is-only { display: none; }
+:where([data-seat='player']) .class-row { display: grid; grid-template-columns: 1fr 1fr 90px auto; gap: 8px; align-items: end; }
+:where([data-seat='player']) .class-row > * { min-width: 0; }
+:where([data-seat='player']) .class-row label.field { margin-top: 0; }
+:where([data-seat='player']) .class-row :is(select, input) { width: 100%; }
+:where([data-seat='player']) .class-row .is-only { display: none; }
 
-.points { display: block; height: 10px; margin: 4px 0 14px; border-radius: 5px; background: var(--etch); overflow: hidden; }
-.points > span { display: block; height: 100%; background: var(--accent-2-fill); }
-.points.is-over > span { background: var(--bad-fill); }
-.points-said { margin: 0; font-weight: 600; }
-.is-bad { color: var(--bad); }
+:where([data-seat='player']) .points { display: block; height: 10px; margin: 4px 0 14px; border-radius: 5px; background: var(--etch); overflow: hidden; }
+:where([data-seat='player']) .points > span { display: block; height: 100%; background: var(--accent-2-fill); }
+:where([data-seat='player']) .points.is-over > span { background: var(--bad-fill); }
+:where([data-seat='player']) .points-said { margin: 0; font-weight: 600; }
+:where([data-seat='player']) .is-bad { color: var(--bad); }
 
-.scores { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
-.scores :is(input, select) { width: 100%; margin: 4px 0; padding: 4px; text-align: center; font: 700 22px/1.2 var(--ui); }
+:where([data-seat='player']) .scores { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+:where([data-seat='player']) .scores :is(input, select) { width: 100%; margin: 4px 0; padding: 4px; text-align: center; font: 700 22px/1.2 var(--ui); }
 
-.pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--etch); }
-.pick-what { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.pick-what small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
-.pick-what.is-long { flex: 1 1 220px; font-weight: 400; font-size: 15px; }
-.option-key {
+:where([data-seat='player']) .pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--etch); }
+:where([data-seat='player']) .pick-what { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+:where([data-seat='player']) .pick-what small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+:where([data-seat='player']) .pick-what.is-long { flex: 1 1 220px; font-weight: 400; font-size: 15px; }
+:where([data-seat='player']) .option-key {
   display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%;
   background: var(--accent-2-fill); color: var(--on-accent-2);
 }
 
-.feat-box { padding: 6px 0 12px; border-top: 1px solid var(--etch); }
-.feat-box.is-open { border-left: 4px solid var(--accent); padding-left: 12px; }
-.feat-box .fold { border-top: 0; }
+:where([data-seat='player']) .feat-box { padding: 6px 0 12px; border-top: 1px solid var(--etch); }
+:where([data-seat='player']) .feat-box.is-open { border-left: 4px solid var(--accent); padding-left: 12px; }
+:where([data-seat='player']) .feat-box .fold { border-top: 0; }
 
-.rises .v { color: var(--accent-text); }
-.questions { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0 20px; }
-.question {
+:where([data-seat='player']) .rises .v { color: var(--accent-text); }
+:where([data-seat='player']) .questions { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0 20px; }
+:where([data-seat='player']) .question {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 8px 4px;
   border: 0; border-bottom: 1px solid var(--etch); background: none; color: var(--ink); text-align: left; cursor: pointer;
   font: 600 16px/1.3 var(--ui);
 }
-.question::after {
+:where([data-seat='player']) .question::after {
   content: ''; flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid var(--accent-text); border-width: 0 2px 2px 0; transform: rotate(-45deg);
 }
-.question:hover { background: var(--etch); }
+:where([data-seat='player']) .question:hover { background: var(--etch); }
 
-.skill-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 0 20px; }
-.skill-pick {
+:where([data-seat='player']) .skill-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 0 20px; }
+:where([data-seat='player']) .skill-pick {
   display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 2px; border-bottom: 1px solid var(--etch); cursor: pointer;
 }
-.skill-pick .pick-what { font-weight: 400; }
-.skill-pick.is-on .pick-what { font-weight: 700; }
-.skill-has { font-size: 14px; font-weight: 600; color: var(--ok); }
-.skill-pick input { flex: none; width: 20px; height: 20px; margin: 0; }
-.skill-pick .act { min-width: 44px; padding-inline: 6px; }
-.skill-sum { font-size: 14px; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
+:where([data-seat='player']) .skill-pick .pick-what { font-weight: 400; }
+:where([data-seat='player']) .skill-pick.is-on .pick-what { font-weight: 700; }
+:where([data-seat='player']) .skill-has { font-size: 14px; font-weight: 600; color: var(--ok); }
+:where([data-seat='player']) .skill-pick input { flex: none; width: 20px; height: 20px; margin: 0; }
+:where([data-seat='player']) .skill-pick .act { min-width: 44px; padding-inline: 6px; }
+:where([data-seat='player']) .skill-sum { font-size: 14px; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
 
 @media (max-width: 720px) {
-  .class-row { grid-template-columns: 1fr 1fr; }
-  .scores :is(input, select) { font-size: 16px; }
-  .scores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .gallery-cards { grid-template-columns: 1fr; }
-  .joined.gap-below { display: flex; }
-  .joined.gap-below button { padding-inline: 6px; font-size: 14px; }
+  :where([data-seat='player']) .class-row { grid-template-columns: 1fr 1fr; }
+  :where([data-seat='player']) .scores :is(input, select) { font-size: 16px; }
+  :where([data-seat='player']) .scores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :where([data-seat='player']) .gallery-cards { grid-template-columns: 1fr; }
+  :where([data-seat='player']) .joined.gap-below { display: flex; }
+  :where([data-seat='player']) .joined.gap-below button { padding-inline: 6px; font-size: 14px; }
 }

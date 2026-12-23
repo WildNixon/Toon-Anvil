@@ -7530,6 +7530,70 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_hit_is_credited_to_whose_turn_it_is',
+        title: 'Damage entered on the Stage carries the name of the hero whose turn it is',
+        why: 'The runner logged every blow with nobody\'s name, so the damage '
+           + 'chart could only say "No one named".',
+        async run(c, { events, sources }) {
+          c.feature('dm', 'runner', 'totals');
+          const runner = await import('../modes/dm/runner.js');
+          const { buildMetric } = await import('../core/chartdata.js');
+          const before = new Set((await events.wholeLog()).map((e) => e.id));
+          runner.reset();
+          try {
+            runner.addCharacter(makeChar({ id: 'ash' }), sources);
+            runner.addCharacter(makeChar({ id: 'ren' }), sources);
+            runner.addMonsters({ id: 'o', name: 'Ogre', cr: 2, xp: 450, ac: 11, hp: 59 }, 1);
+            const panel = () => runner.runnerPanel({ characters: [], sources, monsters: [], redraw() {} });
+            const press = (label) => [...panel().querySelectorAll('button')]
+              .find((b) => b.textContent.trim() === label).click();
+            press('Roll initiative & start');
+            const foe = runner.state.combatants.find((x) => x.kind === 'monster');
+            const hit = (who, n) => {
+              const at = panel().querySelectorAll('input[type=number]')[runner.state.combatants.indexOf(who)];
+              at.value = String(n);
+              [...at.parentElement.querySelectorAll('button')].find((b) => b.textContent === 'Hit').click();
+            };
+            const turnOf = (test) => {
+              for (let i = 0; i < 3 && !test(runner.state.combatants[runner.state.turn]); i += 1) press('Next turn');
+            };
+            turnOf((x) => x.characterId === 'ash');
+            c.eq(runner.creditedHero(), 'ash', "on a hero's turn the hits are theirs");
+            hit(foe, 10);
+            runner.creditTo('ren');
+            hit(foe, 6);
+            press('No one');
+            hit(foe, 4);
+            // Ren also rolled this on his own phone: the same 6, not another.
+            await events.log('damage_dealt', { amount: 6, target: 'Ogre' },
+              { characterId: 'ren', fightId: runner.state.fightId });
+            turnOf((x) => x.kind === 'monster');
+            c.eq(runner.creditedHero(), null, "a foe's turn credits no hero");
+            hit(foe, 5);
+            hit(runner.state.combatants.find((x) => x.characterId === 'ren'), 3);
+            turnOf((x) => x.characterId === 'ren');
+            c.eq(runner.creditedHero(), 'ren', 'and the next hero starts afresh');
+            c.eq(foe.hp, 34, 'the arithmetic is untouched: 59 less 10, 6, 4 and 5');
+            hit(foe, 34);
+
+            const log = (await events.wholeLog()).filter((e) => !before.has(e.id));
+            const dealt = log.filter((e) => e.type === 'damage_dealt' && e.payload.via === 'stage');
+            c.eq(dealt.map((e) => [e.payload.amount, e.characterId || null]),
+              [[10, 'ash'], [6, 'ren'], [4, null], [5, null], [34, 'ren']], 'each blow says whose it was');
+            c.eq(log.filter((e) => e.type === 'kill').map((e) => e.characterId), ['ren'], 'and so does the last one');
+
+            const total = events.summarise(log);
+            c.eq([total.damageDealt, total.damageTaken], [59, 3], 'the Story counts 59 and 3');
+            const chart = buildMetric('damage', log, { seat: 'dm',
+              heroes: [{ id: 'ash', name: 'Ash' }, { id: 'ren', name: 'Ren' }] });
+            const row = (label) => Object.fromEntries(chart.groups.map((g, i) => [g.label,
+              chart.series.find((s) => s.label === label).values[i] || 0]));
+            c.eq(row('Dealt'), { Ash: 10, Ren: 40, 'No one named': 9 }, 'the chart splits the same 59');
+            c.eq(row('Taken').Ren, 3, 'and what Ren took is his');
+          } finally { runner.reset(); }
+        },
+      },
+      {
         id: 'a_limit_counts_what_was_asked_for',
         title: 'Old purchases are not pushed off the chart by new dice',
         why: 'NIGHT-1: the log was cut to its last events first and filtered '
@@ -7721,53 +7785,11 @@ export const SUITES = [
   },
   {
     id: 'charts',
-    title: 'The Deck\'s charts',
-    why: 'A chart that throws on an empty series takes the Deck down with '
-       + 'it; a chart that draws nothing for a flat line reads as a missing '
-       + 'reading. These draw on a real canvas and are graded on the pixels.',
+    title: 'The charts',
+    why: 'A chart that disagrees with the Story is worse than no chart, and an '
+       + 'edit made on one must save once or go back. The numbers here were '
+       + 'added up by hand.',
     scenarios: [
-      {
-        id: 'charts_draw_and_survive_edge_cases',
-        title: 'Empty, flat, and full series all draw without throwing',
-        async run(c, { chart }) {
-          c.feature('charts');
-          const canvas = document.createElement('canvas');
-          canvas.style.width = '400px';
-          document.body.append(canvas);
-          const inked = () => {
-            const g = canvas.getContext('2d');
-            const { data } = g.getImageData(0, 0, canvas.width, canvas.height);
-            let n = 0;
-            for (let i = 3; i < data.length; i += 4) if (data[i] > 0) n += 1;
-            return n;
-          };
-          try {
-            let threw = false;
-            try { chart.lineChart(canvas, { series: [] }); } catch { threw = true; }
-            c.ok(!threw, 'an empty line chart does not throw');
-            try { chart.barChart(canvas, { bars: [] }); } catch { threw = true; }
-            c.ok(!threw, 'nor an empty bar chart');
-
-            chart.lineChart(canvas, { series: [{ label: 'flat', points: [{ x: 1, y: 5 }, { x: 2, y: 5 }] }] });
-            const flat = inked();
-            c.ok(flat > 50, 'a flat line is still drawn', String(flat));
-
-            chart.lineChart(canvas, { series: [
-              { label: 'a', points: [{ x: 3, y: 1 }, { x: 1, y: 4 }, { x: 2, y: 2 }] },
-              { label: 'b', points: [{ x: 1, y: 9 }, { x: 3, y: 0 }] },
-            ], refY: 5 });
-            const full = inked();
-            c.ok(full > flat, 'two series and a reference line ink more than one flat line',
-              `${full} vs ${flat}`);
-
-            chart.barChart(canvas, { bars: [
-              { label: 'gold', value: 3 }, { label: 'silver', value: 0 }, { label: 'over', value: 99 },
-            ], max: 10 });
-            c.ok(inked() > 0, 'bars draw');
-            c.ok(canvas.width >= 400, 'the canvas is scaled for the device', String(canvas.width));
-          } finally { canvas.remove(); }
-        },
-      },
       {
         id: 'chart_data_counts_what_the_story_counts',
         title: 'Every question against a small record added up by hand',

@@ -308,9 +308,9 @@ export function frame(o, c) {
     const eye = new ResizeObserver(() => {
       if (!plot.isConnected) { eye.disconnect(); return; }
       const w = Math.floor(plot.clientWidth);
-      // On the next frame: painting changes the height, and an observer that
-      // resizes what it watches is an error on the window.
-      if (w > 0 && w !== width) requestAnimationFrame(() => { if (w !== width) repaint(w); });
+      // Next frame: a repaint changes the height, and a size changed inside
+      // its own notice is an error the browser reports on the window.
+      if (w > 0 && w !== width) requestAnimationFrame(() => { if (plot.isConnected && w !== width) repaint(w); });
     });
     eye.observe(plot);
   } else {

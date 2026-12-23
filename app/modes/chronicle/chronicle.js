@@ -185,7 +185,7 @@ function deedsPanel() {
       el('small', {}, `earned ${dateInWords(d.earnedAt)}`)))));
   }
   panel.append(el('p', { class: 'welcome-fine' },
-    'At a table a kill belongs to the whole party, so First blood is a solo deed.'));
+    'At a table, First blood is yours when the DM credits your hero with the last blow.'));
   return panel;
 }
 

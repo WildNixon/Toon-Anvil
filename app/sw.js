@@ -42,10 +42,6 @@ const SHELL = [
   './ui/theme.js',
   './ui/kit.js',
   './ui/map.js',
-  // chart.js and shop/pricing.js were missed when Deck 4 landed - offline,
-  // the Market priced nothing and the Deck's graphs vanished. The gap only
-  // shows on an airplane-mode load, which is exactly why it lists here now.
-  './ui/chart.js',
   './ui/charts/charts.css',
   './modes/sheet/sheet.css',
   './modes/build/build.css',
@@ -94,7 +90,9 @@ const SHELL = [
   './modes/dm/world-mode.js',
   './modes/dm/story-mode.js',
   './modes/dm/setup-mode.js',
+  './modes/dm/dm.css',
   './modes/dm/deck.js',
+  './modes/dm/board.js',
   './modes/dm/stage.js',
   './modes/dm/world.js',
   './modes/dm/story.js',

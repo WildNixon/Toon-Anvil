@@ -8,13 +8,14 @@
  * Hosting itself lives in the LOBBY. This screen used to carry a complete
  * second copy of the host flow - open form, code, join link, QR - and two
  * ways to do one thing is how neither gets learned. What remains here is a
- * status strip that says whether a table is open and points at the one room
- * where it happens, plus Close for disaster recovery beside the forge.
+ * checklist that says whether a table is open and points at the one room
+ * where it happens, plus Close for disaster recovery.
  */
 
 import { el, toast, getState, setState } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as session from '../../core/session.js';
+import { activeCampaign } from '../../core/campaign.js';
 import { go, refreshChrome } from '../../app.js';
 import { forgeParty, RECIPES } from '../../core/pregen.js';
 
@@ -25,83 +26,91 @@ export async function render(root, context) {
   box = root;
   ctx = context;
   box.innerHTML = '';
-  box.append(tableStrip());
-  if (session.isOpen()) {
-    box.append(quickPartyPanel());
-    box.append(forgePanel());
-  }
+  box.append(checklist());
   box.append(await workshopPanel());
 }
 
 /* ------------------------------------------------------------------ */
 
+/** One thing to have ready: done or not, a line about it, what to press. */
+function item(done, name, says, ...controls) {
+  return el('li', { class: `check-row${done ? ' is-done' : ''}` },
+    el('span', { class: 'check-mark', 'aria-hidden': 'true' }, done ? '✓' : ''),
+    el('div', { class: 'check-words' },
+      el('strong', {}, name, el('span', { class: 'vh' }, done ? ' (done)' : ' (to do)')),
+      el('p', { class: 'muted fine' }, says)),
+    el('div', { class: 'btnrow' }, ...controls));
+}
+
+const openLobby = () => el('button', { class: 'act ghost small', onClick: () => go('lobby') }, 'Open the Lobby');
+
 /**
- * Status, not a second host flow. The code, the link and the QR live in the
- * Lobby - the one room where hosting happens. Close stays: when the network
- * is on fire the DM should not have to change rooms to pull the plug.
+ * What an evening needs, in the order it is needed. The code, the link and
+ * the QR live in the Lobby - the one room where hosting happens. Close stays
+ * here: when the network is on fire the DM should not have to change rooms.
  */
-function tableStrip() {
+function checklist() {
+  const isOpen = session.isOpen();
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'The table'));
+  panel.append(el('h3', {}, isOpen ? 'The table is open' : 'Before you play'));
+  const list = el('ol', { class: 'checks' });
+  panel.append(list);
 
-  if (!session.isOpen()) {
-    panel.append(el('h3', {}, 'No table open'));
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-      'Host from the Lobby: set the campaign, open the table, and read the '
-      + 'code out while you watch everyone arrive.'));
-    panel.append(el('div', { class: 'btnrow' }, el('button', {
-      class: 'act', onClick: () => go('lobby'),
-    }, 'Open the Lobby')));
+  // The campaign is read after the page is up, never before it: a slow
+  // answer must not keep a whole screen waiting. The line is the same height
+  // either way.
+  const world = el('div', { class: 'check-slot' });
+  const paint = (c) => world.replaceChildren(item(Boolean(c), 'A campaign',
+    c === undefined ? 'Looking...' : c ? `${c.name}, day ${c.day}.` : 'The world the evening happens in. Start one on the Deck.',
+    el('button', { class: 'act ghost small', onClick: () => ctx.goToLens('deck') }, c ? 'Open the Deck' : 'Start one')));
+  paint(undefined);
+  activeCampaign().then((c) => { if (world.isConnected) paint(c || null); }, () => {});
+
+  const ready = (getState().characters || []).length;
+  list.append(world);
+  if (!isOpen) {
+    list.append(item(ready > 0, 'Heroes', ready ? `${ready} on the shelf.`
+      : 'Once the table is open you can forge a ready party here, or let the players build.'),
+    item(false, 'No table open',
+      'Host from the Lobby: open the table, and read the code out while you watch everyone arrive.', openLobby()));
     return panel;
   }
 
-  const status = session.current() || {};
-  panel.append(el('h3', {}, 'The table is open'));
-  const players = (status.profiles || []).filter((p) => p.role === 'player');
-  panel.append(el('p', { class: 'mono muted', style: 'font-size:12px' },
-    players.length
-      ? `${players.length} player${players.length === 1 ? '' : 's'}: `
-        + players.map((p) => p.name).join(', ')
-      : 'Nobody has joined yet.'));
-  panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
-    'The code, the join link and the QR square are in the Lobby, with the '
-    + 'queue of who has arrived.'));
-
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px' },
-    el('button', {
-      class: 'act', onClick: () => go('lobby'),
-    }, 'Open the Lobby'),
-    el('button', {
-      class: 'act ghost',
-      onClick: async () => {
-        if (!window.confirm('Close the table? Every player is disconnected '
-          + 'and every join token stops working.')) return;
-        await session.closeTable();
-        toast('The table is closed', 'ok');
-        await refreshChrome();
-        ctx.redraw();
-      },
-    }, 'Close the table')));
+  const players = (session.current()?.profiles || []).filter((p) => p.role === 'player');
+  const forge = session.forgeOpen();
+  list.append(
+    item(players.length > 0, 'Players', players.length
+      ? `${players.length} player${players.length === 1 ? '' : 's'}: ${players.map((p) => p.name).join(', ')}`
+      : 'Nobody has joined yet. The code and the QR square are in the Lobby.', openLobby()),
+    item(ready > 0, 'Heroes', `${ready ? `${ready} on the shelf. ` : ''}Forge ready heroes of level 1, and a phone `
+      + 'that scanned the code picks one and plays.', ...quickParty()),
+    item(!forge, forge ? 'The forge is open' : 'The forge is closed', forge
+      ? 'Players create and rebuild characters freely. Close it when the campaign starts: sheets seal, and levels come from you.'
+      : 'Sheets are sealed. Grant levels from the Stage, or open it again for a rebuild.', forgeButton(forge)),
+  );
+  panel.append(el('div', { class: 'btnrow' }, el('button', {
+    class: 'act ghost small',
+    onClick: async () => {
+      if (!window.confirm('Close the table? Every player is disconnected '
+        + 'and every join token stops working.')) return;
+      await session.closeTable();
+      toast('The table is closed', 'ok');
+      await refreshChrome();
+      ctx.redraw();
+    },
+  }, 'Close the table')));
   return panel;
 }
 
 /* ------------------------------------------------------------------ */
 
-function quickPartyPanel() {
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Quick party'));
-  panel.append(el('h3', {}, 'Ready heroes, one tap'));
-  panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-    'Forge complete level-1 heroes from the SRD - abilities, skills, kit '
-    + 'and spells all set. They wait unclaimed at the join gate, so a phone '
-    + 'that scanned the code picks a hero and plays. Nobody builds unless '
-    + 'they want to.'));
-
+function quickParty() {
   const count = el('input', {
     type: 'number', min: '1', max: String(RECIPES.length), value: '4',
-    'aria-label': 'Party size', style: 'width:72px',
+    'aria-label': 'Party size', class: 'is-short',
   });
-  const forgeBtn = el('button', { class: 'act' }, 'Forge 4 ready heroes');
+  const forgeBtn = el('button', { class: 'act small' }, 'Forge 4 ready heroes');
   count.addEventListener('input', () => {
     const n = Math.max(1, Math.min(RECIPES.length, Number(count.value) || 1));
     forgeBtn.textContent = `Forge ${n} ready heroes`;
@@ -136,28 +145,14 @@ function quickPartyPanel() {
     ctx.redraw();
   });
 
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px' },
-    count, forgeBtn));
-  return panel;
+  return [count, forgeBtn];
 }
 
 /* ------------------------------------------------------------------ */
 
-function forgePanel() {
-  const forge = session.forgeOpen();
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'The forge'));
-  panel.append(el('h3', {}, forge ? 'Open - session zero' : 'Closed - campaign running'));
-  panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-    forge
-      ? 'While the forge is open, players create and rebuild their own '
-        + 'characters freely. Close it when the campaign starts: sheets seal, '
-        + 'and levelling goes through your grants on the Stage.'
-      : 'Sheets are sealed. Players play; identity changes and level-ups '
-        + 'need you - grant them from the Stage, or reopen the forge for a '
-        + 'rebuild session.'));
-  panel.append(el('button', {
-    class: `act${forge ? '' : ' ghost'}`,
+function forgeButton(forge) {
+  return el('button', {
+    class: `act${forge ? '' : ' ghost'} small`,
     onClick: async () => {
       await session.setForge(!forge);
       toast(forge ? 'The forge is closed. The campaign is on.'
@@ -165,8 +160,7 @@ function forgePanel() {
       await refreshChrome();
       ctx.redraw();
     },
-  }, forge ? 'Close the forge and start the campaign' : 'Reopen the forge'));
-  return panel;
+  }, forge ? 'Close the forge and start the campaign' : 'Reopen the forge');
 }
 
 /* ------------------------------------------------------------------ */
@@ -176,7 +170,7 @@ async function workshopPanel() {
   const head = el('div', { class: 'panel rivets' });
   head.append(el('span', { class: 'lvl' }, 'The workshop'));
   head.append(el('h3', {}, 'Homebrew, accepted before it reaches the table'));
-  head.append(el('p', { class: 'muted', style: 'font-size:14px;margin:0' },
+  head.append(el('p', { class: 'muted fine' },
     'Ingest a homebrew page, PDF or file; measure it; accept what earns a '
     + 'place. Content you accept here is yours to use across every DM '
     + 'screen - players never see this bench, only what comes off it.'));

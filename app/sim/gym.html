@@ -105,7 +105,6 @@ import * as live from '../core/live.js';
 import * as store from '../core/store.js';
 import * as effects from '../homebrew/effects.js';
 import * as founding from '../modes/dm/founding.js';
-import * as chart from '../ui/chart.js';
 import * as ribbon from '../ui/ribbon.js';
 import { mapView, PIN_KINDS } from '../ui/map.js';
 import { unitPrice, sellBack } from '../modes/shop/pricing.js';
@@ -186,7 +185,6 @@ async function buildCtx() {
     store,
     effects,
     founding,
-    chart,
     ribbon,
     map: { mapView, PIN_KINDS },
     clientId: CLIENT_ID,

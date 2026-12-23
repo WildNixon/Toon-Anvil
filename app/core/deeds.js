@@ -8,9 +8,9 @@
  *
  * Two honesty notes the panel repeats in its fine print:
  *
- *   - At a table nobody logs a kill (the DM's runner records damage and
- *     healing, not deaths; only the solo tracker writes `kill`), so First
- *     blood is a solo deed for now rather than a thing quietly faked.
+ *   - At a table a kill is written by the DM's runner, for the hero the DM
+ *     credits with the blow. A last blow credited to no one earns nobody
+ *     First blood.
  *   - The Chronicle's list is this character's; "Regular" counts session
  *     starts the whole seat can see, which the caller passes separately.
  *

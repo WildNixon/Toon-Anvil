@@ -1,0 +1,323 @@
+/* ------------------------------------------------------------------ */
+/* the DM's desk                                                       */
+/* ------------------------------------------------------------------ */
+/* What only the five DM screens draw, and the two things they share with a
+   player's phone: the order of the fight and the party's table. Colours are
+   the tokens of ui/design.css; nothing here names one of its own. */
+
+:where([data-seat='dm']) .fine { font-size: 14px; line-height: 1.4; margin: 0 0 8px; }
+:where([data-seat='dm']) .grow { flex: 1 1 140px; min-width: 0; }
+:where([data-seat='dm']) .is-wide { flex-basis: 100%; }
+:where([data-seat='dm']) [hidden].c-more, :where([data-seat='dm']) [hidden].board-set { display: none; }
+
+/* One line of a list: words on the left, its few controls on the right. */
+:where([data-seat='dm']) .desk-row {
+  display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap;
+  padding: 7px 0; border-bottom: 1px solid var(--etch);
+}
+:where([data-seat='dm']) .desk-row:last-child { border-bottom: 0; }
+:where([data-seat='dm']) .desk-row .fine { margin: 0; }
+:where([data-seat='dm']) .desk-row select { width: auto; }
+:where([data-seat='dm']) .desk-row :is(strong, .hero-tag) { overflow-wrap: anywhere; }
+
+:where([data-seat='dm']) .desk-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 0 14px; align-items: start; }
+:where([data-seat='dm']) .desk-pair > * { min-width: 0; }
+:where([data-seat='dm']) .panel > .btnrow { margin-top: 10px; }
+:where([data-seat='dm']) .panel > input { display: block; margin: 8px 0; max-width: 420px; }
+
+:where([data-seat='dm']) .desk-add { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+:where([data-seat='dm']) .desk-add input { flex: 1 1 160px; width: auto; max-width: 280px; }
+
+:where([data-seat='dm']) .desk-fold > summary { cursor: pointer; font-family: var(--ui); }
+:where([data-seat='dm']) .desk-fold > summary { color: var(--muted); font-size: 15px; font-weight: 500; padding: 6px 0; }
+:where([data-seat='dm']) .desk-fold > textarea { min-height: 62px; }
+:where([data-seat='dm']) .act.ghost.small[aria-pressed='true'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
+:where([data-seat='dm']) input.is-short { max-width: 92px; }
+:where([data-seat='dm']) textarea.is-tall { min-height: 74px; margin: 8px 0; }
+
+/* ---------- hit points ---------- */
+
+:where([data-seat='dm']) .hp-track {
+  position: relative; display: block; height: 12px; border-radius: 4px; overflow: hidden;
+  border: 1px solid var(--line); background: var(--paper);
+}
+:where([data-seat='dm']) .hp-track[role='slider'] { cursor: ew-resize; touch-action: pan-y; }
+:where([data-seat='dm']) .hp-track[role='slider']:hover { border-color: var(--ink); }
+:where([data-seat='dm']) .hp-track[role='slider']:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:where([data-seat='dm']) .hp-track.is-draft { border-color: var(--accent); }
+:where([data-seat='dm']) .hp-fill { display: block; height: 100%; background: var(--ok-fill); transition: width .2s; }
+:where([data-seat='dm']) .hp-fill.is-bloodied { background: var(--warn-fill); }
+:where([data-seat='dm']) .hp-fill.is-down { background: var(--bad-fill); }
+:where([data-seat='dm']) .is-draft .hp-fill { transition: none; }
+:where([data-seat='dm']) .hp-track.is-still { height: 5px; margin-top: 2px; border-width: 0; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+
+/* ---------- the Stage ---------- */
+
+:where([data-seat='dm']) .stage-bar { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
+:where([data-seat='dm']) .stage-bar > :first-child { flex: 1; min-width: 0; margin-bottom: 0; }
+:where([data-seat='dm']) .stage-charts { flex: none; min-height: 42px; display: inline-flex; align-items: center; gap: 8px; }
+:where([data-seat='dm']) .strip.is-trouble { border-left-color: var(--bad); }
+:where([data-seat='dm']) .table-fold { background: var(--panel); border: 1px solid var(--etch); border-radius: 5px; padding: 0 14px; }
+:where([data-seat='dm']) .table-line {
+  display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; width: 100%; min-height: 42px; padding: 4px 0;
+  border: 0; background: none; color: var(--ink); font: 400 15px/1.3 var(--ui); text-align: left; cursor: pointer;
+}
+:where([data-seat='dm']) .table-line::before { content: '▸'; color: var(--muted); }
+:where([data-seat='dm']) .table-line[aria-expanded='true']::before { content: '▾'; }
+:where([data-seat='dm']) .table-line .grow { color: var(--muted); }
+:where([data-seat='dm']) .table-levers { padding-bottom: 10px; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .table-levers[hidden] { display: none; }
+:where([data-seat='dm']) .table-levers > .btnrow { padding-top: 10px; }
+:where([data-seat='dm']) .speak-hold { width: 100%; min-height: 56px; }
+
+:where([data-seat='dm']) .fight-head { display: flex; align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; justify-content: space-between; }
+:where([data-seat='dm']) .fight-now { min-width: 0; flex: 1 1 220px; }
+:where([data-seat='dm']) .fight-now .fine { margin: 0; }
+:root[data-seat='dm'] .fight-now h3 { font-size: 21px; margin-bottom: 0; }
+
+:where([data-seat='dm']) .credit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; font-family: var(--ui); font-size: 14px; }
+:where([data-seat='dm']) .credit-ask { color: var(--muted); margin-right: 2px; }
+:where([data-seat='dm']) .credit-one, :where([data-seat='dm']) .pick {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 10px;
+  border: 1px solid var(--line); border-radius: 15px; background: none; color: var(--ink);
+  font: 500 14px/1.2 var(--ui); cursor: pointer;
+}
+:where([data-seat='dm']) .credit-one[aria-pressed='true'], :where([data-seat='dm']) .pick[aria-pressed='true'] {
+  background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); font-weight: 700;
+}
+:where([data-seat='dm']) .credit-one[aria-pressed='true'] .crest { --crest: currentColor; --crest-2: currentColor; --crest-hole: var(--accent-2-fill); }
+
+/* The order. Columns, not cards: the eye runs down one of them at a time. */
+:where([data-seat='dm']) .order {
+  --cols: 32px 28px minmax(120px, 1fr) minmax(120px, 190px) 50px auto;
+  margin: 12px 0 16px;
+}
+:where([data-seat='dm']) .order.is-read { --cols: 32px 28px minmax(0, 1fr) auto 50px; }
+:where([data-seat='dm']) .order-head, :where([data-seat='dm']) .combatant { display: grid; grid-template-columns: var(--cols); align-items: center; gap: 0 10px; padding: 7px 8px; }
+:where([data-seat='dm']) .order-head {
+  color: var(--muted); font: 500 13px/1.2 var(--ui); padding-block: 0 5px; border-bottom: 1px solid var(--line);
+}
+:where([data-seat='dm']) .order-head span:nth-child(1) { grid-column: 1 / 3; }
+:where([data-seat='dm']) .order-head span:last-child:nth-child(5) { width: 326px; }
+:where([data-seat='dm']) .order-head, :where([data-seat='dm']) .combatant { border-left: 4px solid transparent; }
+:where([data-seat='dm']) .combatant.is-active { padding-left: 8px; box-shadow: none; border-left-color: var(--accent); }
+:where([data-seat='dm']) .combatant[style*='--seat'] { border-left-color: var(--seat); }
+:where([data-seat='dm']) .combatant.is-active[style*='--seat'] { border-left-color: var(--accent); }
+:where([data-seat='dm']) .combatant.is-yours { border-left-color: var(--accent); }
+:where([data-seat='dm']) .combatant.is-active .c-who strong { font-size: 17px; }
+:where([data-seat='dm']) .combatant.is-down { opacity: 1; }
+:where([data-seat='dm']) .combatant.is-down :is(.c-mark, .c-who strong, .c-init) { opacity: .62; }
+:where([data-seat='dm']) .c-init { font-weight: 700; font-size: 16px; text-align: right; padding-right: 4px; }
+:where([data-seat='dm']) .c-mark { display: grid; place-items: center; }
+:where([data-seat='dm']) .side-mark { fill: var(--muted); }
+:where([data-seat='dm']) .side-mark.is-foe { fill: var(--bad); }
+:where([data-seat='dm']) .side-mark.is-friend { fill: var(--ok); }
+:where([data-seat='dm']) .c-who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; min-width: 0; line-height: 1.25; }
+:where([data-seat='dm']) .c-who strong { overflow-wrap: anywhere; }
+:where([data-seat='dm']) .c-who .chip { font-size: 13px; padding: 1px 8px; }
+:where([data-seat='dm']) button.chip { cursor: pointer; }
+:where([data-seat='dm']) .c-who .fine, :where([data-seat='dm']) .c-conds, :where([data-seat='dm']) .c-defs { font-size: 13px; margin: 0; }
+:where([data-seat='dm']) .c-conds, :where([data-seat='dm']) .c-defs { flex-basis: 100%; }
+:where([data-seat='dm']) .c-ac { font-size: 14px; white-space: nowrap; }
+:where([data-seat='dm']) .c-hp { display: flex; align-items: center; gap: 8px; min-width: 0; position: relative; flex-wrap: wrap; }
+:where([data-seat='dm']) .c-hp .hp-track { flex: 1 1 56px; height: 14px; }
+:where([data-seat='dm']) .hp-figure {
+  border: 0; border-bottom: 1px dotted var(--line); background: none; padding: 3px 1px; cursor: text;
+  font: 700 15px/1.2 var(--ui); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap;
+}
+:where([data-seat='dm']) .hp-figure.hp-unhurt { color: var(--ink); }
+:where([data-seat='dm']) .hp-figure:hover { border-bottom-style: solid; }
+:where([data-seat='dm']) .c-hp .chart-typed { width: 70px; }
+:where([data-seat='dm']) .c-hp .chart-word { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--muted); }
+:where([data-seat='dm']) .c-act { display: flex; gap: 6px; align-items: center; }
+:where([data-seat='dm']) .c-act input { width: 58px; }
+:where([data-seat='dm']) .c-act select { width: 96px; }
+:where([data-seat='dm']) .c-more { grid-column: 3 / -1; padding-top: 7px; }
+:where([data-seat='dm']) .c-more .btnrow { align-items: center; gap: 6px; }
+:where([data-seat='dm']) .c-gap { flex: 1; }
+:where([data-seat='dm']) .c-gap + button, :where([data-seat='dm']) .c-gap + button + button { min-width: 40px; }
+
+:where([data-seat='dm']) .builder { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); gap: 10px 24px; border-top: 1px solid var(--etch); padding-top: 12px; }
+:where([data-seat='dm']) .builder .chart { margin: 0; }
+:where([data-seat='dm']) .builder-line { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+:where([data-seat='dm']) .builder-line label { font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .builder-line input { display: block; }
+:where([data-seat='dm']) .builder-line input[type='number'] { width: 74px; }
+:where([data-seat='dm']) .builder-line > input[type='text'] { flex: 1 1 180px; width: auto; }
+:where([data-seat='dm']) .builder-found:not(:empty) { margin-top: 8px; }
+
+:where([data-seat='dm']) .party table { width: 100%; margin-bottom: 6px; }
+:root[data-seat='dm'] .party-now :is(th, td) { padding: 5px 3px; }
+:where([data-seat='dm']) .party-now th[scope='col']:not(:first-child), :where([data-seat='dm']) .party-now td:not([colspan]) { text-align: right; }
+:where([data-seat='dm']) .party-now .party-passive { text-align: center; border-bottom: 1px solid var(--etch); padding-bottom: 0; font-size: 13px; }
+:where([data-seat='dm']) .party-now tr:first-of-type td { border-bottom: 0; padding: 0; }
+:where([data-seat='dm']) .party-who { font-size: 15px; color: var(--ink); overflow-wrap: anywhere; border-bottom-color: var(--etch); }
+:where([data-seat='dm']) .party-who[style] { box-shadow: inset 3px 0 0 var(--seat); padding-left: 8px !important; }
+:where([data-seat='dm']) .party-hp { min-width: 62px; }
+:where([data-seat='dm']) .party .is-key { font-weight: 700; }
+:where([data-seat='dm']) .party-said { color: var(--warn); font-size: 14px; font-weight: 500; }
+:where([data-seat='dm']) .party-saves th[scope='row'] { border-bottom-color: var(--etch); color: var(--ink); overflow-wrap: anywhere; }
+:where([data-seat='dm']) .party-saves :is(td, th[scope='col']:not(:first-child)) { text-align: right; }
+:root[data-seat='dm'] .party-saves :is(th, td) { padding: 4px 3px; }
+:where([data-seat='dm']) .party-about { margin: 0; font-size: 14px; }
+:where([data-seat='dm']) .party-about dt { font-weight: 700; }
+:where([data-seat='dm']) .party-about dd { margin: 0 0 8px; color: var(--muted); }
+
+/* ---------- the Deck ---------- */
+
+:where([data-seat='dm']) .today { margin-bottom: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+:where([data-seat='dm']) .today-event { color: var(--accent-text); font: 500 15px/1.4 var(--ui); margin: 0 0 10px; }
+:where([data-seat='dm']) .week { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; font: 400 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .week-day { padding: 3px 9px; border: 1px solid var(--etch); border-radius: 4px; color: var(--muted); }
+:where([data-seat='dm']) .week-day:first-child { color: var(--ink); font-weight: 600; border-color: var(--line); }
+:where([data-seat='dm']) .week-day.is-event { color: var(--accent-text); }
+
+:where([data-seat='dm']) .clock-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 14px; }
+:where([data-seat='dm']) .clock-cards .clock-row { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; padding: 0; }
+:where([data-seat='dm']) .clock-cards .chart { margin: 0; }
+:where([data-seat='dm']) .clock-cards .clock-row-set { justify-content: center; margin: 0; }
+/* One number per dial, and it is on it: a table of it would be noise. */
+:where([data-seat='dm']) .clock-cards .chart details { display: none; }
+:where([data-seat='dm']) .clock-tools { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+:root[data-seat='dm'] .clock-tools button.act.small { padding-inline: 7px; }
+:where([data-seat='dm']) .faction-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+:where([data-seat='dm']) .region-row .chip { margin-left: 8px; }
+:where([data-seat='dm']) .region-row .is-wide { margin-top: -2px; }
+:where([data-seat='dm']) .shelf { margin-top: 14px; }
+:where([data-seat='dm']) .file-row { border-bottom: 1px solid var(--etch); padding-bottom: 8px; }
+:where([data-seat='dm']) .file-row .desk-row { border: 0; padding-bottom: 2px; }
+
+/* ---------- the chart board ---------- */
+
+:where([data-seat='dm']) .board-now { font: 500 15px/1.4 var(--ui); margin: 0 0 14px; padding-left: 12px; border-left: 4px solid var(--line); color: var(--muted); }
+:where([data-seat='dm']) .board-now.is-on { border-left-color: var(--accent); color: var(--ink); }
+:where([data-seat='dm']) .board h3:focus { outline: none; }
+:where([data-seat='dm']) .board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 22px 28px; align-items: start; }
+:where([data-seat='dm']) .board-card:last-child:nth-child(odd):not(:first-child) { grid-column: 1 / -1; }
+:where([data-seat='dm']) .board-card { min-width: 0; border-top: 2px solid var(--etch); padding-top: 10px; }
+:where([data-seat='dm']) .board-card.is-shown { border-top-color: var(--accent); }
+:where([data-seat='dm']) .board-card .chart { margin: 0; }
+:where([data-seat='dm']) .board-bar { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin-top: 8px; }
+:where([data-seat='dm']) .board-steps { display: flex; gap: 6px; }
+:where([data-seat='dm']) .board-steps [aria-disabled='true'] { opacity: .45; cursor: default; }
+:where([data-seat='dm']) .board-private { color: var(--muted); font: 500 15px/1.3 var(--ui); padding: 8px 0; }
+:where([data-seat='dm']) .board-caveat { color: var(--warn); font-size: 14px; margin: 4px 0 0; }
+:where([data-seat='dm']) .board-set { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .board-set .is-wide { grid-column: 1 / -1; }
+:where([data-seat='dm']) .board-field { font: 500 14px/1.3 var(--ui); color: var(--muted); min-width: 0; }
+:where([data-seat='dm']) .board-field > :is(input, select) { display: block; width: 100%; margin-top: 3px; }
+:where([data-seat='dm']) .board-who { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+:where([data-seat='dm']) .board-add { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .board-add label { flex: 0 1 380px; min-width: 0; font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .board-add select { display: block; width: 100%; margin-top: 3px; }
+
+/* ---------- narrower ---------- */
+
+@media (max-width: 1160px) {
+  :where([data-seat='dm']) .order:not(.is-read) { --cols: 32px 28px minmax(0, 1fr) minmax(120px, 170px) 50px; }
+  :where([data-seat='dm']) .order-head span:last-child:nth-child(5) { display: none; }
+  :where([data-seat='dm']) .c-act { grid-column: 3 / -1; padding-top: 6px; }
+  :where([data-seat='dm']) .c-more { grid-column: 3 / -1; }
+}
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .stage-bar { flex-direction: column; align-items: stretch; }
+  :where([data-seat='dm']) .order:not(.is-read) { --cols: 26px 26px minmax(0, 1fr) auto; }
+  :where([data-seat='dm']) .order-head { display: none; }
+  :where([data-seat='dm']) .order-head, :where([data-seat='dm']) .combatant { gap: 0 8px; padding-inline: 4px; }
+  :where([data-seat='dm']) .combatant { padding-block: 10px; }
+  :where([data-seat='dm']) .order:not(.is-read) .c-ac { grid-column: 4; grid-row: 1; }
+  :where([data-seat='dm']) .order:not(.is-read) .c-hp { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; }
+  :where([data-seat='dm']) .c-hp .hp-track { height: 18px; }
+  :where([data-seat='dm']) .c-act, :where([data-seat='dm']) .c-more { grid-column: 1 / -1; padding-top: 8px; }
+  :where([data-seat='dm']) .c-act input { flex: 1 1 54px; min-width: 0; }
+  :where([data-seat='dm']) .c-act select { flex: 1 1 78px; min-width: 0; width: 78px; padding-inline: 4px; }
+  :where([data-seat='dm']) .c-act button { padding-inline: 9px; }
+  :where([data-seat='dm']) .hp-figure { min-height: 44px; min-width: 60px; }
+  :where([data-seat='dm']) .credit-one, :where([data-seat='dm']) .pick, :where([data-seat='dm']) button.chip { min-height: 44px; border-radius: 22px; padding-inline: 13px; }
+  :where([data-seat='dm']) .builder { grid-template-columns: minmax(0, 1fr); }
+  :where([data-seat='dm']) .desk-fold > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  :where([data-seat='dm']) .desk-add input { max-width: none; }
+  :where([data-seat='dm']) .table-line { min-height: 48px; }
+}
+
+/* ---------- the World, the Story, Setup ---------- */
+
+:where([data-seat='dm']) .desk-search { width: 100%; margin-bottom: 10px; }
+:where([data-seat='dm']) .desk-pair.is-even { align-items: stretch; }
+:where([data-seat='dm']) .desk-pair.is-even > .panel { display: flex; flex-direction: column; }
+:where([data-seat='dm']) .desk-pair.is-even > .panel > * { width: 100%; }
+:where([data-seat='dm']) .world-bar { margin-bottom: 12px; }
+
+:where([data-seat='dm']) .beast-row {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 50px 46px 54px 62px;
+  align-items: center; gap: 0 8px; padding: 4px 6px; border-bottom: 1px solid var(--etch); font-size: 15px;
+}
+:where([data-seat='dm']) .beast-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+:where([data-seat='dm']) .beast-row strong { overflow-wrap: anywhere; }
+:where([data-seat='dm']) .beast-kind { font-size: 14px; }
+:where([data-seat='dm']) .beast-others { align-items: center; margin-bottom: 12px; }
+:where([data-seat='dm']) .beast-others .fine { margin: 0; }
+:where([data-seat='dm']) .budget-now { margin: 14px 0; }
+:where([data-seat='dm']) .pick-count { min-width: 22px; text-align: center; }
+:where([data-seat='dm']) .statblock { max-width: 860px; }
+:where([data-seat='dm']) .statblock-name { display: flex; gap: 8px; align-items: baseline; }
+:root[data-seat='dm'] .statblock-name h3 { font-size: 22px; margin: 0; }
+:where([data-seat='dm']) .statblock-line { font-weight: 600; margin-bottom: 12px; }
+:where([data-seat='dm']) .statblock-text { font-size: 15px; margin: 6px 0; max-width: 74ch; }
+:where([data-seat='dm']) .rule-row { border-bottom: 1px solid var(--etch); padding: 7px 0; }
+:where([data-seat='dm']) .rule-row summary { cursor: pointer; }
+:where([data-seat='dm']) .rule-row .chip { margin-left: 8px; }
+:where([data-seat='dm']) .rule-text { font-size: 15px; padding-top: 6px; max-width: 74ch; }
+
+:where([data-seat='dm']) .story-scope { margin-bottom: 8px; }
+:where([data-seat='dm']) .story-body { display: grid; grid-template-columns: minmax(240px, 330px) minmax(0, 1fr); gap: 0 14px; align-items: start; }
+:where([data-seat='dm']) .story-body > * { min-width: 0; }
+:where([data-seat='dm']) .feed-filters { margin: 4px 0 10px; }
+:where([data-seat='dm']) .feed-row {
+  display: grid; grid-template-columns: 62px 110px minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline;
+  padding: 4px 0; border-bottom: 1px solid var(--etch); font-size: 15px;
+}
+:where([data-seat='dm']) .feed-time, :where([data-seat='dm']) .feed-cat { font-size: 13px; color: var(--muted); }
+:where([data-seat='dm']) .feed-who { font-weight: 600; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .feed-row.is-notable .feed-what { font-weight: 600; }
+:where([data-seat='dm']) .feed-row > .fine { grid-column: 3 / -1; margin: 0; }
+
+:where([data-seat='dm']) .checks { list-style: none; margin: 0; padding: 0; }
+:where([data-seat='dm']) .check-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .checks > :last-child { border-bottom: 0; }
+:where([data-seat='dm']) .check-mark { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 700; font-size: 15px; line-height: 1; }
+:where([data-seat='dm']) .is-done > .check-mark { background: var(--ok-fill); border-color: var(--ok-fill); color: var(--zinc); }
+:where([data-seat='dm']) .check-words .fine { margin: 0; }
+:where([data-seat='dm']) .check-row .btnrow { align-items: center; justify-content: flex-end; }
+@media (min-width: 721px) { :where([data-seat='dm']) .check-row .btnrow { flex-wrap: nowrap; } }
+
+@media (max-width: 980px) {
+  :where([data-seat='dm']) .story-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .beast-row { grid-template-columns: repeat(3, auto) minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; font-size: 14px; }
+  :where([data-seat='dm']) .beast-row strong { grid-column: 1 / 5; font-size: 16px; }
+  :where([data-seat='dm']) .beast-row .beast-kind { grid-column: 1 / 5; grid-row: 3; }
+  :where([data-seat='dm']) .beast-row button { grid-column: 5; grid-row: 1 / 4; }
+  :where([data-seat='dm']) .feed-row { grid-template-columns: 54px minmax(0, 1fr) auto; }
+  :where([data-seat='dm']) .feed-what { grid-column: 2 / -1; grid-row: 2; }
+  :where([data-seat='dm']) .check-row { grid-template-columns: 28px minmax(0, 1fr); }
+  :where([data-seat='dm']) .check-row .btnrow { grid-column: 2; }
+}
+:where([data-seat='dm']) .desk-add + [data-chart-of], :where([data-seat='dm']) .desk-add + .fine { margin-top: 18px; }
+:where([data-seat='dm']) .panel .grid.two > .field { margin-bottom: 0; }
+:where([data-seat='dm']) .fine + .btnrow, :where([data-seat='dm']) .btnrow + .beast-row { margin-top: 8px; }
+
+/* The fold already says its panel's name. */
+:where([data-seat='dm']) .rail-fold > .panel > .lvl:first-child { display: none; }
+:where([data-seat='dm']) .combatant .c-who .chip { min-height: 0; }
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .desk-fold > summary::before { content: '\25B8'; color: var(--muted); }
+  :where([data-seat='dm']) .desk-fold[open] > summary::before { content: '\25BE'; }
+  :where([data-seat='dm']) .grid.stats.today { grid-template-columns: 1fr 1fr; }
+  :where([data-seat='dm']) .builder-pair > :last-child { order: -1; }
+  :where([data-seat='dm']) .faction-row { gap: 6px; }
+  :where([data-seat='dm']) .faction-row strong { flex: 1 1 60px; }
+}
+:where([data-seat='dm']) .check-row .act { white-space: nowrap; }
+@media (max-width: 720px) { :where([data-seat='dm']) .check-row .btnrow { justify-content: flex-start; } }

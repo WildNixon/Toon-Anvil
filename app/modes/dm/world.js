@@ -16,13 +16,15 @@ import { getState, setState, el, md, sign, toast } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
 import { go, saveCharacter } from '../../app.js';
 import { tabs, field } from '../../ui/kit.js';
-import { addMonsters, bringToFight } from './runner.js';
+import { addMonsters, bringToFight, budgetGauge } from './runner.js';
+import { derive } from '../../core/derive.js';
 import { lootPanel, improvPanel } from './panels.js';
 import { readShops, shopsPanel } from './shops.js';
 import * as session from '../../core/session.js';
 
 let sub = 'bestiary';
-let build = { partyLevels: [3, 3, 3, 3], difficulty: 'moderate', picks: [] };
+// partyLevels null: nobody has typed any, so it is the party's own.
+let build = { partyLevels: null, difficulty: 'moderate', picks: [] };
 const searches = { picker: '', bestiary: '', reference: '' };
 // Loot and generator state: scratch, kept across tab switches so a DM does
 // not lose a hoard they liked by glancing at the bestiary.
@@ -41,11 +43,7 @@ export function render(root, context) {
 
 function draw() {
   box.innerHTML = '';
-  const bar = el('div', { class: 'panel rivets' });
-  bar.append(el('span', { class: 'lvl' }, 'World'));
-  bar.append(el('p', { class: 'mono muted', style: 'font-size:11px;margin:0 0 6px' },
-    `${ctx.monsters.length} monsters · ${ctx.glossary.length} rules entries · `
-    + 'all offline'));
+  const bar = el('div', { class: 'world-bar' });
   bar.append(tabs({
     items: Object.entries({
       bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops',
@@ -63,8 +61,7 @@ function draw() {
   if (sub === 'bestiary') {
     box.append(bestiaryPanel());
   } else if (sub === 'encounter') {
-    box.append(budgetPanel());
-    box.append(pickerPanel());
+    box.append(el('div', { class: 'desk-pair is-even builder-pair' }, pickerPanel(), budgetPanel()));
   } else if (sub === 'loot') {
     box.append(lootPanel({
       tables: ctx.tables, magicItems: ctx.magicItems, loot,
@@ -89,8 +86,16 @@ function draw() {
 
 /* ------------------------------------------------------------------ */
 
+/** What was typed, or the party there is, or four of level three. */
+function levels() {
+  if (build.partyLevels) return build.partyLevels;
+  const own = (getState().characters || []).map((c) => derive(c, ctx.sources()).level).filter(Boolean);
+  return own.length ? own : [3, 3, 3, 3];
+}
+
 function budgetPanel() {
-  const budget = encounterBudget(build.partyLevels, build.difficulty);
+  const party_ = levels();
+  const budget = encounterBudget(party_, build.difficulty);
   const spent = build.picks.reduce(
     (n, p) => n + (CR_XP[p.cr] || p.xp || 0) * p.count, 0,
   );
@@ -99,11 +104,9 @@ function budgetPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Budget'));
 
-  const row = el('div', {
-    style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px',
-  });
+  const row = el('div', { class: 'grid two' });
   const party = el('input', {
-    type: 'text', value: build.partyLevels.join(', '), 'data-keep': 'party-levels',
+    type: 'text', value: party_.join(', '), 'data-keep': 'party-levels',
     onChange: (e) => {
       build.partyLevels = e.target.value.split(/[, ]+/)
         .map((n) => parseInt(n, 10)).filter(Number.isFinite);
@@ -120,7 +123,7 @@ function budgetPanel() {
   row.append(field('Party levels', party), field('Difficulty', diff));
   panel.append(row);
 
-  const stats = el('div', { class: 'grid stats', style: 'margin-top:14px' });
+  const stats = el('div', { class: 'grid stats budget-now' });
   const add = (k, v, sub_) => {
     const c = el('div', { class: 'stat' });
     c.append(el('div', { class: 'k' }, k));
@@ -132,41 +135,27 @@ function budgetPanel() {
   add('Used XP', spent.toLocaleString(),
     `${Math.round(ratio * 100)}% of budget`);
   add('Monsters', build.picks.reduce((n, p) => n + p.count, 0));
-  add('Party', build.partyLevels.length, `avg level ${
-    Math.round(build.partyLevels.reduce((a, b) => a + b, 0) / (build.partyLevels.length || 1))
+  add('Party', party_.length, `avg level ${
+    Math.round(party_.reduce((a, b) => a + b, 0) / (party_.length || 1))
   }`);
   panel.append(stats);
 
-  const bar = el('div', {
-    style: 'height:14px;background:var(--etch);border-radius:2px;overflow:hidden;margin-top:12px',
-  });
-  bar.append(el('div', {
-    style: `height:100%;width:${Math.min(100, ratio * 100)}%;`
-      + `background:${ratio > 1.15 ? 'var(--bad)' : ratio > 0.9 ? 'var(--warn)' : 'var(--ok)'};`
-      + 'transition:width .3s',
-  }));
-  panel.append(bar);
-  panel.append(el('p', { class: 'mono muted', style: 'margin-top:6px;font-size:12px' },
-    ratio > 1.15 ? 'Over budget - this will hurt.'
-      : ratio > 0.9 ? 'Right at the line.'
-      : ratio > 0 ? 'Within budget.' : 'Add monsters below.'));
+  panel.append(budgetGauge({ id: 'world-difficulty', levels: party_, xp: spent }));
 
   if (build.picks.length) {
     panel.append(el('div', { class: 'rule' }));
     for (const [i, p] of build.picks.entries()) {
-      const line = el('div', {
-        style: 'display:flex;gap:10px;align-items:center;padding:5px 0',
-      });
-      line.append(el('span', { style: 'flex:1' }, p.name));
+      const line = el('div', { class: 'desk-row' });
+      line.append(el('strong', { class: 'grow' }, p.name));
       line.append(el('span', { class: 'mono muted' },
         `CR ${p.crText} · ${(CR_XP[p.cr] || 0).toLocaleString()} XP`));
       line.append(el('button', {
-        class: 'act ghost small', onClick: () => { p.count -= 1; if (p.count <= 0) build.picks.splice(i, 1); draw(); },
+        class: 'act ghost small', 'aria-label': `One fewer ${p.name}`, onClick: () => { p.count -= 1; if (p.count <= 0) build.picks.splice(i, 1); draw(); },
       }, '-'));
-      line.append(el('span', { class: 'mono', style: 'width:26px;text-align:center' },
+      line.append(el('span', { class: 'mono pick-count' },
         String(p.count)));
       line.append(el('button', {
-        class: 'act ghost small', onClick: () => { p.count += 1; draw(); },
+        class: 'act ghost small', 'aria-label': `One more ${p.name}`, onClick: () => { p.count += 1; draw(); },
       }, '+'));
       panel.append(line);
     }
@@ -194,7 +183,7 @@ function budgetPanel() {
         },
       }, 'Send to the fight')
       : el('button', { class: 'act', onClick: pushToCombat }, 'Send to Combat tracker');
-    panel.append(el('div', { class: 'btnrow', style: 'margin-top:12px' },
+    panel.append(el('div', { class: 'btnrow' },
       send,
       el('button', {
         class: 'act ghost', onClick: () => { build.picks = []; draw(); },
@@ -231,29 +220,39 @@ function pushToCombat() {
 
 /* ------------------------------------------------------------------ */
 
+/** One creature on one line, its numbers in the same places on every line. */
+function beastRow(m) {
+  return el('div', { class: 'beast-row' }, el('strong', {}, m.name),
+    el('span', { class: 'muted beast-kind' }, `${m.size} ${m.type}`),
+    el('span', { class: 'mono' }, `CR ${m.crText}`), el('span', { class: 'mono' }, `AC ${m.ac}`),
+    el('span', { class: 'mono' }, `${m.hp} HP`));
+}
+
 function pickerPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Add monsters'));
 
   const box_ = el('input', {
-    type: 'text', value: searches.picker, 'data-keep': 'picker',
+    type: 'text', value: searches.picker, 'data-keep': 'picker', class: 'desk-search', 'aria-label': 'Search the monsters',
     placeholder: 'Search by name, type, or CR (e.g. "dragon", "cr 5")',
     onInput: (e) => { searches.picker = e.target.value; renderHits(); },
   });
   panel.append(box_);
-  const hits = el('div', { style: 'margin-top:12px' });
+  const hits = el('div', {});
   panel.append(hits);
 
   function renderHits() {
     hits.innerHTML = '';
     const q = searches.picker.trim().toLowerCase();
-    if (q.length < 2) {
-      hits.append(el('p', { class: 'muted' }, 'Type at least two characters.'));
-      return;
-    }
     const crMatch = /^cr\s*([\d/.]+)$/.exec(q);
     let list;
-    if (crMatch) {
+    if (q.length < 2) {
+      // Nothing typed: what a party like this one usually meets.
+      const mean = levels().reduce((a, b) => a + b, 0) / levels().length;
+      list = ctx.monsters.filter((m) => m.cr >= mean / 4 && m.cr <= mean)
+        .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name));
+      hits.append(el('p', { class: 'muted fine' }, 'Around the party\'s level. Type to search them all.'));
+    } else if (crMatch) {
       const [a, b] = crMatch[1].split('/');
       const want = b ? Number(a) / Number(b) : parseFloat(crMatch[1]);
       list = ctx.monsters.filter((m) => m.cr === want);
@@ -265,14 +264,8 @@ function pickerPanel() {
       hits.append(el('p', { class: 'muted' }, 'No match.'));
       return;
     }
-    for (const m of list.slice(0, 25)) {
-      const row = el('div', {
-        style: 'display:flex;gap:10px;align-items:center;padding:5px 0;'
-          + 'border-bottom:1px solid var(--etch)',
-      });
-      row.append(el('span', { style: 'flex:1' }, m.name));
-      row.append(el('span', { class: 'mono muted', style: 'font-size:12px' },
-        `${m.size} ${m.type} · CR ${m.crText} · AC ${m.ac} · ${m.hp} HP`));
+    for (const m of list.slice(0, q.length < 2 ? 12 : 25)) {
+      const row = beastRow(m);
       row.append(el('button', {
         class: 'act small',
         onClick: () => {
@@ -301,23 +294,17 @@ function bestiaryPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Bestiary'));
   const box_ = el('input', {
     type: 'text', placeholder: 'Look up a monster, a type, or "cr 5"...',
-    value: searches.bestiary, 'data-keep': 'bestiary',
+    value: searches.bestiary, 'data-keep': 'bestiary', class: 'desk-search', 'aria-label': 'Search the bestiary',
     onInput: (e) => { searches.bestiary = e.target.value; renderOut(); },
   });
   panel.append(box_);
-  const out = el('div', { style: 'margin-top:14px' });
+  const out = el('div', {});
   panel.append(out);
 
   // Browse rows, not statblocks: 330 statblocks is fifteen thousand DOM
   // nodes; 30 rows with an Open button is a page.
   const browseRow = (m) => {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;padding:5px 0;'
-        + 'border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', { style: 'flex:1' }, m.name));
-    row.append(el('span', { class: 'mono muted', style: 'font-size:12px' },
-      `${m.size} ${m.type} · CR ${m.crText} · AC ${m.ac} · ${m.hp} HP`));
+    const row = beastRow(m);
     row.append(el('button', {
       class: 'act ghost small',
       onClick: () => {
@@ -338,9 +325,9 @@ function bestiaryPanel() {
     if (q.length < 2) {
       const sorted = [...ctx.monsters]
         .sort((a, b) => (a.cr - b.cr) || a.name.localeCompare(b.name));
-      out.append(el('p', { class: 'mono muted', style: 'font-size:12px' },
+      out.append(el('p', { class: 'muted fine' },
         `Showing 30 of ${ctx.monsters.length} — type to narrow, or tap a CR.`));
-      const chips = el('div', { class: 'btnrow', style: 'margin:6px 0 8px' });
+      const chips = el('div', { class: 'btnrow' });
       for (const cr of ['0', '1/2', '1', '2', '5', '10', '15']) {
         chips.append(el('button', {
           class: 'act ghost small',
@@ -368,7 +355,7 @@ function bestiaryPanel() {
         out.append(el('p', { class: 'muted' }, 'No match.'));
         return;
       }
-      out.append(el('p', { class: 'mono muted', style: 'font-size:12px' },
+      out.append(el('p', { class: 'muted fine' },
         `${list.length} at CR ${crMatch[1]}.`));
       for (const m of list.slice(0, 30)) out.append(browseRow(m));
       return;
@@ -376,7 +363,21 @@ function bestiaryPanel() {
 
     const m = ctx.monsters.find((x) => x.name.toLowerCase() === q)
       || ctx.monsters.find((x) => x.name.toLowerCase().includes(q));
-    if (!m) { out.append(el('p', { class: 'muted' }, 'No match.')); return; }
+    if (!m) {
+      const kind = ctx.monsters.filter((x) => (x.type || '').toLowerCase().includes(q));
+      if (!kind.length) { out.append(el('p', { class: 'muted' }, 'No match.')); return; }
+      out.append(el('p', { class: 'muted fine' }, `${kind.length} of that kind.`));
+      for (const x of kind.slice(0, 40)) out.append(browseRow(x));
+      return;
+    }
+    // One name typed may be six creatures: the others are one press away.
+    const others = ctx.monsters.filter((x) => x !== m && x.name.toLowerCase().includes(q));
+    if (others.length) {
+      out.append(el('div', { class: 'btnrow beast-others' }, el('span', { class: 'muted fine' }, 'Also'),
+        ...others.slice(0, 10).map((x) => el('button', { class: 'act ghost small',
+          onClick: () => { searches.bestiary = x.name; box_.value = x.name; renderOut(); } }, x.name)),
+        others.length > 10 ? el('span', { class: 'muted fine' }, `and ${others.length - 10} more`) : null));
+    }
     out.append(statBlock(m));
   }
   renderOut();
@@ -384,28 +385,23 @@ function bestiaryPanel() {
 }
 
 function statBlock(m) {
-  const card = el('div', {
-    style: 'background:var(--paper);padding:18px;border-top:4px solid var(--accent);'
-      + 'border-radius:2px',
-  });
-  const heading = el('div', {
-    style: 'display:flex;gap:8px;align-items:baseline;margin-bottom:2px',
-  });
-  heading.append(el('h3', { style: 'margin:0' }, m.name));
+  const card = el('div', { class: 'statblock' });
+  const heading = el('div', { class: 'statblock-name' });
+  heading.append(el('h3', {}, m.name));
   // A DM must always be able to tell their own content from the SRD's.
   if (m.custom) {
     heading.append(el('span', {
-      class: 'chip', style: 'background:rgba(154,106,18,.25)',
+      class: 'chip warn',
       title: m.source?.document
         ? `Ingested from ${m.source.document}`
         : 'Added by you, not from the SRD',
     }, 'custom'));
   }
   card.append(heading);
-  card.append(el('div', { class: 'muted', style: 'font-style:italic;margin-bottom:10px' },
+  card.append(el('div', { class: 'muted fine' },
     `${m.size} ${m.type}${m.alignment ? `, ${m.alignment}` : ''}`));
 
-  card.append(el('div', { class: 'mono', style: 'margin-bottom:10px' },
+  card.append(el('div', { class: 'mono statblock-line' },
     `AC ${m.ac} · HP ${m.hp}${m.hitDice ? ` (${m.hitDice})` : ''} · `
     + `Speed ${m.speed || '30 ft.'} · CR ${m.crText} (${(m.xp || 0).toLocaleString()} XP)`));
 
@@ -426,7 +422,7 @@ function statBlock(m) {
     ['Resistances', m.resistances], ['Immunities', m.immunities], ['Gear', m.gear],
   ]) {
     if (value) {
-      card.append(el('p', { style: 'margin:6px 0;font-size:14px' },
+      card.append(el('p', { class: 'statblock-text' },
         el('strong', {}, `${label}: `), value));
     }
   }
@@ -437,16 +433,16 @@ function statBlock(m) {
   ]) {
     if (!list?.length) continue;
     card.append(el('div', { class: 'rule' }));
-    card.append(el('div', { class: 'eyebrow', style: 'margin-bottom:8px' }, label));
+    card.append(el('div', { class: 'eyebrow' }, label));
     for (const entry of list) {
-      const p = el('p', { style: 'font-size:14px;margin:0 0 8px' });
+      const p = el('p', { class: 'statblock-text' });
       p.append(el('strong', { class: 'term' }, `${entry.name}. `));
       p.append(document.createTextNode(entry.text));
       card.append(p);
     }
   }
   if (m.abilitiesPatched) {
-    card.append(el('p', { class: 'mono muted', style: 'font-size:11px;margin-top:12px' },
+    card.append(el('p', { class: 'muted fine' },
       'Ability scores hand-verified: this stat block is malformed upstream in the SRD.'));
   }
   return card;
@@ -459,11 +455,11 @@ function referencePanel() {
   panel.append(el('span', { class: 'lvl' }, 'Reference'));
   const box_ = el('input', {
     type: 'text', placeholder: 'Search conditions, actions, rules terms...',
-    value: searches.reference, 'data-keep': 'reference',
+    value: searches.reference, 'data-keep': 'reference', class: 'desk-search', 'aria-label': 'Search the rules',
     onInput: (e) => { searches.reference = e.target.value; renderOut(); },
   });
   panel.append(box_);
-  const out = el('div', { style: 'margin-top:14px' });
+  const out = el('div', {});
   panel.append(out);
 
   function renderOut() {
@@ -472,14 +468,16 @@ function referencePanel() {
     const list = q.length >= 2
       ? ctx.glossary.filter((g) => g.name.toLowerCase().includes(q))
       : ctx.glossary.filter((g) => g.tag === 'Condition');
-    if (!list.length) { out.append(el('p', { class: 'muted' }, 'No match.')); return; }
+    out.append(el('p', { class: 'muted fine', role: 'status' }, q.length >= 2
+      ? (list.length ? `${list.length} found.` : 'Nothing in the rules by that name.') : `The conditions. Type to search all ${ctx.glossary.length} entries.`));
+    if (!list.length) return;
     for (const g of list.slice(0, 30)) {
-      const d = el('details', { style: 'border-bottom:1px solid var(--etch);padding:7px 0' });
-      const s = el('summary', { style: 'cursor:pointer' });
+      const d = el('details', { class: 'rule-row' });
+      const s = el('summary', {});
       s.append(el('strong', {}, g.name));
-      if (g.tag) s.append(el('span', { class: 'chip', style: 'margin-left:8px' }, g.tag));
+      if (g.tag) s.append(el('span', { class: 'chip' }, g.tag));
       d.append(s);
-      d.append(el('div', { html: md(g.text), style: 'font-size:14px;padding-top:6px' }));
+      d.append(el('div', { class: 'rule-text', html: md(g.text) }));
       out.append(d);
     }
   }

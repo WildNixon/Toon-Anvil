@@ -1,19 +1,19 @@
 /**
  * DECK - the campaign as a control panel.
  *
- * The captain's instruments, top to bottom: the dials (day, sky, where the
- * party stands, the forge, the table), then the levers. Advance the day and
- * every player's Party screen dates itself; the sky is computed, never
- * stored, so every client derives the same weather from the campaign's seed.
+ * Today first: the day, the sky, where the party is, the table. Then what the
+ * DM moves - clocks, standings, prices - each a chart that is dragged, stepped
+ * with the arrow keys or typed into (ui/charts/edit.js), and saved and logged
+ * the one way there is. Then the chart board, the map and the books.
  *
- * This commit: campaign + calendar + weather + regions. The map, the
- * factions and the economy dock here next.
+ * The sky is computed, never stored, so every client derives the same weather
+ * from the campaign's seed.
  */
 
-import { getState, el, toast } from '../../core/store.js';
+import { getState, setState, el, toast, keeping } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
-import { log } from '../../core/events.js';
+import { log, wholeLog } from '../../core/events.js';
 import {
   listCampaigns, activeCampaign, saveCampaign, setActive,
   newRegion, newFaction, currentRegion,
@@ -22,18 +22,20 @@ import {
 import {
   campaignStartBlock as foundingBlock, deckBooks, cleanTitle,
 } from './founding.js';
-import { query } from '../../core/events.js';
-import { lineChart, barChart } from '../../ui/chart.js';
 import { weatherFor, forecastFor } from '../../core/weather.js';
-import { statTile, dial } from '../../ui/kit.js';
-import { mapView, PIN_KINDS } from '../../ui/map.js';
+import { statTile, sheetPrompt } from '../../ui/kit.js';
+import { draw as drawChart, dial } from '../../ui/charts/index.js';
+import { buildMetric } from '../../core/chartdata.js';
+import { mapView, mapIdle, PIN_KINDS } from '../../ui/map.js';
 import { db } from '../../core/db.js';
 import { detect, parse } from '../../homebrew/adapters.js';
 import {
   uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
-import { dmData } from './shared.js';
+import { dmData, chartHeroes } from './shared.js';
+import { boardPanel, boardWanted } from './board.js';
+import { state as fight, pull } from './runner.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
@@ -46,6 +48,8 @@ let campaign = null;
 let all = [];
 let mapRecord = null;
 let mapHandle = null;
+let events = [];         // the log as this seat reads it, read before a draw
+let encounter = null;    // the fight, for the one chart that shows it
 // Setting-ingest review state: sections awaiting the DM's filing.
 let ingest = null;   // { source, sections: [{ title, body, filedAs }] }
 // GET /api/shelf result; null means "fetch on next draw". The Deck reads it
@@ -81,14 +85,26 @@ export async function render(root) {
   } catch { highlightSlug = null; }
   await refresh();
   draw();
+  if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'maps', 'table'], async () => {
-    if (container.dataset.rendered !== 'dm-deck') {
+  unsubscribe = live.subscribe(['campaigns', 'maps', 'table', 'events', 'characters'], async (news) => {
+    const left = () => container.dataset.rendered !== 'dm-deck';
+    if (left()) {
       unsubscribe?.(); unsubscribe = null; return;
     }
+    if (live.onlyEvents(news)) {
+      // Somebody rolled. Only the charts can say anything new about that.
+      events = await wholeLog().catch(() => events);
+      if (!left()) redrawCharts();
+      return;
+    }
+    if (news.gap || news.changes.some((c) => c.kind === 'characters')) {
+      setState({ characters: await db.list('characters') });
+    }
     await refresh();
-    draw();
+    await mapIdle();
+    if (!left()) draw();
   });
 }
 
@@ -100,9 +116,15 @@ async function refresh() {
     ? await db.get('maps', campaign.mapId)
       .catch(() => (mapRecord?.id === campaign.mapId ? mapRecord : null))
     : null;
+  // Read before the draw, so every chart comes with its numbers and nothing
+  // on the page moves when they arrive.
+  events = await wholeLog().catch(() => events);
+  encounter = fight.combatants.length ? fight : await pull().catch(() => null);
 }
 
-function draw() {
+function draw() { keeping(container, paint); }
+
+function paint() {
   container.innerHTML = '';
   if (!campaign) {
     container.append(newCampaignPanel());
@@ -116,15 +138,112 @@ function draw() {
   else if (campaign.sourceSlug && !(campaign.regions || []).length) {
     container.append(bookNudge());
   }
-  container.append(clocksPanel());
+  container.append(el('div', { class: 'desk-pair' },
+    el('div', {}, clocksPanel(), regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
+  container.append(el('div', { 'data-board': '' }, theBoard()));
   container.append(mapPanel());
-  const columns = el('div', { class: 'grid two' });
-  columns.append(factionsPanel());
-  columns.append(economyPanel());
-  container.append(columns);
-  container.append(regionsPanel());
-  if (!ingest) container.append(ingestPanel());
-  container.append(campaignPanel());
+  container.append(el('div', { class: 'desk-pair' }, ...(ingest ? [] : [ingestPanel()]), campaignPanel()));
+}
+
+/* ------------------------------------------------------------------ */
+/* the charts, and the one way each number is changed                  */
+/* ------------------------------------------------------------------ */
+
+/** A chart of the campaign as it stands, for this screen. */
+const chart = (metric, form, id, more = {}) => drawChart(
+  buildMetric(metric, events, { campaign, seat: 'dm', form }), { id, ...more });
+
+// The id carries the standing; the NAME does not travel. A faction the DM has
+// not made public is absent from redact_campaign entirely, so writing its name
+// here would publish the one thing that redaction exists to hide - that it
+// exists at all.
+async function setStanding(id, value) {
+  const f = campaign.factions.find((x) => x.id === id);
+  if (!f) return false;
+  f.standing = value;
+  await saveCampaign(campaign);
+  await log('faction_standing', { factionId: f.id, public: !!f.public, value, day: campaign.day },
+    { campaignId: campaign.id });
+  return moved();
+}
+
+async function setPrice(id, value) {
+  const region = campaign.regions.find((x) => x.id === id);
+  if (!region) return false;
+  region.priceMod = value;
+  await saveCampaign(campaign);
+  await log('price_changed', { regionId: region.id, name: region.name, value, day: campaign.day },
+    { campaignId: campaign.id });
+  return moved();
+}
+
+async function setClock(id, filled) {
+  const c = (campaign.clocks || []).find((x) => x.id === id);
+  if (!c) return false;
+  sfx.play('clock-tick');
+  const strikes = filled >= c.size && c.filled < c.size;
+  campaign.clocks = campaign.clocks.map((x) => (x.id === id ? tickClock(x, filled - x.filled) : x));
+  await saveCampaign(campaign);
+  if (strikes) {
+    // The id, not the label. The event log is read by every seat, and "the
+    // ritual completes" is the whole spoiler. The MOMENT names the clock,
+    // because it is drawn on this screen and nowhere else.
+    showMoment(strikeMoment(c.label));
+    sfx.play('clock-strike');
+    await log('clock_advanced', { clockId: c.id, public: !!c.public, filled, size: c.size, struck: true },
+      { campaignId: campaign.id });
+  }
+  return moved();
+}
+
+/** Saved and told: the charts read the log again, and the page is redrawn. */
+async function moved() {
+  events = await wholeLog().catch(() => events);
+  if (container.dataset.rendered === 'dm-deck') draw();
+  return true;
+}
+
+const EDITS = {
+  standing: { min: -10, max: 10, step: 1, label: (r) => `${r.label} standing`, onCommit: (r, v) => setStanding(r.id, v) },
+  clock: { min: 0, step: 1, label: (r) => `${r.label} filled`, onCommit: (r, v) => setClock(r.id, v) },
+  price: { min: 0.5, max: 2, step: 0.05, label: (r) => `${r.label} price dial`, onCommit: (r, v) => setPrice(r.id, v),
+    valueText: (r, v) => `${v} times the usual price` },
+};
+
+/* The board's charts take the same hands. Their names say which chart, since
+   the same faction may be on the page twice. */
+function boardEdits(entry) {
+  const how = { standings: entry.form === 'diverging' && EDITS.standing, clocks: EDITS.clock, prices: EDITS.price }[entry.metric];
+  return how ? { ...how, label: (r) => `On the board, ${how.label(r)}` } : null;
+}
+
+const theBoard = () => boardPanel({ campaign, heroes: chartHeroes(), events, encounter, edits: boardEdits,
+  save: async (next) => {
+    const was = campaign.board;
+    campaign.board = next;
+    try { await saveCampaign(campaign); } catch (err) {
+      campaign.board = was;
+      toast(`The board was not saved: ${err.message || err}`, 'bad');
+    }
+    draw();
+  } });
+
+/** Only what the log feeds: the board and the two charts of days gone by. */
+function redrawCharts() {
+  if (!campaign) return;
+  const swap = (sel, make) => {
+    const host = container.querySelector(sel);
+    if (host) keeping(host, () => host.replaceChildren(make()));
+  };
+  swap('[data-board]', theBoard);
+  swap('[data-chart-of=coin]', coinChart);
+  swap('[data-chart-of=standings]', standingsOverTime);
+}
+
+function showBoard() {
+  const at = container.querySelector('#chart-board h3');
+  at?.scrollIntoView({ block: 'center' });
+  at?.focus({ preventScroll: true });
 }
 
 /* ------------------------------------------------------------------ */
@@ -132,9 +251,8 @@ function draw() {
 /* ------------------------------------------------------------------ */
 
 /**
- * Pressure that fills. Segments are BUTTONS, not a dial() - dial() owns
- * the "X"/"X value" aria contract the tests hold, and a clock is a row of
- * discrete taps rather than a slider.
+ * Pressure that fills. Each clock is a dial with its own few switches beside
+ * it: press a part, drag the hand, step it with the arrow keys or type.
  */
 function clocksPanel() {
   const panel = el('div', { class: 'panel rivets' });
@@ -143,102 +261,70 @@ function clocksPanel() {
   const clocks = campaign.clocks || [];
 
   if (!clocks.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 8px' },
+    panel.append(el('p', { class: 'muted fine' },
       'No clocks yet. A clock is a promise with a countdown: the ritual '
       + 'completes, the siege lands, the debt comes due.'));
   }
 
-  const save = async (next, extra = null) => {
+  const save = async (next) => {
     campaign.clocks = next;
     await saveCampaign(campaign);
-    if (extra) await extra();
     draw();
   };
+  const change = (c, patch) => save(campaign.clocks.map((x) => (x.id === c.id ? { ...x, ...patch } : x)));
 
+  const rows = el('div', { class: 'clock-cards' });
   for (const c of clocks) {
-    const row = el('div', {
-      class: 'clock-row',
-      dataset: { id: c.id },
-    });
-    row.append(el('span', { class: 'clock-label' }, c.label));
-
-    const segs = el('div', {
-      class: 'clock-segs', role: 'group',
-      'aria-label': `${c.label} — ${c.filled} of ${c.size} filled`,
-    });
-    for (let i = 0; i < c.size; i += 1) {
-      segs.append(el('button', {
-        class: `clock-seg${i < c.filled ? ' on' : ''}`,
-        'aria-label': `${c.label} segment ${i + 1}`,
-        onClick: () => {
-          // Tapping the last filled segment empties back to it; tapping
-          // any other fills up to it. A clock is dragged forwards more
-          // often than back, and this is one tap for either.
-          const want = (i + 1 === c.filled) ? i : i + 1;
-          sfx.play('clock-tick');
-          const strikes = want >= c.size && c.filled < c.size;
-          save(clocks.map((x) => (x.id === c.id
-            ? tickClock(x, want - x.filled) : x)),
-          strikes
-            // The id, not the label. The event log is read by every seat,
-            // and "the ritual completes" is the whole spoiler - the server
-            // redacts it now, but a secret should not be written into a
-            // shared log and then removed on the way out. Same rule as
-            // safeRollPayload: allow-list at the source. The MOMENT names
-            // the clock, because it is drawn on this screen and nowhere else.
-            ? () => {
-              showMoment(strikeMoment(c.label));
-              sfx.play('clock-strike');
-              return log('clock_advanced', {
-                clockId: c.id, public: !!c.public,
-                filled: want, size: c.size, struck: true,
-              }, { campaignId: campaign.id });
-            }
-            : null);
-        },
-      }));
-    }
-    row.append(segs);
-
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
-      `${c.filled}/${c.size}`));
-    row.append(el('button', {
-      class: `act small${c.public ? '' : ' ghost'}`,
-      title: c.public ? 'The players can see this one'
-        : 'Hidden: the server strips it from what players receive',
-      onClick: () => save(clocks.map((x) => (x.id === c.id
-        ? { ...x, public: !x.public } : x))),
-    }, c.public ? 'shown' : 'secret'));
-    row.append(el('button', {
-      class: `act small${c.advanceOnDay ? '' : ' ghost'}`,
-      title: 'Fill one segment every time the day advances',
-      onClick: () => save(clocks.map((x) => (x.id === c.id
-        ? { ...x, advanceOnDay: !x.advanceOnDay } : x))),
-    }, c.advanceOnDay ? 'ticks daily' : 'manual'));
-    row.append(el('button', {
-      class: 'act ghost small',
-      'aria-label': `Remove ${c.label}`,
-      onClick: () => save(clocks.filter((x) => x.id !== c.id)),
-    }, '×'));
-    panel.append(row);
+    const row = el('div', { class: 'clock-row', dataset: { id: c.id } });
+    row.append(dial({ id: `deck-clock-${c.id}`, label: c.label, filled: c.filled, size: c.size,
+      edit: { ...EDITS.clock, onCommit: (_, v) => setClock(c.id, v), label: () => `${c.label} filled` } }));
+    row.append(el('div', { class: 'clock-tools' },
+      el('button', {
+        class: 'act small ghost', 'aria-pressed': String(!!c.public), 'data-keep': `clock:show:${c.id}`,
+        title: c.public ? 'The players can see this one'
+          : 'Hidden: the server strips it from what players receive',
+        onClick: () => change(c, { public: !c.public }),
+      }, c.public ? 'shown' : 'secret'),
+      el('button', {
+        class: 'act small ghost', 'aria-pressed': String(!!c.advanceOnDay), 'data-keep': `clock:daily:${c.id}`,
+        title: 'Fill one part every time the day advances',
+        onClick: () => change(c, { advanceOnDay: !c.advanceOnDay }),
+      }, c.advanceOnDay ? 'ticks daily' : 'manual'),
+      renameButton(c.label, 60, (label) => change(c, { label })),
+      el('button', {
+        class: 'act ghost small', 'aria-label': `Remove ${c.label}`, title: 'Remove this clock',
+        onClick: () => save(campaign.clocks.filter((x) => x.id !== c.id)),
+      }, '×')));
+    rows.append(row);
   }
+  if (clocks.length) panel.append(rows);
 
-  const add = el('div', { class: 'btnrow', style: 'margin-top:8px' });
   const label = el('input', {
     type: 'text', placeholder: 'The ritual completes',
-    'aria-label': 'Clock name', style: 'max-width:220px',
+    'aria-label': 'Clock name', 'data-keep': 'clock-name',
   });
-  add.append(label);
-  add.append(el('button', {
-    class: 'act',
+  panel.append(el('div', { class: 'desk-add' }, label, el('button', {
+    class: 'act ghost',
     onClick: () => {
       const name = label.value.trim();
       if (!name) return;
-      save([...clocks, newClock(name)]);
+      label.value = '';
+      save([...(campaign.clocks || []), newClock(name)]);
     },
-  }, 'Start a clock'));
-  panel.append(add);
+  }, 'Start a clock')));
   return panel;
+}
+
+/** Rename in the small sheet every other one-word question uses. */
+function renameButton(was, most, keep) {
+  return el('button', {
+    class: 'act ghost small', 'aria-label': `Rename ${was}`,
+    onClick: async () => {
+      const name = await sheetPrompt({ title: 'Rename', label: 'New name', value: was });
+      if (name === null || !name.trim() || name.trim() === was) return;
+      await keep(name.trim().slice(0, most));
+    },
+  }, 'Rename');
 }
 
 function bookNudge() {
@@ -268,18 +354,15 @@ function dialsPanel() {
   const status = session.current() || {};
   const players = (status.profiles || []).filter((p) => p.role === 'player');
 
-  const dials = el('div', { class: 'grid stats', style: 'margin-bottom:12px' });
+  const dials = el('div', { class: 'grid stats today' });
   dials.append(statTile('Day', campaign.day, 'of the campaign'));
   dials.append(statTile('The sky', sky ? sky.summary : '—',
     region ? region.name : 'add a region below'));
   dials.append(statTile('The party', region ? region.name : '—',
     region ? region.terrain : 'no region yet'));
-  dials.append(statTile('Forge', session.isOpen()
-    ? (session.forgeOpen() ? 'open' : 'shut') : '—',
-  session.isOpen() ? 'toggle in Setup or Stage' : 'no table'));
   dials.append(statTile('Table', session.isOpen()
     ? `${players.length} joined` : 'solo',
-  session.isOpen() ? 'open' : 'open one in Setup'));
+  session.isOpen() ? `forge ${session.forgeOpen() ? 'open' : 'shut'}` : 'host from the Lobby'));
   if (campaign.sourceSlug) {
     // Last tile on purpose: the frozen flow regexes read the first 'Day'
     // and the first 'The sky' in text order, and those live above.
@@ -290,9 +373,7 @@ function dialsPanel() {
   panel.append(dials);
 
   if (sky?.event) {
-    panel.append(el('p', {
-      class: 'mono', style: 'font-size:12px;color:var(--accent-text);margin:0 0 10px',
-    }, `Today: ${sky.event}`));
+    panel.append(el('p', { class: 'today-event' }, `Today: ${sky.event}`));
   }
 
   // The week ahead, computed - never stored. Deterministic weather means
@@ -300,26 +381,21 @@ function dialsPanel() {
   // seed, which is the point. Tiles never say 'The sky' and sit below the
   // stats grid, so the flow regexes that read the first match stay true.
   if (region) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:2px 0 4px' },
-      'The week ahead'));
-    const week = el('div', {
-      style: 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px',
-    });
+    panel.append(el('div', { class: 'eyebrow' }, 'The week ahead'));
+    const week = el('div', { class: 'week' });
     forecastFor(tables, {
       seed: campaign.seed, day: campaign.day, region,
     }, 7).forEach((f, i) => {
       if (!f) return;
       week.append(el('span', {
-        class: 'mono muted',
-        style: 'font-size:11px;padding:3px 8px;border:1px solid var(--etch);'
-          + 'border-radius:3px' + (f.event ? ';color:var(--accent-text)' : ''),
+        class: `week-day${f.event ? ' is-event' : ''}`,
         ...(f.event ? { title: f.event } : {}),
       }, `${i === 0 ? 'Today' : `Day ${f.day}`} — ${f.summary}${f.event ? ' !' : ''}`));
     });
     panel.append(week);
   }
 
-  const row = el('div', { class: 'btnrow' });
+  const row = el('div', { class: 'btnrow today-do' });
   row.append(el('button', {
     class: 'act',
     title: 'End the day. Tomorrow has its own sky.',
@@ -347,7 +423,7 @@ function dialsPanel() {
       toast(ticked.struck.length
         ? `Day ${campaign.day}: ${ticked.struck.map((s) => s.label).join(', ')}`
         : `Day ${campaign.day} dawns`, ticked.struck.length ? 'warn' : 'ok');
-      draw();
+      moved();
     },
   }, 'Advance the day'));
   // The manual hand on the calendar: type a day, go there. Deterministic
@@ -356,7 +432,7 @@ function dialsPanel() {
   // the number after 'Day' cannot see this control.)
   const jump = el('input', {
     type: 'number', min: '1', step: '1', placeholder: 'day...',
-    'aria-label': 'Jump to day', style: 'max-width:90px',
+    'aria-label': 'Jump to day', class: 'is-short', 'data-keep': 'jump-day',
   });
   row.append(jump);
   row.append(el('button', {
@@ -365,6 +441,7 @@ function dialsPanel() {
     onClick: async () => {
       const d = Math.max(1, Math.floor(Number(jump.value)));
       if (!Number.isFinite(d) || !jump.value || d === campaign.day) return;
+      jump.value = '';
       campaign.day = d;
       await saveCampaign(campaign);
       await log('day_advanced', { day: d, jumped: true },
@@ -390,14 +467,13 @@ function mapPanel() {
   panel.append(el('span', { class: 'lvl' }, 'The map'));
 
   if (!mapRecord) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
+    panel.append(el('p', { class: 'muted fine' },
       "Drop the setting's map - the one from the book, or exported from any "
       + 'map tool. Pan, zoom, pin the places and the party; reveal pins to '
       + 'the players one by one.'));
 
     const file = el('input', {
       type: 'file', accept: 'image/*', 'aria-label': 'Map image file',
-      style: 'max-width:280px',
     });
     file.addEventListener('change', () => {
       const f = file.files?.[0];
@@ -416,9 +492,9 @@ function mapPanel() {
     // nothing can populate a file input.
     const url = el('input', {
       type: 'text', placeholder: 'or paste an image / data: URL...',
-      'aria-label': 'Map image URL', style: 'max-width:280px;margin-top:8px',
+      'aria-label': 'Map image URL', 'data-keep': 'map-url',
     });
-    const row = el('div', { class: 'btnrow', style: 'margin-top:8px' });
+    const row = el('div', { class: 'btnrow' });
     row.append(url);
     row.append(el('button', {
       class: 'act ghost small',
@@ -433,7 +509,7 @@ function mapPanel() {
     return panel;
   }
 
-  const bar = el('div', { class: 'btnrow', style: 'margin-bottom:8px' });
+  const bar = el('div', { class: 'btnrow' });
   for (const kind of PIN_KINDS) {
     bar.append(el('button', {
       class: 'act ghost small',
@@ -479,11 +555,11 @@ function mapPanel() {
   });
   // The map at a glance, without opening a single pin.
   const pins = mapRecord.pins || [];
-  panel.append(el('p', { class: 'mono muted', style: 'font-size:11px;margin:6px 0 0' },
+  panel.append(el('p', { class: 'muted fine' },
     `${pins.length} pin${pins.length === 1 ? '' : 's'} · `
     + `${pins.filter((p) => !p.revealed).length} hidden from players · `
     + `party in ${currentRegion(campaign)?.name || 'no region'}`));
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
+  panel.append(el('p', { class: 'muted fine' },
     'Wheel to zoom, drag to pan. Dim pins are hidden from players; the '
     + 'server never sends them what you have not revealed. Drop the party '
     + 'flag near a regioned pin and the party moves there.'));
@@ -519,216 +595,96 @@ function factionsPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Factions'));
 
   if (!campaign.factions.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-      'Who holds power, and how they feel about the party. Standings are '
-      + 'public when you mark them so; agendas never leave this machine '
-      + 'for a player.'));
-  }
-
-  for (const f of campaign.factions) {
-    const row = el('div', {
-      style: 'padding:8px 0;border-bottom:1px solid var(--etch)',
-    });
-    const top = el('div', {
-      style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap',
-    });
-    top.append(el('span', {
-      style: `width:10px;height:10px;border-radius:50%;background:${f.colour};`
-        + 'display:inline-block;flex:none',
-    }));
-    top.append(el('strong', { style: 'flex:1;min-width:100px' }, f.name));
-    // One labelled control, slider for the hand and a number for precision;
-    // commits once per settled change, so one logged shift per drag.
-    top.append(dial({
-      label: 'Standing', value: f.standing, min: -10, max: 10, step: 1,
-      ariaLabel: `${f.name} standing`,
-      onCommit: async (v) => {
-        f.standing = v;
-        await saveCampaign(campaign);
-        // The id carries the standing; the NAME does not travel. A faction
-        // the DM has not made public is absent from redact_campaign
-        // entirely, so writing its name here published the one thing that
-        // redaction exists to hide - that it exists at all.
-        await log('faction_standing',
-          { factionId: f.id, public: !!f.public, value: f.standing,
-            day: campaign.day },
-          { campaignId: campaign.id });
-        draw();
-      },
-    }));
-
-    top.append(el('button', {
-      class: `act ${f.public ? '' : 'ghost'} small`,
-      title: 'Whether players see this faction and its standing at all',
-      onClick: async () => {
-        f.public = !f.public;
-        await saveCampaign(campaign);
-        draw();
-      },
-    }, f.public ? 'Public' : 'Unknown'));
-    top.append(el('button', {
-      class: 'act ghost small',
-      onClick: async () => {
-        campaign.factions = campaign.factions.filter((x) => x.id !== f.id);
-        await saveCampaign(campaign);
-        draw();
-      },
-    }, 'x'));
-    row.append(top);
-
-    const agenda = el('textarea', {
-      placeholder: 'Their agenda - what they are actually doing...',
-      'aria-label': `${f.name} agenda`,
-      style: 'min-height:44px;font-size:13px;margin-top:6px',
-    });
-    agenda.value = f.agenda || '';
-    agenda.addEventListener('change', async () => {
-      f.agenda = agenda.value;
-      await saveCampaign(campaign);
-    });
-    row.append(agenda);
-    row.append(el('div', { class: 'welcome-fine' },
-      'SECRET - the server never sends agendas to a player.'));
-    panel.append(row);
+    panel.append(el('h3', {}, 'Who holds power'));
+    panel.append(el('p', { class: 'muted fine' },
+      'Add who holds power, and how they feel about the party. Players see a '
+      + 'faction when you make it public. What it is up to stays with you.'));
+  } else {
+    panel.append(chart('standings', 'diverging', 'deck-standings', { edit: EDITS.standing }));
+    const rows = el('div', { class: 'desk-list' });
+    for (const f of campaign.factions) rows.append(factionRow(f));
+    panel.append(rows);
   }
 
   const name = el('input', {
     type: 'text', placeholder: 'New faction name...',
-    'aria-label': 'New faction name', style: 'max-width:200px',
+    'aria-label': 'New faction name', 'data-keep': 'faction-name',
   });
-  const add = el('div', { class: 'btnrow', style: 'margin-top:10px' });
-  add.append(name);
-  add.append(el('button', {
-    class: 'act ghost small',
+  panel.append(el('div', { class: 'desk-add' }, name, el('button', {
+    class: 'act ghost',
     onClick: async () => {
       const n = name.value.trim();
       if (!n) return toast('Name the faction first', 'warn');
+      name.value = '';
       campaign.factions.push(newFaction(n, campaign.factions.length));
       await saveCampaign(campaign);
-      name.value = '';
       draw();
       return null;
     },
-  }, 'Add faction'));
-  panel.append(add);
+  }, 'Add faction')));
 
   if (campaign.factions.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' },
-      'Standing over the days'));
-    const canvas = el('canvas', { 'aria-label': 'Faction standings over time' });
-    panel.append(canvas);
-    // A chart with unnamed lines is decoration. The legend chips carry the
-    // same colours the series draw with - each faction's own.
-    const legend = el('div', {
-      class: 'chart-legend',
-      style: 'display:flex;gap:12px;flex-wrap:wrap;font-size:11px;margin-top:4px',
-    });
-    for (const f of campaign.factions) {
-      const item = el('span', {
-        style: 'display:inline-flex;align-items:center;gap:5px',
-      });
-      item.append(el('span', {
-        style: `width:10px;height:10px;border-radius:2px;background:${f.colour}`,
-      }));
-      item.append(el('span', { class: 'muted' }, f.name));
-      legend.append(item);
-    }
-    panel.append(legend);
-    drawStandingsChart(canvas);
+    panel.append(el('div', { 'data-chart-of': 'standings' }, standingsOverTime()));
   }
   return panel;
 }
 
-async function drawStandingsChart(canvas) {
-  const events = await query({ campaignId: campaign.id, type: 'faction_standing' });
-  const byFaction = new Map();
-  for (const ev of events) {
-    const id = ev.payload?.factionId;
-    if (!id) continue;
-    if (!byFaction.has(id)) byFaction.set(id, []);
-    byFaction.get(id).push({ x: ev.payload.day ?? 0, y: ev.payload.value ?? 0 });
-  }
-  const series = [];
-  for (const f of campaign.factions) {
-    const points = byFaction.get(f.id) || [];
-    // Today's reading is always on the chart, logged or not.
-    points.push({ x: campaign.day, y: f.standing });
-    series.push({ label: f.name, colour: f.colour, points });
-  }
-  if (series.length) {
-    lineChart(canvas, { series, yMin: -10, yMax: 10, refY: 0 });
-  }
+const standingsOverTime = () => chart('standings', 'lines', 'deck-standings-days', { title: 'Standing over the days' });
+
+/** Who knows of them, what they are after, and their name. */
+function factionRow(f) {
+  const row = el('div', { class: 'desk-row faction-row' });
+  const dot = el('span', { class: 'faction-dot', 'aria-hidden': 'true' });
+  dot.style.background = f.colour;
+  row.append(dot, el('strong', { class: 'grow' }, f.name));
+  row.append(el('button', {
+    class: 'act ghost small', 'aria-pressed': String(!!f.public), 'data-keep': `faction:public:${f.id}`,
+    title: 'Whether players see this faction and its standing at all',
+    onClick: async () => {
+      f.public = !f.public;
+      await saveCampaign(campaign);
+      draw();
+    },
+  }, f.public ? 'Public' : 'Unknown'));
+  row.append(renameButton(f.name, 60, async (name) => {
+    f.name = name;
+    await saveCampaign(campaign);
+    draw();
+  }));
+  row.append(el('button', {
+    class: 'act ghost small', 'aria-label': `Remove ${f.name}`, title: 'Remove this faction',
+    onClick: async () => {
+      if (!window.confirm(`Remove ${f.name} and its agenda?`)) return;
+      campaign.factions = campaign.factions.filter((x) => x.id !== f.id);
+      await saveCampaign(campaign);
+      draw();
+    },
+  }, '×'));
+
+  const agenda = el('textarea', {
+    placeholder: 'What they are actually doing...', 'aria-label': `${f.name} agenda`,
+    'data-keep': `agenda:${f.id}`,
+  }, f.agenda || '');
+  agenda.addEventListener('change', async () => {
+    f.agenda = agenda.value;
+    agenda.defaultValue = agenda.value;
+    await saveCampaign(campaign);
+  });
+  row.append(el('details', { class: 'desk-fold is-wide', 'data-keep': `agenda-fold:${f.id}`, 'data-opened': 'false' },
+    el('summary', {}, 'Agenda', el('span', { class: 'muted fine' },
+      f.agenda ? ` ${f.agenda.slice(0, 70)}${f.agenda.length > 70 ? '...' : ''}` : ' none written')),
+    agenda, el('p', { class: 'muted fine' }, 'Secret: the server never sends an agenda to a player.')));
+  return row;
 }
 
 /* ------------------------------------------------------------------ */
 /* economy - the price dials                                           */
 /* ------------------------------------------------------------------ */
 
-function economyPanel() {
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Economy'));
+const coinPanel = () => el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Economy'),
+  el('div', { 'data-chart-of': 'coin' }, coinChart()));
 
-  if (!campaign.regions.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-      'Each region has a price dial. Where the party stands is what their '
-      + 'Market charges - turn it and their open screens re-price.'));
-    return panel;
-  }
-
-  for (const region of campaign.regions) {
-    const row = el('div', {
-      style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;'
-        + 'padding:7px 0;border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('strong', { style: 'flex:1;min-width:100px' }, region.name));
-    // ASCII 'x' here on purpose; the Market's strip uses the real multiply
-    // sign and the gym asserts each separately.
-    row.append(dial({
-      label: 'Prices', value: region.priceMod || 1, min: 0.5, max: 2,
-      step: 0.05, prefix: 'x', ariaLabel: `${region.name} price dial`,
-      onCommit: async (v) => {
-        region.priceMod = v;
-        await saveCampaign(campaign);
-        await log('price_changed',
-          { regionId: region.id, name: region.name, value: v, day: campaign.day },
-          { campaignId: campaign.id });
-        draw();
-      },
-    }));
-    if (campaign.currentRegionId === region.id) {
-      row.append(el('span', { class: 'chip accent' }, 'the party pays this'));
-    }
-    panel.append(row);
-  }
-
-  panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' },
-    'Coin spent, by day'));
-  const canvas = el('canvas', { 'aria-label': 'Party spending over time' });
-  panel.append(canvas);
-  drawSpendChart(canvas);
-
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
-    'The dial cuts both ways - cheap regions buy cheap AND sell cheap. '
-    + 'Hauling goods between your dials is caravan gameplay, not a bug.'));
-  return panel;
-}
-
-async function drawSpendChart(canvas) {
-  // Scoped to THIS campaign: purchases are day-stamped and campaign-tagged
-  // at the shop's log site now. Old unstamped events carry no campaignId
-  // and rightly drop out - they belong to no world.
-  const events = await query({ type: 'purchase', campaignId: campaign.id });
-  const byDay = new Map();
-  for (const ev of events) {
-    const day = ev.payload?.day ?? 0;
-    byDay.set(day, (byDay.get(day) || 0) + (Number(ev.payload?.priceCp) || 0));
-  }
-  const bars = [...byDay.entries()].sort((a, b) => a[0] - b[0])
-    .map(([day, cp]) => ({ label: `d${day}`, value: Math.round(cp / 100),
-      colour: '--gold' }));
-  if (!bars.length) bars.push({ label: `d${campaign.day}`, value: 0, colour: '--gold' });
-  barChart(canvas, { bars });
-}
+const coinChart = () => chart('coin', 'columns', 'deck-coin');
 
 /* ------------------------------------------------------------------ */
 /* regions                                                             */
@@ -739,22 +695,26 @@ function regionsPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Regions'));
 
   if (!campaign.regions.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
+    panel.append(el('p', { class: 'muted fine' },
       'A region is a place with its own sky and its own prices. Add the '
       + 'first one and the dials wake up.'));
+  }
+
+  if (campaign.regions.length) {
+    panel.append(chart('prices', 'bars', 'deck-prices', { edit: EDITS.price,
+      note: 'The Market charges what the region the party is in charges. Low prices also buy what they sell for less.' }));
   }
 
   const terrains = Object.keys(tables?.terrain || {})
     .filter((k) => !k.startsWith('_'));
 
   for (const region of campaign.regions) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;'
-        + 'padding:7px 0;border-bottom:1px solid var(--etch)',
-    });
+    const row = el('div', { class: 'desk-row region-row' });
     const here = campaign.currentRegionId === region.id;
+    row.append(el('strong', { class: 'grow' }, region.name,
+      here ? el('span', { class: 'chip accent' }, 'the party pays this') : null));
     row.append(el('button', {
-      class: `act ${here ? '' : 'ghost'} small`,
+      class: 'act ghost small', 'aria-pressed': String(here),
       title: here ? 'The party is here' : 'Move the party here',
       onClick: async () => {
         if (here) return;
@@ -767,10 +727,9 @@ function regionsPanel() {
         draw();
       },
     }, here ? 'Party is here' : 'Move party here'));
-    row.append(el('strong', { style: 'min-width:120px' }, region.name));
 
     const terr = el('select', {
-      'aria-label': `Terrain of ${region.name}`, style: 'width:auto',
+      'aria-label': `Terrain of ${region.name}`,
     });
     for (const k of terrains) {
       terr.append(el('option', { value: k, selected: k === region.terrain }, k));
@@ -784,7 +743,7 @@ function regionsPanel() {
 
     const sky = weatherFor(tables,
       { seed: campaign.seed, day: campaign.day, region });
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px;flex:1' },
+    row.append(el('span', { class: 'muted fine is-wide' },
       sky ? sky.summary : ''));
     panel.append(row);
   }
@@ -793,21 +752,21 @@ function regionsPanel() {
   // inputs positionally).
   const name = el('input', {
     type: 'text', placeholder: 'New region name...',
-    'aria-label': 'New region name', style: 'max-width:220px',
+    'aria-label': 'New region name', 'data-keep': 'region-name',
   });
-  const add = el('div', { class: 'btnrow', style: 'margin-top:10px' });
+  const add = el('div', { class: 'desk-add' });
   add.append(name);
   add.append(el('button', {
-    class: 'act ghost small',
+    class: 'act ghost',
     onClick: async () => {
       const n = name.value.trim();
       if (!n) return toast('Name the region first', 'warn');
+      name.value = '';
       campaign.regions.push(newRegion(n));
       if (!campaign.currentRegionId) {
         campaign.currentRegionId = campaign.regions[0].id;
       }
       await saveCampaign(campaign);
-      name.value = '';
       draw();
       return null;
     },
@@ -825,7 +784,7 @@ function ingestPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Ingest a setting'));
 
   if (!ingest) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
+    panel.append(el('p', { class: 'muted fine' },
       'Drop a setting document (.md, .txt - or a whole .pdf book) or paste '
       + 'its text. A PDF is filed on the shelf and split server-side; text '
       + 'splits into sections by heading. Either way you file each section - '
@@ -835,7 +794,7 @@ function ingestPanel() {
 
     const file = el('input', {
       type: 'file', accept: '.md,.markdown,.txt,.pdf',
-      'aria-label': 'Setting document', style: 'max-width:280px',
+      'aria-label': 'Setting document',
     });
     file.addEventListener('change', async () => {
       const f = file.files?.[0];
@@ -847,9 +806,9 @@ function ingestPanel() {
 
     const paste = el('textarea', {
       placeholder: 'or paste the setting text here...',
-      'aria-label': 'Setting text', style: 'min-height:70px;margin-top:8px',
+      'aria-label': 'Setting text', class: 'is-tall', 'data-keep': 'setting-text',
     });
-    const row = el('div', { class: 'btnrow', style: 'margin-top:8px' });
+    const row = el('div', { class: 'btnrow' });
     row.append(el('button', {
       class: 'act ghost small',
       onClick: () => {
@@ -864,7 +823,7 @@ function ingestPanel() {
     return panel;
   }
 
-  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 8px' },
+  panel.append(el('p', { class: 'muted fine' },
     `${ingest.sections.length} sections from ${ingest.source}. File what `
     + 'earns a place; skip the rest.'));
 
@@ -872,18 +831,14 @@ function ingestPanel() {
   // and says so, rather than quietly hanging the tab on DOM weight.
   const shown = ingest.sections.slice(0, 200);
   if (shown.length < ingest.sections.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:12px;margin:0 0 8px' },
+    panel.append(el('p', { class: 'muted fine' },
       `Showing the first ${shown.length} of ${ingest.sections.length}.`));
   }
 
   for (const s of shown) {
-    const row = el('div', {
-      style: 'padding:8px 0;border-bottom:1px solid var(--etch)',
-    });
-    const head = el('div', {
-      style: 'display:flex;gap:8px;align-items:baseline;flex-wrap:wrap',
-    });
-    head.append(el('strong', { style: 'flex:1;min-width:140px' }, s.title));
+    const row = el('div', { class: 'file-row' });
+    const head = el('div', { class: 'desk-row' });
+    head.append(el('strong', { class: 'grow' }, s.title));
     if (s.filedAs) {
       head.append(el('span', { class: 'chip ok' }, `filed as ${s.filedAs}`));
     } else {
@@ -898,13 +853,11 @@ function ingestPanel() {
       }
     }
     row.append(head);
-    row.append(el('p', {
-      class: 'muted', style: 'font-size:12px;margin:4px 0 0',
-    }, s.body.slice(0, 180) + (s.body.length > 180 ? '…' : '')));
+    row.append(el('p', { class: 'muted fine' }, s.body.slice(0, 180) + (s.body.length > 180 ? '…' : '')));
     panel.append(row);
   }
 
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:10px' },
+  panel.append(el('div', { class: 'btnrow' },
     el('button', {
       class: 'act ghost small',
       onClick: () => { ingest = null; draw(); },
@@ -937,12 +890,12 @@ async function ingestFromShelf(slug, name) {
 }
 
 function shelfBlock() {
-  const box = el('div', { style: 'margin-top:16px' });
+  const box = el('div', { class: 'shelf' });
   box.append(el('span', { class: 'eyebrow' }, 'On the shelf'));
 
   if (!shelfListing) {
     ensureShelfListing();
-    box.append(el('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 0' },
+    box.append(el('p', { class: 'muted fine' },
       'Looking at the shelf...'));
     return box;
   }
@@ -950,7 +903,7 @@ function shelfBlock() {
   const cats = shelfListing.categories || {};
   const books = SHELF_CATEGORIES.flatMap((c) => cats[c] || []);
   if (shelfListing.status !== 200 || !books.length) {
-    box.append(el('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 0' },
+    box.append(el('p', { class: 'muted fine' },
       shelfListing.status !== 200
         ? 'The shelf needs serve.py running.'
         : 'Empty. Drop a .pdf book above and it files itself.'));
@@ -958,11 +911,8 @@ function shelfBlock() {
   }
 
   for (const b of books) {
-    const row = el('div', {
-      style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;'
-        + 'padding:6px 0;border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', { style: 'flex:1;min-width:160px;font-size:13px' },
+    const row = el('div', { class: 'desk-row' });
+    row.append(el('span', { class: 'grow' },
       b.name || b.slug));
     // What the book actually YIELDED - the DM's honest per-book report.
     // A bestiary that reads "3 monsters" is telling you the extraction
@@ -975,7 +925,7 @@ function shelfBlock() {
       n('subclasses', 'subclass', 'subclasses'),
       n('species', 'species', 'species'), n('feat', 'feat', 'feats')]
       .filter(Boolean).join(' · ');
-    row.append(el('span', { class: 'muted', style: 'font-size:12px' },
+    row.append(el('span', { class: 'muted fine' },
       got || (b.extractedOk ? 'prose only - no records' : '')));
     // Settings and adventures are Deck material; the rest live in the
     // workshop. The select is the one-click rescue for a wrong guess.
@@ -985,11 +935,11 @@ function shelfBlock() {
         onClick: () => ingestFromShelf(b.slug, b.name),
       }, 'Ingest'));
     } else {
-      row.append(el('span', { class: 'muted', style: 'font-size:12px' },
+      row.append(el('span', { class: 'muted fine' },
         'in the workshop (Setup)'));
     }
     const sel = el('select', {
-      'aria-label': `Category for ${b.name}`, style: 'width:auto',
+      'aria-label': `Category for ${b.name}`,
     });
     for (const c of SHELF_CATEGORIES) {
       sel.append(el('option', { value: c, selected: c === b.category },
@@ -1124,11 +1074,9 @@ function campaignPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Campaign'));
 
   for (const c of all) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;padding:5px 0',
-    });
-    row.append(el('strong', { style: 'flex:1' }, c.name));
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
+    const row = el('div', { class: 'desk-row' });
+    row.append(el('strong', { class: 'grow' }, c.name));
+    row.append(el('span', { class: 'muted fine' },
       `day ${c.day} · seed ${c.seed}`
       + (c.sourceName ? ` · from ${c.sourceName}` : '')));
     if (c.active) row.append(el('span', { class: 'chip accent' }, 'active'));
@@ -1142,7 +1090,7 @@ function campaignPanel() {
   }
 
   panel.append(campaignStartBlock());
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:10px' },
+  panel.append(el('p', { class: 'muted fine' },
     'The seed is public and predicts nothing but the sky - players compute '
     + 'the same weather you do. Agendas are the secrets, and those never '
     + 'leave this machine for a player.'));
@@ -1153,7 +1101,7 @@ function newCampaignPanel() {
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'The Deck'));
   panel.append(el('h3', {}, 'Start a campaign'));
-  panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
+  panel.append(el('p', { class: 'muted fine' },
     'A campaign is the world the Deck drives: its calendar, its skies, its '
     + 'regions and prices, its factions. Begin from a book on your shelf - '
     + 'its sections open for filing the moment the campaign exists - or '
