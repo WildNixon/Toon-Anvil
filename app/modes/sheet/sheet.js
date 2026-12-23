@@ -958,8 +958,8 @@ function attacksPanel(d) {
         atk.magical ? el('span', { class: 'attack-magic', title: 'Magical' }, ' magical') : null,
         small ? el('small', {}, small) : null),
       el('div', { class: 'attack-hit' }, el('strong', {}, sign(atk.attackBonus)), el('small', {}, 'to hit')),
-      el('div', { class: 'attack-dice' }, el('strong', {}, dice + addedDice(atk, d)),
-        el('small', {}, atk.damageTypes.join(' or '))),
+      el('div', { class: 'attack-dice' }, el('strong', {}, dice),
+        el('small', {}, atk.damageTypes.join(' or ')), el('strong', {}, addedDice(atk, d))),
       el('button', {
         class: 'act', 'aria-label': `Roll ${atk.name}`, onClick: () => rollAttack(atk, d),
       }, 'Roll')));
@@ -1555,7 +1555,7 @@ async function castSpell(spell, how = {}) {
     for (const one of res.rolls) tellSpell(one);
     await tell({ events: [], told: res.told });
   }
-  toast([lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, res?.line].filter(Boolean).join(': '), 'ok');
+  toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
   // Said, not refused: the table may have trained them some way we cannot read.
   if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();

@@ -1239,7 +1239,7 @@ export const FLOWS = [
         c.eq(doc.querySelector('main input[type=number]')?.id, 'hp-amount', 'the damage field is still the first');
         tick('Sneak Attack')?.click();
         await waitUntilSettled(doc);
-        c.ok(/1d8\+3 \+ 3d6/.test(mainText(doc)), 'ticked, the dice stand beside the weapon');
+        c.ok(/1d8\+3\s*piercing\s*\+ 3d6/.test(mainText(doc)), 'ticked, the dice stand beside the weapon');
         const roll = () => doc.querySelector('main [aria-label="Roll Rapier"]').click();
         let stab = '';
         for (let i = 0; i < 8 && !/Sneak Attack/.test(stab); i += 1) stab = await cardAfter(roll); // eslint-disable-line no-await-in-loop
