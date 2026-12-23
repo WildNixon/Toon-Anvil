@@ -421,6 +421,21 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+_last_stamp = ""
+
+
+def write_stamp() -> str:
+    """When a record was saved, fine enough to put two saves in order.
+
+    A browser drops a record older than the one it holds, so a clock that is
+    set back must not make a new save look old. Called under _write_lock.
+    """
+    global _last_stamp
+    now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    _last_stamp = max(now, _last_stamp)
+    return _last_stamp
+
+
 def kind_dir(kind: str) -> Path:
     d = DATA / kind
     d.mkdir(parents=True, exist_ok=True)
@@ -829,6 +844,9 @@ class Handler(SimpleHTTPRequestHandler):
         payload.setdefault("id", rid)
         path = kind_dir(parts[1]) / f"{rid}.json"
         changed = parse_qs(parsed.query).get("changed")
+        # What the sender believed those fields held before. Never stored.
+        was = payload.pop("_was", None)
+        held = None
 
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
@@ -841,6 +859,9 @@ class Handler(SimpleHTTPRequestHandler):
                 except (json.JSONDecodeError, OSError):
                     stored = None
                 if isinstance(stored, dict):
+                    if isinstance(was, dict) and any(
+                            stored.get(k) != was.get(k) for k in changed[0].split(",")):
+                        held = dict(stored)
                     for key in changed[0].split(","):
                         if key in payload:
                             stored[key] = payload[key]
@@ -852,8 +873,16 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, refusal = self._guard_write(parts[1], rid, payload)
             if not allowed:
                 return self._send_json(*refusal)
+            if held is not None:
+                # Two blows in one moment. Both were worked out from the same
+                # hit points, so writing the second would undo the first. The
+                # sender gets the hero as they are now and works it out again.
+                return self._send_json(
+                    {"error": "somebody changed that a moment ago", "record": held}, 409)
+            if changed and isinstance(was, dict) and not path.exists():
+                return self._send_json({"error": "that is not saved here any more"}, 404)
 
-            payload["updatedAt"] = now_iso()
+            payload["updatedAt"] = write_stamp()
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
@@ -2081,6 +2110,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if mod:
                     fn = {"encounters": mod.redact_encounter,
                           "campaigns": mod.redact_campaign,
+                          "npcs": mod.redact_npc,
                           "maps": mod.redact_map}.get(parts[1])
                     if fn:
                         me = self._viewer()
@@ -2100,6 +2130,7 @@ class Handler(SimpleHTTPRequestHandler):
             if mod:
                 fn = {"encounters": mod.redact_encounter,
                       "campaigns": mod.redact_campaign,
+                      "npcs": mod.redact_npc,
                       "maps": mod.redact_map}.get(parts[1])
                 if fn:
                     record = fn(record, self._viewer())

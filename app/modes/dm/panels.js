@@ -11,7 +11,7 @@
  */
 
 import { getState, setState, el, toast } from '../../core/store.js';
-import { db } from '../../core/db.js';
+import { changeRecord, db } from '../../core/db.js';
 import { rollHoard, applyToCharacter } from './loot.js';
 import * as gen from './generators.js';
 import { generateText } from '../../core/providers.js';
@@ -141,12 +141,11 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
           // they had taken since.
           const now = await db.get('characters', ch.id);
           if (!now) { toast(`${ch.name || 'That hero'} is gone`, 'bad'); return; }
-          const next = applyToCharacter(now, h);
           // The active character goes through saveCharacter so its derived
           // sheet refreshes; anybody else is a plain write.
           if (getState().characterId === ch.id) {
-            await saveCharacter({ currency: next.currency, inventory: next.inventory });
-          } else await db.put('characters', next, now);
+            await saveCharacter((c) => applyToCharacter(c, h));
+          } else await changeRecord('characters', now, (c) => applyToCharacter(c, h));
           setState({ characters: await db.list('characters') });
           toast(`${h.totalGp.toLocaleString()} gp of loot to ${ch.name}`, 'ok');
         },

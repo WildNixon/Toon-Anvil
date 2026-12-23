@@ -80,6 +80,43 @@ class TwoHandsOnOneHero(LiveServer):
         self.assertNotIn("notes", kept)
         self.assertEqual(kept["currency"], {"gp": 1})
 
+    def test_a_blow_worked_out_from_an_old_number_is_sent_back(self):
+        """Both hit at 20. The second is told what the first left, and nothing is lost."""
+        def hit(was, now, field="hp"):
+            return self.put(f"/api/characters/kim?changed={field}",
+                            {**self.hero, field: now, "_was": {field: was}})
+        first = hit({"current": 20}, {"current": 10})
+        self.assertEqual((first.status, first.body["record"]["hp"]), (200, {"current": 10}))
+        second = hit({"current": 20}, {"current": 13})
+        self.assertEqual((second.status, second.body["record"]["hp"]), (409, {"current": 10}))
+        self.assertEqual(hit({"current": 10}, {"current": 3}).status, 200)
+        self.assertEqual(hit({"gp": 1}, {"gp": 5}, "currency").status, 200, "another field is no conflict")
+        self.assertEqual(hit(None, ["Prone"], "conditions").status, 200, "not there yet is a value too")
+        kept = self.get("/api/characters/kim").body
+        self.assertEqual((kept["hp"], kept["currency"], kept["conditions"]),
+                         ({"current": 3}, {"gp": 5}, ["Prone"]))
+        self.assertNotIn("_was", kept)
+
+    def test_a_hero_deleted_mid_fight_is_not_brought_back(self):
+        self.request("DELETE", "/api/characters/kim")
+        res = self.put("/api/characters/kim?changed=hp",
+                       {**self.hero, "_was": {"hp": {"current": 20}}})
+        self.assertEqual(res.status, 404)
+        self.assertEqual(self.get("/api/characters/kim").status, 404)
+
+    def test_a_stranger_learns_nothing_from_a_conflict(self):
+        dm = self.open_table()
+        ren = self.join(dm["code"], "Ren")
+        for token, status in ((None, 401), (ren["token"], 403)):
+            res = self.put("/api/characters/kim?changed=hp",
+                           {**self.hero, "_was": {"hp": {"current": 1}}}, token=token)
+            self.assertEqual((res.status, "record" in res.body), (status, False))
+
+    def test_every_save_is_later_than_the_last(self):
+        stamps = [self.put("/api/characters/kim", self.hero).body["updatedAt"] for _ in range(20)]
+        self.assertEqual(stamps, sorted(stamps))
+        self.assertGreater(len(set(stamps)), 15, "a second is too coarse to order two hits")
+
     def test_the_merged_record_is_the_one_judged(self):
         dm = self.open_table()
         kim = self.join(dm["code"], "Kim")
@@ -93,6 +130,17 @@ class TwoHandsOnOneHero(LiveServer):
         res = self.put("/api/characters/kim?changed=hp", self.hero, token=stranger["token"])
         self.assertEqual(res.status, 403)
         self.assertIn("somebody else", res.body["error"])
+
+
+class WhatPlayersSeeOfAnNpc(LiveServer):
+    def test_the_dms_page_stays_with_the_dm(self):
+        self.put("/api/npcs/ilse", {"id": "ilse", "name": "Ilse", "notes": ["is a spy"]})
+        dm = self.open_table()
+        kim = self.join(dm["code"], "Kim")
+        for path in ("/api/npcs", "/api/npcs/ilse"):
+            self.assertNotIn(b"spy", self.get(path, token=kim["token"]).raw)
+            self.assertIn(b"Ilse", self.get(path, token=kim["token"]).raw)
+            self.assertIn(b"spy", self.get(path, token=dm["token"]).raw)
 
 
 if __name__ == "__main__":

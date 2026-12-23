@@ -351,6 +351,63 @@ export const SUITES = [
         },
       },
       {
+        id: 'two_hands_on_one_record_add_up',
+        title: 'A save that lost the race is worked out again, not written over',
+        why: 'The DM hits for 10 and the player taps 7 in the same moment. '
+           + 'Both started from 76, and the second save undid the first.',
+        async run(c, { db }) {
+          c.feature('storage', 'conflict');
+          const { MemoryAdapter, changeRecord } = await import('../core/db.js');
+          const real = MemoryAdapter.prototype.put;
+          const hero = { id: 'gym-race', hp: 76 };
+          const hit = (n) => (h) => ({ ...h, hp: h.hp - n });
+          let calls = 0;
+          const answer = (err) => { MemoryAdapter.prototype.put = async function put(kind, rec) {
+            calls += 1;
+            if (calls === 1) throw await err(this, rec);
+            return real.call(this, kind, rec);
+          }; };
+          const taken = Object.assign(new Error('taken'), { status: 409 });
+          try {
+            answer(async () => Object.assign(taken, { stored: { id: 'gym-race', hp: 66 } }));
+            c.eq((await changeRecord('characters', hero, hit(7))).hp, 59, '76 less 10 less 7');
+            c.eq([calls, hero.hp], [2, 76], 'asked twice, and the caller\'s copy is untouched');
+
+            calls = 0;   // the save lands and only the reply is lost
+            answer(async (store, rec) => { await real.call(store, 'characters', rec);
+              return new TypeError('Failed to fetch'); });
+            c.eq((await changeRecord('characters', { ...hero }, hit(7))).hp, 69, 'a lost reply is looked up');
+            c.eq(calls, 1, 'and not sent again, which would hit twice');
+
+            calls = 0;
+            answer(async () => Object.assign(new Error('no'), { refused: true, status: 403 }));
+            let said = null;
+            await changeRecord('characters', hero, hit(7)).catch((e) => { said = e; });
+            c.eq([said?.refused, calls], [true, 1], 'a refusal is final');
+
+            // Edits made without waiting, all handed the same first copy.
+            MemoryAdapter.prototype.put = async function put(kind, rec) {
+              await new Promise((r) => { setTimeout(r, 5); });
+              if (rec.level > 1) throw Object.assign(new Error('no'), { refused: true, status: 403 });
+              return real.call(this, kind, structuredClone(rec));
+            };
+            const first = { id: 'gym-race', hp: 76, items: [] };
+            const quick = (fn) => changeRecord('characters', first, fn);
+            const pack = (x) => (h) => ({ ...h, items: [...h.items, x] });
+            const done = await Promise.allSettled([quick((h) => ({ ...h, name: 'Kim' })),
+              quick(pack('rope')), quick((h) => ({ ...h, level: 9 })), quick(pack('lamp')), quick(hit(7))]);
+            const { name, items, level, hp } = await db.get('characters', 'gym-race');
+            c.eq([name, hp], ['Kim', 69], 'two fields changed at once are both kept');
+            c.eq(items, ['rope', 'lamp'], 'and two additions to one list');
+            c.eq([done.map((d) => d.status === 'fulfilled'), level], [[true, true, false, true, true], undefined],
+              'a refused one in the middle leaves nothing and stops nobody');
+          } finally {
+            MemoryAdapter.prototype.put = real;
+            await db.del('characters', 'gym-race');
+          }
+        },
+      },
+      {
         id: 'a_file_is_checked_before_it_is_a_hero',
         title: 'Only a whole Toon Anvil hero is imported',
         why: 'Any JSON was accepted: another app\'s file became a blank hero '
@@ -749,6 +806,55 @@ export const SUITES = [
           c.ok(ids.includes('damage_taken'), 'damage event is queryable');
           c.ok(ids.includes('kill'), 'kill event is queryable');
           c.ok(n >= 3, 'subscribers are notified of each event', `saw ${n}`);
+        },
+      },
+      {
+        id: 'roleplay_closes_secrets_and_hears_of_people',
+        title: 'A secret can be used, and a new NPC joins an open screen',
+        why: 'WIRING-3 and 6: nothing wrote secret_used, so a secret stayed '
+           + 'open for ever, and People waited for a reload.',
+        async run(c, { events, db, live }) {
+          c.feature('events', 'chronicle', 'rp');
+          const rp = await import('../modes/rp/rp.js');
+          const root = document.createElement('div');
+          root.dataset.rendered = 'rp';
+          document.body.append(root);
+          const wait = () => new Promise((r) => { setTimeout(r, 30); });
+          const press = async (label) => {
+            [...root.querySelectorAll('button')].find((b) => b.textContent === label).click();
+            await wait();
+          };
+          const secrets = async () => events.openThreads(await events.query({}))
+            .filter((t) => t.key === 'Gym: the mayor is a lich').length;
+          try {
+            await rp.render(root);
+            await press('Learned a secret');
+            root.querySelector('form input').value = 'Gym: the mayor is a lich';
+            await press('Record the secret');
+            c.eq(await secrets(), 1, 'a secret learned is an open thread');
+            await press('Used a secret');
+            const pick = root.querySelector('form select');
+            pick.value = [...pick.options].find((o) => o.textContent.includes('Gym:')).value;
+            await press('Close it');
+            c.eq(await secrets(), 0, 'and a secret used is not');
+            c.ok((await events.query({ type: 'secret_used' })).at(-1).summary.includes('lich'),
+              'the Story says which one');
+
+            await press('Made a promise');
+            root.querySelector('form input').value = 'half a w';
+            await db.put('npcs', { id: 'gym-ilse', name: 'Gym Ilse', disposition: 0 });
+            const rev = live.status().rev + 1;
+            live.apply({ rev, changes: [{ rev, kind: 'npcs', id: 'gym-ilse', by: 'tab-dm' }] });
+            await wait();
+            c.ok(root.querySelector('[data-people]').textContent.includes('Gym Ilse'),
+              'somebody the DM adds is among the people');
+            c.eq(root.querySelector('form input').value, 'half a w', 'what was being typed stays');
+            await press('Cancel');
+            root.dataset.rendered = 'sheet';
+            const had = live.status().subscribers;
+            live.apply({ rev: rev + 1, changes: [{ rev: rev + 1, kind: 'npcs', id: 'x', by: 'tab-dm' }] });
+            c.eq(live.status().subscribers, had - 1, 'and a screen that was left stops listening');
+          } finally { root.remove(); await db.del('npcs', 'gym-ilse'); }
         },
       },
       {
@@ -1911,6 +2017,104 @@ export const SUITES = [
           const custom = R.state.combatants.find((x) => x.name === 'Late');
           c.ok(custom.side === 'ally' || custom.side === 'enemy',
             'a custom combatant is born with a side', String(custom.side));
+        },
+      },
+      {
+        id: 'a_hero_in_the_fight_is_their_own_record',
+        title: 'The DM\'s Hit, the row and the hero are one set of hit points',
+        why: 'WIRING-1: joining a fight copied the hero. The DM hit Kim for 10 '
+           + 'and the phone still said 76; she took 7 and the fight said 66.',
+        async run(c, { dm, db, sources, events, store }) {
+          c.feature('dm', 'runner', 'combat', 'heroes');
+          const R = dm.runner;
+          const before = store.getState().characters;
+          const hero = async () => db.get('characters', 'gym-kim');
+          const list = async () => store.setState({ characters: await db.list('characters') });
+          const put = async (patch) => {
+            await db.put('characters', { ...await hero(), ...patch });
+            await list();
+          };
+          const panel = () => R.runnerPanel({ characters: store.getState().characters,
+            sources, monsters: [], redraw() {} });
+          const row = () => R.state.combatants[0];
+          const quiet = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve();
+            await new Promise((r) => { setTimeout(r, 20); }); };
+          try {
+            R.reset();
+            const max = derive(makeChar({ id: 'gym-kim' }), sources).hp.max;
+            await db.put('characters', makeChar({ id: 'gym-kim', name: 'Kim',
+              hp: { max, current: max }, concentration: 'Bless' }));
+            await list();
+            // A fight saved before the link, with numbers of its own.
+            R.adopt({ round: 1, turn: 0, started: true, fightId: 'f-gym', combatants: [
+              { id: 'c1', kind: 'pc', characterId: 'gym-kim', name: 'Kim', init: 9, ac: 1,
+                hp: 3, hpMax: 9, temp: 0, conditions: ['Prone'], resistances: [], immunities: [] }] });
+            panel();
+            c.eq([row().hp, row().hpMax, row().conditions, row().concentrating],
+              [max, max, [], 'Bless'], 'an old fight takes the hero\'s own numbers');
+
+            // Two quick hits, by the button, before either is saved.
+            const p = panel();
+            const press = (label, n) => {
+              p.querySelector('input[type=number]').value = String(n);
+              [...p.querySelectorAll('button')].find((b) => b.textContent === label).click();
+            };
+            press('Hit', 10); press('Hit', 4);
+            await quiet();
+            c.eq((await hero()).hp.current, max - 14, 'two quick hits both land on the hero');
+            c.eq(row().hp, max - 14, 'and the row says the same');
+            const told = (await events.query({ type: 'damage_taken' }))
+              .filter((e) => e.characterId === 'gym-kim');
+            c.eq(told.map((e) => e.payload.amount), [10, 4], 'one line in the Story for each');
+            const phone = { type: 'damage_taken', characterId: 'gym-kim', fightId: 'f-gym',
+              payload: { amount: 7 } };
+            c.eq(events.summarise([...told.map((e) => ({ ...e, fightId: 'f-gym' })), phone]).damageTaken,
+              21, 'and a hit on the phone is another blow, not the same one');
+
+            // Resistance once, whoever presses.
+            const feature = { name: 'Ash skin', level: 1, text: '',
+              effects: [{ type: 'resistance', types: ['fire'] }] };
+            await put({ customFeatures: [feature] });
+            panel();
+            c.ok(row().resistances.includes('fire'), 'the row knows what the hero resists',
+              JSON.stringify(row().resistances));
+            const res = await R.applyToHero('c1', -8, 'fire');
+            c.eq([res.landed, (await hero()).hp.current], [4, max - 18], 'halved once, not twice');
+
+            await R.setHeroCondition('c1', 'Prone', true);
+            await R.setHeroCondition('c1', 'Prone', true);
+            c.eq((await hero()).conditions, ['Prone'], 'marked twice in one moment is marked');
+            c.eq((await events.query({ type: 'condition_gained' }))
+              .filter((e) => e.characterId === 'gym-kim').length, 1, 'and told once');
+
+            await put({ hp: { ...(await hero()).hp, override: max + 20 } });
+            panel();
+            c.eq(row().hpMax, max + 20, 'a maximum that changes mid-fight shows in the row');
+
+            const last = await R.applyToHero('c1', -500);
+            c.ok(last.downed && !last.failedSave, 'going down is not yet a failed save');
+            c.eq((await hero()).concentration, null, 'and ends concentration on the sheet');
+            const again = await R.applyToHero('c1', -1);
+            c.eq([again.downed, again.failedSave, (await hero()).deathSaves.failures],
+              [false, true, 1], 'hurt while down is one failed death save');
+            await R.applyToHero('c1', 5);
+            c.eq([(await hero()).hp.current, (await hero()).deathSaves.failures], [5, 0],
+              'healed off the floor, the slate is clean');
+
+            await db.del('characters', 'gym-kim');
+            await list();
+            const gone = panel();
+            c.ok(gone.textContent.includes('no sheet'), 'a deleted hero is named as one');
+            c.eq(row().hp, 5, 'their row keeps the last numbers');
+            R.applyTo('c1', -2);
+            panel();
+            c.eq([row().hp, await hero()], [3, undefined],
+              'the DM can play on, and nothing brings the hero back');
+          } finally {
+            await db.del('characters', 'gym-kim');
+            store.setState({ characters: before });
+            R.reset();
+          }
         },
       },
       {

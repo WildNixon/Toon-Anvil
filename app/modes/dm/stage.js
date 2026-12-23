@@ -20,7 +20,7 @@ import * as session from '../../core/session.js';
 import { weatherFor } from '../../core/weather.js';
 import { currentRegion } from '../../core/campaign.js';
 import {
-  runnerPanel, publish, state as fight, addMonsters, setTokenPosition,
+  runnerPanel, followHeroes, publish, state as fight, addMonsters, setTokenPosition,
   sendTrouble, onSendTrouble,
 } from './runner.js';
 import { mapView } from '../../ui/map.js';
@@ -103,6 +103,8 @@ function draw() { keeping(box, paint); }
 
 function paint() {
   box.innerHTML = '';
+  // First, so what is published below carries the heroes as they are now.
+  followHeroes(getState().characters || [], ctx.sources());
 
   box.append(sendNotice());
   box.append(tableStrip());

@@ -498,15 +498,18 @@ async function rest(kind) {
 }
 
 async function toggleCondition(cond) {
-  let had = false;
+  // As it was on the screen when it was tapped: the DM may mark the same one
+  // in the same moment, and two hands marking it must not cancel out.
+  const had = (getState().derived?.conditions || []).includes(cond);
+  let moved = false;
   await saveCharacter((c) => {
     const set = new Set(c.conditions || []);
-    had = set.delete(cond);
-    if (!had) set.add(cond);
+    moved = set.has(cond) === had;
+    if (had) set.delete(cond); else set.add(cond);
     c.conditions = [...set];
     return c;
   });
-  await log(had ? 'condition_cleared' : 'condition_gained', { condition: cond });
+  if (moved) await log(had ? 'condition_cleared' : 'condition_gained', { condition: cond });
   draw();
 }
 

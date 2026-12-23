@@ -21,7 +21,7 @@ import { recover } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
-import { dmData, makeCtx } from './shared.js';
+import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
 
 export const title = 'Stage';
 
@@ -44,7 +44,8 @@ export async function render(root) {
   draw();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events'],
+  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events',
+    'homebrew', 'npcs', ...DM_CUSTOM],
     async (news) => {
     // The question is whether Stage is still the mode on this root. Painting
     // into a view another mode owns is how a player's sheet grew grant
@@ -64,6 +65,10 @@ export async function render(root) {
     if (news.gap || news.changes.some((c) => c.kind === 'table')) {
       await session.refresh().catch(() => {});
     }
+    if (news.gap || news.changes.some((c) => c.kind === 'homebrew')) {
+      setState({ homebrew: await db.list('homebrew') });
+    }
+    if (news.gap || news.changes.some((c) => DM_CUSTOM.includes(c.kind))) await dmData();
     campaign = await activeCampaign();
     npcs = await db.list('npcs').catch(() => []);
     await mapIdle();

@@ -638,6 +638,18 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     return out
 
 
+def redact_npc(record: dict, profile: dict | None) -> dict:
+    """Players meet the person, not the DM's page about them.
+
+    An NPC filed out of a book carries the start of that page in `notes`.
+    """
+    if not isinstance(record, dict):
+        return record
+    if profile is None or profile.get("role") == "dm":
+        return record
+    return {k: v for k, v in record.items() if k != "notes"}
+
+
 def redact_map(record: dict, profile: dict | None) -> dict:
     """Players see only revealed pins, and never a pin's DM note.
 

@@ -11,7 +11,13 @@
  * arithmetic are therefore the same arithmetic - including resistances, which
  * a hand-run fight usually forgets.
  *
- * SOLO, state lives here rather than in the database on purpose: an encounter
+ * A PLAYER'S HERO IS NOT COPIED INTO THE FIGHT. Their record is the one truth
+ * for hit points, temporary hit points, conditions, concentration and death
+ * saves. The row in the order shows that record (followHeroes), and Hit, Heal
+ * and the condition buttons change it (changeHero). The fight owns the
+ * monsters, the order and whose turn it is.
+ *
+ * SOLO, the fight itself lives here rather than in the database on purpose: an encounter
  * is scratch. It survives switching tabs, and is deliberately lost on reload,
  * which is the same promise the sandbox makes and for the same reason - a
  * half-finished fight silently resurrecting a week later helps nobody.
@@ -24,16 +30,16 @@
  * the UI is still a number sitting in the payload.
  */
 
-import { el, esc, toast } from '../../core/store.js';
+import { el, esc, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { applyDamage, DAMAGE_TYPES } from '../../core/engine.js';
+import { applyDamage, DAMAGE_TYPES, settleDeathSaves } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
 import { instantiate } from '../../sim/encounter.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, setContext } from '../../core/events.js';
 import { CONDITIONS, CR_XP, fightDifficulty } from '../../core/rules2024.js';
-import { db } from '../../core/db.js';
+import { changeRecord, db } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
@@ -397,6 +403,22 @@ function admit(combatant) {
   return combatant;
 }
 
+/** The part of a row that belongs to the hero and not to the fight. */
+function heroNumbers(character, d) {
+  return {
+    level: d.level,
+    name: character.name || 'Unnamed',
+    ac: d.ac,
+    hp: d.hp.current,
+    hpMax: d.hp.max,
+    temp: d.hp.temp || 0,
+    conditions: [...(d.conditions || [])],
+    concentrating: d.concentration || null,
+    resistances: d.resistances || [],
+    immunities: d.immunities || [],
+  };
+}
+
 /** Add a player character, deriving its real numbers. */
 export function addCharacter(character, sources) {
   const d = derive(character, sources);
@@ -404,23 +426,90 @@ export function addCharacter(character, sources) {
     id: nextId(),
     kind: 'pc',
     characterId: character.id,
-    level: d.level,
-    name: character.name || 'Unnamed',
     side: 'ally',
-    concentrating: null,
-    ac: d.ac,
-    hp: d.hp.current,
-    hpMax: d.hp.max,
-    temp: d.hp.temp || 0,
     initMod: d.initiative,
     init: null,
-    conditions: [...(d.conditions || [])],
-    // Carried so applyDamage() can honour them - the thing a DM running a
-    // fight by hand most often forgets.
-    resistances: d.resistances || [],
-    immunities: d.immunities || [],
     notes: '',
+    ...heroNumbers(character, d),
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* heroes: the row follows the record                                  */
+/* ------------------------------------------------------------------ */
+
+let saved = new Set();     // which heroes have a record right now
+let rules = null;          // the sources derive() needs, from the last draw
+
+/**
+ * Put every hero's own numbers in their row. Called before each draw, on the
+ * DM's screen and on a phone, so a fight saved before heroes were linked, a
+ * new maximum or a potion drunk on the couch all show without anyone asking.
+ *
+ * A hero deleted mid-fight keeps the last numbers seen. The row is then the
+ * only place they exist, and the DM can still play it or take it out.
+ */
+export function followHeroes(characters, sources) {
+  saved = new Set((characters || []).map((ch) => ch.id));
+  rules = sources;
+  for (const c of state.combatants) {
+    const ch = c.kind === 'pc' && (characters || []).find((x) => x.id === c.characterId);
+    if (ch) Object.assign(c, heroNumbers(ch, derive(ch, sources)));
+  }
+}
+
+const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
+
+/**
+ * One blow or one healing on a hero's record. The only rule there is: the
+ * sheet, the ribbon and the DM's Hit all come through here, so resistance is
+ * applied once whoever pressed the button. Returns { hero, res }.
+ */
+export function strikeHero(hero, sources, delta, damageType = null) {
+  const d = derive(hero, sources);
+  const res = applyDamage(
+    { hp: d.hp, hpMax: d.hp.max, temp: d.hp.temp, concentrating: d.concentration },
+    delta,
+    { name: d.name, damageType, resistances: d.resistances, immunities: d.immunities },
+  );
+  const next = { ...hero, hp: { ...hero.hp, current: res.hp, temp: res.temp } };
+  if (res.hp === 0) {
+    // At nothing, concentration ends. There is no save to ask for.
+    if (hero.concentration) next.concentration = null;
+    res.concentrationDc = null;
+  }
+  const took = res.events.find((e) => e.type === 'damage_taken')?.payload;
+  res.failedSave = Boolean(took && d.hp.current === 0 && took.amount > took.absorbed);
+  if (res.failedSave) {
+    // Hurt while down is a failed death save, and a stable hero is dying again.
+    const ds = hero.deathSaves || {};
+    next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: 1 }
+      : { successes: ds.successes || 0, failures: Math.min(3, (ds.failures || 0) + 1) };
+  }
+  return { hero: settleDeathSaves(next), res };
+}
+
+/**
+ * Change a hero's record from the fight: the hero as they are when the turn
+ * comes, never the row. Two quick hits wait for each other in changeRecord.
+ */
+async function changeHero(c, edit) {
+  const next = await changeRecord('characters', { id: c.characterId }, edit, {
+    async read() {
+      const now = await db.get('characters', c.characterId);
+      if (now) return now;
+      saved.delete(c.characterId);
+      throw new Error(`${c.name} has no saved sheet any more. Press again to change this fight only`);
+    },
+  });
+  // This tab does not hear its own saves, so it is told here.
+  const { characters, characterId } = getState();
+  setState({
+    characters: (characters || []).map((x) => (x.id === next.id ? next : x)),
+    ...(characterId === next.id ? { character: next } : {}),
+  });
+  if (rules) followHeroes(getState().characters, rules);
+  return next;
 }
 
 /**
@@ -615,13 +704,48 @@ export function applyTo(id, delta, damageType = null) {
   // model enforces the rule so every screen inherits it; without this, the
   // save toast fired and was instantly overwritten by "is down".
   if (res.downed && c.concentrating) c.concentrating = null;
+  return outcome(res, delta);
+}
+
+/** What the screen and the Story need to know about one press of Hit or Heal. */
+function outcome(res, delta) {
   const landed = res.events.find((e) => e.type === 'damage_taken');
   return {
     landed: landed ? landed.payload.amount : Math.abs(delta),
     mitigation: landed?.payload.mitigation || null,
     downed: res.downed,
+    failedSave: Boolean(res.failedSave),
     concentrationDc: res.downed ? null : (res.concentrationDc || null),
   };
+}
+
+/** applyTo() for a hero with a record: resolves once the record is saved. */
+export async function applyToHero(id, delta, damageType = null) {
+  const c = state.combatants.find((x) => x.id === id);
+  if (!c) return null;
+  let res = null;
+  await changeHero(c, (hero) => {
+    const out = strikeHero(hero, rules, delta, damageType);
+    res = out.res;
+    return out.hero;
+  });
+  return outcome(res, delta);
+}
+
+/** Give or take one condition, whichever the DM saw when they pressed. */
+export async function setHeroCondition(id, condition, on) {
+  const c = state.combatants.find((x) => x.id === id);
+  if (!c) return;
+  let moved = false;
+  await changeHero(c, (hero) => {
+    const had = (hero.conditions || []).filter((x) => x !== condition);
+    moved = on !== (hero.conditions || []).includes(condition);
+    return moved ? { ...hero, conditions: on ? [...had, condition] : had } : hero;
+  });
+  if (moved) {
+    await log(on ? 'condition_gained' : 'condition_cleared', { condition },
+      { characterId: c.characterId });
+  }
 }
 
 export function toggleCondition(id, condition) {
@@ -661,6 +785,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' },
     readOnly ? 'The fight' : 'Encounter'));
+  followHeroes(characters, sources);
   // Once per render, before any row: which row just became active, and
   // whether the round has turned.
   noteTurn();
@@ -904,6 +1029,10 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
     top.append(el('span', { class: 'chip warn', style: 'font-size:10px' },
       `conc: ${c.concentrating}`));
   }
+  if (!readOnly && c.kind === 'pc' && !isLinked(c)) {
+    top.append(el('span', { class: 'chip warn', style: 'font-size:10px',
+      title: 'Their saved sheet is gone, so changes here stay in this fight' }, 'no sheet'));
+  }
   top.append(el('span', { class: 'mono', style: 'font-size:12px' }, `AC ${c.ac}`));
 
   if (c.hpHidden) {
@@ -956,14 +1085,24 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
   }, el('option', { value: '' }, 'untyped'),
   ...DAMAGE_TYPES.map((t) => el('option', { value: t }, t)));
 
+  const linked = isLinked(c);
   const apply = (mult) => {
     const n = Number(amount.value);
     if (!n) return;
+    const delta = mult * Math.abs(n);
     // Healing has no damage type, whatever the picker happens to say.
-    const res = applyTo(c.id, mult * Math.abs(n),
-      mult < 0 ? (dmgType.value || null) : null);
+    const type = mult < 0 ? (dmgType.value || null) : null;
     amount.value = '';
     dmgType.value = '';   // the type belonged to that hit, not to the next
+    if (!linked) { landed(mult, applyTo(c.id, delta, type), n); return; }
+    // Said and written down only once it is saved.
+    applyToHero(c.id, delta, type).then((res) => landed(mult, res, n), notSaved);
+  };
+  const notSaved = (err) => {
+    toast(String(err.message || err), 'bad');
+    redraw();
+  };
+  const landed = (mult, res, n) => {
     if (res?.mitigation) {
       toast(`${c.name} is ${res.mitigation} — took ${res.landed}`, 'ok');
     }
@@ -972,13 +1111,18 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
         + `save or lose ${c.concentrating}`, 'warn');
     }
     if (res?.downed) toast(`${c.name} is down`, 'bad');
+    if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
     sfx.play(mult < 0 ? 'hit' : 'heal');
     // Whose it was. A blow to the party is damage TAKEN, by that hero; one to
     // a foe is the table's, because nobody here knows which hand it came from.
     const ours = c.side !== 'enemy';
     const who = { characterId: c.characterId || (isShared() || ours ? null : undefined) };
+    // `via: stage` marks the DM's own score, which replaces what the players
+    // logged of the same blows (damage() in events.js). A linked hero has one
+    // set of hit points, so a hit here and a hit on their phone are two blows
+    // and both count.
     log(mult > 0 ? 'healed' : ours ? 'damage_taken' : 'damage_dealt',
-      { target: c.name, amount: res?.landed ?? Math.abs(n), via: 'stage' }, who);
+      { target: c.name, amount: res?.landed ?? Math.abs(n), via: linked ? 'dm' : 'stage' }, who);
     if (res?.downed) log(ours ? 'downed' : 'kill', { name: c.name, target: c.name }, who);
     redraw();
   };
@@ -1006,7 +1150,10 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
         value: c.concentrating || '',
       });
       if (what === null) return;
-      setConcentration(c.id, what);
+      if (linked) {
+        await changeHero(c, (hero) => ({ ...hero, concentration: what.trim() || null }))
+          .catch(notSaved);
+      } else setConcentration(c.id, what);
       redraw();
     },
   }, 'conc'));
@@ -1031,7 +1178,10 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
     conds.append(el('button', {
       class: `act ${on ? '' : 'ghost'} small`,
       style: 'font-size:10px;padding:2px 7px',
-      onClick: () => { toggleCondition(c.id, name); redraw(); },
+      onClick: () => {
+        if (linked) { setHeroCondition(c.id, name, !on).then(redraw, notSaved); return; }
+        toggleCondition(c.id, name); redraw();
+      },
     }, name));
   }
   row.append(conds);

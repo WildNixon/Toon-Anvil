@@ -13,9 +13,12 @@ Scenes:
     clean   three phones hit and heal on a good network
     wifi    requests lost, replies lost, phones reloading mid-play
     race    a wound and a share of the loot land on one hero together
+    fight   the DM hits and heals in the runner while phones do the same
+    news    what the DM saves shows on screens that are already open
 
 How it judges: every tap is predicted first by a model of one line, then the
 hero on disk, the number on the phone and the Story must all agree with it.
+In a fight the DM's row and the row the phone shows must agree too.
 The seed picks the taps, the faults and the gaps. It does not control how
 fast the browser is, so a rare failure may need a few runs to come back.
 A fault that never fired proves nothing, so a scene without its faults fails.
@@ -40,6 +43,7 @@ import gym  # noqa: E402
 
 HEROES = ("kim", "ren", "ash")
 HP_MAX = 76
+SCENES = ("clean", "wifi", "race", "fight", "news")
 CALL = """async ([method, path, body, token]) => (await fetch(path, {method,
   headers: {'Content-Type': 'application/json', ...(token ? {'X-Toon-Token': token} : {})},
   body: JSON.stringify(body)})).json()"""
@@ -48,6 +52,26 @@ TAP = """async (label) => { for (let i = 0; i < 80; i += 1) {
   const b = [...document.querySelectorAll('main button')].find((x) => x.textContent === label);
   if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 20)); }
   throw new Error('no button: ' + label); }"""
+# A hero's row in the order of a fight, as whoever is looking sees it.
+ROW = """(name) => { const row = [...document.querySelectorAll('main .combatant')]
+  .find((r) => r.querySelector('strong')?.textContent.replace(' - you', '')
+    .replace(' (down)', '') === name);
+  if (!row) return null;
+  const hp = [...row.querySelectorAll('.mono')].map((s) => s.textContent)
+    .find((t) => /^\\d+\\/\\d+/.test(t)) || '';
+  const said = [...row.querySelectorAll('.muted')].map((s) => s.textContent)
+    .find((t) => t.startsWith('Conditions: ')) || '';
+  return { hp: Number(hp.split('/')[0]),
+    conditions: said.replace('Conditions: ', '').split(', ').filter(Boolean).sort() }; }"""
+IN_ROW = """async ([name, label, amount]) => { for (let i = 0; i < 80; i += 1) {
+  const row = [...document.querySelectorAll('main .combatant')]
+    .find((r) => r.querySelector('strong')?.textContent.replace(' (down)', '') === name);
+  const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent === label);
+  if (b) { if (amount) row.querySelector('input').value = String(amount); b.click(); return; }
+  await new Promise((r) => setTimeout(r, 20)); }
+  throw new Error('no button: ' + label); }"""
+MARKED = "[...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort()"
+MARKS = ("Prone", "Grappled", "Restrained", "Frightened", "Poisoned", "Stunned")
 
 
 def hero(hid: str) -> dict:
@@ -103,7 +127,15 @@ class Night:
             page.wait_for_selector("#hp-amount")
             page.route("**/api/characters/*", self.wifi)
             self.phones[hid] = page
-        self.dm = self.open(dm, "dm-world", viewport={"width": 1300, "height": 1000})
+        self.shut_forge = lambda: call("POST", "/api/table/forge", {"open": False}, dm)
+        self.save = lambda kind, rec: call("PUT", f"/api/{kind}/{rec['id']}", rec, dm)
+        self.dm = self.open(dm, "dm-stage" if self.scene == "fight" else "dm-world",
+                            viewport={"width": 1300, "height": 1000})
+        if self.scene == "fight":
+            for hid in HEROES:
+                self.dm.evaluate(TAP, f"+ {hid.title()}")
+            self.dm.evaluate(TAP, "Roll initiative & start")
+            self.dm.wait_for_timeout(500)
 
     def open(self, token, mode, **context):
         page = self.browser.new_context(**context).new_page()
@@ -145,7 +177,7 @@ class Night:
         page, now, n = self.phones[hid], self.hp(hid), self.rng.randint(1, 6)
         sign = -1 if now > 30 and self.rng.random() < .7 else 1
         before = self.faults.copy()
-        page.fill("#hp-amount", str(n))
+        self.type(page, str(n))
         page.evaluate(TAP, "Heal" if sign > 0 else "Damage")
         self.taps += 1
         page.wait_for_timeout(self.rng.choice((30, 120, 260)))
@@ -161,19 +193,31 @@ class Night:
         if got != want:
             self.wrong.append(f"{hid}: {now} {sign * n:+d} should be {want}, is {got}")
 
+    def type(self, page, n: str):
+        """Typed, and looked at before anything is tapped, as a person does.
+
+        fill() picks the box and types into it in two steps, and a screen that
+        redraws between them leaves the number nowhere.
+        """
+        for _ in range(10):
+            page.fill("#hp-amount", n)
+            if page.input_value("#hp-amount") == n:
+                return
+            self.faults["typed again"] += 1
+
     def loot_and_wound(self, hid):
         page, give = self.phones[hid], f"Give to {hid.title()}"
         if not self.dm.locator(f"main button:text-is('{give}')").count():
             self.dm.click("main button:has-text('Treasure')")
             self.dm.locator("main button:text-is('Roll')").first.click()
         if self.hp(hid) < 25:
-            page.fill("#hp-amount", "50")
+            self.type(page, "50")
             page.evaluate(TAP, "Heal")
             self.taps += 1
             page.wait_for_timeout(500)
         was, n = self.disk(hid), self.rng.randint(1, 6)
         gap = self.rng.choice((0, 30, 60, 75, 600))
-        page.fill("#hp-amount", str(n))
+        self.type(page, str(n))
         acts = [lambda: self.dm.evaluate(TAP, give), lambda: page.evaluate(TAP, "Damage")]
         self.rng.shuffle(acts)
         acts[0]()
@@ -191,9 +235,164 @@ class Night:
         if (now["currency"], now["inventory"]) == (was["currency"], was["inventory"]):
             self.wrong.append(f"{hid}: the loot is gone ({gap} ms apart)")
 
+    def blows(self, hid):
+        """One or two hands on one hero. Two of them add up, whoever is first."""
+        page, name, now = self.phones[hid], hid.title(), self.disk(hid)
+        hp, marks = now["hp"]["current"], set(now.get("conditions") or [])
+        kind = self.rng.choice(("dm", "phone", "both", "both", "twice", "mark", "marks"))
+        gap = self.rng.choice((0, 0, 0, 15, 40, 120))
+        acts, want = [], hp
+
+        def blow(who):
+            nonlocal want
+            n = self.rng.randint(1, 6)
+            sign = 1 if want < 40 else -1 if want > 60 or self.rng.random() < .75 else 1
+            want += sign * n
+            self.taps += 1
+            if who == "dm":
+                acts.append(lambda: self.dm.evaluate(IN_ROW, [name, "Heal" if sign > 0 else "Hit", n]))
+            else:
+                self.type(page, str(n))
+                acts.append(lambda: page.evaluate(TAP, "Heal" if sign > 0 else "Damage"))
+
+        if kind in ("dm", "both", "twice"):
+            blow("dm")
+        if kind == "twice":
+            blow("dm")
+        if kind in ("phone", "both"):
+            blow("phone")
+        if kind in ("mark", "marks"):
+            pair = self.rng.sample(MARKS, 2)
+            acts.append(lambda: self.dm.evaluate(IN_ROW, [name, pair[0], 0]))
+            marks ^= {pair[0]}
+            if kind == "marks":
+                acts.append(lambda: page.evaluate(TAP, pair[1]))
+                marks ^= {pair[1]}
+        if len(acts) > 1:
+            self.faults["at once"] += 1
+            if kind != "twice":
+                self.rng.shuffle(acts)
+        for i, act in enumerate(acts):
+            if i and gap:
+                page.wait_for_timeout(gap)
+            act()
+
+        def look():
+            # The Story too: a hit and a heal of 4 look finished before they start.
+            told = (self.inst / "data/events.jsonl").read_text(encoding="utf-8")
+            told = told.count('"damage_taken"') + told.count('"healed"')
+            disk, row = self.disk(hid), self.dm.evaluate(ROW, name)
+            return {"disk": (disk["hp"]["current"], sorted(disk.get("conditions") or [])),
+                    "DM's row": (row["hp"], row["conditions"]), "Story": told,
+                    "phone": page.evaluate(MARKED)}
+        due, end = (want, sorted(marks)), time.time() + 2.5
+        right = {"disk": due, "DM's row": due, "Story": self.taps, "phone": due[1]}
+        while (seen := look()) != right and time.time() < end:
+            page.wait_for_timeout(50)
+        for where, got in seen.items():
+            if got != (due := right[where]):
+                self.wrong.append(f"{hid} after {kind} ({gap} ms apart): {where} should say {due}, says {got}")
+        page.wait_for_timeout(self.rng.choice((0, 80, 250)))
+
+    def news(self):
+        """Each line: a screen already open, half a word typed, something saved."""
+        kim, ren, ash, dm = *self.phones.values(), self.dm
+
+        def shows(what, page, seen, field=None):
+            self.taps += 1
+            try:
+                page.wait_for_function(seen, timeout=5000)
+            except Exception:  # noqa: BLE001 - said below, with the others
+                self.wrong.append(f"{what} did not show without a reload")
+            if field and page.locator(field).input_value() != "half a w":
+                self.wrong.append(f"{what} wiped what was being typed")
+
+        text = "document.querySelector('main').textContent.includes('%s')"
+        # 2. Homebrew, on a hero whose subclass it is.
+        self.save("characters", {**hero("kim"), "classes": [
+            {"class": "fighter", "level": 9, "subclass": "gym-storm"}]})
+        kim.wait_for_timeout(600)
+        kim.evaluate(TAP, "Features")
+        self.save("homebrew", {"id": "gym-storm", "name": "Storm Guard", "class": "fighter",
+                               "features": [{"name": "Gym Thunder", "level": 3, "text": "Loud.",
+                                             "effects": []}]})
+        shows("2 homebrew", kim, text % "Gym Thunder")
+        # 3. Somebody new, while a promise is being written down.
+        ren.evaluate("location.hash = '#rp'")
+        ren.wait_for_selector("main button:text-is('Made a promise')")
+        ren.evaluate(TAP, "Made a promise")
+        box = "main form input >> nth=0"
+        ren.fill(box, "half a w")
+        self.save("npcs", {"id": "npc-gym", "name": "Gym Ilse", "where": "The winch house",
+                           "disposition": 0, "notes": ["SECRET PAGE"]})
+        shows("3 an NPC", ren, text % "Gym Ilse", box)
+        sent = ren.evaluate("async () => (await fetch('/api/npcs', {headers: "
+                            "{'X-Toon-Token': localStorage.getItem('toonanvil.token')}})).text()")
+        if "SECRET PAGE" in sent:
+            self.wrong.append("3 a player is sent the DM's page about an NPC")
+        # 4. A monster and an item of the DM's own, in the open bestiary.
+        dm.wait_for_selector("main input[placeholder^='Look up a monster']")
+        look = "main input[placeholder^='Look up a monster']"
+        dm.fill(look, "half a w")
+        count = "Number(document.querySelector('main').textContent.match(/(\\d+) monsters/)?.[1])"
+        had = dm.evaluate(count)
+        self.save("custom-monsters", {"id": "gym-beast", "name": "Gym Beast", "cr": 1, "crText": "1",
+                                      "ac": 12, "hp": 20, "size": "Large", "type": "Beast"})
+        shows("4 a custom monster", dm, f"{count} === {had + 1}", look)
+        # 5. An item on the counter. A shop stocks a random part of what there
+        # is, so many shops are opened: 60 without it is one chance in millions.
+        ash.evaluate("location.hash = '#shop'")
+        ash.wait_for_selector("main button:text-is('Generate stock')")
+        ash.fill("main input[type=number]", "7")
+        self.save("custom-items", {"id": "gym-lamp", "name": "Gym Lamp", "kind": "Wondrous Item",
+                                   "rarity": "Rare", "attunement": False, "text": "It glows."})
+        ash.wait_for_timeout(900)
+        if ash.input_value("main input[type=number]") != "7":
+            self.wrong.append("5 a custom item wiped what was being typed")
+        found = ash.evaluate("""async () => {
+          for (let i = 0; i < 60; i += 1) {
+            const [type, size] = [...document.querySelectorAll('main select')];
+            type.value = 'arcane'; size.value = 'city';
+            [...document.querySelectorAll('main button')].find((b) => b.textContent === 'Generate stock').click();
+            const row = [...document.querySelectorAll('main tr')].find((r) => r.textContent.includes('Gym Lamp'));
+            if (row) return row.children[2].textContent; }
+          return null; }""")
+        self.taps += 1
+        if not found:
+            self.wrong.append("5 a custom item was in none of 60 shops")
+        # Six edits to one hero with no waiting, and the levels are refused:
+        # only the DM gives those once the forge is shut.
+        self.taps += 1
+        self.shut_forge()
+        kim.evaluate("""async () => { const { saveCharacter, adjustHp } = await import('/app.js');
+          const pack = (id) => (c) => ({ ...c, inventory: [...(c.inventory || []), { id, name: id, qty: 1 }] });
+          await Promise.allSettled([saveCharacter({ appearance: 'tall' }), saveCharacter(pack('rope')),
+            saveCharacter((c) => { c.classes[0].level = 20; return c; }),
+            saveCharacter(pack('lamp')), adjustHp(-3), adjustHp(-4)]); }""")
+        now = self.disk("kim")
+        got = (now.get("appearance"), [i["id"] for i in now["inventory"]], now["hp"]["current"],
+               now["classes"][0]["level"])
+        if got != ("tall", ["rope", "lamp"], HP_MAX - 7, 9):
+            self.wrong.append(f"quick edits to one hero: {got}")
+        # 6. A secret learned, then used.
+        ren.evaluate(TAP, "Cancel")
+        ren.evaluate(TAP, "Learned a secret")
+        ren.fill(box, "The mayor is a lich")
+        ren.evaluate(TAP, "Record the secret")
+        shows("6 a secret", ren, text % "1 open threads")
+        self.taps += 1
+        try:
+            ren.evaluate(TAP, "Used a secret")
+            ren.evaluate(TAP, "Close it")
+            shows("6 a used secret closing", ren, text % "0 open threads")
+        except Exception:  # noqa: BLE001
+            self.wrong.append("6 a secret cannot be used")
+
     def play(self, seconds: float):
+        if self.scene == "news":
+            return self.news()
         self.lossy = self.scene == "wifi"
-        act = self.loot_and_wound if self.scene == "race" else self.hits
+        act = {"race": self.loot_and_wound, "fight": self.blows}.get(self.scene, self.hits)
         end = time.time() + seconds
         while time.time() < end and self.taps < 60:
             act(self.rng.choice(HEROES))
@@ -202,6 +401,8 @@ class Night:
 
     def verdict(self) -> list[str]:
         out = list(self.wrong)
+        if self.scene == "news":
+            return out + [f"page error: {e}" for e in self.errors]
         for hid, page in self.phones.items():
             shown = page.evaluate("[...document.querySelectorAll('main .stat')]"
                                   ".map((s) => s.innerText).find((t) => /^HP/i.test(t))") or ""
@@ -212,21 +413,53 @@ class Night:
         landed = self.taps - self.faults["request lost"]
         if told != landed:
             out.append(f"{landed} taps landed and the Story tells of {told}")
+        if self.scene == "fight":
+            out += self.agree([json.loads(x) for x in log])
         if self.scene == "wifi" and not (self.faults["request lost"] and self.faults["reply lost"]):
             out.append("the wifi never failed, so this proved nothing")
         return out + [f"page error: {e}" for e in self.errors]
 
 
+    def agree(self, story) -> list[str]:
+        """The hero on disk, both screens and the Story, at the end of the night."""
+        out = []
+        for hid, page in self.phones.items():
+            disk = self.disk(hid)
+            due = {"hp": disk["hp"]["current"], "conditions": sorted(disk.get("conditions") or [])}
+            for who, screen in (("the DM", self.dm), (f"{hid}'s phone", page)):
+                row = screen.evaluate(ROW, hid.title())
+                if row != due:
+                    out.append(f"{who} sees {hid} in the fight as {row}, the server has {due}")
+            marked = page.evaluate(MARKED)
+            if marked != due["conditions"]:
+                out.append(f"{hid}'s sheet marks {marked}, the server has {due['conditions']}")
+            told, on = HP_MAX, set()
+            for e in story:
+                if e.get("characterId") != hid:
+                    continue
+                n = e["payload"].get("amount")
+                told += {"damage_taken": -1, "healed": 1}.get(e["type"], 0) * (n or 0)
+                if e["type"] == "condition_gained":
+                    on.add(e["payload"]["condition"])
+                elif e["type"] == "condition_cleared":
+                    on.discard(e["payload"]["condition"])
+            if (told, sorted(on)) != (due["hp"], due["conditions"]):
+                out.append(f"the Story leaves {hid} on {told} {sorted(on)}, the server has {due}")
+        if not self.faults["at once"]:
+            out.append("nobody acted in the same moment, so this proved nothing")
+        return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--scene", choices=("clean", "wifi", "race"))
+    ap.add_argument("--scene", choices=SCENES)
     ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--seconds", type=float, default=35)
     a = ap.parse_args()
     if not a.scene:
         # One process each: they share nothing, so they need not queue.
         runs = [subprocess.Popen([sys.executable, __file__, "--scene", s, "--seed", str(a.seed),
-                                  "--seconds", str(a.seconds)]) for s in ("clean", "wifi", "race")]
+                                  "--seconds", str(a.seconds)]) for s in SCENES]
         return max(r.wait() for r in runs)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
