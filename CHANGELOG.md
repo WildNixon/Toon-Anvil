@@ -88,6 +88,15 @@ and are left as they are.
   speed, saves, auras and uses per rest. 108 of 232 now carry rules, up
   from 24.
 - **Free castings** from feats and lineages are used before a spell slot.
+- **One set of hit points.** The DM's fight and the hero now share hit points,
+  temporary hit points, conditions, concentration and death saves, both ways
+  and at once. A hit from the DM and a hit marked on the phone in the same
+  moment both count. In a fight saved by an older version, the hero's own
+  numbers win.
+- **Open screens hear about it.** Homebrew the DM saves reaches phones without
+  a reload, and new NPCs, custom monsters and custom magic items appear where
+  they are used. Custom magic items with a price can be sold.
+- **A learned secret can be used**, which closes it in the Story.
 - **A pretend game night.** `python tools/session.py` seats a DM and three
   phones at one server, drops requests, loses replies, reloads phones and
   lands two people's changes on one hero at once, then checks that the disk,
@@ -140,6 +149,13 @@ and are left as they are.
   stopped at two attacks, and a short rest gave back too much Rage and
   Channel Divinity.
 - **Dwarves** get their extra hit point each level, and goliaths walk 35 feet.
+- **Quick edits no longer undo each other.** Two quick picks kept only the
+  second, and quick taps on Cast got five spells out of two slots.
+- **A number typed on a phone survives a redraw.** A tap could take the damage
+  box's starting 5 for the number just typed.
+- **Saving while a phone is reading the same hero** no longer fails on Windows
+  (tested against an imitation of Windows' rule).
+- **Players no longer receive an NPC's notes**, which can hold the DM's text.
 - **"No owner yet" was said of heroes that had one.**
 - **One blow counted twice.** The player who rolled it and the DM who pressed
   Hit both wrote it down. Within a fight the Stage's score is the score.

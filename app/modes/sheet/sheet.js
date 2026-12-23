@@ -19,7 +19,7 @@ import {
 } from '../../core/rules2024.js';
 import { dataFile } from '../../core/db.js';
 import { setChoice } from '../../core/derive.js';
-import { saveCharacter, adjustHp as shellAdjustHp, go } from '../../app.js';
+import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tabs } from '../../ui/kit.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
@@ -493,11 +493,12 @@ async function adjustHp(delta, type = null) {
 }
 
 async function rest(kind) {
-  const { character, derived } = getState();
-  const res = kind === 'long'
-    ? engineLongRest(character, derived)
-    : engineShortRest(character, derived);
-  await saveCharacter((c) => Object.assign(c, res.patch));
+  let res;
+  const saved = await saveWorked((c, d) => {
+    res = (kind === 'long' ? engineLongRest : engineShortRest)(c, d);
+    Object.assign(c, res.patch);
+  });
+  if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast(`${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
   draw();
@@ -1257,14 +1258,16 @@ async function spendResource(r, amount) {
 
 /** Magical Cunning and its kind: use it, and the slots or points are back. */
 async function recover(r) {
-  const { character, derived } = getState();
-  const res = useRecovery(character, derived, r.name);
-  if (res.error) return toast(res.error, 'warn');
-  await saveCharacter((c) => Object.assign(c, res.patch));
+  let res;
+  const saved = await saveWorked((c, d) => {
+    res = useRecovery(c, d, r.name);
+    if (res.error) throw new Error(res.error);
+    Object.assign(c, res.patch);
+  });
+  if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast(`${r.name}: ${res.back} back`, 'ok');
   draw();
-  return null;
 }
 
 async function setToggle(key, value) {
@@ -1399,13 +1402,14 @@ function freeCast(d, name) {
 
 /** A bare slot tile click: the slot is spent on something unnamed. */
 async function spendSlot(level, pact) {
-  const { character, derived } = getState();
-  const { error, events, ...state } = engineUseSlot(character, derived, level, { pact });
-  if (error) return toast(error, 'bad');
-  await saveCharacter((c) => Object.assign(c, state));
+  const saved = await saveWorked((c, d) => {
+    const { error, events, ...spent } = engineUseSlot(c, d, level, { pact });
+    if (error) throw new Error(error);
+    Object.assign(c, spent);
+  });
+  if (!saved) return;
   await log('spell_cast', { level, slotUsed: true });
   draw();
-  return null;
 }
 
 /** Cast a CHOSEN spell: consumes the lowest slot that fits, names the
@@ -1415,25 +1419,26 @@ async function spendSlot(level, pact) {
  *  `how` is empty for "whatever fits", {pact: true|false} for one kind of
  *  slot, {pool} for a feature's own free casting, {free} for at will. */
 async function castSpell(spell, how = {}) {
-  const { character, derived } = getState();
-  const sc = derived.spellcasting;
   let lvl = spell.level;
-  let state = {};
-  if (how.pool) {
-    state = { resourceState: { ...(character.resourceState || {}),
-      [how.pool.name]: how.pool.current - 1 } };
-  } else if (spell.level > 0 && !how.free) {
-    const slot = pickSlot({ ...sc,
-      ...(how.pact === true ? { slots: [] } : {}),
-      ...(how.pact === false ? { pact: null } : {}) }, spell.level);
-    if (!slot) { toast('No slot high enough is left', 'warn'); return; }
-    lvl = slot.level;
-    const { error, events, ...spent } = engineUseSlot(character, derived, lvl, { pact: slot.pact });
-    if (error) { toast(error, 'bad'); return; }
-    state = spent;
-  }
-  if (spell.concentration) state.concentration = spell.name;
-  if (Object.keys(state).length) await saveCharacter((c) => Object.assign(c, state));
+  const saved = await saveWorked((c, d) => {
+    lvl = spell.level;
+    if (how.pool) {
+      const left = d.resources.find((r) => r.name === how.pool.name)?.current || 0;
+      if (left < 1) throw new Error(`${how.pool.name} is used up`);
+      c.resourceState = { ...(c.resourceState || {}), [how.pool.name]: left - 1 };
+    } else if (spell.level > 0 && !how.free) {
+      const slot = pickSlot({ ...d.spellcasting,
+        ...(how.pact === true ? { slots: [] } : {}),
+        ...(how.pact === false ? { pact: null } : {}) }, spell.level);
+      if (!slot) throw new Error('No slot high enough is left');
+      lvl = slot.level;
+      const { error, events, ...spent } = engineUseSlot(c, d, lvl, { pact: slot.pact });
+      if (error) throw new Error(error);
+      Object.assign(c, spent);
+    }
+    if (spell.concentration) c.concentration = spell.name;
+  });
+  if (!saved) return;
   await log('spell_cast', { spell: spell.name, level: lvl });
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
   draw();

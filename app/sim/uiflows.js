@@ -1058,6 +1058,18 @@ export const FLOWS = [
       c.ok(!!await waitFor(() => (free() ? null : true), { timeout: 6000 }), 'once');
       c.eq(slotLeft(), before, 'and it takes no slot');
 
+      // Two taps on the last slot. Both used to read it as unspent, so five
+      // quick taps were five spells out of two slots.
+      const lastCast = [...doc.querySelectorAll('main button')].find((b) => b.textContent.trim() === 'Cast'
+        && b.parentElement?.textContent.includes('Magic Missile'));
+      lastCast?.click();
+      lastCast?.click();
+      c.ok(!!await waitFor(() => (slotLeft() === '0' ? true : null), { timeout: 6000 }),
+        'two quick casts spend the last slot');
+      c.ok(await goToMode(doc, 'Chronicle'), 'Chronicle opens again');
+      const told = await waitFor(() => mainText(doc).match(/Cast Magic Missile at level 1/g), { timeout: 6000 });
+      c.eq(told?.length, 2, 'and the Story has one more casting, not two');
+
       // Leave Play on Overview for every flow after us.
       c.ok(await goToMode(doc, 'Play', (d = doc) => /Fire Bolt|Spells/
         .test(mainText(d))), 'back to Play');

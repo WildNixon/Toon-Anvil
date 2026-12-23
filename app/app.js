@@ -120,6 +120,25 @@ function sources({ compendium, homebrew } = getState()) {
   };
 }
 
+/**
+ * Save something worked out from the sheet: a cast, a rest, a slot got back.
+ *
+ * `work(hero, sheet)` runs when the save's turn comes, on the hero as the
+ * save before it left them, and again if somebody else got there first. So a
+ * second quick cast sees the first one's slot gone, and a rest keeps the hit
+ * that landed beside it. It changes the hero it is given. One that cannot be
+ * done throws, and its message is what the player reads. "No slot left" is an
+ * answer and not a fault, so the caller gets null and stops there.
+ */
+export async function saveWorked(work) {
+  try {
+    return await saveCharacter((c) => { work(c, derive(c, sources())); return c; });
+  } catch (err) {
+    if (err.told) return null;
+    throw err;
+  }
+}
+
 export function recompute() {
   const { character } = getState();
   return setState({ derived: character ? derive(character, sources()) : null });
