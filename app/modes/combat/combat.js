@@ -17,6 +17,7 @@ import {
 import { CONDITIONS } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
+import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
 
@@ -54,10 +55,17 @@ function draw() {
 
 function controlPanel() {
   const e = enc();
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' },
-    e?.started ? `Round ${e.round}` : 'Encounter'));
-  panel.append(el('h3', {}, e?.name || 'No encounter running'));
+  const active = e?.started ? e.combatants[e.turn] : null;
+  const panel = el('div', { class: 'panel rivets accent fight-top' });
+  const words = el('div', { class: 'fight-now' },
+    el('span', { class: 'lvl accent' }, e?.started ? `Round ${e.round}` : 'Encounter'),
+    el('h3', {}, active ? `${active.name} to act`
+      : e ? 'Who is in this fight?' : 'No encounter running'));
+  if (active && e.combatants.length > 1) {
+    const next = e.combatants[(e.turn + 1) % e.combatants.length];
+    words.append(el('p', { class: 'fight-next' }, `Then ${next.name}`));
+  }
+  panel.append(words);
 
   const row = el('div', { class: 'btnrow' });
   if (!e) {
@@ -75,12 +83,6 @@ function controlPanel() {
     row.append(el('button', { class: 'act ghost', onClick: endEncounter }, 'End encounter'));
   }
   panel.append(row);
-
-  if (e?.started) {
-    const active = e.combatants[e.turn];
-    panel.append(el('p', { class: 'mono', style: 'margin-top:12px;font-size:15px' },
-      `Now: ${active?.name || '-'}`));
-  }
   return panel;
 }
 
@@ -138,67 +140,58 @@ async function endEncounter() {
 
 /* ------------------------------------------------------------------ */
 
+/** A bar and its numbers: green, amber from half, red from a quarter. */
+function life(c) {
+  const left = c.hpMax ? Math.max(0, Math.min(1, c.hp / c.hpMax)) : 0;
+  const bar = el('span', { class: `life-bar${left <= 0.25 ? ' is-bad' : left <= 0.5 ? ' is-warn' : ''}`,
+    'aria-hidden': 'true' }, el('span', {}));
+  bar.firstChild.style.width = `${(left * 100).toFixed(1)}%`;
+  return el('div', { class: 'life' }, bar, el('span', { class: 'life-said' },
+    el('strong', {}, `${c.hp}/${c.hpMax}`), c.temp ? ` +${c.temp}` : '',
+    c.hp <= 0 ? ' Down' : ''));
+}
+
 function trackerPanel() {
   const e = enc();
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Initiative'));
+  panel.append(el('h3', {}, 'Initiative'));
+  const list = el('ol', { class: 'fighters' });
 
   for (const [i, c] of e.combatants.entries()) {
     const isActive = e.started && i === e.turn;
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;padding:9px 8px;'
-        + 'border-bottom:1px solid var(--etch);'
-        + (isActive ? 'background:var(--etch);border-left:4px solid var(--accent)' : ''),
-    });
+    // A hero stands in their own colours; everybody else in the page's.
+    const { characters, character } = getState();
+    const hero = c.characterId && [character, ...(characters || [])].find((x) => x?.id === c.characterId);
+    const look = hero ? classOf(hero) : null;
 
-    row.append(el('span', {
-      class: 'mono', style: 'width:34px;font-weight:600;text-align:center',
-    }, c.initiative ?? '-'));
-
-    const info = el('div', { style: 'flex:1;min-width:120px' });
-    const nameLine = el('div');
-    nameLine.append(el('strong', {
-      style: c.hp <= 0 ? 'text-decoration:line-through;opacity:.55' : '',
-    }, c.name));
-    if (c.side === 'pc') nameLine.append(el('span', { class: 'chip ok', style: 'margin-left:6px' }, 'PC'));
-    if (c.concentrating) {
-      nameLine.append(el('span', { class: 'chip accent', style: 'margin-left:6px' },
-        `conc: ${c.concentrating}`));
-    }
-    info.append(nameLine);
-    if (c.conditions?.length) {
-      const chips = el('div', { style: 'margin-top:3px' });
-      for (const cond of c.conditions) {
-        const name = typeof cond === 'string' ? cond : cond.name;
-        const rounds = typeof cond === 'string' ? null : cond.rounds;
-        chips.append(el('span', { class: 'chip bad', style: 'margin-right:4px' },
-          rounds ? `${name} ${rounds}r` : name));
-      }
-      info.append(chips);
-    }
-    row.append(info);
-
-    row.append(el('span', { class: 'mono', style: 'width:76px;text-align:right' },
-      `${c.hp}/${c.hpMax}${c.temp ? ` +${c.temp}` : ''}`));
-    row.append(el('span', { class: 'mono muted', style: 'width:52px;text-align:right' },
-      `AC ${c.ac}`));
-
-    const amount = el('input', {
-      type: 'number', value: '', placeholder: '0',
-      style: 'width:62px;padding:5px',
-    });
-    row.append(amount);
-    row.append(el('button', {
-      class: 'act small', onClick: () => damageCombatant(i, -Math.abs(+amount.value || 0)),
-    }, 'Hit'));
-    row.append(el('button', {
-      class: 'act ghost small', onClick: () => damageCombatant(i, Math.abs(+amount.value || 0)),
-    }, 'Heal'));
-    row.append(el('button', {
-      class: 'act ghost small', onClick: () => editCombatant(i),
-    }, '...'));
-    panel.append(row);
+    const amount = el('input', { type: 'number', value: '', placeholder: '0', 'aria-label': `Hit points for ${c.name}` });
+    list.append(el('li', {
+      class: `fighter class-card${isActive ? ' is-now' : ''}${c.hp <= 0 ? ' is-down' : ''}${c.side === 'pc' ? ' is-hero' : ''}`,
+      ...(look ? { 'data-class': look } : {}), ...(isActive ? { 'aria-current': 'true' } : {}),
+    },
+    el('span', { class: 'fighter-at', title: 'Initiative' }, c.initiative ?? '-'),
+    look ? crest(look, { size: 38 }) : null,
+    el('div', { class: 'fighter-who' },
+      el('strong', { class: 'fighter-name' }, c.name),
+      isActive ? el('span', { class: 'fighter-now' }, 'Acting now') : null,
+      el('span', { class: 'fighter-ac' }, `AC ${c.ac}`),
+      life(c),
+      c.concentrating || c.conditions?.length ? el('div', { class: 'fighter-marks' },
+        c.concentrating ? el('span', { class: 'chip accent' }, `Concentrating: ${c.concentrating}`) : null,
+        (c.conditions || []).map((cond) => el('span', { class: 'chip bad' },
+          cond.rounds ? `${cond.name} ${cond.rounds}r` : cond.name || cond))) : null),
+    el('div', { class: 'fighter-hands' }, amount,
+      el('button', {
+        class: 'act dark small', 'aria-label': `Hit ${c.name}`, onClick: () => damageCombatant(i, -Math.abs(+amount.value || 0)),
+      }, 'Hit'),
+      el('button', {
+        class: 'act ghost small', 'aria-label': `Heal ${c.name}`, onClick: () => damageCombatant(i, Math.abs(+amount.value || 0)),
+      }, 'Heal'),
+      el('button', {
+        class: 'act ghost small', 'aria-label': `More for ${c.name}`, onClick: () => editCombatant(i),
+      }, '...'))));
   }
+  panel.append(list);
   return panel;
 }
 
@@ -303,7 +296,6 @@ async function editCombatant(index) {
 
 function addPanel() {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Add'));
   panel.append(el('h3', {}, 'Add combatants'));
 
   const row = el('div', { class: 'btnrow' });
@@ -323,7 +315,7 @@ function addPanel() {
 
   const search = el('input', {
     type: 'text', placeholder: 'Search 330 SRD monsters, then press Enter',
-    style: 'margin-top:12px',
+    'aria-label': 'Search monsters', class: 'gap-above',
   });
   search.addEventListener('keydown', async (ev) => {
     if (ev.key !== 'Enter') return;
@@ -331,7 +323,7 @@ function addPanel() {
     const q = search.value.trim().toLowerCase();
     const hits = monsters.filter((m) => m.name.toLowerCase().includes(q)).slice(0, 8);
     if (!hits.length) return toast('No monster matched', 'bad');
-    const list = el('div', { class: 'btnrow', style: 'margin-top:8px' });
+    const list = el('div', { class: 'btnrow' });
     for (const m of hits) {
       list.append(el('button', {
         class: 'act ghost small',
@@ -341,11 +333,11 @@ function addPanel() {
           initiativeMod: m.initiative ?? (m.abilities?.dex?.mod || 0),
           monsterId: m.id,
         }),
-      }, `${m.name} (CR ${m.crText || m.cr}, AC ${m.ac}, ${m.hp} HP)`));
+      }, m.name, el('small', { class: 'hit-facts' }, ` CR ${m.crText || m.cr}, AC ${m.ac}, ${m.hp} HP`)));
     }
     const old = panel.querySelector('.hits');
     if (old) old.remove();
-    list.className = 'btnrow hits';
+    list.className = 'btnrow hits gap-above';
     panel.append(list);
   });
   panel.append(search);
@@ -383,7 +375,7 @@ function quickPanel(d) {
   panel.append(el('span', { class: 'lvl' }, 'Your turn'));
   panel.append(el('h3', {}, d.name));
 
-  const atk = el('div', { class: 'btnrow', style: 'margin-bottom:12px' });
+  const atk = el('div', { class: 'btnrow' });
   for (const a of d.attacks) {
     atk.append(el('button', {
       class: 'act ghost small', onClick: () => rollAttack(a, d),
@@ -392,7 +384,7 @@ function quickPanel(d) {
   panel.append(atk);
 
   if (d.actions.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:10px 0 6px' },
+    panel.append(el('div', { class: 'eyebrow act-head' },
       'Feature actions'));
     const acts = el('div', { class: 'btnrow' });
     for (const a of d.actions) {
@@ -406,29 +398,27 @@ function quickPanel(d) {
   }
 
   if (d.toggles.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 6px' }, 'Stances'));
-    const togs = el('div', { class: 'btnrow' });
+    panel.append(el('div', { class: 'eyebrow act-head' }, 'Stances'));
     for (const t of d.toggles) {
       const active = d.toggleState[t.key] ?? t.default;
-      for (const o of t.options || []) {
-        togs.append(el('button', {
-          class: `act ${active === o.key ? '' : 'ghost'} small`,
-          onClick: async () => {
-            await saveCharacter((c) => {
-              c.toggles = { ...(c.toggles || {}), [t.key]: o.key };
-              return c;
-            });
-            toast(`${t.name}: ${o.label}`);
-            draw();
-          },
-        }, `${t.name}: ${o.label}`));
-      }
+      panel.append(el('div', { class: 'stance' }, el('h4', {}, t.name),
+        el('div', { class: 'joined', role: 'group', 'aria-label': t.name },
+          (t.options || []).map((o) => el('button', {
+            type: 'button', 'aria-pressed': String(active === o.key),
+            onClick: async () => {
+              await saveCharacter((c) => {
+                c.toggles = { ...(c.toggles || {}), [t.key]: o.key };
+                return c;
+              });
+              toast(`${t.name}: ${o.label}`);
+              draw();
+            },
+          }, o.label)))));
     }
-    panel.append(togs);
   }
 
   if (d.rollTables.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 6px' },
+    panel.append(el('div', { class: 'eyebrow act-head' },
       'Homebrew tables'));
     const tabs = el('div', { class: 'btnrow' });
     for (const t of d.rollTables) {

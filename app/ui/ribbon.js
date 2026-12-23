@@ -42,10 +42,11 @@ export function damageKind(derived, keep) {
   const half = (derived.resistances || []).filter((t) => !immune.includes(t));
   if (!immune.length && !half.length) return null;
   return el('select', {
-    'aria-label': 'Damage type', style: 'width:auto', 'data-keep': keep,
-  }, el('option', { value: '' }, 'any other damage'),
-  ...half.map((t) => el('option', { value: t }, `${t} (half)`)),
-  ...immune.map((t) => el('option', { value: t }, `${t} (none)`)));
+    'aria-label': 'Damage type', 'data-keep': keep,
+  // Short on purpose: the ribbon's row on a phone has the room of one word.
+  }, el('option', { value: '' }, 'any other'),
+  ...half.map((t) => el('option', { value: t }, `${t}, half`)),
+  ...immune.map((t) => el('option', { value: t }, `${t}, none`)));
 }
 
 export function mount(hostEl, dependencies) {
@@ -77,9 +78,10 @@ function paint() {
 
   /* -------- identity (keeps the #who id: tests and tools read it) ---- */
   const who = el('div', { class: 'rb-who', id: 'who' });
+  const hero = el('div', { class: 'rb-hero' });
   if (character) {
     const mine = classOf(character);
-    if (mine) host.append(crest(mine, { size: 32 }));
+    if (mine) hero.append(crest(mine, { size: 32 }));
     // Pictures only: the line under the name already says every class.
     who.append(el('strong', {}, character.name || 'Unnamed',
       ...otherClasses(character).map((id) => crest(id, { size: 18 }))));
@@ -89,7 +91,9 @@ function paint() {
     who.append(el('strong', {}, 'No character'));
     who.append(el('span', { class: 'rb-line' }, `Storage: ${src}`));
   }
-  host.append(who);
+  hero.append(who);
+  if (character && (characters || []).length > 1) hero.append(switcher(characters, character));
+  host.append(hero);
 
   if (!character || !derived) {
     host.append(el('button', {
@@ -193,30 +197,12 @@ function paint() {
         `+${conditions.length - 3}`));
     }
     // The phone-sized summary: one chip carrying the count.
-    wrap.append(el('span', { class: 'chip bad rb-more' },
-      `${conditions.length} cond.`));
+    wrap.append(el('span', { class: 'chip bad rb-more' }, `${conditions.length}`,
+      el('span', { class: 'rb-word' }, ' cond.')));
     host.append(wrap);
   }
 
   host.append(el('span', { class: 'rb-spacer' }));
-
-  /* -------- switcher ------------------------------------------------ */
-  if ((characters || []).length > 1) {
-    const sel = el('select', { 'aria-label': 'Active character' });
-    for (const c of characters) {
-      sel.append(el('option', {
-        value: c.id, ...(c.id === character.id ? { selected: 'selected' } : {}),
-      }, c.name || 'Unnamed'));
-    }
-    sel.addEventListener('change', async () => {
-      await deps.selectCharacter(sel.value);
-      // Switching who you are re-renders the whole screen: every mode that
-      // shows the ribbon shows character content, and keeping another
-      // character's numbers on screen would be worse than losing a draft.
-      deps.rerenderMode();
-    });
-    host.append(el('div', { class: 'rb-switch' }, sel));
-  }
 
   // The speaker, on every screen a player plays on. Outside <main>, so the
   // gym's text probes and number counts never see it; textless, so no label
@@ -226,6 +212,28 @@ function paint() {
   host.append(sound);
 
   appendTry(ephemeral);
+}
+
+/**
+ * The name is the switcher: a clear select lies over it, so a tap on the hero
+ * opens the phone's own list of heroes, and no name is squeezed into a menu
+ * beside itself. The caret after the name says there is somewhere to go.
+ */
+function switcher(characters, character) {
+  const sel = el('select', { 'aria-label': 'Active character', title: 'Change hero' });
+  for (const c of characters) {
+    sel.append(el('option', {
+      value: c.id, ...(c.id === character.id ? { selected: 'selected' } : {}),
+    }, c.name || 'Unnamed'));
+  }
+  sel.addEventListener('change', async () => {
+    await deps.selectCharacter(sel.value);
+    // Switching who you are re-renders the whole screen: every mode that
+    // shows the ribbon shows character content, and keeping another
+    // character's numbers on screen would be worse than losing a draft.
+    deps.rerenderMode();
+  });
+  return el('div', { class: 'rb-switch' }, sel);
 }
 
 function appendTry(ephemeral) {

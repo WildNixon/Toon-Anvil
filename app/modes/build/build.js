@@ -21,6 +21,7 @@ import {
 import { saveCharacter, selectCharacter, recompute, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { carry } from '../shop/stock.js';
+import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
 import {
   asCopy, blankHero, clashFor, readFile, tidyHero,
 } from '../../core/transfer.js';
@@ -59,6 +60,7 @@ function draw() {
 
   const gate = buildGate(active);
   if (gate.banner) container.append(gate.banner);
+  container.append(galleryPanel(active, compendium));
   container.append(identityPanel(active, compendium, homebrew));
   const guide = guidePanel(active, compendium);
   if (guide) container.append(guide);
@@ -85,7 +87,7 @@ function buildGate(ch) {
   if (session.forgeOpen()) {
     const banner = el('div', { class: 'panel accent rivets' });
     banner.append(el('span', { class: 'lvl accent' }, 'The forge is open'));
-    banner.append(el('p', { style: 'margin:0;font-size:14px' },
+    banner.append(el('p', { class: 'said' },
       'Build freely - name, species, class, everything. The DM closes the '
       + 'forge when the campaign starts.'));
     return { locked: false, banner };
@@ -94,14 +96,14 @@ function buildGate(ch) {
   if (grantCap !== null) {
     const banner = el('div', { class: 'panel accent rivets' });
     banner.append(el('span', { class: 'lvl accent' }, 'Level up'));
-    banner.append(el('p', { style: 'margin:0;font-size:14px' },
+    banner.append(el('p', { class: 'said' },
       `The DM has granted a level-up: you can reach level ${grantCap}. `
       + 'Raise your class level and take what comes with it.'));
     return { locked: false, cap: grantCap, banner };
   }
   const banner = el('div', { class: 'panel rivets' });
   banner.append(el('span', { class: 'lvl' }, 'Sealed'));
-  banner.append(el('p', { style: 'margin:0;font-size:14px;color:var(--muted)' },
+  banner.append(el('p', { class: 'said muted' },
     'Your sheet is set at the forge. Ask the DM to open it, or to grant a '
     + 'level-up - until then this page is read-only.'));
   return { locked: true, banner };
@@ -123,9 +125,9 @@ function lockInputs(root) {
 
 function rosterPanel(characters, active) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Roster'));
+  panel.append(el('h3', {}, 'Roster'));
 
-  const row = el('div', { class: 'btnrow', style: 'margin-bottom:14px' });
+  const row = el('div', { class: 'btnrow gap-below' });
   // Creation and retirement are forge acts at a table; the server refuses
   // them anyway, so offering the buttons would only manufacture error toasts.
   const atTable = session.ownedCharacterIds() !== null;
@@ -154,17 +156,22 @@ function rosterPanel(characters, active) {
     return panel;
   }
 
-  const list = el('div', { class: 'grid three' });
+  // Each in their own colours, whoever's page this is.
+  const list = el('div', { class: 'roster' });
   for (const c of characters) {
-    const card = el('div', {
-      class: `stat clickable${c.id === active?.id ? ' active' : ''}`,
-      style: c.id === active?.id ? 'border-top-color:var(--accent)' : '',
+    const mine = classOf(c);
+    const open = c.id === active?.id;
+    list.append(el('button', {
+      type: 'button', class: `stat clickable class-card roster-card${open ? ' active' : ''}`,
+      ...(mine ? { 'data-class': mine } : {}), ...(open ? { 'aria-current': 'true' } : {}),
       onClick: async () => { await selectCharacter(c.id); draw(); },
-    });
-    card.append(el('div', { class: 'k' }, classLine(c)));
-    card.append(el('div', { class: 'v', style: 'font-size:17px' }, c.name || 'Unnamed'));
-    card.append(el('div', { class: 'sub' }, `Level ${totalLevel(c)}`));
-    list.append(card);
+    }, mine ? crest(mine, { size: 40 })
+      : el('span', { class: 'roster-initial', 'aria-hidden': 'true' }, (c.name || '?').charAt(0)),
+    el('span', { class: 'roster-words' },
+      el('strong', { class: 'v' }, c.name || 'Unnamed'),
+      el('span', { class: 'k' }, classLine(c), ...otherClasses(c).map((id) => crest(id, { size: 16 }))),
+      (c.classes || []).length > 1 ? el('span', { class: 'sub' }, `Level ${totalLevel(c)}`) : null),
+    open ? el('span', { class: 'chip roster-open' }, 'Open') : null));
   }
   panel.append(list);
   return panel;
@@ -183,7 +190,7 @@ function rosterPanel(characters, active) {
  */
 function equipmentPanel(ch, compendium) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Starting equipment'));
+  panel.append(el('h3', {}, 'Starting equipment'));
 
   const clsId = ch.classes?.[0]?.class;
   const clsDef = (compendium.classes || []).find((c) => c.id === clsId);
@@ -196,19 +203,19 @@ function equipmentPanel(ch, compendium) {
   }
 
   if (ch.startingEquipment) {
-    panel.append(el('p', { class: 'muted', style: 'margin:0' },
+    panel.append(el('p', { class: 'muted' },
       ch.startingEquipment === 'skipped'
         ? 'Kept the 15 GP stake. The Market is open whenever you are.'
         : `Took option ${ch.startingEquipment.toUpperCase()}. `
           + 'Armour arrived equipped; the rest is in your inventory on Play.'));
   } else {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
+    panel.append(el('p', { class: 'fine' },
       'One package, once - taking it replaces the 15 GP stake with the '
       + "option's own purse, and armour arrives already equipped."));
     for (const opt of parsed.options) {
       panel.append(optionRow(ch, opt, 'Take option'));
     }
-    panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px' },
+    panel.append(el('div', { class: 'btnrow gap-above' },
       el('button', {
         class: 'act ghost small',
         onClick: () => update({ startingEquipment: 'skipped' }),
@@ -220,10 +227,10 @@ function equipmentPanel(ch, compendium) {
   const bg = (compendium.backgrounds || []).find((b) => b.id === ch.background);
   const bgParsed = parseStartingEquipment(bg?.equipment, compendium.equipment);
   if (bgParsed) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' },
+    panel.append(el('h4', { class: 'sub-head' },
       `From your background (${bg.name})`));
     if (ch.startingEquipmentBg) {
-      panel.append(el('p', { class: 'muted', style: 'margin:0' },
+      panel.append(el('p', { class: 'muted' },
         `Took background option ${ch.startingEquipmentBg.toUpperCase()}.`));
     } else {
       for (const opt of bgParsed.options) {
@@ -235,13 +242,9 @@ function equipmentPanel(ch, compendium) {
 }
 
 function optionRow(ch, opt, verb, isBackground = false) {
-  const row = el('div', {
-    style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;'
-      + 'padding:6px 0;border-bottom:1px solid var(--etch)',
-  });
-  row.append(el('span', { class: 'chip' }, opt.key.toUpperCase()));
-  row.append(el('span', { style: 'flex:1;min-width:220px;font-size:13px' },
-    opt.label));
+  const row = el('div', { class: 'pick-row' });
+  row.append(el('strong', { class: 'option-key' }, opt.key.toUpperCase()));
+  row.append(el('span', { class: 'pick-what is-long' }, opt.label));
   row.append(el('button', {
     class: 'act small',
     onClick: () => takeOption(ch, opt, isBackground),
@@ -303,13 +306,13 @@ function spellsPanel(ch, compendium) {
   const byId = new Map(spells.map((s) => [s.id, s]));
 
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Spellbook'));
+  panel.append(el('h3', {}, 'Spellbook'));
   panel.dataset.choice = 'spells';
-  panel.append(el('h3', {},
+  panel.append(el('h4', {},
     `Cantrips ${count.cantrips} of ${budget.cantrips} · `
     + `Prepared ${count.prepared} of ${budget.prepared}`));
   if (granted.size) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
+    panel.append(el('p', { class: 'fine' },
       `Always yours, and not counted: ${[...granted].sort().join(', ')}.`));
   }
 
@@ -321,17 +324,14 @@ function spellsPanel(ch, compendium) {
     gripes.push(`${problems.wrongClass.length} outside your class lists`);
   }
   if (gripes.length) {
-    panel.append(el('p', { class: 'mono', style: 'color:var(--warn);font-size:12px' },
+    panel.append(el('p', { class: 'fine is-warn' },
       `Over the book: ${gripes.join('; ')}.`));
   }
 
   const chosenRow = (id, isCantrip) => {
     const s = byId.get(id);
-    const row = el('div', {
-      style: 'display:flex;gap:8px;align-items:center;padding:3px 0;'
-        + 'border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', { style: 'flex:1' }, s ? s.name : id));
+    const row = el('div', { class: 'pick-row' });
+    row.append(el('span', { class: 'pick-what' }, s ? s.name : id));
     if (granted.has(s?.name)) row.append(el('span', { class: 'chip' }, 'not counted'));
     if (s && problems.wrongClass.includes(id)) {
       row.append(el('span', { class: 'chip warn', title: 'Not on your class lists' },
@@ -349,11 +349,11 @@ function spellsPanel(ch, compendium) {
     return row;
   };
   if (known.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:8px 0 2px' }, 'Cantrips'));
+    panel.append(el('h4', { class: 'sub-head' }, 'Cantrips'));
     for (const id of known) panel.append(chosenRow(id, true));
   }
   if (prepared.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:8px 0 2px' }, 'Prepared'));
+    panel.append(el('h4', { class: 'sub-head' }, 'Prepared'));
     for (const id of prepared) panel.append(chosenRow(id, false));
   }
 
@@ -362,19 +362,17 @@ function spellsPanel(ch, compendium) {
   const box = el('input', {
     type: 'text', value: spellSearch,
     placeholder: 'Search your class lists... ("bolt", "L2", a school)',
-    'aria-label': 'Search spells', style: 'margin-top:10px',
+    'aria-label': 'Search spells', class: 'gap-above',
   });
-  const hits = el('div', { style: 'margin-top:8px' });
+  const hits = el('div', { class: 'gap-above' });
   panel.append(box, hits);
 
   function renderHits() {
     hits.innerHTML = '';
     const q = spellSearch.trim().toLowerCase();
     if (q.length < 2) {
-      hits.append(el('p', { class: 'muted', style: 'font-size:12px' },
-        'Type at least two characters. Your class list only; budgets are '
-        + 'hard stops, and Manual-style escape does not exist here - the '
-        + 'book is the book.'));
+      hits.append(el('p', { class: 'fine' },
+        'Two letters are enough. Only what your class can learn is here.'));
       return;
     }
     const lvlMatch = /^l(\d)$/.exec(q);
@@ -394,14 +392,10 @@ function spellsPanel(ch, compendium) {
       const have = isCantrip ? known.includes(s.id) : prepared.includes(s.id);
       const full = isCantrip ? count.cantrips >= budget.cantrips
         : count.prepared >= budget.prepared;
-      const row = el('div', {
-        style: 'display:flex;gap:8px;align-items:center;padding:3px 0;'
-          + 'border-bottom:1px solid var(--etch)',
-      });
-      row.append(el('span', { style: 'flex:1' }, s.name));
-      row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
-        `${isCantrip ? 'cantrip' : `L${s.level}`} · ${s.school}`
-        + `${s.custom ? ' · custom' : ''}`));
+      const row = el('div', { class: 'pick-row' });
+      row.append(el('span', { class: 'pick-what' }, s.name, el('small', {},
+        `${isCantrip ? 'cantrip' : `level ${s.level}`} · ${s.school}`
+        + `${s.custom ? ' · custom' : ''}`)));
       if (have || granted.has(s.name)) {
         row.append(el('span', { class: 'chip ok' }, have ? 'in the book' : 'always yours'));
       } else {
@@ -460,6 +454,7 @@ async function createCharacter() {
   await selectCharacter(id);
   await log('journal', { text: `Created ${character.name}` }, { characterId: id });
   draw();
+  container.querySelector('.gallery')?.scrollIntoView({ block: 'start' });
 }
 
 async function deleteCharacter(c) {
@@ -565,12 +560,11 @@ async function answerIncoming(how) {
 function clashPanel(mayReplace) {
   const { clash: { mine }, heroes: [theirs] } = incoming;
   const line = (c) => `${c.name || 'Unnamed'}, ${classLine(c)}, ${c.currency?.gp || 0} GP`;
-  const box = el('div', { class: 'clash', role: 'group', 'aria-label': 'Already here',
-    style: 'border-left:3px solid var(--accent);padding:4px 0 4px 14px;margin-bottom:14px' });
-  box.append(el('p', { style: 'margin:0 0 6px' },
+  const box = el('div', { class: 'clash', role: 'group', 'aria-label': 'Already here' });
+  box.append(el('p', {},
     el('strong', {}, `${mine.name || 'This hero'} is already here, and the file is different.`)));
-  box.append(el('p', { class: 'muted', style: 'margin:0' }, `Here: ${line(mine)}`));
-  box.append(el('p', { class: 'muted', style: 'margin:0 0 10px' }, `In the file: ${line(theirs)}`));
+  box.append(el('p', { class: 'muted' }, `Here: ${line(mine)}`));
+  box.append(el('p', { class: 'muted' }, `In the file: ${line(theirs)}`));
   const row = el('div', { class: 'btnrow' });
   row.append(el('button', { class: 'act small', onClick: () => answerIncoming('both') }, 'Keep both'));
   if (mayReplace) {
@@ -584,12 +578,79 @@ function clashPanel(mayReplace) {
 }
 
 /* ------------------------------------------------------------------ */
+/* the twelve                                                          */
+/* ------------------------------------------------------------------ */
+
+// Which hero's gallery stands open, and which of their classes it changes.
+// On the screen only: a new hero's opens by itself.
+let gallery = { id: null, open: null, at: 0 };
+
+const TOUGH = { 6: 'Fragile', 8: 'Steady', 10: 'Tough', 12: 'Very tough' };
+
+/** What a class is good at, in three short facts out of the compendium. */
+function goodAt(cls) {
+  const wears = /heavy/i.test(cls.armorTraining) ? 'any armour'
+    : /medium/i.test(cls.armorTraining) ? 'medium armour'
+      : /light/i.test(cls.armorTraining) ? 'light armour' : 'no armour';
+  const top = Math.max(0, ...(cls.spellList || []).map((x) => x.level || 0));
+  const casts = top > 5 ? 'strong magic' : top ? 'some magic' : 'no magic';
+  const first = (cls.features || []).filter((f) => f.level === 1
+    && !/^(spellcasting|weapon mastery)$/i.test(f.name)).map((f) => f.name);
+  return [['Leads with', cls.primaryAbility],
+    [`${TOUGH[cls.hitDie] || 'Steady'} (d${cls.hitDie}),`, `${wears}, ${casts}`],
+    ['Starts with', first.join(', ')]].filter(([, b]) => b);
+}
+
+function galleryPanel(ch, compendium) {
+  const rows = ch.classes || [];
+  if (gallery.id !== ch.id) gallery = { id: ch.id, open: null, at: 0 };
+  const at = Math.min(gallery.at, Math.max(0, rows.length - 1));
+  const now = String(rows[at]?.class || '').toLowerCase();
+  // A hero who is somebody already has the gallery one tap away.
+  const fresh = totalLevel(ch) === 1 && !ch.species && !ch.background;
+  const open = gallery.open ?? fresh;
+
+  const panel = el('div', { class: 'panel rivets' });
+  const fold = el('details', { class: 'fold gallery', open: open ? 'open' : null });
+  fold.append(el('summary', {}, el('h3', {}, fresh ? 'Choose a class' : 'Change class'),
+    el('span', { class: 'fold-said' }, open ? '' : classLine(ch))));
+  fold.addEventListener('toggle', () => { gallery.open = fold.open; });
+
+  if (rows.length > 1) {
+    fold.append(el('div', { class: 'joined gap-below', role: 'group', 'aria-label': 'Which class to change' },
+      rows.map((x, i) => el('button', { type: 'button', 'aria-pressed': String(i === at),
+        onClick: () => { gallery.at = i; gallery.open = true; draw(); } }, `${cap(x.class)} ${x.level}`))));
+  }
+  fold.append(el('div', { class: 'gallery-cards' }, (compendium.classes || []).map((cls) => {
+    const look = CLASSES[cls.id];
+    const mine = cls.id === now;
+    return el('button', {
+      type: 'button', class: `class-card gallery-card${mine ? ' is-mine' : ''}`,
+      ...(look ? { 'data-class': look.id } : {}), 'aria-pressed': String(mine),
+      onClick: () => {
+        if (mine) return;
+        gallery.open = true;
+        update((c) => {
+          c.classes[at] = { ...c.classes[at], class: cls.id, subclass: null };
+          return c;
+        });
+      },
+    }, look ? crest(look.id, { size: 56 }) : null,
+    el('span', { class: 'gallery-name' }, cls.name),
+    look ? el('span', { class: 'gallery-voice' }, look.voice) : null,
+    el('span', { class: 'gallery-facts' }, goodAt(cls).map(([a, b]) => el('span', {}, el('b', {}, a), ` ${b}`))),
+    mine ? el('span', { class: 'chip accent gallery-mine' }, 'Yours') : null);
+  })));
+  panel.append(fold);
+  return panel;
+}
+
+/* ------------------------------------------------------------------ */
 /* identity                                                            */
 /* ------------------------------------------------------------------ */
 
 function identityPanel(ch, compendium, homebrew) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Identity'));
   panel.append(el('h3', {}, 'Who they are'));
 
   const grid = el('div', { class: 'grid two' });
@@ -628,15 +689,13 @@ function identityPanel(ch, compendium, homebrew) {
   })));
 
   panel.append(grid);
-  panel.append(el('div', { class: 'rule' }));
-
   // --- classes
-  panel.append(el('div', { class: 'eyebrow', style: 'margin-bottom:8px' }, 'Classes'));
+  panel.append(el('h4', { class: 'sub-head' }, 'Classes'));
   for (const [i, entry] of (ch.classes || []).entries()) {
     panel.append(classRow(entry, i, compendium, homebrew));
   }
   panel.append(el('button', {
-    class: 'act ghost small', style: 'margin-top:8px',
+    class: 'act ghost small gap-above',
     onClick: () => update((c) => {
       c.classes.push({ class: 'fighter', subclass: null, level: 1 });
       return c;
@@ -647,10 +706,8 @@ function identityPanel(ch, compendium, homebrew) {
 }
 
 function classRow(entry, index, compendium, homebrew) {
-  const row = el('div', {
-    style: 'display:grid;grid-template-columns:1fr 1fr 90px auto;gap:8px;'
-         + 'align-items:end;margin-bottom:8px',
-  });
+  const look = CLASSES[String(entry.class).toLowerCase()]?.id;
+  const row = el('div', { class: 'class-card class-row', ...(look ? { 'data-class': look } : {}) });
 
   const classes = compendium.classes || [];
   row.append(field('Class', picker(classes, String(entry.class).toLowerCase(),
@@ -692,7 +749,7 @@ function classRow(entry, index, compendium, homebrew) {
   })));
 
   row.append(el('button', {
-    class: 'act ghost small',
+    class: `act ghost small${(getState().character.classes || []).length < 2 ? ' is-only' : ''}`,
     disabled: (getState().character.classes || []).length < 2,
     onClick: () => { climb = null; update((c) => { c.classes.splice(index, 1); return c; }); },
   }, 'Remove'));
@@ -706,16 +763,15 @@ function classRow(entry, index, compendium, homebrew) {
 
 function abilitiesPanel(ch) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Abilities'));
   panel.append(el('h3', {}, 'Ability scores'));
 
   const method = ch.abilityMethod || 'pointbuy';
-  const methods = el('div', { class: 'btnrow', style: 'margin-bottom:14px' });
+  const methods = el('div', { class: 'joined gap-below', role: 'group', 'aria-label': 'How the scores are set' });
   for (const [key, label] of Object.entries({
     pointbuy: 'Point buy', array: 'Standard array', roll: 'Roll 4d6', manual: 'Manual',
   })) {
     methods.append(el('button', {
-      class: `act ${method === key ? '' : 'ghost'} small`,
+      type: 'button', 'aria-pressed': String(method === key),
       onClick: () => update({ abilityMethod: key }),
     }, label));
   }
@@ -723,12 +779,14 @@ function abilitiesPanel(ch) {
 
   if (method === 'pointbuy') {
     const { spent, over, outOfRange } = pointBuySpend(ch.abilities);
-    panel.append(el('p', { class: 'mono', style: `color:${over ? 'var(--bad)' : 'var(--muted)'}` },
-      `${spent} / ${POINT_BUY_BUDGET} points spent${over ? ' - over budget' : ''}`));
+    const purse = el('span', { class: `points${over ? ' is-over' : ''}`, 'aria-hidden': 'true' }, el('span', {}));
+    purse.firstChild.style.width = `${Math.min(100, (spent / POINT_BUY_BUDGET) * 100)}%`;
+    panel.append(el('p', { class: `points-said${over ? ' is-bad' : ''}` },
+      `${spent} / ${POINT_BUY_BUDGET} points spent${over ? ' - over budget' : ''}`), purse);
     if (outOfRange.length) {
       // Scores that predate enforcement (rolled, imported, manual). Named,
       // not silently priced at zero - and never auto-rewritten.
-      panel.append(el('p', { class: 'mono', style: 'color:var(--warn);font-size:12px' },
+      panel.append(el('p', { class: 'fine is-warn' },
         `Outside point buy's 8-15: ${outOfRange.map((a) => a.toUpperCase())
           .join(', ')} - bring them into range, or Manual keeps them.`));
     }
@@ -737,7 +795,7 @@ function abilitiesPanel(ch) {
   if (method === 'array') {
     panel.append(el('p', { class: 'muted' },
       `Assign ${STANDARD_ARRAY.join(', ')} across the six abilities.`));
-    panel.append(el('div', { class: 'btnrow', style: 'margin-bottom:10px' },
+    panel.append(el('div', { class: 'btnrow gap-below' },
       el('button', {
         class: 'act ghost small',
         title: '15 to Strength down through 8 to Charisma - a starting point',
@@ -750,7 +808,7 @@ function abilitiesPanel(ch) {
 
   if (method === 'roll') {
     panel.append(el('button', {
-      class: 'act ghost small', style: 'margin-bottom:12px',
+      class: 'act ghost small gap-below',
       onClick: () => {
         const rolls = rollAbilityScores();
         toast(`Rolled: ${rolls.map((r) => r.total).join(', ')}`);
@@ -762,7 +820,7 @@ function abilitiesPanel(ch) {
     }, 'Roll 4d6 drop lowest'));
   }
 
-  const grid = el('div', { class: 'grid stats' });
+  const grid = el('div', { class: 'scores' });
   const assign = method === 'array' ? arrayAssignment(ch.abilities) : null;
   for (const ab of ABILITIES) {
     const score = ch.abilities?.[ab] ?? 10;
@@ -779,8 +837,6 @@ function abilitiesPanel(ch) {
       // auto-rewritten.
       const sel = el('select', {
         'aria-label': `${ABILITY_NAMES[ab]} assigned value`,
-        style: 'font-family:var(--display);font-size:20px;text-align:center;'
-          + 'padding:4px;width:100%',
       });
       const offered = [...new Set([score, ...assign.remaining])]
         .sort((a, b) => b - a);
@@ -789,7 +845,7 @@ function abilitiesPanel(ch) {
           String(v)));
       }
       if (assign.duplicates.includes(ab) || assign.unassigned.includes(ab)) {
-        sel.style.color = 'var(--bad)';
+        sel.classList.add('is-bad');
         sel.title = 'Not available from the standard array';
       }
       sel.addEventListener('change', () => {
@@ -802,7 +858,6 @@ function abilitiesPanel(ch) {
         type: 'number', min: isPB ? '8' : '1', max: isPB ? '15' : '30',
         value: String(score),
         'aria-label': `${ABILITY_NAMES[ab]} score`,
-        style: 'font-family:var(--display);font-size:22px;text-align:center;padding:4px',
         onChange: (e) => {
           let v = parseInt(e.target.value, 10);
           if (!Number.isFinite(v)) v = score;
@@ -875,11 +930,11 @@ function choiceField(c) {
   ), c.key);
   box.querySelector('select').setAttribute('aria-label', c.name);
   if (c.problem) {
-    box.append(el('p', { class: 'mono', style: 'color:var(--warn);font-size:12px;margin:4px 0 0' },
+    box.append(el('p', { class: 'fine is-warn' },
       c.problem));
   }
   if (c.clear) {
-    box.append(el('button', { class: 'act ghost small', style: 'margin-top:6px',
+    box.append(el('button', { class: 'act ghost small gap-above',
       onClick: () => update({ abilityBonuses: {} }) }, 'Clear the typed bonuses'));
   }
   return box;
@@ -908,15 +963,15 @@ function featsPanel() {
   const all = (derived?.choices || []).filter((c) => c.panel === 'feats');
   if (!all.length) return null;
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Feats'));
-  panel.append(el('h3', {}, 'What your background and levels give'));
+  panel.append(el('h3', {}, 'Feats'));
+  panel.append(el('p', { class: 'muted' }, 'What your background and levels give.'));
 
   const old = fileFeats();
   if (old) panel.append(old);
   const byId = new Map((compendium.feats || []).map((f) => [f.id, f]));
   const parts = (key) => all.filter((c) => c.parent === key);
   for (const c of all.filter((x) => !x.parent)) {
-    const box = el('div', { style: 'padding:10px 0;border-bottom:1px solid var(--etch)' });
+    const box = el('div', { class: `feat-box${c.value ? '' : ' is-open'}` });
     const grid = el('div', { class: 'grid two' });
     grid.append(c.feat ? featField(c) : choiceField(c));
     for (const p of parts(c.key)) grid.append(choiceField(p));
@@ -924,7 +979,7 @@ function featsPanel() {
     const feat = c.feat && byId.get(c.value);
     if (feat) box.append(featText(feat));
     if (c.feat && !c.value && c.blocked.length) {
-      box.append(el('p', { class: 'muted', style: 'font-size:12px;margin:6px 0 0' },
+      box.append(el('p', { class: 'fine' },
         `Not open to you here: ${notOpen(c.blocked, compendium.feats)}.`));
     }
     panel.append(box);
@@ -932,7 +987,7 @@ function featsPanel() {
   // Questions left by a feat written into the old list by hand.
   const loose = all.filter((c) => c.parent && !all.some((x) => x.key === c.parent));
   if (loose.length) {
-    panel.append(el('div', { class: 'grid two', style: 'padding-top:10px' },
+    panel.append(el('div', { class: 'grid two gap-above' },
       ...loose.map(choiceField)));
   }
   return panel;
@@ -946,7 +1001,7 @@ function fileFeats() {
   const { character, compendium } = getState();
   const names = [...new Set(character?.feats || [])]
     .map((id) => (compendium.feats || []).find((f) => f.id === id)?.name).filter(Boolean);
-  return names.length ? el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 8px' },
+  return names.length ? el('p', { class: 'fine' },
     `From this hero's file, and now counted: ${names.join(', ')}. `
     + 'If you had typed the bonus into the numbers by hand, take it out there.') : null;
 }
@@ -979,10 +1034,10 @@ function notOpen(blocked, feats) {
 }
 
 function featText(feat) {
-  const fold = el('details', { class: 'rail-fold', style: 'margin-top:6px' });
-  fold.append(el('summary', { style: 'cursor:pointer;font-size:13px' }, `What ${feat.name} does`));
+  const fold = el('details', { class: 'fold' });
+  fold.append(el('summary', {}, `What ${feat.name} does`));
   for (const para of feat.text.split('\n\n')) {
-    fold.append(el('p', { style: 'font-size:13px;margin:6px 0' }, para.replaceAll('_', '')));
+    fold.append(el('p', { class: 'fine' }, para.replaceAll('_', '')));
   }
   return fold;
 }
@@ -1014,36 +1069,36 @@ function guidePanel(ch, compendium) {
   if (up) {
     const { from, to, rows, features } = levelChanges(up.was, derived);
     panel.append(el('h3', {}, `Level ${from} to ${to}`));
-    const grid = el('div', { class: 'grid stats' });
+    const grid = el('div', { class: 'grid stats rises' });
     for (const r of rows) {
       grid.append(el('div', { class: 'stat' }, el('div', { class: 'k' }, r.name),
         el('div', { class: 'v' }, r.to), el('div', { class: 'sub' }, `was ${r.from}`)));
     }
     panel.append(grid);
     if (features.length) {
-      panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' }, 'New features'));
+      panel.append(el('h4', { class: 'sub-head' }, 'New features'));
       for (const f of features) {
-        const fold = el('details', { class: 'rail-fold' });
-        fold.append(el('summary', { style: 'cursor:pointer;font-size:14px;padding:4px 0' },
+        const fold = el('details', { class: 'fold' });
+        fold.append(el('summary', {},
           `${f.name} (${f.origin})`));
-        fold.append(el('p', { style: 'font-size:13px;margin:4px 0 8px;white-space:pre-wrap' },
+        fold.append(el('p', { class: 'fold-text' },
           f.text.replace(/\*\*|_/g, '')));
         panel.append(fold);
       }
     }
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' }, 'Still to choose'));
+    panel.append(el('h4', { class: 'sub-head' }, 'Still to choose'));
   }
   const old = fileFeats();
   if (old) panel.append(old);
   if (open.length) {
-    panel.append(el('div', { class: 'btnrow' }, ...open.map((q) => el('button', {
-      class: 'act ghost small', onClick: () => showQuestion(q.key),
+    panel.append(el('div', { class: 'questions' }, ...open.map((q) => el('button', {
+      type: 'button', class: 'question', onClick: () => showQuestion(q.key),
     }, q.text))));
   } else {
-    panel.append(el('p', { class: 'muted', style: 'margin:0' }, 'Nothing. This hero is ready.'));
+    panel.append(el('p', { class: 'muted' }, 'Nothing. This hero is ready.'));
   }
   if (up) {
-    panel.append(el('div', { class: 'btnrow', style: 'margin-top:12px' }, el('button', {
+    panel.append(el('div', { class: 'btnrow gap-above' }, el('button', {
       class: 'act small', onClick: () => { climb = null; draw(); },
     }, 'Close')));
   }
@@ -1067,7 +1122,6 @@ function showQuestion(key) {
 
 function skillsPanel(ch, compendium) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Proficiencies'));
   panel.dataset.choice = 'skills';
   panel.append(el('h3', {}, 'Skills'));
 
@@ -1080,20 +1134,16 @@ function skillsPanel(ch, compendium) {
   const chosen = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const { derived } = getState();
 
-  const grid = el('div', {
-    style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px',
-  });
+  const grid = el('div', { class: 'skill-picks' });
   for (const [skill, ab] of Object.entries(SKILLS)) {
     const prof = chosen.has(skill);
     const exp = Boolean(derived?.skills?.[skill]?.expertise);
     // A skill that came with a feat is theirs without a tick here.
     const given = !prof && derived?.skills?.[skill]?.proficient;
     const mod = derived?.skills?.[skill]?.mod ?? abilityMod(ch.abilities?.[ab] ?? 10);
-    const row = el('label', {
-      style: 'display:flex;align-items:center;gap:8px;padding:4px 6px;cursor:pointer',
-    });
+    const row = el('label', { class: `skill-pick${prof || given ? ' is-on' : ''}` });
     row.append(el('input', {
-      type: 'checkbox', checked: prof, style: 'width:auto;margin:0',
+      type: 'checkbox', checked: prof,
       onChange: () => update((c) => {
         const set = new Set((c.skills || []).map((s) => s.toLowerCase()));
         if (set.has(skill)) set.delete(skill); else set.add(skill);
@@ -1103,14 +1153,14 @@ function skillsPanel(ch, compendium) {
         return c;
       }),
     }));
-    row.append(el('span', { style: 'flex:1;font-size:14px' }, cap(skill)));
-    if (given) row.append(el('span', { class: 'chip ok' }, 'has it'));
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
+    row.append(el('span', { class: 'pick-what' }, cap(skill)));
+    if (given) row.append(el('span', { class: 'skill-has' }, 'has it'));
+    row.append(el('span', { class: 'skill-sum' },
       `${ab.toUpperCase()} ${sign(mod)}`));
     if (prof || given) {
       row.append(el('button', {
-        class: 'act ghost small', style: 'padding:2px 6px;font-size:9px',
-        title: 'Toggle expertise',
+        class: `act small${exp ? '' : ' ghost'}`, title: 'Expertise', 'aria-pressed': String(exp),
+        'aria-label': `Expertise in ${cap(skill)}`,
         onClick: (e) => {
           e.preventDefault();
           update((c) => toggleExpertise(c, skill, exp));
@@ -1145,8 +1195,7 @@ function toggleExpertise(c, skill, has) {
 
 function featuresPanel() {
   const { derived } = getState();
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'Resolved'));
+  const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'What this build actually gives you'));
 
   if (!derived) {
@@ -1174,26 +1223,17 @@ function featuresPanel() {
   panel.append(stats);
 
   if (derived.features.length) {
-    panel.append(el('div', { class: 'rule' }));
-    const list = el('div', { class: 'scroll-x' });
-    const table = el('table');
-    table.innerHTML = '<tr><th>Level</th><th>Feature</th><th>From</th><th>Mechanics</th></tr>';
-    for (const f of derived.features.slice(0, 60)) {
-      const mapped = (f.effects || []).filter((e) => e.type !== 'narrative_only').length;
-      const tr = el('tr');
-      tr.append(el('td', { class: 'mono' }, String(f.level)));
-      tr.append(el('td', {}, f.name));
-      tr.append(el('td', { class: 'muted', style: 'font-size:13px' }, f.origin));
-      tr.append(el('td', {}, mapped
-        ? el('span', { class: 'chip ok' }, `${mapped} live`)
-        : el('span', { class: 'chip' }, 'text')));
-      table.append(tr);
+    const list = el('details', { class: 'fold' }, el('summary', {}, `All ${derived.features.length} features`));
+    for (const f of derived.features) {
+      const mapped = (f.effects || []).some((e) => e.type !== 'narrative_only');
+      list.append(el('div', { class: 'pick-row' }, el('span', { class: 'feature-level' }, `Level ${f.level}`),
+        el('span', { class: 'pick-what' }, f.name, el('small', {}, f.origin)),
+        mapped ? el('span', { class: 'feature-counted' }, 'counted') : null));
     }
-    list.append(table);
     panel.append(list);
   }
 
-  panel.append(el('div', { class: 'btnrow' },
+  panel.append(el('div', { class: 'btnrow gap-above' },
     el('button', { class: 'act', onClick: () => go('sheet') }, 'Open the sheet')));
   return panel;
 }

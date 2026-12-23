@@ -6,7 +6,7 @@
  */
 
 import { getState, setState, esc, el, sign, md, toast, keeping } from '../../core/store.js';
-import { log, newFeatures } from '../../core/events.js';
+import { log, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
@@ -18,11 +18,14 @@ import {
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, CONDITIONS,
 } from '../../core/rules2024.js';
-import { dataFile } from '../../core/db.js';
+import { db } from '../../core/db.js';
+import { buildMetric } from '../../core/chartdata.js';
 import { setChoice } from '../../core/derive.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tabs } from '../../ui/kit.js';
+import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
+import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
@@ -45,12 +48,8 @@ let tab = 'overview';
 let rollMode = null; // null | 'adv' | 'dis'
 
 function syncRollModeBar() {
-  const bar = container?.querySelector('#rollmode');
-  if (!bar) return;
-  for (const b of bar.querySelectorAll('button')) {
-    const on = (b.dataset.mode || null) === (rollMode || '') || (!rollMode && !b.dataset.mode);
-    b.className = `act small${on ? '' : ' ghost'}`;
-    b.setAttribute('aria-pressed', String(on));
+  for (const b of container?.querySelectorAll('#rollmode button') || []) {
+    b.setAttribute('aria-pressed', String((b.dataset.mode || null) === rollMode));
   }
 }
 
@@ -102,25 +101,20 @@ function breakdown(parts) {
 }
 
 function rollModeBar() {
-  const bar = el('div', {
-    id: 'rollmode', role: 'group', 'aria-label': 'Roll mode',
-    class: 'btnrow', style: 'gap:6px;margin:0 0 10px',
-  });
-  const mk = (mode, label) => {
-    const on = (rollMode || '') === (mode || '');
-    return el('button', {
-      class: `act small${on ? '' : ' ghost'}`,
-      'aria-pressed': String(on),
-      dataset: mode ? { mode } : {},
-      onClick: () => {
-        // Tapping the armed one disarms it.
-        rollMode = (rollMode === mode) ? null : mode;
-        syncRollModeBar();
-      },
-    }, label);
-  };
-  bar.append(mk(null, 'Normal'), mk('adv', 'Advantage'), mk('dis', 'Disadvantage'));
-  return bar;
+  const mk = (mode, label) => el('button', {
+    type: 'button',
+    'aria-pressed': String(rollMode === mode),
+    dataset: mode ? { mode } : {},
+    onClick: () => {
+      // Tapping the armed one disarms it.
+      rollMode = (rollMode === mode) ? null : mode;
+      syncRollModeBar();
+    },
+  }, label);
+  return el('div', { class: 'next-roll' },
+    el('span', { class: 'eyebrow', 'aria-hidden': 'true' }, 'Next roll'),
+    el('div', { id: 'rollmode', class: 'joined', role: 'group', 'aria-label': 'Roll mode' },
+      mk(null, 'Normal'), mk('adv', 'Advantage'), mk('dis', 'Disadvantage')));
 }
 
 let drawn = null;           // the last root render() finished drawing
@@ -189,9 +183,8 @@ function paint() {
   cockpit.append(main, rail);
   container.append(cockpit);
 
-  // One long page became four short ones. Overview keeps everything a turn
-  // needs - vitals, abilities, skills, attacks - so mid-fight play never
-  // crosses a tab.
+  // Overview keeps everything a turn needs - vitals, attacks, what can be
+  // spent, abilities, skills - so mid-fight play never crosses a tab.
   main.append(tabs({
     items: [
       { id: 'overview', label: 'Overview' },
@@ -212,38 +205,29 @@ function paint() {
     const cap = session.isOpen() && !session.isDm()
       ? session.myGrant(character.id) : null;
     if (cap !== null) {
-      const banner = el('div', { class: 'panel accent rivets' });
-      banner.append(el('span', { class: 'lvl accent' }, 'Level up'));
-      banner.append(el('p', { style: 'margin:0 0 8px;font-size:14px' },
-        `The DM has granted a level-up - you can reach level ${cap}.`));
-      banner.append(el('button', {
-        class: 'act', onClick: () => go('build'),
-      }, 'To the forge'));
-      main.append(banner);
+      main.append(el('div', { class: 'panel accent rivets' },
+        el('span', { class: 'lvl accent' }, 'Level up'),
+        el('p', { class: 'said' },
+          `The DM has granted a level-up - you can reach level ${cap}.`),
+        el('button', { class: 'act', onClick: () => go('build') }, 'To the forge')));
     }
-    main.append(rollModeBar());
-    main.append(vitalsPanel(derived));
+    // Nothing with a number input may come before the damage field, which is
+    // on the hero's own panel: the first one on this screen is the damage.
+    main.append(heroPanel(derived));
     main.append(...subclassPanels());
     const undecided = choicesPanel(derived);
     if (undecided) main.append(undecided);
-    main.append(el('div', { class: 'grid two' },
-      abilitiesPanel(derived), skillsPanel(derived)));
-    main.append(attacksPanel(derived));
-    // After the vitals on purpose: nothing with a number input may come
-    // before the damage field. Defences carry none, but the rule is the
-    // rule and the next panel added here might.
-    const defences = defencesPanel(derived);
-    if (defences) main.append(defences);
+    main.append(rollModeBar());
+    main.append(el('div', { class: 'play-columns' },
+      el('div', {}, attacksPanel(derived), spendPanel(derived), defencesPanel(derived)),
+      el('div', {}, abilitiesPanel(derived), skillsPanel(derived))));
+    main.append(tonightFold(derived));
   } else if (tab === 'spells') {
-    if (derived.resources.length || derived.toggles.length) {
-      main.append(resourcesPanel(derived));
-    }
     if (derived.spellcasting) main.append(spellPanel(derived));
-    if (!derived.spellcasting && derived.grantedSpells.length) {
-      main.append(grantedPanel(derived));
-    } else if (!derived.spellcasting && !derived.resources.length && !derived.toggles.length) {
+    else if (derived.grantedSpells.length) main.append(grantedPanel(derived));
+    else {
       main.append(el('div', { class: 'empty' },
-        'No spells or limited-use features yet.'));
+        'No spells here: this hero gets by without them.'));
     }
   } else if (tab === 'features') {
     // What you can DO goes above what you can read. Features was the
@@ -279,77 +263,114 @@ function paint() {
 
 /* ------------------------------------------------------------------ */
 
-/** "Fighter — Champion", resolved to display names where the data has them. */
+/** "Level 5 Fighter, Champion", or every class with its own level. */
 function classLine(d) {
   const { compendium } = getState();
-  return (d.classes || []).map((entry) => {
+  const list = (d.classes || []).map((entry) => {
     const cls = (compendium?.classes || []).find(
       (x) => x.id === String(entry.class).toLowerCase());
     const sub = entry.subclass
       ? (cls?.subclasses || []).find((s) => s.id === entry.subclass)?.name
+        || (getState().homebrew || []).find((h) => h.id === entry.subclass)?.name
         || entry.subclass
       : null;
-    const base = cls?.name
-      || String(entry.class || '').replace(/^./, (m) => m.toUpperCase());
-    return sub ? `${base} — ${sub}` : base;
-  }).filter(Boolean).join(' / ');
+    return { level: entry.level || 1, sub, name: cls?.name || cap(entry.class) };
+  }).filter((x) => x.name);
+  if (list.length < 2) {
+    return [`Level ${d.level}`, list[0]?.name].filter(Boolean).join(' ')
+      + (list[0]?.sub ? `, ${list[0].sub}` : '');
+  }
+  return `Level ${d.level}: ${list.map((x) => `${x.name} ${x.level}${x.sub ? ` (${x.sub})` : ''}`).join(', ')}`;
 }
 
-function vitalsPanel(d) {
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, `Level ${d.level}`));
-  panel.append(el('h3', {}, d.name || 'Unnamed'));
+const NS = 'http://www.w3.org/2000/svg';
+/** A small picture from one path. Decoration: the words are beside it. */
+function picture(cls, box, ...paths) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', box);
+  svg.setAttribute('class', cls);
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [d, part] of paths) {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    p.setAttribute('class', part);
+    svg.append(p);
+  }
+  return svg;
+}
+const shield = () => picture('hero-shield', '0 0 80 92',
+  ['M40 2C52 9 65 11 77 9C80 46 68 76 40 90C12 76 0 46 3 9C15 11 28 9 40 2Z', 'is-body'],
+  ['M40 9C51 15 61 16.500 71 15.500C72 46 62 70 40 82C18 70 8 46 9 15.500C19 16.500 29 15 40 9Z', 'is-rim']);
+const spark = () => picture('hero-spark', '0 0 40 40',
+  ['M20 1L25.500 14.500L39 20L25.500 25.500L20 39L14.500 25.500L1 20L14.500 14.500Z', 'is-body'],
+  ['M20 1L20 20L14.500 14.500ZM39 20L20 20L25.500 14.500ZM20 39L20 20L25.500 25.500ZM1 20L20 20L14.500 25.500Z', 'is-lit']);
+
+/** A number a player reads out, or taps to roll. */
+function figure(k, v, sub, { cls = '', onClick = null } = {}) {
+  return el(onClick ? 'button' : 'div', {
+    class: `stat ${cls}${onClick ? ' clickable' : ''}`, ...(onClick ? { type: 'button', onClick } : {}),
+  }, el('div', { class: 'k' }, k), el('div', { class: 'v' }, String(v)),
+  sub ? el('div', { class: 'sub' }, sub) : null);
+}
+
+/**
+ * Who they are and how they are: the crest and the name, the flask with the
+ * numbers a table asks for around it, and beside it everything that moves it.
+ */
+function heroPanel(d) {
   const ch = getState().character || {};
-  const line = [classLine(d), ch.pronouns].filter(Boolean).join(' · ');
-  if (line) {
-    panel.append(el('p', {
-      class: 'muted', style: 'margin:-6px 0 10px;font-size:13px',
-    }, line));
-  }
-  if (ch.blurb) {
-    panel.append(el('p', {
-      class: 'muted', style: 'margin:-4px 0 10px;font-size:13px;font-style:italic',
-    }, ch.blurb));
-  }
+  const mine = classOf(ch);
+  const panel = el('div', { class: 'panel rivets hero' });
+
+  const inspired = Boolean(ch.inspiration);
+  panel.append(el('div', { class: 'hero-head' },
+    el('div', { class: 'hero-crest' }, mine ? crest(mine, { size: 78 })
+      : el('span', { class: 'hero-initial', 'aria-hidden': 'true' }, (d.name || '?').trim().charAt(0))),
+    el('div', { class: 'hero-who' },
+      el('h3', {}, d.name || 'Unnamed'),
+      el('p', { class: 'hero-line' }, [classLine(d), ch.pronouns].filter(Boolean).join(' · '),
+        ...otherClasses(ch).map((id) => crest(id, { size: 20 }))),
+      ch.blurb ? el('p', { class: 'hero-blurb' }, ch.blurb) : null),
+    // You have it or you do not: there is never a second one waiting.
+    el('div', { class: `hero-inspired${inspired ? ' is-lit' : ''}` },
+      el('span', { class: 'vh' }, `Heroic Inspiration${inspired ? ': ready.' : ''}`),
+      el('button', {
+        type: 'button', title: 'Heroic Inspiration', 'data-keep': 'inspire',
+        onClick: () => inspire(!inspired),
+      }, spark(), el('span', {}, inspired ? 'Use it' : 'Gain it')),
+      el('small', { 'aria-hidden': 'true' }, 'Inspiration'))));
 
   // At 0 HP the sheet's job changes: the death-save pips ARE the moment.
   if (d.hp.current === 0 && d.hp.max > 0) panel.append(deathPanel(d));
 
-  const stats = el('div', { class: 'grid stats' });
-  const add = (k, v, sub, onClick) => {
-    const s = el('div', { class: `stat${onClick ? ' clickable' : ''}` }, );
-    if (onClick) s.addEventListener('click', onClick);
-    s.append(el('div', { class: 'k' }, k));
-    s.append(el('div', { class: 'v' }, String(v)));
-    if (sub) s.append(el('div', { class: 'sub' }, sub));
-    stats.append(s);
-  };
+  const body = el('div', { class: 'hero-body' });
+  const vitals = el('div', { class: 'hero-vitals' });
+  const ac = figure('AC', d.ac, d.acSource, { cls: 'is-ac' });
+  ac.prepend(shield());
+  const hp = el('div', { class: 'stat hero-hp' }, el('div', { class: 'k' }, 'HP'),
+    flask({ id: `play-hp:${ch.id}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp }));
+  // The maximum in force is a table's rolled number, not the rules' - said
+  // out loud, since every other figure on this screen is derived.
+  if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));
+  vitals.append(ac,
+    figure('Speed', `${d.speeds.walk}`, 'feet', { cls: 'is-speed' }), hp,
+    figure('Initiative', sign(d.initiative), d.initiativeAdvantage ? 'advantage' : 'tap to roll', {
+      cls: 'is-init',
+      onClick: () => {
+        const mode = takeRollMode();
+        const r = d20({ mod: d.initiative, ...mode,
+          advantage: mode.advantage || d.initiativeAdvantage });
+        log('initiative', { total: r.total, nat: r.nat });
+        tellTable('initiative', 'Initiative', r);
+      },
+    }),
+    figure('Passive', d.passivePerception, 'perception', { cls: 'is-passive' }),
+    figure('Proficiency', sign(d.proficiencyBonus), null, { cls: 'is-prof' }));
+  body.append(vitals);
 
-  add('AC', d.ac, d.acSource);
-  add('HP', `${d.hp.current}${d.hp.temp ? `+${d.hp.temp}` : ''}`, `of ${d.hp.max}`);
-  if (!d.hp.derived) {
-    // The maximum in force is a table's rolled number, not the rules' -
-    // said out loud, since every other figure on this screen is derived.
-    const last = stats.lastElementChild;
-    last?.append(el('span', { class: 'chip accent', style: 'margin-top:4px' },
-      'rolled'));
-  }
-  add('Initiative', sign(d.initiative), d.initiativeAdvantage ? 'with advantage' : 'click to roll', () => {
-    const mode = takeRollMode();
-    const r = d20({ mod: d.initiative, ...mode,
-      advantage: mode.advantage || d.initiativeAdvantage });
-    log('initiative', { total: r.total, nat: r.nat });
-    tellTable('initiative', 'Initiative', r);
-  });
-  add('Speed', `${d.speeds.walk}`, 'feet');
-  add('Prof', sign(d.proficiencyBonus));
-  add('Passive', d.passivePerception, 'perception');
-  panel.append(stats);
-
-  // HP controls
-  const hpRow = el('div', { class: 'btnrow', style: 'margin-top:14px;align-items:center' });
+  const hands = el('div', { class: 'hero-hands' });
   const amount = el('input', {
-    type: 'number', value: '5', style: 'width:70px', id: 'hp-amount',
+    type: 'number', value: '5', id: 'hp-amount', inputmode: 'numeric', 'aria-label': 'Hit points to take or give',
     'data-keep': `${getState().characterId}:amount`,
   });
   // Used is used: the next hit is typed fresh, not repeated by accident.
@@ -358,103 +379,68 @@ function vitalsPanel(d) {
     amount.value = '5';
     return n;
   };
-  hpRow.append(el('span', { class: 'eyebrow' }, 'Adjust HP'));
-  hpRow.append(amount);
   const kind = damageKind(d, `${getState().characterId}:kind`);
-  if (kind) hpRow.append(kind);
-  hpRow.append(el('button', {
-    class: 'act', onClick: () => {
-      const type = kind?.value || null;
-      if (kind) kind.value = '';
-      adjustHp(-take(), type);
-    },
-  }, 'Damage'));
-  hpRow.append(el('button', {
-    class: 'act ghost', onClick: () => adjustHp(take()),
-  }, 'Heal'));
-  hpRow.append(el('button', {
-    class: 'act ghost', onClick: () => rest('short'),
-  }, 'Short rest'));
-  hpRow.append(el('button', {
-    class: 'act dark', onClick: () => rest('long'),
-  }, 'Long rest'));
-  panel.append(hpRow);
+  // There is room here for what the ribbon has to leave out.
+  if (kind) kind.options[0].textContent = 'Damage of any other type';
+  hands.append(el('div', { class: 'eyebrow' }, 'Adjust HP'),
+    el('div', { class: `hero-adjust${kind ? ' has-kind' : ''}` }, amount, kind,
+      el('button', {
+        class: 'act', onClick: () => {
+          const type = kind?.value || null;
+          if (kind) kind.value = '';
+          adjustHp(-take(), type);
+        },
+      }, 'Damage'),
+      el('button', { class: 'act ghost', onClick: () => adjustHp(take()) }, 'Heal')),
+    el('div', { class: 'hero-rests' },
+      el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest'),
+      el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
 
-  // You have it or you do not: there is never a second one waiting.
-  const inspired = Boolean(ch.inspiration);
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' },
-    el('span', { class: 'eyebrow' }, 'Heroic Inspiration'),
-    inspired ? el('span', { class: 'chip ok' }, 'ready') : null,
-    el('button', {
-      class: `act small${inspired ? '' : ' ghost'}`, onClick: () => inspire(!inspired),
-    }, inspired ? 'Use it' : 'Gain it')));
-
-  // Rolled maximums. hp.override wins inside derive when set; clearing it
-  // hands the maximum back to the 2024 fixed-value rule. This row sits
-  // BELOW Adjust HP on purpose: the gym (and muscle memory) reach for the
-  // first number input on this screen as the damage amount.
-  const maxRow = el('div', {
-    class: 'btnrow', style: 'margin-top:8px;align-items:center',
-  });
-  maxRow.append(el('span', { class: 'eyebrow' }, 'Max HP'));
-  const maxIn = el('input', {
-    type: 'number', min: '1', placeholder: String(d.hp.max),
-    'aria-label': 'Max HP override', style: 'width:70px',
-    'data-keep': `${getState().characterId}:max`,
-  });
-  maxRow.append(maxIn);
-  maxRow.append(el('button', {
-    class: 'act ghost',
-    title: 'Your table rolled hit points - use that number as the maximum',
-    onClick: async () => {
-      const v = Math.max(1, Math.floor(Number(maxIn.value)));
-      if (!Number.isFinite(v) || !maxIn.value) {
-        return toast('Type the rolled maximum first', 'warn');
-      }
-      maxIn.value = '';
-      await saveCharacter((c) => {
-        c.hp = { ...(c.hp || {}), override: v };
-        return c;
-      });
-      toast(`Maximum HP is ${v} now - the rules step aside`, 'ok');
-      draw();
-      return null;
-    },
-  }, 'Use rolled maximum'));
-  if (!d.hp.derived) {
-    maxRow.append(el('button', {
-      class: 'act ghost',
-      title: 'Drop the override; the fixed-value rule derives the maximum again',
-      onClick: async () => {
-        await saveCharacter((c) => {
-          if (c.hp) delete c.hp.override;
-          return c;
-        });
-        toast('Back to the rules - maximum HP derives again', 'ok');
-        draw();
-      },
-    }, 'Back to the rules'));
+  if (d.concentration) {
+    hands.append(el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)));
   }
-  panel.append(maxRow);
+  if (d.exhaustion > 0) {
+    hands.append(el('p', { class: 'hero-note is-bad' },
+      `Exhaustion ${d.exhaustion}: ${d.d20Penalty} on every d20 test`));
+  }
+  hands.append(conditionsFold(d), rareFold(d, ch));
+  body.append(hands);
+  panel.append(body);
+  return panel;
+}
 
-  // Cosmetic identity is play, not build: pronouns and a line about them
-  // live HERE, deliberately outside the frozen-field list, editable at any
-  // table. TEXT inputs on purpose - the number-input order above is what
-  // the tests (and muscle memory) reach for.
-  const idRow = el('div', {
-    class: 'btnrow', style: 'margin-top:8px;align-items:center',
-  });
-  idRow.append(el('span', { class: 'eyebrow' }, 'Identity'));
+/** What is on them stands in the heading; the whole list is one tap away. */
+function conditionsFold(d) {
+  const on = d.conditions || [];
+  const fold = el('details', { class: 'fold', 'data-keep': 'fold:conditions', 'data-opened': 'false' });
+  fold.append(el('summary', {}, 'Conditions',
+    el('span', { class: 'fold-said' }, on.length
+      ? on.map((c) => el('span', { class: 'chip bad' }, c)) : 'none')));
+  fold.append(el('div', { class: 'btnrow' }, CONDITIONS.map((c) => el('button', {
+    type: 'button', class: `chip${on.includes(c) ? ' bad' : ''}`,
+    'aria-pressed': String(on.includes(c)), onClick: () => toggleCondition(c),
+  }, c))));
+  return fold;
+}
+
+/**
+ * What changes once a campaign. The number box in here comes after the damage
+ * field and has to stay after it.
+ */
+function rareFold(d, ch) {
+  const id = getState().characterId;
+  const fold = el('details', { class: 'fold', 'data-keep': 'fold:rare', 'data-opened': 'false' });
+  fold.append(el('summary', {}, 'Pronouns and rolled maximum'));
+
+  // Cosmetic identity is play, not build: deliberately outside the
+  // frozen-field list, and editable at any table.
   const pron = el('input', {
-    type: 'text', value: getState().character?.pronouns || '',
-    placeholder: 'pronouns', 'aria-label': 'Pronouns', style: 'width:120px',
-    'data-keep': `${getState().characterId}:pronouns`,
+    type: 'text', value: ch.pronouns || '', placeholder: 'pronouns', 'aria-label': 'Pronouns',
+    'data-keep': `${id}:pronouns`,
   });
   const blurb = el('input', {
-    type: 'text', value: getState().character?.blurb || '',
-    placeholder: 'a line about them', 'aria-label': 'A line about them',
-    'data-keep': `${getState().characterId}:blurb`,
-    style: 'flex:1;min-width:150px',
+    type: 'text', value: ch.blurb || '', placeholder: 'a line about them',
+    'aria-label': 'A line about them', 'data-keep': `${id}:blurb`,
   });
   const saveIdentity = async () => {
     await saveCharacter((c) => {
@@ -466,33 +452,39 @@ function vitalsPanel(d) {
   };
   pron.addEventListener('change', saveIdentity);
   blurb.addEventListener('change', saveIdentity);
-  idRow.append(pron, blurb);
-  panel.append(idRow);
+  fold.append(el('div', { class: 'hero-identity' }, pron, blurb));
 
-  // Conditions
-  const condRow = el('div', { style: 'margin-top:14px' });
-  condRow.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' }, 'Conditions'));
-  const chips = el('div', { class: 'btnrow' });
-  for (const c of CONDITIONS) {
-    const on = (d.conditions || []).includes(c);
-    chips.append(el('button', {
-      class: `chip${on ? ' bad' : ''}`,
-      style: 'cursor:pointer;border:0',
-      onClick: () => toggleCondition(c),
-    }, c));
-  }
-  condRow.append(chips);
-  panel.append(condRow);
-
-  if (d.exhaustion > 0) {
-    panel.append(el('p', { class: 'mono', style: 'color:var(--bad-text);margin-top:10px' },
-      `Exhaustion ${d.exhaustion} - ${d.d20Penalty} on every d20 test`));
-  }
-  if (d.concentration) {
-    panel.append(el('p', { class: 'mono', style: 'color:var(--accent-2);margin-top:6px' },
-      `Concentrating on ${d.concentration}`));
-  }
-  return panel;
+  // hp.override wins inside derive when set; clearing it hands the maximum
+  // back to the 2024 fixed-value rule.
+  const maxIn = el('input', {
+    type: 'number', min: '1', placeholder: String(d.hp.max),
+    'aria-label': 'Max HP override', 'data-keep': `${id}:max`,
+  });
+  const setMax = async (v) => {
+    await saveCharacter((c) => {
+      c.hp = { ...(c.hp || {}) };
+      if (v) c.hp.override = v; else delete c.hp.override;
+      return c;
+    });
+    toast(v ? `Maximum HP is ${v} now - the rules step aside`
+      : 'Back to the rules - maximum HP derives again', 'ok');
+    draw();
+  };
+  fold.append(el('div', { class: 'eyebrow' }, 'Max HP, if your table rolls for it'),
+    el('div', { class: 'btnrow hero-max' }, maxIn,
+      el('button', {
+        class: 'act ghost small',
+        onClick: () => {
+          const v = Math.max(1, Math.floor(Number(maxIn.value)));
+          if (!Number.isFinite(v) || !maxIn.value) { toast('Type the rolled maximum first', 'warn'); return; }
+          maxIn.value = '';
+          setMax(v);
+        },
+      }, 'Use rolled maximum'),
+      d.hp.derived ? null : el('button', {
+        class: 'act ghost small', onClick: () => setMax(null),
+      }, 'Back to the rules')));
+  return fold;
 }
 
 // One HP rule for the whole app: the sheet and the hero ribbon call the
@@ -628,68 +620,56 @@ async function rollDeathSave() {
 
 function abilitiesPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Abilities'));
-  const grid = el('div', { class: 'grid stats' });
+  panel.append(el('h3', {}, 'Abilities'));
+  const side = el('div', { class: 'ability-side' });
+  side.append(abilityShape({ id: 'play-abilities', title: '',
+    scores: ABILITIES.map((ab) => ({ label: ab.toUpperCase(), name: ABILITY_NAMES[ab],
+      value: d.abilities[ab], mod: d.mods[ab] })) }));
+
+  // One row to an ability: the check, and beside it the saving throw, which
+  // is said at every table more often than any check.
+  const rows = el('div', { class: 'ability-rows' });
   for (const ab of ABILITIES) {
     const save = d.saves[ab];
-    const cell = el('div', { class: 'stat clickable' });
-    cell.addEventListener('click', () => {
-      // d20Penalty is folded into saves, skills, attacks and initiative by
-      // derive(), and NOT into `mods` - so a raw ability check was the one
-      // roll exhaustion never touched. Added here rather than in derive
-      // because `mods` is the plain ability modifier that everything else
-      // is built from, and moving the penalty into it would count it twice.
-      const r = d20({
-        mod: d.mods[ab] + (d.d20Penalty || 0), ...takeRollMode(),
-      });
-      log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
-      tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
-        { n: d.mods[ab], what: ab.toUpperCase() },
-        { n: d.d20Penalty, what: 'exhausted' },
-      ]));
-    });
-    cell.append(el('div', { class: 'k' }, ab.toUpperCase()));
-    cell.append(el('div', { class: 'v' }, String(d.abilities[ab])));
-    cell.append(el('div', { class: 'sub' }, `${sign(d.mods[ab])} / save ${sign(save.mod)}`));
-    // What the save is made of, when it is made of more than one thing.
-    const why = breakdown([
+    const saveWhy = breakdown([
       { n: d.mods[ab], what: ab.toUpperCase() },
       { n: save.proficient ? d.proficiencyBonus : 0, what: 'prof' },
       { n: save.bonus, what: 'aura' },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
-    if (why) cell.append(el('div', { class: 'sub muted' }, `save ${why}`));
-    grid.append(cell);
-  }
-  panel.append(grid);
-
-  // Saving throws get their own taps - "roll a WIS save" is said at every
-  // table more often than any check, and it had no button.
-  panel.append(el('div', { class: 'eyebrow', style: 'margin-top:12px' },
-    'Saving throws'));
-  const saves = el('div', {
-    style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px',
-  });
-  for (const ab of ABILITIES) {
-    saves.append(el('button', {
-      class: `act small${d.saves[ab].proficient ? '' : ' ghost'}`,
-      'aria-label': `${ABILITY_NAMES[ab]} saving throw`,
-      onClick: () => {
-        const r = d20({ mod: d.saves[ab].mod, ...takeRollMode() });
-        log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
-        tellTable('save', `${ab.toUpperCase()} save`, r, null, breakdown([
+    // d20Penalty is folded into saves, skills, attacks and initiative by
+    // derive(), and NOT into `mods` - so a raw ability check was the one
+    // roll exhaustion never touched. Added here rather than in derive
+    // because `mods` is the plain ability modifier that everything else
+    // is built from, and moving the penalty into it would count it twice.
+    const mod = d.mods[ab] + (d.d20Penalty || 0);
+    rows.append(el('button', {
+      type: 'button', class: 'stat clickable ability-check', onClick: () => {
+        const r = d20({ mod, ...takeRollMode() });
+        log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
+        tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
-          { n: d.saves[ab].proficient ? d.proficiencyBonus : 0, what: 'prof' },
-          { n: d.saves[ab].bonus, what: 'aura' },
           { n: d.d20Penalty, what: 'exhausted' },
         ]));
       },
-    }, `${ab.toUpperCase()} ${sign(d.saves[ab].mod)}`));
+    }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, 'check'),
+    el('span', { class: 'v' }, sign(mod))),
+    el('button', {
+      type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
+      'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}`,
+      onClick: () => {
+        const r = d20({ mod: save.mod, ...takeRollMode() });
+        log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
+        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy);
+      },
+    }, el('span', { class: 'sub' }, save.proficient ? 'save, prof' : 'save'),
+    el('span', { class: 'v' }, sign(save.mod))));
   }
-  panel.append(saves);
+  side.append(rows);
+  panel.append(side);
 
   if (Object.keys(d.substitutions).length) {
-    panel.append(el('p', { class: 'mono', style: 'margin-top:10px;color:var(--accent-2)' },
+    panel.append(el('p', { class: 'hero-note' },
       Object.entries(d.substitutions)
         .map(([scope, s]) => `${s.with.toUpperCase()} replaces ${s.replace.toUpperCase()} for ${scope}`)
         .join(' · ')));
@@ -699,8 +679,8 @@ function abilitiesPanel(d) {
 
 function skillsPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Skills'));
-  const list = el('div', { style: 'max-height:340px;overflow-y:auto' });
+  panel.append(el('h3', {}, 'Skills'));
+  const list = el('div', { class: 'skills' });
   for (const [skill, info] of Object.entries(d.skills)) {
     // The sum, spelled out. An opaque +9 becomes something a player can
     // check against the DM's number without asking anyone. Computed before
@@ -715,27 +695,16 @@ function skillsPanel(d) {
       { n: info.bonus, what: 'order' },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
-    const row = el('div', {
-      style: 'display:flex;gap:8px;align-items:center;padding:3px 4px;cursor:pointer',
+    list.append(el('button', {
+      type: 'button',
+      class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
       onClick: () => {
         const r = d20({ mod: info.mod, ...takeRollMode() });
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
         tellTable('skill', cap(skill), r, null, why);
       },
-    });
-    row.append(el('span', {
-      class: `chip${info.expertise ? ' expert' : info.proficient ? ' prof' : ''}`,
-    }, info.expertise ? 'E' : info.proficient ? 'P' : '-'));
-    const name = el('span', { style: 'flex:1;font-size:14px' });
-    name.append(el('span', {}, cap(skill)));
-    if (why) {
-      name.append(el('span', {
-        class: 'muted', style: 'font-size:11px;margin-left:8px',
-      }, why));
-    }
-    row.append(name);
-    row.append(el('span', { class: 'mono' }, sign(info.mod)));
-    list.append(row);
+    }, el('span', { class: 'skill-name' }, cap(skill), why ? el('small', {}, why) : null),
+    el('span', { class: 'skill-mod' }, sign(info.mod))));
   }
   panel.append(list);
   return panel;
@@ -764,25 +733,23 @@ function defencesPanel(d) {
   if (!res.length && !imm.length && !cimm.length && !hasDice) return null;
 
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Defences'));
-
-  const line = (label, list, kind) => {
-    if (!list.length) return;
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:8px 0 4px' }, label));
-    const row = el('div', { class: 'btnrow' });
-    for (const t of list) row.append(el('span', { class: `chip ${kind}` }, t));
-    panel.append(row);
+  panel.append(el('h3', {}, 'Defences'));
+  const list = el('dl', { class: 'facts' });
+  const line = (label, items, kind) => {
+    if (!items.length) return;
+    list.append(el('dt', {}, label),
+      el('dd', {}, items.map((t) => el('span', { class: `chip ${kind}` }, t))));
   };
   line('Resistant to', res, 'ok');
   line('Immune to', imm, 'accent');
   line('Cannot be', cimm, 'warn');
-
   if (hasDice) {
-    const spent = Number.isFinite(dice.remaining) && Number.isFinite(dice.max)
-      ? `${dice.remaining} of ${dice.max}` : String(dice.remaining ?? '—');
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:10px 0 0' },
-      `Hit dice ${dice.die || ''} — ${spent} left`.replace(/\s+/g, ' ')));
+    const left = Number.isFinite(dice.remaining) && Number.isFinite(dice.max)
+      ? `${dice.remaining} of ${dice.max} left` : `${dice.remaining ?? 'none'} left`;
+    list.append(el('dt', {}, 'Hit dice'),
+      el('dd', {}, `${left}${dice.die ? `, ${/^d/.test(dice.die) ? '' : 'd'}${dice.die}` : ''}`));
   }
+  panel.append(list);
   return panel;
 }
 
@@ -799,26 +766,20 @@ function readinessPanel(d) {
   if (!reactions.length && !advantages.length) return null;
 
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Readiness'));
   if (reactions.length) {
     panel.append(el('h3', {}, 'Reactions'));
     for (const r of reactions) {
-      const row = el('div', { style: 'padding:4px 0;font-size:14px' });
-      row.append(el('span', { class: 'chip warn' }, 'reaction'));
-      row.append(el('span', { style: 'margin-left:8px' },
-        `${r.name || r.trigger || 'Reaction'}${r.from ? ` · ${r.from}` : ''}`));
-      if (r.text) {
-        row.append(el('div', { class: 'muted', style: 'font-size:13px' }, r.text));
-      }
-      panel.append(row);
+      panel.append(el('div', { class: 'line' },
+        el('strong', {}, r.name || r.trigger || 'Reaction'),
+        r.from ? el('span', { class: 'muted' }, ` ${r.from}`) : null,
+        r.text ? el('div', { class: 'muted' }, r.text) : null));
     }
   }
   if (advantages.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:10px 0 4px' },
-      'You roll with advantage on'));
+    panel.append(el('h3', {}, 'You roll with advantage on'));
     for (const a of advantages) {
-      panel.append(el('div', { style: 'font-size:14px;padding:2px 0' },
-        `${a.on || a.scope || a.name || 'a roll'}${a.from ? ` · ${a.from}` : ''}`));
+      panel.append(el('div', { class: 'line' }, a.on || a.scope || a.name || 'a roll',
+        a.from ? el('span', { class: 'muted' }, ` ${a.from}`) : null));
     }
   }
   return panel;
@@ -838,33 +799,23 @@ function kitPanel(d) {
   const tables = d.rollTables || [];
   if (!actions.length && !tables.length) return null;
 
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'Your kit'));
-
+  const panel = el('div', { class: 'panel rivets' });
   if (actions.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:0 0 6px' },
-      'Feature actions'));
-    const row = el('div', { class: 'btnrow' });
+    panel.append(el('h3', {}, 'Feature actions'));
     for (const a of actions) {
-      const cost = a.cost ? ` (${a.cost.amount} ${a.cost.resource})` : '';
-      row.append(el('button', {
-        class: 'act ghost small', title: a.text || '',
-        onClick: () => useFeatureAction(a, d),
-      }, `${a.name}${cost}`));
+      panel.append(el('div', { class: 'deed' },
+        el('div', { class: 'deed-what' }, el('strong', {}, a.name),
+          a.cost ? el('span', { class: 'deed-cost' }, `${a.cost.amount} ${a.cost.resource}`) : null,
+          a.text ? el('div', { class: 'deed-text' }, a.text) : null),
+        el('button', { class: 'act small', 'aria-label': `Use ${a.name}`,
+          onClick: () => useFeatureAction(a, d) }, 'Use')));
     }
-    panel.append(row);
   }
-
   if (tables.length) {
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 6px' },
-      'Homebrew tables'));
-    const row = el('div', { class: 'btnrow' });
-    for (const t of tables) {
-      row.append(el('button', {
-        class: 'act ghost small', onClick: () => rollHomebrewTable(t),
-      }, `Roll ${t.name} (${t.die})`));
-    }
-    panel.append(row);
+    panel.append(el('h3', {}, 'Homebrew tables'));
+    panel.append(el('div', { class: 'btnrow' }, tables.map((t) => el('button', {
+      class: 'act ghost small', onClick: () => rollHomebrewTable(t),
+    }, `Roll ${t.name} (${t.die})`))));
   }
   return panel;
 }
@@ -899,9 +850,8 @@ async function useFeatureAction(a, d) {
 }
 
 function attacksPanel(d) {
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'Attacks'));
-  panel.append(el('h3', {}, 'Attacks & strikes'));
+  const panel = el('div', { class: 'panel rivets' });
+  panel.append(el('h3', {}, 'Attacks'));
 
   // derive() has always worked these three out and the sheet has never
   // shown any of them, so a Champion could not see their own crit range
@@ -916,34 +866,28 @@ function attacksPanel(d) {
     facts.push(`${r.dice || ''} ${r.source || 'rider'}`.trim());
   }
   if (facts.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 10px' },
-      facts.join(' · ')));
+    panel.append(el('p', { class: 'attack-facts' }, facts.map((f) => el('span', {}, f))));
   }
 
-  const wrap = el('div', { class: 'scroll-x' });
-  const table = el('table');
-  table.innerHTML = '<tr><th>Attack</th><th>Bonus</th><th>Damage</th>'
-    + '<th>Mastery</th><th>Source</th><th></th></tr>';
-  for (const atk of d.attacks) {
-    const tr = el('tr');
-    tr.append(el('td', {}, atk.name + (atk.magical ? ' ✦' : '')));
-    tr.append(el('td', { class: 'mono' }, sign(atk.attackBonus)));
-    tr.append(el('td', { class: 'mono' },
-      `${atk.damage}${atk.damageBonus ? sign(atk.damageBonus) : ''} `
-      + `${atk.damageTypes.join('/')}`));
+  // Fists last: a hero with a sword reaches for the sword.
+  const fists = (a) => (/^unarmed/i.test(a.name) ? 1 : 0);
+  for (const atk of [...d.attacks].sort((a, b) => fists(a) - fists(b))) {
+    const dice = `${atk.damage}${atk.damageBonus ? sign(atk.damageBonus) : ''}`;
     // The weapon has the property; whether THEY can use it is a choice.
-    tr.append(el('td', { class: `mono${atk.mastery && atk.masteryReady ? '' : ' muted'}` },
-      atk.mastery ? `${atk.mastery}${atk.masteryReady ? '' : ' (not practised)'}` : '-'));
-    tr.append(el('td', { class: 'muted', style: 'font-size:13px' }, atk.source));
-    const cell = el('td');
-    cell.append(el('button', {
-      class: 'act small', onClick: () => rollAttack(atk, d),
-    }, 'Roll'));
-    tr.append(cell);
-    table.append(tr);
+    const small = [atk.mastery ? `${cap(atk.mastery)}${atk.masteryReady ? '' : ' (not practised)'}` : '',
+      atk.source === atk.name ? '' : atk.source].filter(Boolean).join(' · ');
+    panel.append(el('div', { class: 'attack' },
+      el('div', { class: 'attack-name' }, el('strong', {}, atk.name),
+        atk.magical ? el('span', { class: 'attack-magic', title: 'Magical' }, ' magical') : null,
+        small ? el('small', {}, small) : null),
+      el('div', { class: 'attack-hit' }, el('strong', {}, sign(atk.attackBonus)), el('small', {}, 'to hit')),
+      el('div', { class: 'attack-dice' }, el('strong', {}, dice),
+        el('small', {}, atk.damageTypes.join(' or '))),
+      el('button', {
+        class: 'act', 'aria-label': `Roll ${atk.name}`, onClick: () => rollAttack(atk, d),
+      }, 'Roll')));
   }
-  wrap.append(table);
-  panel.append(wrap);
+  if (!d.attacks.length) panel.append(el('p', { class: 'muted' }, 'Nothing in hand. The Market sells things with edges.'));
   return panel;
 }
 
@@ -968,13 +912,12 @@ function actBar() {
   const { derived: d, character } = getState();
   if (!d) return null;
 
-  const box = el('div', { class: 'panel accent rivets' });
+  const box = el('div', { class: 'panel accent rivets act-bar' });
   box.append(el('span', { class: 'lvl accent' }, 'Your turn'));
 
   const row = (label) => {
-    const wrap = el('div', { class: 'btnrow', style: 'gap:6px;margin-top:6px' });
-    box.append(el('div', { class: 'eyebrow', style: 'margin-top:8px' }, label));
-    box.append(wrap);
+    const wrap = el('div', { class: 'btnrow' });
+    box.append(el('div', { class: 'eyebrow' }, label), wrap);
     return wrap;
   };
 
@@ -1018,9 +961,8 @@ function actBar() {
     }
   }
 
-  box.append(el('div', { class: 'rule' }));
   box.append(el('button', {
-    class: 'act', style: 'width:100%',
+    class: 'act end-turn',
     onClick: async () => {
       const rec = liveRecord();
       await log('turn_done', {
@@ -1030,7 +972,7 @@ function actBar() {
       toast('The table has been told', 'ok');
     },
   }, 'End turn'));
-  box.append(el('p', { class: 'muted', style: 'font-size:11px;margin:6px 0 0' },
+  box.append(el('p', { class: 'fine' },
     'Tells the DM you are done. They move the fight on.'));
   return box;
 }
@@ -1102,10 +1044,10 @@ export async function fireNatTriggers(d, nat) {
 /** Spells a lineage gives somebody whose class casts none. */
 function grantedPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Spells'));
+  panel.append(el('h3', {}, 'Spells'));
   panel.append(el('div', { class: 'btnrow' }, ...d.grantedSpells.map((s) => el('span', {
     class: 'chip accent', title: `from ${s.from}` }, s.name))));
-  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:8px 0 0' },
+  panel.append(el('p', { class: 'fine' },
     'From who they are, not from a class. The Features tab says how often.'));
   return panel;
 }
@@ -1113,12 +1055,11 @@ function grantedPanel(d) {
 /** One pick, drawn as a list to choose from with its rules text below. */
 function choiceField(c, d, onPick) {
   const byId = (id) => c.options.find((o) => o.key === id);
-  const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}`,
-    style: 'width:100%' },
+  const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}` },
   el('option', { value: '' }, 'Not chosen yet'),
   ...c.options.map((o) => el('option', { value: o.key }, o.label)));
   pick.value = c.value || '';
-  const text = el('div', { class: 'muted', style: 'font-size:13px;margin-top:6px' });
+  const text = el('div', { class: 'choice-text' });
   const explain = () => { text.innerHTML = md(byId(pick.value)?.text || ''); };
   pick.addEventListener('change', () => { explain(); onPick?.(pick.value); });
   explain();
@@ -1152,26 +1093,32 @@ function choicesPanel(d) {
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'Still to choose'));
 
-  for (const mine of grouped(list)) {
+  // One question at a time. A hero built at level 9 has a dozen of them, and
+  // the attacks are under this panel.
+  const groups = grouped(list);
+  const rest = el('details', { class: 'fold', 'data-keep': 'fold:choices', 'data-opened': 'false' },
+    el('summary', {}, `${groups.length - 1} more to choose`));
+  for (const mine of groups) {
     const whole = (d.choices || []).filter((c) => (c.group || c.key) === (mine[0].group || mine[0].key));
     const done = whole.filter((c) => c.value).length;
-    const box = el('div', { style: 'margin-top:12px' });
-    box.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' },
+    const box = el('div', { class: 'choice' });
+    box.append(el('h4', {},
       whole.length > 1 ? `${mine[0].groupName}: ${done} of ${whole.length} chosen` : mine[0].name));
     const [c] = mine;
     const f = choiceField(c, d);
-    box.append(f.pick, f.text, el('button', {
-      class: 'act', style: 'margin-top:8px',
+    box.append(el('div', { class: 'choice-row' }, f.pick, el('button', {
+      class: 'act',
       onClick: async () => {
         if (!f.pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
         const { value } = f.pick;
         await saveCharacter((next) => setChoice(next, c, value));
         draw();
       },
-    }, 'Choose'));
-    panel.append(box);
+    }, 'Choose')), f.text);
+    (mine === groups[0] ? panel : rest).append(box);
   }
-  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
+  if (groups.length > 1) panel.append(rest);
+  panel.append(el('p', { class: 'fine' },
     'This is part of who they are. Changing it later is done in Build, '
     + 'except what a rest can change: that is on the Features tab.'));
   return panel;
@@ -1194,9 +1141,8 @@ function subclassPanels() {
       ...all.map((s) => el('option', { value: s.id }, s.name)));
     return [el('div', { class: 'panel rivets accent' },
       el('span', { class: 'lvl accent' }, `${def?.name || id} subclass`),
-      pick,
-      el('button', {
-        class: 'act', style: 'margin-top:8px',
+      el('div', { class: 'choice choice-row' }, pick, el('button', {
+        class: 'act',
         onClick: async () => {
           if (!pick.value) { toast('Pick your subclass first', 'bad'); return; }
           const { value } = pick;
@@ -1209,8 +1155,8 @@ function subclassPanels() {
           if (features.length) await log('feature_gained', { features });
           draw();
         },
-      }, 'Choose'),
-      el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
+      }, 'Choose')),
+      el('p', { class: 'fine' },
         'This is part of who they are. Changing it later is done in Build.'))];
   });
 }
@@ -1220,66 +1166,115 @@ function madeChoicesPanel(d) {
   const made = (d.choices || []).filter((c) => c.value);
   if (!made.length) return null;
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Choices'));
+  panel.append(el('h3', {}, 'What you chose'));
   const label = (c) => c.options.find((o) => o.key === c.value)?.label || c.value;
+  const list = el('dl', { class: 'facts' });
+  const open = [];
   for (const group of grouped(made)) {
     const head = group[0].groupName || group[0].name;
     if (!group[0].changes) {
-      panel.append(el('p', { style: 'margin:6px 0;font-size:14px' },
-        el('strong', {}, `${head}: `), group.map(label).join(', ')));
+      list.append(el('dt', {}, head), el('dd', {}, group.map(label).join(', ')));
       continue;
     }
-    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 6px' },
-      `${head} (can change on a rest)`));
-    for (const c of group) {
-      const f = choiceField(c, d, async (v) => {
+    open.push(el('div', { class: 'choice' }, el('h4', {}, `${head} (can change on a rest)`),
+      group.map((c) => choiceField(c, d, async (v) => {
         await saveCharacter((next) => setChoice(next, c, v));
         draw();
-      });
-      panel.append(el('div', { style: 'margin-bottom:8px' }, f.pick));
-    }
+      }).pick)));
   }
+  if (list.children.length) panel.append(list);
+  panel.append(...open);
   return panel;
 }
 
-function resourcesPanel(d) {
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Resources'));
+/**
+ * Each power keeps its own cut of stone, so colour is never the only thing
+ * that tells two of them apart. One that is not named here takes a cut from
+ * its name, and so keeps it.
+ */
+const CUT = {
+  Rage: 3, 'Second Wind': 4, 'Action Surge': 2, 'Focus Points': 0, 'Channel Divinity': 3,
+  'Wild Shape': 4, 'Bardic Inspiration': 0, 'Lay On Hands': 4, 'Sorcery Points': 2,
+  "Hunter's Mark": 2, 'Arcane Recovery': 1, 'Magical Cunning': 2, 'Innate Sorcery': 4,
+};
+const cutOf = (name) => CUT[name] ?? [...name].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 5;
 
-  for (const r of d.resources) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;margin-bottom:8px',
-    });
-    const back = r.shortRest ? `${r.shortRest} back on a short rest`
-      : r.recharge === 'short' ? 'back on a short rest' : 'back on a long rest';
-    row.append(el('span', { style: 'flex:1' }, r.name,
-      el('span', { class: 'muted', style: 'display:block;font-size:11px' }, back)));
-    row.append(el('span', { class: 'mono' }, `${r.current} / ${r.max}`));
-    row.append(el('button', {
-      class: 'act ghost small', disabled: r.current <= 0,
-      onClick: () => (r.gives ? recover(r) : spendResource(r, 1)),
-    }, r.gives ? 'Use' : 'Spend 1'));
-    row.append(el('button', {
-      class: 'act ghost small', disabled: r.current >= r.max,
-      onClick: () => spendResource(r, -1),
-    }, '+1'));
-    panel.append(row);
+/**
+ * Stones to spend, and beside each spent one the way back. The chart draws
+ * the row and spends; the +1 is ours, because a slip of the thumb has to be
+ * one tap to undo. `items` are { label, left, max, note, cut, colour, spend,
+ * back }; spend answers false when nothing was spent.
+ */
+function stones(id, items, cls = '') {
+  const fig = gems({ id, title: '', items, onSpend: (it) => it.spend() });
+  fig.classList.add('stones');
+  if (cls) fig.classList.add(cls);
+  [...fig.querySelectorAll('.gem-row')].forEach((row, i) => {
+    const it = items[i];
+    const line = el('div', { class: 'stone-line' });
+    row.replaceWith(line);
+    line.append(row);
+    if (it.left < it.max) {
+      line.append(el('button', {
+        type: 'button', class: 'stone-back', 'aria-label': `Give back one: ${it.label}`,
+        title: 'Give one back', onClick: it.back,
+      }, '+1'));
+    }
+  });
+  return fig;
+}
+
+function slotStones(sc, id) {
+  const items = sc.slots.map((max, i) => {
+    const lvl = i + 1;
+    return { id: `slot-${lvl}`, label: `Level ${lvl}`, left: max - (sc.slotState[lvl] || 0), max,
+      cut: 1, colour: '--accent-2', spend: () => spendSlot(lvl, false), back: () => slotBack(lvl) };
+  }).filter((it) => it.max > 0);
+  if (sc.pact) {
+    items.push({ id: 'pact', label: `Level ${sc.pact.lvl} pact`, left: pactLeft(sc), max: sc.pact.n, cut: 2,
+      colour: '--accent-text', spend: () => spendSlot(sc.pact.lvl, true), back: () => slotBack(null) });
   }
+  return stones(id, items, 'is-slots');
+}
+
+/** "Spell slots, 9 of 22 left": the one number a caster keeps in their head. */
+function slotHead(sc) {
+  const all = sc.slots.reduce((n, max) => n + max, 0) + (sc.pact?.n || 0);
+  const left = sc.slots.reduce((n, max, i) => n + max - (sc.slotState[i + 1] || 0), 0) + pactLeft(sc);
+  return el('h4', { class: 'slot-head' }, 'Spell slots', el('span', {}, `${left} of ${all} left`));
+}
+
+/** Everything this hero can run out of, and the stances they can be in. */
+function spendPanel(d) {
+  const panel = el('div', { class: 'panel rivets' });
+  panel.append(el('h3', {}, 'What you can spend'));
+  const sc = d.spellcasting;
+  const slots = sc && (sc.slots.some(Boolean) || sc.pact);
+
+  if (d.resources.length) {
+    panel.append(stones('play-spend', d.resources.map((r) => ({
+      id: r.name, label: r.name, left: r.current, max: r.max,
+      note: r.shortRest ? `${r.shortRest} back on a short rest`
+        : r.recharge === 'short' ? 'Back on a short rest' : 'Back on a long rest',
+      cut: cutOf(r.name), colour: '--accent-text',
+      spend: () => (r.gives ? recover(r) : spendResource(r, 1)),
+      back: () => spendResource(r, -1),
+    }))));
+  }
+  if (slots) panel.append(slotHead(sc), slotStones(sc, 'play-slots'));
 
   for (const t of d.toggles) {
-    const row = el('div', { style: 'margin-top:12px' });
-    row.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' },
-      `${t.name} · ${t.from}`));
-    const opts = el('div', { class: 'btnrow' });
     const active = d.toggleState[t.key] ?? t.default;
-    for (const o of t.options || []) {
-      opts.append(el('button', {
-        class: `act ${active === o.key ? '' : 'ghost'} small`,
-        onClick: () => setToggle(t.key, o.key),
-      }, o.label));
-    }
-    row.append(opts);
-    panel.append(row);
+    panel.append(el('div', { class: 'stance' }, el('h4', {}, t.name),
+      t.from && t.from !== t.name ? el('small', {}, t.from) : null,
+      el('div', { class: 'joined', role: 'group', 'aria-label': t.name },
+        (t.options || []).map((o) => el('button', {
+          type: 'button', 'aria-pressed': String(active === o.key), onClick: () => setToggle(t.key, o.key),
+        }, o.label)))));
+  }
+  if (!d.resources.length && !slots && !d.toggles.length) {
+    panel.append(el('p', { class: 'muted' },
+      'Nothing to count yet. The first powers that run out arrive with the next levels.'));
   }
   return panel;
 }
@@ -1294,6 +1289,7 @@ async function spendResource(r, amount) {
   });
   if (amount > 0) await log('resource_spent', { resource: r.name, amount });
   draw();
+  return true;
 }
 
 /** Magical Cunning and its kind: use it, and the slots or points are back. */
@@ -1304,10 +1300,11 @@ async function recover(r) {
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
   });
-  if (!saved) return;
+  if (!saved) return false;
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast(`${r.name}: ${res.back} back`, 'ok');
   draw();
+  return true;
 }
 
 async function setToggle(key, value) {
@@ -1321,70 +1318,49 @@ async function setToggle(key, value) {
 
 /* ------------------------------------------------------------------ */
 
-// spell-mechanics.json, fetched once for the "resolves in the simulator"
-// badge. Display only - nothing here feeds a simulated number.
-let mechanics = null;
-function ensureMechanics() {
-  if (mechanics !== null) return;
-  mechanics = {};
-  dataFile('spell-mechanics.json', { mechanics: {} })
-    .then((f) => { mechanics = f.mechanics || {}; draw(); })
-    .catch(() => {});
+/** What a spell does, written in only when somebody opens it. */
+function spellName(s) {
+  const box = el('details', { class: 'spell-name', 'data-keep': `spell:${s.id}`, 'data-opened': 'false' });
+  box.append(el('summary', {}, el('strong', {}, s.name),
+    el('small', {}, [s.level === 0 ? 'Cantrip' : `Level ${s.level}`, s.school?.toLowerCase(),
+      s.concentration ? 'concentration' : '', s.ritual ? 'ritual' : ''].filter(Boolean).join(', '))));
+  box.addEventListener('toggle', () => {
+    if (!box.open || box.children.length > 1) return;
+    box.append(el('div', { class: 'spell-text' },
+      el('p', { class: 'fine' }, [s.castingTime, s.range, s.duration].filter(Boolean).join(' · ')),
+      el('div', { html: md(s.text || 'No text came with this spell.') }),
+      s.higherLevel ? el('div', { html: md(`_At higher levels:_ ${s.higherLevel}`) }) : null));
+  });
+  return box;
 }
 
 function spellPanel(d) {
   const sc = d.spellcasting;
   const { compendium } = getState();
   const byId = new Map((compendium?.spells || []).map((s) => [s.id, s]));
-  ensureMechanics();
 
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Spellcasting'));
-  panel.append(el('h3', {}, `${sc.ability.toUpperCase()} · DC ${sc.saveDc} · ${sign(sc.attackBonus)} to hit`));
+  panel.append(el('h3', {}, 'Spellcasting'));
+  panel.append(el('div', { class: 'spell-facts' },
+    figure('Save DC', sc.saveDc), figure('To hit', sign(sc.attackBonus)),
+    figure('Cast with', sc.ability.toUpperCase())));
+  if (sc.slots.some(Boolean) || sc.pact) panel.append(slotHead(sc), slotStones(sc, 'spell-slots'));
 
-  if (sc.slots.length || sc.pact) {
-    const slots = el('div', { class: 'grid stats' });
-    const tile = (label, left, sub, onClick) => {
-      const cell = el('div', { class: 'stat clickable' });
-      cell.addEventListener('click', onClick);
-      cell.append(el('div', { class: 'k' }, label));
-      cell.append(el('div', { class: 'v' }, `${left}`));
-      cell.append(el('div', { class: 'sub' }, sub));
-      slots.append(cell);
-    };
-    sc.slots.forEach((max, i) => {
-      const lvl = i + 1;
-      tile(`Level ${lvl}`, max - (sc.slotState[lvl] || 0), `of ${max}`,
-        () => spendSlot(lvl, false));
-    });
-    if (sc.pact) {
-      tile(`Pact, level ${sc.pact.lvl}`, pactLeft(sc), `of ${sc.pact.n}, short rest`,
-        () => spendSlot(sc.pact.lvl, true));
-    }
-    panel.append(slots);
-  }
-
-  const spellChips = (s) => {
-    const bits = [];
-    if (s.concentration) bits.push(el('span', { class: 'chip warn', title: 'Concentration' }, 'C'));
-    if (s.ritual) bits.push(el('span', { class: 'chip', title: 'Ritual' }, 'R'));
-    if (mechanics?.[s.id]?.executable) {
-      bits.push(el('span', { class: 'chip accent',
-        title: 'This spell resolves in the campaign simulator' }, 'sim'));
-    }
+  const damageChip = (s) => {
     const plus = (sc.damageBonuses || []).filter((b) => b.spell === s.name
       || (s.level === 0 && (s.classes || []).includes(b.cantripsOf)));
     const n = plus.reduce((sum, b) => sum + b.bonus, 0);
-    if (n) bits.push(el('span', { class: 'chip ok', title: plus.map((b) => b.from).join(', ') },
-      `${sign(n)} damage`));
-    return bits;
+    return n ? el('span', { class: 'chip ok', title: plus.map((b) => b.from).join(', ') },
+      `${sign(n)} damage`) : null;
   };
 
   // How it can be cast. A warlock with a second caster class has two kinds of
   // slot and either will do, so when both would the choice is theirs.
   const castButtons = (s, granted) => {
-    const add = (label, how) => el('button', {
-      class: 'act ghost small', onClick: () => castSpell(s, how),
+    const add = (label, how, quiet = false) => el('button', {
+      class: `act small${quiet ? ' ghost' : ''}`, onClick: () => castSpell(s, how),
+      // Said plainly rather than left to fail: there is no slot for it.
+      disabled: label === 'Cast' && s.level > 0 && !pickSlot(sc, s.level),
     }, label);
     if (granted?.atWill && s.level) return [add('Cast free', { free: true })];
     const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
@@ -1393,27 +1369,17 @@ function spellPanel(d) {
     const both = s.level && sc.slots.length && pickSlot({ ...sc, slots: [] }, s.level)
       && pickSlot({ ...sc, pact: null }, s.level);
     if (both) out.push(add('Cast', { pact: false }), add('Cast (pact)', { pact: true }));
-    else if (!out.length || pickSlot(sc, s.level)) out.push(add('Cast', {}));
+    else if (!out.length || pickSlot(sc, s.level)) out.push(add('Cast', {}, out.length > 0));
     return out;
   };
 
-  const section = (label, list, castable) => {
+  const section = (label, list, granted) => {
     if (!list.length) return;
-    panel.append(el('div', { class: 'rule' }));
-    panel.append(el('div', { class: 'eyebrow', style: 'margin-bottom:6px' }, label));
-    for (const s of list) {
-      const row = el('div', {
-        style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;'
-          + 'padding:4px 0;border-bottom:1px solid var(--etch)',
-      });
-      row.append(el('span', { style: 'flex:1;min-width:140px' }, s.name));
-      row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
-        s.level === 0 ? 'cantrip' : `L${s.level} · ${s.school}`));
-      for (const chip of spellChips(s)) row.append(chip);
-      if (castable) {
-        for (const b of castButtons(s, castable.get?.(s.name))) row.append(b);
-      }
-      panel.append(row);
+    panel.append(el('h4', { class: 'spell-head' }, label));
+    for (const s of [...list].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))) {
+      // The buttons stand in the row itself: the row is what names them.
+      panel.append(el('div', { class: 'spell' }, spellName(s), damageChip(s),
+        castButtons(s, granted.get(s.name))));
     }
   };
   const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
@@ -1421,7 +1387,7 @@ function spellPanel(d) {
   section('Cantrips', named(sc.known), granted);
   section('Prepared', named(sc.prepared), granted);
   if (!sc.known.length && !sc.prepared.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' },
+    panel.append(el('p', { class: 'muted' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
   }
 
@@ -1440,15 +1406,26 @@ function freeCast(d, name) {
   return pool?.current > 0 ? { pool } : null;
 }
 
-/** A bare slot tile click: the slot is spent on something unnamed. */
+/** A tap on a slot's stones: it is spent on something unnamed. */
 async function spendSlot(level, pact) {
   const saved = await saveWorked((c, d) => {
     const { error, events, ...spent } = engineUseSlot(c, d, level, { pact });
     if (error) throw new Error(error);
     Object.assign(c, spent);
   });
-  if (!saved) return;
+  if (!saved) return false;
   await log('spell_cast', { level, slotUsed: true });
+  draw();
+  return true;
+}
+
+/** The slip of a thumb, undone: one slot of this level back, or a pact slot. */
+async function slotBack(level) {
+  await saveCharacter((c) => {
+    if (level === null) c.pactUsed = Math.max(0, (c.pactUsed || 0) - 1);
+    else c.slotState = { ...(c.slotState || {}), [level]: Math.max(0, (c.slotState?.[level] || 0) - 1) };
+    return c;
+  });
   draw();
 }
 
@@ -1488,80 +1465,61 @@ async function castSpell(spell, how = {}) {
 
 function featuresPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Features'));
-  panel.append(el('h3', {}, 'Features & traits'));
+  panel.append(el('h3', {}, 'Features'));
   if (d.unmappedFeatures) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-      `${d.unmappedFeatures} of ${d.features.length} features are text-only. `
-      + 'They still play - map them in Homebrew to automate them.'));
+    panel.append(el('p', { class: 'fine' },
+      'The marked ones are counted for you on this sheet. The others you play from their text.'));
   }
   for (const f of d.features) {
-    const box = el('details', {
-      style: 'border-bottom:1px solid var(--etch);padding:8px 0',
-    });
-    const sum = el('summary', { style: 'cursor:pointer;font-weight:600' });
-    sum.append(el('span', { class: 'lvl ghost', style: 'margin:0 8px 0 0' },
-      `L${f.level}`));
-    sum.append(document.createTextNode(f.name));
-    const live = (f.effects || []).filter((e) => e.type !== 'narrative_only').length;
-    if (live) sum.append(el('span', { class: 'chip ok', style: 'margin-left:8px' },
-      `${live} live`));
-    box.append(sum);
-    box.append(el('div', { html: md(f.text || ''), style: 'padding-top:8px' }));
-    panel.append(box);
+    const counted = (f.effects || []).some((e) => e.type !== 'narrative_only');
+    panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false' },
+      el('summary', {}, el('span', { class: 'feature-level' }, `Level ${f.level}`),
+        el('strong', {}, f.name),
+        counted ? el('span', { class: 'feature-counted' }, 'counted') : null),
+      el('div', { class: 'feature-text', html: md(f.text || '') })));
   }
+  if (!d.features.length) panel.append(el('p', { class: 'muted' }, 'None yet. The first ones come with a class.'));
   return panel;
 }
 
 function inventoryPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Inventory'));
-  panel.append(el('h3', {}, fromCopper(d.copper)));
-  panel.append(el('p', { class: 'mono muted' },
-    `${d.carried} / ${d.capacity} lb · ${d.encumbrance} · `
-    + `attuned ${d.attuned}/${d.attunementLimit}`));
+  panel.append(el('h3', {}, 'Inventory'));
+  const full = d.capacity > 0 ? Math.min(1, d.carried / d.capacity) : 0;
+  const load = el('span', { class: `load${full > 0.66 ? ' is-heavy' : ''}`, 'aria-hidden': 'true' }, el('span', {}));
+  load.firstChild.style.width = `${(full * 100).toFixed(0)}%`;
+  panel.append(el('div', { class: 'pack-top' },
+    el('div', {}, el('small', {}, 'Purse'), el('strong', {}, fromCopper(d.copper))),
+    el('div', {}, el('small', {}, 'Carrying'), el('strong', {}, `${d.carried} of ${d.capacity} lb`), load,
+      d.encumbrance && !/^(none|unencumbered|ok)$/i.test(d.encumbrance)
+        ? el('span', { class: 'fine' }, cap(d.encumbrance)) : null),
+    el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
-  if (!d.inventory.length) {
-    panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
-    panel.append(findRow());
-    return panel;
-  }
-  const wrap = el('div', { class: 'scroll-x' });
-  const table = el('table');
-  table.innerHTML = '<tr><th>Item</th><th>Qty</th><th>Weight</th><th>Equipped</th><th></th></tr>';
+  if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
   for (const it of d.inventory) {
-    const tr = el('tr');
-    tr.append(el('td', {}, it.name));
-    tr.append(el('td', { class: 'mono' }, String(it.qty || 1)));
-    tr.append(el('td', { class: 'mono muted' }, it.weight || '-'));
-    const cell = el('td');
-    cell.append(el('input', {
-      type: 'checkbox', checked: Boolean(it.equipped), style: 'width:auto',
-      onChange: async () => {
-        await saveCharacter((c) => {
-          const target = c.inventory.find((x) => x.id === it.id);
-          if (target) target.equipped = !target.equipped;
-          return c;
-        });
-        draw();
-      },
-    }));
-    tr.append(cell);
-    const more = el('div', { class: 'btnrow' });
-    if (it.attunement || it.attuned) {
-      more.append(el('button', {
+    const n = it.qty || 1;
+    panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
+      el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
+        it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null),
+      el('label', { class: 'item-on' }, el('input', {
+        type: 'checkbox', checked: Boolean(it.equipped), 'aria-label': `${it.name} equipped`,
+        onChange: async () => {
+          await saveCharacter((c) => {
+            const target = c.inventory.find((x) => x.id === it.id);
+            if (target) target.equipped = !target.equipped;
+            return c;
+          });
+          draw();
+        },
+      }), 'Equipped'),
+      it.attunement || it.attuned ? el('button', {
         class: `act small${it.attuned ? '' : ' ghost'}`, 'aria-pressed': String(Boolean(it.attuned)),
         onClick: () => attune(it),
-      }, it.attuned ? 'Attuned' : 'Attune'));
-    }
-    more.append(el('button', {
-      class: 'act ghost small', 'aria-label': `Drop ${it.name}`, onClick: () => dropItem(it),
-    }, 'Drop'));
-    tr.append(el('td', {}, more));
-    table.append(tr);
+      }, it.attuned ? 'Attuned' : 'Attune') : null,
+      el('button', {
+        class: 'act ghost small', 'aria-label': `Drop ${it.name}`, onClick: () => dropItem(it),
+      }, 'Drop')));
   }
-  wrap.append(table);
-  panel.append(wrap);
   panel.append(findRow());
   return panel;
 }
@@ -1570,12 +1528,12 @@ function inventoryPanel(d) {
 function findRow() {
   const what = el('input', {
     type: 'text', placeholder: 'A silver key', 'aria-label': 'Something you found',
-    'data-keep': `${getState().characterId}:found`, style: 'flex:1;min-width:140px',
+    'data-keep': `${getState().characterId}:found`,
   });
-  return el('div', { class: 'btnrow', style: 'margin-top:12px;align-items:center' },
+  return el('div', { class: 'found' },
     el('span', { class: 'eyebrow' }, 'Found something'), what,
     el('button', {
-      class: 'act ghost small',
+      class: 'act ghost',
       onClick: async () => {
         const name = what.value.trim();
         if (!name) { toast('Say what it is first', 'warn'); return; }
@@ -1588,6 +1546,55 @@ function findRow() {
         draw();
       },
     }, 'Add it'));
+}
+
+/* ------------------------------------------------------------------ */
+/* tonight                                                             */
+/* ------------------------------------------------------------------ */
+
+// Only what the two charts count, so a long campaign's log is not carried to
+// a phone for the sake of one fold.
+const COUNTED = ['session_start', 'session_end', 'damage_dealt', 'damage_taken', 'healed',
+  'roll', 'attack', 'death_save'];
+let tonight = null;       // { id, night, dice } as last worked out
+
+/**
+ * This hero's own evening. Asked for only when the fold is opened, and the
+ * last answer stands while a fresh one is on its way, so nothing jumps.
+ */
+function tonightFold(d) {
+  const { character } = getState();
+  const box = el('div', { class: 'tonight-body' });
+  const paint = () => {
+    const now = tonight?.id === character.id ? tonight : null;
+    if (!now) return;
+    box.replaceChildren(now.night(), now.dice());
+    box.classList.add('is-read');
+  };
+  const read = async () => {
+    const campaign = { id: getContext().campaignId || character.campaignId || null };
+    const events = await db.queryEvents({ type: COUNTED,
+      ...(campaign.id ? { campaignId: campaign.id } : {}) }).catch(() => null);
+    if (!events || !box.isConnected) return;
+    const ctx = { heroes: [{ id: character.id, name: d.name }], who: [character.id], range: 'tonight',
+      ...(campaign.id ? { campaign } : { everything: true }) };
+    const hurt = buildMetric('damage', events, ctx);
+    const rows = hurt.series.map((q, i) => ({ id: q.label, label: q.label, value: q.values[0],
+      colour: `--chart-${i + 1}` }));
+    const any = rows.some((r) => r.value);
+    const luck = buildMetric('d20', events, ctx);
+    tonight = { id: character.id,
+      night: () => bars({ id: 'tonight-blows', title: 'Your blows', rows: any ? rows : [],
+        note: 'As it landed. What the DM enters on foes carries no name, so it is not in Dealt.',
+        empty: 'No blows with your name on them tonight. Long may it last.' }),
+      dice: () => chart(luck, { id: 'tonight-dice', title: 'Your d20s',
+        empty: 'You have not rolled a d20 tonight.', note: '' }) };
+    paint();
+  };
+  const fold = el('details', { class: 'fold tonight', 'data-keep': 'fold:tonight', 'data-opened': 'false' });
+  fold.append(el('summary', {}, 'Tonight', el('span', { class: 'fold-said' }, 'your blows and your luck')), box);
+  fold.addEventListener('toggle', () => { if (fold.open) { paint(); read(); } });
+  return fold;
 }
 
 async function attune(it) {
