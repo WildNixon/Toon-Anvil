@@ -10,7 +10,8 @@
  * transcript and handing them a list of hooks.
  */
 
-import { getState, el, esc, toast } from '../../core/store.js';
+import { getState, el, toast } from '../../core/store.js';
+import { quote, saveRecord } from '../../core/export.js';
 import {
   query, openThreads, summarise, bySession, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
@@ -324,7 +325,7 @@ function buildMarkdown() {
     lines.push('## In their own words');
     lines.push('');
     for (const ev of journal.slice(-25)) {
-      lines.push(`> ${ev.payload?.text || ev.summary}`);
+      lines.push(quote(ev.payload?.text || ev.summary));
       lines.push('');
     }
   }
@@ -337,59 +338,13 @@ function buildMarkdown() {
 
 function exportAs(format) {
   const { character } = getState();
-  const base = (character?.name || 'character').replace(/\W+/g, '-').toLowerCase();
-  let blob;
-  let filename;
-
-  if (format === 'json') {
-    blob = new Blob([JSON.stringify({
+  saveRecord(format, {
+    title: character?.name || 'Chronicle',
+    name: `${character?.name || 'character'}-chronicle`,
+    markdown: buildMarkdown,
+    data: () => ({
       character: character?.name, exported: new Date().toISOString(),
       summary: summarise(events), openThreads: openThreads(events), events,
-    }, null, 2)], { type: 'application/json' });
-    filename = `${base}-chronicle.json`;
-  } else if (format === 'html') {
-    const md = buildMarkdown();
-    const html = `<!doctype html><html><head><meta charset="utf-8">
-<title>${esc(character?.name || 'Chronicle')}</title>
-<style>
- body{font-family:Georgia,serif;max-width:760px;margin:40px auto;padding:0 20px;
-      line-height:1.6;color:#1c2124}
- h1,h2,h3{font-family:'Arial Black',Impact,sans-serif;text-transform:uppercase;
-          letter-spacing:-.01em}
- h1{border-bottom:6px solid #1c2124;padding-bottom:8px}
- h2{color:#b84a16;margin-top:32px}
- blockquote{border-left:3px solid #b84a16;margin:0;padding-left:16px;font-style:italic}
- code{font-family:Consolas,monospace;font-size:.85em;color:#3a4247}
- li{margin-bottom:.35em}
- @media print{body{margin:0}}
-</style></head><body>
-${mdToHtml(md)}
-</body></html>`;
-    blob = new Blob([html], { type: 'text/html' });
-    filename = `${base}-chronicle.html`;
-  } else {
-    blob = new Blob([buildMarkdown()], { type: 'text/markdown' });
-    filename = `${base}-chronicle.md`;
-  }
-
-  const a = el('a', { href: URL.createObjectURL(blob), download: filename });
-  a.click();
-  URL.revokeObjectURL(a.href);
-  toast(`Exported ${filename}`, 'ok');
-}
-
-/** Minimal markdown renderer, sufficient for the export we generate. */
-function mdToHtml(mdText) {
-  return esc(mdText)
-    .replace(/^### (.*)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.*)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.*)$/gm, '<h1>$1</h1>')
-    .replace(/^&gt; (.*)$/gm, '<blockquote>$1</blockquote>')
-    .replace(/^- (.*)$/gm, '<li>$1</li>')
-    .replace(/(<li>[\s\S]*?<\/li>)(?!\s*<li>)/g, '<ul>$1</ul>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/_(.+?)_/g, '<em>$1</em>')
-    .replace(/`(.+?)`/g, '<code>$1</code>')
-    .replace(/^---$/gm, '<hr>')
-    .replace(/\n{2,}/g, '\n<p></p>\n');
+    }),
+  });
 }

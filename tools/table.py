@@ -540,6 +540,14 @@ def may_write(profile: dict | None, kind: str, record_id: str,
                     return False, (f"'{f}' is set at the forge. Ask the DM to "
                                    "open it, or to grant a level-up.")
 
+            # Filling a blank is not changing an answer: heroes made before
+            # choices were recorded have to be able to say which dragon.
+            made = (existing or {}).get("choices") or {}
+            now = incoming.get("choices") or {}
+            if not isinstance(now, dict) or any(now.get(k) != v for k, v in made.items()):
+                return False, ("that choice was made at the forge. Ask the DM "
+                               "to open it to change your mind.")
+
         new_total = total_level(incoming)
         old_total = total_level(existing)
         if new_total > old_total and not forge:

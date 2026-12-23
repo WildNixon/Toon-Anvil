@@ -215,6 +215,8 @@ function paint() {
     }
     main.append(rollModeBar());
     main.append(vitalsPanel(derived));
+    const undecided = choicesPanel(derived);
+    if (undecided) main.append(undecided);
     main.append(el('div', { class: 'grid two' },
       abilitiesPanel(derived), skillsPanel(derived)));
     main.append(attacksPanel(derived));
@@ -228,7 +230,9 @@ function paint() {
       main.append(resourcesPanel(derived));
     }
     if (derived.spellcasting) main.append(spellPanel(derived));
-    if (!derived.spellcasting && !derived.resources.length && !derived.toggles.length) {
+    if (!derived.spellcasting && derived.grantedSpells.length) {
+      main.append(grantedPanel(derived));
+    } else if (!derived.spellcasting && !derived.resources.length && !derived.toggles.length) {
       main.append(el('div', { class: 'empty' },
         'No spells or limited-use features yet.'));
     }
@@ -1026,6 +1030,50 @@ export async function fireNatTriggers(d, nat) {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** Spells a lineage gives somebody whose class casts none. */
+function grantedPanel(d) {
+  const panel = el('div', { class: 'panel rivets' });
+  panel.append(el('span', { class: 'lvl' }, 'Spells'));
+  panel.append(el('div', { class: 'btnrow' }, ...d.grantedSpells.map((s) => el('span', {
+    class: 'chip accent', title: `from ${s.from}` }, s.name))));
+  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:8px 0 0' },
+    'From who they are, not from a class. The Features tab says how often.'));
+  return panel;
+}
+
+/**
+ * Choices the rules ask for and nobody has made. Heroes from before the app
+ * recorded them have a blank here, and no resistance until it is filled -
+ * which the server allows even with the forge closed.
+ */
+function choicesPanel(d) {
+  const open = (d.choices || []).filter((c) => !c.value);
+  if (!open.length) return null;
+  const panel = el('div', { class: 'panel rivets accent' });
+  panel.append(el('span', { class: 'lvl accent' }, 'Still to choose'));
+  for (const c of open) {
+    const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}` },
+      el('option', { value: '' }, `${c.name}...`),
+      ...c.options.map((o) => el('option', { value: o.key }, o.label)));
+    panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px' }, pick,
+      el('button', {
+        class: 'act',
+        onClick: async () => {
+          if (!pick.value) { toast(`Pick your ${c.name.toLowerCase()} first`, 'bad'); return; }
+          const value = pick.value;
+          await saveCharacter((next) => {
+            next.choices = { ...(next.choices || {}), [c.key]: value };
+            return next;
+          });
+          draw();
+        },
+      }, 'Choose')));
+  }
+  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:8px 0 0' },
+    'This is part of who they are. Changing it later is done in Build.'));
+  return panel;
+}
 
 function resourcesPanel(d) {
   const panel = el('div', { class: 'panel rivets' });

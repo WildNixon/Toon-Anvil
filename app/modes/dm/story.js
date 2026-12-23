@@ -11,16 +11,19 @@
  * next scene on Stage and in World, not by editing the record.
  */
 
-import { getState, el } from '../../core/store.js';
+import { getState, el, keeping } from '../../core/store.js';
+import { quote, saveRecord } from '../../core/export.js';
 import {
   wholeLog, openThreads, summarise, CATEGORIES, EVENT_TYPES,
-  forCampaign, isUntracked,
+  forCampaign, isUntracked, numberSessions,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
 
 let box = null;
 let campaign = null;
-const filter = { cat: null, notableOnly: false, everything: false };
+const filter = { cat: null, notableOnly: false, everything: false, find: '' };
+const PAGE = 200;
+let shown = PAGE;
 
 export async function render(root) {
   box = root;
@@ -36,10 +39,13 @@ async function draw() {
   const part = campaign ? forCampaign(all, campaign.id)
     : { events: all, untracked: 0, elsewhere: 0 };
   const events = filter.everything ? all : part.events;
-  box.innerHTML = '';
-  box.append(headlinePanel(events, part));
-  box.append(threadsPanel(events));
-  box.append(feedPanel(events));
+  // Somebody may be halfway through a search when the next roll lands.
+  keeping(box, () => {
+    box.innerHTML = '';
+    box.append(headlinePanel(events, part));
+    box.append(threadsPanel(events));
+    box.append(feedPanel(events));
+  });
 }
 
 /**
@@ -114,6 +120,13 @@ function headlinePanel(events, { untracked, elsewhere }) {
   add('Dmg taken', s.damageTaken);
   add('NPCs met', s.npcsMet);
   panel.append(stats);
+  panel.append(el('div', { class: 'btnrow', style: 'margin-top:14px' },
+    ...[['md', 'Export (Markdown)', ''], ['html', 'Printable HTML', 'ghost'],
+      ['json', 'Raw JSON', 'ghost']].map(([format, label, look]) => el('button', {
+      class: `act ${look}`, onClick: () => exportStory(format, events),
+    }, label))));
+  panel.append(el('p', { class: 'muted', style: 'font-size:12px;margin:6px 0 0' },
+    'The DM\'s copy: it holds secrets the players have not found.'));
   if (untracked) {
     panel.append(el('p', {
       class: 'muted', 'data-untracked': untracked, style: 'font-size:13px;margin:10px 0 0',
@@ -175,42 +188,178 @@ function feedPanel(events) {
   }, 'Notable only'));
   panel.append(chips);
 
-  const who = names();
-  let list = events;
-  if (filter.cat) list = list.filter((ev) => ev.cat === filter.cat);
-  if (filter.notableOnly) {
-    list = list.filter((ev) => EVENT_TYPES[ev.type]?.notable);
-  }
-  const matching = list.length;
-  list = list.slice(-200).reverse();
-  if (matching > list.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 6px' },
-      `The newest ${list.length} of ${matching}. The totals above count them all.`));
-  }
+  const search = el('input', {
+    type: 'search', value: filter.find, 'data-keep': 'story-search',
+    placeholder: 'Search what happened: a name, a place, a word',
+    'aria-label': 'Search the feed', style: 'width:100%;margin-bottom:10px',
+    onInput: (e) => {
+      if (filter.find !== e.target.value) shown = PAGE;
+      filter.find = e.target.value;
+      fill();
+    },
+  });
+  panel.append(search);
+  const rows = el('div', {});
+  panel.append(rows);
 
-  if (!list.length) {
-    panel.append(el('div', { class: 'empty' }, 'Nothing matches this filter.'));
-    return panel;
+  const who = names();
+  const night = numberSessions(events).of;
+  const fill = () => rows.replaceChildren(...feedRows(events, who, night, fill));
+  fill();
+  return panel;
+}
+
+const nameOf = (ev, who) => (ev.characterId ? who.get(ev.characterId) || '' : '');
+
+/** Every word typed has to be somewhere in the line, in any order. */
+function matches(ev, who, words) {
+  if (!words.length) return true;
+  const text = [storyLine(ev), nameOf(ev, who), EVENT_TYPES[ev.type]?.label,
+    CATEGORIES[ev.cat], ev.payload?.text].join(' ').toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+/** The day it was HERE. The log is in UTC, and an evening's play often is not. */
+function dayOf(ev) {
+  const d = new Date(ev.ts);
+  return Number.isNaN(d.getTime()) ? 'Undated' : d.toLocaleDateString([], {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  });
+}
+
+function timeOf(ev) {
+  const d = new Date(ev.ts);
+  return Number.isNaN(d.getTime()) ? '--:--'
+    : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function feedRows(events, who, night, again) {
+  const words = filter.find.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = events.filter((ev) => (!filter.cat || ev.cat === filter.cat)
+    && (!filter.notableOnly || EVENT_TYPES[ev.type]?.notable)
+    && matches(ev, who, words));
+  if (!found.length) {
+    return [el('div', { class: 'empty' }, words.length
+      ? `Nothing in the record matches "${filter.find.trim()}".`
+      : 'Nothing matches this filter.')];
   }
+  const list = found.slice(-shown).reverse();
+  const out = [];
+  if (words.length || found.length > list.length) {
+    out.push(el('p', { class: 'muted', role: 'status', style: 'font-size:13px;margin:0 0 6px' },
+      found.length > list.length
+        ? `The newest ${list.length} of ${found.length}${words.length ? ' found' : ''}.`
+        : `${found.length} found.`));
+  }
+  let heading = null;
   for (const ev of list) {
+    const n = night.get(ev.sessionId);
+    const here = `${dayOf(ev)}${n ? ` · Session ${n}` : ''}`;
+    if (here !== heading) {
+      heading = here;
+      out.push(el('h4', { class: 'eyebrow feed-day' }, here));
+    }
     const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:baseline;padding:4px 0;'
+      style: 'display:flex;gap:10px;align-items:baseline;padding:4px 0;flex-wrap:wrap;'
         + 'border-bottom:1px solid var(--etch);font-size:14px',
     });
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px;width:52px' },
-      String(ev.ts || '').slice(11, 16) || '--:--'));
-    row.append(el('span', {
-      class: 'mono', style: 'font-size:11px;min-width:80px',
-    }, ev.characterId ? (who.get(ev.characterId) || '—') : '—'));
+    row.append(el('span', { class: 'mono muted', style: 'font-size:11px;min-width:58px' },
+      timeOf(ev)));
+    row.append(el('span', { class: 'mono', style: 'font-size:11px;min-width:80px' },
+      nameOf(ev, who) || '—'));
     row.append(el('span', { class: 'chip' }, ev.cat || '?'));
-    row.append(el('span', { style: 'flex:1' }, storyLine(ev)));
+    row.append(el('span', { style: 'flex:1 1 180px' }, storyLine(ev)));
     if (campaign && isUntracked(ev)) {
       row.append(el('span', {
         class: 'mono muted', style: 'font-size:11px',
         title: 'From before campaigns were tracked',
       }, 'untracked'));
     }
-    panel.append(row);
+    out.push(row);
   }
-  return panel;
+  if (found.length > list.length) {
+    out.push(el('button', {
+      class: 'act ghost small', style: 'margin-top:10px',
+      onClick: () => { shown += PAGE; again(); },
+    }, `Show ${Math.min(PAGE, found.length - list.length)} more`));
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* export                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The campaign as a document: what is still open, then night by night - how
+ * each fight went, what mattered, and what people wrote. Dice and every
+ * single hit are left to the raw export.
+ */
+function storyMarkdown(events) {
+  const who = names();
+  const s = summarise(events);
+  const { of } = numberSessions(events);
+  const by = (ev) => (nameOf(ev, who) ? `**${nameOf(ev, who)}:** ` : '');
+  const lines = [`# ${title()}`, ''];
+  if (s.first) lines.push(`_${dayOf({ ts: s.first })} to ${dayOf({ ts: s.last })}_`, '');
+  lines.push('## In numbers', '',
+    `- Sessions: **${s.sessions}**`,
+    `- Fights: **${s.fights}** (${s.kills} foes defeated)`,
+    `- Damage dealt / taken: **${s.damageDealt} / ${s.damageTaken}**`,
+    `- Spells cast: **${s.spellsCast}**, critical hits: **${s.crits}**`,
+    `- People met: **${s.npcsMet}**`, '');
+  const old = campaign ? events.filter(isUntracked).length : 0;
+  if (old) {
+    lines.push(`${old} of ${events.length} events are from before campaigns were `
+      + 'tracked, so some may belong to another campaign.', '');
+  }
+
+  lines.push('## Open threads', '');
+  const threads = openThreads(events);
+  if (!threads.length) lines.push('Nothing currently unresolved.');
+  for (const t of threads) lines.push(`- **[${t.kind}]** ${t.summary || t.key || ''}`);
+  lines.push('');
+
+  // A night is a session where there is one, and a calendar day where not.
+  const nights = new Map();
+  for (const ev of events) {
+    const n = of.get(ev.sessionId);
+    const key = n ? ev.sessionId : dayOf(ev);
+    if (!nights.has(key)) {
+      nights.set(key, { name: `${n ? `Session ${n} - ` : ''}${dayOf(ev)}`, events: [] });
+    }
+    nights.get(key).events.push(ev);
+  }
+  for (const night of nights.values()) {
+    const told = night.events.filter((ev) => ev.type === 'encounter_end'
+      || ev.type === 'journal' || EVENT_TYPES[ev.type]?.notable);
+    if (!told.length) continue;
+    lines.push(`## ${night.name}`, '');
+    for (const ev of told) {
+      if (ev.type === 'journal') {
+        lines.push('', quote(`${nameOf(ev, who) ? `${nameOf(ev, who)}: ` : ''}${
+          ev.payload?.text || ev.summary || ''}`), '');
+      } else lines.push(`- ${by(ev)}${storyLine(ev)}`);
+    }
+    lines.push('');
+  }
+  lines.push('---', '', '_Generated by Toon Anvil._');
+  return lines.join('\n');
+}
+
+const title = () => (filter.everything || !campaign ? 'The whole record'
+  : campaign.name || 'The campaign');
+
+function exportStory(format, events) {
+  saveRecord(format, {
+    title: title(),
+    name: `${title()}-story`,
+    markdown: () => storyMarkdown(events),
+    data: () => ({
+      campaign: filter.everything || !campaign ? null
+        : { id: campaign.id, name: campaign.name, day: campaign.day },
+      exported: new Date().toISOString(),
+      summary: summarise(events), openThreads: openThreads(events), events,
+    }),
+  });
 }

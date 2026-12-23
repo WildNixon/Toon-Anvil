@@ -36,7 +36,7 @@ export function derive(character, sources = {}) {
   const features = collectFeatures(ch, sources);
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
   const effects = features
-    .flatMap((f) => (f.effects || []).map((e) => ({ ...e, _from: f })))
+    .flatMap((f) => [...(f.effects || []), ...chosen(f, ch)].map((e) => ({ ...e, _from: f })))
     .filter((e) => isActive(e, ctx0));
 
   const byType = (t) => effects.filter((e) => e.type === t);
@@ -219,7 +219,8 @@ export function derive(character, sources = {}) {
   const alwaysPrepared = [];
   for (const e of byType('always_prepared_spells')) {
     for (const [lvl, names] of Object.entries(e.byLevel || {})) {
-      if (totalLevel >= Number(lvl)) {
+      // A class's list goes by that class's level; a species' by the hero's.
+      if ((e._from?.classLevel ?? totalLevel) >= Number(lvl)) {
         for (const n of names) {
           alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl) });
         }
@@ -262,6 +263,11 @@ export function derive(character, sources = {}) {
   const toggleDefs = features
     .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle')
       .map((e) => ({ ...e, from: f.name })));
+
+  const choices = features.flatMap((f) => (f.effects || [])
+    .filter((e) => e.type === 'choice')
+    .map((e) => ({ key: e.key, name: e.name, options: e.options, from: f.origin,
+      value: e.options.some((o) => o.key === ch.choices?.[e.key]) ? ch.choices[e.key] : null })));
 
   /* ---- 11. inventory ------------------------------------------------- */
   const carried = (ch.inventory || []).reduce(
@@ -327,6 +333,8 @@ export function derive(character, sources = {}) {
     triggers,
     advantages,
     toggles: toggleDefs,
+    choices,
+    grantedSpells: alwaysPrepared,
     toggleState: toggles,
 
     features,
@@ -344,6 +352,16 @@ export function derive(character, sources = {}) {
       (f) => !(f.effects || []).some((e) => e.type !== 'narrative_only'),
     ).length,
   };
+}
+
+/**
+ * What a permanent choice brought with it: the ancestry's resistance, the
+ * lineage's spells. `choice` is for the bundled rules only (srd-effects.json),
+ * and unlike a toggle it is made once - see `choices` in tools/table.py.
+ */
+function chosen(feature, ch) {
+  return (feature.effects || []).filter((e) => e.type === 'choice')
+    .flatMap((e) => e.options.find((o) => o.key === ch.choices?.[e.key])?.effects || []);
 }
 
 /* ------------------------------------------------------------------ */

@@ -14,13 +14,73 @@
     "homebrew - the same rule applies to bundled content and custom content.",
     "",
     "'max' formulas resolve against the level of THAT CLASS, not total character",
-    "level, so a Sorcerer 5 / Fighter 3 gets 5 Sorcery Points and not 8."
+    "level, so a Sorcerer 5 / Fighter 3 gets 5 Sorcery Points and not 8.",
+    "",
+    "A 'choice' is made once, in Build, and each option carries the effects it",
+    "brings. What can change on a rest is a 'toggle' instead."
   ],
 
   "species": {
+    "dragonborn": {
+      "Draconic Ancestry": [
+        { "type": "choice", "key": "draconic-ancestry", "name": "Draconic ancestry", "options": [
+          {"key": "black", "label": "Black (acid)", "effects": [{"type": "resistance", "types": ["acid"]}]},
+          {"key": "blue", "label": "Blue (lightning)", "effects": [{"type": "resistance", "types": ["lightning"]}]},
+          {"key": "brass", "label": "Brass (fire)", "effects": [{"type": "resistance", "types": ["fire"]}]},
+          {"key": "bronze", "label": "Bronze (lightning)", "effects": [{"type": "resistance", "types": ["lightning"]}]},
+          {"key": "copper", "label": "Copper (acid)", "effects": [{"type": "resistance", "types": ["acid"]}]},
+          {"key": "gold", "label": "Gold (fire)", "effects": [{"type": "resistance", "types": ["fire"]}]},
+          {"key": "green", "label": "Green (poison)", "effects": [{"type": "resistance", "types": ["poison"]}]},
+          {"key": "red", "label": "Red (fire)", "effects": [{"type": "resistance", "types": ["fire"]}]},
+          {"key": "silver", "label": "Silver (cold)", "effects": [{"type": "resistance", "types": ["cold"]}]},
+          {"key": "white", "label": "White (cold)", "effects": [{"type": "resistance", "types": ["cold"]}]}
+        ] }
+      ],
+      "Breath Weapon": [
+        {"type": "resource", "name": "Breath Weapon", "max": "proficiencyBonus", "recharge": "long"}
+      ]
+    },
     "dwarf": {
       "Dwarven Resilience": [
-        { "type": "resistance", "types": ["poison"] }
+        {"type": "resistance", "types": ["poison"]}
+      ]
+    },
+    "elf": {
+      "Elven Lineage": [
+        { "type": "choice", "key": "elven-lineage", "name": "Elven lineage", "options": [
+          {"key": "drow", "label": "Drow", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Dancing Lights"], "3": ["Faerie Fire"], "5": ["Darkness"]}}]},
+          {"key": "high-elf", "label": "High Elf", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Prestidigitation"], "3": ["Detect Magic"], "5": ["Misty Step"]}}]},
+          {"key": "wood-elf", "label": "Wood Elf", "effects": [{"type": "speed_grant", "mode": "walk", "value": 35}, {"type": "always_prepared_spells", "byLevel": {"1": ["Druidcraft"], "3": ["Longstrider"], "5": ["Pass without Trace"]}}]}
+        ] }
+      ]
+    },
+    "gnome": {
+      "Gnomish Lineage": [
+        { "type": "choice", "key": "gnomish-lineage", "name": "Gnomish lineage", "options": [
+          {"key": "forest", "label": "Forest Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Minor Illusion", "Speak with Animals"]}}]},
+          {"key": "rock", "label": "Rock Gnome", "effects": [{"type": "always_prepared_spells", "byLevel": {"1": ["Mending", "Prestidigitation"]}}]}
+        ] }
+      ]
+    },
+    "goliath": {
+      "Giant Ancestry": [
+        { "type": "choice", "key": "giant-ancestry", "name": "Giant ancestry", "options": [
+          {"key": "cloud", "label": "Cloud giant (Cloud's Jaunt)", "effects": [{"type": "resource", "name": "Cloud's Jaunt", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "fire", "label": "Fire giant (Fire's Burn)", "effects": [{"type": "resource", "name": "Fire's Burn", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "frost", "label": "Frost giant (Frost's Chill)", "effects": [{"type": "resource", "name": "Frost's Chill", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "hill", "label": "Hill giant (Hill's Tumble)", "effects": [{"type": "resource", "name": "Hill's Tumble", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "stone", "label": "Stone giant (Stone's Endurance)", "effects": [{"type": "resource", "name": "Stone's Endurance", "max": "proficiencyBonus", "recharge": "long"}]},
+          {"key": "storm", "label": "Storm giant (Storm's Thunder)", "effects": [{"type": "resource", "name": "Storm's Thunder", "max": "proficiencyBonus", "recharge": "long"}]}
+        ] }
+      ]
+    },
+    "tiefling": {
+      "Fiendish Legacy": [
+        { "type": "choice", "key": "fiendish-legacy", "name": "Fiendish legacy", "options": [
+          {"key": "abyssal", "label": "Abyssal (poison)", "effects": [{"type": "resistance", "types": ["poison"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Poison Spray"], "3": ["Ray of Sickness"], "5": ["Hold Person"]}}]},
+          {"key": "chthonic", "label": "Chthonic (necrotic)", "effects": [{"type": "resistance", "types": ["necrotic"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Chill Touch"], "3": ["False Life"], "5": ["Ray of Enfeeblement"]}}]},
+          {"key": "infernal", "label": "Infernal (fire)", "effects": [{"type": "resistance", "types": ["fire"]}, {"type": "always_prepared_spells", "byLevel": {"1": ["Fire Bolt"], "3": ["Hellish Rebuke"], "5": ["Darkness"]}}]}
+        ] }
       ]
     }
   },
@@ -51,6 +111,20 @@
   },
 
   "druid": {
+    "Circle of the Land Spells": [
+      {"type": "toggle", "name": "Circle land", "key": "land", "options": [{"key": "arid", "label": "Arid"}, {"key": "polar", "label": "Polar"}, {"key": "temperate", "label": "Temperate"}, {"key": "tropical", "label": "Tropical"}]},
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Blur", "Burning Hands", "Fire Bolt"], "5": ["Fireball"], "7": ["Blight"], "9": ["Wall of Stone"]}, "requiresToggle": "land:arid"},
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Fog Cloud", "Hold Person", "Ray of Frost"], "5": ["Sleet Storm"], "7": ["Ice Storm"], "9": ["Cone of Cold"]}, "requiresToggle": "land:polar"},
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Misty Step", "Shocking Grasp", "Sleep"], "5": ["Lightning Bolt"], "7": ["Freedom of Movement"], "9": ["Tree Stride"]}, "requiresToggle": "land:temperate"},
+      {"type": "always_prepared_spells", "byLevel": {"3": ["Acid Splash", "Ray of Sickness", "Web"], "5": ["Stinking Cloud"], "7": ["Polymorph"], "9": ["Insect Plague"]}, "requiresToggle": "land:tropical"}
+    ],
+    "Nature's Ward": [
+      {"type": "condition_immunity", "conditions": ["Poisoned"]},
+      {"type": "resistance", "types": ["fire"], "requiresToggle": "land:arid"},
+      {"type": "resistance", "types": ["cold"], "requiresToggle": "land:polar"},
+      {"type": "resistance", "types": ["lightning"], "requiresToggle": "land:temperate"},
+      {"type": "resistance", "types": ["poison"], "requiresToggle": "land:tropical"}
+    ],
     "Wild Shape": [
       { "type": "resource", "name": "Wild Shape", "max": "wildShapeUses", "recharge": "short" }
     ],
@@ -69,6 +143,10 @@
   },
 
   "monk": {
+    "Superior Defense": [
+      {"type": "toggle", "name": "Superior Defense", "key": "superior-defense", "default": "off", "options": [{"key": "off", "label": "Off"}, {"key": "on", "label": "On"}]},
+      {"type": "resistance", "types": ["acid", "bludgeoning", "cold", "fire", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"], "requiresToggle": "superior-defense:on"}
+    ],
     "Monk's Focus": [
       { "type": "resource", "name": "Focus Points", "max": "classLevel", "recharge": "short" }
     ],
@@ -111,6 +189,15 @@
   },
 
   "sorcerer": {
+    "Elemental Affinity": [
+      { "type": "choice", "key": "elemental-affinity", "name": "Elemental affinity", "options": [
+        {"key": "acid", "label": "Acid", "effects": [{"type": "resistance", "types": ["acid"]}]},
+        {"key": "cold", "label": "Cold", "effects": [{"type": "resistance", "types": ["cold"]}]},
+        {"key": "fire", "label": "Fire", "effects": [{"type": "resistance", "types": ["fire"]}]},
+        {"key": "lightning", "label": "Lightning", "effects": [{"type": "resistance", "types": ["lightning"]}]},
+        {"key": "poison", "label": "Poison", "effects": [{"type": "resistance", "types": ["poison"]}]}
+      ] }
+    ],
     "Font of Magic": [
       { "type": "resource", "name": "Sorcery Points", "max": "classLevel", "recharge": "long" }
     ],
@@ -120,6 +207,21 @@
   },
 
   "warlock": {
+    "Fiendish Resilience": [
+      {"type": "toggle", "name": "Fiendish Resilience", "key": "fiendish-resilience", "options": [{"key": "acid", "label": "Acid"}, {"key": "bludgeoning", "label": "Bludgeoning"}, {"key": "cold", "label": "Cold"}, {"key": "fire", "label": "Fire"}, {"key": "lightning", "label": "Lightning"}, {"key": "necrotic", "label": "Necrotic"}, {"key": "piercing", "label": "Piercing"}, {"key": "poison", "label": "Poison"}, {"key": "psychic", "label": "Psychic"}, {"key": "radiant", "label": "Radiant"}, {"key": "slashing", "label": "Slashing"}, {"key": "thunder", "label": "Thunder"}]},
+      {"type": "resistance", "types": ["acid"], "requiresToggle": "fiendish-resilience:acid"},
+      {"type": "resistance", "types": ["bludgeoning"], "requiresToggle": "fiendish-resilience:bludgeoning"},
+      {"type": "resistance", "types": ["cold"], "requiresToggle": "fiendish-resilience:cold"},
+      {"type": "resistance", "types": ["fire"], "requiresToggle": "fiendish-resilience:fire"},
+      {"type": "resistance", "types": ["lightning"], "requiresToggle": "fiendish-resilience:lightning"},
+      {"type": "resistance", "types": ["necrotic"], "requiresToggle": "fiendish-resilience:necrotic"},
+      {"type": "resistance", "types": ["piercing"], "requiresToggle": "fiendish-resilience:piercing"},
+      {"type": "resistance", "types": ["poison"], "requiresToggle": "fiendish-resilience:poison"},
+      {"type": "resistance", "types": ["psychic"], "requiresToggle": "fiendish-resilience:psychic"},
+      {"type": "resistance", "types": ["radiant"], "requiresToggle": "fiendish-resilience:radiant"},
+      {"type": "resistance", "types": ["slashing"], "requiresToggle": "fiendish-resilience:slashing"},
+      {"type": "resistance", "types": ["thunder"], "requiresToggle": "fiendish-resilience:thunder"}
+    ],
     "Magical Cunning": [
       { "type": "resource", "name": "Magical Cunning", "max": "1", "recharge": "long" }
     ]

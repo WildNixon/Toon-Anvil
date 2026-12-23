@@ -99,6 +99,7 @@ const SHELL = [
   './core/sfx.js',
   './core/speak.js',
   './core/deeds.js',
+  './core/export.js',
   './core/pregen.js',
   './version.js',
   './audio/voice-worklet.js',

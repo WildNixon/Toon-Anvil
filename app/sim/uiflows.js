@@ -1688,6 +1688,15 @@ export const FLOWS = [
 
       // The Story lens sees the world turn.
       c.ok(await goToMode(doc, 'Story'), 'Story opens');
+      {
+        const find = () => doc.querySelector('[data-keep="story-search"]');
+        c.ok(!!(await waitFor(() => doc.querySelector('.feed-day'))),
+          'the feed says which day it was');
+        setField(find(), 'zzz no such thing');
+        c.ok(/Nothing in the record matches/.test(mainText(doc)), 'a search finds nothing honestly');
+        setField(find(), '');
+        c.ok(!!doc.querySelector('.feed-day'), 'and cleared, it is all back');
+      }
       const dawn = await waitFor(() => (/day passed|dawns/i.test(mainText(doc))
         ? true : null), { timeout: 8000 });
       c.ok(!!dawn, 'the days that passed are on the record');

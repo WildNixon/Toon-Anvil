@@ -1203,3 +1203,7 @@ body.sandbox #view { padding-bottom: 86px; }
   background: rgba(0,0,0,.25); padding: 1px 6px; border-radius: 2px;
   font-family: var(--mono, monospace); font-size: 13px;
 }
+
+/* The feed's day headings: the only thing telling Tuesday from Saturday. */
+.feed-day { margin: 16px 0 4px; }
+.feed-day:first-child { margin-top: 0; }

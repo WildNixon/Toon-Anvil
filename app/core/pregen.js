@@ -43,6 +43,7 @@ export const RECIPES = [
   },
   {
     id: 'arcanist', label: 'Arcanist', classId: 'wizard',
+    choices: { 'elven-lineage': 'high-elf' },
     speciesId: 'elf', backgroundId: 'sage',
     priority: ['int', 'con', 'dex', 'wis', 'cha', 'str'],
     bonuses: { int: 2, con: 1 },
@@ -79,6 +80,7 @@ export const RECIPES = [
   },
   {
     id: 'berserker', label: 'Berserker', classId: 'barbarian',
+    choices: { 'giant-ancestry': 'stone' },
     speciesId: 'goliath', backgroundId: 'soldier',
     priority: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
     bonuses: { str: 2, con: 1 },
@@ -89,6 +91,7 @@ export const RECIPES = [
   },
   {
     id: 'skald', label: 'Skald', classId: 'bard',
+    choices: { 'fiendish-legacy': 'infernal' },
     speciesId: 'tiefling', backgroundId: 'acolyte',
     priority: ['cha', 'dex', 'con', 'wis', 'int', 'str'],
     bonuses: { cha: 2, wis: 1 },
@@ -112,6 +115,7 @@ export const RECIPES = [
   },
   {
     id: 'crusader', label: 'Crusader', classId: 'paladin',
+    choices: { 'draconic-ancestry': 'gold' },
     speciesId: 'dragonborn', backgroundId: 'soldier',
     priority: ['str', 'cha', 'con', 'wis', 'dex', 'int'],
     bonuses: { str: 2, con: 1 },
@@ -181,6 +185,7 @@ function forgeOne(recipe, sources, rng, seed, i) {
     ruleset: '2024',
     pregen: recipe.id,
     species: recipe.speciesId,
+    choices: { ...(recipe.choices || {}) },
     background: recipe.backgroundId,
     classes: [{ class: recipe.classId, subclass: null, level: 1 }],
     abilities,

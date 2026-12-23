@@ -531,6 +531,19 @@ function identityPanel(ch, compendium, homebrew) {
     (v) => update({ background: v }),
   )));
 
+  // What the species or class asks for. It decides resistances and spells,
+  // so an unmade one says so rather than looking finished.
+  for (const c of getState().derived?.choices || []) {
+    grid.append(field(c.name, picker(
+      c.options.map((o) => ({ id: o.key, name: o.label })), c.value,
+      (v) => update((next) => {
+        next.choices = { ...(next.choices || {}) };
+        if (v) next.choices[c.key] = v; else delete next.choices[c.key];
+        return next;
+      }), 'Not chosen yet',
+    )));
+  }
+
   const src = getState().dataSource;
   grid.append(field('Campaign', el('input', {
     type: 'text', value: ch.campaignId || '', placeholder: 'e.g. curse-of-strahd',

@@ -57,6 +57,16 @@ and are left as they are.
   or more.
 
 ### Added
+- **Story has days, a search and an export** (soak IDEA-2). The feed is headed
+  by date and session in local time, any words narrow it, older pages are one
+  button away, and the whole campaign saves as Markdown, a printable page or
+  JSON, night by night.
+- **Choices the rules ask for are recorded:** dragon ancestry, fiendish legacy,
+  elven and gnomish lineage, giant ancestry and a draconic sorcerer's element.
+  Each brings its resistance, spells, speed or uses. Heroes who have a blank
+  are asked on their sheet, and may fill it with the forge closed.
+- **Switches for what changes on a rest:** a land druid's land, a warlock's
+  Fiendish Resilience, and a monk's Superior Defense.
 - **Every event says which campaign, night and fight it belongs to** (soak
   NIGHT-2). The server stamps it at an open table. Six quiet hours start a new
   session, so a table left open all month is not one long night.
@@ -96,9 +106,7 @@ and are left as they are.
   and the ribbon. Everybody else's two taps are unchanged.
 - **Two resistances the rules give are no longer only prose:** a dwarf's to
   poison, and a barbarian's to weapons while a new Rage switch on the sheet is
-  on. Only homebrew ever supplied any before. Traits that need a choice the
-  app does not record yet (dragon ancestry, fiendish legacy, a sorcerer's
-  element) still have to be handled by hand.
+  on. Only homebrew ever supplied any before.
 - **Armed advantage shows on every tab of the sheet** (soak SHEET-1).
 - **Somebody else's die no longer empties the box you are typing in** (soak
   IDEA-5). Every roll at the table rebuilt the DM's whole Stage, and every

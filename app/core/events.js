@@ -412,16 +412,18 @@ function damage(events, type, whose) {
 
 /**
  * Nights played: every session with more in it than the DM preparing, plus
- * the starts marked before sessions had an id.
+ * the starts marked before sessions had an id. Numbered in the order they
+ * began: { count, of: Map(sessionId -> number) }.
  */
-function countSessions(events) {
-  const played = new Set();
-  let marked = 0;
+export function numberSessions(events) {
+  const of = new Map();
+  let count = 0;
   for (const e of events) {
-    if (e.sessionId) { if (e.cat !== 'world') played.add(e.sessionId); }
-    else if (e.type === 'session_start') marked += 1;
+    if (e.sessionId) {
+      if (e.cat !== 'world' && !of.has(e.sessionId)) of.set(e.sessionId, count += 1);
+    } else if (e.type === 'session_start') count += 1;
   }
-  return played.size + marked;
+  return { count, of };
 }
 
 /** Headline counts for a set of events - used by the Chronicle and the export. */
@@ -438,7 +440,7 @@ export function summarise(events) {
   return {
     total: events.length,
     byType,
-    sessions: countSessions(events),
+    sessions: numberSessions(events).count,
     fights: byType.encounter_end || 0,
     kills: byType.kill || 0,
     crits: byType.crit || 0,

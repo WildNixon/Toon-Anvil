@@ -170,6 +170,28 @@ class Log(LiveServer):
                              if isinstance(self.get("/api/encounters/current", token=kim).raw, str)
                              else self.get("/api/encounters/current", token=kim).raw.decode())
 
+    def test_a_blank_choice_can_be_filled_but_not_changed(self):
+        dm = self.open_table("DM")
+        kim = self.join(dm["code"], "Kim")["token"]
+        hero = {"id": "k", "name": "K", "species": "dragonborn",
+                "classes": [{"class": "fighter", "level": 1}]}
+        self.put("/api/characters/k", hero, token=dm["token"])
+        self.post("/api/table/claim", {"characterId": "k"}, token=kim)
+        self.post("/api/table/forge", {"open": False}, token=dm["token"])
+
+        def says(**choices):
+            return self.put("/api/characters/k", dict(hero, choices=choices), token=kim).status
+
+        self.assertEqual(says(dragon="red"), 200)
+        self.assertEqual(says(dragon="red", affinity="cold"), 200)
+        self.assertEqual(says(dragon="gold", affinity="cold"), 403)
+        self.assertEqual(says(dragon="red"), 403)                 # nor taken back
+        self.assertEqual(self.put("/api/characters/k", hero, token=kim).status, 403)
+        self.assertEqual(self.put("/api/characters/k", dict(hero, choices=["x"]),
+                                  token=kim).status, 403)
+        self.post("/api/table/forge", {"open": True}, token=dm["token"])
+        self.assertEqual(says(dragon="gold"), 200)
+
 
 if __name__ == "__main__":
     unittest.main()

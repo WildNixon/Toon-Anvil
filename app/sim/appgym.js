@@ -398,6 +398,51 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_choice_brings_what_it_says',
+        title: 'Which dragon, which legacy, which land: each brings its own',
+        why: 'The traits that depend on a choice stayed prose because the '
+           + 'app had nowhere to write the choice down.',
+        async run(c, { sources }) {
+          c.feature('derive', 'choices');
+          const overlay = sources.srdEffects;
+          const spells = new Set((sources.spells || []).map((s) => s.name));
+          const named = [];
+          const walk = (v) => {
+            if (!v || typeof v !== 'object') return;
+            if (v.type === 'always_prepared_spells') named.push(...Object.values(v.byLevel).flat());
+            Object.values(v).forEach(walk);
+          };
+          walk(overlay);
+          if (spells.size) c.eq(named.filter((n) => !spells.has(n)), [], 'every spell named exists');
+          for (const [id, traits] of Object.entries(overlay.species)) {
+            const real = sources.species.find((s) => s.id === id).traits.map((t) => t.name);
+            c.eq(Object.keys(traits).filter((t) => !real.includes(t)), [], `${id}: real traits`);
+          }
+          const d = (more) => derive(makeChar(more), sources);
+          const blank = d({ species: 'dragonborn' });
+          c.eq([blank.resistances, blank.choices[0].value], [[], null], 'unmade is unmade');
+          c.eq(d({ species: 'dragonborn', choices: { 'draconic-ancestry': 'silver' } }).resistances,
+            ['cold'], 'a silver dragonborn');
+          c.eq(d({ species: 'dragonborn', choices: { 'draconic-ancestry': 'plaid' } })
+            .choices[0].value, null, 'a dragon that does not exist is no choice');
+          c.eq(d({ species: 'dwarf', choices: { 'draconic-ancestry': 'red' } }).resistances,
+            ['poison'], 'a choice left over from another species does nothing');
+          const imp = d({ species: 'tiefling', choices: { 'fiendish-legacy': 'infernal' },
+            classes: [{ class: 'fighter', level: 3 }] });
+          c.eq(imp.grantedSpells.map((s) => s.name), ['Fire Bolt', 'Hellish Rebuke'],
+            'spells arrive by level, even for a fighter');
+          c.eq(d({ species: 'elf', choices: { 'elven-lineage': 'wood-elf' } }).speeds.walk, 35,
+            'a wood elf is quick');
+          const druid = (land, level, extra = []) => d({ species: 'human',
+            toggles: land ? { land } : {},
+            classes: [{ class: 'druid', level, subclass: 'circle-of-the-land' }, ...extra] });
+          c.eq([druid(null, 10).resistances, druid('polar', 10).resistances,
+            druid('arid', 10).resistances], [[], ['cold'], ['fire']], 'the land they slept in');
+          c.eq(druid('arid', 3, [{ class: 'fighter', level: 6 }]).grantedSpells.length, 3,
+            'circle spells follow the druid level, not the total');
+        },
+      },
+      {
         id: 'the_rules_own_resistances_count',
         title: 'A dwarf resists poison, and a barbarian resists blades while raging',
         why: 'Resistances only ever came from homebrew: the bundled species '
@@ -5904,6 +5949,8 @@ export const SUITES = [
           c.eq(s.kills, 2, 'an old kill still counts');
           c.eq(s.damageDealt, 7 + 5 + 3, 'the DM\'s score where there is one');
           c.eq(s.damageTaken, 4 + 6, 'hero by hero');
+          c.eq([...events.numberSessions(part.events).of.values()], [2, 3],
+            'numbered in the order they were played');
           c.eq(s.sessions, 3, 'two nights with an id, one marked before ids, '
             + 'and an evening of prep is not a night played');
         },
