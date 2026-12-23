@@ -202,7 +202,10 @@ function askIncrease(ch, key, rule, scores, ask) {
 /** Ask what a taken feat asks. Returns the effects and a line of what was picked. */
 function takeFeat(ch, slot, feat, scores, state) {
   const rule = RULES.feats?.[feat.id] || {};
-  const effects = [...(rule.effects || [])];
+  // A fighting style's rule lives with the class that teaches it, and counts
+  // once however many roads led to it.
+  const style = state.have.includes(feat.id) ? [] : state.styles[feat.id] || [];
+  const effects = [...(rule.effects || []), ...style];
   const picked = [];
   const ask = (part, label, options, problem = null) => {
     const key = `${slot.key}:${part}`;
@@ -266,15 +269,18 @@ function takeFeat(ch, slot, feat, scores, state) {
  * Slots are walked in the order a hero reaches them, because a prerequisite and
  * the limit of 20 are both judged on the scores of that day.
  *
- * `have` is any feat the hero holds by another road: a class's fighting style.
+ * `held` is the features of feats that came by another road: a fighting style,
+ * or the origin feat of a warlock's invocation. The second has questions too.
  *
  * @returns {{features: object[], choices: object[]}}
  */
-export function heroFeats(ch, sources, totalLevel, have = []) {
+export function heroFeats(ch, sources, totalLevel, held = []) {
   const feats = sources.feats || [];
   const byId = (id) => feats.find((f) => f.id === id);
   const features = [];
-  const state = { choices: [], skills: new Set(), lists: [] };
+  const have = held.map((f) => f.id.slice(5));
+  const state = { choices: [], skills: new Set(), lists: [], have,
+    styles: sources.srdEffects?.feats || {} };
   const scores = Object.fromEntries(ABILITIES.map((a) => [a,
     Number(ch.abilities?.[a] ?? 10) + Number(ch.abilityBonuses?.[a] ?? 0)]));
   const feature = (feat, slot, got) => {
@@ -293,6 +299,14 @@ export function heroFeats(ch, sources, totalLevel, have = []) {
         { level: 1, origin: choice.from },
         { effects, picked: [choice.options.find((o) => o.key === choice.value).label] });
     }
+  }
+
+  for (const f of held) {
+    const feat = byId(f.id.slice(5));
+    if (!feat || feat.category === 'Fighting Style') continue;
+    const slot = { key: `feat:held:${feat.id}`, origin: f.origin, level: f.level };
+    const { effects, castWith } = takeFeat(ch, slot, feat, scores, state);
+    Object.assign(f, { effects, castWith });
   }
 
   const slots = featSlots(ch, sources, totalLevel);

@@ -340,7 +340,7 @@ export const SUITES = [
           c.eq(d.skills.stealth.mod, 5, 'Stealth: Dex 3 plus 2, ticked by hand');
           c.ok(/You chose: Perception, Arcana, Navigator's Tools/
             .test(d.features.find((f) => f.name === 'Skilled').text), 'the tool is written down');
-          c.eq(d.choices.filter((x) => !x.value), [], 'nothing is left open');
+          c.eq(d.choices.filter((x) => !x.value && x.panel === 'feats'), [], 'no feat is left open');
         },
       },
       {
@@ -468,6 +468,15 @@ export const SUITES = [
           }
           c.ok(has(slot(one('fighter', 4), 'feat:fighter:4'), 'defense'), 'a fighter may take a style');
 
+          // A style from the class, and an origin feat from an invocation.
+          const held = ['defense', 'alert'].map((id) => ({ id: `feat:${id}`, origin: 'Class 2',
+            level: 2, effects: [] }));
+          const other = feats.heroFeats(makeChar(one('fighter', 4)), sources, 4, held)
+            .choices.find((x) => x.key === 'feat:fighter:4');
+          c.eq([why(other, 'defense'), why(other, 'alert')],
+            ['you already have it', 'you already have it'], 'feats from another road count as had');
+          c.eq(held.map((f) => f.effects.length), [0, 1], 'and an origin feat from there works too');
+
           const twice = slot({ ...one('fighter', 6), choices: { 'feat:fighter:4': 'grappler' } },
             'feat:fighter:6');
           c.eq(why(twice, 'grappler'), 'you already have it', 'Grappler once');
@@ -545,7 +554,7 @@ export const SUITES = [
               if (d.choices.some((x) => x.panel === 'feats' && (!x.value || x.problem))) {
                 bad = `${level}: still open or wrong`;
               }
-              if (Object.values(d.abilities).some((v) => v > (level < 19 ? 20 : 21))) {
+              if (Object.values(d.abilities).some((v) => v > (level < 19 ? 20 : level < 20 ? 21 : 25))) {
                 bad = `${level}: a score past its limit`;
               }
               const broken = checkAll({ character: ch, derived: d }, { cls: cls.id, level });

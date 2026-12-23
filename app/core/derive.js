@@ -37,7 +37,7 @@ export function derive(character, sources = {}) {
   const features = collectFeatures(ch, sources);
   // Feats and the background's gifts, with whatever they still ask.
   const feats = heroFeats(ch, sources, totalLevel,
-    features.filter((f) => /^feat:/.test(f.id)).map((f) => f.id.slice(5)));
+    features.filter((f) => /^feat:/.test(f.id)));
   features.push(...feats.features);
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
   const effects = features
@@ -54,7 +54,7 @@ export function derive(character, sources = {}) {
   }
   applyIncreases(scores, byType('ability_increase'));
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])]));
-  for (const f of feats.features) if (f.castWith) f.text += castingNote(f.castWith, mods, pb);
+  for (const f of features) if (f.castWith) f.text += castingNote(f.castWith, mods, pb);
 
   // Substitutions are resolved before anything consumes a modifier, because
   // "use Con in place of Wis" has to reach AC, save DC and everything after.
