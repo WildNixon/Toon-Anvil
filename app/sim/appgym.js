@@ -24,6 +24,7 @@
 
 import { seededRng } from '../core/rng.js';
 import { d20 } from '../core/dice.js';
+import * as heroacts from '../core/heroacts.js';
 import { derive, setChoice } from '../core/derive.js';
 import * as feats from '../core/feats.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
@@ -1325,7 +1326,8 @@ export const SUITES = [
           c.eq([2, 3, 15].map((n) => d('fighter', n).critRange), [20, 19, 18], 'champion: crits');
           c.eq([8, 9, 13, 17].map((n) => pool(d('fighter', n), 'Indomitable')), [undefined, 1, 2, 3], 'indomitable');
           c.eq([4, 5].map((n) => d('barbarian', n).speeds.walk), [30, 40], 'fast movement');
-          c.eq(d('barbarian', 5, { inventory: [plate] }).speeds.walk, 30, 'not in heavy armour');
+          c.eq(d('barbarian', 5, { inventory: [plate], abilities: { ...abilities, str: 15 } }).speeds.walk, 30,
+            'not in heavy armour');
           c.eq([1, 2, 6, 10, 14, 18].map((n) => d('monk', n).speeds.walk), [30, 40, 45, 50, 55, 60], 'monk: speed');
           c.eq(d('monk', 2, { inventory: [item('Shield')] }).speeds.walk, 30, 'not with a shield');
           c.eq(Object.values(d('monk', 14).saves).every((s) => s.proficient), true, 'disciplined survivor');
@@ -1442,7 +1444,9 @@ export const SUITES = [
           c.eq(m(10, 'fire', { resistances: ['fire'], immunities: ['fire'] }), 0,
             'immunity beats resistance');
           c.eq(m(10, 'fire', { resistances: ['fire'], vulnerabilities: ['fire'] }), 10,
-            'vulnerable then resistant nets out');
+            'resistant and vulnerable nets out');
+          c.eq(m(25, 'fire', { resistances: ['fire'], vulnerabilities: ['fire'] }), 24,
+            'halved first, rounding down, and doubled after');
         },
       },
       {
@@ -2299,7 +2303,6 @@ export const SUITES = [
           const long = engine.longRest(hurt, derive(hurt, sources));
           c.eq(long.patch.hp.current, d.hp.max, 'a long rest restores full HP');
           c.eq(long.patch.exhaustion, 1, 'a long rest removes one level of exhaustion');
-          c.eq(long.patch.conditions.length, 0, 'a long rest clears conditions');
           c.ok(long.events.some((e) => e.type === 'rest_long'),
             'a long rest is recorded as an event');
 
@@ -2307,6 +2310,199 @@ export const SUITES = [
           c.ok(short.patch.hp.current >= 1, 'a short rest does not reduce HP');
           c.ok(short.patch.hp.current <= d.hp.max,
             'a short rest cannot exceed maximum HP');
+        },
+      },
+      {
+        id: 'hit_dice_are_spent',
+        title: 'A short rest spends Hit Dice, each class its own',
+        why: 'No screen could spend one, so a short rest healed nobody, and a '
+           + 'barbarian/wizard would have rolled a d8 for either.',
+        run(c, { sources, engine }) {
+          c.feature('combat', 'rests', 'hit-dice');
+          const three = { die: () => 3 };
+          const sheet = (ch) => derive(ch, sources);
+          const rest = (ch, how) => engine.shortRest(ch, sheet(ch), { rng: three, ...how });
+
+          // As it was saved before: "remaining" stood still from level 1.
+          const old = makeChar({ hp: { current: 10 }, hitDice: { die: 10, remaining: 1 } });
+          c.eq([sheet(old).hitDice.remaining, sheet(old).hitDice.max], [5, 5], 'an old hero has all of them');
+          let res = rest(old, { dice: { fighter: 2 } });
+          c.eq([res.healed, res.patch.hp.current], [10, 20], 'two dice: 3 and Con 2, twice');
+          let ch = { ...old, ...res.patch };
+          c.eq(sheet(ch).hitDice.remaining, 3, 'and two fewer are left');
+          c.eq(rest(ch, { dice: { fighter: 9 } }).rolled.length, 3, 'nobody spends more than they have');
+          ch.classes = [{ class: 'fighter', level: 6 }];
+          c.eq(sheet(ch).hitDice.remaining, 4, 'a new level brings a die');
+          c.eq(rest({ ...old, hp: { current: sheet(old).hp.max - 1 } }, { dice: { fighter: 1 } }).healed, 1,
+            'healed is what came back, not what was rolled');
+
+          const two = makeChar({ hp: { current: 1 },
+            classes: [{ class: 'wizard', level: 4 }, { class: 'barbarian', level: 1 }] });
+          const sides = [];
+          engine.shortRest(two, sheet(two), { dice: { barbarian: 1, wizard: 2 },
+            rng: { die: (n) => { sides.push(n); return 1; } } });
+          c.eq(sides, [12, 6, 6], 'a d12 for the barbarian, a d6 for the wizard');
+          c.eq(engine.suggestHitDice(sheet(two)), { barbarian: 1, wizard: 4 }, 'the biggest are offered first');
+          c.eq(engine.suggestHitDice(sheet({ ...two, hp: {} })), {}, 'and none to a hero who is whole');
+
+          ch = { ...two, hitDice: { spent: { wizard: 4, barbarian: 1 } }, exhaustion: 2,
+            conditions: ['Petrified', 'Poisoned'] };
+          const long = engine.longRest(ch, sheet(ch)).patch;
+          c.eq(sheet({ ...ch, ...long }).hitDice.remaining, 5, 'a long rest brings every one back');
+          c.eq(long.conditions, ['Petrified', 'Poisoned'], 'and cures nobody of being petrified');
+
+          const down = makeChar({ hp: { current: 0 } });
+          c.ok(/0 hit points/.test(rest(down, {}).error), 'nobody rests at 0 hit points');
+          c.ok(engine.longRest(down, sheet(down)).error, 'nor the whole night');
+        },
+      },
+      {
+        id: 'exhaustion_and_temporary',
+        title: 'Exhaustion and temporary hit points, wherever they count',
+        run(c, { sources, engine }) {
+          c.feature('combat', 'exhaustion', 'temporary-hp');
+          const at = (more) => derive(makeChar({ classes: [{ class: 'wizard', level: 5 }], ...more }), sources);
+          const fresh = at({});
+          const worn = at({ exhaustion: 3 });
+          c.eq([worn.speeds.walk, worn.d20Penalty], [15, -6], 'level 3: 15 feet and 6 off');
+          const less = (read) => read(fresh) - read(worn);
+          c.eq([less((d) => d.spellcasting.attackBonus), less((d) => d.attacks[0].attackBonus),
+            less((d) => d.initiative), less((d) => d.skills.stealth.mod), less((d) => d.saves.con.mod)],
+          [6, 6, 6, 6, 6], 'off every d20 roll');
+          c.eq(less((d) => d.spellcasting.saveDc), 0, 'and not off the DC, which nobody rolls');
+          c.eq(at({ exhaustion: 6 }).speeds.walk, 0, 'never slower than standing still');
+
+          const old = at({ conditions: ['Exhaustion', 'Prone'] });
+          c.eq([old.exhaustion, old.conditions], [1, ['Prone']], 'the bare word of an older save is level 1');
+          const eased = engine.setExhaustion({ conditions: ['Exhaustion', 'Prone'] }, 0);
+          c.eq([eased.exhaustion, eased.conditions], [0, ['Prone']], 'and goes when a level is written');
+          c.eq(engine.longRest(makeChar({ conditions: ['Exhaustion'] }), old).patch.exhaustion, 0, 'or slept off');
+
+          c.eq(heroacts.rollDeathSave(worn, { die: () => 12 }).successes, 0, 'a death save is a d20 roll too');
+          c.eq(heroacts.rollDeathSave(fresh, { die: () => 12 }).successes, 1, 'which 12 would have made');
+
+          let hero = engine.gainTemp(makeChar({ hp: { current: 20 } }), 8);
+          hero = engine.gainTemp(hero, 5);
+          c.eq(hero.hp.temp, 8, 'the higher stays, and they do not add up');
+          const hit = engine.applyDamage({ hp: hero.hp, hpMax: 40 }, -10);
+          c.eq([hit.hp, hit.temp], [18, 0], '10 damage on 8 temporary costs 2');
+        },
+      },
+      {
+        id: 'one_dc_for_each_class',
+        title: 'Every class has its own save DC',
+        run(c, { sources }) {
+          c.feature('combat', 'spells', 'save-dc');
+          const abilities = { str: 10, dex: 10, con: 10, int: 14, wis: 18, cha: 10 };
+          const both = derive(makeChar({ abilities,
+            classes: [{ class: 'cleric', level: 5 }, { class: 'wizard', level: 3 }] }), sources);
+          c.eq(both.saveDcs.map((x) => [x.class, x.saveDc, x.attackBonus]),
+            [['cleric', 15, 7], ['wizard', 13, 5]], 'cleric 15, wizard 13');
+          c.eq(both.spellcasting.saveDc, 15, 'the old field is the first caster\'s');
+          const dc = (spell) => heroacts.castingFor(both, spell).saveDc;
+          c.eq([dc({ name: 'Fireball', classes: ['Sorcerer', 'Wizard'] }),
+            dc({ name: 'Sacred Flame', classes: ['Cleric'] }),
+            dc({ name: 'Light', classes: ['Cleric', 'Wizard'] })], [13, 15, 15], 'each spell by its own class');
+
+          const monk = derive(makeChar({ abilities: { ...abilities, wis: 16 },
+            classes: [{ class: 'monk', level: 5, subclass: sources.classes.find((x) => x.id === 'monk').subclasses[0].id }] }), sources);
+          c.eq([monk.saveDcs[0].saveDc, monk.spellcasting], [14, null], 'a monk has one without a spell');
+          const hand = monk.actions.find((a) => a.save);
+          c.eq(hand?.saveDc, 14, 'and their action carries it');
+          c.ok(/DEX save, DC 14/.test(heroacts.useAction(hand, {}, monk).told[0].text), 'and says it');
+
+          const sorc = derive(makeChar({ abilities, toggles: { 'innate-sorcery': 'on' },
+            classes: [{ class: 'cleric', level: 1 }, { class: 'sorcerer', level: 1 }] }), sources);
+          c.eq(sorc.saveDcs.map((x) => x.saveDc), [14, 11], 'Innate Sorcery is for the sorcerer\'s spells');
+        },
+      },
+      {
+        id: 'one_attack_for_both_screens',
+        title: 'Play and Combat roll the same attack',
+        why: 'Combat had its own copy, and a Champion never scored a critical hit on 19 in it.',
+        run(c, { sources }) {
+          c.feature('combat', 'attacks', 'shared-acts');
+          const champion = sources.classes.find((x) => x.id === 'fighter').subclasses[0].id;
+          const d = derive(makeChar({ classes: [{ class: 'fighter', level: 5, subclass: champion }] }), sources);
+          const always = (n) => ({ die: (sides) => Math.min(n, sides) });
+          const atk = { ...d.attacks[0], damage: '1d6' };
+          c.ok(heroacts.rollAttack(atk, d, { rng: always(19) }).crit, 'a Champion crits on 19');
+          c.ok(!heroacts.rollAttack(atk, { ...d, critRange: 20 }, { rng: always(19) }).crit, 'nobody else does');
+
+          const sneak = [{ dice: '3d6', type: 'piercing', source: 'Sneak Attack' }];
+          const plain = heroacts.rollAttack(atk, d, { rng: always(2), extraDamage: sneak });
+          const crit = heroacts.rollAttack(atk, { ...d, critRange: 2 }, { rng: always(2), extraDamage: sneak });
+          c.eq([plain.damageParts[1].amount, crit.damageParts[1].amount], [6, 12], 'extra dice ride along, and double');
+
+          const brewed = { ...d, triggers: [{ on: 'nat_roll', natRange: [1], rollTable: 'Luck', from: 'Fool' }],
+            rollTables: [{ name: 'Luck', die: 'd4', entries: [{ text: 'a coin' }] }] };
+          const one = heroacts.rollAttack(atk, brewed, { rng: always(1) });
+          c.eq(one.told.map((t) => t.text), ['Luck (1): a coin'], 'a natural 1 sets the homebrew off');
+          c.ok(one.events.some((e) => e.type === 'homebrew_trigger'), 'and it is in the events');
+
+          const costly = { name: 'Flurry', cost: { resource: 'Second Wind', amount: 1 } };
+          const hero = makeChar();
+          const max = d.resources.find((x) => x.name === 'Second Wind').max;
+          c.eq(heroacts.useAction(costly, hero, d).patch.resourceState, { 'Second Wind': max - 1 }, 'an action is paid for');
+          const spent = { ...hero, resourceState: { 'Second Wind': 0 } };
+          c.ok(heroacts.useAction(costly, spent, derive(spent, sources)).error, 'or refused');
+          c.eq(heroacts.takeDeathSave({ hp: { current: 4 } }, { outcome: 'revive' }).counted, false,
+            'a death save rolled for somebody healed meanwhile does not count');
+        },
+      },
+      {
+        id: 'small_numbers',
+        title: 'The small numbers of the rules audit',
+        run(c, { sources, engine }) {
+          c.feature('combat', 'training', 'carrying');
+          const gear = [...sources.equipment.weapons, ...sources.equipment.armor];
+          const item = (name, more = {}) => ({ ...gear.find((x) => x.name === name), equipped: true, qty: 1, ...more });
+          const ten = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+          const of = (cls, inventory = [], more = {}) => derive(makeChar({ abilities: ten, inventory,
+            classes: [{ class: cls, level: 1 }], ...more }), sources);
+
+          const hurt = (n) => engine.applyDamage({ hp: { current: 200 }, hpMax: 200, concentrating: 'x' }, -n).concentrationDc;
+          c.eq([hurt(80), hurt(25), hurt(3)], [30, 12, 10], 'a concentration DC stops at 30');
+          c.eq(engine.concentrationSave(0, 80, { die: () => 10 }).dc, 30, 'in both places');
+
+          for (const name of ['Brooch of Shielding', 'Ring of Mind Shielding', 'Shield Guardian amulet', 'Potion of Shield']) {
+            c.eq(of('fighter', [{ name, kind: 'magic', equipped: true }]).ac, 10, `${name} is not a shield`);
+          }
+          for (const name of ['Shield', 'Shield +1', 'Shield, +1, +2, or +3', 'Sentinel Shield', 'Shield of the Cavalier']) {
+            c.eq(of('fighter', [{ name, kind: 'magic', equipped: true }]).ac, 12, `${name} is`);
+          }
+
+          c.eq(of('fighter', [item('Dart', { qty: 10 })]).carried, 2.5, 'ten darts are two and a half pounds');
+          c.eq(of('fighter', [], { species: 'goliath', abilities: { ...ten, str: 16 } }).capacity, 480, 'a Goliath carries as Large');
+          c.eq(of('fighter', [], { abilities: { ...ten, str: 16 } }).capacity, 240, 'a Human does not');
+
+          const rage = { toggles: { rage: 'raging' } };
+          const plated = of('barbarian', [item('Plate Armor')], rage);
+          c.eq([plated.resistances, plated.toggleState.rage], [[], 'calm'], 'no rage in heavy armour');
+          c.eq(of('barbarian', [item('Hide Armor')], rage).resistances.length, 3, 'only in heavy armour');
+
+          const wiz = of('wizard', [item('Greatsword'), item('Plate Armor'), item('Dagger')]);
+          c.eq([wiz.attacks[1].attackBonus, wiz.attacks[2].attackBonus], [0, 2], 'no proficiency bonus for a wizard\'s greatsword');
+          c.eq([wiz.speeds.walk, wiz.untrained, wiz.attacks[1].disadvantage, wiz.saves.dex.disadvantage, wiz.saves.wis.disadvantage],
+            [20, ['Plate Armor'], true, true, false], 'plate on a wizard slows and hampers');
+          c.eq(of('fighter', [item('Plate Armor')], { abilities: { ...ten, str: 15 } }).speeds.walk, 30, 'and not a strong fighter');
+          c.eq(of('wizard', [item('Shield')]).ac, 10, 'an untrained shield adds nothing');
+          c.eq(['Rapier', 'Shortsword', 'Greatsword'].map((n) => of('rogue', [item(n)]).attacks[1].proficient),
+            [true, true, false], 'a rogue has the finesse and light ones');
+          c.eq(['Rapier', 'Shortsword'].map((n) => of('monk', [item(n)]).attacks[1].proficient), [false, true], 'a monk the light ones');
+          c.eq(of('wizard', [{ name: 'Moonblade', kind: 'weapon', damage: '1d8 radiant', equipped: true }]).attacks[1].proficient,
+            true, 'a weapon no book knows is given the benefit of the doubt');
+          c.eq(of('cleric', [item('Plate Armor'), item('Longsword')], { choices: { 'divine-order': 'protector' } })
+            .attacks[1].proficient, true, 'a Protector is trained');
+          c.eq(of('cleric', [item('Longsword')]).attacks[1].proficient, false, 'another cleric is not');
+          c.eq(of('wizard', [item('Longsword'), item('Chain Shirt')], { customFeatures: [{ name: 'Drill', level: 1,
+            text: 'You gain proficiency with Martial weapons and training with Medium armor.' }] }).untrained, [], 'homebrew words count');
+
+          const uses = (species, name, level = 5) => derive(makeChar({ species, classes: [{ class: 'fighter', level }] }), sources)
+            .resources.find((x) => x.name === name)?.max;
+          c.eq([uses('dwarf', 'Stonecunning'), uses('dragonborn', 'Draconic Flight'), uses('goliath', 'Large Form'),
+            uses('orc', 'Adrenaline Rush'), uses('orc', 'Relentless Endurance')], [3, 1, 1, 3, 1], 'the species\' uses are counted');
+          c.eq([uses('dragonborn', 'Draconic Flight', 4), uses('goliath', 'Large Form', 4)], [undefined, undefined], 'and not before level 5');
         },
       },
       {
@@ -2619,18 +2815,22 @@ export const SUITES = [
             monsters, spells, mechanics, maxLevel: 5,
           });
 
-          for (const seed of [1, 2]) {
+          // Added up over six campaigns. One alone proves nothing either way:
+          // a hero who is hurt less lives through more rounds of being hit.
+          const taken = { on: 0, off: 0 };
+          for (const seed of [1, 2, 3, 4, 5, 6]) {
             const on = run(halver, seed);
             const off = run(bare, seed);
+            taken.on += on.metrics.damageTaken;
+            taken.off += off.metrics.damageTaken;
             c.ok(on.metrics.reactionsUsed > 0,
               `seed ${seed}: the halve-on-hit reaction fires`,
               `${on.metrics.reactionsUsed} uses`);
             c.eq(off.metrics.reactionsUsed, 0,
               `seed ${seed}: stripped, it cannot`);
-            c.ok(on.metrics.damageTaken < off.metrics.damageTaken,
-              `seed ${seed}: halving strictly lowers damage taken`,
-              `${on.metrics.damageTaken} vs ${off.metrics.damageTaken}`);
           }
+          c.ok(taken.on < taken.off, 'halving strictly lowers damage taken',
+            `${taken.on} vs ${taken.off}`);
 
           const on2 = run(counter, 1);
           const off2 = run(bare, 1);

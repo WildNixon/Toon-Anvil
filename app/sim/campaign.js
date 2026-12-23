@@ -728,6 +728,12 @@ export function runCampaign(cfg) {
           state.derived = derive(character, activeSources);
         }
 
+        // Won lying down: they come round on 1, or nobody could rest.
+        if (state.derived.hp.current <= 0) {
+          character.hp = { ...character.hp, current: 1 };
+          state.derived = derive(character, activeSources);
+        }
+
         sinceRest += 1;
         if (shouldShortRest(state.derived, sinceRest)) {
           const rest = shortRest(character, state.derived, {

@@ -18,6 +18,7 @@ import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, exhaustionPenalty,
   ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug,
+  SIZES, isExhaustion, exhaustionSlows, pounds,
 } from './rules2024.js';
 import { isActive, resolveFormula } from '../homebrew/effects.js';
 import { applyIncreases, capstones, castingNote, heroFeats } from './feats.js';
@@ -29,7 +30,7 @@ import { applyIncreases, capstones, castingNote, heroFeats } from './feats.js';
  */
 export function derive(character, sources = {}) {
   const ch = character || {};
-  const toggles = ch.toggles || {};
+  let toggles = ch.toggles || {};
   const totalLevel = (ch.classes || []).reduce((n, c) => n + (Number(c.level) || 0), 0) || 1;
   const pb = proficiencyBonus(totalLevel);
 
@@ -41,6 +42,31 @@ export function derive(character, sources = {}) {
     features.filter((f) => /^feat:/.test(f.id)), picks.skills);
   features.push(...feats.features);
   picks.settleOptions(feats.holds, feats.skills);
+
+  /* What is worn, which decides what may be used at all. */
+  const shieldWorn = (ch.inventory || []).some((i) => i.equipped && isShield(i));
+  // A shield shares kind:'armor' with body armour in the equipment list,
+  // but it is NOT body armour: picking it here fed armorAc('+2') a base of
+  // 2 and produced AC 4 for a hero holding nothing but a shield. The +2
+  // arrives once, through shieldWorn above.
+  const armorWorn = (ch.inventory || []).find(
+    (i) => i.equipped && i.kind === 'armor' && !isShield(i),
+  );
+  // What the class forbids wearing, for the bonuses and stances that name it.
+  const burdened = {
+    heavy: Boolean(armorWorn) && isHeavy(armorWorn),
+    armor: Boolean(armorWorn),
+    'armor or shield': Boolean(armorWorn) || shieldWorn,
+  };
+  // Toggles are read from ALL features, not just active ones: a toggle gated on
+  // itself could never be switched on. One that what they wear rules out
+  // (Rage in heavy armour) stands at its default, whatever was pressed.
+  const toggleDefs = features
+    .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle')
+      .map((e) => ({ ...e, from: f.name,
+        ...(burdened[e.unless] ? { blocked: `Not in ${e.unless} armor` } : {}) })));
+  for (const t of toggleDefs) if (t.blocked) toggles = { ...toggles, [t.key]: t.default };
+
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
   const effects = features
     .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
@@ -74,7 +100,8 @@ export function derive(character, sources = {}) {
   };
 
   const ctx = { level: totalLevel, proficiencyBonus: pb, abilities: scores, toggles };
-  const exhaustion = Number(ch.exhaustion || 0);
+  const exhaustion = Math.max(0, Math.min(6, Number(ch.exhaustion) || 0))
+    || ((ch.conditions || []).some(isExhaustion) ? 1 : 0);
   const d20Penalty = exhaustionPenalty(exhaustion);
 
   /** An effect's number: 2, "cha", "classLevel" or [[level, value], ...]. */
@@ -87,16 +114,15 @@ export function derive(character, sources = {}) {
   const totalOf = (list) => list.reduce((n, e) => n + amount(e), 0);
 
   /* ---- 3. armour class --------------------------------------------- */
-  const shieldWorn = (ch.inventory || []).some(
-    (i) => i.equipped && /shield/i.test(i.name || ''),
-  );
-  // A shield shares kind:'armor' with body armour in the equipment list,
-  // but it is NOT body armour: picking it here fed armorAc('+2') a base of
-  // 2 and produced AC 4 for a hero holding nothing but a shield. The +2
-  // arrives once, through shieldWorn above.
-  const armorWorn = (ch.inventory || []).find(
-    (i) => i.equipped && i.kind === 'armor' && !/shield/i.test(i.name || ''),
-  );
+  const training = trainingOf(ch, sources, features, byType('proficiency'));
+  const bodyUntrained = Boolean(armorWorn) && !training.wears(armorWorn);
+  const untrained = (ch.inventory || []).filter((i) => i.equipped
+    && (i === armorWorn || isShield(i)) && !training.wears(i)).map((i) => i.name);
+  // Body armour you are not trained in: disadvantage on whatever Strength or
+  // Dexterity rolls, and no spells. An untrained shield just gives no AC.
+  const hampers = (ability) => bodyUntrained && (ability === 'str' || ability === 'dex');
+  const shieldCounts = (ch.inventory || []).some(
+    (i) => i.equipped && isShield(i) && training.wears(i));
 
   const acOptions = [];
   if (armorWorn) {
@@ -119,18 +145,12 @@ export function derive(character, sources = {}) {
                      shield: e.allowShield !== false });
   }
   const best = acOptions.reduce((a, b) => (b.value > a.value ? b : a));
-  const ac = best.value + (shieldWorn && best.shield ? 2 : 0)
+  const ac = best.value + (shieldCounts && best.shield ? 2 : 0)
     + (armorWorn ? totalOf(byType('ac_bonus')) : 0)
     + Number(ch.acBonus || 0);
 
   /* ---- 4. hit points, speed, senses -------------------------------- */
   const speeds = { walk: Number(ch.speed || speciesSpeed(ch, sources)) };
-  // What the class forbids wearing, for the bonuses that name it.
-  const burdened = {
-    heavy: Boolean(armorWorn) && isHeavy(armorWorn),
-    armor: Boolean(armorWorn),
-    'armor or shield': Boolean(armorWorn) || shieldWorn,
-  };
   // The walk first, then what is added to it, then what is equal to it.
   const grants = byType('speed_grant');
   for (const e of grants.filter((x) => x.mode === 'walk')) speeds.walk = Number(e.value) || 0;
@@ -138,6 +158,14 @@ export function derive(character, sources = {}) {
   for (const e of grants.filter((x) => x.mode !== 'walk')) {
     const v = e.value === 'equal' ? speeds.walk : Number(e.value) || 0;
     speeds[e.mode] = Math.max(speeds[e.mode] || 0, v);
+  }
+  const slowed = [
+    { n: exhaustionSlows(exhaustion), why: 'exhaustion' },
+    { n: armorWorn && scores.str < strengthNeeded(armorWorn) ? 10 : 0,
+      why: `${armorWorn?.name} needs Str ${strengthNeeded(armorWorn)}` },
+  ].filter((x) => x.n);
+  for (const mode of Object.keys(speeds)) {
+    speeds[mode] = Math.max(0, speeds[mode] - slowed.reduce((n, x) => n + x.n, 0));
   }
 
   /* ---- 5. saves and skills ----------------------------------------- */
@@ -151,6 +179,7 @@ export function derive(character, sources = {}) {
     return [ab, {
       proficient: prof,
       bonus: saveBonus,
+      disadvantage: hampers(ab),
       mod: modFor(ab, 'save') + (prof ? pb : 0) + saveBonus + d20Penalty,
     }];
   }));
@@ -175,6 +204,7 @@ export function derive(character, sources = {}) {
       expertise: exp,
       half: exp || prof ? 0 : jack,
       bonus: skillBonus[skill] || 0,
+      disadvantage: hampers(ab),
       mod: mods[ab] + (exp ? pb * 2 : prof ? pb : jack)
         + (skillBonus[skill] || 0) + d20Penalty,
     }];
@@ -206,6 +236,8 @@ export function derive(character, sources = {}) {
     damageTypes: unarmedOverride?.types || ['bludgeoning'],
     magical: Boolean(unarmedOverride?.magical),
     source: unarmedOverride?._from?.name || 'Base rules',
+    proficient: true,
+    disadvantage: hampers(unarmedAbility),
   }];
 
   // Weapons a monk uses the Monk way, and the warlock's one pact weapon. The
@@ -231,11 +263,14 @@ export function derive(character, sources = {}) {
       pactBond = null;
       if (mods.cha > mods[ab]) ab = 'cha';
     }
+    const proficient = pactWeapon || training.wields(item);
     attacks.push({
       name: item.name,
       kind: 'weapon',
       ability: ab,
-      attackBonus: modFor(ab, 'attack') + pb + d20Penalty,
+      attackBonus: modFor(ab, 'attack') + (proficient ? pb : 0) + d20Penalty,
+      proficient,
+      disadvantage: hampers(ab),
       damage: biggerDie((item.damage || '').replace(/\s*[A-Za-z]+$/, '') || '1d4',
         monkish ? unarmedDie : null),
       damageBonus: modFor(ab, 'attack'),
@@ -286,12 +321,29 @@ export function derive(character, sources = {}) {
   }
 
   /* ---- 7. spellcasting ---------------------------------------------- */
-  const castingAbility = ch.spellcastingAbility
-    || classCastingAbility(ch, sources);
-  const castMod = castingAbility ? modFor(castingAbility, 'save_dc') : 0;
-  const spellSaveDc = castingAbility
-    ? 8 + pb + castMod + totalOf(byType('spell_dc')) : null;
-  const spellAttack = castingAbility ? pb + modFor(castingAbility, 'spell_attack') : null;
+  // One entry for each class that asks for saving throws. A cleric/wizard has
+  // two DCs, and a monk has one without a spell to their name.
+  const numbersFor = (id, className, ability) => ({
+    class: id,
+    name: className,
+    ability,
+    mod: modFor(ability, 'save_dc'),
+    saveDc: 8 + pb + modFor(ability, 'save_dc') + totalOf(byType('spell_dc')
+      .filter((e) => !className || !e._from?.className || e._from.className === className)),
+    attackBonus: pb + modFor(ability, 'spell_attack') + d20Penalty,
+  });
+  const saveDcs = [];
+  for (const entry of ch.classes || []) {
+    const id = String(entry.class).toLowerCase();
+    const casts = CASTING_ABILITY[id];
+    const ability = casts ? ch.spellcastingAbility || casts : FEATURE_ABILITY[id];
+    if (!ability || saveDcs.some((x) => x.class === id)) continue;
+    const name = (sources.classes || []).find((c) => c.id === id)?.name || capital(id);
+    saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts) });
+  }
+  // The first caster's, for a screen that has room for one.
+  const casting = saveDcs.find((x) => x.spells)
+    || (ch.spellcastingAbility ? numbersFor(null, null, ch.spellcastingAbility) : null);
 
   const slots = spellSlotsFor(ch.classes || []);
   const warlockLevel = (ch.classes || [])
@@ -313,7 +365,8 @@ export function derive(character, sources = {}) {
           const free = { ...(e.atWill ? { atWill: true } : {}), ...(e.pool ? { pool: e.pool } : {}) };
           const had = alwaysPrepared.find((s) => s.name === n);
           if (had) Object.assign(had, free);
-          else alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl), ...free });
+          else alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl), ...free,
+            ...(e._from?.className ? { className: e._from.className } : {}) });
         }
       }
     }
@@ -357,24 +410,24 @@ export function derive(character, sources = {}) {
   );
 
   /* ---- 10. things the combat screen can act on ------------------------ */
-  const actions = byType('action_option').map((e) => ({ ...e, from: e._from?.name }));
+  const actions = byType('action_option').map((e) => {
+    // Its own class's DC; a feature of no class goes by the first there is.
+    const own = saveDcs.find((x) => x.name === e._from?.className) || casting || saveDcs[0];
+    return { ...e, from: e._from?.name, ...(e.save ? { saveDc: own?.saveDc ?? null } : {}) };
+  });
   const reactions = byType('reaction_option').map((e) => ({ ...e, from: e._from?.name }));
   const rollTables = byType('roll_table').map((e) => ({ ...e, from: e._from?.name }));
   const triggers = byType('trigger').map((e) => ({ ...e, from: e._from?.name }));
   const advantages = byType('advantage_rule').map((e) => ({ ...e, from: e._from?.name }));
-  // Toggles are read from ALL features, not just active ones: a toggle gated on
-  // itself could never be switched on.
-  const toggleDefs = features
-    .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle')
-      .map((e) => ({ ...e, from: f.name })));
-
   const choices = picks.list;
   choices.push(...feats.choices, ...grown.choices);
 
   /* ---- 11. inventory ------------------------------------------------- */
   const carried = (ch.inventory || []).reduce(
-    (n, i) => n + (parseFloat(i.weight) || 0) * (i.qty || 1), 0,
+    (n, i) => n + pounds(i.weight) * (i.qty || 1), 0,
   );
+  const carriesAs = SIZES[Math.min(SIZES.length - 1, SIZES.indexOf(speciesSize(ch, sources))
+    + totalOf(byType('carry_size')))];
   const attuned = (ch.inventory || []).filter((i) => i.attuned);
 
   /* ---- 12. small rules the sheet asks about --------------------------- */
@@ -400,11 +453,15 @@ export function derive(character, sources = {}) {
     acSource: best.label,
     shieldWorn,
     initiativeAdvantage,
+    initiativeDisadvantage: hampers('dex'),
     initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
       + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
     speeds,
+    slowed,
+    untrained,
+    hampered: ABILITIES.filter(hampers),
     hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus'))),
-    hitDice: ch.hitDice || {},
+    hitDice: hitDicePools(ch, sources),
     deathSaves: ch.deathSaves || { successes: 0, failures: 0 },
 
     saves,
@@ -416,11 +473,12 @@ export function derive(character, sources = {}) {
     critRange,
     damageRiders: riders,
 
-    spellcasting: castingAbility ? {
-      ability: castingAbility,
-      mod: castMod,
-      saveDc: spellSaveDc,
-      attackBonus: spellAttack,
+    saveDcs,
+    spellcasting: casting ? {
+      ability: casting.ability,
+      mod: casting.mod,
+      saveDc: casting.saveDc,
+      attackBonus: casting.attackBonus,
       slots,
       slotState: ch.slotState || {},
       pact,
@@ -435,7 +493,7 @@ export function derive(character, sources = {}) {
     resistances,
     immunities,
     conditionImmunities,
-    conditions: ch.conditions || [],
+    conditions: (ch.conditions || []).filter((x) => !isExhaustion(x)),
     concentration: ch.concentration || null,
 
     actions,
@@ -453,9 +511,9 @@ export function derive(character, sources = {}) {
     inventory: ch.inventory || [],
     currency: ch.currency || {},
     copper: toCopper(ch.currency || {}),
-    carried: Math.round(carried * 10) / 10,
-    capacity: carryCapacity(scores.str),
-    encumbrance: encumbrance(scores.str, carried),
+    carried: Math.round(carried * 100) / 100,
+    capacity: carryCapacity(scores.str, carriesAs),
+    encumbrance: encumbrance(scores.str, carried, carriesAs),
     attuned: attuned.length,
     attunementLimit: Math.max(ATTUNEMENT_LIMIT, ...byType('attunement').map((e) => e.value)),
 
@@ -713,6 +771,98 @@ function isHeavy(item) {
     || /^(ring mail|chain mail|splint|plate)/i.test(item.name || '');
 }
 
+/**
+ * A shield in the hand, by its name: "Shield", "Shield, +1", "Sentinel
+ * Shield", "Shield of the Cavalier". Not a Brooch of Shielding, and not the
+ * amulet of a Shield Guardian.
+ */
+function isShield(item) {
+  const name = item.name || '';
+  return /\bshield(?=$|,|\s*[+(]|\s+(of|with)\b)/i.test(name)
+    && !/\b(amulet|brooch|potion|ring|scroll|spell|wand)\b/i.test(name);
+}
+
+/** The Strength heavy armour asks for. A pack keeps only the armour's name. */
+function strengthNeeded(item) {
+  const said = /(\d+)/.exec(item?.strength || '')?.[1];
+  if (said) return Number(said);
+  const name = item?.name || '';
+  return /^chain mail/i.test(name) ? 13 : /^(splint|plate)/i.test(name) ? 15 : 0;
+}
+
+/**
+ * What this hero is trained to wield and to wear.
+ *
+ * Every class counts in full. The rules give a second class less (a fighter
+ * taken second brings no heavy armour), but the bundled text does not have
+ * that table, and a warning that is wrong is worse than one that is missing.
+ * For the same reason a class, a weapon or an armour we know nothing about is
+ * taken as fine, and so is what homebrew says only in words.
+ */
+function trainingOf(ch, sources, features, granted) {
+  const classes = (ch.classes || []).map((c) => (sources.classes || [])
+    .find((x) => x.id === String(c.class).toLowerCase()));
+  const unknown = !classes.length || classes.some((c) => !c?.weaponProficiencies);
+  const values = (kind) => granted.filter((e) => e.kind === kind)
+    .flatMap((e) => e.values || []).join(', ');
+  const prose = features.filter((f) => !f.bundled)
+    .flatMap((f) => (f.text || '').match(/\b(proficien|train)[^.]*/gi) || []);
+  const arms = [...classes.map((c) => c?.weaponProficiencies || ''), values('weapon'), ...prose];
+  const armour = [...classes.map((c) => c?.armorTraining || ''), values('armor'),
+    ...prose.filter((t) => /armou?r|shield/i.test(t))].join('; ');
+  const known = sources.srdEffects?.lists?.weapons || [];
+
+  return {
+    wields(item) {
+      if (unknown) return true;
+      const book = known.find((w) => new RegExp(`\\b${w.name}\\b`, 'i').test(item.name || ''));
+      const kind = /simple|martial/i.test(item.category || '')
+        ? `${item.category} ${item.properties || ''}` : book?.kind || '';
+      const group = /simple|martial/i.exec(kind)?.[0];
+      if (!group) return true;
+      return arms.some((said) => {
+        if (book && new RegExp(`\\b${book.name}s?\\b`, 'i').test(said)) return true;
+        if (!new RegExp(`\\b${group}\\b`, 'i').test(said)) return false;
+        // "Martial weapons that have the Finesse or Light property"
+        const only = /martial/i.test(group) && /martial weapons that have the (.+?) propert/i.exec(said);
+        return !only || only[1].split(/\W+or\W+|,\s*/).some((p) => new RegExp(`\\b${p}\\b`, 'i').test(kind));
+      });
+    },
+    wears(item) {
+      if (unknown) return true;
+      const name = item.name || '';
+      const kind = isShield(item) ? 'shield'
+        : /\b(light|medium|heavy)\b/i.exec(item.category || '')?.[1]
+          || (isHeavy(item) ? 'heavy'
+            : /^(hide|chain shirt|scale|breastplate|half plate)/i.test(name) ? 'medium'
+              : /^(padded|leather|studded)/i.test(name) ? 'light' : null);
+      return !kind || new RegExp(`\\b${kind}s?\\b`, 'i').test(armour);
+    },
+  };
+}
+
+/**
+ * Hit Dice by class: how many, of what size, and how many are left. `spent`
+ * is kept by class. The bare `remaining` of an older save is not read: no
+ * screen could spend a die then, and it stood still while the hero levelled.
+ */
+function hitDicePools(ch, sources) {
+  const pools = [];
+  for (const entry of ch.classes || []) {
+    const id = String(entry.class).toLowerCase();
+    const max = Number(entry.level) || 0;
+    if (max <= 0) continue;
+    const cls = (sources.classes || []).find((c) => c.id === id);
+    const twin = pools.find((p) => p.class === id);
+    if (twin) twin.max += max;
+    else pools.push({ class: id, name: cls?.name || capital(id), die: cls?.hitDie || 8, max });
+  }
+  for (const p of pools) p.left = Math.max(0, p.max - Math.max(0, Number(ch.hitDice?.spent?.[p.class]) || 0));
+  if (!pools.length) return { ...(ch.hitDice || {}), pools };
+  const sum = (k) => pools.reduce((n, p) => n + p[k], 0);
+  return { die: pools[0].die, max: sum('max'), remaining: sum('left'), pools };
+}
+
 /** The better of two single-size dice expressions. */
 function biggerDie(a, b) {
   const top = (x) => { const m = /^(\d+)d(\d+)$/.exec(x || ''); return m ? m[1] * m[2] : 0; };
@@ -759,7 +909,8 @@ function collectFeatures(ch, sources) {
         // SRD features carry no effects of their own; the overlay supplies the
         // mechanically load-bearing ones (resource pools, unarmored defense).
         push({ ...f, effects: classEffects[f.name] || [] },
-          `${cls.name} ${f.level}`, f.level, { classLevel: entry.level, className: cls.name });
+          `${cls.name} ${f.level}`, f.level,
+          { classLevel: entry.level, className: cls.name, bundled: true });
       }
       // Subclass: homebrew FIRST, then bundled. On an id collision the
       // ingested version wins - the user (or the corpus harness) put it
@@ -768,8 +919,8 @@ function collectFeatures(ch, sources) {
       // brew whose id matched a bundled subclass, so the simulator measured
       // the compendium's empty effect lists while claiming to measure the
       // mapper's output.
-      const sub = (sources.homebrew || []).find((h) => h.id === entry.subclass)
-        || (cls.subclasses || []).find((s) => s.id === entry.subclass);
+      const brewed = (sources.homebrew || []).find((h) => h.id === entry.subclass);
+      const sub = brewed || (cls.subclasses || []).find((s) => s.id === entry.subclass);
       if (sub) {
         for (const f of sub.features || []) {
           if (f.level > entry.level) continue;
@@ -780,7 +931,8 @@ function collectFeatures(ch, sources) {
           // effects from ingest, so this only fills in bundled content.
           push(
             { ...f, effects: (f.effects || []).length ? f.effects : (classEffects[f.name] || []) },
-            `${sub.name} ${f.level}`, f.level, { classLevel: entry.level, className: cls.name },
+            `${sub.name} ${f.level}`, f.level,
+            { classLevel: entry.level, className: cls.name, bundled: !brewed },
           );
         }
       }
@@ -869,6 +1021,13 @@ function speciesSpeed(ch, sources) {
   return Number(/\*\*Speed:\*\*\s*(\d+)/.exec(species?.text || '')?.[1]) || 30;
 }
 
+/** Small or Medium carry alike, so whichever the text says first will do. */
+function speciesSize(ch, sources) {
+  const species = (sources.species || []).find((s) => s.id === ch.species);
+  const said = /\*\*Size:\*\*\s*(\w+)/.exec(species?.text || '')?.[1];
+  return SIZES.includes(said) ? said : 'Medium';
+}
+
 function classSaves(ch, sources) {
   const first = (ch.classes || [])[0];
   if (!first) return [];
@@ -883,13 +1042,8 @@ const CASTING_ABILITY = {
   sorcerer: 'cha', warlock: 'cha', wizard: 'int',
 };
 
-function classCastingAbility(ch) {
-  for (const c of ch.classes || []) {
-    const ab = CASTING_ABILITY[String(c.class).toLowerCase()];
-    if (ab) return ab;
-  }
-  return null;
-}
+/** Classes whose features ask for saves without casting: 8 + Wisdom + proficiency. */
+const FEATURE_ABILITY = { monk: 'wis' };
 
 /** Cantrip/prepared allowances summed across casting classes, or null. */
 function spellBudgetFor(ch, sources) {

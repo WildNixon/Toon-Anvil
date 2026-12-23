@@ -1,0 +1,101 @@
+/**
+ * What a hero does on their turn, worked out once for every screen.
+ *
+ * Play and solo Combat each had their own copy of these, and the copies had
+ * drifted: a Champion scored a critical hit on 19 on one screen and not on
+ * the other. Nothing here shows or saves anything. Each function returns what
+ * happened, with the `events` to log, and the screen tells it in its own way.
+ */
+
+import {
+  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
+} from './engine.js';
+
+/**
+ * Roll one attack with everything the sheet knows about it.
+ *
+ * `extraDamage` is [{dice, type, source}]: dice that ride on a hit, and that a
+ * critical hit doubles. `target` is {ac, name} when somebody knows it.
+ *
+ * Returns resolveAttack's answer and `told`, what homebrew set off.
+ */
+export function rollAttack(atk, d, {
+  advantage = false, disadvantage = false, extraDamage = [], target = null, rng,
+} = {}) {
+  const res = resolveAttack(atk, {
+    attackerName: d.name, critRange: d.critRange || 20,
+    advantage, disadvantage: disadvantage || Boolean(atk.disadvantage),
+    extraDamage, target, rng,
+  });
+  const set = res.fumble ? natTriggers(d, res.roll.nat, rng) : { told: [], events: [] };
+  return { ...res, told: set.told, events: [...res.events, ...set.events] };
+}
+
+/** Homebrew that a die face sets off: {told: [{text, tone}], events}. */
+export function natTriggers(d, nat, rng) {
+  const { fired, events } = fireTriggers(d, nat, rng);
+  return { events, told: fired.map((f) => (f.unmapped
+    ? { text: `${f.trigger.from} triggered (no table mapped)`, tone: 'warn' }
+    : { text: `${f.table.name} (${f.n}): ${f.entry?.text}`, tone: 'ok' })) };
+}
+
+/** Roll on a homebrew table because somebody pressed its button. */
+export function rollTable(table, rng) {
+  const res = rollOnTable(table, rng);
+  return { ...res, told: [{ text: `${table.name} (${res.n}): ${res.entry?.text}`, tone: 'ok' }] };
+}
+
+/**
+ * Use a feature's action. Returns {patch, events, told}, or {error} when its
+ * price cannot be paid. A price in something this hero has no pool of is not
+ * charged: homebrew may name one the app never learned to count.
+ */
+export function useAction(a, hero, d) {
+  let paid = { events: [] };
+  if (a.cost?.resource && d.resources.some((r) => r.name === a.cost.resource)) {
+    paid = spendResource(hero, d, a.cost.resource, a.cost.amount);
+    if (paid.error) return { error: `Not enough ${a.cost.resource}` };
+  }
+  const save = a.save
+    ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}` : '';
+  return {
+    patch: paid.resourceState ? { resourceState: paid.resourceState } : {},
+    events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
+    told: [{ text: `${a.name} used${save}`, tone: 'info' }],
+  };
+}
+
+/** Roll a death save. Exhaustion counts against it like any d20 test. */
+export const rollDeathSave = (d, rng) => deathSave(rng, { mod: d.d20Penalty || 0 });
+
+/**
+ * Put a rolled death save on the hero as they are now. `counted` is false
+ * when somebody healed them while the die was rolling: there is nothing left
+ * to save from, and a natural 20 must not put them back on 1.
+ */
+export function takeDeathSave(hero, res) {
+  if (Number(hero.hp?.current ?? 1) > 0) return { hero, counted: false };
+  if (res.outcome === 'revive') {
+    return { counted: true, hero: { ...hero, hp: { ...hero.hp, current: 1 },
+      deathSaves: { successes: 0, failures: 0 } } };
+  }
+  const ds = hero.deathSaves || {};
+  return { counted: true, hero: { ...hero, deathSaves: {
+    successes: Math.min(3, (ds.successes || 0) + res.successes),
+    failures: Math.min(3, (ds.failures || 0) + res.failures) } } };
+}
+
+/**
+ * The class a spell is cast as, with its save DC and attack bonus.
+ *
+ * The class that granted it, or the one whose list it is on. On the lists of
+ * two, the better number: a spell in the book does not say which class
+ * prepared it, and a player would prepare it with the better one.
+ */
+export function castingFor(d, spell) {
+  const casters = (d.saveDcs || []).filter((x) => x.spells);
+  const from = (d.grantedSpells || []).find((s) => s.name === spell.name)?.className;
+  const mine = casters.filter((x) => x.name === from);
+  const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name));
+  return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;
+}
