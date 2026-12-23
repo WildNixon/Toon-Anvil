@@ -987,7 +987,7 @@ export const SUITES = [
             row('Kim', 'damaged')]).map((r) => r.name), ['Kim', 'Vale', 'Ren', 'Ash'], 'the order of need');
           const saved = restoreQuestion(row('Kim', 'saved'), 'Monday', (t) => `at ${t}`);
           c.ok(/Replace Kim \(hero\)/.test(saved) && /at T1/.test(saved), 'what is there now, and since when', saved);
-          c.ok(/undone/.test(saved) && /today's copy/.test(saved), 'what is lost, and how to get it back');
+          c.ok(/undone/.test(saved) && /a copy of its own/.test(saved), 'what is lost, and how to get it back');
           c.ok(/damaged file is kept/.test(restoreQuestion(row('Kim', 'damaged'), 'Monday')), 'a damaged one');
           c.ok(/nothing is replaced/.test(restoreQuestion(row('Kim', 'gone'), 'Monday')), 'a deleted one');
         },
@@ -2542,6 +2542,12 @@ export const SUITES = [
           const hand = monk.actions.find((a) => a.save);
           c.eq(hand?.saveDc, 14, 'and their action carries it');
           c.ok(/DEX save, DC 14/.test(heroacts.useAction(hand, {}, monk).told[0].text), 'and says it');
+
+          const worded = (id, level, sub) => derive(makeChar({ abilities: { ...abilities, str: 18, dex: 16 },
+            classes: [{ class: id, level, subclass: sub }] }), sources).saveDcs.map((x) => x.saveDc);
+          c.eq([worded('rogue', 4), worded('rogue', 5)], [[], [14]], 'Cunning Strike goes by Dexterity');
+          c.eq(worded('barbarian', 14, sources.classes.find((x) => x.id === 'barbarian').subclasses[0].id),
+            [17], 'Intimidating Presence goes by Strength');
 
           const sorc = derive(makeChar({ abilities, toggles: { 'innate-sorcery': 'on' },
             classes: [{ class: 'cleric', level: 1 }, { class: 'sorcerer', level: 1 }] }), sources);

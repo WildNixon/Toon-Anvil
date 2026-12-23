@@ -129,8 +129,9 @@ class DailyCopies(LiveServer):
     def listed(self, **kw):
         return self.get("/api/copies", **kw).body["copies"]
 
-    def restore(self, day, rid="kim", kind="characters", **kw):
-        return self.post("/api/copies/restore", {"kind": kind, "id": rid, "day": day}, **kw)
+    def restore(self, day, rid="kim", kind="characters", time="", **kw):
+        return self.post("/api/copies/restore",
+                         {"kind": kind, "id": rid, "day": day, "time": time}, **kw)
 
     def two_days(self):
         """Yesterday Kim had 30 hit points. Today she has 5."""
@@ -161,18 +162,37 @@ class DailyCopies(LiveServer):
         yesterday = self.two_days()
         self.put("/api/characters/kim", {"id": "kim", "name": "Kim", "hp": {"current": 4}})
         self.assertEqual(self.restore(yesterday).status, 200)
-        today = serve.day_of(time.time())
-        self.assertEqual([d["day"] for d in self.listed()[0]["days"]], [today])
-        self.assertEqual(self.restore(today).status, 200)
+        # Play goes on, past the time a copy of today is written over.
+        for copy in self.copies.glob("*/characters/kim*.json"):
+            os.utime(copy, (1, 1))
+        self.put("/api/characters/kim", {"id": "kim", "name": "Kim", "hp": {"current": 29}})
+        kept = [d for d in self.listed()[0]["days"] if d.get("time")]
+        self.assertEqual([d["day"] for d in kept], [serve.day_of(time.time())])
+        self.assertEqual(self.restore(kept[0]["day"], time=kept[0]["time"]).status, 200)
         self.assertEqual(self.get("/api/characters/kim").body["hp"], {"current": 4})
+
+    def test_a_restore_that_cannot_keep_what_it_replaces_is_refused(self):
+        yesterday = self.two_days()
+        real = serve.write_whole
+
+        def full(path, *args, **kw):
+            if "~" in path.name:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(path, *args, **kw)
+        with mock.patch.object(serve, "write_whole", full):
+            res = self.restore(yesterday)
+        self.assertEqual((res.status, res.body["error"]), (500, "not saved: the disk is full"))
+        self.assertEqual(self.get("/api/characters/kim").body["hp"], {"current": 5})
 
     def test_a_deleted_hero_comes_back(self):
         self.put("/api/characters/kim", {"id": "kim", "name": "Kim"})
+        self.put("/api/characters/kim", {"id": "kim", "name": "Kim", "hp": {"current": 3}})
         self.delete("/api/characters/kim")
         row = self.listed()[0]
         self.assertEqual((row["now"], row["name"]), ("gone", "Kim"))
         self.assertEqual(self.restore(row["days"][0]["day"]).status, 200)
-        self.assertEqual(self.get("/api/characters/kim").body["name"], "Kim")
+        self.assertEqual(self.get("/api/characters/kim").body["hp"], {"current": 3},
+                         "as it was last saved, not as it was when today's copy was made")
         self.assertEqual(self.listed(), [], "nothing differs any more")
 
     def test_each_kind_of_record(self):
@@ -206,6 +226,7 @@ class DailyCopies(LiveServer):
         for body in ({}, {"kind": "characters", "id": "kim", "day": "../../x"},
                      {"kind": "profiles", "id": "kim", "day": "2026-01-01"},
                      {"kind": ["a"], "id": "kim", "day": "2026-01-01"},
+                     {"kind": "characters", "id": "kim", "day": "2026-01-01", "time": "../../x"},
                      {"kind": "characters", "id": "../kim", "day": "2026-01-01"}):
             self.assertEqual(self.post("/api/copies/restore", body).status, 400, body)
         self.assertEqual(self.restore("2020-01-01").status, 404)

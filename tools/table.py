@@ -283,10 +283,12 @@ def join(code: str, name: str) -> dict:
 
         clean = (name or "Player").strip()[:40] or "Player"
         pid = f"p-{re.sub(r'[^a-z0-9]+', '-', clean.lower()).strip('-') or 'player'}"
-        n = 1
-        while pid in data["profiles"]:
+        # Nor the seat of somebody who has left: an old hero may name it as its
+        # owner, and the next Kim is not always the same Kim.
+        used, first, n = {*data["profiles"], *data.get("left", [])}, pid, 1
+        while pid in used:
             n += 1
-            pid = f"{pid}-{n}"
+            pid = f"{first}-{n}"
         prof = {"id": pid, "name": clean, "role": "player",
                 "colour": None, "characterIds": []}
         data["profiles"][pid] = prof
@@ -314,6 +316,7 @@ def revoke(token: str) -> dict:
             if prof.get("role") == "player" and not any(
                     t.get("profileId") == pid for t in data["tokens"].values()):
                 del data["profiles"][pid]
+                data["left"] = [*data.get("left", []), pid][-200:]
             _write(data)
         return {"ok": True, "revoked": entry is not None}
 
