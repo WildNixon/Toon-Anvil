@@ -173,8 +173,8 @@ h3 + .deed { border-top: 0; }
 .deed-what { flex: 1; min-width: 0; }
 .deed-cost { margin-left: 8px; font-size: 14px; font-weight: 600; color: var(--accent-2); }
 .deed-text { font-size: 15px; color: var(--muted); }
-.line { padding: 6px 0; }
-.line + h3, .deed + h3 { margin-top: 14px; }
+#view[data-rendered='sheet'] .line { padding: 6px 0; }
+#view[data-rendered='sheet'] .line + h3, .deed + h3 { margin-top: 14px; }
 
 .act-bar .btnrow { margin-bottom: 14px; }
 .act-bar .end-turn { width: 100%; }

@@ -452,8 +452,8 @@ function npcPanel() {
 function personCard(npc) {
   const n = npc.disposition;
   const face = /^data:image\//.test(npc.portrait || '')
-    ? el('img', { class: 'face', src: npc.portrait, alt: `Portrait of ${npc.name}`, width: '76', height: '76' })
-    : el('span', { class: 'face', 'aria-hidden': 'true' }, String(npc.name || '?').replace(/^(the|a|an)\s+/i, '')
+    ? el('img', { class: 'person-face', src: npc.portrait, alt: `Portrait of ${npc.name}`, width: '76', height: '76' })
+    : el('span', { class: 'person-face', 'aria-hidden': 'true' }, String(npc.name || '?').replace(/^(the|a|an)\s+/i, '')
       .split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase());
   const track = el('span', { class: 'mood-track', 'aria-hidden': 'true' }, el('i', {}));
   track.style.setProperty('--at', `${(Math.max(-5, Math.min(5, n)) + 5) * 10}%`);

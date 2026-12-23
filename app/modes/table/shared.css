@@ -236,7 +236,7 @@ details.time-what ul { margin: 6px 0; padding-left: 18px; font-family: var(--ui)
   display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px 14px; align-content: start; padding: 14px;
   background: var(--paper); border: 1px solid var(--etch); border-radius: var(--radius);
 }
-.face {
+.person-face {
   width: 76px; height: 76px; border-radius: 50%; object-fit: cover; border: 3px solid var(--gold);
   display: grid; place-items: center; background: var(--etch); color: var(--accent-text); font: 700 26px/1 var(--ui);
 }
