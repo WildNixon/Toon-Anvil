@@ -16,7 +16,7 @@ import { getState, setState, el, md, sign, toast } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
 import { go, saveCharacter } from '../../app.js';
 import { tabs, field } from '../../ui/kit.js';
-import { addMonsters } from './runner.js';
+import { addMonsters, bringToFight } from './runner.js';
 import { lootPanel, improvPanel } from './panels.js';
 import * as session from '../../core/session.js';
 
@@ -67,10 +67,9 @@ function draw() {
   } else if (sub === 'improv') {
     box.append(improvPanel({
       tables: ctx.tables, monsters: ctx.monsters, improv, redraw: draw,
-      sendToFight: (entry) => {
+      sendToFight: async (entry) => {
         const m = ctx.monsters.find((x) => x.id === entry.id);
-        if (!m) return;
-        addMonsters(m, entry.count);
+        if (!m || !await bringToFight(() => addMonsters(m, entry.count))) return;
         toast(`${entry.count} x ${m.name} added to the fight`, 'ok');
         ctx.goToLens('stage');
       },
@@ -169,14 +168,20 @@ function budgetPanel() {
     const send = session.isOpen()
       ? el('button', {
         class: 'act',
-        onClick: () => {
-          let sent = 0;
-          for (const p of build.picks) {
-            const m = ctx.monsters.find((x) => x.id === p.id);
-            if (m) { addMonsters(m, p.count); sent += p.count; }
-          }
+        onClick: async () => {
+          // Taken off the list first, so a second tap cannot send them twice.
+          const picks = build.picks;
           build.picks = [];
-          toast(`${sent} combatants added to the fight`, 'ok');
+          let sent = 0;
+          const there = await bringToFight(() => {
+            sent = 0;
+            for (const p of picks) {
+              const m = ctx.monsters.find((x) => x.id === p.id);
+              if (m) { addMonsters(m, p.count); sent += p.count; }
+            }
+          });
+          if (!there) { build.picks = [...picks, ...build.picks]; draw(); return; }
+          toast(`${sent} ${sent === 1 ? 'creature' : 'creatures'} added to the fight`, 'ok');
           ctx.goToLens('stage');
         },
       }, 'Send to the fight')
@@ -212,7 +217,7 @@ function pushToCombat() {
       round: 0, turn: 0, started: false, combatants,
     },
   });
-  toast(`${combatants.length} combatants sent to Combat`, 'ok');
+  toast(`${combatants.length} ${combatants.length === 1 ? 'creature' : 'creatures'} sent to Combat`, 'ok');
   go('combat');
 }
 

@@ -13,7 +13,8 @@
  * not authentication and this project does not claim it is.
  */
 
-import { serverBase } from './db.js';
+import { serverBase, db } from './db.js';
+import * as live from './live.js';
 
 const TOKEN_KEY = 'toonanvil.token';
 
@@ -69,17 +70,53 @@ async function api(path, opts = {}) {
 
 /* ------------------------------------------------------------------ */
 
+const ASK_AGAIN_MS = 1000;
+const ASK_AGAIN_MAX_MS = 10000;
+let askTimer = null;
+let asks = 0;
+
+/** Only somebody with a server to share has a table to ask about. */
+function sharing() {
+  try { return db.mode === 'server'; } catch { return false; }
+}
+
+/**
+ * Ask soon, because nobody else will: the news that made us ask has already
+ * been heard. When an answer comes, the screens are told to look.
+ */
+function askAgain() {
+  if (askTimer || !sharing()) return;
+  const wait = Math.min(ASK_AGAIN_MS * 2 ** asks, ASK_AGAIN_MAX_MS);
+  asks += 1;
+  askTimer = setTimeout(async () => {
+    askTimer = null;
+    await refresh();
+    if (!askTimer) live.wake('table');
+  }, wait);
+}
+
 /**
  * The current table and my place at it.
  *
  * Never throws: with no server, or an old build, the answer is simply "no
  * table", which is the same state solo play is already in.
+ *
+ * Silence is not that answer. One lost request used to read as "the table was
+ * closed" and drop the DM out of a running fight. So a server that did not
+ * answer leaves the last table standing, and is asked again.
  */
 export async function refresh() {
-  try {
-    cached = await api('/api/table');
-  } catch {
-    cached = { open: false, me: null, profiles: [] };
+  const now = await api('/api/table');
+  const silent = now.offline || now.status >= 500
+    || (now.status === 200 && typeof now.open !== 'boolean');
+  if (!silent) {
+    cached = now;
+    clearTimeout(askTimer);
+    askTimer = null;
+    asks = 0;
+  } else {
+    if (!cached) cached = { ...now, open: false, me: null, profiles: [] };
+    askAgain();
   }
   return cached;
 }
