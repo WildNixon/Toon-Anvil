@@ -44,8 +44,8 @@ rewritten, and no content outside the SRD was added.
 | Spells | 339 (27 cantrips + 312 levelled) |
 | Monsters | 330 |
 | Classes | 12 (each with its 1 SRD subclass) |
-| Magic items | 258 |
-| Adventuring gear | 80 |
+| Magic items | 307 (one for each version of an item) |
+| Adventuring gear, tools and ammunition | 122 |
 | Weapons / armor | 38 / 13 |
 | Weapon mastery properties | 8 |
 | Feats | 17 |

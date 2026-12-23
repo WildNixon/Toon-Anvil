@@ -32,24 +32,40 @@ const RARITY_CP = { common: 10000, uncommon: 50000, rare: 500000,
 
 /**
  * What a magic item costs, or null when nobody can say. An item from a book
- * is priced by its rarity; a DM's own may carry its own price instead. One
- * with neither is not put on the counter at a price we made up, and an
+ * is priced by its rarity; the few the book prices itself, and a DM's own,
+ * may carry their own price instead. One with neither is not put on the counter at a price we made up, and an
  * artifact is not for sale at all.
  */
 export function magicPrice(item) {
-  if (item.custom && Number(item.costCp) > 0) return Number(item.costCp);
+  if (Number(item.costCp) > 0) return Number(item.costCp);
   return RARITY_CP[String(item.rarity || '').trim().toLowerCase()] || null;
 }
+
+/**
+ * A magic item by its id. "+1, +2, or +3" used to be one entry with one id;
+ * that id now means the first of the versions that took its place.
+ */
+export const magicItem = (items, id) => items.find((m) => m.id === id)
+  || items.find((m) => m.replaces === id) || null;
+
+/**
+ * Gear as a shop sells it: arrows by the twenty, and nothing the book has no
+ * price for ("Arcane Focus" is only a heading; its crystal and orb have one).
+ */
+const onSale = (gear) => gear.map((g) => (g.bundle ? { ...g, ...g.bundle } : g))
+  .filter((g) => g.costCp > 0).map((g) => ({ ...g, kind: 'gear' }));
 
 export async function loadCatalog() {
   const [equipment, magic] = await Promise.all([
     compendium('equipment'), compendiumWithCustom('magic-items'),
   ]);
+  // The book lists the plain Potion of Healing twice. One of them is enough.
+  const listed = new Set(equipment.gear.map((g) => g.name));
   return [
     ...equipment.weapons.map((w) => ({ ...w, kind: 'weapon' })),
     ...equipment.armor.map((a) => ({ ...a, kind: 'armor' })),
-    ...equipment.gear.map((g) => ({ ...g, kind: 'gear' })),
-    ...magic.filter(magicPrice).map((m) => ({
+    ...onSale(equipment.gear),
+    ...magic.filter((m) => magicPrice(m) && (m.custom || !listed.has(m.name))).map((m) => ({
       ...m, kind: 'magic', costCp: magicPrice(m),
     })),
   ];

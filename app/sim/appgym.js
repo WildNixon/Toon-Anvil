@@ -1587,6 +1587,59 @@ export const SUITES = [
         },
       },
       {
+        id: 'each_version_has_its_price',
+        title: 'A +1 weapon costs what a +1 weapon costs, and a kit names things that exist',
+        why: 'One entry stood for +1, +2 and +3 and was priced by the +3: a +1 '
+           + 'sword was 50,000 gp. Seven more had no rarity, so nobody sold or '
+           + 'found one. Arrows and tools were in no list at all.',
+        async run(c, { sources, rules, tables, magicItems, dm }) {
+          c.feature('shop', 'loot', 'starting-gear');
+          const stock = await import('../modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          const gp = (name) => catalog.filter((i) => i.name === name).map((i) => i.costCp / 100);
+          c.eq(['Weapon, +1', 'Weapon, +2', 'Weapon, +3', 'Armor, +1'].map(gp),
+            [[500], [5000], [50000], [5000]], 'each version by its own rarity');
+          c.eq([gp('Potion of Healing'), gp('Potion of Healing (greater)'), gp('Spell Scroll (Level 1)')],
+            [[50], [500], [50]], 'the price the book prints wins, and one potion is not sold at two');
+          c.eq([gp('Arrows (20)'), gp('Arrow'), gp('Arcane Focus'), gp('Arcane Focus (orb)')],
+            [[1], [], [], [20]], 'arrows by the twenty, and nothing without a price');
+          c.eq(catalog.filter((i) => !(i.costCp > 0)).map((i) => i.name), [], 'all of it has a price');
+          c.eq([stock.magicItem(magicItems, 'weapon-1-2-or-3')?.name,
+            stock.magicItem(magicItems, 'weapon-3')?.name, stock.magicItem(magicItems, 'none')],
+          ['Weapon, +1', 'Weapon, +3', null], 'an id from before still finds one');
+
+          const found = new Set();
+          for (const cr of [3, 8, 14, 20]) {
+            const { rarities } = dm.loot.bandFor(tables, cr).magicItems;
+            for (let seed = 0; seed < 150; seed += 1) {
+              for (const i of dm.loot.rollHoard({ tables, magicItems, cr, seed }).items) {
+                found.add(i.name);
+                if (!rarities.includes(i.rarity)) c.ok(false, `${i.name} belongs in a CR ${cr} hoard`);
+              }
+            }
+          }
+          c.ok(found.has('Weapon, +1') && [...found].some((n) => n.startsWith('Ioun Stone (')),
+            'hoards hold a +1 weapon and a stone of a kind', `${found.size} different things`);
+          const kept = dm.loot.applyToCharacter({}, { coins: [], valuables: [], items: [
+            { id: 'potion-of-healing', name: 'Potion of Healing', rarity: 'Common', costCp: 5000 },
+            { id: 'x', name: 'From an old hoard', rarity: 'Rare' }] });
+          c.eq(kept.inventory.map((i) => i.costCp), [5000, 500000], 'and are kept at that price');
+
+          const loose = [];
+          for (const x of [...sources.classes, ...sources.backgrounds]) {
+            const kit = rules.parseStartingEquipment(x.startingEquipment || x.equipment, sources.equipment);
+            for (const o of kit.options) loose.push(...o.items.filter((i) => !i.resolved).map((i) => `${x.id}: ${i.name}`));
+          }
+          c.eq(loose, ["monk: Artisan's Tools or Musical Instrument chosen for the tool proficiency above"],
+            'only the monk still has a choice to make');
+          const kit = (id) => rules.parseStartingEquipment(sources.classes.find((x) => x.id === id)
+            .startingEquipment, sources.equipment).options[0].items.map((i) => i.ref?.name);
+          c.ok(kit('rogue').includes('Arrow') && kit('rogue').includes("Thieves' Tools")
+            && kit('sorcerer').includes('Arcane Focus (crystal)') && kit('warlock').includes('Book'),
+          'a rogue has arrows and tools, and a sorcerer a crystal');
+        },
+      },
+      {
         id: 'shops_are_counted_from_the_story',
         title: 'A kept shop knows what is left without anybody rewriting it',
         why: 'WIRING-7: a shop lived on one screen. Kept, only the DM may write '
