@@ -353,6 +353,7 @@ class Night:
         look = "main input[placeholder^='Look up a monster']"
         dm.fill(look, "half a w")
         count = "Number(document.querySelector('main').textContent.match(/(\\d+) monsters/)?.[1])"
+        dm.wait_for_function(f"{count} >= 0")      # the bestiary may still be loading
         had = dm.evaluate(count)
         self.save("custom-monsters", {"id": "gym-beast", "name": "Gym Beast", "cr": 1, "crText": "1",
                                       "ac": 12, "hp": 20, "size": "Large", "type": "Beast"})

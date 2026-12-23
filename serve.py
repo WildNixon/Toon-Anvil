@@ -653,13 +653,14 @@ def tidy_copies(data: Path) -> None:
                 total -= size
             except OSError:
                 pass
+        # Only days that are over: a save may be about to use a newer folder.
         for folder in sorted((data / "copies").glob("*/*"), reverse=True):
-            for d in (folder, folder.parent):
-                try:
-                    if d.is_dir() and DAY_RE.match(d.relative_to(data / "copies").parts[0]):
+            if DAY_RE.fullmatch(folder.parent.name) and folder.parent.name < oldest:
+                for d in (folder, folder.parent):
+                    try:
                         d.rmdir()             # refuses unless it is empty
-                except OSError:
-                    pass
+                    except OSError:
+                        pass
     finally:
         _tidying.release()
 
