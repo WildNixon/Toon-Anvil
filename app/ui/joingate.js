@@ -15,6 +15,7 @@
 import { getState, el } from '../core/store.js';
 import { db } from '../core/db.js';
 import * as session from '../core/session.js';
+import { heroPicks } from './welcome.js';
 
 // Six seat colours, distinct at a glance across both themes. Cosmetic
 // identity is play: the colour follows this seat onto rail rows, runner
@@ -61,20 +62,20 @@ function drawJoin(onDone, prefillCode = null) {
 
   const code = el('input', {
     type: 'text', placeholder: 'ANVIL-....', 'aria-label': 'Join code',
-    value: prefillCode || false,
-    style: 'text-align:center;font-family:var(--code);letter-spacing:.14em',
+    value: prefillCode || false, class: 'code join-code',
+    autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false',
   });
   const name = el('input', {
-    type: 'text', placeholder: 'Your name', 'aria-label': 'Your name',
-    style: 'text-align:center;margin-top:8px',
+    type: 'text', placeholder: 'Your name', 'aria-label': 'Your name', class: 'join-name',
   });
   const err = el('p', {
-    class: 'mono', style: 'color:var(--bad-text);font-size:12px;min-height:18px;margin:8px 0 0',
+    class: 'form-err', role: 'alert',
   });
   c.append(code, name, err);
 
   // Pick a colour for the seat - it rides every list your name appears in.
   let chosenColour = null;
+  c.append(el('p', { class: 'welcome-fine' }, 'Your colour at the table, if you like'));
   const swatches = el('div', {
     class: 'swatch-row', role: 'group', 'aria-label': 'Seat colour',
   });
@@ -96,8 +97,9 @@ function drawJoin(onDone, prefillCode = null) {
   }
   c.append(swatches);
 
-  const row = el('div', { class: 'welcome-choices' });
+  const row = el('div', { class: 'btnrow join-go' });
   row.append(el('button', {
+    class: 'act',
     onClick: async () => {
       err.textContent = '';
       const out = await session.join({
@@ -117,15 +119,13 @@ function drawJoin(onDone, prefillCode = null) {
       drawClaim(onDone);
     },
   }, 'Join'));
-  c.append(row);
-
-  c.append(el('button', {
-    class: 'act ghost small',
+  row.append(el('button', {
+    class: 'act ghost',
     onClick: () => { unmount(); onDone?.(); },
   }, 'Not now'));
-  c.append(el('p', { class: 'welcome-fine', style: 'margin-top:10px' },
-    'You can watch without joining. Joining is what lets you write - and '
-    + 'the server holds everyone to their seat.'));
+  c.append(row);
+  c.append(el('p', { class: 'welcome-fine' },
+    'You can watch without joining. A seat is what lets you play.'));
   // A deep link already answered the code question - the name is all
   // that is left to type.
   (prefillCode ? name : code).focus();
@@ -144,36 +144,27 @@ function drawClaim(onDone) {
 
   if (unclaimed.length) {
     c.append(el('p', {}, 'Whose story is yours?'));
-    const list = el('div', { class: 'welcome-choices', style: 'flex-direction:column' });
-    const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
-    for (const ch of unclaimed.slice(0, 8)) {
-      list.append(el('button', {
-        onClick: async () => {
-          await session.claim(ch.id);
-          unmount();
-          onDone?.(ch.id);
-        },
-      }, `Play as ${ch.name || 'Unnamed'}`));
-      // Who IS this hero? A sibling caption, never part of the button text -
-      // the button's exact wording is load-bearing for the tests.
-      const cls = ch.classes?.[0]?.class;
-      const line = [cap(ch.species), cls].filter(Boolean).join(' ');
-      if (line) {
-        list.append(el('div', {
-          class: 'welcome-fine', style: 'margin:-6px 0 4px',
-        }, line));
-      }
+    // Eight at first: the rest of a long shelf is one tap away.
+    const claim = async (ch) => {
+      await session.claim(ch.id);
+      unmount();
+      onDone?.(ch.id);
+    };
+    const words = (ch) => `Play as ${ch.name || 'Unnamed'}`;
+    c.append(heroPicks(unclaimed.slice(0, 8), words, claim));
+    if (unclaimed.length > 8) {
+      c.append(el('details', { class: 'more' }, el('summary', {}, `${unclaimed.length - 8} more`),
+        heroPicks(unclaimed.slice(8), words, claim)));
     }
-    c.append(list);
   } else {
     c.append(el('p', { class: 'muted' },
       'No unclaimed characters are waiting.'));
   }
 
-  const row = el('div', { class: 'btnrow', style: 'justify-content:center;margin-top:6px' });
+  const row = el('div', { class: 'btnrow join-go' });
   if (session.forgeOpen()) {
     row.append(el('button', {
-      class: 'act small',
+      class: `act small${unclaimed.length ? ' ghost' : ''}`,
       onClick: () => { unmount(); onDone?.('new'); },
     }, 'Make a new character'));
   } else {
