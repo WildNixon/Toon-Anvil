@@ -16,7 +16,7 @@ import {
 import { rollAbilityScores } from '../../core/dice.js';
 import { setChoice } from '../../core/derive.js';
 import {
-  IN_SCORES, forget, levelChanges, openQuestions, pickBackground,
+  forget, levelChanges, openQuestions, pickBackground,
 } from '../../core/feats.js';
 import { saveCharacter, selectCharacter, recompute, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -875,6 +875,10 @@ function choiceField(c) {
     box.append(el('p', { class: 'mono', style: 'color:var(--warn);font-size:12px;margin:4px 0 0' },
       c.problem));
   }
+  if (c.clear) {
+    box.append(el('button', { class: 'act ghost small', style: 'margin-top:6px',
+      onClick: () => update({ abilityBonuses: {} }) }, 'Clear the typed bonuses'));
+  }
   return box;
 }
 
@@ -893,8 +897,6 @@ function answer(next, c, v) {
       delete next.choices[`${c.parent}:${part}`];
     }
   }
-  // The same bonus was sitting in the text box. Choosing it here moves it.
-  if (c.typed && v && v !== IN_SCORES) next.abilityBonuses = {};
   return next;
 }
 
@@ -906,6 +908,8 @@ function featsPanel() {
   panel.append(el('span', { class: 'lvl' }, 'Feats'));
   panel.append(el('h3', {}, 'What your background and levels give'));
 
+  const old = fileFeats();
+  if (old) panel.append(old);
   const byId = new Map((compendium.feats || []).map((f) => [f.id, f]));
   const parts = (key) => all.filter((c) => c.parent === key);
   for (const c of all.filter((x) => !x.parent)) {
@@ -929,6 +933,19 @@ function featsPanel() {
       ...loose.map(choiceField)));
   }
   return panel;
+}
+
+/**
+ * Feats that came with the hero's file used to be a name and nothing more, so
+ * some people typed what they do into the numbers. Nobody can tell which.
+ */
+function fileFeats() {
+  const { character, compendium } = getState();
+  const names = [...new Set(character?.feats || [])]
+    .map((id) => (compendium.feats || []).find((f) => f.id === id)?.name).filter(Boolean);
+  return names.length ? el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 8px' },
+    `From this hero's file, and now counted: ${names.join(', ')}. `
+    + 'If you had typed the bonus into the numbers by hand, take it out there.') : null;
 }
 
 /** A feat slot, with its feats under the headings the rules use. */
@@ -1013,6 +1030,8 @@ function guidePanel(ch, compendium) {
     }
     panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' }, 'Still to choose'));
   }
+  const old = fileFeats();
+  if (old) panel.append(old);
   if (open.length) {
     panel.append(el('div', { class: 'btnrow' }, ...open.map((q) => el('button', {
       class: 'act ghost small', onClick: () => showQuestion(q.key),

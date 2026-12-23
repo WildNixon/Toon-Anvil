@@ -20,7 +20,7 @@ import {
   ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug,
 } from './rules2024.js';
 import { isActive, resolveFormula } from '../homebrew/effects.js';
-import { applyIncreases, castingNote, heroFeats } from './feats.js';
+import { applyIncreases, capstones, castingNote, heroFeats } from './feats.js';
 
 /**
  * @param {object} character
@@ -40,6 +40,7 @@ export function derive(character, sources = {}) {
   const feats = heroFeats(ch, sources, totalLevel,
     features.filter((f) => /^feat:/.test(f.id)), picks.skills);
   features.push(...feats.features);
+  picks.settleOptions(feats.holds, feats.skills);
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
   const effects = features
     .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
@@ -53,7 +54,8 @@ export function derive(character, sources = {}) {
     scores[ab] = Number(ch.abilities?.[ab] ?? 10)
       + Number(ch.abilityBonuses?.[ab] ?? 0);
   }
-  applyIncreases(scores, byType('ability_increase'));
+  const grown = capstones(ch, byType('ability_increase'), scores);
+  applyIncreases(scores, grown.effects);
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])]));
   for (const f of features) if (f.castWith) f.text += castingNote(f.castWith, mods, pb);
 
@@ -122,7 +124,7 @@ export function derive(character, sources = {}) {
     + Number(ch.acBonus || 0);
 
   /* ---- 4. hit points, speed, senses -------------------------------- */
-  const speeds = { walk: Number(ch.speed || sources.speciesSpeed || 30) };
+  const speeds = { walk: Number(ch.speed || speciesSpeed(ch, sources)) };
   // What the class forbids wearing, for the bonuses that name it.
   const burdened = {
     heavy: Boolean(armorWorn) && isHeavy(armorWorn),
@@ -265,13 +267,20 @@ export function derive(character, sources = {}) {
   // Extra Attack is a plain class feature with no effect attached, but it is
   // worth 2-4x a martial's entire damage output. Reading it off the feature
   // list keeps it in one place rather than special-cased in the simulator.
-  let attacksPerAction = Math.max(1, ...byType('extra_attacks').map((e) => e.value));
+  const extra = (weapons) => Math.max(1, ...byType('extra_attacks')
+    .filter((e) => e.weapons === weapons).map((e) => e.value));
+  let attacksPerAction = extra(undefined);
   for (const f of features) {
     if (/^((Two|Three) )?Extra Attacks?\b/i.test(f.name)) {
       const m = /(twice|three times|four times)/i.exec(f.text || '');
       const n = m ? ({ twice: 2, 'three times': 3, 'four times': 4 })[m[1].toLowerCase()] : 2;
       attacksPerAction = Math.max(attacksPerAction, n);
     }
+  }
+
+  // Thirsting Blade is for the pact weapon and no other.
+  for (const atk of attacks) {
+    atk.perAction = Math.max(attacksPerAction, atk.source === 'Pact weapon' ? extra('pact') : 1);
   }
 
   /* ---- 7. spellcasting ---------------------------------------------- */
@@ -358,7 +367,7 @@ export function derive(character, sources = {}) {
       .map((e) => ({ ...e, from: f.name })));
 
   const choices = picks.list;
-  choices.push(...feats.choices);
+  choices.push(...feats.choices, ...grown.choices);
 
   /* ---- 11. inventory ------------------------------------------------- */
   const carried = (ch.inventory || []).reduce(
@@ -527,12 +536,21 @@ function resolveChoices(features, ch, sources) {
     // An option that asks for something in turn is closed when every answer
     // to that is spoken for: a warlock has three cantrips that deal damage,
     // so Agonizing Blast can be taken three times.
-    const spent = (o) => (o.effects || []).some((x) => x.type === 'choice' && x.pool
-      && (asked.get(x.pool) || 0) >= choiceOptions(x, f, ch, sources).length);
-    offer.push(() => {
+    offer.push((holds, featSkills) => {
+      // Theirs already by way of a feat slot, or the Skilled feat.
+      const had = (x, key) => (/^(styles|origin feats)$/.test(x.from) && holds.has(key))
+        || (x.from === 'skills' && featSkills.has(key));
+      const spent = (o) => (o.effects || []).some((x) => x.type === 'choice' && x.pool
+        && (asked.get(x.pool) || 0) >= choiceOptions(x, f, ch, sources)
+          .filter((y) => !had(x, y.key)).length);
       for (const c of entries) {
         c.options = all.filter((o) => allowed(o.key, values) && (o.key === c.value
-          || ((o.repeatable || !take(pool).has(o.key)) && !spent(o))));
+          || ((o.repeatable || !take(pool).has(o.key)) && !spent(o) && !had(e, o.key))));
+        // A pick from before is kept and said, not taken away: with the forge
+        // closed nobody could put another in its place.
+        if (c.value && e.from !== 'styles' && had(e, c.value)) {
+          c.problem = `${known.get(c.value).label} is taken twice. It counts once.`;
+        }
       }
     });
     for (const c of entries) {
@@ -555,11 +573,12 @@ function resolveChoices(features, ch, sources) {
   for (const f of [...features]) {
     for (const e of f.effects || []) if (e.type === 'choice') visit(f, e);
   }
-  offer.forEach((fill) => fill());
 
   return {
     list,
     skills: [...take('skill')],
+    /** Before settleExpertise: what may still be picked, once the feats are known. */
+    settleOptions: (holds, featSkills) => offer.forEach((fill) => fill(holds, featSkills)),
     effectsOf: (f) => effects.get(f) || [],
     /** Is this a kind of weapon whose mastery they have practised? */
     masters: (name) => [...take('weapon-mastery')].some(
@@ -604,9 +623,7 @@ function choiceOptions(e, f, ch, sources) {
     case undefined: return e.options || [];
     case 'expertise': return [];                  // settleExpertise fills these
     case 'skills': {
-      // Ticked in Build, or picked with the Skilled feat.
-      const have = new Set([...(ch.skills || []), ...Object.entries(ch.choices || {})
-        .filter(([k]) => /^feat:.*:pick-\d$/.test(k)).map(([, v]) => v)].map((s) => s.toLowerCase()));
+      const have = new Set((ch.skills || []).map((s) => s.toLowerCase()));
       return Object.keys(SKILLS)
         .filter((s) => (!e.only || e.only.includes(s)) && !have.has(s))
         .map((s) => ({ key: s, label: capital(s),
@@ -617,17 +634,9 @@ function choiceOptions(e, f, ch, sources) {
         .map((x) => ({ key: x.id, label: x.name, text: x.text,
           effects: overlay.feats?.[x.id] || [] })),
       ...(e.options || [])];
-    case 'origin feats': {
-      // "A different Origin feat" each time, so none of them repeats here, and
-      // one the hero has from elsewhere is out unless the feat itself repeats.
-      const roads = ['background', 'species', ...(ch.classes || []).map((c) => String(c.class).toLowerCase())];
-      const had = [...(ch.feats || []), ...Object.entries(ch.choices || {})
-        .filter(([k]) => /^feat:[^:]+(:\d+)?$/.test(k) && roads.includes(k.split(':')[1]))
-        .map(([, v]) => v)];
-      return (sources.feats || [])
-        .filter((x) => x.category === 'Origin' && (x.repeatable || !had.includes(x.id)))
-        .map((x) => ({ key: x.id, label: x.name, text: x.text }));
-    }
+    // "Choose a different Origin feat" each time, so not even one that repeats.
+    case 'origin feats': return (sources.feats || []).filter((x) => x.category === 'Origin')
+      .map((x) => ({ key: x.id, label: x.name, text: x.text }));
     case 'weapons': return (overlay.lists?.weapons || [])
       .filter((w) => !e.match || new RegExp(e.match, 'i').test(w.kind))
       .map((w) => ({ key: slug(w.name), label: `${w.name} (${w.mastery})` }));
@@ -654,7 +663,7 @@ function choiceOptions(e, f, ch, sources) {
       for (const cls of classes) {
         if (e.lists && !e.lists.includes(cls.id)) continue;
         for (const s of cls.spellList || []) {
-          if (e.ritual && !s.ritual) continue;
+          if ((e.ritual && !s.ritual) || e.exclude?.includes(s.name)) continue;
           if (e.levels ? !e.levels.includes(s.level) : s.level > top) continue;
           seen.set(s.name, s);
         }
@@ -850,6 +859,12 @@ export function hitPoints(ch, sources, conMod = 0, bonus = 0) {
     temp: stored.temp,
     derived: !override,
   };
+}
+
+/** Feet a turn, which the compendium has only in the species' own words. */
+function speciesSpeed(ch, sources) {
+  const species = (sources.species || []).find((s) => s.id === ch.species);
+  return Number(/\*\*Speed:\*\*\s*(\d+)/.exec(species?.text || '')?.[1]) || 30;
 }
 
 function classSaves(ch, sources) {

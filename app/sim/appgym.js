@@ -492,6 +492,92 @@ export const SUITES = [
         },
       },
       {
+        id: 'typed_scores_are_not_raised_twice',
+        title: 'What was typed into the numbers is asked about, warned about, never doubled in silence',
+        why: 'A monk of 20 who had typed Dexterity 24 was given four more points '
+           + 'on both scores, and nobody had been asked.',
+        run(c, { sources }) {
+          c.feature('derive', 'feats', 'choices');
+          const monk = (dex, wis, more = {}) => derive(makeChar({ species: 'orc', background: 'soldier',
+            abilityMethod: 'manual', abilities: { str: 10, dex, con: 14, int: 10, wis, cha: 10 },
+            classes: [{ class: 'monk', level: 20, subclass: null }], ...more }), sources);
+          const ask = (d) => d.choices.find((x) => x.key === 'capstone:monk');
+          const line = (d) => [d.abilities.dex, d.abilities.wis, d.ac, ask(d)?.value];
+          const add = 'dex+4,wis+4';
+          c.eq(line(monk(24, 20)), [24, 20, 22, null], 'Dex 24, Wis 20: not applied, and the question is open');
+          c.eq(line(monk(24, 20, { choices: { 'capstone:monk': feats.IN_SCORES } })),
+            [24, 20, 22, feats.IN_SCORES], 'said to be in the scores: settled');
+          c.eq(line(monk(24, 20, { choices: { 'capstone:monk': add } })), [25, 24, 24, add], 'said not to be: added, to 25');
+          c.eq(line(monk(20, 16)), [24, 20, 22, add], 'nothing over 20: added, and still theirs to change');
+          c.eq(line(monk(20, 16, { choices: { 'capstone:monk': feats.IN_SCORES } })), [20, 16, 18, feats.IN_SCORES],
+            'and changed');
+          c.eq(ask(monk(15, 14, { abilityMethod: 'pointbuy' })), undefined, 'bought scores are not asked about');
+          const boon = monk(20, 16, { choices: { 'feat:monk:19': 'boon-of-irresistible-offense',
+            'feat:monk:19:increase': 'dex+1' } });
+          c.eq(line(boon), [25, 20, 22, add], 'a boon chosen here takes Dexterity to 21, which proves nothing');
+          c.eq(derive(makeChar({ abilityMethod: 'manual', abilities: { str: 24, dex: 10, con: 20, int: 8, wis: 8, cha: 8 },
+            classes: [{ class: 'barbarian', level: 20, subclass: null }] }), sources).abilities.str, 24, 'a barbarian the same');
+
+          // Soldier, Str +2 and Con +1 typed, who becomes a Criminal.
+          const crim = makeChar({ background: 'criminal', abilityMethod: 'array', abilityBonuses: { str: 2, con: 1 },
+            abilities: { str: 15, dex: 14, con: 13, int: 8, wis: 10, cha: 12 },
+            choices: { 'background:increase': 'dex+2,con+1' } });
+          const three = (ch) => { const { str, dex, con } = derive(ch, sources).abilities; return [str, dex, con]; };
+          const inc = derive(crim, sources).choices.find((x) => x.key === 'background:increase');
+          c.ok(inc.clear && /typed by hand also count: Strength \+2, Constitution \+1/.test(inc.problem),
+            'both sets of bonuses: it says so and offers to clear the typed ones', inc.problem);
+          c.eq(three({ ...crim, abilityBonuses: {} }), [15, 16, 14], 'cleared: 15, 16, 14');
+          c.eq(derive({ ...crim, abilityBonuses: {} }, sources).choices
+            .find((x) => x.key === 'background:increase').problem, null, 'and nothing more to say');
+          const asi = derive(makeChar({ abilityBonuses: { dex: 1 }, choices: {
+            'feat:fighter:4': 'ability-score-improvement', 'feat:fighter:4:increase': 'str+2' } }), sources).choices
+            .find((x) => x.key === 'feat:fighter:4:increase');
+          c.ok(asi.clear, 'a feat\'s increase says it when the background has not');
+        },
+      },
+      {
+        id: 'a_feat_held_twice_counts_once',
+        title: 'Two roads to one feat give it once, and say so',
+        run(c, { sources }) {
+          c.feature('derive', 'feats');
+          const d = (more) => derive(makeChar({ species: 'orc', background: 'criminal', ...more }), sources);
+          const gift = { 'feat:background': 'alert' };
+          const lock = (choices) => d({ classes: [{ class: 'warlock', level: 5, subclass: null }],
+            choices: { ...gift, ...choices } });
+          const one = 'eldritch-invocation-1';
+          // Dex 14: +2, and +3 proficiency at level 5.
+          c.eq(lock({}).initiative, 5, 'Alert once');
+          const both = lock({ [one]: 'lessons-of-the-first-ones', [`${one}-feat`]: 'alert' });
+          c.eq(both.initiative, 5, 'with Lessons as well: still once');
+          c.ok(/taken twice/.test(both.choices.find((x) => x.key === `${one}-feat`).problem), 'and Lessons is flagged');
+          c.eq(d({ feats: ['alert'], choices: gift }).initiative, 5, 'with an old feat list as well: once');
+          c.eq(d({ feats: ['alert', 'alert'] }).initiative, 5, 'listed twice: once');
+          const mail = { name: 'Chain Mail', kind: 'armor', ac: '16', equipped: true };
+          const twice = d({ inventory: [mail], classes: [{ class: 'fighter', level: 6, subclass: null }],
+            choices: { 'feat:fighter:4': 'defense', 'feat:fighter:6': 'defense' } });
+          c.eq(twice.ac, 17, 'Defense at 4 and at 6: AC 17');
+          c.eq(['feat:fighter:4', 'feat:fighter:6'].map((k) => Boolean(twice.choices.find((x) => x.key === k).problem)),
+            [false, true], 'the second one is the one flagged');
+          const list = lock({ [one]: 'lessons-of-the-first-ones' }).choices.find((x) => x.key === `${one}-feat`);
+          c.eq(list.options.map((o) => o.key), ['magic-initiate', 'savage-attacker', 'skilled'], 'Lessons leaves Alert out');
+          const two = lock({ [one]: 'lessons-of-the-first-ones', [`${one}-feat`]: 'magic-initiate',
+            'eldritch-invocation-2': 'lessons-of-the-first-ones' });
+          c.ok(!two.choices.find((x) => x.key === 'eldritch-invocation-2-feat').options
+            .some((o) => o.key === 'magic-initiate'), 'and never offers one it has given');
+
+          const magic = d({ background: 'sage', classes: [{ class: 'warlock', level: 5, subclass: null }],
+            choices: { 'feat:background': 'magic-initiate', [one]: 'lessons-of-the-first-ones',
+              [`${one}-feat`]: 'magic-initiate', 'feat:warlock:4': 'magic-initiate', 'feat:warlock:4:list': 'list-druid' } });
+          c.eq(magic.choices.find((x) => x.key === 'feat:held:magic-initiate:list').options.map((o) => o.label),
+            ['Cleric'], 'Magic Initiate from Lessons: not the Sage\'s Wizard, nor the Druid picked at 4');
+          const skill = d({ classes: [{ class: 'barbarian', level: 4, subclass: null }], skills: [],
+            choices: { 'feat:barbarian:4': 'skilled', 'feat:barbarian:4:pick-1': 'Nature' } })
+            .choices.find((x) => x.key === 'primal-knowledge');
+          c.ok(skill.options.length === 5 && !skill.options.some((o) => o.key === 'nature'),
+            'Primal Knowledge does not offer what Skilled gave');
+        },
+      },
+      {
         id: 'dwarven_toughness',
         title: 'A dwarf has a hit point more for each level, and a typed maximum stays',
         run(c, { sources }) {
@@ -582,7 +668,7 @@ export const SUITES = [
           const inc = (more) => derive(makeChar(more), sources).choices
             .find((x) => x.key === 'background:increase');
           const typed = inc({ abilityBonuses: { str: 2, con: 1 } });
-          c.eq([typed.value, typed.typed], [feats.IN_SCORES, true],
+          c.eq([typed.value, /typed by hand/.test(typed.options.at(-1).label)], [feats.IN_SCORES, true],
             'the background bonus typed by hand is the choice, already made');
           c.eq(inc({ abilityBonuses: { str: 4 } }).value, null, 'anything else is asked about');
           const settled = makeChar({ abilityBonuses: { str: 4 },
@@ -982,7 +1068,7 @@ export const SUITES = [
               const keys = d.choices.map((x) => x.key);
               if (new Set(keys).size !== keys.length) wrong.push(`L${level}: a key twice`);
               if (d.choices.some((x) => !x.value)) wrong.push(`L${level}: still open`);
-              if (d.choices.some((x) => kept[x.key] !== x.value)) wrong.push(`L${level}: a pick moved`);
+              if (d.choices.some((x) => !x.assumed && kept[x.key] !== x.value)) wrong.push(`L${level}: a pick moved`);
               if (checkAll({ character: ch, derived: d }, {}).length) wrong.push(`L${level}: invariant`);
             }
             c.eq(wrong, [], `${cls}: ${Object.keys(kept).length} picks, all made and all kept`);
@@ -1095,6 +1181,40 @@ export const SUITES = [
         },
       },
       {
+        id: 'species_and_spells_by_the_book',
+        title: 'Speeds, free castings and lists, held to the rulebook',
+        run(c, { sources, spells }) {
+          c.feature('derive', 'species', 'choices');
+          const d = (more) => derive(makeChar({ classes: [{ class: 'fighter', level: 5, subclass: null }], ...more }), sources);
+          c.eq(sources.species.filter((s) => d({ species: s.id }).speeds.walk !== 30).map((s) => [s.id, d({ species: s.id }).speeds.walk]),
+            [['goliath', 35]], 'a goliath walks 35 feet, everyone else 30');
+
+          const free = (x) => x.grantedSpells.filter((s) => s.pool)
+            .map((s) => [s.name, x.resources.find((r) => r.name === s.pool)?.max]);
+          c.eq(free(d({ species: 'elf', choices: { 'elven-lineage': 'drow' } })),
+            [['Faerie Fire', 1], ['Darkness', 1]], 'a drow casts each once a day for nothing');
+          c.eq(free(d({ species: 'tiefling', choices: { 'fiendish-legacy': 'infernal' },
+            classes: [{ class: 'fighter', level: 3, subclass: null }] })), [['Hellish Rebuke', 1]], 'a tiefling of 3 has the first');
+          c.eq(free(d({ species: 'gnome', choices: { 'gnomish-lineage': 'forest' } })), [['Speak with Animals', 3]], 'a forest gnome');
+          c.eq(free(d({ species: 'orc', background: 'sage', choices: { 'feat:background': 'magic-initiate',
+            'feat:background:spell': 'Shield' } })), [['Shield', 1]], 'and Magic Initiate');
+
+          const wiz = d({ classes: [{ class: 'wizard', level: 20, subclass: null }] });
+          for (const level of [1, 2]) {
+            const offered = wiz.choices.find((x) => x.key === `spell-mastery-${level}`).options.map((o) => o.label.split(' (')[0]);
+            const quick = new Set((spells || []).filter((s) => /^Action/.test(s.castingTime)).map((s) => s.name));
+            const real = sources.classes.find((x) => x.id === 'wizard').spellList
+              .filter((s) => s.level === level && quick.has(s.name)).map((s) => s.name).sort((a, b) => a.localeCompare(b));
+            c.eq(offered, real, `Spell Mastery ${level}: every wizard spell cast as an action, and no other`);
+          }
+          const far = d({ classes: [{ class: 'warlock', level: 5, subclass: null }],
+            choices: { 'eldritch-invocation-1': 'eldritch-spear' } }).choices.find((x) => x.key === 'eldritch-invocation-1-cantrip');
+          const reach = (o) => parseInt((spells || []).find((s) => s.name === o.label)?.range, 10);
+          c.ok(far.options.length === 2 && far.options.every((o) => reach(o) >= 10), 'Eldritch Spear wants a range of 10 feet',
+            far.options.map((o) => o.label).join(', '));
+        },
+      },
+      {
         id: 'pools_and_fists_have_a_floor',
         title: 'A pool is never below none, and a punch is 1 + Strength',
         run(c, { sources, engine }) {
@@ -1183,7 +1303,8 @@ export const SUITES = [
           c.eq(d('cleric', 1, { choices: { 'divine-order': 'thaumaturge' } }).skills.religion.mod, 4, 'thaumaturge');
           const blade = d('warlock', 5, { inventory: [item('Longsword')], choices: {
             'eldritch-invocation-1': 'pact-of-the-blade', 'eldritch-invocation-2': 'thirsting-blade' } });
-          c.eq([blade.attacks[1].attackBonus, blade.attacksPerAction], [6, 2], 'a pact weapon swings with Charisma, twice');
+          c.eq([blade.attacks[1].attackBonus, blade.attacks[1].perAction], [6, 2], 'a pact weapon swings with Charisma, twice');
+          c.eq([blade.attacks[0].perAction, blade.attacksPerAction], [1, 1], 'and nothing else does');
           const staff = d('monk', 5, { inventory: [item('Quarterstaff')], abilities: { ...abilities, dex: 18 } }).attacks[1];
           c.eq([staff.damage, staff.ability], ['1d8', 'dex'], 'a monk weapon uses the Martial Arts die and Dexterity');
         },

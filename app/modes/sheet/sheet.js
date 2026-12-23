@@ -866,6 +866,9 @@ function attacksPanel(d) {
   // and a Rogue could not see that Sneak Attack exists.
   const facts = [];
   if (d.attacksPerAction > 1) facts.push(`${d.attacksPerAction} attacks per action`);
+  for (const a of d.attacks) {
+    if (a.perAction > d.attacksPerAction) facts.push(`${a.perAction} attacks per action with your ${a.name}`);
+  }
   if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
   for (const r of d.damageRiders || []) {
     facts.push(`${r.dice || ''} ${r.source || 'rider'}`.trim());
@@ -942,7 +945,8 @@ function actBar() {
     for (const atk of atks) {
       wrap.append(el('button', {
         class: 'act small', onClick: () => rollAttack(atk, d),
-      }, `${atk.name} ${sign(atk.attackBonus)}`));
+      }, `${atk.name} ${sign(atk.attackBonus)}`
+        + `${atk.perAction > d.attacksPerAction ? `, ${atk.perAction} per action` : ''}`));
     }
   }
 
@@ -957,7 +961,7 @@ function actBar() {
     const always = new Set(sc.alwaysPrepared.map((s) => s.name));
     const castable = [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)),
       ...[...byId.values()].filter((s) => always.has(s.name))])].filter(Boolean)
-      .filter((s) => s.level === 0 || slotForSpell(sc, s.level) !== null)
+      .filter((s) => s.level === 0 || freeCast(d, s.name) || slotForSpell(sc, s.level) !== null)
       .slice(0, 8);
     if (castable.length) {
       const wrap = row('Spells');
@@ -965,7 +969,8 @@ function actBar() {
         wrap.append(el('button', {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
-          onClick: () => castSpell(s),
+          // The free casting first: it is there to save a slot.
+          onClick: () => castSpell(s, (s.level && freeCast(d, s.name)) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
@@ -1330,8 +1335,9 @@ function spellPanel(d) {
     }
   };
   const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
-  section('Cantrips', named(sc.known), true);
-  section('Prepared', named(sc.prepared), true);
+  const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
+  section('Cantrips', named(sc.known), granted);
+  section('Prepared', named(sc.prepared), granted);
   if (!sc.known.length && !sc.prepared.length) {
     panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin-top:8px' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
@@ -1340,9 +1346,16 @@ function spellPanel(d) {
   // Prepared by a feature rather than picked. Castable like any other: they
   // were a row of names nobody could cast from.
   const byName = new Map([...byId.values()].map((s) => [s.name, s]));
-  const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
   section('Always prepared', [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
   return panel;
+}
+
+/** How to cast a granted spell without a slot, or null: at will, or its pool. */
+function freeCast(d, name) {
+  const granted = d.grantedSpells.find((s) => s.name === name);
+  if (granted?.atWill) return { free: true };
+  const pool = granted?.pool && d.resources.find((r) => r.name === granted.pool);
+  return pool?.current > 0 ? { pool } : null;
 }
 
 /** A bare slot tile click: the slot is spent on something unnamed. */

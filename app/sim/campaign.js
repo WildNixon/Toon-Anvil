@@ -276,7 +276,7 @@ function runCombat(state, encounter, rng, cov, violations, where, allies,
           // Extra Attack multiplies weapon attacks only - a spell is still one
           // spell, which is exactly the martial/caster tradeoff the game makes.
           const swings = action.kind === 'attack'
-            ? (state.derived.attacksPerAction || 1) : 1;
+            ? (action.attack.perAction || 1) : 1;
           for (let i = 0; i < swings; i += 1) {
             const living = enemies.filter((e) => e.hp > 0);
             if (!living.length) break;
