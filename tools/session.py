@@ -316,13 +316,13 @@ class Night:
         """Each line: a screen already open, half a word typed, something saved."""
         kim, ren, ash, dm = *self.phones.values(), self.dm
 
-        def shows(what, page, seen, field=None):
+        def shows(what, page, seen, field=None, typed="half a w"):
             self.taps += 1
             try:
                 page.wait_for_function(seen, timeout=5000)
             except Exception:  # noqa: BLE001 - said below, with the others
                 self.wrong.append(f"{what} did not show without a reload")
-            if field and page.locator(field).input_value() != "half a w":
+            if field and page.locator(field).input_value() != typed:
                 self.wrong.append(f"{what} wiped what was being typed")
 
         text = "document.querySelector('main').textContent.includes('%s')"
@@ -351,12 +351,12 @@ class Night:
         # 4. A monster and an item of the DM's own, in the open bestiary.
         dm.wait_for_selector("main input[placeholder^='Look up a monster']")
         look = "main input[placeholder^='Look up a monster']"
-        dm.fill(look, "half a w")
-        count = "Number(document.querySelector('main').textContent.match(/(\\d+) monsters/)?.[1])"
-        had = dm.evaluate(count)
+        dm.fill(look, "gym bea")
+        if dm.evaluate(text % "Gym Beast"):
+            self.wrong.append("4 the custom monster was there before it was saved")
         self.save("custom-monsters", {"id": "gym-beast", "name": "Gym Beast", "cr": 1, "crText": "1",
                                       "ac": 12, "hp": 20, "size": "Large", "type": "Beast"})
-        shows("4 a custom monster", dm, f"{count} === {had + 1}", look)
+        shows("4 a custom monster", dm, text % "Gym Beast", look, "gym bea")
         # 5. An item on the counter. A shop stocks a random part of what there
         # is, so many shops are opened: 60 without it is one chance in millions.
         ash.evaluate("location.hash = '#shop'")
