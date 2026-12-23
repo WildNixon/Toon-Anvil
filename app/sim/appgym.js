@@ -3240,6 +3240,152 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_weak_spot_hurts_twice',
+        title: 'A skeleton hit with a hammer takes double',
+        why: 'The book gives fifteen monsters a weak spot. The engine knew what to do '
+           + 'with one, and the runner never told it.',
+        run(c, { dm, monsters }) {
+          c.feature('dm', 'runner', 'combat', 'resistance');
+          const R = dm.runner;
+          const panel = () => R.runnerPanel({ characters: [], sources: null, monsters: [], redraw() {} });
+          try {
+            R.reset();
+            R.addMonsters(monsters.find((m) => m.name === 'Skeleton'), 1);
+            const it = R.state.combatants[0];
+            c.ok(panel().textContent.includes('vulnerable to bludgeoning'), 'the row says so', it.vulnerabilities?.join());
+            R.applyTo(it.id, -5, 'bludgeoning');
+            c.eq([it.hp, it.hpMax], [3, 13], '5 bludgeoning leaves 3 of 13');
+            R.applyTo(it.id, -2, 'fire');
+            c.eq(it.hp, 1, 'other damage is as it was');
+            R.reset();
+            R.addMonsters(monsters.find((m) => m.name === 'Rakshasa'), 1);
+            c.ok(!panel().textContent.includes('_'), 'and no marks from the book on the screen');
+            // A fight saved before rows knew their weak spots.
+            R.adopt({ round: 1, turn: 0, started: true, fightId: 'f-old', combatants: [
+              { id: 'c1', kind: 'monster', name: 'Old', init: 9, initMod: 0, ac: 10, hp: 9, hpMax: 9, temp: 0,
+                conditions: [], resistances: ['fire'], immunities: [] }] });
+            panel();
+            R.applyTo('c1', -4, 'fire');
+            c.eq(R.state.combatants[0].hp, 7, 'an old fight plays on');
+          } finally { R.reset(); }
+        },
+      },
+      {
+        id: 'initiative_is_theirs_and_the_dms',
+        title: 'A player\'s roll takes its place, and the DM may type any number',
+        why: 'Players roll their own initiative. The app rolled it again for them, '
+           + 'without the advantage some have, and no number could be changed.',
+        run(c, { dm }) {
+          c.feature('dm', 'runner', 'combat', 'initiative');
+          const R = dm.runner;
+          const order = () => R.state.combatants.map((x) => `${x.name} ${x.init}`);
+          const of = (name) => R.state.combatants.find((x) => x.name === name);
+          const at = (min) => new Date(Date.now() - min * 60000).toISOString();
+          const roll = (characterId, total, min = 1) => ({ type: 'initiative', characterId, ts: at(min), payload: { total } });
+          const pc = (id) => ({ id, kind: 'pc', characterId: id, name: id, side: 'ally', init: null, initMod: 0,
+            ac: 10, hp: 9, hpMax: 9, temp: 0, conditions: [], resistances: [], immunities: [] });
+          const setUp = () => {
+            R.reset();
+            R.adopt({ round: 0, turn: 0, started: false, combatants: [pc('kim'), pc('ren')] });
+            R.addCustom({ name: 'Ogre', hp: 50, initMod: -1 });
+          };
+          try {
+            const heard = R.rollsFor([roll('kim', 3), { type: 'encounter_end', ts: at(0) }, roll('kim', 9),
+              roll('kim', 14), roll('ren', 20, 60), { type: 'roll', characterId: 'ren', ts: at(0), payload: { total: 5 } }]);
+            c.eq([...heard], [['kim', 14]], 'the last roll since the last fight, and none from an hour ago');
+
+            setUp();
+            c.ok(R.takeRolls(heard), 'a phone\'s total arrives while the DM sets up');
+            c.eq(of('kim').init, 14, 'in the hero\'s row');
+            c.ok(!R.takeRolls(heard), 'and hearing it again changes nothing');
+            R.setInitiative('kim', 2);
+            R.takeRolls(new Map([['kim', 19], ['ren', 7]]));
+            c.eq([of('kim').init, of('ren').init], [2, 7], 'the DM\'s own number stays');
+            R.setInitiative('kim', null);
+            R.takeRolls();
+            c.eq(of('kim').init, 19, 'until the DM empties it');
+            R.rollInitiative();
+            c.eq([of('kim').init, of('ren').init], [19, 7], 'starting keeps both');
+            c.ok(of('Ogre').init >= 0 && of('Ogre').init <= 19, 'and rolls for the rest', String(of('Ogre').init));
+            c.ok(!R.takeRolls(new Map([['kim', 1]])), 'a roll during the fight moves nobody');
+
+            R.state.turn = R.state.combatants.indexOf(of('ren'));
+            R.setInitiative(of('Ogre').id, 30);
+            c.eq([order()[0], R.state.combatants[R.state.turn].name], ['Ogre 30', 'ren'], 'moved in the fight, and it is still ren\'s turn');
+            R.setInitiative('ren', -5);
+            c.eq([R.state.combatants.at(-1).name, R.state.turn], ['ren', 2], 'also when the one who is up moves');
+
+            let sum = 0;
+            for (let i = 0; i < 300; i += 1) {
+              R.reset();
+              R.adopt({ round: 0, turn: 0, started: false, combatants: [{ ...pc('kim'), initAdvantage: true }] });
+              R.rollInitiative();
+              sum += of('kim').init;
+            }
+            c.ok(sum / 300 > 12.2, 'the runner rolls with advantage for who has it', String(sum / 300));
+          } finally { R.reset(); }
+        },
+      },
+      {
+        id: 'the_dm_marks_exhaustion_and_temp_hp',
+        title: 'Exhaustion and temporary hit points are saved to the hero',
+        async run(c, { dm, db, sources, store, events }) {
+          c.feature('dm', 'runner', 'heroes');
+          const R = dm.runner;
+          const before = store.getState().characters;
+          const hero = async () => db.get('characters', 'gym-tired');
+          const list = async () => store.setState({ characters: await db.list('characters') });
+          const panel = () => R.runnerPanel({ characters: store.getState().characters, sources, monsters: [], redraw() {} });
+          try {
+            R.reset();
+            const max = derive(makeChar({ id: 'gym-tired' }), sources).hp.max;
+            await db.put('characters', makeChar({ id: 'gym-tired', name: 'Tia', hp: { max, current: max },
+              conditions: ['Exhaustion', 'Prone'] }));
+            await list();
+            R.addCharacter(store.getState().characters.find((x) => x.id === 'gym-tired'), sources);
+            const id = R.state.combatants[0].id;
+            c.ok(panel().textContent.includes('Prone, Exhaustion\u00a01'), 'the old word counts as level 1');
+            c.eq(await R.changeHeroExhaustion(id, 1), 2, 'one more');
+            c.eq([(await hero()).exhaustion, (await hero()).conditions], [2, ['Prone']], 'on the hero, as a level');
+            panel();
+            c.eq(R.state.combatants[0].exhaustion, 2, 'and in the row');
+            await R.changeHeroExhaustion(id, 9);
+            c.eq((await hero()).exhaustion, 6, 'six is the most');
+            await R.changeHeroExhaustion(id, -9);
+            c.eq((await hero()).exhaustion, 0, 'and none is the least');
+            c.eq((await events.query({ type: 'condition_gained' }))
+              .filter((e) => e.characterId === 'gym-tired').map((e) => e.payload.level), [2, 6], 'the Story has the levels');
+
+            c.eq([await R.setTemp(id, 8), await R.setTemp(id, 5)], [8, 8], 'the higher number stays');
+            await R.applyToHero(id, -3);
+            c.eq([(await hero()).hp.temp, (await hero()).hp.current], [5, max], 'a hit takes those first');
+            await R.setTemp(id, 0);
+            c.eq((await hero()).hp.temp, 0, 'and 0 takes them away');
+            R.addCustom({ name: 'Ogre', hp: 50 });
+            const ogre = R.state.combatants.find((x) => x.name === 'Ogre');
+            c.eq([await R.setTemp(ogre.id, 7), ogre.temp], [7, 7], 'a monster can have them too');
+
+            // Enter saves. The press must end there: the button that opened the
+            // sheet has the focus back, and a press that goes on opens it again.
+            const { sheetPrompt } = await import('../ui/kit.js');
+            const asked = sheetPrompt({ title: 'Gym', label: 'Gym', type: 'number' });
+            const box = document.querySelector('.action-sheet input');
+            box.value = '4';
+            const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+            box.dispatchEvent(enter);
+            c.eq([await asked, enter.defaultPrevented], ['4', true], 'Enter answers once');
+
+            // The gym and the DM both find damage as the first number field.
+            const first = panel().querySelector('input[type=number]');
+            c.ok(!!first?.closest('.c-act'), 'the first number to type is still the damage');
+          } finally {
+            await db.del('characters', 'gym-tired');
+            store.setState({ characters: before });
+            R.reset();
+          }
+        },
+      },
+      {
         id: 'damage_type_reaches_the_engine',
         title: 'The ribbon can say "fire", so resistance can happen',
         run(c, { dm }) {
