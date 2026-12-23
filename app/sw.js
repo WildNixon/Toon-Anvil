@@ -44,6 +44,14 @@ const SHELL = [
   // the Market priced nothing and the Deck's graphs vanished. The gap only
   // shows on an airplane-mode load, which is exactly why it lists here now.
   './ui/chart.js',
+  './ui/charts/charts.css',
+  './ui/charts/index.js',
+  './ui/charts/frame.js',
+  './ui/charts/edit.js',
+  './ui/charts/rows.js',
+  './ui/charts/plots.js',
+  './ui/charts/things.js',
+  './core/chartdata.js',
   './ui/ribbon.js',
   './ui/welcome.js',
   './core/store.js',
