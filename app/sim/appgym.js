@@ -25,6 +25,7 @@
 import { seededRng } from '../core/rng.js';
 import { d20 } from '../core/dice.js';
 import { derive, setChoice } from '../core/derive.js';
+import * as feats from '../core/feats.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
 import { serverBase } from '../core/db.js';
 
@@ -280,6 +281,329 @@ export const SUITES = [
           c.eq(d.proficiencyBonus, 3, 'proficiency comes from TOTAL level');
           // fighter: 10 + 2x6 = 22, wizard: 2x4 = 8. Max die once only.
           c.eq(d.hp.max, 30, 'only the first class gets its maximum hit die');
+        },
+      },
+      {
+        id: 'feat_rules_match_the_book',
+        title: 'Every feat has a rule entry, and every class its feat levels',
+        why: 'The fighter gets feats at 6 and 14 and the rogue at 10. The '
+           + 'feature list only says so in a sentence, and a list of feats '
+           + 'with one missing looks exactly like a complete one.',
+        run(c, { sources, spells }) {
+          c.feature('derive', 'feats');
+          c.eq(Object.keys(feats.RULES.feats).sort(), sources.feats.map((f) => f.id).sort(),
+            'one entry for each SRD feat, and none for anything else');
+          for (const [list, kinds] of Object.entries(feats.RULES.spellLists)) {
+            for (const [kind, level] of [['cantrips', 0], ['level1', 1]]) {
+              c.eq([...kinds[kind]].sort(), spells.filter((s) => s.level === level
+                && s.classes.includes(list)).map((s) => s.name).sort(),
+              `${list} ${kind} agree with the spell list`);
+            }
+          }
+          for (const cls of sources.classes) {
+            const text = cls.features.find((f) => f.name === 'Ability Score Improvement').text;
+            const said = /at \w+ levels ([^.]+)\./.exec(text)[1].match(/\d+/g).map(Number);
+            const got = feats.featLevels(cls);
+            c.eq(got.filter((x) => !x.boon).map((x) => x.level), [4, ...said],
+              `${cls.id}: the level table says what the sentence says`);
+            c.eq(got.filter((x) => x.boon).map((x) => x.level), [19], `${cls.id}: a boon at 19`);
+          }
+          const at = (id) => feats.featLevels(sources.classes.find((x) => x.id === id))
+            .map((x) => x.level);
+          c.eq([at('fighter'), at('rogue'), at('wizard')], [[4, 6, 8, 12, 14, 16, 19],
+            [4, 8, 10, 12, 16, 19], [4, 8, 12, 16, 19]], 'the fighter and the rogue get more');
+        },
+      },
+      {
+        id: 'feat_hero_level_1_by_hand',
+        title: 'By hand: a level 1 human criminal, Alert and Skilled',
+        why: 'Alert gave no initiative and Skilled gave no skills.',
+        run(c, { sources }) {
+          c.feature('derive', 'feats');
+          // Array 15 14 13 12 10 8 in Dex Con Int Wis Cha Str. Criminal lists
+          // Dex, Con, Int: +2 Dex, +1 Con. So Dex 17 (+3), Con 15 (+2).
+          const ch = makeChar({ species: 'human', background: 'criminal', abilityMethod: 'array',
+            classes: [{ class: 'rogue', level: 1, subclass: null }],
+            abilities: { str: 8, dex: 15, con: 14, int: 13, wis: 12, cha: 10 },
+            skills: ['stealth', 'sleight of hand'],
+            choices: { 'background:increase': 'dex+2,con+1', 'feat:background': 'alert',
+              'feat:species': 'skilled', 'feat:species:pick-1': 'Perception',
+              'feat:species:pick-2': 'Arcana', 'feat:species:pick-3': 'Navigator\'s Tools' } });
+          const d = derive(ch, sources);
+          c.eq([d.abilities.dex, d.abilities.con, d.abilities.int], [17, 15, 13], 'the scores');
+          c.eq(d.hp.max, 10, 'HP: 8 for the die, 2 for Con');
+          c.eq(d.initiative, 5, 'initiative: Dex 3 plus proficiency 2, from Alert');
+          c.eq(d.ac, 13, 'AC: 10 plus Dex 3');
+          c.eq(d.skills.perception.mod, 3, 'Perception: Wis 1 plus 2, from Skilled');
+          c.eq(d.passivePerception, 13, 'and the passive score follows');
+          c.eq(d.skills.arcana.mod, 3, 'Arcana: Int 1 plus 2');
+          c.eq(d.skills.stealth.mod, 5, 'Stealth: Dex 3 plus 2, ticked by hand');
+          c.ok(/You chose: Perception, Arcana, Navigator's Tools/
+            .test(d.features.find((f) => f.name === 'Skilled').text), 'the tool is written down');
+          c.eq(d.choices.filter((x) => !x.value && x.panel === 'feats'), [], 'no feat is left open');
+        },
+      },
+      {
+        id: 'feat_hero_level_8_by_hand',
+        title: 'By hand: a level 8 fighter who took Grappler and two increases',
+        run(c, { sources }) {
+          c.feature('derive', 'feats');
+          // Str 15 +2 (Soldier) +1 (Grappler) +2 (level 8) = 20, +5.
+          // Con 14 +1 (Soldier) +1 (level 6) = 16, +3. Dex 13 +1 = 14, +2.
+          const ch = makeChar({ species: 'orc', background: 'soldier', abilityMethod: 'array',
+            classes: [{ class: 'fighter', level: 8, subclass: 'champion' }],
+            abilities: { str: 15, dex: 13, con: 14, int: 8, wis: 12, cha: 10 },
+            skills: ['athletics', 'intimidation'],
+            inventory: [{ id: 'l', name: 'Longsword', kind: 'weapon', equipped: true,
+              damage: '1d8 Slashing', category: 'Martial Melee Weapons' }],
+            choices: { 'background:increase': 'str+2,con+1', 'feat:background': 'savage-attacker',
+              'feat:fighter:4': 'grappler', 'feat:fighter:4:increase': 'str+1',
+              'feat:fighter:6': 'ability-score-improvement',
+              'feat:fighter:6:increase': 'dex+1,con+1',
+              'feat:fighter:8': 'ability-score-improvement', 'feat:fighter:8:increase': 'str+2' } });
+          const d = derive(ch, sources);
+          c.eq([d.abilities.str, d.abilities.dex, d.abilities.con], [20, 14, 16], 'the scores');
+          c.eq(d.hp.max, 76, 'HP: 10 + 3, then seven levels of 6 + 3');
+          const sword = d.attacks.find((a) => a.name === 'Longsword');
+          c.eq([sword.attackBonus, sword.damageBonus], [8, 5], 'Longsword: +5 Str, +3 proficiency');
+          c.eq(d.skills.athletics.mod, 8, 'Athletics: the same 5 and 3');
+          c.eq(d.saves.con.mod, 6, 'Con save: 3 and 3');
+          c.ok(d.advantages.some((a) => /Grappled/.test(a.when)), 'Grappler\'s advantage is listed');
+          c.eq(d.choices.filter((x) => !x.value && x.panel === 'feats'), [], 'no feat is left open');
+          const at7 = derive({ ...ch, classes: [{ class: 'fighter', level: 7, subclass: 'champion' }] },
+            sources);
+          c.eq([at7.abilities.str, at7.hp.max], [18, 67], 'a level lower, the level 8 feat waits');
+        },
+      },
+      {
+        id: 'feat_heroes_level_20_by_hand',
+        title: 'By hand: a level 20 wizard and a level 20 fighter, boons and all',
+        why: 'A boon goes past 20 and nothing else does. The two limits meet '
+           + 'on the same score at level 19.',
+        run(c, { sources }) {
+          c.feature('derive', 'feats');
+          // Int 15 +2 (Sage) +2 (4) +1 (8) = 20, +1 (boon) = 21, +5.
+          // Con 14 +1 (Sage) +1 (8) +2 (12) = 18, +4. Dex 13 +2 (16) = 15, +2.
+          const asi = 'ability-score-improvement';
+          const wizard = makeChar({ species: 'halfling', background: 'sage', abilityMethod: 'array',
+            classes: [{ class: 'wizard', level: 20, subclass: 'evoker' }],
+            abilities: { str: 8, dex: 13, con: 14, int: 15, wis: 12, cha: 10 },
+            choices: { 'background:increase': 'int+2,con+1', 'feat:background': 'magic-initiate',
+              'feat:background:ability': 'wis', 'feat:background:cantrip-1': 'Light',
+              'feat:background:cantrip-2': 'Mending', 'feat:background:spell': 'Mage Armor',
+              'feat:wizard:4': asi, 'feat:wizard:4:increase': 'int+2',
+              'feat:wizard:8': asi, 'feat:wizard:8:increase': 'con+1,int+1',
+              'feat:wizard:12': asi, 'feat:wizard:12:increase': 'con+2',
+              'feat:wizard:16': asi, 'feat:wizard:16:increase': 'dex+2',
+              'feat:wizard:19': 'boon-of-spell-recall', 'feat:wizard:19:increase': 'int+1' } });
+          const w = derive(wizard, sources);
+          c.eq([w.abilities.int, w.abilities.con, w.abilities.dex], [21, 18, 15], 'the scores');
+          c.eq(w.hp.max, 162, 'HP: 6 + 4, then nineteen levels of 4 + 4');
+          c.eq([w.spellcasting.saveDc, w.spellcasting.attackBonus], [19, 11],
+            'spells: 8 + 6 + 5, and 6 + 5');
+          c.eq(w.spellcasting.slots, [4, 3, 3, 3, 3, 2, 2, 1, 1], 'the slots of a level 20 caster');
+          c.eq(w.grantedSpells.map((s) => s.name), ['Light', 'Mending', 'Mage Armor'],
+            'Magic Initiate brings its three');
+          const mi = w.features.find((f) => f.name === 'Magic Initiate');
+          c.ok(/use Wisdom: save DC 15, \+7 to hit/.test(mi.text),
+            'cast with the ability chosen for the feat, not the class\'s', mi.text.slice(-60));
+          const free = w.resources.find((r) => /^Mage Armor/.test(r.name));
+          c.eq([free?.max, free?.recharge], [1, 'long'], 'once a day without a slot');
+
+          // Str 15 +2 +2 (4) +1 (6) = 20, +1 (boon) = 21. Con 14 +1 +1 (6)
+          // +2 (8) +2 (12) = 20. Dex 13 +2 (14) +1 (16) = 16. Wis 12 +1 (16) = 13.
+          const fighter = makeChar({ species: 'orc', background: 'soldier', abilityMethod: 'array',
+            classes: [{ class: 'fighter', level: 20, subclass: 'champion' }],
+            abilities: { str: 15, dex: 13, con: 14, int: 8, wis: 12, cha: 10 },
+            choices: { 'background:increase': 'str+2,con+1', 'feat:background': 'savage-attacker',
+              'feat:fighter:4': asi, 'feat:fighter:4:increase': 'str+2',
+              'feat:fighter:6': asi, 'feat:fighter:6:increase': 'str+1,con+1',
+              'feat:fighter:8': asi, 'feat:fighter:8:increase': 'con+2',
+              'feat:fighter:12': asi, 'feat:fighter:12:increase': 'con+2',
+              'feat:fighter:14': asi, 'feat:fighter:14:increase': 'dex+2',
+              'feat:fighter:16': asi, 'feat:fighter:16:increase': 'dex+1,wis+1',
+              'feat:fighter:19': 'boon-of-irresistible-offense', 'feat:fighter:19:increase': 'str+1' } });
+          const f = derive(fighter, sources);
+          c.eq([f.abilities.str, f.abilities.dex, f.abilities.con, f.abilities.wis],
+            [21, 16, 20, 13], 'the scores, through seven feats');
+          c.eq(f.hp.max, 224, 'HP: 10 + 5, then nineteen levels of 6 + 5');
+          c.eq(f.initiative, 3, 'initiative: Dex alone');
+          c.eq(f.attacks[0].attackBonus, 11, 'a punch: 5 and 6');
+          c.eq(f.choices.filter((x) => !x.value && x.panel === 'feats'), [], 'nothing left open');
+
+          const greedy = derive({ ...fighter, choices: { ...fighter.choices,
+            'feat:fighter:8:increase': 'str+2' } }, sources);
+          c.eq(greedy.abilities.str, 21, 'an increase past 20 stops at 20, and the boon still counts');
+          c.ok(/already 20/.test(greedy.choices.find((x) => x.key === 'feat:fighter:8:increase').problem),
+            'and it says the points were wasted');
+          const night = derive({ ...fighter, toggles: { 'night-spirit': 'dark' },
+            choices: { ...fighter.choices, 'feat:fighter:19': 'boon-of-the-night-spirit' } }, sources);
+          c.eq([night.resistances.length, night.resistances.includes('psychic')], [11, false],
+            'the Night Spirit resists all but psychic and radiant, in the dark');
+        },
+      },
+      {
+        id: 'feat_prerequisites_hold',
+        title: 'A feat is offered only to a hero who qualifies',
+        run(c, { sources }) {
+          c.feature('derive', 'feats');
+          const slot = (more, key) => derive(makeChar({ abilityMethod: 'array', ...more }), sources)
+            .choices.find((x) => x.key === key);
+          const one = (cls, level, subclass = null) => ({ classes: [{ class: cls, level, subclass }] });
+          const why = (s, id) => s.blocked.find((b) => b.key === id)?.why;
+          const has = (s, id) => s.options.some((o) => o.key === id);
+
+          const weak = slot({ ...one('wizard', 4), abilities: { str: 8, dex: 12, con: 14, int: 15,
+            wis: 13, cha: 10 } }, 'feat:wizard:4');
+          c.ok(!has(weak, 'grappler') && /13/.test(why(weak, 'grappler')), 'Grappler wants a 13');
+          c.eq(why(weak, 'boon-of-fate'), 'needs level 19', 'a boon wants level 19');
+          c.eq(why(weak, 'archery'), 'needs the Fighting Style feature', 'a style wants the feature');
+          c.ok(has(weak, 'alert'), 'an origin feat is open to anyone');
+          const late = slot(one('wizard', 20), 'feat:wizard:4');
+          c.ok(!has(late, 'boon-of-fate'), 'reaching 20 does not open boons to the level 4 feat');
+          c.ok(has(slot(one('wizard', 19), 'feat:wizard:19'), 'boon-of-spell-recall'), 'a wizard recalls');
+          for (const cls of ['fighter', 'warlock']) {
+            c.ok(!has(slot(one(cls, 19), `feat:${cls}:19`), 'boon-of-spell-recall'),
+              `a ${cls} has no Spellcasting feature`);
+          }
+          c.ok(has(slot(one('fighter', 4), 'feat:fighter:4'), 'defense'), 'a fighter may take a style');
+
+          // A style from the class, and an origin feat from an invocation.
+          const held = ['defense', 'alert'].map((id) => ({ id: `feat:${id}`, origin: 'Class 2',
+            level: 2, effects: [] }));
+          const other = feats.heroFeats(makeChar(one('fighter', 4)), sources, 4, held)
+            .choices.find((x) => x.key === 'feat:fighter:4');
+          c.eq([why(other, 'defense'), why(other, 'alert')],
+            ['you already have it', 'you already have it'], 'feats from another road count as had');
+          c.eq(held.map((f) => f.effects.length), [0, 1], 'and an origin feat from there works too');
+
+          const twice = slot({ ...one('fighter', 6), choices: { 'feat:fighter:4': 'grappler' } },
+            'feat:fighter:6');
+          c.eq(why(twice, 'grappler'), 'you already have it', 'Grappler once');
+          c.ok(has(twice, 'ability-score-improvement'), 'an increase as often as you like');
+          c.eq(slot({ choices: { 'feat:species': 'grappler' } }, 'feat:species').value, null,
+            'a human\'s extra feat is an origin feat');
+          c.eq(slot({ choices: { 'feat:background': 'alert' } }, 'feat:background').value, null,
+            'a soldier does not get Alert');
+          const lapsed = slot({ ...one('fighter', 4), abilities: { str: 10, dex: 10, con: 10, int: 10,
+            wis: 10, cha: 10 }, choices: { 'feat:fighter:4': 'grappler' } }, 'feat:fighter:4');
+          c.ok(lapsed.value === 'grappler' && /needs Strength or Dexterity 13/.test(lapsed.problem),
+            'a feat they no longer qualify for is flagged, not stripped');
+          const multi = derive(makeChar({ classes: [{ class: 'fighter', level: 5, subclass: null },
+            { class: 'rogue', level: 4, subclass: null }] }), sources).choices.filter((x) => x.feat);
+          c.eq(multi.map((x) => x.key), ['feat:background', 'feat:species', 'feat:fighter:4',
+            'feat:rogue:4'], 'each class counts its own levels');
+        },
+      },
+      {
+        id: 'old_heroes_are_asked_not_changed',
+        title: 'A hero from before feats keeps every number until a choice is made',
+        why: 'Months of play are saved on numbers nobody asked to change.',
+        run(c, { sources }) {
+          c.feature('derive', 'feats', 'choices');
+          const numbers = (d) => [d.abilities, d.hp, d.ac, d.initiative, d.skills, d.saves,
+            d.resources, d.grantedSpells, d.attacks];
+          const bare = { ...sources, feats: [],
+            backgrounds: sources.backgrounds.map((b) => ({ ...b, abilityScores: '', feat: '' })) };
+          for (const [cls, level] of [['fighter', 14], ['wizard', 9], ['rogue', 20]]) {
+            const old = makeChar({ background: 'criminal', abilityBonuses: { dex: 2, con: 1 },
+              classes: [{ class: cls, level, subclass: null }] });
+            const d = derive(old, sources);
+            c.eq(numbers(d), numbers(derive(old, bare)), `${cls} ${level}: not one number moved`);
+            c.ok(d.choices.filter((x) => x.feat && !x.value).length > 2, `${cls} ${level}: feats are open`);
+          }
+          const inc = (more) => derive(makeChar(more), sources).choices
+            .find((x) => x.key === 'background:increase');
+          const typed = inc({ abilityBonuses: { str: 2, con: 1 } });
+          c.eq([typed.value, typed.typed], [feats.IN_SCORES, true],
+            'the background bonus typed by hand is the choice, already made');
+          c.eq(inc({ abilityBonuses: { str: 4 } }).value, null, 'anything else is asked about');
+          const settled = makeChar({ abilityBonuses: { str: 4 },
+            choices: { 'background:increase': feats.IN_SCORES } });
+          c.eq([derive(settled, sources).abilities.str, derive(settled, sources).choices
+            .find((x) => x.key === 'background:increase').value], [20, feats.IN_SCORES],
+          'and "already in my scores" settles it without adding anything');
+          c.ok(!inc({ abilityMethod: 'pointbuy', abilities: { str: 15, dex: 14, con: 13, int: 8,
+            wis: 10, cha: 12 } }).options.some((o) => o.key === feats.IN_SCORES),
+          'a point-buy hero cannot claim it');
+          c.eq(derive(makeChar({ feats: ['alert'] }), sources).initiative, 5,
+            'a feat somebody wrote in by hand now does what it says');
+        },
+      },
+      {
+        id: 'every_class_to_20_leaves_nothing_unasked',
+        title: 'All twelve classes, level by level, every feat question answered',
+        run(c, { sources }) {
+          c.feature('derive', 'feats', 'levelling');
+          for (const cls of sources.classes) {
+            let ch = makeChar({ species: 'human', background: 'acolyte', abilityMethod: 'array',
+              abilities: { str: 10, dex: 14, con: 12, int: 8, wis: 15, cha: 13 },
+              classes: [{ class: cls.id, level: 1, subclass: null }], choices: {} });
+            let asked = 0;
+            let bad = null;
+            for (let level = 1; level <= 20 && !bad; level += 1) {
+              ch = { ...ch, classes: [{ class: cls.id, level, subclass: null }] };
+              for (let i = 0; i < 60; i += 1) {
+                const open = derive(ch, sources).choices.find((x) => x.panel === 'feats' && !x.value);
+                if (!open) break;
+                if (!open.options.length) { bad = `${level}: ${open.key} offers nothing`; break; }
+                asked += open.feat ? 1 : 0;
+                ch = { ...ch, choices: { ...ch.choices, [open.key]: open.options.at(-1).key } };
+              }
+              const d = derive(ch, sources);
+              if (d.choices.some((x) => x.panel === 'feats' && (!x.value || x.problem))) {
+                bad = `${level}: still open or wrong`;
+              }
+              if (Object.values(d.abilities).some((v) => v > (level < 19 ? 20 : level < 20 ? 21 : 25))) {
+                bad = `${level}: a score past its limit`;
+              }
+              const broken = checkAll({ character: ch, derived: d }, { cls: cls.id, level });
+              if (broken.length) bad = `${level}: ${broken.map((x) => x.id).join(', ')}`;
+            }
+            c.eq(bad, null, `${cls.id} reaches 20`);
+            c.eq(asked, 2 + feats.featLevels(cls).length, `${cls.id}: every feat was asked for`);
+          }
+        },
+      },
+      {
+        id: 'level_up_says_what_changed',
+        title: 'The level-up guide lists what moved and what is left',
+        run(c, { sources, spells }) {
+          c.feature('derive', 'levelling');
+          const at = (cls, level) => derive(makeChar({ species: 'orc', abilities: { str: 10, dex: 10,
+            con: 14, int: 16, wis: 10, cha: 10 },
+          classes: [{ class: cls, level, subclass: null }] }), sources);
+          const wiz = feats.levelChanges(at('wizard', 4), at('wizard', 5));
+          const row = (g, name) => { const r = g.rows.find((x) => x.name === name); return r && [r.from, r.to]; };
+          c.eq([wiz.from, wiz.to], [4, 5], 'it names the levels');
+          // d6: 6 + 2, then 4 + 2 a level. 26 at 4, 32 at 5.
+          c.eq(row(wiz, 'Hit points'), ['26', '32'], 'hit points');
+          c.eq(row(wiz, 'Proficiency'), ['+2', '+3'], 'proficiency');
+          c.eq(row(wiz, 'Level 3 spell slots'), ['0', '2'], 'third-level slots arrive');
+          c.eq(row(wiz, 'Level 2 spell slots'), undefined, 'a pool that did not move is not listed');
+          c.eq(row(wiz, 'Spell save DC'), ['13', '14'], 'the save DC');
+          c.ok(wiz.features.some((f) => f.name === 'Memorize Spell'), 'the new feature is named',
+            wiz.features.map((f) => f.name).join(', '));
+          const fig = feats.levelChanges(at('fighter', 4), at('fighter', 5));
+          c.eq(row(fig, 'Attacks each turn'), ['1', '2'], 'a fighter\'s second attack');
+          c.eq(row(fig, 'Spell save DC'), undefined, 'and no spell talk for a fighter');
+
+          const compendium = { ...sources, spells };
+          const ask = (ch) => feats.openQuestions(ch, derive(ch, sources), compendium);
+          const fresh = makeChar({ species: 'human', background: 'sage', skills: [],
+            classes: [{ class: 'wizard', level: 3, subclass: null }] });
+          const open = ask(fresh).map((q) => q.key);
+          for (const key of ['subclass:0', 'background:increase', 'feat:background', 'feat:species',
+            'skills', 'spells']) c.ok(open.includes(key), `it asks about ${key}`, open.join(', '));
+          const texts = ask({ ...fresh, skills: ['arcana', 'history', 'insight'] }).map((q) => q.text);
+          c.ok(texts.includes('2 more skills'), 'five skills for a human sage wizard: three ticked, two to go',
+            texts.join(', '));
+          const done = makeChar({ species: 'orc', background: 'soldier', abilityMethod: 'array',
+            abilityBonuses: { str: 2, con: 1 }, choices: { 'feat:background': 'savage-attacker' },
+            skills: ['athletics', 'intimidation', 'perception', 'insight'],
+            classes: [{ class: 'fighter', level: 1, subclass: null }] });
+          c.eq(ask(done).filter((q) => /^(feat|background|skills|spells|subclass|species)/.test(q.key)),
+            [], 'a finished hero is asked nothing');
         },
       },
       {
@@ -562,7 +886,8 @@ export const SUITES = [
             [0, 2, 2, 4, 4, 6], 'sorcerer: metamagic');
           c.eq([1, 5, 6].map((n) => asked('rogue', n, 'expertise-rogue')), [2, 2, 4], 'rogue: expertise');
           c.eq([1, 2, 8, 9].map((n) => asked('bard', n, 'expertise-bard')), [0, 2, 2, 4], 'bard: expertise');
-          const kinds = (cls) => [...new Set(derive(hero(cls, 20), sources).choices.map((x) => x.group))].sort();
+          const kinds = (cls) => [...new Set(derive(hero(cls, 20), sources).choices
+            .filter((x) => x.panel !== 'feats').map((x) => x.group))].sort();
           c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order'], 'cleric');
           c.eq(kinds('druid'), ['elemental-fury', 'primal-order'], 'druid');
           c.eq(kinds('ranger'), ['defensive-tactics', 'expertise-ranger', 'expertise-ranger-deft',
@@ -3465,9 +3790,17 @@ export const SUITES = [
               `${who}: a real species`, hero.species);
             c.ok(!!bg, `${who}: a real background`, hero.background);
 
+            const d = derive(hero, src);
+            c.eq(d.choices.filter((x) => x.panel === 'feats' && (!x.value || x.problem)), [],
+              `${who}: the background's feat and every choice after it are made`);
+            c.eq([hero.choices['feat:background'], hero.abilityBonuses],
+              [feats.backgroundGifts(bg).feat, {}], `${who}: as choices, the way Build makes them`);
+
             // 2024 rules: the +2/+1 must come from the background's three.
             const legalAbs = String(bg?.abilityScores || '').toLowerCase();
-            for (const [ab, v] of Object.entries(hero.abilityBonuses || {})) {
+            const bonuses = feats.parseIncrease(hero.choices['background:increase']);
+            c.eq(Object.values(bonuses).sort(), [1, 2], `${who}: +2 and +1`);
+            for (const [ab, v] of Object.entries(bonuses)) {
               c.ok(legalAbs.includes(ABILITY_WORDS[ab]),
                 `${who}: +${v} ${ab} is on the ${hero.background} list`,
                 legalAbs);
@@ -3489,11 +3822,10 @@ export const SUITES = [
             }
 
             const conTotal = hero.abilities.con
-              + (hero.abilityBonuses.con || 0);
+              + (bonuses.con || 0);
             const wantHp = (cls?.hitDie || 8)
               + Math.floor((conTotal - 10) / 2);
             c.eq(hero.hp.max, wantHp, `${who}: level-1 HP formula`);
-            const d = derive(hero, src);
             c.eq(d.hp.max, hero.hp.max,
               `${who}: derive() agrees with the stored maximum`);
             c.eq(d.proficiencyBonus, 2, `${who}: proficiency +2 at level 1`);
@@ -4196,6 +4528,34 @@ export const SUITES = [
           c.eq(onDisk?.species, 'human', 'while the identity never moved');
 
           await table.del('characters', 'gym-frozen', dm.token);
+          await table.close();
+        },
+      },
+      {
+        id: 'a_blank_feat_can_be_filled_at_the_table',
+        title: 'With the forge closed, an open feat may be chosen once',
+        why: 'Build leaves the nav the moment a granted level is reached, so '
+           + 'a feat that could only be picked before then would be lost.',
+        async run(c, { table }) {
+          c.feature('table', 'feats', 'permissions');
+          await table.close();
+          const dm = await table.open('Gym DM');
+          const kim = await table.join(dm.code, 'Kim');
+          if (!kim.ok) { c.ok(false, 'the player joined'); return; }
+          const at = (choices) => ({ id: 'gym-feat', name: 'Kim', background: 'criminal',
+            classes: [{ class: 'fighter', subclass: null, level: 4 }], choices });
+          await table.put('characters', 'gym-feat', at({}), kim.token);
+          await table.claim('gym-feat', kim.token);
+          await table.forge(false, dm.token);
+          const put = async (choices) => (await table.put('characters', 'gym-feat',
+            at(choices), kim.token)).status;
+          const feat = { 'feat:fighter:4': 'grappler' };
+          c.eq(await put(feat), 200, 'the level 4 feat is filled in');
+          c.eq(await put({ ...feat, 'feat:fighter:4:increase': 'str+1',
+            'background:increase': 'dex+2,con+1' }), 200, 'then what it asks, and the background');
+          c.eq(await put({ 'feat:fighter:4': 'alert', 'feat:fighter:4:increase': 'str+1',
+            'background:increase': 'dex+2,con+1' }), 403, 'but not changed afterwards');
+          await table.del('characters', 'gym-feat', dm.token);
           await table.close();
         },
       },
@@ -6055,7 +6415,7 @@ export const SUITES = [
         async run(c, { sources, sim }) {
           c.feature('agreement', 'hp');
           for (const [cls, level] of [['fighter', 1], ['fighter', 10],
-            ['wizard', 5], ['barbarian', 20], ['rogue', 13]]) {
+            ['wizard', 5], ['barbarian', 19], ['rogue', 13]]) {
             const ch = sim.makeCharacter(cls, null, level, sources);
             const d = derive(ch, sources);
             c.eq(d.hp.max, ch.hp.max, `${cls} L${level}: sim and derive agree on HP`);

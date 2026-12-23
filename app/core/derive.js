@@ -20,6 +20,7 @@ import {
   ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug,
 } from './rules2024.js';
 import { isActive, resolveFormula } from '../homebrew/effects.js';
+import { applyIncreases, castingNote, heroFeats } from './feats.js';
 
 /**
  * @param {object} character
@@ -35,6 +36,10 @@ export function derive(character, sources = {}) {
   /* ---- 1. gather every contributing feature ------------------------ */
   const features = collectFeatures(ch, sources);
   const picks = resolveChoices(features, ch, sources);
+  // Feats and the background's gifts, with whatever they still ask.
+  const feats = heroFeats(ch, sources, totalLevel,
+    features.filter((f) => /^feat:/.test(f.id)));
+  features.push(...feats.features);
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
   const effects = features
     .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
@@ -48,7 +53,9 @@ export function derive(character, sources = {}) {
     scores[ab] = Number(ch.abilities?.[ab] ?? 10)
       + Number(ch.abilityBonuses?.[ab] ?? 0);
   }
+  applyIncreases(scores, byType('ability_increase'));
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])]));
+  for (const f of features) if (f.castWith) f.text += castingNote(f.castWith, mods, pb);
 
   // Substitutions are resolved before anything consumes a modifier, because
   // "use Con in place of Wis" has to reach AC, save DC and everything after.
@@ -350,6 +357,7 @@ export function derive(character, sources = {}) {
       .map((e) => ({ ...e, from: f.name })));
 
   const choices = picks.list;
+  choices.push(...feats.choices);
 
   /* ---- 11. inventory ------------------------------------------------- */
   const carried = (ch.inventory || []).reduce(
@@ -380,7 +388,8 @@ export function derive(character, sources = {}) {
     acSource: best.label,
     shieldWorn,
     initiativeAdvantage,
-    initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty,
+    initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
+      + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
     speeds,
     hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus'))),
     hitDice: ch.hitDice || {},
@@ -737,11 +746,7 @@ function collectFeatures(ch, sources) {
     }
   }
 
-  for (const featId of ch.feats || []) {
-    const feat = (sources.feats || []).find((f) => f.id === featId);
-    if (feat) push(feat, 'Feat', 1);
-  }
-
+  // Feats, the hero's old `feats` list included, come from heroFeats().
   for (const f of ch.customFeatures || []) push(f, 'Custom', f.level);
 
   // A Fighting Style works the same however it was come by, and once.

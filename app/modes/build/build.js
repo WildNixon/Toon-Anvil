@@ -14,6 +14,10 @@ import {
   POINT_BUY_BUDGET, STANDARD_ARRAY, spellbookProblems,
 } from '../../core/rules2024.js';
 import { rollAbilityScores } from '../../core/dice.js';
+import * as rules from '../../core/derive.js';
+import {
+  IN_SCORES, forget, levelChanges, openQuestions, pickBackground,
+} from '../../core/feats.js';
 import { saveCharacter, selectCharacter, recompute, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import {
@@ -55,7 +59,11 @@ function draw() {
   const gate = buildGate(active);
   if (gate.banner) container.append(gate.banner);
   container.append(identityPanel(active, compendium, homebrew));
+  const guide = guidePanel(active, compendium);
+  if (guide) container.append(guide);
   container.append(abilitiesPanel(active));
+  const feats = featsPanel();
+  if (feats) container.append(feats);
   container.append(skillsPanel(active, compendium));
   container.append(equipmentPanel(active, compendium));
   const spells = spellsPanel(active, compendium);
@@ -293,6 +301,7 @@ function spellsPanel(ch, compendium) {
 
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Spellbook'));
+  panel.dataset.choice = 'spells';
   panel.append(el('h3', {},
     `Cantrips ${known.length} of ${budget.cantrips} · `
     + `Prepared ${prepared.length} of ${budget.prepared}`));
@@ -592,25 +601,24 @@ function identityPanel(ch, compendium, homebrew) {
 
   grid.append(field('Species', picker(
     compendium.species || [], ch.species,
-    (v) => update({ species: v }),
-  )));
+    (v) => update((c) => {
+      const next = { ...c, species: v, choices: { ...(c.choices || {}) } };
+      delete next.choices['feat:species'];
+      forget(next.choices, 'feat:species');
+      return next;
+    }),
+  ), 'species'));
 
   grid.append(field('Background', picker(
     compendium.backgrounds || [], ch.background,
-    (v) => update({ background: v }),
-  )));
+    (v) => update((c) => pickBackground(c, v, compendium)),
+  ), 'background'));
 
   // What the species or class asks for. It decides resistances and spells,
   // so an unmade one says so rather than looking finished.
+  // Feats and the background's gifts have a panel of their own below.
   for (const c of getState().derived?.choices || []) {
-    grid.append(field(c.name, picker(
-      c.options.map((o) => ({ id: o.key, name: o.label })), c.value,
-      (v) => update((next) => {
-        next.choices = { ...(next.choices || {}) };
-        if (v) next.choices[c.key] = v; else delete next.choices[c.key];
-        return next;
-      }), 'Not chosen yet',
-    )));
+    if (c.panel !== 'feats') grid.append(choiceField(c));
   }
 
   const src = getState().dataSource;
@@ -659,14 +667,17 @@ function classRow(entry, index, compendium, homebrew) {
 
   row.append(field('Subclass', picker(subs, entry.subclass,
     (v) => update((c) => { c.classes[index].subclass = v || null; return c; }),
-    subs.length ? 'Choose...' : 'None available')));
+    subs.length ? 'Choose...' : 'None available'), `subclass:${index}`));
 
   row.append(field('Level', el('input', {
     type: 'number', min: '1', max: '20', value: String(entry.level || 1),
     onChange: (e) => {
       const level = Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1));
       const before = totalLevel(getState().character);
-      update((c) => { c.classes[index].level = level; return c; }).then((next) => {
+      const was = getState().derived;
+      update((c) => { c.classes[index].level = level; return c; }, () => {
+        noteLevel(was);
+      }).then((next) => {
         const after = totalLevel(next);
         if (after > before) {
           log('level_up', { level: after, class: entry.class });
@@ -678,7 +689,7 @@ function classRow(entry, index, compendium, homebrew) {
   row.append(el('button', {
     class: 'act ghost small',
     disabled: (getState().character.classes || []).length < 2,
-    onClick: () => update((c) => { c.classes.splice(index, 1); return c; }),
+    onClick: () => { climb = null; update((c) => { c.classes.splice(index, 1); return c; }); },
   }, 'Remove'));
 
   return row;
@@ -750,8 +761,9 @@ function abilitiesPanel(ch) {
   const assign = method === 'array' ? arrayAssignment(ch.abilities) : null;
   for (const ab of ABILITIES) {
     const score = ch.abilities?.[ab] ?? 10;
-    const bonus = ch.abilityBonuses?.[ab] ?? 0;
-    const total = score + bonus;
+    // Everything on top of the score itself: background, feats, by hand.
+    const total = getState().derived?.abilities?.[ab] ?? score;
+    const bonus = total - score;
     const cell = el('div', { class: 'stat' });
     cell.append(el('div', { class: 'k' }, ABILITY_NAMES[ab]));
 
@@ -820,8 +832,10 @@ function abilitiesPanel(ch) {
   }
   panel.append(grid);
 
-  // Species/background ASI go here rather than being baked into the score.
-  panel.append(el('label', { class: 'field' }, 'Bonuses from origin (comma list, e.g. dex+2, con+1)'));
+  // The background's own increase is a choice, in the panel below. This box
+  // is for what no rule here accounts for: a DM's gift, a tome, a curse.
+  panel.append(el('label', { class: 'field' },
+    'Other bonuses, on top of your background and feats (comma list, e.g. dex+2, con+1)'));
   panel.append(el('input', {
     type: 'text',
     value: Object.entries(ch.abilityBonuses || {})
@@ -843,12 +857,190 @@ function abilitiesPanel(ch) {
 }
 
 /* ------------------------------------------------------------------ */
+/* feats and the background's gifts                                    */
+/* ------------------------------------------------------------------ */
+
+/** One question and its answer, wherever on the page it is asked. */
+function choiceField(c) {
+  const box = field(c.name, picker(
+    // What a score is today helps in choosing, and misleads once chosen.
+    c.options.map((o) => ({ id: o.key,
+      name: o.note && o.key !== c.value ? `${o.label} (${o.note})` : o.label })),
+    c.value, (v) => update((next) => answer(next, c, v)), 'Not chosen yet',
+  ), c.key);
+  box.querySelector('select').setAttribute('aria-label', c.name);
+  if (c.problem) {
+    box.append(el('p', { class: 'mono', style: 'color:var(--warn);font-size:12px;margin:4px 0 0' },
+      c.problem));
+  }
+  return box;
+}
+
+function answer(next, c, v) {
+  if (c.panel !== 'feats' && rules.setChoice) return rules.setChoice(next, c, v || '');
+  next.choices = { ...(next.choices || {}) };
+  if (v) next.choices[c.key] = v; else delete next.choices[c.key];
+  // Another feat asks other questions, and another spell list has other spells.
+  if (c.feat) forget(next.choices, c.key);
+  if (c.key.endsWith(':list')) {
+    for (const part of ['cantrip-1', 'cantrip-2', 'spell']) {
+      delete next.choices[`${c.parent}:${part}`];
+    }
+  }
+  // The same bonus was sitting in the text box. Choosing it here moves it.
+  if (c.typed && v && v !== IN_SCORES) next.abilityBonuses = {};
+  return next;
+}
+
+function featsPanel() {
+  const { derived, compendium } = getState();
+  const all = (derived?.choices || []).filter((c) => c.panel === 'feats');
+  if (!all.length) return null;
+  const panel = el('div', { class: 'panel rivets' });
+  panel.append(el('span', { class: 'lvl' }, 'Feats'));
+  panel.append(el('h3', {}, 'What your background and levels give'));
+
+  const byId = new Map((compendium.feats || []).map((f) => [f.id, f]));
+  const parts = (key) => all.filter((c) => c.parent === key);
+  for (const c of all.filter((x) => !x.parent)) {
+    const box = el('div', { style: 'padding:10px 0;border-bottom:1px solid var(--etch)' });
+    const grid = el('div', { class: 'grid two' });
+    grid.append(c.feat ? featField(c) : choiceField(c));
+    for (const p of parts(c.key)) grid.append(choiceField(p));
+    box.append(grid);
+    const feat = c.feat && byId.get(c.value);
+    if (feat) box.append(featText(feat));
+    if (c.feat && !c.value && c.blocked.length) {
+      box.append(el('p', { class: 'muted', style: 'font-size:12px;margin:6px 0 0' },
+        `Not open to you here: ${notOpen(c.blocked, compendium.feats)}.`));
+    }
+    panel.append(box);
+  }
+  // Questions left by a feat written into the old list by hand.
+  const loose = all.filter((c) => c.parent && !all.some((x) => x.key === c.parent));
+  if (loose.length) {
+    panel.append(el('div', { class: 'grid two', style: 'padding-top:10px' },
+      ...loose.map(choiceField)));
+  }
+  return panel;
+}
+
+/** A feat slot, with its feats under the headings the rules use. */
+function featField(c) {
+  const box = choiceField(c);
+  const sel = box.querySelector('select');
+  for (const kind of [...new Set(c.options.map((o) => o.group))]) {
+    const group = el('optgroup', { label: `${kind} feats` });
+    c.options.forEach((o, i) => { if (o.group === kind) group.append(sel.options[i + 1]); });
+    sel.append(group);
+  }
+  sel.value = c.value || '';
+  return box;
+}
+
+/** Feats that are closed and why, a whole kind at once where one reason fits. */
+function notOpen(blocked, feats) {
+  const kind = (b) => feats.find((f) => f.id === b.key).category;
+  const out = [];
+  for (const k of new Set(blocked.map(kind))) {
+    const mine = blocked.filter((b) => kind(b) === k);
+    const whole = mine.length === feats.filter((f) => f.category === k).length;
+    const reasons = [...new Set(mine.map((b) => b.why))];
+    if (whole && mine.length > 1 && reasons.length === 1) out.push(`${k} feats (${reasons[0]})`);
+    else out.push(...mine.map((b) => `${b.label} (${b.why})`));
+  }
+  return out.join(', ');
+}
+
+function featText(feat) {
+  const fold = el('details', { class: 'rail-fold', style: 'margin-top:6px' });
+  fold.append(el('summary', { style: 'cursor:pointer;font-size:13px' }, `What ${feat.name} does`));
+  for (const para of feat.text.split('\n\n')) {
+    fold.append(el('p', { style: 'font-size:13px;margin:6px 0' }, para.replaceAll('_', '')));
+  }
+  return fold;
+}
+
+/* ------------------------------------------------------------------ */
+/* the level-up guide                                                  */
+/* ------------------------------------------------------------------ */
+
+// The sheet as it was before the climb began, so 4 to 5 to 6 reads as one
+// step from 4. Kept on the screen only: what is still to choose is worked out
+// from the hero, and survives a reload.
+let climb = null;          // { id, was, top }
+
+function noteLevel(was) {
+  const now = getState().derived;
+  if (!was || now.level <= was.level) { climb = null; return; }
+  const going = climb?.id === now.id && climb.top === was.level;
+  climb = { id: now.id, was: going ? climb.was : was, top: now.level };
+}
+
+function guidePanel(ch, compendium) {
+  const { derived } = getState();
+  const open = openQuestions(ch, derived, compendium);
+  const up = climb?.id === ch.id && climb.top === derived?.level ? climb : null;
+  if (!open.length && !up) return null;
+
+  const panel = el('div', { class: 'panel rivets accent', id: 'level-guide' });
+  panel.append(el('span', { class: 'lvl accent' }, up ? 'Level up' : 'Still to choose'));
+  if (up) {
+    const { from, to, rows, features } = levelChanges(up.was, derived);
+    panel.append(el('h3', {}, `Level ${from} to ${to}`));
+    const grid = el('div', { class: 'grid stats' });
+    for (const r of rows) {
+      grid.append(el('div', { class: 'stat' }, el('div', { class: 'k' }, r.name),
+        el('div', { class: 'v' }, r.to), el('div', { class: 'sub' }, `was ${r.from}`)));
+    }
+    panel.append(grid);
+    if (features.length) {
+      panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' }, 'New features'));
+      for (const f of features) {
+        const fold = el('details', { class: 'rail-fold' });
+        fold.append(el('summary', { style: 'cursor:pointer;font-size:14px;padding:4px 0' },
+          `${f.name} (${f.origin})`));
+        fold.append(el('p', { style: 'font-size:13px;margin:4px 0 8px;white-space:pre-wrap' },
+          f.text.replace(/\*\*|_/g, '')));
+        panel.append(fold);
+      }
+    }
+    panel.append(el('div', { class: 'eyebrow', style: 'margin:12px 0 4px' }, 'Still to choose'));
+  }
+  if (open.length) {
+    panel.append(el('div', { class: 'btnrow' }, ...open.map((q) => el('button', {
+      class: 'act ghost small', onClick: () => showQuestion(q.key),
+    }, q.text))));
+  } else {
+    panel.append(el('p', { class: 'muted', style: 'margin:0' }, 'Nothing. This hero is ready.'));
+  }
+  if (up) {
+    panel.append(el('div', { class: 'btnrow', style: 'margin-top:12px' }, el('button', {
+      class: 'act small', onClick: () => { climb = null; draw(); },
+    }, 'Close')));
+  }
+  return panel;
+}
+
+/** Take the reader to a question, and put the keyboard there too. */
+function showQuestion(key) {
+  const at = [...container.querySelectorAll('[data-choice]')].find((n) => n.dataset.choice === key);
+  if (!at) return;
+  // The control itself, to the middle: the bars stick to the top of the page
+  // and would cover a heading scrolled up there.
+  const control = at.querySelector('select, input, button') || at;
+  control.scrollIntoView({ block: 'center' });
+  control.focus({ preventScroll: true });
+}
+
+/* ------------------------------------------------------------------ */
 /* skills                                                              */
 /* ------------------------------------------------------------------ */
 
 function skillsPanel(ch, compendium) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Proficiencies'));
+  panel.dataset.choice = 'skills';
   panel.append(el('h3', {}, 'Skills'));
 
   const cls = (compendium.classes || [])
@@ -860,6 +1052,7 @@ function skillsPanel(ch, compendium) {
   const pb = proficiencyBonus(totalLevel(ch));
   const chosen = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const expert = new Set((ch.expertise || []).map((s) => s.toLowerCase()));
+  const { derived } = getState();
 
   const grid = el('div', {
     style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px',
@@ -867,8 +1060,10 @@ function skillsPanel(ch, compendium) {
   for (const [skill, ab] of Object.entries(SKILLS)) {
     const prof = chosen.has(skill);
     const exp = expert.has(skill);
-    const mod = abilityMod((ch.abilities?.[ab] || 10) + (ch.abilityBonuses?.[ab] || 0))
-      + (exp ? pb * 2 : prof ? pb : 0);
+    // A skill that came with a feat is theirs without a tick here.
+    const given = !prof && derived?.skills?.[skill]?.proficient;
+    const mod = abilityMod(derived?.abilities?.[ab] ?? ch.abilities?.[ab] ?? 10)
+      + (exp ? pb * 2 : prof || given ? pb : 0);
     const row = el('label', {
       style: 'display:flex;align-items:center;gap:8px;padding:4px 6px;cursor:pointer',
     });
@@ -882,6 +1077,7 @@ function skillsPanel(ch, compendium) {
       }),
     }));
     row.append(el('span', { style: 'flex:1;font-size:14px' }, cap(skill)));
+    if (given) row.append(el('span', { class: 'chip ok' }, 'has it'));
     row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
       `${ab.toUpperCase()} ${sign(mod)}`));
     if (prof) {
@@ -968,8 +1164,8 @@ function featuresPanel() {
 /* helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-function field(label, control) {
-  const wrap = el('div');
+function field(label, control, choice = null) {
+  const wrap = el('div', choice ? { 'data-choice': choice } : {});
   wrap.append(el('label', { class: 'field' }, label));
   wrap.append(control);
   return wrap;
@@ -986,8 +1182,10 @@ function picker(items, value, onChange, placeholder = 'None') {
   return sel;
 }
 
-async function update(patch) {
+/** `after` runs once the save has landed and before the page is redrawn. */
+async function update(patch, after = null) {
   const next = await saveCharacter(patch);
+  after?.();
   draw();
   return next;
 }
