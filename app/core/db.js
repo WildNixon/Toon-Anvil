@@ -66,7 +66,10 @@ function idbOpen() {
 }
 
 function tx(db, store, mode, fn) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve, fail) => {
+    const reject = (err) => fail(mode === 'readwrite' ? fault({
+      why: err?.name === 'QuotaExceededError' ? 'this device is full'
+        : 'this device could not keep it' }, err) : err);
     const t = db.transaction(store, mode);
     const s = t.objectStore(store);
     let out;
@@ -83,11 +86,13 @@ function tx(db, store, mode, fn) {
  * early days to the dice rolled since. No limit, or 0, is all of them - the
  * server's rule too (read_events in serve.py).
  */
-export function pickEvents(all, { characterId, campaignId, type, limit = 0 } = {}) {
+export function pickEvents(all, { characterId, campaignId, type, since, limit = 0 } = {}) {
   const types = type ? [].concat(type) : null;
+  const from = since ? Date.parse(since) : null;
   const out = all.filter((e) => (!types || types.includes(e.type))
     && (!characterId || e.characterId === characterId)
-    && (!campaignId || e.campaignId === campaignId));
+    && (!campaignId || e.campaignId === campaignId)
+    && (from === null || Date.parse(e.ts) >= from));
   return limit > 0 && Number.isFinite(limit) ? out.slice(-limit) : out;
 }
 
@@ -105,7 +110,50 @@ function changedKeys(a, b) {
 }
 
 /** eventsAfter() for a store that hands over its whole log at once. */
-const allAgain = (events) => ({ events: [...events], cursor: '', reset: true });
+const allAgain = (events, filter) => ({ events: pickEvents(events, filter), cursor: '', reset: true });
+
+/* ------------------------------------------------------------------ */
+/* a save that failed, in words                                        */
+/* ------------------------------------------------------------------ */
+
+const LOST = 'the server is not answering';
+const sentence = (s) => s.replace(/^./, (c) => c.toUpperCase()).replace(/[^.!?]$/, '$&.');
+// Said by the server to whoever wrote the request, not to whoever pressed.
+const NOT_FOR_PEOPLE = /json|endpoint|payload|\bbad\b|\w(Error|Exception)\b/;
+
+/**
+ * The one place a request that failed is put into words for the person at the
+ * screen. Every screen shows `message` as it is. Nobody reads a method, a path
+ * or a status number: those are in `detail`, for the console.
+ *
+ * `why` is the reason alone, for a sentence of the caller's own. `unsaved`
+ * says somebody's work was not kept, so app.js tells them when nobody else did.
+ */
+function fault({ method = 'PUT', path = '', status = 0, said = '', why = '' }, cause = null) {
+  const lost = !status && !why;
+  const reason = NOT_FOR_PEOPLE.test(said) ? '' : said.replace(/^not saved( - |: )/, '').replace(/\.$/, '');
+  const because = why || (lost ? LOST : reason || 'the server could not do that');
+  const story = method === 'POST' && path.startsWith('/api/events');
+  const what = method === 'GET' ? 'That did not load' : method === 'DELETE' ? 'Not removed'
+    : story ? 'Not saved in the Story' : 'Not saved';
+  // A refusal is a whole answer. After anything else, say what did not happen.
+  // What the Story missed has often happened all the same, and "try again"
+  // would be the same hit twice. notSaved() is for a screen where it has not.
+  const whole = reason && status >= 400 && status < 500 && !/^not saved/.test(said);
+  const text = whole ? sentence(reason)
+    : `${what}: ${because}.${story || (reason && !lost) ? '' : ' Try again.'}`;
+  // Still a TypeError when the line dropped: again() tells the two apart by it.
+  const err = Object.assign(new (lost ? TypeError : Error)(text), {
+    why: because, detail: `${method} ${path} -> ${status || cause}${said ? ` - ${said}` : ''}`,
+    unsaved: method !== 'GET', whole,
+  });
+  if (cause) err.cause = cause;
+  return err;
+}
+
+/** The words for a screen that keeps what was typed, to be sent once more. */
+export const notSaved = (err) => (err?.why && !err.whole ? `Not saved: ${err.why}. Try again.`
+  : String(err?.message || err));
 
 class IndexedDBAdapter {
   constructor() { this.mode = 'local'; this.label = 'This device'; }
@@ -145,7 +193,7 @@ class IndexedDBAdapter {
     return past.length;
   }
   async queryEvents(filter = {}) { return pickEvents(await this.#log(), filter); }
-  async eventsAfter() { return allAgain(await this.#log()); }
+  async eventsAfter(_cursor, filter) { return allAgain(await this.#log(), filter); }
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,7 +245,7 @@ export class MemoryAdapter {
 
   async queryEvents(filter = {}) { return pickEvents(this.events, filter); }
 
-  async eventsAfter() { return allAgain(this.events); }
+  async eventsAfter(_cursor, filter) { return allAgain(this.events, filter); }
 
   /** Drop everything - called between simulated campaigns. */
   reset() {
@@ -247,6 +295,7 @@ class ServerAdapter {
 
   async #json(path, opts) {
     const token = this.#token();
+    const method = opts?.method || 'GET';
     const res = await fetch(this.base + path, {
       headers: {
         'Content-Type': 'application/json',
@@ -254,17 +303,10 @@ class ServerAdapter {
         ...(token ? { 'X-Toon-Token': token } : {}),
       },
       ...opts,
-    });
+    }).catch((err) => { throw err instanceof TypeError ? fault({ method, path }, err) : err; });
     if (!res.ok) {
-      // A refusal from the table carries a reason worth showing: "that is
-      // somebody else's character" is far more use than "PUT -> 403".
-      let detail = '';
-      let body = null;
-      try {
-        body = await res.json();
-        if (body?.error) detail = ` - ${body.error}`;
-      } catch { /* not json */ }
-      const err = new Error(`${opts?.method || 'GET'} ${path} -> ${res.status}${detail}`);
+      const body = await res.json().catch(() => null);
+      const err = fault({ method, path, status: res.status, said: String(body?.error || '') });
       err.status = res.status;
       err.refused = res.status === 401 || res.status === 403;
       // 409: the record as it stands, for whoever has to try again.
@@ -336,7 +378,15 @@ class ServerAdapter {
     const body = JSON.stringify(events);
     // keepalive: closing the page must not take a line of the Story with it.
     // Browsers allow it 64 KB, and refuse the request outright above that.
-    await this.#json('/api/events', { method: 'POST', body, keepalive: body.length < 15000 });
+    try {
+      await this.#json('/api/events', { method: 'POST', body, keepalive: body.length < 15000 });
+    } catch (err) {
+      // Only the reply may have been lost, and told it was not saved, somebody
+      // writes the same promise twice. So look, as changeNow() does.
+      const [last] = events.slice(-1);
+      const there = err.status ? [] : await this.queryEvents({ type: last.type, limit: 20 }).catch(() => []);
+      if (!there.some((e) => e.id === last.id && e.ts === last.ts)) throw err;
+    }
     return events.length;
   }
 
@@ -354,18 +404,20 @@ class ServerAdapter {
     return added;
   }
 
-  queryEvents({ characterId, campaignId, type, limit = 0 } = {}) {
+  queryEvents({ characterId, campaignId, type, since, limit = 0 } = {}) {
     const q = new URLSearchParams();
     if (characterId) q.set('character', characterId);
     if (campaignId) q.set('campaign', campaignId);
     if (type) q.set('type', [].concat(type).join(','));
+    if (since) q.set('since', since);
     q.set('limit', String(limit));
     return this.#json(`/api/events?${q}`);
   }
 
   /** What the log has gained since `cursor`: { events, cursor, reset }. */
-  eventsAfter(cursor = '') {
-    return this.#json(`/api/events?cursor=${encodeURIComponent(cursor)}`);
+  eventsAfter(cursor = '', { type } = {}) {
+    const only = type ? `&type=${[].concat(type).join(',')}` : '';
+    return this.#json(`/api/events?cursor=${encodeURIComponent(cursor)}${only}`);
   }
 }
 

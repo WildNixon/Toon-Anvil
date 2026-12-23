@@ -15,6 +15,7 @@
  */
 
 import { db } from './db.js';
+import { toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
 /* taxonomy                                                            */
@@ -183,6 +184,18 @@ export async function log(type, payload = {}, opts = {}) {
   return ev;
 }
 
+/**
+ * Write down what a save has already made true. The purse is lighter whether
+ * or not the Story could be told, so a screen that stopped here would show the
+ * old number and be pressed again. The person is told what is missing.
+ */
+export async function logAfter(type, payload, opts) {
+  try { return await log(type, payload, opts); } catch (err) {
+    toast(err.message, 'bad');
+    return null;
+  }
+}
+
 /** The names of what a hero can do now and could not before. */
 export function newFeatures(was, now) {
   const had = (was?.features || []).map((f) => f.name);
@@ -266,15 +279,33 @@ export function describe(type, p = {}) {
  * can count a two-year campaign exactly and still redraw on every roll. The
  * store says when to start over: another seat, or another log.
  */
-const book = { events: [], cursor: '', reading: null };
+export const wholeLog = () => readBook('');
 
-export function wholeLog() {
+/**
+ * The same, for a screen that needs only some types. A phone in the Market
+ * should not carry two years of dice to count a shelf. Once some screen has
+ * read the whole log, this is chosen from that and there is one copy.
+ */
+export async function logOf(types) {
+  if (books.get('')?.read) {
+    return (await wholeLog()).filter((e) => types.includes(e.type));
+  }
+  return readBook(types.join(','));
+}
+
+const books = new Map();   // '' is the whole log, anything else is its types
+
+function readBook(name) {
+  if (!books.has(name)) books.set(name, { events: [], cursor: '', reading: null, read: false });
+  const book = books.get(name);
   // One read at a time: two in flight would both append the same lines.
   book.reading = (book.reading || Promise.resolve()).catch(() => {}).then(async () => {
-    const got = await db.eventsAfter(book.cursor);
+    const got = await db.eventsAfter(book.cursor, name ? { type: name.split(',') } : {});
     if (got.reset) book.events = [];
     for (const ev of got.events) book.events.push(ev);
     book.cursor = got.cursor;
+    book.read = true;
+    if (!name) for (const other of books.keys()) if (other) books.delete(other);
     return [...book.events];
   });
   return book.reading;
