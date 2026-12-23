@@ -744,6 +744,9 @@ async function watchTheTable() {
   // does not carry those, and the next one it does carry is judged by them.
   session.onOwnChange(async () => {
     seat = seatNow();
+    // A seat can see heroes that a stranger at the door could not.
+    const heroes = await listTogether('characters').catch(() => null);
+    if (heroes) setState({ characters: heroes });
     renderNav();
     if (!getState().ephemeral) await mountGates();
   });

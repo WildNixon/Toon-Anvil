@@ -451,4 +451,5 @@ input.join-link { font-family: var(--code); max-width: 420px; }
 .time-who .crest { display: inline-block; vertical-align: -2px; margin-right: 5px; }
 
 /* Work kept on this device while the server was away: news, not an alarm. */
-.serverdown.is-quiet { background: var(--chrome-hover); color: var(--chrome-ink); align-items: center; }
+.serverdown.is-quiet { background: var(--chrome); color: var(--chrome-ink); border-top: 1px solid var(--chrome-dim); align-items: center; }
+#chrome .is-quiet .try { min-height: 44px; }
