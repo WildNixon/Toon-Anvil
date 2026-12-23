@@ -694,6 +694,8 @@ const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
  * woken to look again. The news that made us ask has been heard already, so
  * without this a phone kept the old hit points until somebody was hit again.
  */
+/** "No" and "that file is damaged" are answers: asking again changes nothing. */
+const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
 const owed = new Map();   // kind -> the read that was lost
 let owedTimer = null;
 let owedTries = 0;
@@ -702,16 +704,18 @@ function askAgainFor(kind, read = () => db.list(kind)) {
   if (owedTimer) return;
   owedTimer = setTimeout(async () => {
     owedTimer = null;
-    const kinds = [...owed.keys()];
-    try { await Promise.all([...owed.values()].map((fn) => fn())); } catch (err) {
-      if (err?.refused) { owed.clear(); return; }
-      owedTries += 1;
-      askAgainFor(kind, owed.get(kind));
-      return;
-    }
-    owedTries = 0;
-    owed.clear();
-    kinds.forEach(live.wake);
+    const asked = [...owed];
+    const got = await Promise.allSettled(asked.map(([, fn]) => fn()));
+    const landed = [];
+    got.forEach(({ status, reason }, i) => {
+      const [name, fn] = asked[i];
+      if (status === 'rejected' && !isAnswer(reason)) return;
+      if (owed.get(name) === fn) owed.delete(name);
+      if (status === 'fulfilled') landed.push(name);
+    });
+    owedTries = owed.size ? owedTries + 1 : 0;
+    if (owed.size) askAgainFor(...owed.entries().next().value);
+    landed.forEach(live.wake);
   }, Math.min(500 * 2 ** owedTries, 5000));
 }
 
@@ -813,7 +817,7 @@ async function watchTheTable() {
         // showing it hands the next tap an old number to start from.
         before = saves;
         fresh = await db.get('characters', mine).catch((err) => {
-          if (!err?.refused) askAgainFor('characters', () => db.get('characters', mine));
+          if (!isAnswer(err)) askAgainFor('characters', () => db.get('characters', mine));
           return null;
         });
       } while (before !== saves);
@@ -1228,6 +1232,7 @@ async function boot() {
   compendium.srdEffects = await dataFile('srd-effects.json');
   setState({ compendium });
 
+  if (db.mode === 'server') await again(live.mark).catch(() => {});
   const [characters, homebrew] = await Promise.all([
     again(() => db.list('characters')), again(() => db.list('homebrew')),
   ]);

@@ -100,6 +100,13 @@ class Join(WithTable):
         b = table.join(code, "Kim")["profile"]["id"]
         self.assertNotEqual(a, b)
 
+    def test_the_next_kim_does_not_get_the_seat_of_one_who_left(self):
+        code = self.open()["code"]
+        first = table.join(code, "Kim")
+        table.revoke(first["token"])
+        ids = [first["profile"]["id"], *(table.join(code, "Kim")["profile"]["id"] for _ in range(2))]
+        self.assertEqual(ids, ["p-kim", "p-kim-2", "p-kim-3"])
+
     def test_close_revokes_every_token(self):
         code = self.open()["code"]
         tok = table.join(code, "Kim")["token"]

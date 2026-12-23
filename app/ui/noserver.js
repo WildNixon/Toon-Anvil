@@ -108,7 +108,7 @@ export async function offerAwayHeroes({ mine, onCopied }) {
     return;
   }
   const close = () => { strip().hidden = true; };
-  tell(`Made on this device while the server was away: ${namesOf(made.fresh)}.`,
+  tell(`Made on this device while the server was away: ${namesOf(made.fresh)}. Anything written in the Story then stays on this device.`,
     act('Copy to the server', async (e) => {
       e.currentTarget.disabled = true;
       const copied = [];

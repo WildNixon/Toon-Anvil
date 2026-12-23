@@ -107,6 +107,13 @@ function changedKeys(a, b) {
 /** eventsAfter() for a store that hands over its whole log at once. */
 const allAgain = (events) => ({ events: [...events], cursor: '', reset: true });
 
+/** AbortSignal.timeout, for phones too old to have it (iOS 15, Chrome 102). */
+function endsAfter(ms) {
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), ms);
+  return stop.signal;
+}
+
 class IndexedDBAdapter {
   constructor() { this.mode = 'local'; this.label = 'This device'; }
 
@@ -267,6 +274,7 @@ class ServerAdapter {
       const err = new Error(`${opts?.method || 'GET'} ${path} -> ${res.status}${detail}`);
       err.status = res.status;
       err.refused = res.status === 401 || res.status === 403;
+      err.damaged = body?.error === 'unreadable record';   // asking again will not mend it
       // 409: the record as it stands, for whoever has to try again.
       if (res.status === 409 && body?.record) err.stored = body.record;
       throw err;
@@ -277,7 +285,7 @@ class ServerAdapter {
   async init() {
     // Given up on after a while: a phone on dying wifi can wait for minutes.
     const health = await this.#json('/api/health',
-      { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      { cache: 'no-store', signal: endsAfter(8000) });
     if (!health?.ok) throw new SyntaxError('that is not a Toon Anvil server');
     return this;
   }
@@ -464,7 +472,7 @@ export async function setServerBase(text) {
   const base = cleanServerAddress(text);
   let health = null;
   try {
-    const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(`${base}/api/health`, { signal: endsAfter(5000) });
     health = res.ok ? await res.json() : null;
   } catch { /* nobody there */ }
   if (!health?.ok) throw new Error(`Toon Anvil did not answer at ${base}. Nothing was changed.`);
