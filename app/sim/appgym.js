@@ -5785,6 +5785,53 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_redraw_keeps_what_you_are_doing',
+        title: 'Rebuilding a screen keeps the half-typed field, the cursor and the folds',
+        why: 'IDEA-5: another player\'s roll emptied the DM\'s monster search. '
+           + 'Fields opt in by key; one that still holds what it was built '
+           + 'with is not carried, so an action that uses a field up only '
+           + 'has to put it back.',
+        async run(c, { store }) {
+          c.feature('store', 'redraw');
+          const root = document.createElement('div');
+          document.body.append(root);
+          let heard = 0;
+          const paint = (hp = '15') => {
+            root.innerHTML = '';
+            const search = store.el('input', { type: 'text', 'data-keep': 'search' });
+            search.addEventListener('input', () => { heard += 1; });
+            root.append(search,
+              store.el('input', { type: 'number', value: hp, 'data-keep': 'hp' }),
+              store.el('select', { 'data-keep': 'type' },
+                store.el('option', { value: '' }, 'untyped'),
+                store.el('option', { value: 'fire' }, 'fire')),
+              store.el('details', { open: true, 'data-keep': 'fold', 'data-opened': 'true' }),
+              store.el('input', { type: 'text', class: 'loose' }));
+          };
+          const q = (s) => root.querySelector(s);
+          try {
+            paint();
+            q('[data-keep=search]').value = 'drag';
+            q('[data-keep=search]').focus();
+            q('[data-keep=search]').setSelectionRange(2, 2);
+            q('[data-keep=type]').value = 'fire';
+            q('[data-keep=fold]').open = false;
+            q('.loose').value = 'gone';
+            store.keeping(root, () => paint('20'));
+            c.eq(q('[data-keep=search]').value, 'drag', 'the half-typed search is still there');
+            c.eq(heard, 1, 'and was told, so its results come back');
+            c.ok(document.activeElement === q('[data-keep=search]'), 'it still has the focus');
+            c.eq(q('[data-keep=search]').selectionStart, 2, 'with the cursor where it was');
+            c.eq(q('[data-keep=type]').value, 'fire', 'a picked option stays picked');
+            c.eq(q('[data-keep=fold]').open, false, 'a folded panel stays folded');
+            c.eq(q('[data-keep=hp]').value, '20', 'a field nobody touched takes the new value');
+            c.eq(q('.loose').value, '', 'a field with no key is not carried');
+            store.keeping(root, paint);
+            c.eq(q('[data-keep=fold]').open, false, 'and it all survives a second redraw');
+          } finally { root.remove(); }
+        },
+      },
+      {
         id: 'store_el_builds_what_it_is_told',
         title: 'el() sets attributes, handlers, datasets and children as asked',
         async run(c, { store }) {

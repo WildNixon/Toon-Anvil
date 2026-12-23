@@ -623,10 +623,13 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   panel.append(addRow);
 
   // Monster search: type, pick, choose how many.
-  const search = el('input', { type: 'text', placeholder: 'Add a monster by name...' });
+  const search = el('input', {
+    type: 'text', placeholder: 'Add a monster by name...', 'data-keep': 'monster-search',
+  });
   const results = el('div', { style: 'margin:6px 0' });
   const countInput = el('input', {
     type: 'number', min: '1', max: '20', value: '1', style: 'width:70px',
+    'data-keep': 'monster-count',
   });
 
   search.addEventListener('input', () => {
@@ -641,7 +644,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
         class: 'act ghost small', style: 'margin:2px',
         onClick: () => {
           addMonsters(m, Math.max(1, Math.min(20, Number(countInput.value) || 1)));
-          search.value = ''; results.innerHTML = '';
+          search.value = ''; countInput.value = '1'; results.innerHTML = '';
           redraw();
         },
       }, `${m.name} (CR ${m.cr})`));
@@ -659,9 +662,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   panel.append(results);
 
   // Custom combatant, for the thing that is not in any book.
-  const cName = el('input', { type: 'text', placeholder: 'Name' });
-  const cAc = el('input', { type: 'number', value: '12', style: 'width:70px' });
-  const cHp = el('input', { type: 'number', value: '15', style: 'width:80px' });
+  const cName = el('input', { type: 'text', placeholder: 'Name', 'data-keep': 'custom-name' });
+  const cAc = el('input', { type: 'number', value: '12', style: 'width:70px', 'data-keep': 'custom-ac' });
+  const cHp = el('input', { type: 'number', value: '15', style: 'width:80px', 'data-keep': 'custom-hp' });
   const custom = el('div', {
     style: 'display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap',
   });
@@ -676,7 +679,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     onClick: () => {
       if (!cName.value.trim()) return toast('Give it a name', 'warn');
       addCustom({ name: cName.value.trim(), ac: cAc.value, hp: cHp.value });
-      cName.value = '';
+      cName.value = ''; cAc.value = '12'; cHp.value = '15';
       redraw();
       return null;
     },
@@ -778,6 +781,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
   // One field, two buttons: the fastest form of "the ogre hits for 13".
   const amount = el('input', {
     type: 'number', value: '', placeholder: '0', style: 'width:66px',
+    'data-keep': `amount:${c.id}`,
   });
 
   // Damage TYPE, without which none of the mitigation below can happen.
@@ -789,6 +793,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
   // there for the hits where it changes the answer.
   const dmgType = el('select', {
     'aria-label': `Damage type for ${c.name}`,
+    'data-keep': `type:${c.id}`,
     style: 'max-width:106px',
   }, el('option', { value: '' }, 'untyped'),
   ...DAMAGE_TYPES.map((t) => el('option', { value: t }, t)));
@@ -800,6 +805,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
     const res = applyTo(c.id, mult * Math.abs(n),
       mult < 0 ? (dmgType.value || null) : null);
     amount.value = '';
+    dmgType.value = '';   // the type belonged to that hit, not to the next
     if (res?.mitigation) {
       toast(`${c.name} is ${res.mitigation} — took ${res.landed}`, 'ok');
     }

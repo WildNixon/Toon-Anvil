@@ -117,6 +117,15 @@ export function status() {
   return { mode, rev, subscribers: subscribers.size, reachable };
 }
 
+/**
+ * Is this delivery only the event log growing - a roll, a line in the story?
+ * It changes no record, so a screen updates its feeds (refreshFeeds) and
+ * leaves the rest of itself alone.
+ */
+export function onlyEvents({ changes, gap } = {}) {
+  return !gap && Boolean(changes?.length) && changes.every((c) => c.kind === 'events');
+}
+
 function deliver(changes, gap) {
   // A gap means we were away longer than the server remembers, so we cannot
   // say what changed - only that something did. Subscribers are told, and the

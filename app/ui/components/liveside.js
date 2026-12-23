@@ -35,6 +35,19 @@ let dmTables = null;
 let record = null;        // the redacted encounter, kept for the turn nudge
 let wasMyTurn = false;
 
+/**
+ * Renew the panels that show the event log, and nothing else on the screen.
+ * For a delivery that is onlyEvents(): nobody's half-typed number should pay
+ * for somebody else's die.
+ */
+export function refreshFeeds(root) {
+  for (const node of root.querySelectorAll('[data-feed]')) {
+    const fresh = node.dataset.feed === 'dice'
+      ? diceRail(getState().characters || []) : doneStrip(Number(node.dataset.round));
+    if (fresh) node.replaceWith(fresh);
+  }
+}
+
 /** The kinds a screen showing this must re-read on. */
 export const LIVE_KINDS = ['encounters', 'table', 'characters', 'campaigns',
   'maps', 'events'];
@@ -286,7 +299,7 @@ function myRollsPanel() {
  */
 export function doneStrip(round = 0) {
   if (!round) return null;
-  const strip = el('div', { class: 'strip' });
+  const strip = el('div', { class: 'strip', 'data-feed': 'done', 'data-round': round });
   strip.append(el('span', { class: 'mono', style: 'font-size:11px' },
     `Round ${round}`));
   const list = el('span', { class: 'grow' });
@@ -322,7 +335,10 @@ export function doneStrip(round = 0) {
 
 /** A rail section that remembers nothing and folds away when ignored. */
 function fold(label, body, open) {
-  const box = el('details', { class: 'rail-fold', open: open || null });
+  const box = el('details', {
+    class: 'rail-fold', open: open || null, 'data-keep': `fold:${label}`,
+    'data-opened': String(Boolean(open)),
+  });
   box.append(el('summary', {}, label));
   box.append(body);
   return box;

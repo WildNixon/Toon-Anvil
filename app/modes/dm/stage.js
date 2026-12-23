@@ -13,7 +13,7 @@
  * Buttons and selects only.
  */
 
-import { getState, el, toast } from '../../core/store.js';
+import { getState, el, toast, keeping } from '../../core/store.js';
 import { db, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -67,13 +67,17 @@ export function render(root, context, activeCamp = null, extra = {}) {
  * cockpit's job is to show everything at once.
  */
 function fold(title, panel) {
-  const wrap = el('details', { class: 'rail-fold', open: true });
+  const wrap = el('details', {
+    class: 'rail-fold', open: true, 'data-keep': `fold:${title}`, 'data-opened': 'true',
+  });
   wrap.append(el('summary', {}, title));
   wrap.append(panel);
   return wrap;
 }
 
-function draw() {
+function draw() { keeping(box, paint); }
+
+function paint() {
   box.innerHTML = '';
 
   box.append(tableStrip());
@@ -241,6 +245,7 @@ function boardPanel() {
     }));
     mapView(host, {
       record: rec,
+      viewKey: `stage:${campaign.mapId}`,
       editable: false,
       tokens,
       tokensEditable: true,

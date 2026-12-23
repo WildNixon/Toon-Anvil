@@ -12,11 +12,14 @@
  * DM must not have to go looking for.
  */
 
-import { el } from '../../core/store.js';
+import { el, keeping, setState } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
+import * as session from '../../core/session.js';
 import { activeCampaign } from '../../core/campaign.js';
 import { pull, adopt } from './runner.js';
+import { mapIdle } from '../../ui/map.js';
+import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
 import { dmData, makeCtx } from './shared.js';
 
@@ -41,20 +44,35 @@ export async function render(root) {
 
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events'],
-    async () => {
-    // The container IS #view, which is always connected - the real question
-    // is whether Stage is still the mode on it. Painting into a view another
-    // mode owns is how a player's sheet grew grant buttons once.
-    if (container.dataset.rendered !== 'dm-stage') {
+    async (news) => {
+    // The question is whether Stage is still the mode on this root. Painting
+    // into a view another mode owns is how a player's sheet grew grant
+    // buttons once.
+    const left = () => container.dataset.rendered !== 'dm-stage';
+    if (left()) {
       unsubscribe?.(); unsubscribe = null; return;
+    }
+    // A roll is one line in one panel. It used to rebuild the whole Stage,
+    // which emptied the monster search and put the board back to zoom 1.
+    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
+    if (news.gap || news.changes.some((c) => c.kind === 'characters')) {
+      setState({ characters: await db.list('characters') });
+    }
+    // The strip lists who is seated. The shell refreshes this too, but not
+    // necessarily before this screen draws.
+    if (news.gap || news.changes.some((c) => c.kind === 'table')) {
+      await session.refresh().catch(() => {});
     }
     campaign = await activeCampaign();
     npcs = await db.list('npcs').catch(() => []);
-    draw();
+    await mapIdle();
+    if (!left()) draw();
   });
 }
 
-function draw() {
+function draw() { keeping(container, paint); }
+
+function paint() {
   container.innerHTML = '';
   const box = el('div', {});
   container.append(box);

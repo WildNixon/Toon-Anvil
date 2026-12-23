@@ -57,6 +57,13 @@ and are left as they are.
   or more.
 
 ### Fixed
+- **Somebody else's die no longer empties the box you are typing in** (soak
+  IDEA-5). Every roll at the table rebuilt the DM's whole Stage, and every
+  player's sheet: the monster search, the damage numbers, the folded panels
+  and the board's zoom all went back to the start. A roll now renews the dice
+  panel alone, and a real redraw keeps fields, cursor, folds and map view, and
+  waits while a token is being dragged. World's searches, which a change to
+  one particular character used to wipe, are left alone as the README says.
 - **A screen you had left could paint over the one you went to.** Every mode
   drew into the same element, so one that was still waiting for its data when
   you moved on drew itself on top when the data came: the header said Setup,

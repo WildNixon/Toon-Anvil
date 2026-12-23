@@ -13,17 +13,17 @@
  * this screen simply does not offer it.
  */
 
-import { getState, el } from '../../core/store.js';
+import { getState, el, keeping } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { tabs } from '../../ui/kit.js';
 import { partyPanel } from '../dm/party.js';
-import { mapView } from '../../ui/map.js';
+import { mapView, mapIdle } from '../../ui/map.js';
 // The fight, the dice and the world now live in one place, because the
 // sheet carries them too - see components/liveside.js.
 import {
   LIVE_KINDS, refreshLive, liveMap, liveRecord, turnBanner, fightPanel,
-  dicePanel, worldStrip,
+  dicePanel, worldStrip, refreshFeeds,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Table';
@@ -53,22 +53,25 @@ export async function render(root) {
   // updates - so the previous one is dropped first.
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(LIVE_KINDS,
-    async () => {
+    async (news) => {
     // Only redraw if this screen still OWNS the view. The container is #view
     // itself, which is always connected - the honest check is the mode stamp,
     // or a stale listener paints the Party screen over whatever replaced it.
     if (container.dataset.rendered !== 'table') {
       unsubscribe?.(); unsubscribe = null; return;
     }
+    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
     await refresh();
-    draw();
+    await mapIdle();
+    if (container.dataset.rendered === 'table') draw();
   });
 }
 
 const refresh = refreshLive;
 
-function draw() {
-  if (!container) return;
+function draw() { if (container) keeping(container, paint); }
+
+function paint() {
   container.innerHTML = '';
   const world = worldStrip();
   if (world) container.append(world);
@@ -110,7 +113,9 @@ function mapPanel() {
       side: c.side,
       colour: c.kind === 'pc' ? session.colourOf(c.characterId) : null,
     }));
-  mapView(host, { record: mapRecord, editable: false, tokens });
+  mapView(host, {
+    record: mapRecord, editable: false, tokens, viewKey: `table:${mapRecord.id}`,
+  });
   panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
     'Wheel to zoom, drag to pan. What you see is what has been revealed'
     + (tokens.length ? ' — and the fight, as the DM moves it.' : '.')));

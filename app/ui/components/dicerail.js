@@ -68,7 +68,7 @@ export function rollRows(events, characters = [], limit = 20, since = null) {
  * (both hosts already redraw on the `events` change kind).
  */
 export function diceRail(characters = []) {
-  const panel = el('div', { class: 'panel rivets' });
+  const panel = el('div', { class: 'panel rivets', 'data-feed': 'dice' });
   panel.append(el('span', { class: 'lvl' }, 'Dice'));
   const list = el('div', { class: 'dice-rail', 'aria-label': 'Recent rolls' });
   panel.append(list);

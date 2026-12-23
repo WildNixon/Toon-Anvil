@@ -3696,6 +3696,41 @@ export async function runQuickParty(CheckClass) {
     check.ok(forged.every((h) => !('ownerId' in h)),
       'all of them unclaimed - ownerId absent');
 
+    // --- somebody else's die must not touch the DM's hands ----------------
+    // IDEA-5: every roll rebuilt the Stage, emptying whatever was typed.
+    button(dmDoc, 'Stage')?.click();
+    const searchBox = () => dmDoc
+      .querySelector('main input[placeholder^="Add a monster"]');
+    const partyFold = () => dmDoc.querySelector('main [data-keep="fold:The party"]');
+    check.ok(!!(await waitFor(searchBox, { timeout: 10000 })), 'the Stage opens');
+    await waitUntilSettled(dmDoc);
+    const typed = searchBox();
+    typed.focus();
+    setField(typed, 'gobl');
+    typed.setSelectionRange(2, 2);
+    partyFold().open = false;
+    const seat = await api('/api/table/join', {
+      method: 'POST', body: JSON.stringify({ code, name: 'Roller' }),
+    });
+    await api('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Toon-Token': seat.body.token },
+      body: JSON.stringify([{ id: `gym-roll-${Date.now()}`, type: 'roll', cat: 'combat',
+        payload: { label: 'Gym Stealth', total: 17 } }]),
+    });
+    check.ok(!!(await waitFor(() => (/Gym Stealth/.test(mainText(dmDoc)) ? true : null),
+      { timeout: 10000 })), 'a player\'s roll reaches the DM\'s dice panel');
+    // The join also redrew the Stage for real, so both paths are under test.
+    check.ok(!!(await waitFor(() => (/Roller/.test(mainText(dmDoc)) ? true : null),
+      { timeout: 10000 })), 'and so did their arrival');
+    check.eq(searchBox()?.value, 'gobl', 'the half-typed search survived both');
+    check.ok(!!button(dmDoc, 'Goblin', { within: dmDoc.querySelector('main') }),
+      'with its results');
+    check.ok(dmDoc.activeElement === searchBox()
+      && searchBox().selectionStart === 2, 'the cursor where it was',
+    `${dmDoc.activeElement?.tagName} ${searchBox()?.selectionStart}`);
+    check.eq(partyFold()?.open, false, 'and the folded panel still folded');
+
     // The DM's work is done - retire their frame BEFORE the player's boots,
     // so exactly one app frame ever holds the shared token slot.
     dmFrame.remove();

@@ -8,7 +8,8 @@
 
 import { initDb, db, compendia, getDataSource, setDataSource, openRealStore }
   from './core/db.js';
-import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime }
+import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
+  captureFields, restoreFields }
   from './core/store.js';
 import { setContext } from './core/events.js';
 import { derive } from './core/derive.js';
@@ -285,6 +286,7 @@ const loadedModes = new Set();
 // holds a root that is off the page and no longer carries its name, so what
 // it paints is seen by nobody and its live listener lets go.
 let modeRoot = null;
+let kept = null;   // { mode, fields } on their way from one repaint to the next
 
 function newModeRoot(id) {
   if (modeRoot) { delete modeRoot.dataset.rendered; modeRoot.remove(); }
@@ -331,6 +333,12 @@ async function renderMode() {
       + `<p class="lens-sub">${esc(entry.blurb || '')}</p>`;
   }
   document.title = `${entry.label} · Toon Anvil`;
+  // A repaint of the same screen keeps what somebody is typing on it. Held
+  // outside this call because a repaint can itself be overtaken by another.
+  if (kind === 'repaint') {
+    const now = captureFields(modeRoot);
+    if (now.size || kept?.mode !== entry.id) kept = { mode: entry.id, fields: now };
+  } else kept = null;
   const root = newModeRoot(entry.id);
   view.innerHTML = '<div class="empty">Loading&hellip;</div>';
   try {
@@ -354,6 +362,8 @@ async function renderMode() {
     const paint = perf.watchPaint(root, alive, t1);
     await mod.render(root);
     if (seq !== renderSeq) { paint.stop(); return; }
+    restoreFields(root, kept?.fields);
+    kept = null;
     // This render won, so this mode is now the one on the screen. Set here and
     // nowhere earlier: a render that returned above put nothing on the glass.
     paintedMode = entry.id;
@@ -564,6 +574,8 @@ const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
  * Our own writes never reach here: live.js drops them by client id, so typing
  * in Build does not re-render Build underneath the cursor.
  */
+const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
+
 async function watchTheTable() {
   await live.start();
 
@@ -627,7 +639,9 @@ async function watchTheTable() {
       if (fresh) {
         setState({ character: fresh });
         recompute();
-        await renderMode();
+        // Only the screens this character is ON. The DM's screens listen for
+        // themselves, and World promises a half-typed search is never wiped.
+        if (HERO_SCREENS.includes(getState().mode)) await renderMode();
       }
     }
     renderWho();

@@ -5,7 +5,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { getState, setState, esc, el, sign, md, toast } from '../../core/store.js';
+import { getState, setState, esc, el, sign, md, toast, keeping } from '../../core/store.js';
 import { log } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
@@ -25,7 +25,7 @@ import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
-  LIVE_KINDS, refreshLive, railPanels, isMyTurn, liveRecord,
+  LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Play';
@@ -133,10 +133,11 @@ export async function render(root) {
   // first: this mode is re-rendered on every mode switch, and stacking
   // them paints this screen over whatever replaced it.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(LIVE_KINDS, async () => {
+  unsubscribe = live.subscribe(LIVE_KINDS, async (news) => {
     if (container?.dataset.rendered !== 'sheet') {
       unsubscribe?.(); unsubscribe = null; return;
     }
+    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
     await refreshLive().catch(() => {});
     draw();
   });
@@ -157,7 +158,9 @@ export async function render(root) {
  * when it is your turn - that is done with CSS `order`, never by moving it
  * up the document.
  */
-function draw() {
+function draw() { keeping(container, paint); }
+
+function paint() {
   const { character, derived } = getState();
   container.innerHTML = '';
   if (!character || !derived) {
@@ -325,14 +328,21 @@ function vitalsPanel(d) {
   const hpRow = el('div', { class: 'btnrow', style: 'margin-top:14px;align-items:center' });
   const amount = el('input', {
     type: 'number', value: '5', style: 'width:70px', id: 'hp-amount',
+    'data-keep': `${getState().characterId}:amount`,
   });
+  // Used is used: the next hit is typed fresh, not repeated by accident.
+  const take = () => {
+    const n = Math.abs(+amount.value || 0);
+    amount.value = '5';
+    return n;
+  };
   hpRow.append(el('span', { class: 'eyebrow' }, 'Adjust HP'));
   hpRow.append(amount);
   hpRow.append(el('button', {
-    class: 'act', onClick: () => adjustHp(-Math.abs(+amount.value || 0)),
+    class: 'act', onClick: () => adjustHp(-take()),
   }, 'Damage'));
   hpRow.append(el('button', {
-    class: 'act ghost', onClick: () => adjustHp(Math.abs(+amount.value || 0)),
+    class: 'act ghost', onClick: () => adjustHp(take()),
   }, 'Heal'));
   hpRow.append(el('button', {
     class: 'act ghost', onClick: () => rest('short'),
@@ -353,6 +363,7 @@ function vitalsPanel(d) {
   const maxIn = el('input', {
     type: 'number', min: '1', placeholder: String(d.hp.max),
     'aria-label': 'Max HP override', style: 'width:70px',
+    'data-keep': `${getState().characterId}:max`,
   });
   maxRow.append(maxIn);
   maxRow.append(el('button', {
@@ -363,6 +374,7 @@ function vitalsPanel(d) {
       if (!Number.isFinite(v) || !maxIn.value) {
         return toast('Type the rolled maximum first', 'warn');
       }
+      maxIn.value = '';
       await saveCharacter((c) => {
         c.hp = { ...(c.hp || {}), override: v };
         return c;
@@ -399,10 +411,12 @@ function vitalsPanel(d) {
   const pron = el('input', {
     type: 'text', value: getState().character?.pronouns || '',
     placeholder: 'pronouns', 'aria-label': 'Pronouns', style: 'width:120px',
+    'data-keep': `${getState().characterId}:pronouns`,
   });
   const blurb = el('input', {
     type: 'text', value: getState().character?.blurb || '',
     placeholder: 'a line about them', 'aria-label': 'A line about them',
+    'data-keep': `${getState().characterId}:blurb`,
     style: 'flex:1;min-width:150px',
   });
   const saveIdentity = async () => {

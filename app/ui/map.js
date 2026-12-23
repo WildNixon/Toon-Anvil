@@ -25,8 +25,29 @@ const PIN_GLYPH = {
   location: '◆', npc: '●', faction: '▲', quest: '★', party: '⚑',
 };
 
+// Where each map was left, by the screen that shows it. A redraw builds a new
+// mapView, and one that starts over at zoom 1 throws the board back to the
+// corner every time a player's hit points move.
+const views = new Map();
+
+// Somebody is holding a pin, a token or the map itself. A redraw now would
+// take it out of their hand, so the live redraws wait for mapIdle().
+let holding = false;
+let waiting = [];
+function letGo() {
+  holding = false;
+  const go = waiting;
+  waiting = [];
+  for (const fn of go) fn();
+}
+export function mapIdle() {
+  return holding ? new Promise((r) => { waiting.push(r); }) : Promise.resolve();
+}
+
 export function mapView(host, {
   record,
+  // Names this map on this screen, so its zoom and pan outlive a redraw.
+  viewKey = null,
   editable = false,
   regions = [],
   onChange = null,
@@ -39,9 +60,7 @@ export function mapView(host, {
   tokensEditable = false,
   onTokenMoved = null,
 }) {
-  let k = 1;
-  let px = 0;
-  let py = 0;
+  let { k, px, py } = views.get(viewKey) || { k: 1, px: 0, py: 0 };
   let editing = null;      // pin id with the editor open
 
   const frame = el('div', { class: 'map-frame' });
@@ -60,6 +79,7 @@ export function mapView(host, {
   const apply = () => {
     layer.style.transform = `translate(${px}px, ${py}px) scale(${k})`;
     layer.style.setProperty('--k', String(k));
+    if (viewKey) views.set(viewKey, { k, px, py });
   };
 
   /* ---- zoom about the cursor -------------------------------------- */
@@ -87,6 +107,17 @@ export function mapView(host, {
     } else {
       drag = { kind: 'pan', x: e.clientX - px, y: e.clientY - py };
     }
+    holding = true;
+    // On the window: a pointer let go outside the frame, or after the frame
+    // left the page, must still count as let go.
+    const release = () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      drag = null;
+      letGo();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
     // try/catch: synthetic pointer events (the UI tests) have no active
     // pointer to capture, and a throw here would kill the drag machinery.
     try { frame.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
@@ -134,6 +165,7 @@ export function mapView(host, {
       if (t) onTokenMoved?.(t.id, t.x, t.y);
     }
     drag = null;
+    letGo();
     try { frame.releasePointerCapture(e.pointerId); } catch { /* gone */ }
   });
 

@@ -17,7 +17,7 @@
  *     button, so the two can never disagree about what 7 damage does.
  */
 
-import { getState, watch, el } from '../core/store.js';
+import { getState, watch, el, keeping } from '../core/store.js';
 import { soundButton } from './soundtoggle.js';
 
 let host = null;
@@ -43,8 +43,9 @@ export function mount(hostEl, dependencies) {
 
 export function refresh() { render(); }
 
-function render() {
-  if (!host) return;
+function render() { if (host) keeping(host, paint); }
+
+function paint() {
   const { character, derived, characters, mode, dataSource, ephemeral } = getState();
 
   if (!ribbonModes.has(mode)) {
@@ -133,10 +134,12 @@ function render() {
   /* -------- quick adjust ------------------------------------------- */
   const amount = el('input', {
     type: 'number', value: '1', min: '1', 'aria-label': 'Amount',
+    'data-keep': `ribbon:${character.id}`,
   });
   const adjust = async (mult) => {
     const n = Math.abs(Number(amount.value) || 0);
     if (!n) return;
+    amount.value = '1';
     await deps.adjustHp(mult * n);
     // Modes render once; the store changing does not repaint them. The shell
     // re-renders the ones that display vitals - and only those, so a heal

@@ -457,6 +457,7 @@ function mapPanel() {
   panel.append(host);
   mapHandle = mapView(host, {
     record: mapRecord,
+    viewKey: `deck:${mapRecord.id}`,
     editable: true,
     regions: campaign.regions,
     onChange: () => saveMap(),

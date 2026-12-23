@@ -123,6 +123,72 @@ export function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+/* ------------------------------------------------------------------ */
+/* keeping what somebody is in the middle of                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What the person at this screen has changed and not yet used: every field
+ * marked `data-keep` that no longer holds what it was built with, the one
+ * being typed in with its cursor, and every fold they opened or shut.
+ *
+ * The screens redraw by rebuilding, because one path from state to pixels
+ * is why two views of a fight never disagree. The price was that somebody
+ * ELSE's action emptied the box you were typing in. A field opts in with a
+ * key that is stable across redraws; an action that uses a field up puts it
+ * back to its starting value itself, before it redraws.
+ */
+export function captureFields(root) {
+  const out = new Map();
+  if (!root) return out;
+  const active = root.ownerDocument.activeElement;
+  for (const node of root.querySelectorAll('[data-keep]')) {
+    const key = node.dataset.keep;
+    if (node.tagName === 'DETAILS') {
+      if (node.open !== (node.dataset.opened === 'true')) out.set(key, { open: node.open });
+      continue;
+    }
+    const built = node.tagName === 'SELECT'
+      ? ([...node.options].find((o) => o.defaultSelected) || node.options[0])?.value
+      : node.defaultValue;
+    const focused = node === active;
+    if (node.value === built && !focused) continue;
+    const kept = { value: node.value, focused };
+    // Number inputs have no selection to read, and say so by throwing or null.
+    try { kept.from = node.selectionStart; kept.to = node.selectionEnd; } catch { /* no caret */ }
+    out.set(key, kept);
+  }
+  return out;
+}
+
+export function restoreFields(root, kept) {
+  if (!root || !kept?.size) return;
+  for (const node of root.querySelectorAll('[data-keep]')) {
+    const was = kept.get(node.dataset.keep);
+    if (!was) continue;
+    if ('open' in was) { node.open = was.open; continue; }
+    if (node.value !== was.value) {
+      node.value = was.value;
+      // A search box owes its results to its input event.
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (was.focused) {
+      node.focus({ preventScroll: true });
+      try {
+        if (was.from !== null && was.from !== undefined) node.setSelectionRange(was.from, was.to);
+      } catch { /* no caret in this kind of field */ }
+    }
+  }
+}
+
+/** Redraw `root` with `paint`, keeping what somebody is in the middle of. */
+export function keeping(root, paint) {
+  const kept = captureFields(root);
+  const out = paint();
+  restoreFields(root, kept);
+  return out;
+}
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
