@@ -170,7 +170,7 @@ function paint() {
     amount.value = '1';
     const type = (mult < 0 && kind?.value) || null;
     if (kind) kind.value = '';
-    await deps.adjustHp(mult * n, type);
+    await deps.adjustHp(mult * n, type, `ribbon:${character.id}`);
     // Modes render once; the store changing does not repaint them. The shell
     // re-renders the ones that display vitals - and only those, so a heal
     // never wipes a half-typed form in the Market or Roleplay.

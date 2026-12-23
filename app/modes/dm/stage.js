@@ -214,7 +214,7 @@ function preparedPanel() {
     row.append(el('button', {
       class: 'act ghost small', 'aria-label': `Forget ${t.name}`, title: 'Forget this one',
       onClick: async () => {
-        await saveTemplates(templates.filter((x) => x.id !== t.id));
+        await saveTemplates((list) => list.filter((x) => x.id !== t.id));
       },
     }, '×'));
     panel.append(row);
@@ -239,24 +239,23 @@ function preparedPanel() {
           groups[c.monsterId] = (groups[c.monsterId] || 0) + 1;
         }
         const entry = {
-          id: `tpl-${fight.combatants.length}-${(campaign.encounterTemplates || []).length + 1}`,
+          // By the clock: counted, two screens gave two fights one id, and
+          // forgetting either forgot both.
+          id: `tpl-${Date.now().toString(36)}`,
           name: name.trim().slice(0, 60),
           monsters: Object.entries(groups)
             .map(([monsterId, count]) => ({ monsterId, count })),
         };
-        await saveTemplates([...(campaign.encounterTemplates || []), entry]);
-        toast(`Prepared: ${entry.name}`, 'ok');
+        if (await saveTemplates((list) => [...list, entry])) toast(`Prepared: ${entry.name}`, 'ok');
       },
     }, 'Save as prepared')));
   return panel;
 }
 
-async function saveTemplates(templates) {
-  const fresh = { ...campaign, encounterTemplates: templates };
-  await db.put('campaigns', fresh);
-  campaign = fresh;
-  draw();
-}
+/** `make` gets the list as it is now, not as this screen last saw it. */
+const saveTemplates = (make) => onCampaign((c) => {
+  c.encounterTemplates = make(c.encounterTemplates || []);
+});
 
 /**
  * The battle board: the fight lands on the campaign map. Tokens are the
@@ -508,13 +507,14 @@ function voicePanel() {
       if (!v) return;
       if (v.startsWith('forget:')) {
         const r = speak.forgetTimbre(v.slice(7), campaign);
-        if (r.campaign && onCampaign) onCampaign(r.campaign);
+        if (r.campaign && onCampaign) onCampaign((c) => speak.forgetTimbre(v.slice(7), c).campaign);
         else { toast('Voice forgotten', 'ok'); draw(); }
         return;
       }
-      const r = speak.saveTimbre(v, speak.status().settings, campaign);
+      const { settings } = speak.status();
+      const r = speak.saveTimbre(v, settings, campaign);
       toast(`${labelForRef(v)} speaks like this now`, 'ok');
-      if (r.campaign && onCampaign) onCampaign(r.campaign);
+      if (r.campaign && onCampaign) onCampaign((c) => speak.saveTimbre(v, settings, c).campaign);
       else draw();
     });
     panel.append(el('label', { class: 'field' }, 'Save to'));

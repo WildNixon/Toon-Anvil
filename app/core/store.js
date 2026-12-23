@@ -224,6 +224,18 @@ export function whenTyped(field, save) {
   field.addEventListener('blur', tell);
 }
 
+/**
+ * A save failed: what was typed goes back in its field, as typed and not yet
+ * used, so that the next redraw keeps it and leaving the field tries again.
+ * The field is found by its key, since the one typed in may be gone by now.
+ */
+export function giveBack(key, typed, was = null) {
+  const field = document.querySelector(`[data-keep="${CSS.escape(key)}"]`);
+  if (!field) return;
+  if (was !== null && 'defaultValue' in field) field.defaultValue = was;
+  field.value = typed;
+}
+
 /** Redraw `root` with `paint`, keeping what somebody is in the middle of. */
 export function keeping(root, paint) {
   const kept = captureFields(root);

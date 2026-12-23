@@ -7,10 +7,11 @@
  */
 
 import { getState, el, keeping, toast } from '../../core/store.js';
-import { changeRecord, db } from '../../core/db.js';
-import { log, query, openThreads, EVENT_TYPES } from '../../core/events.js';
+import { changeRecord, db, notSaved } from '../../core/db.js';
+import { log, logOf, openThreads, EVENT_TYPES } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
+import { writePerson } from '../../core/campaign.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { mark } from '../chronicle/marks.js';
 
@@ -38,14 +39,19 @@ export async function render(root) {
   });
 }
 
+// All this screen draws. The dice of two years stay on the server.
+const BEATS = Object.keys(EVENT_TYPES).filter((t) => EVENT_TYPES[t].cat === 'rp');
+
 async function reload() {
   const { characterId } = getState();
-  [npcs, events] = await Promise.all([
-    db.list('npcs'),
-    query(characterId ? { characterId } : {}),
-  ]);
+  const [people, all] = await Promise.all([db.list('npcs'), logOf(BEATS)]);
+  npcs = people;
+  events = characterId ? all.filter((e) => e.characterId === characterId) : all;
   draw();
 }
+
+/** After a save: what was saved stands, even if it cannot be read back yet. */
+const again = () => reload().catch(() => draw());
 
 function draw() { keeping(container, paint); }
 
@@ -98,12 +104,17 @@ function actionsPanel() {
  *
  * `openForm` is the only place a beat collects input, so every beat gets the
  * same behaviour: Escape cancels, Enter submits, the first field is focused,
- * and required fields are enforced before anything is written.
+ * and required fields are enforced before anything is written. `onSubmit`
+ * saves, and returns what to say about it; the form closes when it has.
  */
 let openForm = null;
+// What was typed and could not be saved, by the title of its form.
+const unsaved = new Map();
 
 function beatForm(spec) {
-  openForm = spec;
+  const was = unsaved.get(spec.title);
+  openForm = !was ? spec : { ...spec, fields: spec.fields.map((f) => (
+    f.type === 'select' ? f : { ...f, value: was[f.key] || f.value })) };
   draw();
   // Focus the first field so you can just start typing.
   setTimeout(() => {
@@ -113,6 +124,7 @@ function beatForm(spec) {
 }
 
 function closeForm() {
+  unsaved.delete(openForm?.title);
   openForm = null;
   draw();
 }
@@ -150,7 +162,7 @@ function formPanel(spec) {
     inputs.push({ f, input });
   }
 
-  const err = el('p', { class: 'form-err', role: 'alert' });
+  const err = el('p', { class: 'form-err', role: 'alert' }, spec.failed);
   form.append(err);
 
   const row = el('div', { class: 'btnrow' });
@@ -171,8 +183,22 @@ function formPanel(spec) {
     }
     const out = {};
     for (const { f, input } of inputs) out[f.key] = input.value.trim() || null;
-    openForm = null;
-    await spec.onSubmit(out);
+    if (spec.busy) return;
+    spec.busy = true;
+    submit.disabled = true;
+    let said;
+    try { said = await spec.onSubmit(out); } catch (fault) {
+      // The form stays as it is, with the reason under it.
+      unsaved.set(spec.title, out);
+      spec.failed = notSaved(fault);
+      spec.busy = false;
+      if (openForm === spec) draw(); else toast(spec.failed, 'bad');
+      return;
+    }
+    unsaved.delete(spec.title);
+    if (openForm === spec) openForm = null;
+    if (said) toast(...said);
+    await again();
   });
 
   // Escape cancels, the way every other dialog on earth behaves.
@@ -202,20 +228,19 @@ function metSomeone() {
       // The npcs RECORD is the world's ledger, which at a table belongs to
       // the DM (a shared kind, so the server refuses players). Best-effort:
       // solo and DM writes succeed; a player's beat still shows in People
-      // because that panel also reads the events.
+      // because that panel also reads the events. Somebody already known is
+      // only filled in: their standing, notes and portrait stay.
       await log('npc_met', { name, where, want, threadKey: name });
-      try {
-        await db.put('npcs', {
-          id: `npc-${name.toLowerCase().replace(/\W+/g, '-')}`,
-          name, where, want, disposition: 0,
-          firstMet: new Date().toISOString(), notes: [],
-        });
-      } catch { /* a player at a table: the event carries the beat */ }
-      toast(`Met ${name}`, 'ok');
-      await reload();
+      let said = [`Met ${name}`, 'ok'];
+      await writePerson({ name, where, want }).catch((err) => { said = ledger(err, name) || said; });
+      return said;
     },
   });
 }
+
+/** At a table the list is the DM's: for a player the event carries it all. */
+const ledger = (err, name) => (err.refused ? null
+  : [`The Story has it, but ${name} was not changed in People: ${err.why || err.message}.`, 'bad']);
 
 /** Which of the open ones a form starts on. */
 const pick = (open, key) => String(Math.max(0, open.findIndex((t) => t.key === key)));
@@ -233,8 +258,7 @@ function madePromise() {
     ],
     async onSubmit({ to, what }) {
       await log('promise_made', { to, what, threadKey: `${to}:${what}` });
-      toast('Promise recorded - it will show as an open thread', 'ok');
-      await reload();
+      return ['Promise recorded - it will show as an open thread', 'ok'];
     },
   });
 }
@@ -263,8 +287,7 @@ function keptPromise(key = null) {
       await log(kept ? 'promise_kept' : 'promise_broken', {
         to: chosen.payload?.to, what: chosen.payload?.what, threadKey: chosen.key,
       });
-      toast(kept ? 'Promise closed' : 'Marked as broken', kept ? 'ok' : 'bad');
-      await reload();
+      return [kept ? 'Promise closed' : 'Marked as broken', kept ? 'ok' : 'bad'];
     },
   });
   return null;
@@ -282,8 +305,7 @@ function learnedSecret() {
     ],
     async onSubmit({ what, from }) {
       await log('secret_learned', { what, from, threadKey: what });
-      toast('Secret recorded', 'ok');
-      await reload();
+      return ['Secret recorded', 'ok'];
     },
   });
 }
@@ -308,8 +330,7 @@ function usedSecret(key = null) {
       const what = chosen.payload?.what || chosen.key;
       await log('secret_used', { what, how, threadKey: chosen.key },
         { summary: `Used a secret: ${what}${how ? ` - ${how}` : ''}` });
-      toast('Secret closed', 'ok');
-      await reload();
+      return ['Secret closed', 'ok'];
     },
   });
   return null;
@@ -325,8 +346,7 @@ function madeChoice() {
     ],
     async onSubmit({ what }) {
       await log('choice_made', { what });
-      toast('Choice recorded', 'ok');
-      await reload();
+      return ['Choice recorded', 'ok'];
     },
   });
 }
@@ -347,8 +367,7 @@ function questStep() {
     ],
     async onSubmit({ quest, step }) {
       await log('quest_step', { quest, step, threadKey: questKey(quest) });
-      toast('Quest noted', 'ok');
-      await reload();
+      return ['Quest noted', 'ok'];
     },
   });
 }
@@ -369,8 +388,7 @@ function questDone(key = null) {
       const chosen = open[Number(which)];
       if (!chosen) return;
       await log('quest_complete', { quest: chosen.payload.quest, how, threadKey: chosen.key });
-      toast('Quest finished', 'ok');
-      await reload();
+      return ['Quest finished', 'ok'];
     },
   });
   return null;
@@ -386,8 +404,7 @@ function visited() {
     ],
     async onSubmit({ name }) {
       await log('location_visited', { name });
-      toast(`Logged ${name}`, 'ok');
-      await reload();
+      return [`Logged ${name}`, 'ok'];
     },
   });
 }
@@ -485,9 +502,9 @@ let drawing = null;
 
 async function portray(npc) {
   if (drawing) return;
-  const again = () => container.querySelector('[data-people]')?.replaceWith(npcPanel());
+  const show = () => container.querySelector('[data-people]')?.replaceWith(npcPanel());
   drawing = npc.id;
-  again();
+  show();
   const r = await drawPortrait(npc.name, [npc.where && `Seen at ${npc.where}`]);
   try {
     if (!r.ok) throw new Error(r.reason || 'no answer');
@@ -496,7 +513,7 @@ async function portray(npc) {
     npcs = npcs.map((n) => (n.id === npc.id ? saved : n));
   } catch (err) { toast(String(err.message || err), 'bad'); }
   drawing = null;
-  again();
+  show();
 }
 
 async function shift(npc, delta) {
@@ -506,11 +523,13 @@ async function shift(npc, delta) {
   }, { summary: `${npc.name} thinks ${delta > 0 ? 'better' : 'worse'} of you` });
   const record = npcs.find((n) => n.id && n.id === npc.id);
   if (record) {
-    try {
-      await db.put('npcs', { ...record, disposition });
-    } catch { /* a player at a table: the event carries the shift */ }
+    // From where they stand now. The DM may have moved them on another screen.
+    const ahead = npc.disposition - (Number(record.disposition) || 0);
+    await changeRecord('npcs', record, (n) => ({ ...n,
+      disposition: (Number(n.disposition) || 0) + ahead + delta }))
+      .catch((err) => { const said = ledger(err, npc.name); if (said) toast(...said); });
   }
-  await reload();
+  await again();
 }
 
 function talkTo(npc) {
@@ -522,8 +541,7 @@ function talkTo(npc) {
     async onSubmit({ what }) {
       await log('dialogue_beat', { name: npc.name, npc: npc.name, what, threadKey: npc.name },
         { summary: `Talked to ${npc.name}: ${what}` });
-      toast('Conversation recorded', 'ok');
-      await reload();
+      return ['Conversation recorded', 'ok'];
     },
   });
 }
