@@ -68,7 +68,9 @@ README alone.
 
 - [ ] One real session: a DM and at least two players on their own phones.
 - [ ] One person installs it from the README with no help.
-- [ ] An independent review of permissions and the fight screen.
+- [x] An independent review of permissions and the fight screen. It said no at
+      first: a second Stage tab could turn the fight back, monsters sent to the
+      fight vanished, and any website could open a table. All three are fixed.
 - [ ] Fix what those find, mark the fixed items in `SOAK-REPORT.md`, tag 3.0.0.
 
 Done when: nobody lost data, nobody was stuck, and no serious finding is open.

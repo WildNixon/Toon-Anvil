@@ -14,6 +14,25 @@ Most of these have a **live reproduction** carrying the same id, in `app/sim/pen
 | low | 3 | Papercut, polish, or a latent trap that needs an odd setup. |
 | idea | 10 | Not a defect - an expansion or refinement worth discussing. |
 
+## Where these stand on 2026-12-23
+
+The entries below are as they were written in August. Since then:
+
+| Finding | Now |
+|---|---|
+| SEC-1, SEC-3, API-1, API-2, RAIL-1 | Fixed. Python tests in `tests/` hold each one |
+| SEC-2 | Fixed. The folder beside the app is readable from this machine only |
+| FIGHT-4, PWA-1, SHEET-1, SHEET-2, NIGHT-1 | Fixed. The gym or the Python tests hold each one |
+| NIGHT-2 | Fixed where something had to be written: fights record their end and difficulty, and events say which campaign, night and fight |
+| IDEA-4, IDEA-5, IDEA-6 | Done |
+| HARNESS-1 | The headless runner warms the app up first; the join journeys pass there every time |
+| IDEA-1, IDEA-2, IDEA-3, IDEA-7, NIGHT-3 | Not done, or done in part. None can lose or leak anything |
+
+No critical or high finding is open. Two independent reviews on the same day, of
+the rules and of permissions with the fight screen, found 22 more faults; the
+ones that could lose, leak or block something are fixed, and `CHANGELOG.md`
+says what they were.
+
 ## Critical
 
 ### SEC-1-join-dm — Anyone holding the join code can mint a DM token
