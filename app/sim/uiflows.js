@@ -1170,6 +1170,113 @@ export const FLOWS = [
   },
 
   {
+    id: 'cast_smite_sneak_rage',
+    title: 'A casting rolls, and the extra dice ride on the attack',
+    why: 'Cast rolled nothing, and Sneak Attack, Smite and Rage were left to the player.',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'play', 'spells', 'extra-dice');
+      // The hero in hand becomes each of these in turn, and is put back.
+      const app = await win.eval("import('/app.js')");
+      const { getState } = await win.eval("import('/core/store.js')");
+      const was = JSON.parse(JSON.stringify(getState().character));
+      const become = async (more) => {
+        const next = { ...was, resourceState: {}, slotState: {}, toggles: {}, choices: {}, concentration: null,
+          abilities: { str: 16, dex: 16, con: 14, int: 16, wis: 12, cha: 16 }, abilityBonuses: {}, ...more };
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(next)));
+        doc.querySelector('#rollcards')?.replaceChildren();
+        await goToMode(doc, 'Build', 'Roster');
+        c.ok(await goToMode(doc, 'Play', (d = doc) => !!d.querySelector('main [role=tab]')), 'Play opens');
+      };
+      const hold = (name, damage, properties, category) => ({ id: `gym-${name}`, name, kind: 'weapon', qty: 1,
+        damage, properties, category, equipped: true });
+      const tab = async (name) => { button(doc, name)?.click(); await waitUntilSettled(doc); };
+      const cards = () => [...doc.querySelectorAll('#rollcards .rollcard')];
+      const newest = () => cards().at(-1)?.textContent.replace(/\s+/g, ' ') || '';
+      const cardAfter = async (press) => {
+        doc.querySelector('#rollcards')?.replaceChildren();
+        press();
+        await waitFor(() => (cards().length ? true : null), { timeout: 6000 });
+        await waitUntilSettled(doc);
+        return newest();
+      };
+      const castOf = (name) => [...doc.querySelectorAll('main .spell')]
+        .find((r) => r.querySelector('summary strong')?.textContent === name);
+      const press = (name) => [...castOf(name).querySelectorAll('button')].find((b) => b.textContent === 'Cast')?.click();
+      const left = () => ({ ...(getState().character.slotState || {}) });
+      const tick = (name) => doc.querySelector(`main input[type=checkbox][aria-label="${name}"]`);
+      try {
+        await become({ classes: [{ class: 'wizard', level: 9, subclass: null }],
+          spells: { known: ['fire-bolt'], prepared: ['fireball', 'hold-person'] } });
+        await tab('Spells');
+        press('Fireball');
+        const sheet = await waitFor(() => doc.querySelector('.action-sheet'), { timeout: 6000 });
+        const at = [...(sheet?.querySelectorAll('button') || [])].find((b) => b.textContent.startsWith('Level 5: '));
+        c.ok(/^Level 5: 10d6 fire, DEX save DC 15$/.test(at?.textContent), 'the slots say what each would roll', at?.textContent);
+        const boom = await cardAfter(() => at?.click());
+        c.ok(/Fireball, DEX save DC 15/.test(boom) && /fire damage/.test(boom), 'the card has the DC and the damage', boom);
+        c.eq(left(), { 5: 1 }, 'and the slot picked is the one spent');
+
+        press('Fireball');
+        await waitFor(() => doc.querySelector('.action-sheet'));
+        button(doc.querySelector('.action-sheet'), 'Cancel')?.click();
+        await waitUntilSettled(doc);
+        c.eq(left(), { 5: 1 }, 'calling it off costs nothing');
+
+        const bolt = await cardAfter(() => press('Fire Bolt'));
+        c.ok(/Fire Bolt to hit/.test(bolt), 'a cantrip rolls to hit at once', bolt);
+
+        await app.saveCharacter((h) => { h.slotState = { 1: 4, 2: 3, 3: 3, 4: 3, 5: 0 }; return h; });
+        await waitUntilSettled(doc);
+        doc.querySelector('#rollcards')?.replaceChildren();
+        press('Fireball'); press('Fireball');
+        await waitFor(() => (left()[5] === 1 && cards().length ? true : null), { timeout: 6000 });
+        await waitUntilSettled(doc);
+        c.eq(cards().length, 1, 'two taps on the last slot: one casting, one roll');
+
+        await become({ classes: [{ class: 'rogue', level: 5, subclass: null }],
+          inventory: [hold('Rapier', '1d8 Piercing', 'Finesse', 'Martial Melee')] });
+        await tab('Overview');
+        c.eq(doc.querySelector('main input[type=number]')?.id, 'hp-amount', 'the damage field is still the first');
+        tick('Sneak Attack')?.click();
+        await waitUntilSettled(doc);
+        c.ok(/1d8\+3 \+ 3d6/.test(mainText(doc)), 'ticked, the dice stand beside the weapon');
+        const roll = () => doc.querySelector('main [aria-label="Roll Rapier"]').click();
+        let stab = '';
+        for (let i = 0; i < 8 && !/Sneak Attack/.test(stab); i += 1) stab = await cardAfter(roll); // eslint-disable-line no-await-in-loop
+        c.ok(/\(Sneak Attack\)/.test(stab), 'and are in the roll', stab);
+        c.eq(tick('Sneak Attack')?.checked, false, 'once a turn: the box is empty again');
+
+        await become({ classes: [{ class: 'paladin', level: 5, subclass: null }],
+          inventory: [hold('Longsword', '1d8 Slashing', 'Versatile (1d10)', 'Martial Melee')], resourceState: { 'Free Divine Smite': 0 } });
+        tick('Divine Smite')?.click();
+        await waitUntilSettled(doc);
+        setField(doc.querySelector('main [aria-label="Slot for Divine Smite"]'), 'slot-2');
+        await waitUntilSettled(doc);
+        c.ok(/\+ 3d8/.test(mainText(doc)), 'a level 2 slot is 3d8');
+        const swing = () => doc.querySelector('main [aria-label="Roll Longsword"]').click();
+        let blow = '';
+        for (let i = 0; i < 8 && !/Smite/.test(blow); i += 1) {
+          blow = await cardAfter(swing); // eslint-disable-line no-await-in-loop
+          if (!/Smite/.test(blow)) c.eq(left(), {}, 'a natural 1 spends no slot');
+        }
+        c.ok(/radiant \(Divine Smite\)/.test(blow), 'the smite is in the roll', blow);
+        c.eq(left(), { 2: 1 }, 'and took its slot');
+
+        await become({ classes: [{ class: 'barbarian', level: 5, subclass: null }], inventory: [] });
+        tick('Rage')?.click();
+        c.ok(await waitFor(() => (getState().character.resourceState?.Rage === 2 && tick('Rage')?.checked ? true : null)),
+          'raging spends one');
+        tick('Rage')?.click();
+        c.ok(await waitFor(() => (getState().character.toggles?.rage === 'calm' ? true : null)), 'and can be ended');
+        c.eq(getState().character.resourceState.Rage, 2, 'which gives none back');
+      } finally {
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
+        await tab('Overview');
+      }
+    },
+  },
+
+  {
     id: 'shop_generate_and_buy',
     title: 'Generate a shop and buy something',
     async run(c, { doc }) {

@@ -338,7 +338,9 @@ export const METRICS = {
       // roll written beside a save or an initiative is the same roll.
       const told = new Set(['crit', 'fumble', 'initiative', 'death_save']);
       const moments = events.filter((e) => e.characterId && e.cat !== 'world' && e.cat !== 'session'
-        && !(told.has(e.type) && !(e.type === 'death_save' && e.payload?.name)) && !twice.has(e));
+        && !(told.has(e.type) && !(e.type === 'death_save' && e.payload?.name)) && !twice.has(e)
+        // A casting is on the record itself, however many dice it rolled.
+        && !(e.type === 'roll' && e.payload?.kind === 'spell'));
       const tally = people.split(() => 1, moments);
       const rows = people.seated.map((h) => ({ id: h.id, label: h.name || 'Unnamed', colour: h.colour, value: tally.get(h.id) || 0 }));
       const least = rows.length > 1 && tally.size ? rows.reduce((a, b) => (b.value < a.value ? b : a)) : null;

@@ -1,0 +1,118 @@
+/**
+ * The boxes for the extra dice, and the attack that takes them: on Play, in
+ * the bar for your turn, and in solo Combat. What is ticked on one is ticked
+ * on the others, like the roll mode beside it.
+ *
+ * A box says what it needs and leaves the judging to the table: the app does
+ * not know who stands beside whom.
+ */
+
+import { el, toast } from '../../core/store.js';
+import { log } from '../../core/events.js';
+import * as acts from '../../core/heroacts.js';
+import { SMITE, payFor, smites } from '../../core/spellcast.js';
+import { saveWorked } from '../../app.js';
+import { armed, takeRollMode } from './rollmode.js';
+
+const SMITING = 'smite';
+let ticked = new Set();
+let smiteWith = null;       // the key of the slot picked for it
+let whose = null;
+
+/** Another hero in hand starts with nothing ticked. */
+function own(d) {
+  if (whose !== d.id) { whose = d.id; ticked = new Set(); smiteWith = null; }
+}
+
+const melee = (atk) => atk.melee || atk.kind === 'unarmed';
+
+/** What goes with this attack as the boxes stand now. */
+function chosen(atk, d) {
+  own(d);
+  const extras = acts.extrasFor(d).filter((x) => (x.always || ticked.has(x.key)) && x.fits(atk));
+  const ways = ticked.has(SMITING) && melee(atk) ? smites(d) : null;
+  const smite = ways?.length ? ways.find((w) => w.key === smiteWith) || ways[0] : null;
+  return { extras: smite ? [...extras, { ...smite, key: SMITING, name: SMITE.name, type: 'radiant', once: true }]
+    : extras, smite };
+}
+
+/** " + 3d6 + 2d8" for beside the weapon's own dice, or nothing. */
+export const addedDice = (atk, d) => chosen(atk, d).extras.map((x) => ` + ${x.dice}`).join('');
+
+/** One box. `hint` says what it needs. */
+function box({ name, dice, hint, on, off = false, more = null, onTick }) {
+  return el('div', { class: `extra${on ? ' is-on' : ''}` },
+    el('label', {}, el('input', { type: 'checkbox', checked: on, disabled: off, 'aria-label': name,
+      onChange: (e) => onTick(e.target.checked) }),
+    el('span', {}, el('strong', {}, name), dice ? ` ${dice}` : '', el('small', {}, hint))), more);
+}
+
+/** The boxes this hero has, or null. `redraw` draws the screen they are on. */
+export function extrasBar(d, redraw) {
+  own(d);
+  const flip = (key) => (on) => { if (on) ticked.add(key); else ticked.delete(key); redraw(); };
+  const boxes = acts.extrasFor(d).map((x) => (x.always
+    ? el('p', { class: 'fine' }, `${x.name} ${x.dice}: added for you ${x.when}`)
+    : box({ name: x.name, dice: x.dice, hint: x.when, on: ticked.has(x.key), onTick: flip(x.key) })));
+
+  const ways = smites(d);
+  if (ways) {
+    const on = ticked.has(SMITING) && ways.length > 0;
+    const now = ways.find((w) => w.key === smiteWith) || ways[0];
+    const pick = on && ways.length > 1 ? el('select', { 'aria-label': 'Slot for Divine Smite',
+      onChange: (e) => { smiteWith = e.target.value; redraw(); } },
+    ways.map((w) => el('option', { value: w.key, selected: w === now },
+      `${w.key === 'free' ? 'Free' : `Level ${w.level} slot`}: ${w.dice}`))) : null;
+    boxes.push(box({ name: SMITE.name, dice: now?.dice, on, off: !ways.length, more: pick, onTick: flip(SMITING),
+      hint: ways.length ? 'after a melee hit, as your bonus action. Rolling with it spends the slot'
+        : 'no slot left' }));
+  }
+
+  const rage = d.toggles.find((t) => t.key === 'rage');
+  if (rage) {
+    const on = (d.toggleState.rage ?? rage.default) === 'raging';
+    const left = d.resources.find((r) => r.name === 'Rage')?.current ?? 0;
+    boxes.unshift(box({ name: 'Rage', on, off: !on && (Boolean(rage.blocked) || left < 1),
+      hint: rage.blocked || (on ? 'the bonus is in your Strength attacks already' : left ? `spends 1 of the ${left} left` : 'none left'),
+      onTick: async (want) => { await stand('rage', want ? 'raging' : 'calm'); redraw(); } }));
+  }
+  return boxes.length ? el('div', { class: 'extras', role: 'group', 'aria-label': 'Extra dice' }, boxes) : null;
+}
+
+/** Change a stance, and pay for it. False when it was refused. */
+export async function stand(key, value) {
+  let res;
+  const saved = await saveWorked((c, d) => {
+    res = acts.setStance(c, d, key, value);
+    if (res.error) throw new Error(res.error);
+    Object.assign(c, res.patch);
+  });
+  if (!saved) return false;
+  for (const ev of res.events) await log(ev.type, ev.payload);
+  return true;
+}
+
+/**
+ * Roll an attack with whatever is ticked. Null when a smite could not be paid
+ * for: then nothing was rolled as far as anybody knows. The dice fall before
+ * the slot is spent, because a natural 1 is a miss and a miss smites nobody.
+ */
+export async function swing(atk, d) {
+  const { extras, smite } = chosen(atk, d);
+  const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis',
+    extraDamage: acts.asDamage(atk, extras) });
+  if (smite && !res.fumble) {
+    const saved = await saveWorked((c, now) => {
+      const paid = payFor(c, now, SMITE, smite.how);
+      if (paid.error) throw new Error(paid.error);
+      Object.assign(c, paid.patch);
+    });
+    if (!saved) return null;
+    await log('spell_cast', { spell: SMITE.name, level: smite.level });
+  }
+  takeRollMode();
+  const used = res.fumble ? [] : extras.filter((x) => x.once);
+  for (const x of used) ticked.delete(x.key);
+  if (res.fumble && smite) toast('A miss, so no slot was spent on the smite', 'info');
+  return { ...res, usedUp: used.length > 0 };
+}
