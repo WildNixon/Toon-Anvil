@@ -23,7 +23,8 @@ jobs:
         include:
           - { os: windows-latest, python: "3.13" }
           - { os: macos-latest, python: "3.13" }
-          - { os: ubuntu-latest, python: "3.9" }
+          # Not -latest: from 26.04 on, GitHub has no 3.9 to give it.
+          - { os: ubuntu-24.04, python: "3.9" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
