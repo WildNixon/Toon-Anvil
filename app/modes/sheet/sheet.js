@@ -1487,8 +1487,10 @@ async function slotBack(level) {
  *  slot, {pool} for a feature's own free casting, {free} for at will. */
 async function castSpell(spell, how = {}) {
   let lvl = spell.level;
+  let hampered = false;
   const saved = await saveWorked((c, d) => {
     lvl = spell.level;
+    hampered = d.hampered.length > 0;
     if (how.pool) {
       const left = d.resources.find((r) => r.name === how.pool.name)?.current || 0;
       if (left < 1) throw new Error(`${how.pool.name} is used up`);
@@ -1508,6 +1510,8 @@ async function castSpell(spell, how = {}) {
   if (!saved) return;
   await log('spell_cast', { spell: spell.name, level: lvl });
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
+  // Said, not refused: the table may have trained them some way we cannot read.
+  if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();
 }
 

@@ -1307,14 +1307,14 @@ export const FLOWS = [
       c.ok(await goToMode(doc, 'Combat', 'Add combatants'), 'back to Combat');
       c.eq(inRow(), start - 3, 'the row has it');
       setField(row().querySelector('input[type=number]'), '1');
-      row().querySelector('[aria-label^="Hit "]').click();
+      row().querySelector('button[aria-label^="Hit "]').click();
       c.ok(await waitFor(() => (inRow() === start - 4 ? true : null)), 'one more in Combat', String(inRow()));
 
       setField(row().querySelector('input[type=number]'), String(start));
-      row().querySelector('[aria-label^="Hit "]').click();
+      row().querySelector('button[aria-label^="Hit "]').click();
       c.ok(await waitFor(() => (inRow() === 0 ? true : null)), 'down');
       setField(row().querySelector('input[type=number]'), '1');
-      row().querySelector('[aria-label^="Hit "]').click();
+      row().querySelector('button[aria-label^="Hit "]').click();
       c.ok(await waitFor(() => (/1 failed/.test(row().textContent) ? true : null)),
         'a hit while down is a failed death save');
 
