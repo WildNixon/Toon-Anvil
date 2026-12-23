@@ -4883,7 +4883,92 @@ export async function runPhoneLayout(CheckClass) {
   });
 }
 
-export async function runFlows(CheckClass, { onProgress = () => {} } = {}) {
+/**
+ * The journeys that boot their own frames against the real server, by name.
+ *
+ * Each closes the table it opens and deletes what it saves, so any of them can
+ * run without the ones before it.
+ */
+const TABLE_FLOWS = [
+  ['role_gate', runRoleGate],
+  ['join_gate', runJoinGate],
+  ['level_up_flow', runLevelUpFlow],
+  ['dm_sets_the_table', runDmSetsTheTable],
+  ['two_clients_stay_in_step', runTwoClient],
+  ['player_sees_a_players_table', runPlayerView],
+  ['chart_board_across_seats', runChartBoard],
+  ['join_deeplink', runJoinDeeplink],
+  ['quick_party', runQuickParty],
+  ['lobby_host', runLobbyHostFlow],
+  ['phone_layout', runPhoneLayout],
+];
+
+/** Every journey, in the order one frame would run them. */
+export const journeyIds = () => [...FLOWS.map((f) => f.id), ...TABLE_FLOWS.map(([id]) => id)];
+
+/**
+ * Where the list may be cut, so tools/gym.py can run the pieces side by side.
+ *
+ * A group is everything from one of these to the next, so a journey added
+ * anywhere is in a group without being listed here. Only a journey shown to
+ * stand without the ones before it may start one. Pick by the `ms` in
+ * `tools/gym.py --json`, so the groups take about as long as each other.
+ */
+const GROUP_STARTS = ['build_character', 'dm_run_a_fight', 'role_gate'];
+
+export function journeyGroups() {
+  const groups = [];
+  for (const id of journeyIds()) {
+    if (!groups.length || GROUP_STARTS.includes(id)) groups.push([]);
+    groups.at(-1).push(id);
+  }
+  return groups;
+}
+
+/**
+ * The hero the later journeys pick up from build_character, made the same way,
+ * for a frame that starts after it. Not graded: a journey that needs the hero
+ * says so when there is none.
+ */
+async function seedHero(doc) {
+  await goToMode(doc, 'Build', 'Roster');
+  button(doc, 'New character')?.click();
+  const name = await waitFor(() => doc.querySelector('main input[type=text]'));
+  setField(name, 'Gym Recruit');
+  await waitFor(() => mainText(doc).includes('Gym Recruit'));
+  setField(doc.querySelector('main input[type=number]'), '5');
+  await waitUntilSettled(doc);
+}
+
+/**
+ * Run the journeys, or only the ones named in `only`, always in list order.
+ * A name nobody knows is an error: a typing mistake must not test less.
+ */
+export async function runFlows(CheckClass, { only = null, onProgress = () => {} } = {}) {
+  const unknown = (only || []).filter((id) => !journeyIds().includes(id));
+  if (unknown.length) throw new Error(`no such journey: ${unknown.join(', ')}`);
+  const wanted = (id) => !only || only.includes(id);
+  const results = [];
+  const shared = FLOWS.filter((f) => wanted(f.id));
+  if (shared.length) results.push(...await runShared(CheckClass, shared, onProgress));
+  // Never on top of an app that did not boot.
+  if (results[0]?.id === 'boot') return results;
+
+  // Last, and outside the shared ephemeral frame: these need the real
+  // server, so each manages its own clients and cleans up after itself.
+  // The warm-up buys the first of them a fair start - see warmUpApp.
+  const own = TABLE_FLOWS.filter(([id]) => wanted(id));
+  if (own.length) await warmUpApp();
+  for (const [id, run] of own) {
+    // eslint-disable-next-line no-await-in-loop
+    results.push(await run(CheckClass));
+    onProgress({ flow: id });
+  }
+  return results;
+}
+
+/** Journeys that share one frame, each starting where the last one stopped. */
+async function runShared(CheckClass, flows, onProgress) {
   const frame = document.createElement('iframe');
   // Ephemeral: no real character is created, no real chronicle is appended to.
   frame.src = '/index.html?storage=memory';
@@ -4911,9 +4996,11 @@ export async function runFlows(CheckClass, { onProgress = () => {} } = {}) {
     win.addEventListener('unhandledrejection',
       (e) => errors.push(String(e.reason).slice(0, 160)));
 
-    for (const flow of FLOWS) {
+    if (flows[0] !== FLOWS[0]) await seedHero(doc);
+
+    let seen = 0;
+    for (const flow of flows) {
       const check = new CheckClass(flow.id);
-      const before = errors.length;
       const t0 = performance.now();
       let error = null;
       try {
@@ -4923,9 +5010,10 @@ export async function runFlows(CheckClass, { onProgress = () => {} } = {}) {
       }
       // An uncaught error inside the app during a flow is a failure of that
       // flow even if every assertion passed - the screen lied about being fine.
-      if (errors.length > before) {
+      if (errors.length > seen) {
         check.failures.push({ label: 'the app threw during this flow',
-          detail: errors.slice(before).join(' | ').slice(0, 200) });
+          detail: errors.slice(seen).join(' | ').slice(0, 200) });
+        seen = errors.length;
       }
       results.push(flowResult(check, {
         id: flow.id, title: flow.title, error, t0, win,
@@ -4936,32 +5024,5 @@ export async function runFlows(CheckClass, { onProgress = () => {} } = {}) {
     drainFrom(frame);
     frame.remove();
   }
-
-  // Last, and outside the shared ephemeral frame: these need the real
-  // server, so each manages its own clients and cleans up after itself.
-  // The warm-up buys the first of them a fair start - see warmUpApp.
-  await warmUpApp();
-  results.push(await runRoleGate(CheckClass));
-  onProgress({ flow: 'role_gate' });
-  results.push(await runJoinGate(CheckClass));
-  onProgress({ flow: 'join_gate' });
-  results.push(await runLevelUpFlow(CheckClass));
-  onProgress({ flow: 'level_up_flow' });
-  results.push(await runDmSetsTheTable(CheckClass));
-  onProgress({ flow: 'dm_sets_the_table' });
-  results.push(await runTwoClient(CheckClass));
-  onProgress({ flow: 'two_clients_stay_in_step' });
-  results.push(await runPlayerView(CheckClass));
-  onProgress({ flow: 'player_sees_a_players_table' });
-  results.push(await runChartBoard(CheckClass));
-  onProgress({ flow: 'chart_board_across_seats' });
-  results.push(await runJoinDeeplink(CheckClass));
-  onProgress({ flow: 'join_deeplink' });
-  results.push(await runQuickParty(CheckClass));
-  onProgress({ flow: 'quick_party' });
-  results.push(await runLobbyHostFlow(CheckClass));
-  onProgress({ flow: 'lobby_host' });
-  results.push(await runPhoneLayout(CheckClass));
-  onProgress({ flow: 'phone_layout' });
   return results;
 }
