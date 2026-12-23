@@ -515,7 +515,12 @@ class LostFiles(Browser):
         def finish(path, page):
             page.wait_for_selector("main button:text-is('Try again')")
             page.unroute(re.compile(re.escape(path)))
-            page.reload()
+            try:
+                page.reload()
+            except Exception as exc:                             # noqa: BLE001
+                # The page was loading itself again at that very moment.
+                if "ERR_ABORTED" not in str(exc):
+                    raise
             page.wait_for_selector("#hp-amount")
         self.side_by_side(("/core/dice.js", "/data/compendium/spells.json"), start, finish)
 
