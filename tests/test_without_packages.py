@@ -152,24 +152,39 @@ class TheList(unittest.TestCase):
                               "-r requirements.txt"])
 
 
-class WindowsPorts(unittest.TestCase):
+class Ports(unittest.TestCase):
     def test_both_addresses_are_asked_about(self):
-        # Windows lets the two be held by two servers. Only the asking can be
-        # checked here; that Windows then refuses is for its own CI job.
+        # Windows and macOS let two servers hold one each. Linux does not, so
+        # only the asking can be checked on it.
         asked = []
 
         class Fake:
             def __init__(self, *a): pass
             def __enter__(self): return self
             def __exit__(self, *a): return False
+            def setsockopt(self, *a): pass
 
             def bind(self, address):
                 asked.append(address[0])
 
-        with mock.patch.object(run.sys, "platform", "win32"), \
-                mock.patch.object(run.socket, "socket", Fake):
+        with mock.patch.object(run.socket, "socket", Fake):
             self.assertTrue(run.free_port(7801, "127.0.0.1"))
         self.assertEqual(sorted(asked), ["0.0.0.0", "127.0.0.1"])
+
+    @unittest.skipIf(sys.platform == "win32",
+                     "the flag under test is left off on Windows, where it "
+                     "would take a port that is in use")
+    def test_a_port_just_stopped_is_free_again(self):
+        import socket
+        with socket.create_server(("127.0.0.1", 0)) as srv:
+            port = srv.getsockname()[1]
+            with socket.create_connection(("127.0.0.1", port)) as client:
+                srv.accept()[0].close()     # the server's side closes first
+                client.recv(1)
+        with socket.socket() as plain:      # and the port really is waiting
+            with self.assertRaises(OSError):
+                plain.bind(("127.0.0.1", port))
+        self.assertTrue(run.free_port(port, "0.0.0.0"))
 
     def test_a_running_server_makes_its_port_busy_for_lan_too(self):
         from http.server import ThreadingHTTPServer

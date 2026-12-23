@@ -320,15 +320,20 @@ def free_port(port: int, host: str = "127.0.0.1") -> bool:
     needs. Binding is the question, so binding is the test. A socket that
     was only bound (never listened) does not enter TIME_WAIT, so the
     immediate rebind by the real server is safe.
+
+    Both addresses are asked about, whichever we want. Windows and macOS let
+    0.0.0.0 and 127.0.0.1 hold one port at once, so a --lan start beside a
+    running solo one would give the DM's browser the old server and the
+    phones the new one.
     """
-    hosts = {host}
-    if sys.platform == "win32":
-        # Windows lets 0.0.0.0 and 127.0.0.1 hold the same port at once, so a
-        # --lan start beside a running solo one would give the DM's browser
-        # the old server and the phones the new one. Ask about both.
-        hosts |= {"0.0.0.0", "127.0.0.1"}
-    for h in hosts:
+    for h in {host, "0.0.0.0", "127.0.0.1"}:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if sys.platform != "win32":
+                # As the server itself does. Without it, a port stopped less
+                # than a minute ago reads as busy, and "stop it, start it with
+                # --lan" lands on 7802, where the browser knows nobody. On
+                # Windows this flag means "take it even if it is in use".
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind((h, port))
             except OSError:
