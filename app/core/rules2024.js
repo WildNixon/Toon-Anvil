@@ -137,6 +137,16 @@ export function encounterBudget(partyLevels = [], difficulty = 'moderate') {
   );
 }
 
+/**
+ * How hard a fight was: the smallest budget its foes fit in, for the people
+ * who fought it. null when either side of that is unknown.
+ */
+export function fightDifficulty(xp, partyLevels = []) {
+  if (!xp || !partyLevels.length) return null;
+  return ['low', 'moderate', 'high'].find((d) => xp <= encounterBudget(partyLevels, d))
+    || 'beyond high';
+}
+
 export const CR_XP = {
   0: 10, 0.125: 25, 0.25: 50, 0.5: 100, 1: 200, 2: 450, 3: 700, 4: 1100,
   5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900, 11: 7200, 12: 8400,

@@ -31,8 +31,8 @@ import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
 import { instantiate } from '../../sim/encounter.js';
 import { cryptoRng } from '../../core/rng.js';
-import { log } from '../../core/events.js';
-import { CONDITIONS } from '../../core/rules2024.js';
+import { log, setContext } from '../../core/events.js';
+import { CONDITIONS, CR_XP, fightDifficulty } from '../../core/rules2024.js';
 import { db } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
@@ -50,6 +50,12 @@ export const state = {
   // Off by default. A DM who wants the fight played with open numbers turns it
   // on; the usual case is that "how hurt is it" is part of the game.
   showMonsterHp: false,
+  // Which fight this is, from initiative to the end. Two fights in one night
+  // both have a round one.
+  fightId: null,
+  // Who left it before it ended: the dead goblin a DM tidied away still
+  // counts towards how hard it was and how it went.
+  gone: [],
 };
 
 /** The one shared encounter. A table runs one fight at a time. */
@@ -63,6 +69,8 @@ export function reset() {
   state.round = 0;
   state.turn = 0;
   state.started = false;
+  state.fightId = null;
+  state.gone = [];
   lastBands.clear();
   lastActiveId = null;
   lastRound = 0;
@@ -89,6 +97,7 @@ let sweepId = null;
  * drops it along with the fight.
  */
 export function syncFightMood() {
+  setContext({ fightId: state.started ? state.fightId : null });
   if (typeof document === 'undefined') return;
   if (state.started) document.documentElement.dataset.fight = 'on';
   else delete document.documentElement.dataset.fight;
@@ -130,6 +139,8 @@ export function snapshot() {
     turn: state.turn,
     started: state.started,
     showMonsterHp: Boolean(state.showMonsterHp),
+    fightId: state.fightId,
+    gone: state.gone,
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
 }
@@ -142,6 +153,8 @@ export function adopt(record) {
   state.turn = record.turn || 0;
   state.started = Boolean(record.started);
   state.showMonsterHp = Boolean(record.showMonsterHp);
+  state.fightId = record.fightId || null;
+  state.gone = Array.isArray(record.gone) ? record.gone : [];
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
   for (const c of state.combatants) {
@@ -391,6 +404,7 @@ export function addCharacter(character, sources) {
     id: nextId(),
     kind: 'pc',
     characterId: character.id,
+    level: d.level,
     name: character.name || 'Unnamed',
     side: 'ally',
     concentrating: null,
@@ -440,6 +454,7 @@ export function addMonsters(monster, count = 1) {
       id: nextId(),
       kind: 'monster',
       monsterId: monster.id,
+      xp: monster.xp || CR_XP[monster.cr] || 0,
       // Number from the BASE name. instantiate() already appends an index for
       // everything past the first, so reusing its name gave "Goblin Warrior 3 3"
       // - and left the first one unnumbered while its siblings were numbered.
@@ -481,6 +496,11 @@ export function addCustom({ name, ac = 12, hp = 10, initMod = 0 }) {
 }
 
 export function remove(id) {
+  const c = state.combatants.find((x) => x.id === id);
+  // Untouched is a slip of the hand; hurt or down was part of the fight.
+  if (state.started && c && (c.kind === 'pc' || c.hp < c.hpMax)) {
+    state.gone.push({ side: c.side, kind: c.kind, level: c.level, xp: c.xp, hp: c.hp });
+  }
   keepTurn(() => {
     state.combatants = state.combatants.filter((c) => c.id !== id);
   });
@@ -502,7 +522,48 @@ export function rollInitiative() {
   state.round = 1;
   state.turn = 0;
   state.started = true;
+  state.fightId = `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  state.gone = [];
   syncFightMood();
+}
+
+/**
+ * The fight as the record will remember it. It is over when the DM says so,
+ * not when the numbers do: with foes still up it "ended", and how many were
+ * standing is said rather than guessed at.
+ */
+export function fightReport() {
+  const all = [...state.combatants, ...state.gone];
+  const foes = all.filter((c) => c.side === 'enemy');
+  const party = all.filter((c) => c.kind === 'pc');
+  const isDown = (c) => (c.hp ?? 0) <= 0;
+  const standing = state.combatants.filter((c) => c.side === 'enemy' && !isDown(c)).length;
+  const defeated = foes.filter(isDown).length;
+  let outcome = 'ended';
+  if (defeated && !standing) outcome = 'won';
+  else if (party.length && party.every(isDown)) outcome = 'lost';
+  const xp = foes.reduce((n, c) => n + (c.xp || 0), 0);
+  return {
+    outcome,
+    rounds: state.round,
+    standing,
+    defeated,
+    down: party.filter(isDown).length,
+    xp,
+    // Foes typed in by hand have no challenge rating, so the answer is a floor.
+    unrated: foes.filter((c) => !c.xp).length,
+    difficulty: fightDifficulty(xp, party.map((c) => c.level).filter(Boolean)),
+  };
+}
+
+/** Over: write down how it went, then clear it here and on every phone. */
+export function endFight() {
+  if (state.started) {
+    log('encounter_end', fightReport(), { characterId: null }).catch(() => {
+      toast('How the fight ended could not be saved to the Story', 'bad');
+    });
+  }
+  return clearShared();
 }
 
 export function sort() {
@@ -656,7 +717,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
       class: 'act',
       onClick: () => {
         rollInitiative();
-        log('encounter_start', { combatants: state.combatants.length });
+        const { xp, unrated, difficulty } = fightReport();
+        log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty },
+          { characterId: null });
         redraw();
       },
     }, 'Roll initiative & start'));
@@ -675,7 +738,7 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
         if (state.started && !window.confirm('End the encounter and clear everyone?')) return;
         // Shared as well as local: leaving a finished fight on the players'
         // screens is worse than not sharing it at all.
-        clearShared().then(redraw);
+        endFight().then(redraw);
         redraw();
       },
     }, 'Clear'));
@@ -910,8 +973,13 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
     }
     if (res?.downed) toast(`${c.name} is down`, 'bad');
     sfx.play(mult < 0 ? 'hit' : 'heal');
-    log(mult < 0 ? 'damage_dealt' : 'healed',
-      { target: c.name, amount: Math.abs(n) });
+    // Whose it was. A blow to the party is damage TAKEN, by that hero; one to
+    // a foe is the table's, because nobody here knows which hand it came from.
+    const ours = c.side !== 'enemy';
+    const who = { characterId: c.characterId || (isShared() || ours ? null : undefined) };
+    log(mult > 0 ? 'healed' : ours ? 'damage_taken' : 'damage_dealt',
+      { target: c.name, amount: res?.landed ?? Math.abs(n), via: 'stage' }, who);
+    if (res?.downed) log(ours ? 'downed' : 'kill', { name: c.name, target: c.name }, who);
     redraw();
   };
   top.append(amount);
@@ -943,7 +1011,12 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null } = {}) 
     },
   }, 'conc'));
   top.append(el('button', {
-    class: 'act ghost small', onClick: () => { remove(c.id); redraw(); },
+    class: 'act ghost small', onClick: () => {
+      remove(c.id);
+      // The last one out ends it. An empty round four is nobody's fight.
+      if (state.started && !state.combatants.length) endFight().then(redraw);
+      redraw();
+    },
   }, '×'));
   row.append(top);
 

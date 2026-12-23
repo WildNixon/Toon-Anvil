@@ -5873,6 +5873,102 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_blow_counts_once_and_old_events_say_so',
+        title: 'Totals know which campaign, night and fight an event was in',
+        why: 'NIGHT-2: nothing recorded where it belonged, so Story added '
+           + 'every campaign together, and a hit the player rolled and the DM '
+           + 'then applied was two hits.',
+        async run(c, { events }) {
+          c.feature('events', 'totals');
+          const hit = (type, amount, more = {}, via) => ({
+            type, v: 2, campaignId: 'a', payload: { amount, via }, ...more });
+          const log = [
+            { type: 'kill', campaignId: null, payload: {} },
+            { type: 'session_start', cat: 'session', campaignId: null, payload: {} },
+            { type: 'kill', campaignId: 'a', payload: {} },
+            { type: 'kill', campaignId: 'b', v: 2, payload: {} },
+            { type: 'kill', campaignId: null, v: 2, payload: {} },
+            hit('damage_dealt', 9, { fightId: 'f', sessionId: 's1' }),
+            hit('damage_dealt', 7, { fightId: 'f', sessionId: 's1' }, 'stage'),
+            hit('damage_dealt', 5, { fightId: 'g', sessionId: 's2' }),
+            hit('damage_dealt', 3),
+            hit('damage_taken', 4, { fightId: 'f', characterId: 'x' }, 'stage'),
+            hit('damage_taken', 4, { fightId: 'f', characterId: 'x' }),
+            hit('damage_taken', 6, { fightId: 'f', characterId: 'y' }),
+            { type: 'day_advanced', cat: 'world', v: 2, campaignId: 'a', sessionId: 's3', payload: {} },
+          ];
+          const part = events.forCampaign(log, 'a');
+          c.eq([part.events.length, part.untracked, part.elsewhere], [11, 2, 2],
+            'its own events and the old ones, and the rest counted');
+          const s = events.summarise(part.events);
+          c.eq(s.kills, 2, 'an old kill still counts');
+          c.eq(s.damageDealt, 7 + 5 + 3, 'the DM\'s score where there is one');
+          c.eq(s.damageTaken, 4 + 6, 'hero by hero');
+          c.eq(s.sessions, 3, 'two nights with an id, one marked before ids, '
+            + 'and an evening of prep is not a night played');
+        },
+      },
+      {
+        id: 'a_fight_leaves_a_record',
+        title: 'How hard a fight was and how it ended goes in the log',
+        why: 'NIGHT-2: the runner never logged an end, and a start said only '
+           + 'how many were in it.',
+        async run(c, { events, sources }) {
+          c.feature('dm', 'runner');
+          const runner = await import('../modes/dm/runner.js');
+          const start = () => {
+            runner.reset();
+            runner.addCharacter(makeChar({ id: 'hero' }), sources);
+            runner.addMonsters({ id: 'o', name: 'Ogre', cr: 2, xp: 450, ac: 11, hp: 59 }, 2);
+            const panel = () => runner.runnerPanel({
+              characters: [], sources, monsters: [], redraw() {} });
+            const press = (label, n = 0) => [...panel().querySelectorAll('button')]
+              .filter((b) => b.textContent === label)[n].click();
+            press('Roll initiative & start');
+            return press;
+          };
+          const newest = async (type) => (await events.query({ type })).at(-1);
+          const ask = window.confirm;
+          window.confirm = () => true;
+          try {
+            let press = start();
+            const first = runner.state.fightId;
+            const began = await newest('encounter_start');
+            c.eq([began.payload.xp, began.payload.difficulty], [900, 'high'],
+              'the start says how hard it is');
+            c.eq(began.fightId, first, 'and which fight');
+            for (const o of runner.state.combatants.filter((x) => x.kind === 'monster')) {
+              runner.applyTo(o.id, -500);
+            }
+            runner.remove(runner.state.combatants.find((x) => x.kind === 'monster').id);
+            c.eq(runner.snapshot().gone.length, 1, 'a body tidied away is remembered');
+            press('Clear');
+            const won = await newest('encounter_end');
+            c.eq([won.payload.outcome, won.payload.defeated, won.payload.xp], ['won', 2, 900],
+              'and still counts at the end');
+            c.eq(won.summary, 'Encounter won after 1 round', 'in words');
+            c.eq([won.fightId, runner.state.fightId], [first, null], 'then it is over');
+
+            press = start();
+            c.ok(runner.state.fightId && runner.state.fightId !== first,
+              'the next fight is another one');
+            const hero = runner.state.combatants.findIndex((x) => x.kind === 'pc');
+            const row = [...runner.runnerPanel({ characters: [], sources, monsters: [], redraw() {} })
+              .querySelectorAll('input[type=number]')][hero];
+            row.value = '3';
+            [...row.parentElement.querySelectorAll('button')]
+              .find((b) => b.textContent === 'Hit').click();
+            const took = await newest('damage_taken');
+            c.eq([took.characterId, took.payload.amount, took.payload.via], ['hero', 3, 'stage'],
+              'a hit on a hero is theirs');
+            press('Clear');
+            const over = await newest('encounter_end');
+            c.eq([over.payload.outcome, over.payload.standing], ['ended', 2],
+              'foes left standing are not called a win');
+          } finally { window.confirm = ask; runner.reset(); }
+        },
+      },
+      {
         id: 'a_limit_counts_what_was_asked_for',
         title: 'Old purchases are not pushed off the chart by new dice',
         why: 'NIGHT-1: the log was cut to its last events first and filtered '

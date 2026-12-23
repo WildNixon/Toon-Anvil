@@ -56,7 +56,22 @@ and are left as they are.
   the README disagrees; every figure it quoted had drifted by a factor of two
   or more.
 
+### Added
+- **Every event says which campaign, night and fight it belongs to** (soak
+  NIGHT-2). The server stamps it at an open table. Six quiet hours start a new
+  session, so a table left open all month is not one long night.
+- **Fights leave a record:** how hard, how many rounds, won, lost or simply
+  ended, and how many foes were still up. Difficulty is the DM's alone. Kills
+  at a table are recorded, and a hit on a hero is logged as theirs.
+- **Story is about one campaign**, with Everything one tap away, and counts
+  sessions, fights and damage taken. Events from before this are still
+  counted, and marked untracked.
+
 ### Fixed
+- **One blow counted twice.** The player who rolled it and the DM who pressed
+  Hit both wrote it down. Within a fight the Stage's score is the score.
+- **"Done" marks from the last fight** no longer show in the same round of the
+  next one.
 - **Totals count the whole campaign** (soak NIGHT-1). Screens read the last
   so-many events and then looked for what they wanted, so Story's kills and
   damage were those of the last thousand events by about day 38, and the

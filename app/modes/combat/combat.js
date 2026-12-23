@@ -122,12 +122,17 @@ async function nextTurn() {
 
 async function endEncounter() {
   const e = enc();
-  await log('encounter_end', {
-    name: e.name, rounds: e.round,
+  const up = (side) => e.combatants.filter((c) => c.side === side && c.hp > 0).length;
+  const had = (side) => e.combatants.some((c) => c.side === side);
+  let outcome = 'ended';
+  if (had('enemy') && !up('enemy')) outcome = 'won';
+  else if (had('pc') && !up('pc')) outcome = 'lost';
+  if (e.started) await log('encounter_end', {
+    name: e.name, rounds: e.round, outcome, standing: up('enemy'),
     survivors: e.combatants.filter((c) => c.hp > 0).map((c) => c.name),
   });
   setState({ encounter: null });
-  toast('Encounter ended and logged', 'ok');
+  toast(e.started ? 'Encounter ended and logged' : 'Encounter cleared', 'ok');
   draw();
 }
 

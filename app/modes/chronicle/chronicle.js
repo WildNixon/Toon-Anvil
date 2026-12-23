@@ -117,8 +117,9 @@ function deedsPanel() {
     panel.append(row);
   }
   panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:8px' },
-    'Earned only, never teased. At a table nobody logs a kill - the runner '
-    + 'records damage, not deaths - so First blood is a solo deed for now.'));
+    'Earned only, never teased. At a table a kill belongs to the whole '
+    + 'party - the DM\'s screen cannot see whose blow it was - so First blood '
+    + 'is a solo deed.'));
   return panel;
 }
 
@@ -301,9 +302,12 @@ function buildMarkdown() {
   if (sessions.length > 1) {
     lines.push('## By session');
     lines.push('');
-    for (const [i, sess] of sessions.entries()) {
+    let night = 0;
+    for (const sess of sessions) {
       const ss = summarise(sess.events);
-      lines.push(`### Session ${i + 1} - ${new Date(sess.start).toLocaleDateString()}`);
+      const name = sess.id === 'unsessioned' ? 'No session recorded'
+        : `Session ${night += 1}`;
+      lines.push(`### ${name} - ${new Date(sess.start).toLocaleDateString()}`);
       lines.push('');
       lines.push(`${ss.total} events · ${ss.kills} defeated · `
         + `${ss.damageDealt} damage dealt · ${ss.npcsMet} met`);

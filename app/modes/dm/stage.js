@@ -141,7 +141,7 @@ function paint() {
     // the server refuses that and it stays - so End turn is an event, and
     // this is the screen that makes it worth logging. Without it the button
     // would write to a file nobody opens.
-    const done = doneStrip(fight.round || 0);
+    const done = doneStrip(fight.round || 0, fight.fightId);
     if (done) rail.append(fold('Called their turn', done, true));
   }
   if (campaign) rail.append(fold('Prepared', preparedPanel()));

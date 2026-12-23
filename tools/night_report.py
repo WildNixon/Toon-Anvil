@@ -65,8 +65,8 @@ CONTROLS = {
                "present in the payload, so availability must say 1 while the "
                "UI cannot reach it at all"},
     "session_count": {
-        "expect": 0, "field": "available", "when": lambda s: True,
-        "why": "setContext never sets sessionId, so no event carries one"},
+        "expect": 1, "field": "available", "when": lambda s: True,
+        "why": "the server stamps a sessionId on everything logged at a table"},
     "did_i_hit": {
         "expect": 0, "field": "available", "when": lambda s: True,
         "why": "sheet.js passes no target, so hit is never computed at all"},

@@ -12,6 +12,7 @@ import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime
   captureFields, restoreFields }
   from './core/store.js';
 import { setContext } from './core/events.js';
+import { activeCampaign } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
@@ -264,7 +265,8 @@ export async function selectCharacter(id) {
     await db.get('characters', id).catch(() => getState().characters
       ?.find((c) => c.id === id)),   // the list just read has the same record
   );
-  setContext({ characterId: id, campaignId: character?.campaignId || null });
+  setContext({ characterId: id,
+    ...(character?.campaignId ? { campaignId: character.campaignId } : {}) });
   setState({ characterId: id, character, campaignId: character?.campaignId || null });
   recompute();
   localStorage.setItem('toonanvil.lastCharacter', id);
@@ -999,6 +1001,8 @@ async function boot() {
   setState({ dataSource: adapter.mode, ephemeral: prefer === 'memory' });
 
   if (prefer === 'memory') mountSandboxBar();
+  // So the first roll of the evening already knows which campaign it is in.
+  activeCampaign().catch(() => {});
 
   const compendium = await compendia(
     'classes', 'species', 'backgrounds', 'feats', 'spells',

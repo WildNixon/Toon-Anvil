@@ -14,12 +14,13 @@
 import { getState, el } from '../../core/store.js';
 import {
   wholeLog, openThreads, summarise, CATEGORIES, EVENT_TYPES,
+  forCampaign, isUntracked,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
 
 let box = null;
 let campaign = null;
-const filter = { cat: null, notableOnly: false };
+const filter = { cat: null, notableOnly: false, everything: false };
 
 export async function render(root) {
   box = root;
@@ -30,10 +31,13 @@ async function draw() {
   if (!box) return;
   // All of it. The headline says "on the record", and it used to mean the
   // last thousand things that happened to anybody.
-  const events = await wholeLog();
+  const all = await wholeLog();
   campaign = await activeCampaign();
+  const part = campaign ? forCampaign(all, campaign.id)
+    : { events: all, untracked: 0, elsewhere: 0 };
+  const events = filter.everything ? all : part.events;
   box.innerHTML = '';
-  box.append(headlinePanel(events));
+  box.append(headlinePanel(events, part));
   box.append(threadsPanel(events));
   box.append(feedPanel(events));
 }
@@ -58,6 +62,9 @@ function storyLine(ev) {
     const f = find('factions', p.factionId);
     if (f) return `${f.name}: standing ${p.value}`;
   }
+  if ((ev.type === 'encounter_start' || ev.type === 'encounter_end') && p.difficulty) {
+    return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty`;
+  }
   return ev.summary || EVENT_TYPES[ev.type]?.label || ev.type;
 }
 
@@ -66,10 +73,21 @@ function storyLine(ev) {
 const names = () => new Map((getState().characters || [])
   .map((c) => [c.id, c.name || 'Unnamed']));
 
-function headlinePanel(events) {
+function headlinePanel(events, { untracked, elsewhere }) {
   const s = summarise(events);
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'Story'));
+  if (campaign && elsewhere) {
+    // Said, and one tap away: a total that leaves things out must not look
+    // like a total that lost them.
+    panel.append(el('div', { class: 'btnrow', style: 'margin-bottom:8px' },
+      ...[[false, campaign.name || 'This campaign'], [true, 'Everything']]
+        .map(([all, label]) => el('button', {
+          class: `act ${filter.everything === all ? '' : 'ghost'} small`,
+          'aria-pressed': String(filter.everything === all),
+          onClick: () => { filter.everything = all; draw(); },
+        }, label))));
+  }
   panel.append(el('h3', {}, s.total
     ? `${s.total} moments on the record`
     : 'Nothing on the record yet'));
@@ -87,12 +105,24 @@ function headlinePanel(events) {
     stats.append(c);
   };
   add('Moments', s.total);
+  add('Sessions', s.sessions);
+  add('Fights', s.fights);
   add('Kills', s.kills);
   add('Crits', s.crits);
   add('Spells', s.spellsCast);
   add('Dmg dealt', s.damageDealt);
+  add('Dmg taken', s.damageTaken);
   add('NPCs met', s.npcsMet);
   panel.append(stats);
+  if (untracked) {
+    panel.append(el('p', {
+      class: 'muted', 'data-untracked': untracked, style: 'font-size:13px;margin:10px 0 0',
+    }, untracked === s.total
+      ? 'All of this is from before campaigns were tracked, so some of it may '
+        + 'belong to another campaign.'
+      : `From before campaigns were tracked: ${untracked}. Some may belong to `
+        + 'another campaign. They are marked in the feed.'));
+  }
   return panel;
 }
 
@@ -174,6 +204,12 @@ function feedPanel(events) {
     }, ev.characterId ? (who.get(ev.characterId) || '—') : '—'));
     row.append(el('span', { class: 'chip' }, ev.cat || '?'));
     row.append(el('span', { style: 'flex:1' }, storyLine(ev)));
+    if (campaign && isUntracked(ev)) {
+      row.append(el('span', {
+        class: 'mono muted', style: 'font-size:11px',
+        title: 'From before campaigns were tracked',
+      }, 'untracked'));
+    }
     panel.append(row);
   }
   return panel;

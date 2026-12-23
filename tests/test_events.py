@@ -5,6 +5,8 @@ NIGHT-1 from the soak: every count was quietly a count of the last N events.
 from __future__ import annotations
 
 import json
+import os
+import time
 import unittest
 
 from tests._harness import LiveServer, serve
@@ -99,6 +101,74 @@ class Log(LiveServer):
         self.assertEqual((ids, reset), (["e0"], True))
         self.assertEqual(self.follow(mine, token=dm["token"])[::2], (["e0", "e1"], True))
         self.assertEqual(self.follow(at)[::2], (["e0"], True))     # nobody's seat
+
+    # --- which campaign, which night, which fight --------------------------
+
+    def last(self):
+        return json.loads((self.sandbox.data / "events.jsonl")
+                          .read_text(encoding="utf-8").splitlines()[-1])
+
+    def test_the_table_says_where_an_event_belongs(self):
+        dm = self.post("/api/table/open", {"name": "DM", "campaignId": "home"}).body
+        kim = self.join(dm["code"], "Kim")
+        self.post("/api/events", [line(1, campaignId="lies", sessionId="lies",
+                                       fightId="lies")], token=kim["token"])
+        first = self.last()
+        self.assertEqual((first["campaignId"], first["fightId"]), ("home", None))
+        self.assertRegex(first["sessionId"], r"^s-[0-9a-f]{12}$")
+        self.post("/api/events", [line(2, campaignId="other")], token=dm["token"])
+        self.assertEqual(self.last()["campaignId"], "other")      # the DM may
+        self.post("/api/events", [line(3)], token=dm["token"])
+        self.assertEqual((self.last()["campaignId"], self.last()["sessionId"]),
+                         ("home", first["sessionId"]))
+        self.put("/api/encounters/current",
+                 {"id": "current", "started": True, "fightId": "f-1", "combatants": []},
+                 token=dm["token"])
+        self.post("/api/events", [line(4)], token=kim["token"])
+        self.assertEqual(self.last()["fightId"], "f-1")
+
+    def test_a_quiet_night_ends_the_session(self):
+        dm = self.open_table("DM")
+        self.post("/api/events", [line(1)], token=dm["token"])
+        one = self.last()["sessionId"]
+        log = self.sandbox.data / "events.jsonl"
+        for hours, same in ((5, True), (7, False)):
+            then = time.time() - hours * 3600
+            os.utime(log, (then, then))
+            self.post("/api/events", [line(2)], token=dm["token"])
+            self.assertEqual(self.last()["sessionId"] == one, same, hours)
+
+    def test_nobody_seated_is_nobodys_session(self):
+        self.post("/api/events", [line(1)])
+        self.assertNotIn("sessionId", self.last())
+        self.open_table("DM")
+        self.post("/api/events", [line(2)])
+        self.assertNotIn("sessionId", self.last())
+
+    def test_players_never_learn_how_hard_a_fight_was(self):
+        dm = self.open_table("DM")
+        kim = self.join(dm["code"], "Kim")["token"]
+        self.post("/api/events", [
+            line(1, "encounter_start", payload={"combatants": 3, "xp": 900, "difficulty": "high"}),
+            line(2, "encounter_end", summary="Encounter won after 2 rounds",
+                 payload={"outcome": "won", "rounds": 2, "xp": 900, "difficulty": "high"}),
+            line(3, "encounter_end", summary="The Vault",
+                 payload={"name": "The Vault", "survivors": ["Lich"], "rounds": 1}),
+        ], token=dm["token"])
+        seen = self.get("/api/events", token=kim).body
+        self.assertEqual([e["payload"] for e in seen],
+                         [{"combatants": 3}, {"outcome": "won", "rounds": 2}, {"rounds": 1}])
+        self.assertEqual([e.get("summary") for e in seen],
+                         [None, "Encounter won after 2 rounds", None])
+        self.assertEqual(self.get("/api/events", token=dm["token"]).body[0]["payload"]["xp"], 900)
+        for shown in (False, True):
+            self.put("/api/encounters/current",
+                     {"id": "current", "showMonsterHp": shown, "gone": [{"xp": 5}],
+                      "combatants": [{"kind": "monster", "hp": 1, "hpMax": 2, "xp": 5}]},
+                     token=dm["token"])
+            self.assertNotIn("xp", self.get("/api/encounters/current", token=kim).raw
+                             if isinstance(self.get("/api/encounters/current", token=kim).raw, str)
+                             else self.get("/api/encounters/current", token=kim).raw.decode())
 
 
 if __name__ == "__main__":

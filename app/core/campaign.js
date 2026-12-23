@@ -12,6 +12,7 @@
  */
 
 import { db } from './db.js';
+import { setContext } from './events.js';
 
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
 export const CAMPAIGN_KEY = 'toonanvil.campaign';
@@ -26,8 +27,17 @@ export async function listCampaigns() {
   return [...lastList];
 }
 
-/** The campaign the table is playing: active flag first, pointer second. */
+/**
+ * The campaign the table is playing: active flag first, pointer second.
+ * Whatever is logged from here on belongs to it.
+ */
 export async function activeCampaign() {
+  const c = await pickActive();
+  setContext({ campaignId: c?.id || null });
+  return c;
+}
+
+async function pickActive() {
   const all = await listCampaigns();
   if (!all.length) return null;
   const flagged = all.find((c) => c.active);
@@ -55,6 +65,7 @@ export async function setActive(id) {
     }
   }
   try { localStorage.setItem(CAMPAIGN_KEY, id); } catch { /* fine */ }
+  setContext({ campaignId: id });
 }
 
 export function newCampaign(name) {

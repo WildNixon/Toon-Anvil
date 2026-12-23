@@ -427,6 +427,12 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # No table, or the DM: nothing to hide from.
     if profile is None or profile.get("role") == "dm":
         return record
+    # What the fight is worth is how hard the DM made it - never a player's,
+    # whatever is decided about hit points.
+    record = {k: v for k, v in record.items() if k != "gone"}
+    record["combatants"] = [
+        {k: v for k, v in c.items() if k != "xp"} if isinstance(c, dict) else c
+        for c in record.get("combatants") or []]
     if record.get("showMonsterHp"):
         return record
 
@@ -668,6 +674,55 @@ def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
     return False
 
 
+# Quiet for this long and the next thing logged is another night. Tables get
+# left open for weeks: "one session per opened table" would be one session.
+SESSION_GAP = 6 * 3600
+
+
+def stamp_events(events: list, profile: dict | None, idle: float) -> list:
+    """Say which campaign, session and fight each new event belongs to.
+
+    The server says it because the server is the one that knows. No screen
+    ever set a session, most never set a campaign, and a total cannot be told
+    apart afterwards from fields nobody wrote (NIGHT-2). `idle` is how many
+    seconds the log has been quiet.
+
+    A player's own word for any of the three is replaced. The DM's campaign
+    and fight are kept when given: they may be preparing another world, and
+    their fight starts a moment before the shared record says so.
+    """
+    if profile is None:
+        return events
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return events
+        if not data.get("sessionId") or idle > SESSION_GAP:
+            data["sessionId"] = "s-" + secrets.token_hex(6)
+            _write(data)
+    try:
+        fight = json.loads((ROOT / "data" / "encounters" / "current.json")
+                           .read_text(encoding="utf-8"))
+        fight_id = fight.get("fightId") if fight.get("started") else None
+    except (OSError, ValueError, AttributeError):
+        fight_id = None
+    dm = profile.get("role") == "dm"
+    campaign = data.get("campaignId")
+    out = []
+    for ev in events:
+        ev = dict(ev, sessionId=data["sessionId"])
+        if campaign and not (dm and ev.get("campaignId")):
+            ev["campaignId"] = campaign
+        ev["fightId"] = (dm and ev.get("fightId")) or fight_id
+        out.append(ev)
+    return out
+
+
+# What a player may know about a fight as a whole. How hard it was, and what
+# it was worth, are the DM's.
+_FIGHT_PUBLIC = ("combatants", "round", "rounds", "outcome", "standing", "day")
+
+
 def redact_events(events: list, profile: dict | None) -> list:
     """Strip the DM's prep out of the shared event log.
 
@@ -715,14 +770,15 @@ def redact_events(events: list, profile: dict | None) -> list:
         # should have had.
         if kind in ("encounter_start", "encounter_end"):
             payload = ev.get("payload")
-            if isinstance(payload, dict) and (
-                    "name" in payload or "combatants" in payload):
-                clean = {k: v for k, v in payload.items()
-                         if k not in ("name", "combatants")}
+            if isinstance(payload, dict):
+                named = isinstance(payload.get("combatants"), list) \
+                    or "name" in payload or "survivors" in payload
+                clean = {k: v for k, v in payload.items() if k in _FIGHT_PUBLIC}
                 if isinstance(payload.get("combatants"), list):
                     clean["combatants"] = len(payload["combatants"])
                 ev = dict(ev, payload=clean)
-                ev.pop("summary", None)
+                if named:
+                    ev.pop("summary", None)
             out.append(ev)
             continue
 

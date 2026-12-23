@@ -271,24 +271,24 @@ def _p_prepared_encounters(b, _):
 
 
 def _p_encounter_difficulty(b, _):
-    # encounter_start carries only a combatant count (runner.js:510) - no XP,
-    # no CRs, no party levels - so difficulty is not recoverable afterwards.
+    # The DM's event carries xp and difficulty; redact_events leaves a player
+    # the count and nothing else.
     starts = [e for e in _events(b) if e.get("type") == "encounter_start"]
     got = any(set(e.get("payload") or {}) - {"combatants", "day"} for e in starts)
     return A(got, f"/api/events?limit={EVENT_LIMIT}", _size(b.get("events")),
-             "encounter_start logs a count and nothing else")
+             "difficulty is the DM's; players get a count")
 
 
 def _p_encounter_outcome(b, _):
     return A(_has_event(b, "encounter_end"), f"/api/events?limit={EVENT_LIMIT}",
              _size(b.get("events")),
-             "the DM's runner never logs encounter_end at all")
+             "logged when the DM clears the fight")
 
 
 def _p_session_count(b, _):
     got = any(e.get("sessionId") for e in _events(b))
     return A(got, f"/api/events?limit={EVENT_LIMIT}", _size(b.get("events")),
-             "CONTROL: setContext never sets sessionId, so every event is null")
+             "CONTROL: the server stamps every event at an open table")
 
 
 def _p_session_pacing(b, _):
@@ -296,12 +296,10 @@ def _p_session_pacing(b, _):
 
 
 def _p_damage_taken_total(b, _):
-    # runner.js:751 logs PC damage as damage_dealt with no characterId, so
-    # damage cannot be attributed to a player even where it is logged.
     got = any(e.get("type") == "damage_taken" and e.get("characterId")
               for e in _events(b))
     return A(got, f"/api/events?limit={EVENT_LIMIT}", _size(b.get("events")),
-             "the runner logs PC damage as damage_dealt with no characterId")
+             "the Stage logs a hit on a hero as theirs")
 
 
 def _p_spotlight_balance(b, _):

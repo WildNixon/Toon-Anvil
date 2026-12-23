@@ -1402,6 +1402,9 @@ class Handler(SimpleHTTPRequestHandler):
             if EVENT_LOG.exists() and EVENT_LOG.stat().st_size > MAX_LOG_BYTES:
                 stamp = time.strftime("%Y%m%d-%H%M%S")
                 shutil.move(str(EVENT_LOG), str(DATA / f"events-{stamp}.jsonl"))
+            if mod is not None:
+                idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
+                events = mod.stamp_events(events, mod.whoami(self._token()), idle)
             with EVENT_LOG.open("a", encoding="utf-8") as fh:
                 for ev in events:
                     ev.setdefault("ts", now_iso())

@@ -108,9 +108,14 @@ export const CATEGORIES = {
 /* ------------------------------------------------------------------ */
 
 const subscribers = new Set();
-let context = { characterId: null, campaignId: null, sessionId: null };
+let context = {
+  characterId: null, campaignId: null, sessionId: null, fightId: null,
+};
 
-/** Set the ambient character/campaign/session stamped onto later events. */
+/**
+ * Set the ambient character/campaign/session/fight stamped onto later events.
+ * At an open table the server has the last word (stamp_events in table.py).
+ */
 export function setContext(patch) {
   context = { ...context, ...patch };
   return context;
@@ -147,7 +152,8 @@ const now = () => (clock ? clock() : new Date().toISOString());
  *
  * @param {string} type  a key of EVENT_TYPES
  * @param {object} payload  type-specific detail
- * @param {object} [opts]  {summary, tags, characterId, campaignId, actor}
+ * @param {object} [opts]  {summary, tags, characterId, campaignId, actor}.
+ *   characterId null means nobody's; left out, it is the hero in hand.
  */
 export async function log(type, payload = {}, opts = {}) {
   if (!EVENT_TYPES[type]) {
@@ -158,9 +164,13 @@ export async function log(type, payload = {}, opts = {}) {
     ts: now(),
     type,
     cat: EVENT_TYPES[type]?.cat || 'journal',
-    characterId: opts.characterId ?? context.characterId,
+    // 2: written since events say where they belong. A 2 without a campaign
+    // was played outside one; anything older simply did not record it.
+    v: 2,
+    characterId: opts.characterId === undefined ? context.characterId : opts.characterId,
     campaignId: opts.campaignId ?? context.campaignId,
     sessionId: opts.sessionId ?? context.sessionId,
+    fightId: opts.fightId ?? context.fightId,
     actor: opts.actor || null,
     summary: opts.summary || describe(type, payload),
     tags: opts.tags || [],
@@ -179,6 +189,8 @@ export function subscribe(fn) {
   return () => subscribers.delete(fn);
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
@@ -191,6 +203,11 @@ export function describe(type, p = {}) {
     case 'attack':      return `Attacked ${p.target || 'a target'}${p.hit === false ? ' and missed' : ''}`;
     case 'crit':        return `Critical hit on ${p.target || 'a target'}`;
     case 'fumble':      return `Rolled a natural 1${p.on ? ` on ${p.on}` : ''}`;
+    case 'encounter_end': {
+      const how = { won: 'won', lost: 'lost' }[p.outcome] || 'ended';
+      return `Encounter ${how}${p.rounds ? ` after ${plural(p.rounds, 'round')}` : ''}`
+        + (p.standing ? `, ${plural(p.standing, 'foe')} still standing` : '');
+    }
     case 'kill':        return `Defeated ${p.target || 'a foe'}`;
     case 'damage_dealt':return `Dealt ${p.amount} ${p.damageType || ''} damage to ${p.target || 'a foe'}`.replace(/\s+/g, ' ');
     case 'damage_taken':return `Took ${p.amount} ${p.damageType || ''} damage${p.from ? ` from ${p.from}` : ''}`.replace(/\s+/g, ' ');
@@ -353,17 +370,67 @@ export function openThreads(events) {
     .sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')));
 }
 
+/** Written before events recorded their campaign, so nobody can say whose. */
+export const isUntracked = (ev) => !ev.campaignId && !(ev.v >= 2);
+
+/**
+ * One campaign's part of the log: its own events, and the untracked ones,
+ * which may be its own. What belongs elsewhere is only counted.
+ */
+export function forCampaign(events, campaignId) {
+  const mine = [];
+  let untracked = 0;
+  for (const ev of events) {
+    const old = isUntracked(ev);
+    if (old) untracked += 1;
+    if (old || ev.campaignId === campaignId) mine.push(ev);
+  }
+  return { events: mine, untracked, elsewhere: events.length - mine.length };
+}
+
+/**
+ * Damage, with a blow counted once. At a table the same one is written twice:
+ * by the player who rolled it (or took it off their own sheet) and by the DM
+ * pressing Hit on the Stage. Where the Stage kept a fight's score, that is
+ * the score; `whose` says how finely the two are matched up.
+ */
+function damage(events, type, whose) {
+  const books = new Map();
+  let total = 0;
+  for (const e of events) {
+    if (e.type !== type) continue;
+    const n = Number(e.payload?.amount) || 0;
+    if (!e.fightId) { total += n; continue; }
+    const key = `${e.fightId}|${whose(e)}`;
+    if (!books.has(key)) books.set(key, { stage: null, sheet: 0 });
+    const b = books.get(key);
+    if (e.payload.via === 'stage') b.stage = (b.stage || 0) + n; else b.sheet += n;
+  }
+  for (const b of books.values()) total += b.stage ?? b.sheet;
+  return total;
+}
+
+/**
+ * Nights played: every session with more in it than the DM preparing, plus
+ * the starts marked before sessions had an id.
+ */
+function countSessions(events) {
+  const played = new Set();
+  let marked = 0;
+  for (const e of events) {
+    if (e.sessionId) { if (e.cat !== 'world') played.add(e.sessionId); }
+    else if (e.type === 'session_start') marked += 1;
+  }
+  return played.size + marked;
+}
+
 /** Headline counts for a set of events - used by the Chronicle and the export. */
 export function summarise(events) {
   const byType = {};
   for (const ev of events) byType[ev.type] = (byType[ev.type] || 0) + 1;
 
-  const damageDealt = events
-    .filter((e) => e.type === 'damage_dealt')
-    .reduce((n, e) => n + (Number(e.payload?.amount) || 0), 0);
-  const damageTaken = events
-    .filter((e) => e.type === 'damage_taken')
-    .reduce((n, e) => n + (Number(e.payload?.amount) || 0), 0);
+  const damageDealt = damage(events, 'damage_dealt', () => '');
+  const damageTaken = damage(events, 'damage_taken', (e) => e.characterId || '');
   const spent = events
     .filter((e) => e.type === 'purchase')
     .reduce((n, e) => n + (Number(e.payload?.priceCp) || 0), 0);
@@ -371,6 +438,8 @@ export function summarise(events) {
   return {
     total: events.length,
     byType,
+    sessions: countSessions(events),
+    fights: byType.encounter_end || 0,
     kills: byType.kill || 0,
     crits: byType.crit || 0,
     spellsCast: byType.spell_cast || 0,

@@ -57,7 +57,7 @@ function askAgain() {
 export function refreshFeeds(root) {
   for (const node of root.querySelectorAll('[data-feed]')) {
     const fresh = node.dataset.feed === 'dice'
-      ? diceRail(getState().characters || []) : doneStrip(Number(node.dataset.round));
+      ? diceRail(getState().characters || []) : doneStrip(Number(node.dataset.round), node.dataset.fight || null);
     if (fresh) node.replaceWith(fresh);
   }
 }
@@ -248,7 +248,7 @@ export function railPanels(redraw, { act = null } = {}) {
     if (fightIsOn()) {
       out.push(fold('The fight', fightPanel(redraw), true));
       out.push(fold('Dice', dicePanel(), true));
-      const done = doneStrip(record?.round || 0);
+      const done = doneStrip(record?.round || 0, record?.fightId);
       if (done) out.push(done);
     }
   }
@@ -326,9 +326,10 @@ function myRollsPanel() {
  * in runner.js. A shared component reading one side's private state is a
  * component that silently shows nothing on the other.
  */
-export function doneStrip(round = 0) {
+export function doneStrip(round = 0, fightId = null) {
   if (!round) return null;
-  const strip = el('div', { class: 'strip', 'data-feed': 'done', 'data-round': round });
+  const strip = el('div', { class: 'strip', 'data-feed': 'done', 'data-round': round,
+    'data-fight': fightId });
   strip.append(el('span', { class: 'mono', style: 'font-size:11px' },
     `Round ${round}`));
   const list = el('span', { class: 'grow' });
@@ -346,6 +347,8 @@ export function doneStrip(round = 0) {
       if (e.type !== 'turn_done') continue;
       if (from && Date.parse(e.ts) < from) continue;
       if ((e.payload?.round || 0) !== round) continue;
+      // Round two of the last fight is not round two of this one.
+      if (fightId && e.fightId !== fightId) continue;
       const who = e.payload?.who;
       if (who) seen.add(who);
     }
