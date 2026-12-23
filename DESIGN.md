@@ -25,8 +25,8 @@ A class is told apart by **six things at once**, so colour is never the only one
 | Barbarian | hide, bone, embers | rust `#9c2f16`, bone, char | crossed axes over a broken tusk | claw scores in hide | torn, uneven top edge | New Rocker |
 | Bard | playbill and velvet | plum `#8a2a6b`, brass | lute and quill | falling notes and ribbon | scalloped top, like a curtain | Almendra |
 | Cleric | chapel light | old gold `#86600f`, white, sky | sun behind an open hand | rays from the top centre | round arch | Cinzel |
-| Druid | moss and bark | moss `#3f6b2a`, loam | antlers holding a leaf | leaf veins | leaf corners, no hard angle | Uncial Antiqua |
-| Fighter | steel and tabard | steel blue `#36566f`, iron red | sword over shield | chain rings | riveted plate | Cinzel |
+| Druid | moss and bark | moss `#3f6b2a`, loam | antlers holding a leaf | leaf veins | leaf corners, no hard angle | Modern Antiqua |
+| Fighter | steel and tabard | iron red, steel blue `#36566f` | sword over shield | chain rings | riveted plate | Cinzel |
 | Monk | rice paper and ink | saffron `#a5520a`, ink | open palm in a brush circle | brush strokes, much empty space | one thin line, one ink stroke | Metamorphous |
 | Paladin | white and sapphire | sapphire `#2b4a9b`, gold | winged sword | heraldic lozenges | double gold rule with a keystone | Cinzel |
 | Ranger | field map | pine `#23594a`, buckskin | bow and arrow over a paw print | contour lines | stitched leather edge | Almendra |
