@@ -644,6 +644,79 @@ def may_write(profile: dict | None, kind: str, record_id: str,
     return False, f"players cannot change {kind}."
 
 
+# The chart board. Which questions may ever reach a player: one drawn only
+# from what that player can already read. The same list is `playerSafe` in
+# app/core/chartdata.js, and tests/test_board.py fails when the two differ.
+PLAYER_METRICS = {
+    "d20", "damage", "crits", "coin", "party", "standings", "clocks",
+    "prices", "nights", "night_length", "used",
+}
+# What `who` names when it is not heroes: things with secrets among them.
+_BOARD_SUBJECT = {"clocks": "clocks", "standings": "factions", "prices": "regions"}
+_BOARD_ID = re.compile(r"[\w:-]{1,64}\Z", re.ASCII)
+_BOARD_FORM = re.compile(r"[A-Za-z]{1,20}\Z")
+_BOARD_RANGE = re.compile(r"(tonight|last|last3|all|night:[1-9][0-9]{0,3})\Z")
+_BOARD_MOST = 24
+
+
+def _board_secrets(record: dict) -> list:
+    """Names and ids on the campaign that no player may read.
+
+    The ids too: one is made out of the name ("clk-the-ritual-completes-x1").
+    """
+    out = []
+    for kind, key in (("clocks", "label"), ("factions", "name")):
+        for item in record.get(kind) or []:
+            if isinstance(item, dict) and not item.get("public"):
+                out += [str(item.get(k) or "").strip().casefold() for k in (key, "id")]
+    return [x for x in out if x]
+
+
+def player_board(record: dict) -> list:
+    """The charts the DM has chosen to show, and nothing else about the board.
+
+    Built up from known fields, never copied: what a field nobody has thought
+    of would say is not for this function to guess. An entry that names
+    something secret is ABSENT, by `who` or in its title - "The ritual
+    completes" is the spoiler whether or not a chart comes with it.
+    """
+    board = record.get("board")
+    hidden = _board_secrets(record)
+    out = []
+    for e in board if isinstance(board, list) else []:
+        if not isinstance(e, dict) or e.get("shown") is not True:
+            continue
+        metric = e.get("metric")
+        if not isinstance(metric, str) or metric not in PLAYER_METRICS:
+            continue
+        if not isinstance(e.get("id"), str) or not _BOARD_ID.match(e["id"]):
+            continue
+        title = e.get("title") if isinstance(e.get("title"), str) else ""
+        who = e.get("who", "all")
+        if who != "all":
+            if not isinstance(who, list) or not who or len(who) > 40 or not all(
+                    isinstance(x, str) and _BOARD_ID.match(x) for x in who):
+                continue
+            kind = _BOARD_SUBJECT.get(metric)
+            if kind:
+                # Fails closed: a clock that is not there any more is not public.
+                readable = {x.get("id") for x in record.get(kind) or []
+                            if isinstance(x, dict) and (kind == "regions" or x.get("public"))}
+                if not set(who) <= readable:
+                    continue
+        words = " ".join([e["id"], title, *(who if who != "all" else [])]).casefold()
+        if any(name in words for name in hidden):
+            continue
+        clean = {"id": e["id"], "metric": metric, "title": title[:80], "who": who,
+                 "range": "all", "shown": True}
+        if isinstance(e.get("range"), str) and _BOARD_RANGE.match(e["range"]):
+            clean["range"] = e["range"]
+        if isinstance(e.get("form"), str) and _BOARD_FORM.match(e["form"]):
+            clean["form"] = e["form"]
+        out.append(clean)
+    return out[:_BOARD_MOST]
+
+
 def redact_campaign(record: dict, profile: dict | None) -> dict:
     """Strip the campaign's secrets for players.
 
@@ -684,6 +757,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.
     out.pop("timbres", None)
+    # The board is the DM's until an entry says it is shown.
+    if "board" in record:
+        out["board"] = player_board(record)
     return out
 
 
