@@ -468,9 +468,11 @@ everyone at a real table can see their own sheet.
 your wifi that has not joined is treated as the least-privileged reader:
 monster hit points, agendas, lore, prepared encounters and secret clocks are
 all withheld from it exactly as they are from a player. (Only the DM's own
-token opens them.) With **no table open** nothing is hidden from anyone,
-because there is nobody to hide from — that is solo play, and it stays
-untouched.
+token opens them.) With **no table open**, the computer running Toon Anvil is
+solo play and hides nothing. Every other device waits: it gets no secrets,
+no heroes, and cannot write or delete until the DM opens a table. Playing
+alone from a second device as well? Start with `python run.py --solo-lan`,
+only on a network you trust.
 
 A player's menu is about playing: Play, Party, Roleplay, Market, Chronicle —
 no DM screen, no homebrew analyser, no solo Combat tracker (the DM's runner
@@ -596,6 +598,11 @@ the same safety control as `library/extracted/`.
 Both level phrasings are handled — `Level 3:` (2024) and `At 3rd level` (2014).
 
 ---
+
+**Daily copies.** When a hero, campaign or other record changes, the version
+from before is kept in `data/copies/`, one a day for about 14 days. Settings can
+put one back. They sit on the same disk, so they do not replace a backup, and
+the Story is not in them.
 
 ## Try it in 30 seconds
 
