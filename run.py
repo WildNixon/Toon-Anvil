@@ -28,6 +28,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
 
+sys.path.insert(0, str(ROOT / "tools"))
+import extras                                                  # noqa: E402
+
 
 def app_version() -> str:
     """The release number from VERSION at the root - the one file that is the
@@ -43,7 +46,16 @@ YELLOW = "\033[33m"
 DIM = "\033[2m"
 OFF = "\033[0m"
 
-if sys.platform == "win32":
+# A window shows any character; a file or a pipe on Windows takes only the few
+# hundred in its code page, and printing a folder name outside them would stop
+# the launch. Better a question mark.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
+
+if not (sys.stdout and sys.stdout.isatty()):
+    GREEN = RED = YELLOW = DIM = OFF = ""
+elif sys.platform == "win32":
     # Enable ANSI on Windows terminals that need it; harmless if already on.
     try:
         import ctypes
@@ -84,27 +96,38 @@ def run_checks() -> Check:
     else:
         c.ok(f"Python {sys.version_info.major}.{sys.version_info.minor}")
 
-    # --- dependencies ------------------------------------------------------
-    required = {
-        "pypdf": "reading PDFs you drop in",
-        "pdfplumber": "reading PDF columns correctly",
-        "reportlab": "writing character sheet PDFs",
-        "numpy": "confidence intervals in the analysis",
-        "matplotlib": "the offline charts",
-        "PIL": "rendering the app icons",
-    }
-    missing = []
-    for mod, why in required.items():
-        try:
-            __import__(mod)
-        except ImportError:
-            missing.append(f"{mod} ({why})")
-    if missing:
-        c.fail(f"{len(missing)} Python package(s) missing",
-               "Run:  pip install -r requirements.txt\n        Missing: "
-               + ", ".join(missing))
+    # --- packages ----------------------------------------------------------
+    # None is needed to start: the app and its server are plain Python. So a
+    # missing one is a note about what is off, never a reason to refuse.
+    pdf = extras.missing(extras.READ_PDF + extras.WRITE_PDF)
+    if pdf:
+        off = []
+        if set(pdf) & set(extras.READ_PDF):
+            off.append("reading PDFs you drop in")
+        if set(pdf) & set(extras.WRITE_PDF):
+            off.append("saving a character sheet as PDF")
+        c.warn(f"Off for now: {' and '.join(off)}",
+               f"Everything else works. Not installed: {', '.join(pdf)}.\n"
+               "        To turn it on, in this folder:\n          "
+               + "\n          ".join(extras.install_lines()))
     else:
-        c.ok("Python packages", f"{len(required)} present")
+        c.ok("PDF packages", "reading PDFs and saving sheets as PDF")
+
+    # Said, but not counted as a note: a player never misses these.
+    reports = extras.missing(extras.REPORTS)
+    if reports:
+        print(f"  {DIM}--    Balance reports for developers are off "
+              f"({' and '.join(reports)} not installed).\n"
+              f"        The app does not use them. They take about 120 MB and "
+              f"add tools/grade.py's\n        error bars and tools/charts.py's "
+              f"charts. To get them, "
+              + (f"use {extras.FULL} in the lines above."
+                 if pdf else
+                 "in this folder:\n          "
+                 + "\n          ".join(extras.install_lines(extras.FULL)))
+              + OFF)
+    else:
+        c.ok("Report packages", " and ".join(extras.REPORTS))
 
     # --- the app itself ----------------------------------------------------
     if not (APP / "index.html").exists():
@@ -298,12 +321,19 @@ def free_port(port: int, host: str = "127.0.0.1") -> bool:
     was only bound (never listened) does not enter TIME_WAIT, so the
     immediate rebind by the real server is safe.
     """
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind((host, port))
-            return True
-        except OSError:
-            return False
+    hosts = {host}
+    if sys.platform == "win32":
+        # Windows lets 0.0.0.0 and 127.0.0.1 hold the same port at once, so a
+        # --lan start beside a running solo one would give the DM's browser
+        # the old server and the phones the new one. Ask about both.
+        hosts |= {"0.0.0.0", "127.0.0.1"}
+    for h in hosts:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((h, port))
+            except OSError:
+                return False
+    return True
 
 
 def _lan_ip() -> str:
@@ -421,7 +451,7 @@ def main() -> int:
         f"code out, or play on your own.{OFF}",
         f"{DIM}  Closing the app stops this server too, unless players "
         f"are seated (--keep-alive to always stay up).{OFF}",
-        f"{DIM}  Left one running? `python run.py --stop` ends any that "
+        f"{DIM}  Left one running? `{extras.RUN} --stop` ends any that "
         f"still are.{OFF}",
     ]
     if args.lan:

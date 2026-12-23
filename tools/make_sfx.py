@@ -27,7 +27,11 @@ import sys
 import wave
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError as exc:
+    import extras
+    extras.stop(exc, "tools/make_sfx.py")
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "app" / "assets" / "sfx"

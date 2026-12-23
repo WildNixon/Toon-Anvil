@@ -66,7 +66,7 @@ def build_instance() -> Path:
     def ignore(d, names):
         skip = {n for n in names if n == "__pycache__"}
         if Path(d) == ROOT:
-            skip |= {".git", ".github", "data", "night", "soak", "tests"}
+            skip |= {".git", ".github", ".venv", "data", "night", "soak", "tests"}
         return skip
 
     shutil.copytree(ROOT, inst, ignore=ignore, dirs_exist_ok=True)

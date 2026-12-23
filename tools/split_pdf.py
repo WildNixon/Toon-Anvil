@@ -1504,6 +1504,8 @@ def selftest() -> dict:
 
 
 def split(path: Path) -> dict:
+    from extras import READ_PDF, require
+    require(READ_PDF, "Reading PDFs")      # before a folder is made for it
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", path.stem).strip("-")
     out_dir = OUT_ROOT / stem
     out_dir.mkdir(parents=True, exist_ok=True)

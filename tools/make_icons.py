@@ -11,7 +11,11 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+try:
+    from PIL import Image, ImageDraw
+except ImportError as exc:
+    import extras
+    extras.stop(exc, "tools/make_icons.py")
 
 OUT = Path(__file__).resolve().parent.parent / "app" / "icons"
 
