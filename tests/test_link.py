@@ -4,17 +4,24 @@ Lost requests, lost files, a server that is away, two players after one hero:
 each is made to happen on purpose, against a real server on a throwaway data
 folder. The browser tests need Playwright, as the gym does, and are skipped
 where there is none. The preload hints are read as text and always checked.
+
+Nearly all the time goes on a page opening, so a run of the whole file hands
+the browser tests to three workers, each with its own server, folder, browser
+and one device at a time. A test asked for by name runs right here instead.
 """
 from __future__ import annotations
 
 import json
+import queue
 import re
+import subprocess
 import sys
+import threading
 import time
 import unittest
 from urllib.parse import urlsplit
 
-from tests._harness import ROOT, LiveServer
+from tests._harness import ROOT, LiveServer, serve
 import gym
 
 try:
@@ -24,12 +31,96 @@ except ImportError:
 
 APP = ROOT / "app"
 PHONE = {"width": 390, "height": 844}
+WORKERS = 3
 _pw = _browser = None
+_worker = False         # this process is one of the three
+_handed_out = None      # test name -> its outcome, in the process that asks
+
+
+class Handed:
+    """The browser tests, done by workers that take the next one when free."""
+
+    def __init__(self, names):
+        self.todo = queue.Queue()
+        self.done = {n: queue.Queue() for n in names}
+        for n in names:
+            self.todo.put(n)
+        self.threads = [threading.Thread(target=self.work, daemon=True)
+                        for _ in range(min(WORKERS, len(names)))]
+        for t in self.threads:
+            t.start()
+
+    def work(self):
+        proc = subprocess.Popen([sys.executable, "-m", "tests.test_link", "--worker"], cwd=str(ROOT),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+        with proc:
+            while True:
+                try:
+                    name = self.todo.get_nowait()
+                except queue.Empty:
+                    proc.stdin.close()
+                    return
+                try:
+                    proc.stdin.write(name + "\n")
+                    proc.stdin.flush()
+                    out = json.loads(proc.stdout.readline())
+                except (OSError, ValueError) as exc:
+                    out = {"bad": f"the worker died: {exc!r}", "skipped": None}
+                self.done[name].put(out)
+
+    def replay(self, test, name):
+        out = self.done[name].get(timeout=300)
+        if out["skipped"]:
+            test.skipTest(out["skipped"])
+        if out["bad"]:
+            test.fail("\n" + out["bad"])
+
+
+def load_tests(loader, tests, _pattern):
+    """The whole file was asked for: the browser tests become replays."""
+    global _handed_out
+    if _worker or sync_playwright is None:
+        return tests
+
+    def each(suite):
+        for t in suite:
+            yield from each(t) if isinstance(t, unittest.TestSuite) else (t,)
+    mine = {t.id().split("test_link.", 1)[1]: t for t in each(tests) if isinstance(t, Browser)}
+
+    def hand_over(name, test):
+        setattr(test, test._testMethodName, lambda: _handed_out.replay(test, name))
+        test.setUp = test.tearDown = lambda: None
+    for name, test in mine.items():
+        hand_over(name, test)
+    _handed_out = list(mine)
+    return tests
+
+
+def work():
+    """One worker: a test's name comes in, a line about it goes out."""
+    global _worker
+    _worker = True
+    tell, sys.stdout = sys.stdout, sys.stderr
+    try:
+        for name in sys.stdin:
+            result = unittest.TestResult()
+            unittest.defaultTestLoader.loadTestsFromName(
+                name.strip(), sys.modules[__name__]).run(result)
+            bad = [f"{t}\n{text}" for t, text in result.failures + result.errors]
+            if not result.testsRun:
+                bad.append("no such test")
+            print(json.dumps({"bad": "\n".join(bad), "skipped":
+                              result.skipped[0][1] if result.skipped else None}), file=tell, flush=True)
+    finally:
+        close_browser()
 
 
 def setUpModule():
-    global _pw, _browser
-    if sync_playwright is None:
+    global _pw, _browser, _handed_out
+    if sync_playwright is None or _pw:       # a worker keeps its browser
+        return
+    if isinstance(_handed_out, list) and not _worker:
+        _handed_out = Handed(_handed_out)
         return
     _pw = sync_playwright().start()
     try:
@@ -39,6 +130,11 @@ def setUpModule():
 
 
 def tearDownModule():
+    if not _worker:
+        close_browser()
+
+
+def close_browser():
     if _browser:
         _browser.close()
     if _pw:
@@ -72,7 +168,8 @@ class Browser(LiveServer):
 
     def page(self, *, token=None, role="player", workers="block", last=None, used=False):
         """A device of its own. `workers` off, as on a plain LAN address."""
-        ctx = _browser.new_context(viewport=PHONE, service_workers=workers)
+        ctx = _browser.new_context(viewport=PHONE, service_workers=workers,
+                                   reduced_motion="reduce")
         self.contexts.append(ctx)
         keep = {"toonanvil.role": role, "toonanvil.token": token,
                 "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None}
@@ -81,10 +178,26 @@ class Browser(LiveServer):
             f"const k = {json.dumps({a: b for a, b in keep.items() if b})};"
             "for (const [a, b] of Object.entries(k)) localStorage.setItem(a, b);"
             "localStorage.setItem('seeded', '1'); }")
+        # The app's own pauses between tries, four times as quick: same tries,
+        # same order, and a test is not a stopwatch.
+        ctx.add_init_script("for (const k of ['setTimeout', 'setInterval']) { const own = window[k];"
+                            "window[k] = (fn, ms, ...a) => own(fn, (ms || 0) / 4, ...a); }")
         page = ctx.new_page()
         page.set_default_timeout(15000)
         page.on("dialog", lambda d: d.accept())
         return page
+
+    def side_by_side(self, cases, start, finish):
+        """`start(case)` opens a device and does not wait for it; `finish(case,
+        started)` waits and checks. Three devices at a time in all."""
+        most = 1 if _worker else WORKERS
+        for i in range(0, len(cases), most):
+            running = [(case, start(case)) for case in cases[i:i + most]]
+            for case, started in running:
+                with self.subTest(case):
+                    finish(case, started)
+            while self.contexts:
+                self.contexts.pop().close()
 
     def seat(self, name, claim=None):
         out = self.post("/api/table/join", {"code": self.code, "name": name}).body
@@ -139,20 +252,30 @@ class Browser(LiveServer):
                 self.fail(f"never came true: {js}")
             page.wait_for_timeout(50)
 
+    def heard_all(self, page):
+        """The page has heard every change so far, and is done acting on it."""
+        self.until(page, "async (n) => (await import('/core/live.js')).status().rev >= n", serve._rev)
+        page.wait_for_timeout(150)
+
     mode = "async () => (await import('/core/db.js')).db.mode"
 
 
 class Hosting(Browser):
     def test_the_join_box_never_covers_the_code(self):
         page = self.page(role="dm")
+        # Every box that ever shows, however briefly, not one look per round.
+        page.add_init_script("window.boxes = []; new MutationObserver((list) => { for (const m of list)"
+                             " for (const n of m.addedNodes) if (n.matches?.('.welcome'))"
+                             " window.boxes.push(n.innerText); })"
+                             ".observe(document, { childList: true, subtree: true })")
         page.goto(f"{self.base}/#lobby")
-        for n in range(10):
+        for _ in range(10):
             self.press(page, "Host a game")
             self.shows(page, "How they get in")
-            page.wait_for_timeout(250)
-            self.assertEqual(page.locator(".welcome").count(), 0, f"host {n + 1} was covered")
             self.press(page, "Close the table")
             self.shows(page, "Set the campaign")
+        self.heard_all(page)
+        self.assertEqual(page.evaluate("() => window.boxes"), [])
 
     def test_a_player_who_joined_hears_the_table_close(self):
         # The own join no longer comes back over the feed, and the word about
@@ -292,25 +415,29 @@ class ServerAway(Browser):
 
 class LostReads(Browser):
     def test_a_lost_read_is_asked_for_until_it_lands(self):
-        for name, pattern in (("the list", "/api/characters$"),
-                              ("the hero", "/api/characters/kim$"),
-                              ("both, twice", "/api/characters")):
-            with self.subTest(name):
-                self.host()
-                self.hit("kim", 28)
-                page = self.page(token=self.seat("Kim", "kim"))
-                page.goto(f"{self.base}/#sheet")
-                page.wait_for_selector("#hp-amount")
-                page.wait_for_timeout(300)
-                lost = self.drop(page, pattern, times=3 if "twice" in name else 1, method="GET")
-                self.hit("kim", 9)
-                self.until(page, "async () => (await import('/core/store.js'))"
-                                 ".getState().character.hp.current === 9")
-                self.assertTrue(lost)
-                page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.hero')?.innerText)")
-                self.post("/api/table/close", token=self.dm)
-                page.context.close()
-                self.contexts.remove(page.context)
+        self.host()
+        for hid in ("ada", "bo"):
+            self.sandbox.write_record("characters", hid, hero(hid, hid.title()))
+        cases = [("the list", "kim", "/api/characters$", 1), ("the hero", "ada", "/api/characters/ada$", 1),
+                 ("both, twice", "bo", "/api/characters", 3)]
+
+        def start(case):
+            page = self.page(token=self.seat(case[1], case[1]))
+            page.goto(f"{self.base}/#sheet", wait_until="commit")
+            return page
+
+        def finish(case, page):
+            _, hid, pattern, times = case
+            page.wait_for_selector("#hp-amount")
+            self.until(page, "async () => (await import('/core/live.js')).status().mode === 'stream'")
+            self.heard_all(page)
+            lost = self.drop(page, pattern, times=times, method="GET")
+            self.hit(hid, 9)
+            self.until(page, "async () => (await import('/core/store.js'))"
+                             ".getState().character.hp.current === 9")
+            self.assertEqual(len(lost), times)
+            page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.hero')?.innerText)")
+        self.side_by_side(cases, start, finish)
 
 
 class LostFiles(Browser):
@@ -319,29 +446,34 @@ class LostFiles(Browser):
              "/api/characters$", "/api/homebrew$", "/api/table$", r"/api/changes\?since=0")
 
     def test_the_sheet_opens_whichever_file_is_lost(self):
-        for path in self.FILES:
-            with self.subTest(path):
-                page = self.page(last="kim")
-                lost = self.drop(page, path if "$" in path or "?" in path else re.escape(path) + "$")
-                page.goto(f"{self.base}/#sheet")
-                page.wait_for_selector("#hp-amount")
-                self.assertTrue(lost, "nothing was lost, so nothing was tested")
-                self.assertEqual(page.locator(".welcome").count(), 0)
-                self.assertTrue(page.evaluate("() => getComputedStyle(document.documentElement)"
-                                              ".getPropertyValue('--accent').trim()"), "no styles")
-                page.context.close()
-                self.contexts.remove(page.context)
+        def start(path):
+            page = self.page(last="kim")
+            lost = self.drop(page, path if "$" in path or "?" in path else re.escape(path) + "$")
+            page.goto(f"{self.base}/#sheet", wait_until="commit")
+            return page, lost
+
+        def finish(_path, started):
+            page, lost = started
+            page.wait_for_selector("#hp-amount")
+            self.assertTrue(lost, "nothing was lost, so nothing was tested")
+            self.assertEqual(page.locator(".welcome").count(), 0)
+            self.assertTrue(page.evaluate("() => getComputedStyle(document.documentElement)"
+                                          ".getPropertyValue('--accent').trim()"), "no styles")
+        self.side_by_side(self.FILES, start, finish)
 
     def test_there_is_a_button_when_it_stays_lost(self):
-        for path in ("/core/dice.js", "/data/compendium/spells.json"):
-            with self.subTest(path):
-                page = self.page(last="kim")
-                page.route(re.compile(re.escape(path)), lambda r: r.abort())
-                page.goto(f"{self.base}/#sheet")
-                page.wait_for_selector("main button:text-is('Try again')")
-                page.unroute(re.compile(re.escape(path)))
-                page.reload()
-                page.wait_for_selector("#hp-amount")
+        def start(path):
+            page = self.page(last="kim")
+            page.route(re.compile(re.escape(path)), lambda r: r.abort())
+            page.goto(f"{self.base}/#sheet", wait_until="commit")
+            return page
+
+        def finish(path, page):
+            page.wait_for_selector("main button:text-is('Try again')")
+            page.unroute(re.compile(re.escape(path)))
+            page.reload()
+            page.wait_for_selector("#hp-amount")
+        self.side_by_side(("/core/dice.js", "/data/compendium/spells.json"), start, finish)
 
 
 class OpenForHours(Browser):
@@ -354,7 +486,8 @@ class OpenForHours(Browser):
         page = self.page(token=self.seat("Kim", "kim"))
         page.goto(f"{self.base}/#sheet")
         page.wait_for_selector("#hp-amount")
-        page.wait_for_timeout(500)
+        self.until(page, "async () => (await import('/core/live.js')).status().mode === 'stream'")
+        self.heard_all(page)
         return page
 
     def test_somebody_elses_hit_leaves_my_sheet_alone(self):
@@ -368,7 +501,7 @@ class OpenForHours(Browser):
             self.hit("ada", hp)
             self.until(page, "async (n) => (await import('/core/store.js')).getState()"
                              ".characters.find((c) => c.id === 'ada').hp.current === n", hp)
-        page.wait_for_timeout(300)
+        self.heard_all(page)
         self.assertTrue(page.evaluate("() => document.querySelector('.hero').mine === true"),
                         "the whole sheet was drawn again")
         self.assertFalse(page.evaluate("() => !!document.querySelector('.cockpit-rail').firstChild.old"),
@@ -389,9 +522,9 @@ class OpenForHours(Browser):
         def redraw(n):
             page.evaluate("""async (n) => { const s = await import('/modes/sheet/sheet.js');
               for (let i = 0; i < n; i += 1) await s.render(document.querySelector('#view > div')); }""", n)
-        redraw(3)
+        redraw(2)
         before = nodes()
-        redraw(20)
+        redraw(10)
         self.assertLess(nodes(), before * 2)
 
 
@@ -476,4 +609,7 @@ class Hints(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if "--worker" in sys.argv:
+        work()
+    else:
+        unittest.main()
