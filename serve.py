@@ -135,7 +135,8 @@ def own_name(host: str) -> bool:
         return True
     return name.endswith((".local", ".lan", ".home", ".internal", ".localdomain",
                           ".home.arpa", ".localhost")) \
-        or name in (socket.gethostname().lower(), socket.getfqdn().lower())
+        or name == socket.gethostname().lower()   # not getfqdn(): it asks the
+                                                  # network, 10 s on a Mac
 
 
 class NotPlain(ValueError):
