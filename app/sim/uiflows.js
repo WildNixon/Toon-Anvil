@@ -2489,14 +2489,16 @@ export const FLOWS = [
 
   {
     id: 'theme_toggle',
-    title: 'Choosing a theme applies it and survives the choice being stored',
+    title: 'The look follows the theme chosen, the hero in hand and the seat',
     async run(c, { doc, win }) {
       c.feature('ui', 'settings', 'theme');
       // The iframe shares this origin's localStorage, so clicking Candlelight
       // in here writes the REAL preference. Save it, restore it in finally -
       // the same discipline the sandbox flow uses for confirm().
       const before = localStorage.getItem('toonanvil.theme');
+      const colours = localStorage.getItem('toonanvil.classColours');
       try {
+        localStorage.removeItem('toonanvil.classColours');
         c.ok(await goToMode(doc, 'Settings', 'Appearance'),
           'Settings shows the Appearance panel');
 
@@ -2519,7 +2521,59 @@ export const FLOWS = [
         c.ok(!!cleared, 'System removes the attribute - the OS decides again');
         c.eq(localStorage.getItem('toonanvil.theme'), null,
           'and clears the stored choice rather than storing "system"');
+
+        // The hero in hand. Two of them, so the switcher has somewhere to go.
+        const page = win.document.documentElement;
+        const wears = (id) => waitFor(() => (
+          (page.dataset.class || null) === id ? 'yes' : null));
+        const ground = () => win.getComputedStyle(doc.querySelector('.topbar')).backgroundColor;
+        const switcher = () => doc.querySelector('#ribbon select[aria-label="Active character"]');
+        const first = switcher()?.value || null;
+        const make = async (id) => {
+          button(doc, 'New character')?.click();
+          await waitUntilSettled(doc);
+          const pick = [...doc.querySelectorAll('main select')]
+            .find((s) => [...s.options].some((o) => o.value === id));
+          setField(pick, id);
+          c.ok(await wears(id), `choosing ${id} dresses the page as a ${id}`,
+            page.dataset.class || 'nothing');
+          await waitUntilSettled(doc);
+          return switcher()?.value;
+        };
+        c.ok(await goToMode(doc, 'Build', 'Roster'), 'Build opens');
+        const wizard = await make('wizard');
+        const teal = ground();
+        await make('druid');
+        c.ok(ground() !== teal, 'and the bar at the top changes with it', `${teal} ${ground()}`);
+        c.eq(doc.querySelector('#modehead .crest')?.dataset.class, 'druid', 'the heading has the crest');
+
+        setField(switcher(), wizard);
+        c.ok(await wears('wizard'), 'picking up the other hero changes the look');
+        c.eq(ground(), teal, 'back to exactly what it was');
+        await waitUntilSettled(doc);
+        c.eq(doc.querySelector('#modehead .crest')?.dataset.class, 'wizard', 'heading and all');
+        c.eq(doc.querySelector('#ribbon .crest')?.dataset.class, 'wizard', 'and the ribbon');
+
+        c.ok(await ensureSeat(doc, 'dm'), 'the DM sits down');
+        c.ok(await wears(null), 'and the desk wears no class');
+        c.eq(doc.querySelector('#modehead .crest'), null, 'nor its crest');
+        c.ok(await ensureSeat(doc, 'player'), 'the player is back');
+        c.ok(await wears('wizard'), 'and so is the look');
+
+        await goToMode(doc, 'Settings', 'Appearance');
+        button(doc, 'Wear my class colours')?.click();
+        c.ok(await wears(null), 'switched off, the page is the house style');
+        c.eq(button(doc, 'Wear my class colours')?.getAttribute('aria-checked'), 'false',
+          'and the switch says so');
+        button(doc, 'Wear my class colours')?.click();
+        c.ok(await wears('wizard'), 'switched on, the class is back');
+
+        await goToMode(doc, 'Build', 'Roster');
+        if (first && switcher()) setField(switcher(), first);
+        await waitUntilSettled(doc);
       } finally {
+        if (colours !== null) localStorage.setItem('toonanvil.classColours', colours);
+        else localStorage.removeItem('toonanvil.classColours');
         if (before === null) localStorage.removeItem('toonanvil.theme');
         else localStorage.setItem('toonanvil.theme', before);
       }
