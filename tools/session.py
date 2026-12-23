@@ -167,7 +167,7 @@ class Night:
 
     def wifi(self, route):
         if self.scene == "reads":
-            if self.lossy and route.request.method == "GET" and self.rng.random() < .4:
+            if self.lossy and route.request.method == "GET" and (self.lossy == "all" or self.rng.random() < .4):
                 self.faults["read lost"] += 1
                 return route.abort()
             return route.continue_()
@@ -670,6 +670,13 @@ class Night:
         end = time.time() + seconds
         while time.time() < end and self.taps < 60:
             act(self.rng.choice(HEROES))
+        if self.scene == "reads":
+            # And one hit each that no phone hears the end of: nothing after it
+            # brings the number by luck, so a phone has to ask again.
+            self.lossy = "all"
+            for hid in HEROES:
+                self.hurt(hid, self.hp(hid) - 7 if self.hp(hid) > 30 else self.hp(hid) + 7)
+            self.dm.wait_for_timeout(700)
         self.lossy = False
         self.dm.wait_for_timeout(1200)
         if self.scene == "reads":

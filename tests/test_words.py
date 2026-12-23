@@ -306,6 +306,8 @@ class TwoScreens(Screens):
 
     def desk(self, mode):
         page = self.open(mode, role="dm")
+        page.route("**/api/changes**", lambda r: r.abort())
+        page.route("**/api/stream**", lambda r: r.abort())
         page.evaluate("async () => (await import('/core/live.js')).stop()")
         return page
 
@@ -319,6 +321,7 @@ class TwoScreens(Screens):
             {"id": "t1", "name": "Ambush", "monsters": []}, {"id": "t2", "name": "Siege", "monsters": []}]})
         laptop, tablet, stage = self.desk("dm-deck"), self.desk("dm-deck"), self.desk("dm-stage")
         self.named(laptop, "clock-name", "The ritual", "Start a clock")
+        self.assertNotIn("The ritual", tablet.inner_text("main"))
         self.press(tablet, "Advance the day")
         self.told(tablet, "Day 13 dawns")
         self.named(laptop, "faction-name", "The Ledger", "Add faction")
