@@ -817,7 +817,17 @@ input::file-selector-button {
   background: none; border: 1px solid var(--line); border-radius: 4px;
   padding: 4px 10px; margin-right: 10px; cursor: pointer;
 }
-input[type='range'] { padding: 0; border: 0; background: none; }
+input[type='range'] { padding: 0; border: 0; background: none; appearance: none; min-width: 60px; }
+/* Drawn here because a browser's own track turns white on a dark page. */
+input[type='range']::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
+input[type='range']::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+input[type='range']::-webkit-slider-thumb {
+  appearance: none; width: 20px; height: 20px; margin-top: -7px;
+  border: 2px solid var(--panel); border-radius: 50%; background: var(--accent);
+}
+input[type='range']::-moz-range-thumb {
+  width: 16px; height: 16px; border: 2px solid var(--panel); border-radius: 50%; background: var(--accent);
+}
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 textarea { min-height: 90px; resize: vertical; }
 :is(input, select, textarea, button, summary, a, [tabindex]):focus-visible {
@@ -875,6 +885,9 @@ table {
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--etch); }
 th { font-size: 14px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); }
 :root[data-seat='dm'] :is(th, td) { padding: 5px 8px; }
+/* The Stage's rail is narrow: a table in it gives up air before a column. */
+:root[data-seat='dm'] details :is(th, td) { padding: 4px; }
+:root[data-seat='dm'] details :is(th, td):first-child { padding-left: 0; }
 
 .grid { display: grid; gap: 16px; }
 .grid.two   { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }

@@ -2497,6 +2497,7 @@ export const FLOWS = [
       // the same discipline the sandbox flow uses for confirm().
       const before = localStorage.getItem('toonanvil.theme');
       const colours = localStorage.getItem('toonanvil.classColours');
+      const seat = doc.querySelector('#seat')?.dataset.seat;
       try {
         localStorage.removeItem('toonanvil.classColours');
         c.ok(await goToMode(doc, 'Settings', 'Appearance'),
@@ -2523,6 +2524,8 @@ export const FLOWS = [
           'and clears the stored choice rather than storing "system"');
 
         // The hero in hand. Two of them, so the switcher has somewhere to go.
+        // An earlier journey may have left the DM sitting here.
+        c.ok(await ensureSeat(doc, 'player'), 'the player sits down');
         const page = win.document.documentElement;
         const wears = (id) => waitFor(() => (
           (page.dataset.class || null) === id ? 'yes' : null));
@@ -2571,6 +2574,7 @@ export const FLOWS = [
         await goToMode(doc, 'Build', 'Roster');
         if (first && switcher()) setField(switcher(), first);
         await waitUntilSettled(doc);
+        if (seat) await ensureSeat(doc, seat);
       } finally {
         if (colours !== null) localStorage.setItem('toonanvil.classColours', colours);
         else localStorage.removeItem('toonanvil.classColours');
