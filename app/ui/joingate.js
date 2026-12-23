@@ -12,7 +12,7 @@
  * seat, so asking "player or DM?" underneath would be noise.
  */
 
-import { getState, el } from '../core/store.js';
+import { getState, setState, el } from '../core/store.js';
 import { db } from '../core/db.js';
 import * as session from '../core/session.js';
 import { heroPicks } from './welcome.js';
@@ -44,6 +44,36 @@ export function unmount() {
   overlay?.remove();
   overlay = null;
 }
+
+/* ------------------------------------------------------------------ */
+/* before the table opens                                              */
+/* ------------------------------------------------------------------ */
+
+let room = null;
+let lookedAway = false;
+
+/**
+ * Nobody is hosting yet, and this is not the DM's computer. There is one
+ * thing to do, which is wait, and nothing here offers the DM's seat. The
+ * shell takes this down when a table opens, and the join box follows.
+ */
+export function mountWaiting() {
+  if (room || lookedAway) return;
+  const hero = getState().character;
+  room = el('div', { class: 'welcome', role: 'dialog', 'aria-modal': 'true',
+    'aria-label': 'Waiting for your DM' },
+  el('div', { class: 'welcome-card', role: 'document' },
+    el('h2', {}, 'Waiting for your DM.'),
+    el('p', { role: 'status' }, 'This page changes by itself.'),
+    hero ? el('div', { class: 'btnrow join-go' }, el('button', { class: 'act ghost',
+      onClick: () => { lookedAway = true; unmountRoom(); } }, `Read ${hero.name || 'my hero'}'s sheet`)) : null));
+  document.body.append(room);
+  room.querySelector('button')?.focus();
+}
+
+const unmountRoom = () => { room?.remove(); room = null; };
+
+export function unmountWaiting() { lookedAway = false; unmountRoom(); }
 
 /* ------------------------------------------------------------------ */
 
@@ -134,7 +164,10 @@ function drawJoin(onDone, prefillCode = null) {
   (prefillCode ? name : code).focus();
 }
 
-function drawClaim(onDone) {
+const takenBy = (id) => (session.current()?.profiles || [])
+  .find((p) => (p.characterIds || []).includes(id))?.name || null;
+
+function drawClaim(onDone, trouble = '') {
   const c = card();
   const me = session.me();
   c.append(el('h2', {}, `Welcome, ${me?.name || 'traveller'}.`));
@@ -145,11 +178,27 @@ function drawClaim(onDone) {
   const unclaimed = (getState().characters || [])
     .filter((ch) => !claimed.has(ch.id));
 
+  if (trouble) c.append(el('p', { class: 'form-err', role: 'alert' }, trouble));
   if (unclaimed.length) {
     c.append(el('p', {}, 'Whose story is yours?'));
     // Eight at first: the rest of a long shelf is one tap away.
+    let asking = false;
     const claim = async (ch) => {
-      await session.claim(ch.id);
+      if (asking) return;
+      asking = true;
+      const out = await session.claim(ch.id);
+      if (!out?.ok) {
+        // Somebody was quicker, or the server said no. The claim has read the
+        // table again, so the list drawn now is the one that is still free.
+        const who = takenBy(ch.id);
+        const heroes = await db.list('characters').catch(() => null);
+        if (heroes) setState({ characters: heroes });
+        if (overlay) {
+          drawClaim(onDone, who ? `${who} has just taken ${ch.name || 'that hero'}. Pick another.`
+            : out?.error || 'That did not work. Try again.');
+        }
+        return;
+      }
       unmount();
       onDone?.(ch.id);
     };

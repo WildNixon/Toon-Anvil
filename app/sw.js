@@ -98,6 +98,9 @@ const SHELL = [
   './modes/dm/story.js',
   './modes/dm/setup.js',
   './ui/joingate.js',
+  './ui/noserver.js',
+  // Play needs it for the fight beside the sheet, wherever it lives.
+  './sim/encounter.js',
   './modes/dm/runner.js',
   './modes/dm/party.js',
   './modes/dm/loot.js',
@@ -206,8 +209,14 @@ self.addEventListener('install', (event) => {
     // addAll is atomic - one 404 would reject the whole install and leave the
     // app permanently uninstallable, so add individually and tolerate misses.
     await Promise.all(SHELL.map(async (url) => {
-      try { await cache.add(new Request(url, { cache: 'reload' })); }
-      catch (err) { console.warn('[sw] could not precache', url, err); }
+      // Asked for three times: one lost file here was a screen that would not
+      // open offline, and nobody hears of it until they are on the train.
+      for (let left = 3; left; left -= 1) {
+        try { await cache.add(new Request(url, { cache: 'reload' })); return; } catch (err) {
+          if (left === 1) console.warn('[sw] could not precache', url, err);
+          else await new Promise((r) => { setTimeout(r, 700); });
+        }
+      }
     }));
     self.skipWaiting();
   })());

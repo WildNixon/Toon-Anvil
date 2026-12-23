@@ -443,7 +443,7 @@ const cap = (s) => String(s || '').replace(/^./, (m) => m.toUpperCase());
 const classLine = (c) => (c.classes || [])
   .map((x) => `${cap(x.class)} ${x.level}`).join(' / ') || 'Unclassed';
 
-async function createCharacter() {
+export async function createCharacter() {
   const character = blankHero();
   const { id } = character;
   await db.put('characters', character);

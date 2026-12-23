@@ -313,6 +313,12 @@ function seatPanel() {
     return panel;
   }
 
+  if (session.waiting()) {
+    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
+      'You are a player here. The DM\'s seat is on the computer that runs the game.'));
+    return panel;
+  }
+
   const dm = session.isDm();
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
     `This device is ${dm ? "in the DM's seat: the whole app is the "

@@ -76,14 +76,14 @@ export async function render(root) {
       await refreshBoard();
       return;
     }
-    await refresh();
+    await refresh(news);
     await mapIdle();
     if (container.dataset.rendered === 'table') draw();
   });
 }
 
-async function refresh() {
-  await refreshLive();
+async function refresh(news = null) {
+  await refreshLive(news);
   if (!skies) skies = await dataFile('dm-tables.json', null);
   await readLog();
 }

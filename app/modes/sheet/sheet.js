@@ -118,6 +118,7 @@ function rollModeBar() {
 }
 
 let drawn = null;           // the last root render() finished drawing
+let redrawRail = null;      // renews the side panels and leaves the hero alone
 
 export async function render(root) {
   container = root;
@@ -125,6 +126,9 @@ export async function render(root) {
   // fetch entirely - there is nothing to ask the server about.
   if (session.isOpen() && !session.isDm()) {
     await refreshLive().catch(() => { /* the rail simply stays empty */ });
+    // A newer render took over while this one read. Carrying on marked the
+    // wrong root as drawn, and the side panels then never moved again.
+    if (container !== root) return;
   }
   draw();
   drawn = root;
@@ -138,11 +142,13 @@ export async function render(root) {
       unsubscribe?.(); unsubscribe = null; return;
     }
     if (live.onlyEvents(news)) { refreshFeeds(container); return; }
-    await refreshLive().catch(() => {});
+    await refreshLive(news).catch(() => {});
+    // Only the side panels: the hero's own numbers move when the hero or the
+    // table does, and the shell renders this screen again for both (app.js).
     // A render still on its way will draw this, and put back what was typed.
     // Drawing first showed the box at its starting 5 for a moment, and a tap
     // in that moment took 5 damage instead of the number typed.
-    if (container === drawn) draw();
+    if (container === drawn) (redrawRail || draw)();
   });
 }
 
@@ -166,6 +172,7 @@ function draw() { keeping(container, paint); }
 function paint() {
   const { character, derived } = getState();
   container.innerHTML = '';
+  redrawRail = null;
   if (!character || !derived) {
     container.append(el('div', { class: 'empty' },
       'No character selected. Build one first.'));
@@ -264,13 +271,15 @@ function paint() {
   // fight is the rail's. liveside.js must not import this module - it is
   // imported BY it, and a cycle between them is how a rail ends up rendering
   // a half-initialised sheet.
-  for (const panel of railPanels(draw, { act: actBar })) rail.append(panel);
-  if (roomy) rail.append(tonightFold(derived, true));
-  // On a narrow screen the rail paints above the character while the turn
-  // is yours - see .cockpit.turn-first. Still after it in the document.
-  if (session.isOpen() && !session.isDm() && isMyTurn()) {
-    cockpit.classList.add('turn-first');
-  }
+  const fillRail = () => {
+    rail.replaceChildren(...railPanels(draw, { act: actBar }));
+    if (roomy) rail.append(tonightFold(getState().derived, true));
+    // On a narrow screen the rail paints above the character while the turn
+    // is yours - see .cockpit.turn-first. Still after it in the document.
+    cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && isMyTurn());
+  };
+  fillRail();
+  redrawRail = () => keeping(rail, fillRail);
 }
 
 /* ------------------------------------------------------------------ */

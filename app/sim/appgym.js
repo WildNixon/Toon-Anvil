@@ -3511,17 +3511,19 @@ export const SUITES = [
           const queue = ['/app.js'];
           const importsIn = (src, from) => {
             const out = [];
-            const specs = [
+            const needed = [
               ...src.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g),
               ...src.matchAll(/\bimport\s+['"]([^'"]+)['"]/g),
-              ...src.matchAll(/\bimport\(\s*['"`]([^'"`$]+)['"`]\s*\)/g),
             ].map((m) => m[1]);
-            for (const spec of specs) {
+            const later = [...src.matchAll(/\bimport\(\s*['"`]([^'"`$]+)['"`]\s*\)/g)].map((m) => m[1]);
+            for (const spec of [...needed, ...later]) {
               if (!spec.startsWith('.') && !spec.startsWith('/')) continue;
               const u = new URL(spec, location.origin + from);
               if (u.origin !== location.origin || !u.pathname.endsWith('.js')) continue;
-              // The harnesses are not the app; nothing offline needs them.
-              if (u.pathname.startsWith('/sim/')) continue;
+              // The harnesses are not the app, unless a screen cannot open
+              // without one: Play needs sim/encounter.js, and leaving it out
+              // here hid that a new install had no sheet on a train.
+              if (u.pathname.startsWith('/sim/') && !needed.includes(spec)) continue;
               out.push(u.pathname);
             }
             return out;

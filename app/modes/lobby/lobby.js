@@ -32,7 +32,7 @@ import { campaignStartBlock, deckBooks } from '../dm/founding.js';
 import { log } from '../../core/events.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, SESSION_MOMENT } from '../../ui/moments.js';
-import { go, refreshChrome, selectCharacter } from '../../app.js';
+import { go, newHero, refreshChrome, selectCharacter } from '../../app.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
 
@@ -112,6 +112,7 @@ function paint() {
   const open = session.isOpen();
   const status = session.current() || {};
 
+  if (session.waiting()) return drawWaiting();
   if (!open) return drawHost();
   if (session.needsJoin()) return drawJoin();
   return drawQueue(status);
@@ -120,6 +121,13 @@ function paint() {
 /* ------------------------------------------------------------------ */
 /* 1. nobody is hosting                                                */
 /* ------------------------------------------------------------------ */
+
+/** On a player's device there is nothing to host, only somebody to wait for. */
+function drawWaiting() {
+  container.append(el('div', { class: 'panel rivets accent', role: 'status' },
+    el('h3', {}, 'Waiting for your DM'),
+    el('p', { class: 'muted' }, 'This page changes by itself when the table opens.')));
+}
 
 function drawHost() {
   const panel = el('div', { class: 'panel rivets accent' });
@@ -454,7 +462,10 @@ function pickCard(status) {
       let out;
       try { out = await session.claim(c.id); }
       finally { busy = false; }
-      if (!out?.ok) return toast(out?.error || 'Somebody got there first', 'bad');
+      if (!out?.ok) {
+        toast(out?.error || 'Somebody got there first', 'bad');
+        return draw();   // the claim read the table again: they are off the list
+      }
       await selectCharacter(c.id);
       await refreshChrome().catch(() => {});
       return draw();
@@ -466,7 +477,7 @@ function pickCard(status) {
 
   if (session.forgeOpen()) {
     panel.append(el('div', { class: 'btnrow' }, el('button', {
-      class: `act${free.length ? ' ghost' : ''}`, onClick: () => go('build'),
+      class: `act${free.length ? ' ghost' : ''}`, onClick: newHero,
     }, 'Build a character')));
   } else if (!free.length) {
     panel.append(el('p', { class: 'muted' },
