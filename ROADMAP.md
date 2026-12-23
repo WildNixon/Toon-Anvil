@@ -52,6 +52,9 @@ hero without a yes, and a full copy restores on a clean machine.
 - [ ] The remaining choices: fighting style, weapon mastery, expertise,
       invocations and metamagic.
 - [ ] Pact Magic slots that can be spent, and that return on a short rest.
+- [ ] Go through the class features that are only text. 24 of our 232 class and
+      subclass features carry rules data, against 175 of 232 in Borealis. Some
+      of ours are handled in code instead, so list the real gaps first.
 - [ ] A level-up guide that shows what changed and what is left to choose.
 
 Done when: all 12 classes can be built to level 20 with no choice left
