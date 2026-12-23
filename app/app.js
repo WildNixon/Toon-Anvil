@@ -12,6 +12,7 @@ import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime
   from './core/store.js';
 import { setContext } from './core/events.js';
 import { derive } from './core/derive.js';
+import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
 import * as live from './core/live.js';
 import * as theme from './ui/theme.js';
@@ -160,7 +161,7 @@ export async function saveCharacter(patch) {
   // edit, and without this the character keeps its old current HP against its
   // new maximum - a level 5 fighter reading 10 of 34 and looking wounded when
   // it has never been hit.
-  const next = reconcileHp(edited);
+  const next = settleDeathSaves(reconcileHp(edited));
   try {
     await db.put('characters', next);
   } catch (err) {
@@ -274,6 +275,24 @@ let paintedMode = null;
 // say whether its moduleMs paid for a fetch or hit the module map.
 const loadedModes = new Set();
 
+// The node the newest render draws in. Every render gets its own.
+//
+// Modes await their data and then draw, and a mode that was left while it
+// waited still draws when the data lands. When every mode shared #view, that
+// late draw landed on top of the screen that had replaced it: the nameplate
+// said Setup, the glass said Lobby, and pressing Setup again did nothing,
+// because as far as the state knew it was already there. A left mode now
+// holds a root that is off the page and no longer carries its name, so what
+// it paints is seen by nobody and its live listener lets go.
+let modeRoot = null;
+
+function newModeRoot(id) {
+  if (modeRoot) { delete modeRoot.dataset.rendered; modeRoot.remove(); }
+  modeRoot = document.createElement('div');
+  modeRoot.dataset.rendered = id;
+  return modeRoot;
+}
+
 async function renderMode() {
   // Renders await module imports, and two calls can be in flight when the
   // seat resolves mid-boot. Only the NEWEST call may paint - a stale async
@@ -312,6 +331,7 @@ async function renderMode() {
       + `<p class="lens-sub">${esc(entry.blurb || '')}</p>`;
   }
   document.title = `${entry.label} · Toon Anvil`;
+  const root = newModeRoot(entry.id);
   view.innerHTML = '<div class="empty">Loading&hellip;</div>';
   try {
     const mod = await entry.load();
@@ -319,7 +339,7 @@ async function renderMode() {
     const moduleMs = performance.now() - t0;
     loadedModes.add(entry.id);
     const t1 = performance.now();
-    view.innerHTML = '';
+    view.replaceChildren(root);
     // Paint is WATCHED, not awaited. A mode may put its screen up in one frame
     // and resolve seconds later - settings paints, then probes every connector
     // - so the watcher starts here, before the render, and stops at the first
@@ -331,8 +351,8 @@ async function renderMode() {
     // lands - today that is every DM screen except settings - reports the whole
     // wait as paint, because that is exactly what the DM sits through.
     const alive = () => seq === renderSeq;
-    const paint = perf.watchPaint(view, alive, t1);
-    await mod.render(view);
+    const paint = perf.watchPaint(root, alive, t1);
+    await mod.render(root);
     if (seq !== renderSeq) { paint.stop(); return; }
     // This render won, so this mode is now the one on the screen. Set here and
     // nowhere earlier: a render that returned above put nothing on the glass.
@@ -355,6 +375,8 @@ async function renderMode() {
       });
     }));
   } catch (err) {
+    // A screen that fails after it was left has nothing to say on this one.
+    if (seq !== renderSeq) return;
     console.error(`[app] mode "${entry.id}" failed`, err);
     view.innerHTML = `<div class="panel accent rivets">
       <span class="lvl accent">Error</span>

@@ -377,6 +377,23 @@ export const SUITES = [
        + 'app. They are also where state corruption shows up first.',
     scenarios: [
       {
+        id: 'death_saves_end_above_zero',
+        title: 'Off the floor, the death saves are gone',
+        why: 'Soak finding FIGHT-4: only a long rest cleared them, so a healed '
+           + 'hero began the next fight part-way to dead.',
+        async run(c, { engine }) {
+          c.feature('play', 'death-saves');
+          const down = makeChar({ hp: { current: 0, max: 30 },
+            deathSaves: { successes: 1, failures: 2 } });
+          c.eq(engine.settleDeathSaves(down).deathSaves, { successes: 1, failures: 2 },
+            'at zero they stand');
+          const up = engine.settleDeathSaves({ ...down, hp: { current: 5, max: 30 } });
+          c.eq(up.deathSaves, { successes: 0, failures: 0 }, 'above zero they are wiped');
+          c.eq(up.hp.current, 5, 'and nothing else moved');
+          c.ok(engine.settleDeathSaves(up) === up, 'a clean slate is left as it is');
+        },
+      },
+      {
         id: 'damage_heal',
         title: 'Damage and healing move HP correctly and clamp at the ends',
         async run(c, { sources, engine }) {

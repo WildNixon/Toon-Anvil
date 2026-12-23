@@ -539,6 +539,19 @@ export const FLOWS = [
       const up = await waitFor(() => (!/Death saves/.test(mainText(doc))
         ? true : null), { timeout: 8000 });
       c.ok(!!up, 'healing above zero puts the pips away');
+
+      // Down again: a new fight owes nothing to the last one (FIGHT-4).
+      setField(doc.querySelector('main input[type=number]'), '999');
+      button(doc, 'Damage')?.click();
+      const again = await waitFor(() => (/Death saves/.test(mainText(doc))
+        ? true : null), { timeout: 8000 });
+      c.ok(!!again && doc.querySelectorAll('main .pip.filled').length === 0,
+        'and going down again starts from empty pips',
+        `filled=${doc.querySelectorAll('main .pip.filled').length}`);
+      setField(doc.querySelector('main input[type=number]'), '999');
+      button(doc, 'Heal')?.click();
+      await waitFor(() => (!/Death saves/.test(mainText(doc)) ? true : null),
+        { timeout: 8000 });
     },
   },
 
@@ -3616,21 +3629,40 @@ export async function runQuickParty(CheckClass) {
       .querySelector('main') && button(dmDoc, 'Setup') ? true : null),
     { timeout: 15000 });
     check.ok(!!onSetup, 'the DM client booted');
-    // The boot-time catch-up render can yank the lens back to Stage after
-    // the click lands (the seat_switch defect family) - and Stage got
-    // heavier, so one retry stopped being enough. Short windows, several
-    // taps: exactly what a human does when a screen snaps back.
-    let onSetupLens = false;
-    let taps = 0;
-    for (let i = 0; i < 4 && !onSetupLens; i += 1) {
-      taps += 1;
-      button(dmDoc, 'Setup')?.click();
-      onSetupLens = !!(await waitFor(() => (
-        /The table is open/.test(mainText(dmDoc)) ? true : null),
-      { timeout: 3000 }));
-    }
-    check.ok(onSetupLens, 'the Setup lens shows the open table',
-      `after ${taps} tap(s); saw: ${mainText(dmDoc).slice(0, 100)}`);
+    // ONE tap. This used to retry up to four times, on the theory that a
+    // boot-time render "snapped the lens back". It was the Lobby: left while
+    // it waited for its data, it drew over Setup when the data came, and no
+    // number of taps could help because the app believed Setup was showing.
+    button(dmDoc, 'Setup')?.click();
+    const onLens = () => (/The table is open/.test(mainText(dmDoc)) ? true : null);
+    check.ok(!!(await waitFor(onLens, { timeout: 15000 })),
+      'one tap opens the Setup lens on the open table',
+      `saw: ${mainText(dmDoc).slice(0, 100)}`);
+
+    // And the race itself, held open on purpose: a slow Lobby, left early.
+    const dmWin = dmFrame.contentWindow;
+    const realFetch = dmWin.fetch;
+    let release = null;
+    let released = false;
+    dmWin.fetch = async (u, ...rest) => {
+      if (!released && String(u).includes('/api/campaigns')) {
+        await new Promise((r) => { release = r; });
+      }
+      return realFetch.call(dmWin, u, ...rest);
+    };
+    button(dmDoc, 'Lobby')?.click();
+    const held = await waitFor(() => release, { timeout: 8000 });
+    check.ok(!!held, 'the Lobby is waiting on its campaigns');
+    button(dmDoc, 'Setup')?.click();
+    await waitFor(onLens, { timeout: 8000 });
+    released = true;
+    release?.();
+    dmWin.fetch = realFetch;
+    await waitUntilSettled(dmDoc);
+    await sleep(400);
+    check.ok(!!onLens() && !/How they get in/.test(mainText(dmDoc)),
+      'a screen that was left does not paint over the one that replaced it',
+      `saw: ${mainText(dmDoc).slice(0, 100)}`);
 
     // The panel may re-render as live state settles (plaque, table status) -
     // resolve the input and its button TOGETHER, from the same render, right

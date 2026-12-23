@@ -57,6 +57,18 @@ and are left as they are.
   or more.
 
 ### Fixed
+- **A screen you had left could paint over the one you went to.** Every mode
+  drew into the same element, so one that was still waiting for its data when
+  you moved on drew itself on top when the data came: the header said Setup,
+  the page showed the Lobby, and pressing Setup again did nothing. Each render
+  now has an element of its own. The quick-party journey had been retrying its
+  tap four times to get past this; it taps once now, and holds the race open
+  on purpose.
+- **Healing clears the death saves** (soak FIGHT-4). Only a long rest did, so
+  a hero brought back up started the next fight part-way to dead.
+- **The table's opening time carries its timezone** (soak RAIL-1). A phone in
+  another zone read it as its own local time and scoped the dice rail to the
+  wrong hour.
 - **Four modules the app imports were missing from the offline shell**,
   found the first time the import-graph scenario ran: `core/perf.js`, a
   static import of `app.js` since 2.3.0, and the three workshop modules the

@@ -83,6 +83,17 @@ class Join(WithTable):
         params = inspect.signature(table.join).parameters
         self.assertNotIn("profile_id", params)
 
+    def test_times_carry_their_offset(self):
+        # RAIL-1: a bare local time is read in the phone's own zone.
+        from datetime import datetime, timezone
+        code = self.open()["code"]
+        table.join(code, "Kim")
+        data = table.read()
+        for stamp in [data["createdAt"], *(t["joinedAt"] for t in data["tokens"].values())]:
+            when = datetime.fromisoformat(stamp)
+            self.assertIsNotNone(when.tzinfo, stamp)
+            self.assertLess(abs((datetime.now(timezone.utc) - when).total_seconds()), 60)
+
     def test_duplicate_names_get_distinct_ids(self):
         code = self.open()["code"]
         a = table.join(code, "Kim")["profile"]["id"]

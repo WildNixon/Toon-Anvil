@@ -40,40 +40,7 @@ async function freshTable(name = 'Pending DM') {
   return out.body;
 }
 
+// Empty since FIGHT-4 and RAIL-1 were fixed. The next confirmed defect that
+// is not fixed the same day goes here.
 export const PENDING = [
-  {
-    id: 'FIGHT-4-death-saves-persist',
-    title: 'Being healed above 0 clears the death saves',
-    why: 'deathSaves is reset only by longRest, so a healed character keeps '
-       + 'their failures and starts the next fight part-way to dead.',
-    async run(c) {
-      const engine = await import('../core/engine.js');
-      const ch = {
-        id: 'p', name: 'Pending', classes: [{ classId: 'fighter', level: 3 }],
-        abilities: { str: 12, dex: 12, con: 12, int: 10, wis: 10, cha: 10 },
-        hp: { current: 0 }, deathSaves: { successes: 0, failures: 2 },
-      };
-      const healed = engine.adjustHp
-        ? engine.adjustHp(ch, 5)
-        : { ...ch, hp: { current: 5 } };
-      c.eq(healed.deathSaves?.failures ?? 0, 0,
-        'healing above 0 clears the failures',
-        JSON.stringify(healed.deathSaves));
-    },
-  },
-  {
-    id: 'RAIL-1-createdAt-no-offset',
-    title: 'The table records when it opened in a format with a timezone',
-    why: 'table.py writes createdAt as a bare local wall clock while every '
-       + 'event ts is UTC, so the dice rail compares them on different '
-       + 'clocks whenever the phone and the server disagree.',
-    async run(c) {
-      const t = await freshTable();
-      const status = await api('/api/table', {}, t.token);
-      const created = status.body?.createdAt || '';
-      c.ok(/(Z|[+-]\d{2}:?\d{2})$/.test(created),
-        'createdAt carries an offset', created);
-      await api('/api/table/close', { method: 'POST' });
-    },
-  },
 ];

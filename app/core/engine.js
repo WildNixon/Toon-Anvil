@@ -504,6 +504,22 @@ export function highestAvailableSlot(character, derived) {
  * Short rest: refresh short-recharge resources only, optionally spend hit dice.
  * Returns a character patch.
  */
+/**
+ * Death saves belong to being at 0 hit points. Above it the slate is clean.
+ *
+ * Only a long rest used to wipe them, so a hero healed off the floor kept
+ * the failures and began the next fight part-way to dead (FIGHT-4). Every
+ * save of a character passes through here, so no way of healing - a potion,
+ * a hit die, an HP override - has to remember the rule for itself. Returns
+ * the same object when there is nothing to settle.
+ */
+export function settleDeathSaves(character) {
+  const ds = character?.deathSaves;
+  if (!(Number(character?.hp?.current) > 0)) return character;
+  if (!ds || (!ds.successes && !ds.failures)) return character;
+  return { ...character, deathSaves: { successes: 0, failures: 0 } };
+}
+
 export function shortRest(character, derived, { spendHitDice = 0, rng = defaultRng } = {}) {
   const resourceState = { ...(character.resourceState || {}) };
   for (const r of derived.resources || []) {

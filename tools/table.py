@@ -23,7 +23,7 @@ import json
 import re
 import secrets
 import threading
-import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +35,10 @@ _lock = threading.Lock()
 # No vowels that turn into words, no 0/O or 1/I confusion.
 CODE_ALPHABET = "ACDEFHJKLMNPRTUVWXY34679"
 CODE_WORD = "ANVIL"
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _blank() -> dict:
@@ -101,7 +105,10 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
         # Session zero starts with the forge open: players make and rebuild
         # their characters freely until the DM closes it for the campaign.
         data["forgeOpen"] = True
-        data["createdAt"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        # UTC with its offset, like every event's ts. A bare local wall clock
+        # was read by each phone in the PHONE's zone, so the dice rail scoped
+        # tonight's rolls against the wrong hour (RAIL-1).
+        data["createdAt"] = _stamp()
         dm_id = "p-dm"
         data["profiles"][dm_id] = {
             "id": dm_id, "name": dm_name or "DM", "role": "dm",
@@ -159,7 +166,7 @@ def join(code: str, name: str) -> dict:
 
         token = secrets.token_urlsafe(24)
         data["tokens"][token] = {"profileId": prof["id"],
-                                 "joinedAt": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                                 "joinedAt": _stamp()}
         _write(data)
         return {"ok": True, "token": token, "profile": prof}
 
