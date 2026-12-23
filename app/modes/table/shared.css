@@ -449,3 +449,6 @@ input.join-link { font-family: var(--code); max-width: 420px; }
 .host-word { margin: 12px 0 0; }
 .time-who .hero-tag { display: inline; }
 .time-who .crest { display: inline-block; vertical-align: -2px; margin-right: 5px; }
+
+/* Work kept on this device while the server was away: news, not an alarm. */
+.serverdown.is-quiet { background: var(--chrome-hover); color: var(--chrome-ink); align-items: center; }

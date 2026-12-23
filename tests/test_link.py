@@ -1,0 +1,479 @@
+"""A phone's connection and its first minutes, in a real browser.
+
+Lost requests, lost files, a server that is away, two players after one hero:
+each is made to happen on purpose, against a real server on a throwaway data
+folder. The browser tests need Playwright, as the gym does, and are skipped
+where there is none. The preload hints are read as text and always checked.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+import time
+import unittest
+from urllib.parse import urlsplit
+
+from tests._harness import ROOT, LiveServer
+import gym
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+APP = ROOT / "app"
+PHONE = {"width": 390, "height": 844}
+_pw = _browser = None
+
+
+def setUpModule():
+    global _pw, _browser
+    if sync_playwright is None:
+        return
+    _pw = sync_playwright().start()
+    try:
+        _browser = gym.launch(_pw)
+    except Exception as exc:                                     # noqa: BLE001
+        print(f"no browser, so the browser tests are skipped: {type(exc).__name__}")
+
+
+def tearDownModule():
+    if _browser:
+        _browser.close()
+    if _pw:
+        _pw.stop()
+
+
+def hero(hid, name, hp=30):
+    return {"id": hid, "name": name, "ruleset": "2024", "species": "human",
+            "classes": [{"class": "fighter", "subclass": None, "level": 3}],
+            "abilities": {"str": 16, "dex": 12, "con": 14, "int": 10, "wis": 10, "cha": 10},
+            "hp": {"max": 28, "current": hp if hp < 28 else 28, "temp": 0}}
+
+
+class Browser(LiveServer):
+    def setUp(self):
+        if not _browser:
+            self.skipTest("Playwright and its Chromium are not installed")
+        super().setUp()
+        # Pages here are closed mid-request on purpose. Any other fault is told.
+        told = self.srv.handle_error
+        self.srv.handle_error = lambda *a: (
+            None if isinstance(sys.exc_info()[1], ConnectionError) else told(*a))
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.sandbox.write_record("characters", "kim", hero("kim", "Kim Ironhand"))
+        self.contexts = []
+
+    def tearDown(self):
+        for c in self.contexts:
+            c.close()
+        super().tearDown()
+
+    def page(self, *, token=None, role="player", workers="block", last=None, used=False):
+        """A device of its own. `workers` off, as on a plain LAN address."""
+        ctx = _browser.new_context(viewport=PHONE, service_workers=workers)
+        self.contexts.append(ctx)
+        keep = {"toonanvil.role": role, "toonanvil.token": token,
+                "toonanvil.lastCharacter": last, "toonanvil.usedServer": self.base if used else None}
+        ctx.add_init_script(
+            "if (!localStorage.getItem('seeded') && location.protocol.startsWith('http')) {"
+            f"const k = {json.dumps({a: b for a, b in keep.items() if b})};"
+            "for (const [a, b] of Object.entries(k)) localStorage.setItem(a, b);"
+            "localStorage.setItem('seeded', '1'); }")
+        page = ctx.new_page()
+        page.set_default_timeout(15000)
+        page.on("dialog", lambda d: d.accept())
+        return page
+
+    def seat(self, name, claim=None):
+        out = self.post("/api/table/join", {"code": self.code, "name": name}).body
+        if claim:
+            self.assertEqual(self.post("/api/table/claim", {"characterId": claim},
+                                       token=out["token"]).status, 200)
+        return out["token"]
+
+    def host(self, started=True):
+        out = self.post("/api/table/open", {"name": "DM"}).body
+        self.dm, self.code = out["token"], out["code"]
+        if started:
+            self.post("/api/table/start", {}, token=self.dm)
+
+    def shows(self, page, text, where="body", timeout=12000):
+        try:
+            page.wait_for_function(
+                "([w, t]) => (document.querySelector(w)?.innerText || '').includes(t)",
+                arg=[where, text], timeout=timeout)
+        except Exception:                                        # noqa: BLE001
+            self.fail(f"{where} never showed {text!r}. It showed: "
+                      f"{page.evaluate('() => document.body.innerText')[:500]!r}")
+
+    def press(self, page, words, within=""):
+        page.click(f"{within} button:text-is({json.dumps(words)})")
+
+    def drop(self, page, pattern, times=1, method=None):
+        """Lose the first `times` requests that match. Returns what was lost."""
+        lost = []
+        rx = re.compile(pattern)
+
+        def route(r):
+            if len(lost) < times and method in (None, r.request.method):
+                lost.append(r.request.url)
+                r.abort()
+            else:
+                r.fallback()
+        page.route(rx, route)
+        return lost
+
+    def hit(self, hid, to):
+        rec = self.get(f"/api/characters/{hid}", token=self.dm).body
+        rec["hp"]["current"] = to
+        self.assertEqual(self.put(f"/api/characters/{hid}?changed=hp", rec,
+                                  token=self.dm).status, 200)
+
+    def until(self, page, js, arg=None, timeout=15):
+        """wait_for_function takes the promise itself for a yes. This waits."""
+        end = time.monotonic() + timeout
+        while not page.evaluate(js, arg):
+            if time.monotonic() > end:
+                self.fail(f"never came true: {js}")
+            page.wait_for_timeout(50)
+
+    mode = "async () => (await import('/core/db.js')).db.mode"
+
+
+class Hosting(Browser):
+    def test_the_join_box_never_covers_the_code(self):
+        page = self.page(role="dm")
+        page.goto(f"{self.base}/#lobby")
+        for n in range(10):
+            self.press(page, "Host a game")
+            self.shows(page, "How they get in")
+            page.wait_for_timeout(250)
+            self.assertEqual(page.locator(".welcome").count(), 0, f"host {n + 1} was covered")
+            self.press(page, "Close the table")
+            self.shows(page, "Set the campaign")
+
+    def test_a_player_who_joined_hears_the_table_close(self):
+        # The own join no longer comes back over the feed, and the word about
+        # the closing table is owed only to somebody known to be seated.
+        self.host()
+        page = self.page()
+        page.goto(self.base)
+        page.fill(".welcome input[aria-label='Join code']", self.code)
+        page.fill(".welcome input[aria-label='Your name']", "Kim")
+        self.press(page, "Join", ".welcome")
+        self.press(page, "Play as Kim Ironhand")
+        page.wait_for_selector("#hp-amount")
+        self.post("/api/table/close", token=self.dm)
+        self.shows(page, "The table was closed")
+
+
+class Waiting(Browser):
+    """`waiting: true` is the server's word for "no table, and not this computer"."""
+
+    def test_a_phone_waits_and_then_is_asked_to_join(self):
+        page = self.page(role=None)
+        shut = {"on": True}
+
+        def table(route):
+            if shut["on"]:
+                route.fulfill(json={"waiting": True})
+            else:
+                route.fallback()
+        page.route("**/api/table", table)
+        page.goto(self.base)
+        self.shows(page, "Waiting for your DM.")
+        self.shows(page, "This page changes by itself.")
+        words = page.evaluate("() => document.body.innerText")
+        for never in ("Dungeon Master", "Host a game", "Well met"):
+            self.assertNotIn(never, words)
+        self.assertEqual(page.get_attribute("#seat", "aria-disabled"), "true")
+        shut["on"] = False
+        self.host()
+        self.shows(page, "A table is open.", ".welcome")
+
+    def test_a_phone_once_chosen_as_dm_waits_too(self):
+        page = self.page(role="dm")
+        page.route("**/api/table", lambda r: r.fulfill(json={"waiting": True}))
+        page.goto(self.base)
+        self.shows(page, "Waiting for your DM.")
+        self.assertEqual(page.locator("#modes button:text-is('Stage')").count(), 0)
+
+
+class ServerAway(Browser):
+    def cut(self, page):
+        page.route("**/api/**", lambda r: r.abort())
+
+    def test_one_lost_request_at_the_start_changes_nothing(self):
+        page = self.page()
+        lost = self.drop(page, "/api/health")
+        page.goto(self.base)
+        self.shows(page, "Kim Ironhand")
+        self.assertTrue(lost)
+        self.assertEqual(page.evaluate(self.mode), "server")
+
+    def test_it_asks_and_comes_back_by_itself(self):
+        page = self.page()
+        self.cut(page)
+        page.goto(self.base)
+        self.shows(page, "The server is not answering.")
+        self.press(page, "Try again")
+        self.shows(page, "Still no answer.")
+        page.unroute("**/api/**")
+        self.shows(page, "Kim Ironhand")
+        self.assertEqual(page.evaluate(self.mode), "server")
+        self.assertEqual(page.locator(".welcome").count(), 0)
+
+    def test_heroes_made_meanwhile_are_copied_and_nothing_is_replaced(self):
+        page = self.page()
+        self.cut(page)
+        page.goto(self.base)
+        self.press(page, "Work on this device only")
+        self.shows(page, "Working on this device only")
+        page.evaluate("""async (rows) => { const { db } = await import('/core/db.js');
+          for (const r of rows) await db.put('characters', r); }""",
+                      [hero("new-one", "Made Away"), hero("kim", "Another Kim")])
+        page.reload()   # chosen already in this tab: not asked twice
+        self.shows(page, "Working on this device only")
+        page.unroute("**/api/**")
+        page.reload()
+        self.shows(page, "Made on this device while the server was away: Made Away.")
+        self.assertIsNone(self.get("/api/characters/new-one").body.get("name"))
+        self.press(page, "Copy to the server")
+        self.shows(page, "Made Away is on the server now")
+        self.assertEqual(self.get("/api/characters/new-one").body["name"], "Made Away")
+        self.assertEqual(self.get("/api/characters/kim").body["name"], "Kim Ironhand")
+        page.reload()
+        self.shows(page, "Made Away")
+        self.assertTrue(page.evaluate("() => document.querySelector('#notice').hidden"))
+
+    def test_a_copy_that_never_had_a_server_opens_without_a_word(self):
+        page = self.page()
+        page.route("**/api/**", lambda r: r.fulfill(status=404, body="Not found"))
+        page.goto(self.base)
+        self.shows(page, "No character selected")
+        self.assertEqual(page.evaluate(self.mode), "local")
+        self.assertTrue(page.evaluate("() => document.querySelector('#notice').hidden"))
+        self.assertEqual(page.locator(".welcome").count(), 0)
+
+    def test_an_installed_copy_opens_on_a_train(self):
+        page = self.page(workers="allow")
+        page.goto(self.base)
+        # In charge means installed, and installed means the shell is kept.
+        page.wait_for_function("() => !!navigator.serviceWorker?.controller", timeout=60000)
+        page.context.set_offline(True)
+        page.reload()
+        self.shows(page, "No character selected")
+        self.shows(page, "Working on this device only")
+        self.assertEqual(page.locator(".welcome").count(), 0)
+
+    def test_only_the_dms_computer_is_given_a_command(self):
+        page = self.page()
+        page.goto(self.base)
+        self.shows(page, "Kim Ironhand")
+        self.assertTrue(page.evaluate("async () => (await import('/core/db.js')).ownComputer()"))
+        # The same page as a phone gets it, by a name that is not this computer.
+        far = self.page()
+        kinds = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}
+
+        def from_disk(route):
+            path = APP / (urlsplit(route.request.url).path.lstrip("/") or "index.html")
+            if path.is_file():
+                route.fulfill(body=path.read_bytes(),
+                              content_type=kinds.get(path.suffix, "application/octet-stream"))
+            else:
+                route.abort()
+        far.route("http://table.test/**", from_disk)
+        far.goto("http://table.test/")
+        self.shows(far, "ask the DM")
+        self.assertNotIn("python", far.evaluate("() => document.body.innerText"))
+
+
+class LostReads(Browser):
+    def test_a_lost_read_is_asked_for_until_it_lands(self):
+        for name, pattern in (("the list", "/api/characters$"),
+                              ("the hero", "/api/characters/kim$"),
+                              ("both, twice", "/api/characters")):
+            with self.subTest(name):
+                self.host()
+                self.hit("kim", 28)
+                page = self.page(token=self.seat("Kim", "kim"))
+                page.goto(f"{self.base}/#sheet")
+                page.wait_for_selector("#hp-amount")
+                page.wait_for_timeout(300)
+                lost = self.drop(page, pattern, times=3 if "twice" in name else 1, method="GET")
+                self.hit("kim", 9)
+                self.until(page, "async () => (await import('/core/store.js'))"
+                                 ".getState().character.hp.current === 9")
+                self.assertTrue(lost)
+                page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.hero')?.innerText)")
+                self.post("/api/table/close", token=self.dm)
+                page.context.close()
+                self.contexts.remove(page.context)
+
+
+class LostFiles(Browser):
+    FILES = ("/app.js", "/core/dice.js", "/ui/design.css", "/ui/ribbon.js", "/modes/sheet/sheet.js",
+             "/data/compendium/spells.json", "/data/srd-effects.json",
+             "/api/characters$", "/api/homebrew$", "/api/table$", r"/api/changes\?since=0")
+
+    def test_the_sheet_opens_whichever_file_is_lost(self):
+        for path in self.FILES:
+            with self.subTest(path):
+                page = self.page(last="kim")
+                lost = self.drop(page, path if "$" in path or "?" in path else re.escape(path) + "$")
+                page.goto(f"{self.base}/#sheet")
+                page.wait_for_selector("#hp-amount")
+                self.assertTrue(lost, "nothing was lost, so nothing was tested")
+                self.assertEqual(page.locator(".welcome").count(), 0)
+                self.assertTrue(page.evaluate("() => getComputedStyle(document.documentElement)"
+                                              ".getPropertyValue('--accent').trim()"), "no styles")
+                page.context.close()
+                self.contexts.remove(page.context)
+
+    def test_there_is_a_button_when_it_stays_lost(self):
+        for path in ("/core/dice.js", "/data/compendium/spells.json"):
+            with self.subTest(path):
+                page = self.page(last="kim")
+                page.route(re.compile(re.escape(path)), lambda r: r.abort())
+                page.goto(f"{self.base}/#sheet")
+                page.wait_for_selector("main button:text-is('Try again')")
+                page.unroute(re.compile(re.escape(path)))
+                page.reload()
+                page.wait_for_selector("#hp-amount")
+
+
+class OpenForHours(Browser):
+    def setUp(self):
+        super().setUp()
+        self.sandbox.write_record("characters", "ada", hero("ada", "Ada"))
+        self.host()
+
+    def sheet(self):
+        page = self.page(token=self.seat("Kim", "kim"))
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("#hp-amount")
+        page.wait_for_timeout(500)
+        return page
+
+    def test_somebody_elses_hit_leaves_my_sheet_alone(self):
+        page = self.sheet()
+        page.evaluate("() => { document.querySelector('.hero').mine = true; "
+                      "document.querySelector('.cockpit-rail').firstChild.old = true; }")
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if "/api/" in r.url
+                and "/stream" not in r.url and "/health" not in r.url else None)
+        for hp in range(20, 10, -1):
+            self.hit("ada", hp)
+            self.until(page, "async (n) => (await import('/core/store.js')).getState()"
+                             ".characters.find((c) => c.id === 'ada').hp.current === n", hp)
+        page.wait_for_timeout(300)
+        self.assertTrue(page.evaluate("() => document.querySelector('.hero').mine === true"),
+                        "the whole sheet was drawn again")
+        self.assertFalse(page.evaluate("() => !!document.querySelector('.cockpit-rail').firstChild.old"),
+                         "the side panels were not")
+        self.assertLessEqual(len(asked), 20, asked[:12])
+        # And mine still arrives, in the number on the screen.
+        self.hit("kim", 13)
+        page.wait_for_function("() => /\\b13\\b/.test(document.querySelector('.hero')?.innerText)")
+
+    def test_memory_stays_level(self):
+        page = self.sheet()
+        cdp = page.context.new_cdp_session(page)
+
+        def nodes():
+            cdp.send("HeapProfiler.collectGarbage")
+            return cdp.send("Memory.getDOMCounters")["nodes"]
+
+        def redraw(n):
+            page.evaluate("""async (n) => { const s = await import('/modes/sheet/sheet.js');
+              for (let i = 0; i < n; i += 1) await s.render(document.querySelector('#view > div')); }""", n)
+        redraw(3)
+        before = nodes()
+        redraw(20)
+        self.assertLess(nodes(), before * 2)
+
+
+class OneHeroTwoPlayers(Browser):
+    def test_the_second_is_told_and_picks_again(self):
+        self.sandbox.write_record("characters", "ada", hero("ada", "Ada"))
+        self.host()
+        page = self.page()
+        page.goto(self.base)
+        page.fill(".welcome input[aria-label='Join code']", self.code)
+        page.fill(".welcome input[aria-label='Your name']", "Bo")
+        self.press(page, "Join", ".welcome")
+        self.shows(page, "Play as Kim Ironhand", ".welcome")
+        self.seat("Quick Quinn", "kim")
+        self.press(page, "Play as Kim Ironhand")
+        self.shows(page, "Quick Quinn has just taken Kim Ironhand. Pick another.", ".welcome")
+        self.assertEqual(page.locator("button:text-is('Play as Kim Ironhand')").count(), 0)
+        self.press(page, "Play as Ada")
+        page.wait_for_selector("#hp-amount")
+        self.shows(page, "Ada", "#who")
+
+    def test_a_new_hero_is_made_with_one_press(self):
+        self.host()
+        self.post("/api/table/forge", {"open": True}, token=self.dm)
+        page = self.page()
+        page.goto(self.base)
+        page.fill(".welcome input[aria-label='Join code']", self.code)
+        page.fill(".welcome input[aria-label='Your name']", "Bo")
+        self.press(page, "Join", ".welcome")
+        self.press(page, "Make a new character")
+        self.shows(page, "New Character", "#who")
+        page.wait_for_selector("main .gallery")
+        made = [c for c in self.get("/api/characters", token=self.dm).body if c["name"] == "New Character"]
+        self.assertEqual(len(made), 1)
+
+
+# --------------------------------------------------------------------------
+# the hints in index.html
+# --------------------------------------------------------------------------
+
+STATIC = re.compile(r"""^\s*(?:import|export)\b[^'"();]*?\bfrom\s+['"]([^'"]+)['"]|^import\s+['"]([^'"]+)['"]""", re.M)
+STARTS = ("app.js", "ui/ribbon.js", "ui/joingate.js", "ui/welcome.js", "modes/sheet/sheet.js")
+
+
+def imported():
+    """Every script a phone needs before its sheet is up: what app.js brings,
+    and what it asks for on the way there."""
+    seen, queue = [], [APP / p for p in STARTS]
+    while queue:
+        path = queue.pop(0).resolve()
+        name = path.relative_to(APP.resolve()).as_posix()
+        if name in seen:
+            continue
+        seen.append(name)
+        for a, b in STATIC.findall(path.read_text(encoding="utf-8")):
+            queue.append(path.parent / (a or b))
+    return seen
+
+
+def read_at_boot():
+    src = (APP / "app.js").read_text(encoding="utf-8")
+    names = re.findall(r"'([\w-]+)'", re.search(r"await compendia\((.*?)\);", src, re.S).group(1))
+    return {f"data/compendium/{n}.json" for n in names} | {"data/srd-effects.json"}
+
+
+class Hints(unittest.TestCase):
+    def setUp(self):
+        self.html = (APP / "index.html").read_text(encoding="utf-8")
+
+    def hinted(self, rel):
+        return re.findall(rf'<link rel="{rel}"[^>]* href="\./([^"]+)">', self.html)
+
+    def test_the_scripts_are_the_import_graph(self):
+        want, have = set(imported()), self.hinted("modulepreload")
+        self.assertGreater(len(want), 30, "the walk found too little")
+        self.assertEqual(len(have), len(set(have)), "a hint is there twice")
+        self.assertEqual(sorted(want - set(have)), [], "add these to index.html")
+        self.assertEqual(sorted(set(have) - want), [], "take these out of index.html")
+
+    def test_the_data_is_what_boot_reads(self):
+        self.assertEqual(set(self.hinted("preload")), read_at_boot())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,7 +13,7 @@
  * not authentication and this project does not claim it is.
  */
 
-import { serverBase, db } from './db.js';
+import { serverBase, db, CLIENT_ID, ownComputer } from './db.js';
 import * as live from './live.js';
 
 const TOKEN_KEY = 'toonanvil.token';
@@ -53,15 +53,19 @@ async function api(path, opts = {}) {
   let res;
   try {
     res = await fetch(`${serverBase()}${path}`, {
-      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      // Who is asking, as db.js does: without it the DM's own "Host a game"
+      // came back as somebody else's, before the token it brought was kept,
+      // and the join box covered the code.
+      headers: { 'Content-Type': 'application/json', 'X-Toon-Client': CLIENT_ID, ...authHeaders() },
       ...opts,
     });
   } catch {
     return {
       status: 0,
       offline: true,
-      error: 'The server is not answering. It may have stopped - restart it '
-        + 'with "python run.py".',
+      error: ownComputer()
+        ? 'The server is not answering. It may have stopped - restart it with "python run.py".'
+        : 'The game is not answering. Check the wifi, or ask the DM.',
     };
   }
   const data = await res.json().catch(() => ({}));
@@ -108,9 +112,9 @@ function askAgain() {
 export async function refresh() {
   const now = await api('/api/table');
   const silent = now.offline || now.status >= 500
-    || (now.status === 200 && typeof now.open !== 'boolean');
+    || (now.status === 200 && typeof now.open !== 'boolean' && !now.waiting);
   if (!silent) {
-    cached = now;
+    cached = now.waiting ? { me: null, profiles: [], ...now, open: false } : now;
     clearTimeout(askTimer);
     askTimer = null;
     asks = 0;
@@ -124,6 +128,27 @@ export async function refresh() {
 export function current() { return cached; }
 export function isOpen() { return Boolean(cached?.open); }
 export function me() { return cached?.me || null; }
+
+/** No table yet, and this is not the DM's computer: nothing to do but wait. */
+export function waiting() { return Boolean(cached?.waiting) && !isOpen(); }
+
+/**
+ * Told after this browser itself changed its place at the table. The live feed
+ * leaves out our own changes, so the shell hears of them here: once the token
+ * is kept and the table read again, never before.
+ */
+const ownWatchers = new Set();
+export function onOwnChange(fn) {
+  ownWatchers.add(fn);
+  return () => ownWatchers.delete(fn);
+}
+async function settled() {
+  await refresh();
+  for (const fn of ownWatchers) {
+    // eslint-disable-next-line no-await-in-loop
+    try { await fn(); } catch (err) { console.error('[session] own change', err); }
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* the seat: player or Dungeon Master                                  */
@@ -178,6 +203,7 @@ export function resolveSeat({ tableOpen, tableRole, localRole: local }) {
 }
 
 export function isDm() {
+  if (waiting()) return false;   // the DM's seat is at the DM's computer
   return resolveSeat({
     tableOpen: isOpen(),
     tableRole: cached?.me?.role || null,
@@ -187,7 +213,7 @@ export function isDm() {
 export function isPlayer() { return !isDm(); }
 
 /** No table, no chosen seat: the first-run welcome should ask. */
-export function needsSeat() { return !isOpen() && !localRole(); }
+export function needsSeat() { return !isOpen() && !waiting() && !localRole(); }
 
 /* ------------------------------------------------------------------ */
 /* the forge and the grants                                            */
@@ -298,7 +324,7 @@ export async function openTable(name = 'DM', { campaignId = null, campaignName =
     method: 'POST', body: JSON.stringify({ name, campaignId, campaignName }),
   });
   if (out.token) setToken(out.token);
-  await refresh();
+  await settled();
   return out;
 }
 
@@ -314,7 +340,7 @@ export async function setStarted(started = true) {
   const out = await api('/api/table/start', {
     method: 'POST', body: JSON.stringify({ started }),
   });
-  await refresh();
+  await settled();
   return out;
 }
 
@@ -323,7 +349,7 @@ export function started() { return Boolean(cached?.started); }
 export async function closeTable() {
   const out = await api('/api/table/close', { method: 'POST' });
   setToken(null);
-  await refresh();
+  await settled();
   return out;
 }
 
@@ -332,14 +358,14 @@ export async function join({ code, name, profileId = null }) {
     method: 'POST', body: JSON.stringify({ code, name, profileId }),
   });
   if (out.ok && out.token) setToken(out.token);
-  await refresh();
+  await settled();
   return out;
 }
 
 export async function leave() {
   await api('/api/table/leave', { method: 'POST' }).catch(() => {});
   setToken(null);
-  await refresh();
+  await settled();
 }
 
 /** Bind a character to a profile - mine, or anyone's if I am the DM. */
@@ -347,6 +373,6 @@ export async function claim(characterId, profileId = null) {
   const out = await api('/api/table/claim', {
     method: 'POST', body: JSON.stringify({ characterId, profileId }),
   });
-  await refresh();
+  await settled();
   return out;
 }

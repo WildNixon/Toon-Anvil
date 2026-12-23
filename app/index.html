@@ -21,6 +21,28 @@ if(c&&document.documentElement.dataset.seat==='player'
 &&localStorage.getItem('toonanvil.classColours')!=='off'
 &&!/[?&]storage=memory/.test(location.search))
 document.documentElement.dataset.class=c}catch(e){}</script>
+<!-- One lost file must not leave a dead page. A lost style sheet is asked for
+     again. A lost script means nothing of the app ran, so the page itself is
+     loaded again, once the server answers and three times at most; after that,
+     and when Loading goes on too long, there is a button. app.js says when it
+     has started. Plain old script: it has to run where nothing else did. -->
+<script>(function(){var K='toonanvil.loads',n=0,up=false,late;
+try{n=Number(sessionStorage.getItem(K))||0}catch(e){n=9}
+function say(words){var v=document.getElementById('view');if(up||!v)return;
+v.innerHTML='<div class="panel accent"><h3>'+words+'</h3><p>Nothing you saved is gone.</p>'
++'<div class="btnrow"><button class="act" type="button">Try again</button></div></div>';
+v.querySelector('button').onclick=function(){location.reload()}}
+function reload(){fetch(location.href,{cache:'no-store'}).then(function(r){if(!r.ok)throw r;
+sessionStorage.setItem(K,n+1);location.reload()}).catch(function(){setTimeout(reload,2000)})}
+window.__toonStarted=function(){up=true;clearTimeout(late);
+try{sessionStorage.removeItem(K)}catch(e){}};
+late=setTimeout(function(){say('This is taking a long time')},20000);
+window.addEventListener('error',function(e){var t=e.target,c;if(!t)return;
+if(t.tagName==='LINK'&&t.rel==='stylesheet'){c=t.cloneNode();
+c.dataset.tries=Number(t.dataset.tries||0)+1;
+if(c.dataset.tries<5)setTimeout(function(){t.replaceWith(c)},400*c.dataset.tries)}
+if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3)setTimeout(reload,500)}
+},true)})()</script>
 <link rel="stylesheet" href="./ui/design.css">
 <link rel="stylesheet" href="./ui/class-themes.css">
 <link rel="stylesheet" href="./ui/charts/charts.css">
@@ -29,6 +51,60 @@ document.documentElement.dataset.class=c}catch(e){}</script>
 <link rel="stylesheet" href="./modes/build/build.css">
 <link rel="stylesheet" href="./modes/combat/combat.css">
 <link rel="stylesheet" href="./modes/dm/dm.css">
+<!-- What a phone needs before its sheet is up, asked for at once instead of
+     one import after another. tests/test_link.py holds this list to the import
+     graph and prints what to change. -->
+<link rel="modulepreload" href="./app.js">
+<link rel="modulepreload" href="./ui/ribbon.js">
+<link rel="modulepreload" href="./ui/joingate.js">
+<link rel="modulepreload" href="./ui/welcome.js">
+<link rel="modulepreload" href="./modes/sheet/sheet.js">
+<link rel="modulepreload" href="./core/db.js">
+<link rel="modulepreload" href="./core/store.js">
+<link rel="modulepreload" href="./core/events.js">
+<link rel="modulepreload" href="./core/campaign.js">
+<link rel="modulepreload" href="./core/derive.js">
+<link rel="modulepreload" href="./core/engine.js">
+<link rel="modulepreload" href="./core/session.js">
+<link rel="modulepreload" href="./core/transfer.js">
+<link rel="modulepreload" href="./core/live.js">
+<link rel="modulepreload" href="./ui/theme.js">
+<link rel="modulepreload" href="./ui/classes.js">
+<link rel="modulepreload" href="./core/audio.js">
+<link rel="modulepreload" href="./core/sfx.js">
+<link rel="modulepreload" href="./ui/moments.js">
+<link rel="modulepreload" href="./core/perf.js">
+<link rel="modulepreload" href="./ui/noserver.js">
+<link rel="modulepreload" href="./ui/soundtoggle.js">
+<link rel="modulepreload" href="./modes/shop/stock.js">
+<link rel="modulepreload" href="./core/dice.js">
+<link rel="modulepreload" href="./core/rules2024.js">
+<link rel="modulepreload" href="./core/chartdata.js">
+<link rel="modulepreload" href="./ui/kit.js">
+<link rel="modulepreload" href="./ui/charts/index.js">
+<link rel="modulepreload" href="./ui/components/rollcard.js">
+<link rel="modulepreload" href="./ui/components/dicerail.js">
+<link rel="modulepreload" href="./ui/components/liveside.js">
+<link rel="modulepreload" href="./homebrew/effects.js">
+<link rel="modulepreload" href="./core/feats.js">
+<link rel="modulepreload" href="./core/rng.js">
+<link rel="modulepreload" href="./ui/charts/things.js">
+<link rel="modulepreload" href="./ui/charts/rows.js">
+<link rel="modulepreload" href="./ui/charts/plots.js">
+<link rel="modulepreload" href="./modes/dm/runner.js">
+<link rel="modulepreload" href="./core/weather.js">
+<link rel="modulepreload" href="./ui/charts/frame.js">
+<link rel="modulepreload" href="./ui/charts/edit.js">
+<link rel="modulepreload" href="./sim/encounter.js">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/_meta.json">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/backgrounds.json">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/classes.json">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/conditions.json">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/equipment.json">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/feats.json">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/species.json">
+<link rel="preload" as="fetch" crossorigin href="./data/compendium/spells.json">
+<link rel="preload" as="fetch" crossorigin href="./data/srd-effects.json">
 </head>
 <body>
 <div id="app">
@@ -43,6 +119,8 @@ document.documentElement.dataset.class=c}catch(e){}</script>
          than a mode, because the point is that it is true whatever screen
          you are looking at. -->
     <div id="serverdown" class="serverdown" role="alert" hidden></div>
+    <!-- Work kept on this device while the server was away (ui/noserver.js). -->
+    <div id="notice" class="serverdown is-quiet" role="status" hidden></div>
   </div>
   <!-- The screen's nameplate: painted by renderMode, outside <main> so the
        modes (which own and wipe #view) and the gym's main-scoped text

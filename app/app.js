@@ -6,8 +6,8 @@
  * export `title`.
  */
 
-import { initDb, db, changeRecord, compendia, getDataSource, setDataSource, openRealStore }
-  from './core/db.js';
+import { initDb, db, changeRecord, compendia, openRealStore, again, dataFile, listTogether,
+  ownComputer } from './core/db.js';
 import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
   captureFields, restoreFields, refocus, FOCUS }
   from './core/store.js';
@@ -24,6 +24,7 @@ import * as audio from './core/audio.js';
 import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
 import * as perf from './core/perf.js';
+import { askForServer, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
 
 /**
  * TWO SHELLS. `shell` decides which app a mode belongs to, and the seat
@@ -425,7 +426,7 @@ async function renderMode() {
   const root = newModeRoot(entry.id);
   view.innerHTML = '<div class="empty">Loading&hellip;</div>';
   try {
-    const mod = await entry.load();
+    const mod = await again(entry.load, [300, 900]);
     if (seq !== renderSeq) return;
     const moduleMs = performance.now() - t0;
     loadedModes.add(entry.id);
@@ -518,16 +519,17 @@ export function go(mode) {
  * reported as.
  *
  * The banner names the fix, because "connection lost" tells somebody sitting
- * at their own machine nothing they can act on.
+ * at their own machine nothing they can act on. A player gets no command to
+ * type: only the DM's computer can start it again.
  */
 function renderServerDown(reachable) {
   const box = $('#serverdown');
   if (!box) return;
   box.hidden = Boolean(reachable);
   if (reachable) return;
-  box.innerHTML = '<strong>The server stopped</strong>'
-    + '<span>Nothing will save until it is back. Start it again with '
-    + '<code>python run.py</code> in the Toon Anvil folder, then reload.</span>';
+  box.replaceChildren(el('strong', {}, ownComputer() ? 'The server stopped' : 'The game is not answering'),
+    el('span', {}, 'Nothing will save until it is back. ', ...serverAdvice(),
+      'This page carries on by itself.'));
 }
 
 export async function refreshChrome() {
@@ -554,10 +556,10 @@ function renderSeatPlaque() {
   const host = $('#seat');
   if (!host) return;
   const dm = session.isDm();
-  const locked = session.isOpen();
+  const locked = session.isOpen() || session.waiting();
   host.dataset.seat = dm ? 'dm' : 'player';
   host.textContent = dm ? 'Dungeon Master' : 'Hero';
-  host.title = locked
+  host.title = session.waiting() ? 'Waiting for the DM to open the table' : locked
     ? 'A table is open - your seat there decides'
     : `Switch to the ${dm ? 'Hero' : "Dungeon Master's"} seat`;
   host.setAttribute('aria-disabled', String(locked));
@@ -632,7 +634,7 @@ let ribbonModule = null;
 function renderWho() { ribbonModule?.refresh(); }
 
 async function mountRibbon() {
-  ribbonModule = await import('./ui/ribbon.js');
+  ribbonModule = await again(() => import('./ui/ribbon.js'));
   ribbonModule.mount($('#ribbon'), {
     ribbonModes: MODES.filter((m) => m.ribbon).map((m) => m.id),
     describeClasses,
@@ -687,26 +689,76 @@ function ownHeroes(characters) {
 
 const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
 
-async function watchTheTable() {
+/**
+ * A read that was lost is asked for until it lands, and then the screens are
+ * woken to look again. The news that made us ask has been heard already, so
+ * without this a phone kept the old hit points until somebody was hit again.
+ */
+const owed = new Map();   // kind -> the read that was lost
+let owedTimer = null;
+let owedTries = 0;
+function askAgainFor(kind, read = () => db.list(kind)) {
+  owed.set(kind, read);
+  if (owedTimer) return;
+  owedTimer = setTimeout(async () => {
+    owedTimer = null;
+    const kinds = [...owed.keys()];
+    try { await Promise.all([...owed.values()].map((fn) => fn())); } catch (err) {
+      if (err?.refused) { owed.clear(); return; }
+      owedTries += 1;
+      askAgainFor(kind, owed.get(kind));
+      return;
+    }
+    owedTries = 0;
+    owed.clear();
+    kinds.forEach(live.wake);
+  }, Math.min(500 * 2 ** owedTries, 5000));
+}
+
+/** The feed asks one question before it starts, and that can be lost too. */
+async function startListening() {
   await live.start();
+  if (db.mode !== 'server') return;
+  const check = async () => {
+    if (live.status().mode !== 'off') return;
+    await live.start();
+    if (live.status().mode === 'off') { setTimeout(check, 2000); return; }
+    ['characters', 'table', 'homebrew'].forEach(live.wake);
+  };
+  setTimeout(check, 2000);
+}
+
+async function watchTheTable() {
+  await startListening();
 
   // My own snapshot of "was this browser seated at an open table", for the
   // close signal below. A snapshot rather than reading session before the
   // refresh, because mode subscriptions share the session cache and whichever
   // callback refreshes first would blind the others to what just changed.
-  let seat = {
+  const seatNow = () => ({
     open: session.isOpen(), seated: Boolean(session.me()), started: session.started(),
-  };
+  });
+  let seat = seatNow();
+
+  // What this browser did itself: joined, left, hosted, closed. The feed below
+  // does not carry those, and the next one it does carry is judged by them.
+  session.onOwnChange(async () => {
+    seat = seatNow();
+    renderNav();
+    if (!getState().ephemeral) await mountGates();
+  });
 
   live.subscribe(['characters', 'table'], async ({ changes, gap }) => {
     const mine = getState().characterId;
     const touchedMe = gap || changes.some(
-      (c) => c.kind === 'characters' && c.id === mine,
+      (c) => c.kind === 'characters' && (c.id === mine || !c.id),   // no id: a late read landed
     );
     const tableChanged = gap || changes.some((c) => c.kind === 'table');
 
     // The roster changes when anybody's character does.
-    setState({ characters: await db.list('characters') });
+    const heroes = await listTogether('characters').catch(() => null);
+    if (heroes) setState({ characters: heroes });
+    else askAgainFor('characters');
 
     if (tableChanged) {
       // Joining or leaving changes which modes exist, so the nav is rebuilt
@@ -733,7 +785,7 @@ async function watchTheTable() {
         moments.show(moments.SESSION_MOMENT);
         sfx.play('session-start');
       }
-      seat = { open, seated, started: session.started() };
+      seat = seatNow();
       // The DM just handed this seat a hero: open that one.
       const own = ownHeroes(getState().characters);
       if (own.length && !own.some((c) => c.id === getState().characterId)) {
@@ -757,7 +809,10 @@ async function watchTheTable() {
         // A read our own save overtook is the hero from before that save, and
         // showing it hands the next tap an old number to start from.
         before = saves;
-        fresh = await db.get('characters', mine).catch(() => null);
+        fresh = await db.get('characters', mine).catch((err) => {
+          if (!err?.refused) askAgainFor('characters', () => db.get('characters', mine));
+          return null;
+        });
       } while (before !== saves);
       if (fresh && getState().characterId === mine) {
         setState({ character: fresh });
@@ -772,7 +827,7 @@ async function watchTheTable() {
   // Homebrew the DM accepts changes heroes that are already open.
   live.subscribe(['homebrew'], async () => {
     const homebrew = await db.list('homebrew').catch(() => null);
-    if (!homebrew) return;
+    if (!homebrew) { askAgainFor('homebrew'); return; }
     setState({ homebrew });
     if (HERO_SCREENS.includes(getState().mode)) await renderMode();
     renderWho();
@@ -791,10 +846,42 @@ async function watchTheTable() {
 // boot-time fact about how this tab was opened, not something to render.
 let deepLinkCode = null;
 
+/** A new hero, open in Build. Asked for once is enough. */
+export async function newHero() {
+  setState({ mode: 'build' });
+  location.hash = '#build';
+  await renderMode();
+  const build = await import('./modes/build/build.js');
+  await build.createCharacter();
+}
+
+/** Heroes made here while the server was away, for a seat that may save them. */
+function offerAway() {
+  return offerAwayHeroes({
+    mine: async (hero) => {
+      if (session.isOpen() && !session.isDm()) await session.claim(hero.id);
+    },
+    onCopied: async (copied) => {
+      setState({ characters: await db.list('characters') });
+      if (copied.length) await selectCharacter(copied[0].id);
+      await renderMode();
+    },
+  });
+}
+
 async function mountGates() {
   const { ephemeral } = getState();
-  const gate = await import('./ui/joingate.js');
-  const welcome = await import('./ui/welcome.js');
+  const gate = await again(() => import('./ui/joingate.js'));
+  const welcome = await again(() => import('./ui/welcome.js'));
+
+  if (!ephemeral && session.waiting()) {
+    welcome.unmount();
+    gate.unmount();
+    gate.mountWaiting();
+    return;
+  }
+  gate.unmountWaiting();
+  if (!ephemeral && !session.needsJoin()) offerAway().catch(() => {});
 
   if (!ephemeral && session.isOpen() && session.needsJoin()) {
     welcome.unmount();
@@ -803,8 +890,8 @@ async function mountGates() {
       onDone: async (picked) => {
         await session.refresh();
         await refreshChrome();
-        if (picked === 'new') go('build');
-        else if (picked) {
+        if (picked === 'new') return newHero();
+        if (picked) {
           await selectCharacter(picked);
           // Say where to go rather than inheriting whatever the boot mode
           // happened to be. This used to rely on the player shell's first
@@ -813,7 +900,7 @@ async function mountGates() {
           // looking at it. You chose someone - here they are.
           go('sheet');
         }
-        await renderMode();
+        return renderMode();
       },
     });
     deepLinkCode = null;
@@ -1076,6 +1163,9 @@ moments.install();
 /* boot                                                                */
 /* ------------------------------------------------------------------ */
 
+/** Tells the watcher in index.html that the page is alive. */
+const started = () => window.__toonStarted?.();
+
 async function boot() {
   // Theme first: everything below renders under it.
   theme.init();
@@ -1117,7 +1207,8 @@ async function boot() {
       location.pathname + (qs ? `?${qs}` : '') + location.hash);
   }
 
-  const adapter = await initDb({ prefer });
+  const adapter = await initDb({ prefer,
+    onLost: (tryOnce) => { started(); return askForServer(tryOnce); } });
   setState({ dataSource: adapter.mode, ephemeral: prefer === 'memory' });
 
   if (prefer === 'memory') mountSandboxBar();
@@ -1130,13 +1221,12 @@ async function boot() {
   );
   // The mechanical overlay for SRD class features lives outside compendium/,
   // which srd_convert.py owns and overwrites on every run.
-  compendium.srdEffects = await fetch('./data/srd-effects.json')
-    .then((r) => (r.ok ? r.json() : {}))
-    .catch(() => ({}));
+  // Lost is not missing: without it Rage, Defense and the rest count nothing.
+  compendium.srdEffects = await dataFile('srd-effects.json');
   setState({ compendium });
 
   const [characters, homebrew] = await Promise.all([
-    db.list('characters'), db.list('homebrew'),
+    again(() => db.list('characters')), again(() => db.list('homebrew')),
   ]);
   setState({ characters, homebrew, ready: true });
 
@@ -1153,6 +1243,13 @@ async function boot() {
   // selecting a character does not need the seat - the dependency only ever
   // ran the other way.
   await session.refresh();
+  // One lost answer read as "no table", and offered the DM's seat.
+  for (let i = 0; db.mode === 'server' && session.current()?.offline && i < 3; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((r) => { setTimeout(r, 400 * 2 ** i); });
+    // eslint-disable-next-line no-await-in-loop
+    await session.refresh();
+  }
 
   const last = localStorage.getItem('toonanvil.lastCharacter');
   const mine = ownHeroes(characters);
@@ -1168,7 +1265,7 @@ async function boot() {
   // rather than dropping someone onto a character sheet with no sense that
   // anyone else is there. An explicit hash still wins: somebody who
   // bookmarked their sheet gets their sheet.
-  const gathering = session.isOpen() && !session.started();
+  const gathering = session.waiting() || (session.isOpen() && !session.started());
   const mode = visibleModes().some((m) => m.id === hash)
     ? hash
     : gathering ? 'lobby'
@@ -1190,6 +1287,8 @@ async function boot() {
   renderNav();
   await mountRibbon();
   await renderMode();
+  started();
+  watchForServer();
 
   // Overlays, in rank order. A table being open outranks the seat question:
   // the table decides the seat, so asking "player or DM?" under a join gate
@@ -1238,6 +1337,7 @@ window.addEventListener('unhandledrejection', (e) => {
  */
 boot().catch(async (err) => {
   console.error('[toon-anvil] boot failed', err);
+  started();
   if (err?.refused) {
     try {
       await session.refresh();
@@ -1253,13 +1353,15 @@ boot().catch(async (err) => {
       console.error('[toon-anvil] the join gate could not be raised', gateErr);
     }
   }
-  $('#view').innerHTML = `<div class="panel accent rivets">
-    <span class="lvl accent">Boot failure</span>
-    <h3>Toon Anvil could not start</h3>
-    <p class="mono">${esc(err.message)}</p>
-    <p class="muted">If the compendium is missing, run
-      <code>python tools/srd_convert.py</code>.</p>
-  </div>`;
+  const missing = err?.status === 404 && ownComputer();
+  $('#view').replaceChildren(el('div', { class: 'panel accent rivets' },
+    el('h3', {}, 'Toon Anvil could not start'),
+    el('p', {}, missing ? 'A rules file is missing. Make it again with '
+      : 'Part of it was lost on the way here. Nothing you saved is gone.',
+    missing ? el('code', {}, 'python tools/srd_convert.py') : null),
+    el('div', { class: 'btnrow' }, el('button', { class: 'act',
+      onClick: () => window.location.reload() }, 'Try again')),
+    el('p', { class: 'mono muted' }, String(err?.message || err))));
 });
 
 export { MODES };

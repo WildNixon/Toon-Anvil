@@ -25,7 +25,7 @@ import { runnerPanel, adopt, pull } from '../../modes/dm/runner.js';
 import { diceRail } from './dicerail.js';
 import { activeCampaign, currentRegion } from '../../core/campaign.js';
 import { weatherFor } from '../../core/weather.js';
-import { db, dataFile } from '../../core/db.js';
+import { db, dataFile, listTogether } from '../../core/db.js';
 
 // One copy of the world, shared by every screen showing it. Two modules
 // each holding their own would drift the moment one refreshed and the
@@ -66,11 +66,16 @@ export function refreshFeeds(root) {
 export const LIVE_KINDS = ['encounters', 'table', 'characters', 'campaigns',
   'maps', 'events'];
 
-export async function refreshLive() {
+/** `news` is the delivery that asked, so only what it names is read again. */
+export async function refreshLive(news = null) {
   // The heroes in the fight show their own records, so those are read too.
-  // Failing leaves the last ones: the fight below says when touch was lost.
-  const heroes = await db.list('characters').catch(() => null);
+  // Failing leaves the last ones: the fight below says when touch was lost,
+  // and the shell goes on asking.
+  const heroes = await listTogether('characters').catch(() => null);
   if (heroes) setState({ characters: heroes });
+  // A hero alone changes nothing below. A table can: it decides who may see.
+  if (news && !news.gap && news.changes?.length && !staleSince
+    && news.changes.every((c) => ['characters', 'events'].includes(c.kind))) return;
   try {
     record = await pull();
     // A cleared encounter comes back as null. Adopting an empty snapshot
@@ -85,11 +90,13 @@ export async function refreshLive() {
     askAgain();
   }
 
-  campaign = await activeCampaign();
+  // Lost is not gone: the last world stays, and is asked for again.
+  const lost = (err) => { if (!err?.refused) askAgain(); };
+  try { campaign = await activeCampaign(); } catch (err) { lost(err); }
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
   mapRecord = campaign?.mapId
     ? await db.get('maps', campaign.mapId)
-      .catch(() => (mapRecord?.id === campaign.mapId ? mapRecord : null))
+      .catch((err) => { lost(err); return mapRecord?.id === campaign.mapId ? mapRecord : null; })
     : null;
 }
 
@@ -284,6 +291,8 @@ export function railPanels(redraw, { act = null } = {}) {
  * does not redraw the sheet - nothing about the character changed - so a
  * panel that only repainted on draw() would show the roll before last.
  */
+let offRoll = null;   // the one panel on the page has the one listener
+
 function myRollsPanel() {
   const box = el('div', { class: 'panel rivets' });
   const list = el('div', {});
@@ -310,12 +319,10 @@ function myRollsPanel() {
   };
   paint();
 
-  // Self-cancelling: once this panel is off the page a redraw has replaced
-  // it, and a listener held by a detached node is a leak with opinions.
-  const off = onRoll(() => {
-    if (!list.isConnected) { off(); return; }
-    paint();
-  });
+  // The panel this one replaces lets go now. Waiting for the next roll to
+  // notice kept every sheet the page had ever drawn.
+  offRoll?.();
+  offRoll = onRoll(paint);
   return box;
 }
 

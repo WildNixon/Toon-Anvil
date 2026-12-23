@@ -274,7 +274,13 @@ class ServerAdapter {
     return res.json();
   }
 
-  async init() { await this.#json('/api/health'); return this; }
+  async init() {
+    // Given up on after a while: a phone on dying wifi can wait for minutes.
+    const health = await this.#json('/api/health',
+      { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!health?.ok) throw new SyntaxError('that is not a Toon Anvil server');
+    return this;
+  }
 
   async list(kind) {
     const rows = await this.#json(`/api/${kind}`);
@@ -369,6 +375,43 @@ class ServerAdapter {
 
 const PREF_KEY = 'toonanvil.dataSource';
 
+const USED_KEY = 'toonanvil.usedServer';
+const AWAY_KEY = 'toonanvil.awaySince';
+const ALONE_KEY = 'toonanvil.thisDeviceOnly';
+
+const recall = (store, key) => { try { return store().getItem(key); } catch { return null; } };
+const jot = (store, key, value) => {
+  try {
+    if (value === null) store().removeItem(key); else store().setItem(key, value);
+  } catch { /* private mode: it lasts as long as the tab */ }
+};
+const forGood = () => localStorage;
+const thisTab = () => sessionStorage;
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Do it again when the line dropped, for things the app cannot start without.
+ * A refusal or "no such file" is an answer, and asking again changes nothing.
+ */
+export async function again(fn, waits = [300, 900, 2000]) {
+  for (let i = 0; ; i += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await fn();
+    } catch (err) {
+      const lost = err?.status ? err.status >= 500 : err instanceof TypeError;
+      if (!lost || i >= waits.length) throw err;
+      // eslint-disable-next-line no-await-in-loop
+      await pause(waits[i]);
+    }
+  }
+}
+
+/** Is this the computer the server runs on? Only its owner can start it again. */
+export const ownComputer = () => choosesServer()
+  || /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
+
 /** Where the extension should look for the shared server. */
 export const DEFAULT_SERVER = 'http://127.0.0.1:7801';
 
@@ -435,10 +478,14 @@ let adapter = null;
  * Pick a backend. Preference order:
  *   explicit user setting -> shared server if reachable -> IndexedDB.
  *
- * Falling back is silent by design: the app must open and be usable when
- * serve.py is not running. `db.mode` tells the UI which one it got.
+ * A copy that never had a server falls back silently: it must open and be
+ * usable with none. One that has used a server does not. Its heroes are over
+ * there, and an empty library that quietly takes new ones is how they get
+ * lost. So `onLost(tryOnce)` asks the person, and resolves to the server when
+ * it came back, or to null for "work on this device only".
+ * `db.mode` tells the UI which one it got.
  */
-export async function initDb({ prefer, inject } = {}) {
+export async function initDb({ prefer, inject, onLost = null } = {}) {
   // The emulator injects a MemoryAdapter so a sweep never touches real data.
   if (inject) {
     adapter = await inject.init();
@@ -460,18 +507,82 @@ export async function initDb({ prefer, inject } = {}) {
   }
 
   if (choice !== 'local') {
-    try {
-      adapter = await new ServerAdapter(serverBase()).init();
-      return adapter;
-    } catch (err) {
-      if (choice === 'server') {
-        console.warn('[db] shared server unreachable, using local storage', err);
+    const alone = Boolean(recall(thisTab, ALONE_KEY));
+    // On a train there is nothing to wait for and nothing to decide: open, say
+    // so, and look again. With a network and no server, somebody has to say.
+    const offline = navigator.onLine === false;
+    const found = await findServer({ quick: alone || offline });
+    let server = found.server;
+    if (!server && found.lost) {
+      if (!alone && !offline && onLost) server = await onLost(connect);
+      if (!server) {
+        away = true;
+        if (!offline) jot(thisTab, ALONE_KEY, '1');
+        if (!recall(forGood, AWAY_KEY)) jot(forGood, AWAY_KEY, new Date().toISOString());
       }
+    }
+    if (server) {
+      jot(thisTab, ALONE_KEY, null);
+      adapter = server;
+      return adapter;
     }
   }
   adapter = await new IndexedDBAdapter().init();
   return adapter;
 }
+
+let away = false;
+
+/** Working on this device only because the server went, not by preference. */
+export const awayFromServer = () => away;
+
+/** One try at the server. It is remembered, so its silence means something. */
+async function connect() {
+  const base = serverBase();
+  const server = await new ServerAdapter(base).init();
+  jot(forGood, USED_KEY, base);
+  return server;
+}
+
+/**
+ * Look for the server: { server } or { lost }. Lost means there is one and it
+ * did not answer. That is known because this browser has used it, or because
+ * the page itself has just come over the network and not out of a worker's
+ * cache. A host that answers with something else has no Toon Anvil server.
+ */
+async function findServer({ quick = false } = {}) {
+  const known = recall(forGood, USED_KEY) === serverBase();
+  const lost = known || (!choosesServer() && !navigator.serviceWorker?.controller);
+  try {
+    return { server: await again(connect, lost && !quick ? [300, 700, 1500] : []) };
+  } catch (err) {
+    const silent = err.status ? err.status >= 500 : !(err instanceof SyntaxError);
+    return { server: null, lost: silent ? lost : known };
+  }
+}
+
+/** Has it come back? For whoever is working on this device meanwhile. */
+export const serverIsBack = () => connect().then(() => true, () => false);
+
+/**
+ * Heroes saved on this device while the server was away. `fresh` can be
+ * copied over; `clash` are on the server already, and those are left alone.
+ */
+export async function madeWhileAway() {
+  const since = recall(forGood, AWAY_KEY);
+  if (!since || db.mode !== 'server') return null;
+  const here = await new IndexedDBAdapter().init();
+  const rows = (await here.list('characters')).filter((c) => String(c.updatedAt || '') >= since);
+  const out = { fresh: [], clash: [] };
+  for (const hero of rows) {
+    // eslint-disable-next-line no-await-in-loop
+    (await db.get('characters', hero.id) ? out.clash : out.fresh).push(hero);
+  }
+  return out;
+}
+
+/** Copied, or told to leave them: do not ask about these again. */
+export const forgetAway = () => jot(forGood, AWAY_KEY, null);
 
 /**
  * Open the REAL store alongside whatever is currently active.
@@ -487,9 +598,9 @@ export async function initDb({ prefer, inject } = {}) {
 export async function openRealStore() {
   const choice = localStorage.getItem(PREF_KEY) || 'auto';
   if (choice !== 'local') {
-    try {
-      return await new ServerAdapter(serverBase()).init();
-    } catch { /* fall through to local */ }
+    const { server, lost } = await findServer();
+    if (server) return server;
+    if (lost) throw new Error('the server is not answering');
   }
   return new IndexedDBAdapter().init();
 }
@@ -500,6 +611,20 @@ export function setDataSource(pref) {
 
 export function getDataSource() {
   return localStorage.getItem(PREF_KEY) || 'auto';
+}
+
+/**
+ * List a kind once for everybody who asks in the same breath: one change wakes
+ * the shell and the screen, and both want the heroes. Shared only until the
+ * code now running is done, so nobody is given a read older than their news.
+ */
+const together = new Map();
+export function listTogether(kind) {
+  if (!together.has(kind)) {
+    together.set(kind, db.list(kind));
+    queueMicrotask(() => together.delete(kind));
+  }
+  return together.get(kind);
 }
 
 /** The live adapter. Throws if used before initDb() resolves. */
@@ -581,14 +706,18 @@ const cache = new Map();
 // /sim/data/... and 404.
 const dataUrl = (path) => new URL(`../data/${path}`, import.meta.url).href;
 
+async function readJson(url, what) {
+  const res = await fetch(url);
+  if (!res.ok) throw Object.assign(new Error(`${what} -> ${res.status}`), { status: res.status });
+  return res.json();
+}
+
 /** Load a bundled SRD compendium file. Cached for the session. */
 export async function compendium(name) {
   if (cache.has(name)) return cache.get(name);
-  const p = fetch(dataUrl(`compendium/${name}.json`)).then((r) => {
-    if (!r.ok) throw new Error(`compendium ${name} -> ${r.status}`);
-    return r.json();
-  });
+  const p = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`));
   cache.set(name, p);
+  p.catch(() => cache.delete(name));   // a lost file is asked for again
   return p;
 }
 
@@ -634,9 +763,7 @@ export async function customCounts() {
 /** Load a non-compendium data file (srd-effects, spell-mechanics). */
 export async function dataFile(name, fallback = null) {
   try {
-    const res = await fetch(dataUrl(name));
-    if (!res.ok) throw new Error(String(res.status));
-    return await res.json();
+    return await again(() => readJson(dataUrl(name), name));
   } catch (err) {
     if (fallback !== null) return fallback;
     throw new Error(`data file ${name}: ${err.message}`);
