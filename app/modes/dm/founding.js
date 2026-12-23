@@ -87,13 +87,14 @@ export function campaignStartBlock({
   const box = el('div', {});
   const name = el('input', {
     type: 'text', placeholder: 'Campaign name...',
-    'aria-label': 'Campaign name', style: 'max-width:240px',
+    'aria-label': 'Campaign name', 'data-keep': 'campaign-name', style: 'max-width:240px',
   });
 
   const found = async (book) => {
     const c = await foundCampaign({
       name: name.value.trim(), book, existingCount: all.length,
     });
+    name.value = '';   // used, and only now that it was
     await onFound?.(c, { book });
   };
 

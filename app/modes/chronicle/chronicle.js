@@ -17,7 +17,7 @@
 import { getState, el, keeping, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  query, openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
+  openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
 import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
@@ -25,6 +25,7 @@ import { activeCampaign } from '../../core/campaign.js';
 import { inRange, nightsOf } from '../../core/chartdata.js';
 import { classOf, crest, heroTag } from '../../ui/classes.js';
 import { chartHeroes, chartWall } from '../table/board.js';
+import { notSaved } from '../../core/db.js';
 import { mark } from './marks.js';
 import {
   storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf,
@@ -61,13 +62,18 @@ export async function render(root) {
 
 async function reload() {
   const { characterId } = getState();
-  [events, sessions, whole, campaign] = await Promise.all([
-    query(characterId ? { characterId } : {}),
-    query({ type: 'session_start' }).catch(() => []),
-    wholeLog().catch(() => []),
-    activeCampaign().catch(() => null),
-  ]);
+  [whole, campaign] = await Promise.all([wholeLog(), activeCampaign().catch(() => null)]);
+  events = characterId ? whole.filter((e) => e.characterId === characterId) : whole;
+  sessions = whole.filter((e) => e.type === 'session_start');
   draw();
+}
+
+/** Write one line and show it. What was typed stays until it is saved. */
+async function record(type, payload, said, used = () => {}) {
+  try { await log(type, payload); } catch (err) { toast(notSaved(err), 'bad'); return; }
+  used();
+  toast(said, 'ok');
+  await reload().catch(() => draw());
 }
 
 function draw() { if (container) keeping(container, paint); }
@@ -246,27 +252,20 @@ function journalPanel() {
       onClick: async () => {
         const text = input.value.trim();
         if (!text) return toast('Write something first', 'bad');
-        await log('journal', { text });
-        input.value = '';
-        await reload();
-        return toast('Added to the chronicle', 'ok');
+        return record('journal', { text }, 'Added to the chronicle', () => {
+          // The one on the screen now: a redraw may have replaced this one.
+          const field = container.querySelector('[data-keep="chronicle:journal"]');
+          if (field) field.value = '';
+        });
       },
     }, 'Add entry'),
     el('button', {
       class: 'act ghost',
-      onClick: async () => {
-        await log('session_start', { at: new Date().toISOString() });
-        await reload();
-        toast('Session marked', 'ok');
-      },
+      onClick: () => record('session_start', { at: new Date().toISOString() }, 'Session marked'),
     }, 'Mark session start'),
     el('button', {
       class: 'act ghost',
-      onClick: async () => {
-        await log('session_end', { at: new Date().toISOString() });
-        await reload();
-        toast('Session closed', 'ok');
-      },
+      onClick: () => record('session_end', { at: new Date().toISOString() }, 'Session closed'),
     }, 'Mark session end')));
   return panel;
 }

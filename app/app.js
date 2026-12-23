@@ -9,7 +9,7 @@
 import { initDb, db, changeRecord, compendia, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
 import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
-  captureFields, restoreFields, refocus, FOCUS }
+  captureFields, restoreFields, refocus, giveBack, FOCUS }
   from './core/store.js';
 import { setContext } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -161,7 +161,7 @@ for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook(
  * does - temp HP spent first, the floor at 0, concentration prompted. It runs
  * through the same engine the simulator uses.
  */
-export async function adjustHp(delta, damageType) {
+export async function adjustHp(delta, damageType, from = `${getState().characterId}:amount`) {
   if (!delta || !getState().derived) return null;
   const { strikeHero } = await import('./modes/dm/runner.js');
   let res = null;
@@ -171,7 +171,10 @@ export async function adjustHp(delta, damageType) {
     const out = strikeHero(c, sources(), delta, damageType);
     res = out.res;
     return out.hero;
-  });
+  }, { failed: () => {
+    giveBack(from, Math.abs(delta));
+    if (damageType) giveBack(from.replace(/amount$/, 'kind').replace(/^ribbon:/, 'ribbon-kind:'), damageType);
+  } });
   const { log } = await import('./core/events.js');
   for (const ev of res.events) await log(ev.type, ev.payload);
   const took = res.events.find((e) => e.type === 'damage_taken')?.payload;
@@ -194,8 +197,10 @@ let saves = 0;
  * Saves of one hero wait their turn (changeRecord), so a function gets the
  * hero as the save before it left them. Anything that adds to a list or a
  * number has to be a function: a plain object is what this screen saw.
+ * `failed` runs when it was not saved, before the redraw: the moment to put
+ * back what was typed (giveBack in store.js).
  */
-export async function saveCharacter(patch) {
+export async function saveCharacter(patch, { failed = null } = {}) {
   const { character } = getState();
   if (!character) return null;
   let next;
@@ -214,6 +219,7 @@ export async function saveCharacter(patch) {
     // sheet. Its reason is written for a person; show it and keep the
     // stored state untouched rather than pretending the save happened.
     toast(String(err.message || err), 'bad');
+    failed?.();
     if (err.stored && getState().character?.id === character.id) {
       setState({ character: err.stored });
     }
@@ -1323,6 +1329,14 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('error', (e) => console.error('[toon-anvil]', e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => {
   if (e.reason?.told) { e.preventDefault(); return; }   // already on screen
+  if (e.reason?.unsaved) {
+    // Somebody pressed a button, and what they did was not kept. Whatever
+    // screen it was, silence is the one wrong answer.
+    e.preventDefault();
+    console.warn('[toon-anvil]', e.reason.detail || e.reason);
+    toast(e.reason.message, 'bad');
+    return;
+  }
   console.error('[toon-anvil]', e.reason);
 });
 

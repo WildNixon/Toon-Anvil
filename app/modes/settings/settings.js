@@ -235,7 +235,7 @@ async function runRestore(replace) {
     let done;
     try { done = await restore(db, plan, { replace }); } catch (err) {
       staged = null;
-      throw new Error(`The restore stopped part way: ${err.message}. Nothing was removed, `
+      throw new Error(`The restore stopped part way: ${err.why || err.message}. Nothing was removed, `
         + 'and restoring the same file again picks up where it stopped.');
     }
     staged = null;

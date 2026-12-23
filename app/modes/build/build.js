@@ -5,7 +5,7 @@
  * a subclass is just another source; nothing here special-cases it.
  */
 
-import { getState, setState, esc, el, sign, toast, keeping } from '../../core/store.js';
+import { getState, setState, esc, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log, newFeatures } from '../../core/events.js';
 import {
@@ -520,7 +520,7 @@ async function nextIncoming() {
       job.heroes.shift();
     }
   } catch (err) {
-    toast(`${job.heroes[0]?.name || 'That hero'} was not imported: ${err.message}`, 'bad');
+    toast(`${job.heroes[0]?.name || 'That hero'} was not imported: ${err.why || err.message}.`, 'bad');
     incoming = null;
     draw();
     return;
@@ -553,7 +553,7 @@ async function answerIncoming(how) {
     if (how === 'both') await addIncoming(asCopy(hero));
     if (how === 'replace') await addIncoming(hero);
   } catch (err) {
-    toast(`${hero.name} was not imported: ${err.message}`, 'bad');
+    toast(`${hero.name} was not imported: ${err.why || err.message}.`, 'bad');
   }
   incoming.heroes.shift();
   await nextIncoming();
@@ -657,10 +657,10 @@ function identityPanel(ch, compendium, homebrew) {
 
   const grid = el('div', { class: 'grid two' });
 
-  grid.append(field('Name', el('input', {
-    type: 'text', value: ch.name || '',
-    onChange: (e) => update({ name: e.target.value }),
-  })));
+  const name = el('input', { type: 'text', value: ch.name || '', 'data-keep': `build:name:${ch.id}` });
+  whenTyped(name, (typed) => update({ name: typed }, null,
+    () => giveBack(name.dataset.keep, typed, ch.name || '')));
+  grid.append(field('Name', name));
 
   grid.append(field('Species', picker(
     compendium.species || [], ch.species,
@@ -1263,9 +1263,12 @@ function picker(items, value, onChange, placeholder = 'None') {
   return sel;
 }
 
-/** `after` runs once the save has landed and before the page is redrawn. */
-async function update(patch, after = null) {
-  const next = await saveCharacter(patch);
+/**
+ * `after` runs once the save has landed and before the page is redrawn;
+ * `failed` when it did not land, to give back what was typed.
+ */
+async function update(patch, after = null, failed = null) {
+  const next = await saveCharacter(patch, { failed });
   after?.();
   draw();
   return next;

@@ -59,12 +59,10 @@ export async function saveCampaign(c) {
  * Change a campaign, and get it back as saved. Every change goes this way: a
  * DM has a laptop and a tablet, and a whole record from either one undid what
  * the other had just done. `change` works from the campaign it is given, which
- * may be newer than the one on screen, and may run more than once.
+ * may be newer than the one on screen, and may run more than once. It changes
+ * that one, or returns another.
  */
-export const changeCampaign = (c, change) => changeRecord('campaigns', c, (now) => {
-  change(now);
-  return now;
-});
+export const changeCampaign = (c, change) => changeRecord('campaigns', c, (now) => change(now) ?? now);
 
 /**
  * Write somebody down among the people. Somebody already known keeps what is
@@ -78,7 +76,7 @@ export async function writePerson({ name, note = null, ...known }, more = {}) {
   const had = everybody.find((n) => plain(n.name) === plain(name));
   if (had) {
     return changeRecord('npcs', had, (n) => {
-      for (const [k, v] of Object.entries(known)) n[k] = n[k] || v;
+      for (const [k, v] of Object.entries(known)) if (v && !n[k]) n[k] = v;
       if (note && !(n.notes || []).includes(note)) n.notes = [...(n.notes || []), note];
       return { ...n, ...more };
     });

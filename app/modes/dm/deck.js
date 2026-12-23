@@ -10,12 +10,12 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, el, toast, keeping, whenTyped } from '../../core/store.js';
+import { getState, setState, el, toast, keeping, whenTyped, giveBack } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
-import { log, wholeLog } from '../../core/events.js';
+import { logAfter, wholeLog } from '../../core/events.js';
 import {
-  listCampaigns, activeCampaign, saveCampaign, setActive,
+  listCampaigns, activeCampaign, changeCampaign, setActive, writePerson,
   newRegion, newFaction, currentRegion,
   newClock, tickClock, advanceDayClocks,
 } from '../../core/campaign.js';
@@ -110,7 +110,11 @@ export async function render(root) {
 
 async function refresh() {
   all = await listCampaigns();
+  const mine = campaign;
   campaign = await activeCampaign();
+  // Asked for before our own last change and answered after it: nobody will
+  // tell this screen again, because the change was its own.
+  if (mine && campaign?.id === mine.id && String(mine.updatedAt || '') > String(campaign.updatedAt || '')) campaign = mine;
   mapRecord = campaign?.mapId
     // Unreadable is not absent: keep the map already on screen.
     ? await db.get('maps', campaign.mapId)
@@ -154,25 +158,37 @@ const chart = (metric, form, id, more = {}) => drawChart(
   buildMetric(metric, events, { campaign, seat: 'dm', form }), { id, ...more });
 
 /**
- * Change the campaign and save it. The change is made to the campaign as it
- * is NOW: a phone's news may have replaced it since the button was drawn. A
- * save that fails puts all of it back, so nothing goes out with the next one.
+ * Change the campaign and save it: the only way this screen writes one. The
+ * change is made to the campaign as it is NOW, which another of the DM's
+ * screens may have changed since the button was drawn, and it may run twice.
+ * So it works from what it is given. The one on screen is replaced only by
+ * what was saved, so a save that fails leaves nothing behind.
  */
 async function amend(change) {
-  const now = campaign;
-  const was = structuredClone(now);
-  if (change(now) === false) return false;
-  try { await saveCampaign(now); } catch (err) {
-    if (campaign === now) campaign = was;
-    throw err;
+  let did = true;
+  const saved = await changeCampaign(campaign, (c) => { did = change(c) !== false; });
+  // News may have brought a later one, or another campaign, meanwhile.
+  if (campaign?.id === saved.id && String(saved.updatedAt || '') >= String(campaign.updatedAt || '')) {
+    campaign = saved;
   }
-  return true;
+  return did;
 }
 
-/** The same, for a button: the screen says so when it did not save. */
-async function amendAndDraw(change) {
-  try { await amend(change); } catch (err) { toast(`That was not saved: ${err.message || err}`, 'bad'); }
+/**
+ * The same, for a button: true when it was saved, and the screen says so when
+ * it was not. `field` is the input the words came from. It is emptied at once,
+ * so a second tap adds nothing, and gets them back if they were not kept.
+ */
+async function amendAndDraw(change, field = null) {
+  const typed = field?.value;
+  if (field) field.value = '';
+  let did = false;
+  try { did = await amend(change); } catch (err) {
+    toast(err.message || String(err), 'bad');
+    if (field) giveBack(field.dataset.keep, typed);
+  }
   draw();
+  return did;
 }
 
 const faction = (c, id) => (c.factions || []).find((x) => x.id === id);
@@ -189,25 +205,33 @@ async function setStanding(id, value) {
   })) return false;
   const f = faction(campaign, id);
   if (!f) return moved();
-  await log('faction_standing', { factionId: f.id, public: !!f.public, value, day: campaign.day },
+  await logAfter('faction_standing', { factionId: f.id, public: !!f.public, value, day: campaign.day },
     { campaignId: campaign.id });
   return moved();
 }
 
 async function setPrice(id, value) {
-  const region = campaign.regions.find((x) => x.id === id);
-  if (!region) return false;
-  await amend((c) => { c.regions.find((x) => x.id === id).priceMod = value; });
-  await log('price_changed', { regionId: region.id, name: region.name, value, day: campaign.day },
+  let region = null;
+  if (!await amend((c) => {
+    region = c.regions.find((x) => x.id === id);
+    if (!region) return false;
+    region.priceMod = value;
+    return true;
+  })) return false;
+  await logAfter('price_changed', { regionId: region.id, name: region.name, value, day: campaign.day },
     { campaignId: campaign.id });
   return moved();
 }
 
 async function setClock(id, filled) {
-  const c = (campaign.clocks || []).find((x) => x.id === id);
-  if (!c) return false;
+  let c = null;
+  if (!await amend((now) => {
+    c = (now.clocks || []).find((x) => x.id === id);
+    if (!c) return false;
+    now.clocks = now.clocks.map((x) => (x.id === id ? tickClock(x, filled - x.filled) : x));
+    return true;
+  })) return false;
   const strikes = filled >= c.size && c.filled < c.size;
-  await amend((now) => { now.clocks = now.clocks.map((x) => (x.id === id ? tickClock(x, filled - x.filled) : x)); });
   sfx.play('clock-tick');
   if (strikes) {
     // The id, not the label. The event log is read by every seat, and "the
@@ -215,7 +239,7 @@ async function setClock(id, filled) {
     // because it is drawn on this screen and nowhere else.
     showMoment(strikeMoment(c.label));
     sfx.play('clock-strike');
-    await log('clock_advanced', { clockId: c.id, public: !!c.public, filled, size: c.size, struck: true },
+    await logAfter('clock_advanced', { clockId: c.id, public: !!c.public, filled, size: c.size, struck: true },
       { campaignId: campaign.id });
   }
   return moved();
@@ -226,6 +250,48 @@ async function moved() {
   events = await wholeLog().catch(() => events);
   if (container.dataset.rendered === 'dm-deck') draw();
   return true;
+}
+
+/** One day on, or straight to a day. False when it was not saved. */
+async function turnDay(field = null, to = null) {
+  let struck = [];
+  let day = 0;
+  if (!await amendAndDraw((c) => {
+    c.day = day = to ?? c.day + 1;
+    struck = [];
+    if (to !== null) return;
+    // The day carries the clocks with it: pressure that only moves when
+    // somebody remembers is not pressure.
+    const ticked = advanceDayClocks(c.clocks || []);
+    c.clocks = ticked.clocks;
+    struck = ticked.struck;
+  }, field)) return;
+  const here = { campaignId: campaign.id };
+  // One moment per clock that struck: advanceDayClocks hands back only the
+  // ones that came to full on THIS tick.
+  for (const s of struck) showMoment(strikeMoment(s.label));
+  if (struck.length) sfx.play('clock-strike');
+  toast(struck.length ? `Day ${day}: ${struck.map((s) => s.label).join(', ')}` : `Day ${day} dawns`,
+    struck.length ? 'warn' : 'ok');
+  await logAfter('day_advanced', to === null ? { day } : { day, jumped: true }, here);
+  for (const s of struck) {
+    // eslint-disable-next-line no-await-in-loop
+    await logAfter('clock_advanced', { clockId: s.id, public: !!s.public,
+      filled: s.filled, size: s.size, struck: true, day }, here);
+  }
+  await moved();
+}
+
+/** The party goes to a region: from its row, or from the flag on the map. */
+async function moveParty(regionId) {
+  let region = null;
+  if (!await amendAndDraw((c) => {
+    region = c.regions.find((r) => r.id === regionId);
+    c.currentRegionId = regionId;
+  })) return;
+  toast(`The party crossed into ${region?.name || 'a new region'}`, 'ok');
+  await logAfter('region_moved', { regionId, regionName: region?.name, day: campaign.day },
+    { campaignId: campaign.id });
 }
 
 const EDITS = {
@@ -283,7 +349,7 @@ function clocksPanel() {
       + 'completes, the siege lands, the debt comes due.'));
   }
 
-  const save = (make) => amendAndDraw((c) => { c.clocks = make(c.clocks || []); });
+  const save = (make, field) => amendAndDraw((c) => { c.clocks = make(c.clocks || []); }, field);
   const change = (c, patch) => save((list) => list.map((x) => (x.id === c.id ? { ...x, ...patch } : x)));
 
   const rows = el('div', { class: 'clock-cards' });
@@ -323,8 +389,8 @@ function clocksPanel() {
     onClick: () => {
       const name = label.value.trim();
       if (!name) return;
-      label.value = '';
-      save((list) => [...list, newClock(name)]);
+      const clock = newClock(name);
+      save((list) => [...list, clock], label);
     },
   }, 'Start a clock')));
   return panel;
@@ -414,32 +480,7 @@ function dialsPanel() {
   row.append(el('button', {
     class: 'act',
     title: 'End the day. Tomorrow has its own sky.',
-    onClick: async () => {
-      campaign.day += 1;
-      // The day carries the clocks with it: pressure that only moves when
-      // somebody remembers is not pressure.
-      const ticked = advanceDayClocks(campaign.clocks || []);
-      campaign.clocks = ticked.clocks;
-      await saveCampaign(campaign);
-      await log('day_advanced', { day: campaign.day },
-        { campaignId: campaign.id });
-      for (const struck of ticked.struck) {
-        // One moment per clock that struck - advanceDayClocks already
-        // hands back only the ones that crossed to full THIS tick.
-        showMoment(strikeMoment(struck.label));
-        // eslint-disable-next-line no-await-in-loop
-        await log('clock_advanced', {
-          clockId: struck.id, public: !!struck.public,
-          filled: struck.filled, size: struck.size,
-          struck: true, day: campaign.day,
-        }, { campaignId: campaign.id });
-      }
-      if (ticked.struck.length) sfx.play('clock-strike');
-      toast(ticked.struck.length
-        ? `Day ${campaign.day}: ${ticked.struck.map((s) => s.label).join(', ')}`
-        : `Day ${campaign.day} dawns`, ticked.struck.length ? 'warn' : 'ok');
-      moved();
-    },
+    onClick: () => turnDay(),
   }, 'Advance the day'));
   // The manual hand on the calendar: type a day, go there. Deterministic
   // weather makes any day recomputable, so jumping is honest time travel.
@@ -456,13 +497,7 @@ function dialsPanel() {
     onClick: async () => {
       const d = Math.max(1, Math.floor(Number(jump.value)));
       if (!Number.isFinite(d) || !jump.value || d === campaign.day) return;
-      jump.value = '';
-      campaign.day = d;
-      await saveCampaign(campaign);
-      await log('day_advanced', { day: d, jumped: true },
-        { campaignId: campaign.id });
-      toast(`Day ${d} dawns`, 'ok');
-      draw();
+      await turnDay(jump, d);
     },
   }, 'Go to that day'));
   panel.append(row);
@@ -539,9 +574,9 @@ function mapPanel() {
     class: 'act ghost small',
     onClick: async () => {
       if (!window.confirm('Remove the map and every pin on it?')) return;
-      await db.del('maps', mapRecord.id).catch(() => null);
-      campaign.mapId = null;
-      await saveCampaign(campaign);
+      const { id } = mapRecord;
+      if (!await amendAndDraw((c) => { c.mapId = null; })) return;
+      await db.del('maps', id).catch(() => null);
       mapRecord = null;
       draw();
     },
@@ -557,15 +592,7 @@ function mapPanel() {
     regions: campaign.regions,
     onChange: () => saveMap(),
     onPartyMoved: async (regionId) => {
-      if (campaign.currentRegionId === regionId) return;
-      const region = campaign.regions.find((r) => r.id === regionId);
-      campaign.currentRegionId = regionId;
-      await saveCampaign(campaign);
-      await log('region_moved',
-        { regionId, regionName: region?.name, day: campaign.day },
-        { campaignId: campaign.id });
-      toast(`The party crossed into ${region?.name || 'a new region'}`, 'ok');
-      draw();
+      if (campaign.currentRegionId !== regionId) await moveParty(regionId);
     },
   });
   // The map at a glance, without opening a single pin.
@@ -584,16 +611,18 @@ function mapPanel() {
 async function adoptImage(src, name) {
   const probe = new Image();
   probe.onload = async () => {
-    mapRecord = {
+    const map = {
       id: `map-${campaign.id}`,
       name: name || campaign.name,
       image: src,
       w: probe.naturalWidth, h: probe.naturalHeight,
       pins: [],
     };
-    await db.put('maps', mapRecord);
-    campaign.mapId = mapRecord.id;
-    await saveCampaign(campaign);
+    try {
+      await db.put('maps', map);
+      await amend((c) => { c.mapId = map.id; });
+    } catch (err) { toast(err.message || String(err), 'bad'); return; }
+    mapRecord = map;
     toast('The map is on the table', 'ok');
     draw();
   };
@@ -630,10 +659,7 @@ function factionsPanel() {
     onClick: async () => {
       const n = name.value.trim();
       if (!n) return toast('Name the faction first', 'warn');
-      name.value = '';
-      campaign.factions.push(newFaction(n, campaign.factions.length));
-      await saveCampaign(campaign);
-      draw();
+      await amendAndDraw((c) => { c.factions.push(newFaction(n, c.factions.length)); }, name);
       return null;
     },
   }, 'Add faction')));
@@ -674,7 +700,7 @@ function factionRow(f) {
   whenTyped(agenda, async (text) => {
     try { await amend((c) => { if (faction(c, f.id)) faction(c, f.id).agenda = text; }); } catch (err) {
       agenda.defaultValue = '';   // so that leaving it again tries again
-      toast(`The agenda was not saved: ${err.message || err}`, 'bad');
+      toast(err.message || String(err), 'bad');
     }
   });
   row.append(el('details', { class: 'desk-fold is-wide', 'data-keep': `agenda-fold:${f.id}`, 'data-opened': 'false' },
@@ -723,16 +749,7 @@ function regionsPanel() {
     row.append(el('button', {
       class: 'act ghost small', 'aria-pressed': String(here),
       title: here ? 'The party is here' : 'Move the party here',
-      onClick: async () => {
-        if (here) return;
-        campaign.currentRegionId = region.id;
-        await saveCampaign(campaign);
-        await log('region_moved',
-          { regionId: region.id, regionName: region.name, day: campaign.day },
-          { campaignId: campaign.id });
-        toast(`The party crossed into ${region.name}`, 'ok');
-        draw();
-      },
+      onClick: () => { if (!here) moveParty(region.id); },
     }, here ? 'Party is here' : 'Move party here'));
 
     const terr = el('select', {
@@ -767,13 +784,10 @@ function regionsPanel() {
     onClick: async () => {
       const n = name.value.trim();
       if (!n) return toast('Name the region first', 'warn');
-      name.value = '';
-      campaign.regions.push(newRegion(n));
-      if (!campaign.currentRegionId) {
-        campaign.currentRegionId = campaign.regions[0].id;
-      }
-      await saveCampaign(campaign);
-      draw();
+      await amendAndDraw((c) => {
+        c.regions.push(newRegion(n));
+        if (!c.currentRegionId) c.currentRegionId = c.regions[0].id;
+      }, name);
       return null;
     },
   }, 'Add region'));
@@ -1012,45 +1026,40 @@ function splitText(text, filename) {
 async function fileAsRegion(s) {
   const region = newRegion(s.title, guessTerrain(s.body));
   region.note = s.body.slice(0, 500);
-  campaign.regions.push(region);
-  if (!campaign.currentRegionId) campaign.currentRegionId = region.id;
-  await saveCampaign(campaign);
+  await amend((c) => {
+    c.regions.push(region);
+    if (!c.currentRegionId) c.currentRegionId = region.id;
+  });
   await logFiled(s, 'region');
   toast(`${s.title} is a region`, 'ok');
 }
 
 async function fileAsFaction(s) {
-  const f = newFaction(s.title, campaign.factions.length);
-  // The ingested text becomes the SECRET agenda, private by default.
-  f.agenda = s.body.slice(0, 500);
-  campaign.factions.push(f);
-  await saveCampaign(campaign);
+  await amend((c) => {
+    // The ingested text becomes the SECRET agenda, private by default.
+    c.factions.push({ ...newFaction(s.title, c.factions.length), agenda: s.body.slice(0, 500) });
+  });
   await logFiled(s, 'faction');
   toast(`${s.title} is a faction (agenda private)`, 'ok');
 }
 
 async function fileAsNpc(s) {
-  await db.put('npcs', {
-    id: `npc-${s.title.toLowerCase().replace(/\W+/g, '-').slice(0, 30)}`,
-    name: s.title, where: '', want: '', disposition: 0,
-    firstMet: new Date().toISOString(),
-    notes: [s.body.slice(0, 500)],
-  });
+  await writePerson({ name: s.title, where: '', want: '', note: s.body.slice(0, 500) });
   await logFiled(s, 'npc');
   toast(`${s.title} is an NPC`, 'ok');
 }
 
 async function fileAsLore(s) {
-  campaign.lore = campaign.lore || [];
-  campaign.lore.push({ title: s.title, text: s.body, source: 'ingest' });
-  await saveCampaign(campaign);
+  await amend((c) => {
+    c.lore = [...(c.lore || []), { title: s.title, text: s.body, source: 'ingest' }];
+  });
   await logFiled(s, 'lore');
   toast(`${s.title} kept as lore`, 'ok');
 }
 
 /** The Story feed sees the setup happen - quiet rows, but on the record. */
 function logFiled(s, as) {
-  return log('section_filed', { title: s.title, as, source: ingest?.source },
+  return logAfter('section_filed', { title: s.title, as, source: ingest?.source },
     { campaignId: campaign.id });
 }
 

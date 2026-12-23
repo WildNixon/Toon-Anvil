@@ -1616,7 +1616,7 @@ function findRow() {
 /* ------------------------------------------------------------------ */
 
 // Only what the two charts count, so a long campaign's log is not carried to
-// a phone for the sake of one fold.
+// a phone for the sake of one fold: these types, and one day of them.
 const COUNTED = ['session_start', 'session_end', 'damage_dealt', 'damage_taken', 'healed',
   'roll', 'attack', 'death_save'];
 let tonight = null;       // { id, night, dice } as last worked out
@@ -1636,7 +1636,9 @@ function tonightFold(d, open = false) {
   };
   const read = async () => {
     const campaign = { id: getContext().campaignId || character.campaignId || null };
+    // One evening is within a day. inRange() finds where it begins.
     const events = await db.queryEvents({ type: COUNTED,
+      since: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
       ...(campaign.id ? { campaignId: campaign.id } : {}) }).catch(() => null);
     if (!events || !box.isConnected) return;
     const ctx = { heroes: [{ id: character.id, name: d.name }], who: [character.id], range: 'tonight',

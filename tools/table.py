@@ -709,7 +709,7 @@ def may_write(profile: dict | None, kind: str, record_id: str,
                 # was opened. First claim wins rather than free-for-all editing.
                 return False, ("that character has no owner yet. Ask the DM to "
                                "assign it to you.")
-            return False, "that is somebody else's character."
+            return False, "that is somebody else's hero."
 
         # ---- own existing character -----------------------------------
         if incoming is None:

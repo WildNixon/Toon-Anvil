@@ -349,6 +349,8 @@ details.time-what ul { margin: 6px 0; padding-left: 18px; font-family: var(--ui)
 .pack-lines li > span { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .pack-lines small { margin-left: 8px; font-size: 14px; color: var(--muted); }
 .pack-lines .act { flex: none; }
+.pack-count { white-space: nowrap; }
+.pack-sell { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .purse-adjust { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 2px 0; font-family: var(--ui); }
 .purse-adjust > span { color: var(--ink); margin-right: 4px; }
 .purse-adjust input, .purse-adjust select { width: 84px; }
