@@ -17,9 +17,20 @@
     "level, so a Sorcerer 5 / Fighter 3 gets 5 Sorcery Points and not 8."
   ],
 
+  "species": {
+    "dwarf": {
+      "Dwarven Resilience": [
+        { "type": "resistance", "types": ["poison"] }
+      ]
+    }
+  },
   "barbarian": {
     "Rage": [
-      { "type": "resource", "name": "Rage", "max": "rageUses", "recharge": "long" }
+      { "type": "resource", "name": "Rage", "max": "rageUses", "recharge": "long" },
+      { "type": "toggle", "name": "Rage", "key": "rage", "default": "calm",
+        "options": [{ "key": "calm", "label": "Calm" }, { "key": "raging", "label": "Raging" }] },
+      { "type": "resistance", "types": ["bludgeoning", "piercing", "slashing"],
+        "requiresToggle": "rage:raging" }
     ],
     "Unarmored Defense": [
       { "type": "ac_formula", "base": 10, "ability": "dex", "secondAbility": "con",

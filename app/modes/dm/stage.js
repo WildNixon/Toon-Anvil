@@ -21,6 +21,7 @@ import { weatherFor } from '../../core/weather.js';
 import { currentRegion } from '../../core/campaign.js';
 import {
   runnerPanel, publish, state as fight, addMonsters, setTokenPosition,
+  sendTrouble, onSendTrouble,
 } from './runner.js';
 import { mapView } from '../../ui/map.js';
 import { partyPanel } from './party.js';
@@ -75,11 +76,35 @@ function fold(title, panel) {
   return wrap;
 }
 
+/**
+ * Said for as long as it is true, not once in a toast: the DM looks up from
+ * the dice eventually, and the screen has to still be saying it.
+ */
+function sendNotice() {
+  const host = el('div', { 'data-send': '', role: 'alert' });
+  paintSendNotice(host);
+  return host;
+}
+
+function paintSendNotice(host) {
+  const why = sendTrouble();
+  host.replaceChildren(...(why ? [el('div', {
+    class: 'strip', style: 'border-left:4px solid var(--bad)',
+  }, el('span', { class: 'chip bad' }, 'Not sent'),
+  el('span', { class: 'grow' }, `${why}. Trying again every few seconds.`))] : []));
+}
+
+onSendTrouble(() => {
+  const host = box?.querySelector('[data-send]');
+  if (host) paintSendNotice(host);
+});
+
 function draw() { keeping(box, paint); }
 
 function paint() {
   box.innerHTML = '';
 
+  box.append(sendNotice());
   box.append(tableStrip());
 
   // Every mutation in the runner ends in a redraw, so publishing here covers
@@ -254,6 +279,9 @@ function boardPanel() {
         publish();
       },
     });
+  }).catch(() => {
+    host.append(el('p', { class: 'muted', style: 'font-size:13px' },
+      'The map could not be loaded.'));
   });
   panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
     'Drag the circles. Unplaced fighters wait on the bench row at the '

@@ -22,6 +22,7 @@ import { saveCharacter, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tabs } from '../../ui/kit.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
+import { damageKind } from '../../ui/ribbon.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -194,6 +195,10 @@ function paint() {
     onSelect: (id) => { tab = id; draw(); },
   }));
 
+  // Armed is armed wherever you are: the act bar and the spells roll from
+  // other tabs, and advantage nobody can see is a wrong roll.
+  if (tab !== 'overview' && rollMode) main.append(rollModeBar());
+
   if (tab === 'overview') {
     // A waiting grant is the one piece of DM state a player must not miss.
     const cap = session.isOpen() && !session.isDm()
@@ -338,8 +343,14 @@ function vitalsPanel(d) {
   };
   hpRow.append(el('span', { class: 'eyebrow' }, 'Adjust HP'));
   hpRow.append(amount);
+  const kind = damageKind(d, `${getState().characterId}:kind`);
+  if (kind) hpRow.append(kind);
   hpRow.append(el('button', {
-    class: 'act', onClick: () => adjustHp(-take()),
+    class: 'act', onClick: () => {
+      const type = kind?.value || null;
+      if (kind) kind.value = '';
+      adjustHp(-take(), type);
+    },
   }, 'Damage'));
   hpRow.append(el('button', {
     class: 'act ghost', onClick: () => adjustHp(take()),
@@ -460,8 +471,8 @@ function vitalsPanel(d) {
 
 // One HP rule for the whole app: the sheet and the hero ribbon call the
 // same shell function, so they cannot disagree about what 7 damage does.
-async function adjustHp(delta) {
-  await shellAdjustHp(delta);
+async function adjustHp(delta, type = null) {
+  await shellAdjustHp(delta, type);
   draw();
 }
 

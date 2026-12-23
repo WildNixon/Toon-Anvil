@@ -31,6 +31,22 @@ let ribbonModes = new Set();
 // (the character lands, then the derived sheet): one latch, one flash.
 let last = { id: null, hp: null, max: null };
 
+/**
+ * What kind of damage, offered only to somebody it makes a difference to:
+ * the types this character resists or ignores, and what each does. Null for
+ * everybody else, whose two-tap hit stays two taps.
+ */
+export function damageKind(derived, keep) {
+  const immune = derived.immunities || [];
+  const half = (derived.resistances || []).filter((t) => !immune.includes(t));
+  if (!immune.length && !half.length) return null;
+  return el('select', {
+    'aria-label': 'Damage type', style: 'width:auto', 'data-keep': keep,
+  }, el('option', { value: '' }, 'any other damage'),
+  ...half.map((t) => el('option', { value: t }, `${t} (half)`)),
+  ...immune.map((t) => el('option', { value: t }, `${t} (none)`)));
+}
+
 export function mount(hostEl, dependencies) {
   host = hostEl;
   deps = dependencies;
@@ -136,11 +152,14 @@ function paint() {
     type: 'number', value: '1', min: '1', 'aria-label': 'Amount',
     'data-keep': `ribbon:${character.id}`,
   });
+  const kind = damageKind(derived, `ribbon-kind:${character.id}`);
   const adjust = async (mult) => {
     const n = Math.abs(Number(amount.value) || 0);
     if (!n) return;
     amount.value = '1';
-    await deps.adjustHp(mult * n);
+    const type = (mult < 0 && kind?.value) || null;
+    if (kind) kind.value = '';
+    await deps.adjustHp(mult * n, type);
     // Modes render once; the store changing does not repaint them. The shell
     // re-renders the ones that display vitals - and only those, so a heal
     // never wipes a half-typed form in the Market or Roleplay.
@@ -148,6 +167,7 @@ function paint() {
   };
   const row = el('div', { class: 'rb-adjust' });
   row.append(amount);
+  if (kind) row.append(kind);
   row.append(el('button', {
     'aria-label': 'Damage', title: 'Damage', onClick: () => adjust(-1),
   }, '−'));

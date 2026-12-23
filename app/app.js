@@ -129,14 +129,17 @@ export function recompute() {
  * does - temp HP spent first, the floor at 0, concentration prompted. It runs
  * through the same engine the simulator uses.
  */
-export async function adjustHp(delta) {
+export async function adjustHp(delta, damageType = null) {
   const { derived } = getState();
   if (!delta || !derived) return null;
   const { applyDamage } = await import('./core/engine.js');
   const res = applyDamage(
     { hp: derived.hp, hpMax: derived.hp.max, temp: derived.hp.temp,
       concentrating: derived.concentration },
-    delta, { name: derived.name },
+    // The defences too: without them a typed hit was never halved here, while
+    // the DM's fight honoured the same character's resistance.
+    delta, { name: derived.name, damageType,
+      resistances: derived.resistances, immunities: derived.immunities },
   );
   await saveCharacter((c) => {
     c.hp = { ...c.hp, current: res.hp, temp: res.temp };
@@ -144,8 +147,12 @@ export async function adjustHp(delta) {
   });
   const { log } = await import('./core/events.js');
   for (const ev of res.events) await log(ev.type, ev.payload);
+  const took = res.events.find((e) => e.type === 'damage_taken')?.payload;
+  if (took?.mitigation) {
+    toast(took.mitigation === 'immune' ? `Immune to ${damageType} - nothing lands`
+      : `${damageType} resisted - ${took.amount} of ${took.raw} lands`, 'ok');
+  }
   if (res.concentrationDc) {
-    const { toast } = await import('./core/store.js');
     toast(`Concentration save: DC ${res.concentrationDc}`, 'warn');
   }
   return res;
@@ -253,7 +260,10 @@ export async function selectCharacter(id) {
     setContext({ characterId: null });
     return setState({ characterId: null, character: null, derived: null });
   }
-  const character = await migrateHp(await db.get('characters', id));
+  const character = await migrateHp(
+    await db.get('characters', id).catch(() => getState().characters
+      ?.find((c) => c.id === id)),   // the list just read has the same record
+  );
   setContext({ characterId: id, campaignId: character?.campaignId || null });
   setState({ characterId: id, character, campaignId: character?.campaignId || null });
   recompute();
@@ -635,7 +645,7 @@ async function watchTheTable() {
     }
 
     if (touchedMe && mine) {
-      const fresh = await db.get('characters', mine);
+      const fresh = await db.get('characters', mine).catch(() => null);
       if (fresh) {
         setState({ character: fresh });
         recompute();

@@ -57,6 +57,26 @@ and are left as they are.
   or more.
 
 ### Fixed
+- **A DM who reloaded on a bad connection could wipe the fight.** The Stage
+  could not read the shared fight, took that for an empty one, and published
+  it over everybody's. Nothing is sent now until the shared fight has been
+  read. Leaving the Stage and coming back while a send was failing no longer
+  puts the old fight over the newer one either.
+- **A fight that does not reach the players says so** (soak IDEA-4). The Stage
+  shows it for as long as it is true and keeps trying until it lands.
+- **A phone that loses touch keeps the fight on screen**, marked with the time
+  it was last heard from, and catches up by itself. One failed request used to
+  read as "no fight running". A failed read no longer looks like a missing
+  record anywhere: campaigns and maps already on screen stay there.
+- **Resistance and immunity count on a player's own sheet** (soak SHEET-2).
+  Characters who have any get a damage type beside the amount, on the sheet
+  and the ribbon. Everybody else's two taps are unchanged.
+- **Two resistances the rules give are no longer only prose:** a dwarf's to
+  poison, and a barbarian's to weapons while a new Rage switch on the sheet is
+  on. Only homebrew ever supplied any before. Traits that need a choice the
+  app does not record yet (dragon ancestry, fiendish legacy, a sorcerer's
+  element) still have to be handled by hand.
+- **Armed advantage shows on every tab of the sheet** (soak SHEET-1).
 - **Somebody else's die no longer empties the box you are typing in** (soak
   IDEA-5). Every roll at the table rebuilt the DM's whole Stage, and every
   player's sheet: the monster search, the damage numbers, the folded panels

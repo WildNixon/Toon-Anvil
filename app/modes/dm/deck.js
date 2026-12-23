@@ -94,7 +94,9 @@ async function refresh() {
   all = await listCampaigns();
   campaign = await activeCampaign();
   mapRecord = campaign?.mapId
-    ? await db.get('maps', campaign.mapId).catch(() => null)
+    // Unreadable is not absent: keep the map already on screen.
+    ? await db.get('maps', campaign.mapId)
+      .catch(() => (mapRecord?.id === campaign.mapId ? mapRecord : null))
     : null;
 }
 

@@ -17,7 +17,7 @@ import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign } from '../../core/campaign.js';
-import { pull, adopt } from './runner.js';
+import { recover } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
@@ -33,8 +33,9 @@ let npcs = [];
 export async function render(root) {
   container = root;
   await dmData();
-  const shared = await pull();
-  if (shared) adopt(shared);
+  await recover(() => {
+    if (root === container && container.dataset.rendered === 'dm-stage') draw();
+  });
   campaign = await activeCampaign();
   // The campaign's NPCs, so the DM can save a voice to one from the Stage -
   // the first DM-side use of the npcs kind. Best-effort: an offline solo

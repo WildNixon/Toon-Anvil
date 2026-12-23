@@ -192,34 +192,127 @@ export function isShared() { return session.isOpen(); }
  * Never throws and never blocks the UI: a DM mid-fight should not have a
  * button stop working because the network hiccuped. A failed publish leaves
  * the DM's own screen correct and the players a beat behind, which is the
- * right way round.
+ * right way round - but only if the DM is TOLD. It used to fail in silence,
+ * and five phones sat on a dead turn while the DM's screen looked perfect.
+ * So a failure is a state with listeners, it is retried until it lands, and
+ * the Stage says so for as long as it is true.
  */
+const RETRY_MS = 3000;
 let lastPublished = null;
+let sending = null;       // the send in flight: one at a time, newest wins
+let sendAgain = false;
+let retryTimer = null;
+let trouble = null;       // why the players are behind, or null when they are not
+let unread = false;       // the server's fight could not be read, so ours is not news
+const sendWatchers = new Set();
 
-export async function publish({ force = false } = {}) {
-  if (!isShared() || !session.isDm()) return { ok: false, skipped: true };
-  const body = snapshot();
-  // Skip a write that would change nothing. Callers publish after every redraw
-  // - including tab switches - and each redundant write bumps the revision and
-  // wakes every client at the table for no reason.
-  const key = JSON.stringify(body);
-  if (!force && key === lastPublished) return { ok: true, unchanged: true };
-  try {
-    await db.put('encounters', body);
-    lastPublished = key;
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: String(err.message || err) };
+/** Why the players are not seeing this fight, or null when they are. */
+export function sendTrouble() { return trouble; }
+
+/** Called whenever that answer changes. Returns unsubscribe. */
+export function onSendTrouble(fn) {
+  sendWatchers.add(fn);
+  return () => sendWatchers.delete(fn);
+}
+
+function setTrouble(next, { quiet = false } = {}) {
+  if (next === trouble) return;
+  const was = trouble;
+  trouble = next;
+  if (next && !was) toast(next, 'bad');
+  if (!next && was && !quiet) toast('The players are up to date again', 'ok');
+  for (const fn of sendWatchers) {
+    try { fn(trouble); } catch { /* one watcher must not stop the rest */ }
   }
 }
 
-/** Read the shared encounter, if there is one. */
+function retryLater(fn) {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(fn, RETRY_MS);
+}
+
+export async function publish({ force = false } = {}) {
+  if (!isShared() || !session.isDm()) {
+    // The table closed under a failing send: there is nobody left to tell.
+    clearTimeout(retryTimer);
+    unread = false;
+    setTrouble(null, { quiet: true });
+    return { ok: false, skipped: true };
+  }
+  // Not having READ the shared fight is not the same as it being empty. A DM
+  // who reloaded on a bad connection used to publish their blank screen over
+  // the fight everybody was in the middle of.
+  if (unread) return { ok: false, error: trouble };
+  // Skip a write that would change nothing. Callers publish after every redraw
+  // - including tab switches - and each redundant write bumps the revision and
+  // wakes every client at the table for no reason.
+  if (!force && !sending && JSON.stringify(snapshot()) === lastPublished) {
+    return { ok: true, unchanged: true };
+  }
+  if (sending) { sendAgain = true; return sending; }
+  sending = send();
+  try { return await sending; } finally { sending = null; }
+}
+
+async function send() {
+  try {
+    do {
+      sendAgain = false;
+      const body = snapshot();
+      const key = JSON.stringify(body);
+      // eslint-disable-next-line no-await-in-loop
+      await db.put('encounters', body);
+      lastPublished = key;
+    } while (sendAgain && JSON.stringify(snapshot()) !== lastPublished);
+    clearTimeout(retryTimer);
+    setTrouble(null);
+    return { ok: true };
+  } catch (err) {
+    const why = String(err.message || err);
+    if (err.refused) {
+      // Asking again will not change a no.
+      clearTimeout(retryTimer);
+      setTrouble(`The table refused this fight, so players see an old one: ${why}`);
+    } else {
+      setTrouble('Players are not getting this fight - they still see the last one that arrived');
+      retryLater(() => publish());
+    }
+    return { ok: false, error: why };
+  }
+}
+
+/** Is this browser's fight newer than the one on the server? */
+export function hasUnsent() { return Boolean(trouble) && !unread; }
+
+/**
+ * Read the shared encounter, if there is one. Throws when it cannot be read:
+ * null means there is no fight, and a caller that is told null will say so.
+ */
 export async function pull() {
   if (!isShared()) return null;
+  return await db.get('encounters', SHARED_ID) || null;
+}
+
+/**
+ * The DM's catch-up when the Stage opens: take over the shared fight.
+ *
+ * Skipped while a send is failing, because then THIS copy is the newer one
+ * and adopting would throw away every hit since. When the read itself fails,
+ * publishing is held until one succeeds; `onReady` fires when it does.
+ */
+export async function recover(onReady = () => {}) {
+  if (hasUnsent()) { publish(); return; }
   try {
-    return await db.get('encounters', SHARED_ID);
+    const shared = await pull();
+    if (shared) adopt(shared);
+    if (unread) { unread = false; clearTimeout(retryTimer); setTrouble(null); }
   } catch {
-    return null;
+    unread = true;
+    setTrouble('The shared fight could not be read, so nothing here is sent to players yet');
+    retryLater(async () => {
+      await recover(onReady);
+      if (!unread) onReady();
+    });
   }
 }
 
@@ -228,7 +321,9 @@ export async function clearShared() {
   reset();
   lastPublished = null;
   if (!isShared() || !session.isDm()) return;
-  try { await db.del('encounters', SHARED_ID); } catch { /* already gone */ }
+  // If this fails the redraw that follows publishes the empty fight instead,
+  // and that one reports its own failure.
+  try { await db.del('encounters', SHARED_ID); } catch { /* see above */ }
 }
 
 /**

@@ -377,6 +377,47 @@ export const SUITES = [
        + 'app. They are also where state corruption shows up first.',
     scenarios: [
       {
+        id: 'damage_kind_only_where_it_matters',
+        title: 'The damage type is asked for only when the answer changes',
+        why: 'SHEET-2: a player\'s own sheet never passed a type or a '
+           + 'resistance, so the fire-resistant dwarf took all of it.',
+        async run(c, { ribbon, engine }) {
+          c.feature('play', 'resistance');
+          c.eq(ribbon.damageKind({ resistances: [], immunities: [] }, 'k'), null,
+            'nobody else is asked');
+          const pick = ribbon.damageKind(
+            { resistances: ['fire', 'poison'], immunities: ['poison'] }, 'k');
+          c.eq([...pick.options].map((o) => o.value), ['', 'fire', 'poison'],
+            'their own types, once each, untyped first');
+          c.ok(/half/.test(pick.options[1].textContent)
+            && /none/.test(pick.options[2].textContent), 'saying what each does');
+          const hit = (type) => engine.applyDamage({ hp: { current: 20 }, hpMax: 20 }, -9,
+            { damageType: type, resistances: ['fire'], immunities: ['poison'] }).hp;
+          c.eq([hit(null), hit('fire'), hit('poison')], [11, 16, 20],
+            'untyped, resisted and immune');
+        },
+      },
+      {
+        id: 'the_rules_own_resistances_count',
+        title: 'A dwarf resists poison, and a barbarian resists blades while raging',
+        why: 'Resistances only ever came from homebrew: the bundled species '
+           + 'and classes carried theirs as prose, so nobody playing by the '
+           + 'book had any.',
+        async run(c, { sources }) {
+          c.feature('derive', 'resistance');
+          c.eq(derive(makeChar({ species: 'dwarf' }), sources).resistances, ['poison'],
+            'a dwarf');
+          c.eq(derive(makeChar(), sources).resistances, [], 'a human has none');
+          const barb = (toggles) => derive(makeChar({ toggles,
+            classes: [{ class: 'barbarian', level: 3, subclass: null }] }), sources);
+          c.eq(barb({}).resistances, [], 'a calm barbarian has none');
+          c.eq(barb({ rage: 'raging' }).resistances,
+            ['bludgeoning', 'piercing', 'slashing'], 'a raging one has three');
+          c.ok(barb({}).toggles.some((t) => t.key === 'rage'),
+            'and the sheet has the switch');
+        },
+      },
+      {
         id: 'death_saves_end_above_zero',
         title: 'Off the floor, the death saves are gone',
         why: 'Soak finding FIGHT-4: only a long rest cleared them, so a healed '

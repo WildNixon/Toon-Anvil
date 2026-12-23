@@ -365,7 +365,11 @@ function collectFeatures(ch, sources) {
 
   const species = (sources.species || []).find((s) => s.id === ch.species);
   if (species) {
-    for (const t of species.traits || []) push(t, `Species (${species.name})`, 1);
+    const traitEffects = overlay.species?.[species.id] || {};
+    for (const t of species.traits || []) {
+      push((t.effects || []).length ? t : { ...t, effects: traitEffects[t.name] || [] },
+        `Species (${species.name})`, 1);
+    }
   }
 
   const bg = (sources.backgrounds || []).find((b) => b.id === ch.background);

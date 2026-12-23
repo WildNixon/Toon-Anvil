@@ -299,6 +299,11 @@ export function stop() {
   if (source) { source.close(); source = null; }
 }
 
+/** Tell the screens to read `kind` again, when a read of it had failed. */
+export function wake(kind) {
+  deliver([{ rev, kind, id: null, by: null }], false);
+}
+
 /** Ask right now rather than waiting for the next tick. */
 export async function refreshNow() {
   await pollOnce();

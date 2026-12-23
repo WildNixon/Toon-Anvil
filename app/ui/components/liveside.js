@@ -19,6 +19,7 @@
 import { getState, el, sign } from '../../core/store.js';
 import { rollHistory, onRoll } from './rollcard.js';
 import * as session from '../../core/session.js';
+import * as live from '../../core/live.js';
 import * as sfx from '../../core/sfx.js';
 import { runnerPanel, adopt, pull } from '../../modes/dm/runner.js';
 import { diceRail } from './dicerail.js';
@@ -34,6 +35,19 @@ let mapRecord = null;     // likewise: revealed pins only, no notes
 let dmTables = null;
 let record = null;        // the redacted encounter, kept for the turn nudge
 let wasMyTurn = false;
+let staleSince = null;    // when the fight stopped being readable, or null
+let asking = null;
+
+/** Keep asking quietly, and wake the screens once when an answer comes. */
+function askAgain() {
+  if (asking) return;
+  asking = setInterval(async () => {
+    try { await pull(); } catch { return; }
+    clearInterval(asking);
+    asking = null;
+    live.wake('encounters');
+  }, 3000);
+}
 
 /**
  * Renew the panels that show the event log, and nothing else on the screen.
@@ -53,16 +67,25 @@ export const LIVE_KINDS = ['encounters', 'table', 'characters', 'campaigns',
   'maps', 'events'];
 
 export async function refreshLive() {
-  record = await pull();
-  // A cleared encounter comes back as null. Adopting an empty snapshot
-  // rather than leaving the last one on screen is the honest answer: the
-  // fight ended.
-  adopt(record || { combatants: [], round: 0, turn: 0, started: false });
+  try {
+    record = await pull();
+    // A cleared encounter comes back as null. Adopting an empty snapshot
+    // rather than leaving the last one on screen is the honest answer: the
+    // fight ended.
+    adopt(record || { combatants: [], round: 0, turn: 0, started: false });
+    staleSince = null;
+  } catch {
+    // Not read is not ended. One dropped request used to make the whole
+    // fight vanish from a phone; the last one stays, and says how old it is.
+    staleSince = staleSince || new Date();
+    askAgain();
+  }
 
   campaign = await activeCampaign();
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
   mapRecord = campaign?.mapId
-    ? await db.get('maps', campaign.mapId).catch(() => null)
+    ? await db.get('maps', campaign.mapId)
+      .catch(() => (mapRecord?.id === campaign.mapId ? mapRecord : null))
     : null;
 }
 
@@ -105,11 +128,17 @@ export function turnBanner() {
 }
 
 export function fightPanel(redraw) {
-  return runnerPanel({
+  const panel = runnerPanel({
     readOnly: true,
     mine: session.ownedCharacterIds(),
     redraw,
   });
+  if (staleSince) {
+    const at = staleSince.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    panel.prepend(el('p', { class: 'stale-note', role: 'status' },
+      `Lost touch with the table at ${at}. This is the fight as it last stood.`));
+  }
+  return panel;
 }
 
 export function dicePanel() {

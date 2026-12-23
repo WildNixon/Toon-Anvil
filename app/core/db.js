@@ -224,8 +224,14 @@ class ServerAdapter {
   list(kind) { return this.#json(`/api/${kind}`); }
 
   async get(kind, id) {
+    // Only "there is no such record" is an answer. A refusal, a broken server
+    // and a dropped wifi used to come back as the same undefined, so a blip
+    // read as "the fight is over" and the screen believed it.
     try { return await this.#json(`/api/${kind}/${encodeURIComponent(id)}`); }
-    catch { return undefined; }
+    catch (err) {
+      if (err.status === 404) return undefined;
+      throw err;
+    }
   }
 
   async put(kind, record) {

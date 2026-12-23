@@ -16,8 +16,14 @@ import { db } from './db.js';
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
 export const CAMPAIGN_KEY = 'toonanvil.campaign';
 
+let lastList = [];
+
 export async function listCampaigns() {
-  try { return await db.list('campaigns'); } catch { return []; }
+  // A read that fails is not an empty Deck. The last list that did arrive
+  // stands in, so one dropped request does not tell a DM mid-session that
+  // they have no campaign and offer to found one.
+  try { lastList = await db.list('campaigns'); } catch { /* the last list stands */ }
+  return [...lastList];
 }
 
 /** The campaign the table is playing: active flag first, pointer second. */

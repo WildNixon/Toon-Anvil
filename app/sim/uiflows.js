@@ -3276,6 +3276,32 @@ export async function runPlayerView(CheckClass) {
     // --- the fight ---------------------------------------------------------
     check.ok(await goToMode(doc, 'Party', (d = doc) => /Gym Ogre/.test(mainText(d))),
       'the Party screen shows the fight the DM is running');
+
+    // IDEA-4 from the other side: one failed read made the fight vanish.
+    {
+      const win = frame.contentWindow;
+      const real = win.fetch;
+      let blind = true;
+      win.fetch = async (u, ...rest) => {
+        if (blind && String(u).includes('/api/encounters/')) {
+          throw new TypeError('the wifi went away');
+        }
+        return real.call(win, u, ...rest);
+      };
+      await api('/api/campaigns/gym-pv-camp', {
+        headers: { 'X-Toon-Token': dmToken } }).then((r) => api('/api/campaigns/gym-pv-camp', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Toon-Token': dmToken },
+        body: JSON.stringify(r.body) }));   // any change makes the screen read again
+      check.ok(!!(await waitFor(() => (doc.querySelector('.stale-note') ? true : null),
+        { timeout: 8000 })), 'a player who cannot read the fight is told so');
+      check.ok(/Gym Ogre/.test(mainText(doc)), 'and still sees it as it last stood');
+      blind = false;
+      check.ok(!!(await waitFor(() => (!doc.querySelector('.stale-note')
+        && /Gym Ogre/.test(mainText(doc)) ? true : null), { timeout: 10000 })),
+      'and it catches up by itself');
+      win.fetch = real;
+    }
     const text = mainText(doc);
     check.ok(/Round 3/.test(text), 'including the round', text.slice(0, 120));
     check.ok(/Gym Ogre/.test(text), 'and the monster by name');
@@ -3730,6 +3756,33 @@ export async function runQuickParty(CheckClass) {
       && searchBox().selectionStart === 2, 'the cursor where it was',
     `${dmDoc.activeElement?.tagName} ${searchBox()?.selectionStart}`);
     check.eq(partyFold()?.open, false, 'and the folded panel still folded');
+
+    // --- a fight that does not arrive is said, and then arrives ----------
+    // IDEA-4: publish() failed in silence and the players' phones froze.
+    let down = true;
+    dmWin.fetch = async (u, opts, ...rest) => {
+      if (down && opts?.method === 'PUT' && String(u).includes('/api/encounters')) {
+        throw new TypeError('the wifi went away');
+      }
+      return realFetch.call(dmWin, u, opts, ...rest);
+    };
+    setField(dmDoc.querySelector('main [data-keep="custom-name"]'), 'Gym Wraith');
+    button(dmDoc, 'Add', { within: dmDoc.querySelector('main') })?.click();
+    const notice = () => dmDoc.querySelector('[data-send]')?.textContent || '';
+    check.ok(!!(await waitFor(() => (/Not sent/.test(notice()) ? true : null),
+      { timeout: 8000 })), 'the Stage says the players are not getting the fight', notice());
+    check.ok(/Gym Wraith/.test(mainText(dmDoc)), 'while the DM\'s own screen is right');
+    down = false;
+    const arrived = await waitFor(async () => {
+      const r = await api('/api/encounters/current', { headers: { 'X-Toon-Token': dmToken } });
+      return (r.body?.combatants || []).some((x) => x.name === 'Gym Wraith') || null;
+    }, { timeout: 12000 });
+    check.ok(!!arrived, 'it is sent again by itself when the network is back');
+    check.ok(!!(await waitFor(() => (notice() === '' ? true : null), { timeout: 8000 })),
+      'and the notice goes away');
+    dmWin.fetch = realFetch;
+    await api('/api/encounters/current', {
+      method: 'DELETE', headers: { 'X-Toon-Token': dmToken } });
 
     // The DM's work is done - retire their frame BEFORE the player's boots,
     // so exactly one app frame ever holds the shared token slot.
