@@ -5,18 +5,23 @@
  * Concentration prompts automatically on damage, death saves are tracked, and
  * homebrew triggers fire here - a natural 1 on any roll made through this
  * screen runs the ingested Fool's Fortune table without anyone remembering to.
+ *
+ * A hero's row is a window on the hero as saved, never a copy. It used to be
+ * a copy, and the first hit in here undid whatever had happened on Play.
  */
 
-import { getState, setState, el, esc, sign, toast, md } from '../../core/store.js';
-import { db, compendium } from '../../core/db.js';
+import { getState, setState, el, sign, toast } from '../../core/store.js';
+import { changeRecord, compendium } from '../../core/db.js';
 import { log } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
-import {
-  resolveAttack, fireTriggers, rollOnTable, applyDamage, deathSave,
-} from '../../core/engine.js';
-import { CONDITIONS } from '../../core/rules2024.js';
-import { saveCharacter, go } from '../../app.js';
+import { applyDamage, deathSave, setExhaustion, DAMAGE_TYPES } from '../../core/engine.js';
+import * as acts from '../../core/heroacts.js';
+import { derive } from '../../core/derive.js';
+import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
+import { saveCharacter, saveWorked, sources } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
+import { damageKind } from '../../ui/ribbon.js';
+import { rollModeBar, takeRollMode } from '../../ui/components/rollmode.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
@@ -30,6 +35,46 @@ export async function render(root) {
 }
 
 const enc = () => getState().encounter;
+
+/** The hero a row stands for, as saved, or null for everybody else. */
+function heroOf(c) {
+  const { characters, character } = getState();
+  return (c.characterId
+    && [character, ...(characters || [])].find((x) => x?.id === c.characterId)) || null;
+}
+
+/** A row as it is right now: a hero's numbers come from their record. */
+function now(c) {
+  const hero = heroOf(c);
+  if (!hero) return c;
+  const d = derive(hero, sources());
+  const left = (name) => (c.conditions || []).find((x) => x.name === name)?.rounds;
+  return { ...c, hero, derived: d, name: d.name || c.name, ac: d.ac,
+    hp: d.hp.current, hpMax: d.hp.max, temp: d.hp.temp, concentrating: d.concentration,
+    resistances: d.resistances, immunities: d.immunities,
+    conditions: [...d.conditions.map((name) => ({ name, rounds: left(name) ?? null })),
+      ...(d.exhaustion ? [{ name: `Exhaustion ${d.exhaustion}`, rounds: null }] : [])] };
+}
+
+/**
+ * Change a hero's record from their row. `edit` gets the hero as they are when
+ * the save's turn comes. False when it was refused, and the reason is on
+ * screen by then.
+ */
+async function changeHero(c, edit) {
+  const { character } = getState();
+  if (character?.id === c.characterId) {
+    return saveCharacter(edit).then(Boolean, (err) => { if (err.told) return false; throw err; });
+  }
+  try {
+    const next = await changeRecord('characters', heroOf(c), edit);
+    setState({ characters: (getState().characters || []).map((x) => (x.id === next.id ? next : x)) });
+    return true;
+  } catch (err) {
+    toast(String(err.message || err), 'bad');
+    return false;
+  }
+}
 
 function newEncounter() {
   return {
@@ -90,7 +135,9 @@ async function startEncounter() {
   const e = { ...enc() };
   for (const c of e.combatants) {
     if (c.initiative === null || c.initiative === undefined) {
-      const r = d20({ mod: c.initiativeMod || 0 });
+      const d = now(c).derived;
+      const r = d20(d ? { mod: d.initiative, advantage: d.initiativeAdvantage,
+        disadvantage: d.initiativeDisadvantage } : { mod: c.initiativeMod || 0 });
       c.initiative = r.total;
     }
   }
@@ -113,10 +160,16 @@ async function nextTurn() {
   // Tick down timed conditions at the top of each combatant's turn.
   const active = e.combatants[e.turn];
   if (active?.conditions?.length) {
-    active.conditions = active.conditions
+    const had = active.conditions;
+    active.conditions = had
       .map((c) => (typeof c === 'string' ? { name: c, rounds: null } : c))
       .map((c) => (c.rounds ? { ...c, rounds: c.rounds - 1 } : c))
       .filter((c) => c.rounds === null || c.rounds > 0);
+    const over = had.map((c) => c.name).filter((n) => !active.conditions.some((c) => c.name === n));
+    if (over.length && heroOf(active)) {
+      await changeHero(active, (hero) => ({ ...hero,
+        conditions: (hero.conditions || []).filter((n) => !over.includes(n)) }));
+    }
   }
   setState({ encounter: e });
   draw();
@@ -124,14 +177,15 @@ async function nextTurn() {
 
 async function endEncounter() {
   const e = enc();
-  const up = (side) => e.combatants.filter((c) => c.side === side && c.hp > 0).length;
+  const all = e.combatants.map(now);
+  const up = (side) => all.filter((c) => c.side === side && c.hp > 0).length;
   const had = (side) => e.combatants.some((c) => c.side === side);
   let outcome = 'ended';
   if (had('enemy') && !up('enemy')) outcome = 'won';
   else if (had('pc') && !up('pc')) outcome = 'lost';
   if (e.started) await log('encounter_end', {
     name: e.name, rounds: e.round, outcome, standing: up('enemy'),
-    survivors: e.combatants.filter((c) => c.hp > 0).map((c) => c.name),
+    survivors: all.filter((c) => c.hp > 0).map((c) => c.name),
   });
   setState({ encounter: null });
   toast(e.started ? 'Encounter ended and logged' : 'Encounter cleared', 'ok');
@@ -148,7 +202,7 @@ function life(c) {
   bar.firstChild.style.width = `${(left * 100).toFixed(1)}%`;
   return el('div', { class: 'life' }, bar, el('span', { class: 'life-said' },
     el('strong', {}, `${c.hp}/${c.hpMax}`), c.temp ? ` +${c.temp}` : '',
-    c.hp <= 0 ? ' Down' : ''));
+    c.derived?.exhaustion >= 6 || c.derived?.deathSaves.failures >= 3 ? ' Dead' : c.hp <= 0 ? ' Down' : ''));
 }
 
 function trackerPanel() {
@@ -157,12 +211,12 @@ function trackerPanel() {
   panel.append(el('h3', {}, 'Initiative'));
   const list = el('ol', { class: 'fighters' });
 
-  for (const [i, c] of e.combatants.entries()) {
+  for (const [i, row] of e.combatants.entries()) {
+    const c = now(row);
     const isActive = e.started && i === e.turn;
     // A hero stands in their own colours; everybody else in the page's.
-    const { characters, character } = getState();
-    const hero = c.characterId && [character, ...(characters || [])].find((x) => x?.id === c.characterId);
-    const look = hero ? classOf(hero) : null;
+    const look = c.hero ? classOf(c.hero) : null;
+    const kind = damageKind(c, `fight-kind:${c.id}`);
 
     const amount = el('input', { type: 'number', value: '', placeholder: '0', 'aria-label': `Hit points for ${c.name}` });
     list.append(el('li', {
@@ -176,13 +230,15 @@ function trackerPanel() {
       isActive ? el('span', { class: 'fighter-now' }, 'Acting now') : null,
       el('span', { class: 'fighter-ac' }, `AC ${c.ac}`),
       life(c),
-      c.concentrating || c.conditions?.length ? el('div', { class: 'fighter-marks' },
+      c.concentrating || c.conditions?.length || (c.hero && c.hp <= 0) ? el('div', { class: 'fighter-marks' },
         c.concentrating ? el('span', { class: 'chip accent' }, `Concentrating: ${c.concentrating}`) : null,
+        c.hero && c.hp <= 0 ? el('span', { class: 'chip warn' },
+          `Death saves: ${c.derived.deathSaves.successes} made, ${c.derived.deathSaves.failures} failed`) : null,
         (c.conditions || []).map((cond) => el('span', { class: 'chip bad' },
           cond.rounds ? `${cond.name} ${cond.rounds}r` : cond.name || cond))) : null),
-    el('div', { class: 'fighter-hands' }, amount,
+    el('div', { class: 'fighter-hands' }, amount, kind,
       el('button', {
-        class: 'act dark small', 'aria-label': `Hit ${c.name}`, onClick: () => damageCombatant(i, -Math.abs(+amount.value || 0)),
+        class: 'act dark small', 'aria-label': `Hit ${c.name}`, onClick: () => damageCombatant(i, -Math.abs(+amount.value || 0), kind?.value || null),
       }, 'Hit'),
       el('button', {
         class: 'act ghost small', 'aria-label': `Heal ${c.name}`, onClick: () => damageCombatant(i, Math.abs(+amount.value || 0)),
@@ -195,56 +251,78 @@ function trackerPanel() {
   return panel;
 }
 
-async function damageCombatant(index, delta) {
+async function damageCombatant(index, delta, damageType = null) {
   if (!delta) return;
-  const e = { ...enc() };
-  const c = { ...e.combatants[index] };
+  const c = now(enc().combatants[index]);
+  if (c.hero) {
+    await strike(c, delta, damageType);
+    draw();
+    return;
+  }
 
-  const res = applyDamage(c, delta, { name: c.name });
-  c.hp = res.hp;
-  c.temp = res.temp;
-  e.combatants[index] = c;
+  const e = { ...enc() };
+  const res = applyDamage(c, delta, { name: c.name, damageType, resistances: c.resistances,
+    immunities: c.immunities, vulnerabilities: c.vulnerabilities });
+  e.combatants[index] = { ...c, hp: res.hp, temp: res.temp,
+    // At 0 HP concentration simply ends - no save to ask for.
+    concentrating: res.downed ? null : c.concentrating };
   setState({ encounter: e });
 
   if (delta < 0) {
     // An enemy losing HP is damage WE dealt; a PC losing HP is damage taken.
-    await log(c.side === 'pc' ? 'damage_taken' : 'damage_dealt',
-      { target: c.name, amount: -delta });
+    const { amount } = res.events[0].payload;
+    await log(c.side === 'pc' ? 'damage_taken' : 'damage_dealt', { target: c.name, amount, damageType });
+    sayMitigated(c, res, damageType);
     if (res.downed) {
-      // At 0 HP concentration simply ends - no save, and no second toast
-      // overwriting the one that mattered.
-      c.concentrating = null;
       if (c.side === 'pc') await log('downed', { name: c.name });
       else await log('kill', { target: c.name });
-      toast(`${c.name} is down`, c.side === 'pc' ? 'bad' : 'ok');
-    } else if (res.concentrationDc) {
-      toast(`${c.name} must make a DC ${res.concentrationDc} Constitution save `
-        + `or lose ${c.concentrating}`, 'warn');
     }
+    sayHurt(c, res);
   } else {
     await log('healed', { target: c.name, amount: delta });
   }
-
-  // Keep a PC combatant and the real character sheet in sync.
-  if (c.characterId) {
-    const { character } = getState();
-    if (character?.id === c.characterId) {
-      await saveCharacter((ch) => {
-        ch.hp = { ...ch.hp, current: c.hp, temp: c.temp || 0 };
-        return ch;
-      });
-    }
-  }
   draw();
+}
+
+/** A blow or a healing on a saved hero, by the one rule every screen uses. */
+async function strike(c, delta, damageType) {
+  const { strikeHero } = await import('../dm/runner.js');
+  let res = null;
+  const saved = await changeHero(c, (hero) => {
+    const out = strikeHero(hero, sources(), delta, damageType);
+    res = out.res;
+    return out.hero;
+  });
+  if (!saved) return;
+  for (const ev of res.events) await log(ev.type, ev.payload, { characterId: c.characterId });
+  sayMitigated(c, res, damageType);
+  sayHurt(c, res);
+}
+
+function sayMitigated(c, res, damageType) {
+  const took = res.events.find((ev) => ev.type === 'damage_taken')?.payload;
+  if (took?.mitigation) {
+    toast(`${c.name}, ${took.mitigation.replace('+', ' and ')} to ${damageType}: ${took.amount} of ${took.raw} lands`, 'ok');
+  }
+}
+
+function sayHurt(c, res) {
+  if (res.downed) toast(`${c.name} is down`, c.side === 'pc' ? 'bad' : 'ok');
+  else if (res.failedSave) toast(`${c.name} was hit while down: one failed death save`, 'bad');
+  else if (res.concentrationDc) {
+    toast(`${c.name} must make a DC ${res.concentrationDc} Constitution save `
+      + `or lose ${c.concentrating}`, 'warn');
+  }
 }
 
 async function editCombatant(index) {
   const e = { ...enc() };
   const c = e.combatants[index];
+  const seen = now(c);
   // Was a numbered window.prompt menu - untappable on a phone and
   // invisible to the UI tests. The action sheet is both.
   const choice = await actionSheet({
-    title: c.name,
+    title: seen.name,
     actions: [
       { id: 'condition', label: 'Add condition' },
       { id: 'clear', label: 'Clear conditions' },
@@ -257,33 +335,59 @@ async function editCombatant(index) {
   if (choice === 'condition') {
     const name = await actionSheet({
       title: 'Condition',
+      // A creature's exhaustion has no level here; a hero's goes up by one.
       actions: CONDITIONS.map((n) => ({ id: n, label: n })),
     });
     if (!name) return;
+    if (seen.hero && isExhaustion(name)) {
+      if (await changeHero(c, (hero) => setExhaustion(hero, derive(hero, sources()).exhaustion + 1))) {
+        await log('condition_gained', { target: seen.name, condition: name }, { characterId: c.characterId });
+      }
+      draw();
+      return;
+    }
     const roundsStr = await sheetPrompt({
       title: name, type: 'number',
       label: 'Lasts how many rounds? (blank = until removed)',
     });
     if (roundsStr === null) return;
     const rounds = parseInt(roundsStr, 10);
-    c.conditions = [...(c.conditions || []),
+    if (seen.hero && !await changeHero(c, (hero) => ({ ...hero,
+      conditions: [...(hero.conditions || []).filter((x) => x !== name), name] }))) return;
+    c.conditions = [...(c.conditions || []).filter((x) => x.name !== name),
       { name, rounds: Number.isFinite(rounds) ? rounds : null }];
     log('condition_gained', { target: c.name, condition: name });
   } else if (choice === 'clear') {
+    if (seen.hero && !await changeHero(c, (hero) => ({ ...hero,
+      conditions: (hero.conditions || []).filter(isExhaustion) }))) return;
     c.conditions = [];
   } else if (choice === 'conc') {
     const what = await sheetPrompt({
       title: 'Concentration',
       label: 'Concentrating on what? (blank to clear)',
-      value: c.concentrating || '',
+      value: seen.concentrating || '',
     });
     if (what === null) return;
-    c.concentrating = what || null;
+    if (seen.hero) await changeHero(c, (hero) => ({ ...hero, concentration: what.trim() || null }));
+    else c.concentrating = what || null;
   } else if (choice === 'death') {
-    const res = deathSave();
-    for (const ev of res.events) log(ev.type, { ...ev.payload, name: c.name });
-    toast(`${c.name} death save: ${res.roll.nat} - ${res.outcome}`,
-      res.successes ? 'ok' : 'bad');
+    const res = seen.hero ? acts.rollDeathSave(seen.derived) : deathSave();
+    if (seen.hero) {
+      let counted = false;
+      const saved = await changeHero(c, (hero) => {
+        const out = acts.takeDeathSave(hero, res);
+        counted = out.counted;
+        return out.hero;
+      });
+      if (!saved) return;
+      if (!counted) { toast(`${seen.name} is up: there is nothing to save from`, 'ok'); return; }
+    }
+    for (const ev of res.events) {
+      await log(ev.type, { ...ev.payload, name: seen.name },
+        c.characterId ? { characterId: c.characterId } : {});
+    }
+    toast(`${seen.name} death save: ${res.roll.total} - ${res.outcome}`,
+      res.successes || res.outcome === 'revive' ? 'ok' : 'bad');
   } else if (choice === 'remove') {
     e.combatants.splice(index, 1);
     if (e.turn >= e.combatants.length) e.turn = 0;
@@ -304,6 +408,7 @@ function addPanel() {
     row.append(el('button', {
       class: 'act', onClick: () => addCombatant({
         name: character.name, side: 'pc', ac: derived.ac,
+        // Only for the day the record is gone; until then the row reads it.
         hp: derived.hp.current, hpMax: derived.hp.max, temp: derived.hp.temp,
         initiativeMod: derived.initiative, characterId: character.id,
       }),
@@ -332,6 +437,8 @@ function addPanel() {
           hp: m.hp || 10, hpMax: m.hp || 10,
           initiativeMod: m.initiative ?? (m.abilities?.dex?.mod || 0),
           monsterId: m.id,
+          resistances: types(m.resistances), immunities: types(m.immunities),
+          vulnerabilities: types(m.vulnerabilities),
         }),
       }, m.name, el('small', { class: 'hit-facts' }, ` CR ${m.crText || m.cr}, AC ${m.ac}, ${m.hp} HP`)));
     }
@@ -343,6 +450,10 @@ function addPanel() {
   panel.append(search);
   return panel;
 }
+
+/** The damage types in a stat block's line, which can name conditions too. */
+const types = (line) => String(line || '').toLowerCase().split(/[,;]/).map((x) => x.trim())
+  .filter((x) => DAMAGE_TYPES.includes(x));
 
 async function addFromMonsters() {
   monsters = monsters || await compendium('monsters');
@@ -375,6 +486,7 @@ function quickPanel(d) {
   panel.append(el('span', { class: 'lvl' }, 'Your turn'));
   panel.append(el('h3', {}, d.name));
 
+  panel.append(rollModeBar());
   const atk = el('div', { class: 'btnrow' });
   for (const a of d.attacks) {
     atk.append(el('button', {
@@ -391,7 +503,7 @@ function quickPanel(d) {
       const label = `${a.name}${a.cost ? ` (${a.cost.amount} ${a.cost.resource})` : ''}`;
       acts.append(el('button', {
         class: 'act ghost small', title: a.text || '',
-        onClick: () => useAction(a, d),
+        onClick: () => useAction(a),
       }, label));
     }
     panel.append(acts);
@@ -405,6 +517,7 @@ function quickPanel(d) {
         el('div', { class: 'joined', role: 'group', 'aria-label': t.name },
           (t.options || []).map((o) => el('button', {
             type: 'button', 'aria-pressed': String(active === o.key),
+            disabled: Boolean(t.blocked) && active !== o.key,
             onClick: async () => {
               await saveCharacter((c) => {
                 c.toggles = { ...(c.toggles || {}), [t.key]: o.key };
@@ -413,7 +526,8 @@ function quickPanel(d) {
               toast(`${t.name}: ${o.label}`);
               draw();
             },
-          }, o.label)))));
+          }, o.label))),
+        t.blocked ? el('small', {}, t.blocked) : null));
     }
   }
 
@@ -423,7 +537,7 @@ function quickPanel(d) {
     const tabs = el('div', { class: 'btnrow' });
     for (const t of d.rollTables) {
       tabs.append(el('button', {
-        class: 'act ghost small', onClick: () => rollTable(t),
+        class: 'act ghost small', onClick: () => tell(acts.rollTable(t)),
       }, `Roll ${t.name} (${t.die})`));
     }
     panel.append(tabs);
@@ -431,49 +545,27 @@ function quickPanel(d) {
   return panel;
 }
 
+/** Log what an act did, and say it. */
+async function tell({ events, told }) {
+  for (const ev of events) await log(ev.type, ev.payload);
+  for (const t of told) toast(t.text, t.tone);
+}
+
 async function rollAttack(a, d) {
-  const res = resolveAttack(a, { attackerName: d.name });
-  for (const ev of res.events) await log(ev.type, ev.payload);
+  const res = acts.rollAttack(a, d, takeRollMode());
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
     + `${res.crit ? ' (CRIT)' : ''}`, res.crit ? 'ok' : 'info');
-  if (res.fumble) await runTriggers(d, res.roll.nat);
+  await tell(res);
 }
 
-/** Fire any homebrew nat-roll trigger that matches, and surface the results. */
-export async function runTriggers(d, nat) {
-  const { fired, events } = fireTriggers(d, nat);
-  for (const ev of events) await log(ev.type, ev.payload);
-  for (const f of fired) {
-    if (f.unmapped) { toast(`${f.trigger.from} triggered (no table mapped)`, 'warn'); continue; }
-    toast(`${f.table.name} (${f.n}): ${f.entry?.text}`, 'ok');
-  }
-  return fired;
-}
-
-async function rollTable(table, from = null) {
-  const res = rollOnTable({ ...table, from: from || table.from });
-  for (const ev of res.events) await log(ev.type, ev.payload);
-  toast(`${table.name} (${res.n}): ${res.entry?.text}`, 'ok');
-}
-
-async function useAction(a, d) {
-  if (a.cost?.resource) {
-    const res = d.resources.find((r) => r.name === a.cost.resource);
-    if (res && res.current < a.cost.amount) {
-      return toast(`Not enough ${a.cost.resource}`, 'bad');
-    }
-    if (res) {
-      await saveCharacter((c) => {
-        const state = { ...(c.resourceState || {}) };
-        state[res.name] = (state[res.name] ?? res.max) - a.cost.amount;
-        c.resourceState = state;
-        return c;
-      });
-      await log('resource_spent', { resource: a.cost.resource, amount: a.cost.amount });
-    }
-  }
-  await log('homebrew_trigger', { feature: a.name, result: 'used' });
-  toast(`${a.name} used${a.save ? ` - ${a.save.ability.toUpperCase()} save vs DC ${d.spellcasting?.saveDc ?? '?'}` : ''}`);
+async function useAction(a) {
+  let res;
+  const saved = await saveWorked((c, d) => {
+    res = acts.useAction(a, c, d);
+    if (res.error) throw new Error(res.error);
+    Object.assign(c, res.patch);
+  });
+  if (!saved) return;
+  await tell(res);
   draw();
-  return null;
 }
