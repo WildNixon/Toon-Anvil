@@ -558,7 +558,7 @@ def _clamp(raw, low: float, high: float, default: float) -> float:
 # --------------------------------------------------------------------------
 #
 # data/copies/<day>/<kind>/<id>.json is that record as it was last seen on that
-# day. Nothing lists this folder but the two routes under /api/copies, so a
+# day, and <id>~<time>.json what a restore replaced. Nothing lists this folder but the two routes under /api/copies, so a
 # copy is never a hero and never part of a backup. A copy is a kindness: it
 # costs a save next to nothing, and one that fails is not a failed save.
 #
@@ -619,7 +619,8 @@ def copy_files(data: Path) -> list[tuple[str, str, str, Path]]:
     root = data / "copies"
     for day in sorted(root.iterdir(), reverse=True) if root.exists() else []:
         if DAY_RE.fullmatch(day.name):
-            out += [(day.name, p.parent.name, p.stem, p) for p in sorted(day.glob("*/*.json"))]
+            out += [(day.name, p.parent.name, p.stem.split("~")[0], p)
+                    for p in sorted(day.glob("*/*.json"))]
     return out
 
 
@@ -719,7 +720,9 @@ def copies_kept() -> list[dict]:
                 continue
             name = name or _plain_name(rec)
             if all(r is None or content(rec) != content(r) for r in (now, last)):
-                days.append({"day": day, "at": rec.get("updatedAt")})
+                clock = copy.stem.partition("~")[2]
+                days.append({"day": day, "at": rec.get("updatedAt"),
+                             **({"time": clock} if clock else {})})
             last = rec
         if days or state == "damaged":
             out.append({"kind": kind, "id": rid, "name": name or rid, "now": state,
@@ -727,12 +730,14 @@ def copies_kept() -> list[dict]:
     return out
 
 
-def restore_copy(kind: str, rid: str, day: str) -> dict:
-    """Put one day's copy back. What it replaces is kept first: as today's copy,
-    or, when it is damaged, to one side."""
+def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
+    """Put one day's copy back. What it replaces is kept first, under a name of
+    its own that no later save writes over, or, when it is damaged, to one side.
+    If it cannot be kept, nothing is replaced."""
     path = kind_dir(kind) / f"{rid}.json"
     with _write_lock:
-        rec = read_record(DATA / "copies" / day / kind / f"{rid}.json")
+        name = f"{rid}~{clock}" if clock else rid
+        rec = read_record(DATA / "copies" / day / kind / f"{name}.json")
         now = None
         try:
             now = read_record(path)
@@ -741,7 +746,12 @@ def restore_copy(kind: str, rid: str, day: str) -> dict:
         except Damaged:
             set_aside(path, damaged_dir())
         if now is not None:
-            keep_copy(kind, rid, patiently(path.read_text, "utf-8"), time.time())
+            at = time.time()
+            while (kept := DATA / "copies" / day_of(at) / kind
+                   / f"{rid}~{time.strftime('%H%M%S', time.localtime(at))}.json").exists():
+                at += 1                        # two in one second
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            write_whole(kept, patiently(path.read_text, "utf-8"))
         if kind == "campaigns":
             # One campaign is being played at a time: the one being played now.
             rec["active"] = bool(now.get("active")) if now else bool(rec.get("active")) \
@@ -1346,12 +1356,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(*err)
             payload = payload or {}
             kind, rid = payload.get("kind"), safe_id(payload.get("id"))
-            day = payload.get("day")
+            day, clock = payload.get("day"), payload.get("time") or ""
+            if not isinstance(clock, str) or not re.fullmatch(r"(\d{6})?", clock):
+                return self._send_json({"error": "bad copy"}, 400)
             if not isinstance(kind, str) or kind not in COPY_KINDS or not rid \
                     or not isinstance(day, str) or not DAY_RE.fullmatch(day):
                 return self._send_json({"error": "bad copy"}, 400)
             try:
-                rec = restore_copy(kind, rid, day)
+                rec = restore_copy(kind, rid, day, clock)
             except FileNotFoundError:
                 return self._send_json({"error": "that copy is not kept any more"}, 404)
             except Damaged:

@@ -293,6 +293,21 @@ function startStream() {
 
 /* ------------------------------------------------------------------ */
 
+let marked = false;
+
+/**
+ * Note where the server's count stands. Called before the first record is
+ * read, so a change that lands between that read and the feed is still news.
+ */
+export async function mark() {
+  const res = await fetch(`${serverBase()}/api/changes?since=0`);
+  if (!res.ok) return;
+  const now = await res.json();
+  rev = now.rev || 0;
+  run = now.run || null;
+  marked = true;
+}
+
 /** Begin watching. Safe to call more than once. `shared` is for the gym. */
 export async function start({ shared = null } = {}) {
   if (started) return status();
@@ -311,12 +326,7 @@ export async function start({ shared = null } = {}) {
   // Learn the current revision first, so the first message is not a flood of
   // everything that happened before this browser existed.
   try {
-    const res = await fetch(`${serverBase()}/api/changes?since=0`);
-    if (res.ok) {
-      const now = await res.json();
-      rev = now.rev || 0;
-      run = now.run || null;
-    }
+    if (!marked) await mark();
   } catch {
     // No server: this is a local-storage session and nothing else will ever
     // change the data. Staying 'off' is correct, not a failure.
@@ -331,6 +341,7 @@ export async function start({ shared = null } = {}) {
 
 export function stop() {
   started = false;
+  marked = false;
   mode = 'off';
   stopPolling();
   clearTimeout(again);

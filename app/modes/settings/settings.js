@@ -290,12 +290,16 @@ async function askCopies(path = '', body = null) {
 const dayText = (day) => new Date(`${day}T12:00`).toLocaleDateString(undefined,
   { weekday: 'long', day: 'numeric', month: 'long' });
 
-async function putBack(row, day) {
-  if (!confirm(restoreQuestion(row, dayText(day), (t) => new Date(t).toLocaleString()))) return;
+/** A day's copy, or what a restore replaced at a time on that day. */
+const copyText = ({ day, time }) => dayText(day)
+  + (time ? `, ${time.slice(0, 2)}:${time.slice(2, 4)}, before a restore` : '');
+
+async function putBack(row, copy) {
+  if (!confirm(restoreQuestion(row, copyText(copy), (t) => new Date(t).toLocaleString()))) return;
   await during('Putting the copy back...', async () => {
-    await askCopies('/restore', { kind: row.kind, id: row.id, day });
+    await askCopies('/restore', { kind: row.kind, id: row.id, day: copy.day, time: copy.time });
     copies = null;
-    sessionStorage.setItem('toonanvil.restored', `${row.name} is back as on ${dayText(day)}.`);
+    sessionStorage.setItem('toonanvil.restored', `${row.name} is back as on ${copyText(copy)}.`);
     location.reload();      // every screen may hold the old one
   });
 }
@@ -322,10 +326,10 @@ function copiesBox() {
     if (row.days.length) {
       const pick = el('select', { 'aria-label': `Which day for ${row.name}`,
         style: 'flex:0 1 210px;width:auto' },
-      ...row.days.map((d) => el('option', { value: d.day }, dayText(d.day))));
+      ...row.days.map((d, i) => el('option', { value: String(i) }, copyText(d))));
       line.append(pick, el('button', { class: 'act ghost small', disabled: Boolean(busy),
         'aria-label': `Restore ${row.name}`,
-        onClick: () => putBack(row, pick.value) }, 'Restore'));
+        onClick: () => putBack(row, row.days[Number(pick.value)]) }, 'Restore'));
     } else line.append(el('span', { class: 'muted' }, 'No copy was kept.'));
     box.append(line);
   }

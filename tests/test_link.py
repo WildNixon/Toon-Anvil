@@ -435,9 +435,53 @@ class LostReads(Browser):
             self.hit(hid, 9)
             self.until(page, "async () => (await import('/core/store.js'))"
                              ".getState().character.hp.current === 9")
+            self.until(page, "async (id) => (await import('/core/store.js')).getState()"
+                             ".characters.find((c) => c.id === id).hp.current === 9", hid)
             self.assertEqual(len(lost), times)
             page.wait_for_function("() => /\\b9\\b/.test(document.querySelector('.hero')?.innerText)")
         self.side_by_side(cases, start, finish)
+
+
+    def test_a_hit_that_lands_while_the_page_opens_is_shown(self):
+        self.host()
+        page = self.page(token=self.seat("Kim", "kim"))
+
+        # The heroes have been read; the feed has not started.
+        hits = []
+
+        def late(route):
+            if hits:
+                route.fallback()
+                return
+            answer = route.fetch()
+            hits.append(self.hit("kim", 7))
+            route.fulfill(response=answer)
+        page.route("**/api/characters/kim", late)
+        page.goto(f"{self.base}/#sheet")
+        self.until(page, "async () => (await import('/core/store.js'))"
+                         ".getState().character?.hp.current === 7", timeout=6)
+
+    def test_a_damaged_hero_is_not_asked_for_without_end(self):
+        self.host()
+        page = self.page(token=self.seat("Kim", "kim"))
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("#hp-amount")
+        self.until(page, "async () => (await import('/core/live.js')).status().mode === 'stream'")
+        (self.sandbox.data / "characters" / "kim.json").write_bytes(bytes(50))
+        asked = []
+        page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/characters/kim") else None)
+        page.evaluate("async () => (await import('/core/live.js')).wake('characters')")
+        page.wait_for_timeout(2500)                     # ten seconds, by the page's clock
+        self.assertEqual(len(asked), 1)
+
+
+class OldPhone(Browser):
+    def test_it_opens_without_abortsignal_timeout(self):
+        page = self.page()
+        page.add_init_script("delete AbortSignal.timeout; delete AbortSignal.any;")
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("#hp-amount")
+        self.assertEqual(page.evaluate(self.mode), "server")
 
 
 class LostFiles(Browser):

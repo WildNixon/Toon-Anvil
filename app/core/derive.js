@@ -339,9 +339,9 @@ export function derive(character, sources = {}) {
   for (const entry of ch.classes || []) {
     const id = String(entry.class).toLowerCase();
     const casts = CASTING_ABILITY[id];
-    const ability = casts ? ch.spellcastingAbility || casts : FEATURE_ABILITY[id];
-    if (!ability || saveDcs.some((x) => x.class === id)) continue;
     const name = (sources.classes || []).find((c) => c.id === id)?.name || capital(id);
+    const ability = casts ? ch.spellcastingAbility || casts : featureAbility(features, name, id);
+    if (!ability || saveDcs.some((x) => x.class === id)) continue;
     saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts) });
   }
   // The first caster's, for a screen that has room for one.
@@ -1046,8 +1046,15 @@ const CASTING_ABILITY = {
   sorcerer: 'cha', warlock: 'cha', wizard: 'int',
 };
 
-/** Classes whose features ask for saves without casting: 8 + Wisdom + proficiency. */
-const FEATURE_ABILITY = { monk: 'wis' };
+/** A class that asks for saves without casting: the ability its own words name. */
+function featureAbility(features, className, id) {
+  for (const f of features) {
+    const said = f.className === className
+      && /\b8 plus your (Str|Dex|Con|Int|Wis|Cha)\w* modifier and Proficiency Bonus/i.exec(f.text || '');
+    if (said) return said[1].toLowerCase();
+  }
+  return id === 'monk' ? 'wis' : null;
+}
 
 /** Cantrip/prepared allowances summed across casting classes, or null. */
 function spellBudgetFor(ch, sources) {

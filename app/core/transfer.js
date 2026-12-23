@@ -280,7 +280,7 @@ export function restoreQuestion({ kind, name, now, updatedAt }, dayText, when = 
   if (now === 'gone') return `Bring back ${what} as it was on ${dayText}?\n\nIt is not here any more, so nothing is replaced.`;
   return `Replace ${what} with how it was on ${dayText}?\n\n`
     + `This replaces what was saved ${updatedAt ? when(updatedAt) : 'last'}. Everything done to it since `
-    + `${dayText} is undone. What you have now is kept as today's copy.`;
+    + `${dayText} is undone. What you have now is kept as a copy of its own.`;
 }
 
 /**
