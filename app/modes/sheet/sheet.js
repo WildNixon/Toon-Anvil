@@ -572,8 +572,12 @@ function deathPanel(d) {
 async function rollDeathSave() {
   const res = engineDeathSave();
   tellTable('save', 'Death save', res.roll);
-  for (const ev of res.events) await log(ev.type, ev.payload);
+  let counted = false;
   await saveCharacter((c) => {
+    // Somebody healed them while the die was rolling. There is nothing left
+    // to save from, and a natural 20 must not put them back on 1.
+    counted = !(Number(c.hp?.current ?? 1) > 0);
+    if (!counted) return c;
     const ds = { ...(c.deathSaves || { successes: 0, failures: 0 }) };
     if (res.outcome === 'revive') {
       // A natural 20: back up on 1 HP, slate wiped.
@@ -586,6 +590,8 @@ async function rollDeathSave() {
     c.deathSaves = ds;
     return c;
   });
+  if (counted) for (const ev of res.events) await log(ev.type, ev.payload);
+  else toast('Already back up: that death save does not count', 'ok');
   draw();
 }
 

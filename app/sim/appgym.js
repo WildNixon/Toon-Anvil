@@ -6918,6 +6918,37 @@ export const SUITES = [
         },
       },
       {
+        id: 'silence_is_not_a_closed_table',
+        title: 'A table that did not answer is still open; only the server closes it',
+        why: 'One lost request read as "the table was closed", and the DM lost '
+           + 'the fight controls in the middle of a fight.',
+        async run(c, { table, session }) {
+          c.feature('shared', 'session');
+          const real = window.fetch;
+          const answers = async (fn) => {
+            window.fetch = async (u, ...rest) => (String(u).endsWith('/api/table')
+              ? fn() : real(u, ...rest));
+            try { await session.refresh(); } finally { window.fetch = real; }
+          };
+          await table.close();
+          await table.open();
+          try {
+            await session.refresh();
+            c.ok(session.isOpen(), 'the table is open');
+            await answers(() => { throw new TypeError('the wifi went away'); });
+            c.ok(session.isOpen(), 'a lost request leaves it open');
+            await answers(() => new Response('oops', { status: 503 }));
+            c.ok(session.isOpen(), 'and so does a server in trouble');
+            await answers(() => new Response('<p>Sign in to this wifi</p>', { status: 200 }));
+            c.ok(session.isOpen(), 'and a page that is not an answer');
+          } finally {
+            await table.close();
+            await session.refresh();
+          }
+          c.ok(!session.isOpen(), 'the server saying so closes it');
+        },
+      },
+      {
         id: 'solo_never_publishes',
         title: 'A solo DM never touches the network',
         async run(c, { table, dm }) {

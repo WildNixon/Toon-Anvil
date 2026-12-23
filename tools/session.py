@@ -15,6 +15,7 @@ Scenes:
     race    a wound and a share of the loot land on one hero together
     fight   the DM hits and heals in the runner while phones do the same
     news    what the DM saves shows on screens that are already open
+    stage   two Stage tabs, monsters sent from World, a lost answer, a lucky die
 
 How it judges: every tap is predicted first by a model of one line, then the
 hero on disk, the number on the phone and the Story must all agree with it.
@@ -43,7 +44,7 @@ import gym  # noqa: E402
 
 HEROES = ("kim", "ren", "ash")
 HP_MAX = 76
-SCENES = ("clean", "wifi", "race", "fight", "news")
+SCENES = ("clean", "wifi", "race", "fight", "news", "stage")
 CALL = """async ([method, path, body, token]) => (await fetch(path, {method,
   headers: {'Content-Type': 'application/json', ...(token ? {'X-Toon-Token': token} : {})},
   body: JSON.stringify(body)})).json()"""
@@ -70,6 +71,12 @@ IN_ROW = """async ([name, label, amount]) => { for (let i = 0; i < 80; i += 1) {
   if (b) { if (amount) row.querySelector('input').value = String(amount); b.click(); return; }
   await new Promise((r) => setTimeout(r, 20)); }
   throw new Error('no button: ' + label); }"""
+# Every die is as high as it goes, until it is called again with false. Dice
+# are drawn in blocks, so the block in hand is used up first.
+LUCK = """async (on) => { const { defaultRng } = await import('/core/rng.js');
+  window.__dice = window.__dice || crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = on ? (a) => a.fill(4294967295) : window.__dice;
+  for (let i = 0; i < 256 || (defaultRng.float() > .9999) !== on; i += 1) if (i < 256) defaultRng.float(); }"""
 MARKED = "[...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort()"
 MARKS = ("Prone", "Grappled", "Restrained", "Frightened", "Poisoned", "Stunned")
 
@@ -127,11 +134,11 @@ class Night:
             page.wait_for_selector("#hp-amount")
             page.route("**/api/characters/*", self.wifi)
             self.phones[hid] = page
-        self.shut_forge = lambda: call("POST", "/api/table/forge", {"open": False}, dm)
+        self.set_forge = lambda is_open: call("POST", "/api/table/forge", {"open": is_open}, dm)
         self.save = lambda kind, rec: call("PUT", f"/api/{kind}/{rec['id']}", rec, dm)
-        self.dm = self.open(dm, "dm-stage" if self.scene == "fight" else "dm-world",
+        self.dm = self.open(dm, "dm-stage" if self.scene in ("fight", "stage") else "dm-world",
                             viewport={"width": 1300, "height": 1000})
-        if self.scene == "fight":
+        if self.scene in ("fight", "stage"):
             for hid in HEROES:
                 self.dm.evaluate(TAP, f"+ {hid.title()}")
             self.dm.evaluate(TAP, "Roll initiative & start")
@@ -363,7 +370,7 @@ class Night:
         # Six edits to one hero with no waiting, and the levels are refused:
         # only the DM gives those once the forge is shut.
         self.taps += 1
-        self.shut_forge()
+        self.set_forge(False)
         kim.evaluate("""async () => { const { saveCharacter, adjustHp } = await import('/app.js');
           const pack = (id) => (c) => ({ ...c, inventory: [...(c.inventory || []), { id, name: id, qty: 1 }] });
           await Promise.allSettled([saveCharacter({ appearance: 'tall' }), saveCharacter(pack('rope')),
@@ -388,9 +395,189 @@ class Night:
         except Exception:  # noqa: BLE001
             self.wrong.append("6 a secret cannot be used")
 
+    def shared(self):
+        """The fight the server holds: the turn, and each row's hit points."""
+        f = json.loads((self.inst / "data/encounters/current.json").read_text(encoding="utf-8"))
+        return (f["round"], f["turn"]), {c["name"]: c["hp"] for c in f["combatants"]}
+
+    def stage(self):
+        """What an idle tab, another screen and a lost answer do to a fight."""
+        dm, kim, ren, wait = self.dm, self.phones["kim"], self.phones["ren"], self.dm.wait_for_timeout
+
+        def expect(what, ok, saw=""):
+            self.taps += 1
+            if not ok:
+                self.wrong.append(f"{what}{f': {saw}' if saw != '' else ''}")
+
+        def until(ask, ms=4000):
+            end = time.time() + ms / 1000
+            while not (got := ask()) and time.time() < end:
+                wait(50)
+            return got
+
+        # From World to a fight that is already shared.
+        def world(tab):
+            dm.evaluate("location.hash = '#dm-world'")
+            dm.wait_for_selector(f"main button:text-is('{tab}')")
+            dm.evaluate(TAP, tab)
+            dm.wait_for_timeout(300)
+
+        def arrives(what, name):
+            try:
+                dm.wait_for_function("location.hash === '#dm-stage'", timeout=6000)
+            except Exception:  # noqa: BLE001 - the rows below say it
+                pass
+            wait(900)
+            expect(f"{what}: the monster is not on the Stage", dm.evaluate(ROW, name) is not None)
+            expect(f"{what}: the monster is not in the shared fight", name in self.shared()[1], self.shared()[1])
+
+        world("Encounter builder")
+        dm.fill("main input[placeholder^='Search by name']", "Goblin Warrior")
+        wait(400)
+        dm.evaluate(TAP, "Add")
+        wait(200)
+        dm.evaluate(TAP, "Send to the fight")
+        said = until(lambda: (t := dm.evaluate("document.querySelector('#toast')?.textContent || ''"))
+                     and "added" in t and t)
+        expect("one goblin sent", bool(said) and "1 creature added" in said, said)
+        arrives("Send to the fight", "Goblin Warrior")
+        world("Improvise")
+        rows = len(self.shared()[1])
+        send = dm.locator("main button:text-is('Send to the fight')")
+        for seed in range(1, 40):   # some rolls have nobody in them
+            dm.locator("main input[type=number]").first.fill(str(seed))
+            dm.evaluate(TAP, "Roll everything")
+            if send.count():
+                break
+        send.click()
+        wait(1800)
+        expect("Improvise: nobody new in the shared fight", len(self.shared()[1]) > rows)
+        if dm.evaluate("location.hash") != "#dm-stage":
+            dm.evaluate("location.hash = '#dm-stage'")
+        dm.wait_for_selector("main .combatant")
+        wait(500)
+        if dm.evaluate(ROW, "Goblin Warrior") is None:   # said above: go on with one all the same
+            dm.fill("main input[placeholder^='Add a monster']", "Goblin Warrior")
+            dm.evaluate("""() => [...document.querySelectorAll('main button')]
+              .find((b) => b.textContent.startsWith('Goblin Warrior (CR')).click()""")
+            wait(900)
+
+        # A second Stage tab, looked at by nobody.
+        idle = dm.context.new_page()
+        idle.on("pageerror", lambda e: self.errors.append(str(e)))
+        idle.goto(self.base + "/#dm-stage")
+        idle.wait_for_selector("main .combatant")
+        wait(800)
+        unsent = back = healed = 0
+        (_, turn), rows = self.shared()
+        hp, order = rows["Goblin Warrior"], len(rows)
+        for i in range(12):
+            dm.evaluate(TAP, "Next turn")
+            turn = (turn + 1) % order
+            if i % 3 == 2:
+                dm.evaluate(IN_ROW, ["Goblin Warrior", "Hit", 1])
+                hp -= 1
+
+            def there():
+                (_, at), now = self.shared()
+                return at == turn, now["Goblin Warrior"] == hp
+            wait(self.rng.choice((0, 30, 150, 300)))   # the phone is not waiting for the DM
+            self.type(kim, "2")
+            kim.evaluate(TAP, "Damage")
+            unsent += not until(lambda: all(there()), 2500)
+            wait(900)
+            turn_ok, hp_ok = there()
+            back += not turn_ok
+            healed += not hp_ok
+            (_, turn), rows = self.shared()   # count each loss once
+            hp = rows["Goblin Warrior"]
+        expect("a step of the DM's never reached the server", not unsent, f"{unsent} of 12")
+        expect("the turn jumped back after a phone was hit", not back, f"{back} of 12")
+        expect("the goblin's hit points went back", not healed, f"{healed} of 12")
+        expect("the idle tab shows another fight", idle.evaluate(ROW, "Goblin Warrior") == dm.evaluate(ROW, "Goblin Warrior"))
+        # The idle tab hears nothing for a while, and then somebody presses there.
+        idle.evaluate("""async () => { const live = await import('/core/live.js'); live.stop(); }""")
+        dm.evaluate(IN_ROW, ["Goblin Warrior", "Hit", 1])
+        dm.evaluate(TAP, "Next turn")
+        wait(600)
+        was = self.shared()
+        idle.evaluate(IN_ROW, ["Goblin Warrior", "Heal", 1])
+        wait(900)
+        expect("a press in a tab that was behind wrote over the fight", self.shared() == was, self.shared())
+        expect("and that tab shows the fight as it is",
+               idle.evaluate(ROW, "Goblin Warrior")["hp"] == was[1]["Goblin Warrior"])
+        idle.close()
+        # Our own write lands and its answer is lost: nothing is lost with it.
+        lose = {"n": 1}
+
+        def swallow(route):
+            if route.request.method == "PUT" and lose["n"]:
+                lose["n"] -= 1
+                route.fetch()
+                return route.abort()
+            return route.continue_()
+        dm.route("**/api/encounters/*", swallow)
+        dm.evaluate(TAP, "Next turn")
+        wait(300)
+        dm.evaluate(IN_ROW, ["Goblin Warrior", "Heal", 2])
+        want = was[1]["Goblin Warrior"] + 2
+        expect("a step made while an answer was lost is gone",
+               until(lambda: self.shared()[1]["Goblin Warrior"] == want, 6000), self.shared()[1])
+        dm.unroute("**/api/encounters/*")
+
+        # One lost answer about the table, on each side of the screen.
+        for who, page in (("the DM", dm), ("ren's phone", ren)):
+            lose["n"] = 1
+
+            def drop(route):
+                if route.request.method == "GET" and lose["n"]:
+                    lose["n"] -= 1
+                    return route.abort()
+                return route.continue_()
+            page.route("**/api/table", drop)
+            page.evaluate("""async () => { const s = await import('/core/session.js'); window.__closed = 0;
+              window.__watch = setInterval(() => { if (!s.isOpen()) window.__closed += 1; }, 20); }""")
+            self.set_forge(who == "the DM")
+            wait(3500)
+            expect(f"{who}: no answer was lost, so this proved nothing", not lose["n"])
+            expect(f"{who} thinks the table closed", not page.evaluate("clearInterval(window.__watch), window.__closed"))
+            open_ = page.evaluate("import('/core/session.js').then((s) => s.forgeOpen())")
+            expect(f"{who} never asked again", open_ is (who == "the DM"), open_)
+            page.unroute("**/api/table")
+        expect("the DM has no fight controls", dm.locator("main button:text-is('Next turn')").count() == 1)
+
+        # A natural 20 on the floor, while the DM's heal is on its way.
+        def fall(hp):
+            self.save("characters", {**hero("ren"), "hp": {"max": HP_MAX, "current": hp}})
+            ren.wait_for_selector("main button:text-is('Death save')" if not hp
+                                  else "main button:text-is('Damage')")
+            wait(400)
+
+        for heal in (20, 0):
+            fall(0)
+            held = []
+
+            def hold(route):
+                if route.request.method == "PUT" and heal and not held:
+                    held.append(1)
+                    dm.evaluate(IN_ROW, ["Ren", "Heal", heal])
+                    until(lambda: self.hp("ren") == heal)
+                return route.continue_()
+            ren.route("**/api/characters/*", hold)
+            ren.evaluate(LUCK, True)
+            ren.evaluate(TAP, "Death save")
+            wait(1500)
+            ren.evaluate(LUCK, False)
+            ren.unroute("**/api/characters/*")
+            now = self.disk("ren")
+            expect(f"a natural 20 beside a heal of {heal}", now["hp"]["current"] == (heal or 1), now["hp"])
+            log = (self.inst / "data/events.jsonl").read_text(encoding="utf-8")
+            expect(f"the Story and that save (heal of {heal})",
+                   log.count('"death_save"') == (0 if heal else 1), log.count('"death_save"'))
+
     def play(self, seconds: float):
-        if self.scene == "news":
-            return self.news()
+        if self.scene in ("news", "stage"):
+            return getattr(self, self.scene)()
         self.lossy = self.scene == "wifi"
         act = {"race": self.loot_and_wound, "fight": self.blows}.get(self.scene, self.hits)
         end = time.time() + seconds
@@ -401,7 +588,7 @@ class Night:
 
     def verdict(self) -> list[str]:
         out = list(self.wrong)
-        if self.scene == "news":
+        if self.scene in ("news", "stage"):
             return out + [f"page error: {e}" for e in self.errors]
         for hid, page in self.phones.items():
             shown = page.evaluate("[...document.querySelectorAll('main .stat')]"

@@ -39,7 +39,7 @@ import { instantiate } from '../../sim/encounter.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, setContext } from '../../core/events.js';
 import { CONDITIONS, CR_XP, fightDifficulty } from '../../core/rules2024.js';
-import { changeRecord, db } from '../../core/db.js';
+import { changeRecord, db, CLIENT_ID } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, roundMoment } from '../../ui/moments.js';
@@ -217,7 +217,8 @@ export function isShared() { return session.isOpen(); }
  * the Stage says so for as long as it is true.
  */
 const RETRY_MS = 3000;
-let lastPublished = null;
+let base = null;          // the server's copy this browser last read or wrote
+let settled = null;       // our own fight at that moment: what differs is unsent
 let sending = null;       // the send in flight: one at a time, newest wins
 let sendAgain = false;
 let retryTimer = null;
@@ -245,12 +246,61 @@ function setTrouble(next, { quiet = false } = {}) {
   }
 }
 
+/** What a hero's record decides, in a row. See heroNumbers(). */
+const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
+  'conditions', 'concentrating', 'resistances', 'immunities']);
+
+/**
+ * The fight as something to compare. A hero's own numbers are left out: they
+ * are saved in the hero. A second Stage tab that only heard about a hit on a
+ * phone used to find its fight "changed", and sent its own old turn.
+ */
+function fightKey(snap) {
+  return JSON.stringify(snap, function part(k, v) {
+    return HERO_FIELDS.has(k) && isLinked(this) ? undefined : v;
+  });
+}
+
+/** Is there something here that the server has not been given? */
+function unsent() {
+  return settled ? fightKey(snapshot()) !== fightKey(settled)
+    : state.started || state.combatants.length > 0;
+}
+
+const moveWatchers = new Set();
+
+/** Called when this browser took over a fight changed in another one. */
+export function onFightMoved(fn) {
+  moveWatchers.add(fn);
+  return () => moveWatchers.delete(fn);
+}
+
+/** Take the server's fight for ours. Null: there is none any more. */
+function settle(record) {
+  // Copied, because the rows on the screen are changed in place.
+  base = record && structuredClone(record);
+  if (record) adopt(record); else reset();
+  settled = record && structuredClone(snapshot());
+}
+
+function settleAndTell(record) {
+  settle(record);
+  for (const fn of moveWatchers) {
+    try { fn(); } catch { /* one watcher must not stop the rest */ }
+  }
+}
+
 function retryLater(fn) {
   clearTimeout(retryTimer);
   retryTimer = setTimeout(fn, RETRY_MS);
 }
 
-export async function publish({ force = false } = {}) {
+/**
+ * `quiet` leaves out the word to the DM when another window got there first,
+ * for a caller that does its step again by itself. The answer then has
+ * `moved`: the other window's fight is the one on this screen now.
+ */
+export async function publish({ quiet = false } = {}) {
   if (!isShared() || !session.isDm()) {
     // The table closed under a failing send: there is nobody left to tell.
     clearTimeout(retryTimer);
@@ -265,28 +315,64 @@ export async function publish({ force = false } = {}) {
   // Skip a write that would change nothing. Callers publish after every redraw
   // - including tab switches - and each redundant write bumps the revision and
   // wakes every client at the table for no reason.
-  if (!force && !sending && JSON.stringify(snapshot()) === lastPublished) {
-    return { ok: true, unchanged: true };
-  }
+  if (!sending && !unsent()) return { ok: true, unchanged: true };
   if (sending) { sendAgain = true; return sending; }
+  const mine = unsent();
   sending = send();
-  try { return await sending; } finally { sending = null; }
+  try {
+    const out = await sending;
+    if (out.moved && mine && !quiet) {
+      toast('The fight was changed in another window and is shown as it is now. '
+        + 'Your last step was not kept: do it again if you still want it.', 'warn');
+    }
+    return out;
+  } finally { sending = null; }
+}
+
+/**
+ * One write, on top of the fight it was made from. Every write is numbered,
+ * and the server compares the number: a fight older than the one it holds is
+ * answered with 409, never written over it.
+ */
+async function put(fight) {
+  const body = { ...fight, edit: (base?.edit || 0) + 1, by: CLIENT_ID };
+  try {
+    return await db.put('encounters', body, base || {}, { check: true });
+  } catch (err) {
+    // Nothing there yet, and we did not think there was: this is the first.
+    if (err.status === 404 && !base) return db.put('encounters', body);
+    // Our own last write landed and only the answer was lost: go on from it.
+    if (err.stored?.by === CLIENT_ID && err.stored.edit === body.edit) {
+      base = err.stored;
+      return put(fight);
+    }
+    if (err.status === 404) err.stored = null;
+    else if (err.status !== 409 || !err.stored) throw err;
+    err.moved = true;
+    throw err;
+  }
 }
 
 async function send() {
   try {
     do {
       sendAgain = false;
-      const body = snapshot();
-      const key = JSON.stringify(body);
+      // Rows are changed in place, so keep a copy of what was sent.
+      const sent = structuredClone(snapshot());
       // eslint-disable-next-line no-await-in-loop
-      await db.put('encounters', body);
-      lastPublished = key;
-    } while (sendAgain && JSON.stringify(snapshot()) !== lastPublished);
+      base = await put(sent);
+      settled = sent;
+    } while (sendAgain && unsent());
     clearTimeout(retryTimer);
     setTrouble(null);
     return { ok: true };
   } catch (err) {
+    if (err.moved) {
+      clearTimeout(retryTimer);
+      settleAndTell(err.stored);
+      setTrouble(null, { quiet: true });
+      return { ok: false, moved: true };
+    }
     const why = String(err.message || err);
     if (err.refused) {
       // Asking again will not change a no.
@@ -320,10 +406,12 @@ export async function pull() {
  * publishing is held until one succeeds; `onReady` fires when it does.
  */
 export async function recover(onReady = () => {}) {
+  if (sending) await sending;
   if (hasUnsent()) { publish(); return; }
   try {
     const shared = await pull();
-    if (shared) adopt(shared);
+    if (shared) settle(shared);
+    else { base = null; settled = null; }
     if (unread) { unread = false; clearTimeout(retryTimer); setTrouble(null); }
   } catch {
     unread = true;
@@ -335,14 +423,53 @@ export async function recover(onReady = () => {}) {
   }
 }
 
+/**
+ * Another window changed the fight: show that one. Anything here still unsent
+ * is left alone, because publish() finds out by itself whether it fits.
+ */
+export async function hearFight() {
+  if (sending) await sending;
+  if (!isShared() || unread || hasUnsent() || unsent()) return;
+  const had = base;
+  const shared = await pull().catch(() => had);
+  // It moved while it was being read, by a press here or by other news, so
+  // nobody can say which copy is newer. Read it again.
+  if (base !== had || sending) { await hearFight(); return; }
+  if (shared === had || unsent()) return;
+  settle(shared);
+}
+
+/**
+ * Add to the fight from a screen that is not the Stage. The Stage opens by
+ * reading the shared fight, so what is added has to be in that one first:
+ * read it, add, and send. False when it could not be read, and nothing was
+ * added. A send that fails is retried, and the Stage says so.
+ */
+export async function bringToFight(add) {
+  if (!isShared()) { add(); return true; }
+  for (let tries = 0; tries < 5; tries += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await recover();
+    if (unread) break;
+    add();
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await publish({ quiet: true })).moved) return true;
+  }
+  toast('The fight could not be read, so nothing was added. Try again.', 'bad');
+  return false;
+}
+
 /** Clear the shared encounter as well as the local one. */
 export async function clearShared() {
   reset();
-  lastPublished = null;
+  if (sending) await sending;
+  const was = [base, settled];
+  base = null;
+  settled = null;
   if (!isShared() || !session.isDm()) return;
-  // If this fails the redraw that follows publishes the empty fight instead,
-  // and that one reports its own failure.
-  try { await db.del('encounters', SHARED_ID); } catch { /* see above */ }
+  // If this fails, the empty fight here is what is unsent, and the redraw
+  // that follows publishes it. That one reports its own failure.
+  try { await db.del('encounters', SHARED_ID); } catch { if (!base) [base, settled] = was; }
 }
 
 /**

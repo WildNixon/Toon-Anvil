@@ -3851,6 +3851,13 @@ export async function runQuickParty(CheckClass) {
     check.ok(!!arrived, 'it is sent again by itself when the network is back');
     check.ok(!!(await waitFor(() => (notice() === '' ? true : null), { timeout: 8000 })),
       'and the notice goes away');
+    // Another window of the DM's takes the fight further: this one follows.
+    const now = (await api('/api/encounters/current', { headers: { 'X-Toon-Token': dmToken } })).body;
+    await api('/api/encounters/current', { method: 'PUT',
+      headers: { 'X-Toon-Token': dmToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...now, edit: (now.edit || 0) + 1, by: 'tab-two', started: true, round: 7, turn: 0 }) });
+    check.ok(!!(await waitFor(() => (/Round 7/.test(mainText(dmDoc)) ? true : null),
+      { timeout: 8000 })), 'the Stage follows a fight moved on in another window');
     dmWin.fetch = realFetch;
     await api('/api/encounters/current', {
       method: 'DELETE', headers: { 'X-Toon-Token': dmToken } });

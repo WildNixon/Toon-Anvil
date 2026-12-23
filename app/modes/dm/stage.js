@@ -20,7 +20,7 @@ import * as session from '../../core/session.js';
 import { weatherFor } from '../../core/weather.js';
 import { currentRegion } from '../../core/campaign.js';
 import {
-  runnerPanel, followHeroes, publish, state as fight, addMonsters, setTokenPosition,
+  runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition,
   sendTrouble, onSendTrouble,
 } from './runner.js';
 import { mapView } from '../../ui/map.js';
@@ -98,6 +98,9 @@ onSendTrouble(() => {
   const host = box?.querySelector('[data-send]');
   if (host) paintSendNotice(host);
 });
+
+// Another window's fight took the place of this one's: show it.
+onFightMoved(() => { if (box?.isConnected) draw(); });
 
 function draw() { keeping(box, paint); }
 

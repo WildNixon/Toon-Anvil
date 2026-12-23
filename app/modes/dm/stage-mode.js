@@ -17,7 +17,7 @@ import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign } from '../../core/campaign.js';
-import { recover } from './runner.js';
+import { recover, hearFight } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
@@ -44,7 +44,7 @@ export async function render(root) {
   draw();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events',
+  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters',
     'homebrew', 'npcs', ...DM_CUSTOM],
     async (news) => {
     // The question is whether Stage is still the mode on this root. Painting
@@ -69,6 +69,7 @@ export async function render(root) {
       setState({ homebrew: await db.list('homebrew') });
     }
     if (news.gap || news.changes.some((c) => DM_CUSTOM.includes(c.kind))) await dmData();
+    if (news.gap || news.changes.some((c) => c.kind === 'encounters')) await hearFight();
     campaign = await activeCampaign();
     npcs = await db.list('npcs').catch(() => []);
     await mapIdle();
