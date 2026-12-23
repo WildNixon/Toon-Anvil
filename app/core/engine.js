@@ -16,6 +16,7 @@
 
 import { d20, roll, average } from './dice.js';
 import { defaultRng } from './rng.js';
+import { isExhaustion } from './rules2024.js';
 
 /* ------------------------------------------------------------------ */
 /* attacks                                                             */
@@ -256,10 +257,10 @@ export function resolveSpell(spell, mech, opts = {}) {
 /**
  * Resolve resistance / immunity / vulnerability for one damage instance.
  *
- * Order matters and is the 2024 rule: immunity wins outright, then
- * vulnerability doubles, then resistance halves, rounding down. Applying
- * resistance before vulnerability would give a different answer on a hit that
- * is both.
+ * Order matters: immunity wins outright, then resistance halves, rounding
+ * down, then vulnerability doubles. 25 points of a type that is both are 24,
+ * not 25. (The order is the 2024 rulebook's; the bundled SRD text has each
+ * rule and not their order.)
  *
  * Untyped damage (damageType null) is never mitigated - the simulator would
  * otherwise halve every attack for a character resistant to anything, which
@@ -288,10 +289,10 @@ export function mitigate(amount, damageType, opts = {}) {
   if (has(immunities)) return { amount: 0, applied: 'immune' };
   let out = amount;
   let applied = null;
-  if (has(vulnerabilities)) { out *= 2; applied = 'vulnerable'; }
-  if (has(resistances)) {
-    out = Math.floor(out / 2);
-    applied = applied ? 'vulnerable+resistant' : 'resistant';
+  if (has(resistances)) { out = Math.floor(out / 2); applied = 'resistant'; }
+  if (has(vulnerabilities)) {
+    out *= 2;
+    applied = applied ? 'vulnerable+resistant' : 'vulnerable';
   }
   return { amount: out, applied };
 }
@@ -343,14 +344,32 @@ export function applyDamage(state, delta, opts = {}) {
   // The damage taken: after resistance, and before temporary hit points,
   // which do not spare you the save. An immune hero took none, so no save.
   if (taken > 0 && state.concentrating) {
-    result.concentrationDc = Math.max(10, Math.floor(taken / 2));
+    result.concentrationDc = concentrationDc(taken);
   }
   return result;
 }
 
-/** Concentration save: DC 10 or half the damage, whichever is higher. */
+/** DC 10 or half the damage, whichever is higher, and never above 30. */
+export const concentrationDc = (damage) => Math.min(30, Math.max(10, Math.floor(damage / 2)));
+
+/** Temporary hit points do not add up: whoever has some keeps the higher. */
+export function gainTemp(hero, amount) {
+  const temp = Math.max(Number(hero.hp?.temp) || 0, Math.floor(Number(amount) || 0));
+  return { ...hero, hp: { ...hero.hp, temp } };
+}
+
+/**
+ * Exhaustion is a level, 0 to 6. Heroes from before that have the bare word
+ * among their conditions, which counts as level 1; writing a level clears it.
+ */
+export function setExhaustion(hero, level) {
+  return { ...hero, exhaustion: Math.max(0, Math.min(6, Math.floor(Number(level) || 0))),
+    conditions: (hero.conditions || []).filter((c) => !isExhaustion(c)) };
+}
+
+/** The Concentration save itself. */
 export function concentrationSave(conSaveMod, damage, rng = defaultRng) {
-  const dc = Math.max(10, Math.floor(damage / 2));
+  const dc = concentrationDc(damage);
   const r = d20({ mod: conSaveMod, rng });
   const held = r.total >= dc;
   return {
@@ -362,9 +381,10 @@ export function concentrationSave(conSaveMod, damage, rng = defaultRng) {
 /**
  * One death saving throw.
  * Returns the deltas to apply to {successes, failures} plus the outcome.
+ * `mod` is what exhaustion takes off: a death save is a d20 test like any other.
  */
-export function deathSave(rng = defaultRng) {
-  const r = d20({ rng });
+export function deathSave(rng = defaultRng, { mod = 0 } = {}) {
+  const r = d20({ mod, rng });
   let successes = 0;
   let failures = 0;
   let outcome;
@@ -591,10 +611,6 @@ export function highestAvailableSlot(character, derived) {
 }
 
 /**
- * Short rest: refresh short-recharge resources only, optionally spend hit dice.
- * Returns a character patch.
- */
-/**
  * Death saves belong to being at 0 hit points. Above it the slate is clean.
  *
  * Only a long rest used to wipe them, so a hero healed off the floor kept
@@ -610,7 +626,39 @@ export function settleDeathSaves(character) {
   return { ...character, deathSaves: { successes: 0, failures: 0 } };
 }
 
-export function shortRest(character, derived, { spendHitDice = 0, rng = defaultRng } = {}) {
+const perDie = (die, con) => Math.max(1, (die + 1) / 2 + con);
+
+/**
+ * How many Hit Dice a short rest would sensibly spend, as {classId: n}: the
+ * biggest dice first, until another would mostly be wasted.
+ */
+export function suggestHitDice(derived) {
+  let missing = derived.hp.max - derived.hp.current;
+  const out = {};
+  for (const p of [...(derived.hitDice?.pools || [])].sort((a, b) => b.die - a.die)) {
+    const gain = perDie(p.die, derived.mods?.con || 0);
+    while ((out[p.class] || 0) < p.left && missing >= gain / 2) {
+      out[p.class] = (out[p.class] || 0) + 1;
+      missing -= gain;
+    }
+  }
+  return out;
+}
+
+const NO_REST = 'Nobody can rest at 0 hit points. Get them back to 1 first.';
+const cannotRest = () => ({ error: NO_REST, patch: {}, healed: 0, rolled: [], events: [] });
+
+/**
+ * Short rest: refresh short-recharge resources only, and spend Hit Dice.
+ *
+ * `dice` says how many of each class, {fighter: 2, wizard: 1}; `spendHitDice`
+ * is a plain number for a caller that does not mind which, biggest first.
+ * What is spent is kept by class in hitDice.spent, so a new level brings its
+ * new die unspent. Returns {patch, healed, rolled, events}, or an error at 0
+ * hit points.
+ */
+export function shortRest(character, derived, { dice = null, spendHitDice = 0, rng = defaultRng } = {}) {
+  if (!(derived.hp.current > 0)) return cannotRest();
   const resourceState = { ...(character.resourceState || {}) };
   for (const r of derived.resources || []) {
     // Rage, Channel Divinity, Wild Shape and Second Wind give back one use,
@@ -620,49 +668,60 @@ export function shortRest(character, derived, { spendHitDice = 0, rng = defaultR
     } else if (r.recharge === 'short') delete resourceState[r.name];
   }
 
-  let hp = derived.hp.current;
-  let healed = 0;
-  const hitDiceLeft = character.hitDice?.remaining ?? derived.level;
-  const spend = Math.min(spendHitDice, hitDiceLeft);
-  const die = character.hitDice?.die || 8;
-  for (let i = 0; i < spend; i += 1) {
-    const gain = rng.die(die) + (derived.mods?.con || 0);
-    healed += Math.max(1, gain);
+  const pools = derived.hitDice?.pools || [];
+  const spent = {};
+  const rolled = [];
+  let any = spendHitDice;
+  for (const p of [...pools].sort((a, b) => b.die - a.die)) {
+    const n = Math.max(0, Math.min(p.left, Math.floor(dice ? Number(dice[p.class]) || 0 : any)));
+    if (!dice) any -= n;
+    spent[p.class] = p.max - p.left + n;
+    for (let i = 0; i < n; i += 1) {
+      const face = rng.die(p.die);
+      rolled.push({ class: p.class, die: p.die, face, gain: Math.max(1, face + (derived.mods?.con || 0)) });
+    }
   }
-  hp = Math.min(derived.hp.max, hp + healed);
+  const hp = Math.min(derived.hp.max, derived.hp.current + rolled.reduce((n, x) => n + x.gain, 0));
+  const healed = hp - derived.hp.current;
 
   return {
     patch: {
       resourceState,
       hp: { ...character.hp, current: hp },
-      hitDice: { ...(character.hitDice || {}), die, remaining: hitDiceLeft - spend },
+      hitDice: { ...(character.hitDice || {}), ...(pools[0] ? { die: pools[0].die } : {}), spent,
+        remaining: pools.reduce((n, p) => n + p.left, 0) - rolled.length },
       ...(derived.spellcasting?.pact ? { pactUsed: 0 } : {}),
-      ...(derived.shortRestEasesExhaustion && character.exhaustion
-        ? { exhaustion: character.exhaustion - 1 } : {}),
+      ...(derived.shortRestEasesExhaustion && derived.exhaustion
+        ? easeExhaustion(character, derived) : {}),
     },
     healed,
-    events: [{ type: 'rest_short', payload: { healed, hitDiceSpent: spend } }],
+    rolled,
+    events: [{ type: 'rest_short', payload: { healed, hitDiceSpent: rolled.length } }],
   };
 }
 
-/** Long rest: full HP, all slots and resources back, half hit dice, -1 exhaustion. */
+function easeExhaustion(character, derived) {
+  const { exhaustion, conditions } = setExhaustion(character, derived.exhaustion - 1);
+  return { exhaustion, conditions };
+}
+
+/**
+ * Long rest: full HP, all slots, resources and Hit Dice back, -1 exhaustion.
+ * Conditions stay: the rules list no such benefit, and sleep cures nobody of
+ * being petrified.
+ */
 export function longRest(character, derived) {
-  const maxHd = derived.level;
-  const remaining = character.hitDice?.remaining ?? maxHd;
+  if (!(derived.hp.current > 0)) return cannotRest();
   return {
     patch: {
       hp: { ...character.hp, current: derived.hp.max, temp: 0 },
       slotState: {},
       ...(character.pactUsed ? { pactUsed: 0 } : {}),
       resourceState: {},
-      exhaustion: Math.max(0, (character.exhaustion || 0) - 1),
+      ...easeExhaustion(character, derived),
       deathSaves: { successes: 0, failures: 0 },
-      conditions: [],
       concentration: null,
-      hitDice: {
-        ...(character.hitDice || {}),
-        remaining: Math.min(maxHd, remaining + Math.max(1, Math.floor(maxHd / 2))),
-      },
+      hitDice: { ...(character.hitDice || {}), spent: {}, remaining: derived.level },
     },
     events: [{ type: 'rest_long', payload: {} }],
   };

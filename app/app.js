@@ -110,7 +110,7 @@ function visibleModes() {
 /* derived character - recomputed whenever the character changes       */
 /* ------------------------------------------------------------------ */
 
-function sources({ compendium, homebrew } = getState()) {
+export function sources({ compendium, homebrew } = getState()) {
   return {
     classes: compendium.classes || [],
     species: compendium.species || [],

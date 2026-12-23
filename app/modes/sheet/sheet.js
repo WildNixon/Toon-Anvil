@@ -10,24 +10,25 @@ import { log, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
-  resolveAttack, fireTriggers, applyDamage as engineApplyDamage,
   shortRest as engineShortRest, longRest as engineLongRest,
-  useSlot as engineUseSlot, deathSave as engineDeathSave, rollOnTable,
-  slotForSpell, pickSlot, pactLeft, useRecovery,
+  useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
+  suggestHitDice, gainTemp, setExhaustion,
 } from '../../core/engine.js';
+import * as acts from '../../core/heroacts.js';
 import {
-  ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, CONDITIONS,
+  ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
 import { db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { setChoice } from '../../core/derive.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
-import { tabs } from '../../ui/kit.js';
+import { tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
+import { armed, rollModeBar, takeRollMode } from './rollmode.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -43,22 +44,10 @@ let unsubscribe = null;
 // tests rely on (every frozen string lives there).
 let tab = 'overview';
 
-// Armed for the NEXT roll, then spent. Module-level so a redraw mid-fight
-// does not disarm what the player just pressed.
-let rollMode = null; // null | 'adv' | 'dis'
-
-function syncRollModeBar() {
-  for (const b of container?.querySelectorAll('#rollmode button') || []) {
-    b.setAttribute('aria-pressed', String((b.dataset.mode || null) === rollMode));
-  }
-}
-
-/** Consume the armed mode - one roll spends it, back to normal. */
-function takeRollMode() {
-  const armed = rollMode;
-  rollMode = null;
-  syncRollModeBar();
-  return { advantage: armed === 'adv', disadvantage: armed === 'dis' };
+/** The armed mode, and the disadvantage untrained armour puts on some rolls. */
+function rollMode(hampered = false) {
+  const mode = takeRollMode();
+  return { ...mode, disadvantage: mode.disadvantage || Boolean(hampered) };
 }
 
 /**
@@ -98,23 +87,6 @@ function tellTable(kind, label, r, extra = null, why = null) {
 function breakdown(parts) {
   const bits = parts.filter((p) => p && p.n).map((p) => `${sign(p.n)} ${p.what}`);
   return bits.length > 1 ? bits.join(' ') : '';
-}
-
-function rollModeBar() {
-  const mk = (mode, label) => el('button', {
-    type: 'button',
-    'aria-pressed': String(rollMode === mode),
-    dataset: mode ? { mode } : {},
-    onClick: () => {
-      // Tapping the armed one disarms it.
-      rollMode = (rollMode === mode) ? null : mode;
-      syncRollModeBar();
-    },
-  }, label);
-  return el('div', { class: 'next-roll' },
-    el('span', { class: 'eyebrow', 'aria-hidden': 'true' }, 'Next roll'),
-    el('div', { id: 'rollmode', class: 'joined', role: 'group', 'aria-label': 'Roll mode' },
-      mk(null, 'Normal'), mk('adv', 'Advantage'), mk('dis', 'Disadvantage')));
 }
 
 let drawn = null;           // the last root render() finished drawing
@@ -198,7 +170,7 @@ function paint() {
 
   // Armed is armed wherever you are: the act bar and the spells roll from
   // other tabs, and advantage nobody can see is a wrong roll.
-  if (tab !== 'overview' && rollMode) main.append(rollModeBar());
+  if (tab !== 'overview' && armed()) main.append(rollModeBar());
 
   // Beside the sheet there is a column, and out of a fight it is empty.
   const roomy = tab === 'overview' && window.matchMedia('(min-width: 981px)').matches
@@ -365,11 +337,11 @@ function heroPanel(d) {
   // out loud, since every other figure on this screen is derived.
   if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));
   vitals.append(ac,
-    figure('Speed', `${d.speeds.walk}`, 'feet', { cls: 'is-speed' }), hp,
-    figure('Initiative', sign(d.initiative), d.initiativeAdvantage ? 'advantage' : 'tap to roll', {
+    figure('Speed', `${d.speeds.walk}`, d.slowed.length ? 'feet, slowed' : 'feet', { cls: 'is-speed' }), hp,
+    figure('Initiative', sign(d.initiative), d.initiativeAdvantage && !d.initiativeDisadvantage ? 'advantage' : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
-        const mode = takeRollMode();
+        const mode = rollMode(d.initiativeDisadvantage);
         const r = d20({ mod: d.initiative, ...mode,
           advantage: mode.advantage || d.initiativeAdvantage });
         log('initiative', { total: r.total, nat: r.nat });
@@ -403,7 +375,8 @@ function heroPanel(d) {
           adjustHp(-take(), type);
         },
       }, 'Damage'),
-      el('button', { class: 'act ghost', onClick: () => adjustHp(take()) }, 'Heal')),
+      el('button', { class: 'act ghost', onClick: () => adjustHp(take()) }, 'Heal'),
+      el('button', { class: 'act ghost', title: 'Temporary hit points', onClick: () => giveTemp(take()) }, 'Temp')),
     el('div', { class: 'hero-rests' },
       el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest'),
       el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
@@ -411,9 +384,24 @@ function heroPanel(d) {
   if (d.concentration) {
     hands.append(el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)));
   }
-  if (d.exhaustion > 0) {
+  if (d.hp.temp > 0) {
+    hands.append(el('p', { class: 'hero-note' }, `${d.hp.temp} temporary, lost first. `,
+      el('button', { type: 'button', class: 'act ghost small', onClick: dropTemp }, 'Clear')));
+  }
+  if (d.exhaustion >= 6) {
+    hands.append(el('p', { class: 'hero-note is-bad' }, 'Exhaustion 6: dead.'));
+  } else if (d.exhaustion > 0) {
     hands.append(el('p', { class: 'hero-note is-bad' },
-      `Exhaustion ${d.exhaustion}: ${d.d20Penalty} on every d20 test`));
+      `Exhaustion ${d.exhaustion}: ${d.d20Penalty} on every d20 roll, speed ${-5 * d.exhaustion} feet`));
+  }
+  for (const { n, why } of d.slowed.filter((x) => x.why !== 'exhaustion')) {
+    hands.append(el('p', { class: 'hero-note is-bad' }, `${why}: speed ${-n} feet`));
+  }
+  if (d.untrained.length) {
+    hands.append(el('p', { class: 'hero-note is-bad' }, `Not trained in ${d.untrained.join(' or ')}: `
+      + [d.hampered.length ? 'disadvantage on Strength and Dexterity rolls, and no spells' : '',
+        d.shieldWorn && d.untrained.some((n) => /shield/i.test(n)) ? 'the shield adds nothing' : '',
+      ].filter(Boolean).join('. ')));
   }
   hands.append(conditionsFold(d), rareFold(d, ch));
   body.append(hands);
@@ -423,12 +411,14 @@ function heroPanel(d) {
 
 /** What is on them stands in the heading; the whole list is one tap away. */
 function conditionsFold(d) {
-  const on = d.conditions || [];
+  const on = [...(d.conditions || []), ...(d.exhaustion ? [`Exhaustion ${d.exhaustion}`] : [])];
   const fold = el('details', { class: 'fold', 'data-keep': 'fold:conditions', 'data-opened': 'false' });
   fold.append(el('summary', {}, 'Conditions',
     el('span', { class: 'fold-said' }, on.length
       ? on.map((c) => el('span', { class: 'chip bad' }, c)) : 'none')));
-  fold.append(el('div', { class: 'btnrow' }, CONDITIONS.map((c) => el('button', {
+  fold.append(el('div', { class: 'tired' }, el('span', {}, 'Exhaustion'),
+    stepper(d.exhaustion, 6, 'exhaustion', (step) => tire(step))));
+  fold.append(el('div', { class: 'btnrow' }, CONDITIONS.filter((c) => !isExhaustion(c)).map((c) => el('button', {
     type: 'button', class: `chip${on.includes(c) ? ' bad' : ''}`,
     'aria-pressed': String(on.includes(c)), onClick: () => toggleCondition(c),
   }, c))));
@@ -506,10 +496,94 @@ async function adjustHp(delta, type = null) {
   draw();
 }
 
+/** Minus, the number, plus. `onStep(-1 | 1)` does the changing. */
+function stepper(value, max, what, onStep) {
+  const button = (step, sign, word) => el('button', {
+    type: 'button', class: 'act ghost small', 'aria-label': `${word} ${what}`,
+    disabled: step < 0 ? value <= 0 : value >= max, onClick: () => onStep(step),
+  }, sign);
+  return el('span', { class: 'stepper' }, button(-1, '\u2212', 'Less'),
+    el('strong', { 'aria-live': 'polite' }, `${value}`), button(1, '+', 'More'));
+}
+
+async function tire(step) {
+  let now;
+  let was;
+  const saved = await saveWorked((c, d) => {
+    was = d.exhaustion;
+    Object.assign(c, setExhaustion(c, was + step));
+    now = c.exhaustion;
+  });
+  if (saved && now !== was) {
+    await log(now > was ? 'condition_gained' : 'condition_cleared', { condition: 'Exhaustion', level: now });
+  }
+  draw();
+}
+
+async function giveTemp(n) {
+  if (!n) return;
+  let had = 0;
+  const saved = await saveWorked((c) => {
+    had = c.hp?.temp || 0;
+    Object.assign(c, gainTemp(c, n));
+  });
+  if (saved) {
+    toast(had >= n ? `You keep the ${had} you have: temporary hit points do not add up`
+      : `${n} temporary hit points`, 'ok');
+  }
+  draw();
+}
+
+async function dropTemp() {
+  await saveWorked((c) => { c.hp = { ...c.hp, temp: 0 }; });
+  draw();
+}
+
+/**
+ * "How many dice?", each class with its own. Resolves {fighter: 2}, or null
+ * when the rest is called off. Not asked when there is nothing to gain by it.
+ */
+function askHitDice(d) {
+  const pools = d.hitDice.pools.filter((p) => p.left > 0);
+  if (!pools.length || d.hp.current >= d.hp.max) return Promise.resolve({});
+  const pick = suggestHitDice(d);
+  return askSheet('Short rest', (done) => {
+    const rows = el('div', { class: 'rest-dice' });
+    const said = el('p', { class: 'fine' });
+    const paint = () => {
+      // Drawn again under the finger, so the focus goes back where it was.
+      const at = rows.contains(document.activeElement) && document.activeElement.getAttribute('aria-label');
+      rows.replaceChildren(...pools.map((p) => el('div', { class: 'tired' },
+        el('span', {}, el('strong', {}, `${p.name} d${p.die}`), ` ${p.left} left`),
+        stepper(pick[p.class] || 0, p.left, `${p.name} dice`, (step) => {
+          pick[p.class] = (pick[p.class] || 0) + step;
+          paint();
+        }))));
+      const n = pools.reduce((sum, p) => sum + (pick[p.class] || 0), 0);
+      const mean = pools.reduce((sum, p) => sum
+        + (pick[p.class] || 0) * Math.max(1, (p.die + 1) / 2 + d.mods.con), 0);
+      said.textContent = n ? `Heals about ${Math.min(Math.round(mean), d.hp.max - d.hp.current)}.` : 'Heals nothing.';
+      if (at) {
+        const back = [...rows.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === at);
+        (back.disabled ? rows.querySelector('button:enabled') : back)?.focus();
+      }
+    };
+    paint();
+    return [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`),
+      rows, said,
+      el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(pick) }, 'Take the rest')];
+  });
+}
+
 async function rest(kind) {
+  const { derived } = getState();
+  // Said before anybody counts dice. The save below looks again.
+  const dice = kind === 'short' && derived.hp.current > 0 ? await askHitDice(derived) : {};
+  if (!dice) return;
   let res;
   const saved = await saveWorked((c, d) => {
-    res = (kind === 'long' ? engineLongRest : engineShortRest)(c, d);
+    res = kind === 'long' ? engineLongRest(c, d) : engineShortRest(c, d, { dice });
+    if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
     // A Human wakes up inspired.
     if (kind === 'long' && !c.inspiration
@@ -520,7 +594,8 @@ async function rest(kind) {
   });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
-  toast(`${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
+  toast(res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
+    : `${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
   draw();
 }
 
@@ -605,25 +680,13 @@ function deathPanel(d) {
 }
 
 async function rollDeathSave() {
-  const res = engineDeathSave();
+  const res = acts.rollDeathSave(getState().derived);
   tellTable('save', 'Death save', res.roll);
   let counted = false;
   await saveCharacter((c) => {
-    // Somebody healed them while the die was rolling. There is nothing left
-    // to save from, and a natural 20 must not put them back on 1.
-    counted = !(Number(c.hp?.current ?? 1) > 0);
-    if (!counted) return c;
-    const ds = { ...(c.deathSaves || { successes: 0, failures: 0 }) };
-    if (res.outcome === 'revive') {
-      // A natural 20: back up on 1 HP, slate wiped.
-      c.hp = { ...(c.hp || {}), current: 1 };
-      c.deathSaves = { successes: 0, failures: 0 };
-      return c;
-    }
-    ds.successes = Math.min(3, ds.successes + res.successes);
-    ds.failures = Math.min(3, ds.failures + res.failures);
-    c.deathSaves = ds;
-    return c;
+    const out = acts.takeDeathSave(c, res);
+    counted = out.counted;
+    return out.hero;
   });
   if (counted) for (const ev of res.events) await log(ev.type, ev.payload);
   else toast('Already back up: that death save does not count', 'ok');
@@ -657,7 +720,7 @@ function abilitiesPanel(d) {
     const mod = d.mods[ab] + (d.d20Penalty || 0);
     rows.append(el('button', {
       type: 'button', class: 'stat clickable ability-check', onClick: () => {
-        const r = d20({ mod, ...takeRollMode() });
+        const r = d20({ mod, ...rollMode(d.hampered.includes(ab)) });
         log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
         tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
@@ -670,7 +733,7 @@ function abilitiesPanel(d) {
       type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
       'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}`,
       onClick: () => {
-        const r = d20({ mod: save.mod, ...takeRollMode() });
+        const r = d20({ mod: save.mod, ...rollMode(save.disadvantage) });
         log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
         tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy);
       },
@@ -711,7 +774,7 @@ function skillsPanel(d) {
       type: 'button',
       class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
       onClick: () => {
-        const r = d20({ mod: info.mod, ...takeRollMode() });
+        const r = d20({ mod: info.mod, ...rollMode(info.disadvantage) });
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
         tellTable('skill', cap(skill), r, null, why);
       },
@@ -740,9 +803,8 @@ function defencesPanel(d) {
   const res = d.resistances || [];
   const imm = d.immunities || [];
   const cimm = d.conditionImmunities || [];
-  const dice = d.hitDice || {};
-  const hasDice = Number.isFinite(dice.remaining) || dice.die;
-  if (!res.length && !imm.length && !cimm.length && !hasDice) return null;
+  const dice = d.hitDice.pools;
+  if (!res.length && !imm.length && !cimm.length && !dice.length) return null;
 
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Defences'));
@@ -755,11 +817,9 @@ function defencesPanel(d) {
   line('Resistant to', res, 'ok');
   line('Immune to', imm, 'accent');
   line('Cannot be', cimm, 'warn');
-  if (hasDice) {
-    const left = Number.isFinite(dice.remaining) && Number.isFinite(dice.max)
-      ? `${dice.remaining} of ${dice.max} left` : `${dice.remaining ?? 'none'} left`;
+  if (dice.length) {
     list.append(el('dt', {}, 'Hit dice'),
-      el('dd', {}, `${left}${dice.die ? `, ${/^d/.test(dice.die) ? '' : 'd'}${dice.die}` : ''}`));
+      el('dd', {}, dice.map((p) => `${p.left} of ${p.max} left, d${p.die}`).join(' and ')));
   }
   panel.append(list);
   return panel;
@@ -820,45 +880,34 @@ function kitPanel(d) {
           a.cost ? el('span', { class: 'deed-cost' }, `${a.cost.amount} ${a.cost.resource}`) : null,
           a.text ? el('div', { class: 'deed-text' }, a.text) : null),
         el('button', { class: 'act small', 'aria-label': `Use ${a.name}`,
-          onClick: () => useFeatureAction(a, d) }, 'Use')));
+          onClick: () => useFeatureAction(a) }, 'Use')));
     }
   }
   if (tables.length) {
     panel.append(el('h3', {}, 'Homebrew tables'));
     panel.append(el('div', { class: 'btnrow' }, tables.map((t) => el('button', {
-      class: 'act ghost small', onClick: () => rollHomebrewTable(t),
+      class: 'act ghost small', onClick: () => tell(acts.rollTable(t)),
     }, `Roll ${t.name} (${t.die})`))));
   }
   return panel;
 }
 
-async function rollHomebrewTable(table) {
-  const res = rollOnTable(table);
-  for (const ev of res.events) await log(ev.type, ev.payload);
-  toast(`${table.name} (${res.n}): ${res.entry?.text}`, 'ok');
+/** Log what an act did, and say it. */
+async function tell({ events, told }) {
+  for (const ev of events) await log(ev.type, ev.payload);
+  for (const t of told) toast(t.text, t.tone);
 }
 
-async function useFeatureAction(a, d) {
-  if (a.cost?.resource) {
-    const pool = d.resources.find((r) => r.name === a.cost.resource);
-    if (pool && pool.current < a.cost.amount) {
-      return toast(`Not enough ${a.cost.resource}`, 'bad');
-    }
-    if (pool) {
-      await saveCharacter((c) => {
-        const state = { ...(c.resourceState || {}) };
-        state[pool.name] = (state[pool.name] ?? pool.max) - a.cost.amount;
-        c.resourceState = state;
-        return c;
-      });
-      await log('resource_spent',
-        { resource: a.cost.resource, amount: a.cost.amount });
-    }
-  }
-  await log('homebrew_trigger', { feature: a.name, result: 'used' });
-  toast(`${a.name} used`);
+async function useFeatureAction(a) {
+  let res;
+  const saved = await saveWorked((c, d) => {
+    res = acts.useAction(a, c, d);
+    if (res.error) throw new Error(res.error);
+    Object.assign(c, res.patch);
+  });
+  if (!saved) return;
+  await tell(res);
   draw();
-  return null;
 }
 
 function attacksPanel(d) {
@@ -873,6 +922,7 @@ function attacksPanel(d) {
   for (const a of d.attacks) {
     if (a.perAction > d.attacksPerAction) facts.push(`${a.perAction} attacks per action with your ${a.name}`);
   }
+  for (const x of d.saveDcs.filter((s) => !s.spells)) facts.push(`${x.name} save DC ${x.saveDc}`);
   if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
   for (const r of d.damageRiders || []) {
     facts.push(`${r.dice || ''} ${r.source || 'rider'}`.trim());
@@ -887,7 +937,8 @@ function attacksPanel(d) {
     const dice = `${atk.damage}${atk.damageBonus ? sign(atk.damageBonus) : ''}`;
     // The weapon has the property; whether THEY can use it is a choice.
     const small = [atk.mastery ? `${cap(atk.mastery)}${atk.masteryReady ? '' : ' (not practised)'}` : '',
-      atk.source === atk.name ? '' : atk.source].filter(Boolean).join(' · ');
+      atk.source === atk.name ? '' : atk.source,
+      atk.proficient ? '' : 'not proficient'].filter(Boolean).join(' · ');
     panel.append(el('div', { class: 'attack' },
       el('div', { class: 'attack-name' }, el('strong', {}, atk.name),
         atk.magical ? el('span', { class: 'attack-magic', title: 'Magical' }, ' magical') : null,
@@ -989,19 +1040,10 @@ function actBar() {
   return box;
 }
 
-/**
- * Both play surfaces resolve attacks through core/engine.js. They used to have
- * private copies that had drifted apart - this one picked roll-table entries
- * with Math.random() over the entry count instead of rolling the die.
- */
+/** Solo Combat rolls the same attack: see core/heroacts.js. */
 async function rollAttack(atk, d) {
-  // critRange has been an option of resolveAttack from the beginning and
-  // this call never passed it, so it defaulted to 20 and a Champion's
-  // Improved Critical did nothing on the one screen a player rolls from.
-  // derive() has known the number all along.
-  const res = resolveAttack(atk, {
-    attackerName: d.name, critRange: d.critRange || 20, ...takeRollMode(),
-  });
+  const res = acts.rollAttack(atk, d, takeRollMode());
+  // The Story before the card, as with every other roll.
   for (const ev of res.events) await log(ev.type, ev.payload);
   // The damage itemisation only earns its space when something other than
   // the weapon contributed - otherwise "9 damage" and "9 slashing" are the
@@ -1014,7 +1056,7 @@ async function rollAttack(atk, d) {
       : '',
   ].filter(Boolean).join(' · ');
   tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why);
-  if (res.fumble) await fireNatTriggers(d, res.roll.nat);
+  await tell({ events: [], told: res.told });
 }
 
 /**
@@ -1030,25 +1072,12 @@ async function rollAttack(atk, d) {
 function attackWhy(atk, d) {
   const parts = [
     { n: d.mods[atk.ability], what: (atk.ability || '').toUpperCase() },
-    { n: d.proficiencyBonus, what: 'prof' },
+    { n: atk.proficient ? d.proficiencyBonus : 0, what: 'prof' },
     { n: atk.extraToHit, what: 'bonus' },
     { n: d.d20Penalty, what: 'exhausted' },
   ];
   const sum = parts.reduce((n, p) => n + (p.n || 0), 0);
   return sum === atk.attackBonus ? breakdown(parts) : '';
-}
-
-/**
- * Homebrew nat-roll triggers. This is the hook that makes an ingested feature
- * like Fumble Into Fortune actually fire during play rather than sit in prose.
- */
-export async function fireNatTriggers(d, nat) {
-  const { fired, events } = fireTriggers(d, nat);
-  for (const ev of events) await log(ev.type, ev.payload);
-  for (const f of fired) {
-    if (f.unmapped) { toast(`${f.trigger.from} triggered (no table mapped)`, 'warn'); continue; }
-    toast(`${f.table.name} (${f.n}): ${f.entry?.text}`, 'ok');
-  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1282,7 +1311,9 @@ function spendPanel(d) {
       el('div', { class: 'joined', role: 'group', 'aria-label': t.name },
         (t.options || []).map((o) => el('button', {
           type: 'button', 'aria-pressed': String(active === o.key), onClick: () => setToggle(t.key, o.key),
-        }, o.label)))));
+          disabled: Boolean(t.blocked) && active !== o.key,
+        }, o.label))),
+      t.blocked ? el('small', {}, t.blocked) : null));
   }
   if (!d.resources.length && !slots && !d.toggles.length) {
     panel.append(el('p', { class: 'muted' },
@@ -1353,9 +1384,16 @@ function spellPanel(d) {
 
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Spellcasting'));
-  panel.append(el('div', { class: 'spell-facts' },
-    figure('Save DC', sc.saveDc), figure('To hit', sign(sc.attackBonus)),
-    figure('Cast with', sc.ability.toUpperCase())));
+  const casters = d.saveDcs.filter((x) => x.spells);
+  for (const x of casters.length ? casters : [{ ...sc, name: '' }]) {
+    if (casters.length > 1) panel.append(el('div', { class: 'eyebrow' }, x.name));
+    panel.append(el('div', { class: 'spell-facts' },
+      figure('Save DC', x.saveDc), figure('To hit', sign(x.attackBonus)),
+      figure('Cast with', x.ability.toUpperCase())));
+  }
+  // With two DCs on the page, each spell says which one is its own.
+  const dcChip = (s) => (casters.length > 1
+    ? el('span', { class: 'chip' }, `DC ${acts.castingFor(d, s).saveDc}`) : null);
   if (sc.slots.some(Boolean) || sc.pact) panel.append(slotHead(sc), slotStones(sc, 'spell-slots'));
 
   const damageChip = (s) => {
@@ -1390,7 +1428,7 @@ function spellPanel(d) {
     panel.append(el('h4', { class: 'spell-head' }, label));
     for (const s of [...list].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))) {
       // The buttons stand in the row itself: the row is what names them.
-      panel.append(el('div', { class: 'spell' }, spellName(s), damageChip(s),
+      panel.append(el('div', { class: 'spell' }, spellName(s), dcChip(s), damageChip(s),
         castButtons(s, granted.get(s.name))));
     }
   };
@@ -1449,8 +1487,10 @@ async function slotBack(level) {
  *  slot, {pool} for a feature's own free casting, {free} for at will. */
 async function castSpell(spell, how = {}) {
   let lvl = spell.level;
+  let hampered = false;
   const saved = await saveWorked((c, d) => {
     lvl = spell.level;
+    hampered = d.hampered.length > 0;
     if (how.pool) {
       const left = d.resources.find((r) => r.name === how.pool.name)?.current || 0;
       if (left < 1) throw new Error(`${how.pool.name} is used up`);
@@ -1470,6 +1510,8 @@ async function castSpell(spell, how = {}) {
   if (!saved) return;
   await log('spell_cast', { spell: spell.name, level: lvl });
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
+  // Said, not refused: the table may have trained them some way we cannot read.
+  if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();
 }
 

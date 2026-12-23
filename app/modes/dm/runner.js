@@ -32,7 +32,9 @@
 
 import { el, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { applyDamage, DAMAGE_TYPES, settleDeathSaves } from '../../core/engine.js';
+import {
+  applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
+} from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
 import { instantiate } from '../../sim/encounter.js';
@@ -256,7 +258,7 @@ function setTrouble(next, { quiet = false } = {}) {
 /** What a hero's record decides, in a row. See heroNumbers(). */
 const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
   'conditions', 'concentrating', 'resistances', 'immunities', 'exhaustion',
-  'initMod', 'initAdvantage']);
+  'initMod', 'initAdvantage', 'initDisadvantage', 'vulnerabilities']);
 
 /**
  * The fight as something to compare. A hero's own numbers are left out: they
@@ -536,9 +538,10 @@ function admit(combatant) {
   return combatant;
 }
 
-/** Initiative for one of them, with advantage for whoever has it. */
+/** Initiative for one of them, with the advantage or disadvantage they have. */
 const rollFor = (c, rng) => d20({
-  mod: c.initMod, advantage: Boolean(c.initAdvantage), rng,
+  mod: c.initMod, advantage: Boolean(c.initAdvantage),
+  disadvantage: Boolean(c.initDisadvantage), rng,
 }).total;
 
 /* ---------- initiative the players rolled themselves ---------- */
@@ -601,10 +604,6 @@ export function setInitiative(id, value) {
   keepTurn(sort);
 }
 
-/** How exhausted a hero is. Before it had levels it was a word: that is one. */
-const exhaustionOf = (hero) => Number(hero.exhaustion)
-  || ((hero.conditions || []).includes('Exhaustion') ? 1 : 0);
-
 /** The part of a row that belongs to the hero and not to the fight. */
 function heroNumbers(character, d) {
   return {
@@ -618,9 +617,11 @@ function heroNumbers(character, d) {
     concentrating: d.concentration || null,
     resistances: d.resistances || [],
     immunities: d.immunities || [],
-    exhaustion: exhaustionOf(character),
+    vulnerabilities: d.vulnerabilities || [],
+    exhaustion: d.exhaustion,
     initMod: d.initiative,
     initAdvantage: Boolean(d.initiativeAdvantage),
+    initDisadvantage: Boolean(d.initiativeDisadvantage),
   };
 }
 
@@ -963,10 +964,10 @@ export async function changeHeroExhaustion(id, by) {
   let was = 0;
   let level = 0;
   await changeHero(c, (hero) => {
-    was = exhaustionOf(hero);
-    level = Math.max(0, Math.min(6, was + by));
-    return { ...hero, exhaustion: level,
-      conditions: (hero.conditions || []).filter((x) => x !== 'Exhaustion') };
+    was = derive(hero, rules || {}).exhaustion;
+    const now = setExhaustion(hero, was + by);
+    level = now.exhaustion;
+    return now;
   });
   if (level !== was) {
     await log(level > was ? 'condition_gained' : 'condition_cleared',
@@ -982,9 +983,9 @@ export async function changeHeroExhaustion(id, by) {
 export async function setTemp(id, amount) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return null;
-  const kept = (had) => (amount > 0 ? Math.max(Number(had) || 0, amount) : 0);
-  if (!isLinked(c)) { c.temp = kept(c.temp); return c.temp; }
-  const hero = await changeHero(c, (h) => ({ ...h, hp: { ...h.hp, temp: kept(h.hp?.temp) } }));
+  const give = (who) => (amount > 0 ? gainTemp(who, amount) : { ...who, hp: { ...who.hp, temp: 0 } });
+  if (!isLinked(c)) { c.temp = give({ hp: { temp: c.temp } }).hp.temp; return c.temp; }
+  const hero = await changeHero(c, give);
   return hero.hp.temp;
 }
 

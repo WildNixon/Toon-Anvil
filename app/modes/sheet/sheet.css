@@ -116,7 +116,8 @@
 :where([data-seat='player']) .hero-hp .chart-numbers { display: none; }
 
 :where([data-seat='player']) .hero-hands { min-width: 0; }
-:where([data-seat='player']) .hero-adjust { display: grid; grid-template-columns: 84px 1fr 1fr; gap: 8px; margin-top: 4px; }
+:where([data-seat='player']) .hero-adjust { display: grid; grid-template-columns: 76px 1.4fr 1fr 1fr; gap: 8px; margin-top: 4px; }
+:where([data-seat='player']) .hero-adjust .act { padding-inline: 6px; }
 :where([data-seat='player']) .hero-adjust > * { min-width: 0; min-height: 48px; }
 :where([data-seat='player']) .hero-adjust input { font-size: 20px; font-weight: 700; text-align: center; width: 100%; }
 :where([data-seat='player']) .hero-adjust select { grid-column: 1 / -1; order: 1; width: 100%; }
@@ -124,6 +125,12 @@
 :where([data-seat='player']) .hero-note { margin: 8px 0 12px; }
 :where([data-seat='player']) .hero-note.is-bad { color: var(--bad); font-weight: 600; }
 :where([data-seat='player']) .hero .fold .chip { min-height: 44px; padding-inline: 14px; cursor: pointer; }
+/* A thing and its number, with a hand on either side of it. The rest's own
+   question uses it too, and that stands outside the page. */
+.tired { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-bottom: 8px; }
+.stepper { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.stepper strong { min-width: 28px; text-align: center; font: 700 20px/1 var(--ui); font-variant-numeric: lining-nums tabular-nums; }
+.stepper .act { min-width: 44px; min-height: 44px; }
 :where([data-seat='player']) .hero-identity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin-bottom: 12px; }
 :where([data-seat='player']) .hero-identity input { width: 100%; min-width: 0; }
 :where([data-seat='player']) .hero-max { margin-top: 4px; }

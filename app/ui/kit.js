@@ -107,6 +107,26 @@ export function sheetPrompt({ title, label, value = '', type = 'text' }) {
   });
 }
 
+/**
+ * A question of our own making in the same sheet: `fill(done)` returns what
+ * goes in it, and calls done(answer). Resolves null when it is called off.
+ */
+export function askSheet(title, fill) {
+  return new Promise((resolve) => {
+    const from = document.activeElement;
+    const backdrop = el('div', { class: 'sheet-backdrop' });
+    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
+    const sheet = el('div', { class: 'action-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      el('h3', {}, title), fill(done),
+      el('button', { type: 'button', class: 'act ghost sheet-act', onClick: () => done(null) }, 'Cancel'));
+    backdrop.append(sheet);
+    document.body.append(backdrop);
+    holdKeys(backdrop, sheet, done);
+    sheet.querySelector('.sheet-act')?.focus();
+  });
+}
+
 export function tabs({ items, active, onSelect }) {
   const bar = el('div', { class: 'tabs', role: 'tablist' });
   for (const { id, label } of items) {
