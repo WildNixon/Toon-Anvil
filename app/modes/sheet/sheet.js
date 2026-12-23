@@ -222,6 +222,7 @@ function paint() {
     }
     main.append(rollModeBar());
     main.append(vitalsPanel(derived));
+    main.append(...subclassPanels());
     const undecided = choicesPanel(derived);
     if (undecided) main.append(undecided);
     main.append(el('div', { class: 'grid two' },
@@ -1133,6 +1134,41 @@ function choicesPanel(d) {
     'This is part of who they are. Changing it later is done in Build, '
     + 'except what a rest can change: that is on the Features tab.'));
   return panel;
+}
+
+/**
+ * A subclass that opened at the table, asked where the player is. Only an
+ * empty one: with the forge closed the server takes the first answer and no
+ * second, so it waits for the button, and a slip of the thumb picks nothing.
+ */
+function subclassPanels() {
+  const { character, compendium, homebrew } = getState();
+  return (character.classes || []).flatMap((entry, i) => {
+    const id = String(entry.class).toLowerCase();
+    const def = (compendium?.classes || []).find((x) => x.id === id);
+    const all = [...(def?.subclasses || []), ...(homebrew || []).filter((h) => h.class === id)];
+    if (entry.subclass || entry.level < 3 || !all.length) return [];
+    const pick = el('select', { 'aria-label': `${def?.name || id} subclass` },
+      el('option', { value: '' }, 'Not chosen yet'),
+      ...all.map((s) => el('option', { value: s.id }, s.name)));
+    return [el('div', { class: 'panel rivets accent' },
+      el('span', { class: 'lvl accent' }, `${def?.name || id} subclass`),
+      pick,
+      el('button', {
+        class: 'act', style: 'margin-top:8px',
+        onClick: async () => {
+          if (!pick.value) { toast('Pick your subclass first', 'bad'); return; }
+          const { value } = pick;
+          await saveCharacter((c) => {
+            c.classes[i].subclass = value;
+            return c;
+          });
+          draw();
+        },
+      }, 'Choose'),
+      el('p', { class: 'muted', style: 'font-size:13px;margin:12px 0 0' },
+        'This is part of who they are. Changing it later is done in Build.'))];
+  });
 }
 
 /** What they chose, and the picks a rest lets them change. */

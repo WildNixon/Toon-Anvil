@@ -13,18 +13,10 @@ record, homebrew import, and offline play. The three security findings in
 `SOAK-REPORT.md` are fixed in the code, though the report still lists them as
 open.
 
-Four gaps stand between that and a finished release. Each was reproduced on a
-throwaway copy.
-
-| Gap | What happens now |
-|---|---|
-| **Importing a hero can destroy one** | An old copy of a level 5 hero replaced the current one. It became level 1 and its gold was lost, with no warning. |
-| **Another app's file is accepted as a hero** | It creates an empty character and says "Imported". |
-| **Heroes cannot take feats** | Build has no feat picker. A feat added by hand changes nothing: Defense gives no armour class and Alert gives no initiative. Ability increases go in a text box meant for origin bonuses. |
-| **Warlocks cannot spend spell slots** | The app knows how many Pact Magic slots a warlock has, but refuses to cast with them. |
-
-Setup also refuses to start without numpy and matplotlib. They take up 118 MB,
-and only the offline reports and developer tools use them.
+The gaps in the way when this was written are closed: an import could destroy a
+hero, another app's file was accepted as one, heroes could not take feats,
+warlocks could not spend spell slots, and setup refused to start without 118 MB
+of packages the app does not use. What is left is step 5, which needs people.
 
 ## Must have for 3.0.0
 
@@ -46,26 +38,28 @@ hero without a yes, and a full copy restores on a clean machine.
 
 ### 3. Heroes that follow the rules (L)
 
-- [ ] Feat picker, with ability increases and epic boons at the right levels.
+- [x] Feat picker, with ability increases and epic boons at the right levels.
       A fighter gets extra ones at 6 and 14, which the data only says in prose.
-- [ ] Origin feat and ability bonuses from the background, quick-party heroes
+- [x] Origin feat and ability bonuses from the background, quick-party heroes
       included.
-- [ ] The remaining choices: fighting style, weapon mastery, expertise,
+- [x] The remaining choices: fighting style, weapon mastery, expertise,
       invocations and metamagic.
-- [ ] Pact Magic slots that can be spent, and that return on a short rest.
-- [ ] Go through the class features that are only text. 24 of our 232 class and
+- [x] Pact Magic slots that can be spent, and that return on a short rest.
+- [x] Go through the class features that are only text. 24 of our 232 class and
       subclass features carry rules data, against 175 of 232 in Borealis. Some
-      of ours are handled in code instead, so list the real gaps first.
-- [ ] A level-up guide that shows what changed and what is left to choose.
+      of ours are handled in code instead, so list the real gaps first. Now 108;
+      about twenty that carry a number are still text, listed below under
+      "After 3.0.0".
+- [x] A level-up guide that shows what changed and what is left to choose.
 
 Done when: all 12 classes can be built to level 20 with no choice left
 unasked, and the numbers match heroes worked out by hand.
 
 ### 4. Easy to install (S to M)
 
-- [ ] numpy and matplotlib become optional, with a note on what they add.
-- [ ] Checks run on Windows and macOS as well as Linux.
-- [ ] Install steps rewritten for someone who has never used Python.
+- [x] numpy and matplotlib become optional, with a note on what they add.
+- [x] Checks run on Windows and macOS as well as Linux.
+- [x] Install steps rewritten for someone who has never used Python.
 
 Done when: a clean Windows, macOS and Linux machine each start the app from the
 README alone.
@@ -106,7 +100,8 @@ data and file formats, checked against the SRD, with credit in `ATTRIBUTION.md`.
 | 4 | Fillable PDF character sheet | S to M | The printed sheet already works |
 | 5 | Pacing notes, then a clue checker | M | Best designed after real sessions |
 | 6 | 2014 rules, chosen for each hero | L | Touches every class, spell and test |
-| 7 | More languages | L | Every screen's text has to be moved first |
+| 7 | Class features with a number that are still text | S to M | Relentless Rage, Indomitable Might, Brutal Strike; Superior Inspiration; Disciple of Life, Preserve Life, Sear Undead, Blessed Healer, Supreme Healing; Land's Aid, Nature's Sanctuary; Deflect Attacks, Slow Fall, Perfect Focus, Quivering Palm; Aura Expansion; Superior Hunter's Prey, Foe Slayer; Reliable Talent, Thief's Reflexes; Dark One's Blessing; Evocation Savant, Empowered Evocation. Metamagic spending Sorcery Points. |
+| 8 | More languages | L | Every screen's text has to be moved first |
 
 ## Not planned
 

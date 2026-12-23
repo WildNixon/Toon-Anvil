@@ -134,9 +134,10 @@ judged by a ruler that lives in the repo:
 These are the edges, not bugs. Nothing here is hidden at runtime; the app
 reports each one where it matters.
 
-1. **Warlock Pact Magic is not modelled** — casting says so rather than
-   faking it — and species cantrips and SRD domain/oath lists exist only as
-   prose, so they are not auto-granted.
+1. **Some class features are still only words.** 108 of the 232 change the
+   sheet or a pool; most of the rest are tactics or story, but about twenty
+   (Relentless Rage, Disciple of Life, Deflect Attacks) have a number you
+   still work out yourself. Metamagic does not spend Sorcery Points for you.
 2. **The reaction model is bounded.** Reactions to misses, to an ally being
    hit, to spells, and to rolls stay inert, and the play guide names the
    reason per instance. Unparsed riders on a trigger ("before your first
