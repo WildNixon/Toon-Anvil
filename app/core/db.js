@@ -327,7 +327,10 @@ class ServerAdapter {
   }
 
   async appendEvents(events) {
-    await this.#json('/api/events', { method: 'POST', body: JSON.stringify(events) });
+    const body = JSON.stringify(events);
+    // keepalive: closing the page must not take a line of the Story with it.
+    // Browsers allow it 64 KB, and refuse the request outright above that.
+    await this.#json('/api/events', { method: 'POST', body, keepalive: body.length < 15000 });
     return events.length;
   }
 

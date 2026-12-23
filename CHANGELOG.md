@@ -155,6 +155,14 @@ and are left as they are.
   box's starting 5 for the number just typed.
 - **Saving while a phone is reading the same hero** no longer fails on Windows
   (tested against an imitation of Windows' rule).
+- **Two Stage tabs agree.** An idle tab could push an old turn, or a monster's
+  old hit points, over the fight. A step built on an older fight is now
+  refused, and the DM is asked to do it again.
+- **"Send to the fight" arrives.** With a table open, monsters sent from the
+  encounter builder or Improvise vanished on the way.
+- **A lost answer is not a closed table.** One dropped request on bad wifi sent
+  phones and the DM back to the solo app.
+- **A natural 20 death save** no longer undoes a heal that landed beside it.
 - **Other websites are shut out.** Any page open in the DM's browser could read
   the join code, open a table of its own, and stop the game. Requests from
   another site are now refused; the app and the extension are let in.

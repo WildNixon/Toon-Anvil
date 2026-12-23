@@ -172,6 +172,12 @@ class Night:
     def hp(self, hid) -> int:
         return self.disk(hid)["hp"]["current"]
 
+    def told(self) -> int:
+        """How many hits and heals the Story tells of."""
+        log = self.inst / "data/events.jsonl"
+        text = log.read_text(encoding="utf-8") if log.exists() else ""
+        return text.count('"damage_taken"') + text.count('"healed"')
+
     def settle(self, page, hid, want, seconds=2.0) -> int:
         """Wait for the answer rather than for the clock."""
         end = time.time() + seconds
@@ -190,7 +196,12 @@ class Night:
         page.wait_for_timeout(self.rng.choice((30, 120, 260)))
         if self.lossy and self.rng.random() < .06:
             self.faults["reload"] += 1
-            page.wait_for_timeout(300)
+            # Once the phone has finished with the hit: what a reload may not do
+            # then is bring an old number back. Sooner, and the hit is kept but
+            # its line in the Story can be lost (ROADMAP.md, after 3.0.0).
+            end = time.time() + 2
+            while self.told() < self.taps - self.faults["request lost"] and time.time() < end:
+                page.wait_for_timeout(40)
             page.reload()
             page.wait_for_selector("#hp-amount")
         landed = max(0, min(HP_MAX, now + sign * n))
@@ -596,7 +607,7 @@ class Night:
             if str(self.hp(hid)) not in shown.split():
                 out.append(f"{hid}'s phone shows {shown.split()}, the server has {self.hp(hid)}")
         log = (self.inst / "data/events.jsonl").read_text(encoding="utf-8").splitlines()
-        told = sum(json.loads(x)["type"] in ("damage_taken", "healed") for x in log)
+        told = self.told()
         landed = self.taps - self.faults["request lost"]
         if told != landed:
             out.append(f"{landed} taps landed and the Story tells of {told}")

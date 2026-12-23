@@ -221,8 +221,12 @@ export async function saveCharacter(patch) {
   saves += 1;
   // Unless another hero was picked up while this one was being saved.
   if (getState().character?.id === next.id) setState({ character: next });
-  const list = await db.list('characters');
-  setState({ characters: list });
+  // From what was just saved, not by asking for every hero again. Whoever
+  // called writes the Story next, and a phone that reloaded during that extra
+  // trip kept the damage and lost the line about it.
+  const { characters = [] } = getState();
+  setState({ characters: characters.some((c) => c.id === next.id)
+    ? characters.map((c) => (c.id === next.id ? next : c)) : [...characters, next] });
   return next;
 }
 

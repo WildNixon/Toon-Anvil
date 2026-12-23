@@ -101,7 +101,8 @@ data and file formats, checked against the SRD, with credit in `ATTRIBUTION.md`.
 | 5 | Pacing notes, then a clue checker | M | Best designed after real sessions |
 | 6 | 2014 rules, chosen for each hero | L | Touches every class, spell and test |
 | 7 | Class features with a number that are still text | S to M | Relentless Rage, Indomitable Might, Brutal Strike; Superior Inspiration; Disciple of Life, Preserve Life, Sear Undead, Blessed Healer, Supreme Healing; Land's Aid, Nature's Sanctuary; Deflect Attacks, Slow Fall, Perfect Focus, Quivering Palm; Aura Expansion; Superior Hunter's Prey, Foe Slayer; Reliable Talent, Thief's Reflexes; Dark One's Blessing; Evocation Savant, Empowered Evocation. Metamagic spending Sorcery Points. |
-| 8 | More languages | L | Every screen's text has to be moved first |
+| 8 | A hit and its Story line in one request | S | A phone reloaded in the instant after a hit keeps the damage but can lose the line about it |
+| 9 | More languages | L | Every screen's text has to be moved first |
 
 ## Not planned
 
