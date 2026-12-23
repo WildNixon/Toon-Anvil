@@ -64,7 +64,7 @@ const SHELL = [
   './core/rules2024.js',
   './core/engine.js',
   './core/heroacts.js',
-  './ui/components/rollmode.js',
+  './modes/sheet/rollmode.js',
   './core/session.js',
   './core/live.js',
   './core/rng.js',

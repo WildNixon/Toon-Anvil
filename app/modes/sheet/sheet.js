@@ -28,7 +28,7 @@ import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { armed, rollModeBar, takeRollMode } from '../../ui/components/rollmode.js';
+import { armed, rollModeBar, takeRollMode } from './rollmode.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {

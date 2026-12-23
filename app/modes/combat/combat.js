@@ -21,7 +21,7 @@ import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
 import { saveCharacter, saveWorked, sources } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { rollModeBar, takeRollMode } from '../../ui/components/rollmode.js';
+import { rollModeBar, takeRollMode } from '../sheet/rollmode.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
