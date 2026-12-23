@@ -5861,7 +5861,7 @@ export const SUITES = [
           const respec = await table.put('characters', 'gym-frozen',
             { ...base, species: 'elf' }, kim.token);
           c.eq(respec.status, 403, 'changing species is refused');
-          c.ok(/'species'/.test(respec.body.error || ''),
+          c.ok(/The species can only change/.test(respec.body.error || ''),
             'and the refusal names the field', respec.body.error);
 
           const cheat = await table.put('characters', 'gym-frozen',
