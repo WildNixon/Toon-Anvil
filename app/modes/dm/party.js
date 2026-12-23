@@ -14,10 +14,11 @@
  * player's.
  */
 
-import { el, esc } from '../../core/store.js';
+import { el } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { ABILITIES, ABILITY_NAMES } from '../../core/rules2024.js';
 import { colourOf } from '../../core/session.js';
+import { classOf, crest } from '../../ui/classes.js';
 
 /**
  * Passive score for a skill: 10 + modifier.
@@ -71,8 +72,24 @@ export function partyRow(character, sources) {
 
 const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;
 
+const part = (hp) => (hp.max ? hp.current / hp.max : 1);
+
+function heroCell(character, r) {
+  const seat = colourOf(r.id);
+  const look = classOf(character);
+  const cell = el('th', {
+    scope: 'row', class: 'party-who', dataset: seat ? { colour: seat } : {}, title: r.classes,
+  }, el('span', { class: 'hero-tag', 'data-class': look }, look && crest(look, { size: 20 }), r.name));
+  if (seat) cell.style.setProperty('--seat', seat);
+  return cell;
+}
+
+/**
+ * The party in one narrow table: who, how hurt, how hard to hit, and what
+ * they notice. The rest is under it, for the moment somebody needs it.
+ */
 export function partyPanel(characters, sources) {
-  const panel = el('div', { class: 'panel rivets' });
+  const panel = el('div', { class: 'panel rivets party' });
   panel.append(el('span', { class: 'lvl' }, 'The party'));
 
   if (!characters.length) {
@@ -83,84 +100,53 @@ export function partyPanel(characters, sources) {
   }
 
   const rows = characters.map((c) => partyRow(c, sources));
-  panel.append(el('h3', {}, `${rows.length} character${rows.length === 1 ? '' : 's'}`));
-  panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
-    'Passive scores are what you check without asking anyone to roll. '
-    + 'Everything here is derived, so it matches each player\'s own sheet.'));
+  const main = el('table', { class: 'party-now' });
+  main.append(
+    el('caption', { class: 'vh' }, `${rows.length} character${rows.length === 1 ? '' : 's'}`),
+    el('tr', {}, el('td', { colspan: '3' }), el('th', { colspan: '3', scope: 'colgroup', class: 'party-passive',
+      title: 'What you check without asking anyone to roll' }, 'Passive')),
+    el('tr', {}, el('th', { scope: 'col' }, 'Hero'), el('th', { scope: 'col' }, 'HP'), el('th', { scope: 'col' }, 'AC'),
+      ...[['Perc', 'Perception'], ['Inv', 'Investigation'], ['Ins', 'Insight']].map(([short, long]) =>
+        el('th', { scope: 'col', title: `Passive ${long}` }, el('span', { class: 'vh' }, 'Pass. '), short))),
+  );
+  rows.forEach((r, i) => {
+    const frac = part(r.hp);
+    // The same words and the same edges as a row of the fight.
+    const state = r.hp.current <= 0 ? 'down' : frac <= 0.5 ? 'bloodied' : frac < 1 ? 'hurt' : 'unhurt';
+    const fill = el('span', { class: `hp-fill is-${state}` });
+    fill.style.width = `${Math.max(0, Math.min(100, frac * 100))}%`;
+    const said = [...r.conditions, r.exhaustion ? `exhaustion ${r.exhaustion}` : null].filter(Boolean);
+    const who = heroCell(characters[i], r);
+    if (said.length) who.append(el('div', { class: 'party-said' }, said.join(', ')));
+    main.append(el('tr', {}, who,
+      el('td', { class: 'party-hp' }, el('span', { class: `mono hp-${state}` }, `${r.hp.current}/${r.hp.max}`),
+        el('span', { class: 'hp-track is-still', 'aria-hidden': 'true' }, fill)),
+      el('td', { class: 'mono' }, String(r.ac)),
+      el('td', { class: 'mono is-key' }, String(r.perception)),
+      el('td', { class: 'mono' }, String(r.investigation)),
+      el('td', { class: 'mono' }, String(r.insight))));
+  });
+  panel.append(main);
 
-  const table = el('table', { style: 'width:100%;border-collapse:collapse' });
-  const head = el('tr', {});
-  for (const h of ['Character', 'AC', 'HP', 'Init', 'Speed',
-    'Pass. Perc', 'Pass. Inv', 'Pass. Ins']) {
-    head.append(el('th', { style: 'text-align:left' }, h));
-  }
-  table.append(head);
-
+  // Looked up in a different moment ("everyone make a Dex save").
+  const saves = el('table', { class: 'party-saves' });
+  saves.append(el('tr', {}, el('th', { scope: 'col' }, 'Hero'),
+    ...ABILITIES.map((a) => el('th', { scope: 'col', title: ABILITY_NAMES[a] }, ABILITY_NAMES[a].slice(0, 3)))));
   for (const r of rows) {
-    const tr = el('tr', {});
-    const seat = colourOf(r.id);
-    const nameCell = el('td', {
-      dataset: seat ? { colour: seat } : {},
-      style: seat ? `border-left:3px solid ${seat};padding-left:7px` : '',
-    });
-    nameCell.append(el('strong', {}, r.name));
-    nameCell.append(el('div', { class: 'muted', style: 'font-size:11px' }, r.classes));
-    if (r.conditions.length || r.exhaustion) {
-      nameCell.append(el('div', { style: 'font-size:11px' },
-        [...r.conditions, r.exhaustion ? `exhaustion ${r.exhaustion}` : null]
-          .filter(Boolean).join(', ')));
-    }
-    tr.append(nameCell);
-    tr.append(el('td', { class: 'mono' }, String(r.ac)));
-    // Wounded is worth seeing at a glance, so colour it rather than making the
-    // DM compare two numbers in their head.
-    const frac = r.hp.max ? r.hp.current / r.hp.max : 1;
-    tr.append(el('td', {
-      class: 'mono',
-      style: frac <= 0.25 ? 'color:var(--bad)' : frac < 1 ? 'color:var(--warn)' : '',
-    }, `${r.hp.current}/${r.hp.max}`));
-    tr.append(el('td', { class: 'mono' }, sign(r.initiative)));
-    tr.append(el('td', { class: 'mono' }, `${r.speed}ft`));
-    tr.append(el('td', { class: 'mono' }, String(r.perception)));
-    tr.append(el('td', { class: 'mono' }, String(r.investigation)));
-    tr.append(el('td', { class: 'mono' }, String(r.insight)));
-    table.append(tr);
+    saves.append(el('tr', {}, el('th', { scope: 'row' }, r.name),
+      ...ABILITIES.map((a) => el('td', { class: 'mono' }, sign(r.saves[a])))));
   }
-  // Eight columns on a phone must scroll INSIDE the panel, never widen the
-  // page - this screen is a player's main view of the fight on the couch.
-  panel.append(el('div', { class: 'scroll-x' }, table));
+  panel.append(el('details', { class: 'desk-fold', open: true, 'data-keep': 'party:saves', 'data-opened': 'true' },
+    el('summary', {}, 'Saving throws'), saves));
 
-  // Saves get their own table: eight columns of numbers is already dense, and
-  // saves are looked up in a different moment ("everyone make a Dex save").
-  panel.append(el('h3', { style: 'margin-top:18px' }, 'Saving throws'));
-  const saves = el('table', { style: 'width:100%;border-collapse:collapse' });
-  const sh = el('tr', {});
-  sh.append(el('th', { style: 'text-align:left' }, 'Character'));
-  for (const a of ABILITIES) {
-    sh.append(el('th', { style: 'text-align:left' }, ABILITY_NAMES[a].slice(0, 3)));
-  }
-  saves.append(sh);
+  const about = el('dl', { class: 'party-about' });
   for (const r of rows) {
-    const tr = el('tr', {});
-    tr.append(el('td', {}, r.name));
-    for (const a of ABILITIES) {
-      tr.append(el('td', { class: 'mono' }, sign(r.saves[a])));
-    }
-    saves.append(tr);
+    about.append(el('dt', {}, r.name), el('dd', {}, [
+      r.classes, `initiative ${sign(r.initiative)}`, `speed ${r.speed} ft`, ...r.senses,
+      r.resistances.length ? `resists ${r.resistances.join(', ')}` : null,
+    ].filter(Boolean).join(' · ')));
   }
-  panel.append(el('div', { class: 'scroll-x' }, saves));
-
-  const withSenses = rows.filter((r) => r.senses.length || r.resistances.length);
-  if (withSenses.length) {
-    panel.append(el('h3', { style: 'margin-top:18px' }, 'Senses & defences'));
-    for (const r of withSenses) {
-      panel.append(el('p', { style: 'font-size:13px;margin:4px 0' },
-        `${esc(r.name)}: `
-        + [r.senses.join(', '), r.resistances.length
-          ? `resists ${r.resistances.join(', ')}` : null]
-          .filter(Boolean).join(' · ')));
-    }
-  }
-
+  panel.append(el('details', { class: 'desk-fold', 'data-keep': 'party:about', 'data-opened': 'false' },
+    el('summary', {}, 'Speed, senses and defences'), about));
   return panel;
 }

@@ -9,6 +9,8 @@
  * split.
  */
 
+import { derive } from '../../core/derive.js';
+import { colourOf } from '../../core/session.js';
 import { getState } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -46,6 +48,15 @@ export function sources() {
     srdEffects: c.srdEffects || {}, equipment: c.equipment,
     homebrew: homebrew || [],
   };
+}
+
+/** The heroes as the charts want them: a name, a seat's colour, hit points. */
+export function chartHeroes() {
+  return (getState().characters || []).map((ch) => {
+    const d = derive(ch, sources());
+    return { id: ch.id, name: ch.name || 'Unnamed', colour: colourOf(ch.id) || undefined,
+      hp: { current: d.hp.current, max: d.hp.max, temp: d.hp.temp || 0 } };
+  });
 }
 
 /**

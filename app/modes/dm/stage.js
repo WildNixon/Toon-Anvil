@@ -19,15 +19,20 @@ import { go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { weatherFor } from '../../core/weather.js';
 import { currentRegion } from '../../core/campaign.js';
+import { boardOf, buildMetric } from '../../core/chartdata.js';
+import { openBoard } from './board.js';
+import { draw as drawChart } from '../../ui/charts/index.js';
 import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition,
   sendTrouble, onSendTrouble,
 } from './runner.js';
 import { mapView } from '../../ui/map.js';
+import { sheetPrompt } from '../../ui/kit.js';
 import { partyPanel } from './party.js';
 import { diceRail } from '../../ui/components/dicerail.js';
 import { doneStrip } from '../../ui/components/liveside.js';
 import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/providers.js';
+import { heroTag } from '../../ui/classes.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import { soundboard } from './soundboard.js';
 import * as speak from '../../core/speak.js';
@@ -45,13 +50,12 @@ function ensureTables() {
     if (box?.dataset.rendered === 'dm-stage' || box?.isConnected) draw();
   });
 }
-import { sheetPrompt } from '../../ui/kit.js';
-
 let box = null;
 let ctx = null;
 let campaign = null;
 let npcs = [];
 let onCampaign = null;
+let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
   box = root;
@@ -65,12 +69,12 @@ export function render(root, context, activeCamp = null, extra = {}) {
 /**
  * A rail panel the DM can fold away. <details> rather than a button pair:
  * it is the accessible, keyboard-native disclosure, and it adds no new
- * button strings for the UI tests to trip over. Open by default - the
- * cockpit's job is to show everything at once.
+ * button strings for the UI tests to trip over. Open by default, but for
+ * what is only used now and then.
  */
-function fold(title, panel) {
+function fold(title, panel, open = true) {
   const wrap = el('details', {
-    class: 'rail-fold', open: true, 'data-keep': `fold:${title}`, 'data-opened': 'true',
+    class: 'rail-fold', open, 'data-keep': `fold:${title}`, 'data-opened': String(open),
   });
   wrap.append(el('summary', {}, title));
   wrap.append(panel);
@@ -90,7 +94,7 @@ function sendNotice() {
 function paintSendNotice(host) {
   const why = sendTrouble();
   host.replaceChildren(...(why ? [el('div', {
-    class: 'strip', style: 'border-left:4px solid var(--bad)',
+    class: 'strip is-trouble',
   }, el('span', { class: 'chip bad' }, 'Not sent'),
   el('span', { class: 'grow' }, `${why}. Trying again every few seconds.`))] : []));
 }
@@ -111,7 +115,7 @@ function paint() {
   followHeroes(getState().characters || [], ctx.sources());
 
   box.append(sendNotice());
-  box.append(tableStrip());
+  box.append(el('div', { class: 'stage-bar' }, tableStrip(), chartsButton()));
 
   // Every mutation in the runner ends in a redraw, so publishing here covers
   // all of them without each button having to remember. publish() skips a
@@ -133,6 +137,10 @@ function paint() {
     sources: ctx.sources(), monsters: ctx.monsters, redraw: draw,
   }));
 
+  // Between fights the middle of the desk is for the next one.
+  const quiet = !fight.combatants.length;
+  if (campaign && quiet) main.append(preparedPanel(), pressingPanel());
+
   if (campaign?.mapId && fight.combatants.length) {
     rail.append(fold('Board', boardPanel()));
   }
@@ -148,14 +156,20 @@ function paint() {
     // this is the screen that makes it worth logging. Without it the button
     // would write to a file nobody opens.
     const done = doneStrip(fight.round || 0, fight.fightId);
-    if (done) rail.append(fold('Called their turn', done, true));
+    if (done) rail.append(fold('Called their turn', done));
   }
-  if (campaign) rail.append(fold('Prepared', preparedPanel()));
+  if (campaign && !quiet) rail.append(fold('Prepared', preparedPanel()));
   rail.append(fold('Ambience', ambiencePanel()));
-  rail.append(fold('Voice', voicePanel()));
+  rail.append(fold('Voice', voicePanel(), false));
 
   cockpit.append(main, rail);
   box.append(cockpit);
+}
+
+/** Between fights: the clocks as they stand. They are moved on the Deck. */
+function pressingPanel() {
+  const clocks = drawChart(buildMetric('clocks', [], { campaign, seat: 'dm' }), { id: 'stage-clocks' });
+  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, `Day ${campaign.day}`), clocks);
 }
 
 /**
@@ -173,17 +187,14 @@ function preparedPanel() {
     .find((x) => x.id === id)?.name || id;
 
   if (!templates.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 8px' },
-      'Nothing prepared yet. Build a fight below, then save it here for '
+    panel.append(el('p', { class: 'muted fine' },
+      'Nothing prepared yet. Build a fight, then save it here for '
       + 'the moment the party opens the wrong door.'));
   }
   for (const t of templates) {
-    const row = el('div', {
-      style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;'
-        + 'padding:4px 0;border-bottom:1px dotted var(--etch)',
-    });
-    row.append(el('strong', { style: 'min-width:120px' }, t.name));
-    row.append(el('span', { class: 'muted', style: 'flex:1;font-size:12px' },
+    const row = el('div', { class: 'desk-row' });
+    row.append(el('strong', {}, t.name));
+    row.append(el('span', { class: 'muted fine grow' },
       (t.monsters || []).map((m) => `${m.count}× ${monsterName(m.monsterId)}`)
         .join(' · ')));
     row.append(el('button', {
@@ -201,7 +212,7 @@ function preparedPanel() {
       },
     }, 'Deploy'));
     row.append(el('button', {
-      class: 'act ghost small',
+      class: 'act ghost small', 'aria-label': `Forget ${t.name}`, title: 'Forget this one',
       onClick: async () => {
         await saveTemplates(templates.filter((x) => x.id !== t.id));
       },
@@ -209,7 +220,7 @@ function preparedPanel() {
     panel.append(row);
   }
 
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px' },
+  panel.append(el('div', { class: 'btnrow' },
     el('button', {
       class: 'act ghost small',
       onClick: async () => {
@@ -262,7 +273,7 @@ function boardPanel() {
   panel.append(host);
   db.get('maps', campaign.mapId).then((rec) => {
     if (!rec) {
-      host.append(el('p', { class: 'muted', style: 'font-size:13px' },
+      host.append(el('p', { class: 'muted fine' },
         'The campaign has no map on the Deck yet.'));
       return;
     }
@@ -286,10 +297,10 @@ function boardPanel() {
       },
     });
   }).catch(() => {
-    host.append(el('p', { class: 'muted', style: 'font-size:13px' },
+    host.append(el('p', { class: 'muted fine' },
       'The map could not be loaded.'));
   });
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
+  panel.append(el('p', { class: 'muted fine' },
     'Drag the circles. Unplaced fighters wait on the bench row at the '
     + 'bottom; players watch the same board on their Table.'));
   return panel;
@@ -331,7 +342,7 @@ function ambiencePanel() {
     }) : null;
     const fit = bedForSky(sky);
     if (fit && nowPlaying() !== fit) {
-      panel.append(el('div', { class: 'btnrow', style: 'margin-top:6px' },
+      panel.append(el('div', { class: 'btnrow' },
         el('button', {
           class: 'act small ghost',
           title: sky?.summary || 'The bed that fits today in the Deck',
@@ -340,7 +351,7 @@ function ambiencePanel() {
     }
   }
   panel.append(soundboard(() => { if (box?.isConnected) keeping(box, draw); }));
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
+  panel.append(el('p', { class: 'muted fine' },
     'Plays on this machine\'s speakers only.'));
   return panel;
 }
@@ -390,7 +401,7 @@ function voicePanel() {
   // and the state rides aria-pressed and a class. Release listeners live on
   // the document, because a player's roll redraws this whole rail and the
   // button can be swapped out from under the DM's finger mid-press.
-  const status = el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0' });
+  const status = el('p', { class: 'muted fine' });
   const paintStatus = () => {
     const s = speak.status();
     status.textContent = s.reason
@@ -400,7 +411,6 @@ function voicePanel() {
   const hold = el('button', {
     class: 'act speak-hold', type: 'button',
     'aria-label': 'Hold to speak', 'aria-pressed': String(st.speaking),
-    style: 'width:100%;min-height:56px',
   }, 'Hold to speak');
   const onUp = async () => {
     document.removeEventListener('pointerup', onUp);
@@ -456,7 +466,7 @@ function voicePanel() {
 
   const pitch = el('input', {
     type: 'range', min: '-12', max: '12', step: '1',
-    'aria-label': 'Pitch', style: 'width:100%',
+    'aria-label': 'Pitch',
   });
   const cur = speak.normalize(st.settings);
   pitch.value = String(cur.pitch);
@@ -473,9 +483,9 @@ function voicePanel() {
     speak.choose(speak.status().choice, s);
     pitch.title = `${s.pitch} semitones`;
   });
-  panel.append(el('label', { class: 'field', style: 'font-size:12px' }, 'Speak as'));
+  panel.append(el('label', { class: 'field' }, 'Speak as'));
   panel.append(speakAs);
-  panel.append(el('label', { class: 'field', style: 'font-size:12px;margin-top:6px' }, 'Pitch'));
+  panel.append(el('label', { class: 'field' }, 'Pitch'));
   panel.append(pitch);
 
   // Save to: the fight's monsters and customs, then the campaign's NPCs.
@@ -507,19 +517,19 @@ function voicePanel() {
       if (r.campaign && onCampaign) onCampaign(r.campaign);
       else draw();
     });
-    panel.append(el('label', { class: 'field', style: 'font-size:12px;margin-top:6px' }, 'Save to'));
+    panel.append(el('label', { class: 'field' }, 'Save to'));
     panel.append(saveTo);
   }
 
   if (st.mic === 'open') {
-    panel.append(el('div', { class: 'btnrow', style: 'margin-top:8px' },
+    panel.append(el('div', { class: 'btnrow' },
       el('button', {
         class: 'act ghost small',
         onClick: () => { speak.releaseMic(); draw(); },
       }, 'Release the mic')));
   }
 
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
+  panel.append(el('p', { class: 'muted fine' },
     'Plays on this machine\'s speakers only - wear headphones or use an '
     + 'external speaker, or the microphone hears itself. Nothing you say '
     + 'leaves this machine.'));
@@ -531,6 +541,19 @@ function voicePanel() {
 /** Total level from the raw record - the strip has no derive() context. */
 const totalLevel = (ch) => Math.max(1, (ch?.classes || [])
   .reduce((n, c) => n + (Number(c.level) || 0), 0));
+
+/**
+ * The players' charts are set out on the Deck. From here it is one press, and
+ * how many they can see is said without it.
+ */
+function chartsButton() {
+  if (!campaign) return null;
+  const n = boardOf(campaign, { seat: 'player' }).length;
+  return el('button', {
+    class: 'act ghost small stage-charts',
+    onClick: () => { openBoard(); ctx.goToLens('deck'); },
+  }, 'Charts for the players', el('span', { class: 'chip' }, n ? `${n} shown` : 'none shown'));
+}
 
 function tableStrip() {
   if (!session.isOpen()) {
@@ -555,24 +578,38 @@ function tableStrip() {
     return strip;
   }
 
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'At the table'));
-
   const status = session.current() || {};
   const grants = session.grants();
   const characters = getState().characters || [];
   const byId = new Map(characters.map((c) => [c.id, c]));
   const claimed = new Set((status.profiles || [])
     .flatMap((p) => p.characterIds || []));
+  const unclaimed = characters.filter((c) => !claimed.has(c.id));
+  const players = (status.profiles || []).filter((p) => p.role === 'player');
+  const forge = session.forgeOpen();
+
+  // Who is here is worth a line all evening. Granting and assigning happen a
+  // few times a campaign, so they are inside it.
+  const panel = el('div', { class: 'table-levers', hidden: !leversOpen });
+  const line = el('button', {
+    class: 'table-line', type: 'button', 'aria-expanded': String(leversOpen), 'data-keep': 'stage:table',
+    onClick: () => {
+      leversOpen = !leversOpen;
+      panel.hidden = !leversOpen;
+      line.setAttribute('aria-expanded', String(leversOpen));
+    },
+  }, el('strong', {}, 'At the table'),
+    el('span', { class: 'grow' }, players.map((p) => p.name).join(', ') || 'Nobody has joined yet'));
+  if (forge) line.append(el('span', { class: 'chip warn' }, 'Forge open'));
+  if (unclaimed.length && players.length) {
+    line.append(el('span', { class: 'chip warn' }, `${unclaimed.length} without a player`));
+  }
 
   // Forge line ---------------------------------------------------------
-  const forge = session.forgeOpen();
-  const forgeRow = el('div', {
-    style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px',
-  });
+  const forgeRow = el('div', { class: 'desk-row' });
   forgeRow.append(el('span', { class: `chip ${forge ? 'warn' : ''}` },
     forge ? 'Forge: open' : 'Forge: closed'));
-  forgeRow.append(el('span', { class: 'muted', style: 'font-size:13px;flex:1' },
+  forgeRow.append(el('span', { class: 'muted fine grow' },
     forge ? 'Players can create and rebuild characters. Close it when the '
       + 'campaign starts.'
       : 'Character sheets are sealed. Level-ups go through grants below.'));
@@ -588,24 +625,20 @@ function tableStrip() {
 
   // One row per profile ------------------------------------------------
   for (const prof of status.profiles || []) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;'
-        + 'padding:7px 0;border-bottom:1px solid var(--etch)',
-    });
+    const row = el('div', { class: 'desk-row' });
     row.append(el('span', { class: 'chip' }, prof.role === 'dm' ? 'DM' : 'player'));
     row.append(el('strong', {}, prof.name));
 
     const owned = (prof.characterIds || [])
       .map((id) => byId.get(id)).filter(Boolean);
     if (!owned.length && prof.role !== 'dm') {
-      row.append(el('span', { class: 'muted', style: 'font-size:13px' },
+      row.append(el('span', { class: 'muted fine' },
         'no character yet'));
     }
     for (const ch of owned) {
       const lvl = totalLevel(ch);
       const cap = grants[ch.id];
-      row.append(el('span', { class: 'mono', style: 'font-size:12px' },
-        `${ch.name || 'Unnamed'} · L${lvl}`));
+      row.append(heroTag(ch, { size: 18 }), el('span', { class: 'mono muted' }, `level ${lvl}`));
       if (cap !== undefined) {
         row.append(el('span', { class: 'chip accent' }, `granted → L${cap}`));
         row.append(el('button', {
@@ -633,17 +666,12 @@ function tableStrip() {
   }
 
   // Unclaimed characters: assign them to somebody -----------------------
-  const unclaimed = characters.filter((c) => !claimed.has(c.id));
-  const players = (status.profiles || []).filter((p) => p.role === 'player');
   if (unclaimed.length && players.length) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 0',
-    });
+    const row = el('div', { class: 'desk-row' });
     row.append(el('span', { class: 'eyebrow' }, 'Unclaimed'));
     for (const ch of unclaimed) {
       const sel = el('select', {
         'aria-label': `Assign ${ch.name || 'Unnamed'}`,
-        style: 'width:auto',
       });
       sel.append(el('option', { value: '' }, `${ch.name || 'Unnamed'} → ...`));
       for (const p of players) {
@@ -664,7 +692,7 @@ function tableStrip() {
   const anyClaimed = (status.profiles || [])
     .some((p) => p.role === 'player' && (p.characterIds || []).length);
   if (anyClaimed) {
-    panel.append(el('div', { class: 'btnrow', style: 'margin-top:10px' },
+    panel.append(el('div', { class: 'btnrow' },
       el('button', {
         class: 'act small',
         title: "Every player's character may advance one level",
@@ -677,5 +705,5 @@ function tableStrip() {
         },
       }, 'Grant the party a level')));
   }
-  return panel;
+  return el('div', { class: 'table-fold' }, line, panel);
 }

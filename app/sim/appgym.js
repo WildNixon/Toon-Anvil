@@ -7530,6 +7530,70 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_hit_is_credited_to_whose_turn_it_is',
+        title: 'Damage entered on the Stage carries the name of the hero whose turn it is',
+        why: 'The runner logged every blow with nobody\'s name, so the damage '
+           + 'chart could only say "No one named".',
+        async run(c, { events, sources }) {
+          c.feature('dm', 'runner', 'totals');
+          const runner = await import('../modes/dm/runner.js');
+          const { buildMetric } = await import('../core/chartdata.js');
+          const before = new Set((await events.wholeLog()).map((e) => e.id));
+          runner.reset();
+          try {
+            runner.addCharacter(makeChar({ id: 'ash' }), sources);
+            runner.addCharacter(makeChar({ id: 'ren' }), sources);
+            runner.addMonsters({ id: 'o', name: 'Ogre', cr: 2, xp: 450, ac: 11, hp: 59 }, 1);
+            const panel = () => runner.runnerPanel({ characters: [], sources, monsters: [], redraw() {} });
+            const press = (label) => [...panel().querySelectorAll('button')]
+              .find((b) => b.textContent.trim() === label).click();
+            press('Roll initiative & start');
+            const foe = runner.state.combatants.find((x) => x.kind === 'monster');
+            const hit = (who, n) => {
+              const at = panel().querySelectorAll('input[type=number]')[runner.state.combatants.indexOf(who)];
+              at.value = String(n);
+              [...at.parentElement.querySelectorAll('button')].find((b) => b.textContent === 'Hit').click();
+            };
+            const turnOf = (test) => {
+              for (let i = 0; i < 3 && !test(runner.state.combatants[runner.state.turn]); i += 1) press('Next turn');
+            };
+            turnOf((x) => x.characterId === 'ash');
+            c.eq(runner.creditedHero(), 'ash', "on a hero's turn the hits are theirs");
+            hit(foe, 10);
+            runner.creditTo('ren');
+            hit(foe, 6);
+            press('No one');
+            hit(foe, 4);
+            // Ren also rolled this on his own phone: the same 6, not another.
+            await events.log('damage_dealt', { amount: 6, target: 'Ogre' },
+              { characterId: 'ren', fightId: runner.state.fightId });
+            turnOf((x) => x.kind === 'monster');
+            c.eq(runner.creditedHero(), null, "a foe's turn credits no hero");
+            hit(foe, 5);
+            hit(runner.state.combatants.find((x) => x.characterId === 'ren'), 3);
+            turnOf((x) => x.characterId === 'ren');
+            c.eq(runner.creditedHero(), 'ren', 'and the next hero starts afresh');
+            c.eq(foe.hp, 34, 'the arithmetic is untouched: 59 less 10, 6, 4 and 5');
+            hit(foe, 34);
+
+            const log = (await events.wholeLog()).filter((e) => !before.has(e.id));
+            const dealt = log.filter((e) => e.type === 'damage_dealt' && e.payload.via === 'stage');
+            c.eq(dealt.map((e) => [e.payload.amount, e.characterId || null]),
+              [[10, 'ash'], [6, 'ren'], [4, null], [5, null], [34, 'ren']], 'each blow says whose it was');
+            c.eq(log.filter((e) => e.type === 'kill').map((e) => e.characterId), ['ren'], 'and so does the last one');
+
+            const total = events.summarise(log);
+            c.eq([total.damageDealt, total.damageTaken], [59, 3], 'the Story counts 59 and 3');
+            const chart = buildMetric('damage', log, { seat: 'dm',
+              heroes: [{ id: 'ash', name: 'Ash' }, { id: 'ren', name: 'Ren' }] });
+            const row = (label) => Object.fromEntries(chart.groups.map((g, i) => [g.label,
+              chart.series.find((s) => s.label === label).values[i] || 0]));
+            c.eq(row('Dealt'), { Ash: 10, Ren: 40, 'No one named': 9 }, 'the chart splits the same 59');
+            c.eq(row('Taken').Ren, 3, 'and what Ren took is his');
+          } finally { runner.reset(); }
+        },
+      },
+      {
         id: 'a_limit_counts_what_was_asked_for',
         title: 'Old purchases are not pushed off the chart by new dice',
         why: 'NIGHT-1: the log was cut to its last events first and filtered '

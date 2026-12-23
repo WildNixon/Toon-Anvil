@@ -18,6 +18,9 @@ import {
   forCampaign, isUntracked, numberSessions,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
+import { buildMetric } from '../../core/chartdata.js';
+import { draw as drawChart } from '../../ui/charts/index.js';
+import { chartHeroes } from './shared.js';
 
 let box = null;
 let campaign = null;
@@ -43,8 +46,8 @@ async function draw() {
   keeping(box, () => {
     box.innerHTML = '';
     box.append(headlinePanel(events, part));
-    box.append(threadsPanel(events));
-    box.append(feedPanel(events));
+    if (events.length) box.append(chartsRow(all));
+    box.append(el('div', { class: 'story-body' }, threadsPanel(events), feedPanel(events)));
   });
 }
 
@@ -76,6 +79,17 @@ function storyLine(ev) {
 
 /* ------------------------------------------------------------------ */
 
+/** The shape of the campaign: what each night brought, and who was in it. */
+function chartsRow(all) {
+  const heroes = chartHeroes();
+  const show = (metric, more) => el('div', { class: 'panel rivets' }, drawChart(buildMetric(metric, all,
+    { campaign, heroes, seat: 'dm', everything: filter.everything }), { id: `story-${metric}`, ...more }));
+  return el('div', { class: 'desk-pair is-even' }, show('nights', { title: 'Night by night' }),
+    show('spotlight', { title: 'Who has had the attention' }));
+}
+
+const kindWord = (cat) => (cat ? cat[0].toUpperCase() + cat.slice(1) : 'Other');
+
 const names = () => new Map((getState().characters || [])
   .map((c) => [c.id, c.name || 'Unnamed']));
 
@@ -86,10 +100,10 @@ function headlinePanel(events, { untracked, elsewhere }) {
   if (campaign && elsewhere) {
     // Said, and one tap away: a total that leaves things out must not look
     // like a total that lost them.
-    panel.append(el('div', { class: 'btnrow', style: 'margin-bottom:8px' },
+    panel.append(el('div', { class: 'btnrow story-scope' },
       ...[[false, campaign.name || 'This campaign'], [true, 'Everything']]
         .map(([all, label]) => el('button', {
-          class: `act ${filter.everything === all ? '' : 'ghost'} small`,
+          class: 'act ghost small',
           'aria-pressed': String(filter.everything === all),
           onClick: () => { filter.everything = all; draw(); },
         }, label))));
@@ -98,7 +112,7 @@ function headlinePanel(events, { untracked, elsewhere }) {
     ? `${s.total} moments on the record`
     : 'Nothing on the record yet'));
   if (!s.total) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px;margin:0' },
+    panel.append(el('p', { class: 'muted fine' },
       'Everything the party does - rolls, purchases, promises, journal '
       + 'lines - lands here with their name on it, live.'));
     return panel;
@@ -120,16 +134,19 @@ function headlinePanel(events, { untracked, elsewhere }) {
   add('Dmg taken', s.damageTaken);
   add('NPCs met', s.npcsMet);
   panel.append(stats);
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:14px' },
+  const copies = el('details', { class: 'desk-fold', 'data-keep': 'story:copies', 'data-opened': 'false' },
+    el('summary', {}, 'Keep a copy'));
+  copies.append(el('div', { class: 'btnrow' },
     ...[['md', 'Export (Markdown)', ''], ['html', 'Printable HTML', 'ghost'],
       ['json', 'Raw JSON', 'ghost']].map(([format, label, look]) => el('button', {
       class: `act ${look}`, onClick: () => exportStory(format, events),
     }, label))));
-  panel.append(el('p', { class: 'muted', style: 'font-size:12px;margin:6px 0 0' },
+  copies.append(el('p', { class: 'muted fine' },
     'The DM\'s copy: it holds secrets the players have not found.'));
+  panel.append(copies);
   if (untracked) {
     panel.append(el('p', {
-      class: 'muted', 'data-untracked': untracked, style: 'font-size:13px;margin:10px 0 0',
+      class: 'muted fine', 'data-untracked': untracked,
     }, untracked === s.total
       ? 'All of this is from before campaigns were tracked, so some of it may '
         + 'belong to another campaign.'
@@ -144,23 +161,20 @@ function threadsPanel(events) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Open threads'));
   if (!threads.length) {
-    panel.append(el('p', { class: 'muted', style: 'margin:0' },
+    panel.append(el('p', { class: 'muted fine' },
       'No dangling promises or unused secrets.'));
     return panel;
   }
   // The newest: an old campaign's twelve oldest promises are the ones
   // everybody has already forgotten on purpose.
   if (threads.length > 12) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:0 0 6px' },
+    panel.append(el('p', { class: 'muted fine' },
       `The newest 12 of ${threads.length}.`));
   }
   for (const t of threads.slice(-12).reverse()) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:baseline;padding:5px 0;'
-        + 'border-bottom:1px solid var(--etch)',
-    });
+    const row = el('div', { class: 'desk-row' });
     row.append(el('span', { class: 'chip' }, t.kind));
-    row.append(el('span', { style: 'flex:1' }, t.summary || t.key || ''));
+    row.append(el('span', { class: 'grow' }, t.summary || t.key || ''));
     panel.append(row);
   }
   return panel;
@@ -171,19 +185,19 @@ function feedPanel(events) {
   panel.append(el('span', { class: 'lvl' }, 'The feed'));
 
   // Category chips + the notable toggle, same grammar as the Chronicle.
-  const chips = el('div', { class: 'btnrow', style: 'margin-bottom:10px' });
+  const chips = el('div', { class: 'btnrow feed-filters' });
   chips.append(el('button', {
-    class: `act ${filter.cat === null ? '' : 'ghost'} small`,
+    class: 'act ghost small', 'aria-pressed': String(filter.cat === null),
     onClick: () => { filter.cat = null; draw(); },
   }, 'All'));
   for (const [cat, label] of Object.entries(CATEGORIES)) {
     chips.append(el('button', {
-      class: `act ${filter.cat === cat ? '' : 'ghost'} small`,
+      class: 'act ghost small', 'aria-pressed': String(filter.cat === cat),
       onClick: () => { filter.cat = cat; draw(); },
     }, label));
   }
   chips.append(el('button', {
-    class: `act ${filter.notableOnly ? '' : 'ghost'} small`,
+    class: 'act ghost small', 'aria-pressed': String(filter.notableOnly),
     onClick: () => { filter.notableOnly = !filter.notableOnly; draw(); },
   }, 'Notable only'));
   panel.append(chips);
@@ -191,7 +205,7 @@ function feedPanel(events) {
   const search = el('input', {
     type: 'search', value: filter.find, 'data-keep': 'story-search',
     placeholder: 'Search what happened: a name, a place, a word',
-    'aria-label': 'Search the feed', style: 'width:100%;margin-bottom:10px',
+    'aria-label': 'Search the feed', class: 'desk-search',
     onInput: (e) => {
       if (filter.find !== e.target.value) shown = PAGE;
       filter.find = e.target.value;
@@ -246,7 +260,7 @@ function feedRows(events, who, night, again) {
   const list = found.slice(-shown).reverse();
   const out = [];
   if (words.length || found.length > list.length) {
-    out.push(el('p', { class: 'muted', role: 'status', style: 'font-size:13px;margin:0 0 6px' },
+    out.push(el('p', { class: 'muted fine', role: 'status' },
       found.length > list.length
         ? `The newest ${list.length} of ${found.length}${words.length ? ' found' : ''}.`
         : `${found.length} found.`));
@@ -259,19 +273,14 @@ function feedRows(events, who, night, again) {
       heading = here;
       out.push(el('h4', { class: 'eyebrow feed-day' }, here));
     }
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:baseline;padding:4px 0;flex-wrap:wrap;'
-        + 'border-bottom:1px solid var(--etch);font-size:14px',
-    });
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px;min-width:58px' },
-      timeOf(ev)));
-    row.append(el('span', { class: 'mono', style: 'font-size:11px;min-width:80px' },
-      nameOf(ev, who) || '—'));
-    row.append(el('span', { class: 'chip' }, ev.cat || '?'));
-    row.append(el('span', { style: 'flex:1 1 180px' }, storyLine(ev)));
+    const row = el('div', { class: `feed-row${EVENT_TYPES[ev.type]?.notable ? ' is-notable' : ''}` });
+    row.append(el('span', { class: 'mono muted feed-time' }, timeOf(ev)));
+    row.append(el('span', { class: 'feed-who' }, nameOf(ev, who) || '—'));
+    row.append(el('span', { class: 'feed-what' }, storyLine(ev)));
+    row.append(el('span', { class: 'feed-cat' }, CATEGORIES[ev.cat] || kindWord(ev.cat)));
     if (campaign && isUntracked(ev)) {
       row.append(el('span', {
-        class: 'mono muted', style: 'font-size:11px',
+        class: 'muted fine',
         title: 'From before campaigns were tracked',
       }, 'untracked'));
     }
@@ -279,7 +288,7 @@ function feedRows(events, who, night, again) {
   }
   if (found.length > list.length) {
     out.push(el('button', {
-      class: 'act ghost small', style: 'margin-top:10px',
+      class: 'act ghost small',
       onClick: () => { shown += PAGE; again(); },
     }, `Show ${Math.min(PAGE, found.length - list.length)} more`));
   }

@@ -212,11 +212,11 @@ export const METRICS = {
       const best = top(out.groups.map((g, i) => ({ label: g.label, value: out.series[0].values[i] }))
         .slice(0, people.seated.length));
       const nobody = out.groups.at(-1)?.label === 'No one named';
-      if (nobody) out.groups.at(-1).note = 'Entered by the DM, who does not say whose hand it came from.';
+      if (nobody) out.groups.at(-1).note = 'Dealt on a foe\'s turn, or marked as no hero\'s by the DM.';
       return { ...out,
         answer: best ? `${best.label} dealt the most with a name on it: ${best.value.toLocaleString()}.` : '',
         note: `Damage as it landed, after resistance. Healed is healing received, as it was entered.${
-          nobody ? ' Hits the DM enters on the Stage carry no hero\'s name.' : ''}`,
+          nobody ? ' No one named: dealt on a foe\'s turn, or marked that way by the DM.' : ''}`,
         empty: 'No blows on the record yet. The first hit starts this chart.' };
     },
   },
