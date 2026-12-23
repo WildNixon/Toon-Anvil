@@ -1327,6 +1327,31 @@ export const FLOWS = [
   },
 
   {
+    id: 'encounter_ends',
+    title: 'A solo fight ends, and the record says so',
+    async run(c, { doc }) {
+      c.feature('ui', 'combat', 'chronicle');
+      c.ok(await goToMode(doc, 'Combat', 'Add combatants'), 'Combat opens');
+      if (!doc.querySelector('main .fighter')) {
+        button(doc, 'New encounter')?.click();
+        await waitUntilSettled(doc);
+        allButtons(doc).find((b) => /^Add /.test(b.textContent.trim()))?.click();
+        await waitFor(() => doc.querySelector('main .fighter'));
+      }
+      button(doc, 'Roll initiative & start')?.click();
+      c.ok(!!await waitFor(() => button(doc, 'Next turn')), 'a fight is running');
+      button(doc, 'End encounter')?.click();
+      c.ok(!!await waitFor(() => button(doc, 'New encounter')), 'ended, a new one can be started');
+      c.eq(doc.querySelectorAll('main .fighter').length, 0, 'nobody is left in the order');
+      c.ok(!button(doc, 'End encounter'), 'and there is nothing more to end');
+      await goToMode(doc, 'Chronicle', 'recorded events');
+      c.ok(/Encounter (ended|won|lost)/i.test(mainText(doc)), 'the end is on the record');
+      await goToMode(doc, 'Combat', 'Add combatants');
+      c.eq(doc.querySelectorAll('main .fighter').length, 0, 'and it is still over on the way back');
+    },
+  },
+
+  {
     id: 'roleplay_records',
     title: 'Recording a beat reaches the chronicle',
     async run(c, { doc, win }) {
@@ -1382,6 +1407,79 @@ export const FLOWS = [
       }, { timeout: 6000 });
       c.ok(after !== null, 'the recorded beat reaches the chronicle',
         `before ${before}, after ${countEvents()}`);
+    },
+  },
+
+  {
+    id: 'promises_and_quests_settle',
+    title: 'A promise kept and a quest finished leave the open threads',
+    async run(c, { doc }) {
+      c.feature('ui', 'roleplay', 'chronicle');
+      c.ok(await ensureSeat(doc, 'player'), 'the player shell is on');
+      c.ok(await goToMode(doc, 'Roleplay', 'Met someone'), 'Roleplay opens');
+      const form = () => doc.querySelector('main form');
+      const record = async (beat, typed, submit) => {
+        button(doc, beat)?.click();
+        if (!await waitFor(form)) return false;
+        const fields = [...form().querySelectorAll('input[type=text]')];
+        typed.forEach((text, i) => setField(fields[i], text));
+        button(doc, submit, { within: form() })?.click();
+        return Boolean(await waitFor(() => !form()));
+      };
+      // The Chronicle's list of loose ends: what is owed, not what was said.
+      const owed = async (text) => {
+        await goToMode(doc, 'Chronicle', 'recorded events');
+        return [...doc.querySelectorAll('main .thread-lines li')].some((li) => li.textContent.includes(text));
+      };
+      const PROMISE = 'bring back the gym ledger';
+      const QUEST = 'The gym lighthouse';
+
+      c.ok(await record('Made a promise', ['Gym Marta', PROMISE], 'Record the promise'), 'a promise is made');
+      c.ok(await owed(PROMISE), 'and is owed');
+      await goToMode(doc, 'Roleplay', 'Met someone');
+      button(doc, 'Kept a promise')?.click();
+      const which = await waitFor(() => form()?.querySelector('select'));
+      const mine = [...(which?.options || [])].find((o) => o.textContent.includes(PROMISE));
+      c.ok(!!mine, 'keeping one asks which');
+      if (mine) setField(which, mine.value);
+      button(doc, 'Close it', { within: form() })?.click();
+      c.ok(!!await waitFor(() => !form() && /Kept a promise to Gym Marta/.test(mainText(doc))), 'it is on the record as kept');
+      c.ok(!await owed(PROMISE), 'and no longer owed');
+
+      await goToMode(doc, 'Roleplay', 'Met someone');
+      c.ok(await record('Quest progress', [QUEST, 'Found the lamp'], 'Record'), 'a quest moves');
+      c.ok(await owed(QUEST), 'and is open');
+      await goToMode(doc, 'Roleplay', 'Met someone');
+      button(doc, 'Finished a quest')?.click();
+      const quest = await waitFor(() => form()?.querySelector('select'));
+      const lamp = [...(quest?.options || [])].find((o) => o.textContent.includes(QUEST));
+      c.ok(!!lamp, 'finishing one asks which');
+      if (lamp) setField(quest, lamp.value);
+      setField(form()?.querySelector('input[type=text]'), 'The lamp is lit');
+      button(doc, 'Finish it', { within: form() })?.click();
+      c.ok(!!await waitFor(() => !form() && /The lamp is lit/.test(mainText(doc))), 'it is on the record with how it ended');
+      c.ok(!await owed(QUEST), 'and no longer open');
+    },
+  },
+
+  {
+    id: 'journal_entry',
+    title: 'What is written in the journal is in the Chronicle',
+    async run(c, { doc }) {
+      c.feature('ui', 'chronicle');
+      c.ok(await ensureSeat(doc, 'player'), 'the player shell is on');
+      c.ok(await goToMode(doc, 'Chronicle', 'recorded events'), 'the Chronicle opens');
+      const count = () => Number(/(\d+) recorded events/.exec(mainText(doc))?.[1]);
+      const field = () => doc.querySelector('main textarea[aria-label="Journal entry"]');
+      const before = count();
+      button(doc, 'Add entry')?.click();
+      await waitUntilSettled(doc);
+      c.eq(count(), before, 'an empty entry is not kept');
+      setField(field(), 'The gym bell rang twice.');
+      button(doc, 'Add entry')?.click();
+      c.ok(!!await waitFor(() => count() === before + 1), 'a written one is, once', `${before}, then ${count()}`);
+      c.ok(/The gym bell rang twice/.test(mainText(doc)), 'it is there to read');
+      c.eq(field()?.value, '', 'and the field is empty for the next');
     },
   },
 
@@ -1904,6 +2002,36 @@ export const FLOWS = [
         c.ok(/HP\s*\d+/.test(found), 'the statblock shows hit points');
         c.ok(/CR/i.test(found), 'the statblock shows a challenge rating');
       }
+    },
+  },
+
+  {
+    id: 'build_a_fight_and_send_it',
+    title: 'The fight built in World is there to be run',
+    why: 'Without a table it went to the solo tracker, a screen the DM\'s shell has not got, so the DM saw an empty Stage.',
+    async run(c, { doc }) {
+      c.feature('ui', 'dm', 'runner', 'encounters');
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      c.ok(await goToMode(doc, 'World', 'Encounter builder'), 'World opens');
+      button(doc, 'Encounter builder')?.click();
+      const search = await waitFor(() => doc.querySelector('main input[aria-label="Search the monsters"]'));
+      c.ok(!!search, 'the builder searches the monsters');
+      if (!search) return;
+      setField(search, 'owlbear');
+      const row = await waitFor(() => [...doc.querySelectorAll('main .beast-row')]
+        .find((r) => r.querySelector('strong').textContent === 'Owlbear'));
+      button(doc, 'Add', { within: row })?.click();
+      const more = await waitFor(() => doc.querySelector('main button[aria-label="One more Owlbear"]'));
+      c.ok(!!more, 'an owlbear is picked');
+      more?.click();
+      await waitFor(() => doc.querySelector('main .pick-count')?.textContent === '2');
+      c.eq(doc.querySelector('main .pick-count')?.textContent, '2', 'and a second one');
+      button(doc, 'Send to the fight')?.click();
+      const there = await waitFor(() => (doc.querySelectorAll('main .combatant').length
+        && /Owlbear 1/.test(mainText(doc)) && /Owlbear 2/.test(mainText(doc)) ? true : null));
+      c.ok(!!there, 'both are in the fight on screen', mainText(doc).slice(0, 80));
+      await goToMode(doc, 'World', 'Encounter builder');
+      c.ok(!doc.querySelector('main .pick-count'), 'and the builder is empty for the next one');
     },
   },
 
@@ -3403,6 +3531,15 @@ export async function runDmSetsTheTable(CheckClass) {
     button(doc, 'OK', { within: doc.querySelector('.action-sheet') })?.click();
     check.ok(!!await waitFor(() => (says() === '4' ? true : null)), 'and is what the DM typed', says());
 
+    const may = async () => (await as(bo.token, 'GET', '/api/table')).body.grants?.['gym-hand'];
+    check.eq(await may(), undefined, 'nobody may level up yet');
+    button(doc, 'Grant the party a level')?.click();
+    check.eq(await waitFor(may), 4, 'one press lets the hero reach the next level');
+    const hand = (await as(bo.token, 'GET', '/api/characters/gym-hand')).body;
+    const up = await as(bo.token, 'PUT', '/api/characters/gym-hand',
+      { ...hand, classes: [{ ...hand.classes[0], level: 4 }] });
+    check.eq(up.status, 200, 'and the player can take it');
+
     [...(row()?.querySelectorAll('button') || [])].find((b) => /^More/.test(b.textContent.trim()))?.click();
     const more = await waitFor(() => doc.querySelector('main button[aria-label="More exhaustion for Gym Handed"]') || null);
     check.ok(!!more, 'exhaustion is under More');
@@ -4791,6 +4928,209 @@ export async function runLobbyHostFlow(CheckClass) {
   });
 }
 
+/** An app frame of its own on the real server, as somebody who just walked in. */
+async function openApp(src = '/index.html') {
+  const frame = document.createElement('iframe');
+  frame.src = src;
+  frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:1000px;border:0';
+  localStorage.removeItem('toonanvil.token');
+  document.body.append(frame);
+  await new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
+  return frame;
+}
+
+/**
+ * The other two ways past the door: a hero of your own, and only watching.
+ */
+export async function runDoorChoices(CheckClass) {
+  const check = new CheckClass('door_choices');
+  const t0 = performance.now();
+  let error = null;
+  let frame = null;
+  let dm = {};
+  const made = [];
+  try {
+    check.feature('ui', 'table', 'join', 'build');
+    await api('/api/table/close', { method: 'POST' });
+    const opened = await api('/api/table/open', { method: 'POST', body: JSON.stringify({ name: 'Gym DM' }) });
+    dm = { 'Content-Type': 'application/json', 'X-Toon-Token': opened.body.token };
+    const heroes = async () => (await api('/api/characters', { headers: dm })).body;
+    const seatOf = async (name) => ((await api('/api/table', { headers: dm })).body.profiles || [])
+      .find((p) => p.name === name);
+    const had = (await heroes()).map((h) => h.id);
+
+    const walkIn = async (name) => {
+      frame = await openApp();
+      const doc = frame.contentDocument;
+      const gate = await waitForGate(doc);
+      setField(gate.querySelector('input[aria-label="Join code"]'), opened.body.code);
+      setField(gate.querySelector('input[aria-label="Your name"]'), name);
+      button(doc, 'Join', { within: gate })?.click();
+      await waitFor(() => button(doc, 'Just watch'), { timeout: 8000 });
+      return doc;
+    };
+
+    let doc = await walkIn('Gym Maker');
+    const make = button(doc, 'Make a new character');
+    check.ok(!!make, 'a new hero is offered at the door');
+    make?.click();
+    const named = await waitFor(() => (doc.querySelector('#view')?.dataset.rendered === 'build'
+      && !doc.querySelector('.welcome') && doc.querySelector('main input[type=text]')), { timeout: 12000 });
+    check.ok(!!named, 'pressed, the hero is open in Build');
+    const fresh = (await heroes()).filter((h) => !had.includes(h.id));
+    made.push(...fresh.map((h) => h.id));
+    check.eq(fresh.length, 1, 'one hero was made');
+    check.eq((await seatOf('Gym Maker'))?.characterIds, made, 'and is theirs');
+    setField(named, 'Gym Newcomer');
+    check.ok(!!await waitFor(async () => (await heroes()).some((h) => h.name === 'Gym Newcomer')),
+      'the name they type is saved at the table');
+    drainFrom(frame);
+    frame.remove();
+
+    doc = await walkIn('Gym Watcher');
+    button(doc, 'Just watch')?.click();
+    check.ok(!!await waitFor(() => !doc.querySelector('.welcome')), 'watching closes the door behind you');
+    const seat = await waitFor(() => seatOf('Gym Watcher'));
+    check.eq(seat?.characterIds || [], [], 'the seat has no hero');
+    check.eq((await heroes()).length, had.length + 1, 'and none was made');
+    check.ok(await goToMode(doc, 'Party'), 'the party is there to watch');
+    check.ok(!!await waitFor(() => /Gym Newcomer/.test(mainText(doc))), 'with the other hero in it');
+  } catch (err) {
+    error = `${err.name}: ${err.message}`;
+  } finally {
+    drainFrom(frame);
+    frame?.remove();
+    localStorage.removeItem('toonanvil.token');
+    try {
+      for (const id of made) await api(`/api/characters/${id}`, { method: 'DELETE', headers: dm });
+      await api('/api/table/close', { method: 'POST' });
+    } catch { /* the server went away */ }
+  }
+  return flowResult(check, { id: 'door_choices', title: 'At the door: a new hero, or only watching', error, t0 });
+}
+
+/**
+ * The Lobby's list of campaigns: one begun from a book, and going back to it.
+ */
+export async function runLobbyCampaigns(CheckClass) {
+  const check = new CheckClass('lobby_campaigns');
+  const t0 = performance.now();
+  let error = null;
+  let frame = null;
+  const bytes = fixturePdfBytes();
+  try {
+    check.feature('ui', 'lobby', 'campaign', 'shelf');
+    await api('/api/table/close', { method: 'POST' });
+    const up = await fetch('/api/shelf', { method: 'POST', body: bytes,
+      headers: { 'Content-Type': 'application/pdf', 'X-Filename': FIXTURE_NAME } });
+    check.ok(up.ok, 'a book is on the shelf', String(up.status));
+
+    frame = await openApp('/index.html?storage=memory');
+    const doc = frame.contentDocument;
+    await waitFor(() => button(doc, 'Lobby'), { timeout: 15000 });
+    check.ok(await goToMode(doc, 'Lobby', 'Set the campaign'), 'the Lobby opens');
+    const playing = () => /Playing: (.*?)(?= Host|Host|$)/.exec(doc.querySelector('main .host-row p')?.textContent || '')?.[1];
+    const begin = await waitFor(() => button(doc, 'Begin this campaign'), { timeout: 10000 });
+    check.ok(!!begin, 'it can be begun from there');
+    begin?.click();
+    check.ok(!!await waitFor(() => playing() === 'Gym Fixture Gazetteer'), 'the campaign has the book\'s name and is the one to play', playing());
+    check.ok(/from Gym-Fixture/.test(doc.querySelector('main .resume')?.textContent || ''), 'and says which book it is from');
+
+    const name = doc.querySelector('main input[aria-label="Campaign name"]');
+    setField(name, 'Gym Other');
+    button(doc, 'Found the campaign')?.click();
+    check.ok(!!await waitFor(() => playing() === 'Gym Other'), 'a second one takes over');
+    const row = () => [...doc.querySelectorAll('main .resume li')]
+      .find((li) => li.textContent.includes('Gym Fixture Gazetteer'));
+    button(doc, 'Play this one', { within: row() })?.click();
+    check.ok(!!await waitFor(() => playing() === 'Gym Fixture Gazetteer'), 'and the first can be played again', playing());
+    check.eq([...doc.querySelectorAll('main .resume li.is-on')].length, 1, 'one is marked');
+    check.ok(!button(doc, 'Play this one', { within: row() }), 'and it is that one');
+  } catch (err) {
+    error = `${err.name}: ${err.message}`;
+  } finally {
+    drainFrom(frame);
+    frame?.remove();
+    try {
+      await api('/api/shelf/remove', { method: 'POST', body: JSON.stringify({ hash: await shelfHash(bytes) }) });
+    } catch { /* the server went away */ }
+  }
+  return flowResult(check, { id: 'lobby_campaigns', title: 'Begin from a book, and go back to a campaign', error, t0 });
+}
+
+/**
+ * A backup file, chosen in Settings. On the real server, because the restore
+ * ends in a reload and a sandbox would forget what it had just restored.
+ */
+export async function runRestoreFile(CheckClass) {
+  const check = new CheckClass('restore_file');
+  const t0 = performance.now();
+  let error = null;
+  let frame = null;
+  const hero = (id, name) => ({ id, name, classes: [{ class: 'fighter', subclass: null, level: 3 }],
+    abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 } });
+  const read = async (id) => (await api(`/api/characters/${id}`)).body;
+  try {
+    check.feature('ui', 'settings', 'backup');
+    await api('/api/table/close', { method: 'POST' });
+    await api('/api/characters/gym-kept', { method: 'PUT', body: JSON.stringify(hero('gym-kept', 'Gym Kept')) });
+    await api('/api/characters/gym-back', { method: 'DELETE' });
+
+    frame = await openApp();
+    const win = frame.contentWindow;
+    const settings = async () => {
+      const doc = frame.contentDocument;
+      await waitFor(() => doc.querySelector('main') && button(doc, 'Settings'), { timeout: 15000 });
+      return goToMode(doc, 'Settings', 'Keep a copy of everything');
+    };
+    // A page cannot answer the system's file window, so take the picker it
+    // would have opened and hand it the file.
+    const choose = async (text) => {
+      let picker = null;
+      const { prototype } = frame.contentWindow.HTMLInputElement;
+      const real = prototype.click;
+      prototype.click = function click() { if (this.type === 'file') picker = this; else real.call(this); };
+      try { button(frame.contentDocument, 'Restore from a file')?.click(); } finally { prototype.click = real; }
+      if (!picker) return false;
+      const files = new win.DataTransfer();
+      files.items.add(new win.File([text], 'gym-backup.json', { type: 'application/json' }));
+      picker.files = files.files;
+      picker.dispatchEvent(new win.Event('change'));
+      return true;
+    };
+    const backup = JSON.stringify({ format: 'toon-anvil-backup', version: 1, exportedAt: '2026-01-02T03:04:05Z',
+      records: { characters: [hero('gym-back', 'Gym Back'), hero('gym-kept', 'Gym Older')] }, events: [] });
+
+    check.ok(await settings(), 'Settings opens');
+    check.ok(await choose('not a backup'), 'the button opens a file picker');
+    await waitUntilSettled(frame.contentDocument);
+    check.ok(!frame.contentDocument.querySelector('main .staged'), 'a file that is no backup is not offered');
+
+    await choose(backup);
+    const staged = await waitFor(() => frame.contentDocument.querySelector('main .staged'));
+    check.ok(/gym-backup\.json/.test(staged?.textContent || ''), 'a backup is described before anything is written');
+    check.ok(!(await read('gym-back')).name, 'and nothing is written yet');
+    const reloaded = new Promise((r) => { frame.onload = () => r(true); setTimeout(() => r(false), 15000); });
+    button(frame.contentDocument, 'Add what is missing')?.click();
+    check.ok(await reloaded, 'restoring starts the app again');
+    check.eq((await read('gym-back')).name, 'Gym Back', 'the missing hero is back');
+    check.eq((await read('gym-kept')).name, 'Gym Kept', 'and the one already here was left alone');
+
+    const { contentDocument: doc } = frame;
+    await waitFor(() => button(doc, 'Build'), { timeout: 15000 });
+    check.ok(await goToMode(doc, 'Build', 'Roster') && /Gym Back/.test(mainText(doc)), 'and is on the roster');
+  } catch (err) {
+    error = `${err.name}: ${err.message}`;
+  } finally {
+    drainFrom(frame);
+    frame?.remove();
+    try {
+      for (const id of ['gym-kept', 'gym-back']) await api(`/api/characters/${id}`, { method: 'DELETE' });
+    } catch { /* the server went away */ }
+  }
+  return flowResult(check, { id: 'restore_file', title: 'A backup file brings back what is missing', error, t0 });
+}
+
 /**
  * The phone pass: at 390px nothing scrolls the page sideways, inputs are
  * 16px (under that, iOS zooms the whole page on focus), and the taps a
@@ -4900,6 +5240,9 @@ const TABLE_FLOWS = [
   ['join_deeplink', runJoinDeeplink],
   ['quick_party', runQuickParty],
   ['lobby_host', runLobbyHostFlow],
+  ['door_choices', runDoorChoices],
+  ['lobby_campaigns', runLobbyCampaigns],
+  ['restore_file', runRestoreFile],
   ['phone_layout', runPhoneLayout],
 ];
 
