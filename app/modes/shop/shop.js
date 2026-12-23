@@ -78,67 +78,99 @@ const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]), shop && co
 
 function draw() {
   container.innerHTML = '';
-  const strip = regionStrip();
-  if (strip) container.append(strip);
+  container.append(purseBar());
+  container.append(whereabouts());
   const open = keptPanel();
   if (open) container.append(open);
-  container.append(generatorPanel());
   if (shop) container.append(stockPanel());
-  container.append(pursePanel());
+  container.append(generatorPanel());
+  const { derived } = getState();
+  if (derived) container.append(sellPanel(derived), adjustPanel());
+}
+
+/* ------------------------------------------------------------------ */
+/* the purse                                                           */
+/* ------------------------------------------------------------------ */
+
+/** What is in the purse, coin by coin, as it is really held. */
+function coins(currency, copper) {
+  const held = ['pp', 'gp', 'ep', 'sp', 'cp'].map((c) => [c, Number(currency?.[c]) || 0]).filter(([, n]) => n > 0);
+  // Coins that do not add up are not shown as if they did.
+  const list = held.length && toCopper(currency) === copper ? held
+    : fromCopper(copper).split(', ').map((t) => { const [n, c] = t.split(' '); return [c.toLowerCase(), Number(n)]; });
+  return el('span', { class: 'coins' }, list.map(([c, n], i) => [
+    i ? ' ' : null, el('span', { class: 'coin', 'data-coin': c }, `${n.toLocaleString()} ${c.toUpperCase()}`)]).flat());
+}
+
+/** Always in sight: it stays under the bars at the top while you browse. */
+function purseBar() {
+  const { character, derived } = getState();
+  const bar = el('div', { class: 'purse-bar' });
+  const top = document.querySelector('.chrome')?.offsetHeight;
+  if (top) bar.style.setProperty('--under', `${top}px`);
+  if (!derived) {
+    bar.append(el('span', {}, 'No character selected, so nothing can be bought.'),
+      el('button', { class: 'act small', onClick: () => go('build') }, 'Go to Build'));
+    return bar;
+  }
+  bar.append(el('strong', {}, 'Purse'), ' ', coins(character?.currency, derived.copper));
+  return bar;
 }
 
 /**
  * Where the party stands, and what that does to prices - the campaign's
  * world reaching the player's counter. In-world facts only: the day, the
  * sky, the multiplier. Nothing here is a control.
+ * And what the pack weighs, which is what a purchase adds to.
  */
-function regionStrip() {
+function whereabouts() {
+  const { derived } = getState();
+  const line = el('p', { class: 'market-where' });
+  if (derived) {
+    line.append(el('span', {}, `Carrying ${derived.carried} / ${derived.capacity} lb${
+      derived.encumbrance && derived.encumbrance !== 'unencumbered' ? `, ${derived.encumbrance}` : ''}. `));
+  }
   const region = currentRegion(campaign);
-  if (!campaign || !region) return null;
+  if (!campaign || !region) return line;
   const mod = priceModFor(campaign);
   const sky = weatherFor(dmTables,
     { seed: campaign.seed, day: campaign.day, region });
-  const strip = el('div', { class: 'strip' });
-  strip.append(el('span', { class: 'grow' },
-    `Prices in ${region.name}: ×${mod}` + (sky
-      ? ` — day ${campaign.day}, ${sky.summary.toLowerCase()}`
-      : ` — day ${campaign.day}`)));
-  return strip;
+  line.append(
+    el('strong', { class: mod > 1 ? 'is-dear' : mod < 1 ? 'is-cheap' : '' }, `Prices in ${region.name}: ×${mod}`),
+    ` ${mod > 1 ? 'Dear. ' : mod < 1 ? 'Cheap. ' : ''}`,
+    `It is day ${campaign.day}${sky ? `, ${sky.summary.toLowerCase()}` : ''}.`);
+  return line;
 }
 
 /* ------------------------------------------------------------------ */
 
-function generatorPanel() {
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'Market'));
-  panel.append(el('h3', {}, shop ? shop.name : 'Generate a shop'));
+/** Three words for each kind of shop, on its sign. */
+const TRADE = { general: 'Rope, rations and lamp oil', smith: 'Blades, mail and shields',
+  alchemist: 'Potions, acids and oils', arcane: 'Wonders, at a price' };
+const keeps = (s) => [s.vendor && `${s.vendor} at the counter`, SETTLEMENT[s.size]?.label].filter(Boolean).join(', ');
 
-  const row = el('div', {
-    style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px',
-  });
-  const type = el('select', {});
+function generatorPanel() {
+  const type = el('select', { 'data-keep': 'market:type' });
   for (const [k, v] of Object.entries(SHOP_TYPES)) {
     type.append(el('option', { value: k }, v.label));
   }
-  const size = el('select', {});
+  const size = el('select', { 'data-keep': 'market:size' });
   for (const [k, v] of Object.entries(SETTLEMENT)) {
     size.append(el('option', { value: k, selected: k === 'town' }, v.label));
   }
-  row.append(wrap('Shop type', type), wrap('Settlement', size));
-  panel.append(row);
-
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:12px' },
-    el('button', {
-      class: 'act', onClick: () => { generate(type.value, size.value); },
-    }, 'Generate stock')));
-  return panel;
+  const body = [el('div', { class: 'find-shop' }, wrap('Shop type', type), wrap('Settlement', size),
+    el('button', { class: `act${shop ? ' ghost' : ''}`, onClick: () => { generate(type.value, size.value); } },
+      'Generate stock'))];
+  if (shop || kept.length) {
+    return el('details', { class: 'more find-fold', 'data-keep': 'market:find', 'data-opened': 'false' },
+      el('summary', {}, 'Look for another shop'), el('div', { class: 'panel rivets' }, body));
+  }
+  return el('div', { class: 'panel rivets accent' }, el('span', { class: 'lvl accent' }, 'Market'),
+    el('h3', {}, 'Which shop do you walk into?'), body);
 }
 
 function wrap(label, control) {
-  const d = el('div');
-  d.append(el('label', { class: 'field' }, label));
-  d.append(control);
-  return d;
+  return el('label', { class: 'field' }, label, control);
 }
 
 function generate(typeKey, sizeKey) {
@@ -150,14 +182,14 @@ function generate(typeKey, sizeKey) {
 /** The shops that are written down: the DM's at a table, your own alone. */
 function keptPanel() {
   if (!kept.length) return null;
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Open shops'));
-  panel.append(el('div', { class: 'btnrow' }, ...kept.map((s) => el('button', {
-    class: `act small${shop?.id === s.id ? '' : ' ghost'}`,
-    'aria-pressed': String(shop?.id === s.id),
-    onClick: () => { shop = s; draw(); },
-  }, s.name))));
-  return panel;
+  return el('nav', { class: 'open-shops', 'aria-label': 'Open shops' },
+    el('span', { class: 'open-label' }, 'Open shops'),
+    kept.map((s) => el('div', { class: 'shop-sign' },
+      el('button', {
+        'aria-pressed': String(shop?.id === s.id),
+        onClick: () => { shop = s; draw(); },
+      }, s.name),
+      el('small', {}, TRADE[s.type] || 'Goods of all sorts'))));
 }
 
 async function keepShop() {
@@ -179,55 +211,82 @@ async function closeShop() {
 
 /* ------------------------------------------------------------------ */
 
+const KINDS = { weapon: 'Weapon', armor: 'Armour', gear: 'Gear', magic: 'Magic' };
+let withinPurse = false;
+/** Said in the coin people count in: nobody needs the coppers they lack. */
+const shortBy = (cp) => `${cp < 100 ? fromCopper(cp) : `${Math.ceil(cp / 100).toLocaleString()} GP`} short`;
+
 function stockPanel() {
   const { derived } = getState();
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Stock'));
   const { left, attitude } = counter();
-
-  const head = el('div', { class: 'btnrow', style: 'margin-bottom:12px' });
-  head.append(el('button', { class: 'act ghost small', onClick: haggle }, 'Haggle'));
-  if (attitude) {
-    head.append(el('span', { class: `chip ${attitude > 0 ? 'ok' : 'bad'}` },
-      `${attitude > 0 ? 'Discount' : 'Markup'} ${Math.abs(attitude)}%`));
-  }
   const mine = !session.isOpen() || session.isDm();
   const isKept = kept.some((s) => s.id === shop.id);
-  if (mine) {
-    head.append(el('button', {
-      class: 'act ghost small', onClick: isKept ? closeShop : keepShop,
-    }, isKept ? 'Close this shop' : 'Keep this shop'));
-  }
-  panel.append(head);
+
+  const panel = el('div', { class: 'panel rivets accent stall' });
+  panel.append(el('div', { class: 'awning', 'aria-hidden': 'true' }));
+  panel.append(el('div', { class: 'stall-sign' },
+    el('h3', {}, shop.name), el('p', {}, keeps(shop) || TRADE[shop.type] || '')));
   if (!mine && !isKept) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
+    panel.append(el('p', { class: 'muted' },
       'This shop is on your screen only. The DM can open one for everybody.'));
   }
+  panel.append(hagglePart(attitude, derived));
 
-  const wrapEl = el('div', { class: 'scroll-x' });
-  const table = el('table');
-  table.innerHTML = '<tr><th>Item</th><th>Kind</th><th>Price</th><th>Qty</th><th></th></tr>';
-  for (const item of shop.stock) {
+  const rows = shop.stock.map((item) => {
     const price = unitPrice(item.priceCp, attitude, priceModFor(campaign));
-    const canAfford = derived ? derived.copper >= price : false;
-    const tr = el('tr');
-    tr.append(el('td', {}, item.name));
-    tr.append(el('td', { class: 'muted', style: 'font-size:13px' }, item.kind));
-    tr.append(el('td', { class: 'mono' }, fromCopper(price)));
-    tr.append(el('td', { class: 'mono' }, String(left[item.key])));
-    const cell = el('td');
-    cell.append(el('button', {
-      class: `act small ${canAfford ? '' : 'ghost'}`,
-      disabled: !derived || left[item.key] <= 0,
-      title: left[item.key] <= 0 ? 'Sold out' : canAfford ? '' : 'Not enough coin',
-      onClick: () => buy(item, price),
-    }, 'Buy'));
-    tr.append(cell);
-    table.append(tr);
+    return { item, price, left: left[item.key], can: derived ? derived.copper >= price : false };
+  });
+  const within = rows.filter((r) => r.can && r.left > 0).length;
+  if (derived && rows.length > 6) {
+    panel.append(el('div', { class: 'stall-tools' },
+      el('span', {}, within ? `You can afford ${within} of ${rows.length}.` : 'Nothing here is within your purse.'),
+      within && within < rows.length ? el('button', { class: 'switch', role: 'switch', 'aria-checked': String(withinPurse),
+        onClick: () => { withinPurse = !withinPurse; draw(); } }, 'Only what I can afford') : null));
   }
-  wrapEl.append(table);
-  panel.append(wrapEl);
+
+  const table = el('table', { class: 'goods' });
+  table.innerHTML = '<thead><tr><th>Item</th><th>Kind</th><th>Price</th><th>Left</th><th><span class="vh">Buy</span></th></tr></thead>';
+  const body = el('tbody', {});
+  for (const { item, price, left: n, can } of rows) {
+    if (withinPurse && within && !(can && n > 0)) continue;
+    const short = derived && !can && n > 0 ? shortBy(price - derived.copper) : '';
+    body.append(el('tr', { class: n <= 0 ? 'is-gone' : can ? '' : 'is-dear' },
+      el('td', {}, item.name),
+      el('td', {}, [KINDS[item.kind] || item.kind, item.rarity].filter(Boolean).join(', ')),
+      el('td', {}, fromCopper(price), short ? el('small', {}, short) : null),
+      el('td', {}, String(n)),
+      el('td', {}, el('button', {
+        class: `act small ${can ? '' : 'ghost'}`,
+        disabled: !derived || n <= 0,
+        title: n <= 0 ? 'Sold out' : can ? '' : 'Not enough coin',
+        'aria-label': `Buy ${item.name} for ${fromCopper(price)}`,
+        onClick: () => buy(item, price),
+      }, 'Buy'))));
+  }
+  table.append(body);
+  panel.append(el('div', { class: 'scroll-x' }, table));
+  if (mine) {
+    panel.append(el('div', { class: 'btnrow stall-foot' }, el('button', {
+      class: 'act ghost small', onClick: isKept ? closeShop : keepShop,
+    }, isKept ? 'Close this shop' : 'Keep this shop'),
+    el('span', { class: 'muted' }, isKept ? 'It is kept: its goods and what is sold stay.' : 'Kept, it is still here next time.')));
+  }
   return panel;
+}
+
+/** What haggling has come to, what the last try was, and one more try. */
+function hagglePart(attitude, derived) {
+  const who = shop.vendor || 'The keeper';
+  const last = events.filter((e) => e.type === 'haggle' && e.payload?.shopId === shop.id
+    && e.characterId === getState().characterId).at(-1)?.payload;
+  const mood = attitude > 0 ? [`${attitude}% off for you`, 'ok'] : attitude < 0 ? [`${-attitude}% dearer for you`, 'bad'] : ['Asking the full price', ''];
+  return el('div', { class: 'haggle' },
+    el('div', {}, el('strong', { 'data-mood': mood[1] }, mood[0]),
+      el('span', {}, last
+        ? `You rolled ${last.roll} against ${last.dc}. ${who} ${last.success ? 'softened' : 'bristled'}.`
+        : `Win and ${who} comes down. Lose and the price goes up.`)),
+    el('div', { class: 'haggle-try' }, el('button', { class: 'act ghost small', onClick: haggle }, 'Haggle'),
+      derived ? el('small', {}, `Persuasion ${sign(derived.skills.persuasion.mod)}`) : null));
 }
 
 async function haggle() {
@@ -299,56 +358,41 @@ function subtractCoins(purse, cp) {
 
 /* ------------------------------------------------------------------ */
 
-function pursePanel() {
-  const { derived } = getState();
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'Purse'));
-  if (!derived) {
-    panel.append(el('div', { class: 'empty' }, 'No character selected.'));
-    panel.append(el('div', { class: 'btnrow' },
-      el('button', { class: 'act', onClick: () => go('build') }, 'Go to Build')));
+function sellPanel(derived) {
+  const panel = el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Sell from your pack'));
+  if (!derived.inventory.length) {
+    panel.append(el('p', { class: 'muted' }, 'Your pack is empty. Whatever you find can be sold here.'));
     return panel;
   }
-  panel.append(el('h3', {}, fromCopper(derived.copper)));
-  panel.append(el('p', { class: 'mono muted' },
-    `Carrying ${derived.carried} / ${derived.capacity} lb - ${derived.encumbrance}`));
+  panel.append(el('p', { class: 'muted' }, 'Gems and art fetch their full worth, anything else half.'));
+  const row = (item) => {
+    // A gem or a painting fetches all it is worth, anything else half (SRD),
+    // scaled by where you are standing - a cheap region buys cheap too.
+    const back = sellBack(item.valueGp ? item.valueGp * 200 : item.costCp, priceModFor(campaign));
+    return el('li', {}, el('span', {}, item.name, item.equipped ? el('small', {}, 'in use') : null),
+      el('button', { class: 'act ghost small', 'aria-label': `Sell ${item.name} for ${fromCopper(back)}`,
+        onClick: () => sell(item, back) }, `Sell for ${fromCopper(back)}`));
+  };
+  const list = derived.inventory;
+  panel.append(el('ul', { class: 'pack-lines' }, list.slice(0, 8).map(row)));
+  if (list.length > 8) {
+    panel.append(el('details', { class: 'more', 'data-keep': 'market:pack', 'data-opened': 'false' },
+      el('summary', {}, `${list.length - 8} more in the pack`), el('ul', { class: 'pack-lines' }, list.slice(8).map(row))));
+  }
+  return panel;
+}
 
-  const row = el('div', { class: 'btnrow', style: 'margin-top:10px;align-items:center' });
-  const amt = el('input', { type: 'number', value: '10', style: 'width:80px',
-    'data-keep': 'purse' });
-  const coin = el('select', { style: 'width:80px' });
+/** Coin that came or went with no shop in it: a reward, a bribe, a bet. */
+function adjustPanel() {
+  const amt = el('input', { type: 'number', value: '10', min: '0', 'aria-label': 'How much coin', 'data-keep': 'purse' });
+  const coin = el('select', { 'aria-label': 'Which coin', 'data-keep': 'purse:coin' });
   for (const c of ['cp', 'sp', 'gp', 'pp']) {
     coin.append(el('option', { value: c, selected: c === 'gp' }, c.toUpperCase()));
   }
-  row.append(el('span', { class: 'eyebrow' }, 'Adjust'), amt, coin);
-  row.append(el('button', {
-    class: 'act ghost small',
-    onClick: () => adjustPurse(+amt.value * COIN_CP[coin.value]),
-  }, 'Gain'));
-  row.append(el('button', {
-    class: 'act ghost small',
-    onClick: () => adjustPurse(-(+amt.value * COIN_CP[coin.value])),
-  }, 'Lose'));
-  panel.append(row);
-
-  if (derived.inventory.length) {
-    panel.append(el('div', { class: 'rule' }));
-    panel.append(el('div', { class: 'eyebrow', style: 'margin-bottom:8px' }, 'Sell back'));
-    const list = el('div', { class: 'btnrow' });
-    for (const item of derived.inventory) {
-      // A gem or a painting fetches all it is worth, anything else half.
-      const back = sellBack(item.valueGp ? item.valueGp * 200 : item.costCp,
-        priceModFor(campaign));
-      list.append(el('button', {
-        class: 'act ghost small',
-        // Equipment fetches half its cost when sold (SRD), scaled by where
-        // you are standing - a cheap region buys cheap too.
-        onClick: () => sell(item, back),
-      }, `${item.name} → ${fromCopper(back)}`));
-    }
-    panel.append(list);
-  }
-  return panel;
+  const by = (way) => () => adjustPurse(way * Math.round(+amt.value * COIN_CP[coin.value]));
+  return el('div', { class: 'purse-adjust' }, el('span', {}, 'Coin from elsewhere'), amt, coin,
+    el('button', { class: 'act ghost small', onClick: by(1) }, 'Gain'),
+    el('button', { class: 'act ghost small', onClick: by(-1) }, 'Lose'));
 }
 
 async function adjustPurse(cp) {

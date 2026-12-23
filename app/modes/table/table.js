@@ -1,8 +1,9 @@
 /**
- * The table - what a player sees of the shared game.
+ * The party screen - what a player sees of the shared game.
  *
- * Two things, because they are the two things a player asks about between
- * their turns: what is happening in the fight, and how everyone is doing.
+ * Side by side: every hero in their own class's colours, your own first, with
+ * whoever is up marked. Then the fight, the map or everyone's numbers, and
+ * last whatever charts the DM has chosen to show.
  *
  * The fight is rendered by the SAME function the DM uses, in read-only mode.
  * Writing a second renderer for players is how two views of one initiative
@@ -16,21 +17,31 @@
 import { getState, el, keeping } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
+import { wholeLog } from '../../core/events.js';
+import { derive } from '../../core/derive.js';
+import { currentRegion } from '../../core/campaign.js';
+import { weatherFor } from '../../core/weather.js';
+import { dataFile } from '../../core/db.js';
 import { tabs } from '../../ui/kit.js';
+import { classOf, otherClasses, crest } from '../../ui/classes.js';
+import { flask } from '../../ui/charts/index.js';
 import { partyPanel } from '../dm/party.js';
 import { mapView, mapIdle } from '../../ui/map.js';
-// The fight, the dice and the world now live in one place, because the
-// sheet carries them too - see components/liveside.js.
+import { boardPanel, claimedIds } from './board.js';
+// The fight and the dice live in one place, because the sheet carries them
+// too - see components/liveside.js.
 import {
-  LIVE_KINDS, refreshLive, liveMap, liveRecord, turnBanner, fightPanel,
-  dicePanel, worldStrip, refreshFeeds,
+  LIVE_KINDS, refreshLive, liveMap, liveRecord, liveCampaign, turnBanner,
+  fightPanel, dicePanel, refreshFeeds, fightIsOn,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Table';
 
 let container = null;
-let tab = 'fight';
+let tab = null;       // null until somebody picks: the fight, or else the map
 let unsubscribe = null;
+let events = [];
+let skies = null;
 
 /** Sources for derive(), assembled the same way the shell does it. */
 function sources() {
@@ -60,43 +71,205 @@ export async function render(root) {
     if (container.dataset.rendered !== 'table') {
       unsubscribe?.(); unsubscribe = null; return;
     }
-    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
+    if (live.onlyEvents(news)) {
+      refreshFeeds(container);
+      await refreshBoard();
+      return;
+    }
     await refresh();
     await mapIdle();
     if (container.dataset.rendered === 'table') draw();
   });
 }
 
-const refresh = refreshLive;
+async function refresh() {
+  await refreshLive();
+  if (!skies) skies = await dataFile('dm-tables.json', null);
+  await readLog();
+}
+
+/** The log is only read for a board that has something on it. */
+async function readLog() {
+  if (liveCampaign()?.board?.length) events = await wholeLog().catch(() => events);
+}
+
+/** A die was rolled: the charts that count it move, and nothing else does. */
+async function refreshBoard() {
+  const old = container.querySelector('[data-board]');
+  if (!old) return;
+  await readLog();
+  if (!old.isConnected || container.dataset.rendered !== 'table') return;
+  const fresh = boardPanel({ campaign: liveCampaign(), events, hpOf: (c) => sheet(c).hp });
+  if (fresh && fresh.says !== old.says) keeping(old.parentNode, () => old.replaceWith(fresh));
+}
+
+/* ------------------------------------------------------------------ */
+
+// derive() is not cheap, and one draw asks for each hero more than once.
+let sheets = new Map();
+function sheet(character) {
+  if (!sheets.has(character)) sheets.set(character, derive(character, sources()));
+  return sheets.get(character);
+}
 
 function draw() { if (container) keeping(container, paint); }
 
 function paint() {
+  sheets = new Map();
   container.innerHTML = '';
-  const world = worldStrip();
+  const world = worldPanel();
   if (world) container.append(world);
-  container.append(tabsPanel());
-  if (tab === 'fight') {
-    const banner = turnBanner();
-    if (banner) container.append(banner);
-    container.append(fightPanel(draw));
-    container.append(dicePanel());
-  } else if (tab === 'map') {
-    container.append(mapPanel());
-  } else {
-    container.append(partyPanel(getState().characters || [], sources()));
-  }
+
+  const banner = turnBanner();
+  const up = banner ? null : upNow();
+  if (banner || up) container.append(banner || up);
+
+  const cols = el('div', { class: 'party-cols' });
+  cols.append(heroesPanel(), el('div', { class: 'party-side' }, sidePanels()));
+  const board = boardPanel({ campaign: liveCampaign(), events, hpOf: (c) => sheet(c).hp });
+  if (board) cols.append(board);
+  container.append(cols);
 }
 
-function mapPanel() {
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'The map'));
-  const mapRecord = liveMap();
-  if (!mapRecord) {
-    panel.append(el('div', { class: 'empty' },
-      'The DM has not put a map on the table yet.'));
-    return panel;
+/* ------------------------------------------------------------------ */
+/* where and when                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The day, the place, the sky, and the pressure the DM has chosen to show.
+ * The server sent only the public clocks and factions, so all of them are.
+ */
+function worldPanel() {
+  const campaign = liveCampaign();
+  if (!campaign) return null;
+  const region = currentRegion(campaign);
+  const sky = region && weatherFor(skies, { seed: campaign.seed, day: campaign.day, region });
+  const box = el('div', { class: 'world' });
+  box.append(el('div', { class: 'world-where' },
+    el('strong', { class: 'world-place' }, region?.name || campaign.name),
+    el('span', {}, `Day ${campaign.day}${sky ? `. ${sky.summary}` : ''}`),
+    sky?.event ? el('em', {}, sky.event) : null));
+
+  const clocks = (campaign.clocks || []).filter((c) => c.public);
+  if (clocks.length) {
+    box.append(el('ul', { class: 'world-clocks', 'aria-label': 'Clocks' }, clocks.map((c) => {
+      const pie = el('span', { class: 'pie', 'aria-hidden': 'true' });
+      pie.style.setProperty('--part', Math.min(1, (Number(c.filled) || 0) / (Number(c.size) || 1)));
+      pie.style.setProperty('--cut', `${360 / (Number(c.size) || 1)}deg`);
+      return el('li', {}, pie, el('span', {}, c.label,
+        el('small', {}, c.filled >= c.size ? 'It has struck' : `${c.filled} of ${c.size}`)));
+    })));
   }
+  const factions = campaign.factions || [];
+  if (factions.length) {
+    box.append(el('ul', { class: 'world-factions', 'aria-label': 'How they regard the party' }, factions.map((f) => {
+      const n = Number(f.standing) || 0;
+      return el('li', { class: n > 2 ? 'is-ok' : n < -2 ? 'is-bad' : '' }, `${f.name} `,
+        el('strong', {}, `${n >= 0 ? '+' : ''}${n}`));
+    })));
+  }
+  return box;
+}
+
+/** Whose turn it is, when it is somebody else's. */
+function upNow() {
+  const fight = liveRecord();
+  const list = fight?.combatants || [];
+  if (!fight?.started || !list.length) return null;
+  const at = Number(fight.turn) || 0;
+  const mine = session.ownedCharacterIds();
+  const away = list.findIndex((_, i) => mine?.has(list[(at + i) % list.length].characterId));
+  return el('p', { class: 'up-now', role: 'status' },
+    el('strong', {}, `${list[at]?.name || 'Somebody'} is up`),
+    away > 0 ? el('span', {}, away === 1 ? 'You are next. Get ready.' : `You are ${away} turns away.`) : null);
+}
+
+/* ------------------------------------------------------------------ */
+/* the heroes                                                          */
+/* ------------------------------------------------------------------ */
+
+function heroesPanel() {
+  const characters = getState().characters || [];
+  const claimed = claimedIds();
+  const fighting = new Set((liveRecord()?.combatants || []).map((c) => c.characterId).filter(Boolean));
+  const mine = session.ownedCharacterIds() || new Set();
+  // Before anybody has picked, everyone on the shelf might come.
+  const here = characters.filter((c) => claimed.has(c.id) || fighting.has(c.id));
+  const party = (here.length ? here : characters)
+    .map((c) => [c, mine.has(c.id)]).sort((a, b) => b[1] - a[1]);
+
+  const box = el('section', { class: 'party-heroes', 'aria-label': 'The party' });
+  if (!party.length) {
+    box.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'No heroes yet'),
+      el('p', { class: 'muted' }, 'Each one appears here as its player picks it.')));
+    return box;
+  }
+  const fight = liveRecord();
+  const up = fight?.started ? fight.combatants?.[fight.turn || 0]?.characterId : null;
+  const grid = el('div', { class: 'hero-grid', 'data-many': party.length > 4 ? '' : null },
+    party.map(([c, own]) => heroCard(c, { own, up: up === c.id })));
+  box.append(grid);
+  const waiting = here.length ? characters.filter((c) => !here.includes(c)) : [];
+  if (waiting.length) {
+    const names = waiting.slice(0, 6).map((c) => c.name || 'Unnamed').join(', ');
+    box.append(el('p', { class: 'party-waiting' }, `Not at the table: ${names}${
+      waiting.length > 6 ? ` and ${waiting.length - 6} more` : ''}.`));
+  }
+  return box;
+}
+
+const lineOf = (c) => (c.classes || []).map((k) => `${String(k.class || '').replace(/^./, (x) => x.toUpperCase())} ${k.level}`).join(' / ');
+
+function heroCard(character, { own, up }) {
+  const d = sheet(character);
+  const id = classOf(character);
+  const player = (session.current()?.profiles || []).find((p) => (p.characterIds || []).includes(character.id));
+  const state = [
+    ...(d.conditions || []),
+    d.exhaustion ? `Exhaustion ${d.exhaustion}` : null,
+    character.concentration ? `Concentrating${typeof character.concentration === 'string' ? `: ${character.concentration}` : ''}` : null,
+  ].filter(Boolean);
+  const hp = character.classes?.length && d.hp?.max > 0 ? flask({ id: `party:${character.id}`, title: '', value: d.hp.current, max: d.hp.max, temp: d.hp.temp }) : null;
+  const card = el('article', {
+    class: `class-card hero-card${own ? ' is-mine' : ''}${up ? ' is-up' : ''}`, 'data-class': id,
+  },
+  el('header', {}, crest(id, { size: 34 }),
+    el('div', {}, el('h3', { title: character.name || null }, character.name || 'Unnamed'),
+      el('p', {}, lineOf(character), ' ', otherClasses(character).map((o) => crest(o, { size: 14 }))))),
+  up ? el('span', { class: 'hero-up' }, 'Up now') : null,
+  hp || el('p', { class: 'hero-new' }, 'Still being made.'),
+  el('footer', {},
+    el('span', { class: 'hero-ac' }, 'AC ', el('strong', {}, String(d.ac))),
+    player ? el('span', { class: 'hero-player' }, own ? 'You' : player.name) : null),
+  state.length ? el('ul', { class: 'hero-state' }, state.map((s) => el('li', {}, s))) : null);
+  if (player?.colour) card.querySelector('.hero-player').style.setProperty('--seat', player.colour);
+  return card;
+}
+
+/* ------------------------------------------------------------------ */
+/* the fight, the map, the numbers                                     */
+/* ------------------------------------------------------------------ */
+
+function sidePanels() {
+  const map = liveMap();
+  const items = [{ id: 'fight', label: 'The fight' }];
+  if (map) items.push({ id: 'map', label: 'The map' });
+  items.push({ id: 'numbers', label: 'Everyone\'s numbers' });
+  const auto = !fightIsOn() && map ? 'map' : 'fight';
+  const open = items.some((i) => i.id === tab) ? tab : auto;
+  const bar = tabs({ items, active: open, onSelect: (id) => { tab = id; draw(); } });
+  if (open === 'map') return [bar, mapPanel(map)];
+  if (open === 'numbers') {
+    const claimed = claimedIds();
+    const all = getState().characters || [];
+    const here = all.filter((c) => claimed.has(c.id));
+    return [bar, partyPanel(here.length ? here : all, sources())];
+  }
+  return [bar, fightPanel(draw), dicePanel()];
+}
+
+function mapPanel(mapRecord) {
+  const panel = el('div', { class: 'panel rivets' });
   const host = el('div', {});
   panel.append(host);
   // Read-only: what the server sent is already only what was revealed.
@@ -116,28 +289,8 @@ function mapPanel() {
   mapView(host, {
     record: mapRecord, editable: false, tokens, viewKey: `table:${mapRecord.id}`,
   });
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
-    'Wheel to zoom, drag to pan. What you see is what has been revealed'
-    + (tokens.length ? ' — and the fight, as the DM moves it.' : '.')));
-  return panel;
-}
-
-function tabsPanel() {
-  const panel = el('div', { class: 'panel rivets accent' });
-  // 'Party', like the nav button that got you here - one screen, one name.
-  panel.append(el('span', { class: 'lvl accent' }, 'Party'));
-  const me = session.me();
-  panel.append(el('h3', {}, me ? `Playing as ${me.name}` : 'At the table'));
-
-  const items = [
-    { id: 'fight', label: 'The fight' },
-    { id: 'party', label: 'The party' },
-  ];
-  if (liveMap()) items.push({ id: 'map', label: 'The map' });
-  panel.append(tabs({
-    items,
-    active: tab,
-    onSelect: (id) => { tab = id; draw(); },
-  }));
+  panel.append(el('p', { class: 'welcome-fine' },
+    `Scroll to zoom, drag to look around. You see what has been revealed${
+      tokens.length ? ', and the fight as the DM moves it' : ''}.`));
   return panel;
 }

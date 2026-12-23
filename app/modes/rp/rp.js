@@ -6,12 +6,13 @@
  * than as free text is the whole reason the DM export is useful.
  */
 
-import { getState, el, esc, toast } from '../../core/store.js';
+import { getState, el, keeping, toast } from '../../core/store.js';
 import { changeRecord, db } from '../../core/db.js';
-import { log, query, openThreads } from '../../core/events.js';
+import { log, query, openThreads, EVENT_TYPES } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { drawPortrait } from '../../core/portraits.js';
+import { mark } from '../chronicle/marks.js';
 
 export const title = 'Roleplay';
 
@@ -46,15 +47,17 @@ async function reload() {
   draw();
 }
 
-function draw() {
+function draw() { keeping(container, paint); }
+
+function paint() {
   container.innerHTML = '';
   container.append(actionsPanel());
   // The beat form sits directly under the buttons that opened it, rather than
   // over the page as a modal, so you can still read what you have already
   // recorded while typing the next thing.
   if (openForm) container.append(formPanel(openForm));
-  container.append(npcPanel());
   container.append(threadPanel());
+  container.append(npcPanel());
   container.append(beatsPanel());
 }
 
@@ -63,22 +66,20 @@ function draw() {
 function actionsPanel() {
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'Record'));
-  panel.append(el('h3', {}, 'What just happened'));
-  panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-    'Recording these as typed beats - rather than as notes - is what lets the '
-    + 'DM export work out which threads are still open.'));
+  panel.append(el('h3', {}, 'What just happened?'));
 
-  const row = el('div', { class: 'btnrow' });
-  row.append(el('button', { class: 'act', onClick: metSomeone }, 'Met someone'));
-  row.append(el('button', { class: 'act ghost', onClick: madePromise }, 'Made a promise'));
-  row.append(el('button', { class: 'act ghost', onClick: keptPromise }, 'Kept a promise'));
-  row.append(el('button', { class: 'act ghost', onClick: learnedSecret }, 'Learned a secret'));
-  row.append(el('button', { class: 'act ghost', onClick: usedSecret }, 'Used a secret'));
-  row.append(el('button', { class: 'act ghost', onClick: madeChoice }, 'Made a choice'));
-  row.append(el('button', { class: 'act ghost', onClick: visited }, 'Visited somewhere'));
-  row.append(el('button', { class: 'act ghost', onClick: questStep }, 'Quest progress'));
-  row.append(el('button', { class: 'act ghost', onClick: questDone }, 'Finished a quest'));
-  panel.append(row);
+  const tile = (type, label, onClick) => el('button', { class: 'beat-tile', onClick }, mark(type, { size: 22 }), label);
+  panel.append(el('div', { class: 'beat-tiles' },
+    tile('npc_met', 'Met someone', metSomeone),
+    tile('promise_made', 'Made a promise', madePromise),
+    tile('secret_learned', 'Learned a secret', learnedSecret),
+    tile('quest_step', 'Quest progress', questStep),
+    tile('choice_made', 'Made a choice', madeChoice),
+    tile('location_visited', 'Visited somewhere', visited)));
+  panel.append(el('div', { class: 'beat-close' }, el('span', {}, 'Settle something:'),
+    el('button', { class: 'act ghost small', onClick: () => keptPromise() }, 'Kept a promise'),
+    el('button', { class: 'act ghost small', onClick: () => usedSecret() }, 'Used a secret'),
+    el('button', { class: 'act ghost small', onClick: () => questDone() }, 'Finished a quest')));
   return panel;
 }
 
@@ -104,6 +105,11 @@ let openForm = null;
 function beatForm(spec) {
   openForm = spec;
   draw();
+  // Focus the first field so you can just start typing.
+  setTimeout(() => {
+    const form = container.querySelector('form');
+    if (form && !form.contains(document.activeElement)) form.querySelector('input, select')?.focus();
+  }, 0);
 }
 
 function closeForm() {
@@ -112,26 +118,25 @@ function closeForm() {
 }
 
 function formPanel(spec) {
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, spec.title));
-  if (spec.hint) panel.append(el('p', { class: 'muted', style: 'font-size:14px' }, spec.hint));
+  const panel = el('div', { class: 'panel rivets beat-form' });
+  panel.append(el('h3', {}, spec.title));
+  if (spec.hint) panel.append(el('p', { class: 'muted' }, spec.hint));
 
-  const values = {};
   const inputs = [];
-  const form = el('form', { style: 'display:grid;gap:10px;margin-top:8px' });
+  const form = el('form', {});
 
   for (const f of spec.fields) {
-    const wrap = el('label', { style: 'display:grid;gap:4px' });
+    const wrap = el('label', {});
     wrap.append(el('span', { class: 'eyebrow' },
       f.label + (f.required ? '' : ' (optional)')));
     let input;
     if (f.type === 'select') {
       input = el('select', {});
       for (const o of f.options) {
-        input.append(el('option', { value: o.value }, o.label));
+        input.append(el('option', { value: o.value, selected: o.value === f.value }, o.label));
       }
     } else {
-      input = el('input', { type: 'text', placeholder: f.placeholder || '' });
+      input = el('input', { type: 'text', placeholder: f.placeholder || '', value: f.value || '' });
       if (f.suggest?.length) {
         const list = el('datalist', { id: `beat-${f.key}` },
           ...f.suggest.map((value) => el('option', { value })));
@@ -139,15 +144,13 @@ function formPanel(spec) {
         wrap.append(list);
       }
     }
-    input.addEventListener('input', () => { values[f.key] = input.value; });
-    values[f.key] = f.value || (f.type === 'select' ? f.options?.[0]?.value : '');
-    if (f.value) input.value = f.value;
+    input.dataset.keep = `beat:${spec.title}:${f.key}`;
     wrap.append(input);
     form.append(wrap);
     inputs.push({ f, input });
   }
 
-  const err = el('p', { class: 'mono', style: 'color:var(--bad,#a3301a);font-size:12px' });
+  const err = el('p', { class: 'form-err', role: 'alert' });
   form.append(err);
 
   const row = el('div', { class: 'btnrow' });
@@ -176,8 +179,6 @@ function formPanel(spec) {
   form.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeForm(); });
 
   panel.append(form);
-  // Focus the first field so you can just start typing.
-  setTimeout(() => inputs[0]?.input?.focus(), 0);
   return panel;
 }
 
@@ -216,6 +217,9 @@ function metSomeone() {
   });
 }
 
+/** Which of the open ones a form starts on. */
+const pick = (open, key) => String(Math.max(0, open.findIndex((t) => t.key === key)));
+
 function madePromise() {
   beatForm({
     title: 'Made a promise',
@@ -235,7 +239,8 @@ function madePromise() {
   });
 }
 
-function keptPromise() {
+/** `key` picks one of them, for the button on the promise itself. */
+function keptPromise(key = null) {
   const open = openThreads(events).filter((t) => t.kind === 'promise');
   if (!open.length) return toast('No open promises', 'warn');
   // Choosing from a list beats "type the number of the promise you mean",
@@ -245,6 +250,7 @@ function keptPromise() {
     submit: 'Close it',
     fields: [
       { key: 'which', label: 'Which promise?', type: 'select',
+        value: pick(open, key),
         options: open.map((t, i) => ({ value: String(i), label: t.summary || t.key })) },
       { key: 'outcome', label: 'How did it end?', type: 'select',
         options: [{ value: 'kept', label: 'Kept it' },
@@ -283,7 +289,7 @@ function learnedSecret() {
 }
 
 /** Closes a secret the way keptPromise closes a promise. */
-function usedSecret() {
+function usedSecret(key = null) {
   const open = openThreads(events).filter((t) => t.kind === 'secret');
   if (!open.length) return toast('No open secrets', 'warn');
   beatForm({
@@ -291,6 +297,7 @@ function usedSecret() {
     submit: 'Close it',
     fields: [
       { key: 'which', label: 'Which secret?', type: 'select',
+        value: pick(open, key),
         options: open.map((t, i) => ({ value: String(i), label: t.summary || t.key })) },
       { key: 'how', label: 'What did you do with it?',
         placeholder: 'Told the harbourmaster we know' },
@@ -346,7 +353,7 @@ function questStep() {
   });
 }
 
-function questDone() {
+function questDone(key = null) {
   const open = openQuests();
   if (!open.length) return toast('No open quests', 'warn');
   beatForm({
@@ -354,6 +361,7 @@ function questDone() {
     submit: 'Finish it',
     fields: [
       { key: 'which', label: 'Which quest?', type: 'select',
+        value: pick(open, key),
         options: open.map((t, i) => ({ value: String(i), label: t.payload.quest })) },
       { key: 'how', label: 'How did it end?', placeholder: 'The keeper is home' },
     ],
@@ -385,149 +393,230 @@ function visited() {
 }
 
 /* ------------------------------------------------------------------ */
+/* people                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Everybody this hero knows of: the list the DM keeps, and whoever the hero
+ * wrote down themselves. At a table a player may not write that list, so
+ * somebody they met is only on the record, and so is what they think of them.
+ */
+function people() {
+  const told = new Map();
+  for (const ev of events) {
+    const name = ev.payload?.name || ev.payload?.npc;
+    if (!name || ev.cat !== 'rp' || ev.type === 'location_visited') continue;
+    const was = told.get(name) || {};
+    told.set(name, {
+      last: ev,
+      met: ev.type === 'npc_met' ? ev : was.met,
+      mood: ev.type === 'npc_relationship' && Number.isFinite(Number(ev.payload.disposition)) ? ev : was.mood,
+    });
+  }
+  const list = npcs.map((n) => {
+    const { last, mood } = told.get(n.name) || {};
+    const newer = mood && String(mood.ts) > String(n.updatedAt || n.firstMet || '');
+    return { ...n, last, disposition: newer ? Number(mood.payload.disposition) : Number(n.disposition) || 0 };
+  });
+  const known = new Set(npcs.map((n) => n.name));
+  for (const [name, { met, last, mood }] of told) {
+    if (known.has(name) || !met) continue;
+    list.push({ name, where: met.payload.where, want: met.payload.want, last, own: true,
+      disposition: Number(mood?.payload.disposition) || 0 });
+  }
+  const when = (n) => String(n.last?.ts || n.updatedAt || n.firstMet || '');
+  return list.sort((a, b) => when(b).localeCompare(when(a)));
+}
+
+const feels = (n) => (n >= 5 ? 'A true friend' : n > 0 ? 'Friendly' : n === 0 ? 'Neutral' : n > -5 ? 'Wary of you' : 'Hostile');
 
 function npcPanel() {
+  const list = people();
   const panel = el('div', { class: 'panel rivets', 'data-people': '' });
   panel.append(el('span', { class: 'lvl' }, 'People'));
-  panel.append(el('h3', {}, `${npcs.length} known`));
-
-  if (!npcs.length) {
-    panel.append(el('div', { class: 'empty' }, 'Nobody recorded yet.'));
+  if (!list.length) {
+    panel.append(el('p', { class: 'muted' }, 'Nobody yet. Tap "Met someone" when you do.'));
     return panel;
   }
-
-  const mentions = {};
-  for (const ev of events) {
-    const n = ev.payload?.name || ev.payload?.npc || ev.payload?.to;
-    if (n) mentions[n] = (mentions[n] || 0) + 1;
+  panel.append(el('h3', {}, list.length === 1 ? '1 person you know' : `${list.length} people you know`));
+  const shown = 9;
+  panel.append(el('div', { class: 'people' }, list.slice(0, shown).map(personCard)));
+  if (list.length > shown) {
+    panel.append(el('details', { class: 'more', 'data-keep': 'rp:people', 'data-opened': 'false' },
+      el('summary', {}, `${list.length - shown} more`),
+      el('div', { class: 'people' }, list.slice(shown).map(personCard))));
   }
-
-  const grid = el('div', { class: 'grid two' });
-  for (const npc of npcs) {
-    const card = el('div', {
-      style: 'background:var(--paper);padding:14px;border-radius:2px;'
-        + 'border-left:4px solid var(--accent-2)',
-    });
-    if (/^data:image\//.test(npc.portrait || '')) {
-      card.append(el('img', {
-        src: npc.portrait, alt: `Portrait of ${npc.name}`, width: '96', height: '96',
-        style: 'float:right;margin:0 0 8px 10px;border-radius:2px',
-      }));
-    }
-    const head = el('div', {
-      style: 'display:flex;justify-content:space-between;align-items:baseline;gap:8px',
-    });
-    head.append(el('strong', {}, npc.name));
-    head.append(el('span', { class: 'chip' }, `${mentions[npc.name] || 0} mentions`));
-    card.append(head);
-    if (npc.where) card.append(el('div', { class: 'muted', style: 'font-size:13px' }, npc.where));
-    if (npc.want) card.append(el('p', { style: 'font-size:14px;margin:6px 0' }, `Wants: ${npc.want}`));
-
-    const disp = el('div', { class: 'btnrow', style: 'margin-top:8px' });
-    disp.append(el('span', {
-      class: `chip ${npc.disposition > 0 ? 'ok' : npc.disposition < 0 ? 'bad' : ''}`,
-    }, npc.disposition > 0 ? `friendly ${npc.disposition}`
-      : npc.disposition < 0 ? `hostile ${npc.disposition}` : 'neutral'));
-    disp.append(el('button', {
-      class: 'act ghost small', onClick: () => shift(npc, 1),
-    }, '+'));
-    disp.append(el('button', {
-      class: 'act ghost small', onClick: () => shift(npc, -1),
-    }, '-'));
-    disp.append(el('button', {
-      class: 'act ghost small', onClick: () => talkTo(npc),
-    }, 'Talked to them'));
-    // The picture is drawn on the DM's machine and the list is the DM's.
-    if (!session.isOpen() || session.isDm()) {
-      disp.append(el('button', {
-        class: 'act ghost small', disabled: drawing === npc.id,
-        onClick: () => portray(npc),
-      }, drawing === npc.id ? 'Drawing...' : npc.portrait ? 'Draw again' : 'Draw a portrait'));
-    }
-    card.append(disp);
-    grid.append(card);
-  }
-  panel.append(grid);
   return panel;
+}
+
+function personCard(npc) {
+  const n = npc.disposition;
+  const face = /^data:image\//.test(npc.portrait || '')
+    ? el('img', { class: 'face', src: npc.portrait, alt: `Portrait of ${npc.name}`, width: '76', height: '76' })
+    : el('span', { class: 'face', 'aria-hidden': 'true' }, String(npc.name || '?').replace(/^(the|a|an)\s+/i, '')
+      .split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase());
+  const track = el('span', { class: 'mood-track', 'aria-hidden': 'true' }, el('i', {}));
+  track.style.setProperty('--at', `${(Math.max(-5, Math.min(5, n)) + 5) * 10}%`);
+
+  const card = el('article', { class: 'person', 'data-mood': n > 0 ? 'ok' : n < 0 ? 'bad' : null });
+  card.append(face, el('div', { class: 'person-who' },
+    el('strong', {}, npc.name),
+    npc.where ? el('span', {}, npc.where) : null,
+    npc.want ? el('span', { class: 'person-want' }, `Wants: ${npc.want}`) : null));
+  card.append(el('div', { class: 'person-mood' },
+    el('button', { class: 'act ghost small', 'aria-label': `${npc.name} likes you less`, onClick: () => shift(npc, -1) }, '-'),
+    el('div', {}, el('span', {}, feels(n), n ? el('b', {}, ` ${n > 0 ? '+' : ''}${n}`) : ''), track),
+    el('button', { class: 'act ghost small', 'aria-label': `${npc.name} likes you more`, onClick: () => shift(npc, 1) }, '+')));
+  if (npc.last) card.append(el('p', { class: 'person-last' }, `${day(npc.last.ts)}: ${npc.last.payload?.what || npc.last.summary}`));
+  const row = el('div', { class: 'person-acts' });
+  row.append(el('button', { class: 'act ghost small', onClick: () => talkTo(npc) }, 'Talked to them'));
+  // The picture is drawn on the DM's machine and the list is the DM's.
+  if (!npc.own && (!session.isOpen() || session.isDm())) {
+    row.append(el('button', {
+      class: 'act ghost small', disabled: drawing === npc.id,
+      onClick: () => portray(npc),
+    }, drawing === npc.id ? 'Drawing...' : npc.portrait ? 'Draw again' : 'Draw a portrait'));
+  }
+  card.append(row);
+  return card;
 }
 
 let drawing = null;
 
 async function portray(npc) {
   if (drawing) return;
-  const paint = () => container.querySelector('[data-people]')?.replaceWith(npcPanel());
+  const again = () => container.querySelector('[data-people]')?.replaceWith(npcPanel());
   drawing = npc.id;
-  paint();
+  again();
   const r = await drawPortrait(npc.name, [npc.where && `Seen at ${npc.where}`]);
   try {
     if (!r.ok) throw new Error(r.reason || 'no answer');
     // Saved onto the person as they are now: drawing takes a minute.
-    const saved = await changeRecord('npcs', npc, (n) => ({ ...n, portrait: r.portrait }));
+    const saved = await changeRecord('npcs', npcs.find((n) => n.id === npc.id), (n) => ({ ...n, portrait: r.portrait }));
     npcs = npcs.map((n) => (n.id === npc.id ? saved : n));
   } catch (err) { toast(String(err.message || err), 'bad'); }
   drawing = null;
-  paint();
+  again();
 }
 
 async function shift(npc, delta) {
-  const next = { ...npc, disposition: (npc.disposition || 0) + delta };
+  const disposition = npc.disposition + delta;
   await log('npc_relationship', {
-    name: npc.name, delta, disposition: next.disposition, threadKey: npc.name,
-  });
-  try {
-    await db.put('npcs', next);
-  } catch { /* a player at a table: the event carries the shift */ }
+    name: npc.name, delta, disposition, threadKey: npc.name,
+  }, { summary: `${npc.name} thinks ${delta > 0 ? 'better' : 'worse'} of you` });
+  const record = npcs.find((n) => n.id && n.id === npc.id);
+  if (record) {
+    try {
+      await db.put('npcs', { ...record, disposition });
+    } catch { /* a player at a table: the event carries the shift */ }
+  }
   await reload();
 }
 
-async function talkTo(npc) {
-  const what = prompt(`What did you and ${npc.name} talk about?`);
-  if (!what) return;
-  await log('dialogue_beat', { name: npc.name, npc: npc.name, what, threadKey: npc.name });
-  toast('Beat recorded', 'ok');
-  await reload();
+function talkTo(npc) {
+  beatForm({
+    title: `Talked to ${npc.name}`,
+    submit: 'Record the talk',
+    fields: [{ key: 'what', label: 'What did you talk about?', required: true,
+      placeholder: 'What the ledger is worth to them' }],
+    async onSubmit({ what }) {
+      await log('dialogue_beat', { name: npc.name, npc: npc.name, what, threadKey: npc.name },
+        { summary: `Talked to ${npc.name}: ${what}` });
+      toast('Conversation recorded', 'ok');
+      await reload();
+    },
+  });
 }
 
 /* ------------------------------------------------------------------ */
+/* threads                                                             */
+/* ------------------------------------------------------------------ */
+
+const day = (ts) => (ts ? new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Some time ago');
+const keyOf = (ev) => ev.payload?.threadKey || ev.payload?.what || ev.payload?.name || ev.id;
+const ENDS = { promise_kept: 'Kept', promise_broken: 'Broken', secret_used: 'Used', quest_complete: 'Finished' };
+
+/** What a thread is about, without the words that only say its kind. */
+function wordsOf(kind, p = {}, summary = '') {
+  if (kind === 'quest') return [p.quest || summary, p.how || p.step || ''];
+  if (kind === 'secret') return [p.what || summary, p.how || (p.from ? `From ${p.from}` : '')];
+  return [p.what || summary, p.to ? `To ${p.to}` : ''];
+}
+
+/** Threads that ended, newest first. */
+function settled() {
+  const opened = new Map();
+  const out = new Map();
+  for (const ev of events) {
+    const key = keyOf(ev);
+    if (['promise_made', 'secret_learned', 'quest_step'].includes(ev.type)) opened.set(key, ev);
+    if (!ENDS[ev.type]) continue;
+    const kind = ev.type === 'secret_used' ? 'secret' : ev.type === 'quest_complete' ? 'quest' : 'promise';
+    out.set(key, { kind, end: ENDS[ev.type], bad: ev.type === 'promise_broken', ts: ev.ts,
+      words: wordsOf(kind, { ...opened.get(key)?.payload, ...ev.payload }, ev.summary) });
+  }
+  return [...out.values()].reverse();
+}
+
+const COLUMNS = [
+  { kind: 'promise', head: 'Promises', type: 'promise_made', act: 'Settle it', close: keptPromise, none: 'You owe nobody your word.' },
+  { kind: 'secret', head: 'Secrets', type: 'secret_learned', act: 'Used it', close: usedSecret, none: 'Nothing you should not know.' },
+  { kind: 'quest', head: 'Quests', type: 'quest_step', act: 'Finish it', close: questDone, none: 'No quest under way.' },
+];
 
 function threadPanel() {
   const threads = openThreads(events);
+  const over = settled();
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Unfinished'));
   panel.append(el('h3', {}, `${threads.length} open threads`));
-  if (!threads.length) {
-    panel.append(el('div', { class: 'empty' }, 'Nothing hanging.'));
-    return panel;
+
+  const cols = el('div', { class: 'thread-cols' });
+  for (const { kind, head, type, act, close, none } of COLUMNS) {
+    const open = threads.filter((t) => t.kind === kind).reverse();
+    const done = over.filter((t) => t.kind === kind);
+    const col = el('section', { class: 'threads' },
+      el('h4', {}, mark(type), head, open.length ? el('b', {}, String(open.length)) : null));
+    if (open.length) {
+      col.append(el('ul', {}, open.map((t) => {
+        const [what, more] = wordsOf(kind, t.payload, t.summary);
+        return el('li', {}, el('div', {}, el('strong', {}, what),
+          el('small', {}, [more, day(t.since)].filter(Boolean).join(' · '))),
+        el('button', { class: 'act ghost small', onClick: () => close(t.key) }, act));
+      })));
+    } else col.append(el('p', { class: 'muted' }, none));
+    if (done.length) {
+      col.append(el('details', { class: 'more', 'data-keep': `rp:done:${kind}`, 'data-opened': 'false' },
+        el('summary', {}, `${done.length} settled`),
+        el('ul', { class: 'is-over' }, done.map((t) => el('li', {}, el('div', {}, el('span', {}, t.words[0]),
+          el('small', {}, el('b', { class: t.bad ? 'is-bad' : 'is-ok' }, t.end), ` ${[t.words[1], day(t.ts)].filter(Boolean).join(' · ')}`)))))));
+    }
+    cols.append(col);
   }
-  for (const t of threads) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', {
-      class: `chip ${t.kind === 'promise' ? 'warn' : t.kind === 'secret' ? 'accent' : ''}`,
-    }, t.kind));
-    row.append(el('span', { style: 'flex:1' }, t.summary));
-    panel.append(row);
+  panel.append(cols);
+  const once = threads.filter((t) => t.kind === 'npc').map((t) => t.key);
+  if (once.length) {
+    panel.append(el('p', { class: 'met-once' }, el('strong', {}, 'Met once, and not since: '),
+      `${once.slice(-6).reverse().join(', ')}${once.length > 6 ? ` and ${once.length - 6} more` : ''}.`));
   }
   return panel;
 }
 
 function beatsPanel() {
   const rp = events.filter((e) => e.cat === 'rp').slice(-40).reverse();
-  const panel = el('div', { class: 'panel rivets' });
+  const panel = el('div', { class: 'panel rivets timeline' });
   panel.append(el('span', { class: 'lvl' }, 'Recent'));
   if (!rp.length) {
-    panel.append(el('div', { class: 'empty' }, 'No roleplay beats recorded yet.'));
+    panel.append(el('p', { class: 'muted' }, 'What you record lands here.'));
     return panel;
   }
-  for (const ev of rp) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px;width:100px' },
-      new Date(ev.ts).toLocaleDateString()));
-    row.append(el('span', { style: 'flex:1' }, ev.summary));
-    panel.append(row);
+  const line = (ev) => el('li', { class: EVENT_TYPES[ev.type]?.notable ? 'is-notable' : '' },
+    el('span', { class: 'mark-disc' }, mark(ev.type, { size: 16 })),
+    el('span', { class: 'time-what' }, ev.summary), el('time', {}, day(ev.ts)));
+  panel.append(el('ol', { class: 'time-list' }, rp.slice(0, 8).map(line)));
+  if (rp.length > 8) {
+    panel.append(el('details', { class: 'more', 'data-keep': 'rp:recent', 'data-opened': 'false' },
+      el('summary', {}, `${rp.length - 8} more`), el('ol', { class: 'time-list' }, rp.slice(8).map(line))));
   }
   return panel;
 }

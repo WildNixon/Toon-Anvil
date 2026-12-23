@@ -1,6 +1,10 @@
 /**
  * Chronicle mode - the log, and the export that goes to your DM.
  *
+ * It opens with what the night came to, under one row of filters: whose
+ * story, and which nights. The charts are drawn by the same code as the DM's,
+ * from the events this seat may read.
+ *
  * This is a VIEW over the event stream, not a separate diary. Everything here
  * was written by the other modes as it happened.
  *
@@ -10,13 +14,22 @@
  * transcript and handing them a list of hooks.
  */
 
-import { getState, el, toast } from '../../core/store.js';
+import { getState, el, keeping, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  query, openThreads, summarise, bySession, EVENT_TYPES, CATEGORIES, log,
+  query, openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
 import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
+import { activeCampaign } from '../../core/campaign.js';
+import { inRange, nightsOf } from '../../core/chartdata.js';
+import { draw as chart } from '../../ui/charts/index.js';
+import { classOf, crest, heroTag } from '../../ui/classes.js';
+import { chartHeroes } from '../table/board.js';
+import { mark } from './marks.js';
+import {
+  storyOf, rangesOf, titleOf, numbersOf, bestBlow, chartsOf,
+} from './recap.js';
 
 export const title = 'Chronicle';
 
@@ -25,62 +38,124 @@ let events = [];
 // Session starts the whole seat can see - the DM marks them, so they do not
 // carry this character's id and the scoped query above would miss them.
 let sessions = [];
+let whole = [];
+let campaign = null;
 let filter = { cat: null, notableOnly: false };
+// Whose story and which nights. null is the hero in hand, and the newest
+// night there is: what somebody opens this screen to look at.
+let who = null;
+let when = null;
+let lastHero = null;
+const PAGE = 80;
+let page = PAGE;
+
+const EVERYONE = '*';
 
 export async function render(root) {
   container = root;
+  const { characterId } = getState();
+  // Another hero in hand is another story.
+  if (lastHero !== characterId) { who = null; when = null; lastHero = characterId; }
+  page = PAGE;
   await reload();
 }
 
 async function reload() {
   const { characterId } = getState();
-  events = await query(characterId ? { characterId } : {});
-  sessions = await query({ type: 'session_start' }).catch(() => []);
+  [events, sessions, whole, campaign] = await Promise.all([
+    query(characterId ? { characterId } : {}),
+    query({ type: 'session_start' }).catch(() => []),
+    wholeLog().catch(() => []),
+    activeCampaign().catch(() => null),
+  ]);
   draw();
 }
 
-function draw() {
+function draw() { if (container) keeping(container, paint); }
+
+function paint() {
+  const { characterId } = getState();
+  const hero = who === EVERYONE ? null : who || characterId;
+  const story = storyOf(whole, { hero, campaign });
+  const ranges = rangesOf(story);
+  const range = ranges.includes(when) ? when : ranges[0];
+  const part = inRange(story, range, Date.now());
+  const view = { hero, story, ranges, range, part };
+
   container.innerHTML = '';
-  container.append(summaryPanel());
-  container.append(deedsPanel());
-  container.append(threadsPanel());
-  container.append(journalPanel());
-  container.append(timelinePanel());
+  container.append(recapPanel(view));
+  container.append(el('div', { class: 'chron-cols' },
+    el('div', { class: 'chron-side' }, journalPanel(), threadsPanel(), deedsPanel()),
+    timelinePanel(view)));
 }
 
 /* ------------------------------------------------------------------ */
+/* the recap                                                           */
+/* ------------------------------------------------------------------ */
 
-function summaryPanel() {
-  const s = summarise(events);
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'Chronicle'));
-  panel.append(el('h3', {}, `${s.total} recorded events`));
+const NAMES = { tonight: 'Tonight', last: 'Last night', last3: 'Last three', all: 'All of it' };
+const dayOf = (ts) => new Date(ts).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 
-  const grid = el('div', { class: 'grid stats' });
-  const add = (k, v, sub) => {
-    const c = el('div', { class: 'stat' });
-    c.append(el('div', { class: 'k' }, k));
-    c.append(el('div', { class: 'v' }, String(v)));
-    if (sub) c.append(el('div', { class: 'sub' }, sub));
-    grid.append(c);
-  };
-  add('Kills', s.kills);
-  add('Crits', s.crits);
-  add('Spells', s.spellsCast);
-  add('Damage out', s.damageDealt);
-  add('Damage in', s.damageTaken);
-  add('NPCs met', s.npcsMet);
-  add('Spent', fromCopper(s.copperSpent));
-  panel.append(grid);
+function recapPanel({ hero, story, ranges, range, part }) {
+  const { characters, characterId } = getState();
+  const heroes = chartHeroes(characters || [], story, hero ? [hero] : []);
+  const names = new Map((characters || []).map((c) => [c.id, c.name]));
+  const mine = hero ? part.filter((e) => e.characterId === hero) : part;
+  const { built, full } = chartsOf(part, { heroes, hero, campaign });
 
-  const row = el('div', { class: 'btnrow', style: 'margin-top:16px' });
-  row.append(el('button', { class: 'act', onClick: () => exportAs('md') },
-    'Export for DM (Markdown)'));
-  row.append(el('button', { class: 'act ghost', onClick: () => exportAs('html') },
-    'Printable HTML'));
-  row.append(el('button', { class: 'act ghost', onClick: () => exportAs('json') },
-    'Raw JSON'));
-  panel.append(row);
+  const panel = el('div', { class: 'panel rivets accent recap' });
+  panel.append(el('div', { class: 'recap-over' },
+    el('span', { class: 'lvl accent' }, 'Chronicle'),
+    el('span', { class: 'recap-count' }, `${events.length} recorded events`)));
+
+  const nights = nightsOf(story);
+  const one = range === 'tonight' || range === 'last';
+  const night = one ? nights.find((n) => n.events.includes(part[0])) : null;
+  const head = one ? titleOf(part, names) : range === 'last3' ? 'The last three nights' : 'The story so far';
+  panel.append(el('h3', { class: 'recap-title' }, head));
+  const dated = part.filter((e) => e.ts);
+  const under = one
+    ? [night && `Night ${night.n}`, dated[0] && dayOf(dated[0].ts), campaign?.name]
+    : [nights.length && `${nights.length} ${nights.length === 1 ? 'night' : 'nights'} at the table`, campaign?.name];
+  if (under.some(Boolean)) panel.append(el('p', { class: 'recap-under' }, under.filter(Boolean).join(' · ')));
+
+  // --- one row of filters over everything that follows ---
+  const row = el('div', { class: 'recap-filters' });
+  if (heroes.length > 1 || (heroes.length && !hero)) {
+    const pick = el('select', { 'aria-label': 'Whose story', onChange: (e) => {
+      who = e.target.value === characterId ? null : e.target.value;
+      page = PAGE; draw();
+    } });
+    const order = [...heroes].sort((a, b) => (b.id === characterId) - (a.id === characterId));
+    for (const h of order) pick.append(el('option', { value: h.id, selected: h.id === hero }, h.name));
+    pick.append(el('option', { value: EVERYONE, selected: !hero }, 'Everyone'));
+    row.append(pick);
+  }
+  if (ranges.length > 1) {
+    row.append(el('div', { class: 'seg', role: 'group', 'aria-label': 'Which nights' },
+      ranges.map((r) => el('button', {
+        type: 'button', 'aria-pressed': String(r === range), 'data-keep': `when:${r}`,
+        onClick: () => { when = r; page = PAGE; draw(); },
+      }, NAMES[r]))));
+  }
+  if (row.childNodes.length) panel.append(row);
+
+  const numbers = numbersOf(built, mine);
+  if (numbers.length) {
+    panel.append(el('dl', { class: 'recap-numbers' }, numbers.map((n) => el('div', {},
+      el('dd', {}, n.value.toLocaleString()), el('dt', {}, n.label)))));
+  }
+  const blow = bestBlow(mine, names);
+  if (blow) panel.append(el('p', { class: 'recap-blow' }, blow));
+
+  if (!full.length) {
+    panel.append(el('p', { class: 'recap-quiet' }, one && hero && !mine.length
+      ? `${names.get(hero) || 'This hero'} sat this one out.`
+      : 'No dice, no blows and no coin here yet. Play, and the charts draw themselves.'));
+    return panel;
+  }
+  panel.append(el('div', { class: 'chart-wall' },
+    full.map((id) => chart(built[id], { id: `chronicle:${id}` }))));
   return panel;
 }
 
@@ -100,61 +175,52 @@ function deedsPanel() {
     : 'none earned yet'));
 
   if (!earned.length) {
-    panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
+    panel.append(el('p', { class: 'muted' },
       'Deeds come from what actually happened: a first kill, a natural '
       + 'twenty, a promise kept, a long rest taken. Play, and they arrive.'));
+  } else {
+    panel.append(el('ul', { class: 'deeds' }, earned.map((d) => el('li', {},
+      el('strong', {}, d.title), ' ',
+      el('span', {}, d.line), ' ',
+      el('small', {}, `earned ${dateInWords(d.earnedAt)}`)))));
   }
-  for (const d of earned) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:flex-start;padding:8px 0;'
-        + 'border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', { class: 'chip accent' }, d.title));
-    const info = el('div', { style: 'flex:1' });
-    info.append(el('div', {}, d.line));
-    info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
-      `earned ${dateInWords(d.earnedAt)}`));
-    row.append(info);
-    panel.append(row);
-  }
-  panel.append(el('p', { class: 'welcome-fine', style: 'margin-top:8px' },
-    'Earned only, never teased. At a table a kill belongs to the whole '
-    + 'party - the DM\'s screen cannot see whose blow it was - so First blood '
-    + 'is a solo deed.'));
+  panel.append(el('p', { class: 'welcome-fine' },
+    'At a table a kill belongs to the whole party, so First blood is a solo deed.'));
   return panel;
 }
 
 /* ------------------------------------------------------------------ */
 
+const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', npc: 'npc_met' };
+
 function threadsPanel() {
   const threads = openThreads(events);
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Open threads'));
-  panel.append(el('h3', {}, `${threads.length} loose ends`));
-  panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
-    'Promises with no resolution, secrets never used, people met once. '
-    + 'This is the part a DM can actually build on.'));
+  panel.append(el('h3', {}, threads.length === 1 ? '1 loose end' : `${threads.length} loose ends`));
 
   if (!threads.length) {
-    panel.append(el('div', { class: 'empty' },
-      'Nothing open. Make a promise or meet someone in Roleplay mode.'));
-    return panel;
+    panel.append(el('p', { class: 'muted' },
+      'Nothing open. Make a promise or meet someone in Roleplay.'));
   }
-  for (const t of threads) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:flex-start;padding:8px 0;'
-        + 'border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', {
-      class: `chip ${t.kind === 'promise' ? 'warn' : t.kind === 'secret' ? 'accent' : ''}`,
-    }, t.kind));
-    const info = el('div', { style: 'flex:1' });
-    info.append(el('div', {}, t.summary));
-    info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
-      new Date(t.since).toLocaleString()));
-    row.append(info);
-    panel.append(row);
+  const line = (t) => el('li', {}, el('span', { class: 'mark-disc' }, mark(THREAD_MARK[t.kind], { size: 16 })),
+    el('span', {}, t.summary, el('small', {},
+      `${t.kind === 'npc' ? 'person' : t.kind}${t.since ? `, since ${new Date(t.since).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : ''}`)));
+  // The newest are the ones somebody still remembers opening.
+  const recent = [...threads].reverse();
+  if (threads.length) panel.append(el('ul', { class: 'thread-lines' }, recent.slice(0, 5).map(line)));
+  if (recent.length > 5) {
+    panel.append(el('details', { class: 'more', 'data-keep': 'chronicle:threads', 'data-opened': 'false' },
+      el('summary', {}, `${recent.length - 5} more`),
+      el('ul', { class: 'thread-lines' }, recent.slice(5).map(line))));
   }
+
+  panel.append(el('p', { class: 'muted give-dm' },
+    'Hand the DM your story. It leads with these, because each one is a hook.'));
+  panel.append(el('div', { class: 'btnrow' },
+    el('button', { class: 'act', onClick: () => exportAs('md') }, 'Export for DM (Markdown)'),
+    el('button', { class: 'act ghost', onClick: () => exportAs('html') }, 'Printable HTML'),
+    el('button', { class: 'act ghost', onClick: () => exportAs('json') }, 'Raw JSON')));
   return panel;
 }
 
@@ -164,10 +230,11 @@ function journalPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Journal'));
   const input = el('textarea', {
-    placeholder: 'Anything the other modes could not capture on its own...',
+    placeholder: 'What will you want to remember?', 'aria-label': 'Journal entry',
+    'data-keep': 'chronicle:journal',
   });
   panel.append(input);
-  panel.append(el('div', { class: 'btnrow', style: 'margin-top:10px' },
+  panel.append(el('div', { class: 'btnrow' },
     el('button', {
       class: 'act',
       onClick: async () => {
@@ -199,55 +266,104 @@ function journalPanel() {
 }
 
 /* ------------------------------------------------------------------ */
+/* the timeline                                                        */
+/* ------------------------------------------------------------------ */
 
-function timelinePanel() {
-  const panel = el('div', { class: 'panel rivets' });
+const clock = (ts) => (ts ? new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+/** A roll's own summary only says that dice were rolled. */
+const say = (ev) => (ev.type === 'roll' && ev.payload?.total !== undefined
+  ? `${ev.payload.label || 'Rolled'}: ${ev.payload.total}` : ev.summary || EVENT_TYPES[ev.type]?.label || ev.type);
+const LOUD = new Set(['level_up', 'encounter_start', 'encounter_end']);
+const isNotable = (ev) => Boolean(EVENT_TYPES[ev.type]?.notable);
+
+/** Rolls come in handfuls. Three or more with nothing between are one line. */
+function handfuls(list) {
+  const out = [];
+  for (const ev of list) {
+    const was = out.at(-1);
+    if (ev.type === 'roll' && was?.rolls && was.rolls[0].characterId === ev.characterId) was.rolls.push(ev);
+    else out.push(ev.type === 'roll' ? { rolls: [ev] } : { ev });
+  }
+  return out.flatMap((x) => (x.rolls && x.rolls.length < 3 ? x.rolls.map((ev) => ({ ev })) : [x]));
+}
+
+function timelinePanel({ hero, story, part }) {
+  const panel = el('div', { class: 'panel rivets timeline' });
   panel.append(el('span', { class: 'lvl' }, 'Timeline'));
 
-  const filters = el('div', { class: 'btnrow', style: 'margin-bottom:12px' });
-  filters.append(el('button', {
-    class: `act ${filter.cat === null ? '' : 'ghost'} small`,
-    onClick: () => { filter.cat = null; draw(); },
-  }, 'All'));
+  const filters = el('div', { class: 'time-filters', role: 'group', 'aria-label': 'Show' });
+  const chip = (label, on, act) => filters.append(el('button', {
+    class: 'time-chip', 'aria-pressed': String(on), 'data-keep': `time:${label}`,
+    onClick: () => { act(); page = PAGE; draw(); },
+  }, label));
+  chip('All', filter.cat === null, () => { filter.cat = null; });
+  chip('Notable only', filter.notableOnly, () => { filter.notableOnly = !filter.notableOnly; });
   for (const [key, label] of Object.entries(CATEGORIES)) {
-    filters.append(el('button', {
-      class: `act ${filter.cat === key ? '' : 'ghost'} small`,
-      onClick: () => { filter.cat = key; draw(); },
-    }, label));
+    chip(label, filter.cat === key, () => { filter.cat = filter.cat === key ? null : key; });
   }
-  filters.append(el('button', {
-    class: `act ${filter.notableOnly ? '' : 'ghost'} small`,
-    onClick: () => { filter.notableOnly = !filter.notableOnly; draw(); },
-  }, 'Notable only'));
   panel.append(filters);
 
-  let shown = events;
+  // A hero's own page also says when the days turned and the nights began.
+  let shown = hero ? part.filter((e) => e.characterId === hero
+    || (!e.characterId && (e.cat === 'session' || (e.cat === 'world' && isNotable(e))))) : part;
   if (filter.cat) shown = shown.filter((e) => e.cat === filter.cat);
-  if (filter.notableOnly) shown = shown.filter((e) => EVENT_TYPES[e.type]?.notable);
-  shown = shown.slice(-200).reverse();
+  if (filter.notableOnly) shown = shown.filter(isNotable);
+  const total = shown.length;
+  shown = shown.slice(-page).reverse();
 
   if (!shown.length) {
-    panel.append(el('div', { class: 'empty' }, 'Nothing logged yet.'));
+    panel.append(el('p', { class: 'muted' }, 'Nothing logged yet.'));
     return panel;
   }
 
+  const nightOf = new Map(nightsOf(story).flatMap((n) => n.events.map((e) => [e, n.n])));
+  const people = new Map((getState().characters || []).map((c) => [c.id, c]));
+  const groups = [];
   for (const ev of shown) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:baseline;padding:5px 0;'
-        + 'border-bottom:1px solid var(--etch)',
-    });
-    row.append(el('span', { class: 'mono muted', style: 'font-size:11px;width:120px' },
-      new Date(ev.ts).toLocaleString([], {
-        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-      })));
-    row.append(el('span', {
-      class: `chip ${EVENT_TYPES[ev.type]?.notable ? 'accent' : ''}`,
-      style: 'min-width:74px;justify-content:center',
-    }, ev.cat));
-    row.append(el('span', { style: 'flex:1' }, ev.summary));
-    panel.append(row);
+    const n = nightOf.get(ev);
+    const day = ev.ts ? dayOf(ev.ts) : '';
+    const key = n ? `n${n}` : day;
+    if (groups.at(-1)?.key !== key) groups.push({ key, n, day, list: [] });
+    groups.at(-1).list.push(ev);
+  }
+  for (const g of groups) {
+    panel.append(el('h4', { class: 'time-head' }, g.n ? `Night ${g.n}` : g.day || 'Undated',
+      g.n && g.day ? el('small', {}, g.day) : null));
+    panel.append(el('ol', { class: 'time-list' }, handfuls(g.list).map((x) => (
+      x.rolls ? rollsRow(x.rolls, hero, people) : eventRow(x.ev, hero, people)))));
+  }
+  if (total > shown.length) {
+    panel.append(el('button', { class: 'act ghost', onClick: () => { page += PAGE * 2; draw(); } },
+      `Show earlier (${(total - shown.length).toLocaleString()} more)`));
   }
   return panel;
+}
+
+/** Whose it was, in everybody's story. The crest alone where the words say it. */
+function whose(ev, hero, people) {
+  const c = !hero && people.get(ev.characterId);
+  if (!c) return null;
+  const said = c.name && ev.type !== 'roll' && String(ev.summary || '').startsWith(c.name);
+  return el('span', { class: 'time-who' }, said ? crest(classOf(c), { size: 16 }) : heroTag(c, { size: 16 }));
+}
+
+function eventRow(ev, hero, people) {
+  return el('li', { class: `${isNotable(ev) ? 'is-notable' : ''}${LOUD.has(ev.type) ? ' is-loud' : ''}`,
+    'data-cat': ev.cat },
+  el('span', { class: 'mark-disc' }, mark(ev.type, { size: 16 })),
+  el('span', { class: 'time-what' }, whose(ev, hero, people), say(ev)),
+  el('time', {}, clock(ev.ts)));
+}
+
+function rollsRow(rolls, hero, people) {
+  const best = rolls.reduce((a, b) => ((Number(b.payload?.total) || 0) > (Number(a.payload?.total) || 0) ? b : a));
+  return el('li', { 'data-cat': 'combat' },
+    el('span', { class: 'mark-disc' }, mark('roll', { size: 16 })),
+    el('details', { class: 'time-what', 'data-keep': `rolls:${rolls.at(-1).ts}`, 'data-opened': 'false' },
+      el('summary', {}, whose(rolls[0], hero, people),
+        `${rolls.length} rolls, the best ${best.payload?.total ?? 'unknown'}`),
+      el('ul', {}, rolls.map((r) => el('li', {}, say(r))))),
+    el('time', {}, clock(rolls[0].ts)));
 }
 
 /* ------------------------------------------------------------------ */
