@@ -136,11 +136,17 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
       give.append(el('button', {
         class: 'act ghost small',
         onClick: async () => {
-          const next = applyToCharacter(ch, h);
-          // Route the active character through saveCharacter so its derived
+          // Added to the hero as they are NOW. This list was drawn when the
+          // hoard was rolled, and writing that copy back undid every hit
+          // they had taken since.
+          const now = await db.get('characters', ch.id);
+          if (!now) { toast(`${ch.name || 'That hero'} is gone`, 'bad'); return; }
+          const next = applyToCharacter(now, h);
+          // The active character goes through saveCharacter so its derived
           // sheet refreshes; anybody else is a plain write.
-          if (getState().characterId === ch.id) await saveCharacter(next);
-          else await db.put('characters', next);
+          if (getState().characterId === ch.id) {
+            await saveCharacter({ currency: next.currency, inventory: next.inventory });
+          } else await db.put('characters', next, now);
           setState({ characters: await db.list('characters') });
           toast(`${h.totalGp.toLocaleString()} gp of loot to ${ch.name}`, 'ok');
         },

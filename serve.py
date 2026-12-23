@@ -27,6 +27,7 @@ import socket
 import sys
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -289,6 +290,39 @@ def read_events(want, limit: int) -> list[dict]:
                 if len(out) >= limit:
                     return out[::-1]
     return out[::-1]
+
+
+def restore_events(events: list[dict]) -> int:
+    """Put a backup's history back. Returns how many events were new.
+
+    They go in a file of their own that sorts ahead of the live log, which is
+    how the log already keeps its past: nothing that is there is rewritten.
+    Compared whole rather than by id, because ids start again at e1 every time
+    a page loads and two different nights share them."""
+    def key(ev: dict) -> str:
+        return json.dumps(ev, sort_keys=True, ensure_ascii=False)
+
+    DATA.mkdir(parents=True, exist_ok=True)
+    with _write_lock:
+        have = Counter(key(ev) for ev in read_events(lambda _: True, 0))
+        new = []
+        for ev in events:
+            k = key(ev)
+            if have[k]:
+                have[k] -= 1
+            else:
+                new.append(ev)
+        if not new:
+            return 0
+        new.sort(key=lambda ev: str(ev.get("ts") or ""))
+        digits = re.sub(r"[^0-9]", "", str(new[-1].get("ts") or ""))[:14].ljust(14, "0")
+        n = len(list(DATA.glob("events-*-restored-*.jsonl")))
+        path = DATA / f"events-{digits[:8]}-{digits[8:]}-restored-{n:04d}.jsonl"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(ev, ensure_ascii=False) + "\n" for ev in new),
+                       encoding="utf-8")
+        tmp.replace(path)
+    return len(new)
 
 
 def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
@@ -769,14 +803,33 @@ class Handler(SimpleHTTPRequestHandler):
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
         payload.setdefault("id", rid)
-
-        allowed, refusal = self._guard_write(parts[1], rid, payload)
-        if not allowed:
-            return self._send_json(*refusal)
-
-        payload["updatedAt"] = now_iso()
         path = kind_dir(parts[1]) / f"{rid}.json"
+        changed = parse_qs(parsed.query).get("changed")
+
+        # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
+            if changed and path.exists():
+                # Only what the sender changed. Two people hold the same hero -
+                # the player taking a hit, the DM handing out loot - and a whole
+                # record from either one used to undo the other.
+                try:
+                    stored = json.loads(path.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError):
+                    stored = None
+                if isinstance(stored, dict):
+                    for key in changed[0].split(","):
+                        if key in payload:
+                            stored[key] = payload[key]
+                        else:
+                            stored.pop(key, None)
+                    stored["id"] = payload["id"]
+                    payload = stored
+
+            allowed, refusal = self._guard_write(parts[1], rid, payload)
+            if not allowed:
+                return self._send_json(*refusal)
+
+            payload["updatedAt"] = now_iso()
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
@@ -802,8 +855,10 @@ class Handler(SimpleHTTPRequestHandler):
             mod = self._table()
             if mod and mod.restyle_profile(rid, payload).get("ok"):
                 bump("table", rid, None)
-        return self._send_json({"ok": True, "id": rid, "rev": rev,
-                                "updatedAt": payload["updatedAt"]})
+        out = {"ok": True, "id": rid, "rev": rev, "updatedAt": payload["updatedAt"]}
+        if changed:
+            out["record"] = payload
+        return self._send_json(out)
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
@@ -1371,6 +1426,20 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"ok": True, "file": path.name,
                                     "bytes": path.stat().st_size})
 
+        if parsed.path == "/api/events/restore":
+            # Before the table opens, like any other solo act. During one, the
+            # past is not something a seat may add to.
+            payload = self._read_json(shape="events")
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            mod = self._table()
+            if mod is not None and mod.read().get("open"):
+                return self._send_json(
+                    {"error": "close the table before restoring a backup"}, 403)
+            added = restore_events(payload if isinstance(payload, list) else [payload])
+            return self._send_json({"ok": True, "added": added,
+                                    "rev": bump("events", None, self._client())})
+
         if parsed.path != "/api/events":
             return self._send_json({"error": "unknown endpoint"}, 404)
         payload = self._read_json(shape="events")
@@ -1930,6 +1999,8 @@ class Handler(SimpleHTTPRequestHandler):
                 me = self._viewer()
                 key = "all" if me is None or me.get("role") == "dm" \
                     else f"{me.get('role')}-{me.get('id')}"
+                # A restore puts files in front of the ones a cursor counts.
+                key += f"+{len(list(DATA.glob('events-*-restored-*.jsonl')))}"
                 found, place, fresh = events_after(query["cursor"][0], key)
                 mod = self._table()
                 if mod:

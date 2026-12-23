@@ -121,6 +121,8 @@ function rollModeBar() {
   return bar;
 }
 
+let drawn = null;           // the last root render() finished drawing
+
 export async function render(root) {
   container = root;
   // The rail needs the table before it can draw it. Solo play skips the
@@ -129,6 +131,7 @@ export async function render(root) {
     await refreshLive().catch(() => { /* the rail simply stays empty */ });
   }
   draw();
+  drawn = root;
 
   // Redraw when the DM moves the fight on. Drop the previous listener
   // first: this mode is re-rendered on every mode switch, and stacking
@@ -140,7 +143,10 @@ export async function render(root) {
     }
     if (live.onlyEvents(news)) { refreshFeeds(container); return; }
     await refreshLive().catch(() => {});
-    draw();
+    // A render still on its way will draw this, and put back what was typed.
+    // Drawing first showed the box at its starting 5 for a moment, and a tap
+    // in that moment took 5 damage instead of the number typed.
+    if (container === drawn) draw();
   });
 }
 
@@ -492,13 +498,15 @@ async function rest(kind) {
 }
 
 async function toggleCondition(cond) {
+  let had = false;
   await saveCharacter((c) => {
     const set = new Set(c.conditions || []);
-    if (set.has(cond)) { set.delete(cond); log('condition_cleared', { condition: cond }); }
-    else { set.add(cond); log('condition_gained', { condition: cond }); }
+    had = set.delete(cond);
+    if (!had) set.add(cond);
     c.conditions = [...set];
     return c;
   });
+  await log(had ? 'condition_cleared' : 'condition_gained', { condition: cond });
   draw();
 }
 

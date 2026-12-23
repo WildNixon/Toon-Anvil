@@ -16,6 +16,9 @@ import {
 import { rollAbilityScores } from '../../core/dice.js';
 import { saveCharacter, selectCharacter, recompute, go } from '../../app.js';
 import * as session from '../../core/session.js';
+import {
+  asCopy, blankHero, clashFor, readFile, tidyHero,
+} from '../../core/transfer.js';
 
 export const title = 'Build';
 
@@ -132,6 +135,10 @@ function rosterPanel(characters, active) {
     }
   }
   panel.append(row);
+  if (incoming?.clash) {
+    panel.append(clashPanel(!atTable || session.isDm()
+      || characters.some((c) => c.id === incoming.clash.mine.id)));
+  }
 
   if (!characters.length) {
     panel.append(el('p', { class: 'muted' }, 'No characters yet.'));
@@ -432,25 +439,8 @@ const classLine = (c) => (c.classes || [])
   .map((x) => `${cap(x.class)} ${x.level}`).join(' / ') || 'Unclassed';
 
 async function createCharacter() {
-  const id = `ch-${Date.now().toString(36)}`;
-  const character = {
-    id,
-    name: 'New Character',
-    ruleset: '2024',
-    species: null,
-    background: null,
-    classes: [{ class: 'fighter', subclass: null, level: 1 }],
-    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-    abilityMethod: 'pointbuy',
-    skills: [], expertise: [], feats: [],
-    hp: { max: 10, current: 10, temp: 0 },
-    inventory: [], currency: { gp: 15 },
-    spells: { prepared: [], known: [] },
-    slotState: {}, resourceState: {}, toggles: {},
-    conditions: [], exhaustion: 0,
-    deathSaves: { successes: 0, failures: 0 },
-    createdAt: new Date().toISOString(),
-  };
+  const character = blankHero();
+  const { id } = character;
   await db.put('characters', character);
   // At a table, claim what you just made. Without this the character sits
   // unowned, and the player's very next save hits the server's "no owner
@@ -485,24 +475,103 @@ function exportCharacter() {
   toast('Exported character JSON');
 }
 
+/**
+ * Heroes from a file, waiting to be added. Each one that is already here stops
+ * and asks: an old export written over the current hero is a month of play
+ * gone, and it used to happen without a word.
+ */
+let incoming = null;       // { heroes, extra, added, clash }
+
 function importCharacter() {
   const input = el('input', { type: 'file', accept: '.json,application/json' });
   input.addEventListener('change', async () => {
     const file = input.files?.[0];
     if (!file) return;
-    try {
-      const data = JSON.parse(await file.text());
-      data.id = data.id || `ch-${Date.now().toString(36)}`;
-      await db.put('characters', data);
-      setState({ characters: await db.list('characters') });
-      await selectCharacter(data.id);
-      toast(`Imported ${data.name || 'character'}`, 'ok');
-      draw();
-    } catch (err) {
-      toast(`Import failed: ${err.message}`, 'bad');
+    const classes = (getState().compendium.classes || []).map((c) => c.id);
+    const got = readFile(await file.text(), classes.length ? classes : null);
+    if (got.error || !got.heroes.length) {
+      toast(got.error || 'There are no heroes in that file.', 'bad');
+      return;
     }
+    const extra = Object.keys(got.records || {}).some((k) => k !== 'characters')
+      || got.events.length > 0;
+    incoming = { heroes: got.heroes.map(tidyHero), extra, added: [], clash: null };
+    await nextIncoming();
   });
   input.click();
+}
+
+/** Add heroes until one of them needs an answer, or there are none left. */
+async function nextIncoming() {
+  const job = incoming;
+  try {
+    while (job.heroes.length) {
+      const [hero] = job.heroes;
+      const clash = await clashFor(db, hero);
+      if (clash && !clash.same) { job.clash = clash; draw(); return; }
+      if (!clash) await addIncoming(hero);
+      else job.already = hero;
+      job.heroes.shift();
+    }
+  } catch (err) {
+    toast(`${job.heroes[0]?.name || 'That hero'} was not imported: ${err.message}`, 'bad');
+    incoming = null;
+    draw();
+    return;
+  }
+  incoming = null;
+  const last = job.added.at(-1);
+  const n = job.added.length;
+  if (last || job.already) await selectCharacter((last || job.already).id);
+  if (n) {
+    toast((n === 1 ? `Imported ${last.name}.` : `Imported ${n} heroes.`)
+      + (job.extra ? ' The file holds more than heroes: Settings can restore the rest.' : ''), 'ok');
+  } else if (job.already) {
+    toast(`${job.already.name} is already here, exactly as in the file.`);
+  }
+  draw();
+}
+
+async function addIncoming(hero) {
+  await db.put('characters', hero);
+  // As with a new character: unowned, the player's next save is refused.
+  if (session.isOpen() && session.me()) await session.claim(hero.id);
+  setState({ characters: await db.list('characters') });
+  incoming.added.push(hero);
+}
+
+async function answerIncoming(how) {
+  const [hero] = incoming.heroes;
+  incoming.clash = null;
+  try {
+    if (how === 'both') await addIncoming(asCopy(hero));
+    if (how === 'replace') await addIncoming(hero);
+  } catch (err) {
+    toast(`${hero.name} was not imported: ${err.message}`, 'bad');
+  }
+  incoming.heroes.shift();
+  await nextIncoming();
+}
+
+function clashPanel(mayReplace) {
+  const { clash: { mine }, heroes: [theirs] } = incoming;
+  const line = (c) => `${c.name || 'Unnamed'}, ${classLine(c)}, ${c.currency?.gp || 0} GP`;
+  const box = el('div', { class: 'clash', role: 'group', 'aria-label': 'Already here',
+    style: 'border-left:3px solid var(--accent);padding:4px 0 4px 14px;margin-bottom:14px' });
+  box.append(el('p', { style: 'margin:0 0 6px' },
+    el('strong', {}, `${mine.name || 'This hero'} is already here, and the file is different.`)));
+  box.append(el('p', { class: 'muted', style: 'margin:0' }, `Here: ${line(mine)}`));
+  box.append(el('p', { class: 'muted', style: 'margin:0 0 10px' }, `In the file: ${line(theirs)}`));
+  const row = el('div', { class: 'btnrow' });
+  row.append(el('button', { class: 'act small', onClick: () => answerIncoming('both') }, 'Keep both'));
+  if (mayReplace) {
+    row.append(el('button', { class: 'act ghost small',
+      onClick: () => answerIncoming('replace') }, 'Replace with the file'));
+  }
+  row.append(el('button', { class: 'act ghost small',
+    onClick: () => answerIncoming('skip') }, 'Leave mine alone'));
+  box.append(row);
+  return box;
 }
 
 /* ------------------------------------------------------------------ */

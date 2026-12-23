@@ -16,6 +16,7 @@ import { activeCampaign } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
+import { BACKUP_KINDS } from './core/transfer.js';
 import * as live from './core/live.js';
 import * as theme from './ui/theme.js';
 import * as audio from './core/audio.js';
@@ -130,7 +131,15 @@ export function recompute() {
  * does - temp HP spent first, the floor at 0, concentration prompted. It runs
  * through the same engine the simulator uses.
  */
-export async function adjustHp(delta, damageType = null) {
+let hpLine = Promise.resolve();
+/** One at a time: a second tap starts from what the first one left. */
+export function adjustHp(delta, damageType = null) {
+  const turn = hpLine.then(() => changeHp(delta, damageType));
+  hpLine = turn.catch(() => {});
+  return turn;
+}
+
+async function changeHp(delta, damageType) {
   const { derived } = getState();
   if (!delta || !derived) return null;
   const { applyDamage } = await import('./core/engine.js');
@@ -159,6 +168,9 @@ export async function adjustHp(delta, damageType = null) {
   return res;
 }
 
+/** Counts this browser's own saves, so a re-read knows it was overtaken. */
+let saves = 0;
+
 /** Persist the active character and refresh its derived sheet. */
 export async function saveCharacter(patch) {
   const { character } = getState();
@@ -170,17 +182,32 @@ export async function saveCharacter(patch) {
   // edit, and without this the character keeps its old current HP against its
   // new maximum - a level 5 fighter reading 10 of 34 and looking wounded when
   // it has never been hit.
-  const next = settleDeathSaves(reconcileHp(edited));
+  let next = settleDeathSaves(reconcileHp(edited));
   try {
-    await db.put('characters', next);
+    saves += 1;
+    next = await db.put('characters', next, character).catch(async (err) => {
+      // Refused is an answer. Silence is not: on bad wifi the save can land
+      // and only the reply be lost, and a phone that then kept the old number
+      // wrote it back over the new one with the next tap. So look.
+      if (err.refused) throw err;
+      const stored = await db.get('characters', next.id).catch(() => null);
+      const kept = (k) => JSON.stringify(stored[k]) === JSON.stringify(next[k]);
+      if (stored && Object.keys(next).every((k) => k === 'updatedAt' || kept(k)
+        || JSON.stringify(next[k]) === JSON.stringify(character[k]))) return stored;
+      if (stored) { setState({ character: stored }); recompute(); }
+      throw err;
+    });
   } catch (err) {
     // The server said no - the level gate, a frozen field, somebody else's
     // sheet. Its reason is written for a person; show it and keep the
     // stored state untouched rather than pretending the save happened.
-    const { toast } = await import('./core/store.js');
     toast(String(err.message || err), 'bad');
-    return character;
+    renderMode();
+    // And stop whoever asked. Carrying on wrote hits that never landed into
+    // the Story, and put "Bought Longsword" over the top of the reason.
+    throw Object.assign(new Error(`not saved: ${err.message || err}`), { told: true });
   }
+  saves += 1;
   setState({ character: next });
   recompute();
   const list = await db.list('characters');
@@ -586,6 +613,15 @@ const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
  * Our own writes never reach here: live.js drops them by client id, so typing
  * in Build does not re-render Build underneath the cursor.
  */
+/**
+ * A seated player's own heroes. Without this a phone opened on whichever hero
+ * came first in the list, and every tap on it was refused.
+ */
+function ownHeroes(characters) {
+  return session.isOpen() && session.me() && !session.isDm()
+    ? characters.filter((c) => session.mayEdit(c)) : [];
+}
+
 const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
 
 async function watchTheTable() {
@@ -635,6 +671,11 @@ async function watchTheTable() {
         sfx.play('session-start');
       }
       seat = { open, seated, started: session.started() };
+      // The DM just handed this seat a hero: open that one.
+      const own = ownHeroes(getState().characters);
+      if (own.length && !own.some((c) => c.id === getState().characterId)) {
+        await selectCharacter(own[0].id);
+      }
       renderNav();
       if (!visibleModes().some((m) => m.id === getState().mode)) await renderMode();
       // A table change can be a grant or the forge - the sheet's banner and
@@ -647,8 +688,15 @@ async function watchTheTable() {
     }
 
     if (touchedMe && mine) {
-      const fresh = await db.get('characters', mine).catch(() => null);
-      if (fresh) {
+      let fresh;
+      let before;
+      do {
+        // A read our own save overtook is the hero from before that save, and
+        // showing it hands the next tap an old number to start from.
+        before = saves;
+        fresh = await db.get('characters', mine).catch(() => null);
+      } while (before !== saves);
+      if (fresh && getState().characterId === mine) {
         setState({ character: fresh });
         recompute();
         // Only the screens this character is ON. The DM's screens listen for
@@ -727,9 +775,9 @@ async function mountGates() {
  *
  * Two things make it safe rather than a trap:
  *   - the bar is always visible and says plainly that nothing is being saved;
- *   - there is a way OUT that does not silently throw the work away. "Keep
- *     what I made" downloads everything as JSON, which Build's Import JSON
- *     reads straight back. A sandbox you can only lose things in would be
+ *   - there is a way OUT that does not silently throw the work away. "Download"
+ *     saves everything as one file, which Restore in Settings reads back and
+ *     Build's Import JSON takes the heroes from. A sandbox you can only lose things in would be
  *     worse than no sandbox.
  */
 export function startSandbox() {
@@ -755,7 +803,8 @@ function leaveSandbox(count) {
   location.href = url.toString();
 }
 
-const SANDBOX_KINDS = ['characters', 'homebrew', 'npcs', 'shops', 'campaigns'];
+// Not the running fight: it is one shared record, and a copy of it is nobody's.
+const SANDBOX_KINDS = BACKUP_KINDS.filter((k) => k !== 'encounters');
 
 /** Everything made in this session, by kind. */
 async function sandboxContents() {
@@ -860,7 +909,7 @@ let sandboxLeaving = false;
 /** How much would be lost right now. */
 async function sandboxCount() {
   let n = 0;
-  for (const kind of ['characters', 'homebrew', 'npcs', 'shops', 'campaigns']) {
+  for (const kind of SANDBOX_KINDS) {
     // eslint-disable-next-line no-await-in-loop
     n += (await db.list(kind).catch(() => [])).length;
   }
@@ -902,7 +951,7 @@ function mountSandboxBar() {
   const dl = document.createElement('button');
   dl.className = 'download';
   dl.textContent = 'Download';
-  dl.title = 'Save as a JSON file instead - Build\'s Import JSON reads it back';
+  dl.title = 'Save as a file instead - Restore in Settings reads it back';
   dl.addEventListener('click', downloadSandbox);
 
   const leave = document.createElement('button');
@@ -1035,8 +1084,10 @@ async function boot() {
   await session.refresh();
 
   const last = localStorage.getItem('toonanvil.lastCharacter');
-  if (last && characters.some((c) => c.id === last)) await selectCharacter(last);
-  else if (characters.length) await selectCharacter(characters[0].id);
+  const mine = ownHeroes(characters);
+  const from = mine.length ? mine : characters;
+  const first = from.find((c) => c.id === last) || from[0];
+  if (first) await selectCharacter(first.id);
 
   // Legacy hash: the DM screen used to be one mode with lens tabs.
   const rawHash = location.hash.replace('#', '');
@@ -1097,7 +1148,10 @@ window.addEventListener('hashchange', () => {
 
 // Surface real failures instead of a blank page.
 window.addEventListener('error', (e) => console.error('[toon-anvil]', e.error || e.message));
-window.addEventListener('unhandledrejection', (e) => console.error('[toon-anvil]', e.reason));
+window.addEventListener('unhandledrejection', (e) => {
+  if (e.reason?.told) { e.preventDefault(); return; }   // already on screen
+  console.error('[toon-anvil]', e.reason);
+});
 
 /**
  * A locked door and a broken one need different voices.

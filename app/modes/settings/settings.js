@@ -13,7 +13,11 @@
  */
 
 import { el, esc, toast, getState } from '../../core/store.js';
-import { getDataSource, setDataSource } from '../../core/db.js';
+import { compendium, db, getDataSource, setDataSource } from '../../core/db.js';
+import { saveRecord } from '../../core/export.js';
+import {
+  countOf, makeBackup, planRestore, readFile, restore,
+} from '../../core/transfer.js';
 import {
   capabilities, forget, generateText, spendSummary,
   BEDS, playBed, stopBed, nowPlaying,
@@ -38,6 +42,11 @@ let testing = null;
 export async function render(root) {
   container = root;
   draw();
+  const done = sessionStorage.getItem('toonanvil.restored');
+  if (done) {
+    sessionStorage.removeItem('toonanvil.restored');
+    toast(done, 'ok');
+  }
   // NOT a refresh: arriving at the screen should not re-probe services that
   // were probed a moment ago. Probing a local service that is not running
   // costs a real wait, and this screen used to spend three seconds of it on
@@ -53,6 +62,7 @@ export async function render(root) {
 function draw() {
   container.innerHTML = '';
   container.append(storagePanel());
+  container.append(backupPanel());
   container.append(appearancePanel());
   container.append(seatPanel());
   container.append(connectorPanel());
@@ -125,6 +135,129 @@ function storagePanel() {
     }, 'Open a sandbox session'));
   }
   return panel;
+}
+
+/* ------------------------------------------------------------------ */
+
+/** A backup that has been read and not yet restored: { name, file, plan }. */
+let staged = null;
+let busy = '';
+
+/** "2 heroes, 1 campaign and 340 Story entries" */
+function tally(rows, events = 0) {
+  const n = {};
+  for (const [kind] of rows) n[kind] = (n[kind] || 0) + 1;
+  const parts = Object.entries(n).map(([kind, k]) => countOf(kind, k));
+  if (events) parts.push(countOf('events', events));
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || 'nothing';
+}
+
+/** Do one slow thing with the buttons off, and say so if it fails. */
+async function during(label, fn) {
+  busy = label;
+  draw();
+  try { await fn(); } catch (err) { toast(err.message, 'bad'); }
+  busy = '';
+  draw();
+}
+
+async function saveBackup(prefix = 'toon-anvil-backup') {
+  const data = await makeBackup(db, VERSION);
+  saveRecord('json', {
+    title: 'Backup', name: `${prefix}-${data.exportedAt.slice(0, 10)}`, data: () => data,
+  });
+  const rows = Object.entries(data.records).flatMap(([kind, r]) => r.map(() => [kind]));
+  toast(`Saved ${tally(rows, data.events.length)}.`, 'ok');
+}
+
+function chooseBackup() {
+  const input = el('input', { type: 'file', accept: '.json,application/json' });
+  input.addEventListener('change', () => during('Reading the file...', async () => {
+    const chosen = input.files?.[0];
+    if (!chosen) return;
+    const got = readFile(await chosen.text(), (await compendium('classes')).map((c) => c.id));
+    if (got.error) throw new Error(got.error);
+    if (!got.records) throw new Error('That file is a single hero. Import it in Build.');
+    staged = { name: chosen.name, file: got, plan: await planRestore(db, got) };
+  }));
+  input.click();
+}
+
+async function runRestore(replace) {
+  const { plan } = staged;
+  if (replace) {
+    const names = plan.differ.map(([, r]) => r.name || r.id);
+    if (!confirm(`Replace ${tally(plan.differ)} with the versions in the file?\n\n`
+      + `${names.slice(0, 12).join(', ')}${names.length > 12 ? '...' : ''}\n\n`
+      + 'A backup of what you have now is saved first.')) return;
+  }
+  await during('Restoring...', async () => {
+    if (replace) await saveBackup('toon-anvil-before-restore');
+    let done;
+    try { done = await restore(db, plan, { replace }); } catch (err) {
+      staged = null;
+      throw new Error(`The restore stopped part way: ${err.message}. Nothing was removed, `
+        + 'and restoring the same file again picks up where it stopped.');
+    }
+    staged = null;
+    sessionStorage.setItem('toonanvil.restored',
+      `Restored ${done.records} saved items and ${countOf('events', done.events)}.`);
+    // Every screen holds something this may have changed.
+    location.reload();
+  });
+}
+
+function backupPanel() {
+  const panel = el('div', { class: 'panel rivets' });
+  panel.append(el('span', { class: 'lvl' }, 'Backup'));
+  panel.append(el('h3', {}, 'Keep a copy of everything'));
+  const say = (text) => panel.append(el('p', { class: 'muted', style: 'font-size:14px' }, text));
+  if (session.isOpen() && !session.isDm()) {
+    say("Only the DM can back up the table. Build's Export saves your own hero.");
+    return panel;
+  }
+  say('One file with your heroes, campaigns, homebrew, maps and Story. '
+    + 'It includes the DM\'s secrets, so do not hand it to a player. '
+    + 'Books on the shelf, seats at the table and API keys are not in it.');
+  const row = el('div', { class: 'btnrow' });
+  row.append(el('button', { class: 'act small', disabled: Boolean(busy),
+    onClick: () => during('Saving...', () => saveBackup()) }, 'Save a backup'));
+  if (!session.isOpen()) {
+    row.append(el('button', { class: 'act ghost small', disabled: Boolean(busy),
+      onClick: chooseBackup }, 'Restore from a file'));
+  }
+  panel.append(row);
+  if (session.isOpen()) say('Close the table to restore a backup.');
+  if (busy) say(busy);
+  if (staged && !busy) panel.append(stagedBox());
+  return panel;
+}
+
+function stagedBox() {
+  const { name, plan, file } = staged;
+  const box = el('div', { class: 'staged',
+    style: 'border-left:3px solid var(--accent);padding:4px 0 4px 14px;margin-top:14px' });
+  const say = (text) => box.append(el('p', { style: 'margin:0 0 8px' }, text));
+  box.append(el('p', { style: 'margin:0 0 8px' }, el('strong', {}, name),
+    file.exportedAt ? `, saved ${new Date(file.exportedAt).toLocaleString()}` : ''));
+  if (plan.add.length) say(`New here: ${tally(plan.add)}.`);
+  if (plan.same) say(`Already here and the same: ${plan.same}.`);
+  if (plan.differ.length) say(`Already here but different: ${tally(plan.differ)}.`);
+  if (plan.events.length) say(`${countOf('events', plan.events.length)}. Any you already have are skipped.`);
+  const row = el('div', { class: 'btnrow' });
+  if (plan.add.length || plan.events.length) {
+    row.append(el('button', { class: 'act small', onClick: () => runRestore(false) },
+      'Add what is missing'));
+  }
+  if (plan.differ.length) {
+    row.append(el('button', { class: 'act ghost small', onClick: () => runRestore(true) },
+      'Add, and replace what differs'));
+  }
+  row.append(el('button', { class: 'act ghost small',
+    onClick: () => { staged = null; draw(); } }, 'Cancel'));
+  box.append(row);
+  return box;
 }
 
 /* ------------------------------------------------------------------ */

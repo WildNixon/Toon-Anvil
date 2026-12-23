@@ -351,6 +351,95 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_file_is_checked_before_it_is_a_hero',
+        title: 'Only a whole Toon Anvil hero is imported',
+        why: 'Any JSON was accepted: another app\'s file became a blank hero '
+           + 'under the word "Imported", and so did a sandbox download.',
+        async run(c, { sources }) {
+          c.feature('storage', 'import');
+          const { readFile, heroProblems } = await import('../core/transfer.js');
+          const ids = sources.classes.map((x) => x.id);
+          const read = (v) => readFile(typeof v === 'string' ? v : JSON.stringify(v), ids);
+          const hero = makeChar({ id: 'gym-file' });
+          c.eq(heroProblems(hero, ids), [], 'a hero of ours is fine');
+          c.eq(read(hero).heroes[0].id, 'gym-file', 'and keeps its id');
+          c.eq(read({ ...hero, id: '../../x' }).heroes[0].id.startsWith('ch-'), true,
+            'an id that is not a name gets a new one');
+          c.eq(read({ ...hero, inventory: undefined }).heroes[0].inventory, [],
+            'what an old file left out is filled in');
+          const refused = {
+            'cut short': JSON.stringify(hero).slice(0, -9),
+            'a list': [hero], nothing: null, 'a number': 7,
+            'another app': { format: 'borealis-character', build: { name: 'X' } },
+            'no class': { ...hero, classes: [] },
+            'an unknown class': { ...hero, classes: [{ class: 'jester', level: 3 }] },
+            'level 21': { ...hero, classes: [{ class: 'fighter', level: 21 }] },
+            'levels past 20': { ...hero, classes: [{ class: 'fighter', level: 15 }, { class: 'wizard', level: 6 }] },
+            'a missing score': { ...hero, abilities: { str: 10 } },
+            'a text score': { ...hero, abilities: { ...hero.abilities, str: '18' } },
+            'a broken pack': { ...hero, inventory: [null] },
+            'text for hit points': { ...hero, hp: { current: 'lots', max: 10 } },
+            'spells that are not a list': { ...hero, spells: { prepared: 'all' } },
+            'a newer backup': { format: 'toon-anvil-backup', version: 99, records: {} },
+            'half a backup': { format: 'toon-anvil-backup', version: 1, records: { characters: [hero, null] } },
+            'a backup with a bad hero': { format: 'toon-anvil-backup', version: 1, records: { characters: [{ ...hero, classes: 4 }] } },
+          };
+          for (const [what, file] of Object.entries(refused)) {
+            c.ok(read(file).error && !read(file).heroes, `${what} is refused, with a reason`);
+          }
+          c.ok(/Borealis/.test(read(refused['another app']).error), 'and it says whose file it is');
+          c.eq(read({ kind: 'toon-anvil-sandbox', characters: [hero] }).heroes.length, 1,
+            'a sandbox download gives its heroes back');
+        },
+      },
+      {
+        id: 'a_backup_brings_everything_back',
+        title: 'A backup restores whole, and never over something without a yes',
+        async run(c) {
+          c.feature('storage', 'backup');
+          const { MemoryAdapter } = await import('../core/db.js');
+          const { BACKUP_KINDS, makeBackup, planRestore, readFile, restore, clashFor, asCopy } = await import('../core/transfer.js');
+          const a = new MemoryAdapter();
+          for (const kind of BACKUP_KINDS) await a.put(kind, { ...makeChar({ id: `x-${kind}` }), kind });
+          await a.put('campaigns', { id: 'mine', name: 'Mine', active: true });
+          // Two nights whose first event is e1: ids start again with the page.
+          await a.appendEvents([{ id: 'e1', type: 'roll', ts: '2026-01-01T20:00:00Z' },
+            { id: 'e1', type: 'roll', ts: '2026-01-08T20:00:00Z' }]);
+          const file = readFile(JSON.stringify(await makeBackup(a)));
+          c.ok(!file.error, 'our own backup reads', file.error);
+          const b = new MemoryAdapter();
+          await restore(b, await planRestore(b, file));
+          const bare = async (s) => JSON.stringify([...await Promise.all(BACKUP_KINDS.map((k) => s.list(k))), s.events])
+            .replace(/"updatedAt":"[^"]*"/g, '');
+          c.eq(await bare(b), await bare(a), 'an empty machine ends up the same');
+          const again = await planRestore(b, file);
+          c.eq([again.add.length, again.differ.length], [0, 0], 'a second time there is nothing to add');
+          c.eq((await restore(b, again)).events, 0, 'and the Story is not doubled');
+
+          const d = new MemoryAdapter();
+          await d.put('characters', makeChar({ id: 'x-characters', name: 'Newer' }));
+          await d.put('campaigns', { id: 'other', name: 'Tonight', active: true });
+          await d.appendEvents([{ id: 'e1', type: 'roll', ts: '2026-02-01T20:00:00Z' }]);
+          const plan = await planRestore(d, file);
+          c.eq(plan.differ.map(([, r]) => r.id), ['x-characters'], 'the one that differs is named');
+          await restore(d, plan);
+          c.eq((await d.get('characters', 'x-characters')).name, 'Newer', 'and left alone');
+          c.eq((await d.list('campaigns')).filter((r) => r.active).map((r) => r.id), ['other'],
+            'the campaign being played is still the one being played');
+          c.eq(d.events.map((e) => e.ts.slice(5, 10)), ['01-01', '01-08', '02-01'], 'the past goes before the present');
+          await restore(d, plan, { replace: true });
+          c.ok((await d.get('characters', 'x-characters')).name !== 'Newer', 'a yes replaces it');
+
+          const old = makeChar({ id: 'x-characters', name: 'Newer', classes: [{ class: 'fighter', level: 1 }] });
+          c.ok((await clashFor(d, old)).same === false, 'one hero that differs is noticed');
+          c.eq(await clashFor(d, makeChar({ id: 'gym-new' })), null, 'a new one is not');
+          c.ok(asCopy(old).id !== old.id, 'keeping both gives the copy its own id');
+          const broken = { list: async () => [{ id: 'kim', _error: 'unreadable' }], queryEvents: async () => [] };
+          const said = await makeBackup(broken).then(() => '', (e) => e.message);
+          c.ok(/kim/.test(said), 'a record that cannot be read stops the backup and is named');
+        },
+      },
+      {
         id: 'list_and_delete',
         title: 'Listing and deletion behave',
         async run(c, { db }) {

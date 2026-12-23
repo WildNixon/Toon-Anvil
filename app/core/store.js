@@ -153,7 +153,7 @@ export function captureFields(root) {
       : node.defaultValue;
     const focused = node === active;
     if (node.value === built && !focused) continue;
-    const kept = { value: node.value, focused };
+    const kept = { value: node.value, focused, untouched: node.value === built };
     // Number inputs have no selection to read, and say so by throwing or null.
     try { kept.from = node.selectionStart; kept.to = node.selectionEnd; } catch { /* no caret */ }
     out.set(key, kept);
@@ -174,6 +174,9 @@ export function restoreFields(root, kept) {
     }
     if (was.focused) {
       node.focus({ preventScroll: true });
+      // A number box cannot say what was selected. Entered and not yet typed
+      // in, it was about to be typed over: without this, 3 over a 5 became 35.
+      if (node.type === 'number' && was.untouched) node.select();
       try {
         if (was.from !== null && was.from !== undefined) node.setSelectionRange(was.from, was.to);
       } catch { /* no caret in this kind of field */ }

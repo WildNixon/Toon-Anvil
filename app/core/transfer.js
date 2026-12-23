@@ -1,0 +1,277 @@
+/**
+ * Bringing work in from a file, and taking all of it out.
+ *
+ * One rule runs through this file: nothing already saved is changed without a
+ * yes. Importing a hero used to write straight over whichever hero had the
+ * same id, so opening last month's export quietly undid a month of play. And
+ * any JSON at all was accepted, so another app's file became a blank hero
+ * under the word "Imported".
+ */
+
+import { KINDS } from './db.js';
+import { ABILITIES } from './rules2024.js';
+
+export const BACKUP_FORMAT = 'toon-anvil-backup';
+export const BACKUP_VERSION = 1;
+const SANDBOX = 'toon-anvil-sandbox';
+
+/** Seats belong to a table, not to the work: tokens and joins stay behind. */
+export const BACKUP_KINDS = KINDS.filter((k) => k !== 'profiles');
+
+const NOUNS = {
+  characters: ['hero', 'heroes'], campaigns: ['campaign', 'campaigns'],
+  homebrew: ['homebrew entry', 'homebrew entries'], npcs: ['NPC', 'NPCs'],
+  shops: ['shop', 'shops'], maps: ['map', 'maps'], encounters: ['fight', 'fights'],
+  'custom-monsters': ['custom monster', 'custom monsters'],
+  'custom-items': ['custom item', 'custom items'],
+  'custom-spells': ['custom spell', 'custom spells'],
+  events: ['Story entry', 'Story entries'],
+};
+export const countOf = (kind, n) => `${n.toLocaleString()} ${NOUNS[kind][n === 1 ? 0 : 1]}`;
+
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;          // safe_id in serve.py
+const goodId = (id) => typeof id === 'string' && ID.test(id) && !id.includes('..');
+
+export const newHeroId = () => `ch-${Date.now().toString(36)}`
+  + Math.random().toString(36).slice(2, 6);
+
+/** A hero nobody has made any choices about yet. */
+export function blankHero(id = newHeroId()) {
+  return {
+    id,
+    name: 'New Character',
+    ruleset: '2024',
+    species: null,
+    background: null,
+    classes: [{ class: 'fighter', subclass: null, level: 1 }],
+    abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+    abilityMethod: 'pointbuy',
+    skills: [], expertise: [], feats: [],
+    hp: { max: 10, current: 10, temp: 0 },
+    inventory: [], currency: { gp: 15 },
+    spells: { prepared: [], known: [] },
+    slotState: {}, resourceState: {}, toggles: {},
+    conditions: [], exhaustion: 0,
+    deathSaves: { successes: 0, failures: 0 },
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* reading a file                                                      */
+/* ------------------------------------------------------------------ */
+
+/** Whose file is this, when it is not ours? Saying so beats "invalid". */
+function stranger(data) {
+  const f = String(data?.format || '');
+  if (f.startsWith('borealis')) return 'Borealis';
+  if (f.startsWith('dnd-character-maker')) return 'Heroquill';
+  if (data?.creatureProperties) return 'DiceCloud';
+  return null;
+}
+
+/**
+ * What is wrong with this as a hero? A list of sentences, empty when nothing.
+ * `classIds` is every class the app knows.
+ */
+export function heroProblems(data, classIds = null) {
+  if (!isObject(data)) return ['It does not hold a hero.'];
+  const from = stranger(data);
+  if (from) return [`It is a ${from} file, and Toon Anvil cannot read those yet.`];
+  if (!Array.isArray(data.classes) || !data.classes.length || !isObject(data.abilities)) {
+    return ['It is not a Toon Anvil hero: it has no class or no ability scores.'];
+  }
+  const out = [];
+  let total = 0;
+  for (const c of data.classes) {
+    const level = Number(c?.level);
+    if (!isObject(c) || typeof c.class !== 'string') {
+      out.push('One of its classes is damaged.');
+    } else if (classIds && !classIds.includes(c.class.toLowerCase())) {
+      out.push(`There is no class called "${c.class}".`);
+    } else if (!Number.isInteger(level) || level < 1 || level > 20) {
+      out.push(`Its ${c.class} level is ${JSON.stringify(c.level) ?? 'missing'}, not 1 to 20.`);
+    } else total += level;
+  }
+  if (total > 20) out.push(`Its levels add up to ${total}, and 20 is the most.`);
+  for (const ab of ABILITIES) {
+    const v = data.abilities[ab];
+    if (!Number.isFinite(v) || v < 1 || v > 30) {
+      out.push(`Its ${ab.toUpperCase()} is ${JSON.stringify(v) ?? 'missing'}, not 1 to 30.`);
+    }
+  }
+  if (data.name != null && typeof data.name !== 'string') out.push('Its name is damaged.');
+  for (const k of ['skills', 'expertise', 'feats', 'conditions', 'inventory', 'customFeatures']) {
+    if (data[k] != null && !Array.isArray(data[k])) out.push(`Its ${k} list is damaged.`);
+  }
+  if (Array.isArray(data.inventory) && !data.inventory.every(isObject)) {
+    out.push('Its inventory has a damaged item.');
+  }
+  for (const k of ['hp', 'currency', 'spells', 'slotState', 'resourceState', 'toggles',
+    'deathSaves', 'abilityBonuses', 'choices']) {
+    if (data[k] != null && !isObject(data[k])) out.push(`Its ${k} is damaged.`);
+  }
+  for (const k of ['hp', 'currency']) {
+    if (isObject(data[k]) && Object.values(data[k]).some((v) => v != null
+      && typeof v !== 'boolean' && !Number.isFinite(v))) out.push(`Its ${k} is damaged.`);
+  }
+  if (isObject(data.spells) && ['prepared', 'known'].some((k) => data.spells[k] != null
+    && !Array.isArray(data.spells[k]))) out.push('Its spell list is damaged.');
+  return [...new Set(out)];
+}
+
+/** A checked hero, with whatever an older file left out filled in. */
+export function tidyHero(data) {
+  const hero = { ...blankHero(), currency: {}, ...data };
+  for (const [k, v] of Object.entries(blankHero())) if (hero[k] == null && v !== null) hero[k] = v;
+  hero.spells = { ...hero.spells, prepared: hero.spells.prepared || [], known: hero.spells.known || [] };
+  hero.classes = hero.classes.map((c) => ({ ...c, level: Number(c.level) }));
+  if (!goodId(hero.id)) hero.id = newHeroId();
+  return hero;
+}
+
+/**
+ * Read a file's text. { heroes, records, events } or { error }.
+ * `records` is null for a file that holds a single hero.
+ */
+export function readFile(text, classIds = null) {
+  let data;
+  try { data = JSON.parse(text); } catch {
+    if (/^\s*<[\s\S]*<character\b/.test(text.slice(0, 2000))) {
+      return { error: 'That is an Aurora hero, and Toon Anvil cannot read those yet.' };
+    }
+    return { error: 'That file is damaged, or it is not a Toon Anvil file.' };
+  }
+  const backup = data?.format === BACKUP_FORMAT;
+  if (!backup && data?.kind !== SANDBOX) {
+    const wrong = heroProblems(data, classIds);
+    return wrong.length ? { error: `That file was not imported. ${wrong.join(' ')}` }
+      : { heroes: [tidyHero(data)], records: null, events: [] };
+  }
+  if (backup && !(data.version <= BACKUP_VERSION)) {
+    return { error: 'That backup was made by a newer Toon Anvil. Update this one first.' };
+  }
+  const from = backup ? data.records : data;
+  if (!isObject(from)) return { error: 'That backup is damaged. Nothing was changed.' };
+  const records = {};
+  for (const kind of BACKUP_KINDS) {
+    const rows = from[kind];
+    if (rows == null) continue;
+    // Whole or not at all: half a campaign restored in silence is worse than
+    // a refusal, because nobody goes looking for the other half.
+    if (!Array.isArray(rows) || !rows.every((r) => isObject(r) && goodId(r.id))) {
+      return { error: `Its ${NOUNS[kind][1]} are damaged. Nothing was changed.` };
+    }
+    if (new Set(rows.map((r) => r.id)).size !== rows.length) {
+      return { error: `Two of its ${NOUNS[kind][1]} share an id. Nothing was changed.` };
+    }
+    if (rows.length) records[kind] = rows;
+  }
+  for (const h of records.characters || []) {
+    const wrong = heroProblems(h, classIds);
+    if (wrong.length) {
+      return { error: `${h.name || h.id} is damaged. ${wrong.join(' ')} Nothing was changed.` };
+    }
+  }
+  const events = (backup && data.events) || [];
+  if (!Array.isArray(events) || !events.every((e) => isObject(e) && typeof e.type === 'string')) {
+    return { error: 'Its Story is damaged. Nothing was changed.' };
+  }
+  return { heroes: records.characters || [], records, events, exportedAt: data.exportedAt };
+}
+
+/* ------------------------------------------------------------------ */
+/* one hero                                                            */
+/* ------------------------------------------------------------------ */
+
+/** The same record, whatever order it was written in and whenever it was saved. */
+function same(a, b) {
+  const plain = (v) => {
+    if (Array.isArray(v)) return v.map(plain);
+    if (!isObject(v)) return v;
+    return Object.fromEntries(Object.keys(v).sort().map((k) => [k, plain(v[k])]));
+  };
+  const text = ({ updatedAt, ...r }) => JSON.stringify(plain(r));
+  return text(a) === text(b);
+}
+
+/** The hero already saved under this one's id: { mine, same }, or null. */
+export async function clashFor(db, hero) {
+  const mine = await db.get('characters', hero.id);
+  return mine ? { mine, same: same(mine, hero) } : null;
+}
+
+/** The hero again, under an id of its own. */
+export const asCopy = (hero) => ({
+  ...hero, id: newHeroId(), name: `${hero.name || 'Unnamed'} (imported)`, ownerId: undefined,
+});
+
+/* ------------------------------------------------------------------ */
+/* everything                                                          */
+/* ------------------------------------------------------------------ */
+
+/** All of it, as one object. Throws rather than leave something out unsaid. */
+export async function makeBackup(db, version = '') {
+  const records = {};
+  for (const kind of BACKUP_KINDS) {
+    // eslint-disable-next-line no-await-in-loop
+    const rows = await db.list(kind);
+    const bad = rows.find((r) => r._error);
+    if (bad) throw new Error(`${NOUNS[kind][0]} "${bad.id}" cannot be read, so the copy would be missing it`);
+    records[kind] = rows;
+  }
+  const events = (await db.queryEvents({ limit: 0 })).map(({ seq, ...e }) => e);
+  return {
+    format: BACKUP_FORMAT, version: BACKUP_VERSION, app: version,
+    exportedAt: new Date().toISOString(), records, events,
+  };
+}
+
+/** What restoring would do, before it does it. */
+export async function planRestore(db, file) {
+  const plan = { add: [], differ: [], same: 0, events: file.events };
+  for (const [kind, rows] of Object.entries(file.records)) {
+    // eslint-disable-next-line no-await-in-loop
+    const have = new Map((await db.list(kind)).map((r) => [r.id, r]));
+    for (const row of rows) {
+      const mine = have.get(row.id);
+      if (!mine) plan.add.push([kind, row]);
+      else if (same(mine, row)) plan.same += 1;
+      else plan.differ.push([kind, row]);
+    }
+  }
+  return plan;
+}
+
+/**
+ * Carry a plan out. Safe to run again after a failure: whatever landed the
+ * first time is recognised the second.
+ */
+export async function restore(db, plan, { replace = false } = {}) {
+  const rows = [...plan.add, ...(replace ? plan.differ : [])];
+  // One campaign is being played at a time, and it is the one already here.
+  const playing = (await db.list('campaigns')).some((c) => c.active
+    && !rows.some(([k, r]) => k === 'campaigns' && r.id === c.id));
+  for (const [kind, row] of rows) {
+    // eslint-disable-next-line no-await-in-loop
+    await db.put(kind, kind === 'campaigns' && playing ? { ...row, active: false } : { ...row });
+  }
+  return { records: rows.length, events: await db.restoreEvents(plan.events) };
+}
+
+/**
+ * The events a log does not hold yet. Compared whole: an event's id starts
+ * again at e1 every time a page loads, so two different nights share them.
+ */
+export function missingEvents(have, incoming) {
+  const key = ({ seq, ...e }) => JSON.stringify(Object.keys(e).sort().map((k) => [k, e[k]]));
+  const seen = new Map();
+  for (const e of have) { const k = key(e); seen.set(k, (seen.get(k) || 0) + 1); }
+  return incoming.filter((e) => {
+    const k = key(e);
+    const n = seen.get(k) || 0;
+    if (n) seen.set(k, n - 1);
+    return !n;
+  }).map(({ seq, ...e }) => e);
+}

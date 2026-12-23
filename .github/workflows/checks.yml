@@ -43,6 +43,8 @@ jobs:
       - run: playwright install --with-deps chromium
       - name: Gym, every tier, mutations, offline, fuzz
         run: python tools/gym.py --fuzz --json gym-result.json
+      - name: A pretend game night
+        run: python tools/session.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

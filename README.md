@@ -464,7 +464,7 @@ you've made. If you decide you want to keep something:
   ever replaced — anything whose id happens to clash is saved as a separate
   copy, so a sandbox can add to your library but never damage it.
 - **Download** writes the same thing to a JSON file instead, which is how you
-  move work to another machine. Build's *Import JSON* reads it back.
+  move work to another machine. *Restore from a file* in Settings reads it back.
 
 A sandbox opens in the DM's seat — it exists to try everything — and its seat
 lives in memory only, so trying the DM screen today does not change what your
@@ -631,6 +631,7 @@ python -m unittest discover -s tests -t .   # the Python side, ~2 s
 python run.py --check                        # the setup and the version mirrors
 python tools/gym.py                          # the app, headless, ~15 min
 python tools/gym.py --logic --no-mutations   # the fast gate, ~30 s
+python tools/session.py                      # a DM and three phones on bad wifi, ~1 min
 ```
 
 The unit tests cover what the browser cannot reach as a function call: the

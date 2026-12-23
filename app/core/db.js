@@ -91,6 +91,19 @@ export function pickEvents(all, { characterId, campaignId, type, limit = 0 } = {
   return limit > 0 && Number.isFinite(limit) ? out.slice(-limit) : out;
 }
 
+/** Past events, oldest first, that this log does not already hold. */
+async function pastEvents(have, incoming) {
+  // Imported when asked for: transfer.js needs KINDS from this file.
+  const { missingEvents } = await import('./transfer.js');
+  return missingEvents(have, incoming)
+    .sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+}
+
+function changedKeys(a, b) {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'updatedAt'
+    && !k.includes(',') && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+}
+
 /** eventsAfter() for a store that hands over its whole log at once. */
 const allAgain = (events) => ({ events: [...events], cursor: '', reset: true });
 
@@ -121,6 +134,16 @@ class IndexedDBAdapter {
     return events.length;
   }
   async #log() { return tx(this.db, EVENT_STORE, 'readonly', (st) => st.getAll()); }
+  /** History goes in FRONT: the log is read as oldest first. */
+  async restoreEvents(events) {
+    const have = await this.#log();
+    const past = await pastEvents(have, events);
+    const first = Math.min(1, ...have.map((e) => e.seq));
+    await tx(this.db, EVENT_STORE, 'readwrite', (s) => {
+      past.forEach((ev, i) => s.add({ ...ev, seq: first - past.length + i }));
+    });
+    return past.length;
+  }
   async queryEvents(filter = {}) { return pickEvents(await this.#log(), filter); }
   async eventsAfter() { return allAgain(await this.#log()); }
 }
@@ -164,6 +187,12 @@ export class MemoryAdapter {
   async appendEvents(events) {
     this.events.push(...events);
     return events.length;
+  }
+
+  async restoreEvents(events) {
+    const past = await pastEvents(this.events, events);
+    this.events = [...past, ...this.events];
+    return past.length;
   }
 
   async queryEvents(filter = {}) { return pickEvents(this.events, filter); }
@@ -244,11 +273,18 @@ class ServerAdapter {
     }
   }
 
-  async put(kind, record) {
-    await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}`, {
+  /**
+   * `base` is the record this edit started from. With it, only what changed
+   * is written, and what comes back holds whatever anyone else changed
+   * meanwhile. Without it the record is written whole.
+   */
+  async put(kind, record, base = null) {
+    const keys = base ? changedKeys(base, record) : [];
+    const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : '';
+    const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}${only}`, {
       method: 'PUT', body: JSON.stringify(record),
     });
-    return record;
+    return out?.record || record;
   }
 
   async del(kind, id) {
@@ -259,6 +295,20 @@ class ServerAdapter {
   async appendEvents(events) {
     await this.#json('/api/events', { method: 'POST', body: JSON.stringify(events) });
     return events.length;
+  }
+
+  /** In parts, because one request may carry 32 MB and a long campaign is more. */
+  async restoreEvents(events) {
+    let added = 0;
+    events = [...events].sort((a, b) => String(a.ts || '').localeCompare(String(b.ts || '')));
+    for (let i = 0; i < events.length; i += 20000) {
+      // eslint-disable-next-line no-await-in-loop
+      const out = await this.#json('/api/events/restore', {
+        method: 'POST', body: JSON.stringify(events.slice(i, i + 20000)),
+      });
+      added += out.added;
+    }
+    return added;
   }
 
   queryEvents({ characterId, campaignId, type, limit = 0 } = {}) {

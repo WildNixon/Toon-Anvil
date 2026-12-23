@@ -517,7 +517,10 @@ def may_write(profile: dict | None, kind: str, record_id: str,
         stored_owner = (existing or {}).get("ownerId")
         is_mine = record_id in owned or stored_owner == profile["id"]
         if not is_mine:
-            if stored_owner is None and record_id not in owned:
+            # The claim list is the other place an owner is written down.
+            claimed = any(record_id in (p.get("characterIds") or [])
+                          for p in (data.get("profiles") or {}).values())
+            if stored_owner is None and not claimed:
                 # Pre-existing and unowned - a character made before the table
                 # was opened. First claim wins rather than free-for-all editing.
                 return False, ("that character has no owner yet. Ask the DM to "

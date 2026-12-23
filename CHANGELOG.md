@@ -57,6 +57,16 @@ and are left as they are.
   or more.
 
 ### Added
+- **One file holds everything.** Settings can save heroes, campaigns,
+  homebrew, maps and Story to one file, and restore it on another machine. A
+  restore adds what is missing and never changes what differs without a yes;
+  a yes saves a copy of the present first. Seats, API keys and the bookshelf
+  are not in the file, and the screen says so.
+- **A pretend game night.** `python tools/session.py` seats a DM and three
+  phones at one server, drops requests, loses replies, reloads phones and
+  lands two people's changes on one hero at once, then checks that the disk,
+  the phones and the Story agree. It found the six faults marked *session*
+  below.
 - **Story has days, a search and an export** (soak IDEA-2). The feed is headed
   by date and session in local time, any words narrow it, older pages are one
   button away, and the whole campaign saves as Markdown, a printable page or
@@ -78,6 +88,27 @@ and are left as they are.
   counted, and marked untracked.
 
 ### Fixed
+- **Importing could undo a hero.** A file with the same id was written over
+  the hero already there, without a word. Build now shows both and asks: keep
+  both, replace, or leave mine alone. Files are checked first, and one that is
+  damaged or another app's is refused with the reason. A sandbox download,
+  which used to import as one blank hero, gives its heroes back. A hero
+  imported at a table belongs to the player who imported it.
+- **Loot undid wounds** (*session*). Handing out treasure wrote back the whole
+  hero as it was when the hoard was rolled, with the hit points of that
+  moment. A save now carries only what changed, and the server merges it.
+- **A phone could open on somebody else's hero** (*session*), and then every
+  tap was refused. A seated player's phone opens on their own.
+- **A refused save carried on** (*session*). The hit went into the Story and
+  the shop said "Bought" over the reason it had not. The action now stops.
+- **A save that landed could be reported as failed** (*session*). When only
+  the reply was lost, the phone kept the old number and wrote it back with the
+  next tap. It now looks at what the server has.
+- **A phone could go back to an older copy** (*session*) when it re-read the
+  hero while its own save was on the way.
+- **The damage box could change under your finger** (*session*). For a moment
+  during a redraw it held its starting 5, or joined the 5 to what was typed.
+- **"No owner yet" was said of heroes that had one.**
 - **One blow counted twice.** The player who rolled it and the DM who pressed
   Hit both wrote it down. Within a fight the Stage's score is the score.
 - **"Done" marks from the last fight** no longer show in the same round of the

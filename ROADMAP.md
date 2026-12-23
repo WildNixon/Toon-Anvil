@@ -30,15 +30,16 @@ and only the offline reports and developer tools use them.
 
 ### 1. Release what is finished (S)
 
-- [ ] Merge the current branch to `main` and tag 2.4.0.
+- [x] Merge the current branch to `main`.
+- [ ] Tag 2.4.0.
 
 Done when: `main` holds the work and its checks are green.
 
 ### 2. Never lose a hero (S to M)
 
-- [ ] When an imported hero already exists, ask: keep both, replace, or cancel.
-- [ ] Check a file before saving it, and say what is wrong with it.
-- [ ] Save and restore everything as one file: heroes, campaigns, homebrew, Story.
+- [x] When an imported hero already exists, ask: keep both, replace, or cancel.
+- [x] Check a file before saving it, and say what is wrong with it.
+- [x] Save and restore everything as one file: heroes, campaigns, homebrew, Story.
 
 Done when: importing old, foreign and damaged files never changes an existing
 hero without a yes, and a full copy restores on a clean machine.
