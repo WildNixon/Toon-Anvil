@@ -1,10 +1,14 @@
 # The three things a contributor runs before a commit, run on every push.
 #
-# Two jobs on purpose. `fast` is the gate a pull request waits on: the Python
-# suite, the setup check, and the gym's logic tier, about a minute. `full`
-# adds the UI journeys, the mutation check, the offline reload and the fuzz
-# sweep, which together take a quarter of an hour, so it runs alongside
-# rather than in front.
+# `bare` is the app on somebody else's computer: Windows, macOS and Linux, a
+# Python with no packages, the unit tests, and the app started and stopped.
+# Linux takes the oldest Python the README allows, the other two a new one.
+#
+# The other two jobs are split on purpose. `fast` is the gate a pull request
+# waits on: the Python suite, the setup check, and the gym's logic tier, about
+# a minute. `full` adds the UI journeys, the mutation check, the offline reload
+# and the fuzz sweep, which together take a quarter of an hour, so it runs
+# alongside rather than in front.
 name: checks
 
 on:
@@ -12,6 +16,32 @@ on:
   pull_request:
 
 jobs:
+  bare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+          - { os: ubuntu-latest, python: "3.9" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # Nothing is installed here, and that is the point.
+      - name: Python tests
+        run: python -m unittest discover -s tests -t . -v
+      - name: Setup check
+        run: python run.py --check
+      - name: Start the app, get a page and /api/health, stop it
+        run: python tools/smoke.py
+      - name: The command the README gives Windows
+        if: runner.os == 'Windows'
+        run: py run.py --check
+
   fast:
     runs-on: ubuntu-latest
     timeout-minutes: 15
