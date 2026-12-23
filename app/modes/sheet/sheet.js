@@ -380,6 +380,8 @@ function heroPanel(d) {
     return n;
   };
   const kind = damageKind(d, `${getState().characterId}:kind`);
+  // There is room here for what the ribbon has to leave out.
+  if (kind) kind.options[0].textContent = 'Damage of any other type';
   hands.append(el('div', { class: 'eyebrow' }, 'Adjust HP'),
     el('div', { class: `hero-adjust${kind ? ' has-kind' : ''}` }, amount, kind,
       el('button', {
