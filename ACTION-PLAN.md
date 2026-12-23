@@ -8,6 +8,9 @@ The hero arithmetic itself is sound: 1,799 class checks, levels 1 to 20, none
 wrong. Most of the harm is in lost work, and in rules the app knows but no
 screen can reach.
 
+**Built, 2026-12-23.** Every item below is done and has a test, except where its
+line says what is left. Each wave was reviewed by somebody who built none of it.
+
 ## Wave 1: nobody loses anything, and the numbers are right
 
 ### A. The server and the saved files
@@ -71,8 +74,8 @@ screen can reach.
 | F1 | Every failed save says so, in plain words, and typed text stays | One check for each screen in the audit's table | S |
 | F2 | "Met someone" no longer wipes a person already known | Standing, note and portrait stay | S |
 | F3 | Selling takes one and shows the count | 8 javelins, one tap, 7 left | S |
-| F4 | Two DM screens no longer undo each other | Both changes stay | M |
-| F5 | Market, Roleplay, Chronicle and Tonight stop reading the whole log each time | Under 1 MB at 50,000 events, under 50 KB the second time | M |
+| F4 | Two DM screens no longer undo each other | Both changes stay. *Left: map pins, where the last save wins* | M |
+| F5 | Market, Roleplay, Chronicle and Tonight stop reading the whole log each time | Under 1 MB at 50,000 events, under 50 KB the second time. *Left: the Chronicle's first visit is up to 1.5 MB* | M |
 | F6 | Leftovers of the new look: long names, heroes with only zeros on charts, what was dropped | Listed and closed | S |
 | G1 | The screen tests run side by side | Same checks, less time | M |
 | G2 | Tests for lost reads, lost start files, and the controls nothing touches | Each named control is pressed | M |
