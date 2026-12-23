@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, el, toast, keeping } from '../../core/store.js';
+import { getState, setState, el, toast, keeping, whenTyped } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { log, wholeLog } from '../../core/events.js';
@@ -25,7 +25,7 @@ import {
 import { weatherFor, forecastFor } from '../../core/weather.js';
 import { statTile, sheetPrompt } from '../../ui/kit.js';
 import { draw as drawChart, dial } from '../../ui/charts/index.js';
-import { buildMetric } from '../../core/chartdata.js';
+import { buildMetric, boardOf } from '../../core/chartdata.js';
 import { mapView, mapIdle, PIN_KINDS } from '../../ui/map.js';
 import { db } from '../../core/db.js';
 import { detect, parse } from '../../homebrew/adapters.js';
@@ -153,15 +153,42 @@ function paint() {
 const chart = (metric, form, id, more = {}) => drawChart(
   buildMetric(metric, events, { campaign, seat: 'dm', form }), { id, ...more });
 
+/**
+ * Change the campaign and save it. The change is made to the campaign as it
+ * is NOW: a phone's news may have replaced it since the button was drawn. A
+ * save that fails puts all of it back, so nothing goes out with the next one.
+ */
+async function amend(change) {
+  const now = campaign;
+  const was = structuredClone(now);
+  if (change(now) === false) return false;
+  try { await saveCampaign(now); } catch (err) {
+    if (campaign === now) campaign = was;
+    throw err;
+  }
+  return true;
+}
+
+/** The same, for a button: the screen says so when it did not save. */
+async function amendAndDraw(change) {
+  try { await amend(change); } catch (err) { toast(`That was not saved: ${err.message || err}`, 'bad'); }
+  draw();
+}
+
+const faction = (c, id) => (c.factions || []).find((x) => x.id === id);
+
 // The id carries the standing; the NAME does not travel. A faction the DM has
 // not made public is absent from redact_campaign entirely, so writing its name
 // here would publish the one thing that redaction exists to hide - that it
 // exists at all.
 async function setStanding(id, value) {
-  const f = campaign.factions.find((x) => x.id === id);
-  if (!f) return false;
-  f.standing = value;
-  await saveCampaign(campaign);
+  if (!await amend((c) => {
+    if (!faction(c, id)) return false;
+    faction(c, id).standing = value;
+    return true;
+  })) return false;
+  const f = faction(campaign, id);
+  if (!f) return moved();
   await log('faction_standing', { factionId: f.id, public: !!f.public, value, day: campaign.day },
     { campaignId: campaign.id });
   return moved();
@@ -170,8 +197,7 @@ async function setStanding(id, value) {
 async function setPrice(id, value) {
   const region = campaign.regions.find((x) => x.id === id);
   if (!region) return false;
-  region.priceMod = value;
-  await saveCampaign(campaign);
+  await amend((c) => { c.regions.find((x) => x.id === id).priceMod = value; });
   await log('price_changed', { regionId: region.id, name: region.name, value, day: campaign.day },
     { campaignId: campaign.id });
   return moved();
@@ -180,10 +206,9 @@ async function setPrice(id, value) {
 async function setClock(id, filled) {
   const c = (campaign.clocks || []).find((x) => x.id === id);
   if (!c) return false;
-  sfx.play('clock-tick');
   const strikes = filled >= c.size && c.filled < c.size;
-  campaign.clocks = campaign.clocks.map((x) => (x.id === id ? tickClock(x, filled - x.filled) : x));
-  await saveCampaign(campaign);
+  await amend((now) => { now.clocks = now.clocks.map((x) => (x.id === id ? tickClock(x, filled - x.filled) : x)); });
+  sfx.play('clock-tick');
   if (strikes) {
     // The id, not the label. The event log is read by every seat, and "the
     // ritual completes" is the whole spoiler. The MOMENT names the clock,
@@ -218,15 +243,7 @@ function boardEdits(entry) {
 }
 
 const theBoard = () => boardPanel({ campaign, heroes: chartHeroes(), events, encounter, edits: boardEdits,
-  save: async (next) => {
-    const was = campaign.board;
-    campaign.board = next;
-    try { await saveCampaign(campaign); } catch (err) {
-      campaign.board = was;
-      toast(`The board was not saved: ${err.message || err}`, 'bad');
-    }
-    draw();
-  } });
+  save: (change) => amendAndDraw((c) => { c.board = change(boardOf(c, { seat: 'dm' })); }) });
 
 /** Only what the log feeds: the board and the two charts of days gone by. */
 function redrawCharts() {
@@ -266,12 +283,8 @@ function clocksPanel() {
       + 'completes, the siege lands, the debt comes due.'));
   }
 
-  const save = async (next) => {
-    campaign.clocks = next;
-    await saveCampaign(campaign);
-    draw();
-  };
-  const change = (c, patch) => save(campaign.clocks.map((x) => (x.id === c.id ? { ...x, ...patch } : x)));
+  const save = (make) => amendAndDraw((c) => { c.clocks = make(c.clocks || []); });
+  const change = (c, patch) => save((list) => list.map((x) => (x.id === c.id ? { ...x, ...patch } : x)));
 
   const rows = el('div', { class: 'clock-cards' });
   for (const c of clocks) {
@@ -293,7 +306,9 @@ function clocksPanel() {
       renameButton(c.label, 60, (label) => change(c, { label })),
       el('button', {
         class: 'act ghost small', 'aria-label': `Remove ${c.label}`, title: 'Remove this clock',
-        onClick: () => save(campaign.clocks.filter((x) => x.id !== c.id)),
+        onClick: () => {
+          if (window.confirm(`Remove the clock ${c.label}?`)) save((list) => list.filter((x) => x.id !== c.id));
+        },
       }, '×')));
     rows.append(row);
   }
@@ -309,7 +324,7 @@ function clocksPanel() {
       const name = label.value.trim();
       if (!name) return;
       label.value = '';
-      save([...(campaign.clocks || []), newClock(name)]);
+      save((list) => [...list, newClock(name)]);
     },
   }, 'Start a clock')));
   return panel;
@@ -640,24 +655,15 @@ function factionRow(f) {
   row.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(!!f.public), 'data-keep': `faction:public:${f.id}`,
     title: 'Whether players see this faction and its standing at all',
-    onClick: async () => {
-      f.public = !f.public;
-      await saveCampaign(campaign);
-      draw();
-    },
+    onClick: () => amendAndDraw((c) => { if (faction(c, f.id)) faction(c, f.id).public = !f.public; }),
   }, f.public ? 'Public' : 'Unknown'));
-  row.append(renameButton(f.name, 60, async (name) => {
-    f.name = name;
-    await saveCampaign(campaign);
-    draw();
-  }));
+  row.append(renameButton(f.name, 60,
+    (name) => amendAndDraw((c) => { if (faction(c, f.id)) faction(c, f.id).name = name; })));
   row.append(el('button', {
     class: 'act ghost small', 'aria-label': `Remove ${f.name}`, title: 'Remove this faction',
     onClick: async () => {
       if (!window.confirm(`Remove ${f.name} and its agenda?`)) return;
-      campaign.factions = campaign.factions.filter((x) => x.id !== f.id);
-      await saveCampaign(campaign);
-      draw();
+      await amendAndDraw((c) => { c.factions = c.factions.filter((x) => x.id !== f.id); });
     },
   }, '×'));
 
@@ -665,10 +671,11 @@ function factionRow(f) {
     placeholder: 'What they are actually doing...', 'aria-label': `${f.name} agenda`,
     'data-keep': `agenda:${f.id}`,
   }, f.agenda || '');
-  agenda.addEventListener('change', async () => {
-    f.agenda = agenda.value;
-    agenda.defaultValue = agenda.value;
-    await saveCampaign(campaign);
+  whenTyped(agenda, async (text) => {
+    try { await amend((c) => { if (faction(c, f.id)) faction(c, f.id).agenda = text; }); } catch (err) {
+      agenda.defaultValue = '';   // so that leaving it again tries again
+      toast(`The agenda was not saved: ${err.message || err}`, 'bad');
+    }
   });
   row.append(el('details', { class: 'desk-fold is-wide', 'data-keep': `agenda-fold:${f.id}`, 'data-opened': 'false' },
     el('summary', {}, 'Agenda', el('span', { class: 'muted fine' },
@@ -734,11 +741,10 @@ function regionsPanel() {
     for (const k of terrains) {
       terr.append(el('option', { value: k, selected: k === region.terrain }, k));
     }
-    terr.addEventListener('change', async () => {
-      region.terrain = terr.value;
-      await saveCampaign(campaign);
-      draw();
-    });
+    terr.addEventListener('change', () => amendAndDraw((c) => {
+      const now = c.regions.find((x) => x.id === region.id);
+      if (now) now.terrain = terr.value;
+    }));
     row.append(terr);
 
     const sky = weatherFor(tables,

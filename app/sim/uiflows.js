@@ -643,8 +643,12 @@ export const FLOWS = [
 
       // The evening's numbers are worked out when asked for, and not before.
       const fold = () => doc.querySelector('main .tonight');
-      c.eq(fold()?.querySelectorAll('.chart').length, 0, 'Tonight costs nothing while it is shut');
-      fold()?.querySelector('summary').click();
+      if (doc.defaultView.innerWidth > 980) {
+        c.ok(!!fold()?.closest('.cockpit-rail'), 'with room beside the sheet, Tonight stands open there');
+      } else {
+        c.eq(fold()?.querySelectorAll('.chart').length, 0, 'Tonight costs nothing while it is shut');
+        fold()?.querySelector('summary').click();
+      }
       c.ok(!!await waitFor(() => (fold()?.querySelectorAll('.chart').length === 2 ? true : null),
         { timeout: 6000 }), 'opened, it draws the blows and the dice');
       fold()?.querySelector('summary').click();
@@ -2001,7 +2005,17 @@ export const FLOWS = [
       const gone = [...doc.querySelectorAll('main .clock-row')]
         .find((r) => r.textContent.includes('Gym Ritual'))
         ?.querySelector('button[aria-label="Remove Gym Ritual"]');
-      gone?.click();
+      const win = doc.defaultView;
+      const realConfirm = win.confirm;
+      let asked = '';
+      try {
+        win.confirm = (m) => { asked = String(m); return false; };
+        gone?.click();
+        await waitUntilSettled(doc);
+        c.ok(/Gym Ritual/.test(asked) && /Gym Ritual/.test(mainText(doc)), 'removing a clock asks first, and no means no');
+        win.confirm = () => true;
+        gone?.click();
+      } finally { win.confirm = realConfirm; }
       await waitUntilSettled(doc);
       c.ok(!/Gym Ritual/.test(mainText(doc)), 'a clock can be removed');
     },
@@ -3137,7 +3151,7 @@ export async function runJoinGate(CheckClass) {
 
     // Pick a seat colour before joining - it should follow this seat onto
     // every list the name appears in.
-    const swatch = gate.querySelector('.swatch[aria-label="Seat colour #2f5d50"]');
+    const swatch = gate.querySelector('.swatch[data-colour="#2f5d50"]');
     check.ok(!!swatch, 'seat colour swatches are offered');
     swatch?.click();
     check.eq(swatch?.getAttribute('aria-pressed'), 'true',
@@ -3955,6 +3969,42 @@ export async function runChartBoard(CheckClass) {
     const kept = (await asDm('/api/campaigns/gym-board-camp')).body.board || [];
     check.eq(kept.map((e) => [e.metric, Boolean(e.shown)]),
       [['standings', true], ['clocks', false], ['spotlight', false]], 'and the DM keeps the whole board');
+
+    // A phone changes a hero while the DM is in the middle of something.
+    await waitUntilSettled(doc);
+    const disk = async () => (await asDm('/api/campaigns/gym-board-camp')).body;
+    const news = async () => {
+      const was = doc.querySelector('.faction-row');
+      await asDm('/api/characters/gym-board-hero', 'PUT', { id: 'gym-board-hero', name: 'Board Hero',
+        ruleset: '2024', classes: [{ class: 'rogue', level: 1 }], abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+        hp: { max: 9, current: Math.ceil(Math.random() * 8) } });
+      return waitFor(() => (was.isConnected ? null : true), { timeout: 8000 });
+    };
+    const agenda = () => doc.querySelector('textarea[aria-label="The Ledger agenda"]');
+    agenda().closest('details').open = true;
+    agenda().focus();
+    agenda().value = 'Take the bridge';
+    check.ok(await news(), 'a hero changed, and the Deck drew itself again');
+    check.eq(agenda().value, 'Take the bridge', 'the agenda being typed is still there');
+    agenda().dispatchEvent(new frame.contentWindow.Event('blur'));
+    check.ok(!!await waitForAsync(async () => (await disk()).factions[0].agenda === 'Take the bridge'),
+      'and leaving it saves it');
+
+    await waitUntilSettled(doc);
+    doc.querySelector('button[aria-label="Rename The Ledger"]').click();
+    const ask = await waitFor(() => doc.querySelector('.action-sheet input'));
+    check.ok(await news(), 'a hero changed under the Rename box');
+    setField(ask, 'Night Watch');
+    button(doc.querySelector('.action-sheet'), 'OK').click();
+    check.ok(!!await waitForAsync(async () => (await disk()).factions[0].name === 'Night Watch'), 'and the new name is kept');
+
+    // Two edits before either is saved.
+    await waitUntilSettled(doc);
+    const [one, two] = cards();
+    one.querySelector('[role=switch]').click();
+    two.querySelector('[role=switch]').click();
+    check.ok(!!await waitForAsync(async () => (await disk()).board.map((e) => Boolean(e.shown)).join() === 'false,true,false'),
+      'two switches pressed at once are both kept');
   } catch (err) {
     error = `${err.name}: ${err.message}`;
   } finally {
@@ -3963,6 +4013,7 @@ export async function runChartBoard(CheckClass) {
     try {
       if (dmToken) {
         await asDm('/api/campaigns/gym-board-camp', 'DELETE');
+        await asDm('/api/characters/gym-board-hero', 'DELETE');
         for (const rc of parked) await asDm(`/api/campaigns/${rc.id}`, 'PUT', rc);
       }
       await api('/api/table/close', { method: 'POST' });

@@ -69,6 +69,11 @@ class PlayerBoard(unittest.TestCase):
                     entry("a", "coin", title="What the veiled hand took")):
             self.assertEqual(sent(bad), [], bad)
 
+    def test_a_key_that_merely_holds_a_secret_word_still_goes_out(self):
+        camp = campaign(entry("first-damage", "damage"))
+        camp["clocks"].append({"id": "clk-9", "label": "Damage", "public": False})
+        self.assertEqual([e["id"] for e in table.redact_campaign(camp, KIM)["board"]], ["first-damage"])
+
     def test_only_known_fields_travel(self):
         raw = entry("a", "damage", note="SECRET", foes={"x": "SECRET"}, form="<b>SECRET", range="SECRET", title={"t": "SECRET"})
         out = table.redact_campaign(campaign(raw), KIM)["board"][0]

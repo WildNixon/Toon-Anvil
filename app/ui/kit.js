@@ -19,6 +19,20 @@ import { el } from '../core/store.js';
  * `items` is [{ id, label }]; `onSelect(id)` is called with the clicked id.
  * The caller owns the state and redraws; this stays stateless.
  */
+/** While a sheet is up the keys belong to it: Escape shuts it, Tab goes round
+    inside it, and the control that opened it gets the focus back. */
+function holdKeys(backdrop, sheet, done) {
+  backdrop.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); done(null); }
+    if (e.key !== 'Tab') return;
+    const stops = [...sheet.querySelectorAll('button, input')];
+    const [first, last] = [stops[0], stops.at(-1)];
+    if (e.shiftKey ? document.activeElement !== first : document.activeElement !== last) return;
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  });
+}
+
 /**
  * A bottom action sheet - the phone-sized replacement for window.prompt
  * menus, which cannot be styled, cannot be tapped comfortably, and cannot
@@ -28,7 +42,8 @@ import { el } from '../core/store.js';
 export function actionSheet({ title, actions = [] }) {
   return new Promise((resolve) => {
     const backdrop = el('div', { class: 'sheet-backdrop' });
-    const done = (v) => { backdrop.remove(); resolve(v); };
+    const from = document.activeElement;
+    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) done(null);
     });
@@ -47,6 +62,7 @@ export function actionSheet({ title, actions = [] }) {
     }, 'Cancel'));
     backdrop.append(sheet);
     document.body.append(backdrop);
+    holdKeys(backdrop, sheet, done);
     sheet.querySelector('button')?.focus();
   });
 }
@@ -58,7 +74,8 @@ export function actionSheet({ title, actions = [] }) {
 export function sheetPrompt({ title, label, value = '', type = 'text' }) {
   return new Promise((resolve) => {
     const backdrop = el('div', { class: 'sheet-backdrop' });
-    const done = (v) => { backdrop.remove(); resolve(v); };
+    const from = document.activeElement;
+    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) done(null);
     });
@@ -72,7 +89,6 @@ export function sheetPrompt({ title, label, value = '', type = 'text' }) {
     sheet.append(input);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') done(input.value);
-      if (e.key === 'Escape') done(null);
     });
     const row = el('div', { class: 'btnrow', style: 'margin-top:10px' });
     row.append(el('button', {
@@ -84,6 +100,7 @@ export function sheetPrompt({ title, label, value = '', type = 'text' }) {
     sheet.append(row);
     backdrop.append(sheet);
     document.body.append(backdrop);
+    holdKeys(backdrop, sheet, done);
     input.focus();
   });
 }
@@ -105,6 +122,7 @@ export function tabs({ items, active, onSelect }) {
 export function field(label, control) {
   const wrap = el('div', {});
   wrap.append(el('label', { class: 'field' }, label));
+  if (control.matches?.('input, select, textarea') && !control.hasAttribute('aria-label')) control.setAttribute('aria-label', label);
   wrap.append(control);
   return wrap;
 }

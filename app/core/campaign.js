@@ -177,8 +177,10 @@ export function advanceDayClocks(clocks = []) {
   return { clocks: out, struck };
 }
 
-const FACTION_COLOURS = ['#8e2a1c', '#2f5d50', '#8a6a24', '#2e4a6b',
-  '#6b2e5f', '#5c5c34'];
+// Far enough apart to tell six lines from each other in both lights, for
+// colour-blind eyes too, after the charts darken or lighten them to be read.
+const FACTION_COLOURS = ['#105810', '#e88828', '#2888e8', '#582870',
+  '#a05888', '#58b8a0'];
 
 export function newFaction(name, index = 0) {
   return {

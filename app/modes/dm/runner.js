@@ -1233,7 +1233,7 @@ function hpCell(c, b, set, redraw) {
     onClick: () => { typingHp = c.id; redraw(); },
   }, `${words(c.hp)}${c.temp ? ` (+${c.temp})` : ''}`);
   ed = editor(`stage-hp/${state.fightId || ''}/${c.id}`, {
-    row: c, value: c.hp, target: track, text: words, changed: () => paint(),
+    row: c, value: c.hp, target: track, dragOnly: true, text: words, changed: () => paint(),
     toValue: (ev) => {
       const box = track.getBoundingClientRect();
       return ((ev.clientX - box.left) / (box.width || 1)) * c.hpMax;
@@ -1419,8 +1419,8 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
     },
   }, 'More');
   row.append(el('div', { class: 'c-act' }, amount, dmgType,
-    el('button', { class: 'act small', onClick: () => apply(-1) }, 'Hit'),
-    el('button', { class: 'act ghost small', onClick: () => apply(+1) }, 'Heal'),
+    el('button', { class: 'act small', 'data-keep': `hit:${c.id}`, onClick: () => apply(-1) }, 'Hit'),
+    el('button', { class: 'act ghost small', 'data-keep': `heal:${c.id}`, onClick: () => apply(+1) }, 'Heal'),
     toggle));
 
   const names = (CONDITIONS || []).map((x) => (typeof x === 'string' ? x : x.name));

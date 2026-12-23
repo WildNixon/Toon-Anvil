@@ -27,7 +27,7 @@ import { classOf, crest, heroTag } from '../../ui/classes.js';
 import { chartHeroes, chartWall } from '../table/board.js';
 import { mark } from './marks.js';
 import {
-  storyOf, rangesOf, titleOf, numbersOf, bestBlow, chartsOf,
+  storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf,
 } from './recap.js';
 
 export const title = 'Chronicle';
@@ -77,7 +77,7 @@ function paint() {
   const hero = who === EVERYONE ? null : who || characterId;
   const story = storyOf(whole, { hero, campaign });
   const ranges = rangesOf(story);
-  const range = ranges.includes(when) ? when : ranges[0];
+  const range = ranges.includes(when) ? when : firstRange(story);
   const part = inRange(story, range, Date.now());
   const view = { hero, story, ranges, range, part };
 
@@ -143,6 +143,12 @@ function recapPanel({ hero, story, ranges, range, part }) {
   if (numbers.length) {
     panel.append(el('dl', { class: 'recap-numbers' }, numbers.map((n) => el('div', {},
       el('dd', {}, n.value.toLocaleString()), el('dt', {}, n.label)))));
+    const more = numbersOf(built, mine, held, Infinity).filter((n) => !numbers.some((x) => x.label === n.label));
+    if (more.length) {
+      panel.append(el('details', { class: 'more', 'data-keep': 'fold:recap-more', 'data-opened': 'false' },
+        el('summary', {}, 'More numbers'),
+        el('p', { class: 'recap-quiet' }, more.map((n) => `${n.value.toLocaleString()} ${n.label}`).join(', '))));
+    }
   }
   const blow = bestBlow(mine, names);
   if (blow) panel.append(el('p', { class: 'recap-blow' }, blow));

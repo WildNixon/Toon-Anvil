@@ -158,7 +158,29 @@ export function captureFields(root) {
     try { kept.from = node.selectionStart; kept.to = node.selectionEnd; } catch { /* no caret */ }
     out.set(key, kept);
   }
+  // A button carries no key. It is found again by what it is called, and only
+  // when one thing on the screen is called that: the third "Hit" may be
+  // another foe's by the time the list is redrawn.
+  const called = active !== root && root.contains(active) && !active.dataset.keep && nameOf(active);
+  if (called) out.set(FOCUS, { called });
   return out;
+}
+
+/** Where captureFields keeps the focus of a control with no key of its own. */
+export const FOCUS = '@focus';
+
+const nameOf = (n) => (n.matches('button, summary, select, a[href], [role="button"]')
+  ? `${n.tagName}|${n.getAttribute('aria-label') || (n.tagName === 'SELECT' ? '' : n.textContent.trim())}` : '');
+
+/** Give the focus back to the one control of that name. True when it had it. */
+export function refocus(root, called) {
+  const now = root.ownerDocument.activeElement;
+  if (now && now !== root.ownerDocument.body && now.isConnected) return true;
+  const same = [...root.querySelectorAll('button, summary, select, a[href], [role="button"]')]
+    .filter((n) => nameOf(n) === called);
+  if (same.length !== 1) return false;
+  same[0].focus({ preventScroll: true });
+  return root.ownerDocument.activeElement === same[0];
 }
 
 export function restoreFields(root, kept) {
@@ -182,6 +204,24 @@ export function restoreFields(root, kept) {
       } catch { /* no caret in this kind of field */ }
     }
   }
+  if (kept.has(FOCUS)) refocus(root, kept.get(FOCUS).called);
+}
+
+/**
+ * Save what was typed when the person walks away from it. A redraw puts the
+ * words back by code, and the browser then sees no change to tell anyone of,
+ * so leaving the field counts as well. Once for each thing typed.
+ */
+export function whenTyped(field, save) {
+  // A redraw takes the field away, and that blurs it too. A moment later it
+  // is gone, which is how being replaced is told from being left.
+  const tell = () => queueMicrotask(() => {
+    if (!field.isConnected || field.value === field.defaultValue) return;
+    field.defaultValue = field.value;
+    save(field.value);
+  });
+  field.addEventListener('change', tell);
+  field.addEventListener('blur', tell);
 }
 
 /** Redraw `root` with `paint`, keeping what somebody is in the middle of. */

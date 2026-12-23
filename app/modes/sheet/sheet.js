@@ -5,7 +5,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { getState, setState, esc, el, sign, md, toast, keeping } from '../../core/store.js';
+import { getState, setState, esc, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { log, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { d20, fmt } from '../../core/dice.js';
@@ -200,6 +200,10 @@ function paint() {
   // other tabs, and advantage nobody can see is a wrong roll.
   if (tab !== 'overview' && rollMode) main.append(rollModeBar());
 
+  // Beside the sheet there is a column, and out of a fight it is empty.
+  const roomy = tab === 'overview' && window.matchMedia('(min-width: 981px)').matches
+    && !(session.isOpen() && !session.isDm());
+
   if (tab === 'overview') {
     // A waiting grant is the one piece of DM state a player must not miss.
     const cap = session.isOpen() && !session.isDm()
@@ -214,14 +218,21 @@ function paint() {
     // Nothing with a number input may come before the damage field, which is
     // on the hero's own panel: the first one on this screen is the damage.
     main.append(heroPanel(derived));
-    main.append(...subclassPanels());
+    // What is still to be chosen can wait for a quiet moment, and an attack
+    // cannot, so it stands below the attacks with a way down to it.
     const undecided = choicesPanel(derived);
-    if (undecided) main.append(undecided);
+    if (undecided) {
+      undecided.id = 'still-to-choose';
+      main.append(el('button', { class: 'act ghost small to-choose', type: 'button',
+        onClick: () => undecided.scrollIntoView({ block: 'start' }) }, 'You have choices still to make'));
+    }
     main.append(rollModeBar());
     main.append(el('div', { class: 'play-columns' },
       el('div', {}, attacksPanel(derived), spendPanel(derived), defencesPanel(derived)),
       el('div', {}, abilitiesPanel(derived), skillsPanel(derived))));
-    main.append(tonightFold(derived));
+    main.append(...subclassPanels());
+    if (undecided) main.append(undecided);
+    if (!roomy) main.append(tonightFold(derived));
   } else if (tab === 'spells') {
     if (derived.spellcasting) main.append(spellPanel(derived));
     else if (derived.grantedSpells.length) main.append(grantedPanel(derived));
@@ -254,6 +265,7 @@ function paint() {
   // imported BY it, and a cycle between them is how a rail ends up rendering
   // a half-initialised sheet.
   for (const panel of railPanels(draw, { act: actBar })) rail.append(panel);
+  if (roomy) rail.append(tonightFold(derived, true));
   // On a narrow screen the rail paints above the character while the turn
   // is yours - see .cockpit.turn-first. Still after it in the document.
   if (session.isOpen() && !session.isDm() && isMyTurn()) {
@@ -450,8 +462,8 @@ function rareFold(d, ch) {
     });
     draw();
   };
-  pron.addEventListener('change', saveIdentity);
-  blurb.addEventListener('change', saveIdentity);
+  whenTyped(pron, saveIdentity);
+  whenTyped(blurb, saveIdentity);
   fold.append(el('div', { class: 'hero-identity' }, pron, blurb));
 
   // hp.override wins inside derive when set; clearing it hands the maximum
@@ -622,7 +634,7 @@ function abilitiesPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Abilities'));
   const side = el('div', { class: 'ability-side' });
-  side.append(abilityShape({ id: 'play-abilities', title: '',
+  side.append(abilityShape({ id: 'play-abilities', title: '', label: 'Your six ability scores',
     scores: ABILITIES.map((ab) => ({ label: ab.toUpperCase(), name: ABILITY_NAMES[ab],
       value: d.abilities[ab], mod: d.mods[ab] })) }));
 
@@ -1562,7 +1574,7 @@ let tonight = null;       // { id, night, dice } as last worked out
  * This hero's own evening. Asked for only when the fold is opened, and the
  * last answer stands while a fresh one is on its way, so nothing jumps.
  */
-function tonightFold(d) {
+function tonightFold(d, open = false) {
   const { character } = getState();
   const box = el('div', { class: 'tonight-body' });
   const paint = () => {
@@ -1585,13 +1597,13 @@ function tonightFold(d) {
     const luck = buildMetric('d20', events, ctx);
     tonight = { id: character.id,
       night: () => bars({ id: 'tonight-blows', title: 'Your blows', rows: any ? rows : [],
-        note: 'As it landed. What the DM enters on foes carries no name, so it is not in Dealt.',
+        note: 'As it landed, after resistance.',
         empty: 'No blows with your name on them tonight. Long may it last.' }),
       dice: () => chart(luck, { id: 'tonight-dice', title: 'Your d20s',
         empty: 'You have not rolled a d20 tonight.', note: '' }) };
     paint();
   };
-  const fold = el('details', { class: 'fold tonight', 'data-keep': 'fold:tonight', 'data-opened': 'false' });
+  const fold = el('details', { class: 'fold tonight', open: open || null, 'data-keep': 'fold:tonight', 'data-opened': String(open) });
   fold.append(el('summary', {}, 'Tonight', el('span', { class: 'fold-said' }, 'your blows and your luck')), box);
   fold.addEventListener('toggle', () => { if (fold.open) { paint(); read(); } });
   return fold;

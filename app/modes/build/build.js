@@ -5,7 +5,7 @@
  * a subclass is just another source; nothing here special-cases it.
  */
 
-import { getState, setState, esc, el, sign, toast } from '../../core/store.js';
+import { getState, setState, esc, el, sign, toast, keeping } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log, newFeatures } from '../../core/events.js';
 import {
@@ -35,7 +35,9 @@ export async function render(root) {
   draw();
 }
 
-function draw() {
+function draw() { if (container) keeping(container, paint); }
+
+function paint() {
   const { characters, character, compendium, homebrew } = getState();
   container.innerHTML = '';
 
@@ -897,7 +899,7 @@ function abilitiesPanel(ch) {
   panel.append(el('label', { class: 'field' },
     'Other bonuses, on top of your background and feats (comma list, e.g. dex+2, con+1)'));
   panel.append(el('input', {
-    type: 'text',
+    type: 'text', 'aria-label': 'Other bonuses',
     value: Object.entries(ch.abilityBonuses || {})
       .filter(([, v]) => v).map(([k, v]) => `${k}+${v}`).join(', '),
     placeholder: 'dex+2, con+1',
@@ -1245,6 +1247,7 @@ function featuresPanel() {
 function field(label, control, choice = null) {
   const wrap = el('div', choice ? { 'data-choice': choice } : {});
   wrap.append(el('label', { class: 'field' }, label));
+  if (control.matches?.('input, select, textarea') && !control.hasAttribute('aria-label')) control.setAttribute('aria-label', label);
   wrap.append(control);
   return wrap;
 }

@@ -35,10 +35,10 @@ function sweep() {
  * @param {string} key    the same for the same value across redraws
  * @param {object} o      row, value, edit {min, max, step, label, onCommit,
  *   valueText?}, text(v) for the words, changed() to redraw,
- *   toValue(event) for the pointer
+ *   toValue(event) for the pointer; dragOnly when a tap must change nothing
  * @returns {{slider, input, word, value()}}  `value()` is what to draw now
  */
-export function editor(key, { row, value, edit, text, changed, toValue, target = null }) {
+export function editor(key, { row, value, edit, text, changed, toValue, target = null, dragOnly = false }) {
   sweep();
   const span = { min: num(edit.min, 0), max: num(edit.max, 100), step: num(edit.step, 1) || 1 };
   const name = String(edit.label ? edit.label(row) : row.label);
@@ -116,10 +116,13 @@ export function editor(key, { row, value, edit, text, changed, toValue, target =
     q.dragging = true;
     slider.focus({ preventScroll: true });
     // A tap on the handle itself is not a move; a press on the track is.
-    if (ev.currentTarget !== slider || target) q.view.move(q.view.toValue(ev));
+    let held = dragOnly;
+    if (!held && (ev.currentTarget !== slider || target)) q.view.move(q.view.toValue(ev));
     if (ev.pointerType === 'mouse') ev.preventDefault();
     const drag = (e) => {
       if (e.pointerId !== ev.pointerId || !q.dragging) return;
+      if (held && Math.abs(e.clientX - ev.clientX) < 8) return;
+      held = false;
       q.view.move(q.view.toValue(e, true));
     };
     const off = () => {

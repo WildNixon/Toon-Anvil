@@ -9,7 +9,7 @@
 import { initDb, db, changeRecord, compendia, getDataSource, setDataSource, openRealStore }
   from './core/db.js';
 import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
-  captureFields, restoreFields }
+  captureFields, restoreFields, refocus, FOCUS }
   from './core/store.js';
 import { setContext } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -440,6 +440,8 @@ async function renderMode() {
       const { fields } = kept;
       const here = [...root.querySelectorAll('[data-keep]')].map((n) => n.dataset.keep);
       restoreFields(root, new Map([...fields].filter(([k]) => here.includes(k))));
+      const lost = fields.get(FOCUS);
+      if (lost && refocus(root, lost.called)) fields.delete(FOCUS);
       here.forEach((k) => fields.delete(k));   // once: what is typed next is newer
     };
     const early = new MutationObserver(putBack);
@@ -615,8 +617,11 @@ function renderNav() {
   // On a phone the row scrolls, and it is rebuilt from its start: without
   // this the screen you are on is off the edge from Combat onwards.
   const here = nav.querySelector('[aria-current="true"]');
-  if (here && here.offsetLeft + here.offsetWidth > nav.clientWidth) {
-    nav.scrollLeft = here.offsetLeft + here.offsetWidth - nav.clientWidth + 24;
+  if (here && nav.scrollWidth > nav.clientWidth) {
+    const left = here.offsetLeft;
+    const right = left + here.offsetWidth;
+    if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth + 24;
+    else if (left < nav.scrollLeft) nav.scrollLeft = left - 24;
   }
 }
 

@@ -49,7 +49,7 @@
 .chart-plot { position: relative; margin-top: 10px; border-radius: 4px; touch-action: pan-y; }
 .chart-plot > svg { display: block; overflow: visible; max-width: 100%; }
 .chart-plot:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-.chart .ct { fill: var(--ink); font-family: var(--ui); }
+.chart .ct { fill: var(--ink); font-family: var(--ui); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
 .chart .ct.m, .chart .ct .m { fill: var(--muted); font-weight: 400; }
 .chart .ct.b { font-weight: 700; }
 .chart .ct.halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
@@ -246,5 +246,9 @@ button.gem-row:active .gem.is-lit { transform: translateY(1px); }
   .chart *, .chart *::before { transition: none !important; }
 }
 @media (forced-colors: active) {
+  /* The marks keep their colours, or two series would be one. The words and
+     the lines they hang on take the reader's own. */
   .chart svg { forced-color-adjust: none; }
+  .chart .ct, .chart .ct.m, .chart .ct .m { fill: CanvasText; stroke: Canvas; }
+  .chart-axis, .chart-ref { stroke: CanvasText; }
 }

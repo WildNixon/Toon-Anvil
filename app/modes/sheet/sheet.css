@@ -288,6 +288,8 @@
 :where([data-seat='player']) .found .eyebrow { flex: 1 0 100%; }
 :where([data-seat='player']) .found input { flex: 1 1 160px; min-width: 0; }
 
+:where([data-seat='player']) .act.to-choose { margin: 0 0 14px; }
+
 /* ---------- tonight ---------- */
 
 :where([data-seat='player']) .tonight { border: 1px solid var(--etch); border-radius: var(--radius); background: var(--panel); padding: 2px 16px; }
@@ -295,7 +297,7 @@
 :where([data-seat='player']) .tonight-body { display: grid; gap: 22px 36px; min-height: 560px; align-content: start; padding: 4px 0 10px; }
 :where([data-seat='player']) .tonight-body > * { min-width: 0; }
 @media (min-width: 760px) {
-  :where([data-seat='player']) .tonight-body { grid-template-columns: 1fr 1fr; min-height: 330px; }
+  :where([data-seat='player']) .cockpit-main .tonight-body { grid-template-columns: 1fr 1fr; min-height: 330px; }
 }
 :where([data-seat='player']) .tonight-body.is-read { min-height: 0; }
 

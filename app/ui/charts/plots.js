@@ -61,9 +61,9 @@ export function lines({ series = [], title, xLabel = '', unit = '', refY = null,
     const order = ends.map((p) => Y(p.y)).sort((a, b) => a - b);
     const apart = order.every((y, i) => !i || y - order[i - 1] >= 17);
     const named = data.length > 1 && data.length <= 4 && apart
-      && data.every((q) => q.points.at(-1).x === xs.at(-1)
-        && textWidth(q.label, 13, 600) + 14 <= w * 0.32);
-    const right = named ? Math.max(...data.map((q) => textWidth(q.label, 13, 600))) + 14
+      && data.every((q) => q.points.at(-1).x === xs.at(-1));
+    const nameOf = (q) => fit(q.label, w * 0.32 - 14, 13, 600);
+    const right = named ? Math.max(...data.map((q) => textWidth(nameOf(q), 13, 600))) + 14
       : textWidth(fmt(ends[0].y, unit, signed), 13, 700) + 14;
     const x0 = left;
     const x1 = w - right;
@@ -102,7 +102,7 @@ export function lines({ series = [], title, xLabel = '', unit = '', refY = null,
     data.forEach((q) => {
       const p = q.points.at(-1);
       marks.push(s('circle', { cx: X(p.x), cy: Y(p.y), r: 5, fill: q.colour, class: 'chart-dot' }));
-      if (named) marks.push(txt(X(p.x) + 10, Y(p.y) + 4, q.label, { cls: 'b', size: 13 }));
+      if (named) marks.push(txt(X(p.x) + 10, Y(p.y) + 4, nameOf(q), { cls: 'b', size: 13 }));
       else if (data.length === 1) marks.push(txt(X(p.x) + 9, Y(p.y) + 5, fmt(p.y, unit, signed), { cls: 'b n', size: 13 }));
     });
     const spots = xs.map((x) => {

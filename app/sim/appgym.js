@@ -7428,6 +7428,31 @@ export const SUITES = [
             c.eq(q('.loose').value, '', 'a field with no key is not carried');
             store.keeping(root, paint);
             c.eq(q('[data-keep=fold]').open, false, 'and it all survives a second redraw');
+
+            // Words put back by code raise no change event when they are left.
+            const saved = [];
+            const notes = () => {
+              root.innerHTML = '';
+              const box = store.el('textarea', { 'data-keep': 'notes' }, 'old');
+              store.whenTyped(box, (v) => saved.push(v));
+              root.append(box, store.el('button', {}, 'Rest'), store.el('button', {}, 'Hit'), store.el('button', {}, 'Hit'));
+            };
+            notes();
+            q('textarea').focus();
+            q('textarea').value = 'Take the bridge';
+            store.keeping(root, notes);
+            await null;
+            c.eq(saved, [], 'a redraw saves nothing half typed');
+            q('textarea').dispatchEvent(new Event('blur'));
+            q('textarea').dispatchEvent(new Event('change'));
+            await null;
+            c.eq(saved, ['Take the bridge'], 'typed before a redraw, saved once on leaving after it');
+
+            const press = (i) => { root.querySelectorAll('button')[i].focus(); store.keeping(root, notes); };
+            press(0);
+            c.eq(document.activeElement.textContent, 'Rest', 'a pressed button keeps the focus over a redraw');
+            press(1);
+            c.ok(!root.contains(document.activeElement), 'but one of two alike is never guessed at');
           } finally { root.remove(); }
         },
       },
@@ -7900,7 +7925,7 @@ export const SUITES = [
         title: 'The recap picks its nights, its title and its numbers from the record',
         async run(c, { events: ev }) {
           c.feature('charts', 'events', 'chronicle');
-          const { storyOf, rangesOf, titleOf, numbersOf, bestBlow, chartsOf } = await import('../modes/chronicle/recap.js');
+          const { storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf } = await import('../modes/chronicle/recap.js');
           const now = Date.parse('2026-03-29T22:00:00Z');
           let n = 0;
           const put = (night, type, characterId, payload = {}, campaignId = 'camp') => ({ id: `r${n += 1}`, v: 2, type,
@@ -7912,6 +7937,9 @@ export const SUITES = [
           const names = new Map([['a', 'Ann']]);
           c.eq(rangesOf(log, now), ['tonight', 'last', 'last3', 'all'], 'four nights, one of them on');
           c.eq(rangesOf(log, now + 3 * 864e5), ['last', 'last3', 'all'], 'days later tonight is last night');
+          c.eq(firstRange(log, now + 3 * 864e5), 'last', 'it opens on the newest night');
+          const loose = { ...put(4, 'roll', 'a', { nat: 9 }), sessionId: null, ts: new Date(now + 2 * 864e5).toISOString() };
+          c.eq(firstRange([...log, loose], now + 3 * 864e5), 'all', 'unless something newer belongs to no night');
           c.eq(rangesOf(night(4).slice(0, 1), now + 3 * 864e5).at(-1), 'all', 'there is always all of it');
           c.eq(rangesOf([], now), ['all'], 'and nothing else for a new hero');
           const old = [{ id: 'o', type: 'journal', cat: 'journal', characterId: 'a', summary: 'x', payload: {} }];

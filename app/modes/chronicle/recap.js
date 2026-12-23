@@ -30,6 +30,17 @@ export function rangesOf(story, now = Date.now()) {
     .filter(Boolean);
 }
 
+/**
+ * The nights to open on. Play nobody marked as a session belongs to no night,
+ * so when that is the newest thing here, the newest night would hide it.
+ */
+export function firstRange(story, now = Date.now()) {
+  const ranges = rangesOf(story, now);
+  const night = nightsOf(story).at(-1);
+  const latest = Date.parse(story.at(-1)?.ts);
+  return night && latest > Date.parse(night.events.at(-1)?.ts) ? 'all' : ranges[0];
+}
+
 /* ------------------------------------------------------------------ */
 
 const short = (s, n = 38) => { const t = String(s || '').trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
@@ -65,7 +76,7 @@ export function titleOf(events, names = new Map()) {
  * One row of numbers a table would cheer at. Nothing is said about a zero.
  * Four, unless a chart was held back: then its numbers are all here instead.
  */
-export function numbersOf(built, events, held = []) {
+export function numbersOf(built, events, held = [], most = 4) {
   const s = summarise(events);
   const total = (key, i) => (built[key]?.series?.[i]?.values || []).reduce((a, b) => a + b, 0);
   const dice = (built.d20?.counts || []).reduce((a, b) => a + b, 0);
@@ -85,7 +96,7 @@ export function numbersOf(built, events, held = []) {
     [s.npcsMet === 1 ? 'person met' : 'people met', s.npcsMet],
   ].filter(([, n]) => n > 0);
   const must = all.filter(([, , chart]) => held.includes(chart));
-  const rest = all.filter((x) => !must.includes(x)).slice(0, Math.max(0, 4 - must.length));
+  const rest = all.filter((x) => !must.includes(x)).slice(0, Math.max(0, most - must.length));
   return all.filter((x) => must.includes(x) || rest.includes(x)).map(([label, value]) => ({ label, value }));
 }
 

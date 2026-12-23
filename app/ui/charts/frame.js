@@ -282,7 +282,7 @@ export function frame(o, c) {
     const state = { spots: [], along: c.along || 'mark' };
     const plot = el('div', {
       class: 'chart-plot', role: 'group', tabindex: '0',
-      'aria-label': `${title || 'Chart'}: arrow keys read the values`,
+      'aria-label': `${title || o.label || 'Chart'}: arrow keys read the values`,
     });
     const svg = s('svg', { role: 'img', 'aria-label': summary() });
     const tip = el('div', { class: 'chart-tip', hidden: true, 'aria-hidden': 'true' });

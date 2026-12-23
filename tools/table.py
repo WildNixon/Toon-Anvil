@@ -704,8 +704,10 @@ def player_board(record: dict) -> list:
                             if isinstance(x, dict) and (kind == "regions" or x.get("public"))}
                 if not set(who) <= readable:
                     continue
-        words = " ".join([e["id"], title, *(who if who != "all" else [])]).casefold()
-        if any(name in words for name in hidden):
+        # A title is free words; an id is a key, and "first-damage" is not the
+        # clock called Damage.
+        keys = {x.casefold() for x in (e["id"], *(who if who != "all" else []))}
+        if any(name in title.casefold() or name in keys for name in hidden):
             continue
         clean = {"id": e["id"], "metric": metric, "title": title[:80], "who": who,
                  "range": "all", "shown": True}

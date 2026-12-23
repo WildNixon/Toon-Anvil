@@ -24,6 +24,8 @@ export const SEAT_COLOURS = [
   '#b84a16', '#2f5d50', '#5b3a8e', '#1f6f8b', '#8a6a24', '#a03a5e',
 ];
 
+const COLOUR_NAMES = ['orange', 'green', 'purple', 'blue', 'gold', 'rose'];
+
 let overlay = null;
 
 export function mounted() { return Boolean(overlay); }
@@ -79,15 +81,16 @@ function drawJoin(onDone, prefillCode = null) {
   const swatches = el('div', {
     class: 'swatch-row', role: 'group', 'aria-label': 'Seat colour',
   });
-  for (const colour of SEAT_COLOURS) {
+  for (const [i, colour] of SEAT_COLOURS.entries()) {
     const b = el('button', {
+      'data-colour': colour,
       class: 'swatch', style: `background:${colour}`,
-      'aria-label': `Seat colour ${colour}`,
+      'aria-label': `Seat colour: ${COLOUR_NAMES[i]}`,
       'aria-pressed': 'false',
       onClick: () => {
         chosenColour = chosenColour === colour ? null : colour;
         for (const s of swatches.children) {
-          const on = s.getAttribute('aria-label') === `Seat colour ${chosenColour}`;
+          const on = s.dataset.colour === chosenColour;
           s.classList.toggle('picked', on);
           s.setAttribute('aria-pressed', String(on));
         }

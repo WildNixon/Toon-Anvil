@@ -8,7 +8,7 @@
  * beforehand what that will be; it is not what keeps a secret.
  */
 
-import { el, toast } from '../../core/store.js';
+import { el, toast, whenTyped } from '../../core/store.js';
 import {
   METRICS, RANGES, boardOf, buildMetric, isRange, newEntry, nightsOf, rangeLabel,
 } from '../../core/chartdata.js';
@@ -98,7 +98,7 @@ function adder(d, board) {
       class: 'act', onClick: async () => {
         const entry = newEntry(pick.value);
         open.add(entry.id);
-        await d.save([...board, entry]);
+        await d.save((now) => [...now, entry]);
         document.querySelector(`[data-entry="${entry.id}"] [data-title]`)?.focus();
       },
     }, 'Add the chart'));
@@ -107,7 +107,7 @@ function adder(d, board) {
 function card(d, board, entry, i) {
   const metric = METRICS[entry.metric];
   const name = titleOf(entry);
-  const change = (patch) => d.save(board.map((e) => (e.id === entry.id ? { ...e, ...patch } : e)));
+  const change = (patch) => d.save((now) => now.map((e) => (e.id === entry.id ? { ...e, ...patch } : e)));
   const node = el('article', { class: `board-card${entry.shown ? ' is-shown' : ''}`, 'data-entry': entry.id });
 
   const edit = d.edits(entry);
@@ -149,9 +149,15 @@ function card(d, board, entry, i) {
     },
   }, 'Change');
   const move = (to) => {
-    const next = [...board];
-    next.splice(to, 0, ...next.splice(i, 1));
-    return d.save(next);
+    const past = board[to].id;
+    return d.save((now) => {
+      const next = now.filter((e) => e.id !== entry.id);
+      const at = next.findIndex((e) => e.id === past);
+      const me = now.find((e) => e.id === entry.id);
+      if (!me || at < 0) return now;
+      next.splice(to > i ? at + 1 : at, 0, me);
+      return next;
+    });
   };
   const step = (label, to) => {
     const off = to < 0 || to >= board.length;
@@ -168,7 +174,7 @@ function card(d, board, entry, i) {
 
   fill(settings, { d, entry, metric, change, remove: () => {
     open.delete(entry.id);
-    return d.save(board.filter((e) => e.id !== entry.id));
+    return d.save((now) => now.filter((e) => e.id !== entry.id));
   } });
   node.append(settings);
   return node;
@@ -182,7 +188,7 @@ function options(select, pairs, value) {
 }
 
 function fill(box, { d, entry, metric, change, remove }) {
-  const question = options(el('select', { 'aria-label': 'Question' }),
+  const question = options(el('select', { 'aria-label': 'Question', 'data-keep': `board:question:${entry.id}` }),
     Object.entries(METRICS).map(([id, m]) => [id, `${m.question}${m.playerSafe ? '' : ' (only you)'}`]), entry.metric);
   question.addEventListener('change', () => {
     const next = METRICS[question.value];
@@ -194,11 +200,11 @@ function fill(box, { d, entry, metric, change, remove }) {
 
   const title = el('input', { type: 'text', maxlength: '80', placeholder: metric.question,
     value: entry.title, 'data-title': '', 'data-keep': `board:title:${entry.id}` });
-  title.addEventListener('change', () => { title.defaultValue = title.value; change({ title: title.value }); });
+  whenTyped(title, (text) => change({ title: text }));
   box.append(labelled('Title', title));
 
   if (metric.forms.length > 1) {
-    const form = options(el('select', {}), metric.forms.map((f) => [f, FORM_WORDS[f] || f]), entry.form);
+    const form = options(el('select', { 'data-keep': `board:form:${entry.id}` }), metric.forms.map((f) => [f, FORM_WORDS[f] || f]), entry.form);
     form.addEventListener('change', () => change({ form: form.value }));
     box.append(labelled('Drawn as', form));
   }
@@ -206,7 +212,7 @@ function fill(box, { d, entry, metric, change, remove }) {
     const nights = nightsOf(forCampaign(d.events, d.campaign.id).events).map(({ n }) => `night:${n}`);
     // A night chosen before the log was cut short is still what was chosen.
     if (!Object.hasOwn(RANGES, entry.range) && isRange(entry.range) && !nights.includes(entry.range)) nights.push(entry.range);
-    const range = options(el('select', {}), [...Object.keys(RANGES), ...nights.reverse()]
+    const range = options(el('select', { 'data-keep': `board:range:${entry.id}` }), [...Object.keys(RANGES), ...nights.reverse()]
       .map((r) => [r, rangeLabel(r)]), entry.range);
     range.addEventListener('change', () => change({ range: range.value }));
     box.append(labelled('Nights', range));
