@@ -19,7 +19,9 @@ joined browser. Deleting the file ends the table and revokes every token.
 """
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
 import secrets
 import threading
@@ -56,6 +58,93 @@ def patiently(act, *args):
                 raise FileBusy(f"{err.strerror or err}: the file is in use") from err
             time.sleep(wait)
 
+
+class NotPlain(ValueError):
+    """JSON that parses here and breaks a browser, or a disk."""
+
+
+def _finite(raw):
+    value = float(raw)
+    if value in (float("inf"), float("-inf")):
+        raise NotPlain(raw)
+    return value
+
+
+def _never(raw):
+    raise NotPlain(raw)
+
+
+_PLAIN = json.JSONDecoder(parse_constant=_never, parse_float=_finite)
+
+
+def plain_json(text: str):
+    """Parse JSON, refusing what no browser could read back.
+
+    Python accepts NaN and 1e999 and writes them out again, and JSON.parse
+    does not: one such number in one hero stopped the app for everybody. Half
+    an emoji parses too, and then cannot be written as UTF-8.
+    """
+    out = _PLAIN.decode(text)
+    if "\\ud" in text.lower():
+        json.dumps(out, ensure_ascii=False).encode("utf-8")
+    return out
+
+
+class Damaged(ValueError):
+    """A saved file that is there and cannot be used: cut short, zeros, not ours."""
+
+
+def read_record(path: Path) -> dict:
+    """The one way a saved record is read. Damaged for any bad content at all,
+    so a reader has one thing to catch and one file harms only itself."""
+    try:
+        data = plain_json(patiently(path.read_text, "utf-8"))
+    except (ValueError, RecursionError) as err:        # bad UTF-8 is a ValueError
+        raise Damaged(path.name) from err
+    if not isinstance(data, dict):
+        raise Damaged(path.name)
+    return data
+
+
+def write_whole(path: Path, text: str, sync: bool = True) -> None:
+    """The one way a saved record is written: beside it first, then swapped in.
+
+    `sync` puts the words on the disk before the swap. Without it a power cut
+    can keep the swap and lose the words, which leaves a file of zeros.
+    """
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(text)
+            if sync:
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError as err:
+                    if err.errno not in (errno.EINVAL, errno.ENOTSUP):
+                        raise            # a full disk may only say so here
+        if sync:
+            patiently(tmp.replace, path)
+        else:
+            tmp.replace(path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def set_aside(path: Path, folder: Path) -> Path:
+    """Move a damaged file out of the way. Never deleted: somebody may be able
+    to read what we cannot."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    to = folder / f"{stamp}-{path.parent.name}-{path.name}"
+    patiently(path.replace, to)
+    return to
+
+
 # Deliberately short and readable aloud: a DM says this across a table.
 # No vowels that turn into words, no 0/O or 1/I confusion.
 CODE_ALPHABET = "ACDEFHJKLMNPRTUVWXY34679"
@@ -82,24 +171,32 @@ def _blank() -> dict:
 
 
 def read() -> dict:
+    """The table as it stands. One that cannot be read is closed AND says
+    `damaged`: serve.py lets only this computer in until the DM hosts again."""
     if not TABLE.exists():
         return _blank()
     try:
-        # Asked again too: a table that cannot be read looks closed, and a
-        # closed table lets everybody write.
-        data = json.loads(patiently(TABLE.read_text, "utf-8"))
-        return data if isinstance(data, dict) else _blank()
-    except (json.JSONDecodeError, OSError):
+        data = {**_blank(), **read_record(TABLE)}
+        if all(isinstance(data[k], dict) for k in ("profiles", "tokens", "grants")):
+            return data
+    except FileNotFoundError:
         return _blank()
+    except (Damaged, OSError):
+        pass
+    return dict(_blank(), damaged=True)
 
 
 def _write(data: dict) -> None:
     TABLE.parent.mkdir(parents=True, exist_ok=True)
     # Swapped in whole, so nobody reads half a table and thinks it is closed.
-    tmp = TABLE.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1),
-                   encoding="utf-8")
-    patiently(tmp.replace, TABLE)
+    write_whole(TABLE, json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def _replace_table(data: dict) -> None:
+    """A new table, or none. A damaged one is kept to one side, not written over."""
+    if read().get("damaged"):
+        set_aside(TABLE, TABLE.parent / "copies" / "damaged")
+    _write(data)
 
 
 def new_code() -> str:
@@ -146,7 +243,7 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
         }
         token = secrets.token_urlsafe(24)
         data["tokens"][token] = {"profileId": dm_id, "joinedAt": data["createdAt"]}
-        _write(data)
+        _replace_table(data)
         return {"ok": True, "code": data["code"], "token": token,
                 "profile": data["profiles"][dm_id]}
 
@@ -154,7 +251,7 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
 def close_table() -> dict:
     """End it. Every token stops working immediately."""
     with _lock:
-        _write(_blank())
+        _replace_table(_blank())
     return {"ok": True, "closed": True}
 
 
@@ -202,12 +299,23 @@ def join(code: str, name: str) -> dict:
 
 
 def revoke(token: str) -> dict:
+    """Leave the table. A player's seat goes with them, and so frees the hero.
+
+    A token is the only way into a seat and joining always makes a new one, so
+    a seat without its token was a ghost: "Kim is already playing that
+    character" was said to Kim. The DM's seat stays, because it is the table's.
+    """
     with _lock:
         data = read()
-        removed = data["tokens"].pop(token, None) is not None
-        if removed:
+        entry = data["tokens"].pop(token, None)
+        if entry is not None:
+            pid = entry.get("profileId")
+            prof = data["profiles"].get(pid) or {}
+            if prof.get("role") == "player" and not any(
+                    t.get("profileId") == pid for t in data["tokens"].values()):
+                del data["profiles"][pid]
             _write(data)
-        return {"ok": True, "revoked": removed}
+        return {"ok": True, "revoked": entry is not None}
 
 
 def whoami(token: str | None) -> dict | None:
@@ -832,8 +940,8 @@ def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
     else:
         path = ROOT / "data" / "campaigns" / f"{campaign_id}.json"
         try:
-            record = json.loads(patiently(path.read_text, "utf-8"))
-        except (OSError, json.JSONDecodeError):
+            record = read_record(path)
+        except (OSError, Damaged):
             record = None
         cache[campaign_id] = record
     if not isinstance(record, dict):
@@ -884,7 +992,7 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
             _write(data)
     try:
         current = ROOT / "data" / "encounters" / "current.json"
-        fight = json.loads(patiently(current.read_text, "utf-8"))
+        fight = read_record(current)
         fight_id = fight.get("fightId") if fight.get("started") else None
     except (OSError, ValueError, AttributeError):
         fight_id = None

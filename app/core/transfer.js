@@ -27,6 +27,7 @@ const NOUNS = {
   'custom-spells': ['custom spell', 'custom spells'],
   events: ['Story entry', 'Story entries'],
 };
+export const nounOf = (kind) => NOUNS[kind]?.[0] || 'record';
 export const countOf = (kind, n) => `${n.toLocaleString()} ${NOUNS[kind][n === 1 ? 0 : 1]}`;
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -258,6 +259,28 @@ export async function restore(db, plan, { replace = false } = {}) {
     await db.put(kind, kind === 'campaigns' && playing ? { ...row, active: false } : { ...row });
   }
   return { records: rows.length, events: await db.restoreEvents(plan.events) };
+}
+
+/* ------------------------------------------------------------------ */
+/* the server's daily copies                                           */
+/* ------------------------------------------------------------------ */
+
+/** Damaged first, then gone, then changed: the order somebody needs them in. */
+export function copiesInOrder(rows) {
+  const rank = { damaged: 0, gone: 1, saved: 2 };
+  return [...rows].sort((a, b) => rank[a.now] - rank[b.now]
+    || BACKUP_KINDS.indexOf(a.kind) - BACKUP_KINDS.indexOf(b.kind)
+    || a.name.localeCompare(b.name));
+}
+
+/** What putting a copy back will do, said before it does it. */
+export function restoreQuestion({ kind, name, now, updatedAt }, dayText, when = (t) => t) {
+  const what = `${name} (${nounOf(kind)})`;
+  if (now === 'damaged') return `Put back ${what} as it was on ${dayText}?\n\nThe damaged file is kept to one side.`;
+  if (now === 'gone') return `Bring back ${what} as it was on ${dayText}?\n\nIt is not here any more, so nothing is replaced.`;
+  return `Replace ${what} with how it was on ${dayText}?\n\n`
+    + `This replaces what was saved ${updatedAt ? when(updatedAt) : 'last'}. Everything done to it since `
+    + `${dayText} is undone. What you have now is kept as today's copy.`;
 }
 
 /**
