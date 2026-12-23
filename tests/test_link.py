@@ -291,6 +291,26 @@ class Hosting(Browser):
         self.post("/api/table/close", token=self.dm)
         self.shows(page, "The table was closed")
 
+    def test_the_table_closes_while_a_hero_is_being_picked(self):
+        # The phone reads the table again after its own claim. That read used
+        # to be the first to find it closed, and it kept the news to itself.
+        self.host()
+        page = self.page()
+
+        def claim(route):
+            answer = route.fetch()
+            self.post("/api/table/close", token=self.dm)
+            route.fulfill(response=answer)
+        page.route("**/api/table/claim", claim)
+        # And the feed is slow, so it cannot be the one to bring the news.
+        page.route("**/api/stream*", lambda r: None)
+        page.goto(self.base)
+        page.fill(".welcome input[aria-label='Join code']", self.code)
+        page.fill(".welcome input[aria-label='Your name']", "Kim")
+        self.press(page, "Join", ".welcome")
+        self.press(page, "Play as Kim Ironhand")
+        self.shows(page, "The table was closed")
+
 
 class Waiting(Browser):
     """`waiting: true` is the server's word for "no table, and not this computer"."""

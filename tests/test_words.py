@@ -109,7 +109,7 @@ class Refused(Screens):
         self.press(page, "Record the promise")
         self.shows(page, "Bring the ledger back", ".thread-cols")
         self.assertEqual(page.locator(".beat-form").count(), 0)
-        self.assertEqual([e["payload"]["to"] for e in self.story("promise_made")], ["Ilse"])
+        self.came(lambda: [e["payload"]["to"] for e in self.story("promise_made")], ["Ilse"])
         self.press(page, "Made a promise")
         self.assertEqual(page.input_value(".beat-form label:nth-of-type(2) input"), "")
 
@@ -127,7 +127,7 @@ class Refused(Screens):
         page.route("**/api/events", swallow)
         self.press(page, "Record the choice")
         self.told(page, "Choice recorded")
-        self.assertEqual(len(self.story("choice_made")), 1)
+        self.came(lambda: len(self.story("choice_made")), 1)
 
     def test_chronicle_keeps_the_journal(self):
         page = self.open("chronicle")
@@ -140,7 +140,7 @@ class Refused(Screens):
         self.press(page, "Add entry")
         self.shows(page, "We lost the mule", ".timeline")
         self.assertEqual(page.input_value("main textarea"), "")
-        self.assertEqual(len(self.story("journal")), 1)
+        self.came(lambda: len(self.story("journal")), 1)
 
     def test_build_says_a_new_hero_was_not_made(self):
         page = self.open("build")
@@ -213,7 +213,7 @@ class Refused(Screens):
         self.mend(page)
         self.press(page, "Damage")
         self.came(lambda: self.disk("characters", "kim")["hp"]["current"], 19)
-        self.assertEqual(self.story("damage_taken")[0]["payload"]["amount"], 9)
+        self.came(lambda: [e["payload"]["amount"] for e in self.story("damage_taken")], [9])
 
     def test_market_says_nothing_was_bought(self):
         page = self.open("shop")

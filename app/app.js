@@ -749,10 +749,18 @@ async function watchTheTable() {
     open: session.isOpen(), seated: Boolean(session.me()), started: session.started(),
   });
   let seat = seatNow();
+  const sayIfClosed = () => {
+    if (!seat.open || !seat.seated || session.isOpen()) return;
+    toast('The table was closed', 'warn');
+    sfx.play('table-closed');
+  };
 
   // What this browser did itself: joined, left, hosted, closed. The feed below
   // does not carry those, and the next one it does carry is judged by them.
   session.onOwnChange(async () => {
+    // Our own read can be the first to find that the DM closed the table. Who
+    // closes it or leaves it themselves has given the token up by now.
+    if (session.token()) sayIfClosed();
     seat = seatNow();
     // A seat can see heroes that a stranger at the door could not.
     const heroes = await listTogether('characters').catch(() => null);
@@ -787,10 +795,7 @@ async function watchTheTable() {
       // never hears this one.
       const open = session.isOpen();
       const seated = Boolean(session.me());
-      if (seat.open && seat.seated && !open) {
-        toast('The table was closed', 'warn');
-        sfx.play('table-closed');
-      }
+      sayIfClosed();
       // The session beginning, on every OTHER seat. This client's own start
       // never arrives here (live.js drops its own writes), so the DM fires
       // the same moment from the Start button in the lobby.

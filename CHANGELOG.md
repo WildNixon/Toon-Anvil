@@ -16,6 +16,41 @@ and are left as they are.
 ## [Unreleased]
 
 ### Added
+- **Cast rolls the spell.** A spell that deals damage or heals is rolled when
+  it is cast, at the level of the slot, and names its save and DC.
+- **Extra dice on an attack.** Sneak Attack, Divine Smite, Rage, Hunter's Mark,
+  Hex and others are boxes beside the attack. A critical hit doubles them.
+- **Magic weapons and armour count.** A +1 to +3 weapon, armour or shield asks
+  what it is made of, then changes the attack, the damage and the AC.
+- **Rests as the rules have them.** Hit Dice are spent on a short rest and all
+  return on a long one. Exhaustion and temporary hit points can be entered.
+- **Daily copies.** The server keeps a week of copies of heroes, campaigns,
+  homebrew and maps, and Settings can put one back.
+- **The DM can hand a hero over** to another player, and type an initiative.
+  A phone's own initiative roll reaches the fight.
+
+### Changed
+- **With no table open, only this computer can change things.** Other devices
+  see that they are waiting for the DM. `--solo-lan` brings the old way back.
+- **Less is sent.** Answers are compressed, and the Market, Roleplay, Chronicle
+  and Tonight ask only for the part of the Story they need.
+- **Solo Combat follows the same rules and hit points as Play.**
+- **The screen tests run side by side**, in about a minute, and the mutation
+  check in about four.
+
+### Fixed
+- A damaged file harms only itself, and a full disk is explained.
+- A phone that loses a request at the start asks again instead of moving to
+  its own empty storage, and shows a way to try again.
+- A save that fails says so in plain words and keeps what was typed.
+- Closing the table or the forge no longer claims success when it failed.
+  A phone still picking its hero hears that the table closed.
+- Monster vulnerability doubles damage. +1, +2 and +3 items have their own
+  prices. Importing a subclass can no longer weaken a hero.
+- "Met someone" keeps what was known. Selling takes one unless you say more.
+- Two DM screens no longer undo each other, except for map pins.
+
+### Added
 - **Every class has its own look.** Colours, a crest, a heading face and a
   pattern for each of the twelve classes, in light and dark, worn by the
   player's whole screen. Settings can turn it off. The DM's five screens wear
