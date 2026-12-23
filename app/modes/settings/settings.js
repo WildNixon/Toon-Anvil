@@ -27,7 +27,7 @@ import {
 import {
   catalogueSection, providerSection, spendSection,
 } from './connectors-panel.js';
-import { startSandbox, refreshChrome } from '../../app.js';
+import { startSandbox, refreshChrome, wearLook } from '../../app.js';
 import * as session from '../../core/session.js';
 import * as theme from '../../ui/theme.js';
 import { soundButton } from '../../ui/soundtoggle.js';
@@ -93,6 +93,15 @@ function appearancePanel() {
     }, label));
   }
   panel.append(row);
+
+  const on = theme.classColours();
+  panel.append(el('button', {
+    class: 'switch', role: 'switch', 'aria-checked': String(on), style: 'margin-top:12px',
+    onClick: () => { theme.setClassColours(!on); wearLook(); draw(); },
+  }, 'Wear my class colours'));
+  panel.append(el('p', { class: 'muted', style: 'font-size:14px;margin:2px 0 0' },
+    'Your screens take the look of your hero\'s class. Off gives every hero the '
+    + 'same plain look on this device.'));
   return panel;
 }
 

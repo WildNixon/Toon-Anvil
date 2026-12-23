@@ -8,13 +8,21 @@
 <meta name="theme-color" content="#221a11">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
-<!-- Apply the chosen theme before the stylesheet paints, or a candlelight
-     user gets one parchment flash on every load. ui/theme.js owns the rest. -->
+<!-- Apply the chosen theme, the seat and the last hero's class before the
+     stylesheet paints, or a candlelight user gets one parchment flash on
+     every load and a wizard gets the house style. ui/theme.js and
+     ui/classes.js own the rest. -->
 <script>try{var t=localStorage.getItem('toonanvil.theme');
 if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;
 document.documentElement.dataset.seat=
-localStorage.getItem('toonanvil.role')==='dm'?'dm':'player'}catch(e){}</script>
+localStorage.getItem('toonanvil.role')==='dm'?'dm':'player';
+var c=localStorage.getItem('toonanvil.class');
+if(c&&document.documentElement.dataset.seat==='player'
+&&localStorage.getItem('toonanvil.classColours')!=='off'
+&&!/[?&]storage=memory/.test(location.search))
+document.documentElement.dataset.class=c}catch(e){}</script>
 <link rel="stylesheet" href="./ui/design.css">
+<link rel="stylesheet" href="./ui/class-themes.css">
 </head>
 <body>
 <div id="app">

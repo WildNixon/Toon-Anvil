@@ -62,7 +62,7 @@ function drawJoin(onDone, prefillCode = null) {
   const code = el('input', {
     type: 'text', placeholder: 'ANVIL-....', 'aria-label': 'Join code',
     value: prefillCode || false,
-    style: 'text-align:center;font-family:var(--mono);letter-spacing:.14em',
+    style: 'text-align:center;font-family:var(--code);letter-spacing:.14em',
   });
   const name = el('input', {
     type: 'text', placeholder: 'Your name', 'aria-label': 'Your name',

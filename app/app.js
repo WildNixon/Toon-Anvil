@@ -19,6 +19,7 @@ import * as session from './core/session.js';
 import { BACKUP_KINDS } from './core/transfer.js';
 import * as live from './core/live.js';
 import * as theme from './ui/theme.js';
+import { CLASSES, classOf, crest, wearClass } from './ui/classes.js';
 import * as audio from './core/audio.js';
 import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
@@ -148,6 +149,8 @@ export function recompute() {
 // passing through saveCharacter.
 watch('character', () => { recompute(); });
 watch('homebrew', () => { recompute(); });
+// Picked up, levelled, or changed by the DM: the page follows the hero.
+for (const key of ['character', 'homebrew', 'ready']) watch(key, () => wearLook());
 
 /**
  * Damage or heal the active character. Negative is damage.
@@ -345,6 +348,41 @@ function newModeRoot(id) {
   return modeRoot;
 }
 
+/**
+ * The nameplate itself: crest, name, the class's one line of voice, blurb.
+ * The voice sits on the heading's own line because height here is paid for by
+ * every control below it.
+ */
+function paintNameplate(entry) {
+  const head = $('#modehead');
+  if (!head) return;
+  const look = CLASSES[document.documentElement.dataset.class];
+  head.hidden = false;
+  head.innerHTML = `<div class="head"><h2>${esc(entry.label)}</h2>`
+    + (look ? `<span class="voice">${esc(look.voice)}</span>` : '')
+    + '<div class="bar"></div></div>'
+    + `<p class="lens-sub">${esc(entry.blurb || '')}</p>`;
+  if (look) head.firstChild.prepend(crest(look.id, { size: 30 }));
+}
+
+/**
+ * Dress the page: the DM's desk wears no class, and a player wears the class
+ * of the hero in hand. Called for everything that can change the answer - the
+ * seat, the hero, a level gained, the switch in Settings.
+ */
+export function wearLook() {
+  const root = document.documentElement;
+  const before = root.dataset.class;
+  const { character, ready } = getState();
+  root.dataset.seat = session.isDm() ? 'dm' : 'player';
+  // Until the heroes are read, the look from last time is the best guess.
+  if (!ready && !session.isDm()) return;
+  wearClass(!session.isDm() && theme.classColours() ? classOf(character) : null);
+  theme.paintBrowserBar();
+  const entry = MODES.find((m) => m.id === currentMode);
+  if (entry && root.dataset.class !== before) paintNameplate(entry);
+}
+
 async function renderMode() {
   // Renders await module imports, and two calls can be in flight when the
   // seat resolves mid-boot. Only the NEWEST call may paint - a stale async
@@ -375,13 +413,7 @@ async function renderMode() {
   // and repaint their container freely, and the gym's text probes read main,
   // so the header must be neither casualty nor contaminant. Dumb text only:
   // no controls, ever.
-  const head = $('#modehead');
-  if (head) {
-    head.hidden = false;
-    head.innerHTML = `<div class="head"><h2>${esc(entry.label)}</h2>`
-      + '<div class="bar"></div></div>'
-      + `<p class="lens-sub">${esc(entry.blurb || '')}</p>`;
-  }
+  paintNameplate(entry);
   document.title = `${entry.label} · Toon Anvil`;
   // A repaint of the same screen keeps what somebody is typing on it. Held
   // outside this call because a repaint can itself be overtaken by another.
@@ -529,17 +561,11 @@ function renderSeatPlaque() {
   host.setAttribute('aria-disabled', String(locked));
   host.onclick = locked ? null : async () => {
     session.setLocalRole(dm ? 'player' : 'dm');
-    applySeatAttr();
     await refreshChrome();
     // A shell switch is a mode switch too: the mode you were on does not
     // exist over here. refreshChrome's visibility re-check handles it.
   };
-  applySeatAttr();
-}
-
-/** The whole chrome tints off this attribute - crimson command vs oak. */
-function applySeatAttr() {
-  document.documentElement.dataset.seat = session.isDm() ? 'dm' : 'player';
+  wearLook();
 }
 
 function renderNav() {
@@ -585,6 +611,13 @@ function renderNav() {
   }
   const gear = MODES.find((m) => m.gear);
   if (gear) nav.append(makeButton(gear));
+
+  // On a phone the row scrolls, and it is rebuilt from its start: without
+  // this the screen you are on is off the edge from Combat onwards.
+  const here = nav.querySelector('[aria-current="true"]');
+  if (here && here.offsetLeft + here.offsetWidth > nav.clientWidth) {
+    nav.scrollLeft = here.offsetLeft + here.offsetWidth - nav.clientWidth + 24;
+  }
 }
 
 // The corner readout became the hero ribbon (ui/ribbon.js), mounted at boot.

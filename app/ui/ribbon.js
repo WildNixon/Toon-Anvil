@@ -19,6 +19,7 @@
 
 import { getState, watch, el, keeping } from '../core/store.js';
 import { soundButton } from './soundtoggle.js';
+import { classOf, crest, otherClasses } from './classes.js';
 
 let host = null;
 let deps = null;
@@ -77,7 +78,11 @@ function paint() {
   /* -------- identity (keeps the #who id: tests and tools read it) ---- */
   const who = el('div', { class: 'rb-who', id: 'who' });
   if (character) {
-    who.append(el('strong', {}, character.name || 'Unnamed'));
+    const mine = classOf(character);
+    if (mine) host.append(crest(mine, { size: 32 }));
+    // Pictures only: the line under the name already says every class.
+    who.append(el('strong', {}, character.name || 'Unnamed',
+      ...otherClasses(character).map((id) => crest(id, { size: 18 }))));
     who.append(el('span', { class: 'rb-line' },
       `${deps.describeClasses(character)} · ${src}`));
   } else {
