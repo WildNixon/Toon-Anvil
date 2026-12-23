@@ -27,6 +27,10 @@ const IDLE_AFTER = 150;
 const IDLE_POLL_MS = 15000;
 
 let rev = 0;
+// Which run of the server `rev` was counted in. A restart starts the count
+// again, and a phone that slept through one may wake to a number that looks
+// perfectly ordinary.
+let run = null;
 let source = null;
 let timer = null;
 let idleTicks = 0;
@@ -150,10 +154,12 @@ function deliver(changes, gap) {
  */
 export function apply(payload) {
   if (!payload) return;
+  const restarted = Boolean(run && payload.run && payload.run !== run);
+  if (payload.run) run = payload.run;
   if (typeof payload.rev === 'number') {
     // A rev that went BACKWARDS means the server restarted and its counter
     // reset. Treat it as a gap: everything we believe may be stale.
-    if (payload.rev < rev) {
+    if (payload.rev < rev || restarted) {
       rev = payload.rev;
       deliver([], true);
       return;
@@ -174,9 +180,12 @@ export function apply(payload) {
 /* polling - the one that always works                                 */
 /* ------------------------------------------------------------------ */
 
+/** Where we are, as the server counts it. */
+const place = () => `since=${rev}${run ? `&run=${run}` : ''}`;
+
 async function pollOnce() {
   try {
-    const res = await fetch(`${serverBase()}/api/changes?since=${rev}`);
+    const res = await fetch(`${serverBase()}/api/changes?${place()}`);
     if (!res.ok) return false;
     apply(await res.json());
     return true;
@@ -188,8 +197,10 @@ async function pollOnce() {
 function startPolling() {
   mode = 'poll';
   stopPolling();
+  const mine = turn;
   const tick = async () => {
     const ok = await pollOnce();
+    if (mine !== turn) return;        // a stream opened while this one was asking
     noteReach(ok);
     idleTicks = ok ? idleTicks + 1 : 0;
     const wait = idleTicks > IDLE_AFTER ? IDLE_POLL_MS : POLL_MS;
@@ -198,7 +209,10 @@ function startPolling() {
   timer = setTimeout(tick, POLL_MS);
 }
 
+let turn = 0;       // one polling loop at a time: an older one sees this and ends
+
 function stopPolling() {
+  turn += 1;
   if (timer) { clearTimeout(timer); timer = null; }
 }
 
@@ -206,17 +220,34 @@ function stopPolling() {
 /* stream - the fast path                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Close this stream and open another in a moment.
+ *
+ * EventSource would do it by itself, with the address it was made with: the
+ * count as it was when the page loaded. Late in the evening that is further
+ * back than the server remembers, so every reconnect, about one in four
+ * minutes on every phone, read everything again. A new one asks from here.
+ */
+function restream(wait) {
+  source?.close();
+  source = null;
+  clearTimeout(again);
+  again = setTimeout(() => { if (started && !source) startStream(); }, wait);
+}
+let again = null;
+
 function startStream() {
-  // The stream is the fast path; polling is the fallback. Running both would
-  // double every delivery and burn a request every two seconds for nothing.
-  stopPolling();
   if (typeof EventSource === 'undefined') { startPolling(); return; }
+  // Whatever polling is running goes on until the stream is open: a stream
+  // that is never answered must not leave the screen with neither.
+  let mine;
   try {
-    source = new EventSource(`${serverBase()}/api/stream?since=${rev}`);
+    mine = new EventSource(`${serverBase()}/api/stream?${place()}`);
   } catch {
     startPolling();
     return;
   }
+  source = mine;
 
   source.onopen = () => {
     mode = 'stream';
@@ -225,20 +256,24 @@ function startStream() {
     // connection open - and a table that silently stops updating is worse
     // than one that updates slowly.
     stopPolling();
+    const slow = turn;
     timer = setTimeout(async function slowTick() {
       await pollOnce();
+      if (slow !== turn) return;
       timer = setTimeout(slowTick, IDLE_POLL_MS);
     }, IDLE_POLL_MS);
   };
 
   source.onmessage = (ev) => {
-    try { apply(JSON.parse(ev.data)); } catch { /* a comment or a partial */ }
+    let said = null;
+    try { said = JSON.parse(ev.data); } catch { return; /* a partial */ }
+    apply(said);
+    // The server ends a stream every few minutes, and says so first.
+    if (said?.type === 'bye' && source === mine) restream(0);
   };
 
   source.onerror = () => {
-    // EventSource reconnects on its own, but the server also ends streams on
-    // purpose after a few minutes. Either way, polling covers the gap.
-    //
+    if (source !== mine) return;
     // Polling starts on ANY stream error, not only on CLOSED. When the
     // server stops, EventSource sits in CONNECTING and retries forever - it
     // never reaches CLOSED - so gating the fallback on CLOSED meant nothing
@@ -249,26 +284,23 @@ function startStream() {
     // The poll is the only thing that MEASURES reachability, and its own
     // two-miss counter is what keeps a routine stream restart from being
     // reported as an outage.
-    if (!timer) startPolling();
-    if (source && source.readyState === EventSource.CLOSED) {
-      source = null;
-      // Try the fast path again shortly; a dropped stream is usually
-      // transient and polling is the fallback, not the destination.
-      setTimeout(() => { if (started && !source) startStream(); }, 5000);
-    }
+    if (mode !== 'poll') startPolling();
+    // Try the fast path again shortly; a dropped stream is usually
+    // transient and polling is the fallback, not the destination.
+    restream(5000);
   };
 }
 
 /* ------------------------------------------------------------------ */
 
-/** Begin watching. Safe to call more than once. */
-export async function start() {
+/** Begin watching. Safe to call more than once. `shared` is for the gym. */
+export async function start({ shared = null } = {}) {
   if (started) return status();
   // Only a shared server can be changed by somebody else. On IndexedDB or in
   // an ephemeral sandbox this browser is the only writer, so watching would
   // burn a connection to be told about our own writes.
   try {
-    if (db.mode !== 'server') { mode = 'off'; return status(); }
+    if (!(shared ?? db.mode === 'server')) { mode = 'off'; return status(); }
   } catch { mode = 'off'; return status(); }
 
   // Independent of stream or poll, because it is the ONLY thing that
@@ -280,7 +312,11 @@ export async function start() {
   // everything that happened before this browser existed.
   try {
     const res = await fetch(`${serverBase()}/api/changes?since=0`);
-    if (res.ok) rev = (await res.json()).rev || 0;
+    if (res.ok) {
+      const now = await res.json();
+      rev = now.rev || 0;
+      run = now.run || null;
+    }
   } catch {
     // No server: this is a local-storage session and nothing else will ever
     // change the data. Staying 'off' is correct, not a failure.
@@ -288,6 +324,7 @@ export async function start() {
     mode = 'off';
     return status();
   }
+  startPolling();            // until the stream is open, which ends it
   startStream();
   return status();
 }
@@ -296,7 +333,10 @@ export function stop() {
   started = false;
   mode = 'off';
   stopPolling();
+  clearTimeout(again);
   if (source) { source.close(); source = null; }
+  clearInterval(reachTimer);
+  reachTimer = null;
 }
 
 /** Tell the screens to read `kind` again, when a read of it had failed. */

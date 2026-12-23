@@ -974,6 +974,22 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_daily_copy_says_what_it_replaces',
+        title: 'Daily copies: the damaged first, and a question that names what goes',
+        async run(c) {
+          c.feature('storage', 'backup');
+          const { copiesInOrder, restoreQuestion } = await import('../core/transfer.js');
+          const row = (name, now, kind = 'characters') => ({ kind, id: name, name, now, updatedAt: 'T1', days: [] });
+          c.eq(copiesInOrder([row('Ash', 'saved'), row('Ren', 'gone'), row('Vale', 'damaged', 'campaigns'),
+            row('Kim', 'damaged')]).map((r) => r.name), ['Kim', 'Vale', 'Ren', 'Ash'], 'the order of need');
+          const saved = restoreQuestion(row('Kim', 'saved'), 'Monday', (t) => `at ${t}`);
+          c.ok(/Replace Kim \(hero\)/.test(saved) && /at T1/.test(saved), 'what is there now, and since when', saved);
+          c.ok(/undone/.test(saved) && /today's copy/.test(saved), 'what is lost, and how to get it back');
+          c.ok(/damaged file is kept/.test(restoreQuestion(row('Kim', 'damaged'), 'Monday')), 'a damaged one');
+          c.ok(/nothing is replaced/.test(restoreQuestion(row('Kim', 'gone'), 'Monday')), 'a deleted one');
+        },
+      },
+      {
         id: 'list_and_delete',
         title: 'Listing and deletion behave',
         async run(c, { db }) {
@@ -5670,14 +5686,15 @@ export const SUITES = [
           c.eq(rec.status, 403,
             'the npcs record is the DM\'s ledger - players are refused');
 
-          const ev = await fetch('/api/events', {
+          const beat = (token) => fetch('/api/events', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Toon-Token': token } : {}) },
             body: JSON.stringify([{ id: `gym-npc-ev-${Date.now()}`,
               type: 'npc_met', cat: 'rp',
               summary: 'Toon Anvil self-test: met Ilse (gym probe)' }]),
           });
-          c.ok(ev.ok, 'while the npc_met EVENT always lands - the beat is theirs');
+          c.ok((await beat(kim.token)).ok, 'while the npc_met EVENT always lands - the beat is theirs');
+          c.eq((await beat(null)).status, 401, 'and a device with no seat has no beat to tell');
 
           await table.close();
         },
@@ -7282,6 +7299,56 @@ export const SUITES = [
             c.eq(narrow[1]?.changes?.length, 1,
               'with everything the server sent, unfiltered - a partial list is worse than none');
           } finally { un1(); un2(); }
+        },
+      },
+      {
+        id: 'feed_notices_a_restart_and_asks_from_here',
+        title: 'A restart is a gap whatever the number, and a new stream asks from now',
+        async run(c) {
+          c.feature('live', 'changes');
+          // A copy of the module, so the app's own feed is not disturbed.
+          const feed = await import('../core/live.js?gym=restart');
+          const real = { ES: globalThis.EventSource, fetch: globalThis.fetch };
+          const streams = [];
+          globalThis.EventSource = class {
+            constructor(url) { this.url = url; this.readyState = 0; streams.push(this); }
+            close() { this.readyState = 2; }
+          };
+          globalThis.EventSource.CLOSED = 2;
+          globalThis.fetch = async (url, ...more) => (/\/api\/(changes|health)/.test(url)
+            ? new Response(JSON.stringify({ rev: 7, run: 'one', changes: [] })) : real.fetch(url, ...more));
+          const heard = [];
+          const say = (stream, what) => stream.onmessage({ data: JSON.stringify(what) });
+          const next = async (n) => {
+            for (let i = 0; i < 100 && streams.length < n; i += 1) await new Promise((r) => { setTimeout(r, 5); });
+            return streams.length;
+          };
+          try {
+            await feed.start({ shared: true });
+            feed.subscribe(null, (m) => heard.push(m));
+            c.eq(new URL(streams[0].url).search, '?since=7&run=one', 'the first stream says where and in which run');
+            streams[0].onopen();
+            say(streams[0], { type: 'hello', run: 'one', rev: 7, changes: [] });
+            for (let i = 0; i < 600; i += 1) say(streams[0], { type: 'change', run: 'one', rev: 8 + i, changes: [] });
+            say(streams[0], { type: 'bye', rev: 607 });
+            c.eq(await next(2), 2, 'a stream that says goodbye is followed by another');
+            c.eq(streams[0].readyState, 2, 'and not by one of the browser\'s own, with its old address');
+            c.eq(new URL(streams[1].url).search, '?since=607&run=one', 'which asks from here, not from the page load');
+            streams[1].onopen();
+            say(streams[1], { type: 'hello', run: 'one', rev: 607, changes: [] });
+            c.eq(heard.length, 0, 'so a quiet reconnect reads nothing');
+            say(streams[1], { type: 'change', run: 'two', rev: 900, changes: [] });
+            c.eq([heard.length, heard[0]?.gap], [1, true], 'another run is a gap, though the number only grew');
+            c.eq(feed.status().rev, 900, 'and its count is ours now');
+            say(streams[1], { type: 'change', run: 'two', rev: 901, changes: [] });
+            c.eq(heard.length, 1, 'said once');
+            streams[1].onerror();
+            c.eq([streams[1].readyState, feed.status().mode], [2, 'poll'], 'a broken stream is closed and polling takes over');
+          } finally {
+            feed.stop();
+            globalThis.EventSource = real.ES;
+            globalThis.fetch = real.fetch;
+          }
         },
       },
       {
