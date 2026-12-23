@@ -17,7 +17,7 @@ import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign } from '../../core/campaign.js';
-import { recover, hearFight } from './runner.js';
+import { recover, hearFight, hearRolls } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
@@ -41,6 +41,7 @@ export async function render(root) {
   // the first DM-side use of the npcs kind. Best-effort: an offline solo
   // Stage still runs.
   npcs = await db.list('npcs').catch(() => []);
+  await hearRolls();
   draw();
 
   if (unsubscribe) unsubscribe();
@@ -56,7 +57,12 @@ export async function render(root) {
     }
     // A roll is one line in one panel. It used to rebuild the whole Stage,
     // which emptied the monster search and put the board back to zoom 1.
-    if (live.onlyEvents(news)) { refreshFeeds(container); return; }
+    // Unless it is a player's initiative for the fight being set up.
+    if (live.onlyEvents(news)) {
+      if (await hearRolls() && !left()) { await mapIdle(); if (!left()) draw(); }
+      else if (!left()) refreshFeeds(container);
+      return;
+    }
     if (news.gap || news.changes.some((c) => c.kind === 'characters')) {
       setState({ characters: await db.list('characters') });
     }
@@ -70,6 +76,7 @@ export async function render(root) {
     }
     if (news.gap || news.changes.some((c) => DM_CUSTOM.includes(c.kind))) await dmData();
     if (news.gap || news.changes.some((c) => c.kind === 'encounters')) await hearFight();
+    if (news.gap || news.changes.some((c) => c.kind === 'events')) await hearRolls();
     campaign = await activeCampaign();
     npcs = await db.list('npcs').catch(() => []);
     await mapIdle();

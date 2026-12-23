@@ -289,6 +289,20 @@ export function classFormula(name, classLevel = 1) {
   return null;
 }
 
+const SMALL = /^(a|an|and|at|by|for|from|in|into|of|on|or|the|to|via|with|without)$/i;
+
+/**
+ * A spell's name with the capitals the book gives it, whoever typed it:
+ * "cone of cold" and "Cone Of Cold" are both "Cone of Cold". The rest of a
+ * word is left alone, because a homebrew name may mean its capitals.
+ */
+export function spellName(name) {
+  const n = String(name || '').trim().replace(/\s+/g, ' ');
+  return (n === n.toUpperCase() ? n.toLowerCase() : n.replace(/'S\b/g, "'s"))
+    .replace(/[^\s/]+/g, (word, at) => (at && SMALL.test(word) ? word.toLowerCase()
+      : word.replace(/^./, (c) => c.toUpperCase())));
+}
+
 /* ------------------------------------------------------------------ */
 /* starting equipment                                                  */
 /* ------------------------------------------------------------------ */
@@ -373,17 +387,19 @@ function splitOutsideParens(body) {
 }
 
 function resolveEquipment(rawName, pool) {
-  // Display keeps the parenthetical ("Book (prayers)"); lookup drops it.
-  const name = rawName.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ')
+  // "Arcane Focus (crystal)" is a thing of its own; "Book (prayers)" is a book.
+  const whole = pool.find((it) => it.name.toLowerCase() === rawName.trim().toLowerCase());
+  if (whole) return whole;
+  const name = rawName.replace(/ of your choice$/i, '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ')
     .trim().toLowerCase();
   if (!name) return null;
   const exact = pool.find((it) => it.name.toLowerCase() === name);
   if (exact) return exact;
-  if (name.endsWith('s')) {
-    const singular = name.slice(0, -1);
-    const hit = pool.find((it) => it.name.toLowerCase() === singular);
-    if (hit) return hit;
-  }
+  // "Pouches" is a Pouch, and "Traveler's Clothes" is listed under Clothes.
+  const others = [name.replace(/s$/, ''), name.replace(/es$/, ''),
+    name.replace(/^(.+) (\S+)$/, '$2, $1')];
+  const hit = pool.find((it) => others.includes(it.name.toLowerCase()));
+  if (hit) return hit;
   return pool.find((it) => it.name.toLowerCase().startsWith(name)) || null;
 }
 

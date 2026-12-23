@@ -672,7 +672,7 @@
    "name": "Acid",
    "cost": "25 GP",
    "costCp": 2500,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "When you take the Attack action, you can replace one of your attacks with throwing a vial of Acid. Target one creature or object you can see within 20 feet of yourself. The target must succeed on a Dexterity saving throw (DC 8 plus your Dexterity modifier and Proficiency Bonus) or take 2d6 Acid damage.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -682,7 +682,7 @@
    "name": "Alchemist's Fire",
    "cost": "50 GP",
    "costCp": 5000,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "When you take the Attack action, you can replace one of your attacks with throwing a flask of Alchemist's Fire. Target one creature or object you can see within 20 feet of yourself. The target must succeed on a Dexterity saving throw (DC 8 plus your Dexterity modifier and Proficiency Bonus) or take 1d4 Fire damage and start burning (see \"Rules Glossary\").",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -693,7 +693,7 @@
    "cost": "Varies",
    "costCp": null,
    "weight": null,
-   "text": "Ammunition is required by a weapon that has the Ammunition property. A weapon's description specifies the type of ammunition used by the weapon. The Ammunition table lists the different types and the amount you get when you buy them. The table also lists the item that is typically used to store each type; storage must be bought separately.\n\n**Adventuring Gear**\n\nItem\nWeight\nCost\n\nAcid\n1 lb.\n25 GP\n\nAlchemist's Fire\n1 lb.\n50 GP\n\nAmmunition\nVaries\nVaries\n\nAntitoxin\n--\n50 GP\n\nArcane Focus\nVaries\nVaries\n\nBackpack\n5 lb.\n2 GP\n\nBall Bearings\n2 lb.\n1 GP\n\nBarrel\n70 lb.\n2 GP\n\nBasket\n2 lb.\n4 SP\n\nBedroll\n7 lb.\n1 GP\n\nBell\n--\n1 GP\n\nBlanket\n3 lb.\n5 SP\n\nBlock and Tackle\n5 lb.\n1 GP\n\nBook\n5 lb.\n25 GP\n\nBottle, Glass\n2 lb.\n2 GP\n\nBucket\n2 lb.\n5 CP\n\nBurglar's Pack\n42 lb.\n16 GP\n\nCaltrops\n2 lb.\n1 GP\n\nCandle\n--\n1 CP\n\nCase, Crossbow Bolt\n1 lb.\n1 GP\n\nCase, Map or Scroll\n1 lb.\n1 GP\n\nChain\n10 lb.\n5 GP\n\nChest\n25 lb.\n5 GP\n\nClimber's Kit\n12 lb.\n25 GP\n\nClothes, Fine\n6 lb.\n15 GP\n\nClothes, Traveler's\n4 lb.\n2 GP\n\nComponent Pouch\n2 lb.\n25 GP\n\nCostume\n4 lb.\n5 GP\n\nCrowbar\n5 lb.\n2 GP\n\nDiplomat's Pack\n39 lb.\n39 GP\n\nDruidic Focus\nVaries\nVaries\n\nDungeoneer's Pack\n55 lb.\n12 GP\n\nEntertainer's Pack\n581⁄2 lb.\n40 GP\n\nExplorer's Pack\n55 lb.\n10 GP\n\nFlask\n1 lb.\n2 CP\n\nGrappling Hook\n4 lb.\n2 GP\n\nHealer's Kit\n3 lb.\n5 GP\n\nHoly Symbol\nVaries\nVaries\n\nHoly Water\n1 lb.\n25 GP\n\nHunting Trap\n25 lb.\n5 GP\n\nInk\n--\n10 GP\n\nInk Pen\n--\n2 CP\n\nJug\n4 lb.\n2 CP\n\nLadder\n25 lb.\n1 SP\n\nLamp\n1 lb.\n5 SP\n\nLantern, Bullseye\n2 lb.\n10 GP\n\nLantern, Hooded\n2 lb.\n5 GP\n\nLock\n1 lb.\n10 GP\n\nMagnifying Glass\n--\n100 GP\n\nManacles\n6 lb.\n2 GP\n\nMap\n--\n1 GP\n\nMirror\n1/2 lb.\n5 GP\n\nNet\n3 lb.\n1 GP\n\nOil\n1 lb.\n1 SP\n\nPaper\n--\n2 SP\n\nParchment\n--\n1 SP\n\nPerfume\n--\n5 GP\n\nPoison, Basic\n--\n100 GP\n\nPole\n7 lb.\n5 CP\n\nPot, Iron\n10 lb.\n2 GP\n\nPotion of Healing\n1/2 lb.\n50 GP\n\nPouch\n1 lb.\n5 SP\n\nPriest's Pack\n29 lb.\n33 GP\n\nQuiver\n1 lb.\n1 GP\n\nRam, Portable\n35 lb.\n4 GP\n\nRations\n2 lb.\n5 SP\n\nRobe\n4 lb.\n1 GP\n\nRope\n5 lb.\n1 GP\n\nSack\n1/2 lb.\n1 CP\n\nScholar's Pack\n22 lb.\n40 GP\n\nShovel\n5 lb.\n2 GP\n\nSignal Whistle\n--\n5 CP\n\nSpell Scroll (Cantrip)\n--\n30 GP\n\nSpell Scroll (Level 1)\n--\n50 GP\n\nSpikes, Iron\n5 lb.\n1 GP\n\nSpyglass\n1 lb.\n1,000 GP\n\nString\n--\n1 SP\n\nTent\n20 lb.\n2 GP\n\nTinderbox\n1 lb.\n5 SP\n\nTorch\n1 lb.\n1 CP\n\nVial\n--\n1 GP\n\nWaterskin\n5 lb. (full)\n2 SP\n\n**Ammunition**\n\nType\nAmount\nStorage\nWeight\nCost\n\nArrows\n20\nQuiver\n1 lb.\n1 GP\n\nBolts\n20\nCase\n11⁄2 lb.\n1 GP\n\nBullets, Firearm\n10\nPouch\n2 lb.\n3 GP\n\nBullets, Sling\n20\nPouch\n11⁄2 lb.\n4 CP\n\nNeedles\n50\nPouch\n1 lb.\n1 GP",
+   "text": "Ammunition is required by a weapon that has the Ammunition property. A weapon's description specifies the type of ammunition used by the weapon. The Ammunition table lists the different types and the amount you get when you buy them. The table also lists the item that is typically used to store each type; storage must be bought separately.\n\n**Adventuring Gear**\n\nItem\nWeight\nCost\n\nAcid\n1 lb.\n25 GP\n\nAlchemist's Fire\n1 lb.\n50 GP\n\nAmmunition\nVaries\nVaries\n\nAntitoxin\n--\n50 GP\n\nArcane Focus\nVaries\nVaries\n\nBackpack\n5 lb.\n2 GP\n\nBall Bearings\n2 lb.\n1 GP\n\nBarrel\n70 lb.\n2 GP\n\nBasket\n2 lb.\n4 SP\n\nBedroll\n7 lb.\n1 GP\n\nBell\n--\n1 GP\n\nBlanket\n3 lb.\n5 SP\n\nBlock and Tackle\n5 lb.\n1 GP\n\nBook\n5 lb.\n25 GP\n\nBottle, Glass\n2 lb.\n2 GP\n\nBucket\n2 lb.\n5 CP\n\nBurglar's Pack\n42 lb.\n16 GP\n\nCaltrops\n2 lb.\n1 GP\n\nCandle\n--\n1 CP\n\nCase, Crossbow Bolt\n1 lb.\n1 GP\n\nCase, Map or Scroll\n1 lb.\n1 GP\n\nChain\n10 lb.\n5 GP\n\nChest\n25 lb.\n5 GP\n\nClimber's Kit\n12 lb.\n25 GP\n\nClothes, Fine\n6 lb.\n15 GP\n\nClothes, Traveler's\n4 lb.\n2 GP\n\nComponent Pouch\n2 lb.\n25 GP\n\nCostume\n4 lb.\n5 GP\n\nCrowbar\n5 lb.\n2 GP\n\nDiplomat's Pack\n39 lb.\n39 GP\n\nDruidic Focus\nVaries\nVaries\n\nDungeoneer's Pack\n55 lb.\n12 GP\n\nEntertainer's Pack\n58 1/2 lb.\n40 GP\n\nExplorer's Pack\n55 lb.\n10 GP\n\nFlask\n1 lb.\n2 CP\n\nGrappling Hook\n4 lb.\n2 GP\n\nHealer's Kit\n3 lb.\n5 GP\n\nHoly Symbol\nVaries\nVaries\n\nHoly Water\n1 lb.\n25 GP\n\nHunting Trap\n25 lb.\n5 GP\n\nInk\n--\n10 GP\n\nInk Pen\n--\n2 CP\n\nJug\n4 lb.\n2 CP\n\nLadder\n25 lb.\n1 SP\n\nLamp\n1 lb.\n5 SP\n\nLantern, Bullseye\n2 lb.\n10 GP\n\nLantern, Hooded\n2 lb.\n5 GP\n\nLock\n1 lb.\n10 GP\n\nMagnifying Glass\n--\n100 GP\n\nManacles\n6 lb.\n2 GP\n\nMap\n--\n1 GP\n\nMirror\n1/2 lb.\n5 GP\n\nNet\n3 lb.\n1 GP\n\nOil\n1 lb.\n1 SP\n\nPaper\n--\n2 SP\n\nParchment\n--\n1 SP\n\nPerfume\n--\n5 GP\n\nPoison, Basic\n--\n100 GP\n\nPole\n7 lb.\n5 CP\n\nPot, Iron\n10 lb.\n2 GP\n\nPotion of Healing\n1/2 lb.\n50 GP\n\nPouch\n1 lb.\n5 SP\n\nPriest's Pack\n29 lb.\n33 GP\n\nQuiver\n1 lb.\n1 GP\n\nRam, Portable\n35 lb.\n4 GP\n\nRations\n2 lb.\n5 SP\n\nRobe\n4 lb.\n1 GP\n\nRope\n5 lb.\n1 GP\n\nSack\n1/2 lb.\n1 CP\n\nScholar's Pack\n22 lb.\n40 GP\n\nShovel\n5 lb.\n2 GP\n\nSignal Whistle\n--\n5 CP\n\nSpell Scroll (Cantrip)\n--\n30 GP\n\nSpell Scroll (Level 1)\n--\n50 GP\n\nSpikes, Iron\n5 lb.\n1 GP\n\nSpyglass\n1 lb.\n1,000 GP\n\nString\n--\n1 SP\n\nTent\n20 lb.\n2 GP\n\nTinderbox\n1 lb.\n5 SP\n\nTorch\n1 lb.\n1 CP\n\nVial\n--\n1 GP\n\nWaterskin\n5 lb. (full)\n2 SP\n\n**Ammunition**\n\nType\nAmount\nStorage\nWeight\nCost\n\nArrows\n20\nQuiver\n1 lb.\n1 GP\n\nBolts\n20\nCase\n1 1/2 lb.\n1 GP\n\nBullets, Firearm\n10\nPouch\n2 lb.\n3 GP\n\nBullets, Sling\n20\nPouch\n1 1/2 lb.\n4 CP\n\nNeedles\n50\nPouch\n1 lb.\n1 GP",
    "kind": "gear",
    "source": "SRD 5.2.1"
   },
@@ -722,7 +722,7 @@
    "name": "Backpack",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "5 lb.",
    "text": "A Backpack holds up to 30 pounds within 1 cubic foot. It can also serve as a saddlebag.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -732,7 +732,7 @@
    "name": "Ball Bearings",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "As a Utilize action, you can spill Ball Bearings from their pouch. They spread to cover a level, 10-foot-square area within 10 feet of yourself. A creature that enters this area for the first time on a turn must succeed on a DC 10 Dexterity saving throw or have the Prone condition. It takes 10 minutes to recover the Ball Bearings.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -742,7 +742,7 @@
    "name": "Barrel",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "70 lb.",
    "text": "A Barrel holds up to 40 gallons of liquid or up to 4 cubic feet of dry goods.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -752,7 +752,7 @@
    "name": "Basket",
    "cost": "4 SP",
    "costCp": 40,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "A Basket holds up to 40 pounds within 2 cubic feet.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -762,7 +762,7 @@
    "name": "Bedroll",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "7 lb.",
    "text": "A Bedroll sleeps one Small or Medium creature. While in a Bedroll, you automatically succeed on saving throws against extreme cold (see \"Gameplay Toolbox\").",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -782,7 +782,7 @@
    "name": "Blanket",
    "cost": "5 SP",
    "costCp": 50,
-   "weight": null,
+   "weight": "3 lb.",
    "text": "While wrapped in a blanket, you have Advantage on saving throws against extreme cold (see \"Gameplay Toolbox\").",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -792,7 +792,7 @@
    "name": "Block and Tackle",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "5 lb.",
    "text": "A Block and Tackle allows you to hoist up to four times the weight you can normally lift.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -802,7 +802,7 @@
    "name": "Book",
    "cost": "25 GP",
    "costCp": 2500,
-   "weight": null,
+   "weight": "5 lb.",
    "text": "A Book contains fiction or nonfiction. If you consult an accurate nonfiction Book about its topic, you gain a +5 bonus to Intelligence (Arcana, History, Nature, or Religion) checks you make about that topic.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -812,8 +812,8 @@
    "name": "Bottle, Glass",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
-   "text": "A Glass Bottle holds up to 11⁄2 pints.",
+   "weight": "2 lb.",
+   "text": "A Glass Bottle holds up to 1 1/2 pints.",
    "kind": "gear",
    "source": "SRD 5.2.1"
   },
@@ -822,7 +822,7 @@
    "name": "Bucket",
    "cost": "5 CP",
    "costCp": 5,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "A Bucket holds up to half a cubic foot of contents.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -832,7 +832,7 @@
    "name": "Burglar's Pack",
    "cost": "16 GP",
    "costCp": 1600,
-   "weight": null,
+   "weight": "42 lb.",
    "text": "A Burglar's Pack contains the following items: Backpack, Ball Bearings, Bell, 10 Candles, Crowbar, Hooded Lantern, 7 flasks of Oil, 5 days of Rations, Rope, Tinderbox, and Waterskin.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -842,7 +842,7 @@
    "name": "Caltrops",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "As a Utilize action, you can spread Caltrops from their bag to cover a 5-foot-square area within 5 feet of yourself. A creature that enters this area for the first time on a turn must succeed on a DC 15 Dexterity saving throw or take 1 Piercing damage and have its Speed reduced to 0 until the start of its next turn. It takes 10 minutes to recover the Caltrops.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -862,7 +862,7 @@
    "name": "Case, Crossbow Bolt",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Crossbow Bolt Case holds up to 20 Bolts.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -872,7 +872,7 @@
    "name": "Case, Map or Scroll",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Map or Scroll Case holds up to 10 sheets of paper or 5 sheets of parchment.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -882,7 +882,7 @@
    "name": "Chain",
    "cost": "5 GP",
    "costCp": 500,
-   "weight": null,
+   "weight": "10 lb.",
    "text": "As a Utilize action, you can wrap a Chain around an unwilling creature within 5 feet of yourself that has the Grappled, Incapacitated, or Restrained condition if you succeed on a DC 13 Strength (Athletics) check. If the creature's legs are bound, the creature has the Restrained condition until it escapes. Escaping the Chain requires the creature to make a successful DC 18 Dexterity (Acrobatics) check as an action. Bursting the Chain requires a successful DC 20 Strength (Athletics) check as an action.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -892,7 +892,7 @@
    "name": "Chest",
    "cost": "5 GP",
    "costCp": 500,
-   "weight": null,
+   "weight": "25 lb.",
    "text": "A Chest holds up to 12 cubic feet of contents.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -902,7 +902,7 @@
    "name": "Climber's Kit",
    "cost": "25 GP",
    "costCp": 2500,
-   "weight": null,
+   "weight": "12 lb.",
    "text": "A Climber's Kit includes boot tips, gloves, pitons, and a harness. As a Utilize action, you can use the Climber's Kit to anchor yourself; when you do, you can't fall more than 25 feet from the anchor point, and you can't move more than 25 feet from there without undoing the anchor as a Bonus Action.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -912,7 +912,7 @@
    "name": "Clothes, Fine",
    "cost": "15 GP",
    "costCp": 1500,
-   "weight": null,
+   "weight": "6 lb.",
    "text": "Fine Clothes are made of expensive fabrics and adorned with expertly crafted details. Some events and locations admit only people wearing these clothes.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -922,7 +922,7 @@
    "name": "Clothes, Traveler's",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "4 lb.",
    "text": "Traveler's Clothes are resilient garments designed for travel in various environments.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -932,7 +932,7 @@
    "name": "Component Pouch",
    "cost": "25 GP",
    "costCp": 2500,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "A Component Pouch is watertight and filled with compartments that hold all the free Material components of your spells.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -942,7 +942,7 @@
    "name": "Costume",
    "cost": "5 GP",
    "costCp": 500,
-   "weight": null,
+   "weight": "4 lb.",
    "text": "While wearing a Costume, you have Advantage on any ability check you make to impersonate the person or type of person it represents.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -952,7 +952,7 @@
    "name": "Crowbar",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "5 lb.",
    "text": "Using a Crowbar gives you Advantage on Strength checks where the Crowbar's leverage can be applied.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -962,7 +962,7 @@
    "name": "Diplomat's Pack",
    "cost": "39 GP",
    "costCp": 3900,
-   "weight": null,
+   "weight": "39 lb.",
    "text": "A Diplomat's Pack contains the following items: Chest, Fine Clothes, Ink, 5 Ink Pens, Lamp, 2 Map or Scroll Cases, 4 flasks of Oil, 5 sheets of Paper, 5 sheets of Parchment, Perfume, and Tinderbox.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -982,7 +982,7 @@
    "name": "Dungeoneer's Pack",
    "cost": "12 GP",
    "costCp": 1200,
-   "weight": null,
+   "weight": "55 lb.",
    "text": "A Dungeoneer's Pack contains the following items: Backpack, Caltrops, Crowbar, 2 flasks of Oil, 10 days of Rations, Rope, Tinderbox, 10 Torches, and Waterskin.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -992,7 +992,7 @@
    "name": "Entertainer's Pack",
    "cost": "40 GP",
    "costCp": 4000,
-   "weight": null,
+   "weight": "58.5 lb.",
    "text": "An Entertainer's Pack contains the following items: Backpack, Bedroll, Bell, Bullseye Lantern, 3 Costumes, Mirror, 8 flasks of Oil, 9 days of Rations, Tinderbox, and Waterskin.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1002,7 +1002,7 @@
    "name": "Explorer's Pack",
    "cost": "10 GP",
    "costCp": 1000,
-   "weight": null,
+   "weight": "55 lb.",
    "text": "An Explorer's Pack contains the following items: Backpack, Bedroll, 2 flasks of Oil, 10 days of Rations, Rope, Tinderbox, 10 Torches, and Waterskin.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1012,7 +1012,7 @@
    "name": "Flask",
    "cost": "2 CP",
    "costCp": 2,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Flask holds up to 1 pint.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1022,7 +1022,7 @@
    "name": "Grappling Hook",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "4 lb.",
    "text": "As a Utilize action, you can throw the Grappling Hook at a railing, a ledge, or another catch within 50 feet of yourself, and the hook catches on if you succeed on a DC 13 Dexterity (Acrobatics) check. If you tied a Rope to the hook, you can then climb it.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1032,7 +1032,7 @@
    "name": "Healer's Kit",
    "cost": "5 GP",
    "costCp": 500,
-   "weight": null,
+   "weight": "3 lb.",
    "text": "A Healer's Kit has ten uses. As a Utilize action, you can expend one of its uses to stabilize an Unconscious creature that has 0 Hit Points without needing to make a Wisdom (Medicine) check.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1052,7 +1052,7 @@
    "name": "Holy Water",
    "cost": "25 GP",
    "costCp": 2500,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "When you take the Attack action, you can replace one of your attacks with throwing a flask of Holy Water. Target one creature you can see within 20 feet of yourself. The target must succeed on a Dexterity saving throw (DC 8 plus your Dexterity modifier and Proficiency Bonus) or take 2d8 Radiant damage if it is a Fiend or an Undead.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1062,7 +1062,7 @@
    "name": "Hunting Trap",
    "cost": "5 GP",
    "costCp": 500,
-   "weight": null,
+   "weight": "25 lb.",
    "text": "As a Utilize action, you can set a Hunting Trap, which is a sawtooth steel ring that snaps shut when a creature steps on a pressure plate in the center.\n\nThe trap is affixed by a heavy chain to an immobile object, such as a tree or a spike driven into the ground. A creature that steps on the plate must succeed on a DC 13 Dexterity saving throw or take 1d4 Piercing damage and have its Speed reduced to 0 until the start of its next turn. Thereafter, until the creature breaks free of the trap, its movement is limited by the length of the chain (typically 3 feet). A creature can use its action to make a DC 13 Strength (Athletics) check, freeing itself or another creature within its reach on a success. Each failed check deals 1 Piercing damage to the trapped creature.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1092,7 +1092,7 @@
    "name": "Jug",
    "cost": "2 CP",
    "costCp": 2,
-   "weight": null,
+   "weight": "4 lb.",
    "text": "A Jug holds up to 1 gallon.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1102,7 +1102,7 @@
    "name": "Ladder",
    "cost": "1 SP",
    "costCp": 10,
-   "weight": null,
+   "weight": "25 lb.",
    "text": "A Ladder is 10 feet tall. You must climb to move up or down it.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1112,7 +1112,7 @@
    "name": "Lamp",
    "cost": "5 SP",
    "costCp": 50,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Lamp burns Oil as fuel to cast Bright Light in a 15-foot radius and Dim Light for an additional 30 feet.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1122,7 +1122,7 @@
    "name": "Lantern, Bullseye",
    "cost": "10 GP",
    "costCp": 1000,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "A Bullseye Lantern burns Oil as fuel to cast Bright Light in a 60-foot Cone and Dim Light for an additional 60 feet.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1132,7 +1132,7 @@
    "name": "Lantern, Hooded",
    "cost": "5 GP",
    "costCp": 500,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "A Hooded Lantern burns Oil as fuel to cast Bright Light in a 30-foot radius and Dim Light for an additional 30 feet. As a Bonus Action, you can lower the hood, reducing the light to Dim Light in a 5-foot radius, or raise it again.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1142,7 +1142,7 @@
    "name": "Lock",
    "cost": "10 GP",
    "costCp": 1000,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Lock comes with a key. Without the key, a creature can use Thieves' Tools to pick this Lock with a successful DC 15 Dexterity (Sleight of Hand) check.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1162,7 +1162,7 @@
    "name": "Manacles",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "6 lb.",
    "text": "As a Utilize action, you can use Manacles to bind an unwilling Small or Medium creature within 5 feet of yourself that has the Grappled, Incapacitated, or Restrained condition if you succeed on a DC 13 Dexterity (Sleight of Hand) check. While bound, a creature has Disadvantage on attack rolls, and the creature is Restrained if the Manacles are attached to a chain or hook that is fixed in place. Escaping the Manacles requires a successful DC 20 Dexterity (Sleight of Hand) check as an action. Bursting them requires a successful DC 25 Strength (Athletics) check as an action.\n\nEach set of Manacles comes with a key. Without the key, a creature can use Thieves' Tools to pick the Manacles' lock with a successful DC 15 Dexterity (Sleight of Hand) check.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1182,7 +1182,7 @@
    "name": "Mirror",
    "cost": "5 GP",
    "costCp": 500,
-   "weight": null,
+   "weight": "0.5 lb.",
    "text": "A handheld steel Mirror is useful for personal cosmetics but also for peeking around corners and reflecting light as a signal.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1192,7 +1192,7 @@
    "name": "Net",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "3 lb.",
    "text": "When you take the Attack action, you can replace one of your attacks with throwing a Net. Target a creature you can see within 15 feet of yourself. The target must succeed on a Dexterity saving throw (DC 8 plus your Dexterity modifier and Proficiency Bonus) or have the Restrained condition until it escapes. The target succeeds automatically if it is Huge or larger.\n\nTo escape, the target or a creature within 5 feet of it must take an action to make a DC 10 Strength (Athletics) check, freeing the Restrained creature on a success. Destroying the Net (AC 10; 5 HP; Immunity to Bludgeoning, Poison, and Psychic damage) also frees the target, ending the effect.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1202,7 +1202,7 @@
    "name": "Oil",
    "cost": "1 SP",
    "costCp": 10,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "You can douse a creature, object, or space with Oil or use it as fuel, as detailed below.\n\n_Dousing a Creature or an Object._ When you take the Attack action, you can replace one of your attacks with throwing an Oil flask. Target one creature or object within 20 feet of yourself. The target must succeed on a Dexterity saving throw (DC 8 plus your Dexterity modifier and Proficiency Bonus) or be covered in oil. If the target takes Fire damage before the oil dries (after 1 minute), the target takes an extra 5 Fire damage from burning oil.\n\n_Dousing a Space._ You can take the Utilize action to pour an Oil flask on level ground to cover a 5-foot-square area within 5 feet of yourself. If lit, the oil burns until the end of the turn 2 rounds from when the oil was lit (or 12 seconds) and deals 5 Fire damage to any creature that enters the area or ends its turn there. A creature can take this damage only once per turn.\n\n_Fuel._ Oil serves as fuel for Lamps and Lanterns. Once lit, a flask of Oil burns for 6 hours in a Lamp or Lantern. That duration doesn't need to be consecutive; you can extinguish the burning Oil (as a Utilize action) and rekindle it again until it has burned for a total of 6 hours.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1252,7 +1252,7 @@
    "name": "Pole",
    "cost": "5 CP",
    "costCp": 5,
-   "weight": null,
+   "weight": "7 lb.",
    "text": "A Pole is 10 feet long. You can use it to touch something up to 10 feet away. If you must make a Strength (Athletics) check as part of a High or Long Jump, you can use the Pole to vault, giving yourself Advantage on the check.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1262,7 +1262,7 @@
    "name": "Pot, Iron",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "10 lb.",
    "text": "An Iron Pot holds up to 1 gallon.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1272,7 +1272,7 @@
    "name": "Potion of Healing",
    "cost": "50 GP",
    "costCp": 5000,
-   "weight": null,
+   "weight": "0.5 lb.",
    "text": "This potion is a magic item. As a Bonus Action, you can drink it or administer it to another creature within 5 feet of yourself. The creature that drinks the magical red fluid in this vial regains 2d4 + 2 Hit Points.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1282,7 +1282,7 @@
    "name": "Pouch",
    "cost": "5 SP",
    "costCp": 50,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Pouch holds up to 6 pounds within one-fifth of a cubic foot.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1292,7 +1292,7 @@
    "name": "Priest's Pack",
    "cost": "33 GP",
    "costCp": 3300,
-   "weight": null,
+   "weight": "29 lb.",
    "text": "A Priest's Pack contains the following items: Backpack, Blanket, Holy Water, Lamp, 7 days of Rations, Robe, and Tinderbox.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1302,7 +1302,7 @@
    "name": "Quiver",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Quiver holds up to 20 Arrows.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1312,7 +1312,7 @@
    "name": "Ram, Portable",
    "cost": "4 GP",
    "costCp": 400,
-   "weight": null,
+   "weight": "35 lb.",
    "text": "You can use a Portable Ram to break down doors. When doing so, you gain a +4 bonus to the Strength check. One other character can help you use the ram, giving you Advantage on this check.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1322,7 +1322,7 @@
    "name": "Rations",
    "cost": "5 SP",
    "costCp": 50,
-   "weight": null,
+   "weight": "2 lb.",
    "text": "Rations consist of travel-ready food, including jerky, dried fruit, hardtack, and nuts. See \"Malnutrition\" in \"Rules Glossary\" for the risks of not eating.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1332,7 +1332,7 @@
    "name": "Robe",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "4 lb.",
    "text": "A Robe has vocational or ceremonial significance. Some events and locations admit only people wearing a Robe bearing certain colors or symbols.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1342,7 +1342,7 @@
    "name": "Rope",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "5 lb.",
    "text": "As a Utilize action, you can tie a knot with Rope if you succeed on a DC 10 Dexterity (Sleight of Hand) check. The Rope can be burst with a successful DC 20 Strength (Athletics) check.\n\nYou can bind an unwilling creature with the Rope only if the creature has the Grappled, Incapacitated, or Restrained condition. If the creature's legs are bound, the creature has the Restrained condition until it escapes. Escaping the Rope requires the creature to make a successful DC 15 Dexterity (Acrobatics) check as an action.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1352,7 +1352,7 @@
    "name": "Sack",
    "cost": "1 CP",
    "costCp": 1,
-   "weight": null,
+   "weight": "0.5 lb.",
    "text": "A Sack holds up to 30 pounds within 1 cubic foot.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1362,7 +1362,7 @@
    "name": "Scholar's Pack",
    "cost": "40 GP",
    "costCp": 4000,
-   "weight": null,
+   "weight": "22 lb.",
    "text": "A Scholar's Pack contains the following items: Backpack, Book, Ink, Ink Pen, Lamp, 10 flasks of Oil, 10 sheets of Parchment, and Tinderbox.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1372,7 +1372,7 @@
    "name": "Shovel",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "5 lb.",
    "text": "Working for 1 hour, you can use a Shovel to dig a hole that is 5 feet on each side in soil or similar material.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1392,7 +1392,7 @@
    "name": "Spikes, Iron",
    "cost": "1 GP",
    "costCp": 100,
-   "weight": null,
+   "weight": "5 lb.",
    "text": "Iron Spikes come in bundles of ten. As a Utilize action, you can use a blunt object, such as a Light Hammer, to hammer a spike into wood, earth, or a similar material. You can do so to jam a door shut or to then tie a Rope or Chain to the Spike.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1402,7 +1402,7 @@
    "name": "Spyglass",
    "cost": "1,000 GP",
    "costCp": 100000,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "Objects viewed through a Spyglass are magnified to twice their size.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1422,7 +1422,7 @@
    "name": "Tent",
    "cost": "2 GP",
    "costCp": 200,
-   "weight": null,
+   "weight": "20 lb.",
    "text": "A Tent sleeps up to two Small or Medium creatures.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1432,7 +1432,7 @@
    "name": "Tinderbox",
    "cost": "5 SP",
    "costCp": 50,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Tinderbox is a small container holding flint, fire steel, and tinder (usually dry cloth soaked in light oil) used to kindle a fire. Using it to light a Candle, Lamp, Lantern, or Torch--or anything else with exposed fuel--takes a Bonus Action. Lighting any other fire takes 1 minute.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1442,7 +1442,7 @@
    "name": "Torch",
    "cost": "1 CP",
    "costCp": 1,
-   "weight": null,
+   "weight": "1 lb.",
    "text": "A Torch burns for 1 hour, casting Bright Light in a 20-foot radius and Dim Light for an additional 20 feet. When you take the Attack action, you can attack with the Torch, using it as a Simple Melee weapon. On a hit, the target takes 1 Fire damage.",
    "kind": "gear",
    "source": "SRD 5.2.1"
@@ -1462,8 +1462,478 @@
    "name": "Waterskin",
    "cost": "2 SP",
    "costCp": 20,
-   "weight": null,
+   "weight": "5 lb. (full)",
    "text": "A Waterskin holds up to 4 pints. If you don't drink sufficient water, you risk dehydration (see \"Rules Glossary\").",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "arcane-focus-crystal",
+   "name": "Arcane Focus (crystal)",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "1 lb.",
+   "text": "An Arcane Focus takes one of the forms in the Arcane Focuses table and is bejeweled or carved to channel arcane magic. A Sorcerer, Warlock, or Wizard can use such an item as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "arcane-focus-orb",
+   "name": "Arcane Focus (orb)",
+   "cost": "20 GP",
+   "costCp": 2000,
+   "weight": "3 lb.",
+   "text": "An Arcane Focus takes one of the forms in the Arcane Focuses table and is bejeweled or carved to channel arcane magic. A Sorcerer, Warlock, or Wizard can use such an item as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "arcane-focus-rod",
+   "name": "Arcane Focus (rod)",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "2 lb.",
+   "text": "An Arcane Focus takes one of the forms in the Arcane Focuses table and is bejeweled or carved to channel arcane magic. A Sorcerer, Warlock, or Wizard can use such an item as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "arcane-focus-quarterstaff",
+   "name": "Arcane Focus (Quarterstaff)",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": "4 lb.",
+   "text": "An Arcane Focus takes one of the forms in the Arcane Focuses table and is bejeweled or carved to channel arcane magic. A Sorcerer, Warlock, or Wizard can use such an item as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "arcane-focus-wand",
+   "name": "Arcane Focus (wand)",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "1 lb.",
+   "text": "An Arcane Focus takes one of the forms in the Arcane Focuses table and is bejeweled or carved to channel arcane magic. A Sorcerer, Warlock, or Wizard can use such an item as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "druidic-focus-sprig-of-mistletoe",
+   "name": "Druidic Focus (sprig of mistletoe)",
+   "cost": "1 GP",
+   "costCp": 100,
+   "weight": null,
+   "text": "A Druidic Focus takes one of the forms in the Druidic Focuses table and is carved, tied with ribbon, or painted to channel primal magic. A Druid or Ranger can use such an object as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "druidic-focus-quarterstaff",
+   "name": "Druidic Focus (Quarterstaff)",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": "4 lb.",
+   "text": "A Druidic Focus takes one of the forms in the Druidic Focuses table and is carved, tied with ribbon, or painted to channel primal magic. A Druid or Ranger can use such an object as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "druidic-focus-yew-wand",
+   "name": "Druidic Focus (yew wand)",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "1 lb.",
+   "text": "A Druidic Focus takes one of the forms in the Druidic Focuses table and is carved, tied with ribbon, or painted to channel primal magic. A Druid or Ranger can use such an object as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "holy-symbol-amulet",
+   "name": "Holy Symbol (amulet)",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": "1 lb.",
+   "text": "A Holy Symbol takes one of the forms in the Holy Symbol table and is bejeweled or painted to channel divine magic. A Cleric or Paladin can use a Holy Symbol as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "holy-symbol-emblem",
+   "name": "Holy Symbol (emblem)",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": null,
+   "text": "A Holy Symbol takes one of the forms in the Holy Symbol table and is bejeweled or painted to channel divine magic. A Cleric or Paladin can use a Holy Symbol as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "holy-symbol-reliquary",
+   "name": "Holy Symbol (reliquary)",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": "2 lb.",
+   "text": "A Holy Symbol takes one of the forms in the Holy Symbol table and is bejeweled or painted to channel divine magic. A Cleric or Paladin can use a Holy Symbol as a Spellcasting Focus.",
+   "kind": "gear",
+   "source": "SRD 5.2.1"
+  },
+  {
+   "id": "arrow",
+   "name": "Arrow",
+   "cost": "1 GP for 20",
+   "costCp": 5,
+   "weight": "0.05 lb.",
+   "text": "Typically kept in a Quiver, which is bought separately.",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "bundle": {
+    "name": "Arrows (20)",
+    "costCp": 100,
+    "weight": "1 lb."
+   }
+  },
+  {
+   "id": "bolt",
+   "name": "Bolt",
+   "cost": "1 GP for 20",
+   "costCp": 5,
+   "weight": "0.075 lb.",
+   "text": "Typically kept in a Case, which is bought separately.",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "bundle": {
+    "name": "Bolts (20)",
+    "costCp": 100,
+    "weight": "1.5 lb."
+   }
+  },
+  {
+   "id": "bullet-firearm",
+   "name": "Bullet, Firearm",
+   "cost": "3 GP for 10",
+   "costCp": 30,
+   "weight": "0.2 lb.",
+   "text": "Typically kept in a Pouch, which is bought separately.",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "bundle": {
+    "name": "Bullets, Firearm (10)",
+    "costCp": 300,
+    "weight": "2 lb."
+   }
+  },
+  {
+   "id": "bullet-sling",
+   "name": "Bullet, Sling",
+   "cost": "4 CP for 20",
+   "costCp": 0,
+   "weight": "0.075 lb.",
+   "text": "Typically kept in a Pouch, which is bought separately.",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "bundle": {
+    "name": "Bullets, Sling (20)",
+    "costCp": 4,
+    "weight": "1.5 lb."
+   }
+  },
+  {
+   "id": "needle",
+   "name": "Needle",
+   "cost": "1 GP for 50",
+   "costCp": 2,
+   "weight": "0.02 lb.",
+   "text": "Typically kept in a Pouch, which is bought separately.",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "bundle": {
+    "name": "Needles (50)",
+    "costCp": 100,
+    "weight": "1 lb."
+   }
+  },
+  {
+   "id": "alchemist-s-supplies",
+   "name": "Alchemist's Supplies",
+   "cost": "50 GP",
+   "costCp": 5000,
+   "weight": "8 lb.",
+   "text": "**Ability:** Intelligence **Weight:** 8 lb.\n**Utilize:** Identify a substance (DC 15), or start a fire (DC 15)\n**Craft:** Acid, Alchemist's Fire, Component Pouch, Oil, Paper, Perfume",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "brewer-s-supplies",
+   "name": "Brewer's Supplies",
+   "cost": "20 GP",
+   "costCp": 2000,
+   "weight": "9 lb.",
+   "text": "**Ability:** Intelligence **Weight:** 9 lb.\n**Utilize:** Detect poisoned drink (DC 15), or identify alcohol (DC 10)\n**Craft:** Antitoxin",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "calligrapher-s-supplies",
+   "name": "Calligrapher's Supplies",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "5 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 5 lb.\n**Utilize:** Write text with impressive flourishes that guard against forgery (DC 15)\n**Craft:** Ink, _Spell Scroll_",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "carpenter-s-tools",
+   "name": "Carpenter's Tools",
+   "cost": "8 GP",
+   "costCp": 800,
+   "weight": "6 lb.",
+   "text": "**Ability:** Strength **Weight:** 6 lb.\n**Utilize:** Seal or pry open a door or container (DC 20)\n**Craft:** Club, Greatclub, Quarterstaff, Barrel, Chest, Ladder, Pole, Portable Ram, Torch",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "cartographer-s-tools",
+   "name": "Cartographer's Tools",
+   "cost": "15 GP",
+   "costCp": 1500,
+   "weight": "6 lb.",
+   "text": "**Ability:** Wisdom **Weight:** 6 lb.\n**Utilize:** Draft a map of a small area (DC 15)\n**Craft:** Map",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "cobbler-s-tools",
+   "name": "Cobbler's Tools",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": "5 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 5 lb.\n**Utilize:** Modify footwear to give Advantage on the wearer's next Dexterity (Acrobatics) check (DC 10)\n**Craft:** Climber's Kit",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "cook-s-utensils",
+   "name": "Cook's Utensils",
+   "cost": "1 GP",
+   "costCp": 100,
+   "weight": "8 lb.",
+   "text": "**Ability:** Wisdom **Weight:** 8 lb.\n**Utilize:** Improve food's flavor (DC 10), or detect spoiled or poisoned food (DC 15)\n**Craft:** Rations",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "glassblower-s-tools",
+   "name": "Glassblower's Tools",
+   "cost": "30 GP",
+   "costCp": 3000,
+   "weight": "5 lb.",
+   "text": "**Ability:** Intelligence **Weight:** 5 lb.\n**Utilize:** Discern what a glass object held in the past 24 hours (DC 15)\n**Craft:** Glass Bottle, Magnifying Glass, Spyglass, Vial",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "jeweler-s-tools",
+   "name": "Jeweler's Tools",
+   "cost": "25 GP",
+   "costCp": 2500,
+   "weight": "2 lb.",
+   "text": "**Ability:** Intelligence **Weight:** 2 lb.\n**Utilize:** Discern a gem's value (DC 15)\n**Craft:** Arcane Focus, Holy Symbol",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "leatherworker-s-tools",
+   "name": "Leatherworker's Tools",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": "5 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 5 lb.\n**Utilize:** Add a design to a leather item (DC 10)\n**Craft:** Sling, Whip, Hide Armor, Leather Armor, Studded Leather Armor, Backpack, Crossbow Bolt Case, Map or Scroll Case, Parchment, Pouch, Quiver, Waterskin",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "mason-s-tools",
+   "name": "Mason's Tools",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "8 lb.",
+   "text": "**Ability:** Strength **Weight:** 8 lb.\n**Utilize:** Chisel a symbol or hole in stone (DC 10)\n**Craft:** Block and Tackle",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "painter-s-supplies",
+   "name": "Painter's Supplies",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "5 lb.",
+   "text": "**Ability:** Wisdom **Weight:** 5 lb.\n**Utilize:** Paint a recognizable image of something you've seen (DC 10)\n**Craft:** Druidic Focus, Holy Symbol",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "potter-s-tools",
+   "name": "Potter's Tools",
+   "cost": "10 GP",
+   "costCp": 1000,
+   "weight": "3 lb.",
+   "text": "**Ability:** Intelligence **Weight:** 3 lb.\n**Utilize:** Discern what a ceramic object held in the past 24 hours (DC 15)\n**Craft:** Jug, Lamp",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "smith-s-tools",
+   "name": "Smith's Tools",
+   "cost": "20 GP",
+   "costCp": 2000,
+   "weight": "8 lb.",
+   "text": "**Ability:** Strength **Weight:** 8 lb.\n**Utilize:** Pry open a door or container (DC 20)\n**Craft:** Any Melee weapon (except Club, Greatclub, Quarterstaff, and Whip), Medium armor (except Hide), Heavy armor, Ball Bearings, Bucket, Caltrops, Chain, Crowbar, Firearm Bullets, Grappling Hook, Iron Pot, Iron Spikes, Sling Bullets",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "tinker-s-tools",
+   "name": "Tinker's Tools",
+   "cost": "50 GP",
+   "costCp": 5000,
+   "weight": "10 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 10 lb.\n**Utilize:** Assemble a Tiny item composed of scrap, which falls apart in 1 minute (DC 20)\n**Craft:** Musket, Pistol, Bell, Bullseye Lantern, Flask, Hooded Lantern, Hunting Trap, Lock, Manacles, Mirror, Shovel, Signal Whistle, Tinderbox",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "weaver-s-tools",
+   "name": "Weaver's Tools",
+   "cost": "1 GP",
+   "costCp": 100,
+   "weight": "5 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 5 lb.\n**Utilize:** Mend a tear in clothing (DC 10), or sew a Tiny design (DC 10)\n**Craft:** Padded Armor, Basket, Bedroll, Blanket, Fine Clothes, Net, Robe, Rope, Sack, String, Tent, Traveler's Clothes",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "woodcarver-s-tools",
+   "name": "Woodcarver's Tools",
+   "cost": "1 GP",
+   "costCp": 100,
+   "weight": "5 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 5 lb.\n**Utilize:** Carve a pattern in wood (DC 10)\n**Craft:** Club, Greatclub, Quarterstaff, Ranged weapons (except Pistol, Musket, and Sling), Arcane Focus, Arrows, Bolts, Druidic Focus, Ink Pen, Needles",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "disguise-kit",
+   "name": "Disguise Kit",
+   "cost": "25 GP",
+   "costCp": 2500,
+   "weight": "3 lb.",
+   "text": "**Ability:** Charisma **Weight:** 3 lb.\n**Utilize:** Apply makeup (DC 10)\n**Craft:** Costume",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "forgery-kit",
+   "name": "Forgery Kit",
+   "cost": "15 GP",
+   "costCp": 1500,
+   "weight": "5 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 5 lb.\n**Utilize:** Mimic 10 or fewer words of someone else's handwriting (DC 15), or duplicate a wax seal (DC 20)",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "gaming-set",
+   "name": "Gaming Set",
+   "cost": "Varies",
+   "costCp": null,
+   "weight": null,
+   "text": "**Ability:** Wisdom **Weight:** --\n**Utilize:** Discern whether someone is cheating (DC 10), or win the game (DC 20)\n**Variants:** Dice (1 SP), dragonchess (1 GP), playing cards (5 SP), three-dragon ante (1 GP)",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "herbalism-kit",
+   "name": "Herbalism Kit",
+   "cost": "5 GP",
+   "costCp": 500,
+   "weight": "3 lb.",
+   "text": "**Ability:** Intelligence **Weight:** 3 lb.\n**Utilize:** Identify a plant (DC 10)\n**Craft:** Antitoxin, Candle, Healer's Kit, _Potion of Healing_",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "musical-instrument",
+   "name": "Musical Instrument",
+   "cost": "Varies",
+   "costCp": null,
+   "weight": null,
+   "text": "**Ability:** Charisma **Weight:** Varies\n**Utilize:** Play a known tune (DC 10), or improvise a song (DC 15)\n**Variants:** Bagpipes (30 GP, 6 lb.), drum (6 GP, 3 lb.), dulcimer (25 GP, 10 lb.), flute (2 GP, 1 lb.), horn (3 GP, 2 lb.), lute (35 GP, 2 lb.), lyre (30 GP, 2 lb.), pan flute (12 GP, 2 lb.), shawm (2 GP, 1 lb.), viol (30 GP, 1 lb.)",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "navigator-s-tools",
+   "name": "Navigator's Tools",
+   "cost": "25 GP",
+   "costCp": 2500,
+   "weight": "2 lb.",
+   "text": "**Ability:** Wisdom **Weight:** 2 lb.\n**Utilize:** Plot a course (DC 10), or determine position by stargazing (DC 15)",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "poisoner-s-kit",
+   "name": "Poisoner's Kit",
+   "cost": "50 GP",
+   "costCp": 5000,
+   "weight": "2 lb.",
+   "text": "**Ability:** Intelligence **Weight:** 2 lb.\n**Utilize:** Detect a poisoned object (DC 10)\n**Craft:** Basic Poison",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "thieves-tools",
+   "name": "Thieves' Tools",
+   "cost": "25 GP",
+   "costCp": 2500,
+   "weight": "1 lb.",
+   "text": "**Ability:** Dexterity **Weight:** 1 lb.\n**Utilize:** Pick a lock (DC 15), or disarm a trap (DC 15)",
+   "kind": "gear",
+   "source": "SRD 5.2.1",
+   "category": "Tools"
+  },
+  {
+   "id": "spellbook",
+   "name": "Spellbook",
+   "cost": null,
+   "costCp": null,
+   "weight": "3 lb.",
+   "text": "Your wizardly apprenticeship culminated in the creation of a unique book: your spellbook. It is a Tiny object that weighs 3 pounds, contains 100 pages, and can be read only by you or someone casting _Identify_. You determine the book's appearance and materials, such as a gilt-edged tome or a collection of vellum bound with twine.",
    "kind": "gear",
    "source": "SRD 5.2.1"
   }
