@@ -601,7 +601,7 @@ Both level phrasings are handled — `Level 3:` (2024) and `At 3rd level` (2014)
 python run.py
 ```
 
-Open **Homebrew**, drop in `examples/storm-herald-fighter.html`, press
+Open **Homebrew**, drop in `examples/kindled-blade-fighter.html`, press
 **Analyse**. It's deliberately a little overtuned, so you'll see the balance
 verdict actually object to something, propose a change, and show you the
 measurement behind it.

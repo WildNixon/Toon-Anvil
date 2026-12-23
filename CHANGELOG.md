@@ -62,6 +62,13 @@ and are left as they are.
   restore adds what is missing and never changes what differs without a yes;
   a yes saves a copy of the present first. Seats, API keys and the bookshelf
   are not in the file, and the screen says so.
+- **Easier to install.** Toon Anvil starts on a plain Python 3.9 or newer with
+  no packages. Reading PDFs and saving sheets as PDF are extras
+  (`requirements.txt`, about 60 MB); the balance reports need
+  `requirements-reports.txt`, about 120 MB more. `run.py --check` says what is
+  off and how to turn it on. The README's install steps are written for
+  someone new to Python, and CI starts the app on Windows, macOS and Linux
+  with nothing installed.
 - **A pretend game night.** `python tools/session.py` seats a DM and three
   phones at one server, drops requests, loses replies, reloads phones and
   lands two people's changes on one hero at once, then checks that the disk,
@@ -108,6 +115,8 @@ and are left as they are.
   hero while its own save was on the way.
 - **The damage box could change under your finger** (*session*). For a moment
   during a redraw it held its starting 5, or joined the 5 to what was typed.
+- **Stopping and restarting with `--lan`** keeps the same port, and a folder
+  name a Windows console cannot print no longer stops the launch.
 - **"No owner yet" was said of heroes that had one.**
 - **One blow counted twice.** The player who rolled it and the DM who pressed
   Hit both wrote it down. Within a fight the Stage's score is the score.
