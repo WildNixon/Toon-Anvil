@@ -61,7 +61,7 @@ function draw() {
   if (sub === 'bestiary') {
     box.append(bestiaryPanel());
   } else if (sub === 'encounter') {
-    box.append(el('div', { class: 'desk-pair is-even' }, pickerPanel(), budgetPanel()));
+    box.append(el('div', { class: 'desk-pair is-even builder-pair' }, pickerPanel(), budgetPanel()));
   } else if (sub === 'loot') {
     box.append(lootPanel({
       tables: ctx.tables, magicItems: ctx.magicItems, loot,

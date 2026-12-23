@@ -46,7 +46,8 @@ async function draw() {
   keeping(box, () => {
     box.innerHTML = '';
     box.append(headlinePanel(events, part));
-    if (events.length) box.append(chartsRow(all));
+    if (!events.length) return;   // nothing to chart, chase or search yet
+    box.append(chartsRow(all));
     box.append(el('div', { class: 'story-body' }, threadsPanel(events), feedPanel(events)));
   });
 }
