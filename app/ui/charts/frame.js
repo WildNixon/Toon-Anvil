@@ -308,7 +308,7 @@ export function frame(o, c) {
     const eye = new ResizeObserver(() => {
       if (!plot.isConnected) { eye.disconnect(); return; }
       const w = Math.floor(plot.clientWidth);
-      if (w > 0 && w !== width) repaint(w);
+      if (w > 0 && w !== width) requestAnimationFrame(() => repaint(w));   // a new height inside this call is an error
     });
     eye.observe(plot);
   } else {

@@ -56,7 +56,7 @@ const ONE_NIGHT = /^night:[1-9]\d{0,3}$/;
 export const isRange = (r) => Object.hasOwn(RANGES, r) || ONE_NIGHT.test(r);
 export const rangeLabel = (r) => RANGES[r] || (ONE_NIGHT.test(r) ? `Night ${r.slice(6)}` : RANGES.all);
 
-function inRange(events, range, now) {
+export function inRange(events, range, now) {
   if (range === 'all' || !isRange(range)) return events;
   const nights = nightsOf(events);
   const latest = nights.at(-1);
