@@ -240,7 +240,7 @@ class MayWrite(WithTable):
             incoming = dict(stored, **{field: value})
             ok, why = table.may_write(KIM, "characters", "kim-1", stored, True, incoming)
             self.assertFalse(ok, field)
-            self.assertIn(field, why)
+            self.assertIn(table.FIELD_WORDS.get(field, field), why)
 
     def test_field_order_is_not_a_change(self):
         self.open(forge=False)

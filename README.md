@@ -693,7 +693,7 @@ Three things run before a commit, and the same three run in CI on every push
 (`.github/workflows/checks.yml`):
 
 ```bash
-python -m unittest discover -s tests -t .   # the Python side, ~30 s
+python -m unittest discover -s tests -t .   # the Python side, ~1 min
 python run.py --check                        # the setup and the version mirrors
 python tools/gym.py                          # the app, headless, ~5 min
 python tools/gym.py --logic --no-mutations   # the fast gate, ~30 s
