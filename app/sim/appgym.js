@@ -24,7 +24,7 @@
 
 import { seededRng } from '../core/rng.js';
 import { d20 } from '../core/dice.js';
-import { derive } from '../core/derive.js';
+import { derive, setChoice } from '../core/derive.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
 import { serverBase } from '../core/db.js';
 
@@ -527,8 +527,184 @@ export const SUITES = [
             classes: [{ class: 'druid', level, subclass: 'circle-of-the-land' }, ...extra] });
           c.eq([druid(null, 10).resistances, druid('polar', 10).resistances,
             druid('arid', 10).resistances], [[], ['cold'], ['fire']], 'the land they slept in');
-          c.eq(druid('arid', 3, [{ class: 'fighter', level: 6 }]).grantedSpells.length, 3,
+          c.eq(druid('arid', 3, [{ class: 'fighter', level: 6 }]).grantedSpells
+            .filter((s) => s.from !== 'Druidic').length, 3,
             'circle spells follow the druid level, not the total');
+        },
+      },
+      {
+        id: 'every_choice_is_asked_for',
+        title: 'Twelve classes, twenty levels: every pick is asked for, and can be made',
+        why: 'Fighting styles, masteries, expertise, invocations and metamagic '
+           + 'were prose: a hero could reach level 20 and never be asked.',
+        run(c, { sources }) {
+          c.feature('derive', 'choices');
+          const hero = (cls, level, more = {}) => makeChar({ species: 'human',
+            classes: [{ class: cls, level,
+              subclass: sources.classes.find((x) => x.id === cls).subclasses[0].id }],
+            skills: ['arcana', 'athletics', 'history', 'perception', 'stealth', 'persuasion'],
+            ...more });
+          const asked = (cls, level, group) => derive(hero(cls, level), sources).choices
+            .filter((x) => x.group === group).length;
+          // How many, against the class's own printed table.
+          const column = (cls, name) => {
+            const prog = sources.classes.find((x) => x.id === cls).progression;
+            return prog.slice(1).filter((r) => r[0]).map((r) => Number(r[prog[0].indexOf(name)]));
+          };
+          const twenty = Array.from({ length: 20 }, (_, i) => i + 1);
+          for (const cls of ['barbarian', 'fighter']) {
+            c.eq(twenty.map((n) => asked(cls, n, `weapon-mastery-${cls}`)),
+              column(cls, 'Weapon Mastery'), `${cls}: masteries as printed`);
+          }
+          c.eq(twenty.map((n) => asked('warlock', n, 'eldritch-invocation')),
+            column('warlock', 'Eldritch Invocations'), 'warlock: invocations as printed');
+          c.eq([1, 2, 9, 10, 16, 17].map((n) => asked('sorcerer', n, 'metamagic')),
+            [0, 2, 2, 4, 4, 6], 'sorcerer: metamagic');
+          c.eq([1, 5, 6].map((n) => asked('rogue', n, 'expertise-rogue')), [2, 2, 4], 'rogue: expertise');
+          c.eq([1, 2, 8, 9].map((n) => asked('bard', n, 'expertise-bard')), [0, 2, 2, 4], 'bard: expertise');
+          const kinds = (cls) => [...new Set(derive(hero(cls, 20), sources).choices.map((x) => x.group))].sort();
+          c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order'], 'cleric');
+          c.eq(kinds('druid'), ['elemental-fury', 'primal-order'], 'druid');
+          c.eq(kinds('ranger'), ['defensive-tactics', 'expertise-ranger', 'expertise-ranger-deft',
+            'fighting-style-ranger', 'hunters-prey', 'language-ranger', 'weapon-mastery-ranger'], 'ranger');
+          c.eq(kinds('wizard'), ['expertise-wizard', 'signature-spell-1', 'signature-spell-2',
+            'spell-mastery-1', 'spell-mastery-2'], 'wizard');
+
+          // Grow each class a level at a time, answering everything. A pick
+          // made early must still stand at 20, and no key may come up twice.
+          for (const cls of sources.classes.map((x) => x.id)) {
+            const kept = {};
+            const wrong = [];
+            let ch = hero(cls, 1);
+            for (const level of twenty) {
+              ch = { ...ch, classes: [{ ...ch.classes[0], level }] };
+              for (let left = 200; left; left -= 1) {
+                const open = derive(ch, sources).choices.find((x) => !x.value);
+                if (!open) break;
+                if (!open.options.length) { wrong.push(`${open.key} L${level}: nothing to pick`); break; }
+                const v = open.options[level % open.options.length].key;
+                ch = setChoice(structuredClone(ch), open, v);
+                kept[open.key] = v;
+              }
+              const d = derive(ch, sources);
+              const keys = d.choices.map((x) => x.key);
+              if (new Set(keys).size !== keys.length) wrong.push(`L${level}: a key twice`);
+              if (d.choices.some((x) => !x.value)) wrong.push(`L${level}: still open`);
+              if (d.choices.some((x) => kept[x.key] !== x.value)) wrong.push(`L${level}: a pick moved`);
+              if (checkAll({ character: ch, derived: d }, {}).length) wrong.push(`L${level}: invariant`);
+            }
+            c.eq(wrong, [], `${cls}: ${Object.keys(kept).length} picks, all made and all kept`);
+          }
+        },
+      },
+      {
+        id: 'a_choice_knows_its_limits',
+        title: 'Prerequisites, no pick twice, and an old hero keeps what they had',
+        run(c, { sources }) {
+          c.feature('derive', 'choices');
+          const d = (cls, level, more = {}) => derive(makeChar({
+            classes: [{ class: cls, level, subclass: null }], ...more }), sources);
+          const inv = (level, choices) => d('warlock', level, { choices }).choices
+            .filter((x) => x.group === 'eldritch-invocation');
+          const offers = (x, key) => x.options.some((o) => o.key === key);
+          c.eq([offers(inv(4, {})[0], 'thirsting-blade'), offers(inv(5, {})[0], 'thirsting-blade'),
+            offers(inv(5, { 'eldritch-invocation-1': 'pact-of-the-blade' })[1], 'thirsting-blade')],
+          [false, false, true], 'Thirsting Blade waits for level 5 AND the pact');
+          const both = { 'eldritch-invocation-1': 'pact-of-the-blade',
+            'eldritch-invocation-2': 'thirsting-blade' };
+          c.eq(inv(5, both).slice(0, 2).map((x) => x.value), ['pact-of-the-blade', 'thirsting-blade'], 'both stand');
+          c.eq(inv(5, { 'eldritch-invocation-2': 'thirsting-blade' })[1].value, null,
+            'without the pact it falls');
+          c.eq(offers(inv(5, both)[2], 'pact-of-the-blade'), false, 'taken once is taken');
+          c.ok(offers(inv(5, { 'eldritch-invocation-1': 'agonizing-blast' })[2], 'agonizing-blast'),
+            'unless the book says it repeats');
+
+          const before = makeChar({ classes: [{ class: 'rogue', level: 1 }],
+            skills: ['stealth', 'perception', 'athletics'], expertise: ['stealth', 'perception'] });
+          const old = derive(before, sources);
+          const picks = old.choices.filter((x) => x.group === 'expertise-rogue');
+          c.eq(picks.map((x) => x.value), ['stealth', 'perception'], 'ticked before it was asked: already answered');
+          c.eq([old.skills.stealth.expertise, old.skills.athletics.expertise], [true, false], 'and still worth the same');
+          const moved = setChoice(structuredClone(before), picks[0], 'athletics');
+          c.eq([moved.expertise, derive(moved, sources).skills.stealth.expertise], [['perception'], false],
+            'changing it gives the old one up');
+
+          const prey = d('ranger', 3, {}).choices.find((x) => x.group === 'weapon-mastery-ranger');
+          const kept = setChoice(makeChar(), prey, 'longbow');
+          c.eq([kept.toggles[prey.key], kept.choices], ['longbow', undefined],
+            'what a rest can change is kept with the stances, which are never frozen');
+
+          // The weapon list is copied into the overlay; hold it to the book.
+          const { weapons } = sources.equipment;
+          c.eq(sources.srdEffects.lists.weapons.map((w) => [w.name, w.mastery]),
+            weapons.map((w) => [w.name, w.mastery]), 'every weapon, with its mastery');
+          for (const cls of sources.classes) {
+            const real = [cls, ...cls.subclasses].flatMap((x) => x.features.map((f) => f.name));
+            c.eq(Object.keys(sources.srdEffects[cls.id]).filter((n) => !real.includes(n)), [],
+              `${cls.id}: every rule hangs on a real feature`);
+          }
+        },
+      },
+      {
+        id: 'class_features_change_the_sheet',
+        title: 'The class features that are numbers are numbers',
+        why: 'Read off the SRD text by hand, one line each. Most were prose: a '
+           + 'level 11 fighter attacked twice, and a Champion crit on 20.',
+        run(c, { sources }) {
+          c.feature('derive', 'class-features');
+          const sub = Object.fromEntries(sources.classes.map((x) => [x.id, x.subclasses[0].id]));
+          const abilities = { str: 14, dex: 14, con: 14, int: 14, wis: 14, cha: 16 };
+          const d = (cls, level, more = {}) => derive(makeChar({ species: 'human', abilities,
+            skills: ['stealth'], classes: [{ class: cls, level, subclass: sub[cls] }], ...more }), sources);
+          const pool = (x, name) => x.resources.find((r) => r.name === name)?.max;
+          const item = (name, more = {}) => {
+            const it = [...sources.equipment.weapons, ...sources.equipment.armor].find((w) => w.name === name);
+            return { ...it, equipped: true, ...more };
+          };
+          const plate = item('Plate Armor');
+
+          c.eq([4, 5, 11, 20].map((n) => d('fighter', n).attacksPerAction), [1, 2, 3, 4], 'fighter: attacks');
+          c.eq([2, 3, 15].map((n) => d('fighter', n).critRange), [20, 19, 18], 'champion: crits');
+          c.eq([8, 9, 13, 17].map((n) => pool(d('fighter', n), 'Indomitable')), [undefined, 1, 2, 3], 'indomitable');
+          c.eq([4, 5].map((n) => d('barbarian', n).speeds.walk), [30, 40], 'fast movement');
+          c.eq(d('barbarian', 5, { inventory: [plate] }).speeds.walk, 30, 'not in heavy armour');
+          c.eq([1, 2, 6, 10, 14, 18].map((n) => d('monk', n).speeds.walk), [30, 40, 45, 50, 55, 60], 'monk: speed');
+          c.eq(d('monk', 2, { inventory: [item('Shield')] }).speeds.walk, 30, 'not with a shield');
+          c.eq(Object.values(d('monk', 14).saves).every((s) => s.proficient), true, 'disciplined survivor');
+          c.eq(['wis', 'cha'].map((a) => d('rogue', 15).saves[a].proficient), [true, true], 'slippery mind');
+          c.eq([5, 6].map((n) => d('paladin', n).saves.str.mod), [2, 5], 'aura of protection adds Charisma');
+          c.eq([6, 7, 10].map((n) => d('paladin', n).conditionImmunities),
+            [[], ['charmed'], ['frightened', 'charmed']], 'the other auras');
+          // d6: 6 + 2, then 4 + 2 a level, then +1 a level for the scales.
+          c.eq([2, 3, 5].map((n) => d('sorcerer', n).hp.max), [14, 23, 37], 'draconic resilience: hit points');
+          c.eq(d('sorcerer', 3).ac, 15, 'and 10 + Dexterity + Charisma');
+          c.eq([d('ranger', 6).speeds], [{ walk: 40, climb: 40, swim: 40 }], 'roving');
+          c.eq([d('bard', 1).skills.arcana.mod, d('bard', 2).skills.arcana.mod], [2, 3], 'jack of all trades');
+          c.eq(d('rogue', 13).attunementLimit, 4, 'use magic device');
+          c.eq(d('sorcerer', 1, { toggles: { 'innate-sorcery': 'on' } }).spellcasting.saveDc,
+            d('sorcerer', 1).spellcasting.saveDc + 1, 'innate sorcery: DC');
+          const rage = (n) => d('barbarian', n, { toggles: { rage: 'raging' } }).attacks[0].damageBonus;
+          c.eq([rage(1), rage(9), rage(16)], [4, 5, 6], 'rage damage');
+          c.eq(d('bard', 1, { abilities: { ...abilities, cha: 8 } }).resources[0].max, 1, 'inspiration: at least one');
+
+          // What the choices do.
+          const bow = (more) => d('fighter', 1, { inventory: [item('Longbow')], ...more }).attacks[1];
+          c.eq([bow({}).attackBonus, bow({ choices: { 'fighting-style-fighter': 'archery' } }).attackBonus],
+            [4, 6], 'archery');
+          c.eq([bow({}).masteryReady, bow({ toggles: { 'weapon-mastery-fighter-2': 'longbow' } }).masteryReady],
+            [false, true], 'a mastery works once it is practised');
+          const def = { choices: { 'fighting-style-fighter': 'defense' } };
+          c.eq([d('fighter', 1, def).ac, d('fighter', 1, { ...def, inventory: [plate] }).ac], [12, 19],
+            'defense, only in armour');
+          const twice = d('fighter', 7, { inventory: [plate], choices: {
+            'fighting-style-fighter': 'defense', 'fighting-style-champion': 'defense' } });
+          c.eq(twice.ac, 19, 'and never twice');
+          c.eq(d('cleric', 1, { choices: { 'divine-order': 'thaumaturge' } }).skills.religion.mod, 4, 'thaumaturge');
+          const blade = d('warlock', 5, { inventory: [item('Longsword')], choices: {
+            'eldritch-invocation-1': 'pact-of-the-blade', 'eldritch-invocation-2': 'thirsting-blade' } });
+          c.eq([blade.attacks[1].attackBonus, blade.attacksPerAction], [6, 2], 'a pact weapon swings with Charisma, twice');
+          const staff = d('monk', 5, { inventory: [item('Quarterstaff')], abilities: { ...abilities, dex: 18 } }).attacks[1];
+          c.eq([staff.damage, staff.ability], ['1d8', 'dex'], 'a monk weapon uses the Martial Arts die and Dexterity');
         },
       },
       {
@@ -1153,6 +1329,118 @@ export const SUITES = [
           c.eq(engine.slotForSpell(null, 1), null, 'a non-caster does not crash');
           c.eq(engine.slotForSpell({ slots: [], slotState: {} }, 1), null,
             'a caster with no slot table is not offered levelled spells');
+        },
+      },
+      {
+        id: 'pact_magic',
+        title: 'A warlock\'s slots are spent, and a short rest brings them back',
+        why: 'The app counted them and refused to cast with them: "Pact Magic is '
+           + 'not modelled yet - spend it narratively".',
+        run(c, { sources, engine }) {
+          c.feature('combat', 'spells', 'slots', 'pact-magic');
+          const hero = (classes, more = {}) => makeChar({ classes, ...more });
+          const lock = (level) => derive(hero([{ class: 'warlock', level }]), sources).spellcasting;
+          const prog = sources.classes.find((x) => x.id === 'warlock').progression;
+          const col = (n) => prog.slice(1).map((r) => Number(r[prog[0].indexOf(n)]));
+          const all = Array.from({ length: 20 }, (_, i) => lock(i + 1));
+          c.eq(all.map((s) => s.pact.n), col('Spell Slots'), 'levels 1 to 20: how many, as printed');
+          c.eq(all.map((s) => s.pact.lvl), col('Slot Level'), 'and of what level');
+          c.eq(all.every((s) => s.slots.length === 0), true, 'and no ordinary slots');
+
+          // Play it: level 5 has two slots of level 3.
+          let ch = hero([{ class: 'warlock', level: 5 }]);
+          const d = () => derive(ch, sources);
+          const cast = (level, how) => {
+            const { error, events, ...state } = engine.useSlot(ch, d(), level, how);
+            if (!error) ch = { ...ch, ...state };
+            return error || engine.pactLeft(d().spellcasting);
+          };
+          c.eq(engine.pickSlot(d().spellcasting, 1), { level: 3, pact: true }, 'a level 1 spell goes at level 3');
+          c.eq(engine.slotForSpell(d().spellcasting, 4), null, 'a level 4 spell does not go at all');
+          c.eq([cast(3), cast(3)], [1, 0], 'two casts');
+          c.ok(/no/.test(cast(3)), 'a third is refused');
+          c.eq(engine.slotForSpell(d().spellcasting, 1), null, 'and not offered');
+          ch = { ...ch, ...engine.shortRest(ch, d()).patch };
+          c.eq(cast(3), 1, 'after a short rest there are two again');
+          ch = { ...ch, ...engine.longRest(ch, d()).patch };
+          c.eq(engine.pactLeft(d().spellcasting), 2, 'and after a long one');
+
+          // Magical Cunning: half, rounded up, once a long rest.
+          c.ok(engine.useRecovery(ch, d(), 'Magical Cunning').error, 'nothing spent, so it is not wasted');
+          cast(3); cast(3);
+          const rite = engine.useRecovery(ch, d(), 'Magical Cunning');
+          ch = { ...ch, ...rite.patch };
+          c.eq(engine.pactLeft(d().spellcasting), 1, 'one of two back');
+          ch = { ...ch, ...engine.shortRest(ch, d()).patch };
+          c.ok(engine.useRecovery(ch, d(), 'Magical Cunning').error, 'a short rest does not bring the rite back');
+          ch = hero([{ class: 'warlock', level: 20 }], { pactUsed: 4 });
+          c.eq(engine.useRecovery(ch, d(), 'Magical Cunning').patch.pactUsed, 0, 'a level 20 warlock gets all four');
+
+          // Warlock 3 / wizard 3: 2 pact slots of level 2, beside 4 and 2.
+          ch = hero([{ class: 'warlock', level: 3 }, { class: 'wizard', level: 3 }]);
+          let sc = d().spellcasting;
+          c.eq([sc.slots, sc.pact.n, sc.pact.lvl], [[4, 2], 2, 2], 'both kinds, each by its own class');
+          c.eq([engine.pickSlot(sc, 1), engine.pickSlot(sc, 2)],
+            [{ level: 1, pact: false }, { level: 2, pact: true }], 'lowest first, and the pact slot on a tie');
+          cast(2, { pact: true }); cast(1, { pact: false }); cast(2, { pact: false });
+          c.eq([ch.pactUsed, ch.slotState], [1, { 1: 1, 2: 1 }], 'each kind counts its own');
+          ch = { ...ch, ...engine.shortRest(ch, d()).patch };
+          c.eq([ch.pactUsed, ch.slotState], [0, { 1: 1, 2: 1 }], 'a short rest gives back only the pact slots');
+          cast(2, { pact: true }); cast(2, { pact: true });
+          sc = d().spellcasting;
+          c.eq(engine.pickSlot(sc, 2), { level: 2, pact: false }, 'pact spent: the wizard\'s slot does');
+          c.ok(engine.useSlot(ch, d(), 2, { pact: true }).error, 'and asking for a pact slot is refused');
+        },
+      },
+      {
+        id: 'half_casters_round_up',
+        title: 'Paladins and rangers have the slots their own table says',
+        why: 'Half their level was rounded down, the 2014 rule: a level 1 paladin '
+           + 'had none, and at every odd level they were one step behind.',
+        run(c, { sources }) {
+          c.feature('combat', 'slots');
+          const slots = (...classes) => derive(makeChar({
+            classes: classes.map(([k, level]) => ({ class: k, level })) }), sources).spellcasting.slots;
+          for (const cls of sources.classes.filter((x) => x.spellList.length && x.id !== 'warlock')) {
+            const prog = cls.progression;
+            const from = prog[0].findIndex((h) => /Slots per/.test(h));
+            const rows = prog.slice(2).map((r) => r.slice(from).map(Number).filter((n) => n > 0));
+            c.eq(rows.map((_, i) => slots([cls.id, i + 1])), rows, `${cls.id}: levels 1 to 20 as printed`);
+          }
+          c.eq(slots(['ranger', 4], ['sorcerer', 3]), [4, 3, 2], 'the SRD\'s own example counts as level 5');
+          c.eq(slots(['paladin', 1], ['ranger', 1]), [3], 'rounded for each class, not on the sum');
+        },
+      },
+      {
+        id: 'a_short_rest_gives_one_back',
+        title: 'What a short rest gives back is what the feature says',
+        run(c, { sources, engine }) {
+          c.feature('combat', 'rests', 'resources');
+          const after = (cls, level, name, more = {}) => {
+            const ch = makeChar({ classes: [{ class: cls, level, subclass: null }],
+              resourceState: { [name]: 0 }, ...more });
+            const rested = { ...ch, ...engine.shortRest(ch, derive(ch, sources)).patch };
+            const r = derive(rested, sources).resources.find((x) => x.name === name);
+            return `${r.current}/${r.max}`;
+          };
+          c.eq([after('barbarian', 3, 'Rage'), after('fighter', 4, 'Second Wind'),
+            after('cleric', 6, 'Channel Divinity'), after('druid', 6, 'Wild Shape')],
+          ['1/3', '1/3', '1/3', '1/3'], 'one use of these');
+          c.eq([after('monk', 5, 'Focus Points'), after('fighter', 2, 'Action Surge')], ['5/5', '1/1'], 'all of these');
+          const cha = { abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 16 } };
+          c.eq([after('bard', 4, 'Bardic Inspiration', cha), after('bard', 5, 'Bardic Inspiration', cha)],
+            ['0/3', '3/3'], 'inspiration only from level 5');
+          c.eq(['paladin', 'paladin'].map((k, i) => derive(makeChar({ classes: [{ class: k, level: [10, 11][i] }] }),
+            sources).resources.find((r) => r.name === 'Channel Divinity').max), [2, 3], 'a paladin has fewer than a cleric');
+          const two = derive(makeChar({ classes: [{ class: 'cleric', level: 2 }, { class: 'paladin', level: 3 }] }), sources);
+          c.eq(two.resources.filter((r) => /Channel/.test(r.name)).map((r) => r.name),
+            ['Channel Divinity', 'Channel Divinity (Paladin)'], 'two classes, two pools');
+
+          // Arcane Recovery: half the wizard level, rounded up, highest first.
+          const wiz = makeChar({ classes: [{ class: 'wizard', level: 5 }], slotState: { 1: 4, 2: 1, 3: 0 } });
+          const got = engine.useRecovery(wiz, derive(wiz, sources), 'Arcane Recovery');
+          c.eq(got.patch.slotState, { 1: 3, 2: 0, 3: 0 }, 'three levels of slots: a 2 and a 1');
+          c.eq(got.patch.resourceState, { 'Arcane Recovery': 0 }, 'once');
         },
       },
       {
