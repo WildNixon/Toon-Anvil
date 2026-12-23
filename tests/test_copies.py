@@ -272,9 +272,11 @@ class NoRoom(LiveServer):
         def opened(path, mode="r", *args, **kw):
             fh = real(path, mode, *args, **kw)
             if only in path.name and ("w" in mode or "a" in mode):
-                write = fh.write
+                write, close = fh.write, fh.close
                 fh = mock.MagicMock(wraps=fh)
                 fh.__enter__.return_value = fh
+                # Windows will not delete a file that is still open.
+                fh.__exit__.side_effect = lambda *_: close()
 
                 def half(data):
                     if len(data) > 40:
