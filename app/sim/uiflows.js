@@ -1372,6 +1372,22 @@ export const FLOWS = [
       c.ok(!!doc.querySelector('main .hp-hurt, main .hp-bloodied, main .hp-down'),
         'a hit combatant wears its band as a class');
 
+      // The bar is a control too: the number beside it takes the new total,
+      // and the difference is a blow like any other.
+      const bar = () => doc.querySelector('main .combatant [role=slider]');
+      const was = Number(bar()?.getAttribute('aria-valuenow'));
+      const max = Number(bar()?.getAttribute('aria-valuemax'));
+      doc.querySelector('main .combatant .hp-figure')?.click();
+      const typed = await waitFor(() => doc.querySelector('main .combatant .c-hp input'));
+      c.ok(!!typed, 'the number beside the bar opens to be typed over');
+      setField(typed, String(max));
+      c.ok(was < max && !!await waitFor(() => (Number(bar()?.getAttribute('aria-valuenow')) === max ? true : null)),
+        'and the hit points are what was typed', `${was} to ${max}`);
+      await waitUntilSettled(doc);
+      setField(doc.querySelector('main input[type=number]'), '4');
+      button(doc, 'Hit')?.click();
+      await waitUntilSettled(doc);
+
       const next = button(doc, 'Next turn');
       c.ok(!!next, 'turns can be advanced');
       const roundBefore = mainText(doc);
@@ -1818,13 +1834,24 @@ export const FLOWS = [
       c.ok(!!numIn, 'the dial pairs a number with the slider');
       if (!numIn) return;
       setField(numIn, '5');
-      c.eq(doc.querySelector('main input[aria-label="Gym Watch standing"]')?.value,
-        '5', 'the typed number drives the slider');
-      const legend = await waitFor(() => {
-        const lg = doc.querySelector('.chart-legend');
-        return lg && lg.textContent.includes('Gym Watch') ? true : null;
+      const at = (label) => doc.querySelector(`main [role=slider][aria-label="${label}"]`);
+      const reads = (label, v) => waitFor(() => (at(label)?.getAttribute('aria-valuenow') === v
+        ? true : null), { timeout: 6000 });
+      c.ok(!!await reads('Gym Watch standing', '5'), 'the typed number drives the slider');
+      // The same chart from the keyboard, one step at a time.
+      await waitUntilSettled(doc);
+      at('Gym Watch standing').focus();
+      const key = (k) => doc.activeElement.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown',
+        { key: k, bubbles: true, cancelable: true }));
+      key('ArrowLeft');
+      key('Enter');
+      c.ok(!!await reads('Gym Watch standing', '4'), 'an arrow key moves it one step');
+      await waitUntilSettled(doc);
+      const days = await waitFor(() => {
+        const f = doc.querySelector('main [data-chart-of="standings"] figure');
+        return f && f.textContent.includes('Gym Watch') ? true : null;
       }, { timeout: 6000 });
-      c.ok(!!legend, 'the chart legend names the faction');
+      c.ok(!!days, 'the chart over the days names the faction');
 
       // Same pairing on the price dial - then restore the x2 the market
       // flow expects to find later.
@@ -1833,9 +1860,7 @@ export const FLOWS = [
       c.ok(!!priceNum, 'the price dial pairs a number too');
       if (priceNum) {
         setField(priceNum, '1.5');
-        c.eq(doc.querySelector(
-          'main input[aria-label="The Vale price dial"]')?.value, '1.5',
-        'typing a price moves the dial');
+        c.ok(!!await reads('The Vale price dial', '1.5'), 'typing a price moves the dial');
         await waitUntilSettled(doc);
         const restore = doc.querySelector(
           'main input[aria-label="The Vale price dial value"]');
@@ -1872,18 +1897,25 @@ export const FLOWS = [
       { timeout: 8000 });
       c.ok(!!row, 'the clock appears with its segments');
       if (!row) return;
-      const segs = row.querySelectorAll('.clock-seg');
-      c.eq(segs.length, 6, 'six segments by default');
-      c.eq(row.querySelectorAll('.clock-seg.on').length, 0, 'all empty');
+      const dial = () => doc.querySelector('main [role=slider][aria-label="Gym Ritual filled"]');
+      const now = () => dial()?.getAttribute('aria-valuenow');
+      c.eq(dial()?.getAttribute('aria-valuemax'), '6', 'six segments by default');
+      c.eq(now(), '0', 'all empty');
 
-      // Tapping the third segment fills up to it.
-      segs[2].click();
-      const filled = await waitFor(() => {
-        const r = [...doc.querySelectorAll('main .clock-row')]
-          .find((x) => x.textContent.includes('Gym Ritual'));
-        return r && r.querySelectorAll('.clock-seg.on').length === 3 ? r : null;
-      }, { timeout: 6000 });
-      c.ok(!!filled, 'tapping a segment fills up to it');
+      // The face is the control: a tap at five o'clock is the third of six.
+      const face = row.querySelector('.chart-plot') || row.querySelector('svg');
+      face.scrollIntoView({ block: 'center' });
+      const svg = row.querySelector('svg').getBoundingClientRect();
+      const tap = (type) => row.querySelector('svg').dispatchEvent(new doc.defaultView.PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 1, button: 0, isPrimary: true,
+        clientX: svg.left + svg.width / 2 + 18, clientY: svg.top + svg.height / 2 + 31 }));
+      tap('pointerdown');
+      tap('pointerup');
+      const filled = await waitFor(() => (now() === '3'
+        ? [...doc.querySelectorAll('main .clock-row')].find((x) => x.textContent.includes('Gym Ritual')) : null),
+      { timeout: 6000 });
+      c.ok(!!filled, 'tapping a segment fills up to it', now());
+      if (!filled) return;
 
       // Tie it to the calendar, then let a day pass.
       const daily = [...filled.querySelectorAll('button')]
@@ -1897,18 +1929,14 @@ export const FLOWS = [
 
       button(doc, 'Advance the day')?.click();
       const ticked = await waitFor(() => {
-        const r = [...doc.querySelectorAll('main .clock-row')]
-          .find((x) => x.textContent.includes('Gym Ritual'));
-        return r && r.querySelectorAll('.clock-seg.on').length === 4 ? true : null;
+        return now() === '4' ? true : null;
       }, { timeout: 8000 });
       c.ok(!!ticked, 'the day carries the clock forward one segment');
 
       // Filling the last segment strikes: a moment naming the clock, on
       // the DM's own screen and nowhere else (the log keeps the id).
-      const lastSeg = [...doc.querySelectorAll('main .clock-row')]
-        .find((x) => x.textContent.includes('Gym Ritual'))
-        ?.querySelectorAll('.clock-seg')[5];
-      lastSeg?.click();
+      await waitUntilSettled(doc);
+      setField(doc.querySelector('main input[aria-label="Gym Ritual filled value"]'), '6');
       const struck = await waitFor(() => doc.querySelector('#moments .moment-strike') || null,
         { timeout: 6000 });
       c.ok(!!struck, 'filling the last segment is a moment');
@@ -2003,7 +2031,7 @@ export const FLOWS = [
       c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
       c.ok(await goToMode(doc, 'Deck', 'campaign'), 'the Deck opens');
       const dial = await waitFor(() => doc.querySelector(
-        'main input[aria-label="The Vale price dial"]'), { timeout: 8000 });
+        'main input[aria-label="The Vale price dial value"]'), { timeout: 8000 });
       c.ok(!!dial, 'the region has a price dial');
       if (!dial) return;
       setField(dial, '2');
@@ -3712,6 +3740,166 @@ export async function runPlayerView(CheckClass) {
  * The URL carries the shoutable CODE, never a token - and the app scrubs it
  * from the address bar at boot so reloads and bookmarks stay clean.
  */
+/**
+ * The chart board from three seats: the DM's own screen, and two phones that
+ * are asked what they were SENT, not what they drew. Every claim about a
+ * player is read off both routes that carry a campaign.
+ */
+export async function runChartBoard(CheckClass) {
+  const check = new CheckClass('chart_board_across_seats');
+  const t0 = performance.now();
+  let error = null;
+  let dmToken = null;
+  const frame = document.createElement('iframe');
+  const parked = [];
+  const asDm = (path, method = 'GET', body = undefined) => api(path, { method, body: body && JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Toon-Token': dmToken } });
+  try {
+    check.feature('ui', 'deck', 'charts', 'board', 'permissions');
+    await api('/api/table/close', { method: 'POST' });
+    const opened = await api('/api/table/open', { method: 'POST', body: JSON.stringify({ name: 'Gym DM' }) });
+    dmToken = opened.body.token;
+    check.ok(!!dmToken, 'the DM opened a table');
+    const phones = [];
+    for (const name of ['Board Ash', 'Board Ren']) {
+      const j = await api('/api/table/join', { method: 'POST',
+        body: JSON.stringify({ code: opened.body.code, name }) });
+      phones.push(j.body.token);
+    }
+    check.ok(phones.every(Boolean), 'and two players joined');
+
+    const camps = (await asDm('/api/campaigns')).body;
+    for (const rc of Array.isArray(camps) ? camps : []) {
+      if (!rc.active || rc.id === 'gym-board-camp') continue;
+      parked.push(rc);
+      await asDm(`/api/campaigns/${rc.id}`, 'PUT', { ...rc, active: false });
+    }
+    await asDm('/api/campaigns/gym-board-camp', 'PUT', { id: 'gym-board-camp', name: 'Board Realm',
+      active: true, day: 4, seed: 7, regions: [], currentRegionId: null, lore: [],
+      factions: [{ id: 'f-open', name: 'The Ledger', standing: 2, agenda: '', public: true },
+        { id: 'f-secret', name: 'SECRETCULT', standing: -6, agenda: '', public: false }],
+      clocks: [{ id: 'k-open', label: 'The siege tightens', size: 4, filled: 2, public: true, advanceOnDay: false },
+        { id: 'k-secret', label: 'SECRETCLOCK', size: 6, filled: 5, public: false, advanceOnDay: false }],
+      board: [] });
+
+    frame.src = '/index.html';
+    frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:1000px;border:0';
+    document.body.append(frame);
+    const loaded = () => new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
+    await loaded();
+    frame.contentWindow.localStorage.setItem('toonanvil.token', dmToken);
+    frame.contentWindow.location.reload();
+    await loaded();
+    const doc = frame.contentDocument;
+    await waitFor(() => button(doc, 'Deck'), { timeout: 15000 });
+    check.ok(await goToMode(doc, 'Stage', 'Charts for the players'), 'the Stage has a way to the board');
+    allButtons(doc).find((b) => b.textContent.startsWith('Charts for the players'))?.click();
+    const board = await waitFor(() => doc.querySelector('#chart-board'), { timeout: 8000 });
+    check.ok(!!board, 'and it opens the board on the Deck');
+    if (!board) return flowResult(check, { id: 'chart_board_across_seats',
+      title: 'The DM decides which charts the players get', error, t0 });
+
+    // What each phone is sent, by both routes, as text and as a board.
+    const sent = async () => {
+      const got = [];
+      for (const token of phones) {
+        for (const path of ['/api/campaigns/gym-board-camp', '/api/campaigns']) {
+          // eslint-disable-next-line no-await-in-loop
+          const raw = await fetch(path, { headers: { 'X-Toon-Token': token } }).then((r) => r.text());
+          const data = JSON.parse(raw);
+          const camp = Array.isArray(data) ? data.find((x) => x.id === 'gym-board-camp') : data;
+          got.push({ raw: raw.replace(/"updatedAt":[^,}]*/g, ''), metrics: (camp?.board || []).map((e) => e.metric) });
+        }
+      }
+      return got;
+    };
+    const eventually = (test) => waitForAsync(async () => (await sent()).every(test));
+    const cards = () => [...doc.querySelectorAll('#chart-board .board-card')];
+    const add = async (metric) => {
+      const n = cards().length;
+      setField(doc.querySelector('#chart-board select[aria-label="Question for a new chart"]'), metric);
+      button(doc, 'Add the chart')?.click();
+      await waitFor(() => (cards().length === n + 1 ? true : null), { timeout: 6000 });
+      await waitUntilSettled(doc);
+    };
+    await add('clocks');
+    await add('standings');
+    await add('spotlight');
+    check.eq(cards().length, 3, 'three questions, three charts');
+    check.ok(/players see none/i.test(doc.querySelector('#chart-board').textContent),
+      'the board says plainly that none is shown');
+    check.ok((await sent()).every((s) => !s.metrics.length), 'and neither phone was sent one');
+
+    const mine = cards()[2];
+    check.ok(/cannot be shown/.test(mine.textContent) && !mine.querySelector('[role=switch]'),
+      'a question that is only for the DM says so and has no switch');
+
+    // Shown: both phones get this one, and nothing hidden comes along.
+    const flip = (i) => cards()[i].querySelector('[role=switch]').click();
+    flip(0);
+    check.ok(!!await eventually((s) => s.metrics.join() === 'clocks'), 'shown, both phones receive it on both routes');
+    await waitUntilSettled(doc);
+    check.eq(cards()[0].querySelector('[role=switch]').getAttribute('aria-checked'), 'true', 'the switch says on');
+    check.ok(!/players see none/i.test(doc.querySelector('#chart-board').textContent), 'and so does the board');
+    const secrets = /SECRETCLOCK|k-secret|SECRETCULT|f-secret/;
+    check.ok((await sent()).every((s) => !secrets.test(s.raw) && !/spotlight|standings/.test(s.raw)),
+      'with no hidden clock, no secret faction and no hidden chart in what was sent');
+    check.ok((await sent()).every((s) => /The siege tightens/.test(s.raw)), 'while the open clock is there to draw');
+
+    // Order, by keyboard: a button is a button.
+    flip(1);
+    await eventually((s) => s.metrics.join() === 'clocks,standings');
+    await waitUntilSettled(doc);
+    const later = [...cards()[0].querySelectorAll('button')].find((b) => b.textContent.trim() === 'Later');
+    later.focus();
+    check.ok(doc.activeElement === later, 'the order buttons take the keyboard');
+    later.click();
+    check.ok(!!await eventually((s) => s.metrics.join() === 'standings,clocks'), 'a new order reaches both phones');
+    await waitUntilSettled(doc);
+
+    // A title that gives a secret away never travels with its chart.
+    [...cards()[0].querySelectorAll('button')].find((b) => b.textContent.trim() === 'Change').click();
+    await waitFor(() => cards()[0].querySelector('input[type=text]'));
+    setField(cards()[0].querySelector('input[type=text]'), 'SECRETCULT is coming');
+    check.ok(!!await eventually((s) => s.metrics.join() === 'clocks' && !secrets.test(s.raw)),
+      'a chart whose title names a secret faction is held back');
+    await waitUntilSettled(doc);
+
+    // Turned off: it is gone from both, not merely undrawn.
+    cards().find((x) => /siege/.test(x.textContent)).querySelector('[role=switch]').click();
+    check.ok(!!await eventually((s) => !s.metrics.length), 'turned off, both phones lose it');
+    const kept = (await asDm('/api/campaigns/gym-board-camp')).body.board || [];
+    check.eq(kept.map((e) => [e.metric, Boolean(e.shown)]),
+      [['standings', true], ['clocks', false], ['spotlight', false]], 'and the DM keeps the whole board');
+  } catch (err) {
+    error = `${err.name}: ${err.message}`;
+  } finally {
+    drainFrom(frame);
+    frame.remove();
+    try {
+      if (dmToken) {
+        await asDm('/api/campaigns/gym-board-camp', 'DELETE');
+        for (const rc of parked) await asDm(`/api/campaigns/${rc.id}`, 'PUT', rc);
+      }
+      await api('/api/table/close', { method: 'POST' });
+    } catch { /* the server went away; nothing more we can do */ }
+  }
+  return flowResult(check, { id: 'chart_board_across_seats',
+    title: 'The DM decides which charts the players get', error, t0 });
+}
+
+/** waitFor() for a test that has to ask the server. */
+async function waitForAsync(test, timeout = 8000) {
+  const end = performance.now() + timeout;
+  while (performance.now() < end) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await test()) return true;
+    // eslint-disable-next-line no-await-in-loop
+    await sleep(150);
+  }
+  return null;
+}
+
 export async function runJoinDeeplink(CheckClass) {
   const check = new CheckClass('join_deeplink');
   const t0 = performance.now();
@@ -4416,6 +4604,8 @@ export async function runFlows(CheckClass, { onProgress = () => {} } = {}) {
   onProgress({ flow: 'two_clients_stay_in_step' });
   results.push(await runPlayerView(CheckClass));
   onProgress({ flow: 'player_sees_a_players_table' });
+  results.push(await runChartBoard(CheckClass));
+  onProgress({ flow: 'chart_board_across_seats' });
   results.push(await runJoinDeeplink(CheckClass));
   onProgress({ flow: 'join_deeplink' });
   results.push(await runQuickParty(CheckClass));

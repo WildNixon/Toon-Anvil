@@ -31,7 +31,7 @@
 .desk-fold > summary { cursor: pointer; font-family: var(--ui); }
 .desk-fold > summary { color: var(--muted); font-size: 15px; font-weight: 500; padding: 6px 0; }
 .desk-fold > textarea { min-height: 62px; }
-[aria-pressed='true'].act.ghost.small { border-color: var(--accent-2); color: var(--accent-2); font-weight: 700; }
+.act.ghost.small[aria-pressed='true'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
 input.is-short { max-width: 92px; }
 textarea.is-tall { min-height: 74px; margin: 8px 0; }
 
@@ -303,6 +303,17 @@ button.chip { cursor: pointer; }
   .check-row { grid-template-columns: 28px minmax(0, 1fr); }
   .check-row .btnrow { grid-column: 2; }
 }
-.panel > .btnrow + [data-chart-of], .panel .chart-over { margin-top: 18px; }
+.desk-add + [data-chart-of], .desk-add + .fine, .panel .chart-over { margin-top: 18px; }
 .panel .grid.two > .field { margin-bottom: 0; }
 .fine + .btnrow, .btnrow + .beast-row { margin-top: 8px; }
+
+/* The fold already says its panel's name. */
+.rail-fold > .panel > .lvl:first-child { display: none; }
+.combatant .c-who .chip { min-height: 0; }
+@media (max-width: 720px) {
+  .desk-fold > summary::before { content: '\25B8'; color: var(--muted); }
+  .desk-fold[open] > summary::before { content: '\25BE'; }
+  .today { grid-template-columns: 1fr 1fr; }
+  .faction-row { gap: 6px; }
+  .faction-row strong { flex: 1 1 60px; }
+}

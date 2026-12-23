@@ -1239,7 +1239,7 @@ function hpCell(c, b, set, redraw) {
       return ((ev.clientX - box.left) / (box.width || 1)) * c.hpMax;
     },
     edit: { min: 0, max: Math.max(c.hpMax, c.hp), step: 1, label: () => `${c.name} hit points`,
-      valueText: (_, v) => `${v} of ${c.hpMax}`, onCommit: (_, v) => set(v) },
+      valueText: (_, v) => `${v} of ${c.hpMax}`, onCommit: (_, v) => { if (typingHp === c.id) typingHp = null; set(v); } },
   });
   const typing = typingHp === c.id;
   if (typing) {
