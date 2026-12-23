@@ -18,7 +18,7 @@ import {
 } from '../../core/db.js';
 import { saveRecord } from '../../core/export.js';
 import {
-  countOf, makeBackup, planRestore, readFile, restore,
+  copiesInOrder, countOf, makeBackup, nounOf, planRestore, readFile, restore, restoreQuestion,
 } from '../../core/transfer.js';
 import {
   capabilities, forget, generateText, spendSummary,
@@ -43,6 +43,7 @@ let testing = null;
 
 export async function render(root) {
   container = root;
+  copies = null;            // they were read for the last visit
   draw();
   const done = sessionStorage.getItem('toonanvil.restored');
   if (done) {
@@ -268,7 +269,67 @@ function backupPanel() {
   if (session.isOpen()) say('Close the table to restore a backup.');
   if (busy) say(busy);
   if (staged && !busy) panel.append(stagedBox());
+  if (db.mode === 'server') panel.append(copiesBox());
   return panel;
+}
+
+/** The daily copies the server keeps, once somebody has asked: its rows. */
+let copies = null;
+
+async function askCopies(path = '', body = null) {
+  const res = await fetch(`${serverBase()}/api/copies${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', ...session.authHeaders() },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || 'The server did not answer. Try again.');
+  return out;
+}
+
+const dayText = (day) => new Date(`${day}T12:00`).toLocaleDateString(undefined,
+  { weekday: 'long', day: 'numeric', month: 'long' });
+
+async function putBack(row, day) {
+  if (!confirm(restoreQuestion(row, dayText(day), (t) => new Date(t).toLocaleString()))) return;
+  await during('Putting the copy back...', async () => {
+    await askCopies('/restore', { kind: row.kind, id: row.id, day });
+    copies = null;
+    sessionStorage.setItem('toonanvil.restored', `${row.name} is back as on ${dayText(day)}.`);
+    location.reload();      // every screen may hold the old one
+  });
+}
+
+function copiesBox() {
+  const box = el('div', { class: 'daily-copies', style: 'margin-top:14px' });
+  const say = (text) => box.append(el('p', { class: 'muted', style: 'font-size:14px' }, text));
+  box.append(el('h4', {}, 'Daily copies'));
+  say('The server keeps a copy of each hero, campaign and other record for each day it '
+    + 'changed, for about two weeks. The Story is not in them.');
+  if (!copies) {
+    box.append(el('button', { class: 'act ghost small', disabled: Boolean(busy),
+      onClick: () => during('Looking...', async () => {
+        copies = copiesInOrder((await askCopies()).copies);
+      }) }, 'Show daily copies'));
+    return box;
+  }
+  if (!copies.length) say('Nothing here differs from its copies yet.');
+  for (const row of copies) {
+    const state = { damaged: 'Damaged', gone: 'Deleted' }[row.now];
+    const line = el('div', { class: 'btnrow', style: 'align-items:center;margin-bottom:6px' },
+      el('span', { style: 'flex:1 1 160px;min-width:0;overflow-wrap:anywhere' },
+        el('strong', {}, row.name), ` ${nounOf(row.kind)}${state ? `. ${state}.` : ''}`));
+    if (row.days.length) {
+      const pick = el('select', { 'aria-label': `Which day for ${row.name}`,
+        style: 'flex:0 1 210px;width:auto' },
+      ...row.days.map((d) => el('option', { value: d.day }, dayText(d.day))));
+      line.append(pick, el('button', { class: 'act ghost small', disabled: Boolean(busy),
+        'aria-label': `Restore ${row.name}`,
+        onClick: () => putBack(row, pick.value) }, 'Restore'));
+    } else line.append(el('span', { class: 'muted' }, 'No copy was kept.'));
+    box.append(line);
+  }
+  return box;
 }
 
 function stagedBox() {
