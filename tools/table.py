@@ -2068,16 +2068,3 @@ def redact_events(events: list, profile: dict | None) -> list:
         out.append(ev)
     names: dict = {}
     return [without_links(ev, profile, names) for ev in out]
-
-
-def may_read(profile: dict | None, kind: str) -> tuple[bool, str]:
-    """Reads are open to anyone at the table.
-
-    A shared bestiary and a shared library are the point of playing together,
-    and a player who can see another sheet is how a table already works - they
-    are sitting next to each other. Secrecy lives in what the DM chooses to
-    put on the shared encounter, not in hiding the compendium.
-    """
-    if profile is None:
-        return False, "a table is open, so this needs a join code."
-    return True, ""

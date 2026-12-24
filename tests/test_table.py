@@ -292,13 +292,6 @@ class MayWrite(WithTable):
         self.assertFalse(table.may_write(KIM, "profiles", "p-bob", {}, True, {})[0])
 
 
-class MayRead(unittest.TestCase):
-    def test_reads_are_open_to_the_seated(self):
-        self.assertTrue(table.may_read(KIM, "campaigns")[0])
-        self.assertTrue(table.may_read(DM, "campaigns")[0])
-        self.assertFalse(table.may_read(None, "campaigns")[0])
-
-
 class Redactors(WithTable):
     ENCOUNTER = {"id": "e", "combatants": [
         {"id": "c1", "kind": "pc", "name": "Kim", "hp": 4, "hpMax": 20},
@@ -336,6 +329,16 @@ class Redactors(WithTable):
     def test_dm_can_choose_to_show_monster_hp(self):
         out = table.redact_encounter(dict(self.ENCOUNTER, showMonsterHp=True), KIM)
         self.assertEqual(out["combatants"][1]["hp"], 29)
+
+    def test_what_a_foe_shrugs_off_is_for_the_players_to_find_out(self):
+        defences = {"resistances": ["cold"], "immunities": ["poison"], "vulnerabilities": ["fire"]}
+        for show in (False, True):
+            fight = {"showMonsterHp": show, "combatants": [
+                dict(c, **defences) for c in self.ENCOUNTER["combatants"]]}
+            hero, foe = table.redact_encounter(fight, KIM)["combatants"]
+            self.assertEqual([k for k in defences if k in foe], [])
+            self.assertEqual({k: hero.get(k) for k in defences}, defences)
+            self.assertEqual(table.redact_encounter(fight, DM), fight)
 
     def test_campaign_secrets_never_leave_for_a_player(self):
         out = table.redact_campaign(self.CAMPAIGN, KIM)
