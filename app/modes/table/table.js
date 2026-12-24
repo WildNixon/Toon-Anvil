@@ -295,9 +295,10 @@ function mapPanel(mapRecord) {
     }));
   mapView(host, {
     record: mapRecord, editable: false, tokens, viewKey: `table:${mapRecord.id}`,
+    campaign: liveCampaign(),
   });
   panel.append(el('p', { class: 'welcome-fine' },
-    `Scroll to zoom, drag to look around. You see what has been revealed${
+    `Scroll to zoom, drag to look around, tap a pin to read it. You see what has been revealed${
       tokens.length ? ', and the fight as the DM moves it' : ''}.`));
   return panel;
 }

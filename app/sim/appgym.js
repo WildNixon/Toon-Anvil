@@ -8960,6 +8960,77 @@ export const SUITES = [
           } finally { host.remove(); }
         },
       },
+      {
+        id: 'map_card_says_only_what_was_sent',
+        title: 'A tapped pin says what it is, what to read and what it opens',
+        async run(c, { map }) {
+          c.feature('map');
+          const host = document.createElement('div');
+          document.body.append(host);
+          const pin = (id, more) => ({ id, kind: 'location', label: id, x: 0.1, y: 0.1, revealed: true, ...more });
+          const record = { id: 'm', image: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', pins: [
+            pin('Mill', { tell: 'It never turns.', linkKind: 'region', linkId: 'r1' }),
+            pin('Fort', { kind: 'faction', linkKind: 'faction', linkId: 'f1' }),
+            pin('Well', { linkKind: 'faction', linkId: 'f-gone' })] };
+          const campaign = { id: 'c', regions: [{ id: 'r1', name: 'The Vale', terrain: 'forest' }],
+            factions: [{ id: 'f1', name: 'Wardens', standing: 3, public: true }] };
+          const card = () => host.querySelector('.map-editor');
+          const tap = (i) => host.querySelectorAll('button.map-pin')[i].click();
+          const mount = () => map.mapView(host, { record, campaign, viewKey: 'gym:card' });
+          try {
+            const view = mount();
+            c.ok(card().hidden, 'no card before a tap');
+            tap(0);
+            c.ok(['Mill', 'Place', 'It never turns.', 'The Vale'].every((w) => card().textContent.includes(w)),
+              'name, kind, words and the region', card().textContent);
+            tap(1);
+            c.ok(/Faction.*Wardens.*\+3/.test(card().textContent), 'a faction with its regard', card().textContent);
+            tap(2);
+            c.ok(card().querySelector('.map-card-link').hidden, 'a link to nothing names nothing');
+            view.destroy();
+            mount();
+            c.ok(card().textContent.includes('Well'), 'a redraw keeps the card open');
+          } finally { host.remove(); }
+        },
+      },
+      {
+        id: 'map_pin_note_and_link',
+        title: 'The DM types a note and picks what a pin opens',
+        async run(c, { map }) {
+          c.feature('map');
+          const host = document.createElement('div');
+          document.body.append(host);
+          // A pin as 3.0.0 saved it: no linkKind, no tell.
+          const record = { id: 'm', image: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
+            pins: [{ id: 'p1', kind: 'npc', label: 'Mill', x: 0.1, y: 0.1, revealed: true, note: 'Old', linkId: null }] };
+          const campaign = { id: 'c', regions: [{ id: 'r1', name: 'The Vale' }],
+            factions: [{ id: 'f1', name: 'The Veil', public: false }] };
+          const saves = [];
+          try {
+            map.mapView(host, { record, campaign, editable: true, onChange: (r) => { saves.push(structuredClone(r.pins[0])); } });
+            host.querySelector('button.map-pin').click();
+            const field = (name) => host.querySelector(`[aria-label="${name}"]`);
+            c.eq(field('Your note').value, 'Old', 'the note is read in the editor');
+            const type = async (name, words) => {
+              field(name).value = words;
+              field(name).dispatchEvent(new Event('change'));
+              await new Promise((r) => { setTimeout(r); });
+            };
+            await type('Your note', 'Smugglers below');
+            await type('What players read', 'A wheel.');
+            c.eq([saves.at(-1)?.note, saves.at(-1)?.tell], ['Smugglers below', 'A wheel.'], 'both are saved');
+            const opens = field('Opens');
+            c.ok([...opens.options].some((o) => o.text === 'The Veil (hidden from players)'),
+              'a hidden faction says so', opens.textContent);
+            opens.value = 'region:r1';
+            opens.dispatchEvent(new Event('change'));
+            c.eq([saves.at(-1).linkKind, saves.at(-1).linkId], ['region', 'r1'], 'the link is a kind and an id');
+            opens.value = '';
+            opens.dispatchEvent(new Event('change'));
+            c.eq([saves.at(-1).linkKind, saves.at(-1).linkId], [null, null], 'and can be nothing again');
+          } finally { host.remove(); }
+        },
+      },
     ],
   },
 ];
