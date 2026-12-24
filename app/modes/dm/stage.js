@@ -36,6 +36,8 @@ import { BEDS, playBed, stopBed, nowPlaying, bedForSky } from '../../core/provid
 import { heroTag } from '../../ui/classes.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import { soundboard } from './soundboard.js';
+import { readyList } from './reveal.js';
+import { lookButton } from './look.js';
 import * as speak from '../../core/speak.js';
 import { hasQuests, stageQuests } from './quests.js';
 
@@ -120,7 +122,7 @@ function paint() {
 
   box.append(sendNotice());
   if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));
-  box.append(el('div', { class: 'stage-bar' }, tableStrip(), chartsButton()));
+  box.append(el('div', { class: 'stage-bar' }, tableStrip(), lookButton(), chartsButton()));
 
   // Every mutation in the runner ends in a redraw, so publishing here covers
   // all of them without each button having to remember. publish() skips a
@@ -146,6 +148,7 @@ function paint() {
   const quiet = !fight.combatants.length;
   if (campaign && quiet) main.append(preparedPanel(), pressingPanel());
 
+  if (campaign) rail.append(readyList(campaign));
   if (campaign?.mapId && fight.combatants.length) {
     rail.append(fold('Board', boardPanel()));
   }

@@ -7,8 +7,9 @@
  */
 
 import { db } from './db.js';
+import { getState } from './store.js';
 import * as session from './session.js';
-import { changePage, newPage, pagesOf, partsOf } from './pages.js';
+import { PAGE_KINDS, changePage, newPage, pagesOf, partsOf, shownTo } from './pages.js';
 import { logAfter, questIsOver, questOfThread } from './events.js';
 
 export { questIsOver };
@@ -55,13 +56,19 @@ export const changeStep = (quest, stepId, patch) => changePage(quest, (now) => {
 /* ------------------------------------------------------------------ */
 
 /**
- * With no table there is no server rule to lean on: this is the DM's own
- * browser on the players' side, and it gets what the whole party would. The
- * same choices as _add_quest in tools/table.py.
+ * The page as a player with `hero` in hand would have it, or null. Without a
+ * hero it is what the whole party has. For a device with no table, where no
+ * server has decided: redact_page and _add_quest in tools/table.py are the rule.
  */
-export function asParty(p) {
-  const { regionId, giverId, placeId, reward, state, told, steps, threads, byClock, clock, ...rest } = p;
-  const page = { ...rest, parts: partsOf(p).filter((x) => x.who === 'party') };
+export function asReader(p, hero = null) {
+  const reads = (who) => who === 'party' || (Array.isArray(who) && Boolean(hero) && who.includes(hero));
+  if (!reads(shownTo(p) === true ? 'party' : shownTo(p)) || !PAGE_KINDS.includes(p.kind)) return null;
+  const { picture, pictureWho, given, source, names, tonight,
+    regionId, giverId, placeId, reward, state, told, steps, threads, byClock, clock, ...rest } = p;
+  const page = { ...rest, shown: true, parts: partsOf(p).filter((x) => reads(x.who)) };
+  if (picture && reads(pictureWho)) page.picture = picture;
+  if (given && reads(given.who)) page.given = given;
+  if (p.kind === 'handout' && !page.parts.length && !page.picture) return null;
   if (p.kind !== 'quest') return { ...page, ...(regionId ? { regionId } : {}) };
   const seen = stepsOf(p).filter((s) => s.shown === true && s.text.trim());
   const may = (what) => Array.isArray(told) && told.includes(what);
@@ -74,11 +81,23 @@ export function asParty(p) {
     steps: seen };
 }
 
+/**
+ * The pages this screen of a player's may show, out of `rows`. A player at a
+ * table was sent no others. One device with no table is handed round, so it
+ * shows what the hero in hand may read; the DM's own browser at an open table
+ * shows what the whole party may.
+ */
+export function asSeen(rows) {
+  const ok = rows.filter((p) => !p._error);
+  if (session.me()?.role === 'player') return ok.filter((p) => p.shown === true);
+  const hero = session.isOpen() ? null : getState().characterId;
+  return ok.map((p) => asReader(p, hero)).filter(Boolean);
+}
+
 /** The quests the players may see, for a screen of theirs. */
 export async function shownQuests(campaign) {
   const rows = db.pagesOfKind ? await db.pagesOfKind('quest') : await db.list('pages');
-  const seen = rows.filter((p) => p.kind === 'quest' && p.shown === true && !p._error);
-  return pagesOf(session.me()?.role === 'player' ? seen : seen.map(asParty), campaign);
+  return pagesOf(asSeen(rows.filter((p) => p.kind === 'quest')), campaign);
 }
 
 /** Threads in `events` that the DM's side has ended: Map(key -> { quest, step }). */

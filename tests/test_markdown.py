@@ -267,9 +267,8 @@ class OutAndIn(Notes):
         self.assertEqual(screen.crashed, [])
 
     def test_a_picture_the_server_hands_over_by_address(self):
-        self.keep("maps", {"id": "m1", "name": "Coast", "image": PNG, "pins": []})
-        light = self.get("/api/maps/m1").body["picture"]
-        self.keep("pages", page("pg-1", "Letter", ("x", "dm"), kind="handout", picture=light))
+        self.keep("pages", page("pg-1", "Letter", ("x", "dm"), kind="handout", picture=PNG))
+        self.assertTrue(self.get("/api/pages/pg-1").body["picture"]["url"].startswith("/api/pages/pg-1/picture"))
         screen = self.desk()
         path = self.take_out(screen)
         with zipfile.ZipFile(path) as z:

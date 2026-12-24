@@ -48,7 +48,7 @@ const OF = {
   promise_made: 'ribbon', promise_kept: 'ribbon', promise_broken: 'torn', secret_learned: 'eye',
   secret_used: 'key', quest_step: 'flag', quest_complete: 'flag', location_visited: 'pin',
   journal: 'quill', day_advanced: 'sun', clock_advanced: 'glass', faction_standing: 'flag',
-  region_moved: 'pin', campaign_founded: 'flag', section_filed: 'quill', price_changed: 'coin',
+  region_moved: 'pin', campaign_founded: 'flag', section_filed: 'quill', price_changed: 'coin', note_shown: 'eye',
 };
 
 /** The mark for an event type, as an <svg>. */

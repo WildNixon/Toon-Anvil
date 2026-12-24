@@ -7,7 +7,7 @@
  * when another session is on: the server says when, as `opens`.
  *
  * THE DRAFT HOLDS NO SECRET because this file is never given one. The lines
- * come from GET /api/events?as=party, which is the Story as the server gives
+ * come from GET /api/events?as=p-everybody, which is the Story as the server gives
  * it to a player with no hero: what they read, every player may. The DM's own
  * log is asked for one thing, which lines belong to which night, and nothing
  * of it is written here. Where there is no server there is no such rule, and

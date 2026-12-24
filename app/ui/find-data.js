@@ -15,8 +15,8 @@ import { getState, plainLinks, refs, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
 import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
-import { keepPages, pagesOf, partsOf } from '../core/pages.js';
-import { asParty, STATES, stepsOf } from '../core/quests.js';
+import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
+import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
 import * as live from '../core/live.js';
@@ -160,11 +160,10 @@ function makeHeld(seat) {
 
   function drawPages() {
     const all = pagesOf(some(light || pages.all()), me.campaign);
-    put('pages', all.filter((p) => dm || p.shown === true).map((page) => {
-      const p = trim ? asParty(page) : page;
+    put('pages', (dm ? all : asSeen(all)).map((p) => {
       const parts = partsOf(p);
       // An event has no name: its line is what it is called.
-      return { id: p.id, name: said(p.name) || (p.kind === 'event' && plainLinks(lineOfEvent(p)).slice(0, 90)) || 'No name', about: p.kind === 'quest' && STATES[p.state] ? `Quest, ${STATES[p.state].toLowerCase()}` : PAGE[p.kind] || 'Page', hidden: dm && p.shown !== true,
+      return { id: p.id, name: said(p.name) || (p.kind === 'event' && plainLinks(lineOfEvent(p)).slice(0, 90)) || 'No name', about: p.kind === 'quest' && STATES[p.state] ? `Quest, ${STATES[p.state].toLowerCase()}` : PAGE[p.kind] || 'Page', hidden: dm && !isShownPage(p), some: dm && shownTo(p) !== true && isShownPage(p),
         text: () => plainLinks(words(parts.map((x) => x.text), p.kind === 'quest' ? [p.reward, ...stepsOf(p).map((s) => s.text)] : [])), record: { ...p, parts, reading: Boolean(light) } };
     }));
   }

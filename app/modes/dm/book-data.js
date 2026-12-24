@@ -53,5 +53,9 @@ export const changeNote = (person, at, was, text) => changeRecord('npcs', person
   return { ...n, notes };
 });
 
+/** The same, unless it is there already: two screens may both add it. */
+export const noteOnce = (person, text) => changeRecord('npcs', person,
+  (n) => ((n.notes || []).includes(text) ? n : { ...n, notes: [...(n.notes || []), text] }));
+
 export const addNote = (person, text) => changeRecord('npcs', person,
   (n) => ({ ...n, notes: [...(n.notes || []), text] }));
