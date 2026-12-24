@@ -1324,7 +1324,7 @@ class Handler(SimpleHTTPRequestHandler):
                      "/api/table/open", "/api/table/close"}
 
     # What only the tools and the simulator write.
-    TOOL_POSTS = {"/api/vectors", "/api/variant", "/api/appgym", "/api/sim"}
+    TOOL_POSTS = {"/api/vectors", "/api/appgym", "/api/sim"}
 
     def _dm_or_here(self) -> bool:
         """The DM, or this machine: who may write what only the tools use."""
@@ -2079,28 +2079,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return None
-
-        if parsed.path == "/api/variant":
-            # Tuned homebrew variants are versioned alongside the originals,
-            # never over them. The source .html files the user authored are
-            # read-only inputs to this whole pipeline.
-            payload = self._read_json()
-            if payload is None:
-                return self._send_json({"error": "bad json body"}, 400)
-            rid = safe_id(str(payload.get("id", "")))
-            if not rid:
-                return self._send_json({"error": "bad id"}, 400)
-            vdir = DATA / "homebrew-variants"
-            vdir.mkdir(parents=True, exist_ok=True)
-            existing = sorted(vdir.glob(f"{rid}.v*.json"))
-            version = len(existing) + 1
-            path = vdir / f"{rid}.v{version}.json"
-            with _write_lock:
-                path.write_text(
-                    json.dumps(payload.get("variant", {}), ensure_ascii=False, indent=1),
-                    encoding="utf-8",
-                )
-            return self._send_json({"ok": True, "file": path.name, "version": version})
 
         # ---- the table -------------------------------------------------
         if parsed.path.startswith("/api/table/"):

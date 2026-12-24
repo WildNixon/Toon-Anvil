@@ -45,7 +45,7 @@ class BodyShapes(LiveServer):
                 self.assert_refused(res, f"PUT {kind} {raw!r}")
 
     def test_post_routes(self):
-        for path in ("/api/appgym", "/api/sim", "/api/pdf", "/api/variant",
+        for path in ("/api/appgym", "/api/sim", "/api/pdf",
                      "/api/vectors", "/api/table/open", "/api/table/join",
                      "/api/shelf/refile", "/api/shelf/remove", "/api/llm"):
             for raw in self.HOSTILE:

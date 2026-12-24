@@ -174,7 +174,7 @@ class OnTheWifi(unittest.TestCase):
             serve.Handler._is_local = lambda self: False
             dm = case.open_table()
             kim = case.join(dm["code"], "Kim")
-            for path in ("/api/variant", "/api/vectors", "/api/sim", "/api/appgym"):
+            for path in ("/api/vectors", "/api/sim", "/api/appgym"):
                 for token in (None, kim["token"]):
                     case.assertEqual(case.post(path, {"id": "x"}, token=token).status, 403, path)
             case.assertEqual(case.post("/api/sim", {"label": "x"}, token=dm["token"]).status, 200)

@@ -2269,6 +2269,31 @@ export const SUITES = [
         },
       },
       {
+        id: 'an_import_files_tools_as_tools',
+        title: 'A tool in an imported feature is a tool and not a skill',
+        why: 'Tools were filed under skills, where the sheet found no such skill, '
+           + 'and "the Disguise Kit" was not found at all.',
+        async run(c, { hb, sources }) {
+          c.feature('homebrew', 'mapping');
+          const { toolName } = await import('../homebrew/mapping.js');
+          const read = (text) => hb.suggest(hb.parse('markdown', ['## Gym Path', '### Gift', text].join('\n\n'), { filename: 'g.md' }))
+            .features[0].suggestions.map((s) => s.effect).filter((e) => e.type === 'proficiency')
+            .map((e) => [e.kind, e.values.length ? e.values : e.choose]);
+          for (const [text, want] of [
+            ['You gain proficiency with the Disguise Kit.', [['tool', ['Disguise Kit']]]],
+            ["You gain proficiency with thieves\u2019 tools.", [['tool', ["Thieves' Tools"]]]],
+            ['You gain proficiency with the Lute.', [['tool', ['Lute']]]],
+            ["You gain proficiency in Stealth and with Smith's Tools.", [['skill', ['Stealth']], ['tool', ["Smith's Tools"]]]],
+            ["You gain proficiency in Stealth and Poisoner's Kit.", [['skill', ['Stealth']], ['tool', ["Poisoner's Kit"]]]],
+            ['You gain proficiency in Acrobatics.', [['skill', ['Acrobatics']]]],
+            ['You gain proficiency with two tools of your choice.', [['tool', 2]]],
+            ['You gain proficiency with three skills of your choice.', [['skill', 3]]],
+          ]) c.eq(read(text), want, text);
+          const tools = sources.equipment.gear.filter((g) => g.category === 'Tools').map((g) => g.name);
+          c.eq(tools.map(toolName), tools, 'every tool of the equipment list is known by the same name');
+        },
+      },
+      {
         id: 'an_import_never_makes_a_hero_worse',
         title: 'An imported subclass adds to a hero and takes nothing away',
         why: 'A monk whose new subclass said "Unarmed Strikes deal 1d6 Force" fell '
@@ -2327,6 +2352,121 @@ export const SUITES = [
           old.features[0].effects = [{ type: 'always_prepared_spells', byLevel: { 3: ['Cone Of Cold', "Hunter'S Mark", 'Zap II'] } }];
           c.eq(derive(makeChar({ classes: [{ class: 'monk', level: 5, subclass: old.id }] }), { ...sources, homebrew: [old] })
             .grantedSpells.map((s) => s.name), ['Cone of Cold', "Hunter's Mark", 'Zap II'], 'also from an import made before this');
+        },
+      },
+      {
+        id: 'every_rule_offered_reaches_the_sheet',
+        title: 'Every kind of rule the editor offers changes the sheet',
+        why: 'A rule a DM picks from the list and that then does nothing is worse '
+           + 'than none: the sheet is wrong and nobody is told.',
+        async run(c, { effects, sources }) {
+          c.feature('homebrew', 'effects', 'editor');
+          const { begin, idleWords, readSpells, whatItHas } = await import('../homebrew/rule-form.js');
+          const feature = { id: 'gift', name: 'Gift', level: 3, text: 'A gift.' };
+          const brew = (...list) => ({ id: 'gym-rules', name: 'Gym Rules', class: 'fighter',
+            features: [{ ...feature, effects: list }] });
+          const sheet = (toggles, ...list) => derive(makeChar({ toggles,
+            abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 18 },
+            classes: [{ class: 'fighter', level: 5, subclass: 'gym-rules' }] }), { ...sources, homebrew: [brew(...list)] });
+          const plain = sheet({});
+          const reads = { ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
+            ability_substitution: (d) => d.initiative, resource: (d) => d.resources.map((r) => [r.name, r.max]), action_option: (d) => d.actions,
+            damage_rider: (d) => d.damageRiders, crit_range: (d) => d.critRange, resistance: (d) => d.resistances,
+            immunity: (d) => d.immunities, condition_immunity: (d) => d.conditionImmunities, speed_grant: (d) => d.speeds.walk,
+            proficiency: (d) => d.skills.acrobatics.mod, advantage_rule: (d) => d.advantages,
+            always_prepared_spells: (d) => d.grantedSpells, roll_table: (d) => d.rollTables, toggle: (d) => d.toggles,
+            trigger: (d) => d.triggers, reaction_option: (d) => d.reactions };
+          const kinds = Object.keys(effects.EFFECT_TYPES).filter((t) => t !== 'narrative_only');
+          c.eq(kinds.filter((t) => !reads[t]), [], 'each kind has a place on the sheet to look at');
+          for (const type of kinds) {
+            const have = whatItHas(brew({ type: 'roll_table', name: 'T', die: 'd1', entries: [{ n: 1, text: 'x' }] }), sources);
+            const { effect } = begin(type, feature, have);
+            if (type === 'roll_table') Object.assign(effect, { die: 'd1', entries: [{ n: 1, text: 'x' }] });
+            if (type === 'ability_substitution') Object.assign(effect, { replace: 'dex', with: 'cha', scope: ['initiative'] });
+            c.eq(effects.effectProblems(effect), [], `${type} begins as a finished rule`);
+            c.eq(idleWords(effect, have), null, `${type}: and nothing says it is idle`);
+            c.ok(JSON.stringify(reads[type](sheet({}, effect))) !== JSON.stringify(reads[type](plain)), `${type} changes the sheet`);
+          }
+          for (const e of [{ type: 'speed_grant', mode: 'fly', value: 'equal' }, { type: 'proficiency', kind: 'language', values: ['Elvish'] },
+            { type: 'trigger', on: 'nat_roll', natRange: [2] }, { type: 'resistance', types: ['cold'], requiresToggle: 'gone:on' }]) {
+            c.ok(Boolean(idleWords(e, whatItHas(brew(), sources))), `${e.type} that does nothing says so`);
+          }
+
+          const stance = { type: 'toggle', name: 'Storm', key: 'storm', default: 'calm',
+            options: [{ key: 'calm', label: 'Calm' }, { key: 'wild', label: 'Wild' }] };
+          const cold = { type: 'resistance', types: ['cold'], requiresToggle: 'storm:calm' };
+          c.eq(sheet({}, stance, cold).resistances, ['cold'], 'a stance nobody pressed stands at its default');
+          c.eq(sheet({ storm: 'wild' }, stance, cold).resistances, [], 'and the rule waits when it is changed');
+
+          // Tools are offered as soon as the sheet lists them, and not before.
+          const tool = { type: 'proficiency', kind: 'tool', values: ['Lute'] };
+          c.eq(idleWords(tool, whatItHas(brew(), sources)) === null, Array.isArray(plain.tools), 'a tool is offered when the sheet lists tools');
+
+          c.eq(readSpells('3: magic missile, Shield\n5 fireball').byLevel, { 3: ['Magic Missile', 'Shield'], 5: ['Fireball'] }, 'spells by level');
+          c.ok(Boolean(readSpells('Shield').wrong), 'a line without a level is refused');
+        },
+      },
+      {
+        id: 'a_formula_is_refused_or_works',
+        title: 'What the editor says about a formula is what the sheet does with it',
+        async run(c, { effects }) {
+          c.feature('homebrew', 'effects', 'editor');
+          const ctx = { level: 6, proficiencyBonus: 3, abilities: { cha: 18 } };
+          for (const [f, want] of [['level', 6], ['pb + cha', 7], ['level / 2', 3], ['(pb+1)*2', 8], ['3', 3], ['-1 + pb', 2]]) {
+            c.eq(effects.formulaProblem(f), null, `"${f}" is taken`);
+            c.eq(effects.resolveFormula(f, ctx), want, `and is ${want}`);
+          }
+          for (const f of ['strenght', 'pb +', '1/0', 'pb pb', '3 4', '2cha', 'level; alert(1)', '(pb', '//', '2**3', 'd6']) {
+            c.ok(Boolean(effects.formulaProblem(f)), `"${f}" is refused`);
+          }
+          const dice = (d) => effects.validateEffect({ type: 'damage_rider', trigger: 'on_hit', dice: d }).length;
+          c.eq(['1d6', '2d8+2', '1d4 + 1d6', 'sneakAttackDice'].map(dice), [0, 0, 0, 0], 'dice');
+          c.eq(['d', '2d', '0d6', '1d0', 'six', '1d6+'].map(dice), [1, 1, 1, 1, 1, 1], 'and what is none');
+        },
+      },
+      {
+        id: 'what_a_person_decided_stays',
+        title: 'A rule set by hand outlives a new guess, and a balanced number can go back',
+        async run(c, { hb }) {
+          c.feature('homebrew', 'mapping', 'editor');
+          const rules = await import('../homebrew/rules.js');
+          const page = () => hb.parse('markdown', ['## Gym Path', '### Cold Skin', 'At 3rd level, you gain Resistance to Cold damage.',
+            '### Searing Strikes', 'At 6th level, your weapon attacks deal an extra 1d6 Fire damage.'].join('\n\n'), { filename: 'g.md' });
+          const first = rules.stage(page());
+          const old = hb.accept(hb.suggest(page()));
+          c.eq(rules.finished(first).features.map((f) => f.mappingStatus), ['auto', 'auto'], 'nobody decided anything yet');
+
+          const again = rules.reopen(old);
+          c.ok(!rules.anyChange(again), 'opened and not touched is no change');
+          c.eq(rules.mergedInto(old, again), old, 'and saving it writes the record as it was');
+          const [skin] = again.features[0].suggestions;
+          skin.effect = { type: 'resistance', types: ['fire'] };
+          const saved = rules.mergedInto(old, again);
+          c.eq(saved.features.map((f) => [f.mappingStatus, f.effects[0].type]), [['hand', 'resistance'], ['auto', 'damage_rider']], 'one was decided');
+          c.eq(rules.reopen(saved).features[0].suggestions[0].guess.types, ['cold'], 'the guess is kept beside it');
+          c.eq(rules.finished(rules.stage(page(), saved)).features[0].effects, saved.features[0].effects, 'the same page again leaves it');
+          c.eq(rules.mergedInto(saved, rules.stage(page())).features[0].effects, saved.features[0].effects, 'also when it was decided after the reading');
+          const other = page();
+          other.features = other.features.slice(1);
+          c.eq(rules.stage(other, saved)._lost, ['Cold Skin'], 'a feature that is gone is named');
+
+          const bench = rules.reopen(saved);
+          const variant = structuredClone(hb.accept(bench));
+          variant.features[1].effects[0].dice = '1d4';
+          const kept = rules.mergedInto(saved, rules.withBalance(bench, { variant, applied: [{ at: { featureIndex: 1, effectIndex: 0, path: 'dice' } }] }));
+          c.eq([kept.features[1].effects[0].dice, kept.features[1].effects[0].ownNumbers, kept.features[1].mappingStatus],
+            ['1d4', { dice: '1d6' }, 'auto'], 'balanced, with the own number beside it, and nobody\'s decision');
+          c.eq(bench.features[1].suggestions[0].effect.dice, '1d6', 'the bench is as it was, for a save that fails');
+          c.eq(rules.balancedNumbers(kept).map((n) => [n.feature, n.now, n.own]), [['Searing Strikes', '1d4', '1d6']], 'what changed is told');
+          c.ok(rules.same(rules.withOwnNumbers(kept), saved), 'and going back is all the way back');
+          const twice = rules.reopen(kept);
+          const lower = structuredClone(hb.accept(twice));
+          lower.features[1].effects[0].dice = '1d8';
+          c.eq(rules.withBalance(twice, { variant: lower, applied: [{ at: { featureIndex: 1, effectIndex: 0, path: 'dice' } }] })
+            .features[1].suggestions[0].effect.ownNumbers, { dice: '1d6' }, 'balanced twice, the first number is still the own one');
+          const was = kept.features[1].effects[0];
+          c.eq(rules.settleNumbers(was, { ...was, dice: '3d6' }).ownNumbers, undefined, 'a number set by hand is one\'s own');
+          c.eq(rules.settleNumbers(was, { ...was, damageType: 'cold' }).ownNumbers, { dice: '1d6' }, 'another word changed leaves it');
         },
       },
       {

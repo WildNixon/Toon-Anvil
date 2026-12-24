@@ -71,7 +71,6 @@ TARGETS = [
     ("POST", "/api/appgym", True),
     ("POST", "/api/sim", True),
     ("POST", "/api/pdf", True),
-    ("POST", "/api/variant", True),
     ("POST", "/api/vectors", True),
     ("POST", "/api/table/open", True),
     ("POST", "/api/table/join", True),
