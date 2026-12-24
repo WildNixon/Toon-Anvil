@@ -11,8 +11,9 @@
 
 import { derive } from '../../core/derive.js';
 import { colourOf } from '../../core/session.js';
-import { LINK, el, getState, sources } from '../../core/store.js';
+import { LINK, el, getState, sources, toast } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
+import { showSheet } from '../../ui/kit.js';
 import { go, goTo } from '../../app.js';
 
 let monsters = [];
@@ -94,12 +95,26 @@ export const wantedInWorld = () => takeWanted('dm-world');
 /** Open the Deck at one map, and at a pin on it. */
 export const openOnDeck = (map, pin = null) => openAt('dm-deck', { map, pin });
 export const wantedOnDeck = () => takeWanted('dm-deck');
+/** Open a book of the shelf as an adventure, to be looked over. */
+export const openAdventure = (book, name) => openAt('dm-deck', { adventure: { book, name } });
 
 /** Open what a link names, or an entry of Find. A pin is "<map>/<pin>". */
 export function openEntry(kind, id) {
   if (kind === 'maps') openOnDeck(...id.split('/'));
   else if (kind === 'heroes') go('dm-stage');
+  else if (kind === 'monsters') openMonster(id);
   else openInBook(kind, id);
+}
+
+/** One stat block over whatever is on the screen. */
+export async function openMonster(id) {
+  try {
+    const [{ statBlock }, all] = await Promise.all([import('./world.js'), compendiumWithCustom('monsters')]);
+    // One of the DM's own whose id a book took is told by `shadowed`.
+    const m = all.find((x) => x.id === id) || all.find((x) => x.shadowed === id);
+    if (!m) { toast('That stat block is gone', 'warn'); return; }
+    await showSheet(m.name, () => statBlock(m));
+  } catch (err) { toast(err.message || String(err), 'bad'); }
 }
 
 /** Open the Story at one event, with what was written around it. */

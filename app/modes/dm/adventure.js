@@ -1,0 +1,227 @@
+/**
+ * An adventure, looked over before it comes into the campaign: its parts as a
+ * tree with ticks, its stat blocks, its items and the people among them. It
+ * takes the place of the Deck while it is open. What each becomes is in
+ * core/adventure.js.
+ *
+ * All that is changed here is in `open`, from the moment it is typed, so a
+ * redraw, news or a save that failed loses nothing of it.
+ */
+
+import { el, toast } from '../../core/store.js';
+import { getAdventure } from '../../core/shelf.js';
+import { bringIn, canStand, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
+import { sheetPrompt, showSheet } from '../../ui/kit.js';
+import { prose } from '../../ui/prose.js';
+import { cleanTitle, foundCampaign } from './founding.js';
+import { openInBook } from './shared.js';
+
+let open = null;     // { book, name, review, held, error, into, title, row, busy, done }
+let draws = () => {};
+
+export const reviewing = () => open !== null;
+const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** Open the review of one book. `redraw` paints the Deck. */
+export async function openReview({ book, name, campaign, redraw }) {
+  draws = redraw;
+  // Come back to while it is being looked over: as it was left.
+  if (open?.book === book && !open.error && !open.done) { redraw(); return; }
+  const mine = { book, name: cleanTitle(name || book), review: null, into: campaign ? 'here' : 'new', title: '', row: null };
+  open = mine;
+  redraw();
+  try {
+    const read = await getAdventure(book, mine.name);
+    if (read.status !== 200) throw new Error(read.error === 'not found' ? 'That book is not on the shelf any more.' : read.error || 'The book could not be read.');
+    mine.review = await reviewOf(read, { book, name: mine.name });
+    mine.title = mine.review.title;
+    mine.held = await heldOf(campaign, book);
+  } catch (err) { mine.error = err.message || String(err); }
+  if (open === mine) draws();
+}
+
+function shut() { open = null; draws(); }
+
+/* ------------------------------------------------------------------ */
+
+const inNow = (row) => open.into === 'here' && Boolean(open.held) && row.holds.every((k) => open.held.keys.has(k));
+
+/** Tick a part, and all that is inside it. */
+function tick(i, on) {
+  const { rows } = open.review;
+  for (let j = i; j < i + span(rows, i); j += 1) rows[j].on = on;
+  draws();
+}
+
+/** Another list of rows, with the row that was open still open. */
+function put(rows, row) {
+  if (!rows) return;
+  open.review.rows = rows;
+  open.row = row;
+  draws();
+}
+
+const block = (b) => el('div', { class: b.kind === 'text' ? 'adv-text' : `adv-box is-${b.kind}` },
+  b.kind === 'text' ? null : el('span', { class: 'eyebrow' }, b.kind === 'read' ? 'Read aloud' : 'Aside'), b.title ? el('strong', {}, b.title) : null, prose(b.text));
+
+function rowOf(row, i, rows) {
+  const id = `adv-${i}`;
+  const isOpen = open.row === row.key;
+  const here = inNow(row);
+  const boxes = row.blocks.filter((b) => b.kind === 'read').length;
+  const box = el('li', { class: `adv-row${row.on ? '' : ' is-out'}`, style: `--in:${Math.min(row.depth, 5)}`, 'data-row': row.key },
+    el('div', { class: 'adv-head' },
+      el('label', { class: 'adv-tick' }, el('input', { type: 'checkbox', checked: row.on, disabled: open.busy, 'data-keep': `${id}-on`,
+        onChange: (e) => { const { checked } = e.target; e.target.defaultChecked = checked; tick(i, checked); } }), el('span', {}, row.title)),
+      el('span', { class: 'muted fine' }, [here && 'In the World book already', row.page && `page ${row.page}`, boxes && `${n(boxes, 'box', 'boxes')} to read aloud`].filter(Boolean).join(', ')),
+      el('button', { type: 'button', class: 'act ghost small', 'aria-expanded': String(isOpen), 'aria-label': `${isOpen ? 'Close' : 'Look at'} ${row.title}`,
+        disabled: open.busy, onClick: () => { open.row = isOpen ? null : row.key; draws(); } }, isOpen ? 'Close' : 'Look')));
+  if (!isOpen) return box;
+  const act = (words, can, fn) => el('button', { type: 'button', class: 'act ghost small', disabled: !can || open.busy, onClick: fn }, words);
+  const stand = (way) => { for (let j = i + span(rows, i) - 1; j >= i; j -= 1) rows[j].depth += way; draws(); };
+  box.append(el('div', { class: 'adv-more' },
+    el('label', { class: 'field', for: `${id}-name` }, 'Name'),
+    el('input', { id: `${id}-name`, type: 'text', maxlength: '200', value: row.title, 'data-keep': `adv-name:${row.key}`, disabled: open.busy,
+      onInput: (e) => { if (!e.target.value.trim()) return; row.title = e.target.value; box.querySelector('.adv-tick span').textContent = row.title; } }),
+    el('div', { class: 'btnrow' },
+      act('Move up', moved(rows, i, -1), () => put(moved(rows, i, -1), row.key)), act('Move down', moved(rows, i, 1), () => put(moved(rows, i, 1), row.key)),
+      act('Put inside the one above', canStand(rows, i, 1), () => stand(1)), act('Take out one step', canStand(rows, i, -1), () => stand(-1)),
+      act('Join with the one above', i > 0, () => put(joined(rows, i), rows[i - 1].key))),
+    row.blocks.length ? el('div', { class: 'adv-read', tabindex: '0', role: 'region', 'aria-label': `The text of ${row.title}` }, row.blocks.map(block))
+      : el('p', { class: 'muted fine' }, 'A title with no text of its own.')));
+  return box;
+}
+
+function foeOf(m, i) {
+  const { record: r } = m;
+  const says = [r.crText !== '?' && `CR ${r.crText}`, r.ac !== null && `AC ${r.ac}`, r.hp !== null && `${r.hp} hit points`, m.page && `page ${m.page}`].filter(Boolean).join(', ');
+  return el('li', { class: `adv-row${m.on ? '' : ' is-out'}` }, el('div', { class: 'adv-head' },
+    el('label', { class: 'adv-tick' }, el('input', { type: 'checkbox', checked: m.on, disabled: open.busy, 'data-keep': `adv-foe-${i}`,
+      onChange: (e) => { m.on = e.target.checked; draws(); } }), el('span', {}, r.name)),
+    el('span', { class: 'muted fine' }, says),
+    el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Look at ${r.name}`, onClick: async () => {
+      const { statBlock } = await import('./world.js');
+      showSheet(r.name, () => statBlock(r));
+    } }, 'Look'),
+    el('button', { type: 'button', class: 'act ghost small', disabled: open.busy, 'aria-label': `Rename ${r.name}`, onClick: async () => {
+      const name = await sheetPrompt({ title: 'Rename', label: 'New name', value: r.name });
+      if (!name?.trim()) return;
+      r.name = name.trim().slice(0, 120);
+      draws();
+    } }, 'Rename')),
+  m.missing.length ? el('p', { class: 'fine adv-lacks' }, `The book did not say, or it could not be read: ${m.missing.join(', ')}.`) : null,
+  m.person ? el('label', { class: 'adv-tick is-under' }, el('input', { type: 'checkbox', checked: m.asPerson && m.on, disabled: open.busy || !m.on,
+    'data-keep': `adv-person-${i}`, onChange: (e) => { m.asPerson = e.target.checked; draws(); } }),
+  el('span', {}, `Also among your people: ${m.person}`)) : null);
+}
+
+/** All the front matter, in or out, in one go. */
+function frontLine(rows) {
+  const front = rows.filter((r) => r.front);
+  if (!front.length) return null;
+  const on = front.some((r) => r.on);
+  return el('div', { class: 'strip' }, el('span', { class: 'grow' }, `${n(front.length, 'part is', 'parts are')} about running the book and not the story: ${
+    on ? 'some are ticked.' : 'left out.'}`), el('button', { type: 'button', class: 'act ghost small', disabled: open.busy,
+    onClick: () => { for (const r of front) r.on = !on; draws(); } }, on ? 'Leave them out' : 'Bring them in too'));
+}
+
+/* ------------------------------------------------------------------ */
+
+async function bring(campaign, after) {
+  if (open.busy) return;
+  const mine = open;
+  mine.busy = 'Beginning...';
+  mine.failed = null;
+  draws();
+  try {
+    let into = mine.made || campaign;
+    if (mine.into === 'new' && !mine.made) {
+      const name = mine.title.trim();
+      if (!name) throw new Error('Give the new campaign a name first.');
+      into = mine.made = await foundCampaign({ name, existingCount: campaign ? 1 : 0 });
+    }
+    const got = await bringIn(mine.review, into, (done, of) => {
+      mine.busy = `${done} of ${of} saved...`;
+      const line = document.querySelector('.adv-busy');
+      if (line) line.textContent = mine.busy;
+    });
+    mine.done = { ...got, campaign: into };
+    await after(into);
+  } catch (err) {
+    mine.failed = err.message || String(err);
+    if (mine.made) await after(mine.made).catch(() => {});
+  }
+  mine.busy = false;
+  if (open === mine) draws();
+}
+
+async function back(root, campaign) {
+  if (!window.confirm(`Take ${root.name} out of ${campaign.name} again? Its pages, monsters, items and people go, also from the players' notes. What you wrote in yourself stays.`)) return null;
+  const { gone, kept } = await takeBack(root);
+  toast(`${n(gone, 'entry is', 'entries are')} gone again.${kept ? ` ${kept} you changed stayed.` : ''}`, 'ok');
+  return kept;
+}
+export { back as takeItBack };
+
+/** The whole review, or null when none is open. `after(campaign)` once something was saved. */
+export function reviewPanel({ campaign, after }) {
+  if (!open) return null;
+  const panel = el('div', { class: 'panel rivets accent adv' }, el('span', { class: 'lvl accent' }, 'An adventure'),
+    el('h3', {}, open.review?.title || open.name));
+  const leave = (words = 'Leave it') => el('button', { type: 'button', class: 'act ghost', disabled: Boolean(open.busy), onClick: shut }, words);
+  if (open.error) {
+    panel.append(el('p', { role: 'alert' }, open.error), el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act',
+      onClick: () => { const was = open; open = null; openReview({ ...was, campaign, redraw: draws }); } }, 'Try again'), leave()));
+    return panel;
+  }
+  if (!open.review) { panel.append(el('p', { class: 'muted', role: 'status' }, 'Reading the book. A big one takes a minute.')); return panel; }
+
+  const { review, done } = open;
+  if (done) {
+    const got = [[done.pages, 'page'], [done.monsters, 'monster'], [done.items, 'item'], [done.people, 'person', 'people']]
+      .filter(([c]) => c).map((x) => n(...x)).join(', ');
+    panel.append(el('p', { role: 'status' }, got ? `In ${done.campaign.name} now: ${got}.` : `All of it was in ${done.campaign.name} already.`,
+      ' Only you can see any of it until you show it.'),
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => { open = null; openInBook('pages', done.root.id); } }, 'Open it in the World book'),
+      el('button', { type: 'button', class: 'act ghost', onClick: async () => {
+        try { if (await back(done.root, done.campaign) !== null) { open = null; await after(done.campaign); draws(); } } catch (err) { toast(err.message || String(err), 'bad'); }
+      } }, 'Take it all back'), leave('Back to the Deck')));
+    return panel;
+  }
+
+  const { rows } = review;
+  const count = (all) => all.filter((x) => x.on).length;
+  const people = review.monsters.filter((m) => m.on && m.person && m.asPerson).length;
+  const what = [[count(rows), 'part'], [count(review.monsters), 'monster'], [count(review.items), 'item'], [people, 'person', 'people']]
+    .filter(([c]) => c).map((x) => n(...x)).join(', ');
+  const already = rows.filter((r) => inNow(r)).length;
+  const go = () => el('button', { type: 'button', class: 'act', disabled: Boolean(open.busy) || !what, onClick: () => bring(campaign, after) }, what ? `Bring in ${what}` : 'Nothing is ticked');
+
+  panel.append(el('p', { class: 'muted' }, [review.levels && `${review.levels}.`, 'Untick what you do not want. Each part becomes a page in the World book, in this order, and only you can see it.'].filter(Boolean).join(' ')));
+  if (review.ocr) panel.append(el('p', { class: 'fine' }, 'The pages were pictures, and a program read the letters. Look the words over.'));
+  if (review.flat) panel.append(el('p', { class: 'fine' }, 'This book was read before the app knew parts and boxes, so they stand one under the other. Put it on the shelf again to have it read anew.'));
+
+  const pick = el('select', { 'aria-label': 'Which campaign it goes into', 'data-keep': 'adv-into', disabled: Boolean(open.busy || open.made) },
+    campaign ? el('option', { value: 'here', selected: open.into === 'here' }, `Into ${campaign.name}`) : null, el('option', { value: 'new', selected: open.into === 'new' }, 'Into a new campaign'));
+  pick.addEventListener('change', () => { open.into = pick.value; pick.querySelectorAll('option').forEach((o) => { o.defaultSelected = o.value === pick.value; }); draws(); });
+  panel.append(el('div', { class: 'btnrow adv-into' }, pick, open.into === 'new' ? el('input', { type: 'text', value: open.title, maxlength: '80', 'aria-label': 'Name of the new campaign',
+    'data-keep': 'adv-campaign', disabled: Boolean(open.busy || open.made), onInput: (e) => { open.title = e.target.value; } }) : null));
+  if (open.into === 'new') panel.append(el('p', { class: 'fine' }, 'Players see the name of the campaign.'));
+  if (already) panel.append(el('p', { class: 'fine' }, `${n(already, 'part is', 'parts are')} in ${campaign.name} already. They stay as they are, with what you wrote in them.`));
+  if (open.failed) panel.append(el('p', { role: 'alert', class: 'adv-lacks' }, `Not all of it was saved. ${open.failed} Press again and it goes on where it stopped.`));
+  panel.append(el('div', { class: 'btnrow' }, go(), leave()), el('p', { class: 'fine adv-busy', role: 'status' }, open.busy || ''));
+
+  if (rows.length) panel.append(el('h4', {}, 'The parts'), ...[frontLine(rows)].filter(Boolean), el('ul', { class: 'adv-rows' }, rows.map(rowOf)));
+  if (review.maps.length) {
+    panel.append(el('p', { class: 'fine' }, `Maps are on ${mapPages(review.maps)} of the book. Add them as pictures under "The map" on the Deck.`));
+  }
+  if (review.monsters.length) panel.append(el('h4', {}, 'The monsters'), el('p', { class: 'muted fine' }, 'They go to your bestiary, and players cannot look them up.'), el('ul', { class: 'adv-rows' }, review.monsters.map(foeOf)));
+  if (review.items.length) {
+    panel.append(el('h4', {}, 'The items'), el('ul', { class: 'adv-rows' }, review.items.map((x, i) => el('li', { class: `adv-row${x.on ? '' : ' is-out'}` }, el('div', { class: 'adv-head' },
+      el('label', { class: 'adv-tick' }, el('input', { type: 'checkbox', checked: x.on, disabled: Boolean(open.busy), 'data-keep': `adv-item-${i}`,
+        onChange: (e) => { x.on = e.target.checked; draws(); } }), el('span', {}, x.record.name)),
+      el('span', { class: 'muted fine' }, [x.record.category || x.record.kind, x.record.rarity, x.page && `page ${x.page}`].filter(Boolean).join(', ')))))));
+  }
+  if (rows.length > 8) panel.append(el('div', { class: 'btnrow' }, go(), leave()));
+  return panel;
+}

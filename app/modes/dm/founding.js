@@ -75,6 +75,7 @@ export async function foundCampaign({ name = '', book = null, existingCount = 0 
  *   onHighlight   called when the highlight was actually consumed
  *   onNeedShelf   called when the block drew while shelfPending - the
  *                 caller's cue to start its fetch
+ *   onAdventure   (book) - look an adventure over first; it asks for the campaign
  *   onFound       async (campaign, { book }) - redraw, file sections,
  *                 whatever the room does after a founding
  */
@@ -82,7 +83,7 @@ export function campaignStartBlock({
   hero = false, books = [], shelfPending = false, all = [],
   emptyHint = 'No settings or adventures on the shelf yet. Drop a .pdf book '
     + 'in Setup and it files itself; then it appears here.',
-  highlightSlug = null, onHighlight = null, onNeedShelf = null, onFound,
+  highlightSlug = null, onHighlight = null, onNeedShelf = null, onFound, onAdventure = null,
 } = {}) {
   const box = el('div', {});
   const name = el('input', {
@@ -121,7 +122,9 @@ export function campaignStartBlock({
         row.append(el('span', { class: 'mono muted', style: 'font-size:11px' },
           `${b.pages || '?'} pages · ${Object.values(b.written || {})
             .reduce((n, x) => n + x, 0)} sections`));
-        row.append(el('button', {
+        if (onAdventure && b.category === 'adventures') {
+          row.append(el('button', { class: 'act small', onClick: () => onAdventure(b) }, 'Open this adventure'));
+        } else row.append(el('button', {
           class: 'act small',
           title: 'Found a campaign named for this book (or type a name first) '
             + 'and open its sections for filing',
