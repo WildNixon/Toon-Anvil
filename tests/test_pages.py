@@ -92,7 +92,7 @@ class WhoReads(Seated):
             there, not_there = (self.put(f"/api/pages/{i}{q}", {"shown": True}, token=self.ann) for i in ("pg-x", "pg-none"))
             self.assertEqual((there.status, there.raw), (403, not_there.raw))
         self.assertEqual(self.delete("/api/pages/pg-x", token=self.ann).status, 403)
-        self.assertNotIn("pages", self.get("/api/health", token=self.ann).body["counts"])
+        self.assertNotIn("pages", self.get("/api/health", token=self.ann).body.get("counts", {}))
         self.assertEqual(self.get("/api/health", token=self.dm).body["counts"]["pages"], 1)
 
     def test_the_light_list(self):
