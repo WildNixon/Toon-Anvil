@@ -615,7 +615,14 @@ def _brief(path: Path) -> dict | None:
             rec = read_record(path)
             if not isinstance(rec, dict):
                 return None
-            brief = {k: rec[k] for k in ("name", "shown", "kind") if k in rec}
+            brief = {k: rec[k] for k in ("name", "shown", "kind", "pictureWho") if k in rec}
+            # Whether a handout is there for a reader is in who reads what is on it.
+            parts = rec.get("parts")
+            brief["parts"] = [{"id": "", "text": "", "who": x.get("who")}
+                              for x in (parts if isinstance(parts, list) else [])
+                              if isinstance(x, dict) and isinstance(x.get("text"), str)]
+            if picture_of(rec, "picture"):
+                brief["picture"] = {}
             for key in _LINK_LISTS.values():
                 rows = rec.get(key)
                 brief[key] = [{k: x.get(k) for k in ("id", "name", "public")}
@@ -1044,13 +1051,13 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
 # fields a player is ever sent, each only when it is of its type. `source` is
 # the DM's: it names the book.
 PAGE_KINDS = ("lore", "place", "quest", "handout")
-PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str, "picture": str,
+PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str,
                "regionId": str, "order": (int, float), "createdAt": str}
 # The fields only a quest has. What is written in `told` the players are sent;
 # a step says it for itself.
 QUEST_STATES = {"rumour": "a rumour", "open": "open", "done": "done", "failed": "failed"}
 # GET /api/pages?light=1. `updatedAt` is there for the DM alone.
-PAGE_LIGHT = ("id", "kind", "name", "shown", "campaignId", "updatedAt")
+PAGE_LIGHT = ("id", "kind", "name", "shown", "campaignId", "updatedAt", "given")
 
 
 @reads_links
@@ -1060,10 +1067,22 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
     FAILS CLOSED, unlike redact_npc: only `shown: true` on a kind known here
     shows a page, and only to a seat. `shown` may also be a list of heroes: for
     anybody else there is no such page, so that what was told to one hero is
-    not a new name on every phone. It comes back as true, and not as the list. A part is for the party, or for the heroes
-    it names; one that is not for the reader is absent and nothing says so. The
-    hero decides and not the seat, as in may_read_line. `who` comes back as
-    "party" or the reader's own heroes, never who else can read it.
+    not a new name on every phone. It comes back as true, and not as the list.
+    A part is for the party, or for the heroes it names; one that is not for
+    the reader is absent and nothing says so. The hero decides and not the
+    seat, as in may_read_line. `who` comes back as "party" or the reader's own
+    heroes, never who else can read it.
+
+    THE PICTURE has readers of its own, `pictureWho`, in the same words as a
+    part's `who`. It does not follow the parts: with one for the party and one
+    for Ann, nobody could say whose the picture is. Missing or odd, it is the
+    DM's. It is sent as its address, and serve.py gives the picture itself only
+    to whoever is given the address here.
+
+    A HANDOUT that holds nothing for this reader is None, name and all: a
+    letter to Ann is not announced to Bo. `given`, the last time the DM put it
+    on the phones, is for the heroes it was given to; `ago` is how many seconds
+    that is, by this computer's clock and only while it runs.
     """
     if profile is None or profile.get("role") == "dm":
         return record
@@ -1076,19 +1095,43 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
         return None
     out = {k: record[k] for k, t in PAGE_FIELDS.items()
            if isinstance(record.get(k), t) and not isinstance(record[k], bool)}
+
+    def readers(who):
+        """"party", those of this reader's heroes it names, or nothing."""
+        if who == "party":
+            return who
+        return [h for h in mine if h in who] if isinstance(who, list) else []
+
+    if isinstance(record.get("picture"), dict) and readers(record.get("pictureWho")):
+        out["picture"] = record["picture"]
     parts = record.get("parts")
     out.update(shown=True, parts=[])
     for part in parts if isinstance(parts, list) else []:
         if not isinstance(part, dict) or not isinstance(part.get("text"), str):
             continue
-        who = part.get("who")
-        if who != "party":
-            who = [h for h in mine if h in who] if isinstance(who, list) else []
+        who = readers(part.get("who"))
         if who:
             out["parts"].append({"id": str(part.get("id") or ""), "text": part["text"], "who": who})
+    if record["kind"] == "handout" and not out["parts"] and "picture" not in out:
+        return None
+    given = record.get("given")
+    if isinstance(given, dict) and isinstance(given.get("id"), str) and readers(given.get("who")):
+        out["given"] = {"id": given["id"], "at": str(given.get("at") or "")}
+        if given["id"] in _given:
+            out["given"]["ago"] = int(time.monotonic() - _given[given["id"]])
     if record["kind"] == "quest":
         _add_quest(out, record, profile, mine)
     return out
+
+
+_given: dict = {}
+
+
+def just_given(record: dict) -> None:
+    """The DM put this page on the phones now."""
+    given = record.get("given")
+    if isinstance(given, dict) and isinstance(given.get("id"), str):
+        _given[given["id"]] = time.monotonic()
 
 
 def _add_quest(out: dict, record: dict, profile: dict, mine: list) -> None:
@@ -1171,7 +1214,7 @@ def _read_by_id(kind: str, rid) -> dict | None:
     if not isinstance(rid, str) or not _LINK_ID.match(rid) or ".." in rid:
         return None
     try:
-        return (read_map if kind == "maps" else read_record)(
+        return {"maps": read_map, "pages": read_page}.get(kind, read_record)(
             ROOT / "data" / kind / f"{rid}.json")
     except (OSError, Damaged):
         return None
@@ -1214,8 +1257,11 @@ def _opens_for_players(pin: dict, profile: dict, cache: dict) -> bool:
 
 
 # --------------------------------------------------------------------------
-# a map and its picture
+# a record and its picture: a map's, and a page's
 # --------------------------------------------------------------------------
+#
+# A page's is `picture`, on disk and in a backup, and no list or single answer
+# holds it: GET /api/pages?whole=1 does, for the DM's backup.
 #
 # On disk, in a backup and in GET /api/maps a map is whole: `image` is the
 # picture as a data: address, the shape 3.0.0 wrote. GET /api/maps/<id> leaves
@@ -1231,10 +1277,14 @@ _DATA_URL = re.compile(r"data:([a-z]+/[a-z0-9.+-]+)((?:;[a-z0-9-]+=[^;,]*)*)(;ba
                        re.IGNORECASE)
 
 
-def picture_of(rec) -> tuple[str, bytes] | None:
-    """(type, bytes) of the picture held in a map, or None when it holds none
+# Where each kind that has a picture keeps it.
+PICTURE_FIELD = {"maps": "image", "pages": "picture"}
+
+
+def picture_of(rec, field: str = "image") -> tuple[str, bytes] | None:
+    """(type, bytes) of the picture a record holds, or None when it holds none
     this can read: a map may also name a picture on the web."""
-    image = rec.get("image") if isinstance(rec, dict) else None
+    image = rec.get(field) if isinstance(rec, dict) else None
     head = _DATA_URL.match(image) if isinstance(image, str) else None
     if not head:
         return None
@@ -1245,40 +1295,50 @@ def picture_of(rec) -> tuple[str, bytes] | None:
         return None
 
 
-def picture_version(rec: dict) -> str:
-    return hashlib.sha256(rec["image"].encode("utf-8", "surrogatepass")).hexdigest()[:24]
-
-
-def light_map(rec, rid: str):
-    """The map with the address of its picture in place of the picture."""
-    held = picture_of(rec)
-    if held is None:
+def light_record(kind: str, rec, rid: str):
+    """The record with the address of its picture in place of the picture. A
+    kind that has none comes back as it is."""
+    field = PICTURE_FIELD.get(kind)
+    if field is None or not isinstance(rec, dict):
         return rec
-    v = picture_version(rec)
-    return {**{k: x for k, x in rec.items() if k != "image"},
+    held = picture_of(rec, field)
+    if held is None:
+        # Only this function says where a picture is. An address off the disk is not one.
+        return {k: x for k, x in rec.items() if k != "picture"} \
+            if isinstance(rec.get("picture"), dict) else rec
+    v = hashlib.sha256(rec[field].encode("utf-8", "surrogatepass")).hexdigest()[:24]
+    return {**{k: x for k, x in rec.items() if k != field},
             "picture": {"v": v, "type": held[0],
-                        "url": f"/api/maps/{quote(rid)}/picture?v={v}"}}
+                        "url": f"/api/{kind}/{quote(rid)}/picture?v={v}"}}
 
 
-_maps_read: dict = {}
+_light_read: dict = {}
 
 
-def read_map(path: Path) -> dict:
-    """A map as light_map leaves it, from memory while its file is as it was.
-
-    Every map is looked at to say which of them a player may know of, and each
-    file is as big as its picture. Whoever is given one must not change it.
-    """
+def _read_light(kind: str, path: Path) -> dict:
+    """The record as light_record leaves it, from memory while its file is as
+    it was. Every map is looked at to say which of them a player may know of,
+    and each file is as big as its picture; one hidden page saved makes every
+    phone ask for the list, and there may be 2,000. Whoever is given one must
+    not change it."""
     try:
         st = path.stat()
         sig = (st.st_mtime_ns, st.st_size, st.st_ino)
-        had = _maps_read.get(path)
+        had = _light_read.get(path)
         if had is None or had[0] != sig:
-            had = _maps_read[path] = (sig, light_map(read_record(path), path.stem))
+            had = _light_read[path] = (sig, light_record(kind, read_record(path), path.stem))
         return had[1]
     except (OSError, Damaged):
-        _maps_read.pop(path, None)
+        _light_read.pop(path, None)
         raise
+
+
+def read_map(path: Path) -> dict:
+    return _read_light("maps", path)
+
+
+def read_page(path: Path) -> dict:
+    return _read_light("pages", path)
 
 
 # GET /api/maps?light=1: every map by name, without its picture or its pins.
@@ -1503,6 +1563,13 @@ _FIGHT_PUBLIC = ("combatants", "round", "rounds", "outcome", "standing", "day")
 READERS = ("me", "dm", "party")
 HAS_READERS = ("secret_learned", "secret_used", "journal")   # not a set: a type off the disk may be a list
 READERS_CHANGED = "readers_changed"
+# What a player suggests to the DM, and what became of it: "kept" or "read".
+# Always the writer's and the DM's, whatever the line says and whatever a later
+# line says about it. They are in no answer that did not ask for them by type,
+# or as a backup, so they are in nobody's story and no total.
+SUGGESTED = ("suggestion", "suggestion_answered")
+SUGGESTION_LONG = 600
+SUGGESTIONS_WAITING = 10          # of one seat's, before the DM has seen any
 # What a hero says and does in the Story. A player writes these for their own
 # hero only. Dice, blows and coin are left alone: they are arithmetic, and the
 # fight writes some of them about somebody else.
@@ -1518,6 +1585,8 @@ def line_key(ev: dict, line: dict) -> tuple:
 
 def readers_of(ev: dict, changed: dict) -> str:
     """Who reads this line now. A word nobody knows is the narrowest one."""
+    if ev.get("type") in SUGGESTED:
+        return "dm"
     if ev.get("type") not in HAS_READERS:
         return "party"
     said = changed.get(line_key(ev, ev), ev.get("for"))
@@ -1566,6 +1635,11 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             if who != "party" and not (isinstance(who, list) and who and all(isinstance(h, str) for h in who)):
                 return "that does not say who was told"
             continue
+        if ev.get("type") in SUGGESTED:
+            why = _refuse_suggestion(ev, profile)
+            if why:
+                return why
+            continue
         if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
             return "that hero has another player, and only they write their lines"
         if ev.get("type") == READERS_CHANGED:
@@ -1591,9 +1665,11 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
 # --------------------------------------------------------------------------
 #
 # "note_shown" is the line that says so. `for` is "party" or the heroes told,
-# and the payload names the page and the part. It is worth what the page says
-# now: while they can read the part, the line stands. Taken back, hidden again
-# or removed, there is no such line, on the DM's screens either.
+# and the payload names the page and `what` on it: the ids of parts, "picture",
+# or "page" for the page itself, as a quest is shown. It is worth what the page
+# says now: while they can read any of that, the line stands. Taken back, hidden
+# again or removed, there is no such line, on the DM's screens either. A player
+# is sent the page and its name. What of it was told says how much there was.
 NOTE_SHOWN = "note_shown"
 
 
@@ -1612,11 +1688,11 @@ def note_for(ev: dict, profile: dict | None):
 
 def notes_standing(lines: list, profile: dict | None, page_of) -> tuple[set, list]:
     """(the lines this reader has, the ones addressed to them that they have
-    not), as line_key says them. Told twice, a part has its newest line.
+    not), as line_key says them. Told twice, a thing has its newest line.
     `page_of(id)` is the page as it is saved now, or None."""
     all_of_it = profile is None or profile.get("role") == "dm"
-    stands, fallen = {}, []
-    for ev in lines:
+    stands, fallen, said = set(), [], set()
+    for ev in reversed(lines):
         who, p = note_for(ev, profile), ev.get("payload")
         if who is None or not isinstance(p, dict):
             continue
@@ -1625,14 +1701,56 @@ def notes_standing(lines: list, profile: dict | None, page_of) -> tuple[set, lis
             if all_of_it else profile
         page = redact_page(page_of(p.get("pageId")), reader)
         key = line_key(ev, ev)
-        if not any(x["id"] == p.get("partId") for x in (page or {}).get("parts") or []):
+        there = set() if page is None else {
+            "page", *(["picture"] if "picture" in page else []), *(x["id"] for x in page.get("parts") or [])}
+        what = p.get("what")
+        still = {(p.get("pageId"), x, json.dumps(who) if all_of_it else "")
+                 for x in (what if isinstance(what, list) else []) if isinstance(x, str) and x in there}
+        if still - said:
+            stands.add(key)
+            said |= still
+        else:
             fallen.append(key)
-            continue
-        part = (p.get("pageId"), p.get("partId"), json.dumps(who) if all_of_it else "")
-        if part in stands:
-            fallen.append(stands[part])
-        stands[part] = key
-    return set(stands.values()), fallen
+    return stands, fallen
+
+
+def _refuse_suggestion(ev: dict, profile: dict | None) -> str | None:
+    line, hero = ev.get("payload"), ev.get("characterId")
+    if not isinstance(line, dict) or not all(
+            isinstance(x, str) and _LINK_ID.match(x) for x in (hero, ev.get("id"))) \
+            or not isinstance(ev.get("ts"), str) or len(ev["ts"]) > 40:
+        return "choose your hero first, so that the suggestion has a writer"
+    if ev["type"] == "suggestion_answered":
+        if profile is not None and profile.get("role") != "dm":
+            return "only the DM says what became of a suggestion"
+        return None if line.get("as") in ("kept", "read") and isinstance(line.get("id"), str) \
+            and isinstance(line.get("ts"), str) else "that does not say which suggestion, or what became of it"
+    if profile is None or profile.get("role") != "player":
+        return "a suggestion is from a player at the table"
+    if hero not in (profile.get("characterIds") or []):
+        return "only the player of that hero can suggest something in their name"
+    if not isinstance(line.get("text"), str) or not line["text"].strip():
+        return "write something first"
+    if len(line["text"]) > SUGGESTION_LONG:
+        return f"that is too long: {SUGGESTION_LONG} letters is the most"
+    return None
+
+
+def plain_suggestion(ev: dict) -> dict:
+    """The line with what is known here and nothing else a browser put in it."""
+    if ev.get("type") not in SUGGESTED:
+        return ev
+    line = ev["payload"]
+    if ev["type"] == "suggestion":
+        said = {"text": line["text"].strip()}
+        if isinstance(line.get("pageId"), str) and _LINK_ID.match(line["pageId"]):
+            said["pageId"] = line["pageId"]
+    else:
+        said = {k: line[k] for k in ("id", "ts", "as")}
+    out = {k: ev[k] for k in ("id", "ts", "type", "characterId")}
+    if isinstance(ev.get("campaignId"), str):
+        out["campaignId"] = ev["campaignId"][:128]
+    return {**out, "cat": "journal", "v": 2, "payload": said}
 
 
 def redact_events(events: list, profile: dict | None) -> list:
@@ -1680,7 +1798,7 @@ def redact_events(events: list, profile: dict | None) -> list:
             # else was told.
             who = note_for(ev, profile)
             if who:
-                keep = {k: v for k, v in (ev.get("payload") or {}).items() if k in ("pageId", "partId", "name")}
+                keep = {k: v for k, v in (ev.get("payload") or {}).items() if k in ("pageId", "name")}
                 out.append(dict(ev, payload=keep, **{"for": who}))
             continue
         if kind in _WORLD_GATED:

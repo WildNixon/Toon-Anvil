@@ -353,7 +353,8 @@ let kept = null;   // { mode, fields } on their way from one repaint to the next
 
 // Words that wait for a button and not for the field to be left. Who may read
 // them goes with them.
-const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"]';
+const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"], '
+  + '[data-keep^="suggest:"], [data-keep^="fold:suggest:"]';
 const waiting = new Map();   // mode -> the fields of a form it was left with
 
 /** What stands half written in a form on the screen. */

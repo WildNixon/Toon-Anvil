@@ -26,6 +26,7 @@ import { peopleQuestion } from './panels.js';
 import { dmThreads, questsOf, readQuests } from './quests.js';
 import { STATES } from '../../core/quests.js';
 import { heroName, inWords } from '../../core/reveal.js';
+import { readSuggested, suggestedPanel } from './suggested.js';
 
 let box = null;
 let campaign = null;
@@ -60,6 +61,7 @@ async function draw() {
   const all = await wholeLog();
   campaign = await activeCampaign();
   people = people || await db.list('npcs').catch(() => null);
+  await readSuggested();
   const part = campaign ? forCampaign(all, campaign.id)
     : { events: all, untracked: 0, elsewhere: 0 };
   const events = filter.everything ? all : part.events;
@@ -68,6 +70,8 @@ async function draw() {
     box.innerHTML = '';
     const ask = peopleQuestion({ people: people || [], campaign, after: () => { people = null; return draw(); } });
     if (ask) box.append(ask);
+    const asked = suggestedPanel({ campaign, redraw: draw });
+    if (asked) box.append(asked);
     box.append(headlinePanel(events, part));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));

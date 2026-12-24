@@ -2633,7 +2633,7 @@ export const FLOWS = [
       c.ok(await drops('Vorpal Sword (Scimitar)'), 'and is that');
       button(doc, 'Overview')?.click();
 
-      await goToMode(doc, 'Chronicle');
+      c.ok(await goToMode(doc, 'Chronicle', () => button(doc, 'Mark session end')), 'the Chronicle opens');
       button(doc, 'Mark session end')?.click();
       const told = await waitFor(() => {
         const t = mainText(doc);

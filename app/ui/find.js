@@ -14,7 +14,7 @@ import { stepsOf } from '../core/quests.js';
 import { captureFields, el, FOCUS, getState, linked, md, plainLinks, refocus, toast, watch } from '../core/store.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
-import { isShownPage } from '../core/pages.js';
+import { hasPicture, isShownPage } from '../core/pages.js';
 import { go, goTo, selectCharacter } from '../app.js';
 import { wantOnTable } from '../modes/table/notes.js';
 import { fold, around } from './find-index.js';
@@ -330,6 +330,13 @@ function scrollToHit() {
 const title = (name, ...chips) => [el('h3', {}, String(name || 'No name')),
   chips.some(Boolean) ? el('div', { class: 'find-chips' }, chips.filter(Boolean).map(chip)) : null];
 
+/** A page's picture. A server hands over its address, and the viewer reads it. */
+function pictureHere(p) {
+  const box = el('div', {});
+  import('./handout.js').then(({ thumb }) => box.append(thumb(p, { class: 'find-picture', alt: '' })), () => {});
+  return box;
+}
+
 const PREVIEW = {
   people: (p, e) => [title(p.name, e.hidden && 'Hidden from players', p.where),
     sum('Wants', p.want), sum('Feels about the party', p.disposition ? (p.disposition > 0 ? `+${p.disposition}` : p.disposition) : ''),
@@ -337,8 +344,8 @@ const PREVIEW = {
   pages: (p, e) => {
     const { heroes } = box.finds.names();
     const who = (w) => (w === 'party' ? 'For the party' : Array.isArray(w) && w.length ? `For ${w.map((h) => heroes.get(h) || 'a hero').join(', ')}` : 'Only you');
-    return [title(p.name, e.about, e.hidden && 'Hidden from players'),
-      typeof p.picture === 'string' && /^data:image\//.test(p.picture) ? el('img', { class: 'find-picture', src: p.picture, alt: '' }) : null,
+    return [title(p.name, e.about, e.hidden && 'Hidden from players', e.some && 'For some heroes only'),
+      hasPicture(p) ? pictureHere(p) : null,
       p.reading ? el('p', { class: 'muted' }, 'Reading it...') : null,
       p.parts.map((x) => [session.isDm() && isShownPage(p) ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
       p.kind === 'quest' ? [stepsOf(p).map((s) => el('p', { class: 'find-fact' }, `${s.done === true ? 'Done: ' : 'To do: '}${plainLinks(s.text)}`)), sum('Reward', p.reward && plainLinks(p.reward))] : null,

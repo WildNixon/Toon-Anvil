@@ -32,7 +32,7 @@ def page(pid="pg-x", shown=False, parts=None, **more):
 def told(i, who, pid="pg-x", ptid="pt-a", **more):
     return {"id": f"n{i}", "ts": f"2026-12-24T12:00:{i:02d}.000Z", "type": "note_shown", "cat": "world",
             "characterId": None, "campaignId": "camp-x", "v": 2, "summary": "From the DM: The Bell",
-            "for": who, "payload": {"pageId": pid, "partId": ptid, "name": "The Bell"}, **more}
+            "for": who, "payload": {"pageId": pid, "what": [ptid], "name": "The Bell"}, **more}
 
 
 class Table(Seated):

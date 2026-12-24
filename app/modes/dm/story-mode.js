@@ -12,17 +12,24 @@ export const title = 'Story';
 
 let container = null;
 let unsubscribe = null;
+let again = 0;
 
 export async function render(root) {
   container = root;
   await story.render(root);
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['events', 'characters', 'pages'], async () => {
+  unsubscribe = live.subscribe(['events', 'characters', 'pages'], async (news) => {
     // #view is always connected; the guard is whether Story still owns it.
     if (container.dataset.rendered !== 'dm-story') {
       unsubscribe?.(); unsubscribe = null; return;
     }
+    // Quests are pages, and a suggestion is told as one (serve.py).
     await story.render(container);
+    // The line that says who was told something comes a moment after the page,
+    // and nothing announces it, because that would tell the others.
+    if (news.gap || news.changes.some((c) => c.kind !== 'pages')) return;
+    clearTimeout(again);
+    again = setTimeout(() => { if (container.dataset.rendered === 'dm-story') story.render(container).catch(() => {}); }, 1500);
   });
 }

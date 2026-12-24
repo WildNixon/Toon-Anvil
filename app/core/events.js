@@ -85,6 +85,9 @@ export const EVENT_TYPES = {
 
   // --- manual
   journal:            { cat: 'journal', label: 'Journal entry' },
+  // What a player suggests to the DM (core/suggestions.js), in no feed.
+  suggestion:         { cat: 'journal', label: 'Suggested something to the DM' },
+  suggestion_answered: { cat: 'journal', label: 'The DM read a suggestion' },
   // Never handed to a screen: the store reads it and answers with the line.
   readers_changed:    { cat: 'journal', label: 'Changed who reads a line' },
 
@@ -161,7 +164,7 @@ const now = () => (clock ? clock() : new Date().toISOString());
 
 function makeEvent(type, payload, opts) {
   return {
-    id: uid(),
+    id: opts.id || uid(),
     ts: now(),
     type,
     cat: EVENT_TYPES[type]?.cat || 'journal',
@@ -200,7 +203,7 @@ export async function setReaders(line, to) {
  *
  * @param {string} type  a key of EVENT_TYPES
  * @param {object} payload  type-specific detail
- * @param {object} [opts]  {summary, tags, characterId, campaignId, actor, for}.
+ * @param {object} [opts]  {summary, tags, characterId, campaignId, actor, for, id}.
  *   characterId null means nobody's; left out, it is the hero in hand.
  *   `for` says who reads it, on the few types that have readers (READERS).
  */

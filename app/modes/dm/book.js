@@ -31,9 +31,10 @@ import {
 } from '../../core/pages.js';
 import { questFields } from './quests.js';
 import { questStart, stateOf, STATES } from '../../core/quests.js';
-import { heroName, openTo } from '../../core/reveal.js';
-import { askToHide, revealRow, tellFrom } from './reveal.js';
+import { asKind, heroName, hideAgain, openTo, pageItem, tell } from '../../core/reveal.js';
+import { askToHide, revealRow, tellNow } from './reveal.js';
 import { mustFind, isShown, changeNote, addNote, patched } from './book-data.js';
+import { handoutFields } from './handing.js';
 
 export const title = 'World book';
 
@@ -170,6 +171,14 @@ async function amendPage(id, save) {
   pages.put(await save(mustFind(pages.all(), id)));
   tellLinks('pages');
 }
+
+/** What dm/reveal.js wants of a screen. `act` resolves the page as saved, or null. */
+const revealHost = () => ({ campaign, redraw: () => { if (container.dataset.rendered === 'dm-book') draw(); },
+  act: async (save) => {
+    let saved = null;
+    const did = await press(async () => { saved = await save(); pages.put(saved); tellLinks('pages'); });
+    return did ? saved : null;
+  } });
 
 /** The Deck's chart of standings over the days is drawn from this line. */
 async function setStanding(id, value) {
@@ -682,6 +691,13 @@ const leftOver = () => [...seen].filter(([key, s]) => {
 
 const LABELS = { want: 'Wants', disposition: 'Standing', part: 'Text', step: 'Step' };
 
+/** The server has no page any more to take the picture from. This screen may have seen it. */
+async function withPicture(page) {
+  if (!page.picture?.url) return page;
+  const picture = await import('../../ui/handout.js').then((m) => m.pictureSeen(page)).catch(() => null);
+  return { ...page, picture };
+}
+
 function gonePane() {
   const { kind, id } = view.open;
   const { name, rec } = seen.get(`${kind}:${id}`);
@@ -715,7 +731,9 @@ function gonePane() {
       removed.delete(id);
       everybody = [...everybody.filter((p) => p.id !== id), saved];
     } else if (kind === 'pages') {
-      pages.put(await db.put('pages', back));
+      const kept = await withPicture(back);
+      pages.put(await db.put('pages', kept));
+      if (back.picture && !kept.picture) toast('Its picture went with the page that was removed. Add the picture again.', 'warn');
     } else {
       const list = { places: 'regions', factions: 'factions' }[kind];
       await amend((c) => { c[list] = [...(c[list] || []).filter((x) => x?.id !== id), back]; });
@@ -830,11 +848,17 @@ function pagePane(p, text, say) {
   return [
     // For some heroes only: neither of the two is so, and both can be chosen.
     !open && isShownPage(p) ? el('p', { class: 'fine' }, `Only ${heroNames(shownTo(p))} can see that there is such a page.`) : null,
-    shownSwitch({ open: isShownPage(p) ? open || null : false, yes: 'Players can see this page', set: (on) => SAVES.pages(p.id, { shown: on }) }),
-    open && !parts.some((x) => x.who !== 'dm')
-      ? el('p', { class: 'fine' }, 'Players see only the name. Choose below who can read the text.') : null,
+    shownSwitch({ open: isShownPage(p) ? open || null : false, yes: 'Players can see this page',
+      // The same act as "Reveal": a line in their Story, and a word on their phones.
+      set: (on) => amendPage(p.id, async (now) => (on ? (await tell(now, ['page'], 'party')).page : hideAgain(now, 'page'))) }),
+    p.kind === 'quest' ? revealRow(p, pageItem(p), { ...revealHost(), label: p.name || 'this quest' }) : null,
+    open && !parts.some((x) => x.who !== 'dm') && !(p.picture && p.pictureWho && p.pictureWho !== 'dm')
+      ? el('p', { class: 'fine' }, p.kind === 'handout' ? 'Nothing in it is for the players yet, so they do not see it.'
+        : 'Players see only the name. Choose below who can read the text.') : null,
     text('name', 'Name', seen[0], { needed: true, said: seen.slice(1) }),
-    pick('kind', 'Kind', PAGE_KINDS.map((k) => [k, PAGE[k].one]), p.kind, (kind) => SAVES.pages(p.id, { kind })),
+    pick('kind', 'Kind', PAGE_KINDS.map((k) => [k, PAGE[k].one]), p.kind, (kind) => SAVES.pages(p.id, (now) => asKind(now, kind))),
+    ...(p.kind === 'handout' || p.picture ? handoutFields(p, { names: heroNames, readers, host: revealHost(),
+      set: (patch) => press(() => SAVES.pages(p.id, patch)) }) : []),
     p.kind === 'place' ? pick('region', 'Region', [['', 'None'],
       ...(campaign?.regions || []).filter((r) => r?.id).map((r) => [r.id, r.name || 'No name'])],
     regionName(p) ? p.regionId : '', (id) => SAVES.pages(p.id, { regionId: id || null })) : null,
@@ -885,13 +909,12 @@ function partField(page, part, label, more, say) {
     [['dm', 'Only you'], ['party', 'The whole party'], ...(some ? [['some', `Only ${heroNames(part.who, part)}`]] : [])]
       .map(([value, words_]) => el('option', { value, selected: value === now }, words_)));
   // On a page players see, choosing is telling them: the same save, line and undo.
-  const act = (save) => press(async () => { pages.put(await save()); });
-  const host = { campaign, act, redraw: () => { if (container.dataset.rendered === 'dm-book') draw(); } };
+  const host = revealHost();
   who.addEventListener('change', async () => {
     const live_ = mustFind(pages.all(), page.id);
     if (who.value === 'dm' && openTo(live_, part).length) {
       if (!await askToHide(live_, part, host)) who.value = now;
-    } else if (who.value === 'party' && live_.shown === true && box.savedText().trim()) await tellFrom(live_, part, 'party', host);
+    } else if (who.value === 'party' && live_.shown === true && box.savedText().trim()) await tellNow(live_, part, 'party', host);
     else await press(() => amendPage(page.id, (p) => changePart(p, part.id, { who: who.value === 'some' ? part.who : who.value })));
   });
   box.append(el('div', { class: 'btnrow book-part' }, who, more ? el('button', { class: 'act ghost small',

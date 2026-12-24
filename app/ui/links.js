@@ -166,10 +166,13 @@ export function linkable(field, { readers = () => false, view = false, offer = t
       for (const [, name, kind, id] of field.value.matchAll(LINK)) {
         if (reading(kind)) continue;
         const e = entryOf(kind, id);
-        if (!e || e.hidden) lost.set(`${kind}/${id}`, `${e?.name || name || 'a name'} is ${e ? 'hidden' : 'gone'}`);
+        if (!e || e.hidden || e.some) {
+          lost.set(`${kind}/${id}`, `${e?.name || name || 'a name'} is ${!e ? 'gone' : e.hidden ? 'hidden' : 'shown to some heroes only'}`);
+        }
       }
     }
-    const words = lost.size ? `Players will read "${GAP}" here: ${[...lost.values()].join(', ')}.` : '';
+    const all = [...lost.values()].some((x) => !x.endsWith('heroes only'));
+    const words = lost.size ? `${all ? 'Players' : 'Some players'} will read "${GAP}" here: ${[...lost.values()].join(', ')}.` : '';
     if (says.textContent !== words) says.textContent = words;
     says.hidden = !words;
   }
@@ -281,7 +284,7 @@ function picker(field, more, self) {
     at = Math.min(at, Math.max(0, hits.length - 1));
     list.replaceChildren(...(hits.length ? hits.map((e, i) => el('div', { id: `${id}-${i}`, role: 'option', class: 'link-row',
       onMousedown: (ev) => ev.preventDefault(), onClick: () => pick(e) },
-    el('strong', {}, e.name), el('span', {}, `${KINDS[e.group]}${e.hidden ? ', hidden' : ''}`)))
+    el('strong', {}, e.name), el('span', {}, `${KINDS[e.group]}${e.hidden ? ', hidden' : e.some ? ', for some heroes' : ''}`)))
       : [el('p', { class: 'link-none' }, wait ? 'Reading the names...' : now.typed ? 'Nobody and nothing by that name.' : 'Type a name.')]));
     list.hidden = false;
     list.style.top = `${field.offsetTop + caretFoot(field) + 4}px`;

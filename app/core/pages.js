@@ -23,7 +23,16 @@
  *                  The DM's alone
  *       tonight?,  true: on the DM's "Ready to reveal" list. The DM's alone
  *     }],
- *     picture?,    a data: address, as a map's `image` is
+ *     picture?,    a data: address, as a map's `image` is. A server hands over
+ *                  { v, type, url } instead, and a page saved with that in it
+ *                  keeps the picture it has. null takes it away
+ *     pictureWho?, who sees the picture, in the words of a part's `who`. It
+ *                  does not follow the parts. Missing is the DM only
+ *     given?,      { id, at, who }: when the DM last put it on the phones, and
+ *                  whose. tell() and hideAgain() in core/reveal.js write it. A
+ *                  player who is in it gets { id, at, ago }, `ago` in seconds
+ *     names?,      { hero: name } of those in `shown`, as a part's. The DM's alone
+ *     tonight?,    true: all of it is on the list, to be shown at once. The DM's alone
  *     regionId?,   a place's region, on the campaign
  *     source?,     where it came from. The DM's alone
  *     order?, createdAt, updatedAt
@@ -46,7 +55,9 @@
  * WHO READS IT is decided by the server, in redact_page in tools/table.py. A
  * player is sent the fields named in PAGE_FIELDS there and nothing else, the
  * parts that are for the party or for a hero of theirs, and no sign of the
- * others. `who` then says 'party' or their own heroes. A new field is
+ * others. A handout with nothing in it for them is not there at all, so a
+ * letter to one hero is not announced to the rest. A page of another kind is
+ * there by its name. `who` then says 'party' or their own heroes. A new field is
  * invisible to players until it is on that list. Heroes and not seats: a
  * player gets a new seat each time they join.
  *
@@ -54,19 +65,22 @@
  * writing in two parts keep both. READING THEM on a screen that stays open
  * goes through keepPages(): the texts are read once, and then only what
  * changed. GET /api/pages?light=1 is the list without texts: id, kind, name,
- * shown, campaignId, and for the DM updatedAt.
+ * shown, campaignId, `given` where there is one, and for the DM updatedAt.
  *
  * LORE was a list on the campaign until 3.0.1. moveLore() makes pages of it.
  */
 
 import { changeRecord, db } from './db.js';
 import { castOf, changeCampaign } from './campaign.js';
+import { toast } from './store.js';
 
 export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout'];
 
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';   // 32, so each is as likely
 const random = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => LETTERS[b % 32]).join('');
 
+/** Random, so that it says nothing: not a name, not how many there are. */
+export const newId = (kind) => `${kind}-${random(10)}`;
 export const newPart = (text = '', who = 'dm') => ({ id: `pt-${random(10)}`, text, who });
 
 /** A page nobody has saved yet: hidden, and its text the DM's. */
@@ -108,6 +122,20 @@ export const isShownPage = (page) => shownTo(page) === true || shownTo(page).len
 /** The parts of a page, whatever a damaged file holds. */
 export const partsOf = (page) => (Array.isArray(page?.parts) ? page.parts : [])
   .filter((p) => p && typeof p === 'object' && typeof p.text === 'string');
+
+/* ---- a handout ---- */
+
+/** Has it a picture to show: one of its own, or the address of one? */
+export const hasPicture = (page) => (typeof page.picture === 'string' ? page.picture.startsWith('data:image/')
+  : Boolean(page.picture?.url));
+
+/** Open one full screen. The viewer is read when somebody looks, and not before. */
+export const lookAt = async (page) => {
+  try { (await import('../ui/handout.js')).openHandout(page); } catch (err) {
+    console.error(err);
+    toast('That did not open. Try again.', 'bad');
+  }
+};
 
 /**
  * The pages of one campaign. One whose campaign is gone is in every one, as a
