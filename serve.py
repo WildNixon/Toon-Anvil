@@ -206,23 +206,13 @@ def autosplit_inbox() -> list[dict]:
             continue
         try:
             tools_on_path()
-            from split_pdf import split as split_pdf_file      # noqa: PLC0415
-            report = split_pdf_file(path)
-            fresh[digest] = {
-                "file": path.name,
-                "at": now_iso(),
-                "outputDir": report.get("outputDir"),
-                "written": report.get("written", {}),
-            }
-            results.append(report)
+            import shelf as shelf_mod                          # noqa: PLC0415
+            fresh[digest] = shelf_mod.read_book(path, digest, {"file": path.name, "at": now_iso()}, _shelf_paths())
+            results.append(fresh[digest])
         except ImportError:
             # No PDF packages. Not recorded as done, so the file is split on
             # the first visit after they are installed.
             break
-        except Exception as exc:                               # noqa: BLE001
-            fresh[digest] = {"file": path.name, "at": now_iso(),
-                             "error": f"{type(exc).__name__}: {exc}"}
-            results.append({"file": path.name, "error": str(exc)})
 
     # Write only when something actually changed - this used to rewrite the
     # manifest on EVERY /api/library call, which would clobber entries a CLI
@@ -235,7 +225,16 @@ def autosplit_inbox() -> list[dict]:
             man = read_manifest()
             man.setdefault("processed", {}).update(fresh)
             write_manifest(man)
+    if done:
+        tools_on_path()
+        import shelf as shelf_mod                              # noqa: PLC0415
+        shelf_mod.refresh_small(_shelf_paths(), INBOX)
     return results
+
+
+def _shelf_paths() -> dict:
+    return {"shelf": SHELF, "extracted": EXTRACTED, "manifest": MANIFEST}
+
 
 # --------------------------------------------------------------------------
 # change feed
@@ -1887,8 +1886,10 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
-            name = (self.headers.get("X-Filename") or "").strip()
-            if not safe_name(name) or not name.lower().endswith(".pdf"):
+            q = parse_qs(parsed.query)
+            name = self.headers.get("X-Filename") or ""
+            name = (unquote(name) if self.headers.get("X-Filename-Encoded") else name).strip()
+            if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]|\.\.", name):
                 return self._send_json(
                     {"error": "X-Filename must be a .pdf file name"}, 400)
             if raw is None:
@@ -1899,7 +1900,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
-            q = parse_qs(parsed.query)
+            name = shelf_mod.clean_name(name)
             category = (q.get("category") or [None])[0]
             if category is not None and category not in shelf_mod.CATEGORIES:
                 return self._send_json({"error": "unknown category"}, 400)
@@ -1916,7 +1917,7 @@ class Handler(SimpleHTTPRequestHandler):
                 incoming.mkdir(parents=True, exist_ok=True)
                 tmp = incoming / f"{digest}-{name}"
                 tmp.write_bytes(raw)
-                entry = shelf_mod.shelve_file(tmp, category, origin="upload",
+                entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(),
                                               name=name)
                 # alreadyKnown returns early without moving; drop the temp.
                 if tmp.exists():
@@ -1927,14 +1928,17 @@ class Handler(SimpleHTTPRequestHandler):
                     "category": entry.get("category"),
                     "confidence": entry.get("confidence"),
                     "evidence": entry.get("evidence", []),
-                    "slug": shelf_mod.slug_for(entry.get("file", name)),
+                    "slug": shelf_mod.folder_name(entry),
                     "written": entry.get("written", {}),
                     "pages": entry.get("pages"),
                     "error": entry.get("error"),
+                    **shelf_mod.found_in(entry),
                 })
             except ImportError as exc:
                 tmp.unlink(missing_ok=True)
-                return self._send_json({"error": str(exc)}, 501)
+                import extras                                  # noqa: PLC0415
+                return self._send_json({"error": " ".join([str(exc).split(". ")[0] + ".", *extras.how_to()]), "why": "packages",
+                                        "fix": extras.how_to()}, 501)
             except Exception as exc:                           # noqa: BLE001
                 return self._send_json(
                     {"error": f"{type(exc).__name__}: {exc}"}, 500)
@@ -2807,7 +2811,8 @@ class Handler(SimpleHTTPRequestHandler):
                         pass
                 cats.setdefault(e["category"], []).append({
                     "name": e.get("file"), "hash": digest,
-                    "slug": shelf_mod.slug_for(e.get("file", "")),
+                    "slug": shelf_mod.folder_name(e),
+                    "document": Path(out_dir).name if out_dir else None,
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),
@@ -2833,7 +2838,8 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
             include_all = (parse_qs(parsed.query).get("all") or ["0"])[0] == "1"
-            rows = shelf_mod.sections_for(slug, include_all=include_all)
+            shelf_mod.refresh_folder(slug, _shelf_paths(), INBOX)
+            rows = shelf_mod.sections_for(slug, include_all=include_all, paths=_shelf_paths())
             return self._send_json({"slug": slug, "total": len(rows),
                                     "sections": rows})
 
@@ -2861,8 +2867,15 @@ class Handler(SimpleHTTPRequestHandler):
 
             # Which shelf category (if any) each extraction belongs to, so the
             # workshop can badge a document without a second request.
+            tools_on_path()
+            import shelf as shelf_mod                          # noqa: PLC0415
             cat_by_doc = {}
+            # Books whose PDF is still here, so that they can be read again.
+            kept = set()
             for e in read_manifest().get("processed", {}).values():
+                if e.get("outputDir") and (Path(e["shelfPath"]).exists() if e.get("shelfPath")
+                                           else (INBOX / e.get("file", "")).is_file()):
+                    kept.add(Path(e["outputDir"]).name)
                 if e.get("category") and e.get("outputDir"):
                     cat_by_doc[Path(e["outputDir"]).name] = e["category"]
 
@@ -2909,13 +2922,16 @@ class Handler(SimpleHTTPRequestHandler):
                                 for r in rows
                             ]
 
+                    seen = shelf_mod.found_in({"outputDir": str(d)})
                     documents.append({
+                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure")},
+                        "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
                         "document": d.name,
                         "source": report.get("file", d.name),
                         "pages": report.get("pages"),
                         "category": cat_by_doc.get(d.name),
                         "contents": contents,
-                        "subclasses": report.get("subclasses", []),
+                        "subclasses": seen["subclasses"],
                         "other": other,
                         "url": f"/library/extracted/{d.name}",
                     })
@@ -3079,6 +3095,9 @@ class Handler(SimpleHTTPRequestHandler):
             doc, name = parts[2], parts[3]
             if not safe_name(doc) or not safe_name(name):
                 return self._send_json({"error": "bad path"}, 400)
+            tools_on_path()
+            import shelf as shelf_mod                          # noqa: PLC0415
+            shelf_mod.refresh_folder(doc, _shelf_paths(), INBOX)
             path = EXTRACTED / doc / name
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)

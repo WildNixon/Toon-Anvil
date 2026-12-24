@@ -74,7 +74,11 @@ class TheAppStarts(unittest.TestCase):
         status, body = self.app.ask("POST", "/api/shelf", self.pdf,
                                     {"X-Filename": "book.pdf"})
         self.assertEqual(status, 501)
-        self.assertIn("pypdf and pdfplumber are not installed", json.loads(body)["error"])
+        got = json.loads(body)
+        self.assertIn("pypdf and pdfplumber are not installed", got["error"])
+        self.assertEqual(got["why"], "packages")
+        self.assertIn("start it again", got["fix"][0])          # and what to do, for the screen
+        self.assertIn(got["fix"][0], got["error"])
         self.assertEqual([p for p in (self.copy / "library" / "shelf").rglob("*")
                           if p.is_file()], [])
 

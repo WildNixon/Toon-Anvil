@@ -27,7 +27,9 @@ async function jfetch(path, opts = {}) {
  *  minute or two, so callers show a busy toast before awaiting this. */
 export async function uploadPdf(file, category = null) {
   const bytes = await file.arrayBuffer();
-  const headers = { 'Content-Type': 'application/pdf', 'X-Filename': file.name, ...authHeaders() };
+  // A header cannot carry a name with letters beyond Latin ones as it is.
+  const headers = { 'Content-Type': 'application/pdf', 'X-Filename': encodeURIComponent(file.name),
+    'X-Filename-Encoded': '1', ...authHeaders() };
   const q = category ? `?category=${encodeURIComponent(category)}` : '';
   let res;
   try {
@@ -60,12 +62,6 @@ export const CATEGORY_LABELS = {
   bestiaries: 'Bestiaries', unsorted: 'Unsorted',
 };
 
-const KIND_LABELS = {
-  monster: 'monsters', spell: 'spells', magic_item: 'items', feat: 'feats',
-  species: 'species', equipment: 'equipment', mechanic: 'mechanics',
-  subclasses: 'subclasses', unclassified: 'sections',
-};
-
 /** One honest sentence about what just happened to the file. */
 export function verdictLine(res) {
   if (res.status === 409) {
@@ -79,11 +75,5 @@ export function verdictLine(res) {
     return res.error || 'The shelf refused that file.';
   }
   const label = CATEGORY_LABELS[res.category] || res.category || '?';
-  if (res.alreadyKnown) return `Already on the shelf, under ${label}.`;
-  const counts = Object.entries(res.written || {})
-    .filter(([, n]) => n > 0)
-    .map(([k, n]) => `${n} ${KIND_LABELS[k] || k}`);
-  const detail = counts.length ? ` - ${counts.slice(0, 3).join(', ')}` : '';
-  const note = res.error ? ' (text extraction failed - refile or retry)' : '';
-  return `Filed under ${label}${detail}${note}.`;
+  return `${res.alreadyKnown ? 'Already on the shelf,' : 'Filed'} under ${label}. ${res.say || ''}`.trim();
 }

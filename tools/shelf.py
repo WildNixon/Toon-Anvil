@@ -37,10 +37,13 @@ import re
 import shutil
 import sys
 import threading
+import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from split_pdf import KIND_WORDS, VERSION, slug_for, split  # noqa: E402
 from table import Damaged, read_record, set_aside, write_whole  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -80,10 +83,14 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()[:16]
 
 
-def slug_for(name: str) -> str:
-    # Identical to split_pdf.py's stem slug, so shelf entries and extraction
-    # folders always agree on a document's identity.
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name).stem).strip("-")
+def clean_name(raw: str) -> str:
+    """The name a book is kept under: people's own have accents, quotes and
+    letters of any alphabet, and a folder must take them all."""
+    stem, dot, _ = str(raw).rpartition(".")
+    plain = unicodedata.normalize("NFKD", (stem if dot else str(raw)).replace("'", "").replace("\u2019", ""))
+    plain = re.sub(r"[^A-Za-z0-9 ._()-]+", " ", plain.encode("ascii", "ignore").decode())
+    plain = re.sub(r"\s+", " ", re.sub(r"\.{2,}", ".", plain)).strip(" ._()-")[:120].strip()
+    return f"{plain or slug_for(str(raw))}.pdf"
 
 
 def read_manifest(paths: dict | None = None) -> dict:
@@ -274,18 +281,145 @@ def _unique_dest(dest: Path) -> Path:
         n += 1
 
 
-def _run_split(pdf: Path, extracted_root: Path) -> dict:
-    sys.path.insert(0, str(ROOT / "tools"))
-    import split_pdf                                       # noqa: PLC0415
-    # split_pdf writes to its module-level OUT_ROOT; point it at ours for the
-    # duration so the selftest can extract into a temp tree. The default paths
-    # ARE split_pdf's default, so production behaviour is unchanged.
-    prev = split_pdf.OUT_ROOT
-    split_pdf.OUT_ROOT = extracted_root
+def report_of(folder) -> dict:
+    """What the last reading of a book said about it, or {}."""
     try:
-        return split_pdf.split(pdf)
-    finally:
-        split_pdf.OUT_ROOT = prev
+        got = json.loads((Path(folder) / "_report.json").read_text(encoding="utf-8"))
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def why_unread(exc: Exception) -> tuple[str, str]:
+    """(sentence, why) for a PDF that could not be opened."""
+    name = f"{type(exc).__name__} {exc!r}"
+    if "Password" in name:
+        return ("This PDF is locked with a password. Open it in your PDF reader, print it to a new PDF, "
+                "and drop that one."), "locked"
+    return ("This PDF is damaged and could not be read. Open it in your PDF reader, print it to a new PDF, "
+            "and drop that one."), "broken"
+
+
+def folder_name(entry: dict) -> str:
+    return Path(entry["outputDir"]).name if entry.get("outputDir") else slug_for(entry.get("file", ""))
+
+
+def found_in(entry: dict) -> dict:
+    """What a book gave, for the screen: the fields the upload and the list share."""
+    folder = Path(entry["outputDir"]) if entry.get("outputDir") else None
+    report = report_of(folder) if folder else {}
+    if not report:
+        return {"document": folder.name if folder else None, "subclasses": [], "kinds": [], "adventure": None, "scanned": 0, "ocr": False,
+                "say": entry.get("say") or "This PDF could not be read.", "why": entry.get("why") or "broken"}
+    url = f"/library/extracted/{folder.name}"
+    return {
+        "document": folder.name,
+        "subclasses": [{**s, "url": f"{url}/subclasses.json", "index": i} for i, s in enumerate(report.get("subclasses", []))],
+        "kinds": [{"kind": k, "count": n, "url": f"{url}/{k}.json"} for k, n in report.get("written", {}).items() if k in KIND_WORDS],
+        "adventure": {**report["adventure"], "url": f"{url}/sections.json"} if report.get("adventure") else None,
+        "scanned": report.get("scanned", 0), "ocr": bool(report.get("ocr")),
+        "say": report.get("say") or "", "why": report.get("why"),
+        "written": report.get("written", {}), "pages": report.get("pages"),
+    }
+
+
+def is_stale(entry: dict) -> bool:
+    """Read by an older splitter, not at all, or gone since."""
+    return report_of(entry.get("outputDir")).get("splitter", 0) < VERSION
+
+
+# One book is read once at a time, however many screens ask for it.
+_reading: dict[str, threading.Lock] = {}
+_reading_lock = threading.Lock()
+
+
+def _source_of(entry: dict, digest: str, inbox: Path | None) -> Path | None:
+    if entry.get("shelfPath"):
+        p = Path(entry["shelfPath"])
+        return p if p.exists() else None
+    p = inbox / entry.get("file", "") if inbox and entry.get("file") else None
+    try:
+        return p if p and p.is_file() and file_hash(p) == digest else None
+    except OSError:
+        return None
+
+
+def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None) -> dict | None:
+    """Read a known book again if an older splitter read it. Its entry, new or not.
+    A book whose PDF is gone keeps what it had."""
+    paths = paths or default_paths()
+    with _reading_lock:
+        lock = _reading.setdefault(digest, threading.Lock())
+    with lock:
+        with MANIFEST_LOCK:
+            entry = read_manifest(paths).get("processed", {}).get(digest)
+        if not entry or not is_stale(entry):
+            return entry
+        from extras import READ_PDF, missing               # noqa: PLC0415
+        source = _source_of(entry, digest, inbox)
+        if not source or missing(READ_PDF):
+            return entry
+        new = read_book(source, digest, entry, paths)
+        with MANIFEST_LOCK:
+            man = read_manifest(paths)
+            now = man.setdefault("processed", {}).get(digest)
+            if now is None:
+                return new                                 # removed while it was read
+            for key in ("outputDir", "written", "pages", "error", "say", "why", "tried"):
+                if key in new:
+                    now[key] = new[key]
+                else:
+                    now.pop(key, None)
+            write_manifest(man, paths)
+            return now
+
+
+def refresh_folder(name: str, paths: dict | None = None, inbox: Path | None = None) -> None:
+    for digest, e in read_manifest(paths).get("processed", {}).items():
+        if e.get("outputDir") and Path(e["outputDir"]).name == name:
+            refresh(digest, paths, inbox)
+            return
+
+
+def refresh_small(paths: dict | None = None, inbox: Path | None = None, pages: int = 12, seconds: float = 4.0) -> None:
+    """Read the thin old books again while a list is made. A thick one waits
+    until it is opened, or the list would take minutes."""
+    start = time.monotonic()
+    for digest, e in read_manifest(paths).get("processed", {}).items():
+        if time.monotonic() - start > seconds:
+            return
+        failed = e.get("error") and e.get("tried", 0) < VERSION          # a newer splitter may manage it
+        small = e.get("outputDir") and (e.get("pages") or report_of(e["outputDir"]).get("pages") or 0) <= pages
+        if (failed or small) and is_stale(e):
+            refresh(digest, paths, inbox)
+
+
+def _folder_for(name: str, digest: str, entry: dict, paths: dict) -> Path:
+    """The book's own folder. Two books of one name must not share it."""
+    if entry.get("outputDir") and Path(entry["outputDir"]).name:
+        return Path(entry["outputDir"])
+    root = paths["extracted"]
+    folder = root / slug_for(name)
+    others = {Path(e["outputDir"]).name for d, e in read_manifest(paths).get("processed", {}).items()
+              if d != digest and e.get("outputDir")}
+    theirs = report_of(folder).get("hash")
+    if folder.name in others or (theirs and theirs != digest):
+        folder = root / f"{folder.name}-{digest[:6]}"
+    return folder
+
+
+def read_book(pdf: Path, digest: str, entry: dict, paths: dict) -> dict:
+    """The entry with what a reading of the PDF gave, or with why it failed."""
+    new = {k: v for k, v in entry.items() if k not in ("error", "say", "why", "tried")}
+    try:
+        report = split(pdf, _folder_for(pdf.name, digest, entry, paths), digest)
+        new.update(outputDir=report["outputDir"], written=report["written"], pages=report["pages"])
+    except ImportError:
+        raise                              # no PDF packages: not this file's fault
+    except Exception as exc:                               # noqa: BLE001
+        say, why = why_unread(exc)
+        new.update(tried=VERSION, error=f"{type(exc).__name__}: {exc}".rstrip(": "), say=say, why=why)
+    return new
 
 
 def shelve_file(src: Path, category: str | None = None, *,
@@ -312,7 +446,7 @@ def shelve_file(src: Path, category: str | None = None, *,
 
     shelf_path = Path(entry["shelfPath"]) if entry and entry.get("shelfPath") else None
     if entry and entry.get("category") and shelf_path and shelf_path.exists():
-        return {**entry, "alreadyKnown": True}
+        return {**(refresh(digest, paths) or entry), "alreadyKnown": True}
 
     # Before anything moves. Filing a book nobody can read would leave it on
     # the shelf unsplit, and its hash would then count as done for good.
@@ -328,8 +462,7 @@ def shelve_file(src: Path, category: str | None = None, *,
     # What is it?
     if category is None:
         try:
-            pages = sniff_pdf(src)
-            category, confidence, evidence = detect_book(true_name, pages)
+            category, confidence, evidence = detect_book(true_name, sniff_pdf(src))
         except Exception as exc:                           # noqa: BLE001
             category, confidence = "unsorted", 0.0
             evidence = [f"unreadable: {type(exc).__name__}: {exc}"]
@@ -346,20 +479,8 @@ def shelve_file(src: Path, category: str | None = None, *,
 
     # Extract it - unless a previous run already did.
     new_entry = dict(entry or {})
-    slug = slug_for(dest.name)
-    have_output = (entry or {}).get("outputDir") and Path(entry["outputDir"]).exists()
-    if not have_output and (paths["extracted"] / slug / "_report.json").exists():
-        have_output = True
-        new_entry["outputDir"] = str(paths["extracted"] / slug)
-    if not have_output:
-        try:
-            report = _run_split(dest, paths["extracted"])
-            new_entry["outputDir"] = report.get("outputDir")
-            new_entry["written"] = report.get("written", {})
-            new_entry["pages"] = report.get("pages")
-            new_entry.pop("error", None)
-        except Exception as exc:                           # noqa: BLE001
-            new_entry["error"] = f"{type(exc).__name__}: {exc}"
+    if is_stale(new_entry):
+        new_entry = read_book(dest, digest, new_entry, paths)
 
     new_entry.update({
         "file": dest.name, "hash": digest, "category": category,
@@ -440,6 +561,13 @@ def sections_for(slug: str, include_all: bool = False,
     if not doc_dir.is_dir():
         return []
     rows = []
+    # A book read as an adventure has its parts in order, and no loose blocks.
+    if (doc_dir / "sections.json").exists():
+        try:
+            return [{**s, "body": s["text"], "kind": "section"}
+                    for s in json.loads((doc_dir / "sections.json").read_text(encoding="utf-8")) if s.get("text")]
+        except (ValueError, KeyError, TypeError):
+            pass
     for fp in sorted(doc_dir.glob("*.json")):
         if fp.name == "_report.json":
             continue
