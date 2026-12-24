@@ -33,6 +33,7 @@ let masterNode = null;
 let armed = false;
 let wasRunningWhenHidden = false;
 const unlockListeners = [];
+const changeListeners = new Set();
 
 /** Pure: is sound on, given what is stored and whether we are in a frame? */
 export function resolveEnabled(stored, framed) {
@@ -62,18 +63,37 @@ export function enabled() {
   return resolveEnabled(read(SOUND_KEY), isFramed());
 }
 
-/** The device's volume, 0..1. Stored, with a sane default. */
+/** Called when the switch or the volume changes. Returns unsubscribe. */
+export function onChange(fn) {
+  changeListeners.add(fn);
+  return () => changeListeners.delete(fn);
+}
+
+const changed = () => { for (const fn of changeListeners) fn(); };
+
+/** Pure: 0..1 from what is stored. Nothing stored is the default, and 0 is 0. */
+export function resolveVolume(stored) {
+  const v = stored === null || stored === '' ? NaN : Number(stored);
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : DEFAULT_VOLUME;
+}
+
+/** The device's volume, 0..1. */
 export function volume() {
-  const v = Number(read(VOLUME_KEY));
-  return Number.isFinite(v) && v > 0 ? Math.min(1, v) : DEFAULT_VOLUME;
+  return resolveVolume(read(VOLUME_KEY));
+}
+
+/** Not a ramp: that starts at the last change, an hour ago, and so it clicks. */
+function applyVolume() {
+  if (!ctx || !masterNode || document.hidden) return;
+  masterNode.gain.cancelScheduledValues(ctx.currentTime);
+  masterNode.gain.setTargetAtTime(volume(), ctx.currentTime, 0.03);
 }
 
 export function setVolume(v) {
   const clamped = Math.max(0, Math.min(1, Number(v) || 0));
   try { localStorage.setItem(VOLUME_KEY, String(clamped)); } catch { /* fine */ }
-  if (ctx && masterNode) {
-    masterNode.gain.linearRampToValueAtTime(clamped, ctx.currentTime + 0.1);
-  }
+  applyVolume();
+  changed();
   return clamped;
 }
 
@@ -96,6 +116,7 @@ export function setEnabled(on) {
     const c = unlock();
     if (!c || c.state !== 'running') arm();
   }
+  changed();
   return chosen();
 }
 
@@ -174,6 +195,12 @@ function arm() {
  */
 export function install() {
   if (typeof document === 'undefined') return;
+  // Set in another tab.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== VOLUME_KEY && e.key !== SOUND_KEY) return;
+    applyVolume();
+    changed();
+  });
   document.addEventListener('visibilitychange', () => {
     if (!ctx || !masterNode) return;
     if (document.hidden) {

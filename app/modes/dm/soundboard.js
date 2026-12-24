@@ -17,6 +17,9 @@ let busy = '';
 let found = [];
 let playing = null;
 
+// This one plays beside the audio core, so it is told of the volume here.
+audio.onChange(() => { if (playing) playing.audio.volume = audio.volume(); });
+
 function hush() {
   if (!playing) return;
   playing.audio.pause();

@@ -354,13 +354,18 @@ function ambiencePanel() {
   // The DM's speaker first: effects for this machine, beds after it.
   row.append(soundButton());
   const current = nowPlaying();
+  const play = (id) => {
+    const failed = ({ ok, reason }) => { if (!ok) { toast(reason, 'bad'); draw(); } };
+    const said = playBed(id);
+    if (said.ready) said.ready.then(failed); else failed(said);
+    draw();
+  };
   for (const [id, bed] of Object.entries(BEDS)) {
     row.append(el('button', {
       class: `act small${current === id ? '' : ' ghost'}`,
       'aria-pressed': String(current === id),
       onClick: () => {
-        if (nowPlaying() === id) stopBed(); else playBed(id);
-        draw();
+        if (nowPlaying() === id) { stopBed(); draw(); } else play(id);
       },
     }, bed.label));
   }
@@ -381,7 +386,7 @@ function ambiencePanel() {
         el('button', {
           class: 'act small ghost',
           title: sky?.summary || 'The bed that fits today in the Deck',
-          onClick: () => { playBed(fit); draw(); },
+          onClick: () => play(fit),
         }, `${BEDS[fit].label} for today's sky`)));
     }
   }

@@ -5179,6 +5179,93 @@ export const SUITES = [
         },
       },
       {
+        id: 'six_beds_are_six_sounds',
+        title: 'Rain, wind, tavern, cave, fire and sea can be told apart',
+        why: 'For a year all six were one loop of noise behind six filters. The '
+           + 'only check was that each had a name, so nobody noticed until '
+           + 'somebody listened. This renders the app\'s own beds and listens. '
+           + 'The six old ones are rendered too, and have to fail.',
+        async run(c, { providers }) {
+          c.feature('connectors', 'sfx');
+          const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          if (!Offline) { c.ok(true, 'this browser cannot render offline, so there is nothing to hear'); return; }
+          const { buildBed } = await import('../core/beds.js');
+          const { listen, apart } = await import('./listen.js');
+          const { seededRng } = await import('../core/rng.js');
+          const RATE = 32000;
+          const SECONDS = 20;
+          const FAR = 4;
+          const pairs = (heard) => heard.flatMap(([a, one], i) => heard.slice(i + 1)
+            .map(([b, two]) => ({ pair: `${a} and ${b}`, far: apart(one, two) })));
+
+          const heard = [];
+          for (const [id, { gain }] of Object.entries(providers.BEDS)) {
+            const rng = seededRng(`bed ${id}`).float;
+            const ctx = new Offline(1, RATE * (SECONDS + 2), RATE);
+            const bed = buildBed(ctx, ctx.destination, id, { gain, rng });
+            bed.fill(SECONDS + 2);
+            const open = bed.live.size;
+            ctx.suspend(SECONDS).then(() => { bed.close(); ctx.resume(); });
+            // eslint-disable-next-line no-await-in-loop
+            const x = (await ctx.startRendering()).getChannelData(0);
+            const step = (from, till) => {
+              let most = 0;
+              for (let i = Math.floor(from * RATE) + 1; i < till * RATE; i += 1) most = Math.max(most, Math.abs(x[i] - x[i - 1]));
+              return most;
+            };
+            const peak = (from, till) => x.subarray(from * RATE, till * RATE).reduce((n, v) => Math.max(n, Math.abs(v)), 0);
+            const one = listen(x.subarray(2 * RATE, SECONDS * RATE), RATE);
+            heard.push([id, one]);
+            c.metric('bed_loudness', one.loud, { unit: 'dB', of: id });
+            c.ok(peak(0, SECONDS) < 0.95, `${id} does not clip`, peak(0, SECONDS).toFixed(2));
+            c.ok(step(0, 0.05) < 0.02, `${id} starts without a click`, step(0, 0.05).toFixed(3));
+            c.ok(step(SECONDS, SECONDS + 1.5) <= step(2, SECONDS), `${id} ends without a click`);
+            c.ok(peak(SECONDS + 1.2, SECONDS + 2) < 0.001, `${id} is silent a second after it is stopped`);
+            c.ok(one.again < 0.3, `${id} is not a loop`, one.again.toFixed(2));
+            c.ok(open > 3, `${id} is made of many pieces`, String(open));
+          }
+          const most = Math.max(...heard.map(([, h]) => h.loud));
+          for (const [id, h] of heard) {
+            const quiet = id === 'cave' ? 9 : 4;
+            c.ok(most - h.loud <= quiet, `${id} is about as loud as the others`, `${(most - h.loud).toFixed(1)} dB under the loudest`);
+          }
+          for (const { pair, far } of pairs(heard)) c.ok(far >= FAR, `${pair} are two sounds`, far.toFixed(1));
+
+          // What the app played before, to show that this would have found it.
+          const old = [];
+          for (const [id, type, hz, Q, wobble] of [['rain', 'lowpass', 1400, 0.4, 0.2], ['wind', 'bandpass', 620, 0.7, 0.08],
+            ['tavern', 'bandpass', 420, 1.4, 0.5], ['cave', 'lowpass', 300, 2.2, 0.05],
+            ['fire', 'bandpass', 900, 0.9, 0.9], ['sea', 'lowpass', 800, 0.5, 0.12]]) {
+            const rng = seededRng(`old ${id}`).float;
+            const ctx = new Offline(1, RATE * SECONDS, RATE);
+            const buf = ctx.createBuffer(1, RATE * 4, RATE);
+            const d = buf.getChannelData(0);
+            let last = 0;
+            for (let i = 0; i < d.length; i += 1) { last = (last + 0.02 * (rng() * 2 - 1)) / 1.02; d[i] = last * 3.2; }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            const filter = ctx.createBiquadFilter();
+            filter.type = type;
+            filter.frequency.value = hz;
+            filter.Q.value = Q;
+            const lfo = ctx.createOscillator();
+            const deep = ctx.createGain();
+            lfo.frequency.value = wobble;
+            deep.gain.value = hz * 0.35;
+            lfo.connect(deep).connect(filter.frequency);
+            src.connect(filter).connect(ctx.destination);
+            src.start();
+            lfo.start();
+            // eslint-disable-next-line no-await-in-loop
+            old.push([id, listen((await ctx.startRendering()).getChannelData(0).subarray(2 * RATE), RATE)]);
+          }
+          const same = pairs(old).filter(({ far }) => far < FAR).length;
+          c.ok(same >= 12, 'of the old six nearly every pair is found to be one sound', `${same} of 15`);
+          c.ok(old.every(([, h]) => h.again > 0.6), 'and to be loops', old.map(([, h]) => h.again.toFixed(2)).join(' '));
+        },
+      },
+      {
         id: 'bed_for_sky',
         title: 'The Deck\'s weather names one bed, or none - never plays one',
         why: 'Rain in the Deck and a rain bed on the Stage were two things '
@@ -5223,6 +5310,8 @@ export const SUITES = [
           c.eq(audio.context(), null,
             'and nothing in this gym has constructed an audio context');
           c.eq(audio.master(), null, 'nor a master gain');
+          c.eq([null, '', 'x', '0', '0.35', '7', '-1'].map(audio.resolveVolume), [0.8, 0.8, 0.8, 0, 0.35, 1, 0],
+            'a volume of nothing is silence, and only nothing stored is the default');
         },
       },
     ],
@@ -8180,6 +8269,68 @@ export const SUITES = [
           c.eq(runner.state.combatants[1].concentrating, null,
             'the spell is gone from the record');
           runner.reset();
+        },
+      },
+      {
+        id: 'saves_that_hold_a_spell',
+        title: 'Each hit owes its own save, and a spell ends once',
+        async run(c, { dm }) {
+          c.feature('shared', 'encounter', 'concentration');
+          const e = { ...await import('../core/engine.js'), ...await import('../modes/combat/focus.js'),
+            ...await import('../core/combatant.js') };
+          const { describe } = await import('../core/events.js');
+          const says = (out) => out.events.map((x) => describe(x.type, x.payload));
+          const kim = { id: 'k', concentration: 'Bless', hp: { current: 20 } };
+          const two = e.oweSave(e.oweSave(kim, 10), 14);
+          c.eq(e.savesDue(two).map((x) => x.dc), [10, 14], 'two hits owe two saves, in their order');
+          c.eq(e.savesDue({ ...two, concentration: 'Fly' }), [], 'and none of them is for another spell');
+          c.eq(e.savesDue(kim), [], 'a hero from before this owes nothing');
+          const [first, second] = e.savesDue(two);
+
+          const kept = e.answerSave(two, first.id, { roll: { total: 10 } });
+          c.eq([kept.kept, e.savesDue(kept.hero).map((x) => x.dc), kept.events], [true, [14], []], 'a 10 holds against DC 10');
+          c.eq(e.answerSave(kept.hero, first.id, { kept: true }).counted, false, 'the same save is not answered twice');
+          const lost = e.answerSave(kept.hero, second.id, { roll: { total: 13 } });
+          c.eq([lost.kept, lost.hero.concentration, says(lost)],
+            [false, null, ['Lost Concentration on Bless: rolled 13 against DC 14']], 'a 13 does not hold against 14');
+          c.eq(e.answerSave(lost.hero, second.id, {}).events, [], 'and the second to say so writes nothing');
+
+          const early = e.answerSave(two, first.id, { kept: false });
+          c.eq(says(early), ['Lost Concentration on Bless: failed a save of DC 10'], 'real dice, no number claimed');
+          const back = e.takeBack(early.hero, early.hero.concentrationLast.id);
+          c.eq([back.hero.concentration, e.savesDue(back.hero).map((x) => x.dc)], ['Bless', [14]],
+            'taken back, the other hit still wants its save');
+          c.eq(e.takeBack({ ...early.hero, concentration: 'Fly' }, early.hero.concentrationLast.id).counted, false,
+            'but not over a spell cast since');
+
+          for (const out of ['Incapacitated', 'Paralyzed', 'Petrified', 'Stunned', 'Unconscious']) {
+            c.eq(says(e.conditionEnds(kim, out)), [`Lost Concentration on Bless: ${out}`], `${out} ends it`);
+          }
+          for (const not of ['Prone', 'Restrained', 'Exhaustion']) {
+            c.eq(e.conditionEnds(kim, not).hero.concentration, 'Bless', `${not} does not`);
+          }
+          c.eq(e.conditionEnds({ ...kim, exhaustion: 6 }, 'Exhaustion').hero.concentration, null, 'the sixth level does');
+          const cast = e.startConcentration(two, 'Fly');
+          c.eq([cast.hero.concentration, e.savesDue(cast.hero), says(cast)],
+            ['Fly', [], ['Stopped concentrating on Bless to cast Fly']], 'another spell takes its place and owes nothing');
+          c.eq(e.startConcentration({}, 'Fly').events, [], 'the first spell ends none');
+
+          const on = (words) => e.concentrationEdge({ advantages: [{ mode: 'advantage', on: words }] });
+          c.eq(['Constitution saves to keep Concentration', 'Constitution saving throws that you make to maintain Concentration',
+            'Constitution saving throws', 'Dexterity saving throws', 'Constitution saving throws against poison'].map(on),
+          [true, true, true, false, false], 'advantage is given by what speaks of this save');
+
+          // The same for a foe, in the DM's fight.
+          const R = dm.runner;
+          R.reset();
+          R.addCustom({ name: 'Cultist', hp: 30 });
+          const foe = R.state.combatants[0];
+          R.setConcentration(foe.id, 'Hold Person');
+          R.applyTo(foe.id, -6); R.applyTo(foe.id, -24 + 1);
+          c.eq(e.savesDue(e.asHolder(foe)).map((x) => x.dc), [10, 11], 'a foe owes one for each hit too');
+          R.toggleCondition(foe.id, 'Stunned');
+          c.eq([foe.concentrating, foe.concentrationLast?.why], [null, 'condition'], 'and loses it when stunned');
+          R.reset();
         },
       },
       {

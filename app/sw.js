@@ -106,6 +106,7 @@ const SHELL = [
   './modes/build/build.js',
   './modes/sheet/sheet.js',
   './modes/combat/combat.js',
+  './modes/combat/focus.js',
   './modes/shop/shop.js',
   './modes/shop/pricing.js',
   './modes/shop/stock.js',
@@ -191,6 +192,7 @@ const SHELL = [
   // all source (see the header): a pulled fix must be the code that runs on
   // the next load, so none of these is IMMUTABLE.
   './core/audio.js',
+  './core/beds.js',
   './core/sfx.js',
   './core/speak.js',
   './core/deeds.js',

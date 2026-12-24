@@ -230,6 +230,43 @@ export function applyDamage(state, delta, opts = {}) {
 /** DC 10 or half the damage, whichever is higher, and never above 30. */
 export const concentrationDc = (damage) => Math.min(30, Math.max(10, Math.floor(damage / 2)));
 
+/* Concentration, on a hero's record: `concentration` is the spell,
+ * `concentrationSaves` { on, due: [{ id, dc }] } what is still owed for it, and
+ * `concentrationLast` how the last one ended. Answers: modes/combat/focus.js.
+ * Each returns the changed copy, and the events to log. */
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+/** The saves still to be made, oldest first. */
+export const savesDue = ({ concentration, concentrationSaves: owed }) => (
+  (concentration && owed?.on === concentration && owed.due) || []);
+
+/** One more hit, one more save: the rules want one for each. */
+export const oweSave = (who, dc) => ({ ...who,
+  concentrationSaves: { on: who.concentration, due: [...savesDue(who), { id: newId(), dc }] } });
+
+/** `why`: save, down, condition, dead, cast, changed or let go. */
+export function endConcentration(who, why, more) {
+  const spell = who.concentration;
+  if (!spell) return { hero: who, events: [] };
+  return {
+    hero: { ...who, concentration: null, concentrationSaves: null,
+      concentrationLast: { id: newId(), on: spell, why, due: savesDue(who), ...more } },
+    events: [{ type: 'concentration_broken', payload: { spell, why, ...more } }],
+  };
+}
+
+/** Ends the one before it, also when it is the same. */
+export function startConcentration(who, spell, why = 'cast') {
+  const { hero, events } = endConcentration(who, why, { to: spell });
+  return { events, hero: { ...hero, concentration: spell, concentrationLast: null } };
+}
+
+/** What a condition just gained does to it. Exhaustion 6 is death. */
+export function conditionEnds(who, condition) {
+  if (/^(Incapacitated|Paralyzed|Petrified|Stunned|Unconscious)$/.test(condition)) return endConcentration(who, 'condition', { condition });
+  return isExhaustion(condition) && who.exhaustion >= 6 ? endConcentration(who, 'dead') : { hero: who, events: [] };
+}
+
 /** Temporary hit points do not add up: whoever has some keeps the higher. */
 export function gainTemp(hero, amount) {
   const temp = Math.max(Number(hero.hp?.temp) || 0, Math.floor(Number(amount) || 0));
@@ -567,6 +604,8 @@ export function longRest(character, derived) {
       ...easeExhaustion(character, derived),
       deathSaves: { successes: 0, failures: 0 },
       concentration: null,
+      ...(character.concentrationSaves || character.concentrationLast
+        ? { concentrationSaves: null, concentrationLast: null } : {}),
       hitDice: { ...(character.hitDice || {}), spent: {}, remaining: derived.level },
     },
     events: [{ type: 'rest_long', payload: {} }],

@@ -14,14 +14,18 @@ import { getState, setState, sources, el, sign, toast } from '../../core/store.j
 import { changeRecord, compendium } from '../../core/db.js';
 import { log, logAfter } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
-import { applyDamage, deathSave, setExhaustion, DAMAGE_TYPES } from '../../core/engine.js';
+import {
+  applyDamage, conditionEnds, deathSave, oweSave, setExhaustion, DAMAGE_TYPES,
+} from '../../core/engine.js';
+import { asHolder, fromHolder } from '../../core/combatant.js';
 import * as acts from '../../core/heroacts.js';
 import { derive } from '../../core/derive.js';
 import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
 import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { rollModeBar } from '../sheet/rollmode.js';
+import { byHand, rowNote } from './focus.js';
+import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
 import { addedDice, extrasBar, stand, swing } from '../sheet/extras.js';
 import { classOf, crest } from '../../ui/classes.js';
 
@@ -51,7 +55,7 @@ function now(c) {
   const d = derive(hero, sources());
   const left = (name) => (c.conditions || []).find((x) => x.name === name)?.rounds;
   return { ...c, hero, derived: d, name: d.name || c.name, ac: d.ac,
-    hp: d.hp.current, hpMax: d.hp.max, temp: d.hp.temp, concentrating: d.concentration,
+    hp: d.hp.current, hpMax: d.hp.max, temp: d.hp.temp, ...fromHolder({ ...hero, concentration: d.concentration }),
     resistances: d.resistances, immunities: d.immunities,
     conditions: [...d.conditions.map((name) => ({ name, rounds: left(name) ?? null })),
       ...(d.exhaustion ? [{ name: `Exhaustion ${d.exhaustion}`, rounds: null }] : [])] };
@@ -75,6 +79,36 @@ async function changeHero(c, edit) {
     toast(String(err.message || err), 'bad');
     return false;
   }
+}
+
+/**
+ * Change what somebody in the list concentrates on. Resolves to what `work`
+ * did, or null when it was refused. A hero's lines go to the Story.
+ */
+async function changeHeld(c, work) {
+  let out;
+  if (heroOf(c)) {
+    if (!await changeHero(c, (hero) => { out = work(hero); return out.hero; })) return null;
+    for (const ev of out.events) await logAfter(ev.type, ev.payload, { characterId: c.characterId });
+    return out;
+  }
+  const row = enc()?.combatants.find((x) => x.id === c.id);
+  if (!row) return null;
+  out = work(asHolder(row));
+  Object.assign(row, fromHolder(out.hero));
+  setState({ encounter: { ...enc() } });
+  return out;
+}
+
+/** The held spell of one of them, with the saves that are due. */
+function heldNote(c) {
+  if (!c.concentrating && !c.concentrationLast) return null;
+  const yours = c.characterId && c.characterId === getState().characterId;
+  return rowNote(c, c.derived, { change: (work) => changeHeld(c, work),
+    mode: () => (yours ? { advantage: armed() === 'adv', disadvantage: armed() === 'dis' } : {}) }, (out) => {
+    if (yours && out?.rolled && out.counted) takeRollMode();
+    draw();
+  });
 }
 
 function newEncounter() {
@@ -231,12 +265,12 @@ function trackerPanel() {
       isActive ? el('span', { class: 'fighter-now' }, 'Acting now') : null,
       el('span', { class: 'fighter-ac' }, `AC ${c.ac}`),
       life(c),
-      c.concentrating || c.conditions?.length || (c.hero && c.hp <= 0) ? el('div', { class: 'fighter-marks' },
-        c.concentrating ? el('span', { class: 'chip accent' }, `Concentrating: ${c.concentrating}`) : null,
+      c.conditions?.length || (c.hero && c.hp <= 0) ? el('div', { class: 'fighter-marks' },
         c.hero && c.hp <= 0 ? el('span', { class: 'chip warn' },
           `Death saves: ${c.derived.deathSaves.successes} made, ${c.derived.deathSaves.failures} failed`) : null,
         (c.conditions || []).map((cond) => el('span', { class: 'chip bad' },
-          cond.rounds ? `${cond.name} ${cond.rounds}r` : cond.name || cond))) : null),
+          cond.rounds ? `${cond.name} ${cond.rounds}r` : cond.name || cond))) : null,
+      heldNote(c)),
     el('div', { class: 'fighter-hands' }, amount, kind,
       el('button', {
         class: 'act dark small', 'aria-label': `Hit ${c.name}`, onClick: () => damageCombatant(i, -Math.abs(+amount.value || 0), kind?.value || null),
@@ -266,7 +300,8 @@ async function damageCombatant(index, delta, damageType = null) {
     immunities: c.immunities, vulnerabilities: c.vulnerabilities });
   e.combatants[index] = { ...c, hp: res.hp, temp: res.temp,
     // At 0 HP concentration simply ends - no save to ask for.
-    concentrating: res.downed ? null : c.concentrating };
+    ...(res.downed ? fromHolder({})
+      : res.concentrationDc ? fromHolder(oweSave(asHolder(c), res.concentrationDc)) : {}) };
   setState({ encounter: e });
 
   if (delta < 0) {
@@ -341,8 +376,13 @@ async function editCombatant(index) {
     });
     if (!name) return;
     if (seen.hero && isExhaustion(name)) {
-      if (await changeHero(c, (hero) => setExhaustion(hero, derive(hero, sources()).exhaustion + 1))) {
+      let ended;
+      if (await changeHero(c, (hero) => {
+        ended = conditionEnds(setExhaustion(hero, derive(hero, sources()).exhaustion + 1), name);
+        return ended.hero;
+      })) {
         await log('condition_gained', { target: seen.name, condition: name }, { characterId: c.characterId });
+        for (const ev of ended.events) await logAfter(ev.type, ev.payload, { characterId: c.characterId });
       }
       draw();
       return;
@@ -353,8 +393,9 @@ async function editCombatant(index) {
     });
     if (roundsStr === null) return;
     const rounds = parseInt(roundsStr, 10);
-    if (seen.hero && !await changeHero(c, (hero) => ({ ...hero,
-      conditions: [...(hero.conditions || []).filter((x) => x !== name), name] }))) return;
+    const over = await changeHeld(c, (who) => conditionEnds(seen.hero ? { ...who,
+      conditions: [...(who.conditions || []).filter((x) => x !== name), name] } : who, name));
+    if (!over) return;
     c.conditions = [...(c.conditions || []).filter((x) => x.name !== name),
       { name, rounds: Number.isFinite(rounds) ? rounds : null }];
     log('condition_gained', { target: c.name, condition: name });
@@ -369,8 +410,7 @@ async function editCombatant(index) {
       value: seen.concentrating || '',
     });
     if (what === null) return;
-    if (seen.hero) await changeHero(c, (hero) => ({ ...hero, concentration: what.trim() || null }));
-    else c.concentrating = what || null;
+    await changeHeld(c, byHand(what));
   } else if (choice === 'death') {
     const res = seen.hero ? acts.rollDeathSave(seen.derived) : deathSave();
     if (seen.hero) {
@@ -437,6 +477,7 @@ function addPanel() {
           name: m.name, side: 'enemy', ac: m.ac || 10,
           hp: m.hp || 10, hpMax: m.hp || 10,
           initiativeMod: m.initiative ?? (m.abilities?.dex?.mod || 0),
+          conSave: m.abilities?.con?.save ?? m.abilities?.con?.mod ?? null,
           monsterId: m.id,
           resistances: types(m.resistances), immunities: types(m.immunities),
           vulnerabilities: types(m.vulnerabilities),
