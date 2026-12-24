@@ -96,6 +96,10 @@ data and file formats, checked against the SRD, with credit in `ATTRIBUTION.md`.
 
 ## After 3.0.0
 
+**Next is 3.5, the world book:** pages, links, secrets, handouts and search, and
+first the faults found while planning it. The plan is `ACTION-PLAN-3.5.md`. It
+takes in row 3 below, and the prep half of row 5.
+
 | Order | Feature | Size | Why it waits |
 |---|---|---|---|
 | 1 | Import `.dnd5e` heroes from Aurora and Borealis | M | Needs feats first, or an imported hero would lose them |
