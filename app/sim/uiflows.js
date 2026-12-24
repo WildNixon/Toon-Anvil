@@ -2906,7 +2906,9 @@ export const FLOWS = [
       setField(box(), 'owlbaer');
       c.ok(await first('Owlbear'), 'a slip still finds the monster');
       button(doc, 'Add to the fight', { within: doc.querySelector('.find') })?.click();
-      c.ok(!!await waitFor(() => foes() > before, { timeout: 8000 }), 'it joins the fight underneath');
+      c.ok(!!await waitFor(() => foes() > before, { timeout: 8000 }), 'it joins the fight underneath',
+        // Failed once in many runs, with nothing to say why.
+        `${doc.title}, box ${box() ? `open on "${box().value}"` : 'shut'}, ${foes()} of them, buttons: ${[...doc.querySelectorAll('.find-acts button')].map((b) => b.textContent + (b.disabled ? ' (off)' : ''))}`);
       c.ok(!!box() && /Stage/.test(doc.title), 'without leaving either');
       box().focus();
       press('Escape');
