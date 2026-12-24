@@ -100,6 +100,7 @@ const SHELL = [
   './modes/build/build.js',
   './modes/sheet/sheet.js',
   './modes/combat/combat.js',
+  './modes/combat/focus.js',
   './modes/shop/shop.js',
   './modes/shop/pricing.js',
   './modes/shop/stock.js',

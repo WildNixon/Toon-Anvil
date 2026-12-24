@@ -39,6 +39,14 @@
 :where([data-seat='player']) .hit-facts { font-weight: 400; }
 :where([data-seat='player']) .act-head { margin: 14px 0 6px; }
 
+/* The spell that is held, and the saves for it: here, on Play and in the DM's
+   fight. The words take the row they need and the buttons stand beside them. */
+.focus-note { margin: 8px 0 12px; font: 400 16px/1.4 var(--ui); overflow-wrap: anywhere; }
+.focus-note p { margin: 0; }
+.focus-note .btnrow { align-items: center; gap: 6px 10px; margin-top: 6px; }
+.focus-note.is-due { padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--paper); color: var(--ink); }
+.focus-ask { font-weight: 700; }
+
 @media (max-width: 720px) {
   :where([data-seat='player']) .fight-top .btnrow { width: 100%; }
   :where([data-seat='player']) .fight-top .btnrow .act { flex: 1; }

@@ -13,7 +13,7 @@ import { d20, fmt } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
-  suggestHitDice, gainTemp, setExhaustion,
+  suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
@@ -210,6 +210,8 @@ function paint() {
   // Armed is armed wherever you are: the act bar and the spells roll from
   // other tabs, and advantage nobody can see is a wrong roll.
   if (tab !== 'overview' && armed()) main.append(rollModeBar());
+  // So is a save that is due: the DM's hit can land while the spells are open.
+  if (tab !== 'overview' && savesDue(character).length) main.append(focusLine(derived));
 
   // Beside the sheet there is a column, and out of a fight it is empty.
   const roomy = tab === 'overview' && window.matchMedia('(min-width: 981px)').matches
@@ -423,9 +425,7 @@ function heroPanel(d) {
       el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest'),
       el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
 
-  if (d.concentration) {
-    hands.append(el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)));
-  }
+  if (d.concentration || ch.concentrationLast) hands.append(focusLine(d));
   if (d.hp.temp > 0) {
     hands.append(el('p', { class: 'hero-note' }, `${d.hp.temp} temporary, lost first. `,
       el('button', { type: 'button', class: 'act ghost small', onClick: dropTemp }, 'Clear')));
@@ -449,6 +449,38 @@ function heroPanel(d) {
   body.append(hands);
   panel.append(body);
   return panel;
+}
+
+// The saves for a held spell. Fetched for the first hero who holds one.
+let focus = null;
+let fetching = null;
+
+/** What they concentrate on, the saves that are due for it, or how it ended. */
+function focusLine(d) {
+  const ch = getState().character;
+  if (!focus) {
+    fetching ||= import('../combat/focus.js').then((m) => { focus = m; if (container?.dataset.rendered === 'sheet') draw(); }, () => {})
+      .finally(() => { fetching = null; });
+    return d.concentration ? el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)) : '';
+  }
+  return focus.focusNote({ key: ch.id, name: d.name, held: ch, save: focus.saveOf(d), up: d.hp.current > 0,
+    act: answerFocus }) || '';
+}
+
+async function answerFocus(kind, id, roll) {
+  const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
+  const out = await focus.respond(kind, id, { roll, mode,
+    async change(work) {
+      let done;
+      await saveCharacter((c) => { done = work(c); return done.hero; });
+      for (const ev of done.events) await logAfter(ev.type, ev.payload);
+      return done;
+    } });
+  if (out?.rolled && out.counted) {
+    takeRollMode();
+    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}: ${out.kept ? 'kept' : 'lost'}`);
+  }
+  draw();
 }
 
 /** What is on them stands in the heading; the whole list is one tap away. */
@@ -551,13 +583,16 @@ function stepper(value, max, what, onStep) {
 async function tire(step) {
   let now;
   let was;
+  let ended;
   const saved = await saveWorked((c, d) => {
     was = d.exhaustion;
-    Object.assign(c, setExhaustion(c, was + step));
+    ended = conditionEnds(setExhaustion(c, was + step), 'Exhaustion');
+    Object.assign(c, ended.hero);
     now = c.exhaustion;
   });
   if (saved && now !== was) {
     await log(now > was ? 'condition_gained' : 'condition_cleared', { condition: 'Exhaustion', level: now });
+    for (const ev of ended.events) await logAfter(ev.type, ev.payload);
   }
   draw();
 }
@@ -661,14 +696,20 @@ async function toggleCondition(cond) {
   // in the same moment, and two hands marking it must not cancel out.
   const had = (getState().derived?.conditions || []).includes(cond);
   let moved = false;
+  let ended = [];
   await saveCharacter((c) => {
+    ended = [];
     const set = new Set(c.conditions || []);
     moved = set.has(cond) === had;
     if (had) set.delete(cond); else set.add(cond);
     c.conditions = [...set];
-    return c;
+    if (had || !moved) return c;
+    const out = conditionEnds(c, cond);
+    ended = out.events;
+    return out.hero;
   });
   if (moved) await log(had ? 'condition_cleared' : 'condition_gained', { condition: cond });
+  for (const ev of ended) await logAfter(ev.type, ev.payload);
   draw();
 }
 
@@ -1572,6 +1613,7 @@ async function castSpell(spell, how = {}) {
   let lvl;
   let hampered = false;
   let now;
+  let ended = [];
   // Nothing is rolled until the slot is paid for: a refused casting that left
   // its dice on the screen would be played.
   const saved = await oneAtATime(tap, () => saveWorked((c, d) => {
@@ -1581,7 +1623,12 @@ async function castSpell(spell, how = {}) {
     lvl = paid.level;
     hampered = d.hampered.length > 0;
     Object.assign(c, paid.patch);
-    if (spell.concentration) c.concentration = spell.name;
+    ended = [];
+    if (spell.concentration) {
+      const held = startConcentration(c, spell.name);
+      ended = held.events;
+      Object.assign(c, held.hero);
+    }
   }));
   if (!saved) return;
   const plan = planSpell(spell, mech, now, { slotLevel: lvl });
@@ -1589,6 +1636,7 @@ async function castSpell(spell, how = {}) {
   const payload = { spell: spell.name, level: lvl };
   await logAfter('spell_cast', res ? { ...payload, result: res.line } : payload,
     res ? { summary: `${describe('spell_cast', payload)}: ${res.line}` } : {});
+  for (const ev of ended) await logAfter(ev.type, ev.payload);
   if (res) {
     for (const one of res.rolls) tellSpell(one);
     for (const ev of res.events) await logAfter(ev.type, ev.payload);

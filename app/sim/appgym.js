@@ -4936,6 +4936,8 @@ export const SUITES = [
           c.eq(audio.context(), null,
             'and nothing in this gym has constructed an audio context');
           c.eq(audio.master(), null, 'nor a master gain');
+          c.eq([null, '', 'x', '0', '0.35', '7', '-1'].map(audio.resolveVolume), [0.8, 0.8, 0.8, 0, 0.35, 1, 0],
+            'a volume of nothing is silence, and only nothing stored is the default');
         },
       },
     ],
@@ -7891,6 +7893,67 @@ export const SUITES = [
           c.eq(runner.state.combatants[1].concentrating, null,
             'the spell is gone from the record');
           runner.reset();
+        },
+      },
+      {
+        id: 'saves_that_hold_a_spell',
+        title: 'Each hit owes its own save, and a spell ends once',
+        async run(c, { dm }) {
+          c.feature('shared', 'encounter', 'concentration');
+          const e = await import('../core/engine.js');
+          const { describe } = await import('../core/events.js');
+          const says = (out) => out.events.map((x) => describe(x.type, x.payload));
+          const kim = { id: 'k', concentration: 'Bless', hp: { current: 20 } };
+          const two = e.oweSave(e.oweSave(kim, 10), 14);
+          c.eq(e.savesDue(two).map((x) => x.dc), [10, 14], 'two hits owe two saves, in their order');
+          c.eq(e.savesDue({ ...two, concentration: 'Fly' }), [], 'and none of them is for another spell');
+          c.eq(e.savesDue(kim), [], 'a hero from before this owes nothing');
+          const [first, second] = e.savesDue(two);
+
+          const kept = e.answerSave(two, first.id, { roll: { total: 10 } });
+          c.eq([kept.kept, e.savesDue(kept.hero).map((x) => x.dc), kept.events], [true, [14], []], 'a 10 holds against DC 10');
+          c.eq(e.answerSave(kept.hero, first.id, { kept: true }).counted, false, 'the same save is not answered twice');
+          const lost = e.answerSave(kept.hero, second.id, { roll: { total: 13 } });
+          c.eq([lost.kept, lost.hero.concentration, says(lost)],
+            [false, null, ['Lost Concentration on Bless: rolled 13 against DC 14']], 'a 13 does not hold against 14');
+          c.eq(e.answerSave(lost.hero, second.id, {}).events, [], 'and the second to say so writes nothing');
+
+          const early = e.answerSave(two, first.id, { kept: false });
+          c.eq(says(early), ['Lost Concentration on Bless: failed a save of DC 10'], 'real dice, no number claimed');
+          const back = e.takeBack(early.hero, early.hero.concentrationLast.id);
+          c.eq([back.hero.concentration, e.savesDue(back.hero).map((x) => x.dc)], ['Bless', [14]],
+            'taken back, the other hit still wants its save');
+          c.eq(e.takeBack({ ...early.hero, concentration: 'Fly' }, early.hero.concentrationLast.id).counted, false,
+            'but not over a spell cast since');
+
+          for (const out of ['Incapacitated', 'Paralyzed', 'Petrified', 'Stunned', 'Unconscious']) {
+            c.eq(says(e.conditionEnds(kim, out)), [`Lost Concentration on Bless: ${out}`], `${out} ends it`);
+          }
+          for (const not of ['Prone', 'Restrained', 'Exhaustion']) {
+            c.eq(e.conditionEnds(kim, not).hero.concentration, 'Bless', `${not} does not`);
+          }
+          c.eq(e.conditionEnds({ ...kim, exhaustion: 6 }, 'Exhaustion').hero.concentration, null, 'the sixth level does');
+          const cast = e.startConcentration(two, 'Fly');
+          c.eq([cast.hero.concentration, e.savesDue(cast.hero), says(cast)],
+            ['Fly', [], ['Stopped concentrating on Bless to cast Fly']], 'another spell takes its place and owes nothing');
+          c.eq(e.startConcentration({}, 'Fly').events, [], 'the first spell ends none');
+
+          const on = (words) => e.concentrationEdge({ advantages: [{ mode: 'advantage', on: words }] });
+          c.eq(['Constitution saves to keep Concentration', 'Constitution saving throws that you make to maintain Concentration',
+            'Constitution saving throws', 'Dexterity saving throws', 'Constitution saving throws against poison'].map(on),
+          [true, true, true, false, false], 'advantage is given by what speaks of this save');
+
+          // The same for a foe, in the DM's fight.
+          const R = dm.runner;
+          R.reset();
+          R.addCustom({ name: 'Cultist', hp: 30 });
+          const foe = R.state.combatants[0];
+          R.setConcentration(foe.id, 'Hold Person');
+          R.applyTo(foe.id, -6); R.applyTo(foe.id, -24 + 1);
+          c.eq(e.savesDue(e.asHolder(foe)).map((x) => x.dc), [10, 11], 'a foe owes one for each hit too');
+          R.toggleCondition(foe.id, 'Stunned');
+          c.eq([foe.concentrating, foe.concentrationLast?.why], [null, 'condition'], 'and loses it when stunned');
+          R.reset();
         },
       },
       {

@@ -139,6 +139,7 @@
 :where([data-seat='dm']) .c-more { grid-column: 3 / -1; padding-top: 7px; }
 :where([data-seat='dm']) .c-more .btnrow { align-items: center; gap: 6px; }
 :where([data-seat='dm']) .c-gap { flex: 1; }
+:where([data-seat='dm']) .combatant .focus-note { grid-column: 3 / -1; margin: 7px 0 0; }
 :where([data-seat='dm']) .c-gap + button, :where([data-seat='dm']) .c-gap + button + button { min-width: 40px; }
 
 :where([data-seat='dm']) .builder { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); gap: 10px 24px; border-top: 1px solid var(--etch); padding-top: 12px; }
@@ -233,6 +234,7 @@
   :where([data-seat='dm']) .order:not(.is-read) .c-hp { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; }
   :where([data-seat='dm'], .order.is-read) .c-hp .hp-track { height: 18px; }
   :where([data-seat='dm']) .c-act, :where([data-seat='dm']) .c-more { grid-column: 1 / -1; padding-top: 8px; }
+  :where([data-seat='dm']) .combatant .focus-note { grid-column: 1 / -1; }
   :where([data-seat='dm']) .c-act input { flex: 1 1 54px; min-width: 0; }
   :where([data-seat='dm']) .c-act select { flex: 1 1 78px; min-width: 0; width: 78px; padding-inline: 4px; }
   :where([data-seat='dm']) .c-act button { padding-inline: 9px; }

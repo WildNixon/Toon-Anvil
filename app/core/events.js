@@ -54,7 +54,9 @@ export const EVENT_TYPES = {
   resource_spent:     { cat: 'combat', label: 'Spent a resource' },
   condition_gained:   { cat: 'combat', label: 'Gained a condition' },
   condition_cleared:  { cat: 'combat', label: 'Lost a condition' },
-  concentration_broken: { cat: 'combat', label: 'Lost concentration' },
+  // `why` says how: it is also let go on purpose, or given up for another spell.
+  concentration_broken: { cat: 'combat', label: 'Concentration ended' },
+  concentration_back: { cat: 'combat', label: 'Concentration held after all' },
   homebrew_trigger:   { cat: 'combat', label: 'Homebrew feature fired', notable: true },
   // A player saying "I'm done" out loud, in a form the DM's screen can see.
   // The server refuses player writes to the shared encounter and that is
@@ -233,6 +235,22 @@ export function subscribe(fn) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** How a spell stopped being concentrated on. The sheet says it in the same words. */
+function endedWords({ spell, why, dc, roll, condition, to }) {
+  const lost = `Lost Concentration on ${spell || 'a spell'}`;
+  switch (why) {
+    case 'save':      return `${lost}: ${roll === undefined ? 'failed a save of' : `rolled ${roll} against`} DC ${dc}`;
+    case 'down':      return `${lost} at 0 hit points`;
+    case 'condition': return `${lost}: ${condition}`;
+    case 'dead':      return `${lost} by dying`;
+    case 'let go':    return `Let go of ${spell}`;
+    case 'changed':   return `Stopped concentrating on ${spell}, now on ${to}`;
+    case 'cast':      return to === spell ? `The first ${spell} ended when it was cast again`
+      : `Stopped concentrating on ${spell} to cast ${to}`;
+    default:          return lost;
+  }
+}
+
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
@@ -261,6 +279,8 @@ export function describe(type, p = {}) {
     case 'resource_spent': return `Spent ${p.amount} ${p.resource}`;
     case 'death_save':  return `Death save: ${p.result}`;
     case 'downed':      return 'Dropped to 0 hit points';
+    case 'concentration_broken': return endedWords(p);
+    case 'concentration_back': return `Still concentrating on ${p.spell || 'a spell'} after all`;
     case 'level_up':    return `Reached level ${p.level}${p.class ? ` (${p.class})` : ''}`;
     case 'purchase':    return `Bought ${p.item}${p.price ? ` for ${p.price}` : ''}`;
     case 'sale':        return `Sold ${p.item}${p.price ? ` for ${p.price}` : ''}`;

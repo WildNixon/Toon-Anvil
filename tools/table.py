@@ -784,9 +784,11 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         return record
     def secret(c):
         # A hero's defences are on the hero's own sheet. A foe's are for the
-        # players to find out.
+        # players to find out, and so are the saves it owes: the DC of one is
+        # half of what it was hit for.
         return ("xp",) if c.get("kind") == "pc" else (
-            "xp", "resistances", "immunities", "vulnerabilities")
+            "xp", "resistances", "immunities", "vulnerabilities",
+            "conSave", "concentrationSaves", "concentrationLast")
 
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points.

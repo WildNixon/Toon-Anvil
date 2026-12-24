@@ -40,7 +40,7 @@ const OF = {
   encounter_start: 'sword', encounter_end: 'sword', initiative: 'die', roll: 'die', attack: 'sword',
   crit: 'burst', fumble: 'torn', damage_dealt: 'sword', damage_taken: 'drop', healed: 'heart',
   kill: 'crown', downed: 'fallen', death_save: 'glass', spell_cast: 'spark', resource_spent: 'gem',
-  condition_gained: 'haze', condition_cleared: 'haze', concentration_broken: 'haze',
+  condition_gained: 'haze', condition_cleared: 'haze', concentration_broken: 'haze', concentration_back: 'haze',
   homebrew_trigger: 'spark', turn_done: 'glass',
   purchase: 'coin', sale: 'coin', haggle: 'speech', gold_change: 'coin', item_gained: 'bag', item_lost: 'bag',
   attuned: 'gem',
