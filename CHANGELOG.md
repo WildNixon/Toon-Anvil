@@ -53,7 +53,6 @@ keys. Reload any page that is still open from 3.5.1.
 - A monk's or soldier's starting kit holds the tool they chose.
 - The Claude model used when none is chosen is a current one. The old one was
   retired.
-- The first page is a little smaller than in 3.5.1.
 
 ### Fixed
 - **A homebrew stance counts at its default from the start.** The sheet showed it

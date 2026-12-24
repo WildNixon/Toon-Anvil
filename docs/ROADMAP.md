@@ -2,6 +2,8 @@
 
 ## 3.6: finish what was begun, and a place for keys
 
+**Built, reviewed, and released as 3.6.0.**
+
 Written 2026-12-24, against 3.5.1 (`702d088`). The cleanup found six features
 that were started and never finished: the code or the data is there, and no
 screen uses it. 3.6 finishes all six. 7 to 9 were added when
@@ -34,4 +36,10 @@ hero has on the sheet without somebody choosing it.
 - Known and small: no sign that numbers are old while a read hangs; Undo of the
   first of two quick reveals is refused; Settings keeps the DM's buttons after a
   change of seat.
+- Known and small, from the review of 3.6: on the sheet, an answer about
+  concentration or a tool choice whose save gets no reply says nothing; the app
+  forgets the cost of a paid call when it is closed in the middle of one; a
+  player's phone is sent the saves other heroes owe, with their DC.
+- Paid services were tried against stand-ins only, never with a real key.
+- To decide: whether a recap may go to a paid service. Today it may not.
 - To decide: whether the Chrome side panel stays.
