@@ -120,6 +120,9 @@ function tellQuietly(page) {
   notice = { id: page.id, node };
 }
 
+/** Put a page up, or say quietly that it is there to somebody who is busy. */
+export const bring = (page) => { if (busy()) tellQuietly(page); else openHandout(page); };
+
 /** Is this page open here, full screen? */
 export const isOpen = (id) => open?.id === id;
 
@@ -139,6 +142,6 @@ export function hear(all) {
     const page = byId(open.id);
     if (!page) open.close(); else if (says(page) !== open.says) openHandout(page);
   }
-  if (fresh[0]) { if (busy()) tellQuietly(fresh[0]); else openHandout(fresh[0]); }
+  if (fresh[0]) bring(fresh[0]);
   return fresh.map((p) => p.id);
 }

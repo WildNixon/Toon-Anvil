@@ -93,7 +93,3 @@ export async function keepRecap(campaign, night, { name, text }) {
 }
 
 export const showRecap = (page, shown) => changePage(page, (now) => ({ ...now, shown }));
-
-/** The newest first. */
-export const recapsIn = (pages) => pages.filter((p) => p.kind === 'recap' && !p._error)
-  .sort((a, b) => (Number(b.night) || 0) - (Number(a.night) || 0) || String(b.createdAt).localeCompare(String(a.createdAt)));

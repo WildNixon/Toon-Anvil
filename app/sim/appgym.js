@@ -4537,6 +4537,7 @@ export const SUITES = [
             }
             return null;
           };
+          performance.clearResourceTimings();    // it keeps 250, and the app is more files than that
           const url = `/data/compendium/glossary.json?t=${Date.now()}`;
           await fetch(url, { cache: 'no-store' }).then((r) => r.arrayBuffer());
           const e = await entryFor(url);
@@ -4592,6 +4593,7 @@ export const SUITES = [
             }
             return null;
           };
+          performance.clearResourceTimings();
           const url = `/data/fonts/alegreya-400.woff2?t=${Date.now()}`;
           await fetch(url, { cache: 'no-store' }).then((r) => r.arrayBuffer());
           const e = await entryFor(url);
@@ -4689,7 +4691,7 @@ export const SUITES = [
           // module actually asks for it by name.
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
-            '/core/portraits.js', '/modes/dm/soundboard.js'];
+            '/core/portraits.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
@@ -7388,7 +7390,7 @@ export const SUITES = [
             { id: 'shop', shell: 'player' },
             { id: 'table', shell: 'player', tableOnly: true },
             { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
-            { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
+            { id: 'dm-prep', shell: 'dm' }, { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
             { id: 'dm-story', shell: 'dm' },
             { id: 'dm-setup', shell: 'dm' },
             { id: 'settings', gear: true },
@@ -7401,7 +7403,7 @@ export const SUITES = [
           // which is deliberate: the boot mode falls back to the FIRST
           // visible mode, and a lobby earlier in the list would silently
           // move the DM's home screen.
-          const DM_SHELL = 'dm-stage,dm-deck,dm-world,dm-book,dm-story,dm-setup,'
+          const DM_SHELL = 'dm-stage,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
             + 'settings,lobby';
 
           // The claim worth pinning: the DM's app is the SAME app solo and

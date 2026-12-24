@@ -14,7 +14,7 @@
  * transcript and handing them a list of hooks.
  */
 
-import { getState, el, keeping, toast } from '../../core/store.js';
+import { getState, el, keeping, md, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
@@ -30,8 +30,8 @@ import * as session from '../../core/session.js';
 import { shownQuests } from '../../core/quests.js';
 import { mark } from './marks.js';
 import * as live from '../../core/live.js';
-import { handoutsOf, readNotes } from '../table/notes.js';
-import { hasPicture, lookAt } from '../../core/pages.js';
+import { handoutsOf, readNotes, shownRecaps } from '../table/notes.js';
+import { hasPicture, lookAt, partsOf } from '../../core/pages.js';
 import { suggestForm, suggestedList } from '../../ui/suggest.js';
 import { hasChoice, readersField, readersPick, SHARED_BEFORE } from './readers.js';
 import {
@@ -116,7 +116,7 @@ function paint() {
   container.innerHTML = '';
   container.append(recapPanel(view));
   container.append(el('div', { class: 'chron-cols' },
-    el('div', { class: 'chron-side' }, journalPanel(), handoutsPanel(), threadsPanel(), deedsPanel()),
+    el('div', { class: 'chron-side' }, journalPanel(), lastTimePanel(), handoutsPanel(), threadsPanel(), deedsPanel()),
     timelinePanel(view)));
 }
 
@@ -302,6 +302,16 @@ function journalPanel() {
   const sent = suggestedList();
   if (sent) panel.append(sent);
   return panel;
+}
+
+/** What the DM told of the nights before, the newest open and the older ones to read again. */
+function lastTimePanel() {
+  const all = shownRecaps(campaign);
+  if (!all.length) return null;
+  return el('div', { class: 'panel rivets chron-recaps' }, el('span', { class: 'lvl' }, 'Last time'),
+    all.map((p, i) => el('details', { class: 'more', open: i === 0, 'data-keep': `recap:${p.id}`, 'data-opened': String(i === 0) },
+      el('summary', {}, p.name || 'A night'),
+      el('div', { class: 'note-text', html: partsOf(p).map((x) => md(x.text)).join('') }))));
 }
 
 /** What the DM handed out and this reader may still see, or null. */

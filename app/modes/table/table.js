@@ -20,6 +20,7 @@ import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
 import { derive } from '../../core/derive.js';
 import { currentRegion } from '../../core/campaign.js';
+import { nextPanel, readAnswers } from './next.js';
 import { timelinePanel, todayWords } from './timeline.js';
 import { weatherFor } from '../../core/weather.js';
 import { dataFile } from '../../core/db.js';
@@ -105,7 +106,7 @@ async function refresh(news = null) {
   const notes = !news || news.gap || news.changes.some((c) => ['pages', 'table', 'campaigns', 'npcs', 'maps'].includes(c.kind));
   await Promise.all([refreshLive(news), notes && readNotes({ first: !news }), readKnown(news)]);
   if (!skies) skies = await dataFile('dm-tables.json', null);
-  await readLog();
+  await Promise.all([readLog(), readAnswers(liveCampaign())]);
 }
 
 /** The log is only read for a board or a timeline that has something on it. */
@@ -139,6 +140,8 @@ function paint() {
   container.innerHTML = '';
   const world = worldPanel();
   if (world) container.append(world);
+  const next = nextPanel(liveCampaign(), draw);
+  if (next && !liveRecord()?.started) container.append(next);
 
   const banner = turnBanner();
   const up = banner ? null : upNow();
@@ -159,6 +162,7 @@ function paint() {
   if (quests) cols.append(quests);
   const days = timelinePanel(liveCampaign(), events, draw);
   if (days) cols.append(days);
+  if (next && liveRecord()?.started) cols.append(next);
   const known = knownPanel(liveCampaign());
   if (known) cols.append(known);
   const notes = notesPanel(liveCampaign(), draw);

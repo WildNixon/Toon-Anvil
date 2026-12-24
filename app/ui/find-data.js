@@ -29,7 +29,7 @@ export const GROUPS = {
   fights: 'Prepared fights', heroes: 'Heroes', monsters: 'Monsters', spells: 'Spells',
   items: 'Magic items', rules: 'Rules', events: 'What happened',
 };
-const PAGE = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout', event: 'On the timeline' };
+const PAGE = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout', event: 'On the timeline', recap: 'Recap' };
 const CUSTOM = { 'custom-monsters': 'monsters', 'custom-items': 'items', 'custom-spells': 'spells' };
 const KINDS = ['campaigns', 'npcs', 'pages', 'maps', 'events', 'table', ...Object.keys(CUSTOM)];
 

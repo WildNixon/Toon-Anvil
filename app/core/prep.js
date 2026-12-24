@@ -32,7 +32,8 @@
  */
 
 import { changeRecord, db } from './db.js';
-import { longHash, newPart } from './pages.js';
+import { addPart, changePart, longHash, newPage, newPart } from './pages.js';
+import { tell } from './reveal.js';
 import { METRICS, inRange } from './chartdata.js';
 
 export const STEPS = [
@@ -121,7 +122,6 @@ export function lookAtHeroes(heroes, events, threads, now = Date.now()) {
  * before it, that page does not know of the clue. Resolves { page, undo }.
  */
 export async function tellClue(campaign, line, who, names = {}) {
-  const [{ tell }, { addPart, changePart, newPage }] = await Promise.all([import('./reveal.js'), import('./pages.js')]);
   const { record } = await db.add('pages', { ...newPage({ campaignId: campaign.id, kind: 'lore', name: 'Clues' }),
     id: `pg-${longHash(`clues\n${campaign.id}`)}`, parts: [] });
   let page = await addPart(record, { ...newPart(line.text), id: line.id });

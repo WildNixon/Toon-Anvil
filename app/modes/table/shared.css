@@ -100,6 +100,7 @@
 .dm-notes details { border-top: 1px solid var(--etch); }
 .dm-notes summary { padding: 11px 0; min-height: 44px; font: 600 16px/1.35 var(--ui); cursor: pointer; overflow-wrap: anywhere; }
 .dm-notes summary small { color: var(--muted); font-size: 14px; font-weight: 400; margin-left: 6px; }
+.chron-recaps .note-text { max-width: 74ch; overflow-wrap: anywhere; }
 .dm-notes .note-text { max-width: 74ch; padding-bottom: 14px; overflow-wrap: anywhere; }
 .dm-notes .note-text p { margin: 0 0 10px; }
 
@@ -472,3 +473,10 @@ input.join-link { font-family: var(--code); max-width: 420px; }
 /* Work kept on this device while the server was away: news, not an alarm. */
 .serverdown.is-quiet { background: var(--chrome); color: var(--chrome-ink); border-top: 1px solid var(--chrome-dim); align-items: center; }
 #chrome .is-quiet .try { min-height: 44px; }
+
+/* ---------- when the table plays again ---------- */
+.next-session .next-when { margin: 0 0 8px; font: 400 17px/1.4 var(--ui); overflow-wrap: anywhere; }
+.next-own { display: grid; gap: 8px; max-width: 460px; margin-bottom: 10px; }
+.next-own .btnrow { margin: 0; }
+.next-own .act { min-height: 44px; flex: 1 1 90px; }
+.next-answers { list-style: none; margin: 0 0 10px; padding: 0; font: 400 15px/1.5 var(--ui); overflow-wrap: anywhere; }

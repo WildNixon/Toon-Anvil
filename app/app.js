@@ -73,6 +73,9 @@ const MODES = [
   { id: 'dm-deck',   label: 'Deck',  shell: 'dm', group: 'The Session',
     blurb: 'The campaign dashboard: the calendar, the sky, regions, factions, clocks, and the map.',
     load: () => import('./modes/dm/deck.js') },
+  { id: 'dm-prep',   label: 'Prep',  shell: 'dm', group: 'The Session',
+    blurb: 'Get ready for the next session: the prep sheet, the recap, and who is coming.',
+    load: () => import('./modes/dm/prep.js') },
   { id: 'dm-world',  label: 'World', shell: 'dm', group: 'The Campaign',
     blurb: 'Prep and reference: the bestiary, encounter building, treasure, and the rules.',
     load: () => import('./modes/dm/world-mode.js') },
@@ -354,7 +357,7 @@ let kept = null;   // { mode, fields } on their way from one repaint to the next
 // Words that wait for a button and not for the field to be left. Who may read
 // them goes with them.
 const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"], '
-  + '[data-keep^="suggest:"], [data-keep^="fold:suggest:"]';
+  + '[data-keep^="suggest:"], [data-keep^="fold:suggest:"], [data-keep^="prep:add:"], [data-keep^="next:"]';
 const waiting = new Map();   // mode -> the fields of a form it was left with
 
 /** What stands half written in a form on the screen. */

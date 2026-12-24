@@ -55,6 +55,10 @@
  * An EVENT of the timeline has `day`, `year` or `when`: core/timeline.js. A
  * quest that a clock moved has `byClock`: core/strikes.js.
  *
+ * A RECAP has `night`, the number of the night it tells of, and `sessionId`,
+ * that session, which is the DM's alone. A player gets `opens`: true once
+ * another session is on (core/recap.js).
+ *
  * WHO READS IT is decided by the server, in redact_page in tools/table.py. A
  * player is sent the fields named in PAGE_FIELDS there and nothing else, the
  * parts that are for the party or for a hero of theirs, and no sign of the
@@ -145,6 +149,10 @@ export const lookAt = async (page) => {
  * person is, so that no text is out of reach.
  */
 export const pagesOf = castOf;
+
+/** The recaps among them, the newest first. */
+export const recapsIn = (pages) => pages.filter((p) => p.kind === 'recap' && !p._error)
+  .sort((a, b) => (Number(b.night) || 0) - (Number(a.night) || 0) || String(b.createdAt).localeCompare(String(a.createdAt)));
 
 /* ------------------------------------------------------------------ */
 /* reading them, on a screen that stays open                           */

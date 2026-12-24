@@ -9,7 +9,7 @@
 
 import { el, md, plainLinks } from '../../core/store.js';
 import { db, listTogether } from '../../core/db.js';
-import { hasPicture, lookAt, pagesOf, partsOf } from '../../core/pages.js';
+import { hasPicture, lookAt, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
 import { asSeen, STATES, stepsOf } from '../../core/quests.js';
 import { castOf } from '../../core/campaign.js';
 import { readMine, suggestForm, suggestedList } from '../../ui/suggest.js';
@@ -51,6 +51,9 @@ const giverOf = (q) => (q.giverId && people.find((n) => n.id === q.giverId && n.
 export const handoutsOf = (campaign) => pagesOf(shown, campaign).filter((p) => p.kind === 'handout')
   .sort((a, b) => String(b.given?.at || '').localeCompare(String(a.given?.at || '')));
 
+/** The recaps the DM has shown, the newest first. */
+export const shownRecaps = (campaign) => recapsIn(pagesOf(shown, campaign));
+
 const KIND = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout' };
 const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
@@ -85,7 +88,7 @@ export function questsPanel(campaign) {
 
 /** The section, or null while the DM has shown nothing. `after` draws the screen. */
 export function notesPanel(campaign, after = () => {}) {
-  const mine = pagesOf(shown, campaign).filter((p) => p.kind !== 'quest' && p.kind !== 'event');
+  const mine = pagesOf(shown, campaign).filter((p) => !['quest', 'event', 'recap'].includes(p.kind));
   if (!mine.length) return null;
   mine.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || sorter.compare(a.name || '', b.name || ''));
   return el('section', { class: 'panel rivets dm-notes', 'aria-label': 'Notes from the DM' },

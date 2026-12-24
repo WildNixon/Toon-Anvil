@@ -1,7 +1,7 @@
 /**
  * Shared spine of the DM shell.
  *
- * The six DM modes (Stage, Deck, World, World book, Story, Setup) are top-level modes
+ * The seven DM modes (Stage, Deck, Prep, World, World book, Story, Setup) are top-level modes
  * now - the DM's whole app, not tabs inside one. What they still share lives
  * here: the compendium data loaded once, the sources() bundle for derive(),
  * and the ctx factory the old lens system passed around - kept with the same
@@ -78,16 +78,19 @@ export function makeCtx({ redraw }) {
 
 const wanted = new Map();      // screen -> what it was opened for
 
-function openAt(screen, what) {
+export function openAt(screen, what) {
   wanted.set(screen, what);
   goTo(screen);
 }
 /** What the screen was opened for, once. */
-function takeWanted(screen) {
+export function takeWanted(screen) {
   const was = wanted.get(screen) || null;
   wanted.delete(screen);
   return was;
 }
+
+/** Open Prep at the recap of the last night. */
+export const openRecap = () => openAt('dm-prep', { recap: true });
 
 /** Open one entry. `kind` is people, places, factions or pages. */
 export const openInBook = (kind, id) => openAt('dm-book', { kind, id });

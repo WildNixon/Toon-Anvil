@@ -21,7 +21,7 @@ import { activeCampaign } from '../../core/campaign.js';
 import { db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
-import { bookLink, chartHeroes, wantedInStory } from './shared.js';
+import { bookLink, chartHeroes, openRecap, wantedInStory } from './shared.js';
 import { peopleQuestion } from './panels.js';
 import { dmThreads, questsOf, readQuests } from './quests.js';
 import { STATES } from '../../core/quests.js';
@@ -191,6 +191,9 @@ function headlinePanel(events, { untracked, elsewhere }) {
   add('Dmg taken', s.damageTaken);
   add('NPCs met', s.npcsMet);
   panel.append(stats);
+  if (campaign && !filter.everything && s.sessions) {
+    panel.append(el('div', { class: 'btnrow' }, el('button', { class: 'act ghost', onClick: openRecap }, 'Recap for the players')));
+  }
   const copies = el('details', { class: 'desk-fold', 'data-keep': 'story:copies', 'data-opened': 'false' },
     el('summary', {}, 'Keep a copy'));
   copies.append(el('div', { class: 'btnrow' },

@@ -83,21 +83,20 @@
     },
     {
       "id": "session_recap",
-      "title": "Recap the session into Story",
+      "title": "Smooth the words of a recap",
       "forSeat": "dm",
       "kind": "llm",
-      "status": "planned",
+      "status": "built",
       "contentClass": "user",
       "providers": [
         "ollama"
       ],
       "est": {
-        "inTokens": 3000,
+        "inTokens": 500,
         "outTokens": 500
       },
-      "what": "Reads the typed event log for one session and writes the 'previously on' paragraph, with the open threads listed under it.",
-      "insteadOf": "Story shows counts and a 200-row feed. IDEA-2 calls it the thinnest lens in the app and the highest ratio of DM value to effort on the list.",
-      "blockedBy": "NIGHT-1 and NIGHT-2. sessionId is never set, so session boundaries are inferred, and the event window truncates silently past ~400 events - a recap today would confidently summarise the wrong slice. Both are fixable and both are already written up."
+      "what": "Rewrites the recap on Prep so that it reads aloud well. You ask for it, you see it first, and it only sends the words in the box.",
+      "insteadOf": "Prep drafts the recap out of the Story by plain rules, without any model, and you edit it yourself."
     },
     {
       "id": "lore_readback",

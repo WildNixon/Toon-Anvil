@@ -8,10 +8,11 @@
  * number field of the Stage is the damage field. The record is in core/prep.js.
  */
 
-import { el, keeping, toast, getState, LINK } from '../../core/store.js';
+import { el, keeping, toast, LINK } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
+import { heroesFor } from '../../core/reveal.js';
 import { STEPS, changeLine, countLeft, endSheet, leftOver, linesOf, openSheet, setUsed, tellClue } from '../../core/prep.js';
 
 const UNDO_MS = 10000;
@@ -78,18 +79,10 @@ export function named(text) {
   return node;
 }
 
-/** The heroes a clue can be told to: who is at the table, or else this campaign's. */
-function heroes(campaign) {
-  const played = new Set((session.isOpen() ? session.current()?.profiles || [] : [])
-    .filter((p) => p.role === 'player').flatMap((p) => p.characterIds || []));
-  return (getState().characters || []).filter((c) => !c._error
-    && (played.size ? played.has(c.id) : !c.campaignId || c.campaignId === campaign.id));
-}
-
 /** Tell it, tick it as found, and keep the way back for ten seconds. */
 function reveal(campaign, line, who, words) {
   return onSheet(campaign, line.id, async (sheet) => {
-    const names = Object.fromEntries(who === 'party' ? [] : heroes(campaign).filter((h) => who.includes(h.id)).map((h) => [h.id, h.name || 'Unnamed']));
+    const names = Object.fromEntries(who === 'party' ? [] : heroesFor(campaign).filter((h) => who.includes(h.id)).map((h) => [h.id, h.name]));
     const done = await tellClue(campaign, line, who, names);
     telling = null;
     const mine = { words, undo: async () => {
@@ -117,7 +110,7 @@ export function clueRow(campaign, line, where = '') {
       'aria-label': `Reveal: ${line.text.replace(LINK, '$1').slice(0, 60)}`, onClick: () => { telling = open ? null : line.id; repaintPrep(); } }, 'Reveal'));
   if (open) {
     row.append(el('div', { class: 'btnrow', role: 'group', 'aria-label': 'Who learns it' },
-      [['party', 'Everybody'], ...heroes(campaign).map((h) => [[h.id], h.name || 'Unnamed'])].map(([who, name]) => el('button', {
+      [['party', 'Everybody'], ...heroesFor(campaign).filter((h) => h.here).map((h) => [[h.id], h.name])].map(([who, name]) => el('button', {
         type: 'button', class: 'act small', onClick: () => reveal(campaign, line, who, name) }, name))));
   }
   return row;

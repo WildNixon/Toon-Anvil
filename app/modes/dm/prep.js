@@ -1,0 +1,355 @@
+/**
+ * PREP as a top-level mode: the sheet for the next session, who comes to it,
+ * and the recap of the one before.
+ *
+ * Eight steps, and every one can be left empty: nothing here counts them, asks
+ * for them or says what is missing. A line is a few words, with links by "@",
+ * or something that is there already, picked from a list. The same sheet is on
+ * the Stage at the table (tonight.js). The records are described in
+ * core/prep.js, core/recap.js and core/nextsession.js.
+ */
+
+import {
+  bothWordings, el, getState, giveBack, keeping, linkTo, settle, toast, whenTyped,
+} from '../../core/store.js';
+import { db } from '../../core/db.js';
+import * as live from '../../core/live.js';
+import * as session from '../../core/session.js';
+import { activeCampaign, castOf, changeCampaign } from '../../core/campaign.js';
+import { forCampaign, wholeLog } from '../../core/events.js';
+import { changePart, changePage, keepPages, newId, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
+import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, removeLine, sheetsOf } from '../../core/prep.js';
+import { draftNight, keepRecap, nightsFor, showRecap } from '../../core/recap.js';
+import { HOURS, fieldsOf, momentOf, zoneHere } from '../../core/nextsession.js';
+import { capabilities, generateText } from '../../core/providers.js';
+import { heroTag } from '../../ui/classes.js';
+import { linkable } from '../../ui/links.js';
+import { bestBlow, titleOf } from '../chronicle/recap.js';
+import { nextPanel, readAnswers } from '../table/next.js';
+import { dmThreads, readQuests } from './quests.js';
+import { allSheets, clueRow, endPrep, fightOf, named, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
+import { dmData, takeWanted } from './shared.js';
+
+export const title = 'Prep';
+
+const kept = keepPages();
+let container = null;
+let unsubscribe = null;
+let campaign = null;
+let events = [];
+let people = [];
+let maps = [];
+let magic = [];
+let night = null;            // the night the recap is about; null is the last one
+let local = false;           // is there a model on this computer
+let smoother = null;         // { id, text }: what it made of the recap, not used yet
+let setting = false;         // the fields of the next session are open
+let busy = false;
+
+export async function render(root) {
+  container = root;
+  const want = takeWanted('dm-prep');
+  if (want?.recap) night = null;
+  await Promise.all([read(), readPrep(true), readQuests(true), dmData().then((d) => { magic = d.magicItems || []; })]);
+  draw();
+  if (want?.recap) container.querySelector('.recap-write')?.scrollIntoView({ block: 'start' });
+  capabilities().then((c) => { local = Boolean(c.providers?.ollama?.configured); if (local) redraw(); });
+
+  if (unsubscribe) unsubscribe();
+  unsubscribe = live.subscribe(['campaigns', 'characters', 'npcs', 'pages', 'maps', 'table'], async (news) => {
+    if (left()) { unsubscribe?.(); unsubscribe = null; return; }
+    await read(news);
+    if (!left()) draw();
+  });
+}
+const left = () => container?.dataset.rendered !== 'dm-prep';
+const redraw = () => { if (container && !left()) draw(); };
+
+async function read(news = null) {
+  campaign = await activeCampaign().catch(() => campaign);
+  const [log, npcs, all] = await Promise.all([wholeLog().catch(() => events), db.list('npcs').catch(() => people),
+    (db.lightMaps ? db.lightMaps() : db.list('maps')).catch(() => maps), kept.read(news).catch(() => {}), readAnswers(campaign)]);
+  events = campaign ? forCampaign(log, campaign.id).events : [];
+  people = npcs;
+  maps = all;
+}
+
+function draw() { keeping(container, paint); }
+
+/** One thing at a time, and it says so when it was not saved. */
+async function press(work, said = '') {
+  if (busy) return false;
+  busy = true;
+  let did = true;
+  try { await work(); if (said) toast(said, 'ok'); } catch (err) { did = false; toast(err.message || String(err), 'bad'); }
+  busy = false;
+  redraw();
+  return did;
+}
+
+function paint() {
+  container.innerHTML = '';
+  if (!campaign) {
+    container.append(el('div', { class: 'panel rivets' }, el('h3', {}, 'No campaign yet'),
+      el('p', { class: 'muted' }, 'A prep sheet belongs to a campaign. Begin one in the Lobby or on the Deck.')));
+    return;
+  }
+  container.append(el('div', { class: 'desk-pair' }, recapPanel(), nextSession()));
+  const host = el('div', { class: 'prep-sheet', 'data-prep': '' });
+  host.paint = () => keeping(host, () => host.replaceChildren(...sheetParts()));
+  host.append(...sheetParts());
+  container.append(host);
+}
+
+/* ------------------------------------------------------------------ */
+/* the sheet                                                           */
+/* ------------------------------------------------------------------ */
+
+function sheetParts() {
+  const sheet = sheetNow(campaign);
+  const lines = linesOf(sheet);
+  const old = sheetsOf(allSheets(), campaign).filter((s) => s.id !== sheet.id && linesOf(s).length).reverse();
+  return [
+    el('div', { class: 'prep-head' }, el('h3', {}, 'The prep sheet'),
+      lines.length ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'prep:end', onClick: end }, 'That session is over') : null),
+    el('p', { class: 'muted fine' }, 'Fill in what helps you and leave the rest. Only you can read it. '
+      + 'At the table one tap on the Stage opens it.'),
+    el('div', { class: 'prep-steps' }, STEPS.map((step) => stepPanel(step, lines.filter((l) => l.step === step.id)))),
+    old.length ? el('details', { class: 'desk-fold', 'data-keep': 'prep:old', 'data-opened': 'false' }, el('summary', {}, 'Older sheets'), old.map(oldSheet)) : null,
+    el('p', { class: 'muted fine' }, 'The eight steps are Sly Flourish\'s, from Return of the Lazy Dungeon Master, in our own words.'),
+  ].filter(Boolean);
+}
+
+async function end() {
+  const words = await endPrep(campaign);
+  toast(words ? `${words} carried over to the next sheet` : 'The next sheet is empty', 'ok');
+  redraw();
+}
+
+function oldSheet(sheet) {
+  return el('details', { class: 'desk-fold', 'data-keep': `prep:old:${sheet.id}`, 'data-opened': 'false' },
+    el('summary', {}, sheet.over ? new Date(sheet.over).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }) : `Sheet ${sheet.n}`),
+    STEPS.flatMap((step) => linesOf(sheet).filter((l) => l.step === step.id).map((l) => el('p', { class: 'fine' },
+      el('strong', {}, `${step.name}: `), named(l.text), l.used ? ` (${step.used.toLowerCase()})` : ''))));
+}
+
+function stepPanel(step, lines) {
+  return el('section', { class: 'panel rivets prep-step', 'data-step': step.id, 'aria-label': step.name },
+    el('h4', {}, step.name), step.id === 'heroes' ? heroesNow() : null,
+    lines.map((line) => lineRow(step, line)), adder(step));
+}
+
+/** What the record says of each hero. What they want is for the DM to write. */
+function heroesNow() {
+  const all = (getState().characters || []).filter((c) => !c._error);
+  const known = new Set(events.map((e) => e.characterId).filter(Boolean));
+  for (const p of session.current()?.profiles || []) for (const id of p.characterIds || []) known.add(id);
+  const mine = all.filter((c) => known.has(c.id) || c.campaignId === campaign.id);
+  const heroes = (mine.length ? mine : all).slice(0, 12);
+  if (!heroes.length) return el('p', { class: 'muted fine' }, 'No heroes yet.');
+  const threads = dmThreads(events, campaign);
+  return el('ul', { class: 'prep-heroes' }, lookAtHeroes(heroes, events, threads).map(({ hero, threads: open, least }) => el('li', { 'data-hero': hero.id },
+    heroTag(hero), least ? el('span', { class: 'chip' }, 'Little to do lately') : null,
+    open.length ? el('ul', {}, open.slice(-4).map((t) => el('li', {}, named(t.summary || ''),
+      t.for === 'dm' ? el('small', { class: 'muted' }, ' (only they and you can read this)') : null))) : null)));
+}
+
+function lineRow(step, line) {
+  const fight = line.fight ? fightOf(campaign, line) : null;
+  const key = `prep:line:${line.id}`;
+  let field = null;
+  let body;
+  if (line.fight) {
+    body = el('div', {}, el('strong', {}, fight?.name || line.text), el('p', { class: 'muted fine' }, fight
+      ? 'A prepared fight. On the Stage, one tap sends it in.' : 'This fight is not prepared any more.'));
+  } else {
+    field = el('textarea', { rows: '1', 'data-keep': key, 'aria-label': `${step.name}: line` }, line.text);
+    whenTyped(field, async (typed, was) => {
+      let stored = typed;
+      const did = await onSheet(campaign, key, (sheet) => {
+        const now = linesOf(sheet).find((l) => l.id === line.id);
+        stored = bothWordings(now?.text, was, typed);
+        return changeLine(sheet, line.id, { text: stored });
+      });
+      if (did) settle(key, typed, stored); else giveBack(key, typed, was);
+    });
+    // Only what a clue says is ever told to somebody.
+    body = el('div', { class: 'prep-text' }, field, linkable(field, { readers: () => step.id === 'clues', view: true, grow }));
+  }
+  return el('div', { class: `prep-line${line.used ? ' is-used' : ''}`, 'data-line': line.id }, tickButton(campaign, line, step.used),
+    el('div', { class: 'grow' }, body, line.from ? el('small', { class: 'muted' }, 'Carried over') : null, step.id === 'clues' ? clueRow(campaign, line) : null),
+    el('button', { type: 'button', class: 'act ghost small', title: 'Remove this line', 'aria-label': `Remove: ${(fight?.name || line.text).slice(0, 60)}`,
+      onClick: () => onSheet(campaign, line.id, (sheet) => removeLine(sheet, line.id)) }, '×'));
+}
+
+/** Where the browser does not do it by itself. */
+function grow(area) {
+  if (CSS.supports('field-sizing', 'content') || !area.isConnected) return;
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight + 2}px`;
+}
+
+const byName = (list, kind) => list.filter((x) => x && !x._error && x.id && x.name)
+  .sort((a, b) => a.name.localeCompare(b.name)).map((x) => ({ name: x.name, text: linkTo(kind, x.id, x.name) }));
+
+/** What is there to pick for a step, in groups: [label, [{ name, text, fight? }]]. */
+function picksFor(step) {
+  const pages = pagesOf(kept.all(), campaign);
+  const page = (...kinds) => byName(pages.filter((p) => kinds.includes(p.kind)), 'pages');
+  return {
+    heroes: () => [['Heroes', byName((getState().characters || []), 'heroes').map((x) => ({ ...x, text: `${x.text} wants ` }))]],
+    start: () => [['Quests', page('quest')], ['Pages', page('lore', 'handout')]],
+    scenes: () => [['Quests', page('quest')], ['People', byName(castOf(people, campaign), 'people')], ['Pages', page('lore', 'place', 'handout')]],
+    clues: () => [['Pages', page('lore', 'handout', 'quest')]],
+    places: () => [['Places', page('place')], ['Regions', byName(campaign.regions || [], 'places')],
+      ['Maps', byName(maps.filter((m) => !m.campaignId || m.campaignId === campaign.id), 'maps')]],
+    people: () => [['People', byName(castOf(people, campaign), 'people')], ['Factions', byName(campaign.factions || [], 'factions')]],
+    monsters: () => [['Prepared fights', (campaign.encounterTemplates || []).map((t) => ({ name: t.name, text: t.name, fight: t.id }))]],
+    treasure: () => [['Magic items', magic.map((m) => ({ name: m.name, text: m.name }))], ['Handouts', page('handout')]],
+  }[step.id]().filter(([, list]) => list.length);
+}
+
+function adder(step) {
+  const key = `prep:add:${step.id}`;
+  const field = el('textarea', { rows: '1', 'data-keep': key, placeholder: step.hint, 'aria-label': `Add to ${step.name}` });
+  const add = async (text, more = {}) => {
+    if (!text.trim()) { field.focus(); return; }
+    const line = newLine(step.id, text, more);
+    if (await onSheet(campaign, key, (sheet) => addLine(sheet, line))) return;
+    giveBack(key, text);
+  };
+  const write = () => { const text = field.value; field.value = ''; add(text); };
+  field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); write(); } });
+  const groups = picksFor(step);
+  const pick = groups.length ? el('select', { 'aria-label': `Pick for ${step.name}`, onChange: (e) => {
+    const [g, i] = e.target.value.split(':').map(Number);
+    const it = groups[g]?.[1][i];
+    e.target.value = '';
+    if (!it) return;
+    if (step.id !== 'heroes') { add(it.text, it.fight ? { fight: it.fight } : {}); return; }
+    field.value = it.text;                       // what they want is still to be written
+    field.focus();
+  } }, el('option', { value: '' }, 'Pick...'), groups.map(([label, list], g) => el('optgroup', { label },
+    list.map((it, i) => el('option', { value: `${g}:${i}` }, it.name))))) : null;
+  return el('div', { class: 'prep-add' }, el('div', { class: 'prep-text' }, field, linkable(field, { readers: () => step.id === 'clues', offer: false, grow })),
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Add to ${step.name}`, onClick: write }, 'Add'), pick));
+}
+
+/* ------------------------------------------------------------------ */
+/* the next session                                                    */
+/* ------------------------------------------------------------------ */
+
+function nextSession() {
+  const now = nextPanel(campaign, redraw);
+  const box = now || el('section', { class: 'panel rivets next-session', 'aria-label': 'Next session' }, el('span', { class: 'lvl' }, 'Next session'));
+  if (now && !setting) {
+    box.querySelector('.btnrow:last-child').append(
+      el('button', { type: 'button', class: 'act ghost small', onClick: () => { setting = true; redraw(); } }, 'Change it'),
+      el('button', { type: 'button', class: 'act ghost small', onClick: () => press(async () => {
+        campaign = await changeCampaign(campaign, (c) => { c.nextSession = null; });
+      }, 'Taken off every screen') }, 'Take it off'));
+    return box;
+  }
+  const had = campaign.nextSession && now ? campaign.nextSession : null;
+  const was = had ? fieldsOf(had.at) : { date: '', time: '19:00' };
+  const input = (key, label, attrs) => el('label', {}, el('span', {}, label), el('input', { 'data-keep': `next:${key}`, 'aria-label': label, ...attrs }));
+  const date = input('date', 'Day', { type: 'date', value: was.date });
+  const time = input('time', 'Time', { type: 'time', value: was.time });
+  const hours = input('hours', 'Hours', { type: 'number', min: '1', max: '24', step: '0.5', value: String(had?.hours || HOURS) });
+  const place = input('place', 'Where', { type: 'text', maxlength: '200', value: had?.place || '', placeholder: 'At Kim\'s, or a link' });
+  const value = (label) => label.querySelector('input').value;
+  const save = () => {
+    const at = momentOf(value(date), value(time));
+    if (!at) { toast('Choose a day and a time first', 'warn'); return; }
+    if (Date.parse(at) < Date.now()) { toast('That moment is past already', 'warn'); return; }
+    press(async () => {
+      // Another moment is another question. Another place is not.
+      const next = { id: had?.at === at ? had.id : newId('ns'), at, zone: zoneHere(), hours: Number(value(hours)) || HOURS, place: value(place).trim() };
+      campaign = await changeCampaign(campaign, (c) => { c.nextSession = next; });
+      setting = false;
+      await readAnswers(campaign);
+    }, 'Every player can see it in the Lobby and on Party');
+  };
+  box.append(el('div', { class: 'next-form' }, date, time, hours, place),
+    el('p', { class: 'muted fine' }, `By this device's clock (${zoneHere().replace(/_/g, ' ')}). Every phone shows its own time.`),
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', onClick: save }, had ? 'Save it' : 'Ask who comes'),
+      now ? el('button', { type: 'button', class: 'act ghost small', onClick: () => { setting = false; redraw(); } }, 'Leave it as it is') : null));
+  return box;
+}
+
+/* ------------------------------------------------------------------ */
+/* the recap                                                           */
+/* ------------------------------------------------------------------ */
+
+const names = () => new Map((getState().characters || []).map((c) => [c.id, c.name]));
+
+function recapPanel() {
+  const panel = el('section', { class: 'panel rivets recap-write', 'aria-label': 'Recap' }, el('span', { class: 'lvl' }, 'Last time'));
+  const nights = nightsFor(events, campaign);
+  if (!nights.length) {
+    panel.append(el('p', { class: 'muted fine' }, 'After a session, a recap for the players is drafted here out of the Story.'));
+    return panel;
+  }
+  const at = nights.find((x) => x.n === night) || nights.at(-1);
+  const pages = recapsIn(pagesOf(kept.all(), campaign));
+  const page = pages.find((p) => (at.sessionId ? p.sessionId === at.sessionId : p.night === at.n));
+  if (nights.length > 1) {
+    panel.append(el('select', { 'aria-label': 'Which night', 'data-keep': 'recap:night', onChange: (e) => { night = Number(e.target.value); smoother = null; redraw(); } },
+      [...nights].reverse().map((x) => el('option', { value: String(x.n), selected: x.n === at.n },
+        `Night ${x.n}, ${new Date(x.events[0].ts).toLocaleDateString([], { day: 'numeric', month: 'long' })}`))));
+  }
+  if (!page) {
+    panel.append(el('p', { class: 'muted fine' }, 'The draft is made of what every player may read, so it gives nothing away. You change it, and then you show it.'),
+      el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act small', 'data-keep': 'recap:make', onClick: () => press(async () => {
+        const draft = await draftNight(at, campaign, names());
+        if (!draft) toast('Without the server nobody can say what players may read, so there is no draft. Write it yourself.', 'warn');
+        const words = draft ? [draft.text, bestBlow(draft.party, names())].filter(Boolean).join('\n\n') : '';
+        kept.put(await keepRecap(campaign, at, { name: `Night ${at.n}${draft?.party.length ? `: ${titleOf(draft.party, names())}` : ''}`, text: words }));
+      }) }, 'Write a recap')));
+    return panel;
+  }
+  const part = partsOf(page)[0];
+  const shown = page.shown === true;
+  const saves = (field, key, save) => whenTyped(field, async (typed, was) => {
+    try { settle(key, typed, await save(typed, was)); } catch (err) { giveBack(key, typed, was); toast(err.message || String(err), 'bad'); }
+  });
+  const nameKey = `recap:name:${page.id}`;
+  const name = el('input', { type: 'text', maxlength: '200', value: page.name || '', 'aria-label': 'Name of the recap', 'data-keep': nameKey });
+  saves(name, nameKey, async (typed) => { kept.put(await changePage(page, (p) => ({ ...p, name: typed.trim() || p.name }))); return kept.get(page.id).name; });
+  const textKey = `recap:text:${page.id}`;
+  const text = el('textarea', { class: 'is-tall', 'aria-label': 'The recap', 'data-keep': textKey }, part?.text || '');
+  saves(text, textKey, async (typed, was) => {
+    let stored = typed;
+    kept.put(await changePage(page, (p) => ({ ...p, parts: p.parts.map((x) => (x?.id === part.id ? { ...x, text: (stored = bothWordings(x.text, was, typed)) } : x)) })));
+    return stored;
+  });
+  const offer = smoother?.id === page.id ? smoother : null;
+  panel.append(name, text, linkable(text, { readers: () => true, offer: false, grow }),
+    el('p', { class: 'muted fine', role: 'status' }, shown ? 'Players can read it in their Chronicle. It opens on each phone by itself at the next session, once.'
+      : 'Only you can read it.'),
+    el('div', { class: 'btnrow' },
+      el('button', { type: 'button', class: `act small${shown ? ' ghost' : ''}`, 'aria-pressed': String(shown), 'data-keep': 'recap:show',
+        onClick: () => press(async () => { kept.put(await showRecap(kept.get(page.id) || page, !shown)); }, shown ? 'Hidden from players' : 'It opens on each phone at the next session') },
+      shown ? 'Shown to players' : 'Show to players'),
+      local && !offer ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:smooth', onClick: () => press(() => smooth(page.id, text.value)) }, 'Smooth the words') : null));
+  if (offer) {
+    panel.append(el('div', { class: 'recap-offer' }, el('p', { class: 'muted fine' }, 'Written by the model on this computer. Read it before you use it.'),
+      el('p', {}, offer.text), el('div', { class: 'btnrow' },
+        el('button', { type: 'button', class: 'act small', onClick: () => press(async () => {
+          kept.put(await changePart(page, part.id, { text: offer.text }));
+          smoother = null;
+        }) }, 'Use this'),
+        el('button', { type: 'button', class: 'act ghost small', onClick: () => { smoother = null; redraw(); } }, 'Keep mine'))));
+  }
+  return panel;
+}
+
+/** Only when the DM asks, only the words in the box, and only to a model on this computer: the catalogue says so for 'session_recap'. */
+async function smooth(id, text) {
+  const got = await generateText({ capability: 'session_recap', provider: 'ollama', maxTokens: 500, temperature: 0.5,
+    system: 'You rewrite the notes of a tabletop game master as a short "last time" that is read aloud. '
+      + 'Keep every name and every fact as it stands. Add nothing that is not there. No headings.',
+    prompt: text });
+  if (!got.ok) throw new Error(got.reason || got.error || 'The model did not answer.');
+  smoother = { id, text: got.text.trim() };
+}
