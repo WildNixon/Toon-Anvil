@@ -252,7 +252,7 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
     """
     with _lock:
         evening = _evening(read(), campaign_id or None)
-        data = _blank()
+        data = {**_blank(), "trading": trading_way(read())}
         if evening:
             data["sessionId"] = evening["sessionId"]
         data["open"] = True
@@ -283,7 +283,7 @@ def close_table() -> dict:
     """End it. Every token stops working immediately."""
     with _lock:
         evening = _evening(read())
-        _replace_table({**_blank(), **({"evening": evening} if evening else {})})
+        _replace_table({**_blank(), "trading": trading_way(read()), **({"evening": evening} if evening else {})})
     return {"ok": True, "closed": True}
 
 
@@ -420,6 +420,7 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # disappears off these two fields.
         "forgeOpen": bool(data.get("forgeOpen")),
         "giving": data.get("giving") is not False,
+        "trading": trading_way(data),
         # Public, like forgeOpen: every seat's lobby watches this to know
         # when to stop waiting. It is not a secret and it is not a permission.
         "started": bool(data.get("started")),
@@ -561,6 +562,24 @@ def set_giving(open_: bool) -> dict:
         return {"ok": True, "giving": data["giving"]}
 
 
+def trading_way(data: dict) -> str:
+    """How heroes trade at this table: "approve", "free" or "off"."""
+    return data["trading"] if data.get("trading") in ("free", "off") else "approve"
+
+
+def set_trading(how) -> dict:
+    """The DM's word stays for the next evening, when the table is a new one."""
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return {"ok": False, "error": "no table is open"}
+        if how not in ("approve", "free", "off"):
+            return {"ok": False, "error": "that is not one of the three ways"}
+        data["trading"] = how
+        _write(data)
+        return {"ok": True, "trading": how}
+
+
 def set_started(started: bool) -> dict:
     """Begin the session, or send everyone back to the lobby.
 
@@ -624,7 +643,12 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
 SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
-                "custom-monsters", "custom-items", "custom-spells"}
+                "trades", "chests", "custom-monsters", "custom-items", "custom-spells"}
+
+
+# Written by the server alone, in the act that did it, while there is a table:
+# the log of what changed hands is worth something because nobody can write it.
+SERVERS_OWN = {"trades", "chests"}
 
 
 # --------------------------------------------------------------------------
@@ -677,6 +701,9 @@ def what_decides(path: Path) -> dict | None:
                               if isinstance(x, dict) and isinstance(x.get("text"), str)]
             if picture_of(rec, "picture"):
                 brief["picture"] = {}
+            if isinstance(rec.get("sides"), list):         # a trade is its two heroes'
+                brief.update(sides=[{"hero": s.get("hero")} for s in rec["sides"] if isinstance(s, dict)],
+                             state=rec.get("state"), ended=rec.get("ended"))
             for key in _LINK_LISTS.values():
                 rows = rec.get(key)
                 brief[key] = [{k: x.get(k) for k in ("id", "name", "public")}
@@ -899,6 +926,9 @@ def may_write(profile: dict | None, kind: str, record_id: str,
     if profile is None:
         return False, ("a table is open, so this needs a join code. "
                        "Ask the DM for it.")
+
+    if kind in SERVERS_OWN:
+        return False, "trades are written by the table itself, not by a player or the DM."
 
     if profile.get("role") == "dm":
         # Admin, deliberately: a DM applies a curse, fixes a typo'd score, or
@@ -1607,6 +1637,23 @@ def redact_prep(record: dict, profile: dict | None) -> dict | None:
     return record if profile is None or profile.get("role") == "dm" else None
 
 
+def redact_trade(record: dict, profile: dict | None) -> dict | None:
+    """A trade is its two players' and the DM's, and the log in it the DM's."""
+    if profile is None or profile.get("role") == "dm":
+        return record
+    import trading                                             # noqa: PLC0415
+    try:
+        age = time.time() - datetime.fromisoformat(str(record.get("ended")).replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError):
+        age = float("inf")
+    return trading.for_player(record, profile.get("characterIds") or [], age)
+
+
+def redact_chest(record: dict, profile: dict | None) -> dict | None:
+    """What the party owns together is for everybody with a seat."""
+    return None if profile is not None and profile.get("role") == "unseated" else record
+
+
 # Somebody at the table who plays nobody: what they may read, every player may.
 # A recap is drafted from that (GET /api/events?as=p-everybody), and seat_of knows it.
 EVERYBODY = {"id": "p-everybody", "name": "Everybody", "role": "player", "colour": None, "characterIds": []}
@@ -1618,6 +1665,8 @@ PLAYER_SEES = {
     "npcs": redact_npc,
     "pages": redact_page,
     "preps": redact_prep,
+    "trades": redact_trade,
+    "chests": redact_chest,
     "maps": redact_map,
     "encounters": redact_encounter,
     "shops": OPEN,               # what is on the shelf, and what it costs
@@ -1629,7 +1678,7 @@ PLAYER_SEES = {
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "preps", "maps"}
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests"}
 # Kinds no player hears of at all, not even that one was saved.
 DMS_OWN = {"preps"}
 
@@ -1667,7 +1716,7 @@ _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
     "campaign_founded", "section_filed", "price_changed", "quest_state",
-    "clock_effect", "note_shown",
+    "clock_effect", "note_shown", "traded",
 }
 
 
@@ -2003,7 +2052,7 @@ def plain_suggestion(ev: dict) -> dict:
 
 def for_some(ev: dict) -> bool:
     """Is this a line that some readers have and others do not hear of?"""
-    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") == "quest_state"
+    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded")
 
 
 def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
@@ -2015,6 +2064,8 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     kind = ev.get("type")
     if kind in _WORLD_ONLY:
         return False
+    if kind == "traded":              # what two heroes gave each other is theirs to tell
+        return ev.get("characterId") in (profile.get("characterIds") or [])
     if kind == "quest_state":
         return _quest_line(ev, profile, seen.setdefault("quests", {})) is not None
     if kind in _WORLD_GATED:
