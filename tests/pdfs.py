@@ -1,0 +1,453 @@
+"""PDFs for the tests, drawn in the shapes people's own tools give them.
+
+Every word is made up here. A case is (file name, bytes, what should be read);
+the page is drawn from the same words that are looked for afterwards, so a text
+that is cut short, or has a line of the next column in it, is not equal.
+"""
+from __future__ import annotations
+
+import io
+import random
+
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen import canvas
+
+BODY, BOLD, ITALIC, BOTH = "Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic"
+SANS, SANS_BOLD = "Helvetica", "Helvetica-Bold"
+
+
+class Press:
+    """Sets type in columns and goes on to the next column and page by itself."""
+
+    def __init__(self, cols=1, size=10, page=(612, 792), edge=54, gutter=24, font=BODY, header=None, footer=None,
+                 hyphens=False, indent=0, title="", seed=1, password=None, producer=None):
+        self.buf = io.BytesIO()
+        self.c = canvas.Canvas(self.buf, pagesize=page, invariant=1, encrypt=password)
+        self.c.setTitle(title)
+        if producer:
+            self.c.setProducer(producer)
+        self.cols, self.size, self.page, self.edge, self.gutter = cols, size, page, edge, gutter
+        self.font, self.header, self.footer, self.hyphens, self.indent = font, header, footer, hyphens, indent
+        self.width = (page[0] - 2 * edge - (cols - 1) * gutter) / cols
+        self.rand, self.number, self.top = random.Random(seed), 1, page[1] - edge
+        self.col, self.y = 0, self.top
+        self.furnish()
+
+    def furnish(self):
+        w, h = self.page
+        if self.header:
+            self.c.setFont(self.font, 8)
+            self.c.drawCentredString(w / 2, h - 26, self.header)
+        if self.footer:
+            self.c.setFont(self.font, 8)
+            self.c.drawRightString(w - 40, 24, self.footer.replace("#", str(self.number)))
+
+    @property
+    def x(self):
+        return self.edge + self.col * (self.width + self.gutter)
+
+    def next_page(self):
+        self.c.showPage()
+        self.number += 1
+        self.col, self.y, self.top = 0, self.page[1] - self.edge, self.page[1] - self.edge
+        self.furnish()
+
+    def next_col(self):
+        self.col += 1
+        self.y = self.top
+        if self.col >= self.cols:
+            self.next_page()
+
+    def room(self, height):
+        if self.y - height < self.edge:
+            self.next_col()
+
+    def words(self, runs, indent=0, first=0, x=0, size=None, lead=1.2, keep=1):
+        """runs: [(text, font)] set as one paragraph."""
+        size = size or self.size
+        width = self.width - x - indent
+        line, used, lines = [], first, []
+        for text, font in runs:
+            for word in text.split():
+                space = stringWidth(" ", font, size) if line else 0
+                w = stringWidth(word, font, size)
+                left = width - used - space
+                if w > left:
+                    cut = self.cut(word, left, font, size) if self.hyphens else 0
+                    if cut:
+                        line.append((word[:cut] + "-", font))
+                        word = word[cut:]
+                        w = stringWidth(word, font, size)
+                    lines.append(line)
+                    line, used, space = [], 0, 0
+                line.append((word, font))
+                used += space + w
+        lines.append(line)
+        self.room(size * lead * keep)
+        for i, line in enumerate(lines):
+            self.room(size * lead)
+            self.y -= size * lead
+            at = self.x + x + indent + (first if i == 0 else 0)
+            for j, (word, font) in enumerate(line):
+                self.c.setFont(font, size)
+                text = word + (" " if j + 1 < len(line) else "")
+                self.c.drawString(at, self.y, text)
+                at += stringWidth(text, font, size)
+
+    def cut(self, word, left, font, size):
+        if len(word) < 8 or not word.isalpha():
+            return 0
+        return next((n for n in range(len(word) - 3, 2, -1) if stringWidth(word[:n] + "-", font, size) <= left), 0)
+
+    def head(self, text, size=14, font=BOLD, before=8, after=2, wide=False, small_caps=False, stay=40):
+        """A title. `wide` runs over all the columns at the head of a page."""
+        if wide:
+            self.y -= size
+            self.c.setFont(font, size)
+            self.c.drawString(self.edge, self.y, text)
+            self.top = self.y = self.y - after - 4
+            return
+        self.room(before + size * 1.2 + stay)
+        self.y -= before if self.y < self.top else 0
+        if small_caps:
+            self.y -= size
+            at = self.x
+            for word in text.split():
+                for i, ch in enumerate(word.upper()):
+                    s = size if i == 0 else size * 0.8
+                    self.c.setFont(font, s)
+                    self.c.drawString(at, self.y, ch)
+                    at += stringWidth(ch, font, s)
+                at += size * 0.3
+        else:
+            self.words([(text, font)], size=size, lead=1.1)
+        self.y -= after
+
+    def para(self, text, after=4, font=None):
+        if text.startswith("- "):
+            self.room(self.size * 1.2)
+            self.c.setFont(self.font, self.size)
+            self.c.drawString(self.x + 4, self.y - self.size * 1.2, "\u2022")
+            self.words([(text[2:], font or self.font)], indent=14)
+        else:
+            self.words([(text, font or self.font)], first=self.indent)
+        self.y -= after
+
+    def table(self, rows, at=(0, 60)):
+        self.room(len(rows) * self.size * 1.4 + 6)
+        self.y -= 4
+        for i, row in enumerate(rows):
+            self.y -= self.size * 1.35
+            self.c.setFont(BOLD if i == 0 else self.font, self.size)
+            for x, cell in zip(at, row):
+                self.c.drawString(self.x + x, self.y, cell)
+        self.y -= 6
+
+    def done(self):
+        self.c.save()
+        return self.buf.getvalue()
+
+
+# --------------------------------------------------------------------------
+# words
+# --------------------------------------------------------------------------
+
+WHO = ["a creature within thirty feet", "one ally you can see", "every foe beside you", "the target of the blow", "a willing companion"]
+DOES = ["loses its footing until the end of its next turn", "takes an extra 1d6 fire damage", "gains temporary hit points equal to your proficiency bonus",
+        "cannot take reactions before your next turn", "has advantage on the next saving throw it makes"]
+WHEN = ["Whenever you strike true", "Once on each of your turns", "As a bonus action", "While you are not incapacitated", "When the lantern burns low"]
+ALSO = ["You can do so a number of times equal to your proficiency bonus, and you regain all uses when you finish a long rest.",
+        "The embers remember the mountain, and those who carry them seldom sleep without dreaming of smoke.",
+        "If the creature is larger than you, it has advantage on the saving throw against this effect.",
+        "This benefit lasts for one minute, or until you dismiss it without using an action."]
+
+
+def prose(rand, n=2):
+    return " ".join(f"{rand.choice(WHEN)}, {rand.choice(WHO)} {rand.choice(DOES)}. {rand.choice(ALSO)}" for _ in range(n))
+
+
+def subclass(name, cls, titles, seed=3, start="At {}, you learn something new.", paras=2, bullets=()):
+    """{name, class, lede, features: [(title, level, [paragraphs])]}"""
+    rand = random.Random(seed)
+    feats = []
+    for i, (title, level) in enumerate(titles):
+        text = [f"{start.format(nth(level) + ' level')} {prose(rand, 1)}" if start else prose(rand, 1)]
+        text += [prose(rand, 1) for _ in range(paras - 1)]
+        if i in bullets:
+            text += ["You choose one of these:", "- " + prose(rand, 1), "- The air grows warm and still around you."]
+        feats.append((title, level, text))
+    return {"name": name, "class": cls, "lede": [f"Those who follow this road guard the high passes. {prose(rand, 1)}"], "features": feats}
+
+
+def nth(n):
+    return f"{n}{'th' if 10 < n % 100 < 14 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+# --------------------------------------------------------------------------
+# the shapes
+# --------------------------------------------------------------------------
+
+
+def set_out(p, sub, title=20, feat=13, mark=None, title_text=None, feat_text=None, caps=False, eyebrow=None, font=BOLD, drop=False):
+    p.head(title_text or sub["name"], title, font, small_caps=caps)
+    if eyebrow:
+        p.words([(eyebrow, ITALIC)])
+        p.y -= 4
+    for i, t in enumerate(sub["lede"]):
+        if drop and i == 0:
+            p.c.setFont(BOLD, 34)
+            p.c.drawString(p.x, p.y - 26, t[0])
+            w = stringWidth(t[0], BOLD, 34) + 2
+            cut = 0
+            words = t[1:].split(" ")
+            for _ in range(2):              # two lines beside the great letter
+                line = ""
+                while cut < len(words) and stringWidth(line + words[cut] + " ", p.font, p.size) < p.width - w:
+                    line += words[cut] + " "
+                    cut += 1
+                p.y -= p.size * 1.2
+                p.c.setFont(p.font, p.size)
+                p.c.drawString(p.x + w, p.y, line.rstrip())
+            p.words([(" ".join(words[cut:]), p.font)])
+            p.y -= 4
+        else:
+            p.para(t)
+    for name, level, text in sub["features"]:
+        p.head(feat_text(name, level) if feat_text else name, feat, font, small_caps=caps)
+        if mark:
+            p.words([(mark(level), ITALIC)])
+            p.y -= 3
+        for t in text:
+            p.para(t)
+
+
+def homebrewery():
+    s = subclass("Ash Warden", "ranger", [("Cinder Mark", 3), ("Warden Magic", 3), ("Smoke Walk", 7), ("Hearth Ward", 11), ("Rekindle", 15)], start="", bullets=(2,))
+    p = Press(cols=2, size=9, footer="PART 1 | ASH WARDEN     #", hyphens=True, title="Ash Warden")
+    set_out(p, s, 22, 12, lambda n: f"{nth(n)}-level Ash Warden feature", eyebrow="Ranger Archetype", drop=True)
+    return p.done(), [s]
+
+
+def two_pages():
+    s = subclass("Oath of the Lantern", "paladin", [("Oath Spells", 3), ("Channel Divinity", 3), ("Aura of Embers", 7), ("Unsleeping Watch", 15), ("Lantern Bearer", 20)], paras=4, bullets=(1, 4))
+    p = Press(cols=2, size=10, header="The Lantern Orders", footer="#", hyphens=True, indent=9)
+    p.head("Oath of the Lantern", 24, wide=True)
+    set_out(p, {**s, "name": "Sacred Oath"}, 15, 13)
+    return p.done(), [s]
+
+
+def word_like():
+    s = subclass("Path of the Avalanche", "barbarian", [("Falling Stone", 3), ("Snow Blind", 6), ("Deep Root", 10), ("Landslide", 14)], start="Starting at {}, your body hardens.")
+    p = Press(size=11, edge=72, font=SANS)
+    set_out(p, s, 16, 13, title_text="Barbarian Subclass: Path of the Avalanche", font=SANS_BOLD)
+    return p.done(), [s]
+
+
+def all_alike():
+    s = subclass("Circle of the Tides", "druid", [("Salt Spells", 2), ("Undertow", 2), ("Moon Pull", 6), ("Brine Skin", 10), ("High Water", 14)])
+    p = Press(size=11, edge=72, font=SANS)
+    set_out(p, s, 11, 11, font=SANS_BOLD)
+    return p.done(), [s]
+
+
+def new_rules():
+    s = subclass("Warrior of the Still Pond", "monk", [("Mirror Stance", 3), ("Ripple Step", 6), ("Clear Water", 11), ("Drowned Moon", 17)], start="")
+    p = Press(cols=2, size=9)
+    set_out(p, s, 18, 11, title_text="WARRIOR OF THE STILL POND (MONK)", feat_text=lambda t, n: f"LEVEL {n}: {t.upper()}")
+    return p.done(), [s]
+
+
+def run_in():
+    s = subclass("Tomb Robber", "rogue", [("Dust Hands", 3), ("Trap Sense", 9), ("Grave Luck", 13), ("Last Laugh", 17)], paras=1, start="At {}, you learn a trick.")
+    p = Press(size=11, edge=72)
+    p.head("Tomb Robber", 18)
+    p.words([("Roguish Archetype", ITALIC)])
+    p.y -= 4
+    p.para(s["lede"][0])
+    for name, _, text in s["features"]:
+        p.words([(name + ".", BOTH), (text[0], BODY)])
+        p.y -= 5
+    return p.done(), [s]
+
+
+def three_in_one():
+    subs = [subclass("College of Echoes", "bard", [("Second Voice", 3), ("Long Hall", 6), ("Silence After", 14)], seed=5),
+            subclass("Domain of Thresholds", "cleric", [("Door Ward", 1), ("Channel Divinity: Closed Gate", 2), ("Keyholder", 6), ("Divine Strike", 8), ("Open House", 17)], seed=6),
+            subclass("School of Small Hours", "wizard", [("Night Savant", 2), ("Candle Trick", 6), ("Hourglass", 10), ("No Tomorrow", 14)], seed=7)]
+    p = Press(cols=2, size=9, footer="#", hyphens=True)
+    p.head("Three New Subclasses", 26, wide=True)
+    for s, over in zip(subs, ("Bard", "Cleric", "Wizard")):
+        p.head(over, 20)
+        set_out(p, s, 16, 12)
+    return p.done(), subs
+
+
+def by_table():
+    s = subclass("Glass Knight", "fighter", [("Clear Edge", 3), ("Splinter", 7), ("Prism Guard", 10), ("Shatterpoint", 15), ("Flawless", 18)], start="")
+    p = Press(cols=2, size=10)
+    p.head("Glass Knight", 20)
+    p.words([("Fighter Martial Archetype", ITALIC)])
+    p.y -= 4
+    p.para(s["lede"][0])
+    p.head("Glass Knight Features", 12)
+    p.table([("Fighter Level", "Feature"), *[(nth(n), t) for t, n, _ in s["features"]]], at=(0, 90))
+    for name, _, text in s["features"]:
+        p.head(name, 12)
+        for t in text:
+            p.para(t)
+    return p.done(), [s]
+
+
+def one_type():
+    s = subclass("Way of the Open Road", "monk", [("Dusty Feet", 3), ("Milestone", 6), ("Far Horizon", 11), ("Journey's End", 17)])
+    p = Press(size=10, edge=60, font="Courier")
+    set_out(p, s, 10, 10, font="Courier")
+    return p.done(), [s]
+
+
+def machine_read():
+    """A scanned page with a program's reading behind it, and that program's faults."""
+    s = subclass("Path of the Hollow Drum", "barbarian", [("Skin and Sinew", 3), ("Thunder Within", 3), ("Quick Tempo", 6), ("Last Beat", 10), ("Long Echo", 14)], bullets=(1, 2))
+    for _, level, text in s["features"]:
+        text[0] = text[0].replace(f"{nth(level)} level,", f"{nth(level)} leveL").replace("At ", "Starting at ", 1)
+    s["features"][3][2][1] = "When a blow would reduce you to O hit points (but not kill you outright} you drop to 1 instead."
+    s["features"][1][2][1] += " The damage becomes 1 d6 at 5th leveL and 1d8 at 17th level"
+    p = Press(cols=2, size=10, edge=48, indent=9, producer="Adobe Acrobat (64-bit) 25 Paper Capture Plug-in", title="Drums: Path of the Hollow Drum (Barbarian)(v1.0)")
+    grey = _picture((40, 50))
+    p.c.drawImage(grey, 0, 0, 612, 792)
+    p.c.drawImage(grey, 320, 0, 292, 330)
+    set_out(p, s, 13, 11.5, title_text="Barbarian: Path of the Hollow Drum", caps=True)
+    p.c.setFont(BODY, 8)
+    p.c.drawString(56, 31, "ART CRLDIT: 'Drums at Niqht ~egu1ar \u2022 oy S-ome Body")
+    p.c.drawString(56, 12, "BY NOBODY AT ALL Ge1 More At exampl'e")
+    clean = []
+    for t, n, text in s["features"]:
+        clean.append((t, n, [x.replace("leveL", "level,").replace("to O hit", "to 0 hit").replace("}", ")").replace("1 d6", "1d6") for x in text]))
+    return p.done(), [{**s, "features": clean, "version": "1.0", "ocr": True}]
+
+
+def level_at_the_side():
+    s = subclass("The Pale Lighthouse", "warlock", [("Beam", 1), ("Fog Bell", 6), ("Keeper's Stair", 10), ("Wreckers' Night", 14)], start="")
+    p = Press(size=11, edge=72)
+    p.head("The Pale Lighthouse", 20)
+    p.words([("Otherworldly Patron", ITALIC)])
+    p.y -= 4
+    p.para(s["lede"][0])
+    for name, level, text in s["features"]:
+        p.head(f"{name} ({nth(level)} Level)", 13)
+        for t in text:
+            p.para(t)
+    return p.done(), [s]
+
+
+def raised_letters():
+    """"3rd" with a raised "rd", fi and fl as one letter each, titles in small capitals."""
+    s = subclass("Storm Tongue", "sorcerer", [("First Flash", 1), ("Fire and Flood", 6), ("Gale Sight", 14), ("Final Thunder", 18)], start="", paras=2)
+    p = Press(cols=2, size=10)
+    p.head("Storm Tongue", 22, small_caps=True)
+    p.words([("Sorcerous Origin", ITALIC)])
+    p.y -= 4
+    p.para(s["lede"][0])
+    for name, level, text in s["features"]:
+        p.head(name, 14, small_caps=True)
+        p.room(14)
+        p.y -= 12
+        at = p.x
+        for text_, size, up in ((str(level), 10, 0), (nth(level)[-2:], 6, 3.5), ("-level Storm Tongue feature", 10, 0)):
+            p.c.setFont(ITALIC, size)
+            p.c.drawString(at, p.y + up, text_)
+            at += stringWidth(text_, ITALIC, size)
+        p.y -= 3
+        for t in text:
+            p.para(t)
+    return p.done(), [s]
+
+
+def landscape():
+    s = subclass("Order of the Paper Crane", "artificer", [("Tools of the Fold", 3), ("Crane Flight", 5), ("Thousandfold", 9), ("Wishing Hour", 15)], seed=9, paras=3)
+    p = Press(cols=3, size=9, page=(842, 595), edge=40, footer="page #")
+    set_out(p, s, 20, 12, title_text="Order of the Paper Crane, an Artificer Specialist")
+    return p.done(), [s]
+
+
+BOOK = [("Conclave of Kites", "ranger", (3, 7, 11, 15)), ("Oath of Salt", "paladin", (3, 7, 15, 20)), ("Path of Bells", "barbarian", (3, 6, 10, 14)),
+        ("College of Chalk", "bard", (3, 6, 14)), ("Circle of Moths", "druid", (2, 6, 10, 14)), ("Way of the Loom", "monk", (3, 6, 11, 17))]
+PARTS = ["Silver", "Copper", "Winter", "Harvest", "Quiet"]
+THINGS = ["Thread", "Bargain", "Footing", "Harbour", "Crown"]
+
+
+def big_book(pages=60):
+    rand = random.Random(11)
+    subs = [subclass(n, c, [(f"{PARTS[i]} {THINGS[(i + k) % 5]}", lv) for i, lv in enumerate(levels)], seed=20 + k, paras=4)
+            for k, (n, c, levels) in enumerate(BOOK)]
+    p = Press(cols=2, size=9, header="The Atlas of Nowhere", footer="#", hyphens=True, indent=8)
+    p.head("Contents", 20)
+    for i in range(20):
+        p.words([(f"Chapter {i + 1} The Road {'.' * 30} {i * 3 + 2}", BODY)])
+    p.next_page()
+    chapter = 0
+    while p.number <= pages:
+        chapter += 1
+        p.head(f"Chapter {chapter}: The Road Goes On", 24, wide=True)
+        for part in range(3):
+            p.head(f"{PARTS[(chapter + part) % 5]} Country", 14)
+            for _ in range(5):
+                p.para(prose(rand, 3))
+        if chapter % 2 and subs[chapter // 2:]:
+            p.next_page()
+            set_out(p, subs[chapter // 2], 18, 12)
+        p.next_page()
+        if p.number == 9 or p.number == 10:
+            p.head("Ember Lash", 12)
+            for t in ("2nd-level evocation", "Casting Time: 1 action", "Range: 60 feet", "Components: V, S", "Duration: Instantaneous"):
+                p.words([(t, BODY)])
+            p.para(prose(rand, 1))
+            p.next_page()
+    return p.done(), subs
+
+
+# --------------------------------------------------------------------------
+# what is no subclass
+# --------------------------------------------------------------------------
+
+
+def _picture(size=(20, 26)):
+    from PIL import Image                       # noqa: PLC0415  (reportlab brings it)
+    im = Image.new("L", size, 200)
+    im.putpixel((3, 3), 20)
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    out.seek(0)
+    return ImageReader(out)
+
+
+def scan(pages=2):
+    p = Press()
+    for i in range(pages):
+        p.c.drawImage(_picture(), 0, 0, 612, 792)
+        if i + 1 < pages:
+            p.c.showPage()
+    return p.done()
+
+
+def adventure():
+    rand = random.Random(2)
+    p = Press(cols=2, size=10, title="The Mill")
+    p.head("The Mill at Dusk", 24, wide=True)
+    p.para("An adventure for four characters of 3rd level. They should reach 5th level by the end.")
+    for t in ("The Road", "The Yard", "The Wheel", "The Cellar"):
+        p.head(t, 14)
+        p.para("The miller waits here and will not say why. " + prose(rand, 3))
+    return p.done()
+
+
+def locked():
+    from reportlab.lib.pdfencrypt import StandardEncryption    # noqa: PLC0415
+    p = Press(password=StandardEncryption("secret", ownerPassword="other"))
+    p.para("Nobody may read this.")
+    return p.done()
+
+
+CASES = {f.__name__: f for f in (homebrewery, two_pages, word_like, all_alike, new_rules, run_in, three_in_one, by_table, one_type,
+                                 machine_read, level_at_the_side, raised_letters, landscape, big_book)}

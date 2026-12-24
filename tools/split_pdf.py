@@ -31,16 +31,26 @@ you end up believing a 40-subclass archive contained 6.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pdf_layout                                           # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT / "inbox"
 OUT_ROOT = ROOT / "library" / "extracted"
 INBOX = ROOT / "inbox"
+
+# One more with every change to what comes out. A book read by an older one is
+# read again when it is opened (shelf.refresh).
+VERSION = 2
 
 
 DMG = ("Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|"
@@ -251,8 +261,16 @@ def _region_text(region) -> str:
     return text
 
 
-def extract_pages(path: Path) -> list[str]:
-    """Layout-aware page text, column by column.
+def slug_for(name: str) -> str:
+    """The folder of a document. Also for a name with no Latin letter in it."""
+    stem = Path(name).stem
+    return (re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-.")
+            or "pdf-" + hashlib.sha256(stem.encode("utf-8", "replace")).hexdigest()[:8])
+
+
+def extract_pages(path: Path, layout: list | None = None) -> list[str]:
+    """Layout-aware page text, column by column. `layout` is also given each
+    page as pdf_layout reads it.
 
     pypdf reads glyphs in layout order, which interleaves columns and, on some
     documents, returns the encoded space glyph verbatim (UA_ModernMagic extracts
@@ -263,7 +281,17 @@ def extract_pages(path: Path) -> list[str]:
 
     pages: list[str] = []
     with pdfplumber.open(str(path)) as pdf:
-        for page in pdf.pages:
+        meta = pdf.metadata or {}
+        for number, page in enumerate(pdf.pages, start=1):
+            if layout is not None:
+                try:
+                    layout.append({**pdf_layout.read_page(page, number), "meta": meta})
+                except Exception:                      # noqa: BLE001
+                    layout.append({"lines": [], "height": 0, "picture": False, "number": number, "meta": meta})
+                if not layout[-1]["lines"] and layout[-1]["picture"]:
+                    pages.append("")
+                    page.close()
+                    continue
             try:
                 gutter = _column_split(page)
             except Exception:                          # noqa: BLE001
@@ -286,6 +314,7 @@ def extract_pages(path: Path) -> list[str]:
             text = re.sub(r"[ \t]{2,}", " ", text)
             text = "\n".join(ln.rstrip() for ln in text.split("\n"))
             pages.append(text)
+            page.close()                   # a big book's letters are not all kept at once
     return pages
 
 
@@ -1503,22 +1532,57 @@ def selftest() -> dict:
 # --------------------------------------------------------------------------
 
 
-def split(path: Path) -> dict:
+# What a person calls each kind, one and many.
+KIND_WORDS = {"monster": ("monster", "monsters"), "magic_item": ("magic item", "magic items"),
+              "spell": ("spell", "spells"), "feat": ("feat", "feats"), "species": ("species", "species"),
+              "equipment": ("piece of equipment", "pieces of equipment"), "class": ("whole class", "whole classes")}
+
+
+def _many(n: int, one: str, more: str) -> str:
+    return f"{n} {one if n == 1 else more}"
+
+
+def sentence(report: dict) -> tuple[str, str | None]:
+    """(what came of a PDF, in one or two sentences; why nothing did, or None)."""
+    pages, scanned = report["pages"], report["scanned"]
+    look = (" The pages were scanned and their letters read by a program, so look over the words."
+            if report["ocr"] else f" {_many(scanned, 'page is', 'pages are')} only pictures, and could not be read."
+            if scanned else "")
+    subs = report["subclasses"]
+    parts = []
+    if len(subs) == 1:
+        s = subs[0]
+        parts.append(f"1 subclass: {s['name']} ({s['class'] or 'class not known'}, "
+                     f"{_many(s['features'], 'feature', 'features')})")
+    elif subs:
+        parts.append(f"{len(subs)} subclasses: {', '.join(s['name'] for s in subs[:4])}"
+                     + (f" and {len(subs) - 4} more" if len(subs) > 4 else ""))
+    parts += [_many(n, *KIND_WORDS[k]) for k, n in report["written"].items() if k in KIND_WORDS]
+    if parts:
+        return f"Found {'; '.join(parts)}.{look}", None
+    if pages and scanned >= pages:
+        return ("Nothing found: every page of this PDF is a picture, so there are no letters to read. "
+                "Scan it again with text recognition, or type the text in."), "scan"
+    return (f"Nothing found in {_many(pages, 'page', 'pages')}. There is text, but no titles with levels such as "
+            f'"At 3rd level" to make a subclass of.{look}'), "nothing"
+
+
+def split(path: Path, out_dir: Path | None = None) -> dict:
+    """Read one PDF into a folder of its own. What the folder held before stays
+    until all of the new is there, so a failed run costs nothing."""
     from extras import READ_PDF, require
     require(READ_PDF, "Reading PDFs")      # before a folder is made for it
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", path.stem).strip("-")
-    out_dir = OUT_ROOT / stem
-    out_dir.mkdir(parents=True, exist_ok=True)
-    # A re-split owns this directory. Kind files are only written when they
-    # have content, so a run that finds NO subclasses would otherwise leave
-    # the previous run's subclasses.json sitting there as truth - which is
-    # exactly how a retired false positive kept haunting the yield report.
-    for old in out_dir.glob("*.json"):
-        if not old.name.startswith("_"):
-            old.unlink()
+    out_dir = Path(out_dir or OUT_ROOT / slug_for(path.name))
 
-    pages = extract_pages(path)
+    layout: list[dict] = []
+    pages = extract_pages(path, layout)
     blocks = blocks_from(pages)
+    meta = layout[0]["meta"] if layout else {}
+    title = str(meta.get("Title") or "")
+    if re.fullmatch(r"(?i)\W*(?:untitled.*|document\d*|microsoft word - .*|.*\.(?:docx?|pdf|indd|html?)|about:blank|https?:.*)?\W*", title):
+        title = ""
+    doc = pdf_layout.Document(layout, path.stem, title, " ".join(str(meta.get(k) or "") for k in ("Producer", "Creator")))
+    subclasses, whole = pdf_layout.find_subclasses(doc, path.stem)
 
     buckets: dict[str, list] = {}
     for i, b in enumerate(blocks):
@@ -1529,27 +1593,21 @@ def split(path: Path) -> dict:
         b["evidence"] = evidence
         buckets.setdefault(kind, []).append(b)
 
-    # Anchor headings: any block titled like a subclass name, whatever it
-    # classified as - the intro prose under "College of Creation" is
-    # unclassified, and that is fine; the TITLE is the anchor.
-    anchors = _collect_anchors(blocks)
-
-    subclasses = assemble_subclasses(
-        buckets.get("subclass_feature", []), path.stem, anchors)
+    if not subclasses and not whole:
+        # The page's looks gave nothing. Words alone may, where they give the name.
+        subclasses = [s for s in assemble_subclasses(buckets.get("subclass_feature", []), path.stem, _collect_anchors(blocks))
+                      if s["nameSource"] != "inferred"]
+    if whole:
+        buckets["class"] = whole
 
     written = {}
+    files = {}
     for kind, items in sorted(buckets.items()):
-        if kind == "subclass_feature":
-            continue
-        fp = out_dir / f"{kind}.json"
-        fp.write_text(json.dumps(items, ensure_ascii=False, indent=1),
-                      encoding="utf-8")
-        written[kind] = len(items)
-
+        if kind != "subclass_feature":
+            files[f"{kind}.json"] = items
+            written[kind] = len(items)
     if subclasses:
-        fp = out_dir / "subclasses.json"
-        fp.write_text(json.dumps(subclasses, ensure_ascii=False, indent=1),
-                      encoding="utf-8")
+        files["subclasses.json"] = subclasses
         written["subclasses"] = len(subclasses)
         # Deliberately NOT copied into the inbox. Output landing in the folder a
         # human drops files into is exactly what buried the inbox under 118
@@ -1557,28 +1615,53 @@ def split(path: Path) -> dict:
 
     report = {
         "file": path.name,
+        "splitter": VERSION,
         "pages": len(pages),
+        "scanned": doc.scanned,
+        "ocr": doc.ocr,
         "blocks": len(blocks),
         "written": written,
         "subclasses": [
-
-            {"name": s["name"], "class": s["class"],
-             "features": len(s["features"]), "pages": s["pages"],
+            {"id": s["id"], "name": s["name"], "class": s["class"], "classSource": s.get("classSource"),
+             "features": len(s["features"]), "levels": sorted({f["level"] for f in s["features"]}),
+             "pages": s["pages"], "ruleset": s["ruleset"],
              # So the library can show which names the document actually gave
              # us and which we inferred - the reader needs to know which rows
              # deserve a second look before combining them.
              "nameSource": s.get("nameSource", "inferred")}
-            for s in subclasses
-
-        ],
+            for s in subclasses],
         "unclassified": len(buckets.get("unclassified", [])),
         "outputDir": str(out_dir),
-
     }
-
-    (out_dir / "_report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    report["say"], report["why"] = sentence(report)
+    _put(out_dir, {**files, "_report.json": report})
     return report
+
+
+def _put(out_dir: Path, files: dict) -> None:
+    """Write the new files beside the old, then change them over. A file that
+    somebody changed by hand since it was made is kept in "before"."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    new = Path(tempfile.mkdtemp(prefix=".new-", dir=out_dir))
+    try:
+        for name, data in files.items():
+            (new / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        made = out_dir / "_report.json"
+        when = made.stat().st_mtime if made.exists() else None
+        # The report goes last each way: with no report, the folder is read anew.
+        made.unlink(missing_ok=True)
+        for old in list(out_dir.glob("*.json")):
+            if old.name.startswith("_"):
+                continue
+            if when is not None and old.stat().st_mtime > when + 2:
+                (out_dir / "before").mkdir(exist_ok=True)
+                old.replace(out_dir / "before" / old.name)
+            else:
+                old.unlink()
+        for name in files:
+            (new / name).replace(out_dir / name)
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
 
 
 def main() -> int:
@@ -1619,6 +1702,7 @@ def main() -> int:
             print(f"  FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
             continue
         print(f"  {rep['pages']} pages -> {rep['blocks']} blocks")
+        print(f"  {rep['say']}")
         for kind, n in sorted(rep["written"].items(), key=lambda kv: -kv[1]):
             totals[kind] = totals.get(kind, 0) + n
             print(f"    {kind:<18} {n:>4}")
