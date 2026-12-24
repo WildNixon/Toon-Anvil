@@ -166,7 +166,7 @@ function rosterPanel(characters, active) {
     list.append(el('button', {
       type: 'button', class: `stat clickable class-card roster-card${open ? ' active' : ''}`,
       ...(mine ? { 'data-class': mine } : {}), ...(open ? { 'aria-current': 'true' } : {}),
-      onClick: async () => { await selectCharacter(c.id); draw(); },
+      onClick: () => selectCharacter(c.id),              // which draws them
     }, mine ? crest(mine, { size: 40 })
       : el('span', { class: 'roster-initial', 'aria-hidden': 'true' }, (c.name || '?').charAt(0)),
     el('span', { class: 'roster-words' },
@@ -451,10 +451,10 @@ export async function createCharacter() {
   // UI existed.
   if (session.isOpen() && session.me()) await session.claim(id);
   setState({ characters: await db.list('characters') });
+  // Draws the new hero. Not once more after the Story line: by then somebody is typing the name.
   await selectCharacter(id);
-  await log('journal', { text: `Created ${character.name}` }, { characterId: id });
-  draw();
   container.querySelector('.gallery')?.scrollIntoView({ block: 'start' });
+  await log('journal', { text: `Created ${character.name}` }, { characterId: id });
 }
 
 async function deleteCharacter(c) {

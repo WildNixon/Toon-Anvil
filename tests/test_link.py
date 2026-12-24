@@ -719,6 +719,29 @@ class OpenForHours(Browser):
         else:
             self.fail("the hit reached nobody")
 
+    def test_a_name_typed_at_once_is_not_drawn_over(self):
+        page = self.page(token=self.seat("Kim", "kim"), last="kim")
+        page.goto(f"{self.base}/#build")
+        page.wait_for_selector(".roster-card")
+        self.heard_all(page)
+        held = []
+        page.route("**/api/events*", lambda r: held.append(r) if r.request.method == "POST" else r.fallback())
+        page.click("button:text-is('New character')")
+        name = "main [aria-label='Character name'], main input[type=text]"
+        self.until(page, "() => !['', 'kim'].includes(document.querySelector(\"[aria-label='Active character']\")?.value || '')")
+        for _ in range(60):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(held, "the Story line was never written, so this proved nothing")
+        page.wait_for_selector(name)
+        page.locator(name).first.fill("Newcomer")
+        page.unroute("**/api/events*")
+        for r in held:
+            r.fallback()
+        page.wait_for_timeout(500)
+        self.assertEqual(page.locator(name).first.input_value(), "Newcomer")
+
     def test_memory_stays_level(self):
         page = self.sheet()
         cdp = page.context.new_cdp_session(page)
