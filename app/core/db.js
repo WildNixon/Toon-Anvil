@@ -9,8 +9,9 @@
  *                    cannot share IndexedDB - see one dataset.
  *   IndexedDBAdapter  no server required, origin-local, unlimited quota.
  *
- * Everything above this file is adapter-agnostic. Nothing else in the app may
- * touch IndexedDB or fetch('/api/...') directly.
+ * Everything above this file is adapter-agnostic: records are read and written
+ * here and nowhere else. The table, the live feed, the shelf and the providers
+ * ask the server for what is no record, in files of their own.
  */
 
 /**

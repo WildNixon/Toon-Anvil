@@ -572,12 +572,6 @@ export function goTo(mode) {
 }
 
 /**
- * Rebuild everything above <main> after something changed which modes exist -
- * a seat flip in Settings, joining a table. If the mode on screen just
- * stopped existing for this browser, renderMode's own guard bounces to one
- * that does.
- */
-/**
  * Say it when the server has gone.
  *
  * The failure this replaces: with the server stopped the app looked entirely
@@ -600,6 +594,12 @@ function renderServerDown(reachable) {
       'This page carries on by itself.'));
 }
 
+/**
+ * Rebuild everything above <main> after something changed which modes exist -
+ * a seat flip in Settings, joining a table. If the mode on screen just
+ * stopped existing for this browser, renderMode's own guard bounces to one
+ * that does.
+ */
 export async function refreshChrome() {
   renderNav();
   renderWho();
@@ -730,22 +730,6 @@ function describeClasses(ch) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Re-read what somebody else changed.
- *
- * The stream says only WHAT changed, so this re-fetches from the store rather
- * than trusting a pushed copy - one source of truth, and no chance of the
- * screen disagreeing with the file on disk.
- *
- * Modes render once and do not watch the store, so refreshing state alone
- * changes nothing on screen - the sheet went on showing the old hit points.
- * The screen is therefore re-rendered explicitly, but ONLY when the change
- * touches the character being looked at. A full re-render on every change
- * would throw away half-typed input elsewhere.
- *
- * Our own writes never reach here: live.js drops them by client id, so typing
- * in Build does not re-render Build underneath the cursor.
- */
-/**
  * A seated player's own heroes. Without this a phone opened on whichever hero
  * came first in the list, and every tap on it was refused.
  */
@@ -756,13 +740,13 @@ function ownHeroes(characters) {
 
 const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
 
+/** "No" and "that file is damaged" are answers: asking again changes nothing. */
+const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
 /**
  * A read that was lost is asked for until it lands, and then the screens are
  * woken to look again. The news that made us ask has been heard already, so
  * without this a phone kept the old hit points until somebody was hit again.
  */
-/** "No" and "that file is damaged" are answers: asking again changes nothing. */
-const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
 const owed = new Map();   // kind -> the read that was lost
 let owedTimer = null;
 let owedTries = 0;
@@ -830,6 +814,11 @@ async function watchTheTable() {
     if (!getState().ephemeral) await mountGates();
   });
 
+  // Re-read what somebody else changed. The stream says only WHAT changed, so
+  // this asks the store rather than trusting a pushed copy: one source of
+  // truth. Modes render once and do not watch the store, so the screen is
+  // drawn again too, but only when the change touches the hero being looked
+  // at. Our own writes never reach here: live.js drops them by client id.
   live.subscribe(['characters', 'table'], async ({ changes, gap }) => {
     const mine = getState().characterId;
     const touchedMe = gap || changes.some(
