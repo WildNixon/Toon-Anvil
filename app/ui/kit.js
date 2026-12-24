@@ -9,6 +9,84 @@
 
 import { el } from '../core/store.js';
 
+/** Tab goes round inside `box`, among what `stops` names. */
+export function tabRound(e, box, stops = 'button, input') {
+  const all = [...box.querySelectorAll(stops)].filter((n) => n.offsetParent && !n.disabled);
+  const at = document.activeElement;
+  if (box.contains(at) && at !== (e.shiftKey ? all[0] : all.at(-1))) return;
+  e.preventDefault();
+  (e.shiftKey ? all.at(-1) : all[0])?.focus();
+}
+
+const sheets = new Map();
+/** A style sheet that only one thing needs. Resolves when it is here; lost, the next one who asks tries again. */
+export function loadSheet(href, lost = 'It did not open. Try again.') {
+  if (!sheets.has(href)) {
+    sheets.set(href, new Promise((resolve, reject) => {
+      const link = el('link', { rel: 'stylesheet', href, onLoad: resolve,
+        onError: () => { link.remove(); sheets.delete(href); reject(new Error(lost)); } });
+      document.head.append(link);
+    }));
+  }
+  return sheets.get(href);
+}
+
+/**
+ * The frame of every sheet: `fill(done)` returns what goes in it and calls
+ * done(answer). While it is up the keys belong to it: Escape shuts it, Tab goes
+ * round inside it, and the control that opened it gets the focus back.
+ */
+function openSheet(title, fill, first = '.sheet-act') {
+  return new Promise((resolve) => {
+    const from = document.activeElement;
+    const backdrop = el('div', { class: 'sheet-backdrop' });
+    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
+    const sheet = el('div', { class: 'action-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      el('h3', {}, title), fill(done));
+    backdrop.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); done(null); }
+      if (e.key === 'Tab') tabRound(e, sheet);
+    });
+    backdrop.append(sheet);
+    document.body.append(backdrop);
+    sheet.querySelector(first)?.focus();
+  });
+}
+
+const choice = (words, onClick, look = '') => el('button', { type: 'button', class: `act ${look}sheet-act`, onClick }, words);
+const cancel = (done) => choice('Cancel', () => done(null), 'ghost ');
+
+/**
+ * A question of our own making: `fill(done)` returns what goes in the sheet,
+ * and calls done(answer). Resolves null when it is called off.
+ */
+export const askSheet = (title, fill) => openSheet(title, (done) => [fill(done), cancel(done)].flat());
+
+/**
+ * A bottom action sheet - the phone-sized replacement for window.prompt
+ * menus, which cannot be styled, cannot be tapped comfortably, and cannot
+ * be driven by the UI tests at all. Resolves the picked action's id, or
+ * null on cancel/dismiss.
+ */
+export const actionSheet = ({ title, actions = [] }) => askSheet(title,
+  (done) => actions.map((a) => choice(a.label, () => done(a.id))));
+
+/**
+ * One question, one input - the window.prompt replacement. Resolves the
+ * typed string (possibly empty), or null on cancel. Enter submits.
+ */
+export const sheetPrompt = ({ title, label, value = '', type = 'text' }) => openSheet(title, (done) => {
+  const input = el('input', { type, value, 'aria-label': label });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();   // or the same press opens the sheet again: the button has the focus back
+    done(input.value);
+  });
+  return [el('label', { class: 'field' }, label), input,
+    el('div', { class: 'btnrow', style: 'margin-top:10px' }, choice('OK', () => done(input.value)), cancel(done))];
+}, 'input');
+
 /**
  * A row of tabs. Returns the tablist element.
  *
@@ -19,114 +97,6 @@ import { el } from '../core/store.js';
  * `items` is [{ id, label }]; `onSelect(id)` is called with the clicked id.
  * The caller owns the state and redraws; this stays stateless.
  */
-/** While a sheet is up the keys belong to it: Escape shuts it, Tab goes round
-    inside it, and the control that opened it gets the focus back. */
-function holdKeys(backdrop, sheet, done) {
-  backdrop.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); done(null); }
-    if (e.key !== 'Tab') return;
-    const stops = [...sheet.querySelectorAll('button, input')];
-    const [first, last] = [stops[0], stops.at(-1)];
-    if (e.shiftKey ? document.activeElement !== first : document.activeElement !== last) return;
-    e.preventDefault();
-    (e.shiftKey ? last : first).focus();
-  });
-}
-
-/**
- * A bottom action sheet - the phone-sized replacement for window.prompt
- * menus, which cannot be styled, cannot be tapped comfortably, and cannot
- * be driven by the UI tests at all. Resolves the picked action's id, or
- * null on cancel/dismiss.
- */
-export function actionSheet({ title, actions = [] }) {
-  return new Promise((resolve) => {
-    const backdrop = el('div', { class: 'sheet-backdrop' });
-    const from = document.activeElement;
-    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) done(null);
-    });
-    const sheet = el('div', {
-      class: 'action-sheet', role: 'dialog', 'aria-modal': 'true',
-      'aria-label': title,
-    });
-    sheet.append(el('h3', {}, title));
-    for (const a of actions) {
-      sheet.append(el('button', {
-        class: 'act sheet-act', onClick: () => done(a.id),
-      }, a.label));
-    }
-    sheet.append(el('button', {
-      class: 'act ghost sheet-act', onClick: () => done(null),
-    }, 'Cancel'));
-    backdrop.append(sheet);
-    document.body.append(backdrop);
-    holdKeys(backdrop, sheet, done);
-    sheet.querySelector('button')?.focus();
-  });
-}
-
-/**
- * One question, one input - the window.prompt replacement. Resolves the
- * typed string (possibly empty), or null on cancel. Enter submits.
- */
-export function sheetPrompt({ title, label, value = '', type = 'text' }) {
-  return new Promise((resolve) => {
-    const backdrop = el('div', { class: 'sheet-backdrop' });
-    const from = document.activeElement;
-    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) done(null);
-    });
-    const sheet = el('div', {
-      class: 'action-sheet', role: 'dialog', 'aria-modal': 'true',
-      'aria-label': title,
-    });
-    sheet.append(el('h3', {}, title));
-    const input = el('input', { type, value, 'aria-label': label });
-    sheet.append(el('label', { class: 'field' }, label));
-    sheet.append(input);
-    input.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();   // or the same press opens the sheet again: the button has the focus back
-      done(input.value);
-    });
-    const row = el('div', { class: 'btnrow', style: 'margin-top:10px' });
-    row.append(el('button', {
-      class: 'act sheet-act', onClick: () => done(input.value),
-    }, 'OK'));
-    row.append(el('button', {
-      class: 'act ghost sheet-act', onClick: () => done(null),
-    }, 'Cancel'));
-    sheet.append(row);
-    backdrop.append(sheet);
-    document.body.append(backdrop);
-    holdKeys(backdrop, sheet, done);
-    input.focus();
-  });
-}
-
-/**
- * A question of our own making in the same sheet: `fill(done)` returns what
- * goes in it, and calls done(answer). Resolves null when it is called off.
- */
-export function askSheet(title, fill) {
-  return new Promise((resolve) => {
-    const from = document.activeElement;
-    const backdrop = el('div', { class: 'sheet-backdrop' });
-    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
-    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
-    const sheet = el('div', { class: 'action-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-      el('h3', {}, title), fill(done),
-      el('button', { type: 'button', class: 'act ghost sheet-act', onClick: () => done(null) }, 'Cancel'));
-    backdrop.append(sheet);
-    document.body.append(backdrop);
-    holdKeys(backdrop, sheet, done);
-    sheet.querySelector('.sheet-act')?.focus();
-  });
-}
-
 export function tabs({ items, active, onSelect }) {
   const bar = el('div', { class: 'tabs', role: 'tablist' });
   for (const { id, label } of items) {

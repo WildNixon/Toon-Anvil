@@ -23,7 +23,7 @@ import { asPicture, fileName, isImage, pathOf, picturesOf, planNotes, readNote, 
 import { wordsFor } from '../../core/notes-merge.js';
 import { makeZip, readZip } from '../../core/zip.js';
 import { saved as tellLinks } from '../../ui/links.js';
-import { askSheet } from '../../ui/kit.js';
+import { askSheet, loadSheet } from '../../ui/kit.js';
 
 const MB = 1024 * 1024;
 export const LIMITS = { files: 50000, notes: 10000, note: 4 * MB, text: 100 * MB, picture: 16 * MB, pictures: 300 * MB };
@@ -35,16 +35,8 @@ const NAMES = { lore: ['Lore', 'lore page'], place: ['Place', 'place'], quest: [
   event: ['Event', 'event'],
   people: ['Person', 'person', 'people'], factions: ['Faction', 'faction'], places: ['Region', 'region'] };
 
-let dressed = null;
 /** The sheet is not shown before its style sheet is here. */
-const dress = () => {
-  dressed ??= new Promise((resolve, reject) => {
-    const link = el('link', { rel: 'stylesheet', href: new URL('./notes-io.css', import.meta.url).href, onLoad: resolve,
-      onError: () => { link.remove(); dressed = null; reject(new Error('That did not open. Try again.')); } });
-    document.head.append(link);
-  });
-  return dressed;
-};
+const dress = () => loadSheet(new URL('./notes-io.css', import.meta.url).href, 'That did not open. Try again.');
 
 /* ------------------------------------------------------------------ */
 /* the world as it is here                                             */

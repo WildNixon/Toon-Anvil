@@ -23,7 +23,7 @@ import { logOf } from '../core/events.js';
 import {
   NAME_WIDE, OFFERED, PARTY, WORDS_LONG, mostKnown, near, newTie, otherEnd, place, readWorld, removeTie, saveTie,
 } from '../core/ties.js';
-import { askSheet } from './kit.js';
+import { askSheet, loadSheet, tabRound } from './kit.js';
 import { fit, s, textWidth } from './charts/frame.js';
 
 const FEELING = { 2: 'Love or loyalty', 1: 'Liking', 0: 'No strong feeling', [-1]: 'Dislike', [-2]: 'Hate' };
@@ -41,15 +41,7 @@ const KIND = { people: 'Person', factions: 'Faction', heroes: 'Hero', party: 'Th
 const more = (n) => n.toLocaleString();
 const SOME = 60;          // ties between the others, before "Show all"
 
-let styled = null;
-function styles() {
-  styled ||= new Promise((resolve, reject) => {
-    const link = el('link', { rel: 'stylesheet', href: new URL('./web.css', import.meta.url).href, onLoad: resolve,
-      onError: () => { link.remove(); styled = null; reject(new Error('It did not open. Try again.')); } });
-    document.head.append(link);
-  });
-  return styled;
-}
+const styles = () => loadSheet(new URL('./web.css', import.meta.url).href);
 
 /** { campaign, world } as this seat may see it. */
 async function read({ players, events }) {
@@ -88,13 +80,7 @@ export async function openWeb({ at = null, players = !session.isDm(), after = ()
   const keys = (e) => {
     if (document.querySelector('.sheet-backdrop')) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
-    if (e.key !== 'Tab') return;
-    const stops = [...box.querySelectorAll('button, select')].filter((n) => n.offsetParent && !n.disabled);
-    const now = document.activeElement;
-    const [first, last] = [stops[0], stops.at(-1)];
-    if (box.contains(now) && now !== (e.shiftKey ? first : last)) return;
-    e.preventDefault();
-    (e.shiftKey ? last : first).focus();
+    if (e.key === 'Tab') tabRound(e, box, 'button, select');
   };
   document.addEventListener('keydown', keys);
   const stop = live.subscribe(['campaigns', 'npcs', 'characters', 'table'], again);

@@ -19,17 +19,12 @@ import { go, goTo, selectCharacter } from '../app.js';
 import { wantOnTable } from '../modes/table/notes.js';
 import { fold, around } from './find-index.js';
 import { GROUPS, openFinds } from './find-data.js';
+import { loadSheet, tabRound } from './kit.js';
 
 const narrow = window.matchMedia('(max-width: 720px)');
 
 /** The box is not shown before its style sheet is here. */
-export function ready() {
-  return new Promise((resolve, reject) => {
-    const link = el('link', { rel: 'stylesheet', href: new URL('./find.css', import.meta.url).href,
-      onLoad: resolve, onError: () => { link.remove(); reject(new Error('find.css')); } });
-    document.head.append(link);
-  });
-}
+export const ready = () => loadSheet(new URL('./find.css', import.meta.url).href);
 
 // The DM's own screens, for opening a thing there and for a stat block.
 let desk = null;
@@ -111,15 +106,7 @@ function keys(e) {
   const mine = box;
   if (!mine || e.isComposing) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
-  if (e.key === 'Tab') {
-    const stops = [...mine.sheet.querySelectorAll('input, button, [tabindex="0"]')].filter((n) => n.offsetParent && !n.disabled);
-    const end = e.shiftKey ? stops[0] : stops.at(-1);
-    if (document.activeElement === end || !mine.sheet.contains(document.activeElement)) {
-      e.preventDefault();
-      (e.shiftKey ? stops.at(-1) : stops[0]).focus();
-    }
-    return;
-  }
+  if (e.key === 'Tab') { tabRound(e, mine.sheet, 'input, button, [tabindex="0"]'); return; }
   if (e.target !== mine.input) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
