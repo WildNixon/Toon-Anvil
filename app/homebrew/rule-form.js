@@ -65,10 +65,14 @@ export function whatItHas(brew, sources) {
   const own = brew.features.flatMap((f) => (f.effects || []));
   const of = (type) => own.filter((e) => e.type === type);
   const base = at20([], null);
+  const own20 = base.features.flatMap((f) => f.effects || []);
   return {
     classPools: base.resources.map((r) => r.name),
     pools: [...new Set([...base.resources, ...of('resource')].map((r) => r.name))],
     toggles: [...base.toggles, ...of('toggle')],
+    // Each ability an armour class without armour is worked out from.
+    unarmoured: new Set([...own20, ...own].filter((e) => e.type === 'ac_formula')
+      .flatMap((e) => [e.ability || 'dex', e.secondAbility]).filter(Boolean)),
     tables: of('roll_table').map((t) => t.name),
     // Null while the sheet keeps no list of tools: then the form does not offer them.
     tools: Array.isArray(base.tools) ? [...(sources.equipment?.gear || []).filter((g) => g.category === 'Tools'
@@ -101,6 +105,11 @@ export function idleWords(e, have) {
       if (!KINDS[e.kind]) return `The sheet does nothing with a ${e.kind} proficiency from homebrew. The words of the feature still say it`;
       const odd = e.kind === 'skill' ? (e.values || []).filter((v) => !SKILLS[String(v).toLowerCase()]) : [];
       return odd.length ? `The sheet has no skill called ${inWords(odd)}` : null;
+    }
+    case 'ability_substitution': {
+      if (!(e.scope || []).includes('unarmored_defense') || have.unarmoured.has(e.replace)) return null;
+      const no = `No armour class without armour here uses ${ABILITY_NAMES[e.replace] || 'that ability'}, so`;
+      return `${no} ${e.scope.length > 1 ? 'for Unarmored Defense this changes nothing' : 'this changes nothing'}`;
     }
     case 'action_option': return e.cost?.resource && !have.pools.includes(e.cost.resource)
       ? `There is no pool called ${e.cost.resource}, so using it costs nothing` : null;
@@ -141,6 +150,7 @@ export function begin(type, feature, have) {
     delete effect.range; delete effect.forcedMove;
     if (type === 'action_option') effect.save = null;
   }
+  if (type === 'ability_substitution') effect.scope = ['save_dc'];
   if (type === 'resource') Object.assign(effect, { max: 'pb' });
   if (type === 'trigger') effect.rollTable = have.tables[0] || null;
   if (type === 'toggle') {

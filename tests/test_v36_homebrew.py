@@ -36,6 +36,8 @@ GUIDE = "export const buildGuide = () => ({ combat: [], roleplay: [], comparativ
 
 
 class Bench(Screens):
+    HOT = json.loads(json.dumps(GUARD).replace('"base": 13', '"base": 14'))
+
     def setUp(self):
         super().setUp()
         kim = hero("kim", "Kim Ironhand")
@@ -46,6 +48,10 @@ class Bench(Screens):
         page = self.open("dm-setup", role="dm", **kw)
         self.shows(page, "Ingest a homebrew page")
         return page
+
+    def quick(self, page):
+        page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=QUICK))
+        page.route("**/sim/playguide.js", lambda r: r.fulfill(content_type="text/javascript", body=GUIDE))
 
     def drop_page(self, page, html=PAGE):
         page.evaluate("""(html) => { const dt = new DataTransfer(); dt.items.add(new File([html], 'storm.html', { type: 'text/html' }));
@@ -272,12 +278,6 @@ class Editor(Bench):
 
 
 class KeepThisVersion(Bench):
-    HOT = json.loads(json.dumps(GUARD).replace('"base": 13', '"base": 14'))
-
-    def quick(self, page):
-        page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=QUICK))
-        page.route("**/sim/playguide.js", lambda r: r.fulfill(content_type="text/javascript", body=GUIDE))
-
     def keep_it(self, page):
         self.edit(page)
         self.press(page, "Measure + auto-balance")
@@ -371,6 +371,143 @@ class KeepThisVersion(Bench):
         self.press(page, "Keep this version")
         self.told(page, "saved with the balanced numbers")
         self.assertEqual([self.effects()[0][k] for k in ("base", "ownNumbers")], [12, {"base": 14}])
+
+
+class TwoDevices(Bench):
+    """Two DMs' screens on one subclass, each opened before the other saved."""
+
+    def two(self, brew=GUARD):
+        self.keep("homebrew", brew)
+        pages = [self.bench(), self.bench()]
+        for page in pages:
+            self.edit(page)
+        return pages
+
+    def add_crit(self, page, feature="Frost Plate"):
+        self.unfold(page, feature).get_by_text("Add a rule").click()
+        page.click(".rule-kinds button:has-text('Critical hits')")
+        self.press(page, "Add this rule")
+
+    def set_ac(self, page, n, press="Save changes"):
+        self.unfold(page, "Frost Plate").locator("button:text-is('Change')").first.click()
+        page.fill(".rule-form input[type=number]", str(n))
+        self.press(page, "Use this rule")
+        if press:
+            self.press(page, press)
+
+    def types(self):
+        return [(e["type"], e.get("base", e.get("range"))) for e in self.effects()]
+
+    def test_two_rules_of_one_feature_are_both_kept(self):
+        a, b = self.two()
+        self.add_crit(a)
+        self.press(a, "Save changes")
+        self.told(a, "Saved Storm Guard")
+        self.set_ac(b, 15)
+        self.told(b, "What another screen changed is in it too.")
+        self.assertEqual(self.types(), [("ac_formula", 15), ("crit_range", 19)])
+        self.assertIn("16", self.on_sheet())
+
+    def test_a_rule_taken_out_stays_out(self):
+        a, b = self.two({**GUARD, "features": [{**GUARD["features"][0], "mappingStatus": "hand",
+                         "effects": [*GUARD["features"][0]["effects"], {"type": "crit_range", "range": 19}]}]})
+        self.unfold(a, "Frost Plate").get_by_text("Remove", exact=True).click()
+        self.press(a, "Save changes")
+        self.told(a, "Saved Storm Guard")
+        self.set_ac(b, 15)
+        self.told(b, "Saved Storm Guard")
+        self.assertEqual(self.types(), [("ac_formula", 15)])
+
+    def test_one_rule_changed_twice_is_for_the_dm_to_choose(self):
+        for keep, want in (("Keep mine", 15), ("Keep the other one", 17)):
+            with self.subTest(keep):
+                a, b = self.two()
+                self.set_ac(a, 17)
+                self.told(a, "Saved Storm Guard")
+                self.set_ac(b, 15)
+                self.told(b, 'another screen changed a rule in "Frost Plate" too')
+                self.assertEqual(self.types(), [("ac_formula", 17)])
+                self.shows(b, "AC = 15 + DEX mod", ".hb-review")
+                self.shows(b, "There it is: AC = 17 + DEX mod", ".rule-clash")
+                self.press(b, keep, ".rule-clash")
+                self.press(b, "Save changes")
+                b.wait_for_selector(".hb-review", state="detached")
+                self.came(self.types, [("ac_formula", want)])
+                a.close()
+                b.close()
+
+    def test_a_rule_the_other_took_out(self):
+        a, b = self.two()
+        self.unfold(a, "Frost Plate").locator(".rule-tick input").first.uncheck()
+        self.press(a, "Save changes")
+        self.told(a, "Saved Storm Guard")
+        self.set_ac(b, 15)
+        self.shows(b, "Another screen took this rule out.", ".rule-clash")
+        self.press(b, "Keep mine", ".rule-clash")
+        self.press(b, "Save changes")
+        self.came(self.types, [("ac_formula", 15)])
+
+    def test_the_balance_joins_what_the_other_did_and_asks_about_the_same_number(self):
+        a, b = self.two(self.HOT)
+        self.quick(b)
+        self.press(b, "Measure + auto-balance")
+        self.shows(b, "These are not in use yet", ".hb-review")
+        self.add_crit(a)
+        self.press(a, "Save changes")
+        self.told(a, "Saved Storm Guard")
+        self.press(b, "Keep this version")
+        self.told(b, "What another screen changed is in it too. Measure it again.")
+        self.assertEqual(self.types(), [("ac_formula", 12), ("crit_range", 19)])
+        a.close()
+        b.close()
+        a, b = self.two(self.HOT)
+        self.quick(b)
+        self.press(b, "Measure + auto-balance")
+        self.shows(b, "These are not in use yet", ".hb-review")
+        self.set_ac(a, 16)
+        self.told(a, "Saved Storm Guard")
+        self.press(b, "Keep this version")
+        self.shows(b, "There it is: AC = 16 + DEX mod", ".rule-clash")
+        self.assertEqual(self.types(), [("ac_formula", 16)])
+        self.press(b, "Keep mine", ".rule-clash")
+        self.press(b, "Save changes")
+        self.came(lambda: [self.effects()[0].get(k) for k in ("base", "ownNumbers")], [12, {"base": 14}])
+
+    def test_going_back_asks_about_a_number_the_other_set(self):
+        hot = json.loads(json.dumps(self.HOT))
+        hot["features"][0]["effects"][0].update(base=12, ownNumbers={"base": 14})
+        for ok, want in ((True, 14), (False, 11)):
+            with self.subTest(ok):
+                self.keep("homebrew", hot)
+                b = self.bench()
+                b.evaluate("(ok) => { window.asked = []; window.confirm = (t) => { window.asked.push(t); return ok; }; }", ok)
+                b.click(".hb-changes summary")
+                # The news of the other screen is still under way.
+                b.route("**/api/homebrew", lambda r: r.abort())
+                moved = self.disk("homebrew", "storm-guard")
+                del moved["features"][0]["effects"][0]["ownNumbers"]
+                moved["features"][0]["effects"][0]["base"] = 11
+                moved["features"][1]["effects"] = [{"type": "crit_range", "range": 18}]
+                self.keep("homebrew", moved)
+                b.evaluate("() => [...document.querySelectorAll('.hb-changes button')].at(-1).click()")
+                self.told(b, "has your own numbers again" + ("." if ok else ", but for what another screen set by hand."))
+                self.assertIn("starts at 11. Another screen set that by hand", b.evaluate("() => window.asked.join()"))
+                self.assertEqual([self.effects()[0]["base"], self.effects(1)], [want, [{"type": "crit_range", "range": 18}]])
+                b.close()
+
+    def test_a_save_without_an_answer_says_so_and_can_be_pressed_again(self):
+        self.keep("homebrew", GUARD)
+        page = self.bench()
+        self.edit(page)
+        held = []
+        page.route("**/api/homebrew/**", lambda r: held.append(r) if r.request.method == "PUT" else r.fallback())
+        self.set_ac(page, 17)
+        self.told(page, "Not saved: the server is not answering. Try again.")
+        self.shows(page, "AC = 17 + DEX mod", ".hb-review")
+        page.unroute("**/api/homebrew/**")
+        self.press(page, "Save changes")
+        self.told(page, "Saved Storm Guard")
+        self.assertEqual(self.types(), [("ac_formula", 17)])
 
 
 def serve_file(case):
