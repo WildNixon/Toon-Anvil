@@ -107,6 +107,17 @@ needs = ["K1"]
 anchor = ["app/data/connector-capabilities.json", "npc_portrait"]
 
 [[step]]
+id = "A1"
+stage = "S1"
+title = "Ambient sounds that differ"
+what = "Six beds that can be told apart, still made in the browser."
+state = "new"
+effort = "M"
+confidence = "measured"
+needs = ["C2"]
+anchor = ["app/core/providers.js", "bedForSky"]
+
+[[step]]
 id = "R1"
 stage = "S2"
 title = "Independent review"
@@ -114,7 +125,7 @@ what = "Every feature tried by hand against its done-when."
 state = "new"
 effort = "M"
 confidence = "read"
-needs = ["H1", "H2", "W1", "W2", "C1", "C2", "K1", "K2"]
+needs = ["H1", "H2", "W1", "W2", "C1", "C2", "K1", "K2", "A1"]
 anchor = ["docs/ROADMAP.md", "Done when"]
 
 [[step]]
