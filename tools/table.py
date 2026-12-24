@@ -19,7 +19,9 @@ joined browser. Deleting the file ends the table and revokes every token.
 """
 from __future__ import annotations
 
+import base64
 import errno
+import hashlib
 import json
 import os
 import re
@@ -28,6 +30,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote, unquote_to_bytes
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "data" / "table.json"
@@ -542,7 +545,7 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
-SHARED_KINDS = {"homebrew", "campaigns", "npcs", "shops", "encounters", "maps",
+SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "shops", "encounters", "maps",
                 "custom-monsters", "custom-items", "custom-spells"}
 
 
@@ -592,8 +595,12 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points.
     record = {k: v for k, v in record.items() if k != "gone"}
+    def place(c):
+        # Where a token stands on a map the players cannot see is not theirs.
+        return ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
+
     record["combatants"] = [
-        {k: v for k, v in c.items() if k not in secret(c)} if isinstance(c, dict) else c
+        {k: v for k, v in c.items() if k not in secret(c) + place(c)} if isinstance(c, dict) else c
         for c in record.get("combatants") or []]
     if record.get("showMonsterHp"):
         return record
@@ -881,6 +888,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # The board is the DM's until an entry says it is shown.
     if "board" in record:
         out["board"] = player_board(record)
+    # Only a hidden map's id: one that is gone was never a secret.
+    if hidden_map(record.get("mapId"), profile):
+        out["mapId"] = None
     return out
 
 
@@ -900,24 +910,80 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
     return {k: v for k, v in record.items() if k != "notes"}
 
 
-def _opens_for_players(pin: dict, cache: dict) -> bool:
-    """May a player read the person, region or faction this pin opens?
+# A page of the World book: lore, a place, a quest or a handout. The record and
+# what each field means are at the top of app/core/pages.js. These are the only
+# fields a player is ever sent, each only when it is of its type. `source` is
+# the DM's: it names the book.
+PAGE_KINDS = ("lore", "place", "quest", "handout")
+PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str, "picture": str,
+               "regionId": str, "order": (int, float), "createdAt": str}
+# GET /api/pages?light=1. `updatedAt` is there for the DM alone.
+PAGE_LIGHT = ("id", "kind", "name", "shown", "campaignId", "updatedAt")
+
+
+def redact_page(record: dict, profile: dict | None) -> dict | None:
+    """The page as this player's heroes may read it, or None: there is none.
+
+    FAILS CLOSED, unlike redact_npc: only `shown: true` on a kind known here
+    shows a page, and only to a seat. A part is for the party, or for the heroes
+    it names; one that is not for the reader is absent and nothing says so. The
+    hero decides and not the seat, as in may_read_line. `who` comes back as
+    "party" or the reader's own heroes, never who else can read it.
+    """
+    if profile is None or profile.get("role") == "dm":
+        return record
+    if not isinstance(record, dict) or profile.get("role") != "player" \
+            or record.get("shown") is not True or record.get("kind") not in PAGE_KINDS:
+        return None
+    out = {k: record[k] for k, t in PAGE_FIELDS.items()
+           if isinstance(record.get(k), t) and not isinstance(record[k], bool)}
+    mine = [h for h in profile.get("characterIds") or [] if isinstance(h, str)]
+    parts = record.get("parts")
+    out.update(shown=True, parts=[])
+    for part in parts if isinstance(parts, list) else []:
+        if not isinstance(part, dict) or not isinstance(part.get("text"), str):
+            continue
+        who = part.get("who")
+        if who != "party":
+            who = [h for h in mine if h in who] if isinstance(who, list) else []
+        if who:
+            out["parts"].append({"id": str(part.get("id") or ""), "text": part["text"], "who": who})
+    return out
+
+
+def _read_by_id(kind: str, rid) -> dict | None:
+    """The person, page or map of that id, or None when nobody can read it."""
+    if not isinstance(rid, str) or not _LINK_ID.match(rid) or ".." in rid:
+        return None
+    try:
+        return (read_map if kind == "maps" else read_record)(
+            ROOT / "data" / kind / f"{rid}.json")
+    except (OSError, Damaged):
+        return None
+
+
+_LINKED = {"npc": "npcs", "page": "pages", "map": "maps"}
+
+
+def _opens_for_players(pin: dict, profile: dict, cache: dict) -> bool:
+    """May this player read the person, page, map, region or faction it opens?
 
     FAILS CLOSED, like _campaign_subject_is_public: an id carries a name
     ("npc-baron-vex"), so a link nobody can judge is one nobody is sent.
     `cache` is one dict for each map answered.
     """
     kind, rid = pin.get("linkKind"), pin.get("linkId")
-    if not isinstance(rid, str) or not _LINK_ID.match(rid) or ".." in rid:
+    if not isinstance(rid, str):
         return False
-    if kind == "npc":
-        if rid not in cache:
-            try:
-                rec = read_record(ROOT / "data" / "npcs" / f"{rid}.json")
-            except (OSError, Damaged):
-                rec = None
-            cache[rid] = isinstance(rec, dict) and rec.get("shown", True) is True
-        return cache[rid]
+    if isinstance(kind, str) and kind in _LINKED:
+        key = (kind, rid)
+        if key not in cache:
+            # By the rule of that kind and no other. Only a map's own pins are
+            # left out of it: two maps may open each other.
+            rec = _read_by_id(_LINKED[kind], rid)
+            cache[key] = not hidden_from(
+                profile, _LINKED[kind], {**rec, "pins": []} if kind == "map" and rec else rec)
+        return cache[key]
     if kind not in ("region", "faction"):
         return False
     if "campaigns" not in cache:
@@ -932,11 +998,101 @@ def _opens_for_players(pin: dict, cache: dict) -> bool:
     return bool(found) and (kind == "region" or all(x.get("public") for x in found))
 
 
+# --------------------------------------------------------------------------
+# a map and its picture
+# --------------------------------------------------------------------------
+#
+# On disk, in a backup and in GET /api/maps a map is whole: `image` is the
+# picture as a data: address, the shape 3.0.0 wrote. GET /api/maps/<id> leaves
+# that out and says where it is, because the record is read again each time a
+# pin moves and the picture is a thousand times the size of the rest.
+#
+# What a browser may be told a picture is. Anything else, an SVG above all, can
+# hold a script, and opened from this address it would run as the app. Those go
+# out as nameless bytes, and the app shows them only inside an <img>.
+PICTURE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
+                 "image/bmp"}
+_DATA_URL = re.compile(r"data:([a-z]+/[a-z0-9.+-]+)((?:;[a-z0-9-]+=[^;,]*)*)(;base64)?,",
+                       re.IGNORECASE)
+
+
+def picture_of(rec) -> tuple[str, bytes] | None:
+    """(type, bytes) of the picture held in a map, or None when it holds none
+    this can read: a map may also name a picture on the web."""
+    image = rec.get("image") if isinstance(rec, dict) else None
+    head = _DATA_URL.match(image) if isinstance(image, str) else None
+    if not head:
+        return None
+    try:
+        body = unquote_to_bytes(image[head.end():])
+        return head[1].lower(), base64.b64decode(body, validate=True) if head[3] else body
+    except ValueError:
+        return None
+
+
+def picture_version(rec: dict) -> str:
+    return hashlib.sha256(rec["image"].encode("utf-8", "surrogatepass")).hexdigest()[:24]
+
+
+def light_map(rec, rid: str):
+    """The map with the address of its picture in place of the picture."""
+    held = picture_of(rec)
+    if held is None:
+        return rec
+    v = picture_version(rec)
+    return {**{k: x for k, x in rec.items() if k != "image"},
+            "picture": {"v": v, "type": held[0],
+                        "url": f"/api/maps/{quote(rid)}/picture?v={v}"}}
+
+
+_maps_read: dict = {}
+
+
+def read_map(path: Path) -> dict:
+    """A map as light_map leaves it, from memory while its file is as it was.
+
+    Every map is looked at to say which of them a player may know of, and each
+    file is as big as its picture. Whoever is given one must not change it.
+    """
+    try:
+        st = path.stat()
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        had = _maps_read.get(path)
+        if had is None or had[0] != sig:
+            had = _maps_read[path] = (sig, light_map(read_record(path), path.stem))
+        return had[1]
+    except (OSError, Damaged):
+        _maps_read.pop(path, None)
+        raise
+
+
+# GET /api/maps?light=1: every map by name, without its picture or its pins.
+# `opens` is the maps its pins lead to, `party` whether the flag is on it. Made
+# from what the reader may see, so a player gets neither for a hidden pin.
+MAP_LIGHT = ("id", "name", "shown", "campaignId", "order", "createdAt", "updatedAt")
+
+
+def list_map(rec: dict) -> dict:
+    pins = rec.get("pins")
+    pins = [p for p in pins if isinstance(p, dict)] if isinstance(pins, list) else []
+    return {**{k: rec[k] for k in MAP_LIGHT if k in rec},
+            "opens": sorted({p["linkId"] for p in pins if p.get("linkKind") == "map"
+                             and isinstance(p.get("linkId"), str)}),
+            "party": any(p.get("kind") == "party" for p in pins)}
+
+
 _LINK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 
 
-def redact_map(record: dict, profile: dict | None) -> dict:
+def redact_map(record: dict, profile: dict | None) -> dict | None:
     """Players see only revealed pins, and never a pin's DM note.
+
+    WHICH MAPS: `shown` on the map alone decides, as for a person. Missing is
+    visible, because 3.0.0 had one map and everybody saw it. A map added beside
+    another is saved with `shown: false`, and for a player it is None: no name,
+    no id, no picture. Putting it on the table saves `shown: true` first
+    (putOnTable in app/core/campaign.js), and it stays so when another map
+    takes its place, since they have seen it, until the DM hides it again.
 
     The map image itself is shared - a table looks at the same map. What the
     DM has not revealed simply is not in the payload, so there is nothing
@@ -950,13 +1106,16 @@ def redact_map(record: dict, profile: dict | None) -> dict:
         return record
     if profile is None or profile.get("role") == "dm":
         return record
+    if record.get("shown", True) is not True:
+        return None
     out = dict(record)
     if profile.get("role") == "unseated":
         out.pop("image", None)                 # a table's map is for the table
+        out.pop("picture", None)
     cache: dict = {}
     out["pins"] = [
         {k: v for k, v in p.items() if k != "note"
-         and (k not in ("linkId", "linkKind") or _opens_for_players(p, cache))}
+         and (k not in ("linkId", "linkKind") or _opens_for_players(p, profile, cache))}
         for p in (record.get("pins") or [])
         if isinstance(p, dict) and p.get("revealed")
     ]
@@ -973,6 +1132,7 @@ PLAYER_SEES = {
     "characters": OPEN,          # a hero is on the table for all to read
     "campaigns": redact_campaign,
     "npcs": redact_npc,
+    "pages": redact_page,
     "maps": redact_map,
     "encounters": redact_encounter,
     "shops": OPEN,               # what is on the shelf, and what it costs
@@ -984,7 +1144,7 @@ PLAYER_SEES = {
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs"}
+HIDES_WHOLE = {"npcs", "pages", "maps"}
 
 
 def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
@@ -996,6 +1156,12 @@ def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
     if kind not in HIDES_WHOLE or profile is None or profile.get("role") == "dm":
         return False
     return record is None or PLAYER_SEES[kind](record, profile) is None
+
+
+def hidden_map(rid, profile: dict | None) -> bool:
+    """Is there a map of this id that the reader must not learn of?"""
+    rec = _read_by_id("maps", rid)
+    return rec is not None and hidden_from(profile, "maps", {**rec, "pins": []})
 
 
 # Events the DM authors about the WORLD, which is where the prep lives. The

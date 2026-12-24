@@ -18,6 +18,7 @@ import {
   listCampaigns, activeCampaign, changeCampaign, setActive, writePerson,
   newRegion, newFaction, currentRegion,
   newClock, tickClock, advanceDayClocks,
+  listMaps, mapIsShown, changeMap, addMap, putOnTable, orderMaps, pinsInto, removeMap,
 } from '../../core/campaign.js';
 import {
   campaignStartBlock as foundingBlock, deckBooks, cleanTitle,
@@ -26,7 +27,7 @@ import { weatherFor, forecastFor } from '../../core/weather.js';
 import { statTile, sheetPrompt } from '../../ui/kit.js';
 import { draw as drawChart, dial } from '../../ui/charts/index.js';
 import { buildMetric, boardOf } from '../../core/chartdata.js';
-import { mapView, mapIdle, PIN_KINDS } from '../../ui/map.js';
+import { mapView, mapIdle, mapTrail, PIN_KINDS } from '../../ui/map.js';
 import { changeRecord, db } from '../../core/db.js';
 import { detect, parse } from '../../homebrew/adapters.js';
 import {
@@ -34,9 +35,10 @@ import {
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
 import { bookLink, dmData, chartHeroes } from './shared.js';
-import { MOST_KEPT, addLore, keepText, mustFind } from './book-data.js';
+import { addPage } from '../../core/pages.js';
+import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
-import { state as fight, pull } from './runner.js';
+import { state as fight, pull, tokensStayOn } from './runner.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
@@ -49,6 +51,8 @@ let campaign = null;
 let all = [];
 let mapRecord = null;
 let mapHandle = null;
+let maps = [];           // this campaign's, by name
+let viewing = null;      // the one looked at, or null: the one on the table
 let events = [];         // the log as this seat reads it, read before a draw
 let encounter = null;    // the fight, for the one chart that shows it
 // Setting-ingest review state: sections awaiting the DM's filing.
@@ -116,15 +120,7 @@ async function refresh() {
   // Asked for before our own last change and answered after it: nobody will
   // tell this screen again, because the change was its own.
   if (mine && campaign?.id === mine.id && String(mine.updatedAt || '') > String(campaign.updatedAt || '')) campaign = mine;
-  try {
-    const read = campaign?.mapId ? await db.get('maps', campaign.mapId) : null;
-    // The same for the map: this may be from before the pin just moved.
-    const known = mapRecord?.id === read?.id && mapSaved.get(mapRecord)?.updatedAt;
-    if (!known || !(known > String(read.updatedAt || ''))) holdMap(read);
-  } catch {
-    // Unreadable is not absent: keep the map already on screen.
-    if (mapRecord?.id !== campaign.mapId) mapRecord = null;
-  }
+  await readMaps();
   // Read before the draw, so every chart comes with its numbers and nothing
   // on the page moves when they arrive.
   events = await wholeLog().catch(() => events);
@@ -560,6 +556,7 @@ async function saveMap(map) {
   } catch (err) { toast(err.message || String(err), 'bad'); }
   mapSaves -= 1;
   if (!saved) return false;
+  if (touched.some((t) => t.pin.kind === 'party' && (t.fresh || t.keys.includes('kind')))) await flagIsHere(map);
   const held = mapRecord;
   if (held?.id !== map.id || String(held.updatedAt || '') > String(saved.updatedAt || '')) return true;
   mapSaved.set(held, structuredClone(saved));
@@ -573,52 +570,184 @@ async function saveMap(map) {
   return true;
 }
 
+/* ---- more than one ---- */
+
+/** The map this screen looks at: the one the DM went to, or the table's. */
+async function readMaps() {
+  maps = campaign ? await listMaps(campaign).catch(() => maps) : [];
+  const there = (id) => maps.some((m) => m.id === id);
+  if (!there(viewing)) viewing = null;
+  const id = viewing || (there(campaign?.mapId) ? campaign.mapId : campaign?.mapId || maps[0]?.id) || null;
+  try {
+    const read = id ? await db.get('maps', id) : null;
+    // This may be from before the pin just moved.
+    const known = mapRecord?.id === read?.id && mapSaved.get(mapRecord)?.updatedAt;
+    if (!known || !(known > String(read.updatedAt || ''))) holdMap(read);
+  } catch {
+    // Unreadable is not absent: keep the map already on screen.
+    if (mapRecord?.id !== id) mapRecord = null;
+  }
+}
+
+/** Do something to the maps, say how it went, and show them as they are now. */
+async function onMaps(work, done = '') {
+  try {
+    await work();
+    if (done) toast(done, 'ok');
+  } catch (err) { toast(err.message || String(err), 'bad'); }
+  await readMaps();
+  if (container.dataset.rendered === 'dm-deck') draw();
+}
+
+/** Look at another map. Nobody else moves. */
+async function goToMap(id) {
+  viewing = id;
+  await onMaps(() => {});
+  container.querySelector('.map-list [aria-pressed="true"]')?.focus();
+}
+
+/** The flag was put on this map, so it leaves the one it was on. */
+async function flagIsHere(map) {
+  const others = maps.filter((m) => m.id !== map.id && m.party);
+  if (!others.length) return;
+  await onMaps(async () => {
+    for (const { id } of others) {
+      let old = null;
+      // eslint-disable-next-line no-await-in-loop
+      await changeMap(id, (m) => {
+        old = (m.pins || []).find((p) => p.kind === 'party');
+        return { ...m, pins: (m.pins || []).filter((p) => p.kind !== 'party') };
+      });
+      // What the DM wrote on it goes along.
+      // eslint-disable-next-line no-await-in-loop
+      if (old) await changeMap(map.id, (m) => ({ ...m, pins: m.pins.map((p) => (p.kind !== 'party' ? p : {
+        ...p, label: p.label === 'New party' ? old.label : p.label, note: p.note || old.note || '', tell: p.tell || old.tell || '' })) }));
+    }
+  }, `The party is on ${map.name} now`);
+}
+
+function mapList() {
+  return el('div', { class: 'btnrow map-list', role: 'group', 'aria-label': 'Maps' }, maps.map((m) => el('button', {
+    class: `act small${m.id === mapRecord?.id ? '' : ' ghost'}`, 'aria-pressed': String(m.id === mapRecord?.id),
+    onClick: () => goToMap(m.id),
+  }, m.name || 'No name', el('small', {}, m.id === campaign.mapId ? 'on the table' : mapIsShown(m) ? '' : 'hidden'))));
+}
+
+async function dropMap() {
+  const { id, name } = mapRecord;
+  let into = [];
+  try { into = await pinsInto(maps, id); } catch (err) { toast(err.message || String(err), 'bad'); return; }
+  const say = [maps.length > 1 ? `Remove ${name} and every pin on it?` : 'Remove the map and every pin on it?'];
+  if (into.length) {
+    say.push(`These pins lead here, and will open nothing: ${
+      into.map(({ map, pin }) => `${pin.label || 'Unnamed pin'} (${map.name})`).join(', ')}.`);
+  }
+  if (maps.length > 1 && id === campaign.mapId) say.push('It is on the table. Players will see no map until you put another one there.');
+  if (!window.confirm(say.join('\n\n'))) return;
+  await onMaps(async () => {
+    if (id === campaign.mapId) await amend((c) => { if (c.mapId === id) c.mapId = null; });
+    await removeMap(maps, id);
+    viewing = null;
+  });
+}
+
+/** What can be done to the map being looked at. */
+function mapTools() {
+  const { id } = mapRecord;
+  const at = maps.findIndex((m) => m.id === id);
+  const onTable = id === campaign.mapId;
+  const button = (text, onClick, more = {}) => el('button', { class: 'act ghost small', onClick, ...more }, text);
+  const name = el('input', { type: 'text', value: mapRecord.name || '', maxlength: '80',
+    'aria-label': 'Map name', 'data-keep': `map-name:${id}` });
+  whenTyped(name, async (typed) => {
+    const was = mapRecord?.name || '';
+    if (!typed.trim()) { name.value = was; name.defaultValue = was; return; }
+    try { await changeMap(id, (m) => ({ ...m, name: typed.trim() })); } catch (err) {
+      toast(err.message || String(err), 'bad');
+      giveBack(`map-name:${id}`, typed, was);
+      return;
+    }
+    await onMaps(() => {});
+  });
+  const move = (by) => () => {
+    const order = [...maps];
+    order.splice(at + by, 0, ...order.splice(at, 1));
+    return onMaps(() => orderMaps(order));
+  };
+  return el('div', { class: 'btnrow map-tools' }, name,
+    onTable ? null : button('Put on the table', () => onMaps(async () => {
+      if (campaign.mapId) await tokensStayOn(campaign.mapId);
+      adopt(await putOnTable(campaign, maps, id));
+      viewing = null;
+    }, `Players see ${mapRecord.name} now`), { class: 'act small' }),
+    !mapIsShown(mapRecord)
+      ? button('Show to players', () => onMaps(() => changeMap(id, (m) => ({ ...m, shown: true })), 'Players can go to it now'))
+      : onTable ? null : button('Hide from players', () => onMaps(() => changeMap(id, (m) => ({ ...m, shown: false })), 'Players cannot see it now')),
+    at > 0 ? button('Move earlier', move(-1)) : null,
+    at >= 0 && at < maps.length - 1 ? button('Move later', move(1)) : null,
+    button('Remove map', dropMap));
+}
+
+/** The two ways in for a picture: a file, or an address. */
+function mapPicker() {
+  const file = el('input', {
+    type: 'file', accept: 'image/*', 'aria-label': 'Map image file',
+  });
+  file.addEventListener('change', () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) {
+      toast('That image is over 8 MB - export it smaller', 'bad');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => adoptImage(String(reader.result), f.name.replace(/\.[a-z0-9]{2,5}$/i, ''));
+    reader.readAsDataURL(f);
+  });
+
+  // The paste fallback: also what an automated test can drive, since
+  // nothing can populate a file input.
+  const url = el('input', {
+    type: 'text', placeholder: 'or paste an image / data: URL...',
+    'aria-label': 'Map image URL', 'data-keep': 'map-url',
+  });
+  const row = el('div', { class: 'btnrow' });
+  row.append(url);
+  row.append(el('button', {
+    class: 'act ghost small',
+    onClick: () => {
+      const v = url.value.trim();
+      if (!v) return toast('Paste an image URL first', 'warn');
+      adoptImage(v, maps.length ? `Map ${maps.length + 1}` : campaign.name, url);
+      return null;
+    },
+  }, 'Use this image'));
+  return [file, row];
+}
+
 function mapPanel() {
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('span', { class: 'lvl' }, 'The map'));
+  panel.append(el('span', { class: 'lvl' }, maps.length > 1 ? 'Maps' : 'The map'));
 
-  if (!mapRecord) {
+  if (!mapRecord && !maps.length) {
     panel.append(el('p', { class: 'muted fine' },
       "Drop the setting's map - the one from the book, or exported from any "
       + 'map tool. Pan, zoom, pin the places and the party; reveal pins to '
-      + 'the players one by one.'));
-
-    const file = el('input', {
-      type: 'file', accept: 'image/*', 'aria-label': 'Map image file',
-    });
-    file.addEventListener('change', () => {
-      const f = file.files?.[0];
-      if (!f) return;
-      if (f.size > 8 * 1024 * 1024) {
-        toast('That image is over 8 MB - export it smaller', 'bad');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => adoptImage(String(reader.result), f.name);
-      reader.readAsDataURL(f);
-    });
-    panel.append(file);
-
-    // The paste fallback: also what an automated test can drive, since
-    // nothing can populate a file input.
-    const url = el('input', {
-      type: 'text', placeholder: 'or paste an image / data: URL...',
-      'aria-label': 'Map image URL', 'data-keep': 'map-url',
-    });
-    const row = el('div', { class: 'btnrow' });
-    row.append(url);
-    row.append(el('button', {
-      class: 'act ghost small',
-      onClick: () => {
-        const v = url.value.trim();
-        if (!v) return toast('Paste an image URL first', 'warn');
-        adoptImage(v, campaign.name);
-        return null;
-      },
-    }, 'Use this image'));
-    panel.append(row);
+      + 'the players one by one.'), ...mapPicker());
     return panel;
   }
+  const more = el('details', { class: 'map-more', 'data-keep': 'map-more', 'data-opened': 'false' },
+    el('summary', {}, 'Add another map'),
+    el('p', { class: 'muted fine' }, 'A town, a cellar, the next floor. Players cannot see it until you show it '
+      + 'or put it on the table. To open it from a pin, choose it under "Opens".'), ...mapPicker());
+  if (maps.length > 1) panel.append(mapList());
+  if (!mapRecord) {
+    panel.append(el('p', { class: 'muted fine' }, 'That map did not load. Choose it again.'), more);
+    return panel;
+  }
+  const trail = mapTrail(maps, mapRecord.id, goToMap);
+  if (trail) panel.append(trail);
+  panel.append(mapTools());
 
   const bar = el('div', { class: 'btnrow' });
   for (const kind of PIN_KINDS) {
@@ -631,17 +760,6 @@ function mapPanel() {
       },
     }, `+ ${kind}`));
   }
-  bar.append(el('button', {
-    class: 'act ghost small',
-    onClick: async () => {
-      if (!window.confirm('Remove the map and every pin on it?')) return;
-      const { id } = mapRecord;
-      if (!await amendAndDraw((c) => { c.mapId = null; })) return;
-      await db.del('maps', id).catch(() => null);
-      mapRecord = null;
-      draw();
-    },
-  }, 'Remove map'));
   panel.append(bar);
 
   const host = el('div', {});
@@ -652,6 +770,8 @@ function mapPanel() {
     editable: true,
     regions: campaign.regions,
     campaign,
+    maps,
+    onGo: goToMap,
     onChange: saveMap,
     onPartyMoved: async (regionId) => {
       if (campaign.currentRegionId !== regionId) await moveParty(regionId);
@@ -659,36 +779,34 @@ function mapPanel() {
   });
   // The map at a glance, without opening a single pin.
   const pins = mapRecord.pins || [];
+  const flag = maps.find((m) => m.party);
   panel.append(el('p', { class: 'muted fine' },
     `${pins.length} pin${pins.length === 1 ? '' : 's'} · `
     + `${pins.filter((p) => !p.revealed).length} hidden from players · `
-    + `party in ${currentRegion(campaign)?.name || 'no region'}`));
+    + `party in ${currentRegion(campaign)?.name || 'no region'}`
+    + `${flag && flag.id !== mapRecord.id ? `, and its flag is on ${flag.name}` : ''}`));
   panel.append(el('p', { class: 'muted fine' },
-    'Wheel to zoom, drag to pan. Dim pins are hidden from players; the '
-    + 'server never sends them what you have not revealed. Drop the party '
-    + 'flag near a regioned pin and the party moves there.'));
+    'Wheel to zoom, drag to pan, arrow keys to move the pin you are on. Dim '
+    + 'pins are hidden from players; the server never sends them what you '
+    + 'have not revealed. Drop the party flag near a regioned pin and the '
+    + `party moves there.${maps.length > 1 ? ' There is one flag for all your maps: put it on '
+      + 'another and it leaves this one.' : ''}`));
+  panel.append(more);
   return panel;
 }
 
-async function adoptImage(src, name) {
+async function adoptImage(src, name, field = null) {
   const probe = new Image();
   probe.onload = async () => {
-    const map = {
-      id: `map-${campaign.id}`,
-      name: name || campaign.name,
-      image: src,
-      w: probe.naturalWidth, h: probe.naturalHeight,
-      pins: [],
-    };
-    try {
-      await db.put('maps', map);
-      await amend((c) => { c.mapId = map.id; });
-    } catch (err) { toast(err.message || String(err), 'bad'); return; }
-    // As the server gives it back, without the picture: kept as it was sent,
-    // every pin moved from now on would carry the picture up again.
-    holdMap(await db.get('maps', map.id).catch(() => null) || map);
-    toast('The map is on the table', 'ok');
-    draw();
+    const first = !maps.length;
+    let map = null;
+    await onMaps(async () => {
+      map = await addMap(campaign, maps, { name: name || campaign.name, image: src,
+        w: probe.naturalWidth, h: probe.naturalHeight });
+      if (field) field.value = '';
+      viewing = map.id;
+      if (first) await amend((c) => { c.mapId = map.id; });
+    }, first ? 'The map is on the table' : 'Added. Players cannot see it yet');
   };
   probe.onerror = () => toast('That does not load as an image', 'bad');
   probe.src = src;
@@ -1145,11 +1263,10 @@ async function fileAsNpc(s, text) {
 }
 
 async function fileAsLore(s) {
-  const { campaign: saved, id } = await addLore(campaign, { title: s.title, text: s.body, source: 'ingest' });
-  adopt(saved);
+  const page = await addPage({ campaignId: campaign.id, name: s.title, text: s.body, source: 'ingest' });
   await logFiled(s, 'lore');
   toast(`${s.title} kept as lore`, 'ok');
-  return ['lore', id];
+  return ['pages', page.id];
 }
 
 /** The Story feed sees the setup happen - quiet rows, but on the record. */

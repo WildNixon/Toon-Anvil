@@ -23,7 +23,7 @@ import { boardOf, buildMetric } from '../../core/chartdata.js';
 import { openBoard } from './board.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import {
-  runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition,
+  runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
   sendTrouble, onSendTrouble,
 } from './runner.js';
 import { mapView } from '../../ui/map.js';
@@ -279,8 +279,8 @@ function boardPanel() {
     const tokens = fight.combatants.map((c, i) => ({
       id: c.id,
       label: c.name,
-      x: Number.isFinite(c.x) ? c.x : 0.06 + (i % 10) * 0.09,
-      y: Number.isFinite(c.y) ? c.y : 0.94,
+      x: standsOn(c, rec.id) ? c.x : 0.06 + (i % 10) * 0.09,
+      y: standsOn(c, rec.id) ? c.y : 0.94,
       side: c.side,
       colour: c.kind === 'pc' ? session.colourOf(c.characterId) : null,
     }));
@@ -292,7 +292,7 @@ function boardPanel() {
       tokens,
       tokensEditable: true,
       onTokenMoved: (id, x, y) => {
-        setTokenPosition(id, x, y);
+        setTokenPosition(id, x, y, rec.id);
         publish();
       },
     });
@@ -301,8 +301,8 @@ function boardPanel() {
       'The map could not be loaded.'));
   });
   panel.append(el('p', { class: 'muted fine' },
-    'Drag the circles. Unplaced fighters wait on the bench row at the '
-    + 'bottom; players watch the same board on their Table.'));
+    'Drag the circles. Fighters not on this map yet wait in the row at the '
+    + 'bottom. Players see the ones you have placed.'));
   return panel;
 }
 

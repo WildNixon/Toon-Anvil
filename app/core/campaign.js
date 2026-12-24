@@ -124,6 +124,119 @@ export async function writePerson({ name, note = null, ...known }, more = {}, { 
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* maps                                                                */
+/* ------------------------------------------------------------------ */
+//
+// A campaign has any number. The one on the table is `campaign.mapId`, as it
+// was when there was only one, and it is what the players' screens follow.
+//
+// `shown` is who may know of a map, and the server goes by it alone
+// (redact_map in tools/table.py): missing or true is everybody, false is the
+// DM. The first map of a campaign is shown and on the table, a later one is
+// hidden. Putting one on the table shows it, and it stays shown afterwards.
+//
+// `campaignId` is missing on a map saved by 3.0. The table's own is known by
+// `mapId`, and is given one before another takes its place.
+//
+// A pin with linkKind 'map' opens the map below. That is the only record of
+// which map is inside which.
+
+/** What GET /api/maps?light=1 says of a map, for a store that has no server. */
+function lightMap({ id, name, shown, campaignId, order, createdAt, updatedAt, pins }) {
+  const list = (Array.isArray(pins) ? pins : []).filter(Boolean);
+  return { id, name, shown, campaignId, order, createdAt, updatedAt,
+    opens: [...new Set(list.filter((p) => p.linkKind === 'map' && p.linkId).map((p) => p.linkId))],
+    party: list.some((p) => p.kind === 'party') };
+}
+
+/** The maps of one campaign out of all of them, in the DM's order. */
+export function mapsOf(maps, campaign) {
+  return maps.filter((m) => campaign && (m.campaignId ? m.campaignId === campaign.id
+    : m.id === campaign.mapId || m.id === `map-${campaign.id}`))
+    .sort((a, b) => (a.order ?? -1) - (b.order ?? -1)
+      || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.id.localeCompare(b.id));
+}
+
+/** The same, read: names and links, no pictures and no pins. */
+export const listMaps = async (campaign) => mapsOf(
+  db.lightMaps ? await db.lightMaps() : (await db.list('maps')).map(lightMap), campaign);
+
+export const mapIsShown = (map) => (map.shown ?? true) === true;
+
+/** Change a map known by its id. It is read when the turn comes, so what is
+ * on screen, which may have no picture, is never what is saved. */
+export const changeMap = (id, fn) => changeRecord('maps', { id }, fn, {
+  read: async () => {
+    const map = await db.get('maps', id);
+    if (!map) throw new Error('That map was removed on another screen.');
+    return map;
+  },
+});
+
+/** Give the campaign's name to its maps from before they carried one. */
+const claimMaps = (maps, campaign) => Promise.all(maps.filter((m) => !m.campaignId)
+  .map((m) => changeMap(m.id, (now) => ({ ...now, campaignId: campaign.id }))));
+
+/** Save a new map beside `maps`. The first is shown, the rest are not. */
+export async function addMap(campaign, maps, { name, image, w, h }) {
+  await claimMaps(maps, campaign);
+  // Random, and not made out of a name: ids travel in links.
+  const id = `map-${[...crypto.getRandomValues(new Uint8Array(14))].map((b) => (b % 36).toString(36)).join('')}`;
+  const map = { id, campaignId: campaign.id, name, image, w, h, pins: [],
+    shown: !maps.length, order: maps.length ? Math.max(...maps.map((m) => m.order ?? -1)) + 1 : 0,
+    createdAt: new Date().toISOString() };
+  await db.put('maps', map);
+  return map;
+}
+
+/**
+ * Bring a map to every player's screen. Shown first, because the server does
+ * not name a hidden one, on the table or not. Resolves the campaign as saved.
+ */
+export async function putOnTable(campaign, maps, id) {
+  await claimMaps(maps, campaign);
+  await changeMap(id, (m) => ({ ...m, shown: true }));
+  return changeCampaign(campaign, (c) => { c.mapId = id; });
+}
+
+/** Put the maps in this order. Only the ones that move are written. */
+export const orderMaps = (maps) => Promise.all(maps.map((m, order) => (m.order === order ? null
+  : changeMap(m.id, (now) => ({ ...now, order })))));
+
+/** The pins on other maps that open this one: [{ map, pin }]. */
+export async function pinsInto(maps, id) {
+  const from = await Promise.all(maps.filter((m) => m.id !== id && m.opens?.includes(id))
+    .map((m) => db.get('maps', m.id)));
+  return from.filter(Boolean).flatMap((map) => (map.pins || [])
+    .filter((p) => p.linkKind === 'map' && p.linkId === id).map((pin) => ({ map, pin })));
+}
+
+/** Remove a map. The pins that led to it stay, and open nothing. */
+export async function removeMap(maps, id) {
+  for (const m of maps.filter((x) => x.id !== id && x.opens?.includes(id))) {
+    // eslint-disable-next-line no-await-in-loop
+    await changeMap(m.id, (now) => ({ ...now, pins: (now.pins || []).map((p) => (
+      p.linkKind === 'map' && p.linkId === id ? { ...p, linkKind: null, linkId: null } : p)) }));
+  }
+  await db.del('maps', id);
+}
+
+/**
+ * The way down to a map, itself last. A map that two others open has two ways
+ * down: `from` (map id -> the one it was opened from) says which was taken.
+ */
+export function trailTo(maps, id, from = new Map()) {
+  const out = [];
+  for (let at = maps.find((m) => m.id === id); at && !out.includes(at);) {
+    out.unshift(at);
+    const { id: here } = at;
+    const above = maps.filter((m) => m.id !== here && m.opens?.includes(here));
+    at = above.find((m) => m.id === from.get(here)) || above[0];
+  }
+  return out;
+}
+
 /** DM only in effect: flips `active` onto one record, off the rest. */
 export async function setActive(id) {
   const all = await listCampaigns();

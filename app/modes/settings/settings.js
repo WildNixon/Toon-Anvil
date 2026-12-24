@@ -292,9 +292,9 @@ async function askCopies(path = '', body = null) {
 const dayText = (day) => new Date(`${day}T12:00`).toLocaleDateString(undefined,
   { weekday: 'long', day: 'numeric', month: 'long' });
 
-/** A day's copy, or what a restore replaced at a time on that day. */
+/** A day's copy, or what a restore, or lore becoming pages, replaced at a time on that day. */
 const copyText = ({ day, time }) => dayText(day)
-  + (time ? `, ${time.slice(0, 2)}:${time.slice(2, 4)}, before a restore` : '');
+  + (time ? `, ${time.slice(0, 2)}:${time.slice(2, 4)}, before it was replaced` : '');
 
 async function putBack(row, copy) {
   if (!confirm(restoreQuestion(row, copyText(copy), (t) => new Date(t).toLocaleString()))) return;

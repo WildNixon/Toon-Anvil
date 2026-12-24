@@ -11,8 +11,9 @@ from tests.test_words import SILENT, Screens
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
-LORE = [{"id": "l1", "title": "Tide", "text": "ORIGINAL", "source": "dm"},
-        {"id": "l2", "title": "Bell", "text": "BELLTEXT", "source": "dm"}]
+PAGES = [{"id": f"pg-{name.lower()}", "campaignId": "c", "kind": "lore", "name": name, "shown": False,
+          "parts": [{"id": "p1", "text": text, "who": "dm"}]} for name, text in (("Tide", "ORIGINAL"), ("Bell", "BELLTEXT"))]
+TIDE = ("pages", "pg-tide")
 TABLET = {"X-Toon-Client": "tablet"}
 BOTH = "Both wordings are kept."
 
@@ -22,12 +23,14 @@ class Typed(Screens):
 
     def setUp(self):
         super().setUp()
-        self.keep("campaigns", {**WORLD, "lore": LORE, "mapId": "map-c"})
+        self.keep("campaigns", {**WORLD, "lore": [], "mapId": "map-c"})
+        for page in PAGES:
+            self.keep("pages", page)
         self.keep("npcs", VEX)
         self.keep("maps", a_map(image=data_url(png(300, 200)), w=300, h=200, pins=[pin("Keep", note="OLDNOTE")]))
 
     def lore(self):
-        return self.camp()["lore"][0]["text"]
+        return self.disk(*TIDE)["parts"][0]["text"]
 
     def tablet(self, page, change, kind="campaigns", rid="c"):
         """Another screen of the DM's changes a record, and this one hears it."""
@@ -36,6 +39,10 @@ class Typed(Screens):
         self.assertEqual(self.put(f"/api/{kind}/{rid}", rec, headers=TABLET).status, 200)
         if page:
             self.heard_all(page)
+
+    def gone(self, page, kind, rid):
+        self.assertEqual(self.delete(f"/api/{kind}/{rid}", headers=TABLET).status, 200)
+        self.heard_all(page)
 
     def field(self, page, label):
         return page.get_by_label(label, exact=True).first
@@ -55,15 +62,15 @@ class Typed(Screens):
     # ---- 1: only entered ----
 
     def test_a_field_only_entered_takes_the_newer_words(self):
-        def lore(c):
-            c["lore"][0]["text"] = "FROM THE TABLET"
+        def lore(p):
+            p["parts"][0]["text"] = "FROM THE TABLET"
 
         def note(m):
             m["pins"][0]["note"] = "FROM THE TABLET"
         page = self.desk()
         self.read(page, "Tide")
         self.field(page, "Text").focus()
-        self.tablet(page, lore)
+        self.tablet(page, lore, *TIDE)
         self.assertEqual(self.field(page, "Text").input_value(), "FROM THE TABLET")
         self.assertEqual(page.evaluate("() => document.activeElement.value"), "FROM THE TABLET", "it keeps the focus")
         page.keyboard.press("Tab")
@@ -81,7 +88,7 @@ class Typed(Screens):
         page = self.desk()
         self.read(page, "Tide")
         self.field(page, "Text").fill("ORIGINAL and")
-        self.tablet(page, lambda c: c["lore"][0].update(text="FROM THE TABLET"))
+        self.tablet(page, lambda p: p["parts"][0].update(text="FROM THE TABLET"), *TIDE)
         self.field(page, "Text").fill("ORIGINAL")
         page.keyboard.press("Tab")
         page.wait_for_timeout(400)
@@ -121,7 +128,7 @@ class Typed(Screens):
         # One entry after another, or the button on the page: still one step.
         page.set_viewport_size({"width": 1280, "height": 900})
         self.read(page, "Bell")
-        self.press(page, "Remove this lore entry")
+        self.press(page, "Remove this page")
         self.until(page, "() => !document.querySelector('.book.is-open') && !history.state?.entry")
         page.go_back()
         page.wait_for_selector("main [data-rendered='dm-story'] button:visible")
@@ -206,7 +213,7 @@ class Typed(Screens):
             self.assertEqual(page.evaluate("() => window.said"), [])
         for heard in (True, False):
             for name, label, change, now, *where in (
-                    ("Tide", "Text", lambda c: c["lore"][0].update(text="Tablet words"), self.lore),
+                    ("Tide", "Text", lambda p: p["parts"][0].update(text="Tablet words"), self.lore, *TIDE),
                     ("Salt March", "Note", lambda c: c["regions"][0].update(note="Tablet words"),
                      lambda: self.camp()["regions"][0]["note"]),
                     ("The Veil", "Agenda", lambda c: c["factions"][0].update(agenda="Tablet words"),
@@ -241,7 +248,7 @@ class Typed(Screens):
         page = self.desk()
         self.read(page, "Tide")
         self.field(page, "Text").fill("A long page typed he")
-        self.tablet(page, lambda c: c["lore"].pop(0))
+        self.gone(page, *TIDE)
         self.shows(page, "This was removed on another screen while you were writing.", ".book-pane")
         page.keyboard.type("re")                              # the hands never stopped
         self.assertEqual(self.field(page, "Text").input_value(), "A long page typed here")
@@ -251,10 +258,25 @@ class Typed(Screens):
         self.press(page, "Read it")
         self.assertEqual(self.field(page, "Text").input_value(), "A long page typed here")
         self.press(page, "Add it again")
-        self.came(lambda: [(e["title"], e["text"]) for e in self.camp()["lore"]],
-                  [("Bell", "BELLTEXT"), ("Tide", "A long page typed here")])
-        self.shows(page, "Remove this lore entry", ".book-pane")
+        self.came(lambda: (self.sandbox.data / "pages" / "pg-tide.json").exists(), True)
+        self.assertEqual(self.disk(*TIDE)["parts"], [{"id": "p1", "text": "A long page typed here", "who": "dm"}])
+        self.shows(page, "Remove this page", ".book-pane")
         self.assertEqual(page.locator(".book-notice", has_text="What you typed").count(), 0)
+
+    def test_a_part_removed_elsewhere_leaves_the_words(self):
+        """The page is still there, and only the part somebody writes in is not."""
+        self.keep("pages", {**PAGES[0], "parts": [{"id": "p0", "text": "First", "who": "party"},
+                                                  {"id": "p1", "text": "ORIGINAL", "who": "party"}]})
+        page = self.desk()
+        self.read(page, "Tide")
+        self.field(page, "Part 2").fill("Half a senten")
+        self.tablet(page, lambda p: p["parts"].pop(1), *TIDE)
+        page.keyboard.type("ce")
+        self.assertEqual(self.field(page, "Part 2").input_value(), "Half a sentence")
+        page.keyboard.press("Tab")
+        # It comes back as the DM's own: whom it was for went with the part.
+        self.came(lambda: self.disk(*TIDE)["parts"], [{"id": "p0", "text": "First", "who": "party"},
+                                                      {"id": "p1", "text": "Half a sentence", "who": "dm"}])
 
     def test_a_person_removed_before_the_news_came_keeps_the_words(self):
         page = self.deaf(self.desk())
@@ -273,7 +295,7 @@ class Typed(Screens):
         page = self.desk()
         self.read(page, "Tide")
         self.field(page, "Text").fill("Never mind")
-        self.tablet(page, lambda c: c["lore"].pop(0))
+        self.gone(page, *TIDE)
         self.press(page, "Throw it away")
         self.until(page, "() => !document.querySelector('.book.is-open')")
         self.assertNotIn("What you typed", page.inner_text(".book-list"))

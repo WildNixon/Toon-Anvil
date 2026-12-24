@@ -202,13 +202,36 @@ export function toggleSide(id) {
 /**
  * Place a combatant on the battle board. Coordinates are normalized 0..1
  * (the pin convention) and CLAMPED here - the board is the one writer, and
- * a token must never leave the map no matter what a drag reports.
+ * a token must never leave the map no matter what a drag reports. `mapId` is
+ * the map it stands on: on any other it has no place.
  */
-export function setTokenPosition(id, x, y) {
+export function setTokenPosition(id, x, y, mapId = null) {
   const c = state.combatants.find((v) => v.id === id);
   if (!c) return;
   c.x = Math.min(1, Math.max(0, Number(x) || 0));
   c.y = Math.min(1, Math.max(0, Number(y) || 0));
+  if (mapId) c.mapId = mapId;
+}
+
+/** Has the DM put this fighter on that map? Before there were several, a token
+ * did not say which it was on, and it was on the only one. */
+export const standsOn = (c, mapId) => Number.isFinite(c.x) && Number.isFinite(c.y)
+  && (!c.mapId || c.mapId === mapId);
+
+/** Another map is coming to the table: tokens that do not say so are on this one. */
+export async function tokensStayOn(mapId) {
+  const late = (list) => (list || []).filter((c) => Number.isFinite(c.x) && !c.mapId);
+  if (state.combatants.length) {
+    for (const c of late(state.combatants)) c.mapId = mapId;
+    await publish({ quiet: true });
+    return;
+  }
+  const there = await pull();
+  if (!late(there?.combatants).length) return;
+  await changeRecord('encounters', there, (now) => {
+    for (const c of late(now.combatants)) c.mapId = mapId;
+    return now;
+  });
 }
 
 /** Is this encounter shared with a table, or scratch in this browser? */

@@ -354,6 +354,8 @@
 :where([data-seat='dm']) .book-field { margin-top: 16px; max-width: 74ch; }
 :where([data-seat='dm']) .book-field > textarea { display: block; min-height: 62px; line-height: 1.5; field-sizing: content; }
 :where([data-seat='dm']) .book-field > textarea + .act, :where([data-seat='dm']) .book-field > .book-waits + .act { margin-top: 6px; }
+:where([data-seat='dm']) .book-part { margin-top: 6px; }
+:where([data-seat='dm']) .book-part select { width: auto; max-width: 100%; }
 :where([data-seat='dm']) .book-label { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; margin-bottom: 4px; }
 :where([data-seat='dm']) .book-label label { font: 600 15px/1.3 var(--ui); }
 :where([data-seat='dm']) .book-readers { color: var(--muted); font: 400 14px/1.3 var(--ui); }

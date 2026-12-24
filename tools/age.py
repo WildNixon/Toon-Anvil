@@ -12,9 +12,11 @@ any other campaign - a defect that is completely invisible while only one
 exists. Building the condition a defect needs is the ager's job, not
 something to hope for.
 
-The growing pile of `lore` entries is a NEGATIVE CONTROL, not filler. The
-Deck writes lore and nothing in the app ever reads it back, so a grader that
-starts "finding" lore has started measuring its own noise.
+Lore, places, quests and handouts are pages, records of their own, as the app
+writes them. Until 3.0.1 lore was a list on the campaign that nothing read
+back, and tools/reach.py had it as a negative control. The World book reads it
+now, so the control has nothing to stand on: `loreEntries` stays 0 and the
+report skips it. `pages` is the count to plot.
 
 Honesty cost, stated plainly: this ages a campaign over HTTP rather than
 through the UI. Through the UI it would cost roughly thirty times the wall
@@ -55,8 +57,9 @@ PIN_KINDS = ["location", "npc", "faction", "quest", "party"]
 # Growth per in-world day, as 1-in-N. Tuned so day 60 lands near a campaign
 # a real table would recognise: ~10 factions, ~8 clocks, ~24 pins.
 EVERY = {
-    "faction": 6, "clock": 8, "region": 10, "pin": 5, "lore": 4,
+    "faction": 6, "clock": 8, "region": 10, "pin": 5, "page": 4,
 }
+PAGE_KINDS = ["lore", "lore", "place", "quest", "handout"]
 EVENTS_PER_DAY = 25
 
 
@@ -200,6 +203,10 @@ def seed_bench_world(base, token, seed, *, source="synthetic"):
     take = _namer(rng, sections)
 
     ids = {"seed": seed, "source": source, "fellBackToSynthetic": fell_back}
+    mine = {f"night-{seed}-main", f"night-{seed}-other"}
+    for page in _req(base, "/api/pages?light=1", token=token):
+        if page.get("campaignId") in mine:
+            _req(base, f"/api/pages/{page['id']}", "DELETE", token=token)
     for slot, active in (("main", True), ("other", False)):
         name, _ = take()
         cid = f"night-{seed}-{slot}"
@@ -282,10 +289,16 @@ def grow(base, token, ids, to_day, *, source="synthetic", quiet=True):
                 "advanceOnDay": rng.random() < 0.5, "factionId": None,
             })
 
-        if day % EVERY["lore"] == 0:
+        if day % EVERY["page"] == 0:
             title, text = take()
-            camp["lore"].append({"title": title, "text": text,
-                                 "source": ids.get("source", "synthetic")})
+            pid = f"pg-{seed}-{day}"
+            _req(base, f"/api/pages/{pid}", "PUT", {
+                "id": pid, "campaignId": ids["main"], "name": title,
+                "kind": rng.choice(PAGE_KINDS), "shown": rng.random() < 0.3,
+                "source": ids.get("source", "synthetic"),
+                "parts": [{"id": "pt-a", "text": text, "who": "party"},
+                          {"id": "pt-b", "text": f"SECRETPART-{seed}-{day}", "who": "dm"}],
+                "createdAt": "2026-01-01T00:00:00+00:00"}, token)
 
         # Calendar clocks tick, and a clock that STRIKES is a story beat -
         # the same shape advanceDayClocks() produces client-side.
@@ -397,6 +410,8 @@ def size_of(base, token, ids):
         "clocks": len(camp.get("clocks") or []),
         "regions": len(camp.get("regions") or []),
         "loreEntries": len(camp.get("lore") or []),
+        "pages": sum(p.get("campaignId") == ids["main"]
+                     for p in _req(base, "/api/pages?light=1", token=token)),
         "pins": len(mp.get("pins") or []),
         "campaigns": len(allc) if isinstance(allc, list) else 0,
         "eventsSampled": len(rows),

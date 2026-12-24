@@ -16,7 +16,6 @@ Stdlib only. No dependencies, no build step.
 from __future__ import annotations
 
 import argparse
-import base64
 import errno
 import functools
 import hashlib
@@ -37,7 +36,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, unquote_to_bytes, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
@@ -50,7 +49,7 @@ try:
 except OSError:
     VERSION = "0.0.0+unknown"
 
-KINDS = {"characters", "campaigns", "homebrew", "npcs", "shops", "encounters", "maps",
+KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "shops", "encounters", "maps",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -102,7 +101,8 @@ def tools_on_path() -> None:
 
 
 tools_on_path()
-from table import (Damaged, FileBusy, patiently, plain_json,  # noqa: E402
+from table import (PICTURE_TYPES, Damaged, FileBusy, light_map,  # noqa: E402
+                   list_map, patiently, picture_of, picture_version, plain_json, read_map,
                    read_record, set_aside, write_whole)
 
 
@@ -625,7 +625,8 @@ def _clamp(raw, low: float, high: float, default: float) -> float:
 # --------------------------------------------------------------------------
 #
 # data/copies/<day>/<kind>/<id>.json is that record as it was last seen on that
-# day, and <id>~<time>.json what a restore replaced. Nothing lists this folder but the two routes under /api/copies, so a
+# day, and <id>~<time>.json what a restore, or the move of lore to pages,
+# replaced. Nothing lists this folder but the two routes under /api/copies, so a
 # copy is never a hero and never part of a backup. A copy is a kindness: it
 # costs a save next to nothing, and one that fails is not a failed save.
 #
@@ -797,6 +798,17 @@ def copies_kept() -> list[dict]:
     return out
 
 
+def keep_replaced(kind: str, rid: str, path: Path) -> None:
+    """Keep what is about to be replaced, under a name no later save writes
+    over. Raises when it cannot. Called under _write_lock."""
+    at = time.time()
+    while (kept := DATA / "copies" / day_of(at) / kind
+           / f"{rid}~{time.strftime('%H%M%S', time.localtime(at))}.json").exists():
+        at += 1                                # two in one second
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    write_whole(kept, patiently(path.read_text, "utf-8"))
+
+
 def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
     """Put one day's copy back. What it replaces is kept first, under a name of
     its own that no later save writes over, or, when it is damaged, to one side.
@@ -813,12 +825,7 @@ def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
         except Damaged:
             set_aside(path, damaged_dir())
         if now is not None:
-            at = time.time()
-            while (kept := DATA / "copies" / day_of(at) / kind
-                   / f"{rid}~{time.strftime('%H%M%S', time.localtime(at))}.json").exists():
-                at += 1                        # two in one second
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            write_whole(kept, patiently(path.read_text, "utf-8"))
+            keep_replaced(kind, rid, path)
         if kind == "campaigns":
             # One campaign is being played at a time: the one being played now.
             rec["active"] = bool(now.get("active")) if now else bool(rec.get("active")) \
@@ -836,51 +843,28 @@ def _active(path: Path) -> bool:
         return False
 
 
-# --------------------------------------------------------------------------
-# a map and its picture
-# --------------------------------------------------------------------------
-#
-# On disk, in a backup and in GET /api/maps a map is whole: `image` is the
-# picture as a data: address, the shape 3.0.0 wrote. GET /api/maps/<id> leaves
-# that out and says where it is, because the record is read again each time a
-# pin moves and the picture is a thousand times the size of the rest.
-#
-# What a browser may be told a picture is. Anything else, an SVG above all, can
-# hold a script, and opened from this address it would run as the app. Those go
-# out as nameless bytes, and the app shows them only inside an <img>.
-PICTURE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
-                 "image/bmp"}
-_DATA_URL = re.compile(r"data:([a-z]+/[a-z0-9.+-]+)((?:;[a-z0-9-]+=[^;,]*)*)(;base64)?,",
-                       re.IGNORECASE)
+def lore_count(campaign) -> int:
+    lore = campaign.get("lore") if campaign else None
+    return len(lore) if isinstance(lore, list) else 0
 
 
-def picture_of(rec) -> tuple[str, bytes] | None:
-    """(type, bytes) of the picture held in a map, or None when it holds none
-    this can read: a map may also name a picture on the web."""
-    image = rec.get("image") if isinstance(rec, dict) else None
-    head = _DATA_URL.match(image) if isinstance(image, str) else None
-    if not head:
-        return None
+_pages_read: dict = {}
+
+
+def read_page(path: Path) -> dict:
+    """A page, from memory while its file is as it was. One hidden page saved
+    makes every phone ask for the list, and there may be 2,000 files. Whoever
+    is given one must not change it."""
     try:
-        body = unquote_to_bytes(image[head.end():])
-        return head[1].lower(), base64.b64decode(body, validate=True) if head[3] else body
-    except ValueError:
-        return None
-
-
-def picture_version(rec: dict) -> str:
-    return hashlib.sha256(rec["image"].encode("utf-8", "surrogatepass")).hexdigest()[:24]
-
-
-def light_map(rec, rid: str):
-    """The map with the address of its picture in place of the picture."""
-    held = picture_of(rec)
-    if held is None:
-        return rec
-    v = picture_version(rec)
-    return {**{k: x for k, x in rec.items() if k != "image"},
-            "picture": {"v": v, "type": held[0],
-                        "url": f"/api/maps/{quote(rid)}/picture?v={v}"}}
+        st = path.stat()
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        had = _pages_read.get(path)
+        if had is None or had[0] != sig:
+            had = _pages_read[path] = (sig, read_record(path))
+        return had[1]
+    except (OSError, Damaged):
+        _pages_read.pop(path, None)
+        raise
 
 
 def safe_id(raw: str) -> str | None:
@@ -1070,7 +1054,8 @@ class Handler(SimpleHTTPRequestHandler):
             if kind not in hides or not rid:
                 return False
             try:
-                rec = read_record(kind_dir(kind) / f"{rid}.json")
+                rec = (read_map if kind == "maps" else read_record)(
+                    kind_dir(kind) / f"{rid}.json")
             except (OSError, Damaged):
                 rec = None
             return mod is None or mod.hidden_from(me, kind, rec)
@@ -1415,7 +1400,9 @@ class Handler(SimpleHTTPRequestHandler):
         if parts[1] == "maps":
             payload.pop("picture", None)      # ours, made anew for each answer
         path = kind_dir(parts[1]) / f"{rid}.json"
-        changed = parse_qs(parsed.query).get("changed")
+        query = parse_qs(parsed.query)
+        changed = query.get("changed")
+        new = "new" in query                  # only when there is none yet
         # What the sender believed those fields held before. Never stored.
         was = payload.pop("_was", None)
         held = None
@@ -1430,6 +1417,9 @@ class Handler(SimpleHTTPRequestHandler):
             except Damaged:
                 damaged = True
             picture = (stored or {}).get("image")
+            had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
+            if new and stored is not None:
+                held = stored
             if changed and stored is not None:
                 # Only what the sender changed. Two people hold the same hero -
                 # the player taking a hit, the DM handing out loot - and a whole
@@ -1453,8 +1443,9 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, refusal = self._guard_write(parts[1], rid, payload)
             if damaged and (allowed or parts[1] == "characters" and self._holds(rid)):
                 # Only to who might have saved it. To anybody else "damaged"
-                # would say that somebody they may not see is there. Part of a hero saved over a file nobody can read left a hero
-                # with an id and hit points and nothing else.
+                # would say that somebody they may not see is there. Part of a
+                # hero saved over a file nobody can read left a hero with an id
+                # and hit points and nothing else.
                 return self._send_json(
                     {"error": "not saved: the saved file is damaged. A daily copy "
                               "can be put back in Settings.", "damaged": True}, 409)
@@ -1473,6 +1464,11 @@ class Handler(SimpleHTTPRequestHandler):
             payload["updatedAt"] = write_stamp()
             text = json.dumps(payload, ensure_ascii=False, indent=1)
             keep_yesterday(parts[1], rid, path)
+            if had_lore > lore_count(payload):
+                # Lore moved to pages. The campaign as it was is what an
+                # older Toon Anvil can be given back, so it is kept or nothing
+                # is replaced.
+                keep_replaced(parts[1], rid, path)
             write_whole(path, text)       # atomic: never leave a half-written character
             keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
         rev = bump(parts[1], rid, self._client())
@@ -2326,6 +2322,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"error": "the file is in use, ask again"}, 503)
         except Exception:                                  # noqa: BLE001
             return self._send_json({"error": "unreadable record"}, 500)
+        if seen is None:
+            return self._send_json({"error": "not found"}, 404)       # as if it were not there
         held = picture_of(seen)
         if held is None:
             if picture_of(rec) is not None:
@@ -2921,6 +2919,11 @@ class Handler(SimpleHTTPRequestHandler):
                 def fn(rec, _me):
                     return rec
 
+            light = query.get("light") == ["1"]
+            read = read_page if parts[1] == "pages" else read_record
+            if parts[1] == "maps" and (light or len(parts) > 2):
+                read = read_map
+
             def shown(path: Path) -> dict:
                 """The record as this reader may see it. One that cannot be
                 read, or whose insides are not what they should be, is one
@@ -2928,7 +2931,7 @@ class Handler(SimpleHTTPRequestHandler):
                 not for this reader is not there, and nor is a damaged one
                 that might not be."""
                 try:
-                    rec = read_record(path)
+                    rec = read(path)
                     try:
                         out = fn(rec, me)
                     except Exception as err:               # noqa: BLE001
@@ -2947,19 +2950,22 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json(records)
                 for p in sorted(d.glob("*.json")):
                     try:
-                        records.append(shown(p))
+                        rec = shown(p)
+                        records.append(list_map(rec) if light and parts[1] == "maps" else rec)
                     except FileNotFoundError:
                         continue                           # deleted this moment
                     except (Damaged, OSError):
                         records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
                                         "_error": "unreadable"})
+                if parts[1] == "pages" and mod and light:
+                    records = [{k: r[k] for k in (*mod.PAGE_LIGHT, "_error") if k in r}
+                               for r in records]
                 return self._send_json(records)
             rid = safe_id(parts[2])
             if not rid:
                 return self._send_json({"error": "bad id"}, 400)
             try:
-                rec = shown(d / f"{rid}.json")
-                return self._send_json(light_map(rec, rid) if parts[1] == "maps" else rec)
+                return self._send_json(shown(d / f"{rid}.json"))
             except FileNotFoundError:
                 return self._send_json({"error": "not found"}, 404)
             except Damaged:

@@ -192,8 +192,8 @@ class WhatAPinOpens(LiveServer):
         self.assertEqual(mine[2]["note"], "NOTE")
 
 
-class OnTheTable(Screens):
-    """Two screens, one map of 3 MB."""
+class Drawn(Screens):
+    """A desk and a phone at one table, and what goes between them."""
 
     def setUp(self):
         super().setUp()
@@ -223,10 +223,14 @@ class OnTheTable(Screens):
         self.put("/api/encounters/current", {
             "id": "current", "name": "F", "started": True, "round": n, "turn": 0, "combatants": [
                 {"id": "c1", "name": "Goblin", "side": "enemy", "kind": "monster", "hp": 20 - n,
-                 "hpMax": 20, "init": 3, "x": 0.1, "y": 0.1}]}, token=self.dm)
+                 "hpMax": 20, "init": 3, "x": 0.1, "y": 0.1, "conditions": []}]}, token=self.dm)
 
     def big(self, pins):
         self.keep("maps", a_map(image=data_url(png(1000, 1000)), pins=pins) | {"w": 1000, "h": 1000})
+
+
+class OnTheTable(Drawn):
+    """Two screens, one map of 3 MB."""
 
     def test_six_blows_and_a_pin_drop_send_no_picture(self):
         self.big([pin("mill", label="Old mill", x=0.1, y=0.2)])

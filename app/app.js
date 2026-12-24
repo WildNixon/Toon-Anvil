@@ -24,7 +24,7 @@ import * as audio from './core/audio.js';
 import * as sfx from './core/sfx.js';
 import * as moments from './ui/moments.js';
 import * as perf from './core/perf.js';
-import { askForServer, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
+import { askForServer, askToCloseTab, offerAwayHeroes, serverAdvice, watchForServer } from './ui/noserver.js';
 
 /**
  * TWO SHELLS. `shell` decides which app a mode belongs to, and the seat
@@ -77,7 +77,7 @@ const MODES = [
     blurb: 'Prep and reference: the bestiary, encounter building, treasure, and the rules.',
     load: () => import('./modes/dm/world-mode.js') },
   { id: 'dm-book',   label: 'World book', shell: 'dm', group: 'The Campaign',
-    blurb: 'Everybody and everything you have written down: people, places, factions, and lore.',
+    blurb: 'Everybody and everything you have written down: people, regions, factions, and pages.',
     load: () => import('./modes/dm/book.js') },
   { id: 'dm-story',  label: 'Story', shell: 'dm', group: 'The Campaign',
     blurb: 'How the campaign is going: pacing, spotlight, and what the record says between sessions.',
@@ -1258,7 +1258,8 @@ async function boot() {
   }
 
   const adapter = await initDb({ prefer,
-    onLost: (tryOnce) => { started(); return askForServer(tryOnce); } });
+    onLost: (tryOnce) => { started(); return askForServer(tryOnce); },
+    onWait: () => { started(); askToCloseTab(); } });
   setState({ dataSource: adapter.mode, ephemeral: prefer === 'memory' });
 
   if (prefer === 'memory') mountSandboxBar();

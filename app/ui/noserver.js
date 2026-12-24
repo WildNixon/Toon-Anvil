@@ -66,6 +66,18 @@ export function askForServer(tryOnce) {
   });
 }
 
+/**
+ * An older Toon Anvil in another tab holds the storage on this device. The
+ * app goes on by itself when it is closed, and the first screen takes the
+ * place of these words.
+ */
+export function askToCloseTab() {
+  document.querySelector('#view')?.replaceChildren(el('div', { class: 'panel accent rivets', role: 'status' },
+    el('h3', {}, 'Close the other Toon Anvil tab'),
+    el('p', {}, 'Toon Anvil is open in another tab or window, in an older version. Close it and this page opens by itself. '
+      + 'Nothing you saved is gone.')));
+}
+
 /* ------------------------------------------------------------------ */
 
 const strip = () => document.querySelector('#notice');

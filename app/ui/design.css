@@ -988,7 +988,20 @@ button.chip { cursor: pointer; }
 .map-editor strong { overflow-wrap: anywhere; }
 .map-card-kind, .map-card-note { color: var(--muted); }
 .map-card-link { border-left: 3px solid var(--accent); padding-left: 8px; }
-.map-card-link span { display: block; }
+.map-card-link { flex-basis: 100%; }
+.map-card-link > span { display: block; }
+.map-opens { flex: 1 1 220px; display: grid; gap: 8px; justify-items: start; }
+.map-opens label { width: 100%; }
+.map-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.map-trail [aria-current] { font-weight: 700; }
+.map-name { margin: 0 0 4px; }
+.map-name:focus { outline: none; }
+.map-list small { margin-left: 6px; opacity: .8; }
+.map-list small:empty { display: none; }
+.map-tools { align-items: center; margin: 8px 0; }
+.map-tools input { flex: 0 1 220px; }
+.map-tools + .btnrow { margin-bottom: 8px; }
+.map-more { margin-top: 10px; }
 .map-fields { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
 .map-fields label { flex: 1 1 220px; display: grid; gap: 4px; }
 .map-fields textarea, .map-fields select { width: 100%; }

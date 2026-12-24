@@ -78,7 +78,7 @@ export function makeCtx({ redraw }) {
 
 let wanted = null;
 
-/** Open one entry. `kind` is people, places, factions or lore. */
+/** Open one entry. `kind` is people, places, factions or pages. */
 export function openInBook(kind, id) {
   wanted = { kind, id };
   go('dm-book');
