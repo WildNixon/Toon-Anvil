@@ -136,7 +136,7 @@ state = "new"
 effort = "M"
 confidence = "read"
 needs = ["D2"]
-anchor = ["app/ui/components/fightside.js", "export function savePrompt"]
+anchor = ["app/ui/components/fightside.js", "export function savePanels"]
 
 [[step]]
 id = "P3"

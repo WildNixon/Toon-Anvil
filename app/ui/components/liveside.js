@@ -26,6 +26,7 @@ import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js'
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { weatherFor } from '../../core/weather.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
+import * as fightside from './fightside.js';
 
 // One copy of the world, shared by every screen showing it. Two modules
 // each holding their own would drift the moment one refreshed and the
@@ -191,6 +192,21 @@ export function turnBanner() {
   return el('div', { class: 'your-turn', role: 'status' }, 'Your turn!');
 }
 
+/**
+ * Does the fight want this player's hands now: their turn, or a save the DM
+ * asked of them? A narrow screen puts the fight above the hero for both.
+ */
+export const fightWantsYou = () => isMyTurn() || fightside.isAsked(record);
+
+/**
+ * What the fight says to this seat, for a screen with no rail: a save that
+ * is asked, and that they are next. Empty when it says nothing.
+ */
+export function fightAsks(redraw) {
+  if (!session.isOpen() || session.isDm() || !fightIsOn()) return [];
+  return [...fightside.savePanels(record, redraw), fightside.onDeck(record)].filter(Boolean);
+}
+
 export function fightPanel(redraw) {
   if (!runner) return el('div', { class: 'panel rivets' }, el('p', { class: 'muted' }, 'The fight is on its way.'));
   const panel = runner.runnerPanel({
@@ -302,13 +318,22 @@ export function railPanels(redraw, { act = null } = {}) {
   if (atTable) {
     const banner = turnBanner();
     if (banner) out.push(banner);
+    // A save the DM asked for comes before everything: the whole table is
+    // waiting on it. Then, a turn early, that you are next.
+    if (fightIsOn()) out.push(...fightAsks(redraw));
     // The act bar goes directly under the banner and ABOVE the initiative
     // order: the banner says it is your turn, so the next thing on the
     // screen should be how to take it. Not folded - a turn you have to open
     // a disclosure to take is the friction this was built to remove.
     if (act && isMyTurn() && fightIsOn()) {
+      const left = fightside.leftPanel(record, redraw);
+      if (left) out.push(left);
       const bar = act();
       if (bar) out.push(bar);
+    } else if (fightIsOn()) {
+      // Between turns: the one thing a player may want to do is react.
+      const react = fightside.betweenTurns(record, redraw);
+      if (react) out.push(react);
     }
     const world = worldStrip();
     if (world) out.push(fold('The world', world, false));

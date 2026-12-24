@@ -2,7 +2,9 @@
 
 ## 3.7: the fight
 
-**Being built.** Written 2026-12-24, against 3.6.0. The research and the
+**Built, not released.** Written 2026-12-24, against 3.6.0. All thirteen rows
+are in and tested (`tests/test_v37_fight.py`); they sit under Unreleased in the
+changelog until a table has played a night on them. The research and the
 reasons are in `docs/COMBAT.md`; the chart is `docs/flow/v37.plan.toml`.
 
 The fight was a list with hit points. 3.7 makes it keep the turn: what ends,

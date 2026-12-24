@@ -61,6 +61,11 @@ export const EVENT_TYPES = {
   // The server refuses player writes to the shared encounter and that is
   // deliberate, so this does NOT advance the turn - it tells the table.
   turn_done:          { cat: 'combat', label: 'Ended their turn' },
+  // What a player says into the DM's fight, which a phone may not write: the
+  // total of a save that was asked for, and "I react". The DM's screen takes
+  // both in (takeWords in modes/dm/runner.js). Like turn_done they are not notable.
+  save_rolled:        { cat: 'combat', label: 'Answered a save' },
+  reaction_called:    { cat: 'combat', label: 'Called a reaction' },
 
   // --- shop / wealth
   purchase:           { cat: 'shop', label: 'Bought something' },
@@ -300,6 +305,8 @@ export function describe(type, p = {}) {
     case 'gold_change': return `${p.delta < 0 ? 'Lost' : 'Gained'} ${Math.abs(p.delta || 0) / 100} GP`;
     case 'homebrew_trigger': return `${p.feature} triggered${p.result ? ` - ${p.result}` : ''}`;
     case 'turn_done':   return `${p.who || 'Someone'} is done${p.round ? ` (round ${p.round})` : ''}`;
+    case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
+    case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
     case 'rest_long':   return 'Took a long rest';
     case 'journal':     return p.text ? String(p.text).slice(0, 120) : 'Journal entry';

@@ -35,7 +35,7 @@ import { addedDice, extrasBar, newTap, oneAtATime, secondTap, stand, swing } fro
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
-  LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord,
+  LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord, fightWantsYou,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Play';
@@ -282,7 +282,8 @@ function paint() {
     if (roomy) rail.append(tonightFold(getState().derived, true));
     // On a narrow screen the rail paints above the character while the turn
     // is yours - see .cockpit.turn-first. Still after it in the document.
-    cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && isMyTurn());
+    // So does a save the DM asks for: the whole table is waiting on that too.
+    cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && fightWantsYou());
   };
   fillRail();
   redrawRail = () => keeping(rail, fillRail);

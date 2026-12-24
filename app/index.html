@@ -47,7 +47,7 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
      for the DM. -->
 <script>(function(){var dm=document.documentElement.dataset.seat==='dm';
 if(dm&&!/^(#|#dm|#dm-stage)?$/.test(location.hash))return;
-var list=dm?`modes/dm/stage-mode.js core/pages.js modes/dm/runner.js ui/map.js
+var list=dm?`modes/dm/stage-mode.js core/pages.js modes/dm/runner.js modes/dm/fightdesk.js ui/map.js
 modes/dm/stage.js modes/dm/quests.js modes/dm/tonight.js modes/dm/days.js
 modes/dm/reveal.js modes/dm/shared.js core/combatant.js modes/dm/board.js
 modes/dm/party.js core/providers.js modes/dm/soundboard.js modes/dm/look.js
@@ -102,6 +102,8 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./ui/components/rollcard.js">
 <link rel="modulepreload" href="./ui/components/dicerail.js">
 <link rel="modulepreload" href="./ui/components/liveside.js">
+<link rel="modulepreload" href="./ui/components/fightside.js">
+<link rel="modulepreload" href="./core/fight.js">
 <link rel="modulepreload" href="./core/formula.js">
 <link rel="modulepreload" href="./core/feats.js">
 <link rel="modulepreload" href="./core/rng.js">

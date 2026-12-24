@@ -15,6 +15,43 @@ and are left as they are.
 
 ## [Unreleased]
 
+The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
+`docs/ROADMAP.md` (3.7).
+
+### Added
+- **Call for a save.** One DC, many targets. Foes roll at once, each player is
+  asked on their phone, and one press gives everybody all of it, half or none.
+  The DC stays the DM's unless they choose to say it, and the DM can turn any
+  answer over.
+- **A save on the phone.** "Dexterity save" with Roll it, or type the total of
+  real dice.
+- **A monster's actions on its line.** Its attacks with the chance to hit and
+  the usual damage against the target you chose. One tap rolls, Multiattack
+  rolls together, and you press to apply. A breath or a spell fills in the save.
+- **Effects that end.** Give a condition or a named effect an end: the start or
+  end of somebody's turn, or a minute. It goes at that moment and the fight
+  says so.
+- **Bosses.** Legendary actions as pips that come back on its turn. Recharge is
+  rolled when its turn begins, for the DM only.
+- **The order by hand.** Earlier and Later on each line. Foes added together
+  share one roll.
+- **A tell.** Write what a foe is about to do, and every phone shows it.
+- **Quick foes.** Six ready shapes, from a weak one to a champion, in two taps.
+- **Behind the screen.** A d20 that no phone and no Story sees.
+- **You are next.** The phone says so a turn early.
+- **Reaction!** A button on the phone between turns. It shows on the DM's
+  screen until answered.
+- **What you have left.** Action, bonus action, movement and reaction, to tap
+  as they are spent. They come back when your turn does.
+- **Numbers that move.** The amount rises off the hit point bar.
+
+### Changed
+- **Next turn does the turn.** It ends what ends, starts the round, and gives
+  back reactions and legendary actions. Back undoes that one step whole.
+- **A foe at 0 hit points gets no turn.** A hero at 0 still does: death saves.
+- A player is still never sent what the DM keeps: a foe's save, the damage
+  waiting on it, legendary actions left, or whether the breath is back.
+
 ## [3.6.0] - 2026-12-24
 
 What was begun and never finished is finished, and there is a place for your

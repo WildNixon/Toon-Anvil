@@ -465,6 +465,16 @@ marked — and the whole party's vitals beside it. It is the same renderer the D
 for one initiative order is how the two views end up disagreeing about whose
 turn it is.
 
+**The fight keeps the turn** (unreleased, the 3.7 work). Next turn ends what
+ends and gives back what comes back. The DM calls for a save from many at once:
+foes roll, each phone is asked and answers with a tap or with the total of real
+dice, and one press applies it. A monster's attacks are on its own line with
+the odds; legendary actions and recharge are kept for the DM. A phone says
+"you are next" a turn early, has a Reaction! button, and keeps what is left of
+the turn. A phone still never writes the fight: it says its piece as a line in
+the Story for its own hero, and the server refuses anything else. See
+`docs/COMBAT.md`.
+
 **The world reaches the players — minus the secrets.** The day and the
 weather are always shared (in-world facts, computed client-side from the
 same seed the DM uses). The map shows players **only revealed pins**, and a

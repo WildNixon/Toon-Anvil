@@ -4431,9 +4431,18 @@ export const SUITES = [
           R.applyTo(gob.id, -999, 'slashing');
           c.eq(gob.hp, 0, 'overkill floors at 0');
 
+          // The goblin is down, and a foe who is down has no turn (3.7): the
+          // cycle is everybody else, so it is counted and not assumed.
           const n = R.state.combatants.length;
-          for (let i = 0; i < n; i += 1) R.nextTurn();
+          let steps = 0;
+          let goblinUp = false;
+          while (R.state.round < 2 && steps < n) {
+            R.nextTurn();
+            steps += 1;
+            if (R.state.combatants[R.state.turn] === gob) goblinUp = true;
+          }
           c.eq(R.state.round, 2, 'a full cycle of turns advances the round');
+          c.ok(!goblinUp, 'and passes over the foe who is down');
           R.prevTurn();
           c.eq(R.state.round, 1, 'stepping back returns to the previous round');
 

@@ -27,6 +27,7 @@ import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
   sendTrouble, onSendTrouble,
 } from './runner.js';
+import * as desk from './fightdesk.js';
 import { mapView } from '../../ui/map.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { partyPanel } from './party.js';
@@ -146,7 +147,7 @@ function paint() {
 
   main.append(runnerPanel({
     characters: getState().characters || [],
-    sources: ctx.sources(), monsters: ctx.monsters, redraw: draw,
+    sources: ctx.sources(), monsters: ctx.monsters, redraw: draw, desk,
   }));
 
   // Between fights the middle of the desk is for the next one.
