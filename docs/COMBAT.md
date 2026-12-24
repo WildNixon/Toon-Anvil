@@ -1,0 +1,133 @@
+# The fight: what was found, and what Toon Anvil does about it
+
+Written 2026-12-24 against 3.6.0. It starts from the research notes the user
+brought (prompt fatigue, turn flow, players who drift off, DM controls, phone
+and laptop together, and the mathematics underneath) and sets each finding
+beside what the app has today. The plan that follows from it is in
+`docs/ROADMAP.md`, and as a chart in `docs/flow/v37.plan.toml`.
+
+## What Toon Anvil is, and is not
+
+A virtual tabletop resolves the fight itself: it knows where everybody stands
+and plays the rules. Toon Anvil is the other kind. People sit at one table.
+The DM has a laptop, each player a phone, and the dice are often real. So the
+app is a **shared tracker with a good memory**, and four rules decide what any
+finding may become here:
+
+1. **The DM decides, the app proposes.** Nothing changes hit points until
+   somebody presses. A number the app worked out can always be typed over.
+2. **Real dice count.** Wherever the app can roll, a person can say what they
+   rolled instead.
+3. **One fight, written by the DM.** A phone never writes the fight. A player
+   speaks through the Story (an event), and the DM's screen takes it in. The
+   server enforces this, and it stays.
+4. **What a player may not know is not sent.** A foe's hit points, its saves
+   and what it has left are taken out by the server, not hidden by a screen.
+
+## What there was in 3.6
+
+| Part | Had | Did not have |
+|---|---|---|
+| Order | One list of heroes and foes, initiative rolled or typed, players roll their own, Next and Back | Moving somebody in the order; one roll for a group; dead foes were given turns |
+| Hit points | A bar to drag or type, Hit and Heal with a damage type, resistance worked out, temporary hit points | One blow on many at once |
+| Conditions | Six on a tap, exhaustion by level | Any end. "Until the end of her next turn" was the DM's to remember |
+| Concentration | Asked on every hit, answered by player or DM | (finished in 3.6) |
+| Saves | Nothing | Asking four players for a Dexterity save meant asking aloud and typing four numbers |
+| Monsters | Name, AC, hit points, defences | Their attacks. The stat block was in another window |
+| Bosses | Nothing | Legendary actions, and breath that comes back on a 5 or 6 |
+| Player's phone | The order, "Your turn" with a buzz, attacks and spells on the turn, End turn | Any warning before the turn; a way to say "wait, I react"; anything to do when a save is asked |
+| Mathematics | How hard the fight is, by XP | What a swing is likely to do |
+
+## The findings, one by one
+
+**Build** means 3.7. **Later** is named in the roadmap. **No** says why.
+
+### 1. Fewer interruptions
+
+| Finding | Here | |
+|---|---|---|
+| Rules set beforehand ("cast Shield if a hit is within 4") | Needs the app to know every attack roll against every hero. 3.7 gives it that for a monster's one-tap attack, which is the first half | Later |
+| A short window that closes by itself | The table is in one room: silence is the window. What is missing is the way to break it | — |
+| A way to break in | **Reaction!** on the phone. It puts a line on the DM's screen with the hero's name, and stays until the DM answers it | **Build** |
+| Ask only who can answer | A save is asked only of the heroes the DM named. The button for a reaction is dimmed once the player has marked theirs as used | **Build** |
+
+### 2. A faster turn
+
+| Finding | Here | |
+|---|---|---|
+| One tap to attack, with the odds worked out | A monster's attacks are read out of its stat block. One tap rolls it against the chosen target and says hit or miss and how much. The chance to hit and the usual damage stand beside it | **Build** |
+| Many at once | **Call for a save**: one DC, many targets. Foes roll at once, heroes answer from their phones, and one press applies full, half or nothing to each | **Build** |
+| Multiattack in one go | "Three Rend attacks" is read from the stat block and rolled together | **Build** |
+| Try a move before making it | Needs squares and distances on the board. The board has tokens and no scale | Later |
+| Take a step back | Back undoes what Next did: timers, uses and all | **Build** |
+
+### 3. Players who are not up
+
+| Finding | Here | |
+|---|---|---|
+| A nudge for whoever is next | "You are next", with a short buzz, when the turn before yours begins | **Build** |
+| Show what the monster is about to do | The DM writes a **tell** on a foe ("draws a deep breath"), and every phone shows it in the order | **Build** |
+| Pings and arrows on the map | The board is the DM's to write. A ping needs a small channel of its own | Later |
+| Something to hold between turns | The phone keeps what you have left: action, bonus action, movement, reaction. The reaction stays spent until your next turn begins | **Build** |
+
+### 4. Feel
+
+| Finding | Here | |
+|---|---|---|
+| The camera follows the turn | The board does not zoom by itself yet | Later |
+| Heavy hits feel heavy | The amount rises off the bar when hit points change, on both screens. Moments, sounds and the flash at "bloodied" and "down" were there already | **Build** |
+| Dice that tumble | Real dice are on the table. Not worth its weight | No |
+
+### 5. The machinery
+
+| Finding | Here | |
+|---|---|---|
+| The turn as a strict loop | `core/fight.js`: end of turn, then round, then start of turn, each with what it ends, gives back and rolls. Every screen and the tests use the one loop | **Build** |
+| Order kept sorted, ties broken the same way every time | It was. Added: a place given by hand outranks the tie-break, and a group rolls once | **Build** |
+| Things listen for what happens | The phones already hear every change. A save asked, an answer, a call for a reaction: all travel that way | **Build** |
+| Squares, paths, cover by ray | The map is a picture with pins, sized 0 to 1. A grid with a scale comes first | Later |
+| Chance to hit is a straight line | `hitChance()`: 5% to 95%, advantage as 1 − (1 − p)², with the natural 20 | **Build** |
+| Damage as a sum of dice, exactly | `spread()` adds the dice one at a time and keeps every total with its chance. No thousand throws | **Build** |
+| Monsters that choose well | The app shows the odds for each attack against the target. It does not choose for the DM | Later, as a hint |
+| The chance that everybody dies | The simulator in `app/sim/` plays whole fights already. Running it on the fight being set up is its own piece of work | Later |
+
+### 6. The DM's hands
+
+| Finding | Here | |
+|---|---|---|
+| Change a number where it stands | There since 3.5: drag the bar or type on it | — |
+| Move somebody in the order | **Earlier** and **Later** on each line, besides typing the number | **Build** |
+| Rolls nobody sees | **Behind the screen**: a d20 with a bonus, kept off the Story and off every phone | **Build** |
+| Effects that end themselves | A condition or any named effect can end at the start or end of somebody's turn, some turns on. It goes then, and the top of the fight says so | **Build** |
+| Concentration asked by itself | Done in 3.6 | — |
+| Legendary and lair reminders | Pips for legendary actions, filled again when its own turn starts. Recharge is rolled at the start of its turn and the answer shown to the DM only | **Build** |
+| Players keep their own numbers | They always did: a hero's sheet is the one truth | — |
+| A screen for the television | A view with no numbers, for a shared screen | Later |
+| Many of one kind as one card | A group rolls initiative once and can be picked as one in a save. Folding them into one card | Later |
+| Foes out of nowhere | **Quick foe**: six ready shapes from "weak" to "brute", two taps | **Build** |
+
+### 7. Phone and laptop together
+
+| Finding | Here | |
+|---|---|---|
+| Push a save to the players | The heart of 3.7. See "Many at once" | **Build** |
+| The phone changes with the turn | Off turn: you are next, your reaction, a save to answer. On turn: what you have left, attacks, spells, End turn | **Build** |
+| A buzzer for reactions | See "A way to break in" | **Build** |
+| Whispers and loot cards | Notes and handouts to one player exist (3.5). Loot as a card is its own work | Later |
+| "I rolled a 19" | Every save the DM asks for takes a typed total beside "Roll it" | **Build** |
+
+## Decisions worth knowing
+
+- **Who sees the DC.** By default a phone is told "Dexterity save" and no
+  number, as at most tables. The DM can say the DC, and then it is sent.
+- **Who decides a save.** The total decides, against the DC, on the DM's
+  screen. The DM can turn any answer over with one tap before applying, which
+  is also how Legendary Resistance and a natural 20 house rule are played.
+- **Damage is applied once, by one press.** Until then the call can be
+  changed or dropped and nobody has lost a hit point.
+- **A foe's rolls stay with the DM.** A phone is sent which heroes are asked
+  and what they answered, and nothing of the foes.
+- **Back.** One step is kept. Back straight after Next puts everything as it
+  was. Further back moves the marker only, as before.
+- **Dead foes are passed over.** A foe at 0 hit points gets no turn. A hero
+  at 0 does: that is when death saves are made.

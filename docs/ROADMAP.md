@@ -1,5 +1,50 @@
 # Roadmap
 
+## 3.7: the fight
+
+**Being built.** Written 2026-12-24, against 3.6.0. The research and the
+reasons are in `docs/COMBAT.md`; the chart is `docs/flow/v37.plan.toml`.
+
+The fight was a list with hit points. 3.7 makes it keep the turn: what ends,
+what comes back, who is asked, who is next. For the DM and for the players.
+
+| # | What | Today | Done when |
+|---|---|---|---|
+| 1 | **One loop for the turn** | Next moves a marker and nothing else | `core/fight.js` plays end of turn, round and start of turn. Every screen uses it, and Back undoes one step whole |
+| 2 | **Effects that end** | The DM remembers "until the end of her next turn" | A condition or a named effect is given an end. It goes at that moment, and the fight says so |
+| 3 | **Call for a save** | Asked aloud, typed in one by one | One DC and many targets. Foes roll at once, phones are asked, one press applies full, half or none to all |
+| 4 | **A monster's actions** | In another window | Its attacks are on its line with the odds. One tap rolls against a target, Multiattack together, and the DM presses to apply |
+| 5 | **Bosses** | Nothing | Legendary actions as pips that come back on its turn. Recharge rolled on its turn, for the DM only |
+| 6 | **The order by hand** | A number can be typed | Earlier and Later on each line. A group rolls once. A dead foe gets no turn |
+| 7 | **What a foe is about to do** | Said aloud, or not | The DM writes a tell, and every phone shows it |
+| 8 | **Quick foes, hidden dice** | A name, AC and hit points typed in | Six ready shapes in two taps. A d20 behind the screen that no phone and no Story sees |
+| 9 | **You are next** | The phone buzzes when the turn is yours | It says so a turn earlier too |
+| 10 | **A save on the phone** | Nothing | "Dexterity save" with Roll it, or the total of real dice. The DM's screen has it at once |
+| 11 | **Reaction!** | Shouted | A button on the phone, a line on the DM's screen until it is answered |
+| 12 | **What you have left** | Kept in the head | Action, bonus action, movement and reaction on the phone. The reaction comes back when your turn does |
+| 13 | **Numbers that move** | A bar changes length | The amount rises off the bar on both screens. Still under "reduce motion" |
+
+**Order.** 1 first: everything stands on it. Then the server learns what may
+be sent (3, 5, 7 carry secrets). Then the DM's desk, 2 to 8, then the phone,
+9 to 13. Then tests for each row, the whole round, and the words: changelog
+and README.
+
+**Kept as it is.** Every button's words, the order of the fields and the
+`data-` hooks the tests use. A phone still never writes the fight.
+
+**Not in 3.7, and why**
+
+- **The board with a scale**: squares, distances, a path tried before it is
+  taken, areas drawn, cover, pings from players, a view that follows the turn.
+  The map is a picture with pins today. This is the next epic, and one piece.
+- **Reactions set beforehand** ("Shield when a hit is within 4"). Possible
+  once every attack on a hero goes through the app. Row 4 is the first half.
+- **A forecast for the fight** from the simulator, and a hint for which
+  attack a monster should use.
+- **A screen for the television**, **loot as cards**, **a group as one
+  card**, and solo Combat moved onto the same fight as the table's.
+- **Dice that tumble.** Real dice are on the table.
+
 ## 3.6: finish what was begun, and a place for keys
 
 **Built, reviewed, and released as 3.6.0.**

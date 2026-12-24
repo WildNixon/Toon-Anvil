@@ -1,0 +1,172 @@
+# The plan for 3.7. In words it is docs/ROADMAP.md, and the reasons are docs/COMBAT.md.
+
+[meta]
+title = "3.7: the fight keeps the turn, for the DM and for the players"
+written = "2026-12-24"
+question = "Does a round at the table take fewer words and fewer taps than it did?"
+buys = ["A save for the whole party is one press", "Nobody has to remember when an effect ends", "A monster's attacks are on its line"]
+costs = ["The fight's record grows: timers, a call, uses", "Two new kinds of line a player may write"]
+unknowns = ["Whether a real table reads the phone when a save is asked", "How many stat blocks the reader gets wrong"]
+
+[[stage]]
+id = "S1"
+title = "The rules"
+about = "One loop for the turn, and the mathematics, with no screen."
+
+[[stage]]
+id = "S2"
+title = "The DM's desk"
+about = "What ends, what is asked, what a monster does."
+
+[[stage]]
+id = "S3"
+title = "The phone"
+about = "Next, asked, reacting, and what is left."
+
+[[stage]]
+id = "S4"
+title = "Prove and tell"
+about = "A test for each row, every check, the changelog and the README."
+
+[[step]]
+id = "F1"
+stage = "S1"
+title = "One loop for the turn"
+what = "End of turn, round, start of turn; Back undoes one step."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = []
+anchor = ["app/core/fight.js", "export function step"]
+
+[[step]]
+id = "F2"
+stage = "S1"
+title = "Odds"
+what = "Chance to hit and to save, and damage as an exact spread."
+state = "new"
+effort = "S"
+confidence = "read"
+needs = []
+anchor = ["app/core/fight.js", "export function hitChance"]
+
+[[step]]
+id = "F3"
+stage = "S1"
+title = "Stat blocks read"
+what = "Attacks, saves, Multiattack, recharge and legendary uses out of the prose."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = []
+anchor = ["app/core/fight.js", "export function readActions"]
+
+[[step]]
+id = "V1"
+stage = "S1"
+title = "What may be sent"
+what = "The server keeps a foe's rolls, uses and the DC from players, and a player's line to their own hero."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = []
+anchor = ["tools/table.py", "def redact_encounter"]
+
+[[step]]
+id = "D1"
+stage = "S2"
+title = "Effects that end"
+what = "A timer on a condition or a name, ended by the loop, told at the top."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = ["F1"]
+anchor = ["app/modes/dm/fightdesk.js", "function effectsRow"]
+
+[[step]]
+id = "D2"
+stage = "S2"
+title = "Call for a save"
+what = "One DC, many targets, one press to apply."
+state = "new"
+effort = "L"
+confidence = "read"
+needs = ["F1", "V1"]
+anchor = ["app/modes/dm/fightdesk.js", "function callPanel"]
+
+[[step]]
+id = "D3"
+stage = "S2"
+title = "A monster's actions"
+what = "On its line, with the odds, rolled against a target."
+state = "new"
+effort = "L"
+confidence = "read"
+needs = ["F2", "F3"]
+anchor = ["app/modes/dm/fightdesk.js", "function actsRow"]
+
+[[step]]
+id = "D4"
+stage = "S2"
+title = "Bosses, order, tells, quick foes, hidden dice"
+what = "Pips and recharge, Earlier and Later, a group's one roll, a tell, six shapes, a d20 nobody sees."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = ["F1", "F3", "V1"]
+anchor = ["app/modes/dm/runner.js", "export function moveInOrder"]
+
+[[step]]
+id = "P1"
+stage = "S3"
+title = "You are next, and what you have left"
+what = "A turn's warning, and action, bonus action, movement and reaction on the phone."
+state = "new"
+effort = "S"
+confidence = "read"
+needs = ["F1"]
+anchor = ["app/ui/components/fightside.js", "export function onDeck"]
+
+[[step]]
+id = "P2"
+stage = "S3"
+title = "A save on the phone, and Reaction!"
+what = "Roll it or type the total; a button that puts a line on the DM's screen."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = ["D2"]
+anchor = ["app/ui/components/fightside.js", "export function savePrompt"]
+
+[[step]]
+id = "P3"
+stage = "S3"
+title = "Numbers that move"
+what = "The amount rises off the bar on both screens."
+state = "new"
+effort = "S"
+confidence = "read"
+needs = []
+anchor = ["app/modes/dm/runner.js", "function floatDelta"]
+
+[[step]]
+id = "T1"
+stage = "S4"
+title = "A test for each row"
+what = "The rules alone, the server's answer to a player, and two screens on one server."
+state = "new"
+effort = "L"
+confidence = "read"
+needs = ["D1", "D2", "D3", "D4", "P1", "P2", "P3"]
+anchor = ["tests/test_v37_fight.py", "class"]
+
+[[step]]
+id = "T2"
+stage = "S4"
+title = "Whole round, and the words"
+what = "Every suite here, the changelog, the README."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = ["T1"]
+anchor = ["CHANGELOG.md", "Unreleased"]
