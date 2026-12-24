@@ -371,18 +371,26 @@ class Volume(Screens):
           const real = window.fetch;
           window.fetch = async (u, o) => (/sfx/.test(String(u)) ? new Response(JSON.stringify({ ok: true,
               results: [{ name: 'Gate', preview: 'https://x.test/a.mp3', attribution: 'x' }] }), { headers: { 'content-type': 'application/json' } })
-            : /providers/.test(String(u)) ? new Response(JSON.stringify({ providers: { freesound: { configured: true } }, capabilities: [] }),
+            : /providers/.test(String(u)) ? new Response(JSON.stringify({ providers: { freesound: { configured: true } }, capabilities: [],
+                willDo: { table_sfx: { find: { service: 'freesound', label: 'Freesound', model: null, cents: 0 } } } }),
               { headers: { 'content-type': 'application/json' } }) : real(u, o));
           const { soundboard } = await import('/modes/dm/soundboard.js');
           const audio = await import('/core/audio.js');
           (await import('/core/providers.js')).forget();
           const box = document.createElement('div'); document.body.append(box);
           const draw = () => box.replaceChildren(soundboard(draw));
-          const wait = () => new Promise((r) => { setTimeout(r, 600); });
-          draw(); box.querySelector('button').click(); await wait();
-          box.querySelector('input').value = 'gate';
-          [...box.querySelectorAll('button')].find((b) => b.textContent === 'Find one').click(); await wait();
-          [...box.querySelectorAll('button')].find((b) => b.textContent === 'Play').click();
+          // The button itself, once it is there and can be pressed.
+          const button = async (words) => {
+            for (let i = 0; i < 200; i += 1) {
+              const b = [...box.querySelectorAll('button')].find((x) => x.textContent === words && !x.disabled);
+              if (b) return b;
+              await new Promise((r) => { setTimeout(r, 50); });
+            }
+            throw new Error(`no button "${words}" in: ${box.textContent}`); };
+          draw(); box.querySelector('button').click();
+          const find = await button('Find one');
+          box.querySelector('input').value = 'gate'; find.click();
+          (await button('Play')).click();
           const before = window.beside.volume; audio.setVolume(0.25);
           return [before, window.beside.volume]; }""")
         self.assertEqual(got, [0.8, 0.25])
