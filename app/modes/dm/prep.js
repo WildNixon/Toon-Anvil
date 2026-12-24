@@ -12,12 +12,12 @@
 import {
   bothWordings, drafts, el, getState, giveBack, keeping, linkTo, settle, toast, whenTyped,
 } from '../../core/store.js';
-import { db } from '../../core/db.js';
+import { compendiumWithCustom, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, castOf, changeCampaign } from '../../core/campaign.js';
 import { forCampaign, wholeLog } from '../../core/events.js';
-import { changePart, changePage, keepPages, newId, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
+import { allPages, changePart, changePage, keepPages, newId, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
 import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, putBack, removeLine, sheetsOf } from '../../core/prep.js';
 import { draftNight, keepRecap, nightsFor, opensNow, showRecap } from '../../core/recap.js';
 import { HOURS, fieldsOf, hoursOf, momentOf, zoneHere } from '../../core/nextsession.js';
@@ -28,7 +28,7 @@ import { bestBlow, titleOf } from '../chronicle/recap.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { dmThreads, readQuests } from './quests.js';
 import { UNDO_MS, allSheets, clueRow, endPrep, fightOf, named, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
-import { dmData, takeWanted } from './shared.js';
+import { takeWanted } from './shared.js';
 
 export const title = 'Prep';
 
@@ -50,7 +50,8 @@ export async function render(root) {
   container = root;
   const want = takeWanted('dm-prep');
   if (want?.recap) night = null;
-  await Promise.all([read(), readPrep(true), readQuests(true), dmData().then((d) => { magic = d.magicItems || []; })]);
+  const pages = allPages();
+  await Promise.all([read(null, pages), readPrep(true), readQuests(true, pages), compendiumWithCustom('magic-items').then((list) => { magic = list || []; })]);
   draw();
   if (want?.recap) container.querySelector('.recap-write')?.scrollIntoView({ block: 'start' });
   capabilities().then((c) => { local = Boolean(c.providers?.ollama?.configured); if (local) redraw(); });
@@ -65,13 +66,23 @@ export async function render(root) {
 const left = () => container?.dataset.rendered !== 'dm-prep';
 const redraw = () => { if (container && !left()) draw(); };
 
-async function read(news = null) {
-  campaign = await activeCampaign().catch(() => campaign);
-  const [log, npcs, all] = await Promise.all([wholeLog().catch(() => events), db.list('npcs').catch(() => people),
-    (db.lightMaps ? db.lightMaps() : db.list('maps')).catch(() => maps), kept.read(news).catch(() => {}), readAnswers(campaign)]);
+let log = [];
+
+/** All of it, or what the news can have changed. */
+async function read(news = null, pages = null) {
+  const of = (...kinds) => !news || news.gap || news.changes.some((c) => kinds.includes(c.kind));
+  // Most of what happens says so in the log too. A person or a map does not.
+  const more = of('campaigns', 'characters', 'pages', 'table');
+  await Promise.all([
+    of('campaigns', 'table') && activeCampaign().then((c) => { campaign = c; }, () => {}),
+    more && wholeLog().then((all) => { log = all; }, () => {}),
+    of('npcs') && db.list('npcs').then((list) => { people = list; }, () => {}),
+    of('maps') && (db.lightMaps ? db.lightMaps() : db.list('maps')).then((list) => { maps = list; }, () => {}),
+    of('pages') && kept.read(news, pages).catch(() => {}),
+    !of('pages') || !news || readQuests(),
+  ]);
+  if (more) await readAnswers(campaign);
   events = campaign ? forCampaign(log, campaign.id).events : [];
-  people = npcs;
-  maps = all;
 }
 
 function draw() { saveWords(); keeping(container, paint); }

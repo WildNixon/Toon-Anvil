@@ -27,6 +27,7 @@ import { bookLink, openInWorld } from './shared.js';
 const kept = keepPages({ kind: 'quest' });
 let ready = false;
 let hearing = false;
+let reading = null;            // the news that is being read
 let givers = new Map();        // id -> name, only of people who gave one
 let by = 'region';
 let closing = null;            // the quest on the Stage that asks how it ended
@@ -41,6 +42,7 @@ const FEW = 8;
 /**
  * Read them once, and hear of every change from then on. `again` is for a
  * screen that opens: what the World book saved in this window is not news.
+ * Without it, the answer comes when the news being read is in.
  * `from` is allPages(), when that screen reads them for more than this.
  */
 export async function readQuests(again = false, from = null) {
@@ -49,15 +51,22 @@ export async function readQuests(again = false, from = null) {
     session.onOwnChange(() => { ready = false; });
     live.subscribe(['pages', 'npcs'], async (news) => {
       if (!ready || !session.isDm()) return;
-      if (news.gap || news.changes.some((c) => c.kind === 'pages')) await kept.read(news).catch(() => {});
-      await nameGivers(news.gap || news.changes.some((c) => c.kind === 'npcs'));
-      repaint();
+      const was = said();
+      reading = (async () => {
+        if (news.gap || news.changes.some((c) => c.kind === 'pages')) await kept.read(news).catch(() => {});
+        await nameGivers(news.gap || news.changes.some((c) => c.kind === 'npcs'));
+      })();
+      await reading;
+      // Most pages are no quest, and most people never gave one.
+      if (said() !== was) repaint();
     });
   }
-  if (ready && !again) return;
+  if (ready && !again) { await reading; return; }
   try { await kept.read(null, from); ready = true; } catch { /* the last list stands */ }
   await nameGivers(true);
 }
+
+const said = () => JSON.stringify([kept.all(), [...givers]]);
 
 async function nameGivers(all) {
   const ids = [...new Set(kept.all().map((q) => q.giverId).filter(Boolean))];

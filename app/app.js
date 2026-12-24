@@ -6,7 +6,7 @@
  * export `title`.
  */
 
-import { initDb, db, changeRecord, compendia, openRealStore, again, dataFile, listTogether,
+import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
 import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
   captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
@@ -1194,6 +1194,29 @@ moments.install();
 /** Tells the watcher in index.html that the page is alive. */
 const started = () => window.__toonStarted?.();
 
+// The texts of the spells are a sixth of what a start downloads, and only these
+// screens show them. The others open without.
+for (const m of MODES.filter(({ id }) => ['sheet', 'build', 'dm-setup'].includes(id))) {
+  const { load } = m;
+  m.load = () => Promise.all([load(), withSpells()]).then(([mod]) => mod);
+}
+async function withSpells() {
+  const spells = await book('spells');
+  const { compendium } = getState();
+  if (compendium.spells !== spells) setState({ compendium: { ...compendium, spells } });
+}
+
+/** One lost answer read as "no table", and offered the DM's seat. So it is asked again. */
+async function findSeat() {
+  await session.refresh();
+  for (let i = 0; db.mode === 'server' && session.current()?.offline && i < 3; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((r) => { setTimeout(r, 400 * 2 ** i); });
+    // eslint-disable-next-line no-await-in-loop
+    await session.refresh();
+  }
+}
+
 async function boot() {
   // The DM looking at the game as a player has it: ui/lookas.js, in a frame.
   const as = new URLSearchParams(location.search).get('as');
@@ -1252,48 +1275,33 @@ async function boot() {
   // So the first roll of the evening already knows which campaign it is in.
   activeCampaign().catch(() => {});
 
-  const compendium = await compendia(
-    'classes', 'species', 'backgrounds', 'feats', 'spells',
-    'equipment', 'conditions', '_meta',
-  );
-  // The mechanical overlay for SRD class features lives outside compendium/,
-  // which srd_convert.py owns and overwrites on every run.
-  // Lost is not missing: without it Rage, Defense and the rest count nothing.
-  compendium.srdEffects = await dataFile('srd-effects.json');
-  setState({ compendium });
-
-  if (db.mode === 'server') await again(live.mark).catch(() => {});
-  const [characters, homebrew] = await Promise.all([
-    again(() => db.list('characters')), again(() => db.list('homebrew')),
+  // Asked together, because every trip to the server is a wait on a phone. Only
+  // the mark goes before the records: a change that lands after it is news.
+  const marked = db.mode === 'server' ? again(live.mark).catch(() => {}) : Promise.resolve();
+  const [compendium, srdEffects, [characters, homebrew]] = await Promise.all([
+    compendia('classes', 'species', 'backgrounds', 'feats', 'equipment'),
+    // The mechanical overlay for SRD class features lives outside compendium/,
+    // which srd_convert.py owns and overwrites on every run.
+    // Lost is not missing: without it Rage, Defense and the rest count nothing.
+    dataFile('srd-effects.json'),
+    marked.then(() => Promise.all([
+      again(() => db.list('characters')), again(() => db.list('homebrew')), findSeat(),
+    ])),
   ]);
+  compendium.srdEffects = srdEffects;
+  setState({ compendium });
   setState({ characters, homebrew, ready: true });
 
-
   // Who am I at this table? With none open the answer is "the only person
-  // here". This must land BEFORE the boot mode is chosen: which shell exists
-  // depends on the seat, and the seat is not knowable from stale local state
-  // - a device remembered as DM booting into an open table is a player.
-  //
-  // It also lands before selectCharacter, which WRITES: the app used to
-  // decide to save an HP migration six lines before it knew whether it was
-  // even allowed to. Working out who you are costs one request and is the
-  // honest order. recompute() reads only the compendium and homebrew, so
-  // selecting a character does not need the seat - the dependency only ever
-  // ran the other way.
-  await session.refresh();
-  // One lost answer read as "no table", and offered the DM's seat.
-  for (let i = 0; db.mode === 'server' && session.current()?.offline && i < 3; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    await new Promise((r) => { setTimeout(r, 400 * 2 ** i); });
-    // eslint-disable-next-line no-await-in-loop
-    await session.refresh();
-  }
-
+  // here". The seat has landed by now (findSeat), BEFORE the boot mode is
+  // chosen: which shell exists depends on it, and it is not knowable from stale
+  // local state - a device remembered as DM booting into an open table is a
+  // player. And before selectCharacter, which WRITES: the app used to decide to
+  // save an HP migration before it knew whether it was even allowed to.
   const last = localStorage.getItem('toonanvil.lastCharacter');
   const mine = ownHeroes(characters);
   const from = mine.length ? mine : characters;
   const first = from.find((c) => c.id === last) || from[0];
-  if (first) await selectCharacter(first.id);
 
   // Legacy hash: the DM screen used to be one mode with lens tabs.
   const rawHash = location.hash.replace('#', '');
@@ -1308,6 +1316,9 @@ async function boot() {
     ? hash
     : gathering ? 'lobby'
       : (visibleModes()[0]?.id || 'build');
+  // On its way while the hero is read. renderMode asks again, and says so if it fails.
+  MODES.find((m) => m.id === mode)?.load().catch(() => {});
+  if (first) await selectCharacter(first.id);
   setState({ mode });
 
   // Watch BEFORE anything renders. The watcher baselines on the current
@@ -1327,6 +1338,11 @@ async function boot() {
   await renderMode();
   started();
   watchForServer();
+  // The first blow is worked out by the DM's fight (adjustHp). It is fetched now
+  // that the screen is up, so that the blow need not wait for it.
+  (window.requestIdleCallback || setTimeout)(() => {
+    again(() => import('./modes/dm/runner.js')).catch(() => {});
+  }, window.requestIdleCallback ? { timeout: 1000 } : 200);
   if (db.mode === 'server') {
     again(() => import('./modes/table/heard.js')).then((m) => m.listen()).catch(() => {});
   }
@@ -1348,7 +1364,7 @@ async function boot() {
 
   console.info(
     `[toon-anvil] ready - storage: ${adapter.mode} (${adapter.label}), `
-    + `${characters.length} characters, SRD ${compendium._meta?.srdVersion}`,
+    + `${characters.length} characters`,
   );
 }
 
@@ -1415,6 +1431,11 @@ window.addEventListener('unhandledrejection', (e) => {
     return;
   }
   console.error('[toon-anvil]', e.reason);
+  // Part of the app is fetched when it is first used. Lost on the way, the
+  // press that asked for it did nothing.
+  if (e.reason instanceof TypeError && /import|module/i.test(e.reason.message)) {
+    toast('That did not work, because part of the app did not arrive. Try again.', 'bad');
+  }
 });
 
 /**

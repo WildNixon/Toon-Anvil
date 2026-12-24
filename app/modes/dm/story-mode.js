@@ -25,11 +25,11 @@ export async function render(root) {
       unsubscribe?.(); unsubscribe = null; return;
     }
     // Quests are pages, and a suggestion is told as one (serve.py).
-    await story.render(container);
+    await story.hear(news);
     // The line that says who was told something comes a moment after the page,
     // and nothing announces it, because that would tell the others.
     if (news.gap || news.changes.some((c) => c.kind !== 'pages')) return;
     clearTimeout(again);
-    again = setTimeout(() => { if (container.dataset.rendered === 'dm-story') story.render(container).catch(() => {}); }, 1500);
+    again = setTimeout(() => { if (container.dataset.rendered === 'dm-story') story.hearLate().catch(() => {}); }, 1500);
   });
 }

@@ -7,8 +7,7 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { capabilities, searchSounds, generateSound } from '../../core/providers.js';
-import { money } from '../settings/connectors-panel.js';
+import { capabilities, money, searchSounds, generateSound } from '../../core/providers.js';
 import * as audio from '../../core/audio.js';
 
 const SECONDS = 4;

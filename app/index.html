@@ -43,6 +43,24 @@ c.dataset.tries=Number(t.dataset.tries||0)+1;
 if(c.dataset.tries<5)setTimeout(function(){t.replaceWith(c)},400*c.dataset.tries)}
 if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3)setTimeout(reload,500)}
 },true)})()</script>
+<!-- And what only this seat's first screen needs: Play for a player, the Stage
+     for the DM. -->
+<script>(function(){var dm=document.documentElement.dataset.seat==='dm';
+if(dm&&!/^(#|#dm|#dm-stage)?$/.test(location.hash))return;
+var list=dm?`modes/dm/stage-mode.js core/pages.js modes/dm/runner.js ui/map.js
+modes/dm/stage.js modes/dm/quests.js modes/dm/tonight.js modes/dm/days.js
+modes/dm/reveal.js modes/dm/shared.js core/combatant.js modes/dm/board.js
+modes/dm/party.js core/providers.js modes/dm/soundboard.js modes/dm/look.js
+core/speak.js core/reveal.js core/quests.js core/prep.js core/timeline.js
+data/compendium/monsters.json data/compendium/magic-items.json
+data/compendium/glossary.json data/dm-tables.json`
+:`modes/sheet/sheet.js modes/shop/stock.js modes/shop/magic.js core/heroacts.js
+core/spellcast.js modes/sheet/rollmode.js modes/sheet/extras.js
+data/compendium/spells.json`;
+list.split(/\s+/).forEach(function(f){
+var l=document.createElement('link');l.href='./'+f;
+if(/json$/.test(f)){l.rel='preload';l.as='fetch';l.crossOrigin=''}else l.rel='modulepreload';
+document.head.append(l)})})()</script>
 <link rel="stylesheet" href="./ui/design.css">
 <link rel="stylesheet" href="./ui/class-themes.css">
 <link rel="stylesheet" href="./ui/charts/charts.css">
@@ -51,24 +69,20 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
 <link rel="stylesheet" href="./modes/build/build.css">
 <link rel="stylesheet" href="./modes/combat/combat.css">
 <link rel="stylesheet" href="./modes/dm/dm.css">
-<!-- What a phone needs before its sheet is up, asked for at once instead of
-     one import after another. tests/test_link.py holds this list to the import
-     graph and prints what to change. -->
+<!-- What every phone needs before its first screen is up, asked for at once
+     instead of one import after another. What only one seat needs is in the
+     script above. tests/test_link.py holds both lists to the import graph and
+     prints what to change. -->
 <link rel="modulepreload" href="./app.js">
 <link rel="modulepreload" href="./ui/ribbon.js">
 <link rel="modulepreload" href="./ui/joingate.js">
 <link rel="modulepreload" href="./ui/welcome.js">
-<link rel="modulepreload" href="./modes/sheet/sheet.js">
-<link rel="modulepreload" href="./modes/sheet/rollmode.js">
-<link rel="modulepreload" href="./modes/sheet/extras.js">
 <link rel="modulepreload" href="./core/db.js">
 <link rel="modulepreload" href="./core/store.js">
 <link rel="modulepreload" href="./core/events.js">
 <link rel="modulepreload" href="./core/campaign.js">
 <link rel="modulepreload" href="./core/derive.js">
 <link rel="modulepreload" href="./core/engine.js">
-<link rel="modulepreload" href="./core/heroacts.js">
-<link rel="modulepreload" href="./core/spellcast.js">
 <link rel="modulepreload" href="./core/session.js">
 <link rel="modulepreload" href="./core/transfer.js">
 <link rel="modulepreload" href="./core/live.js">
@@ -80,8 +94,6 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
 <link rel="modulepreload" href="./core/perf.js">
 <link rel="modulepreload" href="./ui/noserver.js">
 <link rel="modulepreload" href="./ui/soundtoggle.js">
-<link rel="modulepreload" href="./modes/shop/stock.js">
-<link rel="modulepreload" href="./modes/shop/magic.js">
 <link rel="modulepreload" href="./core/dice.js">
 <link rel="modulepreload" href="./core/rules2024.js">
 <link rel="modulepreload" href="./core/chartdata.js">
@@ -96,20 +108,15 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
 <link rel="modulepreload" href="./ui/charts/things.js">
 <link rel="modulepreload" href="./ui/charts/rows.js">
 <link rel="modulepreload" href="./ui/charts/plots.js">
-<link rel="modulepreload" href="./modes/dm/runner.js">
-<link rel="modulepreload" href="./core/weather.js">
 <link rel="modulepreload" href="./core/calendar.js">
+<link rel="modulepreload" href="./core/weather.js">
 <link rel="modulepreload" href="./ui/charts/frame.js">
 <link rel="modulepreload" href="./ui/charts/edit.js">
-<link rel="modulepreload" href="./sim/encounter.js">
-<link rel="preload" as="fetch" crossorigin href="./data/compendium/_meta.json">
 <link rel="preload" as="fetch" crossorigin href="./data/compendium/backgrounds.json">
 <link rel="preload" as="fetch" crossorigin href="./data/compendium/classes.json">
-<link rel="preload" as="fetch" crossorigin href="./data/compendium/conditions.json">
 <link rel="preload" as="fetch" crossorigin href="./data/compendium/equipment.json">
 <link rel="preload" as="fetch" crossorigin href="./data/compendium/feats.json">
 <link rel="preload" as="fetch" crossorigin href="./data/compendium/species.json">
-<link rel="preload" as="fetch" crossorigin href="./data/compendium/spells.json">
 <link rel="preload" as="fetch" crossorigin href="./data/srd-effects.json">
 </head>
 <body>

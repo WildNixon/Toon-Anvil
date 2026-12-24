@@ -667,13 +667,14 @@ class OneHeroTwoPlayers(Browser):
 # --------------------------------------------------------------------------
 
 STATIC = re.compile(r"""^\s*(?:import|export)\b[^'"();]*?\bfrom\s+['"]([^'"]+)['"]|^import\s+['"]([^'"]+)['"]""", re.M)
-STARTS = ("app.js", "ui/ribbon.js", "ui/joingate.js", "ui/welcome.js", "modes/sheet/sheet.js")
+STARTS = ("app.js", "ui/ribbon.js", "ui/joingate.js", "ui/welcome.js")
+FIRST = {"player": "modes/sheet/sheet.js", "dm": "modes/dm/stage-mode.js"}
 
 
-def imported():
-    """Every script a phone needs before its sheet is up: what app.js brings,
-    and what it asks for on the way there."""
-    seen, queue = [], [APP / p for p in STARTS]
+def imported(seat):
+    """Every script a seat needs before its first screen is up: what app.js
+    brings, and what it asks for on the way there."""
+    seen, queue = [], [APP / p for p in (*STARTS, FIRST[seat])]
     while queue:
         path = queue.pop(0).resolve()
         name = path.relative_to(APP.resolve()).as_posix()
@@ -685,28 +686,45 @@ def imported():
     return seen
 
 
-def read_at_boot():
+def read_at_boot(seat):
     src = (APP / "app.js").read_text(encoding="utf-8")
-    names = re.findall(r"'([\w-]+)'", re.search(r"await compendia\((.*?)\);", src, re.S).group(1))
-    return {f"data/compendium/{n}.json" for n in names} | {"data/srd-effects.json"}
+    names = re.findall(r"'([\w-]+)'", re.search(r" compendia\(('.*?)\)", src, re.S).group(1))
+    more = {"data/srd-effects.json"}
+    if seat == "dm":
+        src = (APP / "modes/dm/shared.js").read_text(encoding="utf-8")
+        body = re.search(r"function dmData\(\) \{(.*?)\n\}", src, re.S).group(1)
+        names += re.findall(r"compendium(?:WithCustom)?\('([\w-]+)'\)", body)
+        more.add("data/dm-tables.json")
+    else:
+        names.append("spells")
+    return {f"data/compendium/{n}.json" for n in names} | more
 
 
 class Hints(unittest.TestCase):
     def setUp(self):
         self.html = (APP / "index.html").read_text(encoding="utf-8")
 
-    def hinted(self, rel):
-        return re.findall(rf'<link rel="{rel}"[^>]* href="\./([^"]+)">', self.html)
+    def hinted(self, seat):
+        """What both seats are given, and what this one is given besides."""
+        both = re.findall(r'<link rel="(?:module)?preload"[^>]* href="\./([^"]+)">', self.html)
+        lists = re.search(r"var list=dm\?`([^`]*)`\s*:`([^`]*)`", self.html).groups()
+        return both, lists[seat != "dm"].split()
+
+    def compare(self, need, kind):
+        for seat in FIRST:
+            with self.subTest(seat):
+                want = need(seat)
+                have = [f for f in sum(self.hinted(seat), []) if f.endswith(kind)]
+                self.assertEqual(len(have), len(set(have)), "a hint is there twice")
+                self.assertEqual(sorted(want - set(have)), [], "add these to index.html")
+                self.assertEqual(sorted(set(have) - want), [], "take these out of index.html")
 
     def test_the_scripts_are_the_import_graph(self):
-        want, have = set(imported()), self.hinted("modulepreload")
-        self.assertGreater(len(want), 30, "the walk found too little")
-        self.assertEqual(len(have), len(set(have)), "a hint is there twice")
-        self.assertEqual(sorted(want - set(have)), [], "add these to index.html")
-        self.assertEqual(sorted(set(have) - want), [], "take these out of index.html")
+        self.assertGreater(min(len(imported(seat)) for seat in FIRST), 30, "the walk found too little")
+        self.compare(lambda seat: set(imported(seat)), ".js")
 
     def test_the_data_is_what_boot_reads(self):
-        self.assertEqual(set(self.hinted("preload")), read_at_boot())
+        self.compare(read_at_boot, ".json")
 
 
 if __name__ == "__main__":

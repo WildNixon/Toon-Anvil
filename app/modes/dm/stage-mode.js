@@ -46,15 +46,16 @@ export async function render(root) {
   const around = Promise.all([readQuests(true), readPrep(true), readEvents(true)]).then(() => { whole = true; });
   const cast = db.list('npcs').catch(() => []);
   lateQuests = false;
-  await dmData();
-  await recover(() => { if (here()) draw(); });
-  campaign = await activeCampaign();
-  await hearRolls();
+  let drawn = false;
+  // Together: none of these needs the answer of another.
+  [campaign] = await Promise.all([activeCampaign(), dmData(), recover(() => { if (drawn && here()) draw(); })]);
+  await hearRolls();          // it asks nothing when the fight has begun
   // The campaign's NPCs, so the DM can save a voice to one from the Stage -
   // the first DM-side use of the npcs kind. Best-effort: an offline solo
   // Stage still runs.
   npcs = castOf(await cast, campaign);
   await Promise.race([around, new Promise((done) => { setTimeout(done, AROUND_MS); })]);
+  drawn = true;
   draw();
   lookAtReady();
   if (!whole) {

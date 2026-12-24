@@ -957,10 +957,15 @@ export async function customCounts() {
   return out;
 }
 
-/** Load a non-compendium data file (srd-effects, spell-mechanics). */
+/** Load a non-compendium data file (srd-effects, spell-mechanics). Kept, as a compendium file is. */
 export async function dataFile(name, fallback = null) {
   try {
-    return await again(() => readJson(dataUrl(name), name));
+    if (!cache.has(name)) {
+      const p = again(() => readJson(dataUrl(name), name));
+      cache.set(name, p);
+      p.catch(() => cache.delete(name));
+    }
+    return await cache.get(name);
   } catch (err) {
     if (fallback !== null) return fallback;
     throw new Error(`data file ${name}: ${err.message}`);

@@ -15,7 +15,7 @@
 
 import { deckDay, dueStrip, somethingDue } from './days.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
-import { db, dataFile } from '../../core/db.js';
+import { db } from '../../core/db.js';
 import { go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { weatherFor } from '../../core/weather.js';
@@ -42,19 +42,6 @@ import * as speak from '../../core/speak.js';
 import { hasQuests, stageQuests } from './quests.js';
 import { hasPrep, stagePrep } from './tonight.js';
 
-// dm-tables.json, for today's sky. Fetched once, lazily, and the screen
-// redraws when it lands - the lobby's shelf listing does the same.
-let dmTables = null;
-let tablesFetching = false;
-function ensureTables() {
-  if (dmTables !== null || tablesFetching) return;
-  tablesFetching = true;
-  dataFile('dm-tables.json', null).then((t) => {
-    tablesFetching = false;
-    dmTables = t || false;
-    if (box?.dataset.rendered === 'dm-stage' || box?.isConnected) draw();
-  });
-}
 let box = null;
 let ctx = null;
 let campaign = null;
@@ -385,10 +372,9 @@ function ambiencePanel() {
   // Today's sky, as one offer. Never auto-played: the Deck computes the
   // weather, this names the bed that fits it, and the DM taps or does not.
   if (campaign) {
-    if (dmTables === null) ensureTables();
-    const sky = dmTables ? weatherFor(dmTables, {
+    const sky = weatherFor(ctx.tables, {
       seed: campaign.seed, day: campaign.day, region: currentRegion(campaign),
-    }) : null;
+    });
     const fit = bedForSky(sky);
     if (fit && nowPlaying() !== fit) {
       panel.append(el('div', { class: 'btnrow' },

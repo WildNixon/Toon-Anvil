@@ -25,26 +25,10 @@
  */
 
 import { el } from '../../core/store.js';
+import { money } from '../../core/providers.js';
 
 const KIND_LABEL = { llm: 'Writing', image: 'Pictures', sfx: 'Sound' };
 const SEAT_LABEL = { dm: 'For the DM', player: 'For a player' };
-
-/**
- * Money, at the size it actually is.
- *
- * A tenth of a penny printed as "$0.00" reads as free, and free is a claim
- * only a local provider gets to make. So the precision follows the number,
- * and "we cannot say" stays unsayable as a price - null renders as nothing
- * rather than as zero.
- */
-export function money(cents) {
-  if (cents === null || cents === undefined) return null;
-  if (cents === 0) return 'free';
-  const d = cents / 100;
-  if (d < 0.01) return `$${d.toFixed(4)}`;
-  if (d < 1) return `$${d.toFixed(3)}`;
-  return `$${d.toFixed(2)}`;
-}
 
 /** "~120 in + 180 out tokens" - the arithmetic behind the price. */
 export function working(cap) {

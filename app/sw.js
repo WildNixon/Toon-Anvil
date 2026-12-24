@@ -146,7 +146,8 @@ const SHELL = [
   './modes/dm/setup.js',
   './ui/joingate.js',
   './ui/noserver.js',
-  // Play needs it for the fight beside the sheet, wherever it lives.
+  './core/combatant.js',
+  // The balance measure of the Homebrew screen fights with it.
   './sim/encounter.js',
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
   './sim/campaign.js',
@@ -161,6 +162,7 @@ const SHELL = [
   './modes/dm/party.js',
   './modes/dm/loot.js',
   './modes/dm/panels.js',
+  './modes/dm/whose-people.js',
   './modes/dm/generators.js',
   './modes/settings/settings.js',
   './modes/table/table.js',
@@ -275,8 +277,10 @@ self.addEventListener('install', (event) => {
     await Promise.all(SHELL.map(async (url) => {
       // Asked for three times: one lost file here was a screen that would not
       // open offline, and nobody hears of it until they are on the train.
+      // no-cache asks the server about every file, so an old one cannot stay,
+      // and what the page has just loaded is not sent a second time.
       for (let left = 3; left; left -= 1) {
-        try { await cache.add(new Request(url, { cache: 'reload' })); return; } catch (err) {
+        try { await cache.add(new Request(url, { cache: 'no-cache' })); return; } catch (err) {
           if (left === 1) console.warn('[sw] could not precache', url, err);
           else await new Promise((r) => { setTimeout(r, 700); });
         }

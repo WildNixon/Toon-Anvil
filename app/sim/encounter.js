@@ -8,7 +8,9 @@
 
 import { encounterBudget, CR_XP } from '../core/rules2024.js';
 import { d20, roll } from '../core/dice.js';
-import { applyDamage } from '../core/engine.js';
+import { instantiate } from '../core/combatant.js';
+
+export { instantiate };
 
 /** Difficulty mix across an adventuring day. */
 export const DIFFICULTY_MIX = [
@@ -100,28 +102,6 @@ export function buildEncounter(monsters, partyLevels, rng, opts = {}) {
     // True when the bestiary could not fill the budget at this tier.
     unfilled: spent < budget * 0.5,
     capped: chosen.length >= maxMonsters,
-  };
-}
-
-/** Turn a stat block into a live combatant. */
-export function instantiate(monster, index, rng) {
-  return {
-    id: `${monster.id}-${index}`,
-    name: index > 0 ? `${monster.name} ${index + 1}` : monster.name,
-    side: 'enemy',
-    ac: monster.ac || 12,
-    hp: monster.hp || 10,
-    hpMax: monster.hp || 10,
-    temp: 0,
-    cr: monster.cr,
-    xp: monster.xp || CR_XP[monster.cr] || 0,
-    initiativeMod: monster.initiative ?? (monster.abilities?.dex?.mod || 0),
-    abilities: monster.abilities || {},
-    actions: monster.actions || [],
-    legendaryActions: monster.legendaryActions || [],
-    conditions: [],
-    concentrating: null,
-    stat: monster,
   };
 }
 

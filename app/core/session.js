@@ -317,6 +317,14 @@ export function colourOf(characterId) {
   return null;
 }
 
+/**
+ * The fight the table shares, or null when there is none. Throws when it cannot
+ * be read: a caller that is told null will say there is none.
+ */
+export async function sharedFight() {
+  return isOpen() ? await db.get('encounters', 'current') || null : null;
+}
+
 /* ------------------------------------------------------------------ */
 
 export async function openTable(name = 'DM', { campaignId = null, campaignName = null } = {}) {

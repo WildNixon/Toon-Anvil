@@ -10,10 +10,11 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
+import { setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
-import { logAfter, wholeLog } from '../../core/events.js';
+import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
+import { playedOf } from '../../core/timeline.js';
 import {
   listCampaigns, activeCampaign, changeCampaign, setActive, writePerson,
   newRegion, newFaction, currentRegion,
@@ -34,13 +35,14 @@ import {
   uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
-import { bookLink, dmData, chartHeroes, wantedOnDeck } from './shared.js';
+import { bookLink, dmTables, chartHeroes, wantedOnDeck } from './shared.js';
 import { linkable } from '../../ui/links.js';
 import { addPage, allPages } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
-import { questBoard, readQuests, repaintQuests } from './quests.js';
+import { offered, questBoard, readQuests, repaintQuests } from './quests.js';
+import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
@@ -87,8 +89,6 @@ function ensureShelfListing() {
 }
 
 export async function render(root) {
-  // A book may have come or gone since the last visit.
-  shelfListing = null;
   container = root;
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the workshop drop, the CLI) may have grown since the Deck last looked.
@@ -101,7 +101,7 @@ export async function render(root) {
   if (want) viewing = want.map;
   // All of it at once, and the pages one time for everybody on this screen.
   const pages = allPages();
-  [{ tables }] = await Promise.all([dmData(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
+  [tables] = await Promise.all([dmTables(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   draw();
   if (want && mapRecord?.id === want.map) showMap(want.pin);
@@ -120,8 +120,7 @@ export async function render(root) {
     }
     if (live.onlyEvents(news)) {
       // Somebody rolled. Only the charts can say anything new about that.
-      events = await wholeLog().catch(() => events);
-      if (!left()) redrawCharts();
+      await hearLog();
       return;
     }
     if (news.gap || news.changes.some((c) => c.kind === 'characters')) {
@@ -305,6 +304,7 @@ async function turnDay(field = null, to = null) {
     struck = passDay(c, to);
     day = c.day;
   }, field)) return;
+  const drawn = campaign;
   const here = { campaignId: campaign.id };
   // One moment per clock that struck: advanceDayClocks hands back only the
   // ones that came to full on THIS tick.
@@ -319,7 +319,8 @@ async function turnDay(field = null, to = null) {
       filled: s.filled, size: s.size, struck: true, day }, here);
   }
   await strikesSaved(campaign, struck, adopt);
-  await moved();
+  // The day is on the screen already. A strike changes the campaign once more.
+  if (campaign === drawn) await hearLog(); else await moved();
 }
 
 /** The party goes to a region: from its row, or from the flag on the map. */
@@ -351,9 +352,17 @@ function boardEdits(entry) {
 const theBoard = () => boardPanel({ campaign, heroes: chartHeroes(), events, encounter, edits: boardEdits,
   save: (change) => amendAndDraw((c) => { c.board = change(boardOf(c, { seat: 'dm' })); }) });
 
-/** Only what the log feeds: the board and the two charts of days gone by. */
-function redrawCharts() {
-  if (!campaign) return;
+/** What the quests and the calendar take out of the log. */
+const outOfLog = () => (campaign ? [offered(events, campaign),
+  playedOf(forCampaign(events, campaign.id).events, { today: Number(campaign.day) || 1, say: (ev) => dmSay(ev, campaign) })
+    .map((x) => [x.id, x.at, x.text, x.mark])].map((x) => JSON.stringify(x)) : []);
+
+/** Read the log again and draw what it feeds: the board, the two charts of
+    days gone by, and the rest only when a new line is one it shows. */
+async function hearLog() {
+  const was = outOfLog();
+  events = await wholeLog().catch(() => events);
+  if (!campaign || container.dataset.rendered !== 'dm-deck') return;
   const swap = (sel, make) => {
     const host = container.querySelector(sel);
     if (host) keeping(host, () => host.replaceChildren(make()));
@@ -361,8 +370,9 @@ function redrawCharts() {
   swap('[data-board]', theBoard);
   swap('[data-chart-of=coin]', coinChart);
   swap('[data-chart-of=standings]', standingsOverTime);
-  repaintQuests();
-  repaintDays();
+  const [quests, days] = outOfLog();
+  if (quests !== was[0]) repaintQuests();
+  if (days !== was[1]) repaintDays();
 }
 
 function showBoard() {
