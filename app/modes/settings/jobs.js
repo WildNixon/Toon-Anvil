@@ -9,6 +9,7 @@ import { el, toast } from '../../core/store.js';
 import { chooseFor, inCents, modelsFor } from '../../core/providers.js';
 import { drop, held, isBusy, once, whyNoKeys } from './keys.js';
 
+const AT_FIRST = 8;         // until something is typed: the page goes on below
 const AT_ONCE = 20;
 const NO_MODELS = ['sd-local', 'freesound'];
 const AUTOMATIC = {
@@ -76,7 +77,8 @@ function modelList(cap, ctx) {
     placeholder: 'Find a model by name', 'aria-label': 'Find a model by name', 'data-act': 'find-model' }));
   const fill = () => {
     const hits = matching(rows, field.value);
-    found.replaceChildren(...hits.slice(0, AT_ONCE).map((m) => el('button', {
+    const most = field.value.trim() ? AT_ONCE : AT_FIRST;
+    found.replaceChildren(...hits.slice(0, most).map((m) => el('button', {
       type: 'button', class: 'act ghost small model-row', 'data-act': `model:${m.id}`, disabled: isBusy(),
       style: 'display:flex;gap:10px;width:100%;text-align:left;justify-content:space-between;align-items:center;margin:0 0 6px;white-space:normal',
       onClick: () => choose(cap, service, m.id, ctx),
@@ -84,7 +86,7 @@ function modelList(cap, ctx) {
     service === 'openrouter' && cap.kind === 'image' ? null
       : el('span', { class: 'muted', style: 'flex:0 0 auto;max-width:45%;text-align:right' }, per(m.cents, cap.kind)))));
     count.textContent = !hits.length ? 'No model is called that.'
-      : hits.length > AT_ONCE ? `${AT_ONCE} of ${hits.length}. Type part of a name to find another.`
+      : hits.length > most ? `${most} of ${hits.length}. Type part of a name to find another.`
         : `${hits.length} ${hits.length === 1 ? 'model' : 'models'}.`;
   };
   field.oninput = fill;

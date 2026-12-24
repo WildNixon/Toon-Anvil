@@ -6,10 +6,10 @@
     "Costs are ESTIMATES computed from the token counts below. The spend ledger records what a call actually used, which is the number that should be believed when the two disagree."
   ],
   "_notOffered": {
-    "why": "Three things are deliberately absent, and saying so is part of the map.",
-    "rules_adjudication": "Nothing here decides a rule. docs/history/COCKPIT-LOG.md: 'this project does not fake adjudication it has not modelled.' A language model is a fast writer, not an authority on your table.",
-    "balance_verdicts": "Nothing here replaces a measured verdict from the campaign simulator. Those numbers come from hundreds of simulated campaigns with confidence intervals; a model's opinion would read the same and mean far less.",
-    "read_aloud": "Speaking your boxed text aloud would mean uploading your boxed text, and there is no local voice model here the way there is a local writing model. The rule that anything carrying your own words stays on your machine does not get an exception because a feature is nice. It also does not need one: your browser's own speech synthesis reads any text on the screen, offline, with no key and no bill. That is the version worth building. (The DM's own voice changer on the Stage is a different thing: it is inbound - your microphone through a pitch shifter to your own speakers - runs entirely on the DM's machine, and sends nothing anywhere.)"
+    "why": "Three things are left out on purpose.",
+    "rules_adjudication": "No model decides a rule. It writes quickly, but it is no authority on your table.",
+    "balance_verdicts": "No model says whether a fight is fair. The app plays a campaign out hundreds of times to find that, and a guess would only sound the same.",
+    "read_aloud": "No service reads your own text aloud, because your text would have to be sent to it. Your own words stay on your computer. The voice changer on the Stage is something else: it runs on your computer and sends nothing."
   },
   "pricesAsOf": "2026-12",
   "priceNote": "Published list prices, per million tokens, in US cents. They move, and this file does not move with them - treat every figure as 'roughly', and check your provider. The ledger's measured figures are the honest ones.",
@@ -203,8 +203,8 @@
         "inTokens": 120,
         "outTokens": 180
       },
-      "what": "Turns the four facts the generator already rolled - name, trait, want, secret - into two lines of description and one line of dialogue you can read aloud. Arrives as a draft to edit, never as a decision.",
-      "insteadOf": "The generator gives you {name, trait, want, secret}. That is a slot fill, not a person, and putting a voice on it is the part a DM does at 11pm."
+      "what": "Turns the name, trait, want and secret you rolled into two lines of description and one line to say aloud. It is a draft you can change.",
+      "insteadOf": "You get the four facts, and you find the voice yourself."
     },
     {
       "id": "deeper_tables",
@@ -222,8 +222,8 @@
         "inTokens": 200,
         "outTokens": 400
       },
-      "what": "Extends the seeded tables in the moment, keeping the seed and the source chip so a generated line is always distinguishable from an authored one.",
-      "insteadOf": "The shipped tables hold 10 rumours and 6 traps in total. A campaign exhausts the rumour table in one session and starts seeing repeats in the second."
+      "what": "Makes up more rumours, traps and turns for a fight when the lists run dry. What it makes up is marked, so you can tell it from ours.",
+      "insteadOf": "The app comes with 10 rumours and 6 traps, so a long campaign sees some of them again."
     },
     {
       "id": "session_recap",
@@ -240,7 +240,7 @@
         "outTokens": 500
       },
       "what": "Rewrites the recap on Prep so that it reads aloud well. You ask for it, you see it first, and it only sends the words in the box.",
-      "insteadOf": "Prep drafts the recap out of the Story by plain rules, without any model, and you edit it yourself."
+      "insteadOf": "Prep drafts the recap out of the Story by plain rules, and you edit it yourself."
     },
     {
       "id": "lore_readback",
@@ -256,8 +256,8 @@
         "inTokens": 1200,
         "outTokens": 250
       },
-      "what": "Summarises what a book section actually said about this region or faction, in two lines you can use at the table.",
-      "insteadOf": "Nothing. campaign.lore and region.note are written by the Deck's ingest and read by NOTHING in the app - measured, and used as a control in the night run. You file a section with one click and it disappears."
+      "what": "Tells you in two lines what a long piece of lore says about a place or a group.",
+      "insteadOf": "Your lore is in the World book, and you read it there yourself."
     },
     {
       "id": "homebrew_effects",
@@ -273,8 +273,8 @@
         "inTokens": 1500,
         "outTokens": 600
       },
-      "what": "Reads a feature's prose and proposes structured effects, each with its evidence, for you to confirm or reject.",
-      "insteadOf": "mapping.js already does this with regex, and says so plainly: 'these are suggestions for a human to confirm - not conclusions. Regex over natural language is genuinely lossy.' The confirm-by-human UI already ships, which is what makes this safe to try."
+      "what": "Reads the text of a homebrew feature and suggests what it changes on the sheet. You say yes or no to each.",
+      "insteadOf": "The app already suggests effects by looking for words it knows, and you confirm them. It misses some."
     },
     {
       "id": "plain_words_spell",
@@ -292,8 +292,8 @@
         "inTokens": 400,
         "outTokens": 150
       },
-      "what": "One sentence on what a spell or feature actually does at the table, beside the rules text.",
-      "insteadOf": "All 339 SRD spell descriptions already ship - and are rendered on NO player screen. The cheaper fix is to render the text that is already there, and that needs no key at all."
+      "what": "Says in one sentence what a spell or feature does at the table.",
+      "insteadOf": "The sheet shows the full rules text of a spell."
     },
     {
       "id": "npc_portrait",
@@ -310,8 +310,8 @@
       "est": {
         "images": 1
       },
-      "what": "A portrait from a person's name and a few words, drawn on your own machine or by a service you choose for it.",
-      "insteadOf": "Nothing. Without a choice from you it is local Stable Diffusion only, on purpose: a hosted image API is the easiest way to spend real money by accident."
+      "what": "Draws a portrait from a person's name and a few words, on your own computer or at a service you choose for it.",
+      "insteadOf": "Without a choice from you, only your own computer draws, so no picture is ever bought by accident."
     },
     {
       "id": "table_sfx",
@@ -327,8 +327,8 @@
       "est": {
         "seconds": 4
       },
-      "what": "Finds or generates a one-off sound - a portcullis, a wolf, a market - to drop into a scene.",
-      "insteadOf": "Six synthesised ambience beds already ship and are wired into the DM's Stage. They need no key, no request and no cost, and they work on a train."
+      "what": "Finds or makes one sound for a scene, such as a portcullis, a wolf or a market.",
+      "insteadOf": "The Stage has six background sounds that need no key and cost nothing."
     },
     {
       "id": "connector_test",

@@ -24,25 +24,15 @@
  */
 
 import { el } from '../../core/store.js';
-import { money } from '../../core/providers.js';
+import { inCents, money } from '../../core/providers.js';
 import { capBox, keyCard } from './keys.js';
 import { jobRow } from './jobs.js';
 
 const SEAT_LABEL = { dm: 'For the DM', player: 'For a player' };
 
-/** "~120 in + 180 out tokens" - the arithmetic behind the price. */
-export function working(cap) {
-  const e = cap.est || {};
-  if (cap.kind === 'llm' && (e.inTokens || e.outTokens)) {
-    return `~${e.inTokens || 0} in + ${e.outTokens || 0} out tokens`;
-  }
-  if (cap.kind === 'image') return `${e.images || 1} image`;
-  if (cap.kind === 'sfx' && e.seconds) return `${e.seconds}s of audio`;
-  return null;
-}
-
-function capabilityRow(cap) {
+function capabilityRow(cap, labels) {
   const row = el('div', {
+    class: 'menu-row',
     style: 'padding:10px 0;border-bottom:1px solid var(--etch)',
   });
   const top = el('div', {
@@ -55,9 +45,9 @@ function capabilityRow(cap) {
       : 'Not built yet - listed so you can choose what to build next',
   }, built ? 'built' : 'not built yet'));
   top.append(el('strong', { style: 'flex:1;min-width:170px' }, cap.title));
-  if (cap.readyProviders?.length) {
+  if (built && cap.readyProviders?.length) {
     top.append(el('span', {
-      class: 'chip ok', title: 'You already have a provider for this',
+      class: 'chip ok', title: 'You already have what this needs',
     }, 'ready'));
   }
   row.append(top);
@@ -71,23 +61,16 @@ function capabilityRow(cap) {
     }, `Today: ${cap.insteadOf}`));
   }
 
-  const bits = [];
-  for (const pid of cap.providers || []) {
-    const m = money(cap.estCents?.[pid]);
-    if (m) bits.push(`${pid} ${m}`);
-  }
-  if (bits.length) {
-    const w = working(cap);
-    row.append(el('div', {
-      class: 'mono', style: 'font-size:12px;margin-top:6px;color:var(--muted)',
-    }, `${w ? `${w} - ` : ''}${bits.join(' · ')} each`));
+  const costs = (cap.providers || []).filter((id) => Number.isFinite(cap.estCents?.[id]))
+    .map((id) => `${inCents(cap.estCents[id])} with ${labels[id] || id}`);
+  if (costs.length) {
+    row.append(el('p', { class: 'muted', style: 'font-size:13px;margin:4px 0 0' }, `One use: ${costs.join(', ')}.`));
   }
 
   if (cap.contentClass === 'user') {
     row.append(el('p', {
       style: 'font-size:12px;margin:4px 0 0;color:var(--accent-text)',
-    }, 'Sends your own writing, so it runs on a local model only - the server '
-     + 'refuses to send it anywhere else.'));
+    }, 'It sends your own writing, so only a model on this computer may do it.'));
   }
   if (cap.blockedBy) {
     row.append(el('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 0' },
@@ -96,6 +79,8 @@ function capabilityRow(cap) {
   return row;
 }
 
+let menuOpen = false;       // a redraw of the page leaves it as it was
+
 /** The catalogue half: what a key buys, before anybody commits one. */
 export function catalogueSection(caps) {
   const out = [];
@@ -103,8 +88,11 @@ export function catalogueSection(caps) {
   if (!cat.length) return out;
 
   out.push(el('div', { class: 'rule' }));
-  out.push(el('h3', { style: 'margin-top:14px' }, 'What a key unlocks'));
-  out.push(el('p', { class: 'muted', style: 'font-size:13px;margin:2px 0 8px' },
+  const menu = el('details', { class: 'key-menu', open: menuOpen, onToggle: () => { menuOpen = menu.open; }, style: 'margin-top:14px' },
+    el('summary', { style: 'cursor:pointer;padding:12px 0' }, el('strong', {}, 'What a key adds, and what may come later')));
+  out.push(menu);
+  const labels = Object.fromEntries(Object.entries(caps.providers || {}).map(([id, v]) => [id, v.label]));
+  menu.append(el('p', { class: 'muted', style: 'font-size:13px;margin:2px 0 8px' },
     'Every line says what it '
     + 'adds, what already works without it, and roughly what one use costs.'));
 
@@ -115,22 +103,21 @@ export function catalogueSection(caps) {
   for (const seat of ['dm', 'player']) {
     const mine = cat.filter((c) => c.forSeat === seat && !c.internal);
     if (!mine.length) continue;
-    out.push(el('div', { class: 'eyebrow', style: 'margin-top:12px' },
+    menu.append(el('div', { class: 'eyebrow', style: 'margin-top:12px' },
       SEAT_LABEL[seat] || seat));
-    for (const cap of mine) out.push(capabilityRow(cap));
+    for (const cap of mine) menu.append(capabilityRow(cap, labels));
   }
 
   if (caps.pricesAsOf) {
-    out.push(el('p', { class: 'muted', style: 'font-size:12px;margin-top:10px' },
-      `Prices are list prices as of ${caps.pricesAsOf}, and this file does not `
-      + 'move when they do. Treat every figure as roughly, and check your '
-      + 'provider. What you actually spend is measured separately, above.'));
+    menu.append(el('p', { class: 'muted', style: 'font-size:12px;margin-top:10px' },
+      `Prices are from ${caps.pricesAsOf} and may have changed since. `
+      + 'What you really spend is counted above.'));
   }
 
   const no = caps.notOffered;
   if (no) {
     const box = el('details', { style: 'margin-top:10px' });
-    box.append(el('summary', { style: 'cursor:pointer;font-size:13px' },
+    box.append(el('summary', { style: 'cursor:pointer;font-size:13px;padding:12px 0' },
       'What is deliberately not offered'));
     // Every key except the intro, rather than a hardcoded list: a refusal
     // added to the data and rendered nowhere is a refusal nobody made.
@@ -141,7 +128,7 @@ export function catalogueSection(caps) {
       if (k === 'why' || typeof text !== 'string') continue;
       box.append(el('p', { class: 'muted', style: 'font-size:13px' }, text));
     }
-    out.push(box);
+    menu.append(box);
   }
   return out;
 }
@@ -159,7 +146,7 @@ export function serviceSections(ctx) {
   const say = (text) => out.push(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0' }, text));
   for (const [kind, title, services] of GROUPS) {
     out.push(el('div', { class: 'rule' }), el('h3', { style: 'margin-top:14px' }, title));
-    if (kind === 'llm') say('OpenRouter is asked to use only services that do not collect what you send.');
+    if (kind === 'llm') say('OpenRouter is asked to use only services that do not train on what you send. They may still keep a copy for a while.');
     if (kind === 'image') {
       const ready = ['openrouter', 'openai'].filter((id) => caps.providers[id]?.configured).map((id) => caps.providers[id].label);
       say(`OpenRouter and OpenAI draw with the same key as under Writing. ${ready.length

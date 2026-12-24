@@ -275,7 +275,7 @@ def _why(provider: str, exc: Exception, model: str | None = None) -> str:
         if provider == "openrouter" and code in (404, 503) \
                 and re.search(r"data policy|privacy|routing requirement|no (allowed|available) provider",
                               words, re.I):
-            return ("No service at OpenRouter offers this model without collecting what is sent. "
+            return ("No service at OpenRouter offers this model without training on what is sent. "
                     "Choose another model in Settings.")
         if provider == "openrouter" and code == 403:
             return "OpenRouter would not take these words, or this key may not use this model."
@@ -858,8 +858,9 @@ def _done_by(cap_id: str | None, cap: dict) -> tuple[str | None, str | None, str
 # limit. Without room for that the answer came back empty and was still paid for.
 THINKING_ROOM = 1500
 
-# Asked of OpenRouter with everything sent: nobody who collects the words.
-KEEPS_NOTHING = {"data_collection": "deny"}
+# Asked of OpenRouter with everything sent: only services that do not train on
+# it. By its docs they may still keep a copy for a while.
+NO_TRAINING = {"data_collection": "deny"}
 
 
 def _cost(usage: dict) -> float | None:
@@ -984,7 +985,7 @@ def generate_text(prompt: str, system: str | None = None, provider: str | None =
             data = _post_json(f"{OPENROUTER_URL}/chat/completions", {
                 "model": model, "messages": messages, "temperature": temperature,
                 "max_tokens": max_tokens + THINKING_ROOM, "reasoning": {"effort": "low"},
-                "provider": KEEPS_NOTHING}, _bearer("OPENROUTER_API_KEY"))
+                "provider": NO_TRAINING}, _bearer("OPENROUTER_API_KEY"))
             u = data.get("usage") or {}
             first = data["choices"][0]
             if isinstance(first.get("error"), dict):
@@ -1057,7 +1058,7 @@ def _paid_image(service: str, model: str | None, prompt: str) -> dict:
         if service == "openrouter":
             data = _post_json(f"{OPENROUTER_URL}/images", {
                 "model": model, "prompt": prompt, "n": 1, "aspect_ratio": "1:1",
-                "response_format": "b64_json", "provider": KEEPS_NOTHING},
+                "response_format": "b64_json", "provider": NO_TRAINING},
                 _bearer("OPENROUTER_API_KEY"), wait)
             out["costCents"] = _cost(data.get("usage"))
         else:

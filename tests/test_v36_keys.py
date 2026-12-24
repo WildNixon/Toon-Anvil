@@ -462,7 +462,7 @@ class WhoDoesWhat(Kept, LiveServer):
         self.choose("npc_voice", "openrouter", "ink/quill-1")
         for code, words_, said in ((401, "", "The key was refused by OpenRouter."), (402, "", "no credit left"), (429, "", "busy"),
                                    (502, "", "not running"), (503, "", "not running"), (500, "", "problem of its own"),
-                                   (404, "No endpoints found matching your data policy", "without collecting")):
+                                   (404, "No endpoints found matching your data policy", "without training")):
             for status in (code, 200):
                 self.box.instead = ({"error": {"code": code, "message": f"RAW {words_}"}}, status)
                 res = self.voice()
@@ -684,6 +684,8 @@ class OnTheScreen(Kept, words.Screens):
         row = self.card(page, f"job-{job}")
         row.locator("select").select_option(service)
         row.locator("input[type=search]").wait_for()
+        self.assertLessEqual(row.locator(".model-row").count(), 8)
+        row.locator("input[type=search]").fill("m")
         self.assertLessEqual(row.locator(".model-row").count(), 20)
         row.locator("input[type=search]").fill(typed)
         row.locator(".model-row", has_text=name).click()
@@ -750,6 +752,24 @@ class OnTheScreen(Kept, words.Screens):
         page = self.settings()
         self.shows(page, "only a model on this computer may do it", "[data-card='job-session_recap']")
         self.assertEqual(page.locator("[data-card='job-session_recap'] option").count(), 2)
+
+    def test_the_list_of_what_a_key_adds_is_shut_and_in_plain_words(self):
+        for s in ("openrouter", "openai", "anthropic"):
+            self.give(s)
+        page = self.settings()
+        self.shows(page, "do not train on what you send. They may still keep a copy for a while.")
+        more = page.locator("details.key-menu")
+        self.assertIsNone(more.get_attribute("open"))
+        more.locator("summary").first.click()
+        text = more.inner_text()
+        for word in (".js", "campaign.", "token", "regex", "control", "Automatic1111"):
+            self.assertNotIn(word, text)
+        for word in ("2026-12", "What is deliberately not offered"):
+            self.assertIn(word, text)
+        rows = more.locator(".menu-row")
+        self.assertEqual(rows.filter(has_text="not built yet").count(), 4)
+        self.assertEqual(rows.filter(has_text="not built yet").locator(".chip.ok").count(), 0)
+        self.assertGreater(rows.locator(".chip.ok").count(), 0)
 
     def test_a_sound_from_a_key_pasted_on_the_page(self):
         page = self.settings()
