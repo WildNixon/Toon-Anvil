@@ -206,6 +206,8 @@ class Book(Screens):
         self.keep("npcs", {"id": "npc-old", "name": "Old Tom", "disposition": 0})
         self.keep("npcs", {"id": "npc-met", "name": "Met", "disposition": 0, "shown": True})
         self.keep("npcs", {"id": "npc-far", "name": "Elsewhere", "disposition": 0, "campaignId": "other"})
+        # Theirs is a campaign that is still here: one that is gone would leave them with everybody.
+        self.keep("campaigns", {"id": "other", "name": "Other", "regions": [], "factions": []})
         page = self.desk()
         self.shows(page, "Players can see 2 people saved earlier.", ".book-list")
         self.shows(page, "Players can see 3 of 3 people", ".book-list")
@@ -214,7 +216,7 @@ class Book(Screens):
         self.shows(page, "Players can see 1 of 3 people", ".book-list")
         self.assertEqual([self.disk("npcs", i).get("shown") for i in ("npc-old", "npc-vex", "npc-met", "npc-far")],
                          [False, False, True, None])
-        self.assertEqual(page.locator(".book-notice").count(), 0)
+        self.assertEqual(page.locator(".book-notice:not([data-whose-people])").count(), 0)
         self.read(page, "Baron Vex")
         self.press(page, "Players can see this person")
         self.came(lambda: self.disk("npcs", "npc-vex")["shown"], True)
@@ -222,10 +224,10 @@ class Book(Screens):
         self.keep("npcs", {"id": "npc-old", "name": "Old Tom", "disposition": 0})
         page = self.desk()
         self.press(page, "Leave as they are")
-        self.until(page, "() => !document.querySelector('.book-notice')")
+        self.until(page, "() => !document.querySelector('.book-notice:not([data-whose-people])')")
         self.assertNotIn("shown", self.disk("npcs", "npc-old"))
         page = self.desk()
-        self.assertEqual(page.locator(".book-notice").count(), 0)
+        self.assertEqual(page.locator(".book-notice:not([data-whose-people])").count(), 0)
 
     def test_a_standing_is_in_the_story_too(self):
         page = self.desk()
