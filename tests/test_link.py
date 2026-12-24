@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import unittest
+from fnmatch import fnmatch
 from urllib.parse import urlsplit
 
 from tests._harness import ROOT, LiveServer, serve
@@ -741,6 +742,55 @@ class OpenForHours(Browser):
             r.fallback()
         page.wait_for_timeout(500)
         self.assertEqual(page.locator(name).first.input_value(), "Newcomer")
+
+    def test_a_change_while_a_screens_file_is_on_its_way(self):
+        # Ada in hand, the Market opened for the first time, and Kim chosen before
+        # it stands. Ada's Market stayed up, and Gain paid Kim.
+        self.sandbox.write_record("characters", "ada", hero("ada", "Ada Vance"))
+        token = self.seat("Kim", "kim")
+        self.assertEqual(self.post("/api/table/claim", {"characterId": "ada"}, token=token).status, 200)
+        page = self.page(token=token, last="kim")
+        page.goto(f"{self.base}/#build")
+        page.wait_for_selector(".roster-card:has-text('Ada Vance')")
+        self.heard_all(page)
+        in_hand = lambda who: self.until(page, "(w) => document.querySelector(\"[aria-label='Active character']\")?.value === w", who)  # noqa: E731
+        coin = "[aria-label='How much coin']"
+        held = []
+
+        def hold(what):
+            page.route(what, lambda r: held.append(r) if r.request.method == "GET" else r.fallback())
+
+        def let_go(what):
+            for _ in range(80):
+                if any(fnmatch(r.request.url, what) for r in held):
+                    break
+                page.wait_for_timeout(50)
+            mine = [r for r in held if fnmatch(r.request.url, what)]
+            self.assertTrue(mine, what)
+            page.unroute(what)
+            for r in mine:
+                held.remove(r)
+                r.fallback()
+        hold("**/modes/shop/shop.js")
+        hold("**/api/characters/ada")
+        page.click(".roster-card:has-text('Ada Vance')")
+        page.evaluate("() => { location.hash = 'shop'; }")
+        page.wait_for_timeout(200)
+        let_go("**/api/characters/ada")
+        in_hand("ada")
+        let_go("**/modes/shop/shop.js")
+        page.wait_for_selector(coin)                        # Ada's Market
+        hold("**/api/shops*")
+        page.select_option("[aria-label='Active character']", "kim")
+        in_hand("kim")
+        for _ in range(60):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(held, "the Market was never drawn again, so this proved nothing")
+        self.assertEqual(page.locator(coin).count(), 0, "Ada's Market is still there to press")
+        let_go("**/api/shops*")
+        page.wait_for_selector(coin)
 
     def test_memory_stays_level(self):
         page = self.sheet()

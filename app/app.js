@@ -332,7 +332,10 @@ export async function selectCharacter(id) {
  * that was left while the hero was still being read. So it is done here, once.
  */
 async function showWhoIsInHand() {
-  if (glass && glass.who !== whoseScreen() && [...HERO_SCREENS, 'rp'].includes(glass.mode)) await renderMode();
+  if (!glass || glass.who === whoseScreen() || ![...HERO_SCREENS, 'rp'].includes(glass.mode)) return;
+  const drawn = renderMode();
+  // Build scrolls and writes on what was drawn. Nobody else waits for a screen that may be left.
+  if (glass?.mode === 'build' || getState().mode === 'build') await drawn;
 }
 
 /** The seat and the hero a screen is drawn for. */
@@ -499,7 +502,11 @@ async function renderMode() {
     // Before the old one, and empty: whatever looks for a thing on the screen
     // finds the new one's from the moment it is drawn.
     if (stays) view.prepend(root);
-    else { view.replaceChildren(root); glass = { mode: entry.id, who, root }; }
+    else {
+      // Asked now: the hero may have changed while the screen's file was on its way.
+      view.replaceChildren(root);
+      glass = { mode: entry.id, who: whoseScreen(), root };
+    }
     const swap = () => {
       if (glass?.root === root) return;
       kept.fields = new Map([...kept.fields, ...captureFields(glass.root)]);
