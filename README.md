@@ -18,8 +18,9 @@ enforcing who may see and change what.
 
 It runs entirely on your machine. No account, no upload, no network beyond
 your own wifi. Writing help, portraits and sound are optional connectors,
-priced and explained before you commit a key — and your own writing never
-leaves the machine.
+priced and explained before you commit a key. Your own writing never leaves the
+machine, with one exception you confirm each time: the words for a portrait
+drawn by a paid service.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -64,7 +65,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.5.1 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.6.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -93,7 +94,7 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Chronicle** | Event log with export to Markdown, printable HTML and raw JSON, open-thread tracking, and Deeds - achievements earned only from the record, dated in words, never teased. |
 | **DM** | Seven tools: live encounter runner, party dashboard, treasure, improv generators, XP budgeter, bestiary, rules reference. All offline. |
 | **Sandbox** | Throwaway in-memory session with an export path back out. |
-| **Settings** | Storage mode, connector status, local ambience, and the sound-effects switch (off until you tap it; remembered per device). |
+| **Settings** | Storage mode, keys, who does each job, local ambience, the sound-effects switch (off until you tap it) and the volume, both remembered per device. |
 
 **The old to-do list — every item shipped**
 
@@ -160,8 +161,10 @@ reports each one where it matters.
    campaign map and the players watch them move. That is the couch sweet
    spot, and going further is not planned.
 7. **Concentration is asked for, not adjudicated.** The fight names the DC
-   the moment damage lands; whoever is holding the spell rolls it and the
-   DM applies the answer. The app does not decide whether the spell drops.
+   the moment damage lands, on the holder's sheet and on the DM's screen. Either
+   of them rolls it or says how it went, and a failed save can be taken back.
+   The app ends a spell by itself only where the rules leave no choice: at
+   0 hit points, when the holder cannot act, or when they take up another.
 
 **Not planned:** anything that reads D&D Beyond, and any bulk crawl of a
 homebrew site.
@@ -305,20 +308,21 @@ rather than code, so you can disagree with it and edit it.
 ## Optional connectors
 
 Toon Anvil works completely offline and nothing below is required. If you want
-them, **Settings** lists every connector, whether it is configured, and the
-exact variable to set.
+them, **Settings** has them under Writing, Pictures and Sound: paste a key, try
+it, and choose which service and model does each job.
 
 | | |
 |---|---|
-| **Writing** | Ollama (local, no key), Anthropic, or any OpenAI-compatible endpoint. Used for improvisation — NPC dialogue, room description — always as a draft you edit, never as a rules answer. |
-| **Pictures** | A local Stable Diffusion endpoint. Hosted image APIs are deliberately *not* wired up: they are the easiest way to spend real money by accident, and this tool otherwise costs nothing to run. |
+| **Writing** | Ollama (local, no key), OpenRouter, Anthropic, or any OpenAI-compatible endpoint. Used for improvisation — NPC dialogue, room description — always as a draft you edit, never as a rules answer. |
+| **Pictures** | A local Stable Diffusion endpoint, OpenRouter or OpenAI. A paid picture is made only when the DM has chosen that service for the job, with its price and the words it sends shown first. |
 | **Sound** | Ambient beds synthesised in the browser (no key, no network, nothing to licence), Freesound search with attribution carried through, and ElevenLabs sound-effect generation. |
 
-**The keys are yours.** No key ships with this project, and none can be typed
-into the app — a field on a web page is the easiest place in the world to leak
-a credential from. Put yours in an environment variable, or in `secrets.json`
-in the project folder, which git excludes. **The browser never receives a key:**
-the page asks the local server, and the server makes the call. That removes two
+**The keys are yours.** No key ships with this project. Paste yours in Settings
+on the computer that runs Toon Anvil; no other device is offered the box. It is
+kept as plain text in `secrets.json` in the project folder, which git excludes,
+so whoever can open your files can read it. An environment variable works too
+and wins over the file. **The browser never gets a key back:** no screen shows it
+again, the page asks the local server, and the server makes the call. That removes two
 standard failure modes at once — a key sitting in `localStorage` where any
 injected script can read it, and provider CORS refusing a browser-origin
 request.
@@ -346,7 +350,7 @@ Three rules the server enforces rather than promises:
 - **Only the DM spends.** With a table open, `/api/llm`, `/api/image` and
   `/api/sfx` require a DM token; a player's phone gets a 403. With no table
   open the machine running the server may spend, so solo play needs nothing.
-- **Anything carrying your own writing goes to a local model only.** Homebrew
+- **Writing jobs that carry your own words go to a local model only.** Homebrew
   prose, book extracts, campaign lore and session chronicles are marked
   `contentClass: 'user'` in the catalogue and are routed to Ollama. With no
   local model running, those capabilities *refuse with a reason* — they never
@@ -360,8 +364,9 @@ and it belongs to you) with the token counts the provider actually reported.
 Rows the provider did not report are marked `measured: false` and fall back to
 the estimate, and the summary tells you what share of the total is guesswork,
 because "you have spent $2" is a sentence with a lot of shrugging in it if
-most of it was inferred. Set `TOON_ANVIL_BUDGET_CENTS` and the server refuses
-past it, naming the number.
+most of it was inferred. OpenRouter reports the true cost and that is what is
+recorded. Set a cap in Settings (or `TOON_ANVIL_BUDGET_CENTS`) and the server
+refuses new calls once it is reached; the last one can go a little over.
 
 Most rows in the catalogue are marked **planned**, and say so. One capability
 is built — *Give this NPC a voice* in the DM's Improvise panel — chosen as the

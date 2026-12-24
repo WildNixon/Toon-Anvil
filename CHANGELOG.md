@@ -15,6 +15,57 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-24
+
+What was begun and never finished is finished, and there is a place for your
+keys. Reload any page that is still open from 3.5.1.
+
+### Added
+- **Change what Homebrew guessed.** Correct a rule the import got wrong, or add
+  one it missed, from a list in plain words. A saved subclass opens again with
+  Edit, and every hero who has it follows.
+- **Keep this version.** Keep the numbers auto-balance found, and go back to your
+  own at any time.
+- **A place for keys.** Paste, try, replace and remove your keys in Settings, on
+  the computer that runs Toon Anvil, and set a spending cap. No screen shows a
+  key again.
+- **OpenRouter, and a choice for each job.** One key for many models, for writing
+  and pictures. Settings lets you choose which service and model gives a person a
+  voice, draws a portrait or makes a sound, with its price.
+- **Portraits from a paid service**, only when you choose it, with the price and
+  the words that are sent shown first.
+- **Weapon words.** Tap a weapon's mastery or property to read what it does, on
+  the sheet and in the Market, offline too.
+- **Tools.** The sheet lists your tools and who taught you them. Instruments,
+  gaming sets and artisan's tools are chosen in Build.
+- **Lost concentration.** When somebody who holds a spell is hit, their sheet and
+  the DM's screen ask for the save, and either can answer. The spell ends by
+  itself at 0 hit points, when they cannot act, or when they take up another. The
+  Story tells it.
+- A volume slider in Settings, kept on each device.
+- Flying, climbing, swimming and burrowing speeds on the sheet. Dragonborn have a
+  switch for Draconic Flight from level 5.
+
+### Changed
+- **Rain, wind, tavern, cave, fire and sea sound like what they are.** They were
+  one noise, a little brighter or duller.
+- Ready-made heroes start with nothing left to choose.
+- A monk's or soldier's starting kit holds the tool they chose.
+- The Claude model used when none is chosen is a current one. The old one was
+  retired.
+- The first page is a little smaller than in 3.5.1.
+
+### Fixed
+- **A homebrew stance counts at its default from the start.** The sheet showed it
+  as on and left its bonus out until it was pressed, so a number on such a hero
+  can change.
+- A rule that fires on several numbers of the d20 fires on each of them.
+- Disadvantage is no longer listed among the advantages.
+- Imported subclasses no longer file tools as skills.
+- The death save no longer sounds like a natural 1.
+- The words for a portrait of somebody from the world book were treated as if
+  none of them were yours.
+
 ## [3.5.1] - 2026-12-24
 
 An installer for Windows, repairs, and less to load. Reload any page that is
@@ -600,7 +651,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...HEAD
+[3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...v3.5.0
 [3.0.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.0...v3.0.1

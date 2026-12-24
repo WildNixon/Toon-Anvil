@@ -23,6 +23,8 @@ the user found them missing or wrong.
 and 9, then 7 and 8. Their work is joined, somebody who built none of it reviews it, every check
 runs, and it ships as 3.6.0. The chart is `docs/flow/v36.plan.toml`.
 
+A person has listened to the six ambient sounds: each sounds like its name.
+
 **Not in 3.6.** New screens, new rules, and anything that changes what an older
 hero has on the sheet without somebody choosing it.
 
