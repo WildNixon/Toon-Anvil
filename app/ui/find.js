@@ -446,9 +446,9 @@ async function toFight(list, name) {
     const there = list.filter((x) => x.monster && x.count > 0);
     const add = () => there.forEach((x) => runner.addMonsters(x.monster, x.count));
     if (!there.length) { toast('None of those monsters are in the bestiary any more', 'warn'); return; }
-    // The Stage has the fight in hand and sends it when it draws. From any
-    // other screen the shared one has to be read first.
-    if (getState().mode === 'dm-stage') { add(); live.wake('encounters'); } else if (!await runner.bringToFight(add)) return;
+    // Also over the Stage: that it is the screen does not say it has read the fight yet.
+    if (!await runner.bringToFight(add)) return;
+    if (getState().mode === 'dm-stage') live.wake('encounters');
     toast(`${name} added to the fight`, 'ok');
   } catch (err) {
     toast(String(err.message || err), 'bad');
