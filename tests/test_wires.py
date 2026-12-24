@@ -7,6 +7,7 @@ import json
 import re
 
 import tests.test_words as words
+from tests._harness import ROOT
 from tests.test_link import hero
 from tests.test_words import Screens
 
@@ -99,3 +100,26 @@ class OwnLists(Caster):
         left = [p.name for k in ("custom-spells", "custom-monsters") for p in (self.sandbox.data / k).glob("*.json")]
         self.assertEqual(left, [])
         self.assertEqual(page.crashed, [])
+
+
+class FromTheFolder(Screens):
+    PAGE = "<h1>Path of the Wire</h1><h2>3rd-level: Spark</h2><p>You gain a +1 bonus to AC.</p>"
+
+    def test_the_folder_is_read_from_the_server_in_use(self):
+        """An extension's page is not on the server's address, so nothing may ask the page's own."""
+        page = self.page(role="dm", last="kim")
+        page.route("**/api/**", lambda r: r.abort())
+        page.route("**/samples/**", lambda r: r.abort())
+        page.route("**/elsewhere/**", lambda r: r.continue_(url=r.request.url.replace("/elsewhere", "")))
+        page.route("**/elsewhere/api/samples", lambda r: r.fulfill(json={"dir": "/brews", "files": [
+            {"name": "wire.html", "url": "/samples/wire.html"}, {"name": "gone.html", "url": "/samples/gone.html"}]}))
+        page.route("**/elsewhere/samples/wire.html", lambda r: r.fulfill(body=self.PAGE, content_type="text/html"))
+        page.route("**/elsewhere/samples/gone.html", lambda r: r.fulfill(status=404, json={"error": "not found"}))
+        source = (ROOT / "app/core/db.js").read_text(encoding="utf-8")
+        moved = source.replace("return location.origin;", "return `${location.origin}/elsewhere`;")
+        self.assertNotEqual(source, moved)
+        page.route("**/core/db.js", lambda r: r.fulfill(body=moved, content_type="text/javascript"))
+        page.goto(f"{self.base}/#dm-setup")
+        page.click("button:text-is('Import from /brews')")
+        page.wait_for_selector("button:text-is('Save to library')")
+        self.assertNotIn("by hand below", page.inner_text("body"))

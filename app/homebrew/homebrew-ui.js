@@ -7,7 +7,7 @@
  * silently assumed to be correct.
  */
 
-import { getState, setState, el, esc, md, toast } from '../core/store.js';
+import { getState, setState, el, esc, keeping, md, toast } from '../core/store.js';
 import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
@@ -33,7 +33,10 @@ export async function render(root) {
   readOwn();
 }
 
-function draw() {
+// Typing survives a redraw: the search below draws the screen at every letter.
+function draw() { keeping(container, paint); }
+
+function paint() {
   container.innerHTML = '';
   container.append(importPanel());
   if (showDrop) container.append(dropPanel());
@@ -355,7 +358,7 @@ function dropPanel() {
             `${chosen.length} selected: `
             + chosen.map((i) => doc.subclasses[i]?.name).join(' + ')));
           const nameInput = el('input', {
-            type: 'text', placeholder: 'Name for the combined subclass',
+            type: 'text', placeholder: 'Name for the combined subclass', 'data-keep': 'merge-name',
             value: doc.subclasses[chosen[0]]?.name || '',
             style: 'margin-bottom:8px',
           });
@@ -413,7 +416,7 @@ function dropPanel() {
       }
     }
     const search = el('input', {
-      type: 'text', value: dropFilter, placeholder: 'Filter subclasses by name...',
+      type: 'text', value: dropFilter, placeholder: 'Filter subclasses by name...', 'data-keep': 'drop-filter',
       onInput: (e) => { dropFilter = e.target.value; draw(); },
     });
     panel.append(search);
@@ -551,37 +554,22 @@ async function probeSamples() {
   } catch { /* no server, or nothing there - the button just stays hidden */ }
 }
 
+/** The folder's pages go in the way a dropped file does. */
 async function importFromFolder() {
+  const read = async (path) => {
+    const res = await fetch(serverBase() + path);
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `the server answered ${res.status}`);
+    return res;
+  };
   let listing;
   try {
-    listing = await (await fetch('/api/samples')).json();
-  } catch {
-    return toast('That needs serve.py running (shared-server mode).', 'bad');
+    listing = await (await read('/api/samples')).json();
+  } catch (err) {
+    toast(`The folder could not be read: ${err.message}`, 'bad');
+    return;
   }
-  if (!listing.files?.length) {
-    return toast(`No .html files found in ${listing.dir}`, 'warn');
-  }
-  toast(`Ingesting ${listing.files.length} pages from ${listing.dir}...`);
-  const results = [];
-  for (const f of listing.files) {
-    try {
-      const raw = await (await fetch(f.url)).text();
-      const { scrape } = await import('./scraper.js');
-      const scraped = await scrape(raw);
-      const brew = extract(scraped.doc, {
-        filename: f.name, title: scraped.title, raw,
-      });
-      brew.ranScripts = scraped.ranScripts;
-      results.push(suggestAll(brew));
-    } catch (err) {
-      console.error('[homebrew] folder ingest failed', f.name, err);
-      toast(`${f.name}: ${err.message}`, 'bad');
-    }
-  }
-  if (!results.length) return;
-  staged = results.length === 1 ? results[0] : { batch: results };
-  draw();
-  return null;
+  if (!listing.files?.length) { toast(`No .html files found in ${listing.dir}`, 'warn'); return; }
+  await handleFiles(listing.files.map((f) => ({ name: f.name, text: async () => (await read(f.url)).text() })));
 }
 
 async function handleFiles(files) {
@@ -1097,8 +1085,7 @@ function featureRow(brew, f) {
 
   if (!f.suggestions?.length) {
     body.append(el('p', { class: 'muted', style: 'font-size:14px' },
-      'No mechanics detected. This feature will render as text on the sheet '
-      + 'and still plays fine - you can add an effect by hand below.'));
+      'No mechanics found. This feature is on the sheet as text, and you play it from that text.'));
   }
 
   for (const [i, s] of (f.suggestions || []).entries()) {
