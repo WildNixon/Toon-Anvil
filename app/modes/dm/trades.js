@@ -16,6 +16,7 @@ import { builder, card, shows, step, trades } from '../../ui/trade.js';
 const PAGE = 20;
 let who = '';                 // the log of one hero, by id
 let many = PAGE;
+let chest = null;             // { id, bag, with } as last read, good for the trades it was read with
 
 /** How heroes trade at this table, in one choice. */
 export function waySelect(redraw = () => {}) {
@@ -78,11 +79,18 @@ export function tradesPanel({ campaign, redraw }) {
   const box = el('section', { class: 'panel rivets dm-trades', 'aria-label': 'Trades' });
   const chestSays = el('p', { class: 'trade-chest' });
   const cal = campaign ? calendarOf(campaign) : null;
-  const readTheChest = () => readChest(session.isOpen() ? session.current()?.campaignId : campaign?.active ? campaign.id : null).then((c) => {
+  const home = (session.isOpen() ? session.current()?.campaignId : campaign?.active ? campaign.id : null) || null;
+  const readTheChest = () => {
+    const now = trades();
+    if (chest?.id === home && chest.with === now) { sayChest(chest.bag); return; }
+    readChest(home).then((bag) => { chest = { id: home, bag, with: now }; sayChest(bag); },
+      () => { chest = null; chestSays.textContent = 'The party chest could not be read. Look again in a moment.'; });
+  };
+  const sayChest = (c) => {
     const items = (c.inventory || []).map((i) => ({ name: i.name, qty: i.qty || 1 }));
     chestSays.replaceChildren(el('strong', {}, 'Party chest: '), items.length || Object.values(c.currency || {}).some(Boolean)
       ? sideSays({ items, coins: c.currency }) : 'empty');
-  }, () => { chestSays.textContent = 'The party chest could not be read. Look again in a moment.'; });
+  };
   const again = () => {
     readTheChest();
     const all = trades().filter((t) => !campaign || !t.campaignId || t.campaignId === campaign.id);
