@@ -79,6 +79,24 @@ class ASaveThatIsRefused(Base):
                     self.assertEqual(len(said), 1, "one answer, there or not")
         self.assertEqual([k for k in read if k in table.SHARED_KINDS], [])
 
+    def test_a_hidden_record_is_not_read_to_say_it_is_not_there(self):
+        self.file(rec=page("pg-big", False))
+        self.file("maps", {"id": "map-big", "name": "Crypt", "shown": False, "pins": []})
+        asks = [("npcs", "npc-baron-vex"), ("pages", "pg-big"), ("maps", "map-big")]
+        for kind, rid in asks:
+            self.get(f"/api/{kind}/{rid}", token=self.ann)            # once after each save it is
+        # Never saved again, so whatever is remembered of them stands.
+        real, opened = serve.read_record, []
+
+        def reads(path, *a, **kw):
+            opened.append(path.stem)
+            return real(path, *a, **kw)
+        with mock.patch.object(serve, "read_record", reads), mock.patch.object(table, "read_record", reads):
+            for kind, rid in asks:
+                got, none = (self.get(f"/api/{kind}/{x}", token=self.ann) for x in (rid, "x-none"))
+                self.assertEqual((got.status, got.raw), (404, none.raw))
+        self.assertEqual([o for o in opened if o in dict(map(reversed, asks))], [])
+
     def test_somebody_elses_hero_is_not_compared(self):
         self.sandbox.write_record("characters", "ann", {**hero("ann", "Ann"), "notes": VEX})
         with mock.patch.object(serve, "links_put_back", side_effect=AssertionError("compared")):

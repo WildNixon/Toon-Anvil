@@ -3264,6 +3264,11 @@ class Handler(SimpleHTTPRequestHandler):
                 damaged entry and never the end of the whole list. One that is
                 not for this reader is not there, and nor is a damaged one
                 that might not be."""
+                if len(parts) > 2 and mod and parts[1] in mod.HIDES_WHOLE \
+                        and mod.hidden_from(me, parts[1], mod.what_decides(path)):
+                    # From memory: a big one, read to be refused, took longer
+                    # than one that is not there.
+                    raise FileNotFoundError(path.name)
                 try:
                     rec = read(path)
                     try:

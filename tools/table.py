@@ -613,7 +613,7 @@ _LINK_LISTS = {"places": "regions", "factions": "factions"}
 _briefs: dict = {}
 
 
-def _brief(path: Path) -> dict | None:
+def what_decides(path: Path) -> dict | None:
     """What decides who may read a record, and its names, from memory while its
     file is as it was: a text with twenty links is not twenty files to read."""
     try:
@@ -649,12 +649,12 @@ def _link_name(kind: str, rid: str, profile: dict) -> str:
     if kind in _LINK_FILES:
         store = _LINK_FILES[kind]
         if _LINK_ID.match(rid) and ".." not in rid:
-            rec = _brief(ROOT / "data" / store / f"{rid}.json")
+            rec = what_decides(ROOT / "data" / store / f"{rid}.json")
             if rec is not None and not hidden_from(profile, store, rec):
                 name = rec.get("name")
     else:
         found = [x for path in (ROOT / "data" / "campaigns").glob("*.json")
-                 for x in (_brief(path) or {}).get(_LINK_LISTS[kind]) or [] if x["id"] == rid]
+                 for x in (what_decides(path) or {}).get(_LINK_LISTS[kind]) or [] if x["id"] == rid]
         if found and (kind == "places" or all(x["public"] for x in found)):
             name = found[0]["name"]
     # A name is not looked through for links again, so one cannot name another.
