@@ -23,6 +23,20 @@
  *     order?, createdAt, updatedAt
  *   }
  *
+ * A QUEST has these as well (core/quests.js reads and changes them):
+ *
+ *     state,       'rumour' | 'open' | 'done' | 'failed'
+ *     giverId?,    a person
+ *     regionId?,   where it is, a region; and `placeId?`, a page that is a place
+ *     reward?,     in words
+ *     steps: [{ id, text, done, shown }]
+ *     told: [],    which of 'state', 'giver', 'where', 'reward' the players are
+ *                  sent. A step is theirs when its own `shown` is `true`
+ *     threads: [{ key, kind, characterId?, stepId? }]
+ *                  the players' open threads that this quest is, by the key
+ *                  openThreads() in events.js gives them, and whose a secret
+ *                  is. One with a `stepId` is only that step of it
+ *
  * WHO READS IT is decided by the server, in redact_page in tools/table.py. A
  * player is sent the fields named in PAGE_FIELDS there and nothing else, the
  * parts that are for the party or for a hero of theirs, and no sign of the
@@ -101,10 +115,12 @@ const FEW = 20;          // more changed than this, and one whole list is less
  * the news from live.js it asks for what changed: 2,000 pages are 4 MB, and
  * the DM saves one of them each time a field is left.
  *
+ * With a `kind` it is the pages of that kind and no others.
+ *
  * put() and drop() are for what this screen saved and removed itself: an
  * answer that was asked for before that does not undo it.
  */
-export function keepPages() {
+export function keepPages({ kind = null } = {}) {
   const held = new Map();
   const gone = new Map();      // id -> when it was removed here
   let clock = 0;
@@ -117,7 +133,8 @@ export function keepPages() {
   async function readAll() {
     const asked = clock += 1;
     const mine = new Map(held);
-    const rows = await db.list('pages');
+    const rows = !kind ? await db.list('pages') : db.pagesOfKind ? await db.pagesOfKind(kind)
+      : (await db.list('pages')).filter((p) => p.kind === kind);
     const there = new Set(rows.map((r) => r.id));
     // Not one that was saved here since the question.
     for (const id of mine.keys()) if (!there.has(id) && held.get(id) === mine.get(id)) held.delete(id);
@@ -129,12 +146,12 @@ export function keepPages() {
     await Promise.all(ids.map(async (id) => {
       const had = held.get(id);
       const row = await db.get('pages', id);
-      if (row) take(row, asked); else if (held.get(id) === had) held.delete(id);
+      if (row && (!kind || row.kind === kind)) take(row, asked); else if (held.get(id) === had) held.delete(id);
     }));
   }
   /** What changed, when the news does not say which. */
   async function compare() {
-    const rows = db.lightPages ? await db.lightPages() : null;
+    const rows = db.lightPages ? (await db.lightPages()).filter((r) => !kind || r.kind === kind) : null;
     if (!rows || rows.some((r) => !r.updatedAt)) return null;
     const there = new Set(rows.map((r) => r.id));
     return [...rows.filter((r) => r.updatedAt !== held.get(r.id)?.updatedAt).map((r) => r.id),
@@ -168,7 +185,7 @@ function shortHash(s) {
 }
 
 /** 64 bits: an address is not enough reason for two texts to be one. */
-function longHash(s) {
+export function longHash(s) {
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < s.length; i += 1) {

@@ -29,7 +29,7 @@ import { partyPanel } from '../dm/party.js';
 import { mapView, mapIdle, mapTrail, openPin } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
 import { standsOn } from '../dm/runner.js';
-import { notesPanel, readNotes, wantedOnTable } from './notes.js';
+import { notesPanel, questsPanel, readNotes, wantedOnTable } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
 import {
@@ -151,6 +151,8 @@ function paint() {
   if (dice) cols.append(dice);
   const board = boardPanel({ campaign: liveCampaign(), events, hpOf: (c) => sheet(c).hp });
   if (board) cols.append(board);
+  const quests = questsPanel(liveCampaign());
+  if (quests) cols.append(quests);
   const notes = notesPanel(liveCampaign());
   if (notes) cols.append(notes);
   container.append(cols);

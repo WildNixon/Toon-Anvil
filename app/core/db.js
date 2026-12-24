@@ -493,6 +493,9 @@ class ServerAdapter {
   /** The pages by name, without their texts. pages.js says what is in it. */
   async lightPages() { return this.#json('/api/pages?light=1'); }
 
+  /** The pages of one kind, whole. */
+  async pagesOfKind(kind) { return this.#json(`/api/pages?kind=${encodeURIComponent(kind)}`); }
+
   /** The maps by name, without pictures or pins. campaign.js says what is in it. */
   async lightMaps() { return this.#json('/api/maps?light=1'); }
 

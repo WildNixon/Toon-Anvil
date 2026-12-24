@@ -36,6 +36,7 @@ import { heroTag } from '../../ui/classes.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import { soundboard } from './soundboard.js';
 import * as speak from '../../core/speak.js';
+import { hasQuests, stageQuests } from './quests.js';
 
 // dm-tables.json, for today's sky. Fetched once, lazily, and the screen
 // redraws when it lands - the lobby's shelf listing does the same.
@@ -159,6 +160,7 @@ function paint() {
     if (done) rail.append(fold('Called their turn', done));
   }
   if (campaign && !quiet) rail.append(fold('Prepared', preparedPanel()));
+  if (campaign && hasQuests(campaign)) rail.append(fold('Quests', stageQuests(campaign)));
   rail.append(fold('Ambience', ambiencePanel()));
   rail.append(fold('Voice', voicePanel(), false));
 

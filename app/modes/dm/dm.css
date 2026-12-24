@@ -406,3 +406,20 @@
 :where([data-seat='dm']) .written-row mark { background: none; color: inherit; font-weight: 600; }
 :where([data-seat='dm']) .statblock-text p { margin: 0 0 6px; }
 @media (max-width: 720px) { :where([data-seat='dm']) .written-row, :where([data-seat='dm']) .link-row { min-height: 44px; } }
+/* ---------- quests ---------- */
+
+:where([data-seat='dm']) .quest-row, :where([data-seat='dm']) .quest-offer { padding: 9px 0; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .quest-head, :where([data-seat='dm']) .quest-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+:where([data-seat='dm']) .quest-head .btnrow, :where([data-seat='dm']) .quest-offer .btnrow { gap: 6px; }
+:where([data-seat='dm']) .quest-head strong, :where([data-seat='dm']) .quest-offer .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .quest-row > .fine { margin: 2px 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .quest-offer select { width: auto; max-width: 150px; }
+:where([data-seat='dm']) .quest-board .eyebrow { margin: 14px 0 0; }
+:where([data-seat='dm']) .quest-step {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 0;
+  border: 0; background: none; color: var(--ink); font: 400 15px/1.35 var(--ui); text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+:where([data-seat='dm']) .quest-step small { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+:where([data-seat='dm']) .quest-step[aria-pressed='true'] > span:nth-child(2) { color: var(--muted); text-decoration: line-through; }
+:where([data-seat='dm']) .lost-text { margin: 4px 0 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 820px) { :where([data-seat='dm']) .quest-step { min-height: 44px; } }

@@ -19,6 +19,7 @@ import { tabs, field } from '../../ui/kit.js';
 import { addMonsters, bringToFight, budgetGauge } from './runner.js';
 import { derive } from '../../core/derive.js';
 import { lootPanel, improvPanel } from './panels.js';
+import { hoardFromWords } from './loot.js';
 import { readShops, shopsPanel } from './shops.js';
 import { wantedInWorld } from './shared.js';
 
@@ -41,6 +42,7 @@ export function render(root, context) {
   const want = wantedInWorld();
   if (want) {
     sub = want.tab;
+    if (sub === 'loot') loot.result = { ...hoardFromWords(want.name, ctx.magicItems), from: want.from };
     searches[sub] = want.name;
     picked = want.id;
   }

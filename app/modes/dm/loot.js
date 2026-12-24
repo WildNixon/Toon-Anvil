@@ -118,6 +118,33 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
   };
 }
 
+const COIN = { platinum: 'pp', gold: 'gp', electrum: 'ep', silver: 'sp', copper: 'cp' };
+
+/**
+ * A reward written in words, as a hoard: the coins it names and the magic
+ * items in the bestiary's books it names. `words` goes along whole, because
+ * "the thanks of the harbour" is a reward no table has.
+ */
+export function hoardFromWords(words, magicItems = []) {
+  const text = String(words || '');
+  const sums = {};
+  for (const [, n, unit] of text.matchAll(/(\d[\d,]*)\s*(pp|gp|ep|sp|cp|platinum|gold|electrum|silver|copper)\b/gi)) {
+    const u = COIN[unit.toLowerCase()] || unit.toLowerCase();
+    sums[u] = (sums[u] || 0) + Number(n.replace(/,/g, ''));
+  }
+  const coins = Object.entries(sums).filter(([, amount]) => amount > 0).map(([unit, amount]) => ({ unit, amount }));
+  let left = ` ${text.toLowerCase()} `;
+  const items = [];
+  for (const m of [...magicItems].filter((x) => x?.name).sort((a, b) => b.name.length - a.name.length)) {
+    const name = m.name.toLowerCase();
+    const at = left.indexOf(name);
+    if (at < 0 || /[a-z0-9]/.test(left[at - 1]) || /[a-z0-9]/.test(left[at + name.length])) continue;
+    left = `${left.slice(0, at)}|${left.slice(at + name.length)}`;
+    items.push({ id: m.id, name: m.name, rarity: m.rarity, kind: m.kind, attunement: m.attunement, source: 'srd', costCp: magicPrice(m) || 0 });
+  }
+  return { words: text, coins, valuables: [], items, totalGp: totalGp(coins) };
+}
+
 const RATE = { cp: 0.01, sp: 0.1, ep: 0.5, gp: 1, pp: 10 };
 
 export function totalGp(coins, valuables = []) {

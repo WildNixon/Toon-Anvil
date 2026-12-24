@@ -18,7 +18,7 @@ export async function render(root) {
   await story.render(root);
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['events', 'characters'], async () => {
+  unsubscribe = live.subscribe(['events', 'characters', 'pages'], async () => {
     // #view is always connected; the guard is whether Story still owns it.
     if (container.dataset.rendered !== 'dm-story') {
       unsubscribe?.(); unsubscribe = null; return;

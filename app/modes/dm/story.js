@@ -14,7 +14,7 @@
 import { getState, el, keeping, linked, plainLinks } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  wholeLog, openThreads, summarise, CATEGORIES, EVENT_TYPES,
+  wholeLog, summarise, CATEGORIES, EVENT_TYPES,
   forCampaign, isUntracked, numberSessions, heldBack,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
@@ -23,6 +23,8 @@ import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import { bookLink, chartHeroes, wantedInStory } from './shared.js';
 import { peopleQuestion } from './panels.js';
+import { dmThreads, questsOf, readQuests } from './quests.js';
+import { STATES } from '../../core/quests.js';
 
 let box = null;
 let campaign = null;
@@ -42,6 +44,7 @@ export async function render(root) {
     Object.assign(filter, { cat: null, notableOnly: false, everything: false, find: '' });
     around = want;
   }
+  await readQuests(true);
   await draw();
   if (!want || box !== root) return;
   const row = root.querySelector('.feed-row.is-found');
@@ -87,6 +90,10 @@ function storyLine(ev) {
     const c = find('clocks', p.clockId);
     if (c) return `${c.label} struck (${p.filled}/${p.size})`;
   }
+  if (ev.type === 'quest_state') {
+    const q = questsOf(campaign).find((x) => x.id === p.questId);
+    if (q) return `${q.name}: ${(STATES[p.state] || 'changed').toLowerCase()}`;
+  }
   if (ev.type === 'faction_standing' && p.factionId) {
     const f = find('factions', p.factionId);
     if (f) return `${f.name}: standing ${p.value}`;
@@ -100,9 +107,10 @@ function storyLine(ev) {
 /** The same line, with the region or faction it names opening its entry. */
 function linkedLine(ev) {
   const line = storyLine(ev);
-  const { factionId, regionId } = ev.payload || {};
-  const [kind, list, id] = factionId ? ['factions', 'factions', factionId] : ['places', 'regions', regionId];
-  const it = id && (campaign?.[list] || []).find((x) => x.id === id);
+  const { factionId, regionId, questId } = ev.payload || {};
+  const [kind, list, id] = questId ? ['pages', questsOf(campaign), questId]
+    : factionId ? ['factions', campaign?.factions, factionId] : ['places', campaign?.regions, regionId];
+  const it = id && (list || []).find((x) => x.id === id);
   const at = it?.name ? line.indexOf(it.name) : -1;
   if (at < 0) return linked(line);
   return [line.slice(0, at), bookLink(kind, id, it.name), line.slice(at + it.name.length)];
@@ -197,12 +205,12 @@ const ONLY_YOU = ' (only they and you can read this)';
 const onlyYou = (x) => (x.for === 'dm' ? ONLY_YOU : '');
 
 function threadsPanel(events) {
-  const threads = openThreads(events);
+  const threads = dmThreads(events, campaign);
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Open threads'));
   if (!threads.length) {
     panel.append(el('p', { class: 'muted fine' },
-      'No dangling promises or unused secrets.'));
+      'No open quests, dangling promises or unused secrets.'));
     return panel;
   }
   // The newest: an old campaign's twelve oldest promises are the ones
@@ -372,7 +380,7 @@ function storyMarkdown(events) {
   }
 
   lines.push('## Open threads', '');
-  const threads = openThreads(events);
+  const threads = dmThreads(events, campaign);
   if (!threads.length) lines.push('Nothing currently unresolved.');
   for (const t of threads) lines.push(`- **[${t.kind}]** ${t.summary || t.key || ''}${onlyYou(t)}`);
   lines.push('');
@@ -416,7 +424,7 @@ function exportStory(format, events) {
       campaign: filter.everything || !campaign ? null
         : { id: campaign.id, name: campaign.name, day: campaign.day },
       exported: new Date().toISOString(),
-      summary: summarise(events), openThreads: openThreads(events), events,
+      summary: summarise(events), openThreads: dmThreads(events, campaign), events,
     }),
   });
 }

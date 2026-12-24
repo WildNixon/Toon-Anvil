@@ -979,6 +979,8 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.
     out.pop("timbres", None)
+    # Threads the DM will not make quests of. A thread's key is its words.
+    out.pop("questsLeft", None)
     # The board is the DM's until an entry says it is shown.
     if "board" in record:
         out["board"] = player_board(record)
@@ -1012,6 +1014,9 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
 PAGE_KINDS = ("lore", "place", "quest", "handout")
 PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str, "picture": str,
                "regionId": str, "order": (int, float), "createdAt": str}
+# The fields only a quest has. What is written in `told` the players are sent;
+# a step says it for itself.
+QUEST_STATES = {"rumour": "a rumour", "open": "open", "done": "done", "failed": "failed"}
 # GET /api/pages?light=1. `updatedAt` is there for the DM alone.
 PAGE_LIGHT = ("id", "kind", "name", "shown", "campaignId", "updatedAt")
 
@@ -1044,7 +1049,84 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
             who = [h for h in mine if h in who] if isinstance(who, list) else []
         if who:
             out["parts"].append({"id": str(part.get("id") or ""), "text": part["text"], "who": who})
+    if record["kind"] == "quest":
+        _add_quest(out, record, profile, mine)
     return out
+
+
+def _add_quest(out: dict, record: dict, profile: dict, mine: list) -> None:
+    """What this player may know of a quest beside its name and its parts.
+
+    FAILS CLOSED: a field is sent only when `told` names it, and the giver and
+    the place only while the player may read those too, because their ids are
+    made out of names. Nothing says that there is more.
+
+    `threads` is what lets a phone see that its own open thread is this quest.
+    The key of a thread is its words, so a secret's goes only to the hero who
+    wrote it; a promise and a quest are lines the whole party reads.
+    """
+    out.pop("regionId", None)
+    told = record.get("told")
+    told = [t for t in told if isinstance(t, str)] if isinstance(told, list) else []
+
+    def text(key: str) -> str:
+        return record[key] if key in record and isinstance(record[key], str) else ""
+
+    if "reward" in told and text("reward").strip():
+        out["reward"] = text("reward")
+    if "giver" in told and text("giverId") \
+            and not hidden_from(profile, "npcs", _read_by_id("npcs", text("giverId"))):
+        out["giverId"] = text("giverId")
+    if "where" in told:
+        if text("regionId"):
+            out["regionId"] = text("regionId")
+        place = _read_by_id("pages", text("placeId"))
+        # Only a place: two quests that name each other would never end.
+        if isinstance(place, dict) and place.get("kind") == "place" \
+                and not hidden_from(profile, "pages", place):
+            out["placeId"] = text("placeId")
+    steps = record.get("steps")
+    out["steps"] = [{"id": str(s.get("id") or ""), "text": s["text"], "done": s.get("done") is True}
+                    for s in (steps if isinstance(steps, list) else [])
+                    if isinstance(s, dict) and s.get("shown") is True
+                    and isinstance(s.get("text"), str) and s["text"].strip()]
+    if "state" not in told or text("state") not in QUEST_STATES:
+        return
+    out["state"] = text("state")
+    seen = {s["id"] for s in out["steps"]}
+    threads = record.get("threads")
+    threads = [t for t in (threads if isinstance(threads, list) else [])
+               if isinstance(t, dict) and isinstance(t.get("key"), str)
+               and (t.get("kind") in ("quest", "promise")
+                    or (t.get("kind") == "secret" and t.get("characterId") in mine))]
+    # One that is a step they may not see is theirs again only when the whole
+    # quest is over, and then without a word of the step.
+    over = text("state") in ("done", "failed")
+    threads = [{k: t[k] for k in ("key", "kind", "stepId") if k in t and (k != "stepId" or t[k] in seen)}
+               for t in threads if over or "stepId" not in t or t["stepId"] in seen]
+    if threads:
+        out["threads"] = threads
+
+
+def _quest_line(ev: dict, profile: dict, cache: dict) -> dict | None:
+    """The line that a quest changed state, as this player may read it.
+
+    The line is written with the id alone. Whoever may see the quest and its
+    state gets the name with it, and for anybody else there is no line.
+    """
+    payload = ev.get("payload")
+    rid = payload.get("questId") if isinstance(payload, dict) else None
+    state = payload.get("state") if isinstance(payload, dict) else None
+    if not isinstance(rid, str) or not isinstance(state, str) or state not in QUEST_STATES:
+        return None
+    if rid not in cache:
+        page = _read_by_id("pages", rid)
+        cache[rid] = redact_page(page, profile) if page else None
+    quest = cache[rid]
+    if not quest or quest.get("kind") != "quest" or "state" not in quest:
+        return None
+    return dict(ev, payload={"questId": rid, "state": state},
+                summary=f"{quest.get('name') or 'A quest'}: {QUEST_STATES[state]}")
 
 
 def _read_by_id(kind: str, rid) -> dict | None:
@@ -1275,7 +1357,7 @@ _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 # a different spelling.
 WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
-    "campaign_founded", "section_filed", "price_changed",
+    "campaign_founded", "section_filed", "price_changed", "quest_state",
 }
 
 
@@ -1488,6 +1570,7 @@ def redact_events(events: list, profile: dict | None) -> list:
 
     out = []
     cache: dict = {}
+    quests: dict = {}
     for ev in events:
         if not isinstance(ev, dict):
             out.append(ev)
@@ -1495,6 +1578,11 @@ def redact_events(events: list, profile: dict | None) -> list:
         kind = ev.get("type")
 
         if kind in _WORLD_ONLY:
+            continue
+        if kind == "quest_state":
+            line = _quest_line(ev, profile, quests)
+            if line:
+                out.append(line)
             continue
         if kind in _WORLD_GATED:
             if not _campaign_subject_is_public(

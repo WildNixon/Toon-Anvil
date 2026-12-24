@@ -27,6 +27,7 @@ import { classOf, crest, heroTag } from '../../ui/classes.js';
 import { chartHeroes, chartWall } from '../table/board.js';
 import { notSaved } from '../../core/db.js';
 import * as session from '../../core/session.js';
+import { shownQuests } from '../../core/quests.js';
 import { mark } from './marks.js';
 import { hasChoice, readersField, readersPick, SHARED_BEFORE } from './readers.js';
 import {
@@ -42,6 +43,7 @@ let events = [];
 let sessions = [];
 let whole = [];
 let campaign = null;
+let quests = [];         // the DM's, as this seat may read them
 let filter = { cat: null, notableOnly: false };
 // Whose story and which nights. null is the hero in hand, and the newest
 // night there is: what somebody opens this screen to look at.
@@ -66,6 +68,7 @@ async function reload() {
   const { characterId } = getState();
   [whole, campaign] = await Promise.all([
     wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null)]);
+  quests = await shownQuests(campaign).catch(() => quests);
   events = characterId ? whole.filter((e) => e.characterId === characterId) : whole;
   sessions = whole.filter((e) => e.type === 'session_start');
   draw();
@@ -209,7 +212,7 @@ function deedsPanel() {
 const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', npc: 'npc_met' };
 
 function threadsPanel() {
-  const threads = openThreads(events);
+  const threads = openThreads(events, quests);
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Open threads'));
   panel.append(el('h3', {}, threads.length === 1 ? '1 loose end' : `${threads.length} loose ends`));
@@ -405,7 +408,7 @@ function buildMarkdown() {
   const { character, derived } = getState();
   const events = forTheDm();
   const s = summarise(events);
-  const threads = openThreads(events);
+  const threads = openThreads(events, quests);
   const sessions = bySession(events);
 
   const lines = [];
@@ -503,7 +506,7 @@ function exportAs(format) {
     markdown: buildMarkdown,
     data: () => ({
       character: character?.name, exported: new Date().toISOString(),
-      summary: summarise(given), openThreads: openThreads(given), events: given,
+      summary: summarise(given), openThreads: openThreads(given, quests), events: given,
     }),
   });
 }

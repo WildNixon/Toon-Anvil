@@ -102,6 +102,11 @@
 .dm-notes .note-text { max-width: 74ch; padding-bottom: 14px; overflow-wrap: anywhere; }
 .dm-notes .note-text p { margin: 0 0 10px; }
 
+.quest-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.quest-list li { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; }
+.quest-list li > span:last-child { min-width: 0; }
+.quest-list .is-done > span:last-child { color: var(--muted); }
+
 @media (max-width: 520px) {
   .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .hero-card { padding: 9px 9px 8px; }

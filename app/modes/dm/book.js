@@ -29,6 +29,8 @@ import {
   PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,
   partsOf, removePage, removePart,
 } from '../../core/pages.js';
+import { questFields } from './quests.js';
+import { questStart, stateOf, STATES } from '../../core/quests.js';
 import { mustFind, isShown, changeNote, addNote, patched } from './book-data.js';
 
 export const title = 'World book';
@@ -192,9 +194,10 @@ function gather() {
     factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: `standing ${f.standing || 0}`,
       hidden: !f.public, text: words(f.agenda) })),
     pages: pagesOf(pages.all(), campaign).map((p) => {
-      const text = words(partsOf(p).map((x) => x.text));
+      const text = words(partsOf(p).map((x) => x.text),
+        p.kind === 'quest' ? [p.reward, ...(Array.isArray(p.steps) ? p.steps : []).map((x) => x?.text)] : []);
       return { id: p.id, name: p.name, page: p.kind, hidden: p.shown !== true, text,
-        about: [[PAGE[p.kind]?.one, regionName(p)].filter(Boolean).join(' in '), (text[0] || '').slice(0, 90)].filter(Boolean).join('. ') };
+        about: [[p.kind === 'quest' ? `Quest, ${STATES[stateOf(p)].toLowerCase()}` : PAGE[p.kind]?.one, regionName(p)].filter(Boolean).join(' in '), (text[0] || '').slice(0, 90)].filter(Boolean).join('. ') };
     }),
   };
   for (const [kind, list] of Object.entries(made)) {
@@ -204,8 +207,8 @@ function gather() {
   return made;
 }
 
-/** The region a place lies in, by name. */
-const regionName = (p) => (p.kind === 'place' && (campaign?.regions || []).find((r) => r?.id === p.regionId)?.name) || '';
+/** The region a place or a quest is in, by name. */
+const regionName = (p) => (['place', 'quest'].includes(p.kind) && (campaign?.regions || []).find((r) => r?.id === p.regionId)?.name) || '';
 
 const asked = () => view.find.toLowerCase().split(/\s+/).filter(Boolean);
 /** Every word typed has to be somewhere in the entry, in any order. */
@@ -511,7 +514,7 @@ const ADDS = {
     return made.id;
   },
   async pages(name, kind) {
-    const made = pages.put(await addPage({ campaignId: campaign.id, kind, name }));
+    const made = pages.put(await addPage({ campaignId: campaign.id, kind, name, ...(kind === 'quest' ? questStart() : {}) }));
     tellLinks('pages');
     return made.id;
   },
@@ -675,7 +678,7 @@ const leftOver = () => [...seen].filter(([key, s]) => {
   return s.campaignId === campaign?.id && !book[kind]?.some((e) => e.id === id) && wordsOf(key).length;
 }).map(([key]) => key);
 
-const LABELS = { want: 'Wants', disposition: 'Standing', part: 'Text' };
+const LABELS = { want: 'Wants', disposition: 'Standing', part: 'Text', step: 'Step' };
 
 function gonePane() {
   const { kind, id } = view.open;
@@ -699,6 +702,9 @@ function gonePane() {
       } else if (what === 'part') {
         const at = partsOf(back).find((x) => x.id === part);
         if (at) at.text = text; else back.parts = [...partsOf(back), { id: part, text, who: 'dm' }];
+      } else if (what === 'step') {
+        const there = (back.steps || []).find((x) => x?.id === part);
+        if (there) there.text = text; else back.steps = [...(back.steps || []), { id: part, text, done: false, shown: false }];
       } else if (what === 'disposition' || what === 'standing') back[what] = Math.max(-10, Math.min(10, Math.round(Number(text)) || 0));
       else back[what] = text;
     }
@@ -811,12 +817,12 @@ function pagePane(p, text, say) {
     && !partsOf(p).some((x) => x.id === k.slice(start.length)))
     .map(([k, d]) => ({ id: k.slice(start.length), text: d.was ?? '', who: 'dm' }));
   const parts = [...partsOf(p), ...lost];
-  const pick = (id, label, options, now, save) => {
+  const pick = (id, label, options, now, save, seen = open, said = []) => {
     const box = el('select', { id: `f-pages:${p.id}:${id}`, 'aria-label': label },
       options.map(([value, said]) => el('option', { value, selected: value === now }, said)));
     box.addEventListener('change', () => press(() => save(box.value)));
     return el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
-      el('label', { for: box.id }, label), readers(open)), box);
+      el('label', { for: box.id }, label), readers(seen, ...said)), box);
   };
   return [
     shownSwitch({ open, yes: 'Players can see this page', set: (on) => SAVES.pages(p.id, { shown: on }) }),
@@ -827,6 +833,10 @@ function pagePane(p, text, say) {
     p.kind === 'place' ? pick('region', 'Region', [['', 'None'],
       ...(campaign?.regions || []).filter((r) => r?.id).map((r) => [r.id, r.name || 'No name'])],
     regionName(p) ? p.regionId : '', (id) => SAVES.pages(p.id, { regionId: id || null })) : null,
+    ...(p.kind === 'quest' ? questFields({ page: p, campaign, people: castOf(everybody, campaign),
+      places: pagesOf(pages.all(), campaign).filter((x) => x.kind === 'place'),
+      tools: { text, field: (o) => textField({ ...o, save: async (...typed) => { await o.save(...typed); say(); } }), pick, press,
+        save: (patch) => SAVES.pages(p.id, patch), change: (fn) => amendPage(p.id, fn) } }) : []),
     ...parts.map((part, i) => partField(p, part, parts.length > 1 ? `Part ${i + 1}` : 'Text', parts.length > 1, say)),
     el('div', { class: 'btnrow book-more' }, el('button', { class: 'act ghost small',
       onClick: () => press(() => amendPage(p.id, (now) => addPart(now))) }, 'Add a part')),

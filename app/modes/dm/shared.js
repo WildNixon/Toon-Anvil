@@ -93,8 +93,8 @@ function takeWanted(screen) {
 export const openInBook = (kind, id) => openAt('dm-book', { kind, id });
 export const wantedInBook = () => takeWanted('dm-book');
 
-/** Open World at one monster ('bestiary') or one rule ('reference'). */
-export const openInWorld = (tab, { id, name }) => openAt('dm-world', { tab, id, name });
+/** Open World at one monster ('bestiary'), one rule ('reference'), or a reward in words ('loot'). */
+export const openInWorld = (tab, { id, name, from }) => openAt('dm-world', { tab, id, name, from });
 export const wantedInWorld = () => takeWanted('dm-world');
 
 /** Open the Deck at one map, and at a pin on it. */
