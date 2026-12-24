@@ -32,6 +32,7 @@ import * as session from '../../core/session.js';
 import * as theme from '../../ui/theme.js';
 import { soundButton } from '../../ui/soundtoggle.js';
 import * as audio from '../../core/audio.js';
+import * as sfx from '../../core/sfx.js';
 import { VERSION } from '../../version.js';
 
 export const title = 'Settings';
@@ -62,7 +63,12 @@ export async function render(root) {
   draw();
 }
 
+let sliding = false;        // a finger is on the volume: a redraw would drop it
+let behind = false;
+
 function draw() {
+  if (sliding) { behind = true; return; }
+  const typing = container.contains(document.activeElement) && document.activeElement.id === 'volume';
   container.innerHTML = '';
   container.append(storagePanel());
   container.append(backupPanel());
@@ -70,6 +76,7 @@ function draw() {
   container.append(seatPanel());
   container.append(connectorPanel());
   container.append(ambiencePanel());
+  if (typing) container.querySelector('#volume').focus({ preventScroll: true });
 }
 
 /* ------------------------------------------------------------------ */
@@ -486,6 +493,55 @@ function connectorPanel() {
 }
 /* ------------------------------------------------------------------ */
 
+let hearSound = null;       // ends the last panel's listening
+
+/** How loud, for this device. `says` is the line beside the switch above it. */
+function volumeRow(says) {
+  const percent = () => Math.round(audio.volume() * 100);
+  const slider = el('input', { type: 'range', id: 'volume', min: '0', max: '100', step: '5',
+    value: String(percent()), style: 'flex:1 1 160px;max-width:340px;min-height:44px' });
+  const figure = el('output', { for: 'volume', style: 'min-width:4ch;font-variant-numeric:tabular-nums' });
+  const note = el('p', { class: 'muted', style: 'flex-basis:100%;font-size:13px;margin:0' });
+  const paint = () => {
+    const now = percent();
+    if (document.activeElement !== slider) slider.value = String(now);
+    slider.setAttribute('aria-valuetext', now ? `${now} percent` : 'silent');
+    figure.textContent = `${now}%`;
+    says.textContent = audio.chosen() ? 'Sound effects are on for this device.'
+      : 'Sound effects are off on this device. Turn them on here or from the '
+        + 'speaker in the ribbon; the choice is remembered on this device only.';
+    note.textContent = !now ? 'At 0 you hear nothing from the app.'
+      : audio.chosen() ? 'For everything you hear from the app on this device.'
+        : 'Sound effects are off. This still sets how loud the ambience and the sounds you play are.';
+  };
+  slider.addEventListener('input', () => audio.setVolume(slider.value / 100));
+  // One sample when it is let go, and not one for each step of a held key.
+  let sample = null;
+  slider.addEventListener('change', () => {
+    clearTimeout(sample);
+    if (!audio.enabled() || !audio.volume()) return;
+    audio.unlock();
+    sample = setTimeout(() => sfx.load('dice').then(() => sfx.play('dice')).catch(() => {}), 200);
+  });
+  const letGo = () => {
+    for (const ev of ['pointerup', 'pointercancel']) window.removeEventListener(ev, letGo, true);
+    // After the slider's own change, which comes with the same release.
+    setTimeout(() => {
+      sliding = false;
+      if (behind) { behind = false; if (container.contains(slider)) draw(); }
+    }, 0);
+  };
+  slider.addEventListener('pointerdown', () => {
+    sliding = true;
+    for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, letGo, true);
+  });
+  hearSound?.();
+  hearSound = audio.onChange(() => { if (slider.isConnected) paint(); });
+  paint();
+  return el('div', { class: 'btnrow', style: 'align-items:center;margin:0 0 14px' },
+    el('label', { for: 'volume', style: 'margin:0' }, 'Volume'), slider, figure, note);
+}
+
 function ambiencePanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Ambience'));
@@ -499,12 +555,9 @@ function ambiencePanel() {
   // remembered here only. Five phones chiming at once is a problem.
   const sfxRow = el('div', { class: 'btnrow', style: 'align-items:center;margin:4px 0 10px' });
   sfxRow.append(soundButton());
-  sfxRow.append(el('span', { class: 'muted', style: 'font-size:13px' },
-    audio.chosen()
-      ? 'Sound effects are on for this device.'
-      : 'Sound effects are off on this device. Turn them on here or from the '
-        + 'speaker in the ribbon; the choice is remembered on this device only.'));
-  panel.append(sfxRow);
+  const sfxSays = el('span', { class: 'muted', style: 'font-size:13px;flex:1 1 220px' });
+  sfxRow.append(sfxSays);
+  panel.append(sfxRow, volumeRow(sfxSays));
 
   const row = el('div', { class: 'btnrow' });
   const current = nowPlaying();
