@@ -9,11 +9,39 @@
 
 import { dataFile } from './db.js';
 import { asHolder } from './combatant.js';
-import { counting, past, roundsLeft, rowAt, running } from './given.js';
+import { counting } from './given.js';
+
+export { counting };
 
 const whole = (n, least = 0) => (Number.isFinite(n) ? Math.max(least, Math.trunc(n)) : least);
 const no = (words) => { throw Object.assign(new Error(words), { refused: true }); };
 const IDLE = ['Incapacitated', 'Paralyzed', 'Petrified', 'Stunned', 'Unconscious'];
+
+/* ---------- the fight's clock ---------- */
+
+export const running = (f) => Boolean(f?.started && f.fightId && f.combatants?.length);
+const now = (f) => [Math.max(1, whole(f.round)), whole(f.turn)];
+/** Where in the order: a row's id, or "hero:" and the hero's. -1 for nobody. */
+export const rowAt = (f, who) => (who ? f.combatants.findIndex((c) => c.id === who
+  || (c.characterId && `hero:${c.characterId}` === who)) : -1);
+function place(f, ends) {
+  const at = rowAt(f, ends.of);
+  // Whoever it was timed by has left. Their place in the order stays.
+  return at >= 0 ? at : Math.min(whole(ends.place), f.combatants.length);
+}
+
+/** Is that moment of the fight behind us? */
+export function past(f, ends) {
+  const [r, t] = now(f);
+  const i = place(f, ends);
+  return r > ends.round || (r === ends.round && (ends.when === 'end' ? t > i : t >= i));
+}
+
+export function roundsLeft(f, ends) {
+  const [r, t] = now(f);
+  const i = place(f, ends);
+  return Math.max(0, ends.round - r + (t < i || (t === i && ends.when === 'end') ? 1 : 0));
+}
 
 let list = null;
 /** The list of effects by key. Kept: it does not change while the app is open. */
@@ -69,7 +97,7 @@ function holds(hold, heroes, fight) {
   return !who.concentration && (last.held || last.on) === hold.id ? null : false;
 }
 
-function minutes({ time = {} }) {
+export function minutes({ time = {} }) {
   if (time.minutes) return time.minutes;
   return time.rounds || time.turn ? 1 : Infinity;
 }
@@ -177,7 +205,7 @@ export function fromList(key, spec, ask) {
   const pick = spec.choices?.find((c) => c.key === ask.choice);
   if (spec.choices && !pick) no(`Say which for ${spec.name}.`);
   const out = { key, name: pick ? `${spec.name}: ${pick.label}` : spec.name,
-    time: { ...((spec.longer || []).findLast(([at]) => level >= at)?.[1] || spec.time || {}) },
+    time: { ...((spec.longer || []).findLast(([at]) => level >= at)?.[1] || pick?.time || spec.time || {}) },
     rules: [...(spec.rules || []), ...(pick?.rules || [])].map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k,
       k === 'value' || k === 'base' ? valueOf(v, level, amount) : k === 'dice' ? String(v).replace('amount', String(amount)) : v]))),
     says: (pick?.says || spec.says || '').replace('{amount}', String(amount)) };
@@ -187,7 +215,16 @@ export function fromList(key, spec, ask) {
   return out;
 }
 
-export const mostTargets = (spec, level) => (spec.targets || 1) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
+/** The die or number their class level gives, or null when it is not theirs to say. */
+export function byLevel(spec, giver) {
+  const level = spec.byLevel && (giver?.classes || []).find((c) => c.class === spec.byLevel.class)?.level;
+  return level >= 1 ? valueOf(spec.byLevel.steps, level) : null;
+}
+
+/** Does it last only while the caster concentrates? Bestow Curse from a level 5 slot does not. */
+export const isHeld = (spec, level) => Boolean(spec.concentration) && !(spec.freeFrom && whole(level) >= spec.freeFrom);
+
+export const mostTargets = (spec, level) => valueOf(spec.targets || 1, whole(level)) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
 
 const lay = (effects, e) => [...(effects || []).filter((x) => !(x.key === e.key && giverOf(x) === giverOf(e) && x.from?.name === e.from.name)), e];
 
@@ -200,6 +237,8 @@ export async function entryFor(ask, giver, row) {
   const all = await catalogue();
   const spec = ask.own ? { targets: 60 } : all[ask.key];
   if (!spec) no('No effect has that name.');
+  const grown = byLevel(spec, giver);
+  if (grown !== null) ask = { ...ask, amount: grown };
   const entry = ask.own ? { ...ask.own, key: `own:${ask.own.name.trim().toLowerCase()}`, rules: ask.own.rules || [] }
     : fromList(ask.key, spec, ask);
   if (ask.time || ask.own) entry.time = ask.time || {};
@@ -207,7 +246,7 @@ export async function entryFor(ask, giver, row) {
   entry.at = new Date().toISOString();
   entry.from = giver ? { name: giver.name || 'somebody', hero: giver.id } : row ? { name: row.name, row: row.id } : { name: 'the DM', dm: true };
   const holder = giver || (row && asHolder(row));
-  if (spec.concentration && holder?.concentration === spec.name) {
+  if (isHeld(spec, entry.level) && holder?.concentration === spec.name) {
     entry.hold = { by: giver ? `hero:${giver.id}` : row.id, id: holder.concentrationId || spec.name };
   }
   return { entry, spec };

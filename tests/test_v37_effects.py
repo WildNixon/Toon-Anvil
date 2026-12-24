@@ -1,0 +1,323 @@
+"""Effects between heroes (3.7), in a browser: two phones and the DM's desk on one server.
+
+Ann casts Bless and picks who gets it. It arrives by itself, is rolled with,
+counts down with the DM's turns, and ends for everybody with her concentration.
+"""
+from __future__ import annotations
+
+import os
+
+import tests.test_words as words
+from tests.test_link import hero
+from tests.test_words import Screens
+
+setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
+
+PANEL = "main .effects"
+FALLS = """(x) => { Math.random = () => x; crypto.getRandomValues = (a) => a.fill(
+    Math.floor(x * (2 ** (8 * a.BYTES_PER_ELEMENT) - 1))); }"""
+
+
+def row(i, hid=None, **more):
+    return {"id": f"c{i}", "kind": "pc" if hid else "monster", "name": (hid or f"goblin {i}").title(), "side": "ally" if hid else "enemy",
+            **({"characterId": hid} if hid else {}), "ac": 12, "hp": 20, "hpMax": 20, "temp": 0, "init": 30 - i, "conditions": [], **more}
+
+
+class Effects(Screens):
+    def setUp(self):
+        super().setUp()
+        self.keep("characters", {**hero("ann", "Ann"), "classes": [{"class": "cleric", "level": 5}],
+                                 "spells": {"known": [], "prepared": ["bless", "bane", "aid"]}, "hp": {"current": 20, "max": 38, "temp": 0}})
+        self.keep("characters", hero("bob", "Bob"))
+        self.keep("characters", hero("kim", "Kim"))
+
+    def shoot(self, page, name, where=None):
+        folder = os.environ.get("EFFECT_SHOTS")
+        if not folder:
+            return
+        was = page.viewport_size
+        for w, h in ((390, 844), (1300, 900)):
+            page.set_viewport_size({"width": w, "height": h})
+            page.wait_for_timeout(250)
+            if where:
+                page.locator(where).first.scroll_into_view_if_needed()
+            page.screenshot(path=f"{folder}/{name}-{w}.png")
+        page.set_viewport_size(was)
+
+    def table(self, turn=1):
+        self.host()
+        self.ann, self.bob = self.seat("Ann", "ann"), self.seat("Bob", "bob")
+        self.seat("Kim", "kim")
+        self.keep("encounters", {"id": "current", "started": True, "round": 1, "turn": turn, "edit": 1, "by": "x", "fightId": "f1",
+                                 "combatants": [row(1), row(2, "ann"), row(3, "bob"), row(4, "kim"), row(5)]})
+
+    def seen(self, page, who, text):
+        page.locator(".combatant, .fighter", has_text=who).filter(has_text=text).first.wait_for()
+
+    def phone(self, who, token=None):
+        page = self.open("sheet", token=token)
+        page.set_viewport_size({"width": 390, "height": 844})
+        if page.evaluate("() => document.querySelector('main h3')?.textContent") != who.title():
+            page.evaluate("(id) => import('/app.js').then((m) => m.selectCharacter(id)).then(() => import('/app.js')).then((m) => m.renderMode?.())", who)
+        self.shows(page, who.title(), "main .hero")
+        return page
+
+    def desk(self, mode="dm-stage"):
+        dm = self.open(mode, role="dm", token=self.dm)
+        dm.set_viewport_size({"width": 1300, "height": 900})
+        dm.wait_for_selector(".combatant")
+        return dm
+
+    def cast(self, page, spell="Bless"):
+        page.click("main .tabs button:text-is('Spells')")
+        page.locator("main .spell-row, main li, main .panel div", has_text=spell).locator("button:text-is('Cast')").last.click()
+
+    def pick(self, page, *names):
+        for n in names:
+            page.click(f".action-sheet .give-one:has-text('{n}')")
+        page.click(".action-sheet button:text-is('Give it')")
+
+    def has(self, who):
+        return [e["name"] for e in self.disk("characters", who).get("effects") or [] if not e.get("over")]
+
+    def next(self, dm, n=1):
+        for _ in range(n):
+            dm.click("button[data-keep='fight:next']")
+
+
+class AtTheTable(Effects):
+    def test_bless_to_two_others_to_its_end(self):
+        self.table()
+        ann, bob, dm = self.phone("ann", self.ann), self.phone("bob", self.bob), self.desk()
+        self.cast(ann)
+        ann.click(".action-sheet button:has-text('Level 1')")
+        self.shoot(ann, "who-gets-it")
+        self.pick(ann, "Bob", "Kim")
+        self.told(ann, "Bless given")
+        self.came(lambda: (self.has("bob"), self.has("kim"), self.has("ann")), (["Bless"], ["Bless"], []))
+        # It is on Bob's phone, and nobody touched that phone.
+        self.told(bob, "Bless from Ann")
+        for words_ in ("Bless", "from Ann", "10 rounds left", "Add 1d4 to attack rolls and saving throws."):
+            self.shows(bob, words_, PANEL)
+        self.shoot(bob, "bob-has-it", PANEL)
+        ann.click("main .tabs button:text-is('Overview')")
+        self.shows(ann, "Your Bless is on Bob and Kim.", PANEL)
+        self.seen(dm, "Bob", "Bless, 10 rounds left")
+        self.shoot(dm, "dm-rows", ".combatant")
+        # Bob's save has the die on the card, by its name.
+        bob.evaluate(FALLS, 0.5)
+        bob.click("main button[aria-label^='Wisdom saving throw']")
+        bob.locator("#rollcards .rc-added", has_text="Bless").wait_for()
+        total, face, die = bob.evaluate("""() => ['.rc-total', '.rc-faces', '.rc-added .face']
+          .map((w) => Number(document.querySelector(`#rollcards ${w}`).textContent))""")
+        self.assertIn(die, (1, 2, 3, 4))
+        self.assertEqual(total, face + die, "Bob has no Wisdom bonus")
+        # Five fighters: one round on, and back again.
+        self.next(dm, 5)
+        self.shows(bob, "9 rounds left", PANEL)
+        dm.click("button[data-keep='fight:back']")
+        self.shows(bob, "10 rounds left", PANEL)
+        self.next(dm, 46)
+        self.told(bob, "Bless has ended")
+        self.until(bob, "(w) => !document.querySelector(w)", PANEL)
+        self.came(lambda: [e["payload"]["why"] for e in self.story("effect_ended")], ["time", "time"])
+        dm.click("button[data-keep='fight:back']")
+        self.shows(bob, "1 round left", PANEL)
+
+    def test_it_ends_with_the_givers_concentration_and_comes_back_with_it(self):
+        self.table()
+        ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
+        self.cast(ann)
+        ann.click(".action-sheet button:has-text('Level 1')")
+        self.pick(ann, "Bob")
+        self.shows(bob, "Bless", PANEL)
+        ann.click("main .tabs button:text-is('Overview')")
+        self.press(ann, "Let it go")
+        self.told(bob, "Bless has ended: Ann stopped concentrating")
+        self.assertEqual(self.has("bob"), [])
+        ann.wait_for_timeout(500)
+        self.press(ann, "I still have it")
+        self.told(bob, "Bless is still there")
+        self.came(lambda: self.has("bob"), ["Bless"])
+
+    def test_the_reply_is_lost_and_it_still_arrives_once(self):
+        self.table()
+        ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
+        lost = []
+
+        def swallow(route):
+            if len(lost) < 4:
+                lost.append(route.request.post_data)
+                if len(lost) == 1:
+                    route.fetch()
+                route.abort()
+            else:
+                route.fallback()
+        ann.route("**/api/give", swallow)
+        self.cast(ann, "Aid")
+        ann.click(".action-sheet button:has-text('Level 2')")
+        self.pick(ann, "Bob")
+        self.shows(ann, "Sent again, it still counts only once", ".action-sheet")
+        ann.click(".action-sheet button:text-is('Try again')")
+        self.told(ann, "Aid given")
+        self.assertEqual(len({b for b in lost}), 1, "the same act each time")
+        self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 33, "max": 33, "temp": 0})
+        self.shows(bob, "33", "main .hero-hp")
+        self.press(bob, "Take it off", PANEL)
+        self.came(lambda: self.disk("characters", "bob")["hp"], {"current": 28, "max": 28, "temp": 0})
+        self.came(lambda: len(self.story("effect_gained")), 1)
+
+    def test_the_dm_gives_their_own_and_a_bad_one_and_a_player_may_not(self):
+        self.table()
+        bob, dm = self.phone("bob", self.bob), self.desk()
+        dm.click("button[data-keep='fight:give']")
+        dm.fill(".give-form label:has-text('Name') input", "Blessing of the well")
+        dm.fill(".give-form label:has-text('AC') input", "2")
+        dm.select_option(".give-form label:has-text('How long?') select", "r")
+        self.shoot(dm, "dm-own", ".give-form")
+        self.pick(dm, "Bob")
+        self.told(bob, "Blessing of the well from the DM")
+        self.shows(bob, "+2 AC", PANEL)
+        self.shows(bob, "3 rounds left", PANEL)
+        self.shows(bob, "13", "main .is-ac")
+        # From the row of the goblin itself, and only the DM sees what is on it.
+        goblin = dm.locator(".combatant", has_text="Goblin 5")
+        goblin.locator("button[data-keep='more:c5']").click()
+        goblin.locator("button[data-keep='give:c5']").click()
+        dm.select_option(".give-what", label="Bane")
+        dm.click(".action-sheet button:text-is('Give it')")
+        self.seen(dm, "Goblin 5", "Bane, 10 rounds left")
+        self.shoot(dm, "dm-foe", ".combatant:has-text('Goblin 5')")
+        self.assertEqual(bob.locator("main button:has-text('Give an effect')").count(), 0)
+
+    def test_a_die_to_spend_is_offered_at_the_roll(self):
+        self.table()
+        self.keep("characters", {**self.disk("characters", "bob"), "effects": [{"id": "x", "key": "bardic-inspiration", "name": "Bardic Inspiration",
+            "says": "Once.", "from": {"name": "Ann", "hero": "ann"}, "one": True, "time": {"minutes": 60},
+            "rules": [{"type": "roll_die", "dice": "1d8", "on": "D20 Tests"}]}]})
+        bob = self.phone("bob", self.bob)
+        self.shows(bob, "1 hour", PANEL)
+        bob.evaluate(FALLS, 0.5)
+        bob.click("main .is-init")
+        self.shows(bob, "Add 1d8: Bardic Inspiration", "#rollcards")
+        self.shoot(bob, "offer", "#rollcards")
+        bob.click("#rollcards button:has-text('Add 1d8')")
+        self.shows(bob, "Initiative, with Bardic Inspiration", "#rollcards")
+        self.came(lambda: self.has("bob"), [])
+        self.until(bob, "(w) => !document.querySelector(w)", PANEL)
+
+    def test_a_feature_for_the_others_is_given_from_its_text(self):
+        self.keep("characters", {**hero("ann", "Ann"), "classes": [{"class": "paladin", "level": 6}], "hp": {"current": 20, "max": 38, "temp": 0}})
+        self.table()
+        ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
+        ann.click("main .tabs button:text-is('Features')")
+        ann.locator("main summary", has_text="Aura of Protection").click()
+        ann.click("main button:text-is('Give Aura of Protection')")
+        self.assertEqual(ann.locator(".action-sheet .give-one", has_text="Ann").count(), 0, "her own is counted already")
+        ann.select_option(".action-sheet .give-field select", "3")
+        self.pick(ann, "Bob")
+        self.told(bob, "Aura of Protection from Ann")
+        self.assertRegex(bob.locator("main button[aria-label^='Wisdom saving throw']").inner_text(), r"\+3")
+        self.came(lambda: [(e["amount"], e["time"]) for e in self.disk("characters", "bob")["effects"]], [(3, {})])
+
+    def test_the_dm_turns_it_off_for_players(self):
+        self.table()
+        ann, dm = self.phone("ann", self.ann), self.desk()
+        dm.locator("main button[aria-expanded]", has_text="At the table").click()
+        row_ = dm.locator(".desk-row", has_text="Giving effects: on")
+        row_.locator("button").click()
+        self.shows(dm, "Giving effects: off")
+        self.cast(ann)
+        ann.click(".action-sheet button:has-text('Level 1')")
+        self.pick(ann, "Bob")
+        self.told(ann, "The DM")
+        self.assertEqual(self.has("bob"), [])
+
+
+class Alone(Effects):
+    """No table open: the fight is on one screen, and so is its clock."""
+
+    def solo(self, mode):
+        page = self.open(mode, role="dm" if mode.startswith("dm") else "player")
+        page.set_viewport_size({"width": 1300, "height": 900})
+        return page
+
+    def test_solo_combat_counts_the_rounds(self):
+        page = self.solo("combat")
+        self.haste_on_kim(page)
+        self.told(page, "Haste has ended")
+
+    def haste_on_kim(self, page):
+        page.click("main button:text-is('New encounter')")
+        page.click("main button:has-text('Add Kim')")
+        page.click("main button:text-is('Roll initiative & start')")
+        page.click(".fighter button[aria-label='More for Kim']")
+        page.click(".action-sheet button:text-is('Give an effect')")
+        page.select_option(".give-what", label="Haste")
+        page.select_option(".give-form label:has-text('How long?') select", "r")
+        page.fill(".give-form label:has-text('Rounds') input", "2")
+        page.click(".action-sheet button:text-is('Give it')")
+        self.shows(page, "Haste, 2 rounds left", ".fighter")
+        self.shows(page, "AC 13", ".fighter")
+        page.click("main button:text-is('Next turn')")
+        self.shows(page, "Haste, 1 round left", ".fighter")
+        page.click("main button:text-is('Next turn')")
+        self.shows(page, "Worn out by Haste", ".fighter")
+        self.shoot(page, "solo-combat", ".fighter")
+
+    def test_the_stage_without_a_table(self):
+        page = self.solo("dm-stage")
+        page.evaluate("""(rows) => import('/modes/dm/runner.js').then((r) => { Object.assign(r.state, { combatants: rows, started: true,
+          round: 1, turn: 0, fightId: 'solo' }); })""", [row(1, "bob"), row(2)])
+        page.evaluate("() => { location.hash = '#dm-story'; }")
+        page.wait_for_selector("main [data-rendered='dm-story']")
+        page.evaluate("() => { location.hash = '#dm-stage'; }")
+        page.wait_for_selector(".combatant")
+        page.click("button[data-keep='fight:give']")
+        page.select_option(".give-what", label="Bane")
+        self.pick(page, "Bob", "Goblin 2")
+        self.seen(page, "Bob", "Bane, 10 rounds left")
+        self.seen(page, "Goblin 2", "Bane, 10 rounds left")
+        self.next(page, 2)
+        self.seen(page, "Goblin 2", "Bane, 9 rounds left")
+        self.seen(page, "Bob", "Bane, 9 rounds left")
+
+    def test_a_rest_ends_what_does_not_outlast_it(self):
+        def on(name, **time):
+            return {"id": name, "key": name, "name": name, "says": "Here.", "from": {"name": "Ann"}, "at": "", "time": time, "rules": []}
+        self.keep("characters", {**self.disk("characters", "bob"), "effects": [
+            on("Hour", minutes=60), on("Eight", minutes=480), on("Day", minutes=1440), on("Aura"), on("Sleepless", rest="long")]})
+        page = self.phone("bob")
+        for button, left, over in (("Short rest", ["Eight", "Day", "Aura", "Sleepless"], "Over with it: Hour"),
+                                   ("Long rest", ["Day", "Aura"], "Over with it: Eight and Sleepless")):
+            page.click(f"main button:text-is('{button}')")
+            self.came(lambda: self.has("bob"), left)
+            self.told(page, over)
+            page.wait_for_timeout(500)
+
+    def test_without_a_server_it_is_the_same(self):
+        for kind in ("memory", "local"):
+            with self.subTest(kind):
+                page = self.page(role="player")
+                page.set_viewport_size({"width": 1300, "height": 900})
+                if kind == "local":
+                    page.route("**/api/**", lambda r: r.abort())
+                page.goto(f"{self.base}/{'?storage=memory' if kind == 'memory' else ''}#combat")
+                if kind == "local":
+                    page.click("button:text-is('Work on this device only')")
+                page.wait_for_selector("main button:text-is('New encounter')")
+                page.evaluate("""async ([hero, kind]) => {
+                  const { db } = await import('/core/db.js');
+                  if (db.mode !== kind) throw new Error(db.mode);
+                  await db.put('characters', hero);
+                  (await import('/core/store.js')).setState({ characters: await db.list('characters') });
+                  await (await import('/app.js')).selectCharacter('kim');
+                  location.hash = '#sheet';
+                }""", [self.disk("characters", "kim"), kind])
+                page.wait_for_selector("main button:text-is('New encounter')", state="detached")
+                page.evaluate("() => { location.hash = '#combat'; }")
+                self.haste_on_kim(page)
+                got = page.evaluate("""async () => { const { db } = await import('/core/db.js');
+                  return (await db.get('characters', 'kim')).effects.filter((e) => !e.over).map((e) => e.name); }""")
+                self.assertEqual(got, ["Worn out by Haste"])
+                self.assertEqual(self.has("kim"), [], "and the server knows nothing of it")

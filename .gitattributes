@@ -23,10 +23,13 @@
 /tools/*             export-ignore
 /tools/connectors.py -export-ignore
 /tools/extras.py     -export-ignore
+/tools/giving.py     -export-ignore
 /tools/make_pdf.py   -export-ignore
 /tools/setup_app.py  -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/spend.py      -export-ignore
 /tools/split_pdf.py  -export-ignore
 /tools/table.py      -export-ignore
+/tools/together.py   -export-ignore
+/tools/trading.py    -export-ignore
 /tools/yield_eval.py -export-ignore

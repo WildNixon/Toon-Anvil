@@ -685,6 +685,16 @@ function tableStrip() {
   trades.append(el('span', { class: 'chip' }, 'Trades'),
     el('span', { class: 'muted fine grow' }, 'Between heroes, and with the party chest. The log is on Story.'), waySelect(ctx.redraw));
   panel.append(trades);
+  const giving = session.givingOpen();
+  panel.append(el('div', { class: 'desk-row' },
+    el('span', { class: 'chip' }, giving ? 'Giving effects: on' : 'Giving effects: off'),
+    el('span', { class: 'muted fine grow' }, giving ? 'Players can lay Bless and the like on each other.'
+      : 'Only you lay effects on the heroes. Players still have their own.'),
+    el('button', { class: 'act ghost small', onClick: async () => {
+      const out = await session.setGiving(!giving);
+      if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
+      ctx.redraw();
+    } }, giving ? 'Turn it off' : 'Turn it on')));
 
   // One row per profile ------------------------------------------------
   for (const prof of status.profiles || []) {

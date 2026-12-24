@@ -339,6 +339,8 @@ def _from_spec(key, spec, ask) -> dict:
             raise Refused(f"Say which for {name}.", 400)
         rules += pick.get("rules") or []
         name, says = f"{name}: {pick['label']}", pick.get("says") or says
+        if "time" in pick:
+            spec = {**spec, "time": pick["time"]}
     out = {"key": key, "name": name, "time": dict(spec.get("time") or {}),
            "rules": [{k: _value(v, level, amount) if k in ("value", "base") else
                       str(v).replace("amount", str(amount)) if k == "dice" else v
@@ -357,8 +359,13 @@ def _from_spec(key, spec, ask) -> dict:
     return out
 
 
+def is_held(spec, level) -> bool:
+    """Does it last only while the caster concentrates? Bestow Curse from a level 5 slot does not."""
+    return bool(spec.get("concentration")) and not (spec.get("freeFrom") and _whole(level) >= spec["freeFrom"])
+
+
 def most_targets(spec, level) -> int:
-    n = spec.get("targets") or 1
+    n = _value(spec.get("targets") or 1, _whole(level), None)
     return n + _whole(spec.get("perSlot")) * max(0, _whole(level) - _whole(spec.get("level")))
 
 
@@ -439,7 +446,18 @@ def plain_time(raw) -> dict:
 # giving
 # --------------------------------------------------------------------------
 
-def build(ask, dm) -> tuple:
+def by_level(spec, giver):
+    """The die or number the giver's class level gives. None: not theirs to say."""
+    grows = spec.get("byLevel")
+    if not grows:
+        return None
+    for c in (giver or {}).get("classes") or []:
+        if isinstance(c, dict) and c.get("class") == grows["class"] and _whole(c.get("level")) >= 1:
+            return _value(grows["steps"], _whole(c["level"]), None)
+    return None
+
+
+def build(ask, dm, giver=None) -> tuple:
     """(entry, spec) for what was asked. Only the DM may make one up, or time it."""
     if not isinstance(ask, dict):
         raise Refused("That could not be read.", 400)
@@ -452,7 +470,8 @@ def build(ask, dm) -> tuple:
         spec = catalogue().get(key) if isinstance(key, str) else None
         if not spec or spec.get("hidden"):
             raise Refused("No effect has that name.", 404)
-        entry = _from_spec(key, spec, ask)
+        grown = by_level(spec, giver)
+        entry = _from_spec(key, spec, ask if grown is None else {**ask, "amount": grown})
     if "time" in ask or ask.get("own") is not None:
         if not dm:
             raise Refused("Only the DM says how long it lasts.", 403)
