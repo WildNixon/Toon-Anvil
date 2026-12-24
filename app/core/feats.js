@@ -21,13 +21,20 @@
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, spellbookProblems,
 } from './rules2024.js';
+import { dataFile } from './db.js';
 
 /**
  * The rules half of the feats. Fetched here rather than handed in by each of
  * derive()'s callers: one that forgot would show feats that do nothing.
+ * Lost for good is empty, not an error: a throw here would stop app.js before
+ * it can put a word on the screen. derive() asks rulesHere() and says it.
  */
-export const RULES = await fetch(new URL('../data/feat-effects.json', import.meta.url))
-  .then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+export const RULES = await dataFile('feat-effects.json', {});
+
+/** Without these rules a hero counts out weaker, and that would be saved. */
+export function rulesHere() {
+  if (!RULES.feats) throw new Error('The rules of the feats did not arrive (feat-effects.json).');
+}
 
 /** "It is in the numbers I typed": for heroes older than these choices. */
 export const IN_SCORES = 'in-scores';

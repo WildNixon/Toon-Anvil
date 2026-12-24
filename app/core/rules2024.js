@@ -488,6 +488,12 @@ export function spellBudget(clsDef, classLevel = 1) {
 }
 
 /**
+ * Is this spell on one of these class lists? A custom spell read from a book
+ * rarely says whose it is, and then it is anybody's: the DM put it here.
+ */
+export const onLists = (s, lists) => (s.classes?.length ? s.classes.some((n) => lists.includes(n)) : Boolean(s.custom));
+
+/**
  * What is wrong with a character's chosen spells, if anything: picks a
  * class list never offered, cantrips filed as spells (or the reverse),
  * counts over budget. Pure; ids resolve against the spells compendium.
@@ -536,8 +542,7 @@ export function spellbookProblems(ch, classesDef = [], spells = [], granted = []
       const s = byId.get(id);
       if (!s) { unknownIds.push(id); continue; }
       if ((s.level === 0) !== wantCantrip) wrongLevel.push(id);
-      const lists = wantCantrip ? classNames : spellLists;
-      if (!(s.classes || []).some((n) => lists.has(n))) wrongClass.push(id);
+      if (!onLists(s, [...(wantCantrip ? classNames : spellLists)])) wrongClass.push(id);
     }
   };
   checkList(known, true);

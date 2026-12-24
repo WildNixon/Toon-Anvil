@@ -17,17 +17,20 @@ import { db } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import { activeCampaign } from '../../core/campaign.js';
 import { go, refreshChrome } from '../../app.js';
+import { closeForTonight, endedPanel } from '../lobby/close.js';
 import { forgeParty, RECIPES } from '../../core/pregen.js';
 
-let box = null;
 let ctx = null;
+let hb = null;       // the homebrew workshop, which owns its own part of the screen
 
 export async function render(root, context) {
-  box = root;
   ctx = context;
-  box.innerHTML = '';
-  box.append(checklist());
-  box.append(await workshopPanel());
+  root.innerHTML = '';
+  root.append(...[endedPanel(ctx.redraw), checklist()].filter(Boolean));
+  const bench = el('div', {});
+  root.append(workshopHead(), bench);
+  hb ||= await import('../../homebrew/homebrew-ui.js');
+  hb.render(bench);
 }
 
 /* ------------------------------------------------------------------ */
@@ -94,11 +97,7 @@ function checklist() {
     onClick: async () => {
       if (!window.confirm('Close the table? Every player is disconnected '
         + 'and every join token stops working.')) return;
-      const out = await session.closeTable();
-      if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return; }
-      toast('The table is closed', 'ok');
-      await refreshChrome();
-      ctx.redraw();
+      if (await closeForTonight(await activeCampaign().catch(() => null), 'setup')) ctx.redraw();
     },
   }, 'Close the table')));
   return panel;
@@ -109,7 +108,7 @@ function checklist() {
 function quickParty() {
   const count = el('input', {
     type: 'number', min: '1', max: String(RECIPES.length), value: '4',
-    'aria-label': 'Party size', class: 'is-short',
+    'aria-label': 'Party size', class: 'is-short', 'data-keep': 'party-size',
   });
   const forgeBtn = el('button', { class: 'act small' }, 'Forge 4 ready heroes');
   count.addEventListener('input', () => {
@@ -143,6 +142,7 @@ function quickParty() {
     }
     setState({ characters: await db.list('characters') });
     toast(`${heroes.length} heroes wait at the join gate`, 'ok');
+    count.value = count.defaultValue;
     ctx.redraw();
   });
 
@@ -167,8 +167,7 @@ function forgeButton(forge) {
 
 /* ------------------------------------------------------------------ */
 
-async function workshopPanel() {
-  const wrap = el('div', {});
+function workshopHead() {
   const head = el('div', { class: 'panel rivets' });
   head.append(el('span', { class: 'lvl' }, 'The workshop'));
   head.append(el('h3', {}, 'Homebrew, accepted before it reaches the table'));
@@ -176,12 +175,5 @@ async function workshopPanel() {
     'Ingest a homebrew page, PDF or file; measure it; accept what earns a '
     + 'place. Content you accept here is yours to use across every DM '
     + 'screen - players never see this bench, only what comes off it.'));
-  wrap.append(head);
-
-  // The whole homebrew workshop mounts beneath, owning its own child div.
-  const bench = el('div', {});
-  wrap.append(bench);
-  const hb = await import('../../homebrew/homebrew-ui.js');
-  await hb.render(bench);
-  return wrap;
+  return head;
 }

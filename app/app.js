@@ -11,12 +11,12 @@ import { initDb, db, changeRecord, compendia, openRealStore, again, dataFile, li
 import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
   captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
-import { setContext } from './core/events.js';
+import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
-import { BACKUP_KINDS } from './core/transfer.js';
+import { BACKUP_KINDS, contentsOf, countOf, keepIn } from './core/transfer.js';
 import * as live from './core/live.js';
 import * as theme from './ui/theme.js';
 import { CLASSES, classOf, crest, wearClass } from './ui/classes.js';
@@ -270,8 +270,10 @@ export async function saveCharacter(patch, { failed = null } = {}) {
  * as full and heal itself on every render.
  */
 function reconcileHp(character, state = getState()) {
-  const { compendium } = state;
+  const { compendium, homebrew } = state;
   if (!character?.classes?.length || !compendium?.classes) return character;
+  // A damaged homebrew file may be what this hero's hit points rest on.
+  if (homebrew?.some((h) => h._error)) return character;
   const storedMax = Number(character.hp?.max || 0);
   const d = derive(character, sources(state));
   if (storedMax === d.hp.max) return character;
@@ -1035,89 +1037,55 @@ function leaveSandbox(count) {
 // Not the running fight: it is one shared record, and a copy of it is nobody's.
 const SANDBOX_KINDS = BACKUP_KINDS.filter((k) => k !== 'encounters');
 
-/** Everything made in this session, by kind. */
+/** Everything made in this session: { records, events, total }. The Story is part of it. */
 async function sandboxContents() {
-  const out = {};
-  let total = 0;
-  for (const kind of SANDBOX_KINDS) {
-    // eslint-disable-next-line no-await-in-loop
-    const rows = await db.list(kind).catch(() => []);
-    if (rows.length) { out[kind] = rows; total += rows.length; }
-  }
-  return { out, total };
+  const { records, events } = await contentsOf(db, SANDBOX_KINDS);
+  return { records, events, total: Object.values(records).reduce((n, rows) => n + rows.length, events.length) };
 }
 
+/** What this sandbox put in the library before, so that saving again does not make a second one. */
+const landed = new Map();
+
 /**
- * Write this session's work into the real library.
- *
- * Two things this must never do, because the whole point of a sandbox is that
- * it cannot hurt what you already have:
- *
- *   - overwrite an existing record. Sandbox ids are generated the same way
- *     real ones are, so a collision is possible; anything that clashes gets a
- *     fresh id and is written ALONGSIDE the original rather than over it.
- *   - happen without being asked. It is a write to real data initiated from a
- *     session whose entire promise was that it writes nothing, so it confirms
- *     first and says exactly what is about to land.
+ * Write this session's work into the real library. How it stays clear of what
+ * is there already is keepIn's, in core/transfer.js. It asks first: this is a
+ * write to real data from a session whose promise was that it writes nothing.
  */
 async function keepSandbox() {
-  const { out, total } = await sandboxContents();
-  if (!total) return setState({ toast: { message: 'Nothing made yet', kind: 'warn' } });
+  const { records, events, total } = await sandboxContents();
+  if (!total) { toast('Nothing made yet', 'warn'); return; }
 
-  const summary = Object.entries(out)
-    .map(([kind, rows]) => `${rows.length} ${kind}`).join(', ');
+  const summary = [...Object.entries(records).map(([kind, rows]) => `${rows.length} ${kind}`),
+    ...(events.length ? [countOf('events', events.length)] : [])].join(', ');
   const ok = window.confirm(
     `Save to your library?\n\n${summary}\n\n`
     + 'These are copied into your real saved data. Nothing already there is '
-    + 'replaced - anything with a clashing id is saved as a copy.',
+    + 'replaced - anything with a clashing id is saved as a copy.'
+    + (landed.size ? ' What you saved from this sandbox before is brought up to date.' : ''),
   );
-  if (!ok) return null;
+  if (!ok) return;
 
-  let real;
+  let done;
   try {
-    real = await openRealStore();
+    done = await keepIn(await openRealStore(), { records, events }, landed);
   } catch (err) {
-    return setState({
-      toast: { message: `Could not reach your library: ${err.message}`, kind: 'bad' },
-    });
+    toast(`${err.onlyStory ? 'Saved to your library, but not the Story' : 'Not everything was saved to your library'}: `
+      + `${err.why || err.message}. Save again to finish it.`, 'bad');
+    return;
   }
-
-  let written = 0;
-  let renamed = 0;
-  for (const [kind, rows] of Object.entries(out)) {
-    // eslint-disable-next-line no-await-in-loop
-    const existing = new Set((await real.list(kind).catch(() => [])).map((r) => r.id));
-    for (const row of rows) {
-      const record = { ...row };
-      if (existing.has(record.id)) {
-        record.id = `${record.id}-copy-${Math.random().toString(36).slice(2, 7)}`;
-        record.name = `${record.name || 'Untitled'} (copy)`;
-        renamed += 1;
-      }
-      existing.add(record.id);
-      // eslint-disable-next-line no-await-in-loop
-      await real.put(kind, record);
-      written += 1;
-    }
-  }
-
-  sandboxKept = true;
+  sandboxKept = total;
   await refreshSandboxBar();
-  return setState({
-    toast: {
-      message: `Saved ${written} item(s) to your library`
-        + (renamed ? ` (${renamed} kept as a copy to avoid overwriting)` : ''),
-      kind: 'ok',
-    },
-  });
+  const n = done.records + done.events;
+  toast(!n ? 'All of it was in your library already' : `Saved ${n} item(s) to your library`
+    + (done.copies ? ` (${done.copies} kept as a copy to avoid overwriting)` : ''), 'ok');
 }
 
 /** The same work as a file, for moving it to another machine. */
 async function downloadSandbox() {
-  const { out, total } = await sandboxContents();
-  if (!total) return setState({ toast: { message: 'Nothing made yet', kind: 'warn' } });
+  const { records, events, total } = await sandboxContents();
+  if (!total) { toast('Nothing made yet', 'warn'); return; }
   const bundle = {
-    kind: 'toon-anvil-sandbox', exported: new Date().toISOString(), ...out,
+    kind: 'toon-anvil-sandbox', exported: new Date().toISOString(), ...records, events,
   };
   const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -1125,30 +1093,18 @@ async function downloadSandbox() {
   a.download = `toon-anvil-sandbox-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
-  sandboxKept = true;
+  sandboxKept = total;
   await refreshSandboxBar();
-  return setState({
-    toast: { message: `Downloaded ${total} item(s)`, kind: 'ok' },
-  });
+  toast(`Downloaded ${total} item(s)`, 'ok');
 }
 
-let sandboxKept = false;
+let sandboxKept = 0;       // how many there were when they were last saved
 let sandboxLeaving = false;
-
-/** How much would be lost right now. */
-async function sandboxCount() {
-  let n = 0;
-  for (const kind of SANDBOX_KINDS) {
-    // eslint-disable-next-line no-await-in-loop
-    n += (await db.list(kind).catch(() => [])).length;
-  }
-  return n;
-}
 
 async function refreshSandboxBar() {
   const bar = $('#sandbox-bar');
   if (!bar) return;
-  const n = await sandboxCount();
+  const { total: n } = await sandboxContents();
   bar.querySelector('.detail').textContent = n
     ? `${n} item${n === 1 ? '' : 's'} made here. Nothing is written to disk — `
       + 'it all disappears when you close or reload this tab.'
@@ -1193,13 +1149,14 @@ function mountSandboxBar() {
 
   // Keep the count honest as things are made, without polling hard.
   subscribe(() => { refreshSandboxBar(); });
+  onEvent(() => { refreshSandboxBar(); });
   refreshSandboxBar();
 
   // Closing the tab is the other way to lose everything, and the browser will
   // not let us explain why - but it will ask.
   window.addEventListener('beforeunload', (e) => {
-    if (sandboxLeaving || sandboxKept) return;
-    if (Number(bar.dataset.count || 0) === 0) return;
+    const n = Number(bar.dataset.count || 0);
+    if (sandboxLeaving || !n || n === sandboxKept) return;
     e.preventDefault();
     e.returnValue = '';
   });

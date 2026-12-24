@@ -421,6 +421,10 @@ export function statBlock(m) {
     if (!list?.length) continue;
     card.append(el('div', { class: 'rule' }));
     card.append(el('div', { class: 'eyebrow' }, label));
+    // How many a round, and more of them in its lair: nothing else on the card says it.
+    if (list === m.legendaryActions && m.legendaryLead) {
+      card.append(el('div', { class: 'statblock-text', html: md(m.legendaryLead) }));
+    }
     for (const entry of list) {
       const box = el('div', { class: 'statblock-text', html: md(entry.text) });
       (box.querySelector('p') || box).prepend(el('strong', { class: 'term' }, `${entry.name}.`), ' ');

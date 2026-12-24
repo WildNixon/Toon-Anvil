@@ -4432,6 +4432,8 @@ export const SUITES = [
           const shell = new Set([...block.matchAll(/^\s*'\.\/([^']*)',/gm)].map((m) => `/${m[1]}`));
           c.ok(shell.size > 60, 'the shell is readable from the worker source', String(shell.size));
 
+          const HARNESS = ['appgym', 'uiflows', 'fixtures', 'pending', 'probe', 'reach', 'runner', 'seats']
+            .map((n) => `/sim/${n}.js`);
           const seen = new Set();
           const queue = ['/app.js'];
           const importsIn = (src, from) => {
@@ -4445,10 +4447,9 @@ export const SUITES = [
               if (!spec.startsWith('.') && !spec.startsWith('/')) continue;
               const u = new URL(spec, location.origin + from);
               if (u.origin !== location.origin || !u.pathname.endsWith('.js')) continue;
-              // The harnesses are not the app, unless a screen cannot open
-              // without one: Play needs sim/encounter.js, and leaving it out
-              // here hid that a new install had no sheet on a train.
-              if (u.pathname.startsWith('/sim/') && !needed.includes(spec)) continue;
+              // Only the harnesses are not the app, and by name: leaving out
+              // all of sim/ hid that Homebrew's balance measure needs a network.
+              if (HARNESS.includes(u.pathname)) continue;
               out.push(u.pathname);
             }
             return out;
@@ -4464,6 +4465,7 @@ export const SUITES = [
           c.ok(seen.size > 40, 'the walk found the app', String(seen.size));
           const missing = [...seen].filter((p) => !shell.has(p)).sort();
           c.eq(missing, [], 'every module the app can import is in the shell', missing.join(', '));
+          c.ok(seen.has('/sim/campaign.js'), 'the walk reaches what Homebrew measures with');
           const named = ['/ui/qr.js', '/ui/vendor/qrcodegen.js', '/ui/components/rollcard.js',
             '/ui/components/dicerail.js', '/core/pregen.js'];
           c.ok(named.every((p) => shell.has(p)), 'and the five PWA-1 named are among them');

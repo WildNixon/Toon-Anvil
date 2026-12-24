@@ -7,8 +7,9 @@
  * silently assumed to be correct.
  */
 
-import { getState, setState, el, esc, md, toast } from '../core/store.js';
-import { db, serverBase } from '../core/db.js';
+import { getState, setState, el, esc, keeping, md, toast } from '../core/store.js';
+import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
+import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { scrapeFile, scrape } from './scraper.js';
 import { extract } from './ingest.js';
@@ -29,14 +30,19 @@ export async function render(root) {
   container = root;
   draw();
   probeSamples();
+  readOwn();
 }
 
-function draw() {
+// Typing survives a redraw: the search below draws the screen at every letter.
+function draw() { keeping(container, paint); }
+
+function paint() {
   container.innerHTML = '';
   container.append(importPanel());
   if (showDrop) container.append(dropPanel());
   if (staged) container.append(reviewPanel(staged));
   container.append(libraryPanel());
+  if (own.length) container.append(ownPanel());
 }
 
 /* ------------------------------------------------------------------ */
@@ -352,7 +358,7 @@ function dropPanel() {
             `${chosen.length} selected: `
             + chosen.map((i) => doc.subclasses[i]?.name).join(' + ')));
           const nameInput = el('input', {
-            type: 'text', placeholder: 'Name for the combined subclass',
+            type: 'text', placeholder: 'Name for the combined subclass', 'data-keep': 'merge-name',
             value: doc.subclasses[chosen[0]]?.name || '',
             style: 'margin-bottom:8px',
           });
@@ -410,7 +416,7 @@ function dropPanel() {
       }
     }
     const search = el('input', {
-      type: 'text', value: dropFilter, placeholder: 'Filter subclasses by name...',
+      type: 'text', value: dropFilter, placeholder: 'Filter subclasses by name...', 'data-keep': 'drop-filter',
       onInput: (e) => { dropFilter = e.target.value; draw(); },
     });
     panel.append(search);
@@ -464,6 +470,7 @@ async function ingestDropFile(f) {
       const store = { monster: 'custom-monsters', magic_item: 'custom-items',
         spell: 'custom-spells' }[f.contentKind];
       await db.put(store, parsed.record);
+      await readOwn();
       const pct = Math.round(parsed.coverage * 100);
       toast(`Saved ${parsed.record.name} — ${pct}% of its fields parsed`
         + (parsed.missing.length ? ` (missing ${parsed.missing.join(', ')})` : ''),
@@ -547,37 +554,22 @@ async function probeSamples() {
   } catch { /* no server, or nothing there - the button just stays hidden */ }
 }
 
+/** The folder's pages go in the way a dropped file does. */
 async function importFromFolder() {
+  const read = async (path) => {
+    const res = await fetch(serverBase() + path);
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `the server answered ${res.status}`);
+    return res;
+  };
   let listing;
   try {
-    listing = await (await fetch('/api/samples')).json();
-  } catch {
-    return toast('That needs serve.py running (shared-server mode).', 'bad');
+    listing = await (await read('/api/samples')).json();
+  } catch (err) {
+    toast(`The folder could not be read: ${err.message}`, 'bad');
+    return;
   }
-  if (!listing.files?.length) {
-    return toast(`No .html files found in ${listing.dir}`, 'warn');
-  }
-  toast(`Ingesting ${listing.files.length} pages from ${listing.dir}...`);
-  const results = [];
-  for (const f of listing.files) {
-    try {
-      const raw = await (await fetch(f.url)).text();
-      const { scrape } = await import('./scraper.js');
-      const scraped = await scrape(raw);
-      const brew = extract(scraped.doc, {
-        filename: f.name, title: scraped.title, raw,
-      });
-      brew.ranScripts = scraped.ranScripts;
-      results.push(suggestAll(brew));
-    } catch (err) {
-      console.error('[homebrew] folder ingest failed', f.name, err);
-      toast(`${f.name}: ${err.message}`, 'bad');
-    }
-  }
-  if (!results.length) return;
-  staged = results.length === 1 ? results[0] : { batch: results };
-  draw();
-  return null;
+  if (!listing.files?.length) { toast(`No .html files found in ${listing.dir}`, 'warn'); return; }
+  await handleFiles(listing.files.map((f) => ({ name: f.name, text: async () => (await read(f.url)).text() })));
 }
 
 async function handleFiles(files) {
@@ -731,7 +723,7 @@ function simSources() {
  * Deliberately NOT automatic. It runs hundreds of simulated campaigns, and
  * quietly burning that on every ingest would make the app feel broken.
  */
-async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
+export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
   const brew = acceptSuggestions(rawBrew);
   const { compendia, dataFile, serverBase: sb } = await import('../core/db.js');
   const { runCampaign } = await import('../sim/campaign.js');
@@ -780,16 +772,12 @@ async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
       if (eff.type === 'narrative_only') continue;
       if (!['ac_formula', 'unarmed_strike', 'damage_rider', 'trigger',
         'ability_substitution', 'crit_range', 'action_option'].includes(eff.type)) continue;
-      const on = [];
-      const off = [];
-      for (let s = 0; s < seeds; s += 1) {
-        on.push(runCampaign({ classId: brew.class, subclassId: brew.id, seed: s, ...base }));
-        off.push(runCampaign({
-          classId: brew.class, subclassId: brew.id, seed: s, ...base,
-          ablate: { brewId: brew.id, featureId: f.id, effectType: eff.type },
-        }));
-      }
-      const d = on.map((r, i) => r.metrics.dpr - off[i].metrics.dpr);
+      // With the effect on is what was measured above: the same seed is the same campaign.
+      const off = Array.from({ length: seeds }, (_, s) => runCampaign({
+        classId: brew.class, subclassId: brew.id, seed: s, ...base,
+        ablate: { brewId: brew.id, featureId: f.id, effectType: eff.type },
+      }));
+      const d = mine.runs.map((r, i) => r.metrics.dpr - off[i].metrics.dpr);
       const m = d.reduce((a, b) => a + b, 0) / d.length;
       const sd = Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, d.length - 1));
       const se = sd / Math.sqrt(d.length);
@@ -820,6 +808,7 @@ async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
   const guide = buildGuide({
     brew, sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, seeds, ablations, corpus,
+    runs: mine.runs, siblingRuns: sibling?.metrics.runs,
   });
 
   // --- auto-balance -----------------------------------------------------
@@ -829,6 +818,7 @@ async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
       mechanics: mechFile.mechanics, band: 0.10, seeds, maxRounds: 4,
+      measured: { mine, sibling: sibling.metrics },
     });
     changes = result.applied.map((a) => ({
       knob: a.knob, from: a.from, to: a.to, compositeAfter: a.compositeAfter,
@@ -864,7 +854,7 @@ function outputsBlock(rawBrew) {
   });
   lvlWrap.append(el('span', { class: 'eyebrow' }, 'Sheet level'));
   const lvlInput = el('input', {
-    type: 'number', min: '1', max: '20', value: '10', style: 'width:74px',
+    type: 'number', min: '1', max: '20', value: '10', style: 'width:74px', 'data-keep': `sheet-level:${brew.id}`,
   });
   lvlWrap.append(lvlInput);
   wrap.append(lvlWrap);
@@ -1093,8 +1083,7 @@ function featureRow(brew, f) {
 
   if (!f.suggestions?.length) {
     body.append(el('p', { class: 'muted', style: 'font-size:14px' },
-      'No mechanics detected. This feature will render as text on the sheet '
-      + 'and still plays fine - you can add an effect by hand below.'));
+      'No mechanics found. This feature is on the sheet as text, and you play it from that text.'));
   }
 
   for (const [i, s] of (f.suggestions || []).entries()) {
@@ -1187,6 +1176,66 @@ function libraryPanel() {
       },
     }, 'Remove'));
     panel.append(row);
+  }
+  return panel;
+}
+
+/* ------------------------------------------------------------------ */
+/* monsters, items and spells of your own                              */
+/* ------------------------------------------------------------------ */
+
+let own = [];   // [{ store, rows }], only the kinds there are any of
+
+async function readOwn() {
+  const lists = await Promise.all(Object.entries(CUSTOM_KINDS).map(async ([store, name]) => {
+    // The big rules file is read only when there is something to put beside it.
+    if (!(await db.list(store).catch(() => [])).length) return null;
+    return { store, rows: (await compendiumWithCustom(name)).filter((r) => r.custom) };
+  }));
+  own = lists.filter(Boolean);
+  draw();
+}
+
+const lineOf = (store, r) => (r._error ? 'Its file is damaged' : {
+  'custom-monsters': `Challenge ${r.cr ?? 'unknown'}`,
+  'custom-items': r.rarity || 'Rarity unknown',
+  'custom-spells': r.level === 0 ? 'Cantrip' : `Level ${r.level}`,
+}[store]);
+
+/** What still names this, by its id or, for a thing in a pack or a shop, by its name. */
+async function usersOf(row) {
+  const names = (v) => (typeof v === 'string' ? v === row.id || v === row.name
+    : v && typeof v === 'object' && Object.values(v).some(names));
+  const kinds = BACKUP_KINDS.filter((k) => !CUSTOM_KINDS[k]);
+  const found = await Promise.all(kinds.map(async (kind) => (await db.list(kind)).filter(names)
+    .map((r) => (r.name ? `${r.name} (${nounOf(kind)})` : `a ${nounOf(kind)}`))));
+  return [...new Set(found.flat())];
+}
+
+async function removeOwn(store, row) {
+  const name = row.name || row.id;
+  let users;
+  try { users = await usersOf(row); } catch (err) { toast(err.message, 'bad'); return; }
+  const more = users.length > 8 ? ` and ${users.length - 8} more` : '';
+  if (!window.confirm(`Remove "${name}" for good?${users.length
+    ? `\n\nStill in use by ${users.slice(0, 8).join(', ')}${more}. They keep the name and lose the rules behind it.` : ''}`)) return;
+  await db.del(store, row.shadowed || row.id);
+  toast(`${name} removed`, 'ok');
+  await readOwn();
+}
+
+function ownPanel() {
+  const panel = el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Library'),
+    el('h3', {}, 'Your monsters, items and spells'));
+  for (const { store, rows } of own) {
+    const list = el('details', { 'data-keep': store }, el('summary', {}, countOf(store, rows.length)));
+    for (const r of [...rows].sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id))) {
+      const name = r.name || r.id;
+      list.append(el('div', { class: 'own-row', style: 'display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--etch)' },
+        el('div', { style: 'flex:1' }, el('strong', {}, name), el('div', { class: 'mono muted', style: 'font-size:11px' }, lineOf(store, r))),
+        el('button', { class: 'act ghost small', 'aria-label': `Remove ${name}`, onClick: () => removeOwn(store, r) }, 'Remove')));
+    }
+    panel.append(list);
   }
   return panel;
 }

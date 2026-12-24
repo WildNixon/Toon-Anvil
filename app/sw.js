@@ -148,6 +148,15 @@ const SHELL = [
   './ui/noserver.js',
   // Play needs it for the fight beside the sheet, wherever it lives.
   './sim/encounter.js',
+  // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
+  './sim/campaign.js',
+  './sim/tune.js',
+  './sim/playguide.js',
+  './sim/vectors.js',
+  './sim/policy.js',
+  './sim/invariants.js',
+  './sim/executable.js',
+  './sim/corpus.js',
   './modes/dm/runner.js',
   './modes/dm/party.js',
   './modes/dm/loot.js',
@@ -190,6 +199,7 @@ const SHELL = [
   './ui/components/rollcard.js',
   './modes/dm/founding.js',
   './modes/lobby/lobby.js',
+  './modes/lobby/close.js',
   './modes/settings/connectors-panel.js',
   './homebrew/parse-content.js',
   // Found by the gym's import-graph walk the first time it ran: perf.js is

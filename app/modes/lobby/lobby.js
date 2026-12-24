@@ -34,6 +34,7 @@ import { log } from '../../core/events.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, SESSION_MOMENT } from '../../ui/moments.js';
 import { go, newHero, refreshChrome, selectCharacter } from '../../app.js';
+import { closeForTonight, endedPanel } from './close.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
@@ -51,10 +52,6 @@ let campaigns = [];
 let activeCamp = null;
 let shelfListing = null;
 let shelfFetching = false;
-// What was carried over when the table was closed just now, in words. Null is
-// that no session was closed, and false that the prep sheet was not ended.
-let ended = null;
-let ending = null;       // { left }: the sheet is ended, for a table that would not close yet
 // { name } while a dropped PDF is being read - which can be minutes.
 let filing = null;
 
@@ -190,7 +187,8 @@ function drawHost() {
   // -- then the table -----------------------------------------------------
   const host = el('div', { class: 'host-row' });
   panel.append(host);
-  if (ended !== null) container.append(endedPanel());
+  const over = endedPanel(draw);
+  if (over) container.append(over);
   host.append(el('p', {}, activeCamp
     ? `Playing: ${activeCamp.name}`
     : 'No campaign picked - hosting a pickup game'));
@@ -248,19 +246,6 @@ function drawHost() {
 function comingNext() {
   const next = nextPanel(activeCamp, draw);
   if (next) container.append(next);
-}
-
-/** After a session: what is on the next sheet already, and the recap while it is fresh. */
-function endedPanel() {
-  return el('div', { class: 'panel rivets', role: 'status' }, el('h3', {}, 'That was tonight'),
-    ended ? el('p', {}, `${ended} carried over to the next prep sheet.`) : null,
-    ended === false ? el('p', {}, 'Your prep sheet was not ended, so nothing is carried over yet. Press "That session is over" on Prep.') : null,
-    el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: async () => {
-      ended = null;
-      const [{ openRecap }] = await Promise.all([import('../dm/shared.js'), session.setLocalRole('dm')]);
-      openRecap();
-    } }, 'Write the recap'),
-    el('button', { class: 'act ghost', onClick: () => { ended = null; draw(); } }, 'Not now')));
 }
 
 /** Drop a book, watch it file itself, begin from it - without leaving. */
@@ -463,7 +448,6 @@ function arrival(p, heroes, me) {
   return row;
 }
 
-let endSaid = false;        // the end of tonight is in the Story already
 
 /** Give the seat up. The hero is free for whoever sits down next. */
 const leaveButton = () => el('button', {
@@ -587,28 +571,7 @@ function dmControls(status, started) {
   row.append(el('button', {
     class: 'act ghost',
     onClick: async () => {
-      // Written while the table is still open, so it belongs to tonight.
-      // Once: a table that would not close is closed again a moment later.
-      if (started && !endSaid) {
-        const campaignId = session.current()?.campaignId;
-        endSaid = await log('session_end', { at: new Date().toISOString(), via: 'lobby' },
-          { characterId: null, ...(campaignId ? { campaignId } : {}) }).then(() => true, () => false);
-      }
-      // What was not used goes on the next prep sheet. Before the table closes:
-      // after it, a DM on another device than the server has no seat to save from.
-      if (started && activeCamp && !ending) {
-        ending = await import('../dm/tonight.js')
-          .then((m) => m.endPrep(activeCamp, { since: session.current()?.createdAt })).then((left) => ({ left }), () => null);
-      }
-      const out = await session.closeTable();
-      if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return; }
-      ended = started && activeCamp ? ending?.left ?? false : null;
-      ending = null;
-      endSaid = false;
-      await refreshChrome().catch(() => {});
-      if (ended === false) toast('The table is closed. Your prep sheet was not ended.', 'warn');
-      else toast(`The table is closed${ended ? `. ${ended} carried over to the next prep sheet` : ''}`, 'ok');
-      draw();
+      if (await closeForTonight(activeCamp, 'lobby')) draw();
     },
   }, 'Close the table'));
 
