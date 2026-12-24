@@ -438,20 +438,42 @@ export async function pull() {
  * and adopting would throw away every hit since. When the read itself fails,
  * publishing is held until one succeeds; `onReady` fires when it does.
  */
-export async function recover(onReady = () => {}) {
+export function recover(onReady = null) {
+  if (onReady) whenRead.add(onReady);
+  // One read for everybody who asks meanwhile. Two would each put their own
+  // answer in place, and the later one takes away what was added after the
+  // other.
+  recovering ??= readShared().finally(() => { recovering = null; });
+  return recovering;
+}
+let recovering = null;
+const whenRead = new Set();
+
+async function readShared() {
   if (sending) await sending;
-  if (hasUnsent()) { publish(); return; }
+  if (hasUnsent()) { publish(); whenRead.clear(); return; }
+  const had = base;
+  const mine = fightKey(snapshot());
   try {
     const shared = await pull();
-    if (shared) settle(shared);
-    else { base = null; settled = null; }
+    // Something here was changed or sent while the answer was on its way, so
+    // the answer may be the older one.
+    if (base !== had || sending || hasUnsent()) { await readShared(); return; }
+    if (fightKey(snapshot()) === mine) {
+      if (shared) settle(shared); else { base = null; settled = null; }
+    } else if (Boolean(shared) !== Boolean(had) || shared?.edit !== had?.edit) {
+      settleAndTell(shared);
+      toast('The fight was read again and is shown as it is now. Your last step was not kept: do it again if you still want it.', 'warn');
+    }
     if (unread) { unread = false; clearTimeout(retryTimer); setTrouble(null); }
+    whenRead.clear();
   } catch {
     unread = true;
     setTrouble('The shared fight could not be read, so nothing here is sent to players yet');
     retryLater(async () => {
-      await recover(onReady);
-      if (!unread) onReady();
+      const waiting = [...whenRead];
+      await recover();
+      if (!unread) waiting.forEach((fn) => fn());
     });
   }
 }
@@ -473,10 +495,11 @@ export async function hearFight() {
 }
 
 /**
- * Add to the fight from a screen that is not the Stage. The Stage opens by
- * reading the shared fight, so what is added has to be in that one first:
- * read it, add, and send. False when it could not be read, and nothing was
- * added. A send that fails is retried, and the Stage says so.
+ * Add to the fight from anywhere but the Stage's own buttons. The Stage opens
+ * by reading the shared fight, and may still be reading it, so what is added
+ * has to be in that one first: read it, add, and send. False when it could not
+ * be read, and nothing was added. A send that fails is retried, and the Stage
+ * says so.
  */
 export async function bringToFight(add) {
   if (!isShared()) { add(); return true; }

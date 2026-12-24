@@ -72,7 +72,12 @@ const MODES = [
     load: () => import('./modes/dm/stage-mode.js') },
   { id: 'dm-deck',   label: 'Deck',  shell: 'dm', group: 'The Session',
     blurb: 'The campaign dashboard: the calendar, the sky, regions, factions, clocks, and the map.',
-    load: () => import('./modes/dm/deck.js') },
+    // Asked for with the Deck. Else a browser finds them one after the other, inside each other.
+    load: () => {
+      for (const get of [() => import('./modes/dm/timeline.js'), () => import('./ui/timeline.js'), () => import('./core/quests.js'),
+        () => import('./ui/find-data.js'), () => import('./core/calendar-text.js')]) get().catch(() => {});
+      return import('./modes/dm/deck.js');
+    } },
   { id: 'dm-prep',   label: 'Prep',  shell: 'dm', group: 'The Session',
     blurb: 'Get ready for the next session: the prep sheet, the recap, and who is coming.',
     load: () => import('./modes/dm/prep.js') },
@@ -417,6 +422,7 @@ export function wearLook() {
   if (entry && root.dataset.class !== before) paintNameplate(entry);
 }
 
+let newest = null;         // the render a change of mode began
 async function renderMode() {
   // Renders await module imports, and two calls can be in flight when the
   // seat resolves mid-boot. Only the NEWEST call may paint - a stale async
@@ -434,6 +440,9 @@ async function renderMode() {
     entry = allowed[0] || MODES[0];
     setState({ mode: entry.id });
     if (location.hash.replace('#', '') !== entry.id) location.hash = `#${entry.id}`;
+    // That drew it already. Going on would take the word that it is on the
+    // screen off the one that is, and it would hear no news from then on.
+    if (seq !== renderSeq) return newest;
   }
   // Arriving at a screen you were not on is a different thing from
   // repainting the one you are looking at, and they are timed apart.
@@ -1209,7 +1218,7 @@ watch('toast', (state) => {
 });
 
 // The ribbon watches the store itself; nothing else needs these hooks now.
-watch('mode', renderMode);
+watch('mode', () => { newest = renderMode(); });
 
 /* ------------------------------------------------------------------ */
 /* the level-up moment                                                 */

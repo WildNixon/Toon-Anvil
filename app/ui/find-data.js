@@ -336,13 +336,16 @@ function makeHeld(seat) {
     drawHeroes();
     const first = !begun;
     begun = true;
+    // The Deck has just read them all.
+    const had = first && dm && pages.seed();
+    if (had) drawPages();
     // The names are here long before the texts of two thousand pages.
-    if (first && dm && db.lightPages) {
+    if (first && !had && dm && db.lightPages) {
       reading('pages', () => db.lightPages(), (rows) => { if (!pages.all().length) { light = rows; drawPages(); } });
     }
     const world = readCampaign();
     // A gap: this screen's own saves are never in the news, so compare.
-    Promise.all([readPeople(), readPages(first ? null : { gap: true, changes: [] }),
+    Promise.all([readPeople(), readPages(first && !had ? null : { gap: true, changes: [] }),
       first && readBooks(), world.then(() => !me.over && readLog())]).then(warm);
   };
 

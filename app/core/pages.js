@@ -78,7 +78,7 @@
  * LORE was a list on the campaign until 3.0.1. moveLore() makes pages of it.
  */
 
-import { changeRecord, db } from './db.js';
+import { changeRecord, db, listTogether } from './db.js';
 import { castOf, changeCampaign } from './campaign.js';
 import { toast } from './store.js';
 
@@ -161,6 +161,18 @@ export const recapsIn = (pages) => pages.filter((p) => p.kind === 'recap' && !p.
 
 const FEW = 20;          // more changed than this, and one whole list is less
 
+let whole = null;        // the last such read: { mode, rows }
+
+/**
+ * All of them, read once for everything on a screen of the DM's that opens:
+ * its quests, its days and what is ready to reveal.
+ */
+export function allPages() {
+  const asked = listTogether('pages');
+  asked.then((rows) => { whole = { mode: db.mode, rows }; }, () => {});
+  return asked;
+}
+
 /**
  * The pages of one screen. read() asks for all of them the first time. Given
  * the news from live.js it asks for what changed: 2,000 pages are 4 MB, and
@@ -181,10 +193,10 @@ export function keepPages({ kind = null } = {}) {
     if (gone.get(row.id) > asked) return;
     if (String(held.get(row.id)?.updatedAt || '') <= String(row.updatedAt || '')) held.set(row.id, row);
   };
-  async function readAll() {
+  async function readAll(from = null) {
     const asked = clock += 1;
     const mine = new Map(held);
-    const rows = !kind ? await db.list('pages') : db.pagesOfKind ? await db.pagesOfKind(kind)
+    const rows = from ? (await from).filter((p) => !kind || p.kind === kind) : !kind ? await db.list('pages') : db.pagesOfKind ? await db.pagesOfKind(kind)
       : (await db.list('pages')).filter((p) => p.kind === kind);
     const there = new Set(rows.map((r) => r.id));
     // Not one that was saved here since the question.
@@ -197,7 +209,9 @@ export function keepPages({ kind = null } = {}) {
     await Promise.all(ids.map(async (id) => {
       const had = held.get(id);
       const row = await db.get('pages', id);
-      if (row && (!kind || row.kind === kind)) take(row, asked); else if (held.get(id) === had) held.delete(id);
+      if (row && (!kind || row.kind === kind)) take(row, asked);
+      // An answer that was asked for before this does not bring it back.
+      else if (held.get(id) === had) { held.delete(id); gone.set(id, clock += 1); }
     }));
   }
   /** What changed, when the news does not say which. */
@@ -214,8 +228,17 @@ export function keepPages({ kind = null } = {}) {
     get: (id) => held.get(id),
     put(page) { held.set(page.id, page); return page; },
     drop(id) { held.delete(id); gone.set(id, clock += 1); },
-    async read(news = null) {
-      if (!ready || !news) { await readAll(); return; }
+    /** Begin with what a screen of the DM's has just read. The next read(gap) says what changed since. */
+    seed() {
+      if (ready || held.size || !db.lightPages || whole?.mode !== db.mode) return false;
+      for (const row of whole.rows) held.set(row.id, row);
+      whole = null;
+      ready = true;
+      return true;
+    },
+    /** `from` is allPages(), asked for in this same breath by a screen with several lists. */
+    async read(news = null, from = null) {
+      if (!ready || !news) { await readAll(from); return; }
       const named = news.changes.filter((c) => c.kind === 'pages').map((c) => c.id);
       const ids = news.gap || named.some((id) => !id) ? await compare() : [...new Set(named)];
       if (!ids || ids.length > FEW) await readAll(); else await readThese(ids);

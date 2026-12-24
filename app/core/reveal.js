@@ -120,7 +120,8 @@ export async function tell(page, what, who, { names = {}, now: atOnce = false } 
       // What was written on since stays.
       parts: now.parts.map((p) => (before.has(p?.id) ? { ...before.get(p.id), text: p.text } : p)) };
     for (const key of ['pictureWho', 'given', 'tonight', 'names']) {
-      if (was[key] !== undefined) back[key] = was[key]; else if (key in back) back[key] = key === 'pictureWho' ? 'dm' : null;
+      if (key === 'given' && was.given) back.given = { ...was.given, back: true };   // shown then, and not now
+      else if (was[key] !== undefined) back[key] = was[key]; else if (key in back) back[key] = key === 'pictureWho' ? 'dm' : null;
     }
     return back;
   }) };

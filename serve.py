@@ -1758,8 +1758,15 @@ class Handler(SimpleHTTPRequestHandler):
             keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
         if parts[1] == "pages" and changed and "given" in changed[0].split(","):
             mod = self._table()
-            if mod:
-                mod.just_given(payload)
+            # Undo puts the last showing back, and that was not now: whoever has
+            # it still may read it, and it opens on nobody's phone by itself.
+            new, old = payload.get("given"), was.get("given") if isinstance(was, dict) else None
+            key = new.get("id") if isinstance(new, dict) else None
+            if mod and isinstance(key, str):
+                if new.get("back") is True:
+                    mod._given.pop(key, None)
+                elif key not in mod._given and key != (old or {}).get("id"):
+                    mod.just_given(payload)
         rev = bump(parts[1], rid, self._client())
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is

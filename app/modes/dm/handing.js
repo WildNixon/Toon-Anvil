@@ -104,7 +104,7 @@ function showing(page, { host, names }) {
     undoStrip(page, pageItem(page), host),
     out ? el('p', {}, `Shown to ${to} at ${new Date(out.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`) : null,
     el('div', { class: 'btnrow' },
-      el('button', { class: 'act', disabled: empty, onClick: () => ask(page, host) }, out ? 'Show it again' : 'Show it now'),
+      el('button', { class: 'act', disabled: empty, 'data-keep': 'handout:show', onClick: () => ask(page, host) }, out ? 'Show it again' : 'Show it now'),
       el('button', { class: 'act ghost', disabled: empty, 'aria-pressed': String(page.tonight === true), 'data-keep': 'handout:tonight',
         'aria-label': 'Ready for tonight: this handout', title: 'Puts it on the "Ready to reveal" list on the Stage and the Deck',
         onClick: () => host.act(() => changePage(page, (n) => ({ ...n, tonight: n.tonight !== true }))) }, 'Ready for tonight'),
