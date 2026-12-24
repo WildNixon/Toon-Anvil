@@ -1,7 +1,7 @@
 # The plan for 3.6. Drawn by plan_flow.py; in words it is docs/ROADMAP.md.
 
 [meta]
-title = "3.6: finish the six half-built features"
+title = "3.6: finish the six half-built features, and a place for keys"
 written = "2026-12-24"
 question = "Is anything missing before these six count as finished?"
 buys = ["Homebrew can be put right by hand", "The sheet explains weapons, tools and concentration"]
@@ -11,7 +11,7 @@ unknowns = ["Whether the form is easy for somebody who has not built a subclass 
 [[stage]]
 id = "S1"
 title = "Build"
-about = "Three builders, each with files of their own."
+about = "Four builders, each with files of their own."
 
 [[stage]]
 id = "S2"
@@ -85,6 +85,17 @@ needs = []
 anchor = ["app/core/audio.js", "VOLUME_KEY"]
 
 [[step]]
+id = "K1"
+stage = "S1"
+title = "A place for keys"
+what = "Pasted, tried and removed in Settings on the DM's computer, and never sent back."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = []
+anchor = ["tools/connectors.py", "def key_for"]
+
+[[step]]
 id = "R1"
 stage = "S2"
 title = "Independent review"
@@ -92,7 +103,7 @@ what = "Every feature tried by hand against its done-when."
 state = "new"
 effort = "M"
 confidence = "read"
-needs = ["H1", "H2", "W1", "W2", "C1", "C2"]
+needs = ["H1", "H2", "W1", "W2", "C1", "C2", "K1"]
 anchor = ["docs/ROADMAP.md", "Done when"]
 
 [[step]]
