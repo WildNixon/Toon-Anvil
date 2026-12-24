@@ -498,7 +498,7 @@ let hearSound = null;       // ends the last panel's listening
 /** How loud, for this device. `says` is the line beside the switch above it. */
 function volumeRow(says) {
   const percent = () => Math.round(audio.volume() * 100);
-  const slider = el('input', { type: 'range', id: 'volume', min: '0', max: '100', step: '5',
+  const slider = el('input', { type: 'range', id: 'volume', 'data-act': 'volume', min: '0', max: '100', step: '5',
     value: String(percent()), style: 'flex:1 1 160px;max-width:340px;min-height:44px' });
   const figure = el('output', { for: 'volume', style: 'min-width:4ch;font-variant-numeric:tabular-nums' });
   const note = el('p', { class: 'muted', style: 'flex-basis:100%;font-size:13px;margin:0' });
