@@ -38,7 +38,7 @@ function when(at, day, cal) {
 
 /** How one ended, and by whom. */
 function ending(t) {
-  const by = t.endedBy ? ` by ${t.endedBy}` : '';
+  const by = t.endedBy ? ` by ${t.endedBy === 'The DM' ? 'the DM' : t.endedBy}` : '';
   if (t.state === 'done') {
     return t.kind === 'move' ? 'Moved by the DM' : t.kind === 'loot' ? 'Put in by the DM'
       : (t.log || []).some((x) => x.what === 'approved') ? 'Done, approved by the DM' : 'Done';
