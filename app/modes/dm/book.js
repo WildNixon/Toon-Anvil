@@ -527,7 +527,7 @@ function goesWith(kind, rec) {
   if (kind === 'people') {
     const n = (rec.notes || []).length;
     return `This removes ${inWords(['where they are', 'what they want', 'their standing',
-      ...(n ? [`${n} ${n === 1 ? 'note' : 'notes'}`] : []), ...(rec.portrait ? ['their picture'] : [])])}. The Story keeps what was played.`;
+      ...(n ? [`${n} ${n === 1 ? 'note' : 'notes'}`] : []), ...(rec.portrait ? ['their picture'] : []), ...((rec.ties || []).length ? ['their ties'] : [])])}. The Story keeps what was played.`;
   }
   if (kind === 'places') {
     const next = (campaign.regions || []).find((r) => r.id !== rec.id);
@@ -535,7 +535,7 @@ function goesWith(kind, rec) {
     return `This removes its note, its weather and its prices. Pages about places in it stay.${here
       ? ` The party is here now${next ? ` and will be in ${next.name}` : ''}.` : ''}`;
   }
-  if (kind === 'factions') return 'This removes its agenda and its standing.';
+  if (kind === 'factions') return 'This removes its agenda, its standing and its ties.';
   return 'This removes all of its text.';
 }
 
@@ -641,7 +641,7 @@ function textField({ key: first, rekey = null, label, value, open, said = [], ma
 /** The world as Markdown notes, both ways: modes/dm/notes-io.js. */
 function notesInOut() {
   const open = (act) => import('./notes-io.js').then((io) => act(io)).catch((err) => toast(err.message || String(err), 'bad'));
-  return el('div', { class: 'btnrow book-notes-io' },
+  return el('div', { class: 'btnrow book-notes-io' }, webButton('Who knows whom'),
     el('button', { class: 'act ghost small', 'data-keep': 'book:notes-in', onClick: () => open((io) => io.bringNotes({ after: async () => {
       if (container.dataset.rendered !== 'dm-book') return;
       sendTyped(container);
@@ -649,6 +649,16 @@ function notesInOut() {
       draw();
     } })) }, 'Bring in notes'),
     el('button', { class: 'act ghost small', 'data-keep': 'book:notes-out', onClick: () => open((io) => io.takeOut()) }, 'Take a copy out'));
+}
+
+/** The web of ties, with one of them in the middle: ui/web.js. */
+function webButton(label, at = null) {
+  return el('button', { class: 'act ghost small', 'data-keep': `book:web:${at || ''}`, onClick: () => import('../../ui/web.js').then((w) => w.openWeb({ at,
+    after: async () => {
+      if (container.dataset.rendered !== 'dm-book') return;
+      await refresh();
+      draw();
+    } })).catch((err) => toast(err.message || String(err), 'bad')) }, label);
 }
 
 /** Two buttons, one of them pressed: how it is now, and the other way. */
@@ -773,6 +783,7 @@ function pane() {
   panel.append(el('button', { class: 'act ghost small book-back', onClick: closeEntry }, 'Back to the list'),
     el('span', { class: 'lvl' }, (kind === 'pages' && PAGE[rec.kind]?.one) || KINDS[kind].one.replace(/^./, (c) => c.toUpperCase())),
     el('h3', { tabindex: '-1' }, name), ...PANES[kind](rec, text, say));
+  if (kind === 'people' || kind === 'factions') panel.append(el('div', { class: 'btnrow' }, webButton('Who they know', `${kind}/${id}`)));
   panel.append(writtenPanel(kind, id), el('div', { class: 'btnrow book-end' }, el('button', { class: 'act ghost small',
     onClick: () => remove(kind, rec, book[kind].find(isOpen)?.name || name) }, `Remove this ${KINDS[kind].one}`)));
   return panel;
