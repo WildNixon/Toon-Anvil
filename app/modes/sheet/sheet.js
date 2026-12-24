@@ -1795,7 +1795,9 @@ function featuresPanel(d) {
   }
   for (const f of d.features) {
     const counted = (f.effects || []).some((e) => e.type !== 'narrative_only');
-    panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false' },
+    panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false',
+      // Some of them are for others: a paladin's aura, a stunning strike.
+      onToggle: (e) => { const at = e.currentTarget; if (at.open) needEffects().then((m) => m.giveAt(at, f.name, fightNow(), () => giveOut({ feature: f.name })), () => {}); } },
       el('summary', {}, el('span', { class: 'feature-level' }, `Level ${f.level}`),
         el('strong', {}, f.name),
         counted ? el('span', { class: 'feature-counted' }, 'counted') : null),

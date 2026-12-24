@@ -206,6 +206,33 @@ class AtTheTable(Effects):
         self.came(lambda: self.has("bob"), [])
         self.until(bob, "(w) => !document.querySelector(w)", PANEL)
 
+    def test_a_feature_for_the_others_is_given_from_its_text(self):
+        self.keep("characters", {**hero("ann", "Ann"), "classes": [{"class": "paladin", "level": 6}], "hp": {"current": 20, "max": 38, "temp": 0}})
+        self.table()
+        ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
+        ann.click("main .tabs button:text-is('Features')")
+        ann.locator("main summary", has_text="Aura of Protection").click()
+        ann.click("main button:text-is('Give Aura of Protection')")
+        self.assertEqual(ann.locator(".action-sheet .give-one", has_text="Ann").count(), 0, "her own is counted already")
+        ann.select_option(".action-sheet .give-field select", "3")
+        self.pick(ann, "Bob")
+        self.told(bob, "Aura of Protection from Ann")
+        self.assertRegex(bob.locator("main button[aria-label^='Wisdom saving throw']").inner_text(), r"\+3")
+        self.came(lambda: [(e["amount"], e["time"]) for e in self.disk("characters", "bob")["effects"]], [(3, {})])
+
+    def test_the_dm_turns_it_off_for_players(self):
+        self.table()
+        ann, dm = self.phone("ann", self.ann), self.desk()
+        dm.locator("main button[aria-expanded]", has_text="At the table").click()
+        row_ = dm.locator(".desk-row", has_text="Giving effects: on")
+        row_.locator("button").click()
+        self.shows(dm, "Giving effects: off")
+        self.cast(ann)
+        ann.click(".action-sheet button:has-text('Level 1')")
+        self.pick(ann, "Bob")
+        self.told(ann, "The DM")
+        self.assertEqual(self.has("bob"), [])
+
 
 class Alone(Effects):
     """No table open: the fight is on one screen, and so is its clock."""
@@ -217,6 +244,10 @@ class Alone(Effects):
 
     def test_solo_combat_counts_the_rounds(self):
         page = self.solo("combat")
+        self.haste_on_kim(page)
+        self.told(page, "Haste has ended")
+
+    def haste_on_kim(self, page):
         page.click("main button:text-is('New encounter')")
         page.click("main button:has-text('Add Kim')")
         page.click("main button:text-is('Roll initiative & start')")
@@ -231,7 +262,6 @@ class Alone(Effects):
         page.click("main button:text-is('Next turn')")
         self.shows(page, "Haste, 1 round left", ".fighter")
         page.click("main button:text-is('Next turn')")
-        self.told(page, "Haste has ended")
         self.shows(page, "Worn out by Haste", ".fighter")
         self.shoot(page, "solo-combat", ".fighter")
 
@@ -251,3 +281,41 @@ class Alone(Effects):
         self.next(page, 2)
         self.seen(page, "Goblin 2", "Bane, 9 rounds left")
         self.seen(page, "Bob", "Bane, 9 rounds left")
+
+    def test_a_rest_ends_what_does_not_outlast_it(self):
+        def on(name, **time):
+            return {"id": name, "key": name, "name": name, "says": "Here.", "from": {"name": "Ann"}, "at": "", "time": time, "rules": []}
+        self.keep("characters", {**self.disk("characters", "bob"), "effects": [
+            on("Hour", minutes=60), on("Eight", minutes=480), on("Day", minutes=1440), on("Aura"), on("Sleepless", rest="long")]})
+        page = self.phone("bob")
+        for button, left in (("Short rest", ["Eight", "Day", "Aura", "Sleepless"]), ("Long rest", ["Day", "Aura"])):
+            page.click(f"main button:text-is('{button}')")
+            self.came(lambda: self.has("bob"), left)
+            page.wait_for_timeout(500)
+
+    def test_without_a_server_it_is_the_same(self):
+        for kind in ("memory", "local"):
+            with self.subTest(kind):
+                page = self.page(role="player")
+                page.set_viewport_size({"width": 1300, "height": 900})
+                if kind == "local":
+                    page.route("**/api/**", lambda r: r.abort())
+                page.goto(f"{self.base}/{'?storage=memory' if kind == 'memory' else ''}#combat")
+                if kind == "local":
+                    page.click("button:text-is('Work on this device only')")
+                page.wait_for_selector("main button:text-is('New encounter')")
+                page.evaluate("""async ([hero, kind]) => {
+                  const { db } = await import('/core/db.js');
+                  if (db.mode !== kind) throw new Error(db.mode);
+                  await db.put('characters', hero);
+                  (await import('/core/store.js')).setState({ characters: await db.list('characters') });
+                  await (await import('/app.js')).selectCharacter('kim');
+                  location.hash = '#sheet';
+                }""", [self.disk("characters", "kim"), kind])
+                page.wait_for_selector("main button:text-is('New encounter')", state="detached")
+                page.evaluate("() => { location.hash = '#combat'; }")
+                self.haste_on_kim(page)
+                got = page.evaluate("""async () => { const { db } = await import('/core/db.js');
+                  return (await db.get('characters', 'kim')).effects.filter((e) => !e.over).map((e) => e.name); }""")
+                self.assertEqual(got, ["Worn out by Haste"])
+                self.assertEqual(self.has("kim"), [], "and the server knows nothing of it")

@@ -348,7 +348,7 @@ export function derive(character, sources = {}) {
   // Bonuses that belong to some attacks and not others: a bow for Archery,
   // anything swung with Strength for a raging barbarian.
   for (const atk of attacks) {
-    const fits = (e) => (!e.weapons || atk[e.weapons]) && (!e.ability || e.ability === atk.ability);
+    const fits = (e) => (!e.weapons || (e.weapons === 'any' ? atk.kind === 'weapon' : atk[e.weapons])) && (!e.ability || e.ability === atk.ability);
     atk.extraToHit = totalOf(byType('attack_bonus').filter(fits));
     atk.attackBonus += atk.extraToHit;
     atk.damageBonus += totalOf(byType('damage_bonus').filter(fits));

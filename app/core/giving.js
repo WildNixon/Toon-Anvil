@@ -205,7 +205,7 @@ export function fromList(key, spec, ask) {
   const pick = spec.choices?.find((c) => c.key === ask.choice);
   if (spec.choices && !pick) no(`Say which for ${spec.name}.`);
   const out = { key, name: pick ? `${spec.name}: ${pick.label}` : spec.name,
-    time: { ...((spec.longer || []).findLast(([at]) => level >= at)?.[1] || spec.time || {}) },
+    time: { ...((spec.longer || []).findLast(([at]) => level >= at)?.[1] || pick?.time || spec.time || {}) },
     rules: [...(spec.rules || []), ...(pick?.rules || [])].map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k,
       k === 'value' || k === 'base' ? valueOf(v, level, amount) : k === 'dice' ? String(v).replace('amount', String(amount)) : v]))),
     says: (pick?.says || spec.says || '').replace('{amount}', String(amount)) };
@@ -221,7 +221,10 @@ export function byLevel(spec, giver) {
   return level >= 1 ? valueOf(spec.byLevel.steps, level) : null;
 }
 
-export const mostTargets = (spec, level) => (spec.targets || 1) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
+/** Does it last only while the caster concentrates? Bestow Curse from a level 5 slot does not. */
+export const isHeld = (spec, level) => Boolean(spec.concentration) && !(spec.freeFrom && whole(level) >= spec.freeFrom);
+
+export const mostTargets = (spec, level) => valueOf(spec.targets || 1, whole(level)) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
 
 const lay = (effects, e) => [...(effects || []).filter((x) => !(x.key === e.key && giverOf(x) === giverOf(e) && x.from?.name === e.from.name)), e];
 
@@ -243,7 +246,7 @@ export async function entryFor(ask, giver, row) {
   entry.at = new Date().toISOString();
   entry.from = giver ? { name: giver.name || 'somebody', hero: giver.id } : row ? { name: row.name, row: row.id } : { name: 'the DM', dm: true };
   const holder = giver || (row && asHolder(row));
-  if (spec.concentration && holder?.concentration === spec.name) {
+  if (isHeld(spec, entry.level) && holder?.concentration === spec.name) {
     entry.hold = { by: giver ? `hero:${giver.id}` : row.id, id: holder.concentrationId || spec.name };
   }
   return { entry, spec };

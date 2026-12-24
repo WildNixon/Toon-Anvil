@@ -117,6 +117,7 @@ function people(by, fight, { everybody = false } = {}) {
   return out;
 }
 
+const amounts = (spec) => spec.dice || Array.from({ length: spec.amount[1] - spec.amount[0] + 1 }, (_, i) => spec.amount[0] + i);
 const same = (a, b) => a.hero === b.hero && a.row === b.row;
 
 /** Boxes to tick, `most` at most. `picked` is changed in place. */
@@ -143,9 +144,10 @@ const field = (words, control) => el('label', { class: 'give-field' }, el('span'
 const picker = (options, value, onPick) => el('select', { onChange: (e) => onPick(e.target.value) },
   options.map(([v, words]) => el('option', { value: v, selected: String(v) === String(value) }, words)));
 
-/** The effect a spell or a feature by this name lays on somebody, or null. */
-export const givenBy = (what) => Object.entries(list).find(([, s]) => !s.hidden
-  && (what.spell ? s.spell === what.spell : s.feature === what.feature))?.[0] || null;
+/** The effect a spell, or a feature of one of the giver's classes, lays on somebody, or null. */
+export const givenBy = (what, giver) => Object.entries(list).find(([, s]) => !s.hidden
+  && (what.spell ? s.spell === what.spell : s.feature === what.feature
+    && (giver.classes || []).some((c) => c.class === s.class)))?.[0] || null;
 
 /**
  * A spell was cast or a feature used: ask who gets what it lays on. Nothing is
@@ -153,22 +155,28 @@ export const givenBy = (what) => Object.entries(list).find(([, s]) => !s.hidden
  */
 export async function offer({ spell, feature, level }, giver, live = null, rows = null) {
   await ready();
-  const key = givenBy({ spell, feature });
+  const key = givenBy({ spell, feature }, giver);
   if (!key) return false;
   const spec = list[key];
   const fight = fightOf(rows, live);
   const ask = { act: newAct(), do: 'give', key, by: giver.id, ...(spec.level ? { level: level || spec.level } : {}) };
   let to = [{ hero: giver.id }];
   if (!spec.self) {
-    const all = people(giver.id, fight).filter((p) => (spec.harm ? !p.to.hero : !p.foe));
+    const all = people(giver.id, fight).filter((p) => (spec.harm ? !p.to.hero : (spec.any || !p.foe) && !(spec.others && p.to.hero === giver.id)));
     if (!all.length) return false;
     const most = g.mostTargets(spec, ask.level);
     const picked = all.length === 1 ? [all[0].to] : [];
     if (spec.choices) ask.choice = spec.choices[0].key;
+    const own = g.byLevel(spec, giver);
+    if (spec.amount && own === null) [ask.amount] = spec.amount;
     const said = await askSheet(spec.name, (done) => {
       const go = el('button', { type: 'button', class: 'act sheet-act', disabled: !picked.length, onClick: () => done(true) }, 'Give it');
-      return [el('p', { class: 'fine' }, does(g.fromList(key, spec, { ...ask, amount: g.byLevel(spec, giver) ?? undefined }))),
-        spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; })) : null,
+      const says = el('p', { class: 'fine' });
+      const tell = () => { says.textContent = does(g.fromList(key, spec, { ...ask, amount: own ?? ask.amount })); };
+      tell();
+      return [says,
+        spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; tell(); })) : null,
+        ask.amount ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
         whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go].filter(Boolean);
     });
     if (!said) return false;
@@ -181,6 +189,17 @@ export async function offer({ spell, feature, level }, giver, live = null, rows 
   const out = await once(`give:${key}`, () => send({ ...ask, to }, rows));
   if (out) toast(`${spec.name} given`, 'ok');
   return Boolean(out);
+}
+
+/** "Give it" under an opened feature that lays something on somebody else. */
+export async function giveAt(at, feature, live, press) {
+  await ready();
+  const { character } = getState();
+  const key = character && givenBy({ feature }, character);
+  if (!key || at.querySelector('.give-at')) return;
+  const nobody = list[key].harm && !(live || shownFight())?.combatants?.some((c) => !c.characterId);
+  at.append(nobody ? el('p', { class: 'fine give-at' }, `${list[key].name} can be given in a fight.`)
+    : el('button', { type: 'button', class: 'act small give-at', onClick: press }, `Give ${list[key].name}`));
 }
 
 /* ---------- the DM's sheet ---------- */
@@ -243,7 +262,7 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
         const die = spec.byLevel || !spec.amount ? null : form.amount ?? spec.amount[0];
         if (spec.amount && form.amount === null) [form.amount] = spec.amount;
         if (spec.choices && !spec.choices.some((c) => c.key === form.choice)) form.choice = spec.choices[0].key;
-        const span = spec.amount && (spec.dice || Array.from({ length: spec.amount[1] - spec.amount[0] + 1 }, (_, i) => spec.amount[0] + i));
+        const span = spec.amount && amounts(spec);
         const says = el('p', { class: 'fine' });
         const say = () => { says.textContent = does(g.fromList(form.key, spec, askOf(spec))); };
         say();

@@ -65,7 +65,9 @@ export function extrasFor(d) {
     const known = RIDERS[r.source];
     const name = known?.name || r.source || 'Extra damage';
     return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
-      when: r.oncePerTurn ? 'once a turn' : 'on a hit', always: false, fits: () => true, ...known };
+      when: r.oncePerTurn ? 'once a turn' : 'on a hit',
+      // What somebody laid on them is in every hit it is for.
+      always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known };
   });
   const mark = MARKS[d.concentration];
   if (mark) {

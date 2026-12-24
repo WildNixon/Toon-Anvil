@@ -1632,7 +1632,9 @@ class Handler(SimpleHTTPRequestHandler):
         if spec.get("self") and (feet or heads != [by]) and not dm:
             raise Refused(f"{entry['name']} is for whoever uses it.", 400)
 
-        if spec.get("concentration") and source.get("dm") is None:
+        if spec.get("others") and by in heads and not dm:
+            raise Refused(f"{entry['name']} is for somebody else.", 400)
+        if giving.is_held(spec, entry.get("level")) and source.get("dm") is None:
             holder = giver or {**rows[by], "concentration": rows[by].get("concentrating")}
             if holder.get("concentration") == spec["name"]:
                 entry["hold"] = {"by": f"hero:{by}" if giver else by,

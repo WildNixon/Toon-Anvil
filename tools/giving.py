@@ -339,6 +339,8 @@ def _from_spec(key, spec, ask) -> dict:
             raise Refused(f"Say which for {name}.", 400)
         rules += pick.get("rules") or []
         name, says = f"{name}: {pick['label']}", pick.get("says") or says
+        if "time" in pick:
+            spec = {**spec, "time": pick["time"]}
     out = {"key": key, "name": name, "time": dict(spec.get("time") or {}),
            "rules": [{k: _value(v, level, amount) if k in ("value", "base") else
                       str(v).replace("amount", str(amount)) if k == "dice" else v
@@ -357,8 +359,13 @@ def _from_spec(key, spec, ask) -> dict:
     return out
 
 
+def is_held(spec, level) -> bool:
+    """Does it last only while the caster concentrates? Bestow Curse from a level 5 slot does not."""
+    return bool(spec.get("concentration")) and not (spec.get("freeFrom") and _whole(level) >= spec["freeFrom"])
+
+
 def most_targets(spec, level) -> int:
-    n = spec.get("targets") or 1
+    n = _value(spec.get("targets") or 1, _whole(level), None)
     return n + _whole(spec.get("perSlot")) * max(0, _whole(level) - _whole(spec.get("level")))
 
 
