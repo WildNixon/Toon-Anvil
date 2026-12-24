@@ -581,8 +581,8 @@ function reviewPanel(brew) {
     return panel;
   }
   const words = brew.features.filter((f) => f._guess).length;
-  if (words) panel.append(el('p', { class: 'is-warn' }, `${words === brew.features.length ? 'No level was found' : `For ${words} of ${brew.features.length} features no level was found`}, so ${words === 1 ? 'it is' : 'they are'} a guess. Open a feature to put its level right.`));
-  if (brew._scanned) panel.append(el('p', { class: 'is-warn' }, 'The page was scanned and its words were read by a machine. Look them over before you save.'));
+  if (words) panel.append(el('p', { class: 'is-warn' }, `${words === brew.features.length ? 'No level was found' : `For ${words} of ${brew.features.length} features no level was found`}, so ${words === 1 ? 'that level is' : 'those levels are'} a guess. Open a feature to put its level right.`));
+  if (brew._scanned && !brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, 'The page was scanned and its words were read by a machine. Look them over before you save.'));
   if (brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, brew.extractionWarning));
 
   if (brew._saved) panel.append(el('p', { class: 'muted' }, 'This is in your library. Saving changes it for every hero who has it.'));

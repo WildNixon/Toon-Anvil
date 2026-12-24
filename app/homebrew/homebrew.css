@@ -55,6 +55,8 @@
 .hb-drop strong, .hb-drop small { display: block; }
 .hb-drop small { margin-top: 4px; font-family: var(--ui); font-size: 14px; }
 .hb-door > .btnrow { margin-top: 12px; }
+/* The bar at the top of the screen lies over what is scrolled to. */
+.hb-review, .hb-library { scroll-margin-top: 76px; }
 .hb-paste { margin-top: 14px; }
 .hb-paste label { display: block; margin-bottom: 6px; }
 .hb-paste textarea, .hb-head textarea { width: 100%; box-sizing: border-box; }
