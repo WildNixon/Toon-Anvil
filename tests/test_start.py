@@ -7,6 +7,7 @@ skipped where Playwright is not installed.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -227,3 +228,142 @@ class Late(words.Screens):
         self.press(page, "Damage", "main")
         self.shows(page, "part of the app did not arrive", "#toast")
         self.assertEqual(self.hp(), 28)
+
+
+class OnePress(words.Screens):
+    """A press or a piece of news draws what shows it, and once."""
+
+    def setUp(self):
+        super().setUp()
+        self.host()
+        self.keep("npcs", {"id": "n1", "campaignId": "c", "name": "Ilse", "notes": []})
+        self.keep("npcs", {"id": "n2", "campaignId": "c", "name": "Tobias", "notes": []})
+        self.keep("pages", {"id": "pg-q", "campaignId": "c", "kind": "quest", "name": "The light", "giverId": "n1",
+                            "state": "open", "parts": [], "steps": [], "createdAt": "2026-12-01", "updatedAt": "2026-12-01"})
+        self.keep("pages", {"id": "pg-l", "campaignId": "c", "kind": "lore", "name": "The tide",
+                            "parts": [], "createdAt": "2026-12-01", "updatedAt": "2026-12-01"})
+        self.log("downed", {}, summary="Kim fell")
+
+    def log(self, kind, payload, **more):
+        """Somebody else writes one line in the story."""
+        self.lines = getattr(self, "lines", 0) + 1
+        line = {"id": f"ev-{self.lines}", "ts": f"2026-12-24T10:00:{self.lines:02}.000Z", "type": kind, "v": 2,
+                "campaignId": "c", "characterId": "kim", "payload": payload, **more}
+        self.assertEqual(self.post("/api/events", [line], token=self.dm, headers={"X-Toon-Client": "tablet"}).status, 200)
+
+    def change(self, kind, rid, **more):
+        self.assertEqual(self.put(f"/api/{kind}/{rid}", {**self.disk(kind, rid), **more}, token=self.dm,
+                                  headers={"X-Toon-Client": "tablet"}).status, 200)
+
+    def watched(self, mode, part):
+        """The screen, counting how often each `part` of it is made anew."""
+        page = self.open(mode, role="dm", token=self.dm)
+        self.heard_all(page)
+        page.wait_for_timeout(600)
+        page.asked = []
+        page.on("request", lambda r: page.asked.append(r.url.replace(self.base, "")) if re.search("/api/(?!health|changes|stream)", r.url) else None)
+        page.evaluate("""(part) => { window.made = {};
+          new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) for (const [k, sel] of Object.entries(part))
+            if (n.nodeType === 1 && (n.matches(sel) || n.querySelector(sel))) made[k] = (made[k] || 0) + 1;
+          }).observe(document.querySelector('main'), { childList: true, subtree: true }); }""", part)
+        return page
+
+    def made(self, page):
+        page.wait_for_timeout(900)
+        got = page.evaluate("() => { const was = window.made; window.made = {}; return was; }")
+        self.assertEqual(page.crashed, [])
+        return got
+
+    DECK = {"whole": "[data-board]", "quests": ".quest-row", "days": ".calendar-panel > *"}
+
+    def test_a_day_is_drawn_once_and_what_is_half_typed_stays(self):
+        self.log("day_advanced", {"day": 12}, cat="world")
+        page = self.watched("dm-deck", self.DECK)
+        page.fill("[data-keep='quest-name']", "Half a na")
+        page.get_by_text("Advance the day").first.click()
+        self.came(lambda: len(self.story("day_advanced")), 2)
+        got = self.made(page)
+        self.assertEqual((got["whole"], got["quests"]), (1, 1))
+        self.shows(page, "Day 13", "main")
+        self.assertEqual(page.input_value("[data-keep='quest-name']"), "Half a na")
+        self.assertEqual(page.evaluate("() => document.activeElement.innerText"), "Advance the day")
+
+    def test_a_roll_leaves_the_quests_and_the_days_alone(self):
+        page = self.watched("dm-deck", self.DECK)
+        page.locator("[data-keep='quest-name']").press_sequentially("Half")
+        self.log("roll", {"total": 9})
+        self.assertEqual(self.made(page), {})
+        # A line they do show is there.
+        self.log("quest_step", {"quest": "Lost keeper", "step": "Found the boat", "threadKey": "quest:lost keeper"},
+                 summary="Lost keeper: Found the boat")
+        self.until(page, "() => document.querySelector('.quest-offer')")
+        self.log("downed", {"day": 12}, summary="Bo fell")
+        self.until(page, "() => document.querySelector('main').textContent.includes('Bo fell')")
+        self.assertNotIn("whole", self.made(page))
+        page.keyboard.type(" a name")
+        self.assertEqual(page.input_value("[data-keep='quest-name']"), "Half a name")
+
+    def test_a_person_who_gave_no_quest_draws_no_quest(self):
+        page = self.watched("dm-deck", self.DECK)
+        self.change("npcs", "n2", name="Tobias Wick")
+        self.change("pages", "pg-l", name="The high tide")
+        self.assertEqual(self.made(page), {})
+        self.change("npcs", "n1", name="Ilse of the marsh")
+        self.shows(page, "From Ilse of the marsh", ".quest-board")
+        self.change("pages", "pg-q", name="The light is out")
+        self.shows(page, "The light is out", ".quest-board")
+
+    STORY = {"whole": ".story-body"}
+
+    def test_a_tap_on_the_story_asks_nothing(self):
+        page = self.watched("dm-story", self.STORY)
+        self.press(page, "Notable only", "main")
+        self.until(page, "() => [...document.querySelectorAll('.feed-filters button')].at(-1).ariaPressed === 'true'")
+        self.assertEqual(self.made(page), {"whole": 1})
+        self.assertEqual(page.asked, [])
+
+    def test_a_page_draws_the_story_once_and_a_late_line_still_comes(self):
+        page = self.watched("dm-story", self.STORY)
+        page.fill("[data-keep='story-search']", "Kim")
+        self.made(page)
+        self.change("pages", "pg-q", name="The light is out")
+        self.shows(page, "The light is out", ".story-body")
+        page.wait_for_timeout(1700)
+        self.assertEqual(self.made(page), {"whole": 1})
+        self.assertNotIn("/api/campaigns", page.asked)
+        self.assertEqual(page.input_value("[data-keep='story-search']"), "Kim")
+        # One line that the server tells nobody about, a moment after a page.
+        reads = []
+
+        def second(route):
+            reads.append(1)
+            if len(reads) == 2:
+                with (self.sandbox.data / "events.jsonl").open("a", encoding="utf-8") as log:
+                    log.write(json.dumps({"id": "late", "ts": "2026-12-24T11:00:00.000Z", "type": "journal", "v": 2, "for": "dm",
+                                          "campaignId": "c", "characterId": "kim", "summary": "Kim was told late", "payload": {}}) + "\n")
+            route.fallback()
+        page.route("**/api/events?cursor=*", second)
+        self.change("pages", "pg-l", name="The high tide")
+        self.shows(page, "Kim was told late", ".story-body")
+
+    def test_prep_asks_again_only_for_what_changed(self):
+        page = self.watched("dm-prep", {"whole": ".prep-sheet"})
+        self.hit("kim", 9)
+        self.assertEqual(self.made(page), {"whole": 1})
+        kinds = {u.split("?")[0].split("/")[2] for u in page.asked}
+        self.assertEqual(kinds & {"campaigns", "npcs", "maps", "pages"}, set(), page.asked)
+        self.change("npcs", "n2", name="Tobias Wick")
+        self.until(page, "() => [...document.querySelectorAll('.prep-sheet option')].some((o) => o.textContent === 'Tobias Wick')")
+        self.change("campaigns", "c", factions=[{"id": "f1", "name": "The Veil", "standing": 0}])
+        self.until(page, "() => [...document.querySelectorAll('.prep-sheet option')].some((o) => o.textContent === 'The Veil')")
+
+    def test_a_screen_that_opens_reads_the_pages_once(self):
+        for mode in ("dm-story", "dm-prep"):
+            with self.subTest(mode):
+                page = self.page(role="dm", last="kim", token=self.dm)
+                asked = []
+                page.on("request", lambda r: asked.append(r.url) if "/api/pages" in r.url and "light=1" not in r.url else None)
+                page.goto(f"{self.base}/#{mode}")
+                page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
+                page.wait_for_timeout(800)
+                self.assertEqual(len(asked), 1, asked)

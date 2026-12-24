@@ -17,6 +17,7 @@ import { dueOf, hear, isOut, lineOf } from '../../core/timeline.js';
 const kept = keepPages({ kind: 'event' });
 let ready = false;
 let hearing = false;
+let reading = null;
 
 /** Read them once, and hear of every change from then on, as readQuests() does. */
 export async function readEvents(again = false, from = null) {
@@ -25,11 +26,13 @@ export async function readEvents(again = false, from = null) {
     session.onOwnChange(() => { ready = false; });
     live.subscribe(['pages'], async (news) => {
       if (!ready || !session.isDm()) return;
-      await kept.read(news).catch(() => {});
-      repaintDays();
+      const was = JSON.stringify(kept.all());
+      reading = kept.read(news).catch(() => {});
+      await reading;
+      if (JSON.stringify(kept.all()) !== was) repaintDays();
     });
   }
-  if (ready && !again) return;
+  if (ready && !again) { await reading; return; }
   try { await kept.read(null, from); ready = true; } catch { /* the last list stands */ }
 }
 

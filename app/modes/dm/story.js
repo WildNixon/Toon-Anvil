@@ -11,19 +11,20 @@
  * next scene on Stage and in World, not by editing the record.
  */
 
-import { getState, el, keeping, linked, plainLinks } from '../../core/store.js';
+import { getState, setState, el, keeping, linked, plainLinks } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   wholeLog, summarise, CATEGORIES, EVENT_TYPES,
   forCampaign, isUntracked, numberSessions, heldBack,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
-import { db } from '../../core/db.js';
+import { db, listTogether } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import { bookLink, chartHeroes, openRecap, wantedInStory } from './shared.js';
 import { peopleQuestion } from './whose-people.js';
 import { dmThreads, questsOf, readQuests } from './quests.js';
+import { allPages } from '../../core/pages.js';
 import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';
 import { timelinePanel } from './timeline.js';
@@ -35,6 +36,7 @@ let box = null;
 let campaign = null;
 // Read once: this screen redraws on every roll, and portraits are heavy.
 let people = null;
+let all = [];            // the log as last read
 const filter = { cat: null, notableOnly: false, everything: false, find: '' };
 let around = null;       // one event, shown with what was written before and after it
 const BESIDE = 12;
@@ -49,22 +51,53 @@ export async function render(root) {
     Object.assign(filter, { cat: null, notableOnly: false, everything: false, find: '' });
     around = want;
   }
-  await Promise.all([readQuests(true), readEvents(true)]);
-  await draw();
+  const pages = allPages();
+  await Promise.all([readQuests(true, pages), readEvents(true, pages)]);
+  await read();
+  paint();
   if (!want || box !== root) return;
   const row = root.querySelector('.feed-row.is-found');
   row?.focus({ preventScroll: true });
   row?.scrollIntoView({ block: 'center' });
 }
 
+const here = () => box?.dataset.rendered === 'dm-story';
+
+/** Only what the news can have changed is asked for again. */
+export async function hear(news) {
+  const of = (kind) => news.gap || news.changes.some((c) => c.kind === kind);
+  around = null;
+  await Promise.all([readQuests(), readEvents(), read({ world: of('campaigns'), asked: of('pages') }),
+    of('characters') && listTogether('characters').then((list) => setState({ characters: list }), () => {})]);
+  if (here()) paint();
+}
+
+/** A line that nobody was told of may have come since. */
+export async function hearLate() {
+  const last = all;
+  all = await wholeLog();
+  // The log only grows. A new one has other lines in it.
+  if (!here() || (all.length === last.length && all.at(-1) === last.at(-1))) return;
+  around = null;
+  paint();
+}
+
+// All of the log. The headline says "on the record", and it used to mean the
+// last thousand things that happened to anybody.
+async function read({ world = true, asked = true } = {}) {
+  await Promise.all([wholeLog().then((log) => { all = log; }),
+    world && activeCampaign().then((c) => { campaign = c; }),
+    people || db.list('npcs').then((list) => { people = list; }, () => {}),
+    asked && readSuggested()]);
+}
+
 async function draw() {
+  await read();
+  paint();
+}
+
+function paint() {
   if (!box) return;
-  // All of it. The headline says "on the record", and it used to mean the
-  // last thousand things that happened to anybody.
-  const all = await wholeLog();
-  campaign = await activeCampaign();
-  people = people || await db.list('npcs').catch(() => null);
-  await readSuggested();
   const part = campaign ? forCampaign(all, campaign.id)
     : { events: all, untracked: 0, elsewhere: 0 };
   const events = filter.everything ? all : part.events;
@@ -157,7 +190,7 @@ function headlinePanel(events, { untracked, elsewhere }) {
         .map(([all, label]) => el('button', {
           class: 'act ghost small',
           'aria-pressed': String(filter.everything === all),
-          onClick: () => { filter.everything = all; draw(); },
+          onClick: () => { filter.everything = all; paint(); },
         }, label))));
   }
   panel.append(el('h3', {}, s.total
@@ -253,17 +286,17 @@ function feedPanel(events) {
   const chips = el('div', { class: 'btnrow feed-filters' });
   chips.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(filter.cat === null),
-    onClick: () => { around = null; filter.cat = null; draw(); },
+    onClick: () => { around = null; filter.cat = null; paint(); },
   }, 'All'));
   for (const [cat, label] of Object.entries(CATEGORIES)) {
     chips.append(el('button', {
       class: 'act ghost small', 'aria-pressed': String(filter.cat === cat),
-      onClick: () => { around = null; filter.cat = cat; draw(); },
+      onClick: () => { around = null; filter.cat = cat; paint(); },
     }, label));
   }
   chips.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(filter.notableOnly),
-    onClick: () => { around = null; filter.notableOnly = !filter.notableOnly; draw(); },
+    onClick: () => { around = null; filter.notableOnly = !filter.notableOnly; paint(); },
   }, 'Notable only'));
   panel.append(chips);
 
