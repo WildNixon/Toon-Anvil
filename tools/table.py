@@ -971,6 +971,34 @@ def player_calendar(cal) -> dict | None:
     return out
 
 
+def _ties_for(record: dict, profile: dict) -> dict:
+    """{"ties": [...]}, who this person or faction knows as a player may read
+    it, or {} when there is nothing: that there is more is not said.
+
+    FAILS CLOSED. A tie is hidden unless its own `shown` is `true`, and is there
+    only while the other end can be read as well, because its id is made out of
+    a name. app/core/ties.js says what a tie is and why it is kept here.
+    """
+    ties = record.get("ties")
+    out = []
+    for t in ties if profile.get("role") == "player" and isinstance(ties, list) else []:
+        to = t.get("to") if isinstance(t, dict) and t.get("shown") is True else None
+        if not isinstance(to, dict) or to.get("kind") not in ("people", "factions", "heroes") \
+                or not isinstance(to.get("id"), str) \
+                or _link_name(to["kind"], to["id"], profile) == GAP:
+            continue
+        clean = {"id": t["id"] if isinstance(t.get("id"), str) else "", "shown": True,
+                 "to": {"kind": to["kind"], "id": to["id"]}}
+        if isinstance(t.get("words"), str):
+            clean["words"] = t["words"]
+        if t.get("way") in ("out", "in", "both"):
+            clean["way"] = t["way"]
+        if type(t.get("feeling")) in (int, float):
+            clean["feeling"] = t["feeling"]
+        out.append(clean)
+    return {"ties": out} if out else {}
+
+
 @reads_links
 def redact_campaign(record: dict, profile: dict | None) -> dict:
     """Strip the campaign's secrets for players.
@@ -989,7 +1017,7 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         return record
     out = dict(record)
     out["factions"] = [
-        {k: v for k, v in f.items() if k != "agenda"}
+        {**{k: v for k, v in f.items() if k not in ("agenda", "ties")}, **_ties_for(f, profile)}
         for f in (record.get("factions") or [])
         if isinstance(f, dict) and f.get("public")
     ]
@@ -1041,7 +1069,7 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
         return record
     if record.get("shown", True) is not True:
         return None
-    return {k: v for k, v in record.items() if k != "notes"}
+    return {**{k: v for k, v in record.items() if k not in ("notes", "ties")}, **_ties_for(record, profile)}
 
 
 # A page of the World book: lore, a place, a quest or a handout. The record and

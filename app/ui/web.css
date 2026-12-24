@@ -1,0 +1,61 @@
+/* Who knows whom: ui/web.js. Loaded with it and not before. */
+.web {
+  position: fixed; inset: 0; z-index: 180; display: grid; grid-template-rows: auto auto 1fr;
+  background: var(--panel); color: var(--ink); padding-bottom: env(safe-area-inset-bottom);
+}
+.web-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px 16px; border-bottom: 1px solid var(--line); }
+.web-head h2 { margin: 0; font-size: calc(22px * var(--heading-scale)); }
+.web-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; font-family: var(--ui); }
+.web-bar select { flex: 1 1 170px; width: auto; max-width: 340px; min-width: 0; }
+.web-body { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.web-draw { flex: none; }
+.web-frame { position: relative; overflow: hidden; height: clamp(320px, 56vh, 560px); background: var(--paper); border-block: 1px solid var(--line); touch-action: none; cursor: grab; }
+.web-frame:active { cursor: grabbing; }
+.web-frame svg { display: block; width: 100%; height: 100%; }
+.web-said { min-height: 44px; margin: 0; padding: 10px 16px; font: 400 15px/1.5 var(--ui); }
+.web-key { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0 16px 10px; font: 400 14px/1.6 var(--ui); color: var(--muted); }
+.web-key li { display: flex; align-items: center; gap: 6px; }
+.web-key svg { flex: none; }
+.web-list { padding: 4px 16px 24px; }
+.web-list h3 { margin: 12px 0 4px; }
+.web-list h4 { margin: 18px 0 2px; }
+.web-list ul { list-style: none; margin: 0; padding: 0; }
+.web-list li { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--etch); }
+.web-list li > div { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.web-list li small { display: block; color: var(--muted); font: 400 14px/1.5 var(--ui); }
+.web-list li .act { flex: none; }
+.web-name { border: 0; background: none; padding: 6px 0; margin: -6px 0; color: inherit; font: inherit; font-weight: 600; text-align: left; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer; }
+.web-name:hover { text-decoration-color: currentColor; }
+
+.web-line { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.web-line.is-warm { stroke: var(--chart-1); }
+.web-line.is-cold { stroke: var(--chart-5); }
+.web-line.is-strong { stroke-width: 3; }
+.web-line.is-known { stroke-dasharray: 5 4; }
+.web-hit { fill: none; stroke: transparent; stroke-width: 24; cursor: pointer; }
+.web-tie.is-lit .web-line { stroke-width: 4; }
+.web-arrow { fill: var(--muted); }
+.is-warm > .web-arrow { fill: var(--chart-1); }
+.is-cold > .web-arrow { fill: var(--chart-5); }
+.web-mark circle { fill: var(--paper); stroke: var(--line); }
+.web-mark text { fill: var(--ink); font: 700 13px/1 var(--ui); text-anchor: middle; dominant-baseline: central; }
+.web-node { cursor: pointer; }
+.web-shape { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+.web-node.is-middle .web-shape { fill: var(--accent); }
+.web-node.is-hidden .web-shape { fill: var(--paper); stroke: var(--ink); stroke-dasharray: 3 2; }
+.web-node text { fill: var(--ink); font: 500 13px/1 var(--ui); text-anchor: middle; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.web-node.is-middle text { font-weight: 700; }
+.web-touch { fill: transparent; }
+
+.web-form { display: grid; gap: 12px; font-family: var(--ui); }
+.web-form fieldset { border: 0; margin: 0; padding: 0; }
+.web-form legend, .web-form .web-ask { font: 600 15px/1.3 var(--ui); padding: 0; margin-bottom: 4px; }
+.web-form label.web-way { display: flex; align-items: center; gap: 10px; min-height: 44px; overflow-wrap: anywhere; }
+.web-form label.web-way input { flex: none; width: 20px; height: 20px; }
+.web-offers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+@media (min-width: 900px) {
+  .web-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); overflow: hidden; }
+  .web-draw { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+  .web-frame { flex: 1; height: auto; min-height: 0; }
+  .web-list { overflow-y: auto; }
+}

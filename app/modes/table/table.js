@@ -30,6 +30,7 @@ import { partyPanel } from '../dm/party.js';
 import { mapView, mapIdle, mapTrail, openPin } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
 import { standsOn } from '../dm/runner.js';
+import { knownPanel, readKnown } from './known.js';
 import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
@@ -101,7 +102,7 @@ async function refresh(news = null) {
   // A hero may be somebody else's now, and with it what is written for them.
   // A person or a map shown now has a name in the texts that link to it.
   const notes = !news || news.gap || news.changes.some((c) => ['pages', 'table', 'campaigns', 'npcs', 'maps'].includes(c.kind));
-  await Promise.all([refreshLive(news), notes && readNotes()]);
+  await Promise.all([refreshLive(news), notes && readNotes(), readKnown(news)]);
   if (!skies) skies = await dataFile('dm-tables.json', null);
   await readLog();
 }
@@ -157,6 +158,8 @@ function paint() {
   if (quests) cols.append(quests);
   const days = timelinePanel(liveCampaign(), events, draw);
   if (days) cols.append(days);
+  const known = knownPanel(liveCampaign());
+  if (known) cols.append(known);
   const notes = notesPanel(liveCampaign());
   if (notes) cols.append(notes);
   container.append(cols);
