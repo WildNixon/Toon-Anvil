@@ -351,6 +351,11 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
   // A record that moves changes what points at it, which may then have to move too.
   for (let again = true; again;) {
     again = false;
+    // A party chest is found by its campaign's id, so it goes where that goes.
+    for (const { kind, row, key } of all) {
+      const home = kind === 'chests' && at.get(`campaigns/${row.id}`);
+      if (home && home !== row.id) at.set(key, home);
+    }
     const to = moves();
     for (const one of all) {
       if (mayWrite(one) || same(have[one.kind].get(at.get(one.key)), final(one, to))) continue;

@@ -646,11 +646,6 @@ SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "enc
                 "trades", "chests", "custom-monsters", "custom-items", "custom-spells"}
 
 
-# Written by the server alone, in the act that did it, while there is a table:
-# the log of what changed hands is worth something because nobody can write it.
-SERVERS_OWN = {"trades", "chests"}
-
-
 # --------------------------------------------------------------------------
 # what a player is allowed to SEE
 # --------------------------------------------------------------------------
@@ -926,9 +921,6 @@ def may_write(profile: dict | None, kind: str, record_id: str,
     if profile is None:
         return False, ("a table is open, so this needs a join code. "
                        "Ask the DM for it.")
-
-    if kind in SERVERS_OWN:
-        return False, "trades are written by the table itself, not by a player or the DM."
 
     if profile.get("role") == "dm":
         # Admin, deliberately: a DM applies a curse, fixes a typo'd score, or

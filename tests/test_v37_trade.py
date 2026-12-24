@@ -250,10 +250,12 @@ class TheDm(Table):
         self.assertEqual([(x["who"], x["what"], x["day"]) for x in kept["log"]],
                          [("Pann", "offered", 4), ("Pbob", "agreed", 4), ("The DM", "approved", 4), ("The DM", "done", 4)])
         self.assertEqual((kept["log"][0]["said"], kept["log"][0]["worth"]), ([["Moonblade", "1 GP"], ["Lamp"]], [500100, 50]))
-        for token in (*self.seats.values(), self.dm):
+        for token in self.seats.values():
             for kind, rid in (("trades", t["id"]), ("chests", "camp")):
-                self.assertIn(self.call("PUT", f"/api/{kind}/{rid}", {**kept, "id": rid}, token)[0], (403,))
+                self.assertEqual(self.call("PUT", f"/api/{kind}/{rid}", {**kept, "id": rid}, token)[0], 403)
                 self.assertEqual(self.call("DELETE", f"/api/{kind}/{rid}", token=token)[0], 403)
+        # The DM puts a whole backup back during an evening, and the log is in it.
+        self.assertEqual(self.call("PUT", f"/api/trades/{t['id']}", kept, self.dm)[0], 200)
         forged = {"id": "e1", "ts": "2026-12-24T10:00:00Z", "type": "traded", "characterId": "ann", "payload": {"delta": 1}}
         self.assertEqual(self.call("POST", "/api/events", [forged], self.seats["ann"])[0], 403)
         self.send("/api/table/close", {}, self.dm)
@@ -517,7 +519,19 @@ class Alone(Table):
             ids.push(out.id); said.push([!out.error, out.state || null, out.missing || []]);
           }
           console.log(JSON.stringify({ said, heroes: await db.list('characters'), chests: await db.list('chests'),
-            trades: await db.list('trades'), lines: (await db.queryEvents({})) }));
+            trades: await db.list('trades'), lines: (await db.queryEvents({})), coin: await (async () => {
+              const { buildMetric } = await import(`${at}/core/chartdata.js`);
+              const lines = await db.queryEvents({ characterId: 'eve' });
+              return JSON.stringify(buildMetric('coin', lines.slice(0, 1), { characters: heroes, campaign: camp, seat: 'dm' }));
+            })(), moved: await (async () => {
+              // A sandbox's campaign whose id is taken goes in under another, and its chest with it.
+              const { keepIn } = await import(`${at}/core/transfer.js`);
+              const real = await new MemoryAdapter().init();
+              await real.put('campaigns', { ...camp, name: 'Another' });
+              await keepIn(real, { records: { chests: await db.list('chests'), campaigns: [camp] }, events: [] });
+              const other = (await real.list('campaigns')).find((c) => c.id !== 'camp');
+              return Boolean(other && (await real.get('chests', other.id)));
+            })() }));
         """
         done = subprocess.run(["node", "--input-type=module", "-e", js, (serve.ROOT / "app").as_uri()], capture_output=True, text=True, timeout=60,
                               input=json.dumps({"heroes": [hero(h) for h in HEROES], "steps": steps,
@@ -525,6 +539,8 @@ class Alone(Table):
         self.assertEqual(done.returncode, 0, done.stderr)
         theirs = json.loads(done.stdout)
         self.assertEqual(theirs["said"], ours)
+        self.assertIn("15", theirs["coin"], "the coin chart counts what came in a trade")
+        self.assertTrue(theirs["moved"])
 
         def bare(x):
             """Without stamps, and without the ids that each made up."""
