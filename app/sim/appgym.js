@@ -6675,6 +6675,45 @@ export const SUITES = [
         },
       },
       {
+        id: 'ties_stand_still',
+        title: 'Who knows whom: the same world is the same picture, and one more person moves few',
+        async run(c) {
+          c.feature('campaign', 'worldbook');
+          const { NAME_WIDE, hasTies, mostKnown, near, place, readWorld } = await import('../core/ties.js');
+          const tie = (to, more = {}) => ({ id: `t-${to}`, to: { kind: 'people', id: to }, words: 'owes', way: 'out', feeling: 0, shown: true, ...more });
+          const people = Array.from({ length: 40 }, (_, i) => ({ id: `npc-${i}`, name: `Person ${i}`, campaignId: 'c', shown: true,
+            ties: i ? [tie(`npc-${i < 20 ? 0 : i - 20}`)] : [] }));
+          const campaign = { id: 'c', name: 'C', factions: [] };
+          const drawn = (list, most = 24) => {
+            const world = readWorld({ campaign, people: list });
+            return place(near(world, 'people/npc-0', { steps: 2, most }).steps);
+          };
+          const flat = (at) => JSON.stringify([...at].sort(([a], [b]) => (a < b ? -1 : 1)));
+          const first = drawn(people);
+          c.eq(first.size, 25, 'as many as fit and no more');
+          c.eq(flat(drawn([...people].reverse())), flat(first), 'the order they are read in changes nothing');
+          const at = [...drawn(people, 48).values()];
+          const meet = at.some((p, i) => at.some((q, j) => i < j && Math.abs(p.x - q.x) < NAME_WIDE && Math.abs(p.y - q.y) < 40));
+          c.ok(!meet, 'and no two names meet');
+          let moved = 0;
+          for (let n = 0; n < 40; n += 1) {
+            const few = people.slice(0, 13);
+            const [was, now] = [drawn(few), drawn([...few, { ...people[13], id: `npc-new-${n}` }])];
+            moved += [...was].filter(([k, p]) => p.x !== now.get(k).x || p.y !== now.get(k).y).length;
+          }
+          c.ok(moved / 40 < 4, `one more moves ${moved / 40} of 13 on average`);
+
+          const world = readWorld({ campaign, people });
+          c.eq(mostKnown(world), 'people/npc-0', 'the one with the most ties is in the middle');
+          c.eq(near(world, 'people/npc-0', { most: 10 }).left, 29, 'and it says how many were left out');
+          const odd = readWorld({ campaign, people: [{ ...people[0], ties: [null, 'x', { to: null }, { to: { kind: 'pages', id: 'p' } }, tie('npc-0'), tie('gone'),
+            tie('npc-1', { feeling: 99, words: 7 })] }, { ...people[1], ties: 'x' }] });
+          c.eq(odd.ties.map((t) => `${t.words} ${t.feeling}`).join('|'), 'knows 2', 'what cannot be read is left out, and nobody knows themselves');
+          const hidden = [{ ...people[0], ties: [tie('npc-1', { shown: false }), tie('npc-2')] }, { ...people[1], ties: [] }, { ...people[2], shown: false, ties: [] }];
+          c.ok(hasTies(readWorld({ campaign, people: hidden })) && !hasTies(readWorld({ campaign, people: hidden, players: true })), 'players get a shown tie between two they see');
+        },
+      },
+      {
         id: 'lore_becomes_pages',
         title: 'Lore becomes pages once, whatever stops it, and an older copy doubles nothing',
         async run(c, { db }) {
