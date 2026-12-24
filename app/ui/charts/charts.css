@@ -238,7 +238,7 @@ button.gem-row:active .gem.is-lit { transform: translateY(1px); }
 
 /* ---------- the abilities ---------- */
 
-.web-rim { fill: color-mix(in srgb, var(--paper) 45%, transparent); stroke: var(--chart-axis, var(--muted)); stroke-width: 1; }
+.web-rim { fill: color-mix(in srgb, var(--paper) 45%, transparent); stroke: var(--muted); stroke-width: 1; }
 .web-shape { fill: color-mix(in srgb, var(--accent-text, var(--accent)) 20%, transparent); stroke: var(--accent-text, var(--accent)); stroke-width: 2; stroke-linejoin: round; }
 .web-dot { fill: var(--accent-text, var(--accent)); }
 

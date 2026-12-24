@@ -361,9 +361,3 @@ export function stop() {
 export function wake(kind) {
   deliver([{ rev, kind, id: null, by: null }], false);
 }
-
-/** Ask right now rather than waiting for the next tick. */
-export async function refreshNow() {
-  await pollOnce();
-  return status();
-}

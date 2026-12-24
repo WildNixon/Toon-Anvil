@@ -79,52 +79,6 @@ function labelled(text, ...names) {
 /* monsters                                                            */
 /* ------------------------------------------------------------------ */
 
-/**
- * Render a monster to conventional statblock text.
- *
- * Exists so the parser can be tested against real data rather than a handful
- * of hand-written fixtures: render each of the 330 bundled monsters, read it
- * back, and the numbers must match. A fixture proves the parser handles the
- * fixture; this proves it handles the corpus.
- */
-export function renderStatblock(m) {
-  const lines = [];
-  lines.push(m.name);
-  lines.push(`${m.size || ''} ${m.type || ''}${m.tags ? ` (${m.tags})` : ''}`
-    + `${m.alignment ? `, ${m.alignment}` : ''}`.trim());
-  lines.push(`Armor Class ${m.ac}`);
-  lines.push(`Hit Points ${m.hp}${m.hitDice ? ` (${m.hitDice})` : ''}`);
-  lines.push(`Speed ${m.speed || '30 ft.'}`);
-
-  for (const k of ABILITY_KEYS) {
-    const a = m.abilities?.[k];
-    if (!a) continue;
-    const mod = a.mod >= 0 ? `+${a.mod}` : `${a.mod}`;
-    const save = a.save >= 0 ? `+${a.save}` : `${a.save}`;
-    lines.push(`${k.toUpperCase()} ${a.score} ${mod} ${save}`);
-  }
-
-  if (m.skills) lines.push(`Skills ${m.skills}`);
-  if (m.resistances) lines.push(`Damage Resistances ${m.resistances}`);
-  if (m.immunities) lines.push(`Damage Immunities ${m.immunities}`);
-  if (m.vulnerabilities) lines.push(`Damage Vulnerabilities ${m.vulnerabilities}`);
-  if (m.senses) lines.push(`Senses ${m.senses}`);
-  if (m.languages) lines.push(`Languages ${m.languages}`);
-  if (m.gear) lines.push(`Gear ${m.gear}`);
-  lines.push(`Challenge ${m.crText || m.cr} (XP ${m.xp || 0}; PB +${m.pb || 2})`);
-
-  for (const [heading, list] of [
-    ['Traits', m.traits], ['Actions', m.actions],
-    ['Bonus Actions', m.bonusActions], ['Reactions', m.reactions],
-    ['Legendary Actions', m.legendaryActions]]) {
-    if (!list?.length) continue;
-    lines.push('');
-    lines.push(heading);
-    for (const a of list) lines.push(`${a.name}. ${a.text}`);
-  }
-  return lines.join('\n');
-}
-
 const SECTIONS = [
   ['traits', /^\s*traits\s*$/im],
   ['actions', /^\s*actions\s*$/im],

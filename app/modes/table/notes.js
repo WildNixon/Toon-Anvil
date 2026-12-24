@@ -11,9 +11,7 @@ import { el, md, plainLinks } from '../../core/store.js';
 import { db, listTogether } from '../../core/db.js';
 import { hasPicture, lookAt, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
 import { asSeen, STATES, stepsOf } from '../../core/quests.js';
-import { castOf } from '../../core/campaign.js';
 import { readMine, suggestForm, suggestedList } from '../../ui/suggest.js';
-import * as session from '../../core/session.js';
 import { isNew, opened } from './heard.js';
 
 let shown = [];

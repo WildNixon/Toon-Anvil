@@ -5,7 +5,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { getState, setState, esc, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { getState, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, smithy, unmade } from '../shop/magic.js';
@@ -18,7 +18,7 @@ import {
 import * as acts from '../../core/heroacts.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
-  ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, CONDITIONS, isExhaustion,
+  ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';

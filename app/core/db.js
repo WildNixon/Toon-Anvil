@@ -948,15 +948,6 @@ export async function compendiumWithCustom(name) {
   return [...base, ...merged];
 }
 
-/** How much custom content exists, for badges and empty states. */
-export async function customCounts() {
-  const out = {};
-  for (const store of Object.keys(CUSTOM_KINDS)) {
-    try { out[store] = (await db.list(store)).length; } catch { out[store] = 0; }
-  }
-  return out;
-}
-
 /** Load a non-compendium data file (srd-effects, spell-mechanics). Kept, as a compendium file is. */
 export async function dataFile(name, fallback = null) {
   try {

@@ -475,6 +475,3 @@ function referencePanel() {
   renderOut();
   return panel;
 }
-
-/** Getter for the gym: is anything staged in the builder? */
-export function stagedPicks() { return build.picks.length; }

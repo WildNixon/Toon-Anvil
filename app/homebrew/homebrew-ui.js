@@ -7,17 +7,17 @@
  * silently assumed to be correct.
  */
 
-import { getState, setState, el, esc, keeping, md, toast } from '../core/store.js';
+import { getState, setState, el, keeping, md, toast } from '../core/store.js';
 import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { scrapeFile, scrape } from './scraper.js';
 import { extract } from './ingest.js';
 import { suggestAll, acceptSuggestions, mappingStats } from './mapping.js';
-import { describeEffect, validateEffect, EFFECT_TYPES } from './effects.js';
+import { describeEffect, validateEffect } from './effects.js';
 import { detect, parse as parseAdapter } from './adapters.js';
-import { emitHtml, downloadHtml } from './emit-html.js';
-import { sheetHtml, sheetJson, downloadSheet } from './sheet.js';
+import { downloadHtml } from './emit-html.js';
+import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
 import { uploadPdf, verdictLine, CATEGORY_LABELS } from '../core/shelf.js';
 
@@ -725,7 +725,7 @@ function simSources() {
  */
 export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
   const brew = acceptSuggestions(rawBrew);
-  const { compendia, dataFile, serverBase: sb } = await import('../core/db.js');
+  const { compendia, dataFile } = await import('../core/db.js');
   const { runCampaign } = await import('../sim/campaign.js');
   const { score, SIBLING, tune } = await import('../sim/tune.js');
   const { buildGuide } = await import('../sim/playguide.js');
@@ -1086,7 +1086,7 @@ function featureRow(brew, f) {
       'No mechanics found. This feature is on the sheet as text, and you play it from that text.'));
   }
 
-  for (const [i, s] of (f.suggestions || []).entries()) {
+  for (const s of f.suggestions || []) {
     const on = s.confidence >= 0.7;
     const line = el('div', {
       style: 'display:flex;gap:10px;align-items:flex-start;padding:6px 0',

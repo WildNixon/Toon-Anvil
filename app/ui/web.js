@@ -14,7 +14,7 @@
  * not take it away. The DM writes ties here too; a player is given no button.
  */
 
-import { el, getState, toast } from '../core/store.js';
+import { el, toast } from '../core/store.js';
 import { db } from '../core/db.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';

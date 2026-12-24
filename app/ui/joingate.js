@@ -28,8 +28,6 @@ const COLOUR_NAMES = ['orange', 'green', 'purple', 'blue', 'gold', 'rose'];
 
 let overlay = null;
 
-export function mounted() { return Boolean(overlay); }
-
 export function mount({ onDone, prefillCode = null }) {
   if (overlay) return;
   overlay = el('div', {

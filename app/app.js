@@ -328,7 +328,7 @@ export async function selectCharacter(id) {
   );
   setContext({ characterId: id,
     ...(character?.campaignId ? { campaignId: character.campaignId } : {}) });
-  setState({ characterId: id, character, campaignId: character?.campaignId || null });
+  setState({ characterId: id, character });
   recompute();
   localStorage.setItem('toonanvil.lastCharacter', id);
   return character;

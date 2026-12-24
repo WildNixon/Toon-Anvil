@@ -5,7 +5,7 @@
  * a subclass is just another source; nothing here special-cases it.
  */
 
-import { getState, setState, esc, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
+import { getState, setState, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log, newFeatures } from '../../core/events.js';
 import {
@@ -18,7 +18,7 @@ import { setChoice } from '../../core/derive.js';
 import {
   forget, levelChanges, openQuestions, pickBackground,
 } from '../../core/feats.js';
-import { saveCharacter, selectCharacter, recompute, go } from '../../app.js';
+import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { carry } from '../shop/stock.js';
 import { CLASSES, classOf, crest, otherClasses } from '../../ui/classes.js';
@@ -683,7 +683,6 @@ function identityPanel(ch, compendium, homebrew) {
     if (c.panel !== 'feats') grid.append(choiceField(c));
   }
 
-  const src = getState().dataSource;
   grid.append(field('Campaign', el('input', {
     type: 'text', value: ch.campaignId || '', placeholder: 'e.g. curse-of-strahd',
     onChange: (e) => update({ campaignId: e.target.value || null }),

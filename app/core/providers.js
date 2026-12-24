@@ -92,12 +92,6 @@ export async function spendSummary() {
   }
 }
 
-/** Is a specific provider ready to be called? */
-export async function isConfigured(id) {
-  const caps = await capabilities();
-  return Boolean(caps.providers?.[id]?.configured);
-}
-
 /* ------------------------------------------------------------------ */
 /* calling                                                             */
 /* ------------------------------------------------------------------ */

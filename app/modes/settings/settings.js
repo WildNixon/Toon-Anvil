@@ -12,7 +12,7 @@
  * place in the world to leak a credential from.
  */
 
-import { el, esc, toast, getState } from '../../core/store.js';
+import { el, toast, getState } from '../../core/store.js';
 import {
   choosesServer, compendium, db, getDataSource, serverBase, setDataSource, setServerBase,
 } from '../../core/db.js';

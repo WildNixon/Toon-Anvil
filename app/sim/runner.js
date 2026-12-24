@@ -16,8 +16,6 @@ import { compendia, dataFile, serverBase } from '../core/db.js';
 import { runCampaign } from './campaign.js';
 import { INVARIANT_IDS } from './invariants.js';
 
-export const SRD_SUBCLASS_OF = {}; // filled at load from the compendium
-
 /** Load everything the emulator needs, once. */
 export async function loadSources() {
   const c = await compendia(

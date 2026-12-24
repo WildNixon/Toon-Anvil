@@ -379,4 +379,3 @@ export function parse(kind, content, meta = {}) {
   }
 }
 
-export const FIDELITY = { high: 1.0, medium: 0.7, low: 0.4 };

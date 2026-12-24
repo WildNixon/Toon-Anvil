@@ -17,8 +17,6 @@ let state = {
   characterId: null,
   character: null,
   derived: null,
-  campaignId: null,
-  sessionId: null,
   characters: [],
   homebrew: [],
   compendium: {},
@@ -387,7 +385,6 @@ export function keeping(root, paint) {
 }
 
 export const $ = (sel, root = document) => root.querySelector(sel);
-export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 /** Signed number for modifiers: 3 -> "+3", -1 -> "-1". */
 export const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;

@@ -9,7 +9,7 @@
 
 import { derive } from '../core/derive.js';
 import {
-  ABILITIES, ABILITY_NAMES, abilityMod, proficiencyBonus,
+  ABILITIES, ABILITY_NAMES, abilityMod,
 } from '../core/rules2024.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({

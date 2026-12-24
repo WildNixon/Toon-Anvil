@@ -211,7 +211,6 @@ export function isDm() {
     localRole: localRole(),
   }) === 'dm';
 }
-export function isPlayer() { return !isDm(); }
 
 /** No table, no chosen seat: the first-run welcome should ask. */
 refs.seat = () => (isDm() ? 'dm' : isOpen() ? 'player' : 'alone');
