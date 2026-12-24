@@ -50,6 +50,24 @@ class HowOldAHandoutIs(Seated):
 
 
 class Evening(_Table):
+    def test_the_fight_stands_in_columns_for_a_player(self):
+        hero = {"id": "c2", "name": "Bo Reed", "side": "ally", "kind": "pc", "characterId": "bo", "ac": 15, "hp": 9, "hpMax": 9,
+                "init": 12, "conditions": ["Prone"]}
+        self.keep("encounters", {**FIGHT, "combatants": [hero, {**FOE, "ac": 13}]})
+        bo = self.open("table", token=self.bo)
+        bo.wait_for_selector(".order .combatant.is-yours")
+        for size in ({"width": 390, "height": 844}, {"width": 1280, "height": 900}):
+            bo.set_viewport_size(size)
+            rows = bo.evaluate("""() => [...document.querySelectorAll('.order .combatant')].map((r) => {
+                const at = (q) => { const b = r.querySelector(q).getBoundingClientRect(); return b.top + b.height / 2; };
+                const mid = r.getBoundingClientRect(); const all = ['.c-init', '.c-mark', '.c-who', '.c-hp', '.c-ac'].map(at);
+                return { spread: Math.max(...all) - Math.min(...all), edge: getComputedStyle(r).borderLeftColor,
+                         in: r.scrollWidth <= r.clientWidth + 1 }; })""")
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(all(r["spread"] < 4 and r["in"] for r in rows), rows)
+            self.assertNotEqual(rows[0]["edge"], rows[1]["edge"], "their own line is marked")
+        self.assertEqual(bo.crashed, [])
+
     def show(self, desk, who, parts):
         desk.click(".handout-now button:text-matches('^Show it')")
         party = desk.get_by_label("The whole party")
