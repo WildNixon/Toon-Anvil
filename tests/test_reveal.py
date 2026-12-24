@@ -176,6 +176,7 @@ class SeeItAs(Table):
                                 "factions": [{"id": "f1", "name": "Veil", "agenda": SECRET, "public": True},
                                              {"id": "f2", "name": SECRET}],
                                 "clocks": [{"id": "k1", "label": SECRET, "size": 4, "filled": 1}],
+                                "nextSession": {"id": "ns-1", "at": "2027-01-08T18:00:00.000Z", "note": SECRET},
                                 "encounterTemplates": [{"id": "t", "name": SECRET}]})
         self.fill("npcs", {"id": "n1", "name": "Ilse", "shown": True, "notes": [SECRET]}, {"id": "n2", "name": SECRET, "shown": False})
         self.fill("pages", page("p1", True, [part("a", "All", "party"), part("b", "ANNONLY", ["ann"]), part("c", SECRET)]),
@@ -202,6 +203,7 @@ class SeeItAs(Table):
                   {"id": "m2", "name": SECRET, "image": png, "shown": False, "pins": []})
         self.fill("encounters", {"id": "current", "started": True, "round": 1, "combatants": [
             {"id": "g", "name": "Gob", "kind": "monster", "hp": 3, "hpMax": 9, "xp": 50}]})
+        self.fill("preps", {"id": "prep-1", "campaignId": "camp-x", "n": 1, "shown": True, "lines": [{"id": "l", "step": "clues", "text": SECRET}]})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]
@@ -212,6 +214,8 @@ class SeeItAs(Table):
         self.log(told(4, ["ann"], "q1", "page", summary="From the DM"), told(5, ["bo"], "h2", "picture"),
                  told(6, "party", "h2", "a"), told(7, ["ann"], "h3", "picture"))
         for who, token in (("ann", self.ann), ("bo", self.bo)):
+            self.log({"id": f"sa-{who}", "ts": "2026-12-24T12:02:00.000Z", "type": "session_answer", "characterId": who, "campaignId": "camp-x",
+                      "payload": {"nextId": "ns-1", "answer": "yes", "word": f"{who.upper()}ONLY is late"}}, token=token)
             self.log({"id": f"sg-{who}", "ts": "2026-12-24T12:03:00.000Z", "type": "suggestion", "characterId": who,
                       "campaignId": "camp-x", "payload": {"text": f"{who.upper()}ONLY thinks"}}, token=token)
         self.log({"id": "an-1", "ts": "2026-12-24T12:04:00.000Z", "type": "suggestion_answered", "characterId": "ann",
@@ -231,7 +235,7 @@ class SeeItAs(Table):
         yield from (f"/api/pages/{i}/picture" for i in [*self.ids["pages"], "nobody"])
         yield from (f"/api/pages?kind={k}" for k in (*table.PAGE_KINDS, "x"))
         yield from ("/api/pages?tonight=1", "/api/pages?whole=1", "/api/maps?whole=1", "/api/pages?light=1&kind=quest",
-                    "/api/events?type=suggestion", "/api/events?type=suggestion,suggestion_answered")
+                    "/api/events?type=session_answer", "/api/events?type=suggestion", "/api/events?type=suggestion,suggestion_answered")
         yield from ("/api/pages?light=1", "/api/maps?light=1", "/api/maps/m1/picture", "/api/maps/m2/picture",
                     "/api/table", "/api/copies", "/api/library", "/api/shelf", "/library/corpus/x.json", "/drop/inbox/x.md",
                     "/api/samples", "/api/events", "/api/events?limit=2", "/api/events?type=note_shown", "/api/events?own=*",

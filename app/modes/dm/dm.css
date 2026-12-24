@@ -529,7 +529,7 @@
 :where([data-seat='dm']) .prep-tell { align-items: center; margin-top: 4px; }
 :where([data-seat='dm']) .prep-heroes { list-style: none; margin: 0 0 6px; padding: 0; }
 :where([data-seat='dm']) .prep-heroes > li { padding: 6px 0; border-bottom: 1px solid var(--etch); font: 400 15px/1.4 var(--ui); overflow-wrap: anywhere; }
-:where([data-seat='dm']) .prep-heroes .chip { margin-left: 8px; }
+:where([data-seat='dm']) .prep-heroes .chip { margin: 0 0 0 8px; vertical-align: middle; }
 :where([data-seat='dm']) .prep-heroes ul { margin: 4px 0 0; padding-left: 20px; }
 :where([data-seat='dm']) .prep-stage .eyebrow { margin: 14px 0 0; }
 :where([data-seat='dm']) .recap-write { position: relative; }
