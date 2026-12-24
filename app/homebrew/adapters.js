@@ -201,7 +201,7 @@ export function fromOpen5e(json) {
 export function fromMarkdown(md, meta = {}) {
   const text = String(md);
   const headings = [...text.matchAll(/^(#{1,6})\s+(.+)$/gm)]
-    .map((m) => ({ level: m[1].length, title: m[2].trim(), index: m.index }));
+    .map((m) => ({ level: m[1].length, title: m[2].trim(), index: m.index, end: m.index + m[0].length }));
 
   const counts = {};
   for (const h of headings) counts[h.level] = (counts[h.level] || 0) + 1;
@@ -219,8 +219,9 @@ export function fromMarkdown(md, meta = {}) {
   const feats = headings.filter((h) => h.level === featureLevel);
   for (const [i, h] of feats.entries()) {
     const end = i + 1 < feats.length ? feats[i + 1].index : text.length;
-    const body = text.slice(h.index + h.title.length, end)
-      .replace(/^#+\s*/, '');
+    // After the whole heading. Counting the title's letters alone left its last
+    // two at the start of every text: "ep" before the page of The Keep.
+    const body = text.slice(h.end, end);
     const f = makeFeature(h.title, body, fallback);
     fallback = Math.max(fallback, f.level);
     features.push(f);
