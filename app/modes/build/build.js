@@ -17,7 +17,7 @@ import { rollAbilityScores } from '../../core/dice.js';
 import { setChoice } from '../../core/derive.js';
 import {
   forget, levelChanges, openQuestions, pickBackground,
-} from '../../core/feats.js';
+} from '../../core/levelup.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { carry } from '../shop/stock.js';
@@ -214,7 +214,7 @@ function equipmentPanel(ch, compendium) {
     panel.append(el('p', { class: 'fine' },
       'One package, once - taking it replaces the 15 GP stake with the '
       + "option's own purse, and armour arrives already equipped."));
-    for (const opt of parsed.options) {
+    for (const opt of withTool(parsed.options, `tool-${clsId}`)) {
       panel.append(optionRow(ch, opt, 'Take option'));
     }
     panel.append(el('div', { class: 'btnrow gap-above' },
@@ -235,12 +235,28 @@ function equipmentPanel(ch, compendium) {
       panel.append(el('p', { class: 'muted' },
         `Took background option ${ch.startingEquipmentBg.toUpperCase()}.`));
     } else {
-      for (const opt of bgParsed.options) {
+      for (const opt of withTool(bgParsed.options, `tool-background-${bg.id}`)) {
         panel.append(optionRow(ch, opt, 'Take background option', true));
       }
     }
   }
   return panel;
+}
+
+/**
+ * "Artisan's Tools or Musical Instrument chosen for the tool proficiency
+ * above", or a gaming set "same as above", is the one they chose, once they have.
+ */
+function withTool(options, group) {
+  const { derived, compendium } = getState();
+  const c = derived?.choices.find((x) => x.tool && x.group === group && x.value);
+  if (!c) return options;
+  const name = c.options.find((o) => o.key === c.value).label;
+  const ref = compendium.equipment.gear.find((g) => g.name === name) || null;
+  const theirs = (i) => /\b(tool proficiency|same as) above\b/i.test(i.name);
+  return options.map((o) => ({ ...o,
+    label: o.items.filter(theirs).reduce((said, i) => said.replace(i.name, name), o.label),
+    items: o.items.map((i) => (theirs(i) ? { ...i, name, ref } : i)) }));
 }
 
 function optionRow(ch, opt, verb, isBackground = false) {
@@ -1163,6 +1179,10 @@ function skillsPanel(ch, compendium) {
     grid.append(row);
   }
   panel.append(grid);
+  if (derived?.tools.length) {
+    panel.append(el('p', { class: 'fine' }, `Tools: ${derived.tools
+      .map((t) => `${t.name} (${t.from.join(', ')})`).join('; ')}.`));
+  }
   return panel;
 }
 

@@ -19,7 +19,7 @@
  */
 
 import {
-  ABILITIES, ABILITY_NAMES, SKILLS, spellbookProblems,
+  ABILITIES, ABILITY_NAMES, SKILLS, slug,
 } from './rules2024.js';
 import { dataFile } from './db.js';
 
@@ -159,6 +159,68 @@ function backgroundIncrease(ch, bg, scores) {
     effects: value && value !== IN_SCORES
       ? [{ type: 'ability_increase', add: parseIncrease(value), max: 20 }] : [],
   };
+}
+
+const TOOL_KINDS = ["Artisan's tools", 'Musical instrument', 'Gaming set'];
+
+/** The names to pick from. A lute is only a word in the entry "Musical Instrument". */
+export function toolNames(equipment, kinds = []) {
+  const gear = (equipment?.gear || []).filter((g) => g.category === 'Tools');
+  const inside = (kind) => (/Variants:\*\*(.+)/.exec(gear.find((g) => isKind(g.name, kind))?.text)?.[1] || '')
+    .replace(/\s*\([^)]*\)/g, '').split(',').map((s) => s.trim().replace(/^./, (m) => m.toUpperCase())).filter(Boolean);
+  const own = gear.map((g) => g.name).filter((n) => !TOOL_KINDS.some((k) => isKind(n, k)));
+  const craft = own.filter((n) => /(supplies|tools|utensils)$/i.test(n) && !/^(navigator|thieves)/i.test(n));
+  return kinds.length ? kinds.flatMap((k) => (k === TOOL_KINDS[0] ? craft : inside(k)))
+    : [...own, ...TOOL_KINDS.flatMap(inside)];
+}
+const isKind = (said, kind) => said.toLowerCase().includes(kind.toLowerCase());
+
+/** "Thieves' Tools" or "Choose 3 Musical Instruments", as an effect. */
+function toolEffect(key, text) {
+  const said = String(text || '').replace(/_|\s*\([^)]*\)/g, '').trim();
+  if (!said || /^(none|-+)\.?$/i.test(said)) return null;
+  const kinds = TOOL_KINDS.filter((k) => isKind(said, k));
+  if (!/\bchoose\b/i.test(said) || !kinds.length) {
+    return { type: 'proficiency', kind: 'tool', values: said.split(/,\s*(?:and\s+)?|\s+and\s+/) };
+  }
+  return askTools(key, Number(/\d/.exec(said)) || 1, kinds,
+    kinds.map((k, i) => (i ? k.toLowerCase() : k)).join(' or '));
+}
+
+const askTools = (key, n, kinds, name) => ({ type: 'choice', from: 'tools', key: `tool-${key}`, name, kinds,
+  count: [[1, n]], pool: 'tool' });
+
+/**
+ * Who gives this hero tools, as features that are never listed: the first
+ * class only, the background, and homebrew that says "two tools", not which.
+ */
+export function toolGrants(ch, sources, features) {
+  const id = String(ch.classes?.[0]?.class).toLowerCase();
+  const cls = (sources.classes || []).find((c) => c.id === id);
+  const bg = (sources.backgrounds || []).find((b) => b.id === ch.background);
+  const open = features.flatMap((f) => (f.effects || [])
+    .filter((e) => e.type === 'proficiency' && e.kind === 'tool' && e.choose > 0 && !e.values?.length)
+    .map((e) => [f.name, askTools(slug(f.name), e.choose, [], `Tool (${f.name})`)]));
+  return [[cls?.name, toolEffect(id, cls?.toolProficiencies)],
+    [`Background (${bg?.name})`, toolEffect(`background-${bg?.id}`, bg?.toolProficiency)], ...open]
+    .filter(([, e]) => e).map(([origin, e]) => ({ id: `tools:${origin}`, name: origin, origin, level: 1, effects: [e] }));
+}
+
+/** Every tool in these effects, once, with its sources. Homebrew files some under skills. */
+export function toolsHeld(effects, equipment) {
+  const known = new Map([...toolNames(equipment), ...(RULES.tools || [])].map((n) => [slug(n), n]));
+  const out = new Map();
+  for (const e of effects) {
+    if (e.type !== 'proficiency' || !/^(tool|skill)$/.test(e.kind)) continue;
+    for (const v of e.values || []) {
+      const said = String(v).replace(/^(the|an?)\s+/i, '').trim();
+      const key = slug(said);
+      if (!key || (e.kind === 'skill' && !known.has(key))) continue;
+      const had = out.get(key) || out.set(key, { name: known.get(key) || said, from: [] }).get(key);
+      if (e._from?.name && !had.from.includes(e._from.name)) had.from.push(e._from.name);
+    }
+  }
+  return [...out.values()];
 }
 
 /* ------------------------------------------------------------------ */
@@ -332,7 +394,7 @@ function takeFeat(ch, slot, feat, scores, state) {
  *
  * `held` is the features of feats that came by another road: a fighting style,
  * or the origin feat of a warlock's invocation. The second has questions too.
- * `skills` is what they picked for their class, so Skilled does not offer it.
+ * `skills` is what they have already, tools too, so Skilled does not offer it.
  *
  * `holds` in the answer is the feats that may not be taken again by another
  * road, and `skills` the ones that came with Skilled.
@@ -439,103 +501,4 @@ export function castingNote(ability, mods, pb) {
   const mod = mods[ability] + pb;
   return `\n\nThese spells use ${ABILITY_NAMES[ability]}: save DC ${8 + mod}, `
     + `${mod < 0 ? '' : '+'}${mod} to hit.`;
-}
-
-/** Answers that belonged to an answer being changed. */
-export function forget(choices, key) {
-  for (const k of Object.keys(choices)) if (k.startsWith(`${key}:`)) delete choices[k];
-  return choices;
-}
-
-/** A background is picked with its feat: there is only the one it gives. */
-export function pickBackground(ch, id, sources) {
-  const next = { ...ch, background: id, choices: { ...(ch.choices || {}) } };
-  delete next.choices['background:increase'];
-  delete next.choices['feat:background'];
-  forget(next.choices, 'feat:background');
-  const { feat } = backgroundGifts((sources.backgrounds || []).find((b) => b.id === id));
-  if (feat) next.choices['feat:background'] = feat;
-  return next;
-}
-
-/* ------------------------------------------------------------------ */
-/* the level-up guide                                                  */
-/* ------------------------------------------------------------------ */
-
-/** What moved between two derived sheets of the same hero. */
-export function levelChanges(before, after) {
-  const rows = [];
-  const add = (name, a, b, show = String) => {
-    if (a !== b) rows.push({ name, from: show(a ?? 0), to: show(b ?? 0) });
-  };
-  const plus = (n) => `+${n}`;
-  add('Hit points', before.hp.max, after.hp.max);
-  add('Proficiency', before.proficiencyBonus, after.proficiencyBonus, plus);
-  const swings = (d) => Math.max(d.attacksPerAction, ...d.attacks.map((a) => a.perAction || 1));
-  add('Attacks each turn', swings(before), swings(after));
-  const [x, y] = [before.spellcasting, after.spellcasting];
-  for (let i = 0; i < 9; i += 1) {
-    add(`Level ${i + 1} spell slots`, x?.slots?.[i] || 0, y?.slots?.[i] || 0);
-  }
-  const pact = (s) => (s?.pact ? `${s.pact.n} at level ${s.pact.lvl}` : 'none');
-  add('Pact Magic slots', pact(x), pact(y));
-  add('Cantrips', x?.budget?.cantrips || 0, y?.budget?.cantrips || 0);
-  add('Prepared spells', x?.budget?.prepared || 0, y?.budget?.prepared || 0);
-  if (x && y) add('Spell save DC', x.saveDc, y.saveDc);
-  for (const r of after.resources) {
-    add(r.name, before.resources.find((o) => o.name === r.name)?.max || 0, r.max);
-  }
-  const key = (f) => `${f.origin}|${f.name}`;
-  const had = new Set(before.features.map(key));
-  return { from: before.level, to: after.level, rows,
-    // "Fighter Subclass" and "Epic Boon" are headings over a choice, and the
-    // choice is listed by itself.
-    features: after.features.filter((f) => !had.has(key(f)) && (/^feat:/.test(f.id)
-      || !/^(Ability Score Improvement|Epic Boon|\w+ Subclass)$/.test(f.name))) };
-}
-
-/**
- * Everything the rules ask of this hero that has no answer yet, as
- * { key, text }. `key` is where in Build the answer is given.
- */
-export function openQuestions(ch, derived, compendium) {
-  const out = [];
-  if (!ch.species) out.push({ key: 'species', text: 'Species' });
-  if (!ch.background) out.push({ key: 'background', text: 'Background' });
-  (ch.classes || []).forEach((entry, i) => {
-    const cls = (compendium.classes || []).find((c) => c.id === String(entry.class).toLowerCase());
-    const at = Math.min(...(cls?.subclasses || []).flatMap((s) => s.features.map((f) => f.level)));
-    if (cls && !entry.subclass && entry.level >= at) {
-      out.push({ key: `subclass:${i}`, text: `${cls.name} subclass` });
-    }
-  });
-  for (const c of derived?.choices || []) if (!c.value) out.push({ key: c.key, text: c.name });
-
-  const skills = skillsOwed(ch, compendium);
-  if (skills) out.push({ key: 'skills', text: skills });
-
-  const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || [],
-    (derived?.grantedSpells || []).map((s) => s.name));
-  if (book.caster) {
-    const left = (n, one, many) => n > 0 && out.push({ key: 'spells', text: `${n} ${n === 1 ? one : many}` });
-    left(book.budget.cantrips - book.count.cantrips, 'cantrip', 'cantrips');
-    left(book.budget.prepared - book.count.prepared, 'prepared spell', 'prepared spells');
-  }
-  return out;
-}
-
-/** The skills a hero is short of, in words, or null when all are ticked. */
-function skillsOwed(ch, compendium) {
-  const has = new Set((ch.skills || []).map((s) => s.toLowerCase()));
-  const bg = backgroundGifts((compendium.backgrounds || []).find((b) => b.id === ch.background)).skills;
-  const missing = bg.filter((s) => !has.has(s.toLowerCase()));
-  if (missing.length) return `Skills from your background: ${missing.join(' and ')}`;
-  const cls = (compendium.classes || [])
-    .find((c) => c.id === String(ch.classes?.[0]?.class).toLowerCase());
-  const [, n = 0] = /choose\s+(?:any\s+)?(\d+)/i.exec(cls?.skillChoices || '') || [];
-  const species = (compendium.species || []).find((s) => s.id === ch.species);
-  const extra = (species?.traits || []).filter((t) => /^You (?:gain|have) proficiency in (?:one skill|the .* skill)/
-    .test(t.text || '')).length;
-  const short = bg.length + Number(n) + extra - has.size;
-  return short > 0 ? `${short} more ${short === 1 ? 'skill' : 'skills'}` : null;
 }

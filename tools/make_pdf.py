@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 try:
     from reportlab.lib import colors
@@ -207,6 +208,11 @@ def build(sheet: dict, out_path: Path) -> Path:
             "Riders: " + " · ".join(
                 f"+{r['dice']} {r.get('type') or ''} on {r.get('trigger')}"
                 for r in riders), st["note"]))
+
+    tools = [str(t) for t in sheet.get("tools") or []]
+    if tools:
+        flow.append(Paragraph("Tools", st["h2"]))
+        flow.append(Paragraph(escape(" · ".join(tools)), st["body"]))
 
     # --- resources and slots
     res = sheet.get("resources") or []

@@ -101,6 +101,18 @@ th{font-family:Consolas,monospace;font-size:9px;letter-spacing:.12em;text-transf
 @media print{.sheet{padding:0}@page{margin:12mm}}
 `;
 
+/** What is still to be chosen, as "Musical instrument: choose 3". */
+function toolsOpen(d) {
+  const open = d.choices.filter((c) => c.tool && !c.value);
+  return [...new Set(open.map((c) => c.groupName))]
+    .map((n) => `${n}: choose ${open.filter((c) => c.groupName === n).length}`);
+}
+
+function toolsLine(d) {
+  const all = [...d.tools.map((t) => t.name), ...toolsOpen(d)];
+  return all.length ? `<h2>Tools</h2>\n<p>${all.map(esc).join(' · ')}</p>` : '';
+}
+
 /** Printable HTML character sheet. */
 export function sheetHtml(brew, level, sources) {
   const { derived: d } = sheetData(brew, level, sources);
@@ -178,6 +190,8 @@ ${Object.keys(d.substitutions).length ? `<p class="note">Ability substitution: $
 ${d.damageRiders.length ? `<p class="note">Riders: ${d.damageRiders.map((r) =>
     `+${esc(r.dice)} ${esc(r.damageType || '')} on ${esc(r.trigger)}`).join(' · ')}</p>` : ''}
 
+${toolsLine(d)}
+
 ${resources}${slots}${prepared}${toggles}
 
 ${d.actions.length ? `<h2>Actions</h2><table>
@@ -216,6 +230,7 @@ export function sheetJson(brew, level, sources) {
       name: a.name, bonus: a.attackBonus, damage: a.damage,
       damageBonus: a.damageBonus, types: a.damageTypes, mastery: a.mastery || null,
     })),
+    tools: [...d.tools.map((t) => t.name), ...toolsOpen(d)],
     riders: d.damageRiders.map((r) => ({
       dice: r.dice, type: r.damageType, trigger: r.trigger,
     })),
