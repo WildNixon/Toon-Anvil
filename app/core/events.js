@@ -140,13 +140,17 @@ export function setContext(patch) {
 }
 export function getContext() { return { ...context }; }
 
-// A monotonic counter rather than Date.now()+Math.random(). Event ids have to
-// be reproducible or a simulated campaign cannot be hashed and compared across
-// runs - which is the whole basis of the tuning loop.
+// Random, and not counted on from the last line: a player is sent the DM's lines
+// with their ids, and a gap in the numbers is a line they may not know of.
+// A simulated campaign counts, once it called resetIds(): it has to be the same
+// each time or it cannot be hashed and compared across runs.
 let seq = 0;
-let idPrefix = 'e';
+let idPrefix = null;
 
 function uid() {
+  if (idPrefix === null) {
+    return `e-${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => (b % 36).toString(36)).join('')}`;
+  }
   seq += 1;
   return `${idPrefix}${seq.toString(36)}`;
 }

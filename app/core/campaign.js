@@ -13,6 +13,7 @@
 
 import { changeRecord, db } from './db.js';
 import { setContext } from './events.js';
+import * as session from './session.js';
 
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
 export const CAMPAIGN_KEY = 'toonanvil.campaign';
@@ -150,11 +151,15 @@ function lightMap({ id, name, shown, campaignId, order, createdAt, updatedAt, pi
     party: list.some((p) => p.kind === 'party') };
 }
 
-/** The maps of one campaign out of all of them, in the DM's order. */
+/**
+ * The maps of one campaign out of all of them, in the DM's order. A player has
+ * them in that order already, and without the number: a gap in it is a map
+ * they were not told of.
+ */
 export function mapsOf(maps, campaign) {
-  return maps.filter((m) => campaign && (m.campaignId ? m.campaignId === campaign.id
-    : m.id === campaign.mapId || m.id === `map-${campaign.id}`))
-    .sort((a, b) => (a.order ?? -1) - (b.order ?? -1)
+  const mine = maps.filter((m) => campaign && (m.campaignId ? m.campaignId === campaign.id
+    : m.id === campaign.mapId || m.id === `map-${campaign.id}`));
+  return session.me()?.role === 'player' ? mine : mine.sort((a, b) => (a.order ?? -1) - (b.order ?? -1)
       || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || a.id.localeCompare(b.id));
 }
 

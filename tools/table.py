@@ -599,6 +599,15 @@ SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "shops", "encounters",
 # same for every kind, for a hidden one and for one that is gone.
 LINK = re.compile(r"\[([^\[\]\n]*)\]\((people|pages|places|factions|maps|heroes)/([^()\[\] \n]+)\)")
 GAP = "..."
+# A player's text is read more widely than that. A DM can type a link inside the
+# name of another, forget a bracket, put a line end in a name or a word after
+# the id: none is a link on the DM's screen, and each holds an id. So whatever
+# ends like a link goes, from the bracket it closes, or from the start of its
+# line when it closes none, and is GAP unless it is one whole link.
+_LINK_PART = re.compile(r"\[|\](\(\s*(?:people|pages|places|factions|maps|heroes)/"
+                        r"(?:[^()\n]*\)|(?:(?!\]\()[^\s()])*))?", re.I)
+# A name goes out once for every link to it, and a player names their own hero.
+_LINK_NAME_LONG = 200
 _LINK_FILES = {"people": "npcs", "pages": "pages", "maps": "maps", "heroes": "characters"}
 _LINK_LISTS = {"places": "regions", "factions": "factions"}
 _briefs: dict = {}
@@ -618,7 +627,7 @@ def _brief(path: Path) -> dict | None:
             brief = {k: rec[k] for k in ("name", "shown", "kind", "pictureWho") if k in rec}
             # Whether a handout is there for a reader is in who reads what is on it.
             parts = rec.get("parts")
-            brief["parts"] = [{"id": "", "text": "", "who": x.get("who")}
+            brief["parts"] = [{"id": "", "text": "x" if _says(x["text"]) else "", "who": x.get("who")}
                               for x in (parts if isinstance(parts, list) else [])
                               if isinstance(x, dict) and isinstance(x.get("text"), str)]
             if picture_of(rec, "picture"):
@@ -650,22 +659,44 @@ def _link_name(kind: str, rid: str, profile: dict) -> str:
             name = found[0]["name"]
     # A name is not looked through for links again, so one cannot name another.
     name = " ".join(re.sub(r"[\[\]]", " ", name).split()) if isinstance(name, str) else ""
-    return name or GAP
+    return name[:_LINK_NAME_LONG].strip() or GAP
+
+
+def links_read(text: str, profile: dict, names: dict) -> list:
+    """[(start, end, what is read there)] for each link in a text, in order.
+    One pass: a player writes texts too, and every reader's answer waits."""
+    if "](" not in text:
+        return []
+    out, opened, line, looked = [], [], 0, 0
+    for m in _LINK_PART.finditer(text):
+        if m[0] == "[":
+            opened.append(m.start())
+            continue
+        start = opened.pop() if opened else None
+        if m[1] is None:
+            continue
+        alone = start is not None
+        if start is None:
+            line, looked = max(line, text.rfind("\n", looked, m.start()) + 1), m.start()
+            start = line
+        while out and out[-1][1] > start:
+            start, alone = min(start, out.pop()[0]), False         # one inside another: neither
+        whole = LINK.fullmatch(text, start, m.end()) if alone else None
+        if whole and (whole[2], whole[3]) not in names:
+            names[whole[2], whole[3]] = _link_name(whole[2], whole[3], profile)
+        out.append((start, m.end(), names[whole[2], whole[3]] if whole else GAP))
+    return out
 
 
 def without_links(value, profile: dict, names: dict):
     """`value` with each link in any of its texts as this reader reads it.
     Nothing is changed in place. `names` is one dict for each answer."""
     if isinstance(value, str):
-        if "](" not in value:
-            return value
-
-        def said(m):
-            key = (m[2], m[3])
-            if key not in names:
-                names[key] = _link_name(*key, profile)
-            return names[key]
-        return LINK.sub(said, value)
+        out, at = [], 0
+        for start, end, name in links_read(value, profile, names):
+            out += [value[at:start], name]
+            at = end
+        return "".join(out) + value[at:] if out else value
     if isinstance(value, dict):
         return {k: without_links(v, profile, names) for k, v in value.items()}
     if isinstance(value, list):
@@ -1117,12 +1148,20 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
 # the DM's: it names the book.
 PAGE_KINDS = ("lore", "place", "quest", "handout", "event")
 PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str,
-               "regionId": str, "order": (int, float), "createdAt": str}
+               "regionId": str, "createdAt": str}
 # When an event of the timeline is (app/core/timeline.js). An event's alone.
 EVENT_FIELDS = {"day": int, "year": int, "when": str}
 # The fields only a quest has. What is written in `told` the players are sent;
 # a step says it for itself.
 QUEST_STATES = {"rumour": "a rumour", "open": "open", "done": "done", "failed": "failed"}
+
+
+
+def _says(text: str) -> bool:
+    """Is there something to read in it? As trim() in the browser sees it."""
+    return bool(text.replace("\ufeff", "").strip())
+
+
 # GET /api/pages?light=1. `updatedAt` is there for the DM alone.
 PAGE_LIGHT = ("id", "kind", "name", "shown", "campaignId", "updatedAt", "given")
 
@@ -1147,7 +1186,7 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
     to whoever is given the address here.
 
     A HANDOUT that holds nothing for this reader is None, name and all: a
-    letter to Ann is not announced to Bo. `given`, the last time the DM put it
+    letter to Ann is not announced to Bo. A part with no words in it is nothing. `given`, the last time the DM put it
     on the phones, is for the heroes it was given to; `ago` is how many seconds
     that is, by this computer's clock and only while it runs.
     """
@@ -1179,7 +1218,7 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
         who = readers(part.get("who"))
         if who:
             out["parts"].append({"id": str(part.get("id") or ""), "text": part["text"], "who": who})
-    if record["kind"] == "handout" and not out["parts"] and "picture" not in out:
+    if record["kind"] == "handout" and "picture" not in out and not any(_says(p["text"]) for p in out["parts"]):
         return None
     given = record.get("given")
     if isinstance(given, dict) and isinstance(given.get("id"), str) and readers(given.get("who")):
@@ -1426,6 +1465,17 @@ def list_map(rec: dict) -> dict:
             "party": any(p.get("kind") == "party" for p in pins)}
 
 
+def map_place(path: Path) -> tuple:
+    """Where a map comes in the list, as mapsOf in app/core/campaign.js has it.
+    A player gets the list in this order, and never the number."""
+    try:
+        rec = read_map(path)
+        n = rec.get("order")
+    except (OSError, Damaged, AttributeError):
+        return float("inf"), "", path.stem
+    return (n if type(n) in (int, float) else -1, str(rec.get("createdAt") or ""), str(rec.get("id") or ""))
+
+
 _LINK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 
 
@@ -1454,7 +1504,8 @@ def redact_map(record: dict, profile: dict | None) -> dict | None:
         return record
     if record.get("shown", True) is not True:
         return None
-    out = dict(record)
+    # Its place in the DM's list: a gap in the numbers is a map nobody told them of.
+    out = {k: v for k, v in record.items() if k != "order"}
     if profile.get("role") == "unseated":
         out.pop("image", None)                 # a table's map is for the table
         out.pop("picture", None)
@@ -1825,6 +1876,28 @@ def plain_suggestion(ev: dict) -> dict:
     return {**out, "cat": "journal", "v": 2, "payload": said}
 
 
+def for_some(ev: dict) -> bool:
+    """Is this a line that some readers have and others do not hear of?"""
+    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") == "quest_state"
+
+
+def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
+    """Does this reader get this line at all? The one answer for the log, for
+    what is counted out of it (`limit`) and for the notice that it was written.
+    `seen` is one dict for each answer, so a campaign is read once."""
+    if profile is None or profile.get("role") == "dm":
+        return True
+    kind = ev.get("type")
+    if kind in _WORLD_ONLY:
+        return False
+    if kind == "quest_state":
+        return _quest_line(ev, profile, seen.setdefault("quests", {})) is not None
+    if kind in _WORLD_GATED:
+        return _campaign_subject_is_public(ev.get("campaignId"), _WORLD_GATED[kind], ev.get("payload"),
+                                           seen.setdefault("campaigns", {}))
+    return True
+
+
 def redact_events(events: list, profile: dict | None) -> list:
     """Strip the DM's prep out of the shared event log.
 
@@ -1850,20 +1923,17 @@ def redact_events(events: list, profile: dict | None) -> list:
         return events
 
     out = []
-    cache: dict = {}
-    quests: dict = {}
+    seen: dict = {}
     for ev in events:
         if not isinstance(ev, dict):
             out.append(ev)
             continue
         kind = ev.get("type")
 
-        if kind in _WORLD_ONLY:
+        if not event_is_there(ev, profile, seen):
             continue
         if kind == "quest_state":
-            line = _quest_line(ev, profile, quests)
-            if line:
-                out.append(line)
+            out.append(_quest_line(ev, profile, seen["quests"]))
             continue
         if kind == NOTE_SHOWN:
             # serve.py has asked notes_standing. What is left to hide is who
@@ -1873,14 +1943,6 @@ def redact_events(events: list, profile: dict | None) -> list:
                 keep = {k: v for k, v in (ev.get("payload") or {}).items() if k in ("pageId", "name")}
                 out.append(dict(ev, payload=keep, **{"for": who}))
             continue
-        if kind in _WORLD_GATED:
-            if not _campaign_subject_is_public(
-                    ev.get("campaignId"), _WORLD_GATED[kind],
-                    ev.get("payload"), cache):
-                continue
-            out.append(ev)
-            continue
-
         # The solo tracker names the encounter and every monster in it. The
         # shared runner already logs a bare count, which is the shape both
         # should have had.
