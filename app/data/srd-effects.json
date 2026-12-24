@@ -146,7 +146,12 @@
         {"type": "resource", "name": "Breath Weapon", "max": "proficiencyBonus", "recharge": "long"}
       ],
       "Draconic Flight": [
-        {"type": "resource", "name": "Draconic Flight", "max": [[5, 1]], "recharge": "long"}
+        {"type": "resource", "name": "Draconic Flight", "max": [[5, 1]], "recharge": "long"},
+        {"type": "toggle", "name": "Draconic Flight", "key": "draconic-flight", "default": "off", "minLevel": 5, "options": [
+          {"key": "off", "label": "Off"},
+          {"key": "on", "label": "On"}
+        ]},
+        {"type": "speed_grant", "mode": "fly", "value": "equal", "minLevel": 5, "requiresToggle": "draconic-flight:on"}
       ]
     },
     "dwarf": {

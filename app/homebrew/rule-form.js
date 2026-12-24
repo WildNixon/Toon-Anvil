@@ -22,6 +22,7 @@ const ABILITY = pairs(ABILITIES, (a) => ABILITY_NAMES[a] || a.toUpperCase());
 const KINDS = { skill: 'Skills', save: 'Saving throws', weapon: 'Weapons', armor: 'Armour' };
 const INSTRUMENTS = ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan Flute', 'Shawm', 'Viol',
   'Dice', 'Dragonchess', 'Playing Cards', 'Three-Dragon Ante'];
+const SPEEDS = [['walk', 'Walking'], ['fly', 'Flying'], ['climb', 'Climbing'], ['swim', 'Swimming'], ['burrow', 'Burrowing']];
 const TRIGGERS = { on_hit: 'Any hit', unarmed_hit: 'A hit with an unarmed strike' };
 const REACTS = { hit_by_attack: 'An attack hits you', takes_damage: 'You take damage', missed_by_attack: 'An attack misses you',
   ally_damaged: 'An ally is hurt', roll_made: 'Somebody rolls', spell_targeted: 'A spell is cast at you',
@@ -37,15 +38,17 @@ const LABELS = {
   action: 'What it takes', conditions: 'Conditions', forcedMove: 'Feet it moves the target', aoe: 'It hits everybody in an area',
   expectedDamage: 'Damage on average', dice: 'Dice', damageType: 'Type of damage', oncePerTurn: 'Only once a turn',
   trigger: 'It counts on', range: 'Critical from', mode: 'Way of moving', value: 'Feet', kind: 'In', values: 'Which ones',
-  on: 'Advantage on', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
+  on: 'On', natRange: 'When the d20 shows', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
   rollTable: 'Table', response: 'What it does',
 };
+const labelOf = (field, kind) => (kind === 'rollMode' ? 'The hero rolls with' : LABELS[field]);
 const HELP = {
   max: 'A number, or level, pb (proficiency bonus), str to cha, with + - * /',
   die: 'Such as 1d8. Write 1 to leave the die as it is', dice: 'Such as 1d6',
   entries: 'One result on each line. The die has as many sides as there are lines',
   options: 'One on each line. A hero starts with the first',
   byLevel: 'One level on each line, such as 3: Magic Missile, Shield',
+  natRange: 'One number, or some with a comma between them', on: 'Such as Stealth checks',
   range: '19 means on 19 and 20', cost: 'Using it takes this from the pool',
 };
 const WIDE = new Set(['damageTypes', 'conditions', 'conditionsLower', 'scopeList', 'profValues', 'text', 'spellTable',
@@ -93,22 +96,19 @@ export function idleWords(e, have) {
   if (!EFFECT_TYPES[e.type]) return 'This kind of rule cannot be changed here';
   if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return 'It waits for a stance that this subclass does not have, so it does nothing';
   switch (e.type) {
-    case 'speed_grant': return e.mode === 'walk' ? null : 'The sheet shows the walking speed only, so this changes nothing there';
     case 'proficiency': {
       if (e.kind === 'tool' && have.tools) return null;
       if (!KINDS[e.kind]) return `The sheet does nothing with a ${e.kind} proficiency from homebrew. The words of the feature still say it`;
       const odd = e.kind === 'skill' ? (e.values || []).filter((v) => !SKILLS[String(v).toLowerCase()]) : [];
       return odd.length ? `The sheet has no skill called ${inWords(odd)}` : null;
     }
-    case 'advantage_rule': return e.mode === 'disadvantage' ? 'The sheet lists this under advantage. Better leave it to the words of the feature' : null;
     case 'action_option': return e.cost?.resource && !have.pools.includes(e.cost.resource)
       ? `There is no pool called ${e.cost.resource}, so using it costs nothing` : null;
     case 'resource': return have.classPools.includes(e.name)
       ? `This class has ${e.name} already, so the sheet would show it twice` : null;
     case 'trigger':
-      if (e.on !== 'nat_roll' || !(e.natRange || [1]).includes(1)) return 'The sheet only acts on a natural 1, so this does nothing';
-      if (!have.tables.length) return 'This subclass has no table to roll on yet. Add one';
-      return e.natRange?.length > 1 ? 'The sheet does this on a natural 1 only' : null;
+      if (e.on !== 'nat_roll') return 'The sheet only acts on the d20 of an attack, so this does nothing';
+      return have.tables.length ? null : 'This subclass has no table to roll on yet. Add one';
     case 'always_prepared_spells': {
       const odd = Object.values(e.byLevel || {}).flat().filter((n) => !have.spells.has(spellName(n)));
       return odd.length && have.spells.size
@@ -168,6 +168,15 @@ export function readSpells(text) {
     byLevel[+m[1]] = [...new Set([...(byLevel[+m[1]] || []), ...m[2].split(',').map((s) => spellName(s)).filter(Boolean)])];
   }
   return { byLevel };
+}
+
+/** "1, 2" or "1-3" -> [1, 2, 3]. What is no number stays in, to be refused. */
+export function readNumbers(text) {
+  const out = String(text).split(/[\s,]+|\bor\b|\band\b/i).filter(Boolean).flatMap((part) => {
+    const [, from, to] = /^(\d{1,2})[-\u2013](\d{1,2})$/.exec(part) || [];
+    return to >= 1 && +from <= +to ? Array.from({ length: to - from + 1 }, (_, i) => +from + i) : [Number(part)];
+  });
+  return [...new Set(out)].sort((a, b) => a - b);
 }
 
 /**
@@ -246,8 +255,8 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
   }[e.kind] || []);
 
   const control = (field, kind) => {
-    const opt = (list, none = null) => select([...(none ? [['', none]] : []), ...list], e[field],
-      (v) => set(field, v || null));
+    const opt = (list, none = null, then = null) => select([...(none ? [['', none]] : []), ...list], e[field],
+      (v) => { set(field, v || null); then?.(v); });
     switch (kind) {
       case 'number': case 'number?': return number(e[field], (v) => set(field, v ?? undefined), { min: 0 });
       case 'ability': return opt(ABILITY, e[field] ? null : 'Choose one');
@@ -257,7 +266,26 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       case 'actionType': return opt(Object.entries(ACTION_TYPES));
       case 'trigger': return opt(Object.entries(TRIGGERS));
       case 'reactionTrigger': return opt(Object.entries(REACTS), e[field] ? null : 'Choose one');
-      case 'speedMode': return opt([['walk', 'Walking']]);
+      case 'speedMode': return opt(SPEEDS, null, (v) => {
+        const feet = slots.get('value').control;
+        feet.querySelector('select').hidden = v === 'walk';
+        // Nobody walks as far as they walk.
+        if (v === 'walk' && e.value === 'equal') feet.querySelector('input').dispatchEvent(new Event('input'));
+      });
+      case 'speed': {
+        const feet = number(e.value === 'equal' ? '' : e.value, (v) => { how.value = 'feet'; set('value', v ?? undefined); },
+          { min: 0, id: `rule:${id}:value`, 'data-keep': `rule:${id}:value` });
+        const how = select([['feet', 'feet'], ['equal', 'as far as walking']], e.value === 'equal' ? 'equal' : 'feet', (v) => {
+          if (v === 'equal') feet.value = '';
+          set('value', v === 'equal' ? 'equal' : Number(feet.value) || undefined);
+        }, { hidden: e.mode === 'walk', 'aria-label': 'Counted how', 'data-keep': `rule:${id}:value-how` });
+        return el('div', { class: 'rule-pair is-feet' }, feet, how);
+      }
+      case 'rollMode': return opt([['advantage', 'Advantage'], ['disadvantage', 'Disadvantage']]);
+      case 'natNumbers': return input({ value: typed[field] ?? (e.natRange || [1]).join(', '), autocapitalize: 'off' }, (v) => {
+        typed[field] = v;
+        set(field, readNumbers(v));
+      });
       case 'rollTable': return opt(have.tables.map((t) => [t, t]), have.tables.length ? 'The first there is' : 'None yet');
       case 'profKind': return select([...Object.entries(KINDS), ...(have.tools ? [['tool', 'Tools']] : [])], e.kind, (v) => {
         e.values = []; delete e.choose;
@@ -351,9 +379,9 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       if (!ctl.dataset.keep) ctl.dataset.keep = key;
       ctl.id = key;
       ctl.setAttribute('aria-describedby', note.id);
-      return el('div', { class: wide }, el('label', { class: 'field', for: key }, LABELS[field]), ctl, note);
+      return el('div', { class: wide }, el('label', { class: 'field', for: key }, labelOf(field, kind)), ctl, note);
     }
-    return el('div', { class: wide }, ctl.matches('fieldset') ? null : el('label', { class: 'field', for: `${key}-${kind === 'response' ? 'response' : 'cost'}` }, LABELS[field]), ctl, note);
+    return el('div', { class: wide }, ctl.matches('fieldset') ? null : el('label', { class: 'field', for: ctl.querySelector('[id]').id }, LABELS[field]), ctl, note);
   };
 
   if (e.type === 'advantage_rule' && e.when) {   // the sheet reads one line, so the form has one

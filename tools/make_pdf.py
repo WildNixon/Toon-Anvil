@@ -167,7 +167,8 @@ def build(sheet: dict, out_path: Path) -> Path:
         ("AC", sheet.get("ac", "—"), sheet.get("acSource", "")),
         ("HP", sheet.get("hp", "—"), f"d{sheet.get('hitDie', 8)} hit dice"),
         ("Init", sign(sheet.get("initiative", 0)), ""),
-        ("Speed", sheet.get("speed", 30), "feet"),
+        ("Speed", sheet.get("speed", 30),
+         "<br/>".join(["feet", *(escape(str(s)) for s in sheet.get("otherSpeeds") or [])])),
         ("Prof", sign(sheet.get("proficiencyBonus", 2)), ""),
         ("Passive", sheet.get("passivePerception", 10), "perception"),
     ]

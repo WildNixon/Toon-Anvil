@@ -57,6 +57,7 @@ const SHELL = [
   './ui/charts/plots.js',
   './ui/charts/things.js',
   './core/chartdata.js',
+  './core/formula.js',
   './ui/ribbon.js',
   './ui/welcome.js',
   './ui/find.js',
