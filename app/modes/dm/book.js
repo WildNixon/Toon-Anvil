@@ -186,7 +186,7 @@ const words = (...parts) => parts.flat().filter((s) => typeof s === 'string' && 
 function gather() {
   const some = (list) => (Array.isArray(list) ? list : []).filter((x) => x?.id);
   const made = {
-    people: castOf(everybody, campaign).map((p) => ({ id: p.id, name: p.name, about: p.where || '',
+    people: castOf(everybody, campaign).map((p) => ({ id: p.id, name: p.name, about: plainLinks(p.where),
       hidden: !isShown(p), text: words(p.where, p.want && `Wants: ${p.want}`, p.notes || []) })),
     places: some(campaign?.regions).map((r) => ({ id: r.id, name: r.name, about: r.terrain || '', text: words(r.note, r.terrain) })),
     factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: `standing ${f.standing || 0}`,
@@ -285,7 +285,7 @@ function listPanel() {
       shown = ROWS;
       paint();
     },
-  }), adder(), found);
+  }), adder(), campaign ? notesInOut() : null, found);
   paint();
   return panel;
 }
@@ -633,6 +633,19 @@ function textField({ key: first, rekey = null, label, value, open, said = [], ma
     el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open, ...said)), input, names, waits);
   box.savedText = () => saved;
   return box;
+}
+
+/** The world as Markdown notes, both ways: modes/dm/notes-io.js. */
+function notesInOut() {
+  const open = (act) => import('./notes-io.js').then((io) => act(io)).catch((err) => toast(err.message || String(err), 'bad'));
+  return el('div', { class: 'btnrow book-notes-io' },
+    el('button', { class: 'act ghost small', 'data-keep': 'book:notes-in', onClick: () => open((io) => io.bringNotes({ after: async () => {
+      if (container.dataset.rendered !== 'dm-book') return;
+      sendTyped(container);
+      await refresh();
+      draw();
+    } })) }, 'Bring in notes'),
+    el('button', { class: 'act ghost small', 'data-keep': 'book:notes-out', onClick: () => open((io) => io.takeOut()) }, 'Take a copy out'));
 }
 
 /** Two buttons, one of them pressed: how it is now, and the other way. */

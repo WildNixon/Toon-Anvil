@@ -168,7 +168,7 @@ function shortHash(s) {
 }
 
 /** 64 bits: an address is not enough reason for two texts to be one. */
-function longHash(s) {
+export function longHash(s) {
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < s.length; i += 1) {

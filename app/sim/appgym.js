@@ -6719,6 +6719,39 @@ export const SUITES = [
         },
       },
       {
+        id: 'the_world_leaves_as_notes_and_comes_back',
+        title: 'Every page, part, reader and link is the same after going out as Markdown and in again',
+        run: async (c) => {
+          c.feature('campaign', 'worldbook');
+          const { worldToFiles, readNote, planNotes, yaml, fileName } = await import('../core/markdown.js');
+          const { makeZip, readZip } = await import('../core/zip.js');
+          const campaign = { id: 'c', name: 'Coast', regions: [], factions: [{ id: 'f', name: 'Hand', agenda: 'Find [Vex](people/v1)', public: true }] };
+          const people = [{ id: 'v1', campaignId: 'c', name: 'Vex', notes: ['one', 'two'], shown: true }, { id: 'v2', campaignId: 'c', name: 'vex', notes: [] }];
+          const pages = [{ id: 'p1', campaignId: 'c', kind: 'lore', name: 'A/B', shown: true, later: { any: [1, 'x'] },
+            parts: [{ id: 'a', who: 'party', text: 'By [Vex](people/v1), not [him](people/v2).\n\n[[x]]\n' }, { id: 'b', who: ['kim'], text: '###### mine ^part-1' }] }];
+          const { files } = worldToFiles({ campaign, people, pages });
+          c.eq(files.map((f) => f.path), ['About this copy.md', 'People/Vex.md', 'People/vex (2).md', 'Lore/A B.md', 'Factions/Hand.md'], 'a file each, and no two of one name');
+          const back = await readZip(makeZip(files));
+          c.eq(back.length, files.length, 'the zip gives back what was put in');
+          const notes = [];
+          for (const f of back) notes.push(readNote(f.path, new TextDecoder().decode(await f.read(1e6))));
+          const empty = { campaign: { id: 'c', regions: [], factions: [] }, people: [], pages: [] };
+          const asked = planNotes(notes, empty, { readers: true }).rows;
+          const got = asked.find((r) => r.id === 'p1').rec;
+          const { campaignId, ...sent } = pages[0];
+          c.eq(got, sent, 'the page is the same to the letter, a field nobody knows included');
+          const quiet = planNotes(notes, empty).rows.map((r) => r.rec);
+          c.ok(quiet.every((r) => !r.shown && !r.public && (r.parts || []).every((p) => p.who === 'dm')), 'unasked, nobody but the DM reads any of it');
+          c.eq(planNotes(notes, { campaign, people, pages }, { readers: true }).rows.map((r) => r.state).join(), 'same,same,same,same', 'and a second time there is nothing to do');
+          const own = planNotes([readNote('NPCs/Ilse.md', '---\r\naliases: [Il]\r\n---\r\nKnows [[Tide]] and [[None]].'), readNote('Tide.md', 'By [[Il]]')], empty);
+          c.eq(own.rows.map((r) => r.kind), ['people', 'lore'], 'a folder says what a note is');
+          c.eq(own.rows[1].rec.parts[0].text, `By [Ilse](people/${own.rows[0].id})`, 'another name leads to the same entry');
+          c.eq(own.lost.map((l) => l.name), ['None'], 'and what leads nowhere is listed');
+          c.eq(yaml('a: [1'), undefined, 'what is not YAML is not guessed at');
+          c.eq(fileName('con: x?'), 'con x', 'a name Windows would refuse is changed');
+        },
+      },
+      {
         id: 'a_link_keeps_its_name',
         title: 'A link in a text is read by the name its target has now, and no name can break one',
         run: async (c) => {
