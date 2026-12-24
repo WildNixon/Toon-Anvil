@@ -20,7 +20,8 @@ import { extract } from './ingest.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, effectProblems } from './effects.js';
 import {
-  anyChange, balancedNumbers, fingerprint, finished, isChanged, keysOf, mergedInto, reopen, same, stage, withBalance, withOwnNumbers,
+  anyChange, balancedNumbers, fingerprint, finished, goneBack, hasMore, isChanged, keysOf, mergedInto, reopen, same, settle, stage,
+  withBalance, withClashes, withOwnNumbers,
 } from './rules.js';
 import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './rule-form.js';
 import { loadSheet } from '../ui/kit.js';
@@ -1164,6 +1165,12 @@ function ruleRow(s, at, have) {
         : s.own ? 'Saved earlier' : `${Math.round(s.confidence * 100)}% sure · matched: "${String(s.evidence || '').slice(0, 90)}"`),
       ...effectProblems(s.effect).map((p) => small(p.say, 'is-wrong')),
       small(idleWords(s.effect, have), 'is-idle'),
+      s.clash ? el('div', { class: 'rule-clash' },
+        el('p', {}, !s.clash.theirs ? 'Another screen took this rule out.'
+          : `${on ? 'Another screen changed this rule too' : 'You took this rule out, and another screen changed it'}. There it is: ${ruleLine(s.clash.theirs, have)}`),
+        el('div', { class: 'btnrow' },
+          button(on ? 'Keep mine' : 'Take it out', () => { settle(s, true); redrawAt(`${at}:change`); }, 'mine'),
+          button(s.clash.theirs ? 'Keep the other one' : 'Leave it out', () => { settle(s, false); redrawAt(`${at}:change`); }, 'theirs'))) : null,
       ...balancedNumbers({ features: [{ effects: [s.effect] }] }).map((n) => small(`Balanced: ${n.what} ${n.now}. Yours was ${n.own}`))),
     el('div', { class: 'btnrow' },
       known && !gone ? button('Change', () => {
@@ -1203,8 +1210,14 @@ function put(record) {
   recompute();
 }
 
+// A save with no answer is a lost one after this long. Pressed again it does nothing twice.
+const WAIT = 8000;
+/** Work on the record as it is now, and not on the copy this screen has shown for an hour. */
+const changeNewest = (b, fn) => changeRecord('homebrew', b, fn, { wait: WAIT,
+  read: async () => (await db.get('homebrew', b.id, { wait: WAIT })) ?? b });
+
 /** Save what is on the bench. False when it was not saved, and then the bench still has it all. */
-async function save(brew, word = null) {
+async function save(brew, word = null, from = brew) {
   const open = brew.features.find((f) => f.adding?.effect || (f.suggestions || []).some((s) => s.form));
   if (open) {
     toast(`A rule in "${open.name}" is not finished. Use it or cancel it first.`, 'warn');
@@ -1217,17 +1230,33 @@ async function save(brew, word = null) {
   let record;
   try {
     const known = brew._saved && inLibrary(brew.id);
-    const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew));
-    record = first.made ? first.record : await changeRecord('homebrew', first.record, (now) => mergedInto(now, brew));
+    const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
+    record = first.made ? first.record : await changeNewest(first.record, (now) => mergedInto(now, brew));
   } catch (err) {
+    if (err.clashes) {
+      // The work stays on the bench, beside what the other screen has.
+      swapStaged(from, withClashes(brew, err.clashes));
+      draw();
+      const choose = container.querySelector('.rule-clash button');
+      if (choose) { choose.closest('.hb-feature').open = true; choose.focus(); }
+      toast(err.message, 'warn');
+      return false;
+    }
     console.error('[homebrew] not saved', brew.id, err.detail || err);
     toast(notSaved(err), 'bad');
     return false;
   }
   put(record);
   const stats = mappingStats(record);
-  toast((word || `Saved ${record.name}: ${stats.live}/${stats.features} features live.`) + followWords(record.id), 'ok');
+  toast((word || `Saved ${record.name}: ${stats.live}/${stats.features} features live.`)
+    + (hasMore(record, brew) ? ` What another screen changed is in it too.${word ? ' Measure it again.' : ''}` : '') + followWords(record.id), 'ok');
   return true;
+}
+
+/** The same subclass on the bench, in a newer copy. */
+function swapStaged(brew, next) {
+  if (staged === brew) staged = next;
+  else if (staged?.batch) staged.batch = staged.batch.map((b) => (b === brew ? next : b));
 }
 
 function dropStaged(brew) {
@@ -1239,7 +1268,7 @@ function dropStaged(brew) {
 }
 
 const saveAndClose = (brew, from = brew, word = null) => saving(async () => {
-  if (!(await save(from, word))) return;
+  if (!(await save(from, word, brew))) return;
   dropStaged(brew);
   draw();
   // The panel that was pressed is gone. Its place in the library is where the work went.
@@ -1253,19 +1282,27 @@ function keepVersion(brew, res) {
   return saveAndClose(brew, withBalance(brew, res.tuned), `${brew.name} is saved with the balanced numbers.`);
 }
 
-/** The author's numbers again. One that was set by hand since then stays. */
+/** The author's numbers again. One that another screen set by hand meanwhile is asked about. */
 const goBack = (b) => saving(async () => {
   let record;
-  try {
-    record = await changeRecord('homebrew', b, withOwnNumbers);
-  } catch (err) {
-    toast(notSaved(err), 'bad');
-    return;
+  const answers = new Map();
+  while (!record) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      record = await changeNewest(b, (now) => goneBack(now, b, answers));
+    } catch (err) {
+      if (!err.asks) { toast(notSaved(err), 'bad'); return; }
+      for (const q of err.asks) {
+        answers.set(q.key, window.confirm(`${q.feature}: ${q.what} ${q.now}. Another screen set that by hand after the balance.\n\n`
+          + `OK goes back to your ${q.own}. Cancel leaves it at ${q.now}.`));
+      }
+    }
   }
+  const left = [...answers.values()].includes(false) ? ', but for what another screen set by hand' : '';
   // The same subclass open on the bench must not bring the balanced numbers back.
   if (staged?._saved && staged.id === b.id) staged = withOwnNumbers(staged);
   put(record);
-  toast(`${b.name} has your own numbers again.${followWords(b.id)}`, 'ok');
+  toast(`${b.name} has your own numbers again${left}.${followWords(b.id)}`, 'ok');
   draw();
 }, 'back');
 

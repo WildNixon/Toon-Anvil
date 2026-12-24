@@ -369,16 +369,19 @@ class ServerAdapter {
     return hero;
   }
 
-  async #json(path, opts) {
-    const method = opts?.method || 'GET';
+  /** `wait`: no answer in so many ms is a lost one, for whoever cannot stand still for minutes. */
+  async #json(path, { wait = 0, ...opts } = {}) {
+    const method = opts.method || 'GET';
+    const silent = (err) => { throw err instanceof TypeError || (wait && err.name === 'AbortError') ? fault({ method, path }, err) : err; };
     const res = await fetch(this.base + path, {
       headers: {
         'Content-Type': 'application/json',
         'X-Toon-Client': CLIENT_ID,
         ...authHeaders(),
       },
+      ...(wait ? { signal: endsAfter(wait) } : {}),
       ...opts,
-    }).catch((err) => { throw err instanceof TypeError ? fault({ method, path }, err) : err; });
+    }).catch(silent);
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       const err = fault({ method, path, status: res.status, said: String(body?.error || '') });
@@ -389,7 +392,7 @@ class ServerAdapter {
       if (res.status === 409 && body?.record) err.stored = body.record;
       throw err;
     }
-    return res.json();
+    return res.json().catch(silent);
   }
 
   async init() {
@@ -405,12 +408,12 @@ class ServerAdapter {
     return kind === 'characters' ? rows.map((r) => this.#newest(r)) : rows;
   }
 
-  async get(kind, id) {
+  async get(kind, id, { wait = 0 } = {}) {
     // Only "there is no such record" is an answer. A refusal, a broken server
     // and a dropped wifi used to come back as the same undefined, so a blip
     // read as "the fight is over" and the screen believed it.
     try {
-      const rec = await this.#json(`/api/${kind}/${encodeURIComponent(id)}`);
+      const rec = await this.#json(`/api/${kind}/${encodeURIComponent(id)}`, { wait });
       return kind === 'characters' ? this.#newest(rec) : rec;
     } catch (err) {
       if (err.status === 404) return undefined;
@@ -444,7 +447,7 @@ class ServerAdapter {
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
    */
-  async put(kind, record, base = null, { check = false } = {}) {
+  async put(kind, record, base = null, { check = false, wait = 0 } = {}) {
     const keys = base ? changedKeys(base, record) : [];
     if (check && !keys.length) return base;
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : '';
@@ -452,7 +455,7 @@ class ServerAdapter {
       ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
     try {
       const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}${only}`, {
-        method: 'PUT', body: JSON.stringify(body),
+        method: 'PUT', body: JSON.stringify(body), wait,
       });
       if (!out?.record) return record;
       return kind === 'characters' ? this.#newest(out.record) : out.record;
@@ -467,10 +470,10 @@ class ServerAdapter {
    * Save a record only if there is none by that id. { made, record }, where
    * `record` is the one that is there now. Two screens may both try.
    */
-  async add(kind, record) {
+  async add(kind, record, { wait = 0 } = {}) {
     try {
       const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}?new=1`,
-        { method: 'PUT', body: JSON.stringify(record) });
+        { method: 'PUT', body: JSON.stringify(record), wait });
       return { made: true, record: { ...record, updatedAt: out.updatedAt } };
     } catch (err) {
       if (err.status === 409 && err.stored) return { made: false, record: err.stored };
@@ -841,15 +844,16 @@ export const db = new Proxy({}, {
  * start from the record as it was before the first: here it starts from what
  * the first one left. One that is refused leaves nothing and stops nobody.
  * `read` fetches the record when the turn comes, for a caller with no copy.
+ * `wait` is how many ms to stand still for an answer. Left out, there is no end.
  */
-export function changeRecord(kind, base, fn, { read = null } = {}) {
+export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
   const key = `${kind}/${base.id}`;
   const line = lines.get(key) || { waiting: 0, left: null, last: Promise.resolve() };
   lines.set(key, line);
   line.waiting += 1;
   const turn = line.last.then(async () => {
     try {
-      line.left = await changeNow(kind, read ? await read() : line.left || base, fn);
+      line.left = await changeNow(kind, read ? await read() : line.left || base, fn, wait);
       return line.left;
     } catch (err) {
       if (err.stored) line.left = err.stored;
@@ -865,20 +869,20 @@ export function changeRecord(kind, base, fn, { read = null } = {}) {
 
 const lines = new Map();   // one for each record being changed right now
 
-async function changeNow(kind, base, fn) {
+async function changeNow(kind, base, fn, wait) {
   let from = base;
   for (let tries = 1; ; tries += 1) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await db.put(kind, next, from, { check: true });
+      return await db.put(kind, next, from, { check: true, wait });
     } catch (err) {
       // Refused is an answer. Silence is not: on bad wifi the save can land
       // and only the reply be lost, and a phone that then kept the old number
       // wrote it back over the new one with the next tap. So look.
       if (err.refused) throw err;
       // eslint-disable-next-line no-await-in-loop
-      err.stored = err.stored || await db.get(kind, base.id).catch(() => null);
+      err.stored = err.stored || await db.get(kind, base.id, { wait }).catch(() => null);
       if (!err.stored) throw err;
       if (err.status === 409 && tries < 10) { from = err.stored; continue; }
       if (changedKeys(from, next).every(

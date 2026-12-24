@@ -2398,6 +2398,15 @@ export const SUITES = [
           c.eq(sheet({}, stance, cold).resistances, ['cold'], 'a stance nobody pressed stands at its default');
           c.eq(sheet({ storm: 'wild' }, stance, cold).resistances, [], 'and the rule waits when it is changed');
 
+          const swap = (scope, replace = 'wis') => ({ type: 'ability_substitution', replace, with: 'con', scope });
+          const as = (cls, ...list) => whatItHas({ ...brew(...list), class: cls }, sources);
+          c.eq(idleWords(swap(['unarmored_defense']), as('fighter')), 'No armour class without armour here uses Wisdom, so this changes nothing',
+            'a class without such an armour class says so');
+          c.ok(/for Unarmored Defense this changes nothing/.test(idleWords(swap(['unarmored_defense', 'save_dc']), as('fighter'))), 'and what does count is not denied');
+          c.eq([idleWords(swap(['unarmored_defense']), as('monk')), idleWords(swap(['save_dc']), as('fighter')),
+            idleWords(swap(['unarmored_defense']), as('fighter', { type: 'ac_formula', base: 10, ability: 'dex', secondAbility: 'wis' }))],
+          [null, null, null], 'a monk has one, a save DC needs none, and the subclass may bring its own');
+
           // Tools are offered as soon as the sheet lists them, and not before.
           const tool = { type: 'proficiency', kind: 'tool', values: ['Lute'] };
           c.eq(idleWords(tool, whatItHas(brew(), sources)) === null, Array.isArray(plain.tools), 'a tool is offered when the sheet lists tools');
@@ -2504,6 +2513,9 @@ export const SUITES = [
           skin.effect = { type: 'resistance', types: ['fire'] };
           const saved = rules.mergedInto(old, again);
           c.eq(saved.features.map((f) => [f.mappingStatus, f.effects[0].type]), [['hand', 'resistance'], ['auto', 'damage_rider']], 'one was decided');
+          again.features[0].suggestions.push({ effect: { type: 'crit_range', range: 19 }, own: true, on: true });
+          const landed = rules.mergedInto(old, again);
+          c.eq(rules.mergedInto(landed, again), landed, 'a save that landed and was sent again does nothing twice');
           c.eq(rules.reopen(saved).features[0].suggestions[0].guess.types, ['cold'], 'the guess is kept beside it');
           c.eq(rules.finished(rules.stage(page(), saved)).features[0].effects, saved.features[0].effects, 'the same page again leaves it');
           c.eq(rules.mergedInto(saved, rules.stage(page())).features[0].effects, saved.features[0].effects, 'also when it was decided after the reading');
