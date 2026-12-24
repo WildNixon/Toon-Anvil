@@ -68,12 +68,12 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v2.3.1 (see [CHANGELOG.md](CHANGELOG.md))
+## Status: v3.0.0 (see [CHANGELOG.md](CHANGELOG.md))
 
-2.3 is the one that measures itself. A cold start into the Stage used to move
-2,462 KB and keep none of it; it now moves 704 KB the first time and 127 KB the
-second, the app records how long every screen takes to appear, and closing it
-stops the server it started instead of leaving one behind.
+3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
+level 1 to 20, every class has its own look, and the DM has a chart board. Bad
+wifi, a damaged file or a second screen no longer costs anybody their work. It
+has been tried with simulated game nights and not yet on real phones.
 
 The tables below are the 1.0 release notes, kept as they were: everything in
 them was exercised by hand before that release — not "it renders", but "it

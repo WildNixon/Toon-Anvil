@@ -15,6 +15,13 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-24
+
+The one that is ready for a table. Heroes follow the 2024 rules from level 1 to
+20, every class has its own look, the DM has a chart board, and bad wifi, a
+damaged file or a second screen no longer costs anybody their work. The Chrome
+side panel is not part of this release.
+
 ### Added
 - **Cast rolls the spell.** A spell that deals damage or heals is rolled when
   it is cast, at the level of the slot, and names its save and DC.
@@ -29,31 +36,6 @@ and are left as they are.
 - **A player can leave the table** from the Lobby, and the hero is free again.
 - **The DM can hand a hero over** to another player, and type an initiative.
   A phone's own initiative roll reaches the fight.
-
-### Changed
-- **With no table open, only this computer can change things.** Other devices
-  see that they are waiting for the DM. `--solo-lan` brings the old way back.
-- **Less is sent.** Answers are compressed, and the Market, Roleplay, Chronicle
-  and Tonight ask only for the part of the Story they need.
-- **Solo Combat follows the same rules and hit points as Play.**
-- **The screen tests run side by side**, in about a minute, and the mutation
-  check in about four.
-
-### Fixed
-- A damaged file harms only itself, and a full disk is explained.
-- A phone that loses a request at the start asks again instead of moving to
-  its own empty storage, and shows a way to try again.
-- A save that fails says so in plain words and keeps what was typed.
-- Closing the table or the forge no longer claims success when it failed.
-  A phone still picking its hero hears that the table closed.
-- Monster vulnerability doubles damage. +1, +2 and +3 items have their own
-  prices. Importing a subclass can no longer weaken a hero.
-- "Met someone" keeps what was known. Selling takes one unless you say more.
-- Two DM screens no longer undo each other, on the map as well.
-- A tap on a map pin opens it. The map used to take the mouse at the press.
-- A double tap on a spell, a smite or Rage pays once.
-
-### Added
 - **Every class has its own look.** Colours, a crest, a heading face and a
   pattern for each of the twelve classes, in light and dark, worn by the
   player's whole screen. Settings can turn it off. The DM's five screens wear
@@ -121,8 +103,6 @@ and are left as they are.
   suites, journeys, mutations and invariants in the sources and fails when
   the README disagrees; every figure it quoted had drifted by a factor of two
   or more.
-
-### Added
 - **One file holds everything.** Settings can save heroes, campaigns,
   homebrew, maps and Story to one file, and restore it on another machine. A
   restore adds what is missing and never changes what differs without a yes;
@@ -188,7 +168,28 @@ and are left as they are.
   sessions, fights and damage taken. Events from before this are still
   counted, and marked untracked.
 
+### Changed
+- **With no table open, only this computer can change things.** Other devices
+  see that they are waiting for the DM. `--solo-lan` brings the old way back.
+- **Less is sent.** Answers are compressed, and the Market, Roleplay, Chronicle
+  and Tonight ask only for the part of the Story they need.
+- **Solo Combat follows the same rules and hit points as Play.**
+- **The screen tests run side by side**, in about a minute, and the mutation
+  check in about four.
+
 ### Fixed
+- A damaged file harms only itself, and a full disk is explained.
+- A phone that loses a request at the start asks again instead of moving to
+  its own empty storage, and shows a way to try again.
+- A save that fails says so in plain words and keeps what was typed.
+- Closing the table or the forge no longer claims success when it failed.
+  A phone still picking its hero hears that the table closed.
+- Monster vulnerability doubles damage. +1, +2 and +3 items have their own
+  prices. Importing a subclass can no longer weaken a hero.
+- "Met someone" keeps what was known. Selling takes one unless you say more.
+- Two DM screens no longer undo each other, on the map as well.
+- A tap on a map pin opens it. The map used to take the mouse at the press.
+- A double tap on a spell, a smite or Rage pays once.
 - **Importing could undo a hero.** A file with the same id was written over
   the hero already there, without a word. Build now shows both and asks: keep
   both, replace, or leave mine alone. Files are checked first, and one that is
@@ -460,7 +461,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.1...v3.0.0
 [2.3.1]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/WildNixon/Toon-Anvil/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/WildNixon/Toon-Anvil/compare/v2.1.0...v2.2.0

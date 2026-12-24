@@ -23,7 +23,7 @@ of packages the app does not use. What is left is step 5, which needs people.
 ### 1. Release what is finished (S)
 
 - [x] Merge the current branch to `main`.
-- [ ] Tag 2.4.0.
+- [x] Tag 2.4.0. Skipped: it all went into 3.0.0.
 
 Done when: `main` holds the work and its checks are green.
 
@@ -71,7 +71,9 @@ README alone.
 - [x] An independent review of permissions and the fight screen. It said no at
       first: a second Stage tab could turn the fight back, monsters sent to the
       fight vanished, and any website could open a table. All three are fixed.
-- [ ] Fix what those find, mark the fixed items in `SOAK-REPORT.md`, tag 3.0.0.
+- [x] Tag 3.0.0. Done on 2026-12-24, before the two items above, which are
+      still to do.
+- [ ] Fix what those two find, in a 3.0.x.
 
 Done when: nobody lost data, nobody was stuck, and no serious finding is open.
 
