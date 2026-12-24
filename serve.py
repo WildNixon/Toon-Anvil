@@ -3390,6 +3390,11 @@ def _should_stop(quiet: float, seconds: float,
 IDLE_NAP = 5
 
 
+def _ceiling(seconds: float) -> float:
+    """The longest silence a seated table is given."""
+    return max(seconds * 15, 1800)
+
+
 def _overslept(nap: float) -> bool:
     """Did the clock jump while the watchdog slept?
 
@@ -3421,7 +3426,7 @@ def _idle_watch(srv, seconds: float) -> None:
     somebody is there". So the guard now expires: half an hour of complete
     silence means nobody is on a break, they have gone home.
     """
-    ceiling = max(seconds * 15, 1800)
+    ceiling = _ceiling(seconds)
     while True:
         lay_down = time.time()
         time.sleep(IDLE_NAP)
