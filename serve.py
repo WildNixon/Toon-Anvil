@@ -1011,7 +1011,7 @@ class Handler(SimpleHTTPRequestHandler):
         over the network would let a player rotate the code and shut the DM
         out of their own game.
         """
-        if self._as:
+        if getattr(self, "_as", None):
             return False                       # a seat is a phone's
         host = (self.client_address[0] if self.client_address else "")
         if host in ("127.0.0.1", "::1", "localhost"):

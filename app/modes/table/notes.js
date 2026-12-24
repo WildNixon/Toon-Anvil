@@ -49,7 +49,7 @@ export function notesPanel(campaign) {
       const chip = isNew(p.id) ? el('span', { class: 'chip accent' }, 'New') : null;
       return el('details', { 'data-keep': `note:${p.id}`, 'data-opened': 'false',
         onToggle: (e) => { if (e.target.open) opened(p.id); } },
-        el('summary', {}, p.name || 'No name', el('small', {}, KIND[p.kind] || ''), chip),
+        el('summary', {}, p.name || 'No name', el('small', {}, KIND[p.kind] || ''), ' ', chip),
         text.length ? el('div', { class: 'note-text', html: text.map(md).join('') })
           : el('p', { class: 'muted' }, 'No text yet.'));
     }));
