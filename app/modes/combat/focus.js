@@ -6,6 +6,7 @@
  * them can answer. The rules are in core/engine.js. This file asks and tells.
  */
 
+import { readRolls } from '../../core/tilts.js';
 import { el, sign, toast } from '../../core/store.js';
 import { describe } from '../../core/events.js';
 import { d20 } from '../../core/dice.js';
@@ -45,11 +46,12 @@ export const byHand = (what) => (who) => {
   return spell ? startConcentration(who, spell, 'changed') : endConcentration(who, 'let go');
 };
 
-/** Does something they have give advantage on this save? */
-export const concentrationEdge = (d) => (d.advantages || []).some((a) => a.mode !== 'disadvantage'
-  && /sav(e|ing)/i.test(a.on) && (/concentration/i.test(a.on) || /^constitution sav(es?|ing throws?)$/i.test(a.on)));
+/** Does something they have give advantage on this save? A Constitution save is a save, and this is one. */
+const speaks = (list) => (list || []).some((a) => !a.when
+  && readRolls(a.on)?.some((k) => k === 'save' || k === 'save:con' || k === 'concentration'));
+export const concentrationEdge = (d) => speaks((d.advantages || []).filter((a) => a.mode !== 'disadvantage'));
 const rollConcentration = (d, { advantage = false, disadvantage = false } = {}) => d20({ mod: d.saves.con.mod,
-  advantage: advantage || concentrationEdge(d), disadvantage: disadvantage || Boolean(d.saves.con.disadvantage) });
+  advantage: advantage || concentrationEdge(d), disadvantage: disadvantage || Boolean(d.saves.con.disadvantage) || speaks(d.disadvantages) });
 
 /* ---------- the screens ---------- */
 

@@ -7,6 +7,7 @@
  * happened, with the `events` to log, and the screen tells it in its own way.
  */
 
+import { namesFor, readRolls } from './tilts.js';
 import {
   resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
 } from './engine.js';
@@ -129,12 +130,14 @@ export function useAction(a, hero, d) {
   };
 }
 
+/** Who says so: {up, down}, the names for the card. */
+export const deathTilt = (d) => ({ up: namesFor(d.advantages, 'save', 'death'), down: namesFor(d.disadvantages, 'save', 'death') });
+
 /** What a hero's rules say of their death saves. `twenty` is the lowest face that counts as a 20. */
 export function deathEdge(d) {
-  const about = (list) => (list || []).filter((e) => !e.when
-    && /\bdeath sav|^(all |your )?sav(es|ing throws)$/i.test(String(e.on || '').trim()));
-  const good = about(d.advantages);
-  return { advantage: good.length > 0, disadvantage: about(d.disadvantages).length > 0,
+  const about = (list) => (list || []).filter((e) => !e.when && readRolls(e.on)?.some((k) => k === 'death' || k === 'save'));
+  const [good, bad] = [about(d.advantages), about(d.disadvantages)];
+  return { advantage: good.length > 0, disadvantage: bad.length > 0,
     twenty: Math.min(20, ...good.map((e) => Number(e.twentyOn) || 20)) };
 }
 
