@@ -1,7 +1,7 @@
 # Action plan for 3.5: the world book
 
 Written 2026-12-24, against 3.0.0 (`1a5c3c4`). It compares Toon Anvil with World
-Anvil, Kanka, LegendKeeper and Obsidian Portal. Nothing here is built yet.
+Anvil, Kanka, LegendKeeper and Obsidian Portal. What is built is marked as it lands.
 
 **In one line:** 3.0.0 runs the night well. It is weak at what those four are
 built for: writing the world down, finding it again, and showing it to players a
@@ -90,6 +90,7 @@ kind is open to every player unless somebody remembers to close it.
 | B6 | Handouts: put a letter, picture or page on the phones now | Our own strength | Shown on two phones within two seconds, and kept in their Chronicle | M |
 | B7 | Quests the DM keeps: giver, place, steps, reward | Kanka | A step ticked by the DM closes the players' open thread, and is not counted twice | M |
 | B8 | More than one map, and a pin that opens the next one down | LegendKeeper, World Anvil | World to town to cellar and back. The players' screen follows the DM | M |
+| B9 | A player can suggest a note to the DM, who makes it a page or lets it go | Decided above | It reaches the DM and nobody else, and becomes a hidden page in one tap | S |
 
 "Chosen heroes" means the hero and not the seat. A player gets a new seat each
 time they join, so a secret tied to a seat would be lost.
@@ -109,7 +110,7 @@ time they join, so a secret tied to a seat would be lost.
 
 ## If it has to be smaller
 
-Build wave 1 and B1 to B6. That closes every hole and gives a DM pages, links,
+Build wave 1, B1 to B6 and B9. That closes every hole and gives a DM pages, links,
 search, secrets and handouts. C8 goes first, then C4, then C6.
 
 ## How to build it
@@ -118,7 +119,7 @@ search, secrets and handouts. C8 goes first, then C4, then C6.
    and A1, A2 and A4 are felt at the first real session.
 2. **Hold the real session before wave 3.** Prep and recap are best designed
    after watching a DM try to do them.
-3. B1 comes first in wave 2 and is built alone, because B2 to B8 stand on it.
+3. B1 comes first in wave 2 and is built alone, because B2 to B9 stand on it.
 4. A1, A2, A7, B1 and B4 decide what players may see, so somebody who built none
    of them reviews them, with hand-made requests as well as the screens.
 5. Every "done when" becomes a test. All present suites stay green.
@@ -126,13 +127,13 @@ search, secrets and handouts. C8 goes first, then C4, then C6.
 **Limits to keep:** still no packages to install, still works offline, the first
 load gets no slower, and a file from 3.0.0 always opens.
 
-## Decisions for you
+## Decided on 2026-12-24
 
-| Question | Suggested |
+| Question | Answer |
 |---|---|
 | Ship wave 1 early, as 3.0.1? | Yes |
 | Who reads a player's new secret, before they choose? | Only that player and the DM |
-| May the DM read a line marked "only me"? | No on screen. The file is on the DM's computer, so the app should say it is private, not locked |
+| May the DM read a line marked "only me"? | Not on screen. The file is on the DM's computer, so the app says it is private, not locked |
 | May players write pages? | Not in 3.5. They keep their journal, and can suggest a note to the DM |
 
 ## Not copying
