@@ -103,6 +103,8 @@ export function sellBack(costCp, regionMod = 1) {
 export const HAGGLE = { on: true, tries: 3, most: 20 };
 export const HAGGLE_MOST = 30;
 export const HAGGLE_TRIES = 10;
+/** A loss never leaves anybody more than this much dearer. */
+export const HAGGLE_LOWEST = -15;
 
 /** The DM's limits on one shop, made whole and kept within bounds. */
 export function haggleRules(shop) {
@@ -123,5 +125,5 @@ export function haggleRules(shop) {
  */
 export function haggled(now, won, nat, most = HAGGLE.most) {
   const next = won ? now + 5 + Math.floor((nat || 0) / 5) : now - 5;
-  return Math.min(most, Math.max(-15, next));
+  return Math.min(most, Math.max(HAGGLE_LOWEST, next));
 }

@@ -7197,6 +7197,43 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_made_up_haggle_wins_no_more_than_a_real_one',
+        title: 'A haggle line in the Story is held to the rule at both ends, and a stock key says nothing',
+        why: 'The Story is what screens wrote. A line saying 99% off stood at the most the DM allows, '
+           + 'but one saying 9,999% dearer stood as written, and a key began with its place on the shelf, '
+           + 'so a gap in the numbers said how much was under the counter.',
+        async run(c) {
+          c.feature('shop', 'economy', 'haggle');
+          const { unitPrice, HAGGLE_LOWEST } = await import('../modes/shop/pricing.js');
+          const stock = await import('../modes/shop/stock.js');
+          const shop = { id: 's', stock: [{ key: 'rope', name: 'Rope', kind: 'gear', qty: 2, priceCp: 100 }], haggle: { tries: 3, most: 10 } };
+          const at = (attitude) => [{ type: 'haggle', characterId: 'h1', payload: { shopId: 's', attitude, day: 1 } }];
+          const stands = (attitude, s = shop) => stock.standing(s, at(attitude), 'h1', 1).attitude;
+          c.eq(HAGGLE_LOWEST, -15, 'a loss never leaves anybody more than fifteen dearer');
+          c.eq([99, 11, 10, 3, 0, -5, -15, -16, -9999].map((a) => stands(a)), [10, 10, 10, 3, 0, -5, -15, -15, -15],
+            'what a line says is held between fifteen dearer and the most the DM allows');
+          c.eq(['99', '-9999', 'cheap', null, undefined, NaN, Infinity, -Infinity, {}].map((a) => stands(a)),
+            [10, -15, 0, 0, 0, 0, 10, -15, 0], 'and a line that says no number says nothing');
+          c.eq([stands(-9999, { ...shop, haggle: { most: 0 } }), stands(-9999, { ...shop, haggle: { on: false } })], [-15, 0],
+            'a keeper who does not come down can still bristle; one who does not haggle asks the price');
+          c.eq(unitPrice(20, stands(-9999)), 23, 'so the worst a made-up line does to another hero is what three lost tries would');
+
+          const catalog = await stock.loadCatalog();
+          const made = stock.makeShop(catalog, 'general', 'city');
+          const keys = made.stock.map((i) => i.key);
+          c.eq(new Set(keys).size, keys.length, 'every thing on a new shelf has a key of its own');
+          c.ok(keys.every((k) => /^[a-z0-9]{8}-./.test(k)), 'which begins with eight letters of chance', keys[0]);
+          c.ok(!keys.some((k, n) => k.startsWith(`${n}-`)), 'and not with its place on the shelf');
+          const again = stock.makeShop(catalog, 'general', 'city', { random: () => 0.5 });
+          const twin = stock.makeShop(catalog, 'general', 'city', { random: () => 0.5 });
+          c.eq([again.stock.map((i) => i.name), again.stock.filter((i) => twin.stock.some((t) => t.key === i.key)).length],
+            [twin.stock.map((i) => i.name), 0], 'two shops with the same goods share no key');
+          const old = { id: 'o', stock: [{ key: '0-rope', name: 'Rope', qty: 3 }, { key: '2-torch', name: 'Torch', qty: 1 }] };
+          c.eq(stock.standing(old, [{ type: 'purchase', payload: { shopId: 'o', stockKey: '0-rope' } }]).left, { '0-rope': 2, '2-torch': 1 },
+            'a shop kept before this is still counted down by its old keys');
+        },
+      },
+      {
         id: 'a_thing_says_what_it_is',
         title: 'Anything in a pack or on a shelf can say what it is and what it does',
         why: 'A pack was a list of names. "What does my cloak do?" meant opening a book.',

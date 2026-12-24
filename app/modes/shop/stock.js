@@ -9,7 +9,7 @@
  */
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
-import { clampRepute, haggleRules, repute, tidy } from './pricing.js';
+import { clampRepute, HAGGLE_LOWEST, haggleRules, repute, tidy } from './pricing.js';
 
 export const SHOP_TYPES = {
   general:   { label: 'General store', kinds: ['gear'], markup: 1.0 },
@@ -145,6 +145,23 @@ function draw(pool, n, weight, random) {
 /** How much of a shelf is kept under the counter for friends. */
 const RESERVED = 0.15;
 
+/**
+ * What a thing on a shelf is called in the Story when one is sold. It used to
+ * begin with the thing's place on the shelf, and a gap in the numbers said
+ * how many were kept under the counter, and where. Now it says nothing, and
+ * is not worked out from anything a player has seen. A shop kept before this
+ * has its old keys, and they still count.
+ */
+function stockKey(item, taken) {
+  for (;;) {
+    const dice = new Uint32Array(2);
+    if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(dice);
+    else dice.forEach((_, i) => { dice[i] = Math.floor(Math.random() * 2 ** 32); });
+    const key = `${[...dice].map((n) => n.toString(36)).join('').slice(0, 8)}-${item.id || item.name}`;
+    if (!taken.has(key)) { taken.add(key); return key; }
+  }
+}
+
 export function makeShop(catalog, typeKey, sizeKey, { campaignId = null, random = Math.random } = {}) {
   const type = SHOP_TYPES[typeKey];
   const size = SETTLEMENT[sizeKey];
@@ -159,12 +176,13 @@ export function makeShop(catalog, typeKey, sizeKey, { campaignId = null, random 
     : (i.costCp || 0) <= size.ceiling));
   const chosen = draw(pool, size.stock, (i) => (i.kind === 'magic' ? TURNS_UP[rarityOf(i)] || 1 : 1), random);
   const vendor = VENDORS[Math.floor(random() * VENDORS.length)];
-  const stock = chosen.map((item, n) => {
+  const taken = new Set();
+  const stock = chosen.map((item) => {
     const { id, equipped, ...goods } = carry(item);
     const swing = 1 + (random() * 2 - 1) * size.variance;
     return {
       ...goods,
-      key: `${n}-${item.id || item.name}`,
+      key: stockKey(item, taken),
       qty: item.kind === 'gear' ? 1 + Math.floor(random() * 5) : 1,
       priceCp: Math.max(1, tidy((item.costCp || 100) * type.markup * swing)),
     };
@@ -192,7 +210,8 @@ export const onShelf = (shop) => (shop?.stock || [])
  * What is left of each thing, what this hero's haggling has come to, and how
  * many times they have tried today. A day that the campaign does not count is
  * one long day. The attitude never stands past what the DM allows now, even
- * when it was won under a looser rule.
+ * when it was won under a looser rule, and never more than fifteen dearer:
+ * a line in the Story is only what some screen wrote.
  */
 export function standing(shop, events, characterId = null, day = null) {
   const sold = {};
@@ -212,7 +231,7 @@ export function standing(shop, events, characterId = null, day = null) {
   const rules = haggleRules(shop);
   // Where the DM has ended haggling, the price asked is the price: what was
   // won or lost before is set aside, and comes back if haggling does.
-  return { left, attitude: rules.on ? Math.min(rules.most, attitude) : 0, tried,
+  return { left, attitude: rules.on ? Math.max(HAGGLE_LOWEST, Math.min(rules.most, attitude)) : 0, tried,
     triesLeft: Math.max(0, rules.tries - tried) };
 }
 
