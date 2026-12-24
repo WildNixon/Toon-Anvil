@@ -419,6 +419,7 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # The whole gate is visible state: a player's Build appears and
         # disappears off these two fields.
         "forgeOpen": bool(data.get("forgeOpen")),
+        "giving": data.get("giving") is not False,
         # Public, like forgeOpen: every seat's lobby watches this to know
         # when to stop waiting. It is not a secret and it is not a permission.
         "started": bool(data.get("started")),
@@ -547,6 +548,17 @@ def set_forge(open_: bool) -> dict:
         data["forgeOpen"] = bool(open_)
         _write(data)
         return {"ok": True, "forgeOpen": data["forgeOpen"]}
+
+
+def set_giving(open_: bool) -> dict:
+    """May players lay effects on each other's heroes? The DM always may."""
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return {"ok": False, "error": "no table is open"}
+        data["giving"] = bool(open_)
+        _write(data)
+        return {"ok": True, "giving": data["giving"]}
 
 
 def set_started(started: bool) -> dict:
@@ -797,6 +809,9 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         # Where a token stands on a map the players cannot see is not theirs.
         return ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
 
+    if record.get("effects"):
+        import giving                                          # noqa: PLC0415
+        record["effects"] = giving.for_players(record["effects"])
     record["combatants"] = [
         {k: v for k, v in c.items() if k not in secret(c) + place(c)} if isinstance(c, dict) else c
         for c in record.get("combatants") or []]
@@ -951,6 +966,9 @@ def may_write(profile: dict | None, kind: str, record_id: str,
         if not forge and _canon(incoming.get("classes")) != _canon((existing or {}).get("classes")) \
                 and odd_level(incoming):
             return False, "a level is a whole number from 1 to 20."
+        import giving      # it needs this file first            # noqa: PLC0415
+        if not giving.only_ended(incoming.get("effects"), (existing or {}).get("effects")):
+            return False, "what others laid on you is counted by the table. Take it off, or ask the DM."
         new_total = total_level(incoming)
         old_total = total_level(existing)
         if new_total > old_total and not forge:

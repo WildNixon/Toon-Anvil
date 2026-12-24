@@ -1,0 +1,345 @@
+"""Effects one hero lays on another: the door, the fight's clock, one act for several records (3.7)."""
+from __future__ import annotations
+
+import inspect
+import json
+import threading
+import unittest
+from unittest import mock
+
+from tests._harness import LiveServer, serve, table
+import giving
+import together
+from tests.test_link import hero
+
+
+def fighter(i, hid=None, **more):
+    return {"id": f"c{i}", "name": hid or f"Goblin {i}", "kind": "pc" if hid else "monster",
+            **({"characterId": hid} if hid else {}), "hp": 10, "hpMax": 10, "conditions": [], **more}
+
+
+class Table(LiveServer):
+    """Ann, Bob and Cid with a seat each, the DM, and a fight: goblin c1, Ann c2, Bob c3, goblin c4, Cid c5."""
+
+    def setUp(self):
+        super().setUp()
+        for hid in ("ann", "bob", "cid", "eve"):
+            self.sandbox.write_record("characters", hid, hero(hid, hid.title()))
+        code = self.send("/api/table/open", {"name": "Dee"})
+        self.dm = code["token"]
+        self.seats = {}
+        for hid in ("ann", "bob", "cid"):
+            token = self.send("/api/table/join", {"code": code["code"], "name": hid.title()})["token"]
+            self.send("/api/table/claim", {"characterId": hid}, token)
+            self.seats[hid] = token
+        serve._gave.clear()
+        self.n = 0
+
+    def call(self, method, path, body=None, token=None):
+        out = self.request(method, path, body, token=token)
+        return out.status, out.body
+
+    def send(self, path, body, token=None, want=200):
+        status, out = self.call("POST", path, body, token)
+        self.assertEqual(status, want, out)
+        return out
+
+    def fight(self, round_=1, turn=1, **more):
+        now = self.disk("encounters", "current") or {}
+        body = {"id": "current", "fightId": "f-1", "started": True, "combatants": [
+            fighter(1), fighter(2, "ann"), fighter(3, "bob"), fighter(4), fighter(5, "cid")],
+            **{k: v for k, v in now.items() if k != "effects"}, "round": round_, "turn": turn, **more}
+        status, out = self.call("PUT", "/api/encounters/current", body, self.dm)
+        self.assertEqual(status, 200, out)
+
+    def disk(self, kind, rid):
+        path = serve.DATA / kind / f"{rid}.json"
+        return json.loads(path.read_text("utf-8")) if path.exists() else None
+
+    def change(self, hid, token=None, want=200, **fields):
+        now = self.disk("characters", hid)
+        status, out = self.call("PUT", f"/api/characters/{hid}?changed={','.join(fields)}",
+                                {**now, **fields, "_was": {k: now.get(k) for k in fields}}, token or self.seats[hid])
+        self.assertEqual(status, want, out)
+        return out
+
+    def give(self, by, key, *to, token=None, want=200, act=None, **more):
+        self.n += 1
+        return self.send("/api/give", {"act": act or f"act-{self.n:08d}", "do": "give", "key": key, "by": by,
+                                       "to": [{"row": t} if t.startswith("c") and t[1:].isdigit() else {"hero": t} for t in to],
+                                       **more}, token or self.seats.get(by) or self.dm, want)
+
+    def on(self, hid, every=False):
+        rec = self.disk("characters", hid)
+        return [e["name"] for e in rec.get("effects") or [] if every or not e.get("over")]
+
+    def bless(self, *to, **more):
+        self.change("ann", concentration="Bless", concentrationId="b-1", concentrationLast=None)
+        return self.give("ann", "bless", *to, **more)
+
+    def lines(self, *types):
+        path = serve.EVENT_LOG
+        rows = [json.loads(x) for x in path.read_text("utf-8").splitlines()] if path.exists() else []
+        return [(e["type"], e["characterId"], e["payload"]["name"]) for e in rows if e["type"] in types]
+
+
+class Bless(Table):
+    def test_from_a_player_to_two_others_in_a_fight_to_its_end(self):
+        self.fight(1, 1)
+        said = self.bless("bob", "cid")
+        self.assertEqual((said["name"], said["to"]), ("Bless", ["Bob", "Cid"]))
+        one = self.disk("characters", "bob")["effects"][0]
+        self.assertEqual((one["from"], one["rules"], one["ends"]["round"], one["ends"]["of"], one["ends"]["when"]),
+                         ({"name": "Ann", "hero": "ann"}, [{"type": "roll_die", "dice": "1d4", "on": "attack rolls and saving throws"}],
+                          11, "c2", "start"))
+        self.assertEqual(self.on("ann"), [], "only who was picked")
+        self.fight(4, 2)
+        self.assertEqual(giving.rounds_left(self.disk("encounters", "current"), one["ends"]), 7)
+        self.fight(11, 0)
+        self.assertEqual((self.on("bob"), self.lines("effect_ended")), (["Bless"], []))
+        self.fight(11, 1)
+        self.assertEqual((self.on("bob"), self.on("cid")), ([], []), "at the start of Ann's turn, ten rounds on")
+        self.assertEqual(sorted(self.lines("effect_ended")), [("effect_ended", "bob", "Bless"), ("effect_ended", "cid", "Bless")])
+        self.fight(11, 2)
+        self.assertEqual(len(self.lines("effect_ended")), 2, "told once")
+        self.fight(11, 0)
+        self.assertEqual((self.on("bob"), len(self.lines("effect_back"))), (["Bless"], 2), "a turn taken back gives it back")
+
+    def test_it_ends_with_her_concentration_and_comes_back_with_it(self):
+        self.fight()
+        self.bless("bob", "c4")
+        last = {"id": "x", "on": "Bless", "why": "save", "due": [], "held": "b-1"}
+        self.change("ann", concentration=None, concentrationId=None, concentrationLast=last)
+        self.assertEqual((self.on("bob"), self.disk("encounters", "current")["effects"]["c4"][0]["over"]["why"]), ([], "concentration"))
+        self.change("ann", concentration="Bless", concentrationId="b-1", concentrationLast=None)
+        self.assertEqual(self.on("bob"), ["Bless"])
+        self.assertNotIn("over", self.disk("encounters", "current")["effects"]["c4"][0])
+        # Cast anew it is another Bless, and the old one is no more.
+        self.change("ann", concentration="Bless", concentrationId="b-2", concentrationLast=None)
+        self.change("ann", concentration="Haste", concentrationId="h-1", concentrationLast=None)
+        self.assertEqual(self.on("bob", every=True), [])
+
+    def test_after_the_fight_it_is_there_with_what_was_left(self):
+        self.fight()
+        self.bless("bob")
+        self.fight(4, 2)
+        self.assertEqual(self.call("DELETE", "/api/encounters/current", token=self.dm)[0], 200)
+        one = self.disk("characters", "bob")["effects"][0]
+        self.assertEqual((one["left"], one.get("ends")), (7, None))
+        self.fight(1, 0, fightId="f-2")
+        self.assertEqual(self.disk("characters", "bob")["effects"][0]["ends"]["round"], 8)
+
+    def test_a_hero_who_is_stunned_by_it_lets_go(self):
+        self.bless("bob")
+        self.give(None, None, "ann", token=self.dm, own={"name": "Hold", "rules": [{"type": "condition", "condition": "Paralyzed"}]},
+                  time={"rounds": 3})
+        self.assertEqual((self.disk("characters", "ann")["concentration"], self.on("bob")), (None, []))
+
+
+class Counting(Table):
+    def test_aid_goes_without_healing_or_killing(self):
+        for now, aided, after in ((28, 33, 28), (10, 15, 15), (0, 5, 5)):
+            with self.subTest(now=now):
+                self.change("bob", hp={"max": 28, "current": now, "temp": 0})
+                self.give("ann", "aid", "bob")
+                rec = self.disk("characters", "bob")
+                self.assertEqual((rec["hp"]["max"], rec["hp"]["current"]), (33, aided))
+                self.send("/api/give", {"act": f"take-{now:05d}", "do": "end", "on": {"hero": "bob"},
+                                        "effect": rec["effects"][0]["id"]}, self.seats["bob"])
+                rec = self.disk("characters", "bob")
+                self.assertEqual((rec["hp"]["max"], rec["hp"]["current"], rec["effects"]), (28, after, []))
+
+    def test_the_stronger_counts_once(self):
+        self.give("ann", "aid", "bob")
+        self.give("cid", "aid", "bob", level=4)
+        self.assertEqual(self.disk("characters", "bob")["hp"]["max"], 28 + 15)
+
+    def test_a_turn_back_gives_back_what_was_lost_and_no_more(self):
+        self.fight(1, 1)
+        self.give(None, None, "bob", token=self.dm, own={"name": "Vigour", "rules": [{"type": "hp_max", "value": 6}]}, time={"rounds": 1})
+        self.assertEqual(self.disk("characters", "bob")["hp"]["current"], 34)
+        self.fight(2, 1)
+        self.assertEqual(self.disk("characters", "bob")["hp"], {"max": 28, "current": 28, "temp": 0})
+        self.fight(2, 0)
+        self.assertEqual(self.disk("characters", "bob")["hp"], {"max": 34, "current": 34, "temp": 0})
+
+    def test_after_haste_comes_a_turn_of_nothing(self):
+        self.fight(1, 1)
+        self.change("ann", concentration="Haste", concentrationId="h")
+        self.give("ann", "haste", "bob")
+        self.fight(3, 0)
+        self.change("ann", concentration=None, concentrationId=None, concentrationLast={"id": "1", "on": "Haste", "held": "h", "why": "save"})
+        self.assertEqual(self.on("bob"), ["Worn out by Haste"])
+        self.fight(3, 2)
+        self.assertEqual(self.on("bob"), ["Worn out by Haste"], "until the end of his turn")
+        self.fight(3, 3)
+        self.assertEqual(self.on("bob"), [])
+
+    def test_a_new_day_ends_hours_and_not_what_lasts(self):
+        self.sandbox.write_record("campaigns", "camp", {"id": "camp", "name": "Camp", "day": 3})
+        self.change("ann", token=self.dm, campaignId="camp")
+        self.give("ann", "aid", "bob")
+        self.give(None, None, "bob", token=self.dm, own={"name": "Curse", "rules": []})
+        camp = {"id": "camp", "name": "Camp", "day": 4}
+        self.assertEqual(self.call("PUT", "/api/campaigns/camp", camp, self.dm)[0], 200)
+        self.assertEqual((self.on("bob"), self.disk("characters", "bob")["hp"]["max"]), (["Curse"], 28))
+
+
+class WhoMay(Table):
+    def test_what_a_player_cannot_ask_for(self):
+        self.fight()
+        self.bless("bob")
+        ann, bob = self.seats["ann"], self.seats["bob"]
+        own = {"name": "Mine", "rules": [{"type": "ac_bonus", "value": 5}]}
+        for want, why, call in (
+            (403, "for somebody else's hero", lambda w: self.give("ann", "aid", "bob", token=bob, want=w)),
+            (400, "in nobody's name", lambda w: self.give(None, "aid", "bob", token=ann, want=w)),
+            (403, "one they made up", lambda w: self.give("ann", None, "bob", own=own, want=w)),
+            (404, "one that is not in the list", lambda w: self.give("ann", "godhood", "bob", want=w)),
+            (404, "one that only follows another", lambda w: self.give("ann", "haste-ends", "bob", want=w)),
+            (400, "a slot there is not", lambda w: self.give("ann", "aid", "bob", level=12, want=w)),
+            (400, "a slot that is no number", lambda w: self.give("ann", "aid", "bob", level="9", want=w)),
+            (400, "a die there is not", lambda w: self.give("ann", "bardic-inspiration", "bob", amount=20, want=w)),
+            (400, "more than it is for", lambda w: self.give("ann", "bless", "cid", "ann", "c1", want=w)),
+            (403, "its own time", lambda w: self.give("ann", "aid", "bob", time={"minutes": 9999}, want=w)),
+            (403, "a harm to a hero", lambda w: self.give("ann", "bane", "bob", want=w)),
+            (403, "a hero who is not at the table", lambda w: self.give("ann", "aid", "eve", want=w)),
+            (404, "somebody who is nobody", lambda w: self.give("ann", "aid", "zed", want=w)),
+            (409, "without concentrating on it", lambda w: self.give("cid", "bless", "bob", want=w)),
+            (400, "to nobody", lambda w: self.give("ann", "aid", want=w)),
+            (400, "with no id", lambda w: self.give("ann", "aid", "bob", act="x", want=w)),
+        ):
+            with self.subTest(why):
+                call(want)
+        for body in ([], "x", {"act": "act-junk01", "do": "give", "key": ["aid"], "by": {"a": 1}, "to": "bob"},
+                     {"act": "act-junk02", "do": "give", "key": "aid", "by": "ann", "to": [{"hero": ["bob"]}]},
+                     {"act": "act-junk03", "do": "end", "on": [], "effect": {}},
+                     {"act": "../../table", "do": "give"}, {"act": "act-junk04", "do": "sell"}):
+            with self.subTest(body=body):
+                self.assertIn(self.call("POST", "/api/give", body, ann)[0], (400, 404, 409))
+        self.assertEqual(self.on("bob"), ["Bless"])
+        self.assertEqual(self.send("/api/give", {"do": "give"}, want=401)["needsJoin"], True)
+
+    def test_their_own_page_may_end_one_and_not_make_one(self):
+        self.give("ann", "aid", "bob")
+        mine = self.disk("characters", "bob")["effects"]
+        self.change("bob", want=403, effects=[{**mine[0], "rules": [{"type": "ac_bonus", "value": 9}]}])
+        self.change("bob", want=403, effects=[*mine, {"id": "x", "name": "Mine", "rules": []}])
+        self.change("bob", effects=[])
+
+    def test_only_the_bearer_and_the_dm_take_it_off(self):
+        self.give("ann", "aid", "bob")
+        end = {"do": "end", "on": {"hero": "bob"}, "effect": self.disk("characters", "bob")["effects"][0]["id"]}
+        self.send("/api/give", {**end, "act": "off-000001"}, self.seats["cid"], 403)
+        self.send("/api/give", {**end, "act": "off-000002"}, self.dm)
+        self.send("/api/give", {**end, "act": "off-000003"}, self.seats["bob"], 409)
+
+    def test_the_dm_can_stop_it_and_the_dm_still_gives(self):
+        self.send("/api/table/giving", {"open": False}, self.seats["ann"], 403)
+        self.send("/api/table/giving", {"open": False}, self.dm)
+        self.give("ann", "aid", "bob", want=403)
+        self.give("ann", "aid", "ann")
+        self.give(None, "aid", "bob", token=self.dm)
+
+    def test_what_the_dm_makes_up_has_bounds(self):
+        for rule in ({"type": "ac_bonus", "value": 1000}, {"type": "ac_bonus", "value": "2"}, {"type": "ac_bonus"}, {"type": "resource"},
+                     {"type": ["ac_bonus"]}, {"type": "roll_die", "dice": "99d6", "on": "saves"}, {"type": "condition", "condition": "Dead"}, 7):
+            with self.subTest(rule=rule):
+                self.give(None, None, "bob", token=self.dm, own={"name": "Odd", "rules": [rule]}, want=400)
+        self.give(None, None, "bob", "c1", token=self.dm, own={"name": "Weak", "rules": []}, time={"rounds": 2}, want=404)
+        self.fight()
+        self.give(None, None, "bob", "c1", token=self.dm, own={"name": "Weak", "rules": []}, time={"rounds": 0}, want=400)
+        self.give(None, None, "bob", "c1", token=self.dm, own={"name": "Weak", "rules": [], "harm": True}, time={"rounds": 3})
+        self.assertEqual(self.on("bob"), ["Weak"])
+
+    def test_players_read_what_heroes_laid_on_a_foe_and_not_what_the_dm_did(self):
+        self.fight()
+        self.bless("bob", "c4")
+        self.give(None, None, "c4", "c1", token=self.dm, own={"name": "Doomed", "says": "dies at dawn", "rules": []})
+        seen = self.call("GET", "/api/encounters/current", token=self.seats["cid"])[1]
+        self.assertEqual({k: [e["name"] for e in v] for k, v in seen["effects"].items()}, {"c4": ["Bless"]})
+        self.assertNotIn("dawn", json.dumps(seen))
+        self.assertEqual(len(self.call("GET", "/api/encounters/current", token=self.dm)[1]["effects"]["c4"]), 2)
+
+    def test_not_thirty_one_in_a_minute(self):
+        for _ in range(serve.GIVES_A_MINUTE):
+            self.give("ann", "aid", "bob")
+        self.give("ann", "aid", "bob", want=429)
+        self.give("cid", "aid", "bob")
+
+    def test_no_table_is_one_person_at_this_computer(self):
+        self.send("/api/table/close", {}, self.dm)
+        self.give("ann", "aid", "bob")
+        fight = {"fightId": "f-9", "started": True, "round": 1, "turn": 0, "combatants": [fighter(1, "ann"), fighter(2, "bob")]}
+        self.change("ann", concentration="Bless", concentrationId="b")
+        self.give("ann", "bless", "bob", fight=fight)
+        self.send("/api/give", {"do": "clock", "was": fight, "fight": {**fight, "round": 11}})
+        self.assertEqual(self.on("bob"), ["Aid"])
+        with mock.patch.object(serve.Handler, "_is_local", return_value=False):
+            self.give("ann", "aid", "bob", want=403)
+
+
+class OneAct(Table):
+    def test_a_retry_gives_it_once(self):
+        first = self.give("ann", "aid", "bob", act="act-same01")
+        again = self.give("ann", "aid", "bob", act="act-same01")
+        self.assertEqual((again.pop("again"), again), (True, first))
+        self.give("cid", "aid", "bob", act="act-same01", want=409)
+        self.assertEqual((self.on("bob"), self.disk("characters", "bob")["hp"]["max"]), (["Aid"], 33))
+        self.assertEqual(self.lines("effect_given"), [("effect_given", "ann", "Aid")])
+
+    def test_ten_retries_at_once(self):
+        out = []
+        go = [threading.Thread(target=lambda: out.append(self.give("ann", "aid", "bob", "cid", act="act-same02"))) for _ in range(10)]
+        for t in go:
+            t.start()
+        for t in go:
+            t.join()
+        self.assertEqual((len(out), sum(1 for x in out if not x.get("again"))), (10, 1))
+        self.assertEqual(len(self.lines("effect_gained")), 2)
+
+    def test_both_or_neither_when_the_disk_fails(self):
+        real, hits = table.write_whole, []
+
+        def full(path, text, sync=True):
+            if path.parent.name == "characters" and path.stem == "cid" and not hits:
+                hits.append(path)
+                raise OSError(28, "No space left on device")
+            return real(path, text, sync)
+
+        before = [self.disk("characters", h) for h in ("bob", "cid")]
+        with mock.patch.object(together, "write_whole", full):
+            self.give("ann", "aid", "bob", "cid", act="act-full01", want=500)
+        self.assertEqual([self.disk("characters", h) for h in ("bob", "cid")], before)
+        self.assertEqual(self.lines("effect_given"), [])
+        self.give("ann", "aid", "bob", "cid", act="act-full01")
+        self.assertEqual((self.on("bob"), self.on("cid")), (["Aid"], ["Aid"]))
+
+    def test_the_server_stopped_between_the_two(self):
+        class Killed(BaseException):
+            pass
+
+        def dies(path, text):
+            if path.stem == "cid":
+                raise Killed
+            put(path, text)
+
+        put = together._put
+        heroes = {("characters", h): {**self.disk("characters", h), "swapped": True} for h in ("bob", "cid")}
+        line = {"type": "effect_given", "characterId": "ann", "payload": {"name": "Swap"}}
+        with mock.patch.object(together, "_put", dies), self.assertRaises(Killed), serve._write_lock:
+            serve.change_together(table, None, "act-kill01", heroes, [line], {"ok": True, "done": 1})
+        self.assertEqual([bool(self.disk("characters", h).get("swapped")) for h in ("bob", "cid")], [True, False])
+        serve.finish_acts()
+        self.assertEqual([bool(self.disk("characters", h).get("swapped")) for h in ("bob", "cid")], [True, True])
+        serve.finish_acts()
+        self.assertEqual(self.lines("effect_given"), [("effect_given", "ann", "Swap")])
+        self.assertEqual(together.said_before(serve.DATA, "act-kill01", "here"), {"ok": True, "done": 1})
+
+    def test_the_server_does_that_before_it_answers_anybody(self):
+        said = inspect.getsource(serve.main)
+        self.assertLess(said.index("finish_acts()"), said.index("srv = Server("))
+
+
+if __name__ == "__main__":
+    unittest.main()

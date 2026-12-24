@@ -1,0 +1,168 @@
+{
+ "effects": {
+  "bless": {
+   "name": "Bless",
+   "spell": "bless",
+   "level": 1,
+   "targets": 3,
+   "perSlot": 1,
+   "concentration": true,
+   "time": {
+    "rounds": 10
+   },
+   "says": "Add 1d4 to attack rolls and saving throws.",
+   "rules": [
+    {
+     "type": "roll_die",
+     "dice": "1d4",
+     "on": "attack rolls and saving throws"
+    }
+   ]
+  },
+  "bane": {
+   "name": "Bane",
+   "spell": "bane",
+   "level": 1,
+   "targets": 3,
+   "perSlot": 1,
+   "concentration": true,
+   "time": {
+    "rounds": 10
+   },
+   "harm": true,
+   "says": "Subtract 1d4 from attack rolls and saving throws.",
+   "rules": [
+    {
+     "type": "roll_die",
+     "dice": "1d4",
+     "on": "attack rolls and saving throws",
+     "less": true
+    }
+   ]
+  },
+  "aid": {
+   "name": "Aid",
+   "spell": "aid",
+   "level": 2,
+   "targets": 3,
+   "time": {
+    "minutes": 480
+   },
+   "says": "More hit points, and a higher maximum.",
+   "rules": [
+    {
+     "type": "hp_max",
+     "value": [
+      [
+       2,
+       5
+      ],
+      [
+       3,
+       10
+      ],
+      [
+       4,
+       15
+      ],
+      [
+       5,
+       20
+      ],
+      [
+       6,
+       25
+      ],
+      [
+       7,
+       30
+      ],
+      [
+       8,
+       35
+      ],
+      [
+       9,
+       40
+      ]
+     ]
+    }
+   ]
+  },
+  "haste": {
+   "name": "Haste",
+   "spell": "haste",
+   "level": 3,
+   "targets": 1,
+   "concentration": true,
+   "time": {
+    "rounds": 10
+   },
+   "after": "haste-ends",
+   "says": "Double speed, +2 AC, advantage on Dexterity saves, and one more action each turn: Attack (one attack), Dash, Disengage, Hide or Utilize.",
+   "rules": [
+    {
+     "type": "speed_times",
+     "value": 2
+    },
+    {
+     "type": "ac_bonus",
+     "value": 2
+    },
+    {
+     "type": "advantage_rule",
+     "mode": "advantage",
+     "on": "Dexterity saving throws"
+    }
+   ]
+  },
+  "haste-ends": {
+   "name": "Worn out by Haste",
+   "hidden": true,
+   "harm": true,
+   "time": {
+    "turn": "end",
+    "of": "bearer"
+   },
+   "says": "No actions and no speed until the end of your next turn.",
+   "rules": [
+    {
+     "type": "condition",
+     "condition": "Incapacitated"
+    },
+    {
+     "type": "speed_times",
+     "value": 0
+    }
+   ]
+  },
+  "bardic-inspiration": {
+   "name": "Bardic Inspiration",
+   "feature": "Bardic Inspiration",
+   "class": "bard",
+   "targets": 1,
+   "time": {
+    "minutes": 60
+   },
+   "one": true,
+   "amount": [
+    6,
+    12
+   ],
+   "dice": [
+    6,
+    8,
+    10,
+    12
+   ],
+   "says": "Once, after you fail an attack roll, a check or a save: add 1d{amount} to it.",
+   "rules": [
+    {
+     "type": "roll_die",
+     "dice": "1damount",
+     "on": "D20 Tests"
+    }
+   ]
+  }
+ }
+}
