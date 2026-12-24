@@ -292,6 +292,29 @@ class Board(Screens):
         page.unroute_all(behavior="wait")
         self.assertEqual(page.crashed, [])
 
+    def test_two_wordings_of_a_step_and_of_a_name_are_both_kept(self):
+        self.one(steps=[{"id": "s1", "text": "Climb up", "done": False, "shown": False}])
+        self.keep("npcs", {"id": "n1", "campaignId": "c", "name": "Ilse", "where": "The inn", "shown": False})
+        for row, label, typed, kind, rid, change, read, want in (
+                ("The light", "Step 1", "Climb by day", "pages", "pg-q", lambda r: r["steps"][0].update(text="Swim"), lambda r: r["steps"][0]["text"], "Swim / Climb by day"),
+                ("The light", "Name", "The lamp", "pages", "pg-q", lambda r: r.update(name="The beacon"), lambda r: r["name"], "The beacon / The lamp"),
+                ("Ilse", "Name", "Ilsa", "npcs", "n1", lambda r: r.update(name="Old Ilse"), lambda r: r["name"], "Old Ilse / Ilsa"),
+                ("Old Ilse", "Where", "The quay", "npcs", "n1", lambda r: r.update(where="The mill"), lambda r: r["where"], "The mill / The quay")):
+            with self.subTest(label=label, row=row):
+                page = self.desk("dm-book")
+                page.locator(".book-row", has_text=row).first.click()
+                field = page.locator(".book-pane").get_by_label(label, exact=True)
+                field.fill(typed)
+                rec = self.disk(kind, rid)
+                change(rec)
+                self.put(f"/api/{kind}/{rid}", rec, token=self.dm, headers={"X-Toon-Client": "tablet"})
+                page.keyboard.press("Tab")
+                self.came(lambda: read(self.disk(kind, rid)), want)
+                self.told(page, "Both wordings are kept")
+                self.until(page, f"() => [...document.querySelectorAll('.book-pane input')].some((i) => i.value === {json.dumps(want)})")
+                self.assertEqual(page.crashed, [])
+                page.close()
+
     def test_two_steps_ticked_quickly_are_both_done(self):
         self.one(steps=[{"id": "s1", "text": "Climb up", "done": False, "shown": False},
                         {"id": "s2", "text": "Light it", "done": False, "shown": False}])
