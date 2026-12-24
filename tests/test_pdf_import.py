@@ -266,8 +266,8 @@ class FromDropToSheet(Bench):
         page.locator(".hb-review").get_by_role("button", name=re.compile("^Save")).first.click()
         self.came(lambda: (self.sandbox.data / "homebrew" / "path-of-the-hollow-drum.json").exists(), True)
         kept = self.disk("homebrew", "path-of-the-hollow-drum")
-        for f in kept["features"]:         # the review may keep a list closer together
-            f["text"] = re.sub(r"\n+", "\n\n", f["text"])
+        for f in kept["features"]:         # the review may set a list closer, and with dots
+            f["text"] = re.sub(r"\n+", "\n\n", f["text"]).replace("\n\u2022 ", "\n- ")
         self.assertEqual("\n".join(wrong_with([kept], [want])), "")
         for level in (3, 6, 10, 14):
             kim = self.disk("characters", "kim")
