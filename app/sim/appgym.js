@@ -2200,6 +2200,31 @@ export const SUITES = [
         },
       },
       {
+        id: 'an_import_files_tools_as_tools',
+        title: 'A tool in an imported feature is a tool and not a skill',
+        why: 'Tools were filed under skills, where the sheet found no such skill, '
+           + 'and "the Disguise Kit" was not found at all.',
+        async run(c, { hb, sources }) {
+          c.feature('homebrew', 'mapping');
+          const { toolName } = await import('../homebrew/mapping.js');
+          const read = (text) => hb.suggest(hb.parse('markdown', ['## Gym Path', '### Gift', text].join('\n\n'), { filename: 'g.md' }))
+            .features[0].suggestions.map((s) => s.effect).filter((e) => e.type === 'proficiency')
+            .map((e) => [e.kind, e.values.length ? e.values : e.choose]);
+          for (const [text, want] of [
+            ['You gain proficiency with the Disguise Kit.', [['tool', ['Disguise Kit']]]],
+            ["You gain proficiency with thieves\u2019 tools.", [['tool', ["Thieves' Tools"]]]],
+            ['You gain proficiency with the Lute.', [['tool', ['Lute']]]],
+            ["You gain proficiency in Stealth and with Smith's Tools.", [['skill', ['Stealth']], ['tool', ["Smith's Tools"]]]],
+            ["You gain proficiency in Stealth and Poisoner's Kit.", [['skill', ['Stealth']], ['tool', ["Poisoner's Kit"]]]],
+            ['You gain proficiency in Acrobatics.', [['skill', ['Acrobatics']]]],
+            ['You gain proficiency with two tools of your choice.', [['tool', 2]]],
+            ['You gain proficiency with three skills of your choice.', [['skill', 3]]],
+          ]) c.eq(read(text), want, text);
+          const tools = sources.equipment.gear.filter((g) => g.category === 'Tools').map((g) => g.name);
+          c.eq(tools.map(toolName), tools, 'every tool of the equipment list is known by the same name');
+        },
+      },
+      {
         id: 'an_import_never_makes_a_hero_worse',
         title: 'An imported subclass adds to a hero and takes nothing away',
         why: 'A monk whose new subclass said "Unarmed Strikes deal 1d6 Force" fell '
@@ -2293,7 +2318,7 @@ export const SUITES = [
             c.eq(idleWords(effect, have), null, `${type}: and nothing says it is idle`);
             c.ok(JSON.stringify(reads[type](sheet({}, effect))) !== JSON.stringify(reads[type](plain)), `${type} changes the sheet`);
           }
-          for (const e of [{ type: 'speed_grant', mode: 'fly', value: 'equal' }, { type: 'proficiency', kind: 'tool', values: ['Lute'] },
+          for (const e of [{ type: 'speed_grant', mode: 'fly', value: 'equal' }, { type: 'proficiency', kind: 'language', values: ['Elvish'] },
             { type: 'trigger', on: 'nat_roll', natRange: [2] }, { type: 'resistance', types: ['cold'], requiresToggle: 'gone:on' }]) {
             c.ok(Boolean(idleWords(e, whatItHas(brew(), sources))), `${e.type} that does nothing says so`);
           }
@@ -2303,6 +2328,10 @@ export const SUITES = [
           const cold = { type: 'resistance', types: ['cold'], requiresToggle: 'storm:calm' };
           c.eq(sheet({}, stance, cold).resistances, ['cold'], 'a stance nobody pressed stands at its default');
           c.eq(sheet({ storm: 'wild' }, stance, cold).resistances, [], 'and the rule waits when it is changed');
+
+          // Tools are offered as soon as the sheet lists them, and not before.
+          const tool = { type: 'proficiency', kind: 'tool', values: ['Lute'] };
+          c.eq(idleWords(tool, whatItHas(brew(), sources)) === null, Array.isArray(plain.tools), 'a tool is offered when the sheet lists tools');
 
           c.eq(readSpells('3: magic missile, Shield\n5 fireball').byLevel, { 3: ['Magic Missile', 'Shield'], 5: ['Fireball'] }, 'spells by level');
           c.ok(Boolean(readSpells('Shield').wrong), 'a line without a level is refused');

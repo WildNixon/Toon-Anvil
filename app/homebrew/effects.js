@@ -356,7 +356,8 @@ export function effectProblems(effect) {
       break;
     case 'proficiency':
       need('kind', 'Choose what kind');
-      some('values', e.choose ? 'Choose which ones. Until then the sheet has none' : 'Choose at least one');
+      // A sheet that lists tools asks the hero which ones.
+      if (!(e.kind === 'tool' && e.choose > 0)) some('values', e.choose ? 'Choose which ones. Until then the sheet has none' : 'Choose at least one');
       break;
     case 'advantage_rule': need('on', 'Say what the advantage is on'); break;
     case 'always_prepared_spells':

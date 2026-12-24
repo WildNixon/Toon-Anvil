@@ -20,6 +20,8 @@ const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'ne
 const pairs = (list, name = cap) => list.map((k) => [k, name(k)]);
 const ABILITY = pairs(ABILITIES, (a) => ABILITY_NAMES[a] || a.toUpperCase());
 const KINDS = { skill: 'Skills', save: 'Saving throws', weapon: 'Weapons', armor: 'Armour' };
+const INSTRUMENTS = ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan Flute', 'Shawm', 'Viol',
+  'Dice', 'Dragonchess', 'Playing Cards', 'Three-Dragon Ante'];
 const TRIGGERS = { on_hit: 'Any hit', unarmed_hit: 'A hit with an unarmed strike' };
 const REACTS = { hit_by_attack: 'An attack hits you', takes_damage: 'You take damage', missed_by_attack: 'An attack misses you',
   ally_damaged: 'An ally is hurt', roll_made: 'Somebody rolls', spell_targeted: 'A spell is cast at you',
@@ -65,6 +67,9 @@ export function whatItHas(brew, sources) {
     pools: [...new Set([...base.resources, ...of('resource')].map((r) => r.name))],
     toggles: [...base.toggles, ...of('toggle')],
     tables: of('roll_table').map((t) => t.name),
+    // Null while the sheet keeps no list of tools: then the form does not offer them.
+    tools: Array.isArray(base.tools) ? [...(sources.equipment?.gear || []).filter((g) => g.category === 'Tools'
+      && !/^(gaming set|musical instrument|artisan)/i.test(g.name)).map((g) => g.name), ...INSTRUMENTS] : null,
     weapons: (sources.srdEffects?.lists?.weapons || []).map((w) => w.name),
     spells: new Set((sources.classes || []).flatMap((c) => c.spellList || []).map((s) => s.name)),
   };
@@ -90,6 +95,7 @@ export function idleWords(e, have) {
   switch (e.type) {
     case 'speed_grant': return e.mode === 'walk' ? null : 'The sheet shows the walking speed only, so this changes nothing there';
     case 'proficiency': {
+      if (e.kind === 'tool' && have.tools) return null;
       if (!KINDS[e.kind]) return `The sheet does nothing with a ${e.kind} proficiency from homebrew. The words of the feature still say it`;
       const odd = e.kind === 'skill' ? (e.values || []).filter((v) => !SKILLS[String(v).toLowerCase()]) : [];
       return odd.length ? `The sheet has no skill called ${inWords(odd)}` : null;
@@ -235,6 +241,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
     skill: pairs(Object.keys(SKILLS)),
     save: ABILITY,
     weapon: [['Simple weapons', 'Simple weapons'], ['Martial weapons', 'Martial weapons'], ...pairs(have.weapons)],
+    tool: pairs(have.tools || []),
     armor: [['light', 'Light'], ['medium', 'Medium'], ['heavy', 'Heavy'], ['shield', 'Shields']],
   }[e.kind] || []);
 
@@ -252,7 +259,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       case 'reactionTrigger': return opt(Object.entries(REACTS), e[field] ? null : 'Choose one');
       case 'speedMode': return opt([['walk', 'Walking']]);
       case 'rollTable': return opt(have.tables.map((t) => [t, t]), have.tables.length ? 'The first there is' : 'None yet');
-      case 'profKind': return select(Object.entries(KINDS), e.kind, (v) => {
+      case 'profKind': return select([...Object.entries(KINDS), ...(have.tools ? [['tool', 'Tools']] : [])], e.kind, (v) => {
         e.values = []; delete e.choose;
         set('kind', v);
         // Another kind is another list to choose from.

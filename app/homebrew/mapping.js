@@ -25,6 +25,15 @@ const ABIL_RE = 'Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma';
 const DMG_RE = 'Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|'
   + 'Poison|Psychic|Radiant|Slashing|Thunder';
 
+// A tool by its last word, and the instruments and games that have none.
+const TOOL = new RegExp("^(?:[\\w'-]+\\s+){0,2}(?:tools|supplies|utensils|kit|musical instruments?|gaming sets?)$|"
+  + '^(?:bagpipes|drum|dulcimer|flute|horn|lute|lyre|pan flute|shawm|viol|dice|dragonchess|playing cards|three-dragon ante)$', 'i');
+/** "the disguise kit" -> "Disguise Kit", as the equipment list has it. Null when it is no tool. */
+export function toolName(said) {
+  const name = String(said).replace(/\u2019/g, "'").replace(/^(?:(?:in|with)\s+)?(?:(?:the|an?|your)\s+)?/i, '').trim();
+  return TOOL.test(name) ? name.replace(/(^|[\s-])([a-z])/g, (_, gap, c) => gap + c.toUpperCase()) : null;
+}
+
 const ab = (word) => ABIL[String(word || '').toLowerCase()] || null;
 
 /* ------------------------------------------------------------------ */
@@ -329,15 +338,16 @@ export function suggestForFeature(feature, brew = {}) {
   // skills of your choice" (2014) are the same mechanic written two ways.
   const profM = /gain(?:s)?\s+proficiency\s+(?:in|with)\s+([^.]+)/i.exec(text);
   if (profM) {
-    const named = profM[1].split(/,|\bor\b|\band\b/).map((s) => s.trim())
-      .filter((s) => /^[A-Z]/.test(s));
+    const parts = profM[1].split(/,|\bor\b|\band\b/).map((s) => s.trim()).filter(Boolean);
+    const tools = parts.filter((s) => !/^(?:one|two|three|four|five|\d+)\b/i.test(s)).map(toolName).filter(Boolean);
+    const named = parts.filter((s) => /^[A-Z]/.test(s) && !toolName(s));
+    const sure = named.length + tools.length > 1 ? 0.5 : 0.85;
     // "three skills of your choice" names no skills but still grants three.
     const countM = /\b(one|two|three|four|five|\d+)\s+(?:additional\s+)?(skills?|tools?)/i
       .exec(profM[1]);
-    if (named.length) {
-      add({ type: 'proficiency', kind: 'skill', values: named },
-        named.length > 1 ? 0.5 : 0.85, profM[0]);
-    } else if (countM) {
+    if (named.length) add({ type: 'proficiency', kind: 'skill', values: named }, sure, profM[0]);
+    if (tools.length) add({ type: 'proficiency', kind: 'tool', values: tools }, sure, profM[0]);
+    if (!named.length && !tools.length && countM) {
       const words = { one: 1, two: 2, three: 3, four: 4, five: 5 };
       const n = words[countM[1].toLowerCase()] ?? parseInt(countM[1], 10) ?? 1;
       add({
