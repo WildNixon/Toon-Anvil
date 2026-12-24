@@ -231,7 +231,7 @@ class ALinkInALink(Base):
             self.assertIn(VEX, self.disk("characters", "ann")["notes"])
 
     def test_it_stays_quick(self):
-        for text in ("[" * 200000 + "](people/a)", "](people/a)" * 100000, "[" + "a" * 100000 + "](people/a)" * 9000,
+        for text in ("[" * 200000 + "](people/a)", "](people/a)" * 200000, "[" + "a" * 100000 + "](people/a)" * 9000,
                      "[a](people/" * 18000, "[a](people/a" * 18000, "[" * 100000 + "](people/a)" * 9000,
                      "](" + " " * 200000, "[a](" * 50000):
             at = time.monotonic()

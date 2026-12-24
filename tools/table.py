@@ -1472,7 +1472,7 @@ def map_place(path: Path) -> tuple:
         rec = read_map(path)
         n = rec.get("order")
     except (OSError, Damaged, AttributeError):
-        return float("inf"), "", path.stem
+        return float("-inf"), "", path.stem
     return (n if type(n) in (int, float) else -1, str(rec.get("createdAt") or ""), str(rec.get("id") or ""))
 
 
