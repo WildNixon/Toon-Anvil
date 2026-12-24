@@ -479,7 +479,9 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
         # Nobody's own echo: also the screen that asked has to read them anew.
         bump(kind, rid, None)
     if told:
-        bump("events", None, None)
+        # As in POST /api/events: lines that only some may read wake only them.
+        some = mod is not None and all(mod.for_some(ev) for ev in told)
+        bump("events", None, None, told if some else None)
 
 
 def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None = None,
