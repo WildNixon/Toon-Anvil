@@ -73,6 +73,8 @@ const SHELL = [
   './core/conditions.js',
   './core/tilts.js',
   './core/given.js',
+  './core/giving.js',
+  './data/effects.json',
   './core/feats.js',
   './core/levelup.js',
   './core/dice.js',

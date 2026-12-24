@@ -522,17 +522,17 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
 
 
 def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None = None,
-                   heroes: dict | None = None, day: tuple | None = None) -> list:
+                   day: tuple | None = None, timed: bool = True) -> list:
     """What the fight's clock, a giver's concentration or a new day ended or
     brought back, on every hero. Called under _write_lock after that change is
     saved. It only compares, so one that fails is made good by the next.
     Returns the names of the heroes that changed."""
-    heroes = heroes_kept() if heroes is None else heroes
+    heroes = heroes_kept()
     records, lines = {}, []
     for rid, hero in heroes.items():
         if day and hero.get("campaignId") not in (None, day[0]):
             continue
-        now, told = giving.settle_hero({**hero, "id": rid}, fight, heroes.get, was, day and day[1])
+        now, told = giving.settle_hero({**hero, "id": rid}, fight, heroes.get, was, day and day[1], timed)
         if now:
             records[("characters", rid)] = now
             lines += told
@@ -1557,8 +1557,9 @@ class Handler(SimpleHTTPRequestHandler):
                      for c in (rec or {}).get("combatants") or [] if isinstance(c, dict)]]
             return settle_effects(mod, who, now, before) if clock(now) != clock(before) else []
         if kind == "characters" and held(before) != held(now):
-            fight = fight_kept()
-            done = settle_effects(mod, who, fight)
+            # With no table open the fight is on one screen, which asks by itself.
+            fight = fight_kept() if mod and mod.read().get("open") else None
+            done = settle_effects(mod, who, fight, timed=bool(mod and mod.read().get("open")))
             rows = giving.settle_rows((fight or {}).get("effects"), fight, _hero_kept)
             if fight and rows != (fight.get("effects") or {}):
                 try:
@@ -1569,7 +1570,8 @@ class Handler(SimpleHTTPRequestHandler):
             return done
         if kind == "campaigns" and isinstance((now or {}).get("day"), int) \
                 and (before or {}).get("day") != now["day"]:
-            return settle_effects(mod, who, fight_kept(), day=(rid, now["day"]))
+            table = bool(mod and mod.read().get("open"))
+            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, now["day"]), timed=table)
         return []
 
     def _give(self, payload: dict):
