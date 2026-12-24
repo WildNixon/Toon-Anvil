@@ -8,7 +8,8 @@
 
 import { getState, el, keeping, toast } from '../../core/store.js';
 import { changeRecord, db, notSaved } from '../../core/db.js';
-import { log, logOf, openThreads, EVENT_TYPES, READERS } from '../../core/events.js';
+import { endedByDm, shownQuests } from '../../core/quests.js';
+import { log, logOf, openThreads, questKey, EVENT_TYPES, READERS } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, castOf, writePerson } from '../../core/campaign.js';
@@ -22,6 +23,7 @@ let container = null;
 let npcs = [];
 let campaign = null;
 let events = [];
+let quests = [];               // the DM's, as this seat may read them
 let unsubscribe = null;
 
 export async function render(root) {
@@ -31,9 +33,17 @@ export async function render(root) {
   // Somebody the DM has just written down belongs on an open screen too. Only
   // the People panel is renewed: a half-written beat above it is left alone.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['npcs'], async () => {
+  unsubscribe = live.subscribe(['npcs', 'pages'], async (news) => {
     const left = () => container.dataset.rendered !== 'rp';
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
+    if (news.gap || news.changes.some((c) => c.kind === 'pages')) {
+      const now = await shownQuests(campaign).catch(() => quests);
+      if (left()) return;
+      quests = now;
+      const old = container.querySelector('[data-threads]');
+      if (old) keeping(container, () => old.replaceWith(threadPanel()));
+    }
+    if (!news.gap && !news.changes.some((c) => c.kind === 'npcs')) return;
     const known = await db.list('npcs').catch(() => null);
     if (!known || left()) return;
     npcs = met(known);
@@ -58,6 +68,7 @@ async function reload() {
   const [people, all, now] = await Promise.all([db.list('npcs'), logOf(BEATS, { own: own() }),
     activeCampaign().catch(() => campaign)]);
   campaign = now;
+  quests = await shownQuests(campaign).catch(() => quests);
   npcs = met(people);
   events = characterId ? all.filter((e) => e.characterId === characterId) : all;
   draw();
@@ -282,7 +293,7 @@ function madePromise() {
 
 /** `key` picks one of them, for the button on the promise itself. */
 function keptPromise(key = null) {
-  const open = openThreads(events).filter((t) => t.kind === 'promise');
+  const open = openThreads(events, quests).filter((t) => t.kind === 'promise');
   if (!open.length) return toast('No open promises', 'warn');
   // Choosing from a list beats "type the number of the promise you mean",
   // which is what the prompt() version asked for.
@@ -330,7 +341,7 @@ function learnedSecret() {
 
 /** Closes a secret the way keptPromise closes a promise. */
 function usedSecret(key = null) {
-  const open = openThreads(events).filter((t) => t.kind === 'secret');
+  const open = openThreads(events, quests).filter((t) => t.kind === 'secret');
   if (!open.length) return toast('No open secrets', 'warn');
   beatForm({
     title: 'Use a secret',
@@ -370,8 +381,7 @@ function madeChoice() {
   });
 }
 
-const openQuests = () => openThreads(events).filter((t) => t.kind === 'quest');
-const questKey = (name) => `quest:${name.toLowerCase()}`;
+const openQuests = () => openThreads(events, quests).filter((t) => t.kind === 'quest');
 
 function questStep() {
   beatForm({
@@ -596,6 +606,15 @@ function settled() {
     out.set(key, { kind, end: ENDS[ev.type], bad: ev.type === 'promise_broken', ts: ev.ts,
       words: wordsOf(kind, { ...opened.get(key)?.payload, ...ev.payload }, ev.summary) });
   }
+  // The DM ended these, and the phone of whoever wrote them down says so.
+  for (const [key, { quest, step }] of endedByDm(events, quests)) {
+    if (out.has(key) || !opened.has(key)) continue;
+    const ev = opened.get(key);
+    const kind = ev.type === 'secret_learned' ? 'secret' : ev.type === 'quest_step' ? 'quest' : 'promise';
+    const failed = quest.state === 'failed';
+    out.set(key, { kind, end: failed ? 'Failed' : 'Finished', bad: failed, ts: quest.updatedAt,
+      words: [wordsOf(kind, ev.payload, ev.summary)[0], `${step && !failed ? 'A step of' : 'The quest'} ${quest.name}`] });
+  }
   return [...out.values()].reverse();
 }
 
@@ -606,9 +625,9 @@ const COLUMNS = [
 ];
 
 function threadPanel() {
-  const threads = openThreads(events);
+  const threads = openThreads(events, quests);
   const over = settled();
-  const panel = el('div', { class: 'panel rivets' });
+  const panel = el('div', { class: 'panel rivets', 'data-threads': '' });
   panel.append(el('span', { class: 'lvl' }, 'Unfinished'));
   panel.append(el('h3', {}, `${threads.length} open threads`));
 

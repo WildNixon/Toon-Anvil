@@ -886,6 +886,12 @@ textarea { min-height: 90px; resize: vertical; }
 }
 .strip .grow { flex: 1; min-width: 200px; }
 
+/* The box in front of a step of a quest, on both sides of the table. */
+.quest-tick {
+  flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px;
+  border: 1px solid var(--line); border-radius: 4px; font: 700 15px/1 var(--ui); color: var(--accent-text);
+}
+
 /* ---------- data display ---------- */
 
 table {

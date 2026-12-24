@@ -2960,6 +2960,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if parts[1] == "pages" and mod and light:
                     records = [{k: r[k] for k in (*mod.PAGE_LIGHT, "_error") if k in r}
                                for r in records]
+                if parts[1] == "pages" and query.get("kind"):
+                    records = [r for r in records if r.get("kind") == query["kind"][0]]
                 return self._send_json(records)
             rid = safe_id(parts[2])
             if not rid:

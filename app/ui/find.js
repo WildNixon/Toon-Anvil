@@ -10,6 +10,7 @@
  * and by whom, is find-data.js; what fits what was typed is find-index.js.
  */
 
+import { stepsOf } from '../core/quests.js';
 import { captureFields, el, FOCUS, getState, md, refocus, toast, watch } from '../core/store.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
@@ -336,7 +337,8 @@ const PREVIEW = {
       typeof p.picture === 'string' && /^data:image\//.test(p.picture) ? el('img', { class: 'find-picture', src: p.picture, alt: '' }) : null,
       p.reading ? el('p', { class: 'muted' }, 'Reading it...') : null,
       p.parts.map((x) => [session.isDm() && p.shown === true ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
-      !p.reading && !p.parts.some((x) => x.text.trim()) ? el('p', { class: 'muted' }, 'No text yet.') : null];
+      p.kind === 'quest' ? [stepsOf(p).map((s) => el('p', { class: 'find-fact' }, `${s.done === true ? 'Done: ' : 'To do: '}${s.text}`)), sum('Reward', p.reward)] : null,
+      !p.reading && !p.parts.some((x) => x.text.trim()) && !(p.kind === 'quest' && (p.reward || stepsOf(p).length)) ? el('p', { class: 'muted' }, 'No text yet.') : null];
   },
   places: (r, e) => [title(r.name, e.about), sum('Prices', Number(r.priceMod) && Number(r.priceMod) !== 1 ? `x${r.priceMod}` : ''), plain(r.note)],
   factions: (f, e) => [title(f.name, e.about, e.hidden && 'Hidden from players'), sum('Secret agenda', f.agenda)],

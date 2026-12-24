@@ -107,7 +107,11 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
 
   panel.append(el('h3', { style: 'margin-top:12px' },
     `${h.totalGp.toLocaleString()} gp total`));
-  panel.append(el('p', { class: 'mono', style: 'font-size:12px;color:var(--muted)' },
+  if (h.words) {
+    panel.append(el('p', {}, el('strong', {}, `The reward of ${h.from || 'a quest'}: `), h.words),
+      h.coins.length || h.items.length ? '' : el('p', { class: 'muted' },
+        'It names no coins and no magic item in the books, so there is nothing here to hand out. Write "200 gp", or an item by its name.'));
+  } else panel.append(el('p', { class: 'mono', style: 'font-size:12px;color:var(--muted)' },
     `CR band ${h.band} · seed ${h.seed}${h.individual ? ' · single creature' : ''}`));
 
   if (h.coins.length) {
@@ -133,7 +137,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   }
 
   const chars = getState().characters || [];
-  if (chars.length) {
+  if (chars.length && (!h.words || h.coins.length || h.items.length)) {
     panel.append(el('h3', { style: 'margin-top:16px;font-size:16px' }, 'Hand it out'));
     const give = el('div', { class: 'btnrow' });
     for (const ch of chars) {

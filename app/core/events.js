@@ -99,6 +99,9 @@ export const EVENT_TYPES = {
   campaign_founded:   { cat: 'world', label: 'A campaign began', notable: true },
   section_filed:      { cat: 'world', label: 'Filed from a book' },
   price_changed:      { cat: 'world', label: 'Prices turned' },
+  // Written with the quest's id and never its name: see _quest_line in
+  // tools/table.py, which gives the name to whoever may see the quest.
+  quest_state:        { cat: 'world', label: 'A quest changed', notable: true },
 };
 
 export const CATEGORIES = {
@@ -281,6 +284,8 @@ export function describe(type, p = {}) {
     case 'location_visited': return `Visited ${p.name}`;
     case 'quest_step':  return `${p.quest || 'A quest'}: ${p.step || 'a step further'}`;
     case 'quest_complete': return `Finished: ${p.quest || 'a quest'}${p.how ? ` - ${p.how}` : ''}`;
+    case 'quest_state': return { rumour: 'A quest is a rumour', open: 'A quest is open', done: 'A quest is done',
+      failed: 'A quest has failed' }[p.state] || 'A quest changed';
     case 'feature_gained': return `Gained ${(p.features || []).join(', ') || 'a feature'}`;
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;
@@ -399,8 +404,13 @@ export function bySession(events) {
  * one that references the same `threadKey`. Whatever is still open is what the
  * DM can pull on. NPCs are threaded separately: someone met once and never
  * mentioned again is a dangling introduction.
+ *
+ * `quests` are the DM's quest pages, as this reader has them. A thread that is
+ * one of them is not a second thing to finish: it is said once, by the name of
+ * the quest, and is over when the quest is, or the step it stands for. `all`
+ * adds the quests nobody has written about, for the DM.
  */
-export function openThreads(events) {
+export function openThreads(events, quests = [], { all = false } = {}) {
   const opened = new Map();
   const closed = new Set();
   const npcs = new Map();
@@ -445,7 +455,18 @@ export function openThreads(events) {
       since: t.event.ts,
       for: t.event.for,
       payload: t.event.payload,
+      characterId: t.event.characterId,
     }));
+  const mine = questOfThread(quests);
+  const said = new Set();
+  const once = threads.flatMap((t) => {
+    const { quest, over } = mine(t.key) || {};
+    if (!quest) return [t];
+    if (all || over || said.has(quest.id)) return [];
+    said.add(quest.id);
+    return [{ ...t, ...asThread(quest), key: t.key, since: t.since, payload: { ...t.payload, quest: quest.name } }];
+  });
+  if (all) once.push(...quests.filter((q) => !questIsOver(q)).map(asThread));
 
   const dangling = [...npcs.values()]
     .filter((n) => n.mentions === 1)
@@ -462,8 +483,40 @@ export function openThreads(events) {
   // from an older schema. One row without a ts must not take the whole
   // Chronicle tab down with a TypeError - an undated thread sorts first and
   // stays visible, which is far better than showing nothing at all.
-  return [...threads, ...dangling]
+  return [...once, ...dangling]
     .sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')));
+}
+
+export const questIsOver = (q) => q.state === 'done' || q.state === 'failed';
+const stepsIn = (q) => (Array.isArray(q.steps) ? q.steps : []).filter((s) => s && typeof s === 'object');
+
+/** The key a player's own quest line has: see quest_step in modes/rp/rp.js. */
+export const questKey = (name) => `quest:${String(name || '').trim().toLowerCase()}`;
+
+/**
+ * Asks which quest a thread is: { quest, step, over }, or null. One the player
+ * called by the quest's own name is that quest, adopted or not. A quest whose
+ * state the reader is not told is nobody's thread.
+ */
+export function questOfThread(quests) {
+  const found = new Map();
+  for (const quest of quests) {
+    if (!quest.state) continue;
+    const over = questIsOver(quest);
+    found.set(questKey(quest.name), { quest, over });
+    for (const t of Array.isArray(quest.threads) ? quest.threads : []) {
+      const step = t?.stepId ? stepsIn(quest).find((s) => s.id === t.stepId) : null;
+      if (t?.key) found.set(t.key, { quest, step, over: over || Boolean(step?.done) });
+    }
+  }
+  return (key) => found.get(key) || null;
+}
+
+function asThread(quest) {
+  const next = stepsIn(quest).find((s) => !s.done && s.text);
+  return { kind: 'quest', key: quest.id, questId: quest.id, for: undefined, since: quest.createdAt,
+    summary: `${quest.name || 'A quest'}${next ? `: ${next.text}` : ''}`,
+    payload: { quest: quest.name, ...(next ? { step: next.text } : {}) } };
 }
 
 /** Written before events recorded their campaign, so nobody can say whose. */

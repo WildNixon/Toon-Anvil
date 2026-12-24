@@ -38,6 +38,8 @@ import { bookLink, dmData, chartHeroes } from './shared.js';
 import { addPage } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
+import { letGo, lostWords } from './lost-words.js';
+import { questBoard, readQuests, repaintQuests } from './quests.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
@@ -88,7 +90,7 @@ export async function render(root) {
     highlightSlug = sessionStorage.getItem('toonanvil.deckOpenBook');
     sessionStorage.removeItem('toonanvil.deckOpenBook');
   } catch { highlightSlug = null; }
-  await refresh();
+  await Promise.all([refresh(), readQuests(true)]);
   draw();
   if (boardWanted()) showBoard();
 
@@ -135,6 +137,8 @@ function paint() {
     container.append(newCampaignPanel());
     return;
   }
+  const lost = lostWords({ campaign, map: mapRecord, maps, redraw: draw });
+  if (lost) container.append(lost);
   container.append(dialsPanel());
   // A review in progress is THE current work - it jumps to the top rather
   // than living six panels down where nobody found it. A fresh book-founded
@@ -145,6 +149,7 @@ function paint() {
   }
   container.append(el('div', { class: 'desk-pair' },
     el('div', {}, clocksPanel(), regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
+  container.append(questBoard({ campaign, events: () => events, onCampaign: adopt }));
   container.append(el('div', { 'data-board': '' }, theBoard()));
   container.append(mapPanel());
   container.append(el('div', { class: 'desk-pair' }, ...(ingest ? [] : [ingestPanel()]), campaignPanel()));
@@ -326,6 +331,7 @@ function redrawCharts() {
   swap('[data-board]', theBoard);
   swap('[data-chart-of=coin]', coinChart);
   swap('[data-chart-of=standings]', standingsOverTime);
+  repaintQuests();
 }
 
 function showBoard() {
@@ -871,7 +877,7 @@ function factionRow(f) {
     class: 'act ghost small', 'aria-label': `Remove ${f.name}`, title: 'Remove this faction',
     onClick: async () => {
       if (!window.confirm(`Remove ${f.name} and its agenda?`)) return;
-      await amendAndDraw((c) => { c.factions = c.factions.filter((x) => x.id !== f.id); });
+      await amendAndDraw((c) => { letGo(`agenda:${f.id}`); c.factions = c.factions.filter((x) => x.id !== f.id); });
     },
   }, '×'));
 
