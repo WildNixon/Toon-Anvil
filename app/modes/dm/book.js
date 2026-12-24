@@ -6,11 +6,14 @@
  * read and edited in the same fields, and each says who can read it. That is
  * decided in tools/table.py (redact_campaign and redact_npc), not here.
  *
- * Text saves when the field is left. A save never redraws the page: the click
- * that left the field would land on a row that had just been replaced.
+ * Text saves when the field is left, by whatever road. A save never redraws
+ * the page: the click that left the field would land on a row that had just
+ * been replaced. What is typed and not saved yet is in `drafts` (core/store.js).
  */
 
-import { el, toast, keeping, whenTyped } from '../../core/store.js';
+import {
+  el, toast, keeping, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
+} from '../../core/store.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { logAfter } from '../../core/events.js';
@@ -23,7 +26,7 @@ import { wantedInBook } from './shared.js';
 import { peopleQuestion } from './panels.js';
 import {
   loreOf, addLore, changeLore, removeLore, mustFind,
-  isShown, changeNote, addNote,
+  isShown, changeNote, addNote, patched,
 } from './book-data.js';
 
 export const title = 'World book';
@@ -47,7 +50,7 @@ let shown = PAGE;
 let listAt = 0;            // where the list was, for the way back on a phone
 let busy = false;
 const view = { kind: 'all', find: '', open: null };
-const drafts = new Map();  // key -> words that could not be saved yet
+const seen = new Map();    // `kind:id` -> { campaignId, name, rec }: entries opened here, as last read
 const removed = new Set(); // people removed here, for a list asked for before
 
 export async function render(root) {
@@ -59,9 +62,11 @@ export async function render(root) {
     view.kind = 'all';
   }
   const [tables] = await Promise.all([dataFile('dm-tables.json', null), refresh()]);
+  if (!view.open) view.open = history.state?.entry || null;   // the page was loaded again
   terrains = Object.keys(tables?.terrain || {}).filter((k) => !k.startsWith('_'));
   draw();
   if (want) showEntry();
+  step();
 
   const left = () => root !== container || root.dataset.rendered !== 'dm-book';
   if (left()) return;
@@ -119,9 +124,9 @@ async function press(act) {
 
 /** How each kind saves some of its fields. */
 const SAVES = {
-  people: (id, patch) => amendPerson(id, (p) => changeRecord('npcs', p, (n) => ({ ...n, ...patch }))),
-  places: (id, patch) => amend((c) => { Object.assign(mustFind(c.regions, id), patch); }),
-  factions: (id, patch) => amend((c) => { Object.assign(mustFind(c.factions, id), patch); }),
+  people: (id, patch) => amendPerson(id, (p) => changeRecord('npcs', p, (n) => patched({ ...n }, patch))),
+  places: (id, patch) => amend((c) => { patched(mustFind(c.regions, id), patch); }),
+  factions: (id, patch) => amend((c) => { patched(mustFind(c.factions, id), patch); }),
   lore: async (id, patch) => keepCampaign(await changeLore(campaign, id, patch)),
 };
 
@@ -185,12 +190,20 @@ function draw() {
   const top = container.querySelector('.book-rows')?.scrollTop || 0;
   keeping(container, () => {
     book = gather();
-    if (view.open && !book[view.open.kind]?.some(isOpen)) view.open = null;
-    container.replaceChildren(el('div', { class: `book${view.open ? ' is-open' : ''}` }, listPanel(), pane()));
+    const gone = view.open && !book[view.open.kind]?.some(isOpen);
+    const words_ = gone && leftOver().includes(`${view.open.kind}:${view.open.id}`);
+    if (gone && !words_) view.open = null;
+    container.replaceChildren(el('div', { class: `book${view.open ? ' is-open' : ''}` }, listPanel(), words_ ? gonePane() : pane()));
     container.querySelectorAll('.book-pane textarea').forEach(grow);
   });
   const rows = container.querySelector('.book-rows');
   if (rows) rows.scrollTop = top;
+}
+
+/** An entry was not where it was: read again, and draw what is there. */
+async function lookAgain() {
+  await refresh().catch(() => {});
+  if (container.dataset.rendered === 'dm-book') draw();
 }
 
 function listPanel() {
@@ -207,6 +220,13 @@ function listPanel() {
   if (notice) panel.append(notice);
   const whose = peopleQuestion({ people: everybody, campaign, inside: true, after: async () => { await refresh(); draw(); } });
   if (whose) panel.append(whose);
+  for (const key of leftOver()) {
+    const [kind, id] = split(key);
+    if (isOpen({ kind, id })) continue;
+    panel.append(el('div', { class: 'strip book-notice', role: 'note' },
+      el('span', { class: 'grow' }, `${seen.get(key).name} was removed on another screen. What you typed is still here.`),
+      el('button', { class: 'act small', onClick: () => openEntry({ kind, id }) }, 'Read it')));
+  }
 
   const found = el('div', { class: 'book-found' });
   const paint = () => found.replaceChildren(...foundParts());
@@ -279,10 +299,30 @@ function row(e, terms) {
 
 function openEntry(e) {
   if (!view.open) listAt = window.scrollY;
+  sendTyped(container);
   view.open = { kind: e.kind, id: e.id };
   draw();
   showEntry();
+  step();
 }
+
+/**
+ * An open entry is one step in the browser's history, so that Back on a phone
+ * closes the entry and not the World book. One entry after another is still
+ * one step.
+ */
+function step() {
+  if (container.dataset.rendered !== 'dm-book' || window.location.hash !== '#dm-book') return;
+  if (!view.open) { if (history.state?.entry) history.back(); return; }
+  history[history.state?.entry ? 'replaceState' : 'pushState']({ entry: { ...view.open } }, '');
+}
+
+window.addEventListener('popstate', () => {
+  if (container?.dataset.rendered !== 'dm-book' || window.location.hash !== '#dm-book') return;
+  const to = history.state?.entry || null;
+  if (!to && view.open) closeEntry();
+  else if (to && !isOpen(to)) openEntry(to);
+});
 
 /** The entry's name takes the focus, and on a phone comes into sight. */
 function showEntry() {
@@ -296,8 +336,10 @@ function showEntry() {
 
 function closeEntry() {
   const was = view.open;
+  sendTyped(container);
   view.open = null;
   draw();
+  step();
   window.scrollTo(0, listAt);
   container.querySelector(`[data-ref="${CSS.escape(`${was.kind}:${was.id}`)}"]`)?.focus({ preventScroll: true });
 }
@@ -443,7 +485,7 @@ async function remove(kind, rec, name) {
     for (const key of [...drafts.keys()]) if (key.startsWith(`${kind}:${rec.id}:`)) drafts.delete(key);
     toast(`${name} is removed`, 'ok');
   });
-  if (!view.open) window.scrollTo(0, listAt);
+  if (!view.open) { step(); window.scrollTo(0, listAt); }
 }
 
 /* ------------------------------------------------------------------ */
@@ -463,9 +505,9 @@ const readers = (open, who = 'Players can see this') => el('span', { class: `boo
   open ? who : 'Only you can see this');
 
 /**
- * One text of an entry. It saves when it is left. What could not be saved
- * stays in `drafts`, so it is still here after another entry was read, and
- * says that it waits.
+ * One text of an entry. It saves when it is left. What could not be saved is
+ * still here after another entry was read, and says that it waits. `save`
+ * resolves what was stored, when that is not what was typed.
  */
 function textField({ key: first, rekey = null, label, value, open, save, long = false, needed = false, placeholder = '' }) {
   let saved = String(value ?? '');
@@ -473,51 +515,44 @@ function textField({ key: first, rekey = null, label, value, open, save, long = 
   let id = `f-${key}`;
   const input = el(long ? 'textarea' : 'input', { id, 'data-keep': key, placeholder,
     ...(long ? {} : { type: 'text', value: saved, maxlength: '200' }) }, ...(long ? [saved] : []));
-  const waits = el('p', { class: 'book-waits', role: 'status', hidden: !drafts.has(key) },
-    'Not saved yet. ', el('button', { type: 'button', class: 'act ghost small', onClick: () => send(input.value) }, 'Save again'));
-  if (drafts.has(key)) input.value = drafts.get(key);
+  const waits = el('p', { class: 'book-waits', role: 'status', hidden: !drafts.get(key)?.failed },
+    'Not saved yet. ', el('button', { type: 'button', class: 'act ghost small', onClick: () => sendTyped(input.closest('.book-field')) }, 'Save again'));
 
-  let sending = false;
-  async function send(text) {
-    if (sending) { drafts.set(key, text); return; }
+  whenTyped(input, async (text, was) => {
     if (needed && !text.trim()) {
       input.value = saved; input.defaultValue = saved;
-      drafts.delete(key); waits.hidden = true;
+      waits.hidden = true;
       toast('It needs a name', 'warn');
       return;
     }
-    const was = saved;
-    sending = true;
-    drafts.set(key, text);
-    let next = null;
+    let kept = true;
     try {
-      await save(needed ? text.trim() : text, was);
-      saved = text;
-      if (drafts.get(key) === text) drafts.delete(key); else next = drafts.get(key);
-    } catch (err) { toast(err.message || String(err), 'bad'); }
-    sending = false;
+      saved = await save(needed ? text.trim() : text, was) ?? text;
+    } catch (err) {
+      kept = false;
+      giveBack(key, text, was);                         // leaving it again tries again
+      toast(err.message || String(err), 'bad');
+      if (err.gone || err.status === 404) { await lookAgain(); return; }
+    }
     // The page may have been drawn again while this was on its way.
     const now = document.getElementById(id);
-    if (now) {
-      const kept = saved === text;
-      now.closest('.book-field').querySelector('.book-waits').hidden = kept;
-      if (!kept) now.defaultValue = was;                // leaving it again tries again
-      if (kept && rekey) {
-        key = rekey(text);
-        id = `f-${key}`;
-        now.id = id;
-        now.dataset.keep = key;
-        now.closest('.book-field').querySelector('label').htmlFor = id;
-      }
-      if (kept && now !== input) draw();
-    }
-    if (next !== null) await send(next);
-  }
-  whenTyped(input, send);
-  input.addEventListener('input', () => {
-    if (long) grow(input);
-    if (drafts.has(key) && !sending) drafts.set(key, input.value);
+    if (!now) return;
+    now.closest('.book-field').querySelector('.book-waits').hidden = kept;
+    if (!kept) return;
+    settle(key, text, saved);
+    if (now.tagName === 'TEXTAREA') grow(now);
+    if (!rekey) return;
+    const old = drafts.get(key);
+    drafts.delete(key);
+    key = rekey(saved);
+    if (old && !old.sending) drafts.set(key, old);
+    id = `f-${key}`;
+    now.id = id;
+    now.dataset.keep = key;
+    now.closest('.book-field').querySelector('label').htmlFor = id;
+    if (now !== input) draw();
   });
+  if (long) input.addEventListener('input', () => grow(input));
   const box = el('div', { class: 'book-field' },
     el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open)), input, waits);
   box.savedText = () => saved;
@@ -535,25 +570,81 @@ function shownSwitch({ open, yes, set }) {
 function standingField({ key, value, most, open, save }) {
   const input = el('input', { type: 'number', id: `f-${key}`, min: String(-most), max: String(most), step: '1',
     value: String(value), class: 'is-short', 'data-keep': key });
-  if (drafts.has(key)) input.value = drafts.get(key);
-  whenTyped(input, async (typed) => {
+  whenTyped(input, async (typed, was) => {
     const n = Math.max(-most, Math.min(most, Math.round(Number(typed))));
     if (typed.trim() === '' || !Number.isFinite(n)) { input.value = input.defaultValue = String(value); return; }
     try {
       await save(n);
-      drafts.delete(key);
       const now = document.getElementById(input.id);
       if (now && (now !== input || now.value === typed)) now.value = now.defaultValue = String(n);
       if (view.open) sayAgain(view.open);
     } catch (err) {
-      drafts.set(key, typed);
-      const now = document.getElementById(input.id);
-      if (now) now.defaultValue = String(value);
+      giveBack(key, typed, was);
       toast(err.message || String(err), 'bad');
+      if (err.gone || err.status === 404) await lookAgain();
     }
   });
   return el('div', { class: 'book-field' },
     el('div', { class: 'book-label' }, el('label', { for: input.id }, `Standing, from ${-most} to ${most}`), readers(open)), input);
+}
+
+/* ---- removed on another screen, with words typed here ---- */
+
+const split = (key) => [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+const wordsOf = (entry) => [...drafts].filter(([k, d]) => k.startsWith(`${entry}:`) && d.text.trim());
+
+/** Entries of this campaign that are gone while words typed here are not. */
+const leftOver = () => [...seen].filter(([key, s]) => {
+  const [kind, id] = split(key);
+  return s.campaignId === campaign?.id && !book[kind]?.some((e) => e.id === id) && wordsOf(key).length;
+}).map(([key]) => key);
+
+const LABELS = { want: 'Wants', disposition: 'Standing' };
+
+function gonePane() {
+  const { kind, id } = view.open;
+  const { name, rec } = seen.get(`${kind}:${id}`);
+  const fields = wordsOf(`${kind}:${id}`).map(([key, d]) => {
+    const what = key.slice(`${kind}:${id}:`.length).split(':')[0];
+    const label = LABELS[what] || what.replace('-', ' ').replace(/^./, (c) => c.toUpperCase());
+    // The same key: whoever is typing goes on typing here.
+    const area = el('textarea', { id: `f-${key}`, 'data-keep': key }, d.text);
+    area.addEventListener('input', () => { grow(area); drafts.set(key, { ...d, sending: false, failed: true, text: area.value }); });
+    return { what, was: d.was, area, box: el('div', { class: 'book-field' }, el('label', { for: area.id }, label), area) };
+  });
+  const letGo = () => { for (const [key] of wordsOf(`${kind}:${id}`)) drafts.delete(key); };
+  const again = () => press(async () => {
+    const back = structuredClone(rec);
+    for (const { what, was, area } of fields) {
+      const text = area.value;
+      if (what === 'note' || what === 'new-note') {
+        const at = what === 'note' ? (back.notes || []).indexOf(was) : -1;
+        back.notes = at < 0 ? [...(back.notes || []), text] : back.notes.map((n, i) => (i === at ? text : n));
+      } else if (what === 'disposition' || what === 'standing') back[what] = Math.max(-10, Math.min(10, Math.round(Number(text)) || 0));
+      else back[what] = text;
+    }
+    if (kind === 'people') {
+      const saved = await db.put('npcs', back);
+      removed.delete(id);
+      everybody = [...everybody.filter((p) => p.id !== id), saved];
+    } else {
+      const list = { places: 'regions', factions: 'factions', lore: 'lore' }[kind];
+      await amend((c) => { c[list] = [...(c[list] || []).filter((x) => x?.id !== id), back]; });
+    }
+    letGo();
+    toast(`${name} is back`, 'ok');
+  });
+  return el('div', { class: 'panel rivets book-pane' },
+    el('button', { class: 'act ghost small book-back', onClick: closeEntry }, 'Back to the list'),
+    el('h3', { tabindex: '-1' }, name),
+    el('p', { role: 'alert' }, 'This was removed on another screen while you were writing. What you typed is still here.'),
+    ...fields.map((f) => f.box),
+    el('div', { class: 'btnrow book-end' }, el('button', { class: 'act small', onClick: again }, 'Add it again'),
+      el('button', { class: 'act ghost small', onClick: () => {
+        if (!window.confirm(`Throw away what you typed about ${name}?`)) return;
+        letGo();
+        closeEntry();
+      } }, 'Throw it away')));
 }
 
 function pane() {
@@ -566,9 +657,18 @@ function pane() {
   const rec = { people: everybody, places: campaign?.regions, factions: campaign?.factions, lore: loreOf(campaign) }[kind]
     .find((x) => x?.id === id);
   const { name } = book[kind].find((e) => e.id === id);
+  seen.set(`${kind}:${id}`, { campaignId: campaign?.id, name, rec });
   const say = () => sayAgain({ kind, id });
   const text = (field, label, open, more = {}) => textField({ key: `${kind}:${id}:${field}`, label, value: rec[field], open,
-    save: async (words_) => { await SAVES[kind](id, { [field]: words_ }); say(); }, ...more });
+    save: async (typed, was) => {
+      let stored = typed;
+      await SAVES[kind](id, (now) => {
+        if (more.long) stored = bothWordings(now[field], was, typed);
+        return { [field]: stored };
+      });
+      say();
+      return stored;
+    }, ...more });
 
   panel.append(el('button', { class: 'act ghost small book-back', onClick: closeEntry }, 'Back to the list'),
     el('span', { class: 'lvl' }, KINDS[kind].one.replace(/^./, (c) => c.toUpperCase())),
@@ -679,33 +779,34 @@ function notes(p, say) {
 
   const key = `people:${p.id}:new-note`;
   const fresh = el('textarea', { id: `f-${key}`, 'data-keep': key, placeholder: 'What happened, or what you must not forget' });
-  if (drafts.has(key)) fresh.value = drafts.get(key);
-  const add = async () => {
-    const text = fresh.value.trim();
-    if (!text) return;
+  whenTyped(fresh, async (typed) => {
+    const text = typed.trim();
     // Emptied at once: leaving the field and pressing the button is one note.
     fresh.value = ''; fresh.defaultValue = '';
+    if (!text) return;
+    const field = () => document.getElementById(`f-${key}`);
+    const more = () => (field() && field().value !== typed ? field().value : '');
     try {
       await amendPerson(p.id, (x) => addNote(x, text));
-      drafts.delete(key);
-      const at = document.getElementById(`f-${key}`);
+      const at = field();
       if (at) {
+        at.value = more();
         const next = note(text, (everybody.find((x) => x.id === p.id)?.notes || []).lastIndexOf(text));
         at.closest('.book-field').before(next);
         grow(next.querySelector('textarea'));
       }
       say();
     } catch (err) {
-      drafts.set(key, text);
-      const at = document.getElementById(`f-${key}`);
-      if (at && !at.value) at.value = text;
+      const all = [text, more()].filter(Boolean).join('\n\n');
+      drafts.delete(key);
+      giveBack(key, all, '');
       toast(err.message || String(err), 'bad');
+      if (err.gone || err.status === 404) await lookAgain();
     }
-  };
-  whenTyped(fresh, add);
-  fresh.addEventListener('input', () => { grow(fresh); if (drafts.has(key)) drafts.set(key, fresh.value); });
+  });
+  fresh.addEventListener('input', () => grow(fresh));
   box.append(el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
     el('label', { for: `f-${key}` }, 'New note'), readers(false)), fresh,
-  el('button', { class: 'act ghost small', onClick: add }, 'Add note')));
+  el('button', { class: 'act ghost small', onClick: () => sendTyped(box) }, 'Add note')));
   return box;
 }
