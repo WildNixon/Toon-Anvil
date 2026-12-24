@@ -2330,12 +2330,6 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(
                     {"error": f"connectors unavailable: {exc}"}, 503)
 
-            # The cap, checked BEFORE the call, so it is a cap rather than a
-            # post-mortem.
-            refusal = spend.check_budget()
-            if refusal:
-                return self._send_json(refusal, 402)
-
             # An id that is not in the catalogue is refused here rather than in
             # each provider, because the ledger and the privacy rule both read
             # from that row. Naming nothing stays fine - that is a transport
@@ -2349,63 +2343,78 @@ class Handler(SimpleHTTPRequestHandler):
                      "leave this machine or what it should cost. Refusing "
                      "rather than guessing."}, 400)
 
+            how = {"/api/llm": "text", "/api/image": "image",
+                   "/api/sfx/search": "find", "/api/sfx/generate": "make"}.get(parsed.path)
+            if not how:
+                return self._send_json({"error": "unknown endpoint"}, 404)
+            prompt = str(payload.get("query" if how == "find" else "prompt") or "")
+            system = str(payload["system"]) if payload.get("system") else None
+            # CLAMPED. An unclamped integer out of a request body is how one
+            # call becomes a hundred dollars.
+            max_tokens = int(_clamp(payload.get("maxTokens"), 1, 2000, 400))
+            seconds = _clamp(payload.get("seconds"), 0.5, 22, 4)
+
+            # Who does it NOW. A page can be hours old, and the choice made on
+            # another device since: words and money go only to the service and
+            # model, at the price, that the page says it showed.
+            now = connectors.plan(cap_id, how, payload.get("provider"), seconds)
+            if now.get("refusal"):
+                return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
+            said = payload.get("agreed")
+            if (now["paid"] or said is not None) and not connectors.agreed(said, now):
+                return self._send_json(
+                    {"ok": False, "askAgain": True,
+                     "error": "Who does this, or its price, has changed since this page asked. Nothing was sent."
+                     if said is not None else
+                     "This goes to a paid service, and nobody agreed to that here. Nothing was sent. "
+                     "Load the page again."}, 409)
+
+            prices = connectors.catalogue().get("prices", {})
+            free = not now["paid"] or now["service"] == "freesound" \
+                or (now["service"] == "openrouter" and cap_id == "connector_test")
+            hold = None
+            if not free:
+                hold, refusal = spend.reserve(now["cents"], connectors.most_cents(
+                    cap, now, f"{system or ''}{prompt}", max_tokens))
+                if refusal:
+                    return self._send_json(refusal, 402)
+            row = {}
             try:
-                if parsed.path == "/api/llm":
+                if how == "text":
                     out = connectors.generate_text(
-                        prompt=str(payload.get("prompt") or ""),
-                        system=payload.get("system"),
-                        provider=payload.get("provider"),
-                        # CLAMPED. An unclamped integer out of a request body
-                        # is how one call becomes a hundred dollars.
-                        max_tokens=int(_clamp(payload.get("maxTokens"),
-                                              1, 2000, 400)),
-                        temperature=_clamp(payload.get("temperature"),
-                                           0, 2, 0.9),
-                        cap_id=cap_id)
-                elif parsed.path == "/api/image":
-                    out = connectors.generate_image(
-                        prompt=str(payload.get("prompt") or ""),
-                        size=str(payload.get("size") or "512x512"),
-                        provider=payload.get("provider"), cap_id=cap_id)
-                elif parsed.path == "/api/sfx/search":
-                    out = connectors.search_sounds(
-                        query=str(payload.get("query") or ""),
-                        limit=int(_clamp(payload.get("limit"), 1, 50, 8)),
-                        cap_id=cap_id)
-                elif parsed.path == "/api/sfx/generate":
-                    out = connectors.generate_sound(
-                        prompt=str(payload.get("prompt") or ""),
-                        seconds=_clamp(payload.get("seconds"), 0.5, 22, 4),
-                        cap_id=cap_id)
+                        prompt, now, system=system, max_tokens=max_tokens,
+                        temperature=_clamp(payload.get("temperature"), 0, 2, 0.9), cap_id=cap_id)
+                elif how == "image":
+                    out = connectors.generate_image(prompt, now, size=str(payload.get("size") or "512x512"))
+                elif how == "find":
+                    out = connectors.search_sounds(prompt, limit=int(_clamp(payload.get("limit"), 1, 50, 8)))
                 else:
-                    return self._send_json({"error": "unknown endpoint"}, 404)
+                    out = connectors.generate_sound(prompt, now, seconds=seconds)
+
+                # Record what it actually cost. Every provider already tells us,
+                # and the app used to throw it away - so the ledger's figures are
+                # measured rather than a second guess at the estimate. An answer
+                # nobody could use was paid for too, and one that never came may be.
+                not_known = bool(out.pop("notKnown", False)) and not free
+                paid = out.get("ok") or (out.get("usage") or {}).get("measured") \
+                    or out.get("costCents") is not None or not_known
+                if paid and not out.get("free"):
+                    who = now["service"]
+                    row = {"cap_id": cap_id, "provider": who, "model": now["model"],
+                           "kind": cap.get("kind") or {"text": "llm", "image": "image"}.get(how, "sfx"),
+                           "usage": out.get("usage"), "cost_cents": out.get("costCents"),
+                           "prices": {who: connectors.price_of(who, now["model"], prices)},
+                           "est_cents": now["cents"], "not_known": not_known}
             except Exception as exc:                       # noqa: BLE001
                 # Never echo the request back: a provider error body can quote
                 # headers, and headers carry the key.
-                return self._send_json(
-                    {"ok": False, "error": f"{type(exc).__name__}"}, 502)
-
-            # A service, or whatever answers in its place, may say it back.
+                out = {"ok": False, "error": f"{type(exc).__name__}"}
+            finally:
+                kept = spend.settle(hold, **row)
+            # A model, or whatever answers in its place, may say a key back.
             out = connectors.without_keys(out)
-
-            # Record what it actually cost. Every provider already tells us,
-            # and the app used to throw it away - so the ledger's figures are
-            # measured rather than a second guess at the estimate. An answer
-            # nobody could use was paid for too.
-            paid = out.get("ok") or (out.get("usage") or {}).get("measured") \
-                or out.get("costCents") is not None
-            if paid and not out.get("free"):
-                prices = connectors.catalogue().get("prices", {})
-                who = out.get("provider")
-                kind = cap.get("kind") or (
-                    "llm" if parsed.path == "/api/llm"
-                    else "image" if parsed.path == "/api/image" else "sfx")
-                out["spend"] = spend.record(
-                    cap_id=cap_id, provider=who,
-                    model=out.get("model"), kind=kind,
-                    usage=out.get("usage"), cost_cents=out.get("costCents"),
-                    prices={who: connectors.price_of(who, out.get("model"), prices)},
-                    est_cents=connectors.about_cents(cap, who, prices))
+            if kept:
+                out["spend"] = kept
             return self._send_json(out, 200 if out.get("ok") else 502)
 
         if parsed.path == "/api/appgym":
@@ -3024,7 +3033,8 @@ class Handler(SimpleHTTPRequestHandler):
                 said["keys"] = {"mayChange": why is None, "why": why}
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
-                    said.pop("jobs", None)
+                    for name in ("jobs", "willDo", "tries"):
+                        said.pop(name, None)
                 return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
                 return self._send_json({

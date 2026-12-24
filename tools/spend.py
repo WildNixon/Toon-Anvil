@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -72,10 +73,12 @@ def _cost_cents(kind: str, usage: dict, price: dict) -> float | None:
 
 
 def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
-           cost_cents=None, seat="dm") -> dict:
+           cost_cents=None, seat="dm", not_known=False) -> dict:
     """Append one row. Returns it, so a caller can show the cost it just paid.
 
     `cost_cents` is what the service itself says it took: it beats any table.
+    `not_known`: the call went out and no answer came. The service may bill it,
+    so it counts at its estimate, and the row says that nobody knows.
 
     Never raises: a ledger that can take the app down is worse than one with a
     gap in it, and the thing it is recording already happened.
@@ -102,29 +105,112 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
         "centsAreEstimate": cents is None or bool((price or {}).get("guess")),
         "seat": seat,
     }
-    try:
-        LEDGER.parent.mkdir(parents=True, exist_ok=True)
-        with LEDGER.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(row) + "\n")
-    except OSError:
-        row["unrecorded"] = True
+    if not_known:
+        row["notKnown"] = True
+    with _lock:
+        _owed.append((LEDGER, row))
+        if not _write_owed():
+            row["unrecorded"] = True
     return row
+
+
+# Calls under way: what each may cost at most. Only in memory, so that a crash
+# leaves none behind.
+_lock = threading.RLock()
+_held: dict = {}
+_owed: list = []                     # rows the disk did not take yet: (ledger, row)
+
+
+def _write_owed() -> bool:
+    """Write what is waiting. True when nothing waits any more."""
+    while _owed:
+        path, row = _owed[0]
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("ab+") as f:
+                # A cut in the middle of a line must not swallow the next one.
+                if f.seek(0, os.SEEK_END) and (f.seek(-1, os.SEEK_END), f.read(1))[1] != b"\n":
+                    f.write(b"\n")
+                f.write((json.dumps({k: v for k, v in row.items() if k != "unrecorded"}) + "\n").encode("utf-8"))
+        except OSError:
+            return False
+        _owed.pop(0)
+    return True
+
+
+def _cents(row: dict) -> float:
+    c = row.get("cents") if isinstance(row, dict) else None
+    return c if isinstance(c, (int, float)) and not isinstance(c, bool) and c > 0 else 0
+
+
+def reserve(est: float | None, most: float | None):
+    """Room under the cap for one paid call: (hold, None), or (None, refusal).
+
+    Looked at and taken under one lock, so calls made at once see each other.
+    A call goes ahead when the most it may cost still fits beside all that are
+    under way. The last bit of a cap would be out of reach that way, so a call
+    that is alone needs room only for what it should cost.
+    """
+    with _lock:
+        cap = budget_cents()
+        if cap is not None:
+            no = lambda why: (None, {"ok": False, "overBudget": True, "budgetCents": cap, "error": why})
+            try:
+                if not _write_owed():
+                    raise OSError
+                LEDGER.parent.mkdir(parents=True, exist_ok=True)
+                with LEDGER.open("ab"):          # may it be written, before the money goes
+                    pass
+                spent = sum(_cents(r) for r in _read())
+            except OSError:
+                return no("The list of what was spent cannot be written or read, so your spending cap "
+                          "cannot be kept. Nothing was sent. Look at the file data/spend.jsonl.")
+            if spent >= cap:
+                return None, check_budget() or no("your spending cap is used up.")[1]
+            if est is None or most is None:
+                return no("This model gives no price, so your spending cap cannot be kept. "
+                          "Choose another model in Settings, or remove the cap.")
+            under_way = sum(_held.values())
+            if spent + under_way + most > cap:
+                if _held:
+                    return no("Another paid call is under way, and your spending cap may not have room "
+                              "for both. Try again when it is done.")
+                if spent + est > cap:
+                    return no("This would go over your spending cap. Raise it in Settings to carry on.")
+        hold = object()
+        _held[hold] = most or 0
+        return hold, None
+
+
+def settle(hold, **row) -> dict | None:
+    """The call ended. With a row its cost is written down, without one it cost
+    nothing. In one step: nobody may see the room free and the cost missing."""
+    with _lock:
+        try:
+            return record(**row) if row else None
+        finally:
+            _held.pop(hold, None)
 
 
 def rows() -> list[dict]:
     """Every paid call there was: a cap that counts only the latest is none."""
+    try:
+        return _read()
+    except OSError:
+        return []
+
+
+def _read() -> list[dict]:
     if not LEDGER.exists():
         return []
     out = []
-    try:
-        for line in LEDGER.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                try:
-                    out.append(json.loads(line))
-                except json.JSONDecodeError:
-                    continue
-    except OSError:
-        return []
+    for line in LEDGER.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            out.append(row)
     return out
 
 
@@ -136,17 +222,18 @@ def summary() -> dict:
     with a lot of shrugging in it.
     """
     all_rows = rows()
-    total = sum(r.get("cents") or 0 for r in all_rows)
-    guessed = sum(r.get("cents") or 0 for r in all_rows if r.get("centsAreEstimate"))
+    total = sum(_cents(r) for r in all_rows)
+    guessed = sum(_cents(r) for r in all_rows if r.get("centsAreEstimate"))
     by_cap: dict[str, dict] = {}
     for r in all_rows:
         c = by_cap.setdefault(r.get("capability") or "(unnamed)",
                               {"calls": 0, "cents": 0.0})
         c["calls"] += 1
-        c["cents"] += r.get("cents") or 0
+        c["cents"] += _cents(r)
     cap = budget_cents()
     return {
         "calls": len(all_rows),
+        "notKnown": sum(bool(r.get("notKnown")) for r in all_rows),
         "cents": round(total, 4),
         "estimatedCents": round(guessed, 4),
         "estimatedShare": round(guessed / total, 3) if total else 0,
@@ -167,7 +254,7 @@ def check_budget() -> dict | None:
     cap = budget_cents()
     if cap is None:
         return None
-    spent = sum(r.get("cents") or 0 for r in rows())
+    spent = sum(_cents(r) for r in rows())
     if spent < cap:
         return None
     # Formatted to the value rather than to a fixed width: a 0.5c cap printed

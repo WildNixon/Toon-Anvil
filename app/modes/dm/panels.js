@@ -14,7 +14,7 @@ import { getState, setState, el, toast } from '../../core/store.js';
 import { changeRecord, db } from '../../core/db.js';
 import { rollHoard, applyToCharacter } from './loot.js';
 import * as gen from './generators.js';
-import { capabilities, generateText, inCents } from '../../core/providers.js';
+import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { log } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
@@ -180,11 +180,10 @@ function askWhoDoes(redraw) {
   capabilities().then((c) => { if (c !== caps) { caps = c; redraw(); } });
 }
 
-/** The paid service chosen for a job: { at, price }, or null. */
+/** Who would do a job for money, as shown beside its button, or null. */
 function paidFor(job) {
-  const c = caps?.jobs?.[job];
-  if (!c || ['ollama', 'sd-local'].includes(c.service)) return null;
-  return { at: caps.providers?.[c.service]?.label || c.service, price: inCents(c.cents) };
+  const deal = dealFor(caps, job);
+  return deal?.paid ? deal : null;
 }
 
 /**
@@ -227,6 +226,7 @@ function npcVoice(npc, redraw) {
     box.append(draft);
   }
 
+  const who = paidFor('npc_voice');
   const row = el('div', { class: 'btnrow' });
   row.append(el('button', {
     class: 'act ghost small',
@@ -235,17 +235,19 @@ function npcVoice(npc, redraw) {
       if (npc._voiceBusy) return;
       npc._voiceBusy = true;
       redraw();
-      const r = await generateText({
+      const prompt = `An NPC called ${npc.name}. They are ${npc.trait}. They want `
+        + `${npc.want}. Their secret: ${npc.secret}. `
+        + 'Write two short lines describing how they look and carry '
+        + 'themselves, then one line of dialogue they might open with. '
+        + 'Do not mention the secret outright.';
+      const r = await onTerms('npc_voice', (agreed) => generateText({
+        agreed,
         capability: 'npc_voice',
         maxTokens: 220,
         system: 'You write short, concrete NPC descriptions for a tabletop '
           + 'game master. No rules, no dice, no stat blocks.',
-        prompt: `An NPC called ${npc.name}. They are ${npc.trait}. They want `
-          + `${npc.want}. Their secret: ${npc.secret}. `
-          + 'Write two short lines describing how they look and carry '
-          + 'themselves, then one line of dialogue they might open with. '
-          + 'Do not mention the secret outright.',
-      });
+        prompt,
+      }), { shown: who, words: prompt });
       npc._voiceBusy = false;
       if (r.ok) {
         npc._voice = r.text;
@@ -267,10 +269,9 @@ function npcVoice(npc, redraw) {
     },
   }, npc._voiceBusy ? 'Writing...' : npc._voice ? 'Try again' : 'Give them a voice'));
   box.append(row);
-  const who = paidFor('npc_voice');
   if (who) {
     box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
-      `Sends the rolled name, trait, want and secret above to ${who.at}, and nothing you wrote.`));
+      `Sends the rolled name, trait, want and secret above to ${dealName(who)}, and nothing you wrote. It costs: ${inCents(who.cents)}.`));
   }
   return box;
 }
@@ -281,6 +282,7 @@ function npcVoice(npc, redraw) {
  * secret stays here: once shown, every player can read that list.
  */
 function npcFace(npc, redraw) {
+  const paid = paidFor('npc_portrait');
   const box = el('div', { style: 'margin:2px 0 10px' });
   if (npc._face) {
     box.append(el('img', {
@@ -295,13 +297,13 @@ function npcFace(npc, redraw) {
         if (npc._drawing) return;
         npc._drawing = true;
         redraw();
-        const r = await drawPortrait(npc.name, [npc.trait], { rolled: true });
+        const r = await drawPortrait(npc.name, [npc.trait], { rolled: true, shown: paid });
         npc._drawing = false;
         if (r.ok) npc._face = r.portrait; else toast(r.reason || 'no answer', 'bad');
         redraw();
       },
     }, npc._drawing ? 'Drawing...' : (npc._face ? 'Draw again' : 'Draw a portrait')
-      + (paidFor('npc_portrait') ? ` (${paidFor('npc_portrait').price})` : '')),
+      + (paid ? ` (${inCents(paid.cents)})` : '')),
     el('button', {
       class: 'act ghost small',
       onClick: async () => {
@@ -311,6 +313,10 @@ function npcFace(npc, redraw) {
         toast(`${npc.name} is in People now, hidden from the players and without their secret`, 'ok');
       },
     }, 'Add to People')));
+  if (paid) {
+    box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
+      `The portrait is drawn by ${dealName(paid)}, from the rolled name and trait.`));
+  }
   return box;
 }
 

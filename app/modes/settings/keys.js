@@ -238,7 +238,8 @@ export function capBox(ctx) {
   const box = el('div', { class: 'cap-box', 'data-card': 'cap', tabindex: '-1' });
   box.append(p(spent.budgetCents
     ? `Your cap is $${(spent.budgetCents / 100).toFixed(2)}. At that sum the app stops asking paid services. `
-      + 'It counts everything this app has ever spent.'
+      + 'It counts everything this app has ever spent. It can go over by one call that turns out dearer than its price said. '
+      + 'A model that gives no price is not used while there is a cap.'
     : 'You have set no cap. With one, the app stops asking paid services at that sum. '
       + `It counts everything this app has ever spent${spent.calls ? `, ${money(spent.cents)} so far` : ''}.`, ''));
   if (spent.budgetOutside) box.append(p('It is set on this computer outside the app, so it is changed there.'));

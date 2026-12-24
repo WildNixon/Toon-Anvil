@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -31,8 +32,9 @@ setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
 NAMES = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY",
          "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY"}
-GOOD = {s: f"stand-in-{s}-Zq7Xw9Kv3Lm5" for s in NAMES}
-WRONG = "stand-in-wrong-Hj4Tn8Pb2Rc6"
+# No word in them: a piece of a key is blotted out wherever it stands.
+GOOD = {s: "k-" + hashlib.sha256(s.encode()).hexdigest()[:26] for s in NAMES}
+WRONG = "Hj4Tn8Pb2Rc6Xk1Vd9QwZs3"
 FAR = {"X-Test-Far": "1"}
 
 
@@ -96,6 +98,11 @@ class StandIn(BaseHTTPRequestHandler):
         if who == "router" and path.endswith("/endpoints"):
             unit = "image" if "brush" in path else "token"
             return self.say({"data": {"endpoints": [{"pricing": [{"billable": "output_image", "unit": unit, "cost_usd": 0.04}]}]}})
+        if box.hangs:                        # takes it, and is never heard of again
+            self.close_connection = True
+            return None
+        if box.gate:
+            box.gate.wait(10)
         if box.instead:
             return self.say(*box.instead)
         if key != GOOD.get({"router": "openrouter"}.get(who, who)):
@@ -130,6 +137,7 @@ class Kept:
         super().setUp()
         self.box = ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
         self.box.asked, self.box.text, self.box.instead, self.box.lists = [], "Rain on the quay.", None, True
+        self.box.hangs, self.box.gate = False, None
         threading.Thread(target=self.box.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
         self.addCleanup(self.box.server_close)
         self.addCleanup(self.box.shutdown)
@@ -168,6 +176,18 @@ class Kept:
     def choose(self, job, service, mid=None):
         res = self.keys({"job": job, "service": service, "model": mid})
         self.assertEqual((res.status, res.body), (200, {"ok": True}))
+
+    def terms(self, path, body, token=None):
+        """What the page would show for this, and send along."""
+        said = self.get("/api/providers", token=token).body
+        job = body.get("capability")
+        deal = said["tries"].get(body.get("provider") or ("freesound" if path.endswith("search") else "elevenlabs")) \
+            if job in ("connector_test", "sound_test") else said["willDo"].get(job) or {}
+        deal = deal.get({"/api/sfx/search": "find", "/api/sfx/generate": "make"}.get(path)) or deal
+        return {k: deal[k] for k in ("service", "model", "cents")} if "service" in deal else None
+
+    def buy(self, path, body):
+        return self.post(path, {**body, "agreed": self.terms(path, body)})
 
     def ledger(self):
         return spend.rows()
@@ -251,7 +271,7 @@ class WhoMay(Kept, LiveServer):
             res = self.keys({"name": name, "value": "http://evil.example/aaaaaaaaaaaaaaaa"})
             self.refused(res, 400)
         self.give("openai")
-        res = self.post("/api/llm", {"prompt": "x", "provider": "openai", "url": "http://evil.example", "base": "http://evil.example",
+        res = self.buy("/api/llm", {"prompt": "x", "provider": "openai", "capability": "connector_test", "url": "http://evil.example", "base": "http://evil.example",
                                      "OPENAI_URL": "http://evil.example"})
         self.assertEqual(res.status, 200)
         self.assertEqual(self.box.asked[-1][0], "openai")
@@ -262,7 +282,7 @@ class WhoMay(Kept, LiveServer):
         self.addCleanup(other.server_close)
         with mock.patch.object(StandIn, "answer", lambda h, _b: (h.send_response(302), h.send_header(
                 "Location", f"http://127.0.0.1:{other.server_address[1]}/x"), h.send_header("Content-Length", "0"), h.end_headers())):
-            self.assertEqual(self.post("/api/llm", {"prompt": "x", "provider": "openai"}).status, 502)
+            self.assertEqual(self.buy("/api/llm", {"prompt": "x", "provider": "openai", "capability": "connector_test"}).status, 502)
         other.socket.settimeout(.2)
         with self.assertRaises((socket.timeout, TimeoutError)):
             other.socket.accept()
@@ -296,7 +316,7 @@ class TheFile(Kept, LiveServer):
             self.assertIs(self.get("/api/providers").body["secretsDamaged"], True)
         # The cap is in there as well, so nothing is bought meanwhile.
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": GOOD["openai"]}):
-            self.assertIn("damaged", self.post("/api/llm", {"prompt": "x", "capability": "npc_voice"}).body["error"])
+            self.assertIn("damaged", self.buy("/api/llm", {"prompt": "x", "capability": "npc_voice"}).body["error"])
         self.assertEqual(self.box.asked, [])
 
     def test_a_full_disk_says_so_and_keeps_the_old_one(self):
@@ -346,8 +366,8 @@ class TheFile(Kept, LiveServer):
         self.assertEqual(self.keys({"name": connectors.CAP, "value": 1}).status, 200)
         self.assertEqual(self.get("/api/spend").body["budgetCents"], 1)
         ask = {"prompt": "x", "capability": "npc_voice"}
-        self.assertEqual(self.post("/api/llm", ask).status, 200)
-        res = self.post("/api/llm", ask)
+        self.assertEqual(self.buy("/api/llm", ask).status, 200)
+        res = self.buy("/api/llm", ask)
         self.assertEqual((res.status, "cap" in res.body["error"]), (402, True))
 
 
@@ -372,18 +392,17 @@ class NothingLeaks(Kept, LiveServer):
                         {"error": {"code": say[1], "message": " ".join(every)}} if say[0] == "echo" else b"not json " + " ".join(every).encode(), say[1])
                     self.box.text = f"Your key is {' and '.join(every)}."
                     for s in ("anthropic", "openai", "openrouter"):
-                        self.post("/api/llm", {"prompt": "x", "provider": s, "capability": "connector_test"})
+                        self.buy("/api/llm", {"prompt": "x", "provider": s, "capability": "connector_test"})
                         connectors._lists.clear()
                         for job in ("npc_voice", "npc_portrait"):
                             self.get(f"/api/models?job={job}&service={s}")
-                    self.post("/api/llm", {"prompt": "x", "provider": "openai"})
-                    self.post("/api/sfx/search", {"query": "x", "capability": "table_sfx"})
-                    self.post("/api/sfx/generate", {"prompt": "x", "capability": "table_sfx"})
+                    self.buy("/api/sfx/search", {"query": "x", "capability": "table_sfx"})
+                    self.buy("/api/sfx/generate", {"prompt": "x", "capability": "table_sfx"})
                     self.box.instead = None
                     self.choose("npc_voice", "openrouter", "ink/quill-1")
                     self.choose("npc_portrait", "openrouter", "paint/brush")
-                    self.post("/api/llm", {"prompt": "x", "capability": "npc_voice"})
-                    self.post("/api/image", {"prompt": "x", "capability": "npc_portrait"})
+                    self.buy("/api/llm", {"prompt": "x", "capability": "npc_voice"})
+                    self.buy("/api/image", {"prompt": "x", "capability": "npc_portrait"})
                 self.keys({"name": "OPENAI_API_KEY", "value": f"{value or GOOD['openai']} {'b' * 20}"})
             for path in ("/api/providers", "/api/providers?fresh=1", "/api/spend", "/api/health", "/api/changes?since=0", "/api/events?limit=0",
                          "/api/copies", "/api/table", "/secrets.json", "/../secrets.json", "/%2e%2e/secrets.json", "/samples/../secrets.json",
@@ -399,31 +418,47 @@ class NothingLeaks(Kept, LiveServer):
                 self.assertNotIn(key.encode(), blob, where)
                 self.assertNotIn(key[-8:].encode(), blob, f"the end of one in {where}")
 
+    def test_a_key_said_back_another_way(self):
+        self.give("openrouter")
+        self.choose("npc_voice", "openrouter", "ink/quill-1")
+        key = GOOD["openrouter"]
+        ways = [key, key.upper(), key[::-1], key[3:14], key[-8:], key.encode().hex(), f"{key[:12]}...{key[-9:]}",
+                *(base64.b64encode(b"abc"[:n] + key.encode()).decode() for n in range(4))]
+        for way in ways:
+            self.box.text = f"Rain. {way} On the quay."
+            text = self.buy("/api/llm", {"prompt": "x", "capability": "npc_voice"}).body["text"]
+            self.assertIn("(key hidden)", text)
+            self.assertTrue(text.startswith("Rain. ") and text.endswith(" On the quay."), text)
+            for i in range(len(way) - 7):
+                self.assertNotIn(way[i:i + 8], text)
+        self.box.text = "Rain on the quay, and an openrouter."
+        self.assertEqual(self.buy("/api/llm", {"prompt": "x", "capability": "npc_voice"}).body["text"], self.box.text)
+
     def test_a_key_no_header_can_carry_is_not_quoted(self):
         # From the environment, which nobody checks: the library's own words hold it.
         for bad in ("abcdefgh12345678\nX-Evil: 1", "abcdefgh12345678\u2026"):
             with mock.patch.dict(os.environ, {n: bad for n in NAMES.values()}):
                 for s in ("anthropic", "openai", "openrouter"):
-                    res = self.post("/api/llm", {"prompt": "x", "provider": s, "capability": "connector_test"})
+                    res = self.buy("/api/llm", {"prompt": "x", "provider": s, "capability": "connector_test"})
                     self.assertEqual((res.status, b"12345678" in res.raw), (502, False), res.raw)
-                self.assertNotIn(b"12345678", self.post("/api/sfx/generate", {"prompt": "x"}).raw)
+                self.assertNotIn(b"12345678", self.buy("/api/sfx/generate", {"prompt": "x", "capability": "table_sfx"}).raw)
 
     def test_a_password_in_a_local_address_is_not_shown(self):
         with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://me:hunter2@127.0.0.1:1", "SD_URL": "http://me:hunter2@127.0.0.1:2"}):
             self.assertNotIn(b"hunter2", self.get("/api/providers?fresh=1").raw)
-            self.assertNotIn(b"hunter2", self.post("/api/image", {"prompt": "x"}).raw)
+            self.assertNotIn(b"hunter2", self.buy("/api/image", {"prompt": "x"}).raw)
 
 
 class WhoDoesWhat(Kept, LiveServer):
     def voice(self, **kw):
-        return self.post("/api/llm", {"prompt": "A ferryman.", "capability": "npc_voice", **kw})
+        return self.buy("/api/llm", {"prompt": "A ferryman.", "capability": "npc_voice", **kw})
 
     def test_each_job_goes_to_its_own_model_at_its_true_cost(self):
         self.give("openrouter")
         self.choose("npc_voice", "openrouter", "ink/quill-1")
         self.choose("npc_portrait", "openrouter", "paint/brush")
         self.assertTrue(self.voice().body["ok"])
-        self.assertTrue(self.post("/api/image", {"prompt": "A ferryman.", "capability": "npc_portrait"}).body["image"].startswith("data:image/png;base64,"))
+        self.assertTrue(self.buy("/api/image", {"prompt": "A ferryman.", "capability": "npc_portrait"}).body["image"].startswith("data:image/png;base64,"))
         sent = [(p, b) for w, p, _k, b in self.box.asked if p in ("chat/completions", "images")]
         self.assertEqual([(p, b["model"]) for p, b in sent], [("chat/completions", "ink/quill-1"), ("images", "paint/brush")])
         for _p, b in sent:
@@ -438,7 +473,7 @@ class WhoDoesWhat(Kept, LiveServer):
         for s in NAMES:
             self.give(s)
         for ask in ({}, {"provider": "openai"}, {"provider": "openrouter", "model": "paint/brush"}, {"capability": None}):
-            res = self.post("/api/image", {"prompt": "x", "capability": "npc_portrait", **ask})
+            res = self.buy("/api/image", {"prompt": "x", "capability": "npc_portrait", **ask})
             self.assertFalse(res.body["ok"])
         self.assertEqual(self.box.asked, [])
 
@@ -485,7 +520,7 @@ class WhoDoesWhat(Kept, LiveServer):
         # Not even when somebody writes it into the file by hand.
         self.file.write_text(json.dumps({**self.on_disk(), "TOON_ANVIL_JOBS": {
             "session_recap": {"service": "openrouter", "model": "ink/quill-1"}}}), encoding="utf-8")
-        self.assertFalse(self.post("/api/llm", {"prompt": "my own words", "capability": "session_recap"}).body["ok"])
+        self.assertFalse(self.buy("/api/llm", {"prompt": "my own words", "capability": "session_recap"}).body["ok"])
         self.assertEqual(self.box.asked, [])
 
     def test_only_what_costs_nothing_is_called_free(self):
@@ -533,19 +568,19 @@ class WhoDoesWhat(Kept, LiveServer):
         self.assertTrue(self.voice().body["ok"])
         self.assertNotIn("max_tokens", self.box.asked[-1][3])
         self.choose("npc_portrait", "openai", "gpt-image-2.5-flare")
-        self.assertTrue(self.post("/api/image", {"prompt": "x", "capability": "npc_portrait"}).body["ok"])
+        self.assertTrue(self.buy("/api/image", {"prompt": "x", "capability": "npc_portrait"}).body["ok"])
         self.assertAlmostEqual(self.ledger()[-1]["cents"], 0.65)
 
     def test_trying_openrouter_costs_nothing(self):
         self.give("openrouter")
-        res = self.post("/api/llm", {"prompt": "x", "provider": "openrouter", "capability": "connector_test"}).body
+        res = self.buy("/api/llm", {"prompt": "x", "provider": "openrouter", "capability": "connector_test"}).body
         self.assertEqual((res["ok"], res["leftCents"]), (True, 420))
         self.assertEqual([p for _w, p, *_ in self.box.asked], ["key"])
         self.assertEqual(self.ledger(), [])
 
     def test_trying_one_key_never_spends_another(self):
         self.give("anthropic")
-        res = self.post("/api/llm", {"prompt": "x", "provider": "openai", "capability": "connector_test"})
+        res = self.buy("/api/llm", {"prompt": "x", "provider": "openai", "capability": "connector_test"})
         self.assertIn("OpenAI is not set up", res.body["error"])
         self.assertEqual(self.box.asked, [])
 
@@ -553,9 +588,182 @@ class WhoDoesWhat(Kept, LiveServer):
         self.give("elevenlabs")
         self.give("freesound")
         self.choose("table_sfx", "elevenlabs", "eleven_text_to_sound_v3")
-        self.assertTrue(self.post("/api/sfx/generate", {"prompt": "x", "capability": "table_sfx"}).body["ok"])
+        self.assertTrue(self.buy("/api/sfx/generate", {"prompt": "x", "capability": "table_sfx"}).body["ok"])
         self.assertEqual(self.box.asked[-1][3]["model_id"], "eleven_text_to_sound_v3")
-        self.assertIn("You chose ElevenLabs", self.post("/api/sfx/search", {"query": "x", "capability": "table_sfx"}).body["error"])
+        self.assertIn("You chose ElevenLabs", self.buy("/api/sfx/search", {"query": "x", "capability": "table_sfx"}).body["error"])
+
+
+class OnlyWhatWasAgreed(Kept, LiveServer):
+    """The server decides, whatever an old page thinks."""
+
+    VOICE = {"prompt": "A ferryman.", "capability": "npc_voice"}
+    FACE = {"prompt": "A ferryman.", "capability": "npc_portrait"}
+
+    def spent(self):
+        return [a for a in self.box.asked if a[1] in ("chat/completions", "images", "messages", "sound-generation", "images/generations", "search/text/")]
+
+    def refused(self, path, body, **agreed):
+        res = self.post(path, {**body, **agreed})
+        self.assertEqual((res.status, res.body["askAgain"]), (409, True), res.raw[:200])
+        self.assertIn("Nothing was sent", res.body["error"])
+        self.assertEqual((self.spent(), self.ledger()), ([], []))
+
+    def test_no_paid_call_without_an_agreement(self):
+        for s in NAMES:
+            self.give(s)
+        for path, body in (("/api/llm", self.VOICE), ("/api/llm", {"prompt": "x"}), ("/api/llm", {"prompt": "x", "provider": "openai", "capability": "connector_test"}),
+                           ("/api/sfx/generate", {"prompt": "x", "capability": "table_sfx"}), ("/api/sfx/search", {"query": "x", "capability": "table_sfx"}),
+                           ("/api/sfx/generate", {"prompt": "x", "capability": "sound_test"})):
+            for agreed in ({}, {"agreed": None}, {"agreed": True}, {"agreed": {}}, {"agreed": ["anthropic"]}):
+                self.refused(path, body, **agreed)
+        self.choose("npc_portrait", "openrouter", "paint/brush")
+        self.refused("/api/image", self.FACE)
+        self.refused("/api/image", self.FACE, agreed={"service": "sd-local", "model": None, "cents": 0})
+
+    def test_service_model_and_price_must_all_be_the_ones_of_now(self):
+        self.give("openrouter")
+        self.choose("npc_portrait", "openrouter", "paint/brush")
+        good = self.terms("/api/image", self.FACE)
+        self.assertEqual(good, {"service": "openrouter", "model": "paint/brush", "cents": 4.0})
+        for wrong in ({"service": "openai"}, {"model": "paint/odd"}, {"model": None}, {"cents": 3.9}, {"cents": None}, {"cents": "4"}, {"cents": True}):
+            self.refused("/api/image", self.FACE, agreed={**good, **wrong})
+        self.choose("npc_portrait", "openrouter", "paint/odd")
+        self.refused("/api/image", self.FACE, agreed=good)
+        self.choose("npc_portrait", None)
+        self.refused("/api/image", self.FACE, agreed=good)
+
+    def test_a_longer_sound_than_was_priced_is_refused(self):
+        self.give("elevenlabs")
+        body = {"prompt": "x", "capability": "table_sfx"}
+        self.refused("/api/sfx/generate", {**body, "seconds": 22}, agreed=self.terms("/api/sfx/generate", body))
+
+    def test_automatic_that_moved_to_a_paid_service_is_refused(self):
+        self.give("anthropic")
+        self.refused("/api/llm", self.VOICE, agreed={"service": "ollama", "model": "llama3.2", "cents": 0})
+
+    def test_players_are_not_told_who_does_what(self):
+        dm = self.open_table()
+        kim = self.join(dm["code"], "Kim")
+        for name in ("jobs", "willDo", "tries"):
+            self.assertIn(name, self.get("/api/providers", token=dm["token"]).body)
+            self.assertNotIn(name, self.get("/api/providers", token=kim["token"]).body)
+
+
+class TheCapHolds(Kept, LiveServer):
+    VOICE = {"prompt": "A ferryman.", "capability": "npc_voice"}
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(spend._owed.clear)
+        self.give("openrouter")
+        self.choose("npc_voice", "openrouter", "ink/quill-1")
+
+    def cap(self, cents):
+        self.assertEqual(self.keys({"name": connectors.CAP, "value": cents}).status, 200)
+
+    def together(self, n, path="/api/llm", body=None):
+        body = {**(body or self.VOICE)}
+        body["agreed"] = self.terms(path, body)
+        got, all_in = [], threading.Barrier(n)
+
+        def one():
+            all_in.wait()
+            got.append(self.post(path, body))
+        jobs = [threading.Thread(target=one) for _ in range(n)]
+        for t in jobs:
+            t.start()
+        for t in jobs:
+            t.join()
+        return got
+
+    def test_eight_at_once(self):
+        self.cap(1.3)
+        got = self.together(8)
+        self.assertEqual(sorted(r.status for r in got), [200] + [402] * 7)
+        self.assertAlmostEqual(spend.summary()["cents"], 1.23)
+        self.assertEqual(self.buy("/api/llm", self.VOICE).status, 402)
+        self.assertEqual(spend._held, {})
+
+    def test_as_many_as_there_is_room_for(self):
+        self.cap(20)
+        self.choose("npc_portrait", "openrouter", "paint/brush")
+        got = self.together(8, "/api/image", {"prompt": "x", "capability": "npc_portrait"})
+        self.assertGreaterEqual(sum(r.status == 200 for r in got), 1)
+        self.assertLessEqual(spend.summary()["cents"], 20)
+        self.assertEqual(spend._held, {})
+
+    def test_two_that_fit_run_side_by_side(self):
+        self.cap(100)
+        self.box.gate = threading.Event()
+        threading.Timer(1, self.box.gate.set).start()
+        self.assertEqual([r.status for r in self.together(2)], [200, 200])
+
+    def test_a_refused_call_gives_its_room_back(self):
+        self.cap(1.3)
+        self.box.instead = ({"error": {"code": 429}}, 429)
+        for _ in range(3):
+            self.assertEqual(self.buy("/api/llm", self.VOICE).status, 502)
+        with mock.patch.object(connectors, "generate_text", side_effect=RuntimeError("SECRET")):
+            res = self.buy("/api/llm", self.VOICE)
+            self.assertEqual((res.status, b"SECRET" in res.raw), (502, False))
+        self.box.instead = None
+        self.assertEqual((spend._held, self.ledger()), ({}, []))
+        self.assertEqual(self.buy("/api/llm", self.VOICE).status, 200)
+
+    def test_what_is_under_way_is_on_no_disk(self):
+        hold, refusal = spend.reserve(1, 1)
+        self.assertIsNone(refusal)
+        kept = b"".join(p.read_bytes() for p in self.sandbox.dir.rglob("*") if p.is_file())
+        self.assertNotIn(b"held", kept)
+        self.assertEqual(self.ledger(), [])
+        spend.settle(hold)
+
+    def test_no_price_and_a_cap_is_a_no(self):
+        self.choose("npc_portrait", "openrouter", "paint/odd")
+        face = {"prompt": "x", "capability": "npc_portrait"}
+        self.cap(500)
+        self.box.asked.clear()
+        res = self.buy("/api/image", face)
+        self.assertEqual((res.status, "gives no price" in res.body["error"], self.box.asked), (402, True, []))
+        self.assertEqual(self.keys({"name": connectors.CAP, "remove": True}).status, 200)
+        self.assertEqual(self.buy("/api/image", face).status, 200)
+
+    def test_a_call_nobody_answered_is_written_down_as_not_known(self):
+        self.choose("npc_portrait", "openrouter", "paint/brush")
+        self.box.hangs = True
+        self.assertEqual(self.buy("/api/image", {"prompt": "x", "capability": "npc_portrait"}).status, 502)
+        row, = self.ledger()
+        self.assertEqual((row["notKnown"], row["cents"], row["centsAreEstimate"], row["model"]), (True, 4.0, True, "paint/brush"))
+        self.assertEqual(spend.summary()["notKnown"], 1)
+
+    def test_a_timeout_too_but_not_a_service_that_is_not_there(self):
+        import urllib.error
+        for exc, lines in ((TimeoutError(), 1), (urllib.error.URLError(TimeoutError()), 1),
+                           (urllib.error.URLError(ConnectionRefusedError()), 0), (ValueError("Invalid header value"), 0)):
+            with mock.patch.object(connectors, "_open", side_effect=exc):
+                before = len(self.ledger())
+                self.assertEqual(self.buy("/api/llm", self.VOICE).status, 502)
+                self.assertEqual(len(self.ledger()) - before, lines, repr(exc))
+
+    def test_a_ledger_that_cannot_be_written(self):
+        self.box.asked.clear()
+        spend.LEDGER.mkdir(parents=True)              # in its place stands something else
+        self.assertEqual(self.buy("/api/llm", self.VOICE).status, 200, "without a cap it goes on")
+        self.cap(100)
+        asked = len(self.box.asked)
+        res = self.buy("/api/llm", self.VOICE)
+        self.assertEqual((res.status, len(self.box.asked) - asked), (402, 0))
+        self.assertIn("cannot be written", res.body["error"])
+        spend.LEDGER.rmdir()
+        self.assertEqual(self.buy("/api/llm", self.VOICE).status, 200)
+        self.assertEqual(len(self.ledger()), 2, "and what was owed to it is written then")
+
+    def test_a_line_cut_short_does_not_swallow_the_next(self):
+        self.buy("/api/llm", self.VOICE)
+        with spend.LEDGER.open("ab") as f:
+            f.write(b'{"cents": 5, "capab')
+        self.buy("/api/llm", self.VOICE)
+        self.assertAlmostEqual(spend.summary()["cents"], 2.46)
 
 
 class OnTheScreen(Kept, words.Screens):
@@ -724,6 +932,7 @@ class OnTheScreen(Kept, words.Screens):
         page = self.page(role="dm")
         page.goto(self.base)
         page.wait_for_selector("main [data-rendered] button:visible")
+        page.evaluate("() => { location.hash = '#dm-stage'; }")
         draw = "async (yes) => { window.confirm = (t) => { window.read = t; return yes; }; const m = await import('/core/portraits.js');" \
                "const both = await Promise.all([m.drawPortrait('Ilse', ['Seen at my secret mill']), m.drawPortrait('Ilse', ['Seen at my secret mill'])]);" \
                "return [both[0] === both[1], both[0].ok, window.read]; }"
@@ -734,6 +943,69 @@ class OnTheScreen(Kept, words.Screens):
         self.assertEqual(page.evaluate(draw, True)[1], True)
         self.assertEqual([p for _w, p, *_ in self.box.asked], ["images"], "asked twice at once is one picture")
         self.assertIn(self.box.asked[0][3]["prompt"], read)
+
+    def two_devices(self):
+        """One where the app has been open since before, and another where the choice is made."""
+        old = self.page(role="dm")
+        old.goto(self.base)
+        old.wait_for_selector("main [data-rendered] button:visible")
+        old.evaluate("""async () => { window.asked = []; window.confirm = (t) => { window.asked.push(t); return window.yes !== false; };
+          const m = await import('/core/providers.js'); await m.capabilities(); }""")
+        return old, self.settings()
+
+    DRAW = "async () => { const m = await import('/core/portraits.js');" \
+           "const r = await m.drawPortrait('Ilse the traitor', ['Seen at my secret mill']); return [r.ok, r.reason || '', window.asked]; }"
+
+    def test_an_old_page_asks_before_the_dms_words_go_to_a_painter_chosen_elsewhere(self):
+        self.give("openrouter")
+        old, other = self.two_devices()
+        self.pick(other, "npc_portrait", "openrouter", "brush", "Paint: Brush")
+        self.box.asked.clear()
+        old.evaluate("() => { window.yes = false; }")
+        ok, why, asked = old.evaluate(self.DRAW)
+        self.assertEqual((ok, why, len(asked)), (False, "Nothing was sent.", 1))
+        for part in ("OpenRouter (Paint: Brush)", "Ilse the traitor. Seen at my secret mill", "about 4 cents"):
+            self.assertIn(part, asked[0])
+        self.assertEqual((self.box.asked, self.ledger()), ([], []))
+
+    def test_an_old_page_names_the_model_of_now_and_asks_anew_when_it_changes_under_the_question(self):
+        self.give("openrouter")
+        self.choose("npc_portrait", "openrouter", "paint/brush")
+        old, other = self.two_devices()
+        self.pick(other, "npc_portrait", "openrouter", "odd", "Paint: Odd")
+        self.box.asked.clear()
+        # While the DM reads the question, the other device goes back to Brush.
+        self.assertTrue(old.evaluate("""async () => { const m = await import('/core/providers.js'); let first = true; const real = window.fetch;
+          window.fetch = async (u, o) => { if (first && String(u).includes('/api/image')) { first = false;
+            await real('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ job: 'npc_portrait', service: 'openrouter', model: 'paint/brush' }) }); } return real(u, o); }; return true; }"""))
+        ok, _why, asked = old.evaluate(self.DRAW)
+        self.assertEqual((ok, len(asked)), (True, 2))
+        self.assertIn("(Paint: Odd)", asked[0])
+        self.assertIn("price not given", asked[0])
+        self.assertIn("(Paint: Brush)", asked[1])
+        self.assertIn("about 4 cents", asked[1])
+        self.assertEqual([b["model"] for _w, p, _k, b in self.box.asked if p == "images"], ["paint/brush"])
+
+    def test_an_old_button_for_a_voice_asks_when_its_words_are_not_true_any_more(self):
+        self.give("openrouter")
+        self.choose("npc_voice", "openrouter", "ink/quill-1")
+        old, _other = self.two_devices()
+        old.evaluate("() => { location.hash = '#dm-world'; }")
+        old.wait_for_selector("main [data-rendered='dm-world'] button:visible")
+        old.locator("main button", has_text="Improvise").first.click()
+        old.locator("button", has_text="Roll everything").first.click()
+        self.shows(old, "above to OpenRouter (Ink: Quill One)")
+        self.choose("npc_voice", "openrouter", "mass/m-7")
+        old.locator("button", has_text="Give them a voice").click()
+        self.shows(old, "Rain on the quay.")
+        asked = old.evaluate("() => window.asked")
+        self.assertEqual(len(asked), 1)
+        self.assertIn("(Mass: Number 7)", asked[0])
+        old.locator("button", has_text="Try again").click()
+        self.until(old, "() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Try again' && !b.disabled)")
+        self.assertEqual(old.evaluate("() => window.asked.length"), 1, "the screen says it now, so nothing is asked")
+        self.assertEqual({b["model"] for _w, p, _k, b in self.box.asked if p == "chat/completions"}, {"mass/m-7"})
 
     def test_a_model_by_hand_when_the_list_is_away(self):
         self.give("openrouter")

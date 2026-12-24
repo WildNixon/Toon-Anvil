@@ -137,6 +137,10 @@ export function jobRow(cap, ctx) {
       row.append(el('p', { style: 'font-size:14px;margin:6px 0 0;color:var(--accent-text)' },
         `${label(chosen.service)} has no key any more, so this does not work. Add the key or choose another.`));
     }
+    if (chosen.model && ctx.spend?.budgetCents && (chosen.cents === null || chosen.cents === undefined)) {
+      row.append(el('p', { style: 'font-size:14px;margin:6px 0 0;color:var(--accent-text)' },
+        'This model gives no price, so it is not used while you have a cap. Choose another, or remove the cap.'));
+    }
     if (chosen.model) {
       row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' },
         el('span', { class: 'job-model', style: 'flex:1 1 180px;min-width:0;overflow-wrap:anywhere;font-size:14px' }, `${chosen.name || chosen.model}, ${per(chosen.cents, cap.kind)}`),

@@ -184,6 +184,11 @@ export function spendSection(ctx) {
       + 'rather than measured - some providers report what a call used and '
       + 'some do not.'));
   }
+  if (spendInfo.notKnown) {
+    out.push(el('p', { class: 'muted', style: 'font-size:13px;margin:4px 0 0' },
+      `${spendInfo.notKnown === 1 ? 'One call' : `${spendInfo.notKnown} calls`} got no answer. The service may bill it all the same, `
+      + 'so it is counted at the price that was shown.'));
+  }
   if (spendInfo.overBudget) {
     out.push(el('p', { style: 'font-size:13px;color:var(--accent-text)' },
       'You are at your cap, so the app asks no service any more. Raise '
