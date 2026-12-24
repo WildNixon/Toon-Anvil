@@ -207,6 +207,23 @@ class GoingBetween(Drawn):
         self.assertNotIn("Town", phone.inner_text("main"))
         self.assertEqual(phone.crashed + desk.crashed, [])
 
+    def test_added_is_said_when_the_new_map_is_there_to_be_named(self):
+        """It was said before the desk had read the maps again. The name field
+        was still the old map's, so that is the one that got the new name."""
+        self.keep("maps", a_map("map-c", SHEETS[0], [], name="World"))
+        desk = self.desk()
+        desk.evaluate("""() => { const real = window.fetch; window.fetch = async (url, opts) => {
+          if (/api.maps/.test(url) && (opts?.method || 'GET') === 'GET') await new Promise((r) => setTimeout(r, 600));
+          return real(url, opts); }; }""")
+        desk.click("summary:text-is('Add another map')")
+        desk.fill("input[aria-label='Map image URL']", SHEETS[1])
+        self.press(desk, "Use this image")
+        self.told(desk, "Players cannot see it yet")
+        desk.fill("input[aria-label='Map name']", "Crypt of Vex")
+        desk.press("input[aria-label='Map name']", "Tab")
+        names = lambda: sorted(json.loads(f.read_text())["name"] for f in (self.sandbox.data / "maps").glob("*.json"))  # noqa: E731
+        self.came(names, ["Crypt of Vex", "World"])
+
     def test_add_name_order_and_remove(self):
         self.keep("maps", a_map("map-c", SHEETS[0], [pin("gate", label="Gate")], name="World"))
         desk, phone = self.desk(), self.phone()

@@ -639,12 +639,12 @@ function showMap(pin) {
 
 /** Do something to the maps, say how it went, and show them as they are now. */
 async function onMaps(work, done = '') {
-  try {
-    await work();
-    if (done) toast(done, 'ok');
-  } catch (err) { toast(err.message || String(err), 'bad'); }
+  let say = done;
+  try { await work(); } catch (err) { say = ''; toast(err.message || String(err), 'bad'); }
   await readMaps();
   if (container.dataset.rendered === 'dm-deck') draw();
+  // Not before: the name field was still the old map's, and "Added" sent people to it.
+  if (say) toast(say, 'ok');
 }
 
 /** Look at another map. Nobody else moves. */
