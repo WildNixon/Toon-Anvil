@@ -2255,7 +2255,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "bad json body"}, 400)
             import connectors                              # noqa: PLC0415
             try:
-                if "job" in payload:
+                if "recapAway" in payload:
+                    connectors.save_recap_away(payload["recapAway"])
+                elif "job" in payload:
                     connectors.save_job(payload["job"], payload.get("service"), payload.get("model"))
                 else:
                     connectors.save_secret(payload.get("name"), payload.get("value"),
@@ -2329,13 +2331,16 @@ class Handler(SimpleHTTPRequestHandler):
             system = str(payload["system"]) if payload.get("system") else None
             # CLAMPED. An unclamped integer out of a request body is how one
             # call becomes a hundred dollars.
-            max_tokens = int(_clamp(payload.get("maxTokens"), 1, 2000, 400))
+            # A recap comes back as long as it went, so it may have more.
+            max_tokens = int(_clamp(payload.get("maxTokens"), 1, 6000 if cap_id == connectors.RECAP else 2000, 400))
             seconds = _clamp(payload.get("seconds"), 0.5, 22, 4)
 
             # Who does it NOW. A page can be hours old, and the choice made on
             # another device since: words and money go only to the service and
             # model, at the price, that the page says it showed.
-            now = connectors.plan(cap_id, how, payload.get("provider"), seconds)
+            now = connectors.plan(
+                cap_id, how, payload.get("provider"), seconds,
+                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")))
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
             said = payload.get("agreed")
@@ -3001,14 +3006,16 @@ class Handler(SimpleHTTPRequestHandler):
                 # other caller takes the cached one, which is what keeps this
                 # endpoint off the critical path of both the screen and of
                 # every model call that has to pick a provider.
-                fresh = parse_qs(urlparse(self.path).query).get("fresh", ["0"])[0]
-                said = connectors.describe(fresh=fresh not in ("0", "", "false"))
+                asked = parse_qs(urlparse(self.path).query)
+                fresh = asked.get("fresh", ["0"])[0]
+                said = connectors.describe(fresh=fresh not in ("0", "", "false"),
+                                           letters=int(_clamp(asked.get("letters", ["0"])[0], 0, 10**7, 0)))
                 why = self._no_keys(writing=False)
                 # Whether THIS reader may add a key, and if not, why.
                 said["keys"] = {"mayChange": why is None, "why": why}
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
-                    for name in ("jobs", "willDo", "tries"):
+                    for name in ("jobs", "willDo", "tries", "recapAway"):
                         said.pop(name, None)
                 return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
