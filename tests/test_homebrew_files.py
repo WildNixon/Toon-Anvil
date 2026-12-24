@@ -102,6 +102,9 @@ class Files(Screens):
                 got = self.read([(name, html.encode())])[name]
                 self.assertLess(got["ms"], 6000)
                 self.assertTrue(got["why"] or got["results"][0]["brew"]["features"][0]["name"] == "Low")
+        # Drawn, this one ends the browser's process. It is read, and never drawn.
+        got = self.read([("built.html", script.replace("20000", "3000").encode())])["built.html"]
+        self.assertEqual([f["name"] for r in got["results"] for f in r["brew"]["features"]], ["Low"])
 
     def test_five_megabytes(self):
         page = (HERE / "gmbinder.html").read_text(encoding="utf-8")
