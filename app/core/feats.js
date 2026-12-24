@@ -19,7 +19,7 @@
  */
 
 import {
-  ABILITIES, ABILITY_NAMES, SKILLS, spellbookProblems,
+  ABILITIES, ABILITY_NAMES, SKILLS, slug, spellbookProblems,
 } from './rules2024.js';
 import { dataFile } from './db.js';
 
@@ -159,6 +159,82 @@ function backgroundIncrease(ch, bg, scores) {
     effects: value && value !== IN_SCORES
       ? [{ type: 'ability_increase', add: parseIncrease(value), max: 20 }] : [],
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* tools                                                               */
+/* ------------------------------------------------------------------ */
+
+const NUMBERS = { one: 1, two: 2, three: 3 };
+/** The kinds a pick is made from: the words that ask for it, and its name. */
+const TOOL_KINDS = [[/artisan/i, 'artisan', "Artisan's tools"], [/instrument/i, 'instrument', 'Musical instrument'],
+  [/gaming/i, 'game', 'Gaming set']];
+
+/**
+ * The names to pick from, out of the equipment list. A lute and a set of dice
+ * are only words in the entries "Musical Instrument" and "Gaming Set" there.
+ */
+export function toolNames(equipment, kinds = []) {
+  const gear = (equipment?.gear || []).filter((g) => g.category === 'Tools');
+  const inside = (name) => (/\*\*Variants:\*\*\s*(.+)/.exec(gear.find((g) => g.name === name)?.text)?.[1] || '')
+    .replace(/\s*\([^)]*\)/g, '').split(/,\s*/).filter(Boolean).map((s) => s[0].toUpperCase() + s.slice(1));
+  const own = gear.map((g) => g.name).filter((n) => !/^(Gaming Set|Musical Instrument)$/.test(n));
+  const by = { artisan: own.filter((n) => /(supplies|tools|utensils)$/i.test(n) && !/^(navigator|thieves)/i.test(n)),
+    instrument: inside('Musical Instrument'), game: inside('Gaming Set') };
+  return kinds.length ? kinds.flatMap((k) => by[k]) : [...own, ...by.instrument, ...by.game];
+}
+
+/** "Thieves' Tools" or "Choose 3 Musical Instruments (see Equipment)", as an effect; null for none. */
+function toolEffect(key, text) {
+  const said = String(text || '').replace(/_|\s*\([^)]*\)/g, '').trim();
+  if (!said || /^(none|-+)\.?$/i.test(said)) return null;
+  const kinds = TOOL_KINDS.filter(([word]) => word.test(said));
+  if (!/\bchoose\b/i.test(said) || !kinds.length) {
+    return { type: 'proficiency', kind: 'tool', values: said.split(/,\s*(?:and\s+)?|\s+and\s+/) };
+  }
+  const n = /choose\s+(\w+)/i.exec(said)[1].toLowerCase();
+  return askTools(key, Number(n) || NUMBERS[n] || 1, kinds.map((k) => k[1]),
+    kinds.map((k, i) => (i ? k[2].toLowerCase() : k[2])).join(' or '));
+}
+
+const askTools = (key, n, kinds, name) => ({ type: 'choice', from: 'tools', key: `tool-${key}`, name, kinds,
+  count: [[1, n]], pool: 'tool' });
+
+/**
+ * Who gives this hero tools, each as a feature that is never listed as one:
+ * the first class only (a second one brings none that the text here tells
+ * of), the background, and homebrew that says "two tools" and not which.
+ */
+export function toolGrants(ch, sources, features) {
+  const id = String(ch.classes?.[0]?.class).toLowerCase();
+  const cls = (sources.classes || []).find((c) => c.id === id);
+  const bg = (sources.backgrounds || []).find((b) => b.id === ch.background);
+  const open = features.flatMap((f) => (f.effects || [])
+    .filter((e) => e.type === 'proficiency' && e.kind === 'tool' && e.choose > 0 && !e.values?.length)
+    .map((e) => [f.name, askTools(slug(f.name), e.choose, [], `Tool (${f.name})`)]));
+  return [[cls?.name, toolEffect(id, cls?.toolProficiencies)],
+    [`Background (${bg?.name})`, toolEffect(`background-${bg?.id}`, bg?.toolProficiency)], ...open]
+    .filter(([, e]) => e).map(([origin, e]) => ({ id: `tools:${origin}`, name: origin, origin, level: 1, effects: [e] }));
+}
+
+/**
+ * Every tool in these effects, once, with all that gave it. Homebrew files a
+ * tool under skills when its text says "proficiency with Poisoner's Kit".
+ */
+export function toolsHeld(effects, equipment) {
+  const known = new Map([...toolNames(equipment), ...(RULES.tools || [])].map((n) => [slug(n), n]));
+  const out = new Map();
+  for (const e of effects) {
+    if (e.type !== 'proficiency' || !/^(tool|skill)$/.test(e.kind)) continue;
+    for (const v of e.values || []) {
+      const said = String(v).replace(/^(the|an?)\s+/i, '').trim();
+      const key = slug(said);
+      if (!key || (e.kind === 'skill' && !known.has(key))) continue;
+      const had = out.get(key) || out.set(key, { name: known.get(key) || said, from: [] }).get(key);
+      if (e._from?.name && !had.from.includes(e._from.name)) had.from.push(e._from.name);
+    }
+  }
+  return [...out.values()];
 }
 
 /* ------------------------------------------------------------------ */
@@ -332,7 +408,8 @@ function takeFeat(ch, slot, feat, scores, state) {
  *
  * `held` is the features of feats that came by another road: a fighting style,
  * or the origin feat of a warlock's invocation. The second has questions too.
- * `skills` is what they picked for their class, so Skilled does not offer it.
+ * `skills` is what they picked for their class, and the tools they have, so
+ * that Skilled does not offer them.
  *
  * `holds` in the answer is the feats that may not be taken again by another
  * road, and `skills` the ones that came with Skilled.

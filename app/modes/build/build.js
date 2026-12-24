@@ -1163,6 +1163,10 @@ function skillsPanel(ch, compendium) {
     grid.append(row);
   }
   panel.append(grid);
+  if (derived?.tools.length) {
+    panel.append(el('p', { class: 'fine' }, `Tools: ${derived.tools
+      .map((t) => `${t.name} (${t.from.join(', ')})`).join('; ')}.`));
+  }
   return panel;
 }
 

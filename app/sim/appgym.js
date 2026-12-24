@@ -1172,12 +1172,14 @@ export const SUITES = [
           c.eq([1, 2, 8, 9].map((n) => asked('bard', n, 'expertise-bard')), [0, 2, 2, 4], 'bard: expertise');
           const kinds = (cls) => [...new Set(derive(hero(cls, 20), sources).choices
             .filter((x) => x.panel !== 'feats').map((x) => x.group))].sort();
-          c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order'], 'cleric');
-          c.eq(kinds('druid'), ['elemental-fury', 'primal-order'], 'druid');
+          // makeChar's hero is a soldier, who picks a gaming set.
+          const set = 'tool-background-soldier';
+          c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order', set], 'cleric');
+          c.eq(kinds('druid'), ['elemental-fury', 'primal-order', set], 'druid');
           c.eq(kinds('ranger'), ['defensive-tactics', 'expertise-ranger', 'expertise-ranger-deft',
-            'fighting-style-ranger', 'hunters-prey', 'language-ranger', 'weapon-mastery-ranger'], 'ranger');
+            'fighting-style-ranger', 'hunters-prey', 'language-ranger', set, 'weapon-mastery-ranger'], 'ranger');
           c.eq(kinds('wizard'), ['expertise-wizard', 'signature-spell-1', 'signature-spell-2',
-            'spell-mastery-1', 'spell-mastery-2'], 'wizard');
+            'spell-mastery-1', 'spell-mastery-2', set], 'wizard');
 
           // Grow each class a level at a time, answering everything. A pick
           // made early must still stand at 20, and no key may come up twice.
@@ -1204,6 +1206,72 @@ export const SUITES = [
             }
             c.eq(wrong, [], `${cls}: ${Object.keys(kept).length} picks, all made and all kept`);
           }
+        },
+      },
+      {
+        id: 'tools_and_who_taught_them',
+        title: 'By hand: which tools a hero is proficient with, from whom, and which are picked',
+        why: "A rogue was never told of Thieves' Tools, and a bard never asked for instruments.",
+        run(c, { sources }) {
+          c.feature('derive', 'choices', 'feats');
+          const d = (classes, background, more = {}, src = sources) => derive(makeChar({ species: 'orc', background,
+            classes: classes.map((x) => ({ class: x, level: 1, subclass: null })), ...more }), src);
+          const held = (x) => x.tools.map((t) => `${t.name}: ${t.from.join(' and ')}`);
+          const asks = (x) => x.choices.filter((q) => q.tool);
+          const set = { 'tool-background-soldier': 'dragonchess' };
+
+          c.eq(held(d(['rogue'], 'criminal')), ["Thieves' Tools: Rogue and Background (Criminal)"], 'one tool, both sources');
+          c.eq(held(d(['druid'], 'sage')), ['Herbalism Kit: Druid', "Calligrapher's Supplies: Background (Sage)"], 'two tools');
+          c.eq([held(d(['fighter', 'rogue'], null)), held(d(['rogue', 'fighter'], null))], [[], ["Thieves' Tools: Rogue"]],
+            'only the first class teaches its tools');
+          c.eq([held(d(['fighter'], 'soldier')), held(d(['fighter'], 'soldier', { choices: set }))],
+            [[], ['Dragonchess: Background (Soldier)']], 'a gaming set waits for its pick');
+
+          const bard = d(['bard'], 'soldier', { choices: { 'tool-bard-2': 'lute', 'tool-bard-3': 'thieves-tools' } });
+          c.eq(asks(bard).map((q) => [q.key, q.value, q.options.length]), [['tool-bard-1', null, 9], ['tool-bard-2', 'lute', 10],
+            ['tool-bard-3', null, 9], ['tool-background-soldier', null, 4]], 'three instruments, none twice, and no lockpicks');
+          const [monk] = asks(d(['monk'], 'acolyte'));
+          c.eq([monk.name, monk.options.length], ["Artisan's tools or musical instrument", 26],
+            "17 tools and 10 instruments, less the acolyte's own");
+          c.ok(['navigator-s-tools', 'thieves-tools', 'disguise-kit'].every((k) => !monk.options.some((o) => o.key === k)),
+            'and nothing that is no craft');
+          const twice = asks(d(['monk'], 'acolyte', { choices: { 'tool-monk': 'calligrapher-s-supplies' } }))[0];
+          c.ok(/taken twice/.test(twice.problem), 'an answer given twice is kept and said');
+
+          const skilled = d(['rogue'], null, { species: 'human', choices: { 'feat:species': 'skilled',
+            'feat:species:pick-1': "Thieves' Tools" } });
+          c.eq(held(skilled), ["Thieves' Tools: Skilled and Rogue"], 'the Skilled feat is a source too');
+          c.ok(!skilled.choices.find((q) => q.key === 'feat:species:pick-2').options.some((o) => o.key === "Thieves' Tools"),
+            'and does not offer what they have');
+
+          const brew = { id: 'fence', kind: 'subclass', class: 'rogue', name: 'Fence', features: [
+            { name: 'Forger', level: 1, text: '', effects: [{ type: 'proficiency', kind: 'skill', values: ['Deception', 'Forgery Kit'] }] },
+            { name: 'Odd Jobs', level: 1, text: '', effects: [{ type: 'proficiency', kind: 'tool', values: [], choose: 2 }] }] };
+          const fence = derive(makeChar({ species: 'orc', background: null, classes: [{ class: 'rogue', level: 3, subclass: 'fence' }],
+            choices: { 'tool-odd-jobs-1': 'lute' } }), { ...sources, homebrew: [brew] });
+          c.eq(held(fence), ['Forgery Kit: Forger', "Thieves' Tools: Rogue", 'Lute: Odd Jobs'], 'and so is homebrew');
+          c.eq(asks(fence).length, 2, 'which asks for the two it does not name');
+          c.eq(d(['bard'], null).features.filter((f) => /tool/i.test(f.id)), [], 'no feature appears that the class does not have');
+        },
+      },
+      {
+        id: 'every_weapon_word_has_its_rule',
+        title: 'Each mastery and property of each weapon is explained, and only that',
+        why: 'The words were on every phone and on no screen. The text of Vex had the whole weapon table behind it.',
+        async run(c, { sources }) {
+          c.feature('derive');
+          const { weaponWords } = await import('../modes/sheet/words.js');
+          const words = (item) => weaponWords(item, sources.equipment);
+          const all = sources.equipment.weapons.flatMap((w) => words(w).map((x) => ({ ...x, of: w.name })));
+          c.eq(all.filter((x) => !x.texts.length).map((x) => `${x.of}: ${x.label}`), [], 'a rule for every word');
+          c.eq(all.filter((x) => x.mastery).length, sources.equipment.weapons.length, 'a mastery for every weapon');
+          c.eq(all.filter((x) => x.texts.some((t) => /\*\*|Weight|\bGP\b/.test(t))).map((x) => x.label), [], 'and no table in it');
+          const bow = words(sources.equipment.weapons.find((w) => w.name === 'Longbow'));
+          c.eq(bow.map((x) => [x.label, x.texts.length]), [['Slow', 1], ['Ammunition (Range 150/600; Arrow)', 2], ['Heavy', 1], ['Two-Handed', 1]],
+            'a comma in brackets parts nothing, and a range is explained too');
+          c.eq(words({ mastery: 'Shatter', properties: 'Humming, Light' }).map((x) => [x.label, x.texts.length]),
+            [['Shatter', 0], ['Humming', 0], ['Light', 1]], 'an unknown word is only a word');
+          c.eq([words({ properties: '--' }), words({})], [[], []], 'and none is none');
         },
       },
       {

@@ -21,7 +21,9 @@ import {
   SIZES, isExhaustion, exhaustionSlows, pounds,
 } from './rules2024.js';
 import { isActive, resolveFormula } from '../homebrew/effects.js';
-import { applyIncreases, capstones, castingNote, heroFeats, rulesHere } from './feats.js';
+import {
+  applyIncreases, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
+} from './feats.js';
 
 /**
  * @param {object} character
@@ -37,12 +39,16 @@ export function derive(character, sources = {}) {
 
   /* ---- 1. gather every contributing feature ------------------------ */
   const features = collectFeatures(ch, sources);
-  const picks = resolveChoices(features, ch, sources);
+  const kits = toolGrants(ch, sources, features);
+  const picks = resolveChoices(features, ch, sources, kits);
   // Feats and the background's gifts, with whatever they still ask.
   const feats = heroFeats(ch, sources, totalLevel,
-    features.filter((f) => /^feat:/.test(f.id)), picks.skills);
+    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...toolsHeld(
+      [...features, ...kits].flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)]), sources.equipment)
+      .map((t) => t.name.toLowerCase())]);
   features.push(...feats.features);
-  picks.settleOptions(feats.holds, feats.skills);
+  picks.settleOptions(feats.holds, feats.skills, new Set(toolsHeld(
+    [...features, ...kits].flatMap((f) => f.effects || []), sources.equipment).map((t) => slug(t.name))));
 
   /* What is worn, which decides what may be used at all. */
   const shieldWorn = (ch.inventory || []).some((i) => i.equipped && isShield(i));
@@ -69,7 +75,7 @@ export function derive(character, sources = {}) {
   for (const t of toggleDefs) if (t.blocked) toggles = { ...toggles, [t.key]: t.default };
 
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
-  const effects = features
+  const effects = [...features, ...kits]
     .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
     .filter((e) => isActive(e, ctx0));
 
@@ -478,6 +484,8 @@ export function derive(character, sources = {}) {
     saves,
     skills,
     passivePerception,
+    // [{ name, from: ['Rogue', 'Background (Criminal)'] }]
+    tools: toolsHeld(effects, sources.equipment),
 
     attacks,
     attacksPerAction,
@@ -540,7 +548,8 @@ export function derive(character, sources = {}) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Everything the rules ask this hero to pick, one entry per pick.
+ * Everything the rules ask this hero to pick, one entry per pick. `quiet` are
+ * features that ask too, but are not on the hero's list of them.
  *
  * "Choose three" is three entries, not one entry holding a list. That way
  * each can be filled once and then kept (the server freezes a made choice,
@@ -556,7 +565,7 @@ export function derive(character, sources = {}) {
  *   changes      'rest' when the rules let it change on a rest
  * An option may carry effects, and one of those may be a further choice.
  */
-function resolveChoices(features, ch, sources) {
+function resolveChoices(features, ch, sources, quiet = []) {
   const list = [];
   const effects = new Map();        // feature -> effects its picks brought
   const taken = new Map();          // pool -> Set of option keys
@@ -602,15 +611,16 @@ function resolveChoices(features, ch, sources) {
       of,
       atLevel: e.count?.find(([, n]) => n > i)?.[0] ?? f.level,
       ...(e.changes ? { changes: e.changes } : {}),
+      ...(e.from === 'tools' ? { tool: true } : {}),
     }));
     asked.set(pool, (asked.get(pool) || 0) + entries.length);
     // An option that asks for something in turn is closed when every answer
     // to that is spoken for: a warlock has three cantrips that deal damage,
     // so Agonizing Blast can be taken three times.
-    offer.push((holds, featSkills) => {
-      // Theirs already by way of a feat slot, or the Skilled feat.
+    offer.push((holds, featSkills, tools) => {
+      // Theirs already by way of a feat slot, or the Skilled feat, or a gift.
       const had = (x, key) => (/^(styles|origin feats)$/.test(x.from) && holds.has(key))
-        || (x.from === 'skills' && featSkills.has(key));
+        || (x.from === 'skills' && featSkills.has(key)) || (x.from === 'tools' && tools.has(key));
       const spent = (o) => (o.effects || []).some((x) => x.type === 'choice' && x.pool
         && (asked.get(x.pool) || 0) >= choiceOptions(x, f, ch, sources)
           .filter((y) => !had(x, y.key)).length);
@@ -641,7 +651,7 @@ function resolveChoices(features, ch, sources) {
       }
     }
   };
-  for (const f of [...features]) {
+  for (const f of [...features, ...quiet]) {
     for (const e of f.effects || []) if (e.type === 'choice') visit(f, e);
   }
 
@@ -649,7 +659,7 @@ function resolveChoices(features, ch, sources) {
     list,
     skills: [...take('skill')],
     /** Before settleExpertise: what may still be picked, once the feats are known. */
-    settleOptions: (holds, featSkills) => offer.forEach((fill) => fill(holds, featSkills)),
+    settleOptions: (...known) => offer.forEach((fill) => fill(...known)),
     effectsOf: (f) => effects.get(f) || [],
     /** Is this a kind of weapon whose mastery they have practised? */
     masters: (name) => [...take('weapon-mastery')].some(
@@ -700,6 +710,8 @@ function choiceOptions(e, f, ch, sources) {
         .map((s) => ({ key: s, label: capital(s),
           effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] }));
     }
+    case 'tools': return toolNames(sources.equipment, e.kinds).map((n) => ({ key: slug(n), label: n,
+      effects: [{ type: 'proficiency', kind: 'tool', values: [n] }] }));
     case 'styles': return [
       ...(sources.feats || []).filter((x) => x.category === 'Fighting Style')
         .map((x) => ({ key: x.id, label: x.name, text: x.text,

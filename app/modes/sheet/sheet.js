@@ -31,6 +31,7 @@ import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
+import { wordRow } from './words.js';
 import { addedDice, extrasBar, newTap, oneAtATime, secondTap, stand, swing } from './extras.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
@@ -825,7 +826,20 @@ function skillsPanel(d) {
     el('span', { class: 'skill-mod' }, sign(info.mod))));
   }
   panel.append(list);
+  panel.append(...toolLines(d));
   return panel;
+}
+
+/** The tools they are proficient with and who taught them, and what is still open. */
+function toolLines(d) {
+  const open = grouped(d.choices.filter((c) => c.tool && !c.value));
+  if (!d.tools.length && !open.length) return [];
+  return [el('h4', { class: 'tools-head' }, 'Tools'),
+    d.tools.length ? el('ul', { class: 'tools' }, d.tools.map((t) => el('li', {}, t.name,
+      el('small', {}, t.from.join(', '))))) : null,
+    ...open.map((g) => el('p', { class: 'fine' },
+      `Still to choose: ${g[0].groupName.toLowerCase()}${g.length > 1 ? ` (${g.length} more)` : ''}, from ${g[0].from}.`)),
+  ].filter(Boolean);
 }
 
 /* ------------------------------------------------------------------ */
@@ -975,11 +989,11 @@ function attacksPanel(d) {
 
   // Fists last: a hero with a sword reaches for the sword.
   const fists = (a) => (/^unarmed/i.test(a.name) ? 1 : 0);
+  const seen = {};                    // two daggers are two rows
   for (const atk of [...d.attacks].sort((a, b) => fists(a) - fists(b))) {
     const dice = `${atk.damage}${atk.damageBonus ? sign(atk.damageBonus) : ''}`;
-    // The weapon has the property; whether THEY can use it is a choice.
-    const small = [atk.mastery ? `${cap(atk.mastery)}${atk.masteryReady ? '' : ' (not practised)'}` : '',
-      atk.source === atk.name ? '' : atk.source,
+    seen[atk.name] = (seen[atk.name] || 0) + 1;
+    const small = [atk.source === atk.name ? '' : atk.source,
       atk.proficient ? '' : 'not proficient'].filter(Boolean).join(' · ');
     panel.append(el('div', { class: 'attack' },
       el('div', { class: 'attack-name' }, el('strong', {}, atk.name),
@@ -990,10 +1004,21 @@ function attacksPanel(d) {
         el('small', {}, atk.damageTypes.join(' or ')), el('strong', {}, addedDice(atk, d))),
       el('button', {
         class: 'act', 'aria-label': `Roll ${atk.name}`, onClick: () => rollAttack(atk, d),
-      }, 'Roll')));
+      }, 'Roll'),
+      // The weapon has the mastery; whether THEY can use it is a choice.
+      wordRow(`${d.id}|${atk.name}|${seen[atk.name]}`, atk,
+        { practised: Boolean(atk.masteryReady), how: howToPractise(d) })));
   }
   if (!d.attacks.length) panel.append(el('p', { class: 'muted' }, 'Nothing in hand. The Market sells things with edges.'));
   return panel;
+}
+
+/** What a hero can do about a mastery they have not practised. */
+function howToPractise(d) {
+  const picks = d.choices.filter((c) => /^weapon-mastery/.test(c.group || ''));
+  if (!picks.length) return 'Weapon mastery comes with some classes, and yours is not one of them.';
+  return picks.some((c) => !c.value) ? 'You can still choose a weapon for it, under "Still to choose".'
+    : 'After a long rest you can practise another weapon, on the Features tab.';
 }
 
 /**
