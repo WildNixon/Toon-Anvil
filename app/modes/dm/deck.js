@@ -76,6 +76,7 @@ let shelfFetching = false;
 // Book slug stashed by the workshop's "Open in the Deck" bridge - read once,
 // used to highlight (never auto-open) the matching row.
 let highlightSlug = null;
+let landOn = null;      // the same book, until the shelf was scrolled to
 
 /** One in-flight shelf fetch, however many panels ask in a single draw. */
 function ensureShelfListing() {
@@ -97,6 +98,7 @@ export async function render(root) {
     highlightSlug = sessionStorage.getItem('toonanvil.deckOpenBook');
     sessionStorage.removeItem('toonanvil.deckOpenBook');
   } catch { highlightSlug = null; }
+  landOn = highlightSlug;
   const want = wantedOnDeck();
   if (want) viewing = want.map;
   // All of it at once, and the pages one time for everybody on this screen.
@@ -1175,6 +1177,14 @@ function shelfBlock() {
 
   for (const b of books) {
     const row = el('div', { class: 'desk-row' });
+    if (b.slug === landOn) {
+      // Sent here by the import: the shelf is far down the screen.
+      landOn = null;
+      requestAnimationFrame(() => {
+        (row.querySelector('button') || row).focus({ preventScroll: true });
+        box.scrollIntoView({ block: 'center' });
+      });
+    }
     row.append(el('span', { class: 'grow' },
       b.name || b.slug));
     // What the book actually YIELDED - the DM's honest per-book report.

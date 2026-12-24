@@ -290,7 +290,10 @@ function byHand() {
   return el('div', { class: 'btnrow' }, small('Paste the text', () => openPaste()), small('Write it by hand', () => app.blank(), { class: 'act ghost small' }));
 }
 
-const KINDS = { monster: ['monster', 'monsters'], magic_item: ['magic item', 'magic items'], spell: ['spell', 'spells'], feat: ['feat', 'feats'], species: ['species', 'species'], equipment: ['piece of gear', 'pieces of gear'], class: ['class', 'classes'] };
+const KINDS = { subclasses: ['subclass', 'subclasses'], monster: ['monster', 'monsters'], magic_item: ['magic item', 'magic items'], spell: ['spell', 'spells'], feat: ['feat', 'feats'], species: ['species', 'species'],
+  background: ['background', 'backgrounds'], equipment: ['piece of gear', 'pieces of gear'], class: ['class', 'classes'], mechanic: ['rule', 'rules'], unclassified: ['other part', 'other parts'], sections: ['section', 'sections'] };
+/** { magic_item: 1, monster: 3 } -> "1 magic item and 3 monsters" */
+export const kindWords = (counts) => inWords(Object.entries(counts || {}).filter(([, n]) => n > 0).map(([k, n]) => howMany(n, ...(KINDS[k] || [k.replace(/_/g, ' '), k.replace(/_/g, ' ')]))));
 
 function bookRows(r) {
   const { pdf } = r;
@@ -306,13 +309,16 @@ function bookRows(r) {
   if (subs.length > 12 && !r.all) out.push(small(`Show all ${subs.length}`, () => { r.all = true; app.draw(); }, { class: 'act ghost small' }));
   const kinds = (pdf.kinds || []).filter((k) => k.count);
   if (kinds.length) {
-    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Also in it: ${inWords(kinds.map((k) => howMany(k.count, ...(KINDS[k.kind] || [k.kind, k.kind]))))}.`),
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Also in it: ${kindWords(Object.fromEntries(kinds.map((k) => [k.kind, k.count])))}.`),
       small('Show them in the library', () => app.openBook(r.book), { class: 'act ghost small' })));
   }
   if (!subs.length && !kinds.length) out.push(byHand());
   // PLACE FOR "Open this adventure": when pdf.adventure is not null, a button here that calls
   // openAdventure(pdf.document || pdf.slug, pdf.name) of app/modes/dm/shared.js, once that is in.
-  if (['settings', 'adventures'].includes(pdf.category)) {
+  if (pdf.adventure || pdf.category === 'adventures') {
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its own screen comes in a later version, and until then its parts are on the Deck under "On the shelf".'),
+      small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));
+  } else if (pdf.category === 'settings') {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `It is filed under ${CATEGORY_LABELS[pdf.category]}.`),
       small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));
   }
