@@ -24,6 +24,7 @@ import * as sfx from '../../core/sfx.js';
 import { runnerPanel, adopt, pull } from '../../modes/dm/runner.js';
 import { diceRail } from './dicerail.js';
 import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js';
+import { calendarOf, dayWords } from '../../core/calendar.js';
 import { weatherFor } from '../../core/weather.js';
 import { db, dataFile, listTogether } from '../../core/db.js';
 
@@ -222,7 +223,7 @@ export function worldStrip() {
     // A campaign fresh off a book has a name and a day before it has any
     // region - the players should still see the world exists.
     strip.append(el('span', { class: 'grow' },
-      `Day ${campaign.day} — ${campaign.name}`));
+      `${dayWords(calendarOf(campaign), campaign.day)} — ${campaign.name}`));
     factions();
     // It has clocks before it has regions too, and the pressure is world
     // state either way, so both branches show it.
@@ -233,7 +234,7 @@ export function worldStrip() {
   const sky = weatherFor(dmTables,
     { seed: campaign.seed, day: campaign.day, region });
   strip.append(el('span', { class: 'grow' },
-    `Day ${campaign.day} — ${region.name}`
+    `${dayWords(calendarOf(campaign), campaign.day)} — ${region.name}`
     + (sky ? `: ${sky.summary.toLowerCase()}` : '')));
   if (sky?.event) {
     strip.append(el('span', { class: 'mono', style: 'font-size:11px' },

@@ -13,7 +13,7 @@
  * Buttons and selects only.
  */
 
-import { dueStrip } from './calendar.js';
+import { deckDay, dueStrip } from './calendar.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -175,7 +175,7 @@ function paint() {
 /** Between fights: the clocks as they stand. They are moved on the Deck. */
 function pressingPanel() {
   const clocks = drawChart(buildMetric('clocks', [], { campaign, seat: 'dm' }), { id: 'stage-clocks' });
-  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, `Day ${campaign.day}`), clocks);
+  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, deckDay(campaign, campaign.day)), clocks);
 }
 
 /**

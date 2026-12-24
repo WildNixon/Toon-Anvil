@@ -9,9 +9,8 @@
 import { el, giveBack, settle, toast, whenTyped } from '../../core/store.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { forCampaign } from '../../core/events.js';
-import {
-  PARTS, READY, calendarOf, dateOf, dayWords, festivalsOn, monthOf, moonWords, moonsOn, nameDay, newCalendar,
-} from '../../core/calendar.js';
+import { calendarOf, dateOf, dayWords, festivalsOn, monthOf, moonWords, moonsOn } from '../../core/calendar.js';
+import { PARTS, READY, nameDay, newCalendar } from '../../core/calendar-text.js';
 import { dueOf, hear, isOut, lineOf, playedOf } from '../../core/timeline.js';
 import { linkedIn } from '../../ui/links.js';
 import { adder, dmSay, eventsOf, once, ownLine, repaintDays, selfPainting, showButton } from './timeline.js';
@@ -195,4 +194,4 @@ function setUp(desk, cal, keep) {
 }
 
 /** What the tile and the week on the Deck call a day. */
-export const deckDay = (campaign, day) => dayWords(calendarOf(campaign), day);
+export const deckDay = (campaign, day, short = false) => dayWords(calendarOf(campaign), day, { short });

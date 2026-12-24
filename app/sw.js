@@ -79,6 +79,7 @@ const SHELL = [
   './core/pages.js',
   './core/quests.js',
   './core/calendar.js',
+  './core/calendar-text.js',
   './core/timeline.js',
   './core/strikes.js',
   './core/weather.js',

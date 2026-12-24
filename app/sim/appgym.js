@@ -5515,7 +5515,8 @@ export const SUITES = [
         title: 'Every day has one name, and every name leads back to its day',
         async run(c) {
           c.feature('world');
-          const { READY, PARTS, newCalendar, calendarOf, dateOf, dayOf, dayWords, readWhen, nameDay, monthOf } = await import('../core/calendar.js');
+          const { calendarOf, dateOf, dayOf, dayWords, monthOf } = await import('../core/calendar.js');
+          const { READY, PARTS, newCalendar, readWhen, nameDay } = await import('../core/calendar-text.js');
           c.eq(dayWords(calendarOf({ day: 12 }), 12), 'Day 12', 'an older campaign says the number');
           c.eq(newCalendar('plain'), null, 'numbered days are no calendar');
           for (const which of Object.keys(READY).filter((w) => w !== 'plain')) {

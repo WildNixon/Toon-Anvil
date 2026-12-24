@@ -492,7 +492,7 @@ function dialsPanel() {
       week.append(el('span', {
         class: `week-day${f.event ? ' is-event' : ''}`,
         ...(f.event ? { title: f.event } : {}),
-      }, `${i === 0 ? 'Today' : `Day ${f.day}`} — ${f.summary}${f.event ? ' !' : ''}`));
+      }, `${i === 0 ? 'Today' : deckDay(campaign, f.day, true)} — ${f.summary}${f.event ? ' !' : ''}`));
     });
     panel.append(week);
   }

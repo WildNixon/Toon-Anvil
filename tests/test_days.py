@@ -300,7 +300,10 @@ class Days(Screens):
         rows = page.locator(".timeline-rows li").all_inner_texts()
         self.assertEqual([next(i for i, r in enumerate(rows) if w in r) for w in ("bell was cast", "came ashore", "Today", "tax collector")], [0, 1, 2, 3])
         self.assertTrue(all(e["shown"] is False for e in self.events()))
+        page.close()
+        page = self.desk("dm-story")                             # and from the first, not only after a change
         self.shows(page, "Ilse", ".timeline-rows .ref")
+        add = page.get_by_label("What happened, or will")
         self.assertEqual(page.locator(".timeline-rows .ref").count(), 1)
         add.fill("With no day")
         page.get_by_label("When it is").fill("")

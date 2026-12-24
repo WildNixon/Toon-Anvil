@@ -5,7 +5,8 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { calendarOf, dayWords, readWhen } from '../../core/calendar.js';
+import { calendarOf, dayWords } from '../../core/calendar.js';
+import { readWhen } from '../../core/calendar-text.js';
 import { finishStrikes, strikesOf, undoStrike, canUndo, tellStrike, isFull } from '../../core/strikes.js';
 import { STATES } from '../../core/quests.js';
 import { questsOf } from './quests.js';
