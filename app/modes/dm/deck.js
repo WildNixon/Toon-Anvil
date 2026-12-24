@@ -41,6 +41,7 @@ import { addPage, allPages } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
+import { openReview, reviewPanel, reviewing } from './adventure.js';
 import { offered, questBoard, readQuests, repaintQuests } from './quests.js';
 import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
@@ -76,6 +77,7 @@ let shelfFetching = false;
 // Book slug stashed by the workshop's "Open in the Deck" bridge - read once,
 // used to highlight (never auto-open) the matching row.
 let highlightSlug = null;
+let freshSlug = null;    // the same book, for the strip that offers to open an adventure
 
 /** One in-flight shelf fetch, however many panels ask in a single draw. */
 function ensureShelfListing() {
@@ -97,14 +99,16 @@ export async function render(root) {
     highlightSlug = sessionStorage.getItem('toonanvil.deckOpenBook');
     sessionStorage.removeItem('toonanvil.deckOpenBook');
   } catch { highlightSlug = null; }
+  freshSlug = highlightSlug;
   const want = wantedOnDeck();
-  if (want) viewing = want.map;
+  if (want?.map) viewing = want.map;
   // All of it at once, and the pages one time for everybody on this screen.
   const pages = allPages();
   [tables] = await Promise.all([dmTables(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
+  if (want?.adventure) openReview({ ...want.adventure, campaign, redraw: deckDraw });
   draw();
-  if (want && mapRecord?.id === want.map) showMap(want.pin);
+  if (want?.map && mapRecord?.id === want.map) showMap(want.pin);
   if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
@@ -158,9 +162,16 @@ async function refresh() {
 }
 
 function draw() { keeping(container, paint); }
+const deckDraw = () => { if (container?.dataset.rendered === 'dm-deck') draw(); };
 
 function paint() {
   container.innerHTML = '';
+  if (reviewing()) {
+    container.append(reviewPanel({ campaign, after: async () => { shelfListing = null; await refresh(); } }));
+    return;
+  }
+  const fresh = freshAdventure();
+  if (fresh) container.append(fresh);
   if (!campaign) {
     container.append(newCampaignPanel());
     return;
@@ -463,7 +474,7 @@ function bookNudge() {
     + 'to lay out regions and factions.'));
   strip.append(el('button', {
     class: 'act small',
-    onClick: () => ingestFromShelf(campaign.sourceSlug, campaign.sourceName),
+    onClick: () => openBook(campaign.sourceSlug, campaign.sourceName),
   }, 'Open the book'));
   return strip;
 }
@@ -497,7 +508,7 @@ function dialsPanel() {
     // and the first 'The sky' in text order, and those live above.
     dials.append(statTile('The book', cleanTitle(campaign.sourceName),
       'ingest it again any time',
-      () => ingestFromShelf(campaign.sourceSlug, campaign.sourceName)));
+      () => openBook(campaign.sourceSlug, campaign.sourceName)));
   }
   panel.append(dials);
 
@@ -1136,7 +1147,26 @@ async function ingestPdf(f) {
   if (res.status !== 200) { toast(verdictLine(res), 'bad'); return; }
   toast(verdictLine(res), 'ok');
   shelfListing = null;
-  await ingestFromShelf(res.slug, res.name || f.name);
+  await openBook(res.document || res.slug, res.name || f.name, res.category === 'adventures');
+}
+
+const isAdventure = (slug) => (shelfListing?.categories?.adventures || []).find((b) => b.slug === slug || b.document === slug);
+
+/** An adventure is looked over as a whole. Any other book gives its sections one by one. */
+async function openBook(slug, name, adventure = null) {
+  if (adventure === null && !shelfListing) shelfListing = await listShelf();
+  if (adventure ?? isAdventure(slug)) { await openReview({ book: slug, name, campaign, redraw: deckDraw }); window.scrollTo(0, 0); return; }
+  await ingestFromShelf(slug, name);
+}
+
+/** The book somebody came here with from Setup. */
+function freshAdventure() {
+  if (!freshSlug) return null;
+  if (!shelfListing) { ensureShelfListing(); return null; }
+  const b = isAdventure(freshSlug);
+  if (!b) return null;
+  return el('div', { class: 'strip' }, el('span', { class: 'grow' }, `${cleanTitle(b.name)} is on the shelf.`),
+    el('button', { class: 'act small', onClick: () => { freshSlug = null; openBook(b.document || b.slug, b.name, true); } }, 'Open this adventure'));
 }
 
 async function ingestFromShelf(slug, name) {
@@ -1195,8 +1225,8 @@ function shelfBlock() {
     if (b.category === 'settings' || b.category === 'adventures') {
       row.append(el('button', {
         class: 'act ghost small',
-        onClick: () => ingestFromShelf(b.slug, b.name),
-      }, 'Ingest'));
+        onClick: () => openBook(b.document || b.slug, b.name, b.category === 'adventures'),
+      }, b.category === 'adventures' ? 'Open this adventure' : 'Ingest'));
     } else {
       row.append(el('span', { class: 'muted fine' },
         'in the workshop (Setup)'));
@@ -1403,13 +1433,14 @@ function campaignStartBlock({ hero = false } = {}) {
     highlightSlug,
     onHighlight: () => { highlightSlug = null; },
     onNeedShelf: ensureShelfListing,
+    onAdventure: (b) => openBook(b.document || b.slug, b.name, true),
     onFound: async (c, { book }) => {
       await refresh();
       if (book) {
         // Straight into the review rows: founding from a book IS the
         // setup flow - here. The Lobby deliberately does not do this.
-        await ingestFromShelf(book.slug, book.name);
-        if (!ingest) draw();
+        await openBook(book.document || book.slug, book.name);
+        if (!ingest && !reviewing()) draw();
       } else {
         draw();
       }

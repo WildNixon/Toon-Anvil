@@ -1,0 +1,121 @@
+/**
+ * An adventure in the World book: what its pages have that others do not. The
+ * way from part to part, the contents on the first page, the fight of a scene,
+ * and boxes to read aloud, which are shown by themselves. The World book gives
+ * `host`: how to save, open and draw there.
+ */
+
+import { el, toast } from '../../core/store.js';
+import { compendiumWithCustom } from '../../core/db.js';
+import { changeCampaign } from '../../core/campaign.js';
+import { boxShown, canMove, foesOn, joinPages, movePage, showBox } from '../../core/adventure.js';
+import { hideAgain } from '../../core/reveal.js';
+import { isShownPage } from '../../core/pages.js';
+import { prose } from '../../ui/prose.js';
+import { takeItBack } from './adventure.js';
+import { openMonster } from './shared.js';
+import { go } from '../../app.js';
+
+export const partsDrawn = prose;
+const isBox = (p) => Boolean(p.boxOf);
+const button = (words, onClick, more = {}) => el('button', { type: 'button', class: 'act ghost small', onClick, ...more }, words);
+
+/** Where this part stands, and the way to its neighbours. */
+export function adventureTop(page, all, host) {
+  if (!all.length) return el('p', { class: 'muted fine' }, 'The adventure this came with was taken out. This page stayed.');
+  if (page.id === all[0].id) return el('p', { class: 'muted fine' }, 'An adventure from a book. Its parts stand below, and only you can see them until you show them.');
+  const rows = all.filter((p) => !isBox(p));
+  const at = rows.findIndex((p) => p.id === page.id);
+  const to = (p, words) => (p ? button(words, () => host.open(p.id), { 'aria-label': `${words}: ${p.name}` }) : null);
+  return el('nav', { class: 'btnrow adv-way', 'aria-label': 'The adventure' }, button(all[0].name, () => host.open(all[0].id)),
+    at > 1 ? to(rows[at - 1], 'Before') : null, at >= 0 ? to(rows[at + 1], 'Next') : null,
+    page.bookPage ? el('span', { class: 'muted fine' }, `Page ${page.bookPage} of the book`) : null);
+}
+
+export function adventureEnd(page, all, host) {
+  if (!all.length) return null;
+  return page.id === all[0].id ? contents(page, all, host) : el('div', {}, fight(page, host), place(page, all, host));
+}
+
+function contents(root, all, host) {
+  const rows = all.slice(1).filter((p) => !isBox(p));
+  return el('section', { class: 'adv-contents', 'aria-label': 'The parts of the adventure' }, el('h4', {}, 'The parts'),
+    rows.length ? el('ul', {}, rows.map((p) => el('li', { style: `--in:${Math.min((p.depth || 1) - 1, 5)}` },
+      el('button', { type: 'button', class: 'book-link', onClick: () => host.open(p.id) }, p.name || 'No name'),
+      isShownPage(p) ? el('span', { class: 'muted fine' }, ' Players can see this page') : null))) : el('p', { class: 'muted fine' }, 'None are left.'),
+    el('div', { class: 'btnrow' }, button('Take it all back', () => host.press(async () => {
+      if (await takeItBack(root, host.campaign) !== null) await host.again();
+    }, 'take-back'))));
+}
+
+/** The stat blocks of a scene: read one, or send them all into the fight. */
+function fight(page, host) {
+  const foes = foesOn(page);
+  if (!foes.length) return null;
+  const box = el('section', { class: 'adv-fight', 'aria-label': 'Monsters here' }, el('h4', {}, 'Monsters here'), el('p', { class: 'muted fine' }, 'Looking them up...'));
+  compendiumWithCustom('monsters').then((beasts) => {
+    const found = foes.map((f) => ({ ...f, m: beasts.find((x) => x.id === f.id) })).filter((f) => f.m);
+    if (!found.length) { box.remove(); return; }
+    const rows = found.map((f) => {
+      f.field = el('input', { type: 'number', min: '0', max: '20', value: String(f.count), class: 'is-short', 'data-keep': `adv-count:${page.id}:${f.id}`, 'aria-label': `How many: ${f.m.name}` });
+      return el('div', { class: 'desk-row' }, f.field, el('button', { type: 'button', class: 'book-link grow', title: 'Read the stat block', onClick: () => openMonster(f.id) }, f.m.name),
+        el('span', { class: 'muted fine' }, `CR ${f.m.crText ?? '?'}`));
+    });
+    const chosen = () => found.map((f) => ({ m: f.m, count: Math.max(0, Math.min(20, Math.round(Number(f.field.value)) || 0)) })).filter((f) => f.count);
+    const some = () => { const all = chosen(); if (!all.length) toast('Say how many of them', 'warn'); return all; };
+    const said = (all) => all.map((f) => `${f.count} ${f.m.name}`).join(', ');
+    box.replaceChildren(el('h4', {}, 'Monsters here'), ...rows, el('div', { class: 'btnrow' },
+      el('button', { type: 'button', class: 'act small', onClick: () => host.press(async () => {
+        const all = some();
+        if (!all.length) return;
+        const { bringToFight, addMonsters } = await import('./runner.js');
+        if (await bringToFight(() => all.forEach((f) => addMonsters(f.m, f.count)))) toast(`In the fight: ${said(all)}`, 'ok');
+      }, 'adv-fight') }, 'Put them in the fight'),
+      button('Keep as a prepared fight', () => host.press(async () => {
+        const all = some();
+        if (!all.length) return;
+        const id = `tpl-${Date.now().toString(36)}`;
+        await changeCampaign(host.campaign, (c) => {
+          if ((c.encounterTemplates || []).some((t) => t.id === id)) return;
+          c.encounterTemplates = [...(c.encounterTemplates || []), { id, name: page.name.slice(0, 60), monsters: all.map((f) => ({ monsterId: f.m.id, count: f.count })) }];
+        });
+        toast(`Prepared: ${page.name}`, 'ok');
+      }, 'adv-keep')), button('Open the Stage', () => go('dm-stage'))));
+  }, () => box.replaceChildren(el('p', { class: 'muted fine' }, 'The monsters could not be read. Open the page again.')));
+  return box;
+}
+
+/** Put a part that the reader got wrong in its place. */
+function place(page, all, host) {
+  const rows = all.filter((p) => !isBox(p));
+  const above = rows[rows.findIndex((p) => p.id === page.id) - 1];
+  if (isBox(page)) return null;
+  const move = (way) => host.press(async () => { (await movePage(all, page, way)).forEach(host.put); }, 'adv-move');
+  return el('details', { class: 'desk-fold', 'data-keep': `adv-place:${page.id}`, 'data-opened': 'false' }, el('summary', {}, 'Its place in the adventure'),
+    el('div', { class: 'btnrow' }, button('Move up', () => move(-1), { disabled: !canMove(all, page, -1) }),
+      button('Move down', () => move(1), { disabled: !canMove(all, page, 1) }),
+      above && above !== all[0] ? button('Join with the one before', () => {
+        if (!window.confirm(`Put the text of ${page.name} at the end of ${above.name}? This page goes.`)) return;
+        host.press(async () => {
+          host.put(await joinPages(above, page));
+          host.drop(page.id);
+          host.open(above.id);
+        }, 'adv-join');
+      }) : null));
+}
+
+/** Under a box to read aloud: show these words and nothing else. */
+export function boxField(page, part, box, more, host) {
+  const shown = boxShown(host.pages(), page, part);
+  const out = shown && isShownPage(shown);
+  return el('div', { class: 'btnrow book-part' },
+    el('button', { type: 'button', class: 'act small', onClick: () => host.press(async () => {
+      const text = box.savedText();
+      if (!text.trim()) { toast('There are no words in it', 'warn'); return; }
+      const did = await showBox(page, { ...part, text });
+      host.put(did.page);
+      toast('These words are on their phones now', 'ok');
+    }, 'adv-box') }, out ? 'Show it again' : 'Show to the players'),
+    out ? button('Hide it again', () => host.press(async () => { host.put(await hideAgain(shown, 'page')); toast('Hidden from players', 'ok'); }, 'adv-hide')) : null,
+    el('span', { class: 'muted fine' }, out ? 'Players can read these words, and not where they are from.' : 'They get these words only, and not the name of this page.'));
+}

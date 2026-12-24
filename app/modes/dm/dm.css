@@ -544,3 +544,35 @@
 :where([data-seat='dm']) .next-form label > span { display: block; margin-bottom: 3px; font: 600 14px/1.3 var(--ui); }
 :where([data-seat='dm']) .next-form input { width: 100%; }
 @media (pointer: coarse), (max-width: 720px) { :where([data-seat='dm']) .prep-tick { min-width: 44px; min-height: 44px; } }
+
+/* ---------- an adventure: adventure.js and adventure-pages.js ---------- */
+
+:where([data-seat='dm']) .adv-rows, .adv-contents ul { list-style: none; margin: 0 0 14px; padding: 0; }
+:where([data-seat='dm']) .adv-row { padding: 6px 0 6px calc(var(--in, 0) * 18px); border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .adv-row.is-out .adv-tick span { color: var(--muted); text-decoration: line-through; }
+:where([data-seat='dm']) .adv-head { display: flex; align-items: center; gap: 2px 10px; flex-wrap: wrap; }
+:where([data-seat='dm']) .adv-tick { display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; min-height: 36px; font: 600 15px/1.35 var(--ui); cursor: pointer; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .adv-tick input { flex: none; width: 20px; height: 20px; margin: 0; }
+:where([data-seat='dm']) .adv-tick.is-under { font-weight: 400; margin-left: 30px; }
+:where([data-seat='dm']) .adv-lacks { color: var(--bad); margin: 2px 0 4px; }
+:where([data-seat='dm']) .adv-more { padding: 8px 0 12px; max-width: 78ch; }
+:where([data-seat='dm']) .adv-read { max-height: 50vh; overflow: auto; padding: 4px 12px; border: 1px solid var(--etch); border-radius: 4px; font-family: var(--serif); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .adv-into :is(select, input) { width: auto; max-width: 100%; }
+:where([data-seat='dm']) .adv-box { margin: 12px 0; padding: 8px 14px; border-left: 4px solid var(--gold); background: color-mix(in srgb, var(--gold) 9%, transparent); border-radius: 4px; }
+:where([data-seat='dm']) .adv-box.is-side { border-left-color: var(--line); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+:where([data-seat='dm']) .adv-box.is-read .link-view { font-style: italic; }
+:where([data-seat='dm']) .adv-box .link-view { background: var(--panel); }
+:where([data-seat='dm']) .link-view ul { margin: 0 0 10px; padding-left: 20px; }
+:where([data-seat='dm']) .prose-table { overflow-x: auto; margin: 0 0 10px; }
+:where([data-seat='dm']) .prose-table :is(td, th) { padding: 3px 10px 3px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .adv-contents li { padding: 5px 0 5px calc(var(--in, 0) * 18px); border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .adv-fight { margin-top: 20px; }
+:where([data-seat='dm']) :is(.adv-fight, .adv-more) .btnrow { margin: 10px 0; }
+:where([data-seat='dm']) .adv-contents { margin-top: 20px; }
+:where([data-seat='dm']) .adv-box > .eyebrow { display: block; }
+:where([data-seat='dm']) .adv-way { align-items: center; }
+:where([data-seat='dm']) .book-row.is-under { padding-left: calc(8px + var(--in, 1) * 14px); }
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .adv-tick, :where([data-seat='dm']) .adv-contents .book-link, :where([data-seat='dm']) .adv-fight .book-link { min-height: 44px; }
+  :where([data-seat='dm']) .adv-row { padding-left: calc(var(--in, 0) * 10px); }
+}
