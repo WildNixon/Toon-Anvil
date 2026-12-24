@@ -233,7 +233,10 @@
       "status": "built",
       "contentClass": "user",
       "providers": [
-        "ollama"
+        "ollama",
+        "openai",
+        "anthropic",
+        "openrouter"
       ],
       "est": {
         "inTokens": 500,

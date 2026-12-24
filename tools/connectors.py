@@ -186,9 +186,10 @@ def save_job(job, service=None, model=None) -> None:
         raise NotSaved("That is not a job the app has.")
     choice = None
     if service not in (None, "auto"):
-        if service not in cap.get("providers", []) \
-                or (cap.get("contentClass") == "user" and service not in LOCAL):
-            raise NotSaved("That service cannot do this job.")
+        if not _may_do(cap, service):
+            raise NotSaved("Recaps stay on this computer. Turn on the switch for them first."
+                           if job == RECAP and service in KEYS and service in cap["providers"]
+                           else "That service cannot do this job.")
         if service in KEYS and not key_for(KEYS[service]):
             raise NotSaved(f"{SERVICE[service]} has no key yet.")
         choice = {"service": service}
@@ -201,6 +202,25 @@ def save_job(job, service=None, model=None) -> None:
             jobs[job] = choice
         else:
             jobs.pop(job, None)
+        data[JOBS] = jobs
+        _write_secrets(data)
+
+
+def save_recap_away(on) -> None:
+    """May a service outside this computer smooth recaps? Turning it on sends
+    nothing and chooses nobody. Turning it off lets a chosen service go."""
+    if not isinstance(on, bool):
+        raise NotSaved("That is neither on nor off.")
+    with _secrets_lock:
+        data = _read_secrets()
+        jobs = data.get(JOBS) if isinstance(data.get(JOBS), dict) else {}
+        jobs.pop(AWAY, None)
+        if on:
+            jobs[AWAY] = True
+        else:
+            choice = jobs.get(RECAP)
+            if not (isinstance(choice, dict) and choice.get("service") in LOCAL):
+                jobs.pop(RECAP, None)
         data[JOBS] = jobs
         _write_secrets(data)
 
@@ -574,13 +594,16 @@ def _providers(fresh: bool = False) -> dict:
     return providers
 
 
-def describe(*, fresh: bool = False) -> dict:
+def describe(*, fresh: bool = False, letters: int = 0) -> dict:
     """What is configured. Reports presence only - never a key's value.
 
     `fresh` forces the two local probes to actually run instead of reading a
     recent answer. The Settings screen's "Check again" button is the only
     caller that sets it: everywhere else, a sixty-second-old answer about
     whether Ollama is running is a better trade than a stall.
+
+    `letters` is how long the DM's own words are that are to be sent (in UTF-8),
+    so that `willDo` can give the price of those.
     """
     providers = _providers(fresh)
     # The catalogue rides along, with every cost worked out per provider, so
@@ -590,7 +613,7 @@ def describe(*, fresh: bool = False) -> dict:
     prices = cat.get("prices", {})
     caps = []
     for cap in cat.get("capabilities", []):
-        usable = [p for p in cap.get("providers", []) if p in providers]
+        usable = [p for p in cap.get("providers", []) if p in providers and _may_do(cap, p)]
         caps.append({
             **cap,
             "providers": usable,
@@ -626,8 +649,9 @@ def describe(*, fresh: bool = False) -> dict:
         # Who would do each job this moment, Automatic worked out, and at what
         # price. A page shows this, and hands it back as what was agreed to.
         "willDo": {c["id"]: {how: plan(c["id"], how) for how in ("find", "make")} if c.get("kind") == "sfx"
-                   else plan(c["id"], "image" if c.get("kind") == "image" else "text")
+                   else plan(c["id"], "image" if c.get("kind") == "image" else "text", letters=letters)
                    for c in caps if c.get("status") == "built" and not c.get("internal")},
+        "recapAway": recap_away(),
         "tries": {**{p: plan("connector_test", "text", p) for p in ("anthropic", "openai", "openrouter")},
                   "freesound": plan("sound_test", "find"), "elevenlabs": plan("sound_test", "make", seconds=0.5)},
         "providers": providers,
@@ -642,6 +666,25 @@ def describe(*, fresh: bool = False) -> dict:
 
 LOCAL_LLM = ("ollama",)
 LOCAL = ("ollama", "sd-local")
+
+# The one job with the DM's own words in it that may leave this computer, when
+# the DM has turned that on. Named here and not in the catalogue: no other job
+# can be let out by a line in a file.
+RECAP = "session_recap"
+AWAY = "recapAway"                          # among the choices of JOBS; only a true `true` is on
+
+
+def recap_away() -> bool:
+    jobs = _secrets().get(JOBS)
+    return isinstance(jobs, dict) and jobs.get(AWAY) is True
+
+
+def _may_do(cap: dict, service) -> bool:
+    """May this service have this job at all? The DM's own words stay here."""
+    if service not in cap.get("providers", []):
+        return False
+    return cap.get("contentClass") != "user" or service in LOCAL \
+        or (cap.get("id") == RECAP and recap_away())
 NO_MODELS = ("sd-local", "freesound")       # nothing to choose there
 
 
@@ -838,7 +881,7 @@ def _use_cents(cap: dict, price: dict | None) -> float | None:
 def models_for(job, service) -> dict:
     """What can do this job at that service, with about what one use costs."""
     cap = capability(job) if isinstance(job, str) and job else None
-    if not cap or service not in cap.get("providers", []) or service in NO_MODELS:
+    if not cap or not _may_do(cap, service) or service in NO_MODELS:
         return {"ok": False, "error": "There is no list for that."}
     try:
         rows = _models(service, cap.get("kind"))
@@ -906,21 +949,23 @@ def _done_by(cap_id: str | None, cap: dict) -> tuple[str | None, str | None, str
         return None, None, None
     service, model = choice["service"], choice.get("model")
     who = SERVICE.get(service, service)
-    if service not in cap.get("providers", []) \
-            or (cap.get("contentClass") == "user" and service not in LOCAL):
-        return None, None, f"{who} cannot do this job. Choose another in Settings."
+    if not _may_do(cap, service):
+        return None, None, (f"Recaps stay on this computer, so {who} is not used. Settings can change that."
+                            if cap_id == RECAP and service in KEYS and service in cap["providers"]
+                            else f"{who} cannot do this job. Choose another in Settings.")
     if service in KEYS and not key_for(KEYS[service]):
         return None, None, (f"You chose {who} for this, and its key is gone. "
                             "Add it again or choose another in Settings.")
     return service, model if isinstance(model, str) else None, None
 
 
-def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: float = 4.0) -> dict:
+def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: float = 4.0,
+         letters: int = 0) -> dict:
     """Who does this at this moment, or why nobody can. Asks nobody anything.
 
     `how` is text, image, find or make. Answers {"refusal": words}, or
     {"service", "label", "model", "name", "cents", "paid"}; `cents` None is a
-    price nobody gives. This is the one place that decides it: the page shows
+    price nobody gives. `letters`: see describe. This is the one place that decides it: the page shows
     it, the call is held against it, and the call is made from it.
     """
     cap = capability(cap_id)
@@ -981,8 +1026,17 @@ def plan(cap_id: str | None, how: str, provider: str | None = None, seconds: flo
         cents = _number(choice.get("cents"))
     else:
         cents = estimate_cents(cap, service, {service: price_of(service, model, prices)}) if cap else None
+    # The DM's own words are as long as they are: a long recap costs more than
+    # the estimate. What comes back is about as long as what goes.
+    longer = 1.0
+    if cap.get("contentClass") == "user":
+        longer = max(1.0, letters / LETTERS / max(1, (cap.get("est") or {}).get("inTokens") or 1))
     return {"service": service, "label": SERVICE.get(service, service), "model": model,
-            "name": choice.get("name") or model, "cents": cents, "paid": service in KEYS}
+            "name": choice.get("name") or model, "cents": None if cents is None else cents * longer,
+            "longer": longer, "paid": service in KEYS}
+
+
+LETTERS = 3                                 # signs to a token: fewer than most text has, so dearer
 
 
 def agreed(said, now: dict) -> bool:
@@ -1004,8 +1058,9 @@ def most_cents(cap: dict, now: dict, prompt: str = "", max_tokens: int = 0) -> f
         return None
     est, times = cap.get("est") or {}, 1.0
     if cap.get("kind") == "llm":
-        times = max(1.0, (max_tokens + THINKING_ROOM) / max(1, est.get("outTokens") or 1),
-                    len(prompt.encode("utf-8", "replace")) / 2 / max(1, est.get("inTokens") or 1))
+        longer = now.get("longer", 1.0)
+        times = max(1.0, (max_tokens + THINKING_ROOM) / max(1, est.get("outTokens") or 1) / longer,
+                    len(prompt.encode("utf-8", "replace")) / 2 / max(1, est.get("inTokens") or 1) / longer)
     elif cap.get("kind") == "image":
         times = 3.0
     return now["cents"] * times
@@ -1030,12 +1085,12 @@ def _cost(usage: dict) -> float | None:
     return None if n is None else n * 100
 
 
-def _told(out: dict, text, refused=False) -> dict:
+def _told(out: dict, text, refused=False, cut=False) -> dict:
     """An answer in words, or why there is none. Paid for either way, so the
     usage stays in it and the ledger counts it."""
     text = (text if isinstance(text, str) else "").strip()
     if text and not refused:
-        return {"ok": True, **out, "text": text}
+        return {"ok": True, **out, "text": text, **({"cut": True} if cut else {})}
     who = SERVICE.get(out["provider"], out["provider"])
     return {"ok": False, **out, "error":
             f"The model at {who} did not want to write this. Try again, or choose another in Settings."
@@ -1067,15 +1122,19 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
         return _try_openrouter()
     try:
         if chosen == "ollama":
+            room = len(f"{system or ''}{prompt}".encode("utf-8", "replace")) // LETTERS + max_tokens + 200
             data = _post_json(f"{_ollama_base()}/api/generate", {
                 "model": model,
                 "prompt": f"{system}\n\n{prompt}" if system else prompt,
                 "stream": False,
-                "options": {"temperature": temperature, "num_predict": max_tokens},
+                "options": {"temperature": temperature, "num_predict": max_tokens,
+                            # Past its window Ollama drops the beginning without a word.
+                            **({"num_ctx": room} if room > 4000 else {})},
             }, {})
             return {"ok": True, "provider": chosen, "model": model,
                     "capability": cap_id,
                     "text": (data.get("response") or "").strip(),
+                    **({"cut": True} if data.get("done_reason") == "length" else {}),
                     # Ollama counts too, and it costs nothing - recording it
                     # keeps the ledger's arithmetic honest across providers
                     # instead of only where money changed hands.
@@ -1098,7 +1157,7 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
                            if b.get("type") == "text")
             return _told({"provider": chosen, "model": model, "capability": cap_id,
                           "usage": _usage(u.get("input_tokens"), u.get("output_tokens"))},
-                         text, data.get("stop_reason") == "refusal")
+                         text, data.get("stop_reason") == "refusal", data.get("stop_reason") == "max_tokens")
 
         messages = ([{"role": "system", "content": system}] if system else []) + [
             {"role": "user", "content": prompt}]
@@ -1114,7 +1173,8 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
             return _told({"provider": chosen, "model": model, "capability": cap_id,
                           "usage": _usage(u.get("prompt_tokens"), u.get("completion_tokens")),
                           "costCents": _cost(u)},
-                         first["message"].get("content"), first["message"].get("refusal"))
+                         first["message"].get("content"), first["message"].get("refusal"),
+                         first.get("finish_reason") == "length")
 
         payload = {"model": model, "messages": messages}
         if _openai_base() == OPENAI_URL and not re.match(r"gpt-[34]|chatgpt-4", model):
@@ -1127,7 +1187,8 @@ def generate_text(prompt: str, now: dict, system: str | None = None, max_tokens:
         said = data["choices"][0]["message"]
         return _told({"provider": chosen, "model": model, "capability": cap_id,
                       "usage": _usage(u.get("prompt_tokens"), u.get("completion_tokens"))},
-                     said.get("content"), said.get("refusal"))
+                     said.get("content"), said.get("refusal"),
+                     data["choices"][0].get("finish_reason") == "length")
 
     except Exception as exc:                               # noqa: BLE001
         return _failed(chosen, exc, model)
