@@ -3,9 +3,8 @@
     python serve.py [--port 7801] [--host 127.0.0.1]
 
 Serves app/ as a PWA (correct MIME types, no-cache on source so edits show up
-on reload) and exposes a small JSON API so the installed PWA and the Chrome
-side-panel extension - which live on different origins and therefore cannot
-share IndexedDB - can read and write ONE dataset.
+on reload) and exposes a small JSON API, so that every browser and phone at the
+table reads and writes ONE dataset.
 
 Records are stored as readable JSON on disk under data/, so characters are
 diffable, backup-able and directly handable to a DM. The event log is JSON
@@ -1125,7 +1124,7 @@ class Handler(SimpleHTTPRequestHandler):
         if host and not own_name(host):
             return True
         origin = (self.headers.get("Origin") or "").strip().lower()
-        if not origin or origin.startswith("chrome-extension://"):
+        if not origin:
             return False
         there = origin.partition("://")[2]
         return there != host and not (is_loopback(there) and is_loopback(host)
@@ -1135,19 +1134,6 @@ class Handler(SimpleHTTPRequestHandler):
         if getattr(self, "_quiet", False):
             return
         sys.stderr.write(f"  {self.address_string()} - {fmt % args}\n")
-
-    def _cors(self) -> None:
-        # The extension runs on chrome-extension://<id>; let it talk to us, and
-        # nobody else: "*" let any web page read the join code.
-        origin = self.headers.get("Origin") or ""
-        if not origin.lower().startswith("chrome-extension://"):
-            return
-        self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers",
-                 "Content-Type,Authorization,X-Toon-Token,"
-                 "X-Toon-Client,X-Filename")
 
     def _send_json(self, payload, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1161,7 +1147,6 @@ class Handler(SimpleHTTPRequestHandler):
                 body = gzip.compress(body, 1)
                 self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -1210,7 +1195,7 @@ class Handler(SimpleHTTPRequestHandler):
           wifi can give such a name to 127.0.0.1. Only the loopback names and
           the very address the call came in on will do;
         - a browser always says where a POST comes from, so no Origin, another
-          port or an extension's (any of them, not only ours) is a no;
+          port or a browser extension's is a no;
         - at an open table it takes the DM's token: a player may be using a
           browser on this computer.
         """
@@ -1661,12 +1646,6 @@ class Handler(SimpleHTTPRequestHandler):
             f.close()
             raise
 
-    def do_OPTIONS(self) -> None:
-        self.send_response(204)
-        self._cors()
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-
     # ---- routing -------------------------------------------------------
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -2115,7 +2094,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Disposition",
                              f'attachment; filename="{path.name}"')
             self.send_header("Content-Length", str(len(body)))
-            self._cors()
             self.end_headers()
             self.wfile.write(body)
             return None
@@ -2614,7 +2592,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -2638,7 +2615,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
-            self._cors()
             self.end_headers()
             # No Content-Length, so the body is delimited by the close. Telling
             # the base class not to reuse this connection keeps it honest.
@@ -2734,7 +2710,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
-        self._cors()
         if same:
             self.end_headers()
             return None

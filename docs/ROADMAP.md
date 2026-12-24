@@ -42,4 +42,3 @@ hero has on the sheet without somebody choosing it.
   player's phone is sent the saves other heroes owe, with their DC.
 - Paid services were tried against stand-ins only, never with a real key.
 - To decide: whether a recap may go to a paid service. Today it may not.
-- To decide: whether the Chrome side panel stays.

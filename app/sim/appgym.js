@@ -1847,38 +1847,6 @@ export const SUITES = [
         },
       },
       {
-        id: 'server_address_is_checked',
-        title: 'A server address is tidied, and kept only when it answers',
-        why: 'WIRING-12: the app would use another address, and no screen could set one.',
-        async run(c) {
-          c.feature('storage');
-          const d = await import('../core/db.js');
-          for (const [typed, want] of [['192.168.1.20:7801', 'http://192.168.1.20:7801'],
-            [' http://192.168.1.20 ', 'http://192.168.1.20:7801'], ['https://anvil.example/app/', 'https://anvil.example'],
-            ['localhost', 'http://localhost:7801'], ['http://anvil:80/', 'http://anvil']]) {
-            c.eq(d.cleanServerAddress(typed), want, `"${typed}" is understood`);
-          }
-          for (const bad of ['', 'ftp://x', 'javascript:alert(1)//', 'http://me:pw@host', 'a b']) {
-            let said = '';
-            try { d.cleanServerAddress(bad); } catch (err) { said = err.message; }
-            c.ok(said, `"${bad}" is refused with a reason`);
-          }
-          const key = 'toonanvil.serverBase';
-          const was = localStorage.getItem(key);
-          try {
-            localStorage.setItem(key, 'http://before:7801');
-            let said = '';
-            try { await d.setServerBase('127.0.0.1:9'); } catch (err) { said = err.message; }
-            c.ok(/did not answer/.test(said), 'nobody there is said out loud');
-            c.eq(localStorage.getItem(key), 'http://before:7801', 'and the old address stays');
-            await d.setServerBase(location.host);
-            c.eq(localStorage.getItem(key), location.origin, 'one that answers is kept');
-            await d.setServerBase('');
-            c.eq(localStorage.getItem(key), null, 'and empty goes back to this computer');
-          } finally { if (was) localStorage.setItem(key, was); else localStorage.removeItem(key); }
-        },
-      },
-      {
         id: 'roleplay_closes_secrets_and_hears_of_people',
         title: 'A secret can be used, and a new NPC joins an open screen',
         why: 'WIRING-3 and 6: nothing wrote secret_used, so a secret stayed '

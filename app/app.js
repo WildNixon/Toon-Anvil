@@ -1372,9 +1372,7 @@ async function boot() {
   await mountGates();
 
   // Register the service worker last so a failure here never blocks boot.
-  // file:// and the extension's own origin do not support it; that is fine,
-  // they have other offline stories.
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js')
       .then((reg) => console.info('[toon-anvil] offline cache ready', reg.scope))
       .catch((err) => console.warn('[toon-anvil] service worker not registered', err));

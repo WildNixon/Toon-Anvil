@@ -12,8 +12,6 @@
 /docs                      export-ignore
 /tests                     export-ignore
 /sim                       export-ignore
-/extension                 export-ignore
-/sync_extension.py         export-ignore
 /requirements-reports.txt  export-ignore
 /CHANGELOG.md              export-ignore
 
