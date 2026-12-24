@@ -17,6 +17,7 @@ import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, changeCampaign, castOf } from '../../core/campaign.js';
+import { moveLore } from '../../core/pages.js';
 import { recover, hearFight, hearRolls } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
@@ -43,6 +44,11 @@ export async function render(root) {
   npcs = castOf(await db.list('npcs').catch(() => []), campaign);
   await hearRolls();
   draw();
+  // Lore from before there were pages. The World book says so if it cannot.
+  const before = campaign;
+  if (campaign?.lore?.length) {
+    moveLore(campaign).then((now) => { if (campaign === before) campaign = now; }, () => {});
+  }
 
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'events', 'encounters',

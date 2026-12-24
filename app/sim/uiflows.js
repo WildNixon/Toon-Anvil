@@ -2738,12 +2738,12 @@ export const FLOWS = [
       const realConfirm = win.confirm;
       win.confirm = (m) => { asked.push(String(m)); return true; };
       try {
-        button(doc, 'Remove this lore entry')?.click();
+        button(doc, 'Remove this page')?.click();
         await waitUntilSettled(doc);
         setField(search(), 'gym weir');
         doc.querySelector('.book-row')?.click();
         await heading('Gym Weir');
-        button(doc, 'Remove this place')?.click();
+        button(doc, 'Remove this region')?.click();
         await waitUntilSettled(doc);
       } finally { win.confirm = realConfirm; }
       c.ok(/Gym Annals/.test(asked[0]) && /Gym Weir/.test(asked[1]), 'removing asks, by name');

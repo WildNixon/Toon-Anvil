@@ -34,7 +34,8 @@ import {
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
 import { bookLink, dmData, chartHeroes } from './shared.js';
-import { MOST_KEPT, addLore, keepText } from './book-data.js';
+import { addPage } from '../../core/pages.js';
+import { MOST_KEPT, keepText } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { state as fight, pull } from './runner.js';
 import * as sfx from '../../core/sfx.js';
@@ -1135,11 +1136,10 @@ async function fileAsNpc(s, text) {
 }
 
 async function fileAsLore(s) {
-  const { campaign: saved, id } = await addLore(campaign, { title: s.title, text: s.body, source: 'ingest' });
-  adopt(saved);
+  const page = await addPage({ campaignId: campaign.id, name: s.title, text: s.body, source: 'ingest' });
   await logFiled(s, 'lore');
   toast(`${s.title} kept as lore`, 'ok');
-  return ['lore', id];
+  return ['pages', page.id];
 }
 
 /** The Story feed sees the setup happen - quiet rows, but on the record. */

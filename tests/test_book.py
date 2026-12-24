@@ -55,15 +55,21 @@ class Book(Screens):
     def camp(self):
         return self.disk("campaigns", "c")
 
+    def written(self):
+        """The pages on disk, by name and then by their text."""
+        found = [json.loads(p.read_text(encoding="utf-8")) for p in (self.sandbox.data / "pages").glob("*.json")]
+        return sorted(found, key=lambda p: (p["name"], p["parts"][0]["text"]))
+
     # ---- the plan's "done when" ----
 
     def test_all_seven_texts_are_found_and_changed(self):
         page = self.desk()
+        self.shows(page, "Pages 3", ".book-list")
         for find, name, label, now in (
                 ("regionnote", "Salt March", "Note", lambda: self.camp()["regions"][0]["note"]),
                 ("agendatext", "The Veil", "Agenda", lambda: self.camp()["factions"][0]["agenda"]),
-                ("loretitle", "LORETITLE", "Title", lambda: self.camp()["lore"][0]["title"]),
-                ("lorebody", "LORETITLE changed", "Text", lambda: self.camp()["lore"][0]["text"]),
+                ("loretitle", "LORETITLE", "Name", lambda: self.written()[0]["name"]),
+                ("lorebody", "LORETITLE changed", "Text", lambda: self.written()[0]["parts"][0]["text"]),
                 ("npcnote", "Baron Vex", "Note", lambda: self.disk("npcs", "npc-vex")["notes"][0]),
                 ("wanttext", "Baron Vex", "Wants", lambda: self.disk("npcs", "npc-vex")["want"]),
                 ("wheretext", "Baron Vex", "Where", lambda: self.disk("npcs", "npc-vex")["where"])):
@@ -76,9 +82,9 @@ class Book(Screens):
                 self.assertEqual(was.lower().replace(" changed", ""), find)
                 self.write(page, label, was + " changed")
                 self.came(now, was + " changed")
-        # Nothing else moved: the lore that had no ids is all there, with ids.
-        lore = self.camp()["lore"]
-        self.assertEqual([(e["title"], e["text"], e["source"]) for e in lore],
+        # Nothing else moved: the lore is all there, each entry a page.
+        lore = self.written()
+        self.assertEqual([(e["name"], e["parts"][0]["text"], e["source"]) for e in lore],
                          [("LORETITLE changed", "LOREBODY changed", "ingest"), ("Twin", "Same", "ingest"),
                           ("Twin", "Same", "ingest")])
         self.assertEqual(len({e["id"] for e in lore}), 3)
@@ -149,7 +155,10 @@ class Book(Screens):
         self.came(lambda: self.disk("npcs", "npc-vex")["notes"], ["Half a thought"])
 
     def test_two_screens_keep_both_changes(self):
-        one, two = self.deaf(self.desk()), self.deaf(self.desk())
+        one, two = self.desk(), self.desk()
+        for page in (one, two):
+            self.shows(page, "Pages 3", ".book-list")
+            self.deaf(page)
         for page, title, name, label in ((one, "LORETITLE", "Baron Vex", "Where"), (two, "Twin", "Baron Vex", "Wants")):
             self.read(page, title)
             self.write(page, "Text", f"By {title}")
@@ -157,7 +166,7 @@ class Book(Screens):
             self.write(page, label, f"By {label}")
         self.came(lambda: (self.disk("npcs", "npc-vex")["where"], self.disk("npcs", "npc-vex")["want"]),
                   ("By Where", "By Wants"))
-        self.came(lambda: [e["text"] for e in self.camp()["lore"]], ["By LORETITLE", "By Twin", "Same"])
+        self.came(lambda: [e["parts"][0]["text"] for e in self.written()], ["By LORETITLE", "By Twin", "Same"])
         # The same note, changed on both: neither wording is thrown away.
         for page, text in ((one, "From the laptop"), (two, "From the tablet")):
             self.write(page, "Note", text)
@@ -189,8 +198,10 @@ class Book(Screens):
         self.assertEqual([(p["name"], p["shown"], p["campaignId"]) for p in made if p["name"] == "Ilse"], [("Ilse", False, "c")])
         now = self.camp()
         self.assertEqual((now["regions"][-1]["name"], now["factions"][-1]["name"], now["factions"][-1]["public"],
-                          now["lore"][-1]["title"], len(now["lore"])), ("The Weir", "The Ledger", False, "The Flood", 4))
-        for name, what in (("Ilse", "person"), ("Salt March", "place"), ("The Veil", "faction"), ("LORETITLE", "lore entry")):
+                          len(now["lore"])), ("The Weir", "The Ledger", False, 0))
+        self.assertEqual([(p["name"], p["kind"], p["shown"]) for p in self.written()],
+                         [("LORETITLE", "lore", False), ("The Flood", "lore", False), ("Twin", "lore", False), ("Twin", "lore", False)])
+        for name, what in (("Ilse", "person"), ("Salt March", "region"), ("The Veil", "faction"), ("LORETITLE", "page")):
             self.read(page, name)
             self.press(page, f"Remove this {what}")
             self.told(page, f"{name} is removed")
@@ -198,8 +209,8 @@ class Book(Screens):
         self.assertTrue(any("The party is here now and will be in High Fell." in a for a in asked), asked)
         now = self.camp()
         self.assertEqual((now["currentRegionId"], [r["name"] for r in now["regions"]], [f["name"] for f in now["factions"]],
-                          [e["title"] for e in now["lore"]]),
-                         ("r2", ["High Fell", "The Weir"], ["The Ledger"], ["Twin", "Twin", "The Flood"]))
+                          [p["name"] for p in self.written()]),
+                         ("r2", ["High Fell", "The Weir"], ["The Ledger"], ["The Flood", "Twin", "Twin"]))
         self.assertEqual(len(list((self.sandbox.data / "npcs").glob("*.json"))), 1)
 
     def test_older_people_are_hidden_or_left_as_the_dm_says(self):
@@ -254,7 +265,7 @@ class Book(Screens):
         self.assertEqual(now["factions"][1]["agenda"], LONG.strip())
         ilse = next(json.loads(p.read_text(encoding="utf-8")) for p in (self.sandbox.data / "npcs").glob("npc-ilse*"))
         self.assertEqual((ilse["notes"], ilse["shown"]), ([LONG.strip()], False))
-        self.assertEqual(now["lore"][3]["text"], far.strip())
+        self.assertEqual(next(p for p in self.written() if p["name"] == "The Annals")["parts"][0]["text"], far.strip())
         kept = now["regions"][3]["note"]
         self.assertTrue(19000 < len(kept) <= 20000 and kept.endswith("word"))
         said = page.locator(".file-row", has_text="The Chapter").first.inner_text()
@@ -308,6 +319,10 @@ class Book(Screens):
                                "notes": [f"{LONG} pin{i}"]})
         page = self.desk()
         self.shows(page, "People 501", ".book-list")
+        begun = time.monotonic()
+        self.until(page, "() => /Pages 500/.test(document.querySelector('.book-list').innerText)"
+                         " && !document.querySelector('.book-notice[role=status]')")
+        print(f"500 lore entries became pages in {time.monotonic() - begun:.1f} s")
         took = page.evaluate("""async () => {
           const box = document.querySelector('[data-keep="book-search"]'); const out = {};
           const time = async (name, act) => { const t = performance.now(); act(); document.body.offsetHeight; out[name] = performance.now() - t; };

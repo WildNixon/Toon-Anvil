@@ -1,16 +1,16 @@
 /**
  * WORLD BOOK - everything the DM has written down, in one place.
  *
- * People, places, factions and lore, with one search over names and text. A
+ * People, regions, factions and pages, with one search over names and text. A
  * list beside a reading pane; on a phone, one and then the other. An entry is
  * read and edited in the same fields, and each says who can read it. That is
- * decided in tools/table.py (redact_campaign and redact_npc), not here.
+ * decided in tools/table.py (redact_campaign, redact_npc, redact_page), not here.
  *
  * Text saves when the field is left. A save never redraws the page: the click
  * that left the field would land on a row that had just been replaced.
  */
 
-import { el, toast, keeping, whenTyped } from '../../core/store.js';
+import { el, toast, getState, keeping, whenTyped } from '../../core/store.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { logAfter } from '../../core/events.js';
@@ -22,20 +22,28 @@ import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
 import { peopleQuestion } from './panels.js';
 import {
-  loreOf, addLore, changeLore, removeLore, mustFind,
-  isShown, changeNote, addNote,
-} from './book-data.js';
+  PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,
+  partsOf, removePage, removePart,
+} from '../../core/pages.js';
+import { mustFind, isShown, changeNote, addNote } from './book-data.js';
 
 export const title = 'World book';
 
 const KINDS = {
   people: { label: 'People', one: 'person', add: 'A person' },
-  places: { label: 'Places', one: 'place', add: 'A place' },
+  // The regions of the campaign. A place is a page, and may lie in one.
+  places: { label: 'Regions', one: 'region', add: 'A region' },
   factions: { label: 'Factions', one: 'faction', add: 'A faction' },
-  lore: { label: 'Lore', one: 'lore entry', add: 'Lore' },
+  pages: { label: 'Pages', one: 'page' },
+};
+const PAGE = {
+  lore: { label: 'Lore', one: 'Lore', add: 'Lore' },
+  place: { label: 'Places', one: 'Place', add: 'A place' },
+  quest: { label: 'Quests', one: 'Quest', add: 'A quest' },
+  handout: { label: 'Handouts', one: 'Handout', add: 'A handout' },
 };
 const FEW = 8;        // of each kind, when all four are listed
-const PAGE = 200;
+const ROWS = 200;
 
 let container = null;
 let unsubscribe = null;
@@ -43,10 +51,13 @@ let campaign = null;
 let everybody = [];
 let terrains = [];
 let book = {};             // kind -> its entries, by name
-let shown = PAGE;
+let shown = ROWS;
 let listAt = 0;            // where the list was, for the way back on a phone
 let busy = false;
-const view = { kind: 'all', find: '', open: null };
+const view = { kind: 'all', page: 'all', find: '', open: null };
+const pages = keepPages();
+let moving = false;         // older lore is being made into pages
+let stuck = null;          // why some of it could not be
 const drafts = new Map();  // key -> words that could not be saved yet
 const removed = new Set(); // people removed here, for a list asked for before
 
@@ -57,6 +68,7 @@ export async function render(root) {
     view.open = want;
     view.find = '';
     view.kind = 'all';
+    view.page = 'all';
   }
   const [tables] = await Promise.all([dataFile('dm-tables.json', null), refresh()]);
   terrains = Object.keys(tables?.terrain || {}).filter((k) => !k.startsWith('_'));
@@ -65,17 +77,21 @@ export async function render(root) {
 
   const left = () => root !== container || root.dataset.rendered !== 'dm-book';
   if (left()) return;
+  moveOld();
   if (unsubscribe) unsubscribe();
-  const stop = live.subscribe(['campaigns', 'npcs'], async (news) => {
+  const stop = live.subscribe(['campaigns', 'npcs', 'pages'], async (news) => {
     if (left()) { stop(); return; }
-    await refresh(news.gap ? null : new Set(news.changes.map((c) => c.kind)));
-    if (!left()) draw();
+    await refresh(news);
+    if (left()) return;
+    draw();
+    if (!stuck) moveOld();
   });
   unsubscribe = stop;
 }
 
 /** Read again. What was saved here since the question was asked is newer. */
-async function refresh(kinds = null) {
+async function refresh(news = null) {
+  const kinds = !news || news.gap ? null : new Set(news.changes.map((c) => c.kind));
   const newer = (a, b) => String(a?.updatedAt || '') > String(b?.updatedAt || '');
   await Promise.all([
     (!kinds || kinds.has('campaigns')) && activeCampaign().then((c) => {
@@ -87,7 +103,20 @@ async function refresh(kinds = null) {
       everybody = list.filter((p) => !removed.has(p.id))
         .map((p) => (newer(mine.get(p.id), p) ? mine.get(p.id) : p));
     }).catch(() => {}),
+    (!kinds || kinds.has('pages')) && pages.read(news || { gap: true, changes: [] }).catch(() => {}),
   ]);
+}
+
+/** Lore from before there were pages. It is on the campaign until it has moved. */
+async function moveOld() {
+  if (moving || !loreOf(campaign).length) return;
+  moving = true;
+  stuck = null;
+  draw();
+  try { keepCampaign(await moveLore(campaign)); } catch (err) { stuck = err.message || String(err); }
+  await refresh();
+  moving = false;
+  if (container.dataset.rendered === 'dm-book') draw();
 }
 
 /* ------------------------------------------------------------------ */
@@ -122,8 +151,13 @@ const SAVES = {
   people: (id, patch) => amendPerson(id, (p) => changeRecord('npcs', p, (n) => ({ ...n, ...patch }))),
   places: (id, patch) => amend((c) => { Object.assign(mustFind(c.regions, id), patch); }),
   factions: (id, patch) => amend((c) => { Object.assign(mustFind(c.factions, id), patch); }),
-  lore: async (id, patch) => keepCampaign(await changeLore(campaign, id, patch)),
+  pages: (id, patch) => amendPage(id, (p) => changePage(p, (n) => ({ ...n, ...patch }))),
 };
+
+/** `save(page)` resolves the page as saved. */
+async function amendPage(id, save) {
+  pages.put(await save(mustFind(pages.all(), id)));
+}
 
 /** The Deck's chart of standings over the days is drawn from this line. */
 async function setStanding(id, value) {
@@ -149,7 +183,11 @@ function gather() {
     places: some(campaign?.regions).map((r) => ({ id: r.id, name: r.name, about: r.terrain || '', text: words(r.note, r.terrain) })),
     factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: `standing ${f.standing || 0}`,
       hidden: !f.public, text: words(f.agenda) })),
-    lore: loreOf(campaign).map((l) => ({ id: l.id, name: l.title, about: '', text: words(l.text) })),
+    pages: pagesOf(pages.all(), campaign).map((p) => {
+      const text = words(partsOf(p).map((x) => x.text));
+      return { id: p.id, name: p.name, page: p.kind, hidden: p.shown !== true, text,
+        about: [[PAGE[p.kind]?.one, regionName(p)].filter(Boolean).join(' in '), (text[0] || '').slice(0, 90)].filter(Boolean).join('. ') };
+    }),
   };
   for (const [kind, list] of Object.entries(made)) {
     for (const e of list) { e.kind = kind; e.name = String(e.name || '').trim() || 'No name'; }
@@ -157,6 +195,9 @@ function gather() {
   }
   return made;
 }
+
+/** The region a place lies in, by name. */
+const regionName = (p) => (p.kind === 'place' && (campaign?.regions || []).find((r) => r?.id === p.regionId)?.name) || '';
 
 const asked = () => view.find.toLowerCase().split(/\s+/).filter(Boolean);
 /** Every word typed has to be somewhere in the entry, in any order. */
@@ -200,9 +241,11 @@ function listPanel() {
   panel.append(el('div', { class: 'book-head' }, el('span', { class: 'lvl' }, campaign?.name || 'No campaign yet'),
     all ? el('span', { class: 'chip book-count' }, `Players can see ${visible} of ${all} ${all === 1 ? 'person' : 'people'}`) : null));
   if (!campaign) {
-    panel.append(el('p', { class: 'fine' }, 'Places, factions and lore belong to a campaign. Begin one on the Deck.'),
+    panel.append(el('p', { class: 'fine' }, 'Regions, factions and pages belong to a campaign. Begin one on the Deck.'),
       el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to the Deck')));
   }
+  const lore = oldLore();
+  if (lore) panel.append(lore);
   const notice = oldPeople();
   if (notice) panel.append(notice);
   const whose = peopleQuestion({ people: everybody, campaign, inside: true, after: async () => { await refresh(); draw(); } });
@@ -216,7 +259,7 @@ function listPanel() {
     onInput: (e) => {
       if (view.find === e.target.value) return;
       view.find = e.target.value;
-      shown = PAGE;
+      shown = ROWS;
       paint();
     },
   }), adder(), found);
@@ -224,9 +267,10 @@ function listPanel() {
   return panel;
 }
 
-function pickKind(kind) {
+function pickKind(kind, page = 'all') {
   view.kind = kind;
-  shown = PAGE;
+  view.page = page;
+  shown = ROWS;
   draw();
   const rows = container.querySelector('.book-rows');
   if (rows) rows.scrollTop = 0;
@@ -240,6 +284,15 @@ function foundParts() {
   for (const [kind, label, n] of [['all', 'All', total], ...Object.entries(KINDS).map(([k, v]) => [k, v.label, hits[k].length])]) {
     bar.append(el('button', { class: 'act ghost small', 'aria-pressed': String(view.kind === kind),
       'data-keep': `book:kind:${kind}`, onClick: () => pickKind(kind) }, `${label} ${n}`));
+  }
+  const bars = [bar];
+  if (view.kind === 'pages') {
+    const all = hits.pages;
+    if (view.page !== 'all') hits.pages = all.filter((e) => e.page === view.page);
+    bars.push(el('div', { class: 'btnrow book-kinds', role: 'group', 'aria-label': 'Kind of page' },
+      [['all', 'All pages', all.length], ...PAGE_KINDS.map((k) => [k, PAGE[k].label, all.filter((e) => e.page === k).length])]
+        .map(([k, label, n]) => el('button', { class: 'act ghost small', 'aria-pressed': String(view.page === k),
+          'data-keep': `book:page:${k}`, onClick: () => pickKind('pages', k) }, `${label} ${n}`))));
   }
   const rows = el('div', { class: 'book-rows' });
   const none = terms.length ? `Nothing matches "${view.find.trim()}".` : 'Nothing written down yet.';
@@ -257,15 +310,15 @@ function foundParts() {
     rows.append(...list.slice(0, shown).map((e) => row(e, terms)));
     if (list.length > shown) {
       rows.append(el('button', { class: 'act ghost small book-more', onClick: (ev) => {
-        const more = list.slice(shown, shown + PAGE).map((e) => row(e, terms));
-        shown += PAGE;
+        const more = list.slice(shown, shown + ROWS).map((e) => row(e, terms));
+        shown += ROWS;
         if (list.length > shown) ev.target.before(...more); else ev.target.replaceWith(...more);
         more[0]?.focus({ preventScroll: true });
       } }, 'Show more'));
     }
   }
   if (!rows.children.length) rows.append(el('p', { class: 'empty', role: 'status' }, none));
-  return [bar, rows];
+  return [...bars, rows];
 }
 
 function row(e, terms) {
@@ -313,7 +366,17 @@ function sayAgain({ kind, id }) {
   if (head && isOpen(e)) head.textContent = e.name;
 }
 
-/* ---- people who were saved before anybody could be hidden ---- */
+/* ---- what was saved by an older version ---- */
+
+function oldLore() {
+  const n = loreOf(campaign).length;
+  if (!n || (!moving && !stuck)) return null;
+  const many = n === 1 ? 'One lore entry is' : `${n} lore entries are`;
+  return el('div', { class: 'strip book-notice', role: 'status' },
+    el('span', { class: 'grow' }, moving ? `${many} being made into pages, hidden from players.`
+      : `${many} not in the list yet. Nothing is lost. ${stuck}`),
+    moving ? null : el('button', { class: 'act small', onClick: moveOld }, 'Try again'));
+}
 
 function oldPeople() {
   const old = castOf(everybody, campaign).filter((p) => p.shown === undefined);
@@ -345,10 +408,11 @@ async function hideAll(old) {
 /* ------------------------------------------------------------------ */
 
 function adder() {
-  const first = view.kind === 'all' ? 'people' : view.kind;
-  const kinds = Object.entries(KINDS).filter(([k]) => campaign || k === 'people');
+  const first = view.kind === 'all' ? 'people' : view.kind === 'pages' ? (PAGE[view.page] ? view.page : 'lore') : view.kind;
+  const kinds = [...Object.entries(KINDS).filter(([, v]) => v.add), ...Object.entries(PAGE)]
+    .filter(([k]) => campaign || k === 'people');
   // Keyed by the list it stands over, so that picking Lore offers lore.
-  const kind = el('select', { 'aria-label': 'What to add', 'data-keep': `book:add-kind:${view.kind}` },
+  const kind = el('select', { 'aria-label': 'What to add', 'data-keep': `book:add-kind:${view.kind}:${view.page}` },
     kinds.map(([k, v]) => el('option', { value: k, selected: k === first }, v.add)));
   const name = el('input', { type: 'text', maxlength: '120', placeholder: 'Name', 'aria-label': 'Name of the new entry',
     'data-keep': 'book:add-name',
@@ -358,8 +422,9 @@ function adder() {
     if (!said) { toast('Give it a name first', 'warn'); return; }
     name.value = '';
     let id = null;
-    const which = kind.value;
-    if (await press(async () => { id = await ADDS[which](said); })) {
+    const page = PAGE[kind.value] ? kind.value : null;
+    const which = page ? 'pages' : kind.value;
+    if (await press(async () => { id = await ADDS[which](said, page); })) {
       view.find = '';
       const box = container.querySelector('[data-keep="book-search"]');
       if (box) box.value = '';
@@ -399,10 +464,8 @@ const ADDS = {
     });
     return made.id;
   },
-  async lore(name) {
-    const { campaign: saved, id } = await addLore(campaign, { title: name });
-    keepCampaign(saved);
-    return id;
+  async pages(name, kind) {
+    return pages.put(await addPage({ campaignId: campaign.id, kind, name })).id;
   },
 };
 
@@ -418,7 +481,7 @@ function goesWith(kind, rec) {
   if (kind === 'places') {
     const next = (campaign.regions || []).find((r) => r.id !== rec.id);
     const here = campaign.currentRegionId === rec.id;
-    return `This removes its note, its weather and its prices.${here
+    return `This removes its note, its weather and its prices. Pages about places in it stay.${here
       ? ` The party is here now${next ? ` and will be in ${next.name}` : ''}.` : ''}`;
   }
   if (kind === 'factions') return 'This removes its agenda and its standing.';
@@ -432,7 +495,10 @@ async function remove(kind, rec, name) {
       await db.del('npcs', rec.id);
       removed.add(rec.id);
       everybody = everybody.filter((p) => p.id !== rec.id);
-    } else if (kind === 'lore') keepCampaign(await removeLore(campaign, rec.id));
+    } else if (kind === 'pages') {
+      await removePage(rec.id);
+      pages.drop(rec.id);
+    }
     else if (kind === 'factions') await amend((c) => { c.factions = c.factions.filter((f) => f.id !== rec.id); });
     else {
       await amend((c) => {
@@ -459,15 +525,15 @@ function grow(area) {
   window.scrollTo(0, at);
 }
 
-const readers = (open, who = 'Players can see this') => el('span', { class: `book-readers${open ? ' is-seen' : ''}` },
-  open ? who : 'Only you can see this');
+const readers = (open, who = 'Players can see this', shut = 'Only you can see this') => el('span',
+  { class: `book-readers${open ? ' is-seen' : ''}` }, open ? who : shut);
 
 /**
  * One text of an entry. It saves when it is left. What could not be saved
  * stays in `drafts`, so it is still here after another entry was read, and
- * says that it waits.
+ * says that it waits. `said` is who can read it, in other words than the two.
  */
-function textField({ key: first, rekey = null, label, value, open, save, long = false, needed = false, placeholder = '' }) {
+function textField({ key: first, rekey = null, label, value, open, said = [], save, long = false, needed = false, placeholder = '' }) {
   let saved = String(value ?? '');
   let key = first;
   let id = `f-${key}`;
@@ -519,7 +585,7 @@ function textField({ key: first, rekey = null, label, value, open, save, long = 
     if (drafts.has(key) && !sending) drafts.set(key, input.value);
   });
   const box = el('div', { class: 'book-field' },
-    el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open)), input, waits);
+    el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open, ...said)), input, waits);
   box.savedText = () => saved;
   return box;
 }
@@ -563,7 +629,7 @@ function pane() {
     return panel;
   }
   const { kind, id } = view.open;
-  const rec = { people: everybody, places: campaign?.regions, factions: campaign?.factions, lore: loreOf(campaign) }[kind]
+  const rec = { people: everybody, places: campaign?.regions, factions: campaign?.factions, pages: pages.all() }[kind]
     .find((x) => x?.id === id);
   const { name } = book[kind].find((e) => e.id === id);
   const say = () => sayAgain({ kind, id });
@@ -571,14 +637,14 @@ function pane() {
     save: async (words_) => { await SAVES[kind](id, { [field]: words_ }); say(); }, ...more });
 
   panel.append(el('button', { class: 'act ghost small book-back', onClick: closeEntry }, 'Back to the list'),
-    el('span', { class: 'lvl' }, KINDS[kind].one.replace(/^./, (c) => c.toUpperCase())),
-    el('h3', { tabindex: '-1' }, name), ...PAGES[kind](rec, text, say));
+    el('span', { class: 'lvl' }, (kind === 'pages' && PAGE[rec.kind]?.one) || KINDS[kind].one.replace(/^./, (c) => c.toUpperCase())),
+    el('h3', { tabindex: '-1' }, name), ...PANES[kind](rec, text, say));
   panel.append(el('div', { class: 'btnrow book-end' }, el('button', { class: 'act ghost small',
     onClick: () => remove(kind, rec, book[kind].find(isOpen)?.name || name) }, `Remove this ${KINDS[kind].one}`)));
   return panel;
 }
 
-const PAGES = {
+const PANES = {
   people(p, text, say) {
     const open = isShown(p);
     return [
@@ -616,11 +682,69 @@ const PAGES = {
       text('agenda', 'Agenda', false, { long: true, placeholder: 'What they are really doing' }),
     ];
   },
-  lore: (l, text) => [
-    text('title', 'Title', false, { needed: true }),
-    text('text', 'Text', false, { long: true, placeholder: 'What is true, and what is only said' }),
-  ],
+  pages: pagePane,
 };
+
+/* ---- a page and its parts ---- */
+
+function pagePane(p, text, say) {
+  if (p._error) return [el('p', {}, 'This page cannot be read: its file is damaged. A daily copy can be put back in Settings.')];
+  const open = p.shown === true;
+  const parts = partsOf(p);
+  const pick = (id, label, options, now, save) => {
+    const box = el('select', { id: `f-pages:${p.id}:${id}`, 'aria-label': label },
+      options.map(([value, said]) => el('option', { value, selected: value === now }, said)));
+    box.addEventListener('change', () => press(() => save(box.value)));
+    return el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
+      el('label', { for: box.id }, label), readers(open)), box);
+  };
+  return [
+    shownSwitch({ open, yes: 'Players can see this page', set: (on) => SAVES.pages(p.id, { shown: on }) }),
+    open && !parts.some((x) => x.who !== 'dm')
+      ? el('p', { class: 'fine' }, 'Players see only the name. Choose below who can read the text.') : null,
+    text('name', 'Name', open, { needed: true }),
+    pick('kind', 'Kind', PAGE_KINDS.map((k) => [k, PAGE[k].one]), p.kind, (kind) => SAVES.pages(p.id, { kind })),
+    p.kind === 'place' ? pick('region', 'Region', [['', 'None'],
+      ...(campaign?.regions || []).filter((r) => r?.id).map((r) => [r.id, r.name || 'No name'])],
+    regionName(p) ? p.regionId : '', (id) => SAVES.pages(p.id, { regionId: id || null })) : null,
+    ...parts.map((part, i) => partField(p, part, parts.length > 1 ? `Part ${i + 1}` : 'Text', parts.length > 1, say)),
+    el('div', { class: 'btnrow book-more' }, el('button', { class: 'act ghost small',
+      onClick: () => press(() => amendPage(p.id, (now) => addPart(now))) }, 'Add a part')),
+  ].filter(Boolean);
+}
+
+/** Who a part is for: whether players read it now, and the words for it. */
+function partReaders(page, who) {
+  const open = page.shown === true;
+  if (who === 'party') return [open, 'Players can see this', 'Players can see this once the page is shown'];
+  if (!Array.isArray(who) || !who.length) return [false];
+  return [open, `Only ${heroNames(who)} can see this`, `Only ${heroNames(who)} can see this, once the page is shown`];
+}
+
+const heroNames = (ids) => inWords(ids.map((id) => (getState().characters || [])
+  .find((c) => c.id === id)?.name || 'a hero who is gone'));
+
+function partField(page, part, label, more, say) {
+  const [open, ...said] = partReaders(page, part.who);
+  const key = `pages:${page.id}:part:${part.id}`;
+  const box = textField({ key, label, value: part.text, open, said, long: true,
+    placeholder: 'What is true, and what is only said',
+    save: async (words_) => { await amendPage(page.id, (p) => changePart(p, part.id, { text: words_ })); say(); } });
+  const some = Array.isArray(part.who) && part.who.length;
+  const now = some ? 'some' : part.who === 'party' ? 'party' : 'dm';
+  const who = el('select', { 'aria-label': `Who can read: ${label}` },
+    [['dm', 'Only you'], ['party', 'The whole party'], ...(some ? [['some', `Only ${heroNames(part.who)}`]] : [])]
+      .map(([value, words_]) => el('option', { value, selected: value === now }, words_)));
+  who.addEventListener('change', () => press(() => amendPage(page.id,
+    (p) => changePart(p, part.id, { who: who.value === 'some' ? part.who : who.value }))));
+  box.append(el('div', { class: 'btnrow book-part' }, who, more ? el('button', { class: 'act ghost small',
+    'aria-label': `Remove ${label}`, onClick: () => {
+      if (box.savedText().trim() && !window.confirm(`Remove ${label.toLowerCase()} and its text?`)) return;
+      drafts.delete(key);
+      press(() => amendPage(page.id, (p) => removePart(p, part.id)));
+    } }, 'Remove part') : null));
+  return box;
+}
 
 /* ---- a person's picture ---- */
 

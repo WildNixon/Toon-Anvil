@@ -28,6 +28,7 @@ import { flask } from '../../ui/charts/index.js';
 import { partyPanel } from '../dm/party.js';
 import { mapView, mapIdle } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
+import { notesPanel, readNotes } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
 import {
@@ -63,7 +64,7 @@ export async function render(root) {
   // stack listeners - each mode is re-rendered on mode switches and on live
   // updates - so the previous one is dropped first.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(LIVE_KINDS,
+  unsubscribe = live.subscribe([...LIVE_KINDS, 'pages'],
     async (news) => {
     // Only redraw if this screen still OWNS the view. The container is #view
     // itself, which is always connected - the honest check is the mode stamp,
@@ -76,14 +77,19 @@ export async function render(root) {
       await refreshBoard();
       return;
     }
-    await refresh(news);
+    // The DM writes in a hidden page and every phone hears that pages changed.
+    if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
+      if (!await readNotes()) return;
+    } else await refresh(news);
     await mapIdle();
     if (container.dataset.rendered === 'table') draw();
   });
 }
 
 async function refresh(news = null) {
-  await refreshLive(news);
+  // A hero may be somebody else's now, and with it what is written for them.
+  const notes = !news || news.gap || news.changes.some((c) => ['pages', 'table', 'campaigns'].includes(c.kind));
+  await Promise.all([refreshLive(news), notes && readNotes()]);
   if (!skies) skies = await dataFile('dm-tables.json', null);
   await readLog();
 }
@@ -135,6 +141,8 @@ function paint() {
   if (dice) cols.append(dice);
   const board = boardPanel({ campaign: liveCampaign(), events, hpOf: (c) => sheet(c).hp });
   if (board) cols.append(board);
+  const notes = notesPanel(liveCampaign());
+  if (notes) cols.append(notes);
   container.append(cols);
 }
 

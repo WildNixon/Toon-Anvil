@@ -542,7 +542,7 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
-SHARED_KINDS = {"homebrew", "campaigns", "npcs", "shops", "encounters", "maps",
+SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "shops", "encounters", "maps",
                 "custom-monsters", "custom-items", "custom-spells"}
 
 
@@ -900,6 +900,47 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
     return {k: v for k, v in record.items() if k != "notes"}
 
 
+# A page of the World book: lore, a place, a quest or a handout. The record and
+# what each field means are at the top of app/core/pages.js. These are the only
+# fields a player is ever sent, each only when it is of its type. `source` is
+# the DM's: it names the book.
+PAGE_KINDS = ("lore", "place", "quest", "handout")
+PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str, "picture": str,
+               "regionId": str, "order": (int, float), "createdAt": str}
+# GET /api/pages?light=1. `updatedAt` is there for the DM alone.
+PAGE_LIGHT = ("id", "kind", "name", "shown", "campaignId", "updatedAt")
+
+
+def redact_page(record: dict, profile: dict | None) -> dict | None:
+    """The page as this player's heroes may read it, or None: there is none.
+
+    FAILS CLOSED, unlike redact_npc: only `shown: true` on a kind known here
+    shows a page, and only to a seat. A part is for the party, or for the heroes
+    it names; one that is not for the reader is absent and nothing says so. The
+    hero decides and not the seat, as in may_read_line. `who` comes back as
+    "party" or the reader's own heroes, never who else can read it.
+    """
+    if profile is None or profile.get("role") == "dm":
+        return record
+    if not isinstance(record, dict) or profile.get("role") != "player" \
+            or record.get("shown") is not True or record.get("kind") not in PAGE_KINDS:
+        return None
+    out = {k: record[k] for k, t in PAGE_FIELDS.items()
+           if isinstance(record.get(k), t) and not isinstance(record[k], bool)}
+    mine = [h for h in profile.get("characterIds") or [] if isinstance(h, str)]
+    parts = record.get("parts")
+    out.update(shown=True, parts=[])
+    for part in parts if isinstance(parts, list) else []:
+        if not isinstance(part, dict) or not isinstance(part.get("text"), str):
+            continue
+        who = part.get("who")
+        if who != "party":
+            who = [h for h in mine if h in who] if isinstance(who, list) else []
+        if who:
+            out["parts"].append({"id": str(part.get("id") or ""), "text": part["text"], "who": who})
+    return out
+
+
 def _opens_for_players(pin: dict, cache: dict) -> bool:
     """May a player read the person, region or faction this pin opens?
 
@@ -973,6 +1014,7 @@ PLAYER_SEES = {
     "characters": OPEN,          # a hero is on the table for all to read
     "campaigns": redact_campaign,
     "npcs": redact_npc,
+    "pages": redact_page,
     "maps": redact_map,
     "encounters": redact_encounter,
     "shops": OPEN,               # what is on the shelf, and what it costs
@@ -984,7 +1026,7 @@ PLAYER_SEES = {
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs"}
+HIDES_WHOLE = {"npcs", "pages"}
 
 
 def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:

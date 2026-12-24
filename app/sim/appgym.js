@@ -971,6 +971,14 @@ export const SUITES = [
           c.ok((await clashFor(d, old)).same === false, 'one hero that differs is noticed');
           c.eq(await clashFor(d, makeChar({ id: 'gym-new' })), null, 'a new one is not');
           c.ok(asCopy(old).id !== old.id, 'keeping both gives the copy its own id');
+          // 3.0.1 reads version 1, and would drop pages without a word.
+          const bareOne = new MemoryAdapter();
+          c.eq((await makeBackup(bareOne)).version, 1, 'a backup with no pages still opens in an older app');
+          await bareOne.put('pages', { id: 'pg-1', name: 'The Weir', parts: [] });
+          c.eq((await makeBackup(bareOne)).version, 2, 'and one with pages is refused there, in words');
+          const older = readFile(JSON.stringify({ format: 'toon-anvil-backup', version: 1,
+            records: { campaigns: [{ id: 'c', lore: [{ title: 'A' }] }] }, events: [] }));
+          c.eq([older.error, older.records?.campaigns?.length], [undefined, 1], 'a backup from before pages still reads');
           const broken = { list: async () => [{ id: 'kim', _error: 'unreadable' }], queryEvents: async () => [] };
           const said = await makeBackup(broken).then(() => '', (e) => e.message);
           c.ok(/kim/.test(said), 'a record that cannot be read stops the backup and is named');
@@ -6628,7 +6636,8 @@ export const SUITES = [
         title: 'Lore kept without ids gets them, and a filed text is kept whole',
         async run(c) {
           c.feature('campaign', 'worldbook');
-          const { withIds, loreOf, keepText, MOST_KEPT } = await import('../modes/dm/book-data.js');
+          const { keepText, MOST_KEPT } = await import('../modes/dm/book-data.js');
+          const { withIds, loreOf } = await import('../core/pages.js');
           const old = [{ title: 'A', text: 'one', source: 'ingest' }, { title: 'A', text: 'one', source: 'ingest' },
             'a stray line', { id: 'kept', title: 'B', text: 'two', more: 1 }];
           const first = withIds(old);
@@ -6645,6 +6654,50 @@ export const SUITES = [
           const { fromMarkdown } = await import('../homebrew/adapters.js');
           c.eq(fromMarkdown('# The Keep\n\nA tower.\n\n# The Mill\n\nA mill.').features.map((f) => f.text.slice(0, 7)).join('|'),
             'A tower|A mill.', 'a section starts after its heading, not with the end of it');
+        },
+      },
+      {
+        id: 'lore_becomes_pages',
+        title: 'Lore becomes pages once, whatever stops it, and an older copy doubles nothing',
+        async run(c, { db }) {
+          c.feature('campaign', 'worldbook', 'storage');
+          const { loreOf, moveLore, addPage, changePart, partsOf } = await import('../core/pages.js');
+          const id = 'gym-lore-camp';
+          const lore = [{ title: 'The Weir', text: 'It was built twice.', source: 'ingest' },
+            { title: 'Twin', text: 'Same' }, { title: 'Twin', text: 'Same' }, 'a stray line', { title: 'Bare', text: '' }];
+          const old = () => ({ id, name: 'Old', day: 3, lore: structuredClone(lore) });
+          const mine = async () => (await db.list('pages')).filter((p) => p.campaignId === id);
+          const names = async () => (await mine()).map((p) => p.name).sort().join();
+          for (const p of await mine()) await db.del('pages', p.id);
+
+          await db.put('campaigns', old());
+          const [one, two] = await Promise.all([moveLore(await db.get('campaigns', id)), moveLore(old())]);
+          c.eq(await names(), 'Bare,The Weir,Twin,Twin', 'two screens at once make each page once');
+          c.eq([loreOf(one).length, loreOf(two).length, (await db.get('campaigns', id)).lore.join()], [0, 0, 'a stray line'],
+            'and the campaign has only what nobody can read as lore');
+          const weir = (await mine()).find((p) => p.name === 'The Weir');
+          c.eq([weir.kind, weir.shown, weir.source, partsOf(weir).map((p) => [p.text, p.who])],
+            ['lore', false, 'ingest', [['It was built twice.', 'dm']]], 'a page is hidden and its text the DM\'s');
+          c.ok(!/weir/i.test(weir.id), 'its id does not carry its name');
+
+          await changePart(weir, partsOf(weir)[0].id, { text: 'It was built three times.' });
+          await db.put('campaigns', old());
+          await moveLore(await db.get('campaigns', id));
+          c.eq(await names(), 'Bare,The Weir,Twin,Twin', 'an older campaign put back doubles nothing');
+          c.eq(partsOf(await db.get('pages', weir.id)).map((p) => p.text), ['It was built three times.'],
+            'and does not undo what was written since');
+
+          const wrote = old();
+          wrote.lore[0] = { ...wrote.lore[0], id: loreOf(old())[0].id, text: 'Written in the older app.' };
+          await db.put('campaigns', wrote);
+          await moveLore(wrote);
+          c.eq(partsOf(await db.get('pages', weir.id)).map((p) => [p.text, p.who]),
+            [['It was built three times.', 'dm'], ['Written in the older app.', 'dm']], 'words it did not hold are added to the same page');
+
+          const a = await addPage({ campaignId: id, kind: 'quest', name: 'Find the bell' });
+          c.ok(a.shown === false && a.id.startsWith('pg-') && !/bell/.test(a.id), 'a new page is hidden, under an id that says nothing');
+          for (const p of await mine()) await db.del('pages', p.id);
+          await db.del('campaigns', id);
         },
       },
     ],

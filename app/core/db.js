@@ -22,7 +22,7 @@
  * compendium files so that the bundled SRD data stays exactly as shipped and
  * can be rebuilt at any time without taking somebody's homebrew with it.
  */
-export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'shops', 'maps',
+export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'shops', 'maps',
   'encounters',
   'custom-monsters', 'custom-items', 'custom-spells', 'profiles'];
 
@@ -34,16 +34,30 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 1;
+const DB_VERSION = 2;         // 2: pages
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
 /* IndexedDB                                                           */
 /* ------------------------------------------------------------------ */
 
-function idbOpen() {
+const OTHER_TAB = 'an older Toon Anvil is open in another tab, and has to be closed first';
+
+/**
+ * A new version of the store waits for every tab that has the old one open,
+ * and 3.0.0 does not let go by itself. `onWait` is told, so that somebody can
+ * be asked to close it, and the store opens by itself when they have. Without
+ * it the answer is a refusal and not a wait with no end.
+ */
+function idbOpen(onWait = null) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let late = false;
+    req.onblocked = () => {
+      if (onWait) { onWait(); return; }
+      late = true;
+      reject(fault({ why: OTHER_TAB }));
+    };
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const kind of KINDS) {
@@ -60,8 +74,15 @@ function idbOpen() {
         store.createIndex('ts', 'ts');
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (late) { db.close(); return; }
+      // The next version must not wait for this tab.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error?.name === 'VersionError'
+      ? fault({ why: 'a newer Toon Anvil has used the storage on this device. Update this one' }, req.error) : req.error);
   });
 }
 
@@ -70,7 +91,13 @@ function tx(db, store, mode, fn) {
     const reject = (err) => fail(mode === 'readwrite' ? fault({
       why: err?.name === 'QuotaExceededError' ? 'this device is full'
         : 'this device could not keep it' }, err) : err);
-    const t = db.transaction(store, mode);
+    let t;
+    try { t = db.transaction(store, mode); } catch (err) {
+      // Closed for a newer version in another tab (onversionchange above).
+      fail(err.name === 'InvalidStateError'
+        ? fault({ why: 'a newer Toon Anvil is open in another tab. Reload this page', method: mode === 'readonly' ? 'GET' : 'PUT' }, err) : err);
+      return;
+    }
     const s = t.objectStore(store);
     let out;
     try { out = fn(s); } catch (err) { reject(err); return; }
@@ -202,7 +229,7 @@ function endsAfter(ms) {
 class IndexedDBAdapter {
   constructor() { this.mode = 'local'; this.label = 'This device'; }
 
-  async init() { this.db = await idbOpen(); return this; }
+  async init(onWait = null) { this.db = await idbOpen(onWait); return this; }
 
   async list(kind) {
     return tx(this.db, kind, 'readonly', (s) => s.getAll());
@@ -214,6 +241,16 @@ class IndexedDBAdapter {
     record.updatedAt = new Date().toISOString();
     await tx(this.db, kind, 'readwrite', (s) => s.put(record));
     return record;
+  }
+  async add(kind, record) {
+    record.updatedAt = new Date().toISOString();
+    let made = true;
+    const kept = await tx(this.db, kind, 'readwrite', (s) => {
+      const had = s.get(record.id);
+      had.onsuccess = () => { made = !had.result; if (made) s.add(record); };
+      return had;
+    });
+    return { made, record: made ? record : kept };
   }
   async del(kind, id) {
     await tx(this.db, kind, 'readwrite', (s) => s.delete(id));
@@ -272,6 +309,11 @@ export class MemoryAdapter {
     record.updatedAt = new Date().toISOString();
     this.stores.get(kind).set(record.id, record);
     return record;
+  }
+
+  async add(kind, record) {
+    const had = await this.get(kind, record.id);
+    return had ? { made: false, record: had } : { made: true, record: await this.put(kind, record) };
   }
 
   async del(kind, id) { return Boolean(this.stores.get(kind)?.delete(id)); }
@@ -432,6 +474,24 @@ class ServerAdapter {
       throw err;
     }
   }
+
+  /**
+   * Save a record only if there is none by that id. { made, record }, where
+   * `record` is the one that is there now. Two screens may both try.
+   */
+  async add(kind, record) {
+    try {
+      const out = await this.#json(`/api/${kind}/${encodeURIComponent(record.id)}?new=1`,
+        { method: 'PUT', body: JSON.stringify(record) });
+      return { made: true, record: { ...record, updatedAt: out.updatedAt } };
+    } catch (err) {
+      if (err.status === 409 && err.stored) return { made: false, record: err.stored };
+      throw err;
+    }
+  }
+
+  /** The pages by name, without their texts. pages.js says what is in it. */
+  async lightPages() { return this.#json('/api/pages?light=1'); }
 
   async del(kind, id) {
     await this.#json(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -602,9 +662,10 @@ let adapter = null;
  * there, and an empty library that quietly takes new ones is how they get
  * lost. So `onLost(tryOnce)` asks the person, and resolves to the server when
  * it came back, or to null for "work on this device only".
- * `db.mode` tells the UI which one it got.
+ * `db.mode` tells the UI which one it got. `onWait()` is called when another
+ * tab has to be closed before the store on this device can open.
  */
-export async function initDb({ prefer, inject, onLost = null } = {}) {
+export async function initDb({ prefer, inject, onLost = null, onWait = null } = {}) {
   // The emulator injects a MemoryAdapter so a sweep never touches real data.
   if (inject) {
     adapter = await inject.init();
@@ -646,7 +707,7 @@ export async function initDb({ prefer, inject, onLost = null } = {}) {
       return adapter;
     }
   }
-  adapter = await new IndexedDBAdapter().init();
+  adapter = await new IndexedDBAdapter().init(onWait);
   return adapter;
 }
 

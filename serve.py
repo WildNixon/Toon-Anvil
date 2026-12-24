@@ -49,7 +49,7 @@ try:
 except OSError:
     VERSION = "0.0.0+unknown"
 
-KINDS = {"characters", "campaigns", "homebrew", "npcs", "shops", "encounters", "maps",
+KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "shops", "encounters", "maps",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -597,7 +597,8 @@ def _clamp(raw, low: float, high: float, default: float) -> float:
 # --------------------------------------------------------------------------
 #
 # data/copies/<day>/<kind>/<id>.json is that record as it was last seen on that
-# day, and <id>~<time>.json what a restore replaced. Nothing lists this folder but the two routes under /api/copies, so a
+# day, and <id>~<time>.json what a restore, or the move of lore to pages,
+# replaced. Nothing lists this folder but the two routes under /api/copies, so a
 # copy is never a hero and never part of a backup. A copy is a kindness: it
 # costs a save next to nothing, and one that fails is not a failed save.
 #
@@ -769,6 +770,17 @@ def copies_kept() -> list[dict]:
     return out
 
 
+def keep_replaced(kind: str, rid: str, path: Path) -> None:
+    """Keep what is about to be replaced, under a name no later save writes
+    over. Raises when it cannot. Called under _write_lock."""
+    at = time.time()
+    while (kept := DATA / "copies" / day_of(at) / kind
+           / f"{rid}~{time.strftime('%H%M%S', time.localtime(at))}.json").exists():
+        at += 1                                # two in one second
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    write_whole(kept, patiently(path.read_text, "utf-8"))
+
+
 def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
     """Put one day's copy back. What it replaces is kept first, under a name of
     its own that no later save writes over, or, when it is damaged, to one side.
@@ -785,12 +797,7 @@ def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
         except Damaged:
             set_aside(path, damaged_dir())
         if now is not None:
-            at = time.time()
-            while (kept := DATA / "copies" / day_of(at) / kind
-                   / f"{rid}~{time.strftime('%H%M%S', time.localtime(at))}.json").exists():
-                at += 1                        # two in one second
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            write_whole(kept, patiently(path.read_text, "utf-8"))
+            keep_replaced(kind, rid, path)
         if kind == "campaigns":
             # One campaign is being played at a time: the one being played now.
             rec["active"] = bool(now.get("active")) if now else bool(rec.get("active")) \
@@ -806,6 +813,30 @@ def _active(path: Path) -> bool:
         return bool(read_record(path).get("active"))
     except (Damaged, OSError):
         return False
+
+
+def lore_count(campaign) -> int:
+    lore = campaign.get("lore") if campaign else None
+    return len(lore) if isinstance(lore, list) else 0
+
+
+_pages_read: dict = {}
+
+
+def read_page(path: Path) -> dict:
+    """A page, from memory while its file is as it was. One hidden page saved
+    makes every phone ask for the list, and there may be 2,000 files. Whoever
+    is given one must not change it."""
+    try:
+        st = path.stat()
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        had = _pages_read.get(path)
+        if had is None or had[0] != sig:
+            had = _pages_read[path] = (sig, read_record(path))
+        return had[1]
+    except (OSError, Damaged):
+        _pages_read.pop(path, None)
+        raise
 
 
 # --------------------------------------------------------------------------
@@ -1375,7 +1406,9 @@ class Handler(SimpleHTTPRequestHandler):
         if parts[1] == "maps":
             payload.pop("picture", None)      # ours, made anew for each answer
         path = kind_dir(parts[1]) / f"{rid}.json"
-        changed = parse_qs(parsed.query).get("changed")
+        query = parse_qs(parsed.query)
+        changed = query.get("changed")
+        new = "new" in query                  # only when there is none yet
         # What the sender believed those fields held before. Never stored.
         was = payload.pop("_was", None)
         held = None
@@ -1389,6 +1422,9 @@ class Handler(SimpleHTTPRequestHandler):
                 pass
             except Damaged:
                 damaged = True
+            had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
+            if new and stored is not None:
+                held = stored
             if changed and stored is not None:
                 # Only what the sender changed. Two people hold the same hero -
                 # the player taking a hit, the DM handing out loot - and a whole
@@ -1429,6 +1465,11 @@ class Handler(SimpleHTTPRequestHandler):
             payload["updatedAt"] = write_stamp()
             text = json.dumps(payload, ensure_ascii=False, indent=1)
             keep_yesterday(parts[1], rid, path)
+            if had_lore > lore_count(payload):
+                # Lore moved to pages. The campaign as it was is what an
+                # older Toon Anvil can be given back, so it is kept or nothing
+                # is replaced.
+                keep_replaced(parts[1], rid, path)
             write_whole(path, text)       # atomic: never leave a half-written character
             keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
         rev = bump(parts[1], rid, self._client())
@@ -2327,7 +2368,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(*err)
 
         if parts == ["api", "health"]:
-            counts = {k: len(list(kind_dir(k).glob("*.json"))) for k in sorted(KINDS)}
+            # How many hidden people and pages there are is the DM's as well.
+            me, mod = self._viewer(), self._table()
+            secret = mod.HIDES_WHOLE if mod and me and me.get("role") != "dm" else ()
+            counts = {k: len(list(kind_dir(k).glob("*.json"))) for k in sorted(KINDS)
+                      if k not in secret}
             return self._send_json({
                 "ok": True, "app": "toon-anvil", "version": VERSION,
                 "time": now_iso(), "run": RUN,
@@ -2862,6 +2907,8 @@ class Handler(SimpleHTTPRequestHandler):
                 def fn(rec, _me):
                     return rec
 
+            read = read_page if parts[1] == "pages" else read_record
+
             def shown(path: Path) -> dict:
                 """The record as this reader may see it. One that cannot be
                 read, or whose insides are not what they should be, is one
@@ -2869,7 +2916,7 @@ class Handler(SimpleHTTPRequestHandler):
                 not for this reader is not there, and nor is a damaged one
                 that might not be."""
                 try:
-                    rec = read_record(path)
+                    rec = read(path)
                     try:
                         out = fn(rec, me)
                     except Exception as err:               # noqa: BLE001
@@ -2894,6 +2941,9 @@ class Handler(SimpleHTTPRequestHandler):
                     except (Damaged, OSError):
                         records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
                                         "_error": "unreadable"})
+                if parts[1] == "pages" and mod and query.get("light") == ["1"]:
+                    records = [{k: r[k] for k in (*mod.PAGE_LIGHT, "_error") if k in r}
+                               for r in records]
                 return self._send_json(records)
             rid = safe_id(parts[2])
             if not rid:
