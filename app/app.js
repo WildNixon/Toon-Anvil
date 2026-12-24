@@ -348,7 +348,7 @@ const loadedModes = new Set();
 // holds a root that is off the page and no longer carries its name, so what
 // it paints is seen by nobody and its live listener lets go.
 let modeRoot = null;
-let glass = null;  // { mode, root } that somebody is looking at: not modeRoot while that one still reads
+let glass = null;  // { mode, who, root } that somebody is looking at: not modeRoot while that one still reads
 let kept = null;   // { mode, fields } on their way from one repaint to the next
 
 // Words that wait for a button and not for the field to be left. Who may read
@@ -457,9 +457,14 @@ async function renderMode() {
   // screen itself until the new one is drawn: on a busy machine a sheet stood
   // empty for a second because somebody else had sat down. `kept` is held
   // outside this call because a repaint can itself be overtaken by another.
-  const stays = kind === 'repaint' && glass?.mode === entry.id;
-  if (stays) {
+  // Only for the same hero in the same seat. A press goes to the hero in hand,
+  // so the last one's sheet left standing would hurt or heal the next one.
+  const who = `${session.isDm() ? 'dm' : 'player'}:${getState().characterId || ''}`;
+  const redrawn = kind === 'repaint' && (glass ? glass.mode : kept?.mode) === entry.id;
+  const stays = redrawn && glass?.who === who;
+  if (redrawn) {
     if (kept?.mode !== entry.id) kept = { mode: entry.id, fields: new Map() };
+    if (glass && !stays) kept.fields = new Map([...kept.fields, ...captureFields(glass.root)]);
   } else {
     leaveMode();
     kept = waiting.has(entry.id) ? { mode: entry.id, fields: waiting.get(entry.id) } : null;
@@ -479,12 +484,12 @@ async function renderMode() {
     // Before the old one, and empty: whatever looks for a thing on the screen
     // finds the new one's from the moment it is drawn.
     if (stays) view.prepend(root);
-    else { view.replaceChildren(root); glass = { mode: entry.id, root }; }
+    else { view.replaceChildren(root); glass = { mode: entry.id, who, root }; }
     const swap = () => {
       if (glass?.root === root) return;
       kept.fields = new Map([...kept.fields, ...captureFields(glass.root)]);
       glass.root.remove();
-      glass = { mode: entry.id, root };
+      glass = { mode: entry.id, who, root };
     };
     // Put back the moment there is somewhere to put it, not when the render
     // is over. An action that ends while this render waits draws the screen
@@ -856,15 +861,15 @@ async function watchTheTable() {
       seat = seatNow();
       // The DM just handed this seat a hero: open that one.
       const own = ownHeroes(getState().characters);
-      if (own.length && !own.some((c) => c.id === getState().characterId)) {
-        await selectCharacter(own[0].id);
-      }
+      const handed = own.length > 0 && !own.some((c) => c.id === getState().characterId);
+      if (handed) await selectCharacter(own[0].id);
       renderNav();
       if (!visibleModes().some((m) => m.id === getState().mode)) await renderMode();
       // A table change can be a grant or the forge - the sheet's banner and
       // Build's locks read them, so the visible mode repaints. Rare events;
       // nothing worth protecting is typed on those screens.
-      else if (['sheet', 'build'].includes(getState().mode)) await renderMode();
+      // Another hero in hand is every hero screen's business.
+      else if ((handed ? HERO_SCREENS : ['sheet', 'build']).includes(getState().mode)) await renderMode();
       // And it can be the table opening or closing around a browser that
       // never joined - the gate appears and disappears live.
       await mountGates();

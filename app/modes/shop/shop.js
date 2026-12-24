@@ -408,8 +408,9 @@ function sellPanel(derived) {
 
 /** Coin that came or went with no shop in it: a reward, a bribe, a bet. */
 function adjustPanel() {
-  const amt = el('input', { type: 'number', value: '10', min: '0', 'aria-label': 'How much coin', 'data-keep': 'purse' });
-  const coin = el('select', { 'aria-label': 'Which coin', 'data-keep': 'purse:coin' });
+  const key = `purse:${getState().characterId}`;         // an amount is meant for one hero
+  const amt = el('input', { type: 'number', value: '10', min: '0', 'aria-label': 'How much coin', 'data-keep': key });
+  const coin = el('select', { 'aria-label': 'Which coin', 'data-keep': `${key}:coin` });
   for (const c of ['cp', 'sp', 'gp', 'pp']) {
     coin.append(el('option', { value: c, selected: c === 'gp' }, c.toUpperCase()));
   }

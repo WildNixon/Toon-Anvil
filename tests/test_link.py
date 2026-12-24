@@ -640,6 +640,38 @@ class OpenForHours(Browser):
           return [window.gone, n.value, document.activeElement === n, document.querySelector('#view').children.length]; }"""),
           [0, "7", True, 1])
 
+    def test_another_heros_sheet_is_not_left_to_be_pressed(self):
+        # A press goes to the hero in hand. Ada took the damage typed for Kim.
+        self.sandbox.write_record("characters", "ada", hero("ada", "Ada Vance"))
+        token = self.seat("Kim", "kim")                     # one player, two heroes
+        self.assertEqual(self.post("/api/table/claim", {"characterId": "ada"}, token=token).status, 200)
+        page = self.page(token=token, last="kim")
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("#hp-amount")
+        self.heard_all(page)
+        for mode, thing in (("sheet", "#hp-amount"), ("shop", "[aria-label='How much coin']")):
+            with self.subTest(mode=mode):
+                page.evaluate("(m) => { location.hash = m; }", mode)
+                page.wait_for_selector(thing)
+                page.fill(thing, "7")
+                held = []
+                page.route("**/api/**", lambda r: held.append(r) if r.request.method == "GET" and "/characters/" not in r.request.url else r.fallback())
+                first = page.evaluate("() => document.querySelector(\"[aria-label='Active character']\").value")
+                other = "ada" if first == "kim" else "kim"
+                page.select_option("[aria-label='Active character']", other)
+                for _ in range(60):
+                    if held:
+                        break
+                    page.wait_for_timeout(50)
+                self.assertTrue(held, "nothing was read, so this proved nothing")
+                left = page.locator(thing).count()
+                page.unroute("**/api/**")
+                for r in held:
+                    r.fallback()
+                self.assertEqual(left, 0, "the last hero's screen is still there")
+                page.wait_for_selector(thing)
+                self.assertNotEqual(page.input_value(thing), "7", "typed for the other one")
+
     def test_memory_stays_level(self):
         page = self.sheet()
         cdp = page.context.new_cdp_session(page)
