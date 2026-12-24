@@ -16,7 +16,9 @@
 
 import { el, sign } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { ABILITIES, ABILITY_NAMES } from '../../core/rules2024.js';
+import { ABILITIES, ABILITY_NAMES, fromCopper, toCopper } from '../../core/rules2024.js';
+import { aboutItem } from '../shop/describe.js';
+import { smithy } from '../shop/magic.js';
 import { colourOf } from '../../core/session.js';
 import { classOf, crest } from '../../ui/classes.js';
 
@@ -147,5 +149,35 @@ export function partyPanel(characters, sources) {
   }
   panel.append(el('details', { class: 'desk-fold', 'data-keep': 'party:about', 'data-opened': 'false' },
     el('summary', {}, 'Speed, senses and defences'), about));
+  panel.append(packsFold(characters));
   return panel;
+}
+
+/**
+ * What each hero carries, and what each thing does: the DM is asked "what does
+ * my cloak do again?" as often as the player wonders. The books are read once,
+ * and the fold draws itself again when they have come.
+ */
+let books = null;
+function packsFold(characters) {
+  const fold = el('details', { class: 'desk-fold', 'data-keep': 'party:packs', 'data-opened': 'false' },
+    el('summary', {}, 'What they carry'));
+  const fill = () => {
+    fold.querySelector('.party-packs')?.remove();
+    const body = el('div', { class: 'party-packs' });
+    for (const c of characters) {
+      const pack = (c.inventory || []).filter((i) => i?.name);
+      body.append(el('h4', {}, c.name || 'Unnamed', el('small', {}, ` ${fromCopper(toCopper(c.currency || {}))}`)));
+      if (!pack.length) { body.append(el('p', { class: 'muted' }, 'Nothing carried.')); continue; }
+      body.append(el('ul', { class: 'party-pack' }, pack.map((it, n) => el('li', {},
+        el('strong', {}, it.name), (it.qty || 1) > 1 ? ` ×${it.qty}` : '',
+        [it.equipped ? 'in use' : null, it.attuned ? 'attuned' : null, it.rarity].filter(Boolean)
+          .map((w) => el('small', {}, ` ${w}`)),
+        aboutItem(`party-pack:${c.id}:${it.id || n}`, it, books)))));
+    }
+    fold.append(body);
+  };
+  fill();
+  if (!books) smithy().then((b) => { books = b; if (fold.isConnected) fill(); }, () => {});
+  return fold;
 }

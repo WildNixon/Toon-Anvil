@@ -544,3 +544,20 @@
 :where([data-seat='dm']) .next-form label > span { display: block; margin-bottom: 3px; font: 600 14px/1.3 var(--ui); }
 :where([data-seat='dm']) .next-form input { width: 100%; }
 @media (pointer: coarse), (max-width: 720px) { :where([data-seat='dm']) .prep-tick { min-width: 44px; min-height: 44px; } }
+
+/* A shop's rules: how it regards the party, and how far haggling goes. */
+:where([data-seat='dm']) .shop-rules { display: grid; gap: 10px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 6px; }
+:where([data-seat='dm']) .shop-rule { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
+:where([data-seat='dm']) .shop-rule input[type='number'] { width: 7ch; }
+:where([data-seat='dm']) .shop-rule .check { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--ui); }
+:where([data-seat='dm']) .shop-says { flex: 1 1 100%; margin: 0; font-size: 14px; color: var(--muted); }
+:where([data-seat='dm']) .shop-says strong { color: var(--ink); }
+:where([data-seat='dm']) .shop-haggled { margin: 0 0 10px; padding-left: 18px; font-size: 14px; color: var(--muted); }
+:where([data-seat='dm']) .shop-shelf td { vertical-align: top; }
+:where([data-seat='dm']) .shop-shelf td:first-child { min-width: 200px; }
+:where([data-seat='dm']) .shelf-kept { display: block; font-size: 13px; color: var(--muted); }
+:where([data-seat='dm']) .party-packs h4 { margin: 12px 0 4px; font-size: 16px; }
+:where([data-seat='dm']) .party-packs h4 small { font-weight: 400; color: var(--muted); }
+:where([data-seat='dm']) .party-pack { margin: 0; padding: 0; list-style: none; }
+:where([data-seat='dm']) .party-pack li { padding: 4px 0; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .party-pack li small { color: var(--muted); }

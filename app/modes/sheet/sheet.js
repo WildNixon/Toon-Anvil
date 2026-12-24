@@ -9,6 +9,7 @@ import { cap, getState, el, sign, md, toast, keeping, whenTyped } from '../../co
 import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, smithy, unmade } from '../shop/magic.js';
+import { aboutItem } from '../shop/describe.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest,
@@ -1746,7 +1747,8 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
-  if (!books && d.inventory.some((it) => it.kind === 'magic')) {
+  // The books say what each thing is, and what a magic one is made on.
+  if (!books && d.inventory.length) {
     readBooks().then((b) => { if (b && panel.isConnected) draw(); });
   }
   for (const it of d.inventory) {
@@ -1775,10 +1777,23 @@ function inventoryPanel(d) {
       }, it.attuned ? 'Attuned' : 'Attune') : null,
       el('button', {
         class: 'act ghost small', 'aria-label': `Drop ${it.name}`, onClick: () => dropItem(it),
-      }, 'Drop')));
+      }, 'Drop'),
+      aboutItem(`pack:${it.id}`, it, books, { onNote: (words) => noteItem(it, words) })));
   }
   panel.append(findRow());
   return panel;
+}
+
+/** What the holder knows of a thing, in their own words. Empty takes the note away. */
+async function noteItem(it, words) {
+  await saveCharacter((c) => {
+    const mine = (c.inventory || []).find((x) => x.id === it.id);
+    if (!mine) return c;
+    if (words) mine.note = words.slice(0, 600); else delete mine.note;
+    return c;
+  });
+  toast(words ? `Your note on ${it.name} is kept` : `Your note on ${it.name} is gone`, 'ok');
+  draw();
 }
 
 /** Something found, given or looted, that no shop sold. */

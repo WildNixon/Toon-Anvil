@@ -1743,9 +1743,9 @@ export const SUITES = [
           const catalog = await stock.loadCatalog();
           const gp = (name) => catalog.filter((i) => i.name === name).map((i) => i.costCp / 100);
           c.eq(['Weapon, +1', 'Weapon, +2', 'Weapon, +3', 'Armor, +1'].map(gp),
-            [[500], [5000], [50000], [5000]], 'each version by its own rarity');
+            [[400], [4000], [40000], [4000]], 'each version by its own rarity, at the value the SRD gives it');
           c.eq([gp('Potion of Healing'), gp('Potion of Healing (greater)'), gp('Spell Scroll (Level 1)')],
-            [[50], [500], [50]], 'the price the book prints wins, and one potion is not sold at two');
+            [[50], [200], [50]], 'the price the book prints wins, a potion is worth half its rarity, and one potion is not sold at two');
           c.eq([gp('Arrows (20)'), gp('Arrow'), gp('Arcane Focus'), gp('Arcane Focus (orb)')],
             [[1], [], [], [20]], 'arrows by the twenty, and nothing without a price');
           c.eq(catalog.filter((i) => !(i.costCp > 0)).map((i) => i.name), [], 'all of it has a price');
@@ -1768,7 +1768,7 @@ export const SUITES = [
           const kept = dm.loot.applyToCharacter({}, { coins: [], valuables: [], items: [
             { id: 'potion-of-healing', name: 'Potion of Healing', rarity: 'Common', costCp: 5000 },
             { id: 'x', name: 'From an old hoard', rarity: 'Rare' }] });
-          c.eq(kept.inventory.map((i) => i.costCp), [5000, 500000], 'and are kept at that price');
+          c.eq(kept.inventory.map((i) => i.costCp), [5000, 400000], 'and are kept at that price');
 
           const loose = [];
           for (const x of [...sources.classes, ...sources.backgrounds]) {
@@ -7097,6 +7097,128 @@ export const SUITES = [
           c.eq(sellBack(100, 2), 100, 'a rich region pays more for your goods');
           c.eq(sellBack(100, 0.5), 25, 'a poor one pays less - the dial cuts both ways');
           c.eq(sellBack(0, 2), 0, 'nothing is never worth something');
+        },
+      },
+      {
+        id: 'a_price_reads_like_a_price',
+        title: 'A price is round, in gold, and what the book says the thing is worth',
+        why: 'A forgery kit was "13 GP, 5 SP, 6 CP", plate armour "150 PP", and a '
+           + 'hamlet with too little to sell put a Ring of Three Wishes on the cart.',
+        async run(c, { sources }) {
+          c.feature('shop', 'economy', 'market');
+          const { tidy, asPrice, unitPrice } = await import('../modes/shop/pricing.js');
+          const stock = await import('../modes/shop/stock.js');
+          c.eq([7, 99, 1356, 8833, 74212, 580123].map(tidy), [7, 99, 1400, 8800, 74000, 580000],
+            'coppers under a gold piece, silvers under ten, then two figures');
+          const book = [...sources.equipment.weapons, ...sources.equipment.armor,
+            ...sources.equipment.gear.map((g) => g.bundle || g)].map((x) => x.costCp).filter((n) => n > 0);
+          c.eq(book.filter((n) => tidy(n) !== n), [], 'and no price in the book is changed by it');
+          c.eq([asPrice(150000), asPrice(1356), asPrice(5), asPrice(0)],
+            ['1,500 GP', '13 GP, 5 SP, 6 CP', '5 CP', '0 CP'], 'gold is the largest coin on a price list');
+          c.eq(unitPrice(1500, 10, 1.5), 2000, 'a price that was dialled and haggled is still round');
+          c.eq(stock.RARITY_CP, { common: 10000, uncommon: 40000, rare: 400000, 'very rare': 4000000, legendary: 20000000 },
+            'SRD 5.2.1: 100, 400, 4,000, 40,000 and 200,000 GP');
+          c.eq([stock.magicPrice({ kind: 'Potion', rarity: 'Rare' }), stock.magicPrice({ kind: 'Ring', rarity: 'Rare' }),
+            stock.magicPrice({ kind: 'Weapon', qualifier: 'Any Ammunition', rarity: 'Uncommon' }),
+            stock.magicPrice({ kind: 'Ring', rarity: 'Artifact' }), stock.magicPrice({ kind: 'Ring', rarity: 'Rare', costCp: 7 })],
+          [200000, 400000, 20000, null, 7], 'what is used up is worth half, an artifact is not for sale, a set price wins');
+
+          const catalog = await stock.loadCatalog();
+          let n = 0;
+          const random = () => { n += 1; const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+          const worst = (type, size) => {
+            const all = [];
+            for (let i = 0; i < 25; i += 1) all.push(...stock.makeShop(catalog, type, size, { random }).stock);
+            return all;
+          };
+          const hamlet = worst('arcane', 'hamlet');
+          c.ok(hamlet.length > 0 && hamlet.every((i) => stock.rarityOf(i) === 'common'),
+            'a hamlet sells common magic and nothing rarer', [...new Set(hamlet.map((i) => i.rarity))].join(', '));
+          c.ok(worst('arcane', 'town').every((i) => ['common', 'uncommon', 'rare'].includes(stock.rarityOf(i))),
+            'a town stops at rare');
+          const city = worst('arcane', 'city');
+          const share = (r) => city.filter((i) => stock.rarityOf(i) === r).length / city.length;
+          c.ok(share('legendary') < share('rare') && share('legendary') > 0,
+            'a city has a legend now and then, and far more that is rare', `${share('legendary').toFixed(2)} against ${share('rare').toFixed(2)}`);
+          c.ok(worst('smith', 'village').every((i) => i.priceCp === tidy(i.priceCp) && i.costCp <= 25000),
+            'a village smith asks round prices for what a village can afford');
+        },
+      },
+      {
+        id: 'the_dm_sets_the_counter',
+        title: 'How a shop regards the party and how far haggling goes are the DM\'s to set',
+        why: 'Haggling had no end but 20% off, tried as often as a player liked, and '
+           + 'nothing a party did made a shop like it more or less.',
+        async run(c) {
+          c.feature('shop', 'economy', 'reputation', 'haggle');
+          const { repute, unitPrice, haggleRules, haggled, HAGGLE } = await import('../modes/shop/pricing.js');
+          const stock = await import('../modes/shop/stock.js');
+          c.eq([-10, -6, -5, -2, -1, 0, 1, 2, 5, 6, 10, 99, null].map((v) => repute(v).id),
+            ['hostile', 'hostile', 'unfriendly', 'unfriendly', 'neutral', 'neutral', 'neutral', 'friendly', 'friendly',
+              'revered', 'revered', 'revered', 'neutral'], 'five steps on the scale a faction has');
+          c.eq([-3, 0, 3, 8].map((v) => unitPrice(10000, 0, 1, v)), [11000, 10000, 9500, 9000],
+            'unfriendly pays a tenth more, a friend a twentieth less, the revered a tenth less');
+          c.eq(unitPrice(10000, 10, 2, 8), 16000, 'region, haggling and regard compose (100 GP x 2 x 0.9 x 0.9, round)');
+          c.ok(!repute(-8).sells && !repute(-3).haggles && repute(-3).sells && repute(3).reserve && !repute(0).reserve,
+            'the hostile do not sell, the unfriendly do not haggle, and friends see under the counter');
+
+          c.eq(haggleRules({}), HAGGLE, 'a shop from before the limits has the usual ones');
+          c.eq(haggleRules({ haggle: { on: false, tries: 99, most: -4 } }), { on: false, tries: 10, most: 0 },
+            'and a limit is kept within its bounds');
+          c.eq([haggled(0, true, 20, 20), haggled(15, true, 20, 20), haggled(5, true, 20, 10), haggled(0, false, 3, 20), haggled(-15, false, 3, 20)],
+            [9, 20, 10, -5, -15], 'a win never passes what the DM allows, a loss never fifteen dearer');
+
+          const item = (key, priceCp, more = {}) => ({ key, name: key, kind: 'gear', qty: 2, priceCp, ...more });
+          const shop = { id: 's', stock: [item('rope', 100), item('gem', 90000, { reserve: true })], haggle: { tries: 2, most: 10 } };
+          const at = (attitude, day, who = 'h1') => ({ type: 'haggle', characterId: who, payload: { shopId: 's', attitude, day } });
+          const log = [at(5, 1), at(20, 1), at(-5, 2, 'h2')];
+          c.eq(stock.standing(shop, log, 'h1', 1), { left: { rope: 2, gem: 2 }, attitude: 10, tried: 2, triesLeft: 0 },
+            'two tries today are two, and what was won under a looser rule stands no higher than the rule now');
+          c.eq(stock.standing(shop, log, 'h1', 2).triesLeft, 2, 'a new day is a new start, with the price already won');
+          c.eq(stock.standing(shop, log, 'h2', 2).triesLeft, 1, 'and each hero has their own tries');
+          c.eq([stock.onShelf(shop).map((i) => i.key), stock.onShelf({ ...shop, standing: 2 }).map((i) => i.key)],
+            [['rope'], ['rope', 'gem']], 'what is kept back is shown to friends only');
+
+          const catalog = await stock.loadCatalog();
+          const made = stock.makeShop(catalog, 'smith', 'town');
+          const kept = made.stock.filter((i) => i.reserve);
+          c.ok(kept.length >= 1 && kept.length <= made.stock.length / 5
+            && Math.min(...kept.map((i) => i.priceCp)) >= Math.max(...made.stock.filter((i) => !i.reserve).map((i) => i.priceCp)),
+          'a stocked shop keeps its dearest few back', `${kept.length} of ${made.stock.length}`);
+          c.eq([made.standing, made.factionId, made.haggle], [0, null, HAGGLE], 'and opens neutral, following nobody, with the usual limits');
+        },
+      },
+      {
+        id: 'a_thing_says_what_it_is',
+        title: 'Anything in a pack or on a shelf can say what it is and what it does',
+        why: 'A pack was a list of names. "What does my cloak do?" meant opening a book.',
+        async run(c, { sources, magicItems }) {
+          c.feature('shop', 'inventory', 'items');
+          const { describeItem, hasWords } = await import('../modes/shop/describe.js');
+          const stock = await import('../modes/shop/stock.js');
+          const books = { equipment: sources.equipment, items: magicItems };
+          const catalog = await stock.loadCatalog();
+          const of = (name) => describeItem(stock.carry(catalog.find((i) => i.name === name)), books);
+          const sword = of('Longsword');
+          c.ok(sword.facts.some((f) => /1d8 Slashing/.test(f)) && sword.facts.some((f) => /Versatile/.test(f))
+            && sword.facts.some((f) => /^Mastery: Sap/.test(f)), 'a weapon says its dice, its properties and its mastery', sword.facts.join(' | '));
+          const plate = of('Plate Armor');
+          c.ok(plate.facts.some((f) => /Armor Class 18/.test(f)) && plate.facts.includes('Disadvantage on Stealth')
+            && plate.facts.some((f) => /Str 15/.test(f)), 'armour says its class, and what it asks of you', plate.facts.join(' | '));
+          c.ok(/replace one of your attacks/.test(of('Acid').text), 'gear says the rule the book gives it');
+          c.ok(/Typically kept in a Quiver/.test(of('Arrows (20)').text), 'and a bundle the rule of one of what is in it');
+          const cloak = of('Cloak of Protection');
+          c.ok(/bonus to Armor Class and saving throws/i.test(cloak.text) && cloak.facts.some((f) => /Needs attunement/.test(f))
+            && cloak.facts.some((f) => /Uncommon/.test(f)), 'a magic item says its rarity, that it needs attunement, and what it does');
+          const made = describeItem({ id: 'x', name: 'Flame Tongue (Longsword)', kind: 'weapon', base: 'Longsword', magic: 'Flame Tongue',
+            damage: '1d8 Slashing', rarity: 'Rare', attunement: true, magical: true }, books);
+          c.ok(/Fire damage/.test(made.text) && made.facts.some((f) => /1d8 Slashing/.test(f)), 'one made on a weapon says both halves');
+          const own = describeItem({ name: 'A silver key', note: 'Opens the vault under the mill.' }, books);
+          c.eq([own.text, own.note, hasWords(own)], ['', 'Opens the vault under the mill.', true], 'what no book knows keeps the words its holder wrote');
+          c.eq(hasWords(describeItem({ name: 'A silver key' }, books)), false, 'and with none, nothing is made up');
+          c.eq(stock.carry({ name: 'Gym Lamp', kind: 'magic', custom: true, text: 'It glows.' }).text, 'It glows.',
+            'a DM\'s own item takes its words with it');
+          c.ok(stock.carry(catalog.find((i) => i.name === 'Acid')).text === undefined, 'a thing from the book does not: the book is on every phone');
         },
       },
       {

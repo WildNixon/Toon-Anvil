@@ -1589,6 +1589,35 @@ def redact_prep(record: dict, profile: dict | None) -> dict | None:
     return record if profile is None or profile.get("role") == "dm" else None
 
 
+# From this regard up a shop shows friends what it keeps under the counter.
+# The same number as `friendly` in REPUTE, app/modes/shop/pricing.js;
+# tests/test_market.py holds the two together.
+SHOP_FRIENDLY_FROM = 2
+
+
+@reads_links
+def redact_shop(record: dict, profile: dict | None) -> dict:
+    """A shop as a player may read it: the shelf, the prices, the DM's limits
+    on haggling and how the keeper regards the party.
+
+    Not the goods kept back for friends while the party is not one: a name on
+    a list that is not drawn is still a name somebody can read. And never the
+    faction the shop follows. An id is made out of a name, and the faction may
+    be one the players have not heard of; the regard is on the shop itself,
+    which is all a price needs.
+    """
+    if not isinstance(record, dict) or profile is None or profile.get("role") == "dm":
+        return record
+    out = {k: v for k, v in record.items() if k != "factionId"}
+    try:
+        regard = max(-10, min(10, round(float(record.get("standing") or 0))))
+    except (TypeError, ValueError):
+        regard = 0
+    if regard < SHOP_FRIENDLY_FROM and isinstance(record.get("stock"), list):
+        out["stock"] = [i for i in record["stock"] if not (isinstance(i, dict) and i.get("reserve"))]
+    return out
+
+
 # Somebody at the table who plays nobody: what they may read, every player may.
 # A recap is drafted from that (GET /api/events?as=p-everybody), and seat_of knows it.
 EVERYBODY = {"id": "p-everybody", "name": "Everybody", "role": "player", "colour": None, "characterIds": []}
@@ -1602,7 +1631,7 @@ PLAYER_SEES = {
     "preps": redact_prep,
     "maps": redact_map,
     "encounters": redact_encounter,
-    "shops": OPEN,               # what is on the shelf, and what it costs
+    "shops": redact_shop,        # the shelf and its prices, less what is kept for friends
     "homebrew": OPEN,            # the rules everybody plays by
     "custom-monsters": OPEN,     # a shared bestiary, like the bundled one
     "custom-items": OPEN,

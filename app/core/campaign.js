@@ -64,7 +64,33 @@ export async function saveCampaign(c) {
  * may be newer than the one on screen, and may run more than once. It changes
  * that one, or returns another.
  */
-export const changeCampaign = (c, change) => changeRecord('campaigns', c, (now) => change(now) ?? now);
+export async function changeCampaign(c, change) {
+  const saved = await changeRecord('campaigns', c, (now) => change(now) ?? now);
+  await shopsFollow(c, saved);
+  return saved;
+}
+
+/**
+ * A shop may follow a faction: it regards the party as the faction does. The
+ * number is kept on the shop as well, because a player's phone works a price
+ * out from the shop alone and may not be told the faction exists. So when a
+ * standing has moved, by the Deck, the World book or a clock that struck, the
+ * shops that follow it are moved too. A shop that could not be written is put
+ * right the next time the DM opens the shops.
+ */
+async function shopsFollow(before, after) {
+  const was = new Map((before?.factions || []).map((f) => [f.id, Number(f.standing) || 0]));
+  const moved = (after?.factions || []).filter((f) => was.has(f.id) && was.get(f.id) !== (Number(f.standing) || 0));
+  if (!moved.length) return;
+  try {
+    const shops = await db.list('shops');
+    await Promise.all(shops.map((shop) => {
+      const f = shop.campaignId === after.id && moved.find((m) => m.id === shop.factionId);
+      const to = f && Math.min(10, Math.max(-10, Math.round(Number(f.standing) || 0)));
+      return f && shop.standing !== to ? changeRecord('shops', shop, (s) => ({ ...s, standing: to })) : null;
+    }));
+  } catch { /* the shops panel puts it right */ }
+}
 
 /* ------------------------------------------------------------------ */
 /* people                                                              */

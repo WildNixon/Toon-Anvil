@@ -9,36 +9,54 @@
  */
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
+import { clampRepute, haggleRules, repute, tidy } from './pricing.js';
 
 export const SHOP_TYPES = {
   general:   { label: 'General store', kinds: ['gear'], markup: 1.0 },
   smith:     { label: 'Smith',         kinds: ['weapon', 'armor'], markup: 1.05 },
   alchemist: { label: 'Alchemist',     kinds: ['gear'], filter: /potion|acid|alchemist|antitoxin|oil/i, markup: 1.2 },
-  arcane:    { label: 'Arcane dealer', kinds: ['magic'], markup: 1.5 },
+  arcane:    { label: 'Arcane dealer', kinds: ['magic'], markup: 1.15 },
 };
 
+/**
+ * `ceiling` is the dearest plain thing a place stocks, in copper. `rarest` is
+ * the rarest magic it has at all, whatever the price: nobody sells a ring of
+ * wishes from a cart in a hamlet.
+ */
 export const SETTLEMENT = {
-  hamlet:   { label: 'Hamlet',   stock: 8,  variance: 0.25, ceiling: 5000 },
-  village:  { label: 'Village',  stock: 16, variance: 0.18, ceiling: 25000 },
-  town:     { label: 'Town',     stock: 30, variance: 0.12, ceiling: 200000 },
-  city:     { label: 'City',     stock: 55, variance: 0.08, ceiling: 100000000 },
+  hamlet:   { label: 'Hamlet',   stock: 8,  variance: 0.25, ceiling: 5000, rarest: 'common' },
+  village:  { label: 'Village',  stock: 16, variance: 0.18, ceiling: 25000, rarest: 'uncommon' },
+  town:     { label: 'Town',     stock: 30, variance: 0.12, ceiling: 200000, rarest: 'rare' },
+  city:     { label: 'City',     stock: 55, variance: 0.08, ceiling: 100000000, rarest: 'legendary' },
 };
+
+/** Rarities, commonest first, and how often each turns up on a magic shelf. */
+export const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary'];
+const TURNS_UP = { common: 8, uncommon: 5, rare: 2.5, 'very rare': 1, legendary: 0.25 };
+export const rarityOf = (item) => String(item?.rarity || '').trim().toLowerCase();
 
 const VENDORS = ['Aldric', 'Brenna', 'Corvin', 'Delphine', 'Ewan', 'Fenna',
   'Gorm', 'Hilde', 'Ilric', 'Jessa', 'Karn', 'Lisbet'];
 
-const RARITY_CP = { common: 10000, uncommon: 50000, rare: 500000,
-  'very rare': 5000000, legendary: 50000000 };
+/** SRD 5.2.1, "Magic Item Rarities and Values": 100, 400, 4,000, 40,000 and 200,000 GP. */
+export const RARITY_CP = { common: 10000, uncommon: 40000, rare: 400000,
+  'very rare': 4000000, legendary: 20000000 };
+
+/** Used once and gone: a potion, a scroll, an arrow. The book values these at half. */
+export const usedUp = (item) => /^(potion|scroll)\b/i.test(item?.kind || '')
+  || /ammunition/i.test(item?.qualifier || '') || /^ammunition\b/i.test(item?.name || '');
 
 /**
  * What a magic item costs, or null when nobody can say. An item from a book
- * is priced by its rarity; the few the book prices itself, and a DM's own,
- * may carry their own price instead. One with neither is not put on the counter at a price we made up, and an
+ * is priced by its rarity, and at half that when it is used up; the few the
+ * book prices itself, and a DM's own, may carry their own price instead. One
+ * with neither is not put on the counter at a price we made up, and an
  * artifact is not for sale at all.
  */
 export function magicPrice(item) {
   if (Number(item.costCp) > 0) return Number(item.costCp);
-  return RARITY_CP[String(item.rarity || '').trim().toLowerCase()] || null;
+  const worth = RARITY_CP[rarityOf(item)] || null;
+  return worth && usedUp(item) ? worth / 2 : worth;
 }
 
 /**
@@ -84,6 +102,8 @@ export function carry(item, costCp = item.costCp || 0) {
     category: item.category, weight: item.weight, damage: item.damage,
     properties: item.properties, mastery: item.mastery, ac: item.ac,
     rarity: item.rarity, attunement: item.attunement, equipped: false, costCp,
+    // A DM's own item is in no book on a phone that has not read it: its words travel with it.
+    ...(item.custom && item.text ? { text: item.text } : {}),
   };
 }
 
@@ -96,46 +116,83 @@ function shuffle(arr, random) {
   return a;
 }
 
+/**
+ * Draw `n` from a pool, each with its own chance, and none twice. A thing
+ * with twice the weight is twice as likely to be the next one drawn.
+ */
+function draw(pool, n, weight, random) {
+  return pool.map((item) => ({ item, key: random() ** (1 / Math.max(1e-6, weight(item))) }))
+    .sort((a, b) => b.key - a.key).slice(0, n).map((x) => x.item);
+}
+
+/** How much of a shelf is kept under the counter for friends. */
+const RESERVED = 0.15;
+
 export function makeShop(catalog, typeKey, sizeKey, { campaignId = null, random = Math.random } = {}) {
   const type = SHOP_TYPES[typeKey];
   const size = SETTLEMENT[sizeKey];
+  const cap = RARITIES.indexOf(size.rarest);
   let pool = catalog.filter((i) => type.kinds.includes(i.kind));
   if (type.filter) pool = pool.filter((i) => type.filter.test(i.name));
-  // Cheap things are common; a hamlet does not stock plate armour.
-  const affordable = pool.filter((i) => (i.costCp || 0) <= size.ceiling);
-  const chosen = shuffle(affordable.length > 4 ? affordable : pool, random).slice(0, size.stock);
+  // A hamlet does not stock plate armour, and no place stocks magic rarer
+  // than it could ever have come by. A small place has a short shelf then,
+  // not a long one of things it should not have.
+  pool = pool.filter((i) => (i.kind === 'magic'
+    ? RARITIES.indexOf(rarityOf(i)) <= cap && (i.costCp || 0) <= Math.max(size.ceiling, RARITY_CP[size.rarest])
+    : (i.costCp || 0) <= size.ceiling));
+  const chosen = draw(pool, size.stock, (i) => (i.kind === 'magic' ? TURNS_UP[rarityOf(i)] || 1 : 1), random);
   const vendor = VENDORS[Math.floor(random() * VENDORS.length)];
+  const stock = chosen.map((item, n) => {
+    const { id, equipped, ...goods } = carry(item);
+    const swing = 1 + (random() * 2 - 1) * size.variance;
+    return {
+      ...goods,
+      key: `${n}-${item.id || item.name}`,
+      qty: item.kind === 'gear' ? 1 + Math.floor(random() * 5) : 1,
+      priceCp: Math.max(1, tidy((item.costCp || 100) * type.markup * swing)),
+    };
+  });
+  // The dearest few are not on the shelf. They are shown to friends.
+  const kept = stock.length >= 6 ? Math.max(1, Math.round(stock.length * RESERVED)) : 0;
+  for (const item of [...stock].sort((a, b) => b.priceCp - a.priceCp).slice(0, kept)) item.reserve = true;
   return {
     id: `shop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name: `${vendor}'s ${type.label}`,
     vendor, type: typeKey, size: sizeKey, campaignId,
-    stock: chosen.map((item, n) => {
-      const { id, equipped, ...goods } = carry(item);
-      const swing = 1 + (random() * 2 - 1) * size.variance;
-      return {
-        ...goods,
-        key: `${n}-${item.id || item.name}`,
-        qty: item.kind === 'gear' ? 1 + Math.floor(random() * 5) : 1,
-        priceCp: Math.max(1, Math.round((item.costCp || 100) * type.markup * swing)),
-      };
-    }),
+    standing: 0, factionId: null, haggle: haggleRules(null),
+    stock,
   };
 }
 
-/** What is left of each thing, and what this hero's haggling has come to. */
-export function standing(shop, events, characterId = null) {
+/** What the shop thinks of the party: its own number, -10 to 10. */
+export const standingOf = (shop) => clampRepute(shop?.standing);
+
+/** The shelf as this party is shown it: friends see what is kept back. */
+export const onShelf = (shop) => (shop?.stock || [])
+  .filter((item) => !item.reserve || repute(standingOf(shop)).reserve);
+
+/**
+ * What is left of each thing, what this hero's haggling has come to, and how
+ * many times they have tried today. A day that the campaign does not count is
+ * one long day. The attitude never stands past what the DM allows now, even
+ * when it was won under a looser rule.
+ */
+export function standing(shop, events, characterId = null, day = null) {
   const sold = {};
   let attitude = 0;
+  let tried = 0;
   for (const ev of events) {
     if (ev.payload?.shopId !== shop.id) continue;
     if (ev.type === 'purchase') sold[ev.payload.stockKey] = (sold[ev.payload.stockKey] || 0) + 1;
     else if (ev.type === 'haggle' && ev.characterId === characterId) {
       attitude = Number(ev.payload.attitude) || 0;
+      if (day === null || ev.payload.day === undefined || ev.payload.day === day) tried += 1;
     }
   }
   const left = {};
   for (const item of shop.stock || []) left[item.key] = Math.max(0, item.qty - (sold[item.key] || 0));
-  return { left, attitude };
+  const rules = haggleRules(shop);
+  return { left, attitude: Math.min(rules.most, attitude), tried, triesLeft: Math.max(0, rules.tries - tried) };
 }
 
 /** The kept shops of one campaign, or of no campaign at all. */

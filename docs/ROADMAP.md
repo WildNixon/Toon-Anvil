@@ -1,5 +1,23 @@
 # Roadmap
 
+## 3.7: the market put right
+
+**Built and released as 3.7.0.** The plan, the research behind it and the
+phases after it are in `docs/ACTION-PLAN-3.7.md`.
+
+Three notes from people who used the app. All are built.
+
+| # | Note | Done when |
+|---|---|---|
+| 1 | Shop prices are calculated wrongly | A price is round and in gold, magic costs what the SRD says, and a small place has no rare magic |
+| 2 | The DM needs rarity and a description for what is on sale | The DM's shelf shows kind, rarity, book price, asked price and what each thing does |
+| 3 | Items in a pack need a description for players and DM | Every item folds open to say what it is. The DM reads each hero's pack |
+| 4 | The DM should limit haggling | For each shop: on or off, tries a day, most percent off |
+| 5 | Reputation in the shop generator, under the DM | A shop regards the party from -10 to 10, by itself or following a faction, and prices, service and the reserved shelf follow |
+
+**Next:** 3.8 items that do things, 3.9 a market that moves, 3.10 casting
+checked, 3.11 a forge for items.
+
 ## 3.6: finish what was begun, and a place for keys
 
 **Built, reviewed, and released as 3.6.0.**

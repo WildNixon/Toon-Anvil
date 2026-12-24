@@ -480,3 +480,22 @@ input.join-link { font-family: var(--code); max-width: 420px; }
 .next-own .btnrow { margin: 0; }
 .next-own .act { min-height: 44px; flex: 1 1 90px; }
 .next-answers { list-style: none; margin: 0 0 10px; padding: 0; font: 400 15px/1.5 var(--ui); overflow-wrap: anywhere; }
+
+/* What a thing is and what it does: in a pack, at a counter, on the DM's shelf. */
+.item-about { flex: 1 1 100%; margin-top: 0; min-width: 0; }
+.item-about > summary { min-height: 36px; font-size: 15px; }
+@media (max-width: 720px) { .item-about > summary { min-height: 44px; } }
+.item-about-body { padding: 2px 0 8px; max-width: 70ch; }
+.item-about-body p { margin: 0 0 6px; }
+.item-facts { color: var(--muted); font-family: var(--ui); font-size: 15px; }
+.item-text { font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.item-text p { margin: 0 0 8px; }
+.item-note small { font-family: var(--ui); color: var(--muted); }
+.item-note-edit { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.item-note-edit textarea { flex: 1 1 220px; min-width: 0; font-size: 16px; }
+.goods .goods-about td { grid-area: auto; grid-column: 1 / -1; padding: 0; font-size: 15px; font-weight: 400; text-align: left; }
+.goods tr:has(+ .goods-about), .goods tr:has(+ .goods-about) td { border-bottom: 0; }
+.goods td:first-child small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+.stall-regard { margin: 8px 0 0; font-family: var(--ui); font-size: 15px; }
+.stall-regard[data-repute='hostile'] strong, .stall-regard[data-repute='unfriendly'] strong { color: var(--bad); }
+.stall-regard[data-repute='friendly'] strong, .stall-regard[data-repute='revered'] strong { color: var(--ok); }

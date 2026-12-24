@@ -11,10 +11,11 @@ import { log, logAfter, logOf } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
 import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
-import { unitPrice, sellBack } from './pricing.js';
+import { asPrice, haggleRules, haggled, repute, unitPrice, sellBack } from './pricing.js';
 import {
-  SHOP_TYPES, SETTLEMENT, carry, loadCatalog, makeShop, shopsOf, standing,
+  SHOP_TYPES, SETTLEMENT, carry, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
 } from './stock.js';
+import { aboutItem } from './describe.js';
 import { askMade, smithy } from './magic.js';
 import { wordRow } from '../sheet/words.js';
 import * as session from '../../core/session.js';
@@ -34,6 +35,7 @@ let events = [];
 let catalog = null;
 let campaign = null;
 let dmTables = null;
+let books = null;
 let unsubscribe = null;
 
 export async function render(root) {
@@ -42,6 +44,7 @@ export async function render(root) {
   campaign = await activeCampaign();
   await readShops();
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
+  if (!books) books = await smithy().catch(() => null);
   draw();
 
   // The DM's Deck turns a region's price dial or moves the party, or the DM
@@ -52,7 +55,10 @@ export async function render(root) {
     if (container.dataset.rendered !== 'shop') {
       unsubscribe?.(); unsubscribe = null; return;
     }
-    if (gap || changes.some((c) => c.kind === 'custom-items')) catalog = await loadCatalog();
+    if (gap || changes.some((c) => c.kind === 'custom-items')) {
+      catalog = await loadCatalog();
+      books = await smithy().catch(() => books);
+    }
     if (!gap && !changes.some((c) => ['campaigns', 'shops', 'events'].includes(c.kind))) return;
     const before = onShow();
     const world = gap || changes.some((c) => c.kind === 'campaigns');
@@ -78,8 +84,11 @@ async function readShops() {
   if (was) shop = kept.find((s) => s.id === shop.id) || null;
 }
 
-const counter = () => standing(shop, events, getState().characterId);
-const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]), shop && counter()]);
+const counter = () => standing(shop, events, getState().characterId, campaign?.day ?? null);
+/** What the shop thinks of the party, as a step with its price and its manners. */
+const regard = () => repute(standingOf(shop));
+const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]),
+  shop && [counter(), standingOf(shop), haggleRules(shop), onShelf(shop).length]]);
 
 function draw() {
   container.innerHTML = '';
@@ -235,10 +244,15 @@ function stockPanel() {
     panel.append(el('p', { class: 'muted' },
       'This shop is on your screen only. The DM can open one for everybody.'));
   }
+  const step = regard();
+  if (step.id !== 'neutral') {
+    panel.append(el('p', { class: 'stall-regard', 'data-repute': step.id },
+      el('strong', {}, step.label), `: ${shop.vendor || 'the keeper'} ${step.says}.`));
+  }
   panel.append(hagglePart(attitude, derived));
 
-  const rows = shop.stock.map((item) => {
-    const price = unitPrice(item.priceCp, attitude, priceModFor(campaign));
+  const rows = onShelf(shop).map((item) => {
+    const price = unitPrice(item.priceCp, attitude, priceModFor(campaign), standingOf(shop));
     return { item, price, left: left[item.key], can: derived ? derived.copper >= price : false };
   });
   const within = rows.filter((r) => r.can && r.left > 0).length;
@@ -256,19 +270,21 @@ function stockPanel() {
     if (withinPurse && within && !(can && n > 0)) continue;
     const short = derived && !can && n > 0 ? shortBy(price - derived.copper) : '';
     body.append(el('tr', { class: n <= 0 ? 'is-gone' : can ? '' : 'is-dear' },
-      el('td', {}, item.name),
+      el('td', {}, item.name, item.reserve ? el('small', {}, 'From under the counter') : null),
       el('td', {}, [KINDS[item.kind] || item.kind, item.rarity].filter(Boolean).join(', ')),
-      el('td', {}, fromCopper(price), short ? el('small', {}, short) : null),
+      el('td', {}, asPrice(price), short ? el('small', {}, short) : null),
       el('td', {}, String(n)),
       el('td', {}, el('button', {
         class: `act small ${can ? '' : 'ghost'}`,
-        disabled: !derived || n <= 0,
-        title: n <= 0 ? 'Sold out' : can ? '' : 'Not enough coin',
-        'aria-label': `Buy ${item.name} for ${fromCopper(price)}`,
+        disabled: !derived || n <= 0 || !step.sells,
+        title: !step.sells ? 'You are not served here' : n <= 0 ? 'Sold out' : can ? '' : 'Not enough coin',
+        'aria-label': `Buy ${item.name} for ${asPrice(price)}`,
         onClick: () => buy(item, price),
       }, 'Buy'))));
     const words = item.kind === 'weapon' && wordRow(`${shop.id}|${item.key}`, item);
     if (words) body.append(el('tr', { class: 'goods-words' }, el('td', { colspan: '5' }, words)));
+    body.append(el('tr', { class: 'goods-about' }, el('td', { colspan: '5' },
+      aboutItem(`about:${shop.id}:${item.key}`, item, books))));
   }
   table.append(body);
   panel.append(el('div', { class: 'scroll-x' }, table));
@@ -281,33 +297,51 @@ function stockPanel() {
   return panel;
 }
 
-/** What haggling has come to, what the last try was, and one more try. */
+/** What haggling has come to, what the last try was, and one more try if there is one. */
 function hagglePart(attitude, derived) {
   const who = shop.vendor || 'The keeper';
+  const rules = haggleRules(shop);
+  const step = regard();
+  const { triesLeft } = counter();
   const last = events.filter((e) => e.type === 'haggle' && e.payload?.shopId === shop.id
     && e.characterId === getState().characterId).at(-1)?.payload;
   const mood = attitude > 0 ? [`${attitude}% off for you`, 'ok'] : attitude < 0 ? [`${-attitude}% dearer for you`, 'bad'] : ['Asking the full price', ''];
+  // Why there is no more haggling, in the order a player would ask.
+  const shut = !rules.on ? `${who} does not haggle. The price asked is the price.`
+    : !step.haggles ? `${who} will not hear an offer from you.`
+      : attitude >= rules.most && rules.most > 0 ? `${who} will go no lower than ${rules.most}% off.`
+        : rules.most <= 0 ? `${who} does not come down.`
+          : triesLeft <= 0 ? `${who} has heard enough for today.` : '';
   return el('div', { class: 'haggle' },
     el('div', {}, el('strong', { 'data-mood': mood[1] }, mood[0]),
-      el('span', {}, last
+      el('span', {}, shut || (last
         ? `You rolled ${last.roll} against ${last.dc}. ${who} ${last.success ? 'softened' : 'bristled'}.`
-        : `Win and ${who} comes down. Lose and the price goes up.`)),
-    el('div', { class: 'haggle-try' }, el('button', { class: 'act ghost small', onClick: haggle }, 'Haggle'),
-      derived ? el('small', {}, `Persuasion ${sign(derived.skills.persuasion.mod)}`) : null));
+        : `Win and ${who} comes down. Lose and the price goes up.`))),
+    shut ? null : el('div', { class: 'haggle-try' }, el('button', { class: 'act ghost small', onClick: haggle }, 'Haggle'),
+      el('small', {}, [derived ? `Persuasion ${sign(derived.skills.persuasion.mod)}` : null,
+        `${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left today`].filter(Boolean).join(', '))));
 }
 
 async function haggle() {
   const { derived } = getState();
   if (!derived) return toast('Select a character first', 'bad');
+  // The DM may have shut it since this was drawn, and another screen of
+  // this hero's may have used the last try.
+  events = await shopLog().catch(() => events);
+  const rules = haggleRules(shop);
+  const { attitude: now, triesLeft } = counter();
+  if (!rules.on || !regard().haggles || triesLeft <= 0 || now >= rules.most) {
+    draw();
+    return toast('There is no more haggling here today', 'warn');
+  }
   const mod = derived.skills.persuasion.mod;
   const r = d20({ mod });
   const dc = 12 + Math.floor(Math.random() * 5);
   const won = r.total >= dc;
-  const now = counter().attitude;
-  const attitude = won ? Math.min(20, now + 5 + Math.floor(r.nat / 5)) : Math.max(-15, now - 5);
-  await log('haggle', {
+  const attitude = haggled(now, won, r.nat, rules.most);
+  await log('haggle', stampDay({
     vendor: shop.name, shopId: shop.id, roll: r.total, dc, success: won, attitude,
-  });
+  }, campaign));
   events = await shopLog().catch(() => events);
   toast(`Persuasion ${fmt(r)} vs DC ${dc} - ${won ? 'they soften' : 'they bristle'}`,
     won ? 'ok' : 'bad');
@@ -323,6 +357,7 @@ const buy = (item, priceCp) => paying(() => pay(item, priceCp), item.key);
 async function pay(item, priceCp) {
   const { derived } = getState();
   if (!derived) return toast('Select a character first', 'bad');
+  if (!regard().sells) return toast('You are not served here', 'bad');
   if (derived.copper < priceCp) return toast('Not enough coin', 'bad');
   // Somebody else may have had the last one since this was drawn.
   events = await shopLog();
@@ -350,11 +385,11 @@ async function pay(item, priceCp) {
     c.inventory = [...(c.inventory || []), bought];
     return c;
   });
-  toast(`Bought ${bought.name} for ${fromCopper(priceCp)}`, 'ok');
+  toast(`Bought ${bought.name} for ${asPrice(priceCp)}`, 'ok');
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
   await logAfter('purchase', stampDay({
-    item: bought.name, price: fromCopper(priceCp), priceCp,
+    item: bought.name, price: asPrice(priceCp), priceCp,
     vendor: shop.name, shopId: shop.id, stockKey: item.key, kind: item.kind,
   }, campaign), { campaignId: campaign?.id });
   events = await shopLog().catch(() => events);
@@ -397,8 +432,8 @@ function sellPanel(derived) {
     return el('li', {},
       el('span', {}, item.name, n > 1 ? el('b', { class: 'pack-count' }, ` ×${n}`) : null,
         item.equipped ? el('small', {}, 'in use') : null),
-      n > 1 ? el('span', { class: 'pack-sell' }, press(1, `Sell one for ${fromCopper(back)}`),
-        press(n, `Sell all for ${fromCopper(back * n)}`)) : press(1, `Sell for ${fromCopper(back)}`));
+      n > 1 ? el('span', { class: 'pack-sell' }, press(1, `Sell one for ${asPrice(back)}`),
+        press(n, `Sell all for ${asPrice(back * n)}`)) : press(1, `Sell for ${asPrice(back)}`));
   };
   const list = derived.inventory;
   panel.append(el('ul', { class: 'pack-lines' }, list.slice(0, 8).map(row)));
@@ -456,7 +491,7 @@ async function sell(item, many, eachCp) {
     });
     if (sold) {
       const priceCp = sold * eachCp;
-      const price = fromCopper(priceCp);
+      const price = asPrice(priceCp);
       const what = `Sold ${sold > 1 ? `${sold} × ` : ''}${item.name} for ${price}`;
       toast(what, 'ok');
       await logAfter('sale', stampDay({ item: item.name, price, priceCp, qty: sold }, campaign),

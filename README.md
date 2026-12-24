@@ -89,7 +89,7 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies. |
 | **Play** | AC, HP, proficiency, initiative, passive Perception, all 13 conditions, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
-| **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. |
+| **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. Every thing says what it is and does. Haggling goes as far as the DM allows, and a shop that likes the party charges less and shows what it keeps under the counter. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
 | **Chronicle** | Event log with export to Markdown, printable HTML and raw JSON, open-thread tracking, and Deeds - achievements earned only from the record, dated in words, never teased. |
 | **DM** | Seven tools: live encounter runner, party dashboard, treasure, improv generators, XP budgeter, bestiary, rules reference. All offline. |

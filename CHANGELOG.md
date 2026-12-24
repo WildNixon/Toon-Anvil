@@ -15,6 +15,52 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-24
+
+The market is put right. Prices read like prices, every thing says what it is,
+and the DM decides how far haggling goes and how a shop regards the party. The
+plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
+
+### Added
+- **What a thing is.** Every item in a pack, on a counter and on the DM's shelf
+  folds open to say what it is and what it does: a weapon's dice and
+  properties, armour's class and what it asks of you, the book's own words for
+  gear and magic. Offline too.
+- **Your own note.** Write what you know of a thing no book has, such as a key
+  you found. It stays with the thing.
+- **What they carry.** The DM's party panel lists each hero's pack and purse,
+  with the same words.
+- **The DM's shelf says more.** Each thing for sale shows its kind and rarity,
+  the price the book gives it, the price this keeper asks, and what it does.
+- **Haggling has limits, and the DM sets them.** For each shop: whether players
+  may haggle at all, how many tries each hero has in a day, and the most that
+  can come off. The counter says how many tries are left and why it has ended.
+  The DM sees what each hero's haggling has come to.
+- **A shop regards the party.** A number from -10 to 10 on each shop, set by the
+  DM or made to follow a faction's standing. Hostile shops do not serve you,
+  unfriendly ones charge a tenth more and will not haggle, friends pay less.
+- **Under the counter.** A stocked shop keeps its dearest few things back and
+  shows them to friends. Until then the server does not send them to a player
+  at all.
+
+### Changed
+- **Prices are round and in gold.** A forgery kit was "13 GP, 5 SP, 6 CP" and
+  plate armour "150 PP". They are "14 GP" and "1,500 GP". A purse is still said
+  coin by coin.
+- **Magic costs what the SRD says.** 100, 400, 4,000, 40,000 and 200,000 GP by
+  rarity, and half that for a potion, a scroll or ammunition. It was 100, 500,
+  5,000, 50,000 and 500,000 with no half. An arcane dealer's markup is 15%, not
+  50%.
+- **A small place has a short shelf.** A hamlet sells common magic only, a
+  village up to uncommon, a town up to rare. Rarer things turn up less often.
+- A shop opened before 3.7 keeps the prices it was written with, shown round.
+  Close it and stock it again for the new ones. It haggles under the usual
+  limits: three tries a day, 20% off at most.
+
+### Fixed
+- A hamlet's arcane dealer with too little to sell no longer fills the cart
+  from every shelf in the world, a Ring of Three Wishes included.
+
 ## [3.6.0] - 2026-12-24
 
 What was begun and never finished is finished, and there is a place for your
