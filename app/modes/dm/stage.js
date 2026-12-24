@@ -13,7 +13,7 @@
  * Buttons and selects only.
  */
 
-import { deckDay, dueStrip } from './days.js';
+import { deckDay, dueStrip, somethingDue } from './days.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -60,6 +60,7 @@ let campaign = null;
 let npcs = [];
 let onCampaign = null;
 let onSaved = null;
+let lateQuests = false;
 let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
@@ -69,7 +70,19 @@ export function render(root, context, activeCamp = null, extra = {}) {
   npcs = extra.npcs || [];
   onCampaign = extra.onCampaign || null;
   onSaved = extra.onSaved || null;
+  lateQuests = extra.lateQuests || false;
   draw();
+}
+
+/**
+ * The quests and the lines of the timeline are here, after the first draw.
+ * Nothing the DM may be reaching for moves for them: the quests go under the
+ * rail, and what is due is said now and stands at the top from the next draw.
+ */
+export function arrived() {
+  if (!box?.isConnected || !campaign) return;
+  if (hasQuests(campaign)) box.querySelector('.cockpit-rail')?.append(fold('Quests', stageQuests(campaign)));
+  if (somethingDue(campaign) && !box.querySelector('.due-strip')) toast('A day you planned for has come. It is at the top of the Stage in a moment, and on the Deck.');
 }
 
 /**
@@ -167,9 +180,11 @@ function paint() {
     if (done) rail.append(fold('Called their turn', done));
   }
   if (campaign && !quiet) rail.append(fold('Prepared', preparedPanel()));
-  if (campaign && hasQuests(campaign)) rail.append(fold('Quests', stageQuests(campaign)));
+  const quests = campaign && hasQuests(campaign) ? fold('Quests', stageQuests(campaign)) : null;
+  if (quests && !lateQuests) rail.append(quests);
   rail.append(fold('Ambience', ambiencePanel()));
   rail.append(fold('Voice', voicePanel(), false));
+  if (quests && lateQuests) rail.append(quests);
 
   cockpit.append(main, rail);
   box.append(cockpit);

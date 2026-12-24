@@ -19,7 +19,7 @@ let ready = false;
 let hearing = false;
 
 /** Read them once, and hear of every change from then on, as readQuests() does. */
-export async function readEvents(again = false) {
+export async function readEvents(again = false, from = null) {
   if (!hearing) {
     hearing = true;
     session.onOwnChange(() => { ready = false; });
@@ -30,7 +30,7 @@ export async function readEvents(again = false) {
     });
   }
   if (ready && !again) return;
-  try { await kept.read(); ready = true; } catch { /* the last list stands */ }
+  try { await kept.read(null, from); ready = true; } catch { /* the last list stands */ }
 }
 
 export const keepEvent = (page) => kept.put(page);
@@ -82,6 +82,8 @@ function named(text) {
   if (text.match(LINK)) import('../../ui/links.js').then((m) => m.linkedIn(node, text), () => {});
   return node;
 }
+
+export const somethingDue = (campaign) => dueOf(campaign, eventsOf(campaign)).length > 0;
 
 /**
  * What was planned for a day that has come, until the DM has read it. The

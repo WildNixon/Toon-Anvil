@@ -28,6 +28,43 @@ const undos = new Map();      // thing -> { undo, told }, for ten seconds
 const namesOf = (item, campaign, list) => inWords(list.map((id) => heroName(id, item, campaign)));
 const toWhom = (item, campaign, who) => (who === 'party' ? 'Everybody' : namesOf(item, campaign, who));
 
+/* ---- the focus: what was pressed is gone after it ---- */
+
+const CONTROLS = 'button, select, textarea, input, a[href], summary';
+const byKeep = (keep) => [...document.querySelectorAll('main [data-keep]')].find((n) => n.dataset.keep === keep);
+const usable = (n) => n && !n.disabled && n.getClientRects().length > 0;
+const nowhere = () => !document.activeElement || document.activeElement === document.body;
+
+/** To Undo, unless whoever pressed is somewhere else by now. `from` is what they pressed. */
+function toUndo(key, from) {
+  const at = document.activeElement;
+  if (!nowhere() && at !== from && !(from?.dataset.keep && at.dataset.keep === from.dataset.keep)) return;
+  const undo = [byKeep(`reveal:${key}:undo:list`), byKeep(`reveal:${key}:undo`)].find(usable);
+  undo?.focus({ preventScroll: true });
+}
+
+/**
+ * Undo is about to go. Call what comes back when it is gone: whoever stood on
+ * it goes to what is left of its row, or to the row in its place, or on.
+ */
+function leaving(key) {
+  const undo = document.activeElement;
+  const [, list] = undo?.dataset?.keep?.match(/^reveal:.*:undo(:list)?$/) || [null, null];
+  if (!undo?.dataset?.keep?.startsWith(`reveal:${key}:undo`)) return () => {};
+  const host = undo.closest('[data-ready]');
+  const at = host ? [...host.querySelectorAll('.ready-list > li')].indexOf(undo.closest('li')) : -1;
+  const near = undo.closest('.handout-now') ? 'handout:show' : 'handout:pick';
+  return () => {
+    if (!nowhere()) return;
+    const rows = host ? [...host.querySelectorAll('.ready-list > li')] : [];
+    const after = host && [...document.querySelectorAll('main *')].filter((n) => n.matches(CONTROLS)
+      && host.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING && !host.contains(n));
+    const next = [byKeep(`reveal:${key}:open${list || ''}`), byKeep(`reveal:${key}:hide${list || ''}`), host ? null : byKeep(near),
+      (rows[at] || rows.at(-1))?.querySelector('.reveal button'), host?.querySelector('summary'), ...(after || [])].find(usable);
+    next?.focus({ preventScroll: true });
+  };
+}
+
 /* ---- doing it ---- */
 
 /**
@@ -35,19 +72,28 @@ const toWhom = (item, campaign, who) => (who === 'party' ? 'Everybody' : namesOf
  * stand under. `host.act(save)` runs a save that resolves the page as it is
  * now, keeps it, says so when it fails, and draws again.
  */
-export function tellNow(page, item, who, { act, redraw, campaign }, { what = [item.id], now = false } = {}) {
+export async function tellNow(page, item, who, { act, redraw, campaign }, { what = [item.id], now = false } = {}) {
   const key = keyOf(page, item);
+  const from = document.activeElement;
   const names = Object.fromEntries(who === 'party' ? [] : who.map((id) => [id, heroName(id, item, campaign)]));
-  return act(async () => {
+  const kept = await act(async () => {
     const done = await tell(page, what, who, { names, now });
     choosing.delete(key);
     if (done.told.length || now) {
       const mine = { undo: done.undo, told: now ? who : done.told, now };
       undos.set(key, mine);
-      setTimeout(() => { if (undos.get(key) === mine) { undos.delete(key); redraw(); } }, UNDO_MS);
+      setTimeout(() => {
+        if (undos.get(key) !== mine) return;
+        const then = leaving(key);
+        undos.delete(key);
+        redraw();
+        then();
+      }, UNDO_MS);
     }
     return done.page;
   });
+  if (undos.has(key)) toUndo(key, from);
+  return kept;
 }
 
 /** "Ann can read this now. Undo", or null once the ten seconds are over. */
@@ -58,12 +104,16 @@ export function undoStrip(page, item, { act, campaign }, keep = `reveal:${keyOf(
   return el('div', { class: 'strip reveal-done', role: 'status' },
     el('span', { class: 'grow' }, undo.now ? `Shown now to ${them === 'Everybody' ? 'everybody' : them}.`
       : `${them} can ${item.id === 'picture' || item.id === 'page' ? 'see' : 'read'} this now.`),
-    el('button', { type: 'button', class: 'act small', 'data-keep': keep, onClick: () => act(async () => {
-      const back = await undo.undo(page);
-      undos.delete(keyOf(page, item));
-      toast('Taken back. They may have seen it for a moment.', 'ok');
-      return back;
-    }) }, 'Undo'));
+    el('button', { type: 'button', class: 'act small', 'data-keep': keep, onClick: async () => {
+      const then = leaving(keyOf(page, item));
+      await act(async () => {
+        const back = await undo.undo(page);
+        undos.delete(keyOf(page, item));
+        toast('Taken back. They may have seen it for a moment.', 'ok');
+        return back;
+      });
+      then();
+    } }, 'Undo'));
 }
 
 /** Take all of it off the phones and out of the notes, wherever it is open. */
@@ -222,11 +272,11 @@ const hosts = () => document.querySelectorAll('[data-ready]');
 const waitsOn = (p) => p.tonight === true || partsOf(p).some((x) => x.tonight === true);
 const undoing = (p) => [...undos.keys()].some((k) => k.startsWith(`${p.id}:`));
 
-async function look() {
+async function look(from = null) {
   const mine = asked += 1;
   let rows;
   try {
-    rows = db.pagesTonight ? await db.pagesTonight() : (await db.list('pages')).filter(waitsOn);
+    rows = from ? (await from).filter(waitsOn) : db.pagesTonight ? await db.pagesTonight() : (await db.list('pages')).filter(waitsOn);
   } catch { return; }                                    // not read is not empty
   if (mine !== asked) return;
   // One just told to everybody is off the list on disk. Here its Undo is not over.
@@ -282,8 +332,11 @@ function paint(host) {
     }))));
 }
 
-/** On arriving at a screen that has the list: read it, and keep it up to date. */
-export function lookAtReady() {
+/**
+ * On arriving at a screen that has the list: read it, and keep it up to date.
+ * `from` is allPages(), when the screen reads them for more than this.
+ */
+export function lookAtReady(from = null) {
   if (!listening) {
     listening = true;
     live.subscribe(['pages', 'table', 'characters'], ({ changes, gap }) => {
@@ -291,7 +344,7 @@ export function lookAtReady() {
       if (gap || changes.some((c) => c.kind === 'pages')) look(); else repaint();
     });
   }
-  look();
+  return look(from);
 }
 
 /** The list. With `always` it says how to fill it when it is empty. */

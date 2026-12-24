@@ -33,21 +33,33 @@ let container = null;
 let unsubscribe = null;
 let campaign = null;
 let npcs = [];
+let lateQuests = false;   // they came after the first draw, so they stand last in the rail
+const AROUND_MS = 150;    // what a small world needs, and nobody sees
 
 export async function render(root) {
   container = root;
+  const here = () => root === container && container.dataset.rendered === 'dm-stage';
+  // What stands around the fight. A large world is slow to read, and a fight
+  // does not wait for it: the Stage is drawn without what is not here by then.
+  let whole = false;
+  const around = Promise.all([readQuests(true), readEvents(true)]).then(() => { whole = true; });
+  const cast = db.list('npcs').catch(() => []);
+  lateQuests = false;
   await dmData();
-  await recover(() => {
-    if (root === container && container.dataset.rendered === 'dm-stage') draw();
-  });
+  await recover(() => { if (here()) draw(); });
   campaign = await activeCampaign();
+  await hearRolls();
   // The campaign's NPCs, so the DM can save a voice to one from the Stage -
   // the first DM-side use of the npcs kind. Best-effort: an offline solo
   // Stage still runs.
-  npcs = castOf(await db.list('npcs').catch(() => []), campaign);
-  await Promise.all([hearRolls(), readQuests(true), readEvents(true)]);
+  npcs = castOf(await cast, campaign);
+  await Promise.race([around, new Promise((done) => { setTimeout(done, AROUND_MS); })]);
   draw();
   lookAtReady();
+  if (!whole) {
+    lateQuests = true;
+    around.then(() => { if (here()) stage.arrived(); });
+  }
   // Lore from before there were pages. The World book says so if it cannot.
   const before = campaign;
   if (campaign?.lore?.length) {
@@ -102,6 +114,7 @@ function paint() {
   container.append(box);
   stage.render(box, makeCtx({ redraw: draw }), campaign, {
     npcs,
+    lateQuests,
     // Saved already, by the reminders at the top.
     onSaved: (saved) => { campaign = saved; draw(); },
     // Voices and prepared fights are kept on the campaign. True when saved.
