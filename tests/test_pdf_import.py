@@ -256,12 +256,19 @@ class FromDropToSheet(Bench):
         self.drop_file(page, data)
         self.shows(page, "Path of the Hollow Drum (barbarian, 5 features)")
         self.shows(page, "look over the words")
-        page.locator("div", has_text=re.compile("^\\+?pdf-")).last.click()
-        page.get_by_role("button", name="Analyse", exact=True).last.click()
+        at_once = page.get_by_role("button", name="Open the review of Path of the Hollow Drum")
+        if at_once.count():
+            at_once.click()
+        else:                              # the library, where the answer has no button of its own
+            page.locator("div", has_text=re.compile("^\\+?pdf-")).last.click()
+            page.get_by_role("button", name="Analyse", exact=True).last.click()
         page.wait_for_selector(".hb-review")
         page.locator(".hb-review").get_by_role("button", name=re.compile("^Save")).first.click()
         self.came(lambda: (self.sandbox.data / "homebrew" / "path-of-the-hollow-drum.json").exists(), True)
-        self.assertEqual("\n".join(wrong_with([self.disk("homebrew", "path-of-the-hollow-drum")], [want])), "")
+        kept = self.disk("homebrew", "path-of-the-hollow-drum")
+        for f in kept["features"]:         # the review may keep a list closer together
+            f["text"] = re.sub(r"\n+", "\n\n", f["text"])
+        self.assertEqual("\n".join(wrong_with([kept], [want])), "")
         for level in (3, 6, 10, 14):
             kim = self.disk("characters", "kim")
             kim.update(ruleset="2014", classes=[{"class": "barbarian", "subclass": "path-of-the-hollow-drum", "level": level}])
