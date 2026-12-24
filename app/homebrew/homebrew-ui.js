@@ -15,8 +15,8 @@ import { getState, setState, sources as rules, el, inTurn, inWords, keeping, md,
 import { CUSTOM_KINDS, changeRecord, compendiumWithCustom, db, notSaved, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
-import { bring, doorPanel, fromBook, useDoor } from './door.js';
-import { blankBrew, contentRow, DEAD_WORDS, headFields, missing, placeOf, underFeatures, wordsForm } from './correct.js';
+import { bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
+import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { understand } from './reader.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, effectProblems } from './effects.js';
@@ -252,12 +252,10 @@ function dropPanel() {
           draw();
         },
       });
-      const total = Object.values(doc.contents || {}).reduce((a, b) => a + b, 0);
       head.append(el('span', { class: 'chip' }, open ? '−' : '+'));
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
-        Object.entries(doc.contents || {})
-          .map(([k, n]) => `${n} ${k}`).join(' · ') || `${total} items`));
+        kindWords(doc.contents) || 'Nothing found in it'));
       panel.append(head);
 
       if (open) {
@@ -368,7 +366,7 @@ function dropPanel() {
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
-            row.append(el('span', { class: 'chip' }, kind.replace('_', ' ')));
+            row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
             row.append(el('span', { style: 'flex:1;font-size:13px' }, r.title));
             row.append(el('span', { class: 'muted', style: 'font-size:11px' },
               `${r.chars} chars · p${r.page ?? '?'}`));
@@ -582,6 +580,7 @@ function reviewPanel(brew) {
   }
   const words = brew.features.filter((f) => f._guess).length;
   if (words) panel.append(el('p', { class: 'is-warn' }, `${words === brew.features.length ? 'No level was found' : `For ${words} of ${brew.features.length} features no level was found`}, so ${words === 1 ? 'that level is' : 'those levels are'} a guess. Open a feature to put its level right.`));
+  panel.append(...leftRows(brew, { draw, redrawAt }));
   if (brew._scanned && !brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, 'The page was scanned and its words were read by a machine. Look them over before you save.'));
   if (brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, brew.extractionWarning));
 

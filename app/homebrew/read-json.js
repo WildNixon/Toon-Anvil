@@ -9,7 +9,8 @@
 import { slug } from '../core/rules2024.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
-import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, levelSaid, understand } from './reader.js';
+import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, understand } from './reader.js';
+import { levelSaid } from './levels.js';
 
 const str = (v) => (typeof v === 'string' || typeof v === 'number' ? tidy(String(v)) : '');
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -38,7 +39,7 @@ function plainBrew(data, meta) {
     const f = typeof raw === 'string' ? { name: raw } : obj(raw);
     const title = str(f.name || f.title);
     const text = str(f.text ?? f.desc ?? f.description) || list(f.entries).map(entry).join('\n\n');
-    if (!title) return [];
+    if (!title && !text) return [];
     const at = level(f.level ?? f.lvl) || levelSaid(text);
     const out = feature(title, text, at || firstLevel(cls, ruleset), !at);
     const effects = list(f.effects).filter((e) => e && typeof e === 'object' && e.type !== 'narrative_only' && !validateEffect(e).length);

@@ -1,0 +1,7 @@
+Domain of Bells
+cleric
+
+* Toll (1st level) - You ring, and all within 30 feet hear it.
+* Peal (2nd level) - Use Channel Divinity to stun a creature.
+* Knell (6th level) - The dead hear you.
+* Carillon (17th level) - All bells ring.

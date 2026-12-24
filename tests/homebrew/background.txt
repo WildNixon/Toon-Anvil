@@ -1,0 +1,6 @@
+Background: Lamp Lighter
+Ability Scores: Dexterity, Wisdom, Charisma
+Skill Proficiencies: Acrobatics and Perception
+Tool Proficiency: Tinker's Tools
+Equipment: a ladder and 12 GP
+You lit the lamps of a big town.

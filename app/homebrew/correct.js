@@ -7,7 +7,7 @@
 import { cap, el, md, toast } from '../core/store.js';
 import { db, notSaved } from '../core/db.js';
 import { slug } from '../core/rules2024.js';
-import { CLASS_NAMES, firstLevel, idFor } from './reader.js';
+import { CLASS_NAMES, firstLevel, idFor, levelGaps } from './reader.js';
 import { reguess } from './rules.js';
 
 /** Kinds nothing in the app can use yet. Saying so is better than saving something dead. */
@@ -160,6 +160,41 @@ export function wordsForm(brew, f, place, { draw, redrawAt, i }) {
       draw();
       document.querySelector('.hb-undo')?.focus();
     }, { 'aria-label': `Remove ${called}` })));
+}
+
+/** What the reader could not place, and levels that no feature has: said, shown, and one press from being a feature. */
+export function leftRows(brew, { draw, redrawAt }) {
+  const left = brew._left || [];
+  const gaps = levelGaps(brew);
+  if (!left.length && !gaps.length) return [];
+  const small = (label, onClick, extra = {}) => el('button', { type: 'button', class: 'act ghost small', onClick, ...extra }, label);
+  const box = el('div', { class: 'hb-left' });
+  for (const g of gaps) {
+    const f = brew.features[g.at];
+    box.append(el('div', { class: 'hb-found is-warn' }, el('span', { class: 'hb-info' }, `The text of ${f.name || 'one feature'} names level ${g.level}, and no feature has that level: "${g.words}". There may be two features in one.`),
+      small('Look at it', () => { f._edit = true; redrawAt(`words:${brew._uid}:${placeOf(f, f.id)}:text`); }, { 'aria-label': `Look at ${f.name || 'it'}, which names level ${g.level}` })));
+  }
+  if (!left.length) return [box];
+  // Something that reads like a rule is shown at once. A greeting can wait behind a press.
+  const rules = left.some((x) => x.level || /\byou (?:gain|can|have|learn|know|add|take|deal)\b/i.test(x.text));
+  box.append(el('details', { 'data-keep': `left:${brew._uid}`, open: rules || !brew.features.length, 'data-opened': String(rules || !brew.features.length) },
+    el('summary', {}, el('span', { class: rules ? 'is-warn' : '' }, `${left.length === 1 ? 'One part' : `${left.length} parts`} of the text ${left.length === 1 ? 'is' : 'are'} in no feature.`), ' Add what belongs to the subclass.'),
+    left.map((x) => {
+      const called = x.name || x.text.slice(0, 40);
+      const away = () => { brew._left = brew._left.filter((y) => y !== x); };
+      return el('div', { class: 'hb-found' }, el('div', { class: 'hb-info' }, x.name ? el('strong', {}, `${x.name}${x.level ? ` (level ${x.level})` : ''}`) : null, el('div', { html: md(x.text) })),
+        small('Add as a feature', () => {
+          const f = newFeature(brew, { name: x.name || '', text: x.text, level: x.level || firstLevel(brew.class, brew.ruleset), _guess: !x.level });
+          f.id = slug(f.name) || 'feature';
+          const at = brew.features.findLastIndex((y) => y.level <= f.level);
+          brew.features.splice(at + 1, 0, f);
+          reguess(brew, f);
+          away();
+          redrawAt(`words:${brew._uid}:${f._new}:name`);
+        }, { 'aria-label': `Add as a feature: ${called}` }),
+        small('Leave it out', () => { away(); draw(); }, { 'aria-label': `Leave out: ${called}` }));
+    })));
+  return [box];
 }
 
 export function underFeatures(brew, { draw, redrawAt }) {
