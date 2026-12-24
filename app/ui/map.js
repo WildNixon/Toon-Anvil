@@ -17,8 +17,10 @@
  * nothing to hide client-side, because the client was never sent it.
  */
 
-import { el, whenTyped, giveBack } from '../core/store.js';
+import { el, md, whenTyped, giveBack } from '../core/store.js';
 import { db } from '../core/db.js';
+import { castOf, mapIsShown, trailTo } from '../core/campaign.js';
+import * as session from '../core/session.js';
 
 export const PIN_KINDS = ['location', 'npc', 'faction', 'quest', 'party'];
 
@@ -59,15 +61,41 @@ export function pictureOf(record) {
 
 /* ---- what a pin opens ------------------------------------------------ */
 
-const people = new Map();   // the last read of each person a card has named
-let cast = null;            // and of everybody the pin editor can offer
+const STORE = { npc: 'npcs', page: 'pages', map: 'maps' };
+const known = new Map();    // the last read of each of those a card has named
+let cast = null;            // and of everything the pin editor can offer
 
 async function readCast(campaign) {
-  const all = await db.list('npcs');
-  cast = all.filter((n) => n.name && !n._error
-    && (!n.campaignId || !campaign || n.campaignId === campaign.id))
+  const [npcs, pages] = await Promise.all([db.list('npcs'), db.lightPages ? db.lightPages() : db.list('pages')]);
+  const mine = (rows) => castOf(rows.filter((n) => n.name && !n._error), campaign)
     .sort((a, b) => a.name.localeCompare(b.name));
+  cast = { npc: mine(npcs), page: mine(pages) };
   return cast;
+}
+
+/** What a card says of the person, page or map a pin opens, or null. */
+async function readTarget({ linkKind, linkId }) {
+  const it = await db.get(STORE[linkKind], linkId);
+  if (!it) return null;
+  // A player is sent only the parts for them. Anybody else reads the World book.
+  const text = linkKind === 'page' && session.me()?.role === 'player'
+    ? (it.parts || []).map((p) => String(p.text || '').trim()).filter(Boolean) : [];
+  return { name: it.name || 'No name', line: linkKind === 'npc' ? it.where : '', text };
+}
+
+/* ---- from one map to another ------------------------------------------ */
+
+// Which map each was opened from on this screen, for one with two ways in.
+const cameFrom = new Map();
+
+/** "World / Town / Cellar", each a way back up. Null for a map inside none. */
+export function mapTrail(maps, id, onGo) {
+  const trail = trailTo(maps, id, cameFrom);
+  if (trail.length < 2) return null;
+  return el('nav', { class: 'map-trail', 'aria-label': 'Where this map is' }, trail.flatMap((m) => (m.id === id
+    ? el('span', { 'aria-current': 'page' }, m.name)
+    : [el('button', { class: 'act ghost small', onClick: () => onGo(m.id) }, m.name),
+      el('span', { 'aria-hidden': 'true' }, '/')])));
 }
 
 /** { name, line } of the region or faction a pin opens, or null. */
@@ -107,6 +135,9 @@ export function mapView(host, {
   regions = [],
   // Names the regions and factions a pin can open.
   campaign = null,
+  // The campaign's maps by name, and what to do when somebody goes to one.
+  maps = [],
+  onGo = null,
   // Told of each change. One that resolves to false was not saved.
   onChange = null,
   onPartyMoved = null,
@@ -265,6 +296,39 @@ export function mapView(host, {
     if (best) onPartyMoved?.(best.regionId);
   }
 
+  /* ---- a pin moved with the arrow keys -------------------------------- */
+
+  // One write for each time somebody moves a pin and stops: when the pin is
+  // left, or after a pause, since a redraw waits until then (mapIdle).
+  let nudged = null;
+  let pause = null;
+  const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+  function nudge(e, pin, btn) {
+    const by = ARROWS[e.key];
+    if (!by || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const step = (e.shiftKey ? 0.05 : 0.01) / k;
+    pin.x = Math.min(1, Math.max(0, pin.x + by[0] * step));
+    pin.y = Math.min(1, Math.max(0, pin.y + by[1] * step));
+    // The same button, not a new one: it has the focus.
+    btn.style.left = `${(pin.x * 100).toFixed(2)}%`;
+    btn.style.top = `${(pin.y * 100).toFixed(2)}%`;
+    nudged = pin;
+    holding = true;
+    clearTimeout(pause);
+    pause = setTimeout(setDown, 2000);
+  }
+  function setDown() {
+    clearTimeout(pause);
+    if (!nudged) return;
+    const pin = nudged;
+    nudged = null;
+    onChange?.(record);
+    if (pin.kind === 'party') settleParty(pin);
+    letGo();
+  }
+
   /* ---- pins --------------------------------------------------------- */
   function drawPins() {
     for (const old of layer.querySelectorAll('.map-pin')) old.remove();
@@ -284,6 +348,8 @@ export function mapView(host, {
           editing = editing === pin.id ? null : pin.id;
           drawEditor(true);
         },
+        onKeydown: editable ? (e) => nudge(e, pin, btn) : null,
+        onBlur: editable ? setDown : null,
       }, PIN_GLYPH[pin.kind] || '◆');
       layer.append(btn);
     }
@@ -291,28 +357,39 @@ export function mapView(host, {
 
   /* ---- the card (read-only face) ------------------------------------ */
 
+  /** The way to the map a pin opens, or null when it opens none known here. */
+  function goButton(pin) {
+    const to = onGo && pin.linkKind === 'map' && maps.find((m) => m.id === pin.linkId);
+    if (!to || to.id === record.id) return null;
+    return el('button', { class: 'act small', onClick: () => {
+      cameFrom.set(to.id, record.id);
+      onGo(to.id);
+    } }, `Go to ${to.name}`);
+  }
+
   /** `tapped` reads the person again; a redraw shows them as last read. */
   function drawCard(pin, tapped) {
     editor.append(el('strong', {}, pin.label || 'Unnamed pin'),
       el('span', { class: 'map-card-kind' }, KIND_WORDS[pin.kind] || 'Place'));
     if (pin.tell) editor.append(el('p', {}, pin.tell));
     if (pin.linkId && pin.linkKind) {
-      const box = el('p', { class: 'map-card-link', hidden: true });
+      const box = el('div', { class: 'map-card-link', hidden: true });
       const show = (it) => {
         box.hidden = !it;
         if (it) box.replaceChildren(el('strong', {}, it.name),
-          it.line ? el('span', { class: 'map-card-kind' }, it.line) : '');
+          it.line ? el('span', { class: 'map-card-kind' }, it.line) : '',
+          it.text?.length ? el('div', { class: 'note-text', html: it.text.map(md).join('') }) : '');
       };
-      editor.append(box);
-      if (pin.linkKind === 'npc') {
-        show(people.get(pin.linkId));
-        if (tapped || !people.has(pin.linkId)) {
-          db.get('npcs', pin.linkId).then((n) => {
-            people.set(pin.linkId, n ? { name: n.name, line: n.where } : null);
-            show(people.get(pin.linkId));
-          }).catch(() => { /* what is on the card stays */ });
+      const go = goButton(pin);
+      editor.append(go || box);
+      if (STORE[pin.linkKind] && !go) {
+        const key = `${pin.linkKind}:${pin.linkId}`;
+        show(known.get(key));
+        if (tapped || !known.has(key)) {
+          readTarget(pin).then((it) => { known.set(key, it); show(it); })
+            .catch(() => { /* what is on the card stays */ });
         }
-      } else show(placeOf(campaign, pin));
+      } else if (!go) show(placeOf(campaign, pin));
     }
     // Only a DM's own record has one: the board on the Stage is this face too.
     if (pin.note) editor.append(el('p', { class: 'map-card-note' }, `Your note: ${pin.note}`));
@@ -342,9 +419,12 @@ export function mapView(host, {
   function opensField(pin) {
     const now = pin.linkId && pin.linkKind ? `${pin.linkKind}:${pin.linkId}` : '';
     const pick = el('select', { 'aria-label': 'Opens' });
-    const fill = (persons) => {
+    const way = el('span', {}, goButton(pin));
+    const fill = (read) => {
       const groups = [
-        ['npc', 'People', persons || []],
+        ['map', 'Maps', maps.filter((m) => m.id !== record.id)],
+        ['page', 'Pages', read?.page || []],
+        ['npc', 'People', read?.npc || []],
         ['region', 'Regions', campaign?.regions || regions],
         ['faction', 'Factions', campaign?.factions || []],
       ];
@@ -352,21 +432,22 @@ export function mapView(host, {
       pick.replaceChildren(el('option', { value: '' }, 'Nothing'));
       if (now && !known) {
         pick.append(el('option', { value: now, selected: true },
-          persons ? 'Something that is gone' : 'Loading...'));
+          read ? 'Something that is gone' : 'Loading...'));
       }
       for (const [kind, title, list] of groups) {
         if (!list.length) continue;
         pick.append(el('optgroup', { label: title }, list.map((x) => {
-          const unseen = kind === 'npc' ? x.shown === false : kind === 'faction' && !x.public;
+          const unseen = { npc: x.shown === false, page: x.shown !== true, map: !mapIsShown(x),
+            faction: !x.public }[kind];
           return el('option', { value: `${kind}:${x.id}`, selected: `${kind}:${x.id}` === now },
             `${x.name}${unseen ? ' (hidden from players)' : ''}`);
         })));
       }
     };
     fill(cast);
-    readCast(campaign).then((persons) => {
+    readCast(campaign).then((read) => {
       // Somebody may have chosen while it was read.
-      if (pick.isConnected && !pick.dataset.used) fill(persons);
+      if (pick.isConnected && !pick.dataset.used) fill(read);
     }).catch(() => { /* regions and factions can still be picked */ });
     pick.addEventListener('change', () => {
       pick.dataset.used = '';
@@ -374,8 +455,9 @@ export function mapView(host, {
       pin.linkKind = cut < 0 ? null : pick.value.slice(0, cut);
       pin.linkId = cut < 0 ? null : pick.value.slice(cut + 1);
       onChange?.(record);
+      way.replaceChildren(goButton(pin) || '');
     });
-    return pick;
+    return [el('label', {}, 'Opens', pick), way];
   }
 
   function drawEditor(tapped = false) {
@@ -396,6 +478,10 @@ export function mapView(host, {
     }
     kind.addEventListener('change', () => {
       pin.kind = kind.value;
+      // One flag: the party is in one place.
+      if (pin.kind === 'party') {
+        for (const p of record.pins) if (p !== pin && p.kind === 'party') p.kind = 'location';
+      }
       onChange?.(record);
       drawPins();
     });
@@ -441,7 +527,7 @@ export function mapView(host, {
       el('label', {}, 'Your note', wordsField(pin, 'note', 'Your note', 'textarea')),
       el('label', {}, 'What players read', wordsField(pin, 'tell', 'What players read', 'textarea',
         { placeholder: 'Shown when they tap this pin' })),
-      el('label', {}, 'Opens', opensField(pin))));
+      el('div', { class: 'map-opens' }, opensField(pin))));
   }
 
   /* ---- adding pins (editable face) ---------------------------------- */
@@ -456,15 +542,18 @@ export function mapView(host, {
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
-    const pin = {
+    // The party is in one place: its flag moves, there is never a second.
+    const flag = placing === 'party' && (record.pins || []).find((p) => p.kind === 'party');
+    const pin = flag ? Object.assign(flag, { x, y }) : {
       id: `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       x, y, kind: placing, label: `New ${placing}`, linkId: null, linkKind: null,
       regionId: null, note: '', tell: '', revealed: placing === 'party',
     };
-    record.pins = [...(record.pins || []), pin];
+    if (!flag) record.pins = [...(record.pins || []), pin];
     placing = null;
     frame.classList.remove('placing');
     onChange?.(record);
+    if (flag) settleParty(pin);
     drawPins();
     editing = pin.id;
     drawEditor();

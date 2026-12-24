@@ -23,7 +23,7 @@ import * as live from '../../core/live.js';
 import * as sfx from '../../core/sfx.js';
 import { runnerPanel, adopt, pull } from '../../modes/dm/runner.js';
 import { diceRail } from './dicerail.js';
-import { activeCampaign, currentRegion } from '../../core/campaign.js';
+import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js';
 import { weatherFor } from '../../core/weather.js';
 import { db, dataFile, listTogether } from '../../core/db.js';
 
@@ -32,6 +32,9 @@ import { db, dataFile, listTogether } from '../../core/db.js';
 // other did not.
 let campaign = null;      // the REDACTED campaign - the server stripped it
 let mapRecord = null;     // likewise: revealed pins only, no notes
+let maps = [];            // the maps the players know of, by name
+let looking = null;       // the one this player went to, or null: the table's
+let tableMap = null;
 let mapLost = false;      // it could not be read, so the next news asks again
 let dmTables = null;
 let record = null;        // the redacted encounter, kept for the turn nudge
@@ -69,7 +72,7 @@ export const LIVE_KINDS = ['encounters', 'table', 'characters', 'campaigns',
 
 // What a map answer is made of. A blow in the fight is none of it. A person is:
 // a pin that opens one says so only while the DM shows them.
-const MAP_NEWS = ['maps', 'campaigns', 'npcs', 'table'];
+const MAP_NEWS = ['maps', 'campaigns', 'npcs', 'pages', 'table'];
 
 /** `news` is the delivery that asked, so only what it names is read again. */
 export async function refreshLive(news = null) {
@@ -99,18 +102,40 @@ export async function refreshLive(news = null) {
   const lost = (err) => { if (!err?.refused) askAgain(); };
   try { campaign = await activeCampaign(); } catch (err) { lost(err); }
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
-  if (!campaign?.mapId) { mapRecord = null; return; }
-  if (news && !news.gap && news.changes?.length && !mapLost && mapRecord?.id === campaign.mapId
+  // The DM put another map on the table: everybody goes there.
+  if (tableMap !== (campaign?.mapId || null)) looking = null;
+  tableMap = campaign?.mapId || null;
+  if (!tableMap) { mapRecord = null; maps = []; return; }
+  if (news && !news.gap && news.changes?.length && !mapLost && mapRecord?.id === (looking || tableMap)
     && !news.changes.some((c) => MAP_NEWS.includes(c.kind))) return;
   try {
-    mapRecord = await db.get('maps', campaign.mapId);
+    await readMap();
     mapLost = false;
   } catch (err) {
     lost(err);
     mapLost = true;
-    if (mapRecord?.id !== campaign.mapId) mapRecord = null;
+    if (mapRecord?.id !== (looking || tableMap)) mapRecord = null;
   }
 }
+
+async function readMap() {
+  const id = looking || tableMap;
+  const [rec, list] = await Promise.all([db.get('maps', id), listMaps(campaign)]);
+  if (id !== (looking || tableMap)) return;      // somewhere else by now
+  maps = list;
+  // Hidden or removed while it was looked at.
+  if (!rec && looking) { looking = null; await readMap(); return; }
+  mapRecord = rec || null;
+}
+
+/** Look at another map. It moves nobody else, and the DM can still call back. */
+export async function lookAt(id) {
+  const was = looking;
+  looking = id === tableMap ? null : id;
+  try { await readMap(); } catch (err) { looking = was; throw err; }
+}
+export const liveMaps = () => maps;
+export const tableMapId = () => tableMap;
 
 export const liveCampaign = () => campaign;
 export const liveMap = () => mapRecord;

@@ -16,7 +16,6 @@ Stdlib only. No dependencies, no build step.
 from __future__ import annotations
 
 import argparse
-import base64
 import errno
 import functools
 import hashlib
@@ -36,7 +35,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, unquote_to_bytes, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
@@ -101,7 +100,8 @@ def tools_on_path() -> None:
 
 
 tools_on_path()
-from table import (Damaged, FileBusy, patiently, plain_json,  # noqa: E402
+from table import (PICTURE_TYPES, Damaged, FileBusy, light_map,  # noqa: E402
+                   list_map, patiently, picture_of, picture_version, plain_json, read_map,
                    read_record, set_aside, write_whole)
 
 
@@ -839,53 +839,6 @@ def read_page(path: Path) -> dict:
         raise
 
 
-# --------------------------------------------------------------------------
-# a map and its picture
-# --------------------------------------------------------------------------
-#
-# On disk, in a backup and in GET /api/maps a map is whole: `image` is the
-# picture as a data: address, the shape 3.0.0 wrote. GET /api/maps/<id> leaves
-# that out and says where it is, because the record is read again each time a
-# pin moves and the picture is a thousand times the size of the rest.
-#
-# What a browser may be told a picture is. Anything else, an SVG above all, can
-# hold a script, and opened from this address it would run as the app. Those go
-# out as nameless bytes, and the app shows them only inside an <img>.
-PICTURE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
-                 "image/bmp"}
-_DATA_URL = re.compile(r"data:([a-z]+/[a-z0-9.+-]+)((?:;[a-z0-9-]+=[^;,]*)*)(;base64)?,",
-                       re.IGNORECASE)
-
-
-def picture_of(rec) -> tuple[str, bytes] | None:
-    """(type, bytes) of the picture held in a map, or None when it holds none
-    this can read: a map may also name a picture on the web."""
-    image = rec.get("image") if isinstance(rec, dict) else None
-    head = _DATA_URL.match(image) if isinstance(image, str) else None
-    if not head:
-        return None
-    try:
-        body = unquote_to_bytes(image[head.end():])
-        return head[1].lower(), base64.b64decode(body, validate=True) if head[3] else body
-    except ValueError:
-        return None
-
-
-def picture_version(rec: dict) -> str:
-    return hashlib.sha256(rec["image"].encode("utf-8", "surrogatepass")).hexdigest()[:24]
-
-
-def light_map(rec, rid: str):
-    """The map with the address of its picture in place of the picture."""
-    held = picture_of(rec)
-    if held is None:
-        return rec
-    v = picture_version(rec)
-    return {**{k: x for k, x in rec.items() if k != "image"},
-            "picture": {"v": v, "type": held[0],
-                        "url": f"/api/maps/{quote(rid)}/picture?v={v}"}}
-
-
 def safe_id(raw: str) -> str | None:
     """Reject anything that could escape the data directory."""
     if not isinstance(raw, str) or not ID_RE.fullmatch(raw):
@@ -1067,7 +1020,8 @@ class Handler(SimpleHTTPRequestHandler):
             if kind not in hides or not rid:
                 return False
             try:
-                rec = read_record(kind_dir(kind) / f"{rid}.json")
+                rec = (read_map if kind == "maps" else read_record)(
+                    kind_dir(kind) / f"{rid}.json")
             except (OSError, Damaged):
                 rec = None
             return mod is None or mod.hidden_from(me, kind, rec)
@@ -2317,6 +2271,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"error": "the file is in use, ask again"}, 503)
         except Exception:                                  # noqa: BLE001
             return self._send_json({"error": "unreadable record"}, 500)
+        if seen is None:
+            return self._send_json({"error": "not found"}, 404)       # as if it were not there
         held = picture_of(seen)
         if held is None:
             if picture_of(rec) is not None:
@@ -2907,7 +2863,10 @@ class Handler(SimpleHTTPRequestHandler):
                 def fn(rec, _me):
                     return rec
 
+            light = query.get("light") == ["1"]
             read = read_page if parts[1] == "pages" else read_record
+            if parts[1] == "maps" and (light or len(parts) > 2):
+                read = read_map
 
             def shown(path: Path) -> dict:
                 """The record as this reader may see it. One that cannot be
@@ -2935,13 +2894,14 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json(records)
                 for p in sorted(d.glob("*.json")):
                     try:
-                        records.append(shown(p))
+                        rec = shown(p)
+                        records.append(list_map(rec) if light and parts[1] == "maps" else rec)
                     except FileNotFoundError:
                         continue                           # deleted this moment
                     except (Damaged, OSError):
                         records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
                                         "_error": "unreadable"})
-                if parts[1] == "pages" and mod and query.get("light") == ["1"]:
+                if parts[1] == "pages" and mod and light:
                     records = [{k: r[k] for k in (*mod.PAGE_LIGHT, "_error") if k in r}
                                for r in records]
                 return self._send_json(records)
@@ -2949,8 +2909,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not rid:
                 return self._send_json({"error": "bad id"}, 400)
             try:
-                rec = shown(d / f"{rid}.json")
-                return self._send_json(light_map(rec, rid) if parts[1] == "maps" else rec)
+                return self._send_json(shown(d / f"{rid}.json"))
             except FileNotFoundError:
                 return self._send_json({"error": "not found"}, 404)
             except Damaged:

@@ -14,7 +14,7 @@
  * this screen simply does not offer it.
  */
 
-import { getState, el, keeping } from '../../core/store.js';
+import { getState, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
@@ -26,14 +26,15 @@ import { tabs } from '../../ui/kit.js';
 import { classOf, otherClasses, crest } from '../../ui/classes.js';
 import { flask } from '../../ui/charts/index.js';
 import { partyPanel } from '../dm/party.js';
-import { mapView, mapIdle } from '../../ui/map.js';
+import { mapView, mapIdle, mapTrail } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
+import { standsOn } from '../dm/runner.js';
 import { notesPanel, readNotes } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
 import {
   LIVE_KINDS, refreshLive, liveMap, liveRecord, liveCampaign, turnBanner,
-  fightPanel, dicePanel, refreshFeeds, fightIsOn,
+  fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Table';
@@ -80,6 +81,7 @@ export async function render(root) {
     // The DM writes in a hidden page and every phone hears that pages changed.
     if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
       if (!await readNotes()) return;
+      await refreshLive(news);           // a pin may open it
     } else await refresh(news);
     await mapIdle();
     if (container.dataset.rendered === 'table') draw();
@@ -283,8 +285,28 @@ function sidePanels() {
   return [bar, fightPanel(draw), el('div', { class: 'party-dice' }, dicePanel())];
 }
 
+async function goToMap(id) {
+  try { await lookAt(id); } catch (err) { toast(err.message || String(err), 'bad'); return; }
+  if (container.dataset.rendered !== 'table') return;
+  draw();
+  container.querySelector('.map-name')?.focus();
+}
+
 function mapPanel(mapRecord) {
   const panel = el('div', { class: 'panel rivets' });
+  const maps = liveMaps();
+  const table = tableMapId();
+  const here = mapRecord.id === table;
+  if (maps.length > 1) {
+    panel.append(el('h3', { class: 'map-name', tabindex: '-1' }, mapRecord.name || 'The map'));
+    const trail = mapTrail(maps, mapRecord.id, goToMap);
+    if (trail) panel.append(trail);
+  }
+  if (!here) {
+    const at = maps.find((m) => m.id === table)?.name || 'another map';
+    panel.append(el('div', { class: 'strip map-away' }, el('span', { class: 'grow' }, `The table is on ${at}.`),
+      el('button', { class: 'act small', onClick: () => goToMap(table) }, 'Back to the table')));
+  }
   const host = el('div', {});
   panel.append(host);
   // Read-only: what the server sent is already only what was revealed.
@@ -292,7 +314,7 @@ function mapPanel(mapRecord) {
   // (the DM's bench is the DM's mess), and the players watch the same
   // board the DM is dragging on the Stage.
   const tokens = (liveRecord()?.combatants || [])
-    .filter((c) => Number.isFinite(c.x) && Number.isFinite(c.y))
+    .filter((c) => here && standsOn(c, mapRecord.id))
     .map((c) => ({
       id: c.id,
       label: c.name,
@@ -303,7 +325,7 @@ function mapPanel(mapRecord) {
     }));
   mapView(host, {
     record: mapRecord, editable: false, tokens, viewKey: `table:${mapRecord.id}`,
-    campaign: liveCampaign(),
+    campaign: liveCampaign(), maps, onGo: goToMap,
   });
   panel.append(el('p', { class: 'welcome-fine' },
     `Scroll to zoom, drag to look around, tap a pin to read it. You see what has been revealed${

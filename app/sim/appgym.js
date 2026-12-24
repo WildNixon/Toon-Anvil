@@ -9170,6 +9170,34 @@ export const SUITES = [
         },
       },
       {
+        id: 'maps_trail_and_order',
+        title: 'A trail leads back up from any map, and round in a circle it still ends',
+        async run(c) {
+          c.feature('map', 'campaign');
+          const { mapsOf, trailTo } = await import('../core/campaign.js');
+          const camp = { id: 'c', mapId: 'old' };
+          const all = [
+            { id: 'cellar', campaignId: 'c', order: 2, opens: [] },
+            { id: 'town', campaignId: 'c', order: 1, opens: ['cellar'] },
+            { id: 'old', opens: ['town', 'fort'] },
+            { id: 'fort', campaignId: 'c', order: 3, opens: ['cellar'] },
+            { id: 'theirs', campaignId: 'other', order: 0, opens: ['cellar'] },
+            { id: 'nobodys', opens: [] },
+          ];
+          const mine = mapsOf(all, camp);
+          c.eq(mine.map((m) => m.id), ['old', 'town', 'cellar', 'fort'],
+            'the one from 3.0 first, then as the DM put them, and no other campaign\'s');
+          c.eq(mapsOf(all, { id: 'c', mapId: null }).some((m) => m.id === 'nobodys'), false, 'a map of nobody is not guessed at');
+          const way = (id, from) => trailTo(mine, id, from).map((m) => m.id);
+          c.eq(way('cellar'), ['old', 'town', 'cellar'], 'World, Town, Cellar');
+          c.eq(way('cellar', new Map([['cellar', 'fort']])), ['old', 'fort', 'cellar'], 'by the way it was reached');
+          c.eq(way('old'), ['old'], 'the top is only itself');
+          c.eq(way('gone'), [], 'a map that is gone has no trail');
+          const ring = [{ id: 'a', opens: ['b'] }, { id: 'b', opens: ['a'] }];
+          c.eq(trailTo(ring, 'a').map((m) => m.id), ['b', 'a'], 'two that open each other end');
+        },
+      },
+      {
         id: 'map_editor_only_on_the_editable_face',
         title: 'Clicking a pin opens an editor for the DM and only a label for a player',
         async run(c, { map }) {

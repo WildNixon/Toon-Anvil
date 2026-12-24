@@ -493,6 +493,9 @@ class ServerAdapter {
   /** The pages by name, without their texts. pages.js says what is in it. */
   async lightPages() { return this.#json('/api/pages?light=1'); }
 
+  /** The maps by name, without pictures or pins. campaign.js says what is in it. */
+  async lightMaps() { return this.#json('/api/maps?light=1'); }
+
   async del(kind, id) {
     await this.#json(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return true;
