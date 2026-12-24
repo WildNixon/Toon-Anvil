@@ -12,7 +12,7 @@
  */
 
 import {
-  el, toast, inTurn, getState, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
+  el, toast, inTurn, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
 } from '../../core/store.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
@@ -23,7 +23,7 @@ import {
 import { drawPortrait } from '../../core/portraits.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
-import { peopleQuestion } from './panels.js';
+import { peopleQuestion } from './whose-people.js';
 import { linkable, saved as tellLinks, writtenPanel } from '../../ui/links.js';
 import {
   PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,

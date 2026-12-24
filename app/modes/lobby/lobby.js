@@ -60,7 +60,7 @@ let filing = null;
 
 async function refreshCampaigns() {
   campaigns = await listCampaigns().catch(() => []);
-  activeCamp = await activeCampaign().catch(() => null);
+  activeCamp = await activeCampaign(campaigns).catch(() => null);
   await readAnswers(activeCamp);
 }
 

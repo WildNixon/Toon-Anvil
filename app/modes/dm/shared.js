@@ -31,13 +31,15 @@ export const DM_CUSTOM = ['custom-monsters', 'custom-items'];
 export async function dmData() {
   // Custom content is appended, so a DM's own monsters show up in the
   // bestiary, the encounter runner and the random tables alongside the SRD.
-  [monsters, glossary, magicItems] = await Promise.all([
+  [monsters, glossary, magicItems, tables] = await Promise.all([
     compendiumWithCustom('monsters'), compendium('glossary'),
-    compendiumWithCustom('magic-items'),
+    compendiumWithCustom('magic-items'), dmTables(),
   ]);
-  if (!tables) tables = await dataFile('dm-tables.json', null);
   return { monsters, glossary, magicItems, tables };
 }
+
+/** The random tables alone, for a screen that needs no monster. */
+export const dmTables = () => dataFile('dm-tables.json', null);
 
 /** Sources for derive(), assembled the same way the shell does it. */
 export function sources() {

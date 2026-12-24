@@ -73,3 +73,47 @@ class Worker(Browser):
         whole = sorted({p for p, code in self.sent if code == 200 and not p.startswith("/api/")})
         self.assertEqual(whole, ["/core/rng.js", "/data/compendium/feats.json", "/modes/dm/loot.js", "/sw.js"],
                          "only what changed is sent again")
+
+
+class Asking(words.Screens):
+    """A screen asks for what it shows, and once."""
+
+    def asked(self, mode, role="dm", token=None):
+        """Everything one screen asked for when it opened."""
+        page = self.page(role=role, last="kim", token=token)
+        page.asked = []
+        page.on("request", lambda r: page.asked.append(r.url.replace(self.base, "")))
+        page.goto(f"{self.base}/#{mode}")
+        page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
+        page.wait_for_timeout(400)
+        return page
+
+    def test_a_screen_loads_no_rules_it_does_not_show(self):
+        for mode in ("dm-deck", "dm-setup"):
+            with self.subTest(mode):
+                got = " ".join(self.asked(mode).asked)
+                for book in ("monsters", "magic-items", "glossary"):
+                    self.assertNotIn(f"compendium/{book}.json", got)
+
+    def test_a_screen_loads_no_code_for_one_small_helper(self):
+        for mode, not_these in (("dm-book", ("dm/loot.js", "dm/generators.js", "dm/panels.js")),
+                                ("dm-story", ("dm/loot.js", "dm/generators.js", "dm/panels.js")),
+                                ("dm-stage", ("connectors-panel.js",))):
+            with self.subTest(mode):
+                got = " ".join(self.asked(mode).asked)
+                for script in not_these:
+                    self.assertNotIn(script, got)
+
+    def test_the_stage_reads_the_tables_once(self):
+        page = self.asked("dm-stage")
+        self.assertEqual(sum(u.endswith("dm-tables.json") for u in page.asked), 1)
+        self.shows(page, "today's sky")
+
+    def test_the_lobby_reads_the_campaigns_once_for_one_hit(self):
+        self.host()
+        page = self.asked("lobby", token=self.dm)
+        page.asked.clear()
+        self.hit("kim", 9)
+        self.until(page, "async () => (await import('/core/store.js')).getState().characters[0].hp.current === 9")
+        page.wait_for_timeout(300)
+        self.assertEqual(page.asked.count("/api/campaigns"), 1, page.asked)

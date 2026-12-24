@@ -1949,7 +1949,7 @@ export const SUITES = [
         async run(c, { db }) {
           c.feature('campaign', 'rp');
           const campaign = await import('../core/campaign.js');
-          const { peopleQuestion } = await import('../modes/dm/panels.js');
+          const { peopleQuestion } = await import('../modes/dm/whose-people.js');
           const all = await db.list('campaigns');
           const playing = all.find((x) => x.active)?.id;
           const ids = [];

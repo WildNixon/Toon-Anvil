@@ -12,7 +12,7 @@
 import {
   bothWordings, drafts, el, getState, giveBack, keeping, linkTo, settle, toast, whenTyped,
 } from '../../core/store.js';
-import { db } from '../../core/db.js';
+import { compendiumWithCustom, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, castOf, changeCampaign } from '../../core/campaign.js';
@@ -28,7 +28,7 @@ import { bestBlow, titleOf } from '../chronicle/recap.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { dmThreads, readQuests } from './quests.js';
 import { UNDO_MS, allSheets, clueRow, endPrep, fightOf, named, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
-import { dmData, takeWanted } from './shared.js';
+import { takeWanted } from './shared.js';
 
 export const title = 'Prep';
 
@@ -50,7 +50,7 @@ export async function render(root) {
   container = root;
   const want = takeWanted('dm-prep');
   if (want?.recap) night = null;
-  await Promise.all([read(), readPrep(true), readQuests(true), dmData().then((d) => { magic = d.magicItems || []; })]);
+  await Promise.all([read(), readPrep(true), readQuests(true), compendiumWithCustom('magic-items').then((list) => { magic = list || []; })]);
   draw();
   if (want?.recap) container.querySelector('.recap-write')?.scrollIntoView({ block: 'start' });
   capabilities().then((c) => { local = Boolean(c.providers?.ollama?.configured); if (local) redraw(); });

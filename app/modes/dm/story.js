@@ -22,7 +22,7 @@ import { db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import { bookLink, chartHeroes, openRecap, wantedInStory } from './shared.js';
-import { peopleQuestion } from './panels.js';
+import { peopleQuestion } from './whose-people.js';
 import { dmThreads, questsOf, readQuests } from './quests.js';
 import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';

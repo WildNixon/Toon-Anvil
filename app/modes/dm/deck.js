@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
+import { setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { logAfter, wholeLog } from '../../core/events.js';
@@ -34,7 +34,7 @@ import {
   uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
-import { bookLink, dmData, chartHeroes, wantedOnDeck } from './shared.js';
+import { bookLink, dmTables, chartHeroes, wantedOnDeck } from './shared.js';
 import { linkable } from '../../ui/links.js';
 import { addPage, allPages } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
@@ -87,8 +87,6 @@ function ensureShelfListing() {
 }
 
 export async function render(root) {
-  // A book may have come or gone since the last visit.
-  shelfListing = null;
   container = root;
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the workshop drop, the CLI) may have grown since the Deck last looked.
@@ -101,7 +99,7 @@ export async function render(root) {
   if (want) viewing = want.map;
   // All of it at once, and the pages one time for everybody on this screen.
   const pages = allPages();
-  [{ tables }] = await Promise.all([dmData(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
+  [tables] = await Promise.all([dmTables(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   draw();
   if (want && mapRecord?.id === want.map) showMap(want.pin);

@@ -146,12 +146,14 @@ const SHELL = [
   './modes/dm/setup.js',
   './ui/joingate.js',
   './ui/noserver.js',
-  // Play needs it for the fight beside the sheet, wherever it lives.
+  './core/combatant.js',
+  // The balance measure of the Homebrew screen fights with it.
   './sim/encounter.js',
   './modes/dm/runner.js',
   './modes/dm/party.js',
   './modes/dm/loot.js',
   './modes/dm/panels.js',
+  './modes/dm/whose-people.js',
   './modes/dm/generators.js',
   './modes/settings/settings.js',
   './modes/table/table.js',

@@ -8,7 +8,7 @@
 import { el } from '../../core/store.js';
 import * as live from '../../core/live.js';
 import * as setup from './setup.js';
-import { dmData, makeCtx } from './shared.js';
+import { makeCtx } from './shared.js';
 
 export const title = 'Setup';
 
@@ -17,7 +17,6 @@ let unsubscribe = null;
 
 export async function render(root) {
   container = root;
-  await dmData();
   await draw();
 
   if (unsubscribe) unsubscribe();

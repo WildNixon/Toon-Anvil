@@ -37,7 +37,7 @@ import {
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
-import { instantiate } from '../../sim/encounter.js';
+import { instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, query, setContext } from '../../core/events.js';
 import { CONDITIONS, CR_XP, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
