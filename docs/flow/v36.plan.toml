@@ -113,7 +113,7 @@ title = "Ambient sounds that differ"
 what = "Six beds that can be told apart, still made in the browser."
 state = "new"
 effort = "M"
-confidence = "measured"
+confidence = "read"
 needs = ["C2"]
 anchor = ["app/core/providers.js", "bedForSky"]
 
