@@ -9,6 +9,7 @@ import { findClass, levelLine, levelSaid, understand, whyNothing } from './reade
 import { fromJson } from './read-json.js';
 import { extract } from './ingest.js';
 import { scrape } from './scraper.js';
+import { shallow } from './shallow.js';
 
 export const READS = /\.(html?|xhtml|md|markdown|mdown|txt|text|json|pdf)$/i;
 export const ACCEPT = '.html,.htm,.xhtml,.md,.markdown,.txt,.json,.pdf';
@@ -34,6 +35,8 @@ export function kindOfText(name, text) {
   if (tags >= 2) return 'html';
   return marks ? 'markdown' : /\.x?html?$/i.test(name) ? 'html' : 'text';
 }
+
+const MOST = 12e6;
 
 /** How well a reading went, to choose between two of the same page. */
 const worth = (results) => results.reduce((n, r) => n + (r.brew ? r.brew.features.length * 2 + r.brew.features.filter((f) => !f._guess).length : 3), 0);
@@ -72,16 +75,22 @@ function ours(brew, doc) {
  * @returns {Promise<{ name, results: object[], why: string|null, note: string|null }>}
  */
 export async function readBrought(name, content) {
-  const raw = typeof content === 'string' ? content : decode(content);
+  // Pictures inside a saved page are most of its letters, and none of its words.
+  let raw = (typeof content === 'string' ? content : decode(content)).replace(/data:[\w/+.-]+;base64,[A-Za-z0-9+/=]{200,}/g, 'data:,');
   const meta = { filename: name || null };
   if (!raw.trim()) return { name, results: [], why: 'It is empty.', note: null };
   if (/^%PDF-/.test(raw)) return { name, results: [], why: 'It is a PDF with another name. Give it the ending .pdf and bring it again.', note: null };
   if (/[\u0000-\u0008]/.test(raw.slice(0, 2000))) {
     return { name, results: [], why: `It is not a text. ${insteadOf(name) || 'Open it in the program it was made with and save it as HTML, text or PDF'}.`, note: null };
   }
+  if (raw.length > MOST) return { name, results: [], why: 'It has more than 12 million letters, which is more than a whole shelf of books. Take out the part you want and bring that.', note: null };
   const kind = kindOfText(name || '', raw);
   meta.adapter = kind;
   let got;
+  if (kind === 'html') {
+    raw = shallow(raw);
+    if (raw === null) return { name, results: [], why: 'Its parts stand in each other thousands deep, and a browser cannot read that. Copy the text and paste it.', note: null };
+  }
   if (kind === 'json') got = fromJson(raw, meta);
   else if (kind === 'html') {
     got = await readPage(raw, meta);

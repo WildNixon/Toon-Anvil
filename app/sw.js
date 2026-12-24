@@ -101,6 +101,7 @@ const SHELL = [
   './homebrew/ingest.js',
   './homebrew/mapping.js',
   './homebrew/scraper.js',
+  './homebrew/shallow.js',
   './homebrew/homebrew-ui.js',
   './homebrew/door.js',
   './homebrew/correct.js',

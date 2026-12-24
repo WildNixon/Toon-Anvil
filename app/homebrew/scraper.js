@@ -18,6 +18,8 @@
  * app's origin.
  */
 
+import { shallow } from './shallow.js';
+
 const COLLECTOR = `
 <script>
 (function () {
@@ -81,9 +83,11 @@ export function scrape(html, { timeout = 6000 } = {}) {
       clearTimeout(timer);
       frame.remove();
       const parser = new DOMParser();
+      // A script can build what no person wrote by hand.
+      const built = payload?.html ? shallow(payload.html) : null;
       // Parsing a string with DOMParser never runs scripts - inert by spec.
-      const doc = payload?.html
-        ? parser.parseFromString(`<body>${payload.html}</body>`, 'text/html')
+      const doc = built
+        ? parser.parseFromString(`<body>${built}</body>`, 'text/html')
         : parser.parseFromString(source, 'text/html');
       resolve({
         doc,
