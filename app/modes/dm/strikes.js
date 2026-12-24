@@ -10,7 +10,7 @@ import { readWhen } from '../../core/calendar-text.js';
 import { finishStrikes, strikesOf, undoStrike, canUndo, tellStrike, isFull } from '../../core/strikes.js';
 import { STATES } from '../../core/quests.js';
 import { questsOf } from './quests.js';
-import { once, readEvents, repaintDays } from './timeline.js';
+import { once, readEvents, repaintDays } from './days.js';
 
 const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
 const held = (n) => Math.max(-10, Math.min(10, n));

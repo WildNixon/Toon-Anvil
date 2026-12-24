@@ -13,7 +13,7 @@
  * Buttons and selects only.
  */
 
-import { deckDay, dueStrip } from './calendar.js';
+import { deckDay, dueStrip } from './days.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';

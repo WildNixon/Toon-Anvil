@@ -123,7 +123,7 @@ export function playedOf(log, { today = 1, say = (ev) => ev.summary } = {}) {
 /** What has come and the DM has not read yet, the oldest first. */
 export function dueOf(campaign, pages) {
   const today = Number(campaign.day) || 1;
-  const heard = campaign.heard || { day: today - 1, at: '' };
+  const heard = campaign.heard || { day: today, at: '' };
   return pages.filter((p) => int(p.day) && !p._error && p.day <= today
     // A clock may write one for a day whose others were read this morning.
     && (p.day > heard.day || (p.clock && String(p.createdAt) > String(heard.at))))

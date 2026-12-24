@@ -25,7 +25,8 @@ import { bookLink, chartHeroes, wantedInStory } from './shared.js';
 import { peopleQuestion } from './panels.js';
 import { dmThreads, questsOf, readQuests } from './quests.js';
 import { STATES } from '../../core/quests.js';
-import { readEvents, timelinePanel } from './timeline.js';
+import { readEvents } from './days.js';
+import { timelinePanel } from './timeline.js';
 import { effectLine } from './strikes.js';
 
 let box = null;

@@ -1,6 +1,5 @@
 /**
- * THE CALENDAR on the DM's screens: a month on the Deck, the lines set up in
- * it, and what a day that has come brings with it.
+ * THE CALENDAR on the DM's screens: a month on the Deck, and setting it up.
  *
  * What a calendar is, and that it only names days, is at the top of
  * core/calendar.js.
@@ -11,35 +10,11 @@ import { changeCampaign } from '../../core/campaign.js';
 import { forCampaign } from '../../core/events.js';
 import { calendarOf, dateOf, dayWords, festivalsOn, monthOf, moonWords, moonsOn } from '../../core/calendar.js';
 import { PARTS, READY, nameDay, newCalendar } from '../../core/calendar-text.js';
-import { dueOf, hear, isOut, lineOf, playedOf } from '../../core/timeline.js';
-import { linkedIn } from '../../ui/links.js';
-import { adder, dmSay, eventsOf, once, ownLine, repaintDays, selfPainting, showButton } from './timeline.js';
+import { playedOf } from '../../core/timeline.js';
+import { eventsOf, once, repaintDays, selfPainting, todayOf } from './days.js';
+import { adder, dmSay, ownLine } from './timeline.js';
 
 let picked = null;        // { campaignId, today, day }: the day looked at
-
-const todayOf = (campaign) => Number(campaign.day) || 1;
-
-/* ------------------------------------------------------------------ */
-/* what has come                                                       */
-/* ------------------------------------------------------------------ */
-
-/**
- * What was planned for a day that has come, until the DM has read it. The
- * same on every screen of theirs, and once: `desk()` is { campaign, keep }.
- */
-export function dueStrip(desk) {
-  return selfPainting(() => {
-    const { campaign, keep } = desk();
-    const due = campaign ? dueOf(campaign, eventsOf(campaign)) : [];
-    if (!due.length) return [];
-    const cal = calendarOf(campaign);
-    return [el('div', { class: 'strip due-strip', role: 'status' },
-      el('div', { class: 'grow' }, due.map((p) => el('p', {},
-        el('strong', {}, p.day === todayOf(campaign) ? 'Today: ' : `${dayWords(cal, p.day)}: `), linkedIn(el('span'), lineOf(p)), ' ', isOut(p) ? null : showButton(p)))),
-      el('button', { class: 'act small', type: 'button', 'data-keep': 'due:read',
-        onClick: () => once('due', async () => keep(await changeCampaign(campaign, hear))) }, 'I have read it'))];
-  }, {});
-}
 
 /* ------------------------------------------------------------------ */
 /* the month                                                           */
@@ -192,6 +167,3 @@ function setUp(desk, cal, keep) {
   }
   return el('details', { class: 'desk-fold cal-setup', 'data-keep': 'cal:setup', 'data-opened': 'false' }, out);
 }
-
-/** What the tile and the week on the Deck call a day. */
-export const deckDay = (campaign, day, short = false) => dayWords(calendarOf(campaign), day, { short });

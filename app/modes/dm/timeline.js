@@ -1,70 +1,21 @@
 /**
- * THE TIMELINE on the DM's screens: the panel on the Story, the events every
- * screen of the DM's shares, and the field for when in the World book.
+ * THE TIMELINE on the DM's screens: the panel on the Story, a line of it and the
+ * way to add one, and the field for when in the World book.
  *
- * What an event is and where it lives is at the top of core/timeline.js. The
- * panels paint themselves again, as those of quests.js do.
+ * What an event is and where it lives is at the top of core/timeline.js.
  */
 
-import { el, toast, keeping, plainLinks } from '../../core/store.js';
-import * as live from '../../core/live.js';
-import * as session from '../../core/session.js';
+import { el, toast } from '../../core/store.js';
 import { forCampaign } from '../../core/events.js';
-import { changePage, keepPages, pagesOf } from '../../core/pages.js';
 import { STATES } from '../../core/quests.js';
 import { calendarOf, whenWords } from '../../core/calendar.js';
 import { readWhen } from '../../core/calendar-text.js';
-import { addEvent, isOut, timelineOf, whenFields } from '../../core/timeline.js';
+import { addEvent, isOut, lineOf, timelineOf, whenFields } from '../../core/timeline.js';
 import { linkable, linkedIn } from '../../ui/links.js';
 import { heroSay, STEP, timelineList } from '../../ui/timeline.js';
+import { eventsOf, keepEvent, once, repaintDays, selfPainting, showButton } from './days.js';
 import { bookLink } from './shared.js';
 import { questsOf } from './quests.js';
-
-const kept = keepPages({ kind: 'event' });
-let ready = false;
-let hearing = false;
-const busy = new Set();
-
-/** Read them once, and hear of every change from then on, as readQuests() does. */
-export async function readEvents(again = false) {
-  if (!hearing) {
-    hearing = true;
-    session.onOwnChange(() => { ready = false; });
-    live.subscribe(['pages'], async (news) => {
-      if (!ready || !session.isDm()) return;
-      await kept.read(news).catch(() => {});
-      repaintDays();
-    });
-  }
-  if (ready && !again) return;
-  try { await kept.read(); ready = true; } catch { /* the last list stands */ }
-}
-
-export const eventsOf = (campaign) => pagesOf(kept.all(), campaign);
-
-/** A panel that can paint itself again, wherever it hangs. */
-export function selfPainting(paint, attrs) {
-  const host = el('div', { ...attrs, 'data-days': '' });
-  host.paint = () => keeping(host, () => host.replaceChildren(...paint().filter(Boolean)));
-  host.append(...paint().filter(Boolean));
-  return host;
-}
-export const repaintDays = () => document.querySelectorAll('[data-days]').forEach((host) => host.paint?.());
-
-/** For a button: once at a time, and it says so when it was not saved. */
-export async function once(key, work, said = '') {
-  if (busy.has(key)) return false;
-  busy.add(key);
-  let did = true;
-  try { await work(); if (said) toast(said, 'ok'); } catch (err) {
-    did = false;
-    toast(err.message || String(err), 'bad');
-    await kept.read().catch(() => {});
-  }
-  busy.delete(key);
-  repaintDays();
-  return did;
-}
 
 /** A line of the Story as the timeline says it: whose, and which quest. */
 export function dmSay(ev, campaign) {
@@ -80,18 +31,9 @@ export function dmSay(ev, campaign) {
 /* a line of it, and adding one                                        */
 /* ------------------------------------------------------------------ */
 
-export const showButton = (page) => el('button', {
-  class: 'act ghost small', type: 'button', 'aria-pressed': String(isOut(page)), 'data-keep': `event:show:${page.id}`,
-  'aria-label': `${isOut(page) ? 'Shown to players' : 'Show to players'}: ${plainLinks(textOf(page)).slice(0, 60)}`,
-  onClick: () => once(page.id, async () => { kept.put(await changePage(page, (n) => ({ ...n, shown: !isOut(page) }))); },
-    isOut(page) ? 'Hidden from players' : 'Players can see it'),
-}, isOut(page) ? 'Shown to players' : 'Show to players');
-
-const textOf = (page) => [page.name, ...(page.parts || []).map((p) => p?.text)].filter(Boolean).join('. ');
-
 /** One event of the DM's own: its line, who sees it, and the way to change it. */
 export const ownLine = (page) => el('div', { class: 'event-row', 'data-event': page.id },
-  linkedIn(el('span', { class: 'grow' }), textOf(page)),
+  linkedIn(el('span', { class: 'grow' }), lineOf(page)),
   el('div', { class: 'btnrow' }, showButton(page), bookLink('pages', page.id, 'Change', 'Change it in the World book')));
 
 /**
@@ -117,7 +59,7 @@ export function adder(campaign, { day = null, key, label, placeholder }) {
     if (!text) { toast('Write what happens first', 'warn'); return; }
     if (!got) { toast('Say when it is first', 'warn'); when.focus(); return; }
     what.value = '';
-    if (await once(`${key}:add`, async () => { kept.put(await addEvent(campaign(), text, got)); }, 'Added, hidden from players')) return;
+    if (await once(`${key}:add`, async () => { keepEvent(await addEvent(campaign(), text, got)); }, 'Added, hidden from players')) return;
     const field = document.querySelector(`[data-keep="${CSS.escape(`${key}:what`)}"]`);
     if (field && !field.value) field.value = text;
   }

@@ -160,6 +160,8 @@ class Days(Screens):
         self.event(2, "The bridge opens", day=13)
         self.event(3, "Not yet", day=40)
         self.event(4, "Long before", day=3)
+        self.keep("npcs", {"id": "n1", "campaignId": "c", "name": "Ilse", "shown": True})
+        self.event(5, "[Somebody](people/n1) waits", day=15)
         page, stage = self.desk(), self.desk("dm-stage")
         self.assertEqual(page.locator(".due-strip").count(), 0)
         page.locator("[data-day='16']").click()
@@ -170,6 +172,7 @@ class Days(Screens):
         self.assertNotIn("Not yet", said)
         self.assertNotIn("Long before", said)
         self.shows(stage, "The bridge opens", ".due-strip")
+        self.shows(stage, "Ilse", ".due-strip .ref")
         stage.get_by_role("button", name="I have read it").click()
         for screen in (stage, page):
             self.until(screen, "() => !document.querySelector('.due-strip')")

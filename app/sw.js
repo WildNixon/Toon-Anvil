@@ -108,6 +108,7 @@ const SHELL = [
   './modes/dm/book-data.js',
   './modes/dm/quests.js',
   './modes/dm/calendar.js',
+  './modes/dm/days.js',
   './modes/dm/timeline.js',
   './modes/dm/strikes.js',
   './modes/dm/lost-words.js',
