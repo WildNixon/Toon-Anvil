@@ -291,3 +291,45 @@ class Measure(Screens):
         page.context.set_offline(True)
         got = page.evaluate("async (raw) => {" + self.BREW + " return (await analyse(brew, { seeds: 1 })).guide.combat.length; }", self.RAW)
         self.assertGreater(got, 0)
+
+
+class Setup(Screens):
+    def desk(self):
+        page = self.open("dm-setup", role="dm", token=self.dm)
+        page.wait_for_selector("[aria-label='Party size']")
+        self.shows(page, "Ingest a homebrew page")
+        return page
+
+    def test_closing_there_ends_the_session_as_the_lobby_does(self):
+        self.host()
+        self.keep("preps", {"id": "prep-1", "campaignId": "c", "n": 1, "lines": [{"id": "l1", "step": "clues", "text": "Vex paid"}]})
+        page = self.desk()
+        self.press(page, "Close the table")
+        self.shows(page, "1 clue carried over to the next prep sheet", "main")
+        self.assertEqual([e["payload"]["via"] for e in self.story("session_end")], ["setup"])
+        self.assertTrue(self.disk("preps", "prep-1")["over"])
+        self.press(page, "Write the recap")
+        page.wait_for_selector(".recap-write")
+        self.assertEqual(page.crashed, [])
+
+    def test_what_is_typed_outlives_somebody_joining(self):
+        self.host()
+        self.keep("custom-monsters", OGRE)
+        page = self.desk()
+        size = page.locator("[aria-label='Party size']")
+        size.fill("6")
+        page.wait_for_selector("summary:text-is('1 custom monster')")
+        page.click("summary:text-is('1 custom monster')")
+        size.focus()
+        self.seat("Kim")
+        self.shows(page, "1 player: Kim", "main")
+        self.assertEqual(size.input_value(), "6")
+        self.shows(page, "Forge 6 ready heroes", "main")
+        self.assertTrue(size.evaluate("(n) => n === document.activeElement"))
+        self.shows(page, "Bog Ogre", "main")
+        self.assertEqual(page.crashed, [])
+
+    def test_settings_names_every_dm_screen(self):
+        page = self.open("settings", role="dm")
+        names = page.evaluate("async () => (await import('/app.js')).MODES.filter((m) => m.shell === 'dm').map((m) => m.label).join(', ')")
+        self.shows(page, names, "main")

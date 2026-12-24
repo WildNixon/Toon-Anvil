@@ -199,6 +199,7 @@ const SHELL = [
   './ui/components/rollcard.js',
   './modes/dm/founding.js',
   './modes/lobby/lobby.js',
+  './modes/lobby/close.js',
   './modes/settings/connectors-panel.js',
   './homebrew/parse-content.js',
   // Found by the gym's import-graph walk the first time it ran: perf.js is

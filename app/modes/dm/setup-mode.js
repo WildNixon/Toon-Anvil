@@ -5,8 +5,9 @@
  * homebrew workshop inside owns its own state and survives the redraws.
  */
 
-import { el } from '../../core/store.js';
+import { el, keeping } from '../../core/store.js';
 import * as live from '../../core/live.js';
+import * as session from '../../core/session.js';
 import * as setup from './setup.js';
 import { dmData, makeCtx } from './shared.js';
 
@@ -26,13 +27,19 @@ export async function render(root) {
     if (container.dataset.rendered !== 'dm-setup') {
       unsubscribe?.(); unsubscribe = null; return;
     }
-    await draw();
+    // The shell asks who is here at this same moment, and its answer came after
+    // the drawing: "Nobody has joined yet" stood there with a player in.
+    await session.refresh().catch(() => {});
+    if (container.dataset.rendered === 'dm-setup') await draw();
   });
 }
 
 async function draw() {
-  container.innerHTML = '';
-  const box = el('div', {});
-  container.append(box);
-  await setup.render(box, makeCtx({ redraw: draw }));
+  // render() is done in one go once the workshop is loaded, so what somebody
+  // is typing when a player joins is put back in the same breath.
+  await keeping(container, () => {
+    const box = el('div', {});
+    container.replaceChildren(box);
+    return setup.render(box, makeCtx({ redraw: draw }));
+  });
 }

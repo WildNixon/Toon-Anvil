@@ -854,7 +854,7 @@ function outputsBlock(rawBrew) {
   });
   lvlWrap.append(el('span', { class: 'eyebrow' }, 'Sheet level'));
   const lvlInput = el('input', {
-    type: 'number', min: '1', max: '20', value: '10', style: 'width:74px',
+    type: 'number', min: '1', max: '20', value: '10', style: 'width:74px', 'data-keep': `sheet-level:${brew.id}`,
   });
   lvlWrap.append(lvlInput);
   wrap.append(lvlWrap);
@@ -1193,7 +1193,7 @@ async function readOwn() {
     return { store, rows: (await compendiumWithCustom(name)).filter((r) => r.custom) };
   }));
   own = lists.filter(Boolean);
-  if (container?.isConnected) draw();
+  draw();
 }
 
 const lineOf = (store, r) => (r._error ? 'Its file is damaged' : {
