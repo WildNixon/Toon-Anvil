@@ -10,6 +10,7 @@
  * a copy, and the first hit in here undid whatever had happened on Play.
  */
 
+import { tiltWords } from '../../core/tilts.js';
 import { getState, setState, sources, el, sign, toast } from '../../core/store.js';
 import { changeRecord, compendium } from '../../core/db.js';
 import { log, logAfter } from '../../core/events.js';
@@ -601,7 +602,7 @@ async function rollAttack(a, d) {
   const res = await swing(a, d);
   if (!res) return;
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
-    + `${res.crit ? ' (CRIT)' : ''}`, res.crit ? 'ok' : 'info');
+    + `${res.crit ? ' (CRIT)' : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
   await tell(res);
   if (res.usedUp) draw();
 }

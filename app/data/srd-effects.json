@@ -236,7 +236,7 @@
       {"type": "choice", "key": "weapon-mastery-barbarian", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2], [4, 3], [10, 4]], "pool": "weapon-mastery", "changes": "rest", "match": "melee"}
     ],
     "Danger Sense": [
-      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity saving throws"}
+      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity saving throws", "unlessIdle": true}
     ],
     "Primal Knowledge": [
       {"type": "choice", "key": "primal-knowledge", "name": "Primal Knowledge skill", "from": "skills", "only": ["animal handling", "athletics", "intimidation", "nature", "perception", "survival"], "pool": "skill"}

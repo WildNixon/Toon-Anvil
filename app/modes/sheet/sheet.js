@@ -16,6 +16,7 @@ import {
   suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
+import { readRolls, tiltWords } from '../../core/tilts.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
@@ -47,10 +48,10 @@ let unsubscribe = null;
 // tests rely on (every frozen string lives there).
 let tab = 'overview';
 
-/** The armed mode, and the disadvantage untrained armour puts on some rolls. */
-function rollMode(hampered = false) {
+/** The armed mode, and what the hero's own rules say of this roll. */
+function rollMode(own = {}) {
   const mode = takeRollMode();
-  return { ...mode, disadvantage: mode.disadvantage || Boolean(hampered) };
+  return { advantage: mode.advantage || Boolean(own.advantage), disadvantage: mode.disadvantage || Boolean(own.disadvantage) };
 }
 
 /**
@@ -388,11 +389,9 @@ function heroPanel(d) {
     figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
-        const mode = rollMode(d.initiativeDisadvantage);
-        const r = d20({ mod: d.initiative, ...mode,
-          advantage: mode.advantage || d.initiativeAdvantage });
+        const r = d20({ mod: d.initiative, ...rollMode({ advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage }) });
         log('initiative', { total: r.total, nat: r.nat });
-        tellTable('initiative', 'Initiative', r, null, null, [...new Set([...d.condition.checks, ...d.condition.idle, ...d.condition.attacksUp])]);
+        tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt));
       },
     }),
     figure('Passive', d.passivePerception, 'perception', { cls: 'is-passive' }),
@@ -767,7 +766,7 @@ function deathPanel(d) {
 
 async function rollDeathSave() {
   const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
-  tellTable('save', 'Death save', res.roll);
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)));
   let counted = false;
   await saveCharacter((c) => {
     const out = acts.takeDeathSave(c, res);
@@ -806,18 +805,18 @@ function abilitiesPanel(d) {
     const mod = d.mods[ab] + (d.d20Penalty || 0);
     rows.append(el('button', {
       type: 'button', class: 'stat clickable ability-check', onClick: () => {
-        const r = d20({ mod, ...rollMode(d.hampered.includes(ab) || d.condition.checks.length) });
+        const r = d20({ mod, ...rollMode(d.checks[ab]) });
         log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
         tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
           { n: d.d20Penalty, what: 'exhausted' },
-        ]), d.condition.checks);
+        ]), tiltWords(d.checks[ab].tilt));
       },
     }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, 'check'),
     el('span', { class: 'v' }, sign(mod))),
     el('button', {
       type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
-      'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}`,
+      'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}${leaning(save) && `, with ${leaning(save)}`}`,
       title: saveWhy || null,
       onClick: () => {
         if (save.fails) {
@@ -826,11 +825,12 @@ function abilitiesPanel(d) {
           toast(why, 'bad');
           return;
         }
-        const r = d20({ mod: save.mod, ...rollMode(save.disadvantage) });
+        const r = d20({ mod: save.mod, ...rollMode(save) });
         log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
-        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, ab === 'dex' ? d.condition.dexSave : []);
+        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, tiltWords(save.tilt));
       },
-    }, el('span', { class: 'sub' }, save.fails ? 'save fails' : save.proficient ? 'save, prof' : 'save'),
+    }, el('span', { class: 'sub' }, save.fails ? 'save fails'
+      : leaning(save) ? leaning(save) : save.proficient ? 'save, prof' : 'save'),
     el('span', { class: 'v' }, sign(save.mod))));
   }
   side.append(rows);
@@ -844,6 +844,9 @@ function abilitiesPanel(d) {
   }
   return panel;
 }
+
+/** Which way a roll leans by the hero's own rules, or ''. */
+const leaning = (x) => (x.advantage === x.disadvantage ? '' : x.advantage ? 'advantage' : 'disadvantage');
 
 function skillsPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
@@ -867,11 +870,12 @@ function skillsPanel(d) {
       type: 'button',
       class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
       onClick: () => {
-        const r = d20({ mod: info.mod, ...rollMode(info.disadvantage) });
+        const r = d20({ mod: info.mod, ...rollMode(info) });
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
-        tellTable('skill', cap(skill), r, null, why, d.condition.checks);
+        tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
       },
-    }, el('span', { class: 'skill-name' }, cap(skill), why ? el('small', {}, why) : null),
+    }, el('span', { class: 'skill-name' }, cap(skill), why || leaning(info)
+      ? el('small', {}, [why, leaning(info)].filter(Boolean).join(' · ')) : null),
     el('span', { class: 'skill-mod' }, sign(info.mod))));
   }
   panel.append(list);
@@ -955,8 +959,10 @@ function readinessPanel(d) {
   for (const [way, list] of tilts) {
     panel.append(el('h3', {}, `You roll with ${way} on`));
     for (const a of list) {
-      panel.append(el('div', { class: 'line' }, a.on || a.scope || a.name || 'a roll',
-        a.from ? el('span', { class: 'muted' }, ` ${a.from}`) : null));
+      panel.append(el('div', { class: 'line' }, [a.on || a.scope || a.name || 'a roll', a.when].filter(Boolean).join(' '),
+        a.from ? el('span', { class: 'muted' }, ` ${a.from}`) : null,
+        // The rest wants somebody who knows what is going on.
+        !a.when && readRolls(a.on) ? el('span', { class: 'feature-counted' }, 'counted') : null));
     }
   }
   return panel;
@@ -1179,7 +1185,7 @@ async function rollAttack(atk, d) {
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
   ].filter(Boolean).join(' · ');
-  tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why, [...d.condition.attacks, ...d.condition.attacksUp]);
+  tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why, tiltWords(atk.tilt));
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();

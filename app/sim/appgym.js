@@ -2444,7 +2444,7 @@ export const SUITES = [
           c.eq([init('advantage'), init('disadvantage'), init('advantage', 'disadvantage')], [[true, false], [false, true], [true, true]], 'and Initiative is rolled that way');
           c.eq(init(undefined), [true, false], 'an older rule that does not say is advantage');
           c.eq(['initiative rolls', 'Initiative roll', ' your Initiative checks ', 'Dexterity checks', 'saves after initiative'].map((on) => hero('fighter', [rule('advantage', on)]).initiativeAdvantage),
-            [true, true, true, false, false], 'however Initiative is written, and nothing else');
+            [true, true, true, true, false], 'however Initiative is written, and as the Dexterity check it is');
         },
       },
       {
@@ -3034,6 +3034,62 @@ export const SUITES = [
               { near: 'advantage', far: '', crit: true }], 'and so do the attacks against them');
           const warded = conditionRules(['Poisoned', 'Prone'], ['poisoned']);
           c.eq([warded.checks, warded.attacks], [[], ['Prone']], 'whoever is immune feels nothing of it');
+        },
+      },
+      {
+        id: 'advantage_that_is_written_counts',
+        title: 'A rule that gives advantage is rolled, and one the app cannot be sure of is only told',
+        why: 'Danger Sense, Rage and a Champion stood on the sheet as a line, and the dice knew nothing of them.',
+        async run(c, { sources, mechanics, spells }) {
+          c.feature('combat', 'advantage');
+          const { readRolls, tiltWords } = await import('../core/tilts.js');
+          const read = (words) => (readRolls(words) || ['?']).join(' ');
+          for (const [words, want] of Object.entries({
+            'Strength checks and saves': 'check:str save:str', 'Strength checks and Strength saving throws': 'check:str save:str',
+            'Dexterity saving throws': 'save:dex', 'Athletics checks': 'check:athletics', Stealth: 'check:stealth',
+            'Wisdom (Perception) checks': 'check:perception', 'Sleight of Hand checks': 'check:sleight of hand',
+            'Intelligence, Wisdom, and Charisma saving throws': 'save:int save:wis save:cha',
+            'Wisdom saves and Death saving throws': 'save:wis death', 'attack rolls, ability checks, and saving throws': 'attack check save',
+            'ability checks and saving throws': 'check save', 'D20 Tests': 'check save attack', 'melee weapon attack rolls': 'attack:melee:weapon',
+            'Sorcerer spell attacks': 'attack:spell:sorcerer', 'Initiative rolls': 'initiative',
+            // Not sure, so not counted.
+            'saves against poison': '?', 'Deception checks to appear harmless': '?', 'Perception checks that rely on smell': '?',
+            "attacks against your Hunter's Mark target": '?', 'your next attack': '?', Dexterity: '?', '': '?',
+            'Strength checks and attack rolls': '?', 'Stealth checks and saving throws': '?', 'Animal Handling checks with horses': '?',
+          })) c.eq(read(words), want, `"${words}"`);
+
+          const at = (id, level, more = {}, own = []) => derive(makeChar({ classes: [{ class: id, level, subclass: more.subclass }], ...more }),
+            own.length ? { ...sources, srdEffects: { ...sources.srdEffects, [id]: { ...sources.srdEffects[id],
+              [Object.keys(sources.srdEffects[id])[0]]: own } } } : sources);
+          const up = (list) => Object.entries(list).filter(([, x]) => x.advantage).map(([k]) => k);
+          const sense = at('barbarian', 2);
+          c.eq([up(sense.saves), sense.saves.dex.tilt.up], [['dex'], ['Danger Sense']], 'Danger Sense is Dexterity saves, and is named');
+          c.eq(up(at('barbarian', 2, { conditions: ['Incapacitated'] }).saves), [], 'and not for whoever is Incapacitated');
+          const rage = at('barbarian', 2, { toggles: { rage: 'raging' } });
+          c.eq([up(rage.checks), up(rage.saves), up(rage.skills)], [['str'], ['str', 'dex'], ['athletics']], 'Rage: a Strength check is Athletics too');
+          c.eq(rage.attacks.some((a) => a.advantage), false, 'and no attack');
+          const champion = at('fighter', 3, { subclass: 'champion' });
+          c.eq([up(champion.skills), up(champion.checks), champion.initiativeAdvantage], [['athletics'], [], true], 'a Champion: Athletics, and not every Strength check');
+          c.eq(tiltWords(champion.skills.athletics.tilt), ['Remarkable Athlete'], 'which the card says');
+          const sick = at('fighter', 3, { subclass: 'champion', conditions: ['Poisoned'] }).skills.athletics;
+          c.eq([sick.advantage, sick.disadvantage, tiltWords(sick.tilt).join(', ')], [true, true, 'Remarkable Athlete (advantage), Poisoned (disadvantage)'],
+            'one of each is neither, and the card says why');
+
+          const wise = (on, mode = 'advantage', when) => at('cleric', 5, {}, [{ type: 'advantage_rule', mode, on, when }]);
+          c.eq(up(wise('Wisdom saving throws').saves), ['wis'], 'one save');
+          c.eq([up(wise('saving throws').saves).length, heroacts.deathEdge(wise('saving throws')).advantage], [6, true], 'every save, the death save too');
+          c.eq(wise('Perception checks').passivePerception - wise('Stealth checks').passivePerception, 5, 'advantage is 5 on a passive score');
+          c.eq([up(wise('saves against poison').saves), wise('saves against poison').advantages.length], [[], 1], 'a doubt stays a line');
+          c.eq(wise('attack rolls', 'advantage', 'against a creature Grappled by you').attacks[0].advantage, false, 'and so does one with a condition of its own');
+          c.eq([wise('attack rolls', 'disadvantage').attacks[0].disadvantage, wise('ranged attack rolls').attacks[0].advantage], [true, false], 'attacks, near and far');
+
+          const two = (...faces) => ({ die: (n) => (n === 20 ? faces.shift() : 1) });
+          const sorcery = (on) => at('sorcerer', 3, { toggles: { 'innate-sorcery': on } });
+          const bolt = spells.find((x) => x.name === 'Fire Bolt');
+          const mech = mechanics[bolt.id];
+          const cast = (d) => spellcast.rollSpell(spellcast.planSpell(bolt, mech, d), d, { rng: two(4, 15) }).rolls[0];
+          c.eq([cast(sorcery('on')).d20.nat, cast(sorcery('off')).d20.nat], [15, 4], 'a sorcerer\'s own spell attacks');
+          c.ok(cast(sorcery('on')).why.includes('Innate Sorcery'), 'with its name', cast(sorcery('on')).why);
         },
       },
       {

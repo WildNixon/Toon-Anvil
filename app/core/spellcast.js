@@ -14,6 +14,7 @@
  * Pure: nothing here shows or saves anything.
  */
 
+import { tiltWords } from './tilts.js';
 import { parse, roll } from './dice.js';
 import { moreDice, pickSlot, resolveAttack, spellDice, useSlot } from './engine.js';
 import { castingFor, natTriggers } from './heroacts.js';
@@ -68,7 +69,7 @@ function sumOf(dice, more) {
 /**
  * What a casting will roll at this slot, or null when it is played from its
  * text: {kind: 'attack' | 'save' | 'auto' | 'healing' | 'temp', dice, type,
- * times, toHit, advantage, save, dc, half, also, then, note}.
+ * times, toHit, advantage, disadvantage, tilt, save, dc, half, also, then, note}.
  */
 export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
   // A smite cast once the hit is known. It has no attack roll and no save, so
@@ -110,7 +111,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
     type: m.damageType || null, times: projectiles,
     ...(m.also ? { also: { dice: grown(m.also), type: m.also.type } } : {}),
     ...(attack ? { kind: 'attack', toHit: by.attackBonus,
-      advantage: (d.advantages || []).some((a) => a.on === `${by.name} spell attacks`) }
+      ...by.leans?.[m.attackRoll === 'melee' ? 'melee' : 'ranged'] }
       : m.save ? { kind: 'save', ...save,
         half: PUT_RIGHT[m.id]?.halfOnSave
           ?? (Boolean(m.halfOnSave) || /\bhalf (as much damage|the initial damage)/i.test(text)) }
@@ -153,11 +154,11 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     for (let i = 1; i <= p.times; i += 1) {
       const res = resolveAttack(atk, { attackerName: d.name, rng,
         advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
-        disadvantage: disadvantage || d.condition?.attacks.length > 0 });
+        disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);
       rolls.push({ label: `${p.name}${p.times > 1 ? ` ${i} of ${p.times}` : ''} to hit`, d20: res.roll,
         total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss' : `${res.total} ${typeWords(p)}`,
-        why: p.note });
+        why: [p.note, tiltWords(p.tilt).join(', ')].filter(Boolean).join(' · ') });
       events.push(...res.events.filter((ev) => ev.type !== 'attack'));
       const set = natTriggers(d, res.roll.nat, rng);
       events.push(...set.events);
