@@ -1554,8 +1554,9 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   }
   const has = c.exhaustion
     ? [...c.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : c.conditions || [];
-  if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`,
-    againstWords(c.conditions) ? el('small', {}, `. ${againstWords(c.conditions)}`) : null));
+  if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`));
+  const against = againstWords(c.conditions);
+  if (against) who.append(el('div', { class: 'muted c-against' }, el('small', {}, against)));
   row.append(who);
 
   const ac = el('span', { class: 'c-ac mono' }, `AC ${c.ac}`);
