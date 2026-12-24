@@ -9,12 +9,12 @@
  * further than this file: a text is words, line ends and **names** in bold.
  */
 
-const squash = (s) => String(s || '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ').replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
-  .replace(/[\u2018\u2019\u201b]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[ \t]+/g, ' ');
+const squash = (s) => mend(String(s || '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ').replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
+  .replace(/[\u2018\u2019\u201b]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[ \t]+/g, ' '));
 /** What a scanner makes of a page's words, where there is no doubt what stood there. */
 const mend = (s) => s.replace(/\b[lI](\d)th(?=[ -]level)/gi, '1$1th').replace(/\b(?:ll|[lI1][lI]|[lI]1)th(?=[ -]level)/g, '11th').replace(/\b1[oO]th(?=[ -]level)/g, '10th')
   .replace(/\bleveL(?=\s+(?:you|your|the|when|whenever|as|if|a|an)\b)/g, 'level,').replace(/\bleveL\b/g, 'level').replace(/\bO(?= hit points?\b)/g, '0');
-export const tidy = (s) => mend(squash(s)).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+export const tidy = (s) => squash(s).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 /** Bold and italic marks off. */
 export const plain = (s) => tidy(String(s || '').replace(/\*\*|__/g, '').replace(/(^|[\s("])[*_](?=\S)|(\S)[*_](?=[\s).,:;"!?]|$)/g, '$1$2'));
 
@@ -130,7 +130,7 @@ export function fromPage(doc) {
         for (const c of n.querySelectorAll('dt, dd')) {
           const said = tidy(inline(c, css));
           if (c.tagName === 'DT') { if (name) text(`**${name}**`); name = plain(said).replace(/[.:]+$/, ''); } else if (said) {
-            if (name) out.push({ t: 'p', lead: name, rest: plain(said.replace(/^:+\s*/, '')), dl: true }); else text(said);
+            if (name) out.push(term(name, plain(said.replace(/^:+\s*/, '')))); else text(said);
             name = null;
           }
         }
@@ -171,7 +171,12 @@ function table(node, css, out, walk) {
 /* a paragraph                                                         */
 /* ------------------------------------------------------------------ */
 
+/** A term and its definition. */
+const term = (lead, rest) => ({ t: 'p', lead, rest, text: `${lead}. ${rest}`, dl: true });
 const RUN_IN = /^(?:\u2022 )?\*\*_?([^*\n]{2,70}?)_?\*\*[ ]?(?:[:.]\s*)?(\S[\s\S]*)$/;
+
+// The same in italics, but not "Melee Weapon Attack: +5" of a monster.
+const LEANS = /^(?:\u2022 )?_((?!(?:melee|ranged|hit|prerequisite|note|\d))[^_\n]{2,70}?[.:])_ (\S[\s\S]*)$/i;
 
 /** Words with marks on them as one block or more: a name in bold on its own line looks like a heading. */
 function paragraph(words, extra = {}) {
@@ -179,11 +184,14 @@ function paragraph(words, extra = {}) {
   if (alone && !/[.!?,;]$/.test(alone[1].trim())) {
     return [{ t: 'h', level: 7, text: plain(alone[1]) }, ...(alone[2] ? paragraph(tidy(alone[2])) : [])];
   }
-  const run = RUN_IN.exec(words);
+  // "**The Clock Saint** - Cleric Domain": a name and a word on it.
+  const told = /^\*\*_?([^*\n]{2,70}?)_?\*\*\s*[-\u2013\u2014|]\s*([^.\n]{3,60})$/.exec(words);
+  if (told) return [{ t: 'h', level: 7, text: plain(told[1]) }, { t: 'p', text: plain(told[2]) }];
+  const run = RUN_IN.exec(words) || LEANS.exec(words);
   // A name ends in a full stop or a colon: "**Ember Fist.** At 3rd level". Bold words in a sentence do not.
   if (run && (/[.:!?]\s*$/.test(run[1]) || /^[.:]/.test(words.slice(words.indexOf('**', 3) + 2).replace(/^[_*]+/, '')))) {
     const lead = plain(run[1]).replace(/[.:]+$/, '');
-    if (lead) return [{ t: 'p', lead, rest: plain(run[2].replace(/^[.:]\s*/, '')), text: plain(words) }];
+    if (lead) return [{ t: 'p', lead, rest: plain(run[2].replace(/^[.:]\s*/, '')), text: plain(words), ...(words[0] === '\u2022' ? { item: true } : {}) }];
   }
   return [{ t: 'p', text: plain(words), ...(extra.quote ? { quote: true } : {}),
     ...(/^_[^_]+_$/.test(words) || /^\*[^*]+\*$/.test(words) ? { italic: true } : {}) }];
@@ -193,7 +201,7 @@ function paragraph(words, extra = {}) {
 export function wordsOf(b) {
   if (b.t === 'h') return `**${b.text}**`;
   if (b.t === 'table') return b.rows.map((r, i) => (i ? r.join(' | ') : `**${r.join(' | ')}**`)).join('\n');
-  return b.lead ? `**${b.lead}.** ${b.rest}` : b.text;
+  return b.lead ? `${b.item ? '\u2022 ' : ''}**${b.lead}.** ${b.rest}` : b.text;
 }
 
 /* ------------------------------------------------------------------ */
@@ -259,10 +267,10 @@ export function fromMarkdown(source) {
       continue;
     }
     if (rows.length) flush();
-    const term = /^(\S.{1,60}?)\s*::\s*(\S.*)$/.exec(line);
-    if (term) {
+    const pair = /^(\S.{1,60}?)\s*::\s*(\S.*)$/.exec(line);
+    if (pair) {
       flush();
-      out.push({ t: 'p', lead: plain(bold(term[1])).replace(/[.:]+$/, ''), rest: plain(bold(term[2])), dl: true });
+      out.push(term(plain(bold(pair[1])).replace(/[.:]+$/, ''), plain(bold(pair[2]))));
       continue;
     }
     const item = /^\s*(?:[-*+]|\u2022)\s+(.*)$/.exec(line);
@@ -271,7 +279,8 @@ export function fromMarkdown(source) {
     if (/^\*\*[^*]+\*\*/.test(said) && para.length) flush();
     // "*3rd-level feature*" is a line of its own, blank line or none.
     if (para.length === 1 && /^[*_][^*_]+[*_]$/.test(para[0])) flush();
-    para.push(said.replace(/^\*([^*]+)\*$/, '_$1_'));
+    if (/^\*\*[^*]+\*\*$/.test(said) && !para.length) { para.push(said); flush(); continue; }
+    para.push(said.replace(/^\*([^*]+)\*(?=\s|$)/, '_$1_'));
   }
   flush();
   return out;
@@ -292,8 +301,12 @@ export function looksLikeName(line) {
   return big / words.length >= 0.75;
 }
 
-/** Text with nothing to tell a heading but its looks. `isLevel` knows a line that only names a level. */
-export function fromText(source, isLevel = () => false) {
+// The lines of a stat block and of a spell.
+const LABEL = /^(?:Armou?r Class|AC|Hit Points|HP|Speed|Challenge|CR|Senses|Languages|Skills|Casting Time|Range|Components|Duration|Saving Throws|Gear|Damage \w+|Condition \w+)\b/;
+
+/** Text with nothing to tell a heading but its looks. `isLevel` knows a line that only
+ * names a level, `isStart` one that begins with it: "At 3rd level, you". */
+export function fromText(source, isLevel = () => false, isStart = () => false) {
   const lines = String(source).replace(/\r\n?/g, '\n').replace(/\f/g, '\n\n').split('\n').map((l) => squash(l).trim());
   const out = [];
   let para = [];
@@ -302,7 +315,7 @@ export function fromText(source, isLevel = () => false) {
     const words = para.join(' ').replace(/(\p{L})- (?=\p{Ll})/gu, '$1');
     const run = /^(\u2022 )?((?:\p{Lu}|\d)[^.:!?\n]{2,48})[.:]\s+(\S[\s\S]*)$/u.exec(words);
     out.push(run && looksLikeName(run[2]) && run[2].split(' ').length <= 6
-      ? { t: 'p', lead: run[2], rest: run[3], text: words } : { t: 'p', text: words });
+      ? { t: 'p', lead: run[2], rest: run[3], text: words, ...(run[1] ? { item: true } : {}) } : { t: 'p', text: words });
     para = [];
   };
   let first = true;
@@ -314,11 +327,12 @@ export function fromText(source, isLevel = () => false) {
     const fresh = !para.length || /[.!?:)]$/.test(para.at(-1));
     const caps = /\p{Lu}{3}/u.test(line) && line === line.toUpperCase();
     const cells = raw.split(/\t| {3,}/);
-    if (!line.startsWith('\u2022') && fresh && next && cells.length < 3 && looksLikeName(line)
+    if (!line.startsWith('\u2022') && fresh && next && cells.length < 3
+      && (looksLikeName(line) || (line.length < 50 && /^\p{Lu}[^.,;:!?]*$/u.test(line) && isStart(next)))
       && (isLevel(next) || caps || first || !lines[i - 1] || !para.length || next.length > 40)
-      && !/^(?:STR|DEX)\b.*\b(?:CON|INT)\b/.test(line) && !/^\d+$/.test(line)) {
+      && !LABEL.test(line) && !/^(?:STR|DEX)\b.*\b(?:CON|INT)\b/.test(line) && !/^\d+$/.test(line)) {
       flush();
-      const name = caps ? line.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/ (Of|The|And|A|In|To|With|For) /g, (m) => m.toLowerCase()) : line;
+      const name = caps ? line.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/ (Of|The|And|A|In|To|With|For)(?= )/g, (m) => m.toLowerCase()) : line;
       out.push({ t: 'h', level: first ? 1 : caps ? 6 : 7, text: name });
       first = false;
       continue;
@@ -327,7 +341,7 @@ export function fromText(source, isLevel = () => false) {
     if (line.startsWith('\u2022')) flush();
     para.push(line);
     // In a stat block or a spell each line is one of its own.
-    if (/^(?:Armor Class|AC|Hit Points|HP|Speed|Challenge|CR|Senses|Languages|Skills|Casting Time|Range|Components|Duration|Saving Throws|Gear|Damage |Condition )\b/.test(line)
+    if (LABEL.test(line)
       || (line.length < 48 && /^(?:STR\b|\d+ \([+-])/.test(line)) || (out.at(-1)?.t === 'h' && para.length === 1 && line.length < 90 && /^(?:Tiny|Small|Medium|Large|Huge|Gargantuan|Wondrous|Weapon|Arm|Ring|Potion|Rod|Staff|Wand|\d\w\w-level|Level \d)/i.test(line))) flush();
   }
   flush();

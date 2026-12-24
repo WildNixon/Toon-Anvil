@@ -5,7 +5,7 @@
  */
 
 import { decode, fromMarkdown, fromPage, fromText, plain } from './blocks.js';
-import { findClass, levelLine, understand, whyNothing } from './reader.js';
+import { findClass, levelLine, levelSaid, understand, whyNothing } from './reader.js';
 import { fromJson } from './read-json.js';
 import { extract } from './ingest.js';
 import { scrape } from './scraper.js';
@@ -92,7 +92,7 @@ export async function readBrought(name, content) {
       if (boxed?.features.length) got = { ...got, results: [ours(boxed, doc)] };
     }
   } else {
-    const blocks = kind === 'markdown' ? fromMarkdown(raw) : fromText(raw, (l) => levelLine(l) !== null);
+    const blocks = kind === 'markdown' ? fromMarkdown(raw) : fromText(raw, (l) => levelLine(l) !== null, (l) => levelSaid(l.slice(0, 48)) !== null);
     got = { blocks, results: understand(blocks, meta) };
   }
   const results = got.results || [];
