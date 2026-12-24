@@ -892,6 +892,18 @@ textarea { min-height: 90px; resize: vertical; }
   border: 1px solid var(--line); border-radius: 4px; font: 700 15px/1 var(--ui); color: var(--accent-text);
 }
 
+/* The timeline, on both sides of the table. */
+.timeline-rows { list-style: none; margin: 8px 0; padding: 0; }
+.timeline-rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 8px 0; border-top: 1px solid var(--etch); font: 400 15px/1.45 var(--ui); overflow-wrap: anywhere; }
+.timeline-rows li > :last-child { flex: 1 1 200px; min-width: 0; }
+.timeline-sides .act.ghost[aria-pressed='true'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
+.timeline-when { flex: 0 0 190px; color: var(--muted); font-size: 14px; }
+.timeline-rows .is-played > :last-child { color: var(--muted); }
+.timeline-rows .is-today { border-block: 2px solid var(--accent); }
+.timeline-rows .is-today + li { border-top: 0; }
+@media (max-width: 640px) { .timeline-sides .act.ghost[aria-pressed='true'] { background: var(--accent-2-fill); border-color: var(--accent-2-fill); color: var(--on-accent-2); }
+.timeline-when { flex-basis: 100%; } .timeline-when:has(> .vh) { position: absolute; } }
+
 /* ---------- data display ---------- */
 
 table {

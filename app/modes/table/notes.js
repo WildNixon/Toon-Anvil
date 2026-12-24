@@ -38,7 +38,7 @@ export async function readNotes() {
   }
   // A name is asked for only when a quest says who gave it.
   if (shown.some((p) => p.giverId)) people = await db.list('npcs').catch(() => people);
-  const now = JSON.stringify(shown.map((p) => [p.id, p.campaignId, p.kind, p.name, p.order, partsOf(p).map((x) => x.text),
+  const now = JSON.stringify(shown.map((p) => [p.id, p.campaignId, p.kind, p.name, p.order, partsOf(p).map((x) => x.text), p.day, p.year, p.when,
     ...(p.kind === 'quest' ? [p.state, p.reward, giverOf(p), p.regionId, p.placeId, stepsOf(p).map((s) => [s.text, s.done])] : [])]));
   const changed = now !== says;
   says = now;
@@ -49,6 +49,9 @@ const giverOf = (q) => (q.giverId && people.find((n) => n.id === q.giverId && n.
 
 const KIND = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout' };
 const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+/** The events of the timeline the DM has shown. */
+export const shownEvents = (campaign) => pagesOf(shown, campaign).filter((p) => p.kind === 'event');
 
 /** The quests the DM has shown, the open ones first. Null while there are none. */
 export function questsPanel(campaign) {
@@ -78,7 +81,7 @@ export function questsPanel(campaign) {
 
 /** The section, or null while the DM has shown nothing. */
 export function notesPanel(campaign) {
-  const mine = pagesOf(shown, campaign).filter((p) => p.kind !== 'quest');
+  const mine = pagesOf(shown, campaign).filter((p) => p.kind !== 'quest' && p.kind !== 'event');
   if (!mine.length) return null;
   mine.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || sorter.compare(a.name || '', b.name || ''));
   return el('section', { class: 'panel rivets dm-notes', 'aria-label': 'Notes from the DM' },

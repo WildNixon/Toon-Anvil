@@ -17,6 +17,7 @@ import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js'
 import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
 import { keepPages, pagesOf, partsOf } from '../core/pages.js';
 import { asParty, STATES, stepsOf } from '../core/quests.js';
+import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
@@ -28,7 +29,7 @@ export const GROUPS = {
   fights: 'Prepared fights', heroes: 'Heroes', monsters: 'Monsters', spells: 'Spells',
   items: 'Magic items', rules: 'Rules', events: 'What happened',
 };
-const PAGE = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout' };
+const PAGE = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout', event: 'On the timeline' };
 const CUSTOM = { 'custom-monsters': 'monsters', 'custom-items': 'items', 'custom-spells': 'spells' };
 const KINDS = ['campaigns', 'npcs', 'pages', 'maps', 'events', 'table', ...Object.keys(CUSTOM)];
 
@@ -162,7 +163,8 @@ function makeHeld(seat) {
     put('pages', all.filter((p) => dm || p.shown === true).map((page) => {
       const p = trim ? asParty(page) : page;
       const parts = partsOf(p);
-      return { id: p.id, name: said(p.name) || 'No name', about: p.kind === 'quest' && STATES[p.state] ? `Quest, ${STATES[p.state].toLowerCase()}` : PAGE[p.kind] || 'Page', hidden: dm && p.shown !== true,
+      // An event has no name: its line is what it is called.
+      return { id: p.id, name: said(p.name) || (p.kind === 'event' && plainLinks(lineOfEvent(p)).slice(0, 90)) || 'No name', about: p.kind === 'quest' && STATES[p.state] ? `Quest, ${STATES[p.state].toLowerCase()}` : PAGE[p.kind] || 'Page', hidden: dm && p.shown !== true,
         text: () => plainLinks(words(parts.map((x) => x.text), p.kind === 'quest' ? [p.reward, ...stepsOf(p).map((s) => s.text)] : [])), record: { ...p, parts, reading: Boolean(light) } };
     }));
   }
@@ -258,7 +260,7 @@ function makeHeld(seat) {
 
   /** On the owner's own computer, what the server would have kept from a player. */
   function openToPlayers(ev) {
-    if (ev.type === 'section_filed') return false;
+    if (ev.type === 'section_filed' || ev.type === 'clock_effect') return false;
     const list = { clock_advanced: 'clocks', faction_standing: 'factions' }[ev.type];
     return !list || some(me.campaign?.[list]).some((x) => x.public
       && x.id === (list === 'clocks' ? ev.payload?.clockId : ev.payload?.factionId));

@@ -13,6 +13,7 @@
  * Buttons and selects only.
  */
 
+import { deckDay, dueStrip } from './days.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -56,6 +57,7 @@ let ctx = null;
 let campaign = null;
 let npcs = [];
 let onCampaign = null;
+let onSaved = null;
 let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
@@ -64,6 +66,7 @@ export function render(root, context, activeCamp = null, extra = {}) {
   campaign = activeCamp;
   npcs = extra.npcs || [];
   onCampaign = extra.onCampaign || null;
+  onSaved = extra.onSaved || null;
   draw();
 }
 
@@ -116,6 +119,7 @@ function paint() {
   followHeroes(getState().characters || [], ctx.sources());
 
   box.append(sendNotice());
+  if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));
   box.append(el('div', { class: 'stage-bar' }, tableStrip(), chartsButton()));
 
   // Every mutation in the runner ends in a redraw, so publishing here covers
@@ -171,7 +175,7 @@ function paint() {
 /** Between fights: the clocks as they stand. They are moved on the Deck. */
 function pressingPanel() {
   const clocks = drawChart(buildMetric('clocks', [], { campaign, seat: 'dm' }), { id: 'stage-clocks' });
-  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, `Day ${campaign.day}`), clocks);
+  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, deckDay(campaign, campaign.day)), clocks);
 }
 
 /**

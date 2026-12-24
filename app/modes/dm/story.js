@@ -25,6 +25,9 @@ import { bookLink, chartHeroes, wantedInStory } from './shared.js';
 import { peopleQuestion } from './panels.js';
 import { dmThreads, questsOf, readQuests } from './quests.js';
 import { STATES } from '../../core/quests.js';
+import { readEvents } from './days.js';
+import { timelinePanel } from './timeline.js';
+import { effectLine } from './strikes.js';
 
 let box = null;
 let campaign = null;
@@ -44,7 +47,7 @@ export async function render(root) {
     Object.assign(filter, { cat: null, notableOnly: false, everything: false, find: '' });
     around = want;
   }
-  await readQuests(true);
+  await Promise.all([readQuests(true), readEvents(true)]);
   await draw();
   if (!want || box !== root) return;
   const row = root.querySelector('.feed-row.is-found');
@@ -68,6 +71,7 @@ async function draw() {
     const ask = peopleQuestion({ people: people || [], campaign, after: () => { people = null; return draw(); } });
     if (ask) box.append(ask);
     box.append(headlinePanel(events, part));
+    box.append(timelinePanel(() => ({ campaign, log: all })));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));
     box.append(el('div', { class: 'story-body' }, threadsPanel(events), feedPanel(events)));
@@ -90,6 +94,7 @@ function storyLine(ev) {
     const c = find('clocks', p.clockId);
     if (c) return `${c.label} struck (${p.filled}/${p.size})`;
   }
+  if (ev.type === 'clock_effect') return effectLine(ev, campaign);
   if (ev.type === 'quest_state') {
     const q = questsOf(campaign).find((x) => x.id === p.questId);
     if (q) return `${q.name}: ${(STATES[p.state] || 'changed').toLowerCase()}`;

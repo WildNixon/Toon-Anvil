@@ -30,6 +30,8 @@ import {
   partsOf, removePage, removePart,
 } from '../../core/pages.js';
 import { questFields } from './quests.js';
+import { eventFields } from './timeline.js';
+import { lineOf } from '../../core/timeline.js';
 import { questStart, stateOf, STATES } from '../../core/quests.js';
 import { mustFind, isShown, changeNote, addNote, patched } from './book-data.js';
 
@@ -47,6 +49,7 @@ const PAGE = {
   place: { label: 'Places', one: 'Place', add: 'A place' },
   quest: { label: 'Quests', one: 'Quest', add: 'A quest' },
   handout: { label: 'Handouts', one: 'Handout', add: 'A handout' },
+  event: { label: 'Timeline', one: 'Event', add: 'An event' },
 };
 const FEW = 8;        // of each kind, when all four are listed
 const ROWS = 200;
@@ -196,7 +199,7 @@ function gather() {
     pages: pagesOf(pages.all(), campaign).map((p) => {
       const text = words(partsOf(p).map((x) => x.text),
         p.kind === 'quest' ? [p.reward, ...(Array.isArray(p.steps) ? p.steps : []).map((x) => x?.text)] : []);
-      return { id: p.id, name: p.name, page: p.kind, hidden: p.shown !== true, text,
+      return { id: p.id, name: p.name || (p.kind === 'event' ? plainLinks(lineOf(p)).slice(0, 90) : ''), page: p.kind, hidden: p.shown !== true, text,
         about: [[p.kind === 'quest' ? `Quest, ${STATES[stateOf(p)].toLowerCase()}` : PAGE[p.kind]?.one, regionName(p)].filter(Boolean).join(' in '), (text[0] || '').slice(0, 90)].filter(Boolean).join('. ') };
     }),
   };
@@ -841,7 +844,10 @@ function pagePane(p, text, say) {
     shownSwitch({ open, yes: 'Players can see this page', set: (on) => SAVES.pages(p.id, { shown: on }) }),
     open && !parts.some((x) => x.who !== 'dm')
       ? el('p', { class: 'fine' }, 'Players see only the name. Choose below who can read the text.') : null,
-    text('name', 'Name', open, { needed: true }),
+    // An event is called by its line.
+    p.kind === 'event' && !p.name ? null : text('name', 'Name', open, { needed: p.kind !== 'event' }),
+    ...(p.kind === 'event' ? eventFields({ page: p, campaign, save: (patch) => SAVES.pages(p.id, patch),
+      field: (o) => textField({ ...o, save: async (...typed) => { const kept = await o.save(...typed); say(); return kept; } }) }) : []),
     pick('kind', 'Kind', PAGE_KINDS.map((k) => [k, PAGE[k].one]), p.kind, (kind) => SAVES.pages(p.id, { kind })),
     p.kind === 'place' ? pick('region', 'Region', [['', 'None'],
       ...(campaign?.regions || []).filter((r) => r?.id).map((r) => [r.id, r.name || 'No name'])],

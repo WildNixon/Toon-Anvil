@@ -20,6 +20,7 @@ import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
 import { derive } from '../../core/derive.js';
 import { currentRegion } from '../../core/campaign.js';
+import { timelinePanel, todayWords } from './timeline.js';
 import { weatherFor } from '../../core/weather.js';
 import { dataFile } from '../../core/db.js';
 import { tabs } from '../../ui/kit.js';
@@ -29,7 +30,7 @@ import { partyPanel } from '../dm/party.js';
 import { mapView, mapIdle, mapTrail, openPin } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
 import { standsOn } from '../dm/runner.js';
-import { notesPanel, questsPanel, readNotes, wantedOnTable } from './notes.js';
+import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
 import {
@@ -89,6 +90,7 @@ export async function render(root) {
     if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
       if (!await readNotes()) return;
       await refreshLive(news);           // a pin may open it
+      await readLog();
     } else await refresh(news);
     await mapIdle();
     if (container.dataset.rendered === 'table') draw();
@@ -104,9 +106,9 @@ async function refresh(news = null) {
   await readLog();
 }
 
-/** The log is only read for a board that has something on it. */
+/** The log is only read for a board or a timeline that has something on it. */
 async function readLog() {
-  if (liveCampaign()?.board?.length) events = await wholeLog().catch(() => events);
+  if (liveCampaign()?.board?.length || shownEvents(liveCampaign()).length) events = await wholeLog().catch(() => events);
 }
 
 /** A die was rolled: the charts that count it move, and nothing else does. */
@@ -153,6 +155,8 @@ function paint() {
   if (board) cols.append(board);
   const quests = questsPanel(liveCampaign());
   if (quests) cols.append(quests);
+  const days = timelinePanel(liveCampaign(), events, draw);
+  if (days) cols.append(days);
   const notes = notesPanel(liveCampaign());
   if (notes) cols.append(notes);
   container.append(cols);
@@ -171,10 +175,11 @@ function worldPanel() {
   if (!campaign) return null;
   const region = currentRegion(campaign);
   const sky = region && weatherFor(skies, { seed: campaign.seed, day: campaign.day, region });
+  const [date, known] = todayWords(campaign);
   const box = el('div', { class: 'world' });
   box.append(el('div', { class: 'world-where' },
     el('strong', { class: 'world-place' }, region?.name || campaign.name),
-    el('span', {}, `Day ${campaign.day}${sky ? `. ${sky.summary}` : ''}`),
+    el('span', {}, `${date}${sky ? `. ${sky.summary}` : ''}`), known ? el('span', { class: 'world-known' }, known) : null,
     sky?.event ? el('em', {}, sky.event) : null));
 
   const clocks = (campaign.clocks || []).filter((c) => c.public);

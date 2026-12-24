@@ -23,6 +23,7 @@ import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
 import { readQuests } from './quests.js';
+import { readEvents } from './days.js';
 import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
 
 export const title = 'Stage';
@@ -43,7 +44,7 @@ export async function render(root) {
   // the first DM-side use of the npcs kind. Best-effort: an offline solo
   // Stage still runs.
   npcs = castOf(await db.list('npcs').catch(() => []), campaign);
-  await Promise.all([hearRolls(), readQuests(true)]);
+  await Promise.all([hearRolls(), readQuests(true), readEvents(true)]);
   draw();
   // Lore from before there were pages. The World book says so if it cannot.
   const before = campaign;
@@ -99,6 +100,8 @@ function paint() {
   container.append(box);
   stage.render(box, makeCtx({ redraw: draw }), campaign, {
     npcs,
+    // Saved already, by the reminders at the top.
+    onSaved: (saved) => { campaign = saved; draw(); },
     // Voices and prepared fights are kept on the campaign. True when saved.
     onCampaign: async (change) => {
       try { campaign = await changeCampaign(campaign, change); } catch (err) {

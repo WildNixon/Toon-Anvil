@@ -60,7 +60,7 @@ export const changeStep = (quest, stepId, patch) => changePage(quest, (now) => {
  * same choices as _add_quest in tools/table.py.
  */
 export function asParty(p) {
-  const { regionId, giverId, placeId, reward, state, told, steps, threads, ...rest } = p;
+  const { regionId, giverId, placeId, reward, state, told, steps, threads, byClock, clock, ...rest } = p;
   const page = { ...rest, parts: partsOf(p).filter((x) => x.who === 'party') };
   if (p.kind !== 'quest') return { ...page, ...(regionId ? { regionId } : {}) };
   const seen = stepsOf(p).filter((s) => s.shown === true && s.text.trim());

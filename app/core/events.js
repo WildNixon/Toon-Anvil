@@ -94,6 +94,9 @@ export const EVENT_TYPES = {
   // segment - the Chronicle wants the moment the ritual completes, not
   // the arithmetic that got there.
   clock_advanced:     { cat: 'world', label: 'A clock struck', notable: true },
+  // What a striking clock did, or that it was taken back. The DM's alone, with
+  // ids and no names: core/strikes.js.
+  clock_effect:       { cat: 'world', label: 'A clock did its work' },
   faction_standing:   { cat: 'world', label: 'Faction standing shifted' },
   region_moved:       { cat: 'world', label: 'The party moved', notable: true },
   campaign_founded:   { cat: 'world', label: 'A campaign began', notable: true },
