@@ -6,11 +6,12 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { chooseFor, inCents, modelsFor } from '../../core/providers.js';
+import { chooseFor, inCents, letRecapsAway, modelsFor } from '../../core/providers.js';
 import { drop, held, isBusy, once, whyNoKeys } from './keys.js';
 
 const AT_FIRST = 8;         // until something is typed: the page goes on below
 const AT_ONCE = 20;
+const LOCAL = ['ollama', 'sd-local'];
 const NO_MODELS = ['sd-local', 'freesound'];
 const AUTOMATIC = {
   llm: 'Automatic: this computer first, then Anthropic or OpenAI if they have a key',
@@ -19,6 +20,7 @@ const AUTOMATIC = {
 };
 const USE = { llm: 'a use', image: 'a picture', sfx: 'a sound' };
 
+const RECAP = 'session_recap';
 let picking = null;        // { job, service, rows, error }: a list that is open
 
 const per = (cents, kind) => (cents === null || cents === undefined || cents === 0 ? inCents(cents) : `${inCents(cents)} ${USE[kind]}`);
@@ -97,6 +99,25 @@ function modelList(cap, ctx) {
   return box;
 }
 
+/** The one job with the DM's own words that may go out, and only when this is on. */
+function recapSwitch(cap, chosen, ctx) {
+  const on = ctx.caps.recapAway === true;
+  const flip = () => once('recap-away', ctx.redraw, async () => {
+    const was = on && chosen && !LOCAL.includes(chosen.service) ? ctx.caps.providers[chosen.service]?.label || chosen.service : '';
+    const r = await letRecapsAway(!on);
+    if (r.ok) { picking = null; drop('find-model'); }
+    await ctx.recheck();
+    toast(!r.ok ? `Not saved. ${r.reason}` : !on ? 'Now choose who smooths recaps. Until then nothing leaves.'
+      : `Recaps stay on this computer.${was ? ` ${was} is not used for them any more.` : ''}`, r.ok ? 'ok' : 'bad');
+  });
+  return [el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(on), 'data-act': 'recap-away',
+    disabled: isBusy(), style: 'margin-top:8px;text-align:left', onClick: flip }, 'Let a service outside this computer smooth recaps'),
+  el('p', { class: 'muted', style: 'font-size:14px;margin:2px 0 0' },
+    'The words of a recap are yours, and they can hold what the players have not found out. With this on, and a service chosen below, '
+    + 'they go to that company each time you say yes, and it may keep a copy for a while. OpenRouter is asked not to use services that '
+    + 'train on them. What Anthropic and OpenAI do with them is in their own terms. Turned off, only a model on this computer may do it.')];
+}
+
 /** One job, and who does it. */
 export function jobRow(cap, ctx) {
   const { caps } = ctx;
@@ -106,17 +127,20 @@ export function jobRow(cap, ctx) {
   const row = el('div', { class: 'job-row', 'data-card': `job-${cap.id}`, tabindex: '-1', style: 'padding:12px 0;border-bottom:1px solid var(--etch)' });
   row.append(el('strong', {}, cap.title));
   const label = (id) => caps.providers[id]?.label || id;
-  const local = ['ollama', 'sd-local'];
 
   if (whyNoKeys(ctx)) {
     if (caps.jobs) row.append(el('p', { style: 'font-size:14px;margin:6px 0 0' }, `Done by: ${chosen ? label(chosen.service) : 'Automatic'}${chosen?.name ? `, ${chosen.name}` : ''}`));
+    if (caps.jobs && cap.id === RECAP) {
+      row.append(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0 0' }, caps.recapAway === true
+        ? 'A service outside this computer may smooth recaps.' : 'Recaps stay on this computer.'));
+    }
     return row;
   }
   const pick = el('select', { 'data-act': `job:${cap.id}`, 'aria-label': `Done by, for: ${cap.title}`, disabled: isBusy(), style: 'flex:1 1 200px;min-width:0' },
     el('option', { value: 'auto' }, cap.contentClass === 'user' ? 'Automatic: this computer' : AUTOMATIC[cap.kind]),
-    ...cap.providers.map((id) => {
+    ...[...new Set([...cap.providers, now])].filter((id) => id !== 'auto').map((id) => {
       // A chosen service whose key is gone stays in the list: it is still the choice.
-      const no = !local.includes(id) && !caps.providers[id]?.configured;
+      const no = !LOCAL.includes(id) && !caps.providers[id]?.configured;
       return el('option', { value: id, disabled: no && now !== id }, `${label(id)}${no ? ' (no key)' : ''}`);
     }));
   pick.value = now;
@@ -125,14 +149,20 @@ export function jobRow(cap, ctx) {
     if (id === 'auto') { picking = null; choose(cap, null, null, ctx); } else if (NO_MODELS.includes(id)) choose(cap, id, null, ctx);
     else openList(cap.id, id, ctx);
   });
+  if (cap.id === RECAP) row.append(...recapSwitch(cap, chosen, ctx));
   row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' }, el('span', {}, 'Done by'), pick));
-  if (cap.contentClass === 'user') {
+  if (chosen && !list && !cap.providers.includes(chosen.service)) {
+    row.append(el('p', { style: 'font-size:14px;margin:6px 0 0;color:var(--accent-text)' },
+      `${label(chosen.service)} may not do this, so it is not used. Choose another.`));
+    return row;
+  }
+  if (cap.contentClass === 'user' && cap.id !== RECAP) {
     row.append(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0 0' },
       'This sends your own writing, so only a model on this computer may do it.'));
   }
   if (list) { row.append(modelList(cap, ctx)); return row; }
   if (chosen) {
-    const gone = !local.includes(chosen.service) && !caps.providers[chosen.service]?.configured;
+    const gone = !LOCAL.includes(chosen.service) && !caps.providers[chosen.service]?.configured;
     if (gone) {
       row.append(el('p', { style: 'font-size:14px;margin:6px 0 0;color:var(--accent-text)' },
         `${label(chosen.service)} has no key any more, so this does not work. Add the key or choose another.`));

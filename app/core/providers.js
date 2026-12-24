@@ -158,6 +158,9 @@ export const removeKey = (name) => change({ name, remove: true });
 /** `service` null is Automatic again. */
 export const chooseFor = (job, service = null, model = null) => change({ job, service, model });
 
+/** May a service outside this computer smooth recaps? Off until the DM says so. */
+export const letRecapsAway = (on) => change({ recapAway: on });
+
 /** The models that can do a job at a service: { ok, models } or { ok, reason }. */
 export async function modelsFor(job, service) {
   try {
@@ -176,6 +179,9 @@ export function dealFor(caps, job, how = null) {
 /** "OpenRouter (Ink: Quill One)" */
 export const dealName = (deal) => `${deal.label}${deal.name ? ` (${deal.name})` : ''}`;
 
+/** How long words are to the server: in UTF-8. */
+export const lettersIn = (words) => new TextEncoder().encode(words).length;
+
 const terms = (deal) => deal && { service: deal.service, model: deal.model, cents: deal.cents };
 const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms(b) || null);
 
@@ -186,8 +192,11 @@ const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms
  * since. So it is read anew first, and `send` is given the terms to hand to the
  * server, which refuses when they are not the ones of that moment. The DM is
  * asked when `always`, or when the terms are not those `shown` beside the button.
+ *
+ * `letters` is how long the words are, for a job whose price goes by that. `ask`
+ * is another way to ask than the browser's own box, which cuts long words short.
  */
-export async function onTerms(job, send, { how = null, shown = null, words = '', always = false } = {}) {
+export async function onTerms(job, send, { how = null, shown = null, words = '', always = false, letters = 0, ask: asking = null } = {}) {
   let ask = always;
   for (let i = 0; i < 4; i += 1) {
     const before = cached;
@@ -196,14 +205,23 @@ export async function onTerms(job, send, { how = null, shown = null, words = '',
     if (!caps.available) return { ok: false, reason: 'The app did not answer, so nothing was sent.' };
     // The same answer again is the same object, so that no screen is drawn for nothing.
     if (JSON.stringify(before) === JSON.stringify(caps)) cached = before;
-    const deal = dealFor(caps, job, how);
+    let deal = dealFor(caps, job, how);
+    if (deal?.paid && letters) {
+      try {
+        const res = await fetch(`${serverBase()}/api/providers?letters=${letters}`, { headers: authHeaders() });
+        deal = dealFor(await res.json(), job, how);
+      } catch { deal = null; }
+      if (!deal) return { ok: false, reason: 'The app did not give a price, so nothing was sent.' };
+    }
     if (deal?.paid && (ask || !same(deal, shown))) {
-      if (!window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}. Send them?`)) {
+      const yes = asking ? await asking(deal)
+        : window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}. Send them?`);
+      if (!yes) {
         return { ok: false, reason: 'Nothing was sent.' };
       }
     }
     const r = await send(terms(deal));
-    if (!r.askAgain) return r;
+    if (!r.askAgain) return { ...r, deal };
     ask = true;
   }
   return { ok: false, reason: 'Who does this keeps changing, so nothing was sent.' };
