@@ -1,0 +1,31 @@
+# Roadmap
+
+## 3.6: finish what was begun
+
+Written 2026-12-24, against 3.5.1 (`702d088`). The cleanup found six features
+that were started and never finished: the code or the data is there, and no
+screen uses it. 3.6 finishes all six and starts nothing new.
+
+| # | What | Today | Done when |
+|---|---|---|---|
+| 1 | **Effect editor** | Homebrew guesses what a feature does. A wrong guess can only be switched off | A guess can be changed, a missing rule added from a list in plain words, and a saved subclass opened again to do so. The sheet follows |
+| 2 | **Keep this version** | Auto-balance finds better numbers and then forgets them | One button keeps them, and one goes back to your own numbers |
+| 3 | **Weapon words** | The sheet says "Vex" and not what Vex does | A tap on a weapon's mastery or property shows its words, offline too |
+| 4 | **Tool proficiencies** | A Rogue is never told of Thieves' Tools | The sheet lists them with where they come from. Those with a choice are chosen in Build |
+| 5 | **Lost concentration** | The Story has a line for it that nothing writes | After damage the player is asked for the save. Losing it ends the spell and is told in the Story, from the sheet and from the DM's fight |
+| 6 | **Volume** | Sound is on or off | A slider in Settings, kept on the device, heard at once |
+
+**Order.** Three builders work side by side: 1 and 2, then 3 and 4, then 5 and
+6. Their work is joined, somebody who built none of it reviews it, every check
+runs, and it ships as 3.6.0. The chart is `docs/flow/v36.plan.toml`.
+
+**Not in 3.6.** New screens, new rules, and anything that changes what an older
+hero has on the sheet without somebody choosing it.
+
+## After 3.6
+
+- A real evening on real phones. Only simulated ones have been played.
+- Known and small: no sign that numbers are old while a read hangs; Undo of the
+  first of two quick reveals is refused; Settings keeps the DM's buttons after a
+  change of seat.
+- To decide: whether the Chrome side panel stays.

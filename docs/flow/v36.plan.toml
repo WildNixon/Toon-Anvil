@@ -1,0 +1,107 @@
+# The plan for 3.6. Drawn by plan_flow.py; in words it is docs/ROADMAP.md.
+
+[meta]
+title = "3.6: finish the six half-built features"
+written = "2026-12-24"
+question = "Is anything missing before these six count as finished?"
+buys = ["Homebrew can be put right by hand", "The sheet explains weapons, tools and concentration"]
+costs = ["The Homebrew screen gets a form with nineteen kinds of rule"]
+unknowns = ["Whether the form is easy for somebody who has not built a subclass before"]
+
+[[stage]]
+id = "S1"
+title = "Build"
+about = "Three builders, each with files of their own."
+
+[[stage]]
+id = "S2"
+title = "Prove and ship"
+about = "Joined, reviewed by somebody who built none of it, checked whole, released."
+
+[[step]]
+id = "H1"
+stage = "S1"
+title = "Effect editor"
+what = "Change a guess, add a rule, open a saved subclass again."
+state = "new"
+effort = "L"
+confidence = "read"
+needs = []
+anchor = ["app/homebrew/effects.js", "export const EFFECT_TYPES"]
+
+[[step]]
+id = "H2"
+stage = "S1"
+title = "Keep this version"
+what = "Keep the balanced numbers and go back to your own."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = ["H1"]
+anchor = ["app/homebrew/homebrew-ui.js", "Auto-balanced"]
+
+[[step]]
+id = "W1"
+stage = "S1"
+title = "Weapon words on a tap"
+what = "Mastery and property texts on the sheet."
+state = "new"
+effort = "S"
+confidence = "read"
+needs = []
+anchor = ["app/modes/sheet/sheet.js", "function attacksPanel"]
+
+[[step]]
+id = "W2"
+stage = "S1"
+title = "Tool proficiencies"
+what = "On the sheet with their source, choices in Build."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = []
+anchor = ["app/core/feats.js", "kind: 'tool'"]
+
+[[step]]
+id = "C1"
+stage = "S1"
+title = "Lost concentration"
+what = "Asked after damage, ended and told."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = []
+anchor = ["app/core/events.js", "concentration_broken"]
+
+[[step]]
+id = "C2"
+stage = "S1"
+title = "Volume slider"
+what = "In Settings, kept on the device."
+state = "new"
+effort = "S"
+confidence = "read"
+needs = []
+anchor = ["app/core/audio.js", "VOLUME_KEY"]
+
+[[step]]
+id = "R1"
+stage = "S2"
+title = "Independent review"
+what = "Every feature tried by hand against its done-when."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = ["H1", "H2", "W1", "W2", "C1", "C2"]
+anchor = ["docs/ROADMAP.md", "Done when"]
+
+[[step]]
+id = "R2"
+stage = "S2"
+title = "Whole round and release 3.6.0"
+what = "All suites here and on GitHub, then main."
+state = "new"
+effort = "M"
+confidence = "read"
+needs = ["R1"]
+anchor = ["VERSION", "3."]
