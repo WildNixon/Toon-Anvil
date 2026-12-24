@@ -4,6 +4,7 @@ words typed about something removed elsewhere, in a browser."""
 from __future__ import annotations
 
 import json
+import time
 import unittest
 
 import tests.test_words as words
@@ -278,18 +279,20 @@ class Board(Screens):
         self.one()
         page = self.desk("dm-book")
         page.locator(".book-row", has_text="The light").click()
-        slow = lambda route: (page.wait_for_timeout(400), route.continue_())       # noqa: E731
+        slow = lambda route: (time.sleep(.4), route.continue_())                   # noqa: E731
         page.route("**/api/pages/**", lambda route: slow(route) if route.request.method != "GET" else route.continue_())
         page.evaluate("""() => {
           const set = (label, value) => { const box = document.querySelector(`.book-pane select[aria-label="${label}"]`);
             box.value = value; box.dispatchEvent(new Event('change')); };
           set('Region', 'r1'); set('How it stands', 'done');
           const add = [...document.querySelectorAll('.book-pane button')].find((b) => b.textContent === 'Add a step');
-          add.click(); }""")
+          add.click(); add.click(); }""")
         self.came(lambda: (self.quests()[0].get("regionId"), self.quests()[0]["state"]), ("r1", "done"))
         self.assertEqual(page.locator(".book-pane").get_by_label("How it stands", exact=True).input_value(), "done")
-        self.assertEqual(self.quests()[0].get("steps") or [], [], "adding twice by a double press is still not done")
+        self.came(lambda: len(self.quests()[0].get("steps") or []), 1)
         page.unroute_all(behavior="wait")
+        page.wait_for_timeout(600)
+        self.assertEqual(len(self.quests()[0]["steps"]), 1, "a double press adds one step")
         self.assertEqual(page.crashed, [])
 
     def test_two_wordings_of_a_step_and_of_a_name_are_both_kept(self):
@@ -319,7 +322,7 @@ class Board(Screens):
         self.one(steps=[{"id": "s1", "text": "Climb up", "done": False, "shown": False},
                         {"id": "s2", "text": "Light it", "done": False, "shown": False}])
         page = self.desk()
-        page.route("**/api/pages/**", lambda route: (page.wait_for_timeout(400), route.continue_()))
+        page.route("**/api/pages/**", lambda route: (time.sleep(.4), route.continue_()))
         page.evaluate("""() => [...document.querySelectorAll('.quest-board .quest-step')].forEach((b) => { b.click(); b.click(); })""")
         self.came(lambda: [s["done"] for s in self.quests()[0]["steps"]], [True, True])
         page.unroute_all(behavior="wait")

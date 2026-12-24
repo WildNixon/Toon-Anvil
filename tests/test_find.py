@@ -196,7 +196,7 @@ class Finding(Screens):
         self.find(page, "owlbear")
         self.press(page, "Add to the fight", ".find")
         self.came(fight, ["Owlbear"])
-        self.assertIn("Owlbear", page.inner_text("main"), "the Stage underneath shows it")
+        self.shows(page, "Owlbear", "main")                 # the Stage underneath shows it
         self.assertEqual((self.mode(page), page.locator(".find").count()), ("dm-stage", 1))
         page.keyboard.press("Escape")
         page.evaluate("() => { location.hash = '#dm-story'; }")
