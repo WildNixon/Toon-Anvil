@@ -338,11 +338,12 @@ export function giveBack(key, typed, was = null) {
 /**
  * The words to save, when the stored ones may have changed since `was` was
  * read. Two people wrote: both wordings stay, and a person makes one of them.
+ * `line`: they share the one line of a name.
  */
-export function bothWordings(stored, was, typed) {
+export function bothWordings(stored, was, typed, line = false) {
   const now = String(stored ?? '');
   if (now === String(was ?? '') || typed.includes(now)) return typed;
-  return now.includes(typed) ? now : `${now}\n\nThe other wording:\n\n${typed}`;
+  return now.includes(typed) ? now : line ? `${now} / ${typed}` : `${now}\n\nThe other wording:\n\n${typed}`;
 }
 
 /** After a save: its field says what is stored, unless more was typed since. */

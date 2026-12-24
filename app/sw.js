@@ -123,6 +123,7 @@ const SHELL = [
   './modes/dm/notes-io.js',
   './modes/dm/notes-io.css',
   './core/markdown.js',
+  './core/notes-merge.js',
   './core/zip.js',
   './modes/dm/reveal.js',
   './modes/dm/look.js',
