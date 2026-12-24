@@ -412,7 +412,7 @@ export async function bringNotes({ after = () => {} } = {}) {
       } catch (err) { start(err.message || String(err)); return; }
       const { done, failed, wanted } = out;
       const words = failed.length ? `${done.length.toLocaleString()} of ${many(wanted, 'note')} came in.`
-        : `${many(done.length, 'note')} came in${readers ? '' : ', hidden from players'}.`;
+        : `${many(done.length, 'note')} came in${readers ? '' : done.some((r) => r.state !== 'new') ? '. The words from the files are hidden from players' : ', hidden from players'}.`;
       if (done.length) await Promise.resolve(after()).catch(() => {});
       if (!open) { toast(failed.length ? `${words} Bring them in again for the rest.` : words, failed.length ? 'bad' : 'ok'); return; }
       const close = box.parentElement?.lastElementChild;

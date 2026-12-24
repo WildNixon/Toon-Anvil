@@ -223,6 +223,7 @@ class NothingOpens(Back):
         self.assertIn("Players can see it now. What changes is hidden from them.", self.row(screen, "The Flood"))
         self.assertIn("comes only with who can read what", self.row(screen, "FROMFILERegions"))
         self.take(screen, 3)
+        self.assertEqual(screen.locator(".notes-sum").inner_text(), "3 notes came in. The words from the files are hidden from players.")
         got = self.disk("pages", "pg-1")
         self.assertEqual(([p["who"] for p in got["parts"]], got["shown"], got["pictureWho"], got["steps"][0]["shown"]), (["dm", ["kim"], "dm"], True, "party", True))
         self.assertNotIn("given", got)
