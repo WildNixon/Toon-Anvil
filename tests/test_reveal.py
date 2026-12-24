@@ -155,6 +155,7 @@ class WhoIsTold(Table):
         ev["payload"]["also"] = "SECRETALSO"
         self.log(ev)
         self.assertNotIn(b"SECRETALSO", self.get("/api/events", token=self.ann).raw)
+        self.assertEqual([set(e["payload"]) for e in self.notes(self.ann)], [{"pageId", "name"}], "nor which things on the page")
 
 
 class SeeItAs(Table):

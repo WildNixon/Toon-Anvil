@@ -87,7 +87,8 @@ class WhoseThePictureIs(Seated):
 
     def test_a_link_to_a_handout_reads_its_name_only_for_whom_it_is(self):
         for who, sees in (({"pictureWho": ["ann"]}, b"Letter"), ({"pictureWho": ["bo"]}, b"..."),
-                          ({"parts": [{"id": "a", "text": "x", "who": ["ann"]}]}, b"Letter"), ({}, b"...")):
+                          ({"parts": [{"id": "a", "text": "x", "who": ["ann"]}]}, b"Letter"),
+                          ({"parts": [{"id": "a", "text": "x", "who": ["bo"]}]}, b"..."), ({}, b"...")):
             self.sandbox.write_record("pages", "pg-t", {"id": "pg-t", "kind": "handout", "name": "Letter", "shown": True,
                                                         "picture": data_url(png(4, 4)), "pictureWho": "dm", "parts": [], **who})
             self.sandbox.write_record("pages", "pg-l", {"id": "pg-l", "kind": "lore", "name": "L", "shown": True,
