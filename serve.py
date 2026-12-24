@@ -1036,6 +1036,8 @@ class Handler(SimpleHTTPRequestHandler):
     # secret clocks: everything the DM had decided not to show. The seat is
     # what earns the player view; no seat earns strictly less, never more.
     UNSEATED = {"id": None, "role": "unseated", "characterIds": []}
+    # The seat the DM looks at the game as, for this one request: _look_as.
+    _as = None
 
     def _look_as(self, who: str):
         """`?as=<hero or seat>` on a GET: the answer that seat would be given.
