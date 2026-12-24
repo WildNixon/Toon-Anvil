@@ -20,6 +20,7 @@ import base64
 import errno
 import functools
 import hashlib
+import hmac
 import gzip
 import io
 import json
@@ -477,6 +478,37 @@ def readers_changed(mod) -> tuple[dict, int]:
         return _readers["changed"], _readers["count"]
 
 
+# A place in the log is a number of bytes, and two of them say that a line was
+# written in between and how long it is, to a reader who may not know of it. So
+# a cursor is sealed, and never the same twice. The key is this run's: after a
+# restart an old cursor opens nothing, and its reader starts over.
+_SEAL = secrets.token_bytes(32)
+
+
+def _keyed(what: bytes, size: int) -> bytes:
+    return hmac.new(_SEAL, what, "sha256").digest()[:size]
+
+
+def seal_place(viewer: str, file: int, offset: int) -> str:
+    once = secrets.token_bytes(16)
+    plain = file.to_bytes(4, "big") + offset.to_bytes(8, "big")
+    hid = bytes(a ^ b for a, b in zip(plain, _keyed(b"hide" + once, 12)))
+    return (once + hid + _keyed(b"sign" + once + hid + viewer.encode(), 16)).hex()
+
+
+def open_place(viewer: str, cursor: str) -> tuple[int, int] | None:
+    """(file, offset), or None when it was not sealed for this reader."""
+    try:
+        raw = bytes.fromhex(cursor)
+    except ValueError:
+        return None
+    once, hid, sign = raw[:16], raw[16:28], raw[28:]
+    if not hmac.compare_digest(sign, _keyed(b"sign" + once + hid + viewer.encode(), 16)):
+        return None
+    plain = bytes(a ^ b for a, b in zip(hid, _keyed(b"hide" + once, 12)))
+    return int.from_bytes(plain[:4], "big"), int.from_bytes(plain[4:], "big")
+
+
 def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
     """(events since `cursor`, the next cursor, whether to forget the rest).
 
@@ -486,14 +518,10 @@ def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
     changed seats must start over. So must one whose place is past the end,
     because the log it was reading is gone."""
     files, at, offset = event_files(), 0, 0
-    who, _, place = cursor.rpartition("|")
     fresh = True
-    try:
-        n, o = (int(x) for x in place.split(":"))
-        if who == viewer and 0 <= n < len(files) and 0 <= o <= files[n].stat().st_size:
-            at, offset, fresh = n, o, False
-    except ValueError:
-        pass
+    place = open_place(viewer, cursor)
+    if place and place[0] < len(files) and place[1] <= files[place[0]].stat().st_size:
+        (at, offset), fresh = place, False
     out = []
     for i in range(at, len(files)):
         with files[i].open("rb") as fh:
@@ -503,7 +531,7 @@ def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
         out += [ev for ev in map(parse_event, whole.split(b"\n")) if ev]
         if i == len(files) - 1:
             offset = (offset if i == at else 0) + len(whole)
-    return out, f"{viewer}|{max(0, len(files) - 1)}:{offset}", fresh
+    return out, seal_place(viewer, max(0, len(files) - 1), offset), fresh
 
 
 def safe_name(raw: str) -> bool:
@@ -1019,13 +1047,19 @@ class Handler(SimpleHTTPRequestHandler):
         data = mod.read()
         return dict(self.UNSEATED) if data.get("open") or self._waits(data) else None
 
-    def _changes(self, items: list[dict]) -> list[dict]:
+    def _changes(self, items: list[dict], client: str | None) -> list[dict]:
         """The change notices as this reader may have them.
+
+        `by` is told to the browser it names and to no other: it is there so
+        that one can leave out the echo of its own writes, and it would tell
+        the rest who had just written something. `client` is who asks; it is in
+        the address because a stream cannot send a header.
 
         A notice names a record, and ids are made out of names. One this
         reader may not see keeps its kind and loses its id: something among
         the people changed, which is all a screen needs to look again.
         """
+        items = [c if c["by"] is None or c["by"] == client else dict(c, by=None) for c in items]
         mod = self._table()
         me = self._viewer()
         if me is None or me.get("role") == "dm":
@@ -1104,6 +1138,12 @@ class Handler(SimpleHTTPRequestHandler):
                 hero.pop("ownerId")
                 write_whole(path, json.dumps(hero, ensure_ascii=False, indent=1))
         return out
+
+    def _holds(self, cid: str) -> bool:
+        """Is this the hero of whoever asks?"""
+        mod = self._table()
+        who = mod.whoami(self._token()) if mod else None
+        return cid in ((who or {}).get("characterIds") or [])
 
     def _guard_write(self, kind: str, rid: str, incoming=None):
         """(allowed, response_tuple_or_None). Open door when no table.
@@ -1389,6 +1429,7 @@ class Handler(SimpleHTTPRequestHandler):
                 pass
             except Damaged:
                 damaged = True
+            picture = (stored or {}).get("image")
             if changed and stored is not None:
                 # Only what the sender changed. Two people hold the same hero -
                 # the player taking a hit, the DM handing out loot - and a whole
@@ -1403,13 +1444,16 @@ class Handler(SimpleHTTPRequestHandler):
                         stored.pop(key, None)
                 stored["id"] = rid
                 payload = stored
-            if parts[1] == "maps" and "image" not in payload and stored and "image" in stored:
-                # Read without its picture and saved again whole: it keeps it.
-                payload["image"] = stored["image"]
+            if parts[1] == "maps" and picture and not payload.get("image"):
+                # Read without its picture and saved again: it keeps it, also
+                # when the save names `image` and has none to give. A map loses
+                # its picture to another picture, or with the map.
+                payload["image"] = picture
 
             allowed, refusal = self._guard_write(parts[1], rid, payload)
-            if damaged and (allowed or not refusal[0].get("needsJoin", refusal is self.CLOSED)):
-                # Part of a hero saved over a file nobody can read left a hero
+            if damaged and (allowed or parts[1] == "characters" and self._holds(rid)):
+                # Only to who might have saved it. To anybody else "damaged"
+                # would say that somebody they may not see is there. Part of a hero saved over a file nobody can read left a hero
                 # with an id and hit points and nothing else.
                 return self._send_json(
                     {"error": "not saved: the saved file is damaged. A daily copy "
@@ -2219,9 +2263,10 @@ class Handler(SimpleHTTPRequestHandler):
                     f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8"))
                 self.wfile.flush()
 
+            client = (query.get("client") or [None])[0]
             rev, items, gap = changes_since(since, (query.get("run") or [None])[0])
             send({"type": "hello", "run": RUN, "rev": rev, "gap": gap,
-                  "changes": self._changes(items)})
+                  "changes": self._changes(items, client)})
 
             deadline = time.time() + self.STREAM_SECONDS
             last = rev
@@ -2233,7 +2278,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if current != last:
                     rev, items, gap = changes_since(last)
                     send({"type": "change", "run": RUN, "rev": rev, "gap": gap,
-                          "changes": self._changes(items)})
+                          "changes": self._changes(items, client)})
                     last = rev
                 else:
                     # Somebody is holding this stream open, so they are
@@ -2256,12 +2301,13 @@ class Handler(SimpleHTTPRequestHandler):
                 _streams -= 1
         return None
 
-    def _picture(self, raw: str, v: str) -> None:
+    def _picture(self, raw: str) -> None:
         """A map's picture, for whoever redact_map leaves it to and nobody else.
 
-        The address names the version, so a browser keeps it for good and a
-        new picture has a new address. The seat is in a header as always,
-        never in the address, where a log would keep it.
+        A browser keeps it and asks each time whether it still may: the answer
+        is a 304 of a few bytes, or a refusal once it has left the table. The
+        address names the version for the app's own copy. The seat is in a
+        header as always, never in the address, where a log would keep it.
         """
         rid = safe_id(raw)
         if not rid:
@@ -2287,8 +2333,7 @@ class Handler(SimpleHTTPRequestHandler):
                    for t in (self.headers.get("If-None-Match") or "").split(","))
         self.send_response(304 if same else 200)
         self.send_header("ETag", f'"{now}"')
-        self.send_header("Cache-Control", "private, max-age=31536000, immutable"
-                         if v == now else "private, no-cache")
+        self.send_header("Cache-Control", "private, no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
         self._cors()
@@ -2327,16 +2372,25 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(*err)
 
         if parts == ["api", "health"]:
-            counts = {k: len(list(kind_dir(k).glob("*.json"))) for k in sorted(KINDS)}
-            return self._send_json({
+            said = {
                 "ok": True, "app": "toon-anvil", "version": VERSION,
                 "time": now_iso(), "run": RUN,
                 # Can other devices reach this run? run.py asks before it
                 # tells a DM that the app is already running.
                 "lan": self.server.server_address[0] in ("0.0.0.0", ""),
-                "dataDir": str(DATA), "counts": counts,
-                "events": EVENT_LOG.stat().st_size if EVENT_LOG.exists() else 0,
-            })
+            }
+            # The folder is for the check scripts, which make sure of it before
+            # they write, and they run here.
+            if self._is_local():
+                said["dataDir"] = str(DATA)
+            # How many people there are and how long the log is: the DM's, or
+            # this computer's with no table open. To a player they tell of
+            # hidden people and private lines.
+            me = self._viewer()
+            if me is None or me.get("role") == "dm":
+                said["counts"] = {k: len(list(kind_dir(k).glob("*.json"))) for k in sorted(KINDS)}
+                said["events"] = EVENT_LOG.stat().st_size if EVENT_LOG.exists() else 0
+            return self._send_json(said)
 
         if parts == ["api", "copies"]:
             allowed, err = self._dm_or_solo("only the DM can see the daily copies")
@@ -2533,7 +2587,8 @@ class Handler(SimpleHTTPRequestHandler):
                 since = 0
             rev, items, gap = changes_since(since, (query.get("run") or [None])[0])
             return self._send_json({"run": RUN, "rev": rev,
-                                    "changes": self._changes(items), "gap": gap})
+                                    "gap": gap,
+                                    "changes": self._changes(items, (query.get("client") or [None])[0])})
 
         if parts == ["api", "stream"]:
             return self._stream(query)
@@ -2847,7 +2902,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(told(out) if mod else out)
 
         if len(parts) == 4 and parts[:2] == ["api", "maps"] and parts[3] == "picture":
-            return self._picture(parts[2], (query.get("v") or [""])[0])
+            return self._picture(parts[2])
 
         if len(parts) >= 2 and parts[0] == "api" and parts[1] in KINDS:
             d, mod = kind_dir(parts[1]), self._table()

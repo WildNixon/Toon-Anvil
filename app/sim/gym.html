@@ -239,7 +239,7 @@ async function buildCtx() {
         del: (kind, id, token) => call(`/api/${kind}/${id}`,
           { method: 'DELETE' }, token),
         get: async (kind, id, token) => (await call(`/api/${kind}/${id}`, {}, token)).body,
-        changes: (since = 0) => call(`/api/changes?since=${since}`),
+        changes: (since = 0, client = '') => call(`/api/changes?since=${since}&client=${client}`),
         forge: (open, token) => call('/api/table/forge',
           { method: 'POST', body: JSON.stringify({ open }) }, token),
         start: (started, token) => call('/api/table/start',

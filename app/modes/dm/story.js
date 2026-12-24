@@ -180,6 +180,10 @@ function headlinePanel(events, { untracked, elsewhere }) {
   return panel;
 }
 
+/** Before the DM says it out loud: the others at the table have not read it. */
+const ONLY_YOU = ' (only they and you can read this)';
+const onlyYou = (x) => (x.for === 'dm' ? ONLY_YOU : '');
+
 function threadsPanel(events) {
   const threads = openThreads(events);
   const panel = el('div', { class: 'panel rivets' });
@@ -198,7 +202,8 @@ function threadsPanel(events) {
   for (const t of threads.slice(-12).reverse()) {
     const row = el('div', { class: 'desk-row' });
     row.append(el('span', { class: 'chip' }, t.kind));
-    row.append(el('span', { class: 'grow' }, t.summary || t.key || ''));
+    row.append(el('span', { class: 'grow' }, t.summary || t.key || '',
+      t.for === 'dm' ? el('small', { class: 'muted' }, ONLY_YOU) : null));
     panel.append(row);
   }
   return panel;
@@ -301,8 +306,7 @@ function feedRows(events, who, night, again) {
     row.append(el('span', { class: 'mono muted feed-time' }, timeOf(ev)));
     row.append(el('span', { class: 'feed-who' }, nameOf(ev, who) || '—'));
     row.append(el('span', { class: 'feed-what' }, linkedLine(ev),
-      // Before the DM says it out loud: the others at the table have not read it.
-      ev.for === 'dm' ? el('small', { class: 'muted' }, ' (only they and you can read this)') : null));
+      ev.for === 'dm' ? el('small', { class: 'muted' }, ONLY_YOU) : null));
     row.append(el('span', { class: 'feed-cat' }, CATEGORIES[ev.cat] || kindWord(ev.cat)));
     if (campaign && isUntracked(ev)) {
       row.append(el('span', {
@@ -352,7 +356,7 @@ function storyMarkdown(events) {
   lines.push('## Open threads', '');
   const threads = openThreads(events);
   if (!threads.length) lines.push('Nothing currently unresolved.');
-  for (const t of threads) lines.push(`- **[${t.kind}]** ${t.summary || t.key || ''}`);
+  for (const t of threads) lines.push(`- **[${t.kind}]** ${t.summary || t.key || ''}${onlyYou(t)}`);
   lines.push('');
 
   // A night is a session where there is one, and a calendar day where not.
@@ -373,8 +377,8 @@ function storyMarkdown(events) {
     for (const ev of told) {
       if (ev.type === 'journal') {
         lines.push('', quote(`${nameOf(ev, who) ? `${nameOf(ev, who)}: ` : ''}${
-          ev.payload?.text || ev.summary || ''}`), '');
-      } else lines.push(`- ${by(ev)}${storyLine(ev)}`);
+          ev.payload?.text || ev.summary || ''}${onlyYou(ev)}`), '');
+      } else lines.push(`- ${by(ev)}${storyLine(ev)}${onlyYou(ev)}`);
     }
     lines.push('');
   }

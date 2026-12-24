@@ -1890,6 +1890,24 @@ export const SUITES = [
             c.eq((await line('secret_learned'))?.for, 'party', 'and it can be shared later');
             c.eq((await line('secret_used'))?.for, 'party', 'with the line that says it again');
 
+            // From before there was a choice: everybody read it.
+            const { d20, fmt } = await import('../core/dice.js');
+            await events.log('journal', { text: 'Gym: an older page' });
+            await events.log('journal', { text: `Gym check: ${fmt(d20({ mod: 2 }))}` });
+            root.dataset.rendered = 'chronicle';
+            await chronicle.render(root);
+            const old = () => picks().find((p) => /Gym: an older page/.test(p.getAttribute('aria-label')));
+            c.eq(old()?.value, 'party', 'an older line says that the whole party reads it');
+            c.ok(/Gym check: /.test(root.textContent) && !picks().some((p) => /Gym check/.test(p.getAttribute('aria-label'))),
+              'a check the sheet rolled has no such choice');
+            old().value = 'me';
+            old().dispatchEvent(new Event('change'));
+            await wait(); await wait();
+            c.ok(!(await events.query({ type: 'journal', characterId: 'gym-ann' })).some((e) => /older page/.test(e.summary)),
+              'and its writer can make it private');
+            c.ok(/^No other player and no DM screen shows it now\. Private, not locked/.test(store.getState().toast?.message),
+              'in words that are true on the DM\'s own computer too', store.getState().toast?.message);
+
             const box = () => root.querySelector('textarea');
             const choice = () => root.querySelector('.journal-readers select');
             c.eq(choice().value, 'dm', 'a journal line starts the same');
@@ -7273,11 +7291,11 @@ export const SUITES = [
           const start = (await table.changes(0)).rev;
           await table.put('characters', 'gym-live-who', { name: 'Who' }, null,
             'c-gym-probe');
-          const seen = (await table.changes(start)).changes
+          const seen = (await table.changes(start, 'c-gym-probe')).changes
             .find((x) => x.id === 'gym-live-who');
           c.ok(!!seen, 'the write was recorded');
           c.eq(seen?.by, 'c-gym-probe',
-            'and carries the client id that made it');
+            'and tells the client that made it');
 
           // Why this matters: without attribution a tab re-renders on the echo
           // of its OWN save. Typing in Build saves each keystroke, the save
@@ -7285,6 +7303,8 @@ export const SUITES = [
           const anon = await table.changes(start);
           c.ok(anon.changes.every((x) => 'by' in x),
             'every change carries the field, even when nobody claimed it');
+          c.ok(anon.changes.every((x) => x.by === null),
+            'and it tells nobody else which browser wrote');
           await table.del('characters', 'gym-live-who', null);
         },
       },
@@ -8236,14 +8256,15 @@ export const SUITES = [
           try {
             await feed.start({ shared: true });
             feed.subscribe(null, (m) => heard.push(m));
-            c.eq(new URL(streams[0].url).search, '?since=7&run=one', 'the first stream says where and in which run');
+            const { CLIENT_ID } = await import('../core/db.js');
+            c.eq(new URL(streams[0].url).search, `?since=7&run=one&client=${CLIENT_ID}`, 'the first stream says where and in which run');
             streams[0].onopen();
             say(streams[0], { type: 'hello', run: 'one', rev: 7, changes: [] });
             for (let i = 0; i < 600; i += 1) say(streams[0], { type: 'change', run: 'one', rev: 8 + i, changes: [] });
             say(streams[0], { type: 'bye', rev: 607 });
             c.eq(await next(2), 2, 'a stream that says goodbye is followed by another');
             c.eq(streams[0].readyState, 2, 'and not by one of the browser\'s own, with its old address');
-            c.eq(new URL(streams[1].url).search, '?since=607&run=one', 'which asks from here, not from the page load');
+            c.eq(new URL(streams[1].url).search, `?since=607&run=one&client=${CLIENT_ID}`, 'which asks from here, not from the page load');
             streams[1].onopen();
             say(streams[1], { type: 'hello', run: 'one', rev: 607, changes: [] });
             c.eq(heard.length, 0, 'so a quiet reconnect reads nothing');

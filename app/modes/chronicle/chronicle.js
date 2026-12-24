@@ -17,7 +17,7 @@
 import { getState, el, keeping, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log, hasReaders,
+  openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
 import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
@@ -28,7 +28,7 @@ import { chartHeroes, chartWall } from '../table/board.js';
 import { notSaved } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import { mark } from './marks.js';
-import { readersField, readersPick, SHARED_BEFORE } from './readers.js';
+import { hasChoice, readersField, readersPick, SHARED_BEFORE } from './readers.js';
 import {
   storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf,
 } from './recap.js';
@@ -342,7 +342,7 @@ function timelinePanel({ hero, story, part }) {
     groups.at(-1).list.push(ev);
   }
   // Said once, for the hero whose lines these are.
-  if (mineToChange && shown.some((e) => hasReaders(e) && !e.for && e.characterId === mineToChange)) {
+  if (mineToChange && shown.some((e) => hasChoice(e) && !e.for && e.characterId === mineToChange)) {
     panel.append(el('p', { class: 'muted shared-before' }, SHARED_BEFORE));
   }
   for (const g of groups) {
@@ -374,7 +374,7 @@ function ownHero() {
 }
 
 function eventRow(ev, hero, people) {
-  const pick = ev.for && hasReaders(ev) && ev.characterId === ownHero()
+  const pick = hasChoice(ev) && ev.characterId === ownHero()
     ? readersPick(ev, () => reload().catch(() => draw())) : null;
   return el('li', { class: `${isNotable(ev) ? 'is-notable' : ''}${LOUD.has(ev.type) ? ' is-loud' : ''}`,
     'data-cat': ev.cat },

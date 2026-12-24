@@ -180,8 +180,9 @@ export function apply(payload) {
 /* polling - the one that always works                                 */
 /* ------------------------------------------------------------------ */
 
-/** Where we are, as the server counts it. */
-const place = () => `since=${rev}${run ? `&run=${run}` : ''}`;
+/** Where we are, as the server counts it, and who asks: it names the writer of
+ * a change only to the tab that made it. */
+const place = () => `since=${rev}${run ? `&run=${run}` : ''}&client=${CLIENT_ID}`;
 
 async function pollOnce() {
   try {
