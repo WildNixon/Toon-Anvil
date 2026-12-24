@@ -9,7 +9,7 @@
 import { slug } from '../core/rules2024.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
-import { CLASS_NAMES, feature, findEdition, firstLevel, levelSaid, understand } from './reader.js';
+import { CLASS_NAMES, feature, findEdition, firstLevel, idFor, levelSaid, understand } from './reader.js';
 
 const str = (v) => (typeof v === 'string' || typeof v === 'number' ? tidy(String(v)) : '');
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -47,7 +47,7 @@ function plainBrew(data, meta) {
   });
   const table = Object.entries(obj(obj(data.spellTable).byLevel)).map(([l, names]) => [level(l), list(names).map(str).filter(Boolean)]).filter(([l, n]) => l && n.length);
   return {
-    id: slug(data.id || name) || 'homebrew',
+    id: idFor(data.id || name || 'Untitled homebrew'),
     name: name || 'Untitled homebrew',
     kind: 'subclass',
     class: cls,
@@ -146,7 +146,7 @@ function toolsSpell(s) {
   const c = obj(s.components);
   const material = typeof c.m === 'string' ? c.m : str(obj(c.m).text);
   const far = obj(obj(s.range).distance);
-  return { id: slug(s.name), name: str(s.name), level: num(s.level) ?? 0, school: SCHOOLS[s.school] || null,
+  return { id: idFor(s.name), name: str(s.name), level: num(s.level) ?? 0, school: SCHOOLS[s.school] || null,
     classes: list(obj(s.classes).fromClassList).map((x) => str(x?.name)).filter(Boolean),
     castingTime: list(s.time).map((t) => `${t?.number ?? 1} ${t?.unit ?? 'action'}`).join(' or ') || null,
     range: far.amount ? `${far.amount} ${far.type}` : upper(str(far.type || obj(s.range).type)) || null,
@@ -166,7 +166,7 @@ function toolsMonster(m) {
   const type = typeof m.type === 'string' ? m.type : str(obj(m.type).type);
   const cr = typeof m.cr === 'object' ? str(obj(m.cr).cr) : str(m.cr);
   const ac = list(m.ac)[0];
-  return { id: slug(m.name), name: str(m.name), size: { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large', H: 'Huge', G: 'Gargantuan' }[list(m.size)[0] || m.size] || null,
+  return { id: idFor(m.name), name: str(m.name), size: { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large', H: 'Huge', G: 'Gargantuan' }[list(m.size)[0] || m.size] || null,
     type: type || null, tags: null, alignment: null, ac: num(ac) ?? num(obj(ac).ac), hp: num(obj(m.hp).average), hitDice: str(obj(m.hp).formula) || null,
     speed: Object.entries(obj(m.speed)).filter(([, v]) => num(v) !== null || num(obj(v).number) !== null).map(([k, v]) => `${k === 'walk' ? '' : `${upper(k)} `}${num(v) ?? obj(v).number} ft.`).join(', ') || null,
     abilities: scores((k) => m[k], (k) => obj(m.save)[k]), skills: Object.entries(obj(m.skill)).map(([k, v]) => `${upper(k)} ${v}`).join(', ') || null,
@@ -179,7 +179,7 @@ function toolsMonster(m) {
 const RARE = { none: null, unknown: null, 'unknown (magic)': null };
 function toolsItem(i) {
   const r = str(i.rarity);
-  return { id: slug(i.name), name: str(i.name), kind: i.wondrous ? 'Wondrous Item' : str(i.type).split('|')[0] === 'P' ? 'Potion' : i.weapon ? 'Weapon' : i.armor ? 'Armor' : i.staff ? 'Staff'
+  return { id: idFor(i.name), name: str(i.name), kind: i.wondrous ? 'Wondrous Item' : str(i.type).split('|')[0] === 'P' ? 'Potion' : i.weapon ? 'Weapon' : i.armor ? 'Armor' : i.staff ? 'Staff'
     : { RG: 'Ring', RD: 'Rod', WD: 'Wand', SC: 'Scroll', M: 'Weapon', R: 'Weapon', LA: 'Armor', MA: 'Armor', HA: 'Armor', S: 'Armor' }[str(i.type).split('|')[0]] || 'Wondrous Item',
   rarity: r in RARE ? RARE[r] : upper(r) || null, attunement: Boolean(i.reqAttune), attunementNote: typeof i.reqAttune === 'string' && i.reqAttune !== 'optional' ? tidy(untag(i.reqAttune)).replace(/^by /, '') : null,
   text: entries(i.entries), source: str(i.source) || null, custom: true };
@@ -189,7 +189,7 @@ function toolsItem(i) {
 /* Open5e                                                              */
 /* ------------------------------------------------------------------ */
 
-const open5eMonster = (m) => ({ id: slug(m.slug || m.name), name: str(m.name), size: str(obj(m.size).name || m.size) || null, type: str(obj(m.type).name || m.type).toLowerCase() || null, tags: str(m.subtype) || null,
+const open5eMonster = (m) => ({ id: idFor(m.slug || m.name), name: str(m.name), size: str(obj(m.size).name || m.size) || null, type: str(obj(m.type).name || m.type).toLowerCase() || null, tags: str(m.subtype) || null,
   alignment: str(m.alignment) || null, ac: num(m.armor_class), hp: num(m.hit_points), hitDice: str(m.hit_dice) || null,
   speed: typeof m.speed === 'string' ? m.speed : Object.entries(obj(m.speed)).filter(([, v]) => num(v)).map(([k, v]) => `${k === 'walk' ? '' : `${upper(k)} `}${v} ft.`).join(', ') || null,
   abilities: scores((k) => { const long = { str: 'strength', dex: 'dexterity', con: 'constitution', int: 'intelligence', wis: 'wisdom', cha: 'charisma' }[k]; return m[long] ?? obj(m.ability_scores)[long]; },
@@ -199,12 +199,12 @@ const open5eMonster = (m) => ({ id: slug(m.slug || m.name), name: str(m.name), s
   cr: crOf(m.challenge_rating ?? m.cr), crText: str(m.challenge_rating ?? m.cr) || null, xp: null, pb: null, traits: named(m.special_abilities), actions: named(m.actions), bonusActions: named(m.bonus_actions),
   reactions: named(m.reactions), legendaryActions: named(m.legendary_actions), source: str(m.document__title) || null, custom: true });
 
-const open5eSpell = (s) => ({ id: slug(s.slug || s.name), name: str(s.name), level: num(s.level_int) ?? num(s.level) ?? num(/\d/.exec(str(s.level))?.[0]) ?? 0, school: upper(str(obj(s.school).name || s.school)) || null,
+const open5eSpell = (s) => ({ id: idFor(s.slug || s.name), name: str(s.name), level: num(s.level_int) ?? num(s.level) ?? num(/\d/.exec(str(s.level))?.[0]) ?? 0, school: upper(str(obj(s.school).name || s.school)) || null,
   classes: (Array.isArray(s.classes) ? s.classes.map((c) => str(c?.name || c)) : str(s.dnd_class).split(/,\s*/)).filter(Boolean), castingTime: str(s.casting_time) || null, range: str(s.range_text || s.range) || null,
   components: typeof s.components === 'string' ? s.components : [s.verbal && 'V', s.somatic && 'S', s.material && 'M'].filter(Boolean).join(', ') || null, material: str(s.material_specified || (typeof s.material === 'string' ? s.material : '')) || null,
   duration: str(s.duration) || null, concentration: s.concentration === true || /^yes/i.test(s.concentration), ritual: s.ritual === true || /^yes/i.test(s.ritual), text: str(s.desc), higherLevel: str(s.higher_level) || null, source: str(s.document__title) || null, custom: true });
 
-const open5eItem = (i) => ({ id: slug(i.slug || i.name), name: str(i.name), kind: upper(str(i.type || obj(i.category).name)) || 'Wondrous Item', rarity: upper(str(obj(i.rarity).name || i.rarity)) || null,
+const open5eItem = (i) => ({ id: idFor(i.slug || i.name), name: str(i.name), kind: upper(str(i.type || obj(i.category).name)) || 'Wondrous Item', rarity: upper(str(obj(i.rarity).name || i.rarity)) || null,
   attunement: i.requires_attunement === true || /requires/i.test(i.requires_attunement), attunementNote: null, text: str(i.desc || i.text), source: str(i.document__title) || null, custom: true });
 
 /* ------------------------------------------------------------------ */

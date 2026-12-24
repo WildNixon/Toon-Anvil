@@ -17,6 +17,15 @@ import { plain, wordsOf } from './blocks.js';
 import { parseContent } from './parse-content.js';
 import { sequentialEntries } from './ingest.js';
 
+/** A name's id. One in letters that slug() drops still gets its own. */
+export function idFor(name) {
+  const id = slug(name).slice(0, 80);
+  if (id) return id;
+  let n = 7;
+  for (const c of String(name)) n = (n * 31 + c.codePointAt(0)) % 2147483647;
+  return `homebrew-${n.toString(36)}`;
+}
+
 export const CLASS_NAMES = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk',
   'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
 /** The level a subclass begins at, which is what a feature without a level most often has. */
@@ -460,7 +469,7 @@ function subclass(list, meta, wide = '') {
   }
   const quote = lede.find((b) => b.quote)?.text || '';
   return {
-    id: slug(name) || 'homebrew',
+    id: idFor(name),
     name,
     kind: 'subclass',
     class: got.class,

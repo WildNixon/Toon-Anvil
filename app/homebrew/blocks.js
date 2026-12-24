@@ -88,7 +88,8 @@ function inline(node, css) {
     const words = inline(n, css);
     const style = n.getAttribute('style') || '';
     const cls = [...n.classList].map((c) => css[c]).filter(Boolean);
-    const bold = /^(B|STRONG)$/.test(tag) || /font-weight\s*:\s*(?:bold|[6-9]00)/i.test(style) || cls.some((c) => c.bold) || n.classList.contains('term');
+    // Google Docs puts all it copies in a <b> that is not bold.
+    const bold = (/^(B|STRONG)$/.test(tag) && !/font-weight\s*:\s*(?:normal|[1-4]00)/i.test(style)) || /font-weight\s*:\s*(?:bold|[6-9]00)/i.test(style) || cls.some((c) => c.bold) || n.classList.contains('term');
     const italic = /^(I|EM|CITE)$/.test(tag) || /font-style\s*:\s*italic/i.test(style) || cls.some((c) => c.italic);
     const mark = (s, m) => s.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, a, b, c) => (b ? `${a}${m}${b}${m}${c}` : a + c));
     const said = italic ? mark(words.replace(/_/g, ''), '_') : words;

@@ -48,3 +48,33 @@
 
 .rule-clash { margin: 8px 0; padding: 8px 10px; border-left: 4px solid var(--warn); background: var(--paper); }
 .rule-clash p { margin: 0 0 8px; }
+
+/* The door, what came of each file, and the fields to put it right. */
+.hb-drop { cursor: pointer; border: 2px dashed var(--etch); padding: 26px 16px; }
+.hb-drop:hover, .hb-drop.is-over, .hb-drop:focus-visible { border-color: var(--accent); }
+.hb-drop strong, .hb-drop small { display: block; }
+.hb-drop small { margin-top: 4px; font-family: var(--ui); font-size: 14px; }
+.hb-door > .btnrow { margin-top: 12px; }
+.hb-paste { margin-top: 14px; }
+.hb-paste label { display: block; margin-bottom: 6px; }
+.hb-paste textarea, .hb-head textarea { width: 100%; box-sizing: border-box; }
+.hb-report { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 3px; overflow-wrap: anywhere; }
+.hb-report p { margin: 4px 0 8px; }
+.hb-report-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.hb-report-head strong { min-width: 0; }
+.hb-found { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 6px 0; }
+.hb-found > .hb-info { flex: 1 1 220px; min-width: 0; }
+.hb-door .is-warn, .hb-review .is-warn { color: var(--warn); }
+.hb-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px 12px; margin: 10px 0; }
+.hb-head > .field { min-width: 0; }
+.hb-head > .is-wide { grid-column: 1 / -1; }
+.hb-head label { display: block; margin-bottom: 3px; font-family: var(--ui); font-size: 14px; }
+.hb-head :is(input, select) { width: 100%; box-sizing: border-box; min-height: 40px; }
+.hb-head [aria-invalid='true'] { outline: 2px solid var(--bad-text); outline-offset: 1px; }
+.hb-words-form { margin: 0 0 10px; padding: 4px 12px 12px; border: 1px solid var(--etch); border-left: 4px solid var(--accent); border-radius: 3px; }
+.hb-body { padding: 10px 0 0 12px; }
+
+@media (max-width: 980px) {
+  .hb-body { padding-left: 0; }
+  :is(.hb-door, .hb-review) :is(button, select, input[type='text']) { min-height: 44px; }
+}
