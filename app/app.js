@@ -1367,6 +1367,7 @@ async function boot() {
   }, window.requestIdleCallback ? { timeout: 1000 } : 200);
   if (db.mode === 'server') {
     again(() => import('./modes/table/heard.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/trade.js')).then((m) => m.listen()).catch(() => {});
   }
 
   // Overlays, in rank order. A table being open outranks the seat question:

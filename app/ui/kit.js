@@ -36,7 +36,7 @@ export function loadSheet(href, lost = 'It did not open. Try again.') {
  * done(answer). While it is up the keys belong to it: Escape shuts it, Tab goes
  * round inside it, and the control that opened it gets the focus back.
  */
-function openSheet(title, fill, first = '.sheet-act') {
+function openSheet(title, fill, first = '.sheet-act:enabled') {
   return new Promise((resolve) => {
     const from = document.activeElement;
     const backdrop = el('div', { class: 'sheet-backdrop' });
@@ -57,13 +57,13 @@ function openSheet(title, fill, first = '.sheet-act') {
 }
 
 const choice = (words, onClick, look = '') => el('button', { type: 'button', class: `act ${look}sheet-act`, onClick }, words);
-const cancel = (done) => choice('Cancel', () => done(null), 'ghost ');
+const cancel = (done, words = 'Cancel') => choice(words, () => done(null), 'ghost ');
 
 /**
  * A question of our own making: `fill(done)` returns what goes in the sheet,
  * and calls done(answer). Resolves null when it is called off.
  */
-export const askSheet = (title, fill) => openSheet(title, (done) => [fill(done), cancel(done)].flat());
+export const askSheet = (title, fill, shut) => openSheet(title, (done) => [fill(done), cancel(done, shut)].flat());
 
 /**
  * A bottom action sheet - the phone-sized replacement for window.prompt

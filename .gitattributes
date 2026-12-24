@@ -33,4 +33,5 @@
 /tools/split_pdf.py  -export-ignore
 /tools/table.py      -export-ignore
 /tools/together.py   -export-ignore
+/tools/trading.py    -export-ignore
 /tools/yield_eval.py -export-ignore

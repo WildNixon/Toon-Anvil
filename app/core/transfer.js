@@ -29,6 +29,7 @@ const NOUNS = {
   'custom-monsters': ['custom monster', 'custom monsters'],
   'custom-items': ['custom item', 'custom items'],
   'custom-spells': ['custom spell', 'custom spells'],
+  trades: ['trade', 'trades'], chests: ['party chest', 'party chests'],
   events: ['Story entry', 'Story entries'],
 };
 export const nounOf = (kind) => NOUNS[kind]?.[0] || 'record';
@@ -350,6 +351,11 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
   // A record that moves changes what points at it, which may then have to move too.
   for (let again = true; again;) {
     again = false;
+    // A party chest is found by its campaign's id, so it goes where that goes.
+    for (const { kind, row, key } of all) {
+      const home = kind === 'chests' && at.get(`campaigns/${row.id}`);
+      if (home && home !== row.id) at.set(key, home);
+    }
     const to = moves();
     for (const one of all) {
       if (mayWrite(one) || same(have[one.kind].get(at.get(one.key)), final(one, to))) continue;

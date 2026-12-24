@@ -52,7 +52,7 @@ try:
 except OSError:
     VERSION = "0.0.0+unknown"
 
-KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps",
+KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps", "trades", "chests",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -110,6 +110,7 @@ from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E40
                    read_record, set_aside, write_whole)
 import giving  # noqa: E402
 import together  # noqa: E402
+import trading  # noqa: E402
 
 
 def saves(route):
@@ -452,6 +453,53 @@ def heroes_kept() -> dict:
 def fight_kept() -> dict | None:
     try:
         return read_record(kind_dir("encounters") / "current.json")
+    except (Damaged, OSError):
+        return None
+
+
+def trades_kept(rid=None):
+    """One trade by its id, or None. Without an id, all that can be read."""
+    if rid is not None:
+        path = kind_dir("trades") / f"{rid}.json"
+        try:
+            return read_record(path) if isinstance(rid, str) and safe_id(rid) else None
+        except (Damaged, OSError):
+            return None
+    out = []
+    for path in kind_dir("trades").glob("*.json"):
+        try:
+            out.append(read_record(path))
+        except (Damaged, OSError):
+            continue
+    return out
+
+
+def chest_kept(cid) -> dict:
+    """The party chest of a campaign, or of none. One that cannot be read is
+    never taken for an empty one."""
+    rid = cid if safe_id(cid) else "party"
+    try:
+        return {**read_record(kind_dir("chests") / f"{rid}.json"), "id": rid}
+    except FileNotFoundError:
+        return {"id": rid, "campaignId": cid, "inventory": [], "currency": {}}
+    except Damaged:
+        raise together.Refused("The party chest cannot be read. A daily copy can be put back in Settings.") from None
+
+
+def campaign_played():
+    """The campaign marked as the one being played, for play with no table."""
+    for path in sorted(kind_dir("campaigns").glob("*.json")):
+        try:
+            if read_record(path).get("active"):
+                return path.stem
+        except (Damaged, OSError):
+            continue
+    return None
+
+
+def day_kept(cid):
+    try:
+        return read_record(kind_dir("campaigns") / f"{cid}.json").get("day") if safe_id(cid) else None
     except (Damaged, OSError):
         return None
 
@@ -1418,7 +1466,9 @@ class Handler(SimpleHTTPRequestHandler):
                 rec = None
             return mod is None or mod.hidden_from(me, kind, rec)
 
-        return [dict(c, id=None) if hidden(c["kind"], c["id"]) else c for c in items]
+        # That others trade is not said either: it is what a hidden page's save is.
+        return [dict(c, id=None, kind="pages" if c["kind"] == "trades" else c["kind"]) if hidden(c["kind"], c["id"]) else c
+                for c in items]
 
     TOO_LONG = ({"error": "Not saved: that text is too long. What was there is still there."}, 413)
     CLOSED = ({"error": "The table is closed.", "waiting": True}, 403)
@@ -1573,6 +1623,40 @@ class Handler(SimpleHTTPRequestHandler):
         except together.Refused as no:
             return self._send_json({"error": no.words, **no.more}, no.status)
         return self._send_json(answer)
+
+    def _trade(self, payload: dict):
+        """The one door for what heroes hand each other, through the same
+        act as _give. What is asked for and by whom is judged in trading.py."""
+        mod = self._table()
+        table = mod.read() if mod else {}
+        seated = bool(table.get("open"))
+        who = self._viewer() if seated else None
+        if seated and (not who or who == self.UNSEATED):
+            return self._send_json({"error": "join the table first", "needsJoin": True}, 401)
+        seat = who["id"] if seated else "here"
+        me = {"dm": not seated or who.get("role") == "dm", "solo": not seated, "heroes": (who or {}).get("characterIds") or []}
+        me["name"] = "You" if not seated else "The DM" if me["dm"] else str(who.get("name") or "A player")[:60]
+        ident, do = payload.get("act"), payload.get("do")
+        if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") \
+                or not isinstance(do, str) or do not in trading.Desk.DOES:
+            return self._send_json({"error": "bad request"}, 400)
+        claimed = {c for p in (table.get("profiles") or {}).values() for c in p.get("characterIds") or []}
+        try:
+            with _write_lock:
+                together.mend(DATA)
+                said = together.said_before(DATA, ident, seat)
+                if said is not None:
+                    return self._send_json({**said, "again": True}, said.get("status", 200))
+                if gives_too_much(seat):
+                    raise together.Refused("That is a lot in one minute. Wait a moment.", 429)
+                desk = trading.Desk(me, mod.trading_way(table) if seated else "free", heroes_kept(), claimed,
+                                    trades_kept, chest_kept, day_kept, now_iso(),
+                                    table.get("campaignId") if seated else campaign_played())
+                records, lines, answer = desk.act(do, payload, ident)
+                change_together(mod, who, ident, records, lines, answer)
+        except together.Refused as no:
+            return self._send_json({"error": no.words, **no.more}, no.status)
+        return self._send_json(answer, answer.get("status", 200))
 
     @staticmethod
     def _own_fight(raw):
@@ -2157,6 +2241,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "bad json body"}, 400)
             return self._give(payload)
 
+        if parsed.path == "/api/trade":
+            payload = self._read_json()
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            return self._trade(payload)
+
         if parsed.path == "/api/copies/restore":
             payload = self._read_json()          # drain before judging
             allowed, err = self._dm_or_solo("only the DM can put back a daily copy")
@@ -2514,6 +2604,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if not self._dm_token(mod, "only the DM says who may give"):
                     return None
                 out = mod.set_giving(payload.get("open") is not False)
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
+
+            if action == "trading":
+                if not self._dm_token(mod, "only the DM says how heroes trade"):
+                    return None
+                out = mod.set_trading(payload.get("how"))
                 bump("table", None, self._client())
                 return self._send_json(out, 200 if out.get("ok") else 409)
 

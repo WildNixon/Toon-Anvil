@@ -18,6 +18,7 @@ import { getState, el, toast, keeping } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { go } from '../../app.js';
 import * as session from '../../core/session.js';
+import { waySelect } from './trades.js';
 import { weatherFor } from '../../core/weather.js';
 import { currentRegion } from '../../core/campaign.js';
 import { boardOf, buildMetric } from '../../core/chartdata.js';
@@ -680,6 +681,10 @@ function tableStrip() {
   }, forge ? 'Close the forge' : 'Open the forge'));
   panel.append(forgeRow);
 
+  const trades = el('div', { class: 'desk-row' });
+  trades.append(el('span', { class: 'chip' }, 'Trades'),
+    el('span', { class: 'muted fine grow' }, 'Between heroes, and with the party chest. The log is on Story.'), waySelect(ctx.redraw));
+  panel.append(trades);
   const giving = session.givingOpen();
   panel.append(el('div', { class: 'desk-row' },
     el('span', { class: 'chip' }, giving ? 'Giving effects: on' : 'Giving effects: off'),
