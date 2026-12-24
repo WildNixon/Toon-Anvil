@@ -122,7 +122,7 @@ const same = (a, b) => a.hero === b.hero && a.row === b.row;
 
 /** Boxes to tick, `most` at most. `picked` is changed in place. */
 function whoBoxes(all, picked, most, after = () => {}) {
-  const box = el('fieldset', { class: 'give-who' }, el('legend', {}, most === 1 ? 'Who gets it?' : `Who gets it? Up to ${most}`));
+  const box = el('fieldset', { class: 'give-who' }, el('legend', {}, most === 1 ? 'Who gets it?' : `Who gets it?${most < 20 ? ` Up to ${most}` : ''}`));
   const inputs = all.map((p) => {
     const input = el('input', { type: 'checkbox', checked: picked.some((t) => same(t, p.to)), onChange: () => {
       if (input.checked && most === 1) { picked.length = 0; for (const [, i] of inputs) i.checked = i === input; }

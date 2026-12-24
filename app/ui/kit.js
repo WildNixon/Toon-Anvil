@@ -50,7 +50,9 @@ function openSheet(title, fill, first = '.sheet-act') {
     });
     backdrop.append(sheet);
     document.body.append(backdrop);
-    sheet.querySelector(first)?.focus();
+    const go = sheet.querySelector(first);
+    // A button that waits for a choice takes no focus, and the keys would stay behind the sheet.
+    (go?.disabled ? sheet.querySelector('input, select') : go)?.focus();
   });
 }
 

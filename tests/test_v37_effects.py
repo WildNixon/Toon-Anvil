@@ -124,6 +124,17 @@ class AtTheTable(Effects):
         dm.click("button[data-keep='fight:back']")
         self.shows(bob, "1 round left", PANEL)
 
+    def test_with_the_keyboard_alone(self):
+        self.table()
+        ann = self.phone("ann", self.ann)
+        self.cast(ann)
+        ann.click(".action-sheet button:has-text('Level 1')")
+        ann.wait_for_selector(".action-sheet .give-one input")
+        for key in ("Tab", "Space", "Tab", "Tab", "Enter"):     # past Ann, Bob, past Kim, Give it
+            ann.keyboard.press(key)
+        self.told(ann, "Bless given")
+        self.assertEqual([w for w in ("ann", "bob", "kim") if self.has(w)], ["bob"])
+
     def test_it_ends_with_the_givers_concentration_and_comes_back_with_it(self):
         self.table()
         ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
