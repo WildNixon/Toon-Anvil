@@ -1303,14 +1303,28 @@ class Handler(SimpleHTTPRequestHandler):
         self._as = None                        # see _look_as
         if ok and self.command not in ("GET", "HEAD", "OPTIONS") and "as" in parse_qs(
                 urlparse(self.path).query, keep_blank_values=True):
-            self.close_connection = True       # any body is left unread
+            self.close_connection = True
+            self._drop_body()
             self._send_json({"error": "nothing is changed while you look as somebody else"}, 403)
             return False
         if ok and self._from_elsewhere():
-            self.close_connection = True        # any body is left unread
+            self.close_connection = True
+            self._drop_body()
             self._send_json({"error": "that request came from another website"}, 403)
             return False
         return ok
+
+    def _drop_body(self, most: int = 1024 * 1024) -> None:
+        """Read what came with a request that is refused before its route. With
+        something unread, closing the line can take the answer with it: Windows
+        then tells the page of a lost connection, and not of the refusal."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= most:
+                self.connection.settimeout(2)      # it is closed after this
+                self.rfile.read(n)
+        except (ValueError, OSError):
+            pass
 
     def _from_elsewhere(self) -> bool:
         """Was this sent by a web page that is not this app?
@@ -2119,12 +2133,12 @@ class Handler(SimpleHTTPRequestHandler):
     def do_PUT(self) -> None:
         parsed = urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
+        payload = self._read_json()              # drain before judging
         if len(parts) != 3 or parts[0] != "api" or parts[1] not in KINDS:
             return self._send_json({"error": "unknown endpoint"}, 404)
         rid = safe_id(parts[2])
         if not rid:
             return self._send_json({"error": "bad id"}, 400)
-        payload = self._read_json()
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
         payload["id"] = rid       # the address decides, so no hero poses as another
