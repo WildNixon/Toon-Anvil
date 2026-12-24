@@ -162,6 +162,10 @@ class Upload(LiveServer):
         a = self.drop(pdfs.CASES["word_like"]()[0]).body
         b = self.drop(pdfs.CASES["new_rules"]()[0]).body
         self.assertNotEqual(a["document"], b["document"])
+        # Each row of the shelf says which folder is its own.
+        rows = [r for rows in self.get("/api/shelf").body["categories"].values() for r in rows]
+        self.assertEqual({r["hash"]: r["document"] for r in rows}, {x["hash"]: x["document"] for x in (a, b)})
+        self.assertEqual({r["name"] for r in rows}, {"book.pdf"})
         self.assertEqual([x["subclasses"][0]["name"] for x in (a, b)], ["Path of the Avalanche", "Warrior of the Still Pond"])
         self.assertEqual(self.get(quote(a["subclasses"][0]["url"])).body[0]["name"], "Path of the Avalanche")
 

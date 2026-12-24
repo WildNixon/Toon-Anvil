@@ -2807,6 +2807,7 @@ class Handler(SimpleHTTPRequestHandler):
                 cats.setdefault(e["category"], []).append({
                     "name": e.get("file"), "hash": digest,
                     "slug": shelf_mod.folder_name(e),
+                    "document": Path(out_dir).name if out_dir else None,
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),

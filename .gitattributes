@@ -27,6 +27,8 @@
 /tools/setup_app.py  -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/spend.py      -export-ignore
+/tools/pdf_book.py   -export-ignore
+/tools/pdf_layout.py -export-ignore
 /tools/split_pdf.py  -export-ignore
 /tools/table.py      -export-ignore
 /tools/yield_eval.py -export-ignore
