@@ -132,6 +132,9 @@ export function pickEvents(all, { characterId, campaignId, type, since, limit = 
  */
 export const HAS_READERS = ['secret_learned', 'secret_used', 'journal'];
 export const READERS_CHANGED = 'readers_changed';
+// What a player suggests to the DM, and what became of it. In no list that did
+// not ask for them by type: they are in nobody's story and no total.
+export const SUGGESTED = ['suggestion', 'suggestion_answered'];
 const lineKey = (ev, line) => JSON.stringify([ev.characterId, line.id, line.ts]);
 
 /**
@@ -139,14 +142,15 @@ const lineKey = (ev, line) => JSON.stringify([ev.characterId, line.id, line.ts])
  * who also gets the lines only they may read; '*' is every line as written,
  * for a backup. `held` counts the lines left out, by campaign.
  */
-export function readable(all, own = null) {
+export function readable(all, own = null, type = null) {
   if (own === '*') return { events: all, held: {} };
+  const asides = Boolean(type) && [].concat(type).some((t) => SUGGESTED.includes(t));
   const changed = new Map();
   for (const e of all) if (e.type === READERS_CHANGED) changed.set(lineKey(e, e.payload || {}), e.payload?.for);
   const held = {};
   const events = [];
   for (const ev of all) {
-    if (ev.type === READERS_CHANGED) continue;
+    if (ev.type === READERS_CHANGED || (!asides && SUGGESTED.includes(ev.type))) continue;
     if (!HAS_READERS.includes(ev.type)) { events.push(ev); continue; }
     const now = changed.size ? changed.get(lineKey(ev, ev)) : undefined;
     const who = now ?? ev.for ?? 'party';
@@ -273,7 +277,7 @@ class IndexedDBAdapter {
     });
     return past.length;
   }
-  async queryEvents(filter = {}) { return pickEvents(readable(await this.#log(), filter.own).events, filter); }
+  async queryEvents(filter = {}) { return pickEvents(readable(await this.#log(), filter.own, filter.type).events, filter); }
   async eventsAfter(_cursor, filter) { return allAgain(await this.#log(), filter); }
 }
 
@@ -329,7 +333,7 @@ export class MemoryAdapter {
     return past.length;
   }
 
-  async queryEvents(filter = {}) { return pickEvents(readable(this.events, filter.own).events, filter); }
+  async queryEvents(filter = {}) { return pickEvents(readable(this.events, filter.own, filter.type).events, filter); }
 
   async eventsAfter(_cursor, filter) { return allAgain(this.events, filter); }
 
@@ -430,7 +434,7 @@ class ServerAdapter {
   }
 
   /**
-   * The picture of a map, from the address its record gives: a src for <img>.
+   * The picture of a map or a page, from the address its record gives: a src for <img>.
    * One that may hold a script (an SVG) is made a data: address, because a
    * blob: one opened in a tab of its own would run it as this app.
    */
@@ -495,6 +499,10 @@ class ServerAdapter {
 
   /** The pages of one kind, whole. */
   async pagesOfKind(kind) { return this.#json(`/api/pages?kind=${encodeURIComponent(kind)}`); }
+  /** The pages with a part the DM pinned for tonight, whole. */
+  async pagesTonight() { return this.#json('/api/pages?tonight=1'); }
+  /** All of one kind as it is on disk, pictures too: for a backup. */
+  async listWhole(kind) { return this.#json(`/api/${kind}?whole=1`); }
 
   /** The maps by name, without pictures or pins. campaign.js says what is in it. */
   async lightMaps() { return this.#json('/api/maps?light=1'); }

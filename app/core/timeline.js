@@ -25,14 +25,14 @@
  * none is said twice. It is never sent to a player.
  */
 
-import { addPage, newPart, partsOf } from './pages.js';
+import { addPage, isShownPage, newPart, partsOf } from './pages.js';
 import { numberSessions } from './events.js';
 import { calendarOf, dayOf, dateOf, whenWords } from './calendar.js';
 
 const int = Number.isInteger;
 
 /** The one place here that asks whether players may see a page. */
-export const isOut = (page) => page.shown === true;
+export const isOut = isShownPage;
 
 /** The line of an event, links and all. */
 export const lineOf = (page) => [page.name, ...partsOf(page).map((p) => p.text)].filter((s) => typeof s === 'string' && s.trim()).join('. ');

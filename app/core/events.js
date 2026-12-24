@@ -85,6 +85,9 @@ export const EVENT_TYPES = {
 
   // --- manual
   journal:            { cat: 'journal', label: 'Journal entry' },
+  // What a player suggests to the DM (core/suggestions.js), in no feed.
+  suggestion:         { cat: 'journal', label: 'Suggested something to the DM' },
+  suggestion_answered: { cat: 'journal', label: 'The DM read a suggestion' },
   // Never handed to a screen: the store reads it and answers with the line.
   readers_changed:    { cat: 'journal', label: 'Changed who reads a line' },
 
@@ -105,6 +108,8 @@ export const EVENT_TYPES = {
   // Written with the quest's id and never its name: see _quest_line in
   // tools/table.py, which gives the name to whoever may see the quest.
   quest_state:        { cat: 'world', label: 'A quest changed', notable: true },
+  // `for` says who was told: 'party', or the heroes. See core/reveal.js.
+  note_shown:         { cat: 'world', label: 'Told by the DM', notable: true },
 };
 
 export const CATEGORIES = {
@@ -162,7 +167,7 @@ const now = () => (clock ? clock() : new Date().toISOString());
 
 function makeEvent(type, payload, opts) {
   return {
-    id: uid(),
+    id: opts.id || uid(),
     ts: now(),
     type,
     cat: EVENT_TYPES[type]?.cat || 'journal',
@@ -201,7 +206,7 @@ export async function setReaders(line, to) {
  *
  * @param {string} type  a key of EVENT_TYPES
  * @param {object} payload  type-specific detail
- * @param {object} [opts]  {summary, tags, characterId, campaignId, actor, for}.
+ * @param {object} [opts]  {summary, tags, characterId, campaignId, actor, for, id}.
  *   characterId null means nobody's; left out, it is the hero in hand.
  *   `for` says who reads it, on the few types that have readers (READERS).
  */
@@ -255,6 +260,7 @@ export function describe(type, p = {}) {
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
     case 'campaign_founded': return `${p.name || 'A campaign'} begins${p.source ? `, from ${p.source}` : ''}`;
     case 'section_filed':    return `${p.title || 'A section'} filed as ${p.as}`;
+    case 'note_shown':       return `From the DM: ${p.name || 'a note'}`;
     case 'price_changed':    return `${p.name || 'A region'}: prices x${p.value}`;
     case 'attack':      return `Attacked ${p.target || 'a target'}${p.hit === false ? ' and missed' : ''}`;
     case 'crit':        return `Critical hit on ${p.target || 'a target'}`;

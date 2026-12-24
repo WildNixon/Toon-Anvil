@@ -6900,6 +6900,77 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_secret_is_told',
+        title: 'A part is told to one hero, then to all, taken back, and hidden again',
+        async run(c, { db }) {
+          c.feature('worldbook', 'events', 'storage');
+          const { changePart, isShownPage, partsOf } = await import('../core/pages.js');
+          const { comesAlong, hideAgain, openTo, tell } = await import('../core/reveal.js');
+          const stamp = `gym-tell-${Date.now()}`;
+          const fresh = () => db.get('pages', stamp);
+          const lines = async () => (await db.queryEvents({ campaignId: stamp })).filter((e) => e.type === 'note_shown');
+          const part = (p, id) => partsOf(p).find((x) => x.id === id);
+          await db.put('pages', { id: stamp, campaignId: stamp, kind: 'lore', name: 'Bell', shown: false,
+            parts: [{ id: 'a', text: 'Hollow', who: 'dm', tonight: true }, { id: 'b', text: 'Old', who: 'party' }, { id: 'c', text: 'Mine', who: 'dm' }] });
+          try {
+            const was = JSON.stringify([(await fresh()).shown, (await fresh()).parts]);
+            const along = comesAlong(await fresh(), ['a'], ['ann']);
+            c.eq([along.name, along.parts.map((p) => p.id)], [true, ['b']], 'what else opens is known before');
+            const one = await tell(await fresh(), ['a'], ['ann'], { names: { ann: 'Ann' } });
+            c.eq([one.told, one.page.shown, part(one.page, 'a').who, part(one.page, 'c').who], [['ann'], ['ann'], ['ann'], 'dm'], 'one hero has the page and the part, and no more');
+            c.eq((await lines()).map((e) => [e.for, e.characterId, e.payload.what]), [[['ann'], null, ['a']]], 'one line, for her');
+            await tell(await fresh(), ['a'], ['ann'], { names: { ann: 'Ann' } });
+            c.eq((await lines()).length, 1, 'told twice is one line');
+            await one.undo(await fresh());
+            const back = await fresh();
+            c.eq(JSON.stringify([back.shown, back.parts]), was, 'undo puts it back as it was, pin and all');
+            const first = await tell(await fresh(), ['a'], ['ann'], { names: { ann: 'Ann' } });
+            await tell(await fresh(), ['a'], ['bo'], { names: { bo: 'Bo' } });
+            c.eq(openTo(await fresh(), part(await fresh(), 'a')), ['ann', 'bo'], 'the next hero is added');
+            let refused = '';
+            try { await first.undo(await fresh()); } catch (e) { refused = e.message; }
+            c.ok(/Another screen/.test(refused) && openTo(await fresh(), part(await fresh(), 'a')).length === 2, 'an undo that comes too late changes nothing, and says so');
+            const all = await tell(await fresh(), ['a'], 'party');
+            c.eq([all.told, all.page.shown, part(all.page, 'a').tonight], ['party', true, false], 'everybody, and off the list');
+            await changePart(await fresh(), 'b', { who: 'dm' });
+            await hideAgain(await fresh(), 'a');
+            c.eq([part(await fresh(), 'a').who, isShownPage(await fresh())], ['dm', true], 'hidden again, and the page stays');
+          } finally { await db.del('pages', stamp); }
+        },
+      },
+      {
+        id: 'handout_and_its_readers',
+        title: 'A handout goes to whom it is shown to, and a suggestion is in nobody\'s story',
+        async run(c, { db }) {
+          c.feature('worldbook', 'storage');
+          const { addPage, partsOf } = await import('../core/pages.js');
+          const { asReader } = await import('../core/quests.js');
+          const { asKind, hideAgain, tell } = await import('../core/reveal.js');
+          const now = { now: true };
+          const { readable } = await import('../core/db.js');
+          const texts = (p) => p && partsOf(p).map((x) => x.text).join();
+          let p = await addPage({ campaignId: 'gym-hand', kind: 'handout', name: 'Letter', picture: 'data:image/png;base64,AA==',
+            pictureWho: 'party', parts: [{ id: 'a', text: 'A', who: 'party' }, { id: 'b', text: 'B', who: 'dm' }] });
+          c.eq(asReader(p, 'kim'), null, 'hidden is not there');
+          ({ page: p } = await tell(p, ['b'], ['kim'], now));
+          c.eq(asKind(p, 'lore'), { kind: 'lore' }, 'as another kind it is still there for that hero alone');
+          c.eq([asReader(p, 'bo'), texts(asReader(p, 'kim')), asReader(p, 'kim').picture], [null, 'B', undefined],
+            'shown to one hero: what was ticked, and nothing that was only marked for the party');
+          ({ page: p } = await tell(p, ['picture', 'b'], ['bo'], now));
+          c.eq([texts(asReader(p, 'kim')), texts(asReader(p, 'bo')), Boolean(asReader(p, 'bo').picture), asReader(p, 'kim').given],
+            ['B', 'B', true, undefined], 'shown to another as well: the first keeps it');
+          p = await hideAgain(p, 'page');
+          c.eq([asReader(p, 'kim'), asReader(p, 'bo'), p.given], [null, null, null], 'and taken back from both');
+          c.eq(asKind({ ...p, shown: true }, 'lore'), { kind: 'lore', shown: ['bo', 'kim'] }, 'a letter to two, open to all, does not put its name on every phone as a lore page');
+          await db.del('pages', p.id);
+
+          const lines = [{ id: '1', ts: 'T', type: 'journal', payload: {} }, { id: '2', ts: 'T', type: 'suggestion', payload: {} }];
+          const ids = (r) => r.events.map((e) => e.id).join();
+          c.eq([ids(readable(lines)), ids(readable(lines, null, ['suggestion'])), ids(readable(lines, '*'))], ['1', '1,2', '1,2'],
+            'a suggestion is there for who asks for it, and for a backup');
+        },
+      },
+      {
         id: 'find_puts_the_best_first',
         title: 'Find puts a name before a text, forgives a slip, and loses nothing to a capital or an accent',
         run: async (c) => {

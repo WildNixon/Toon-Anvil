@@ -17,7 +17,8 @@ import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { forCampaign, openThreads, questOfThread } from '../../core/events.js';
-import { addPage, changePage, keepPages, longHash, newPage, newPart, pagesOf } from '../../core/pages.js';
+import { addPage, changePage, isShownPage, keepPages, longHash, newPage, newPart, pagesOf, shownTo } from '../../core/pages.js';
+import { heroName, hideAgain, inWords, tell } from '../../core/reveal.js';
 import {
   STATES, stateOf, stepsOf, questIsOver, questStart, newStep, setQuestState, changeStep,
 } from '../../core/quests.js';
@@ -122,6 +123,9 @@ function stateButtons(q, campaign) {
   }, label));
 }
 
+/** Who has the quest, in words: 'Players', or the heroes it is shown to. */
+const whoSees = (q) => (shownTo(q) === true ? 'Players' : inWords(shownTo(q).map((id) => heroName(id, q))));
+
 function stepList(q) {
   const steps = stepsOf(q).filter((s) => s.text.trim());
   if (!steps.length) return null;
@@ -129,7 +133,7 @@ function stepList(q) {
     type: 'button', class: 'quest-step', 'aria-pressed': String(s.done === true), 'data-keep': `quest:step:${s.id}`,
     onClick: () => act(q.id, (now) => changeStep(now, s.id, { done: s.done !== true })),
   }, el('span', { class: 'quest-tick', 'aria-hidden': 'true' }, s.done === true ? '✓' : ''), el('span', {}, plainLinks(s.text)),
-  q.shown === true && s.shown === true ? el('small', {}, 'Players see it') : null)));
+  isShownPage(q) && s.shown === true ? el('small', {}, `${whoSees(q)} see${shownTo(q).length === 1 ? 's' : ''} it`) : null)));
 }
 
 /* ------------------------------------------------------------------ */
@@ -177,7 +181,8 @@ function board(campaign, events, onCampaign) {
 
 function questRow(q, campaign) {
   if (q._error) return null;
-  const shown = q.shown === true;
+  const shown = isShownPage(q);
+  const label = !shown ? 'Show to players' : shownTo(q) === true ? 'Shown to players' : `Shown to ${whoSees(q)}`;
   const where = (campaign.regions || []).find((r) => r.id === q.regionId)?.name;
   const from = givers.get(q.giverId);
   const about = [by === 'region' ? from && `From ${from}` : where && `In ${where}`, q.reward && `Reward: ${plainLinks(q.reward)}`].filter(Boolean).join('. ');
@@ -192,10 +197,10 @@ function questRow(q, campaign) {
       stateOf(q) === 'open' ? null : el('span', { class: 'chip' }, STATES[stateOf(q)])),
     el('div', { class: 'btnrow' }, stateButtons(q, campaign), el('button', {
       class: 'act ghost small', type: 'button', 'aria-pressed': String(shown), 'data-keep': `quest:show:${q.id}`,
-      'aria-label': `${shown ? 'Shown to players' : 'Show to players'}: ${q.name}`,
-      onClick: () => act(q.id, (now) => changePage(now, (n) => ({ ...n, shown: !shown })),
+      'aria-label': `${label}: ${q.name}`,
+      onClick: () => act(q.id, async (now) => (shown ? hideAgain(now, 'page') : (await tell(now, ['page'], 'party')).page),
         shown ? `${q.name} is hidden from players` : `Players can see ${q.name}`),
-    }, shown ? 'Shown to players' : 'Show to players'))),
+    }, label))),
     about ? el('p', { class: 'muted fine' }, about) : null, stepList(q),
     theirs ? el('p', { class: 'muted fine' }, 'Players are not told, so it is still open on the phone of whoever wrote it down.') : null,
     q.reward && stateOf(q) === 'done' ? el('button', { class: 'act ghost small', type: 'button', 'data-keep': `quest:reward:${q.id}`,
@@ -342,10 +347,10 @@ export const hasQuests = (campaign) => questsOf(campaign).some((q) => stateOf(q)
  * change(fn) save the page.
  */
 export function questFields({ page: q, campaign, people, places, tools: { text, field, pick, save, change, press } }) {
-  const open = q.shown === true;
+  const open = isShownPage(q);
   const told = (what) => Array.isArray(q.told) && q.told.includes(what);
   const seen = (what) => open && told(what);
-  const once = (yes) => [undefined, yes ? 'Players can see this once the page is shown' : 'Only you can see this'];
+  const once = (yes) => [open && shownTo(q) !== true ? `Only ${whoSees(q)} can see this` : undefined, yes ? 'Players can see this once the page is shown' : 'Only you can see this'];
   const tell = (what, label) => el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(told(what)),
     'data-keep': `quest:told:${what}`, onClick: () => press(() => save((now) => {
       const had = Array.isArray(now.told) ? now.told : [];

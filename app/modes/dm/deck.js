@@ -41,11 +41,14 @@ import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
 import { questBoard, readQuests, repaintQuests } from './quests.js';
+import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
 import { calendarPanel } from './calendar.js';
 import { deckDay, dueStrip, readEvents, repaintDays } from './days.js';
 import { finishThem, strikePart, strikesSaved } from './strikes.js';
+import { lookAtReady, readyList } from './reveal.js';
+import { lookButton } from './look.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
@@ -101,13 +104,19 @@ export async function render(root) {
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   draw();
   if (want && mapRecord?.id === want.map) showMap(want.pin);
+  lookAtReady();
   if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'maps', 'table', 'events', 'characters'], async (news) => {
+  unsubscribe = live.subscribe(['campaigns', 'maps', 'table', 'events', 'characters', 'pages'], async (news) => {
     const left = () => container.dataset.rendered !== 'dm-deck';
     if (left()) {
       unsubscribe?.(); unsubscribe = null; return;
+    }
+    if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
+      // A suggestion is told as a page (serve.py). Nothing else here is one.
+      if (await readSuggested() && !left()) { await mapIdle(); if (!left()) draw(); }
+      return;
     }
     if (live.onlyEvents(news)) {
       // Somebody rolled. Only the charts can say anything new about that.
@@ -135,6 +144,7 @@ async function refresh() {
   // Read before the draw, so every chart comes with its numbers and nothing
   // on the page moves when they arrive.
   events = await wholeLog().catch(() => events);
+  await readSuggested();
   encounter = fight.combatants.length ? fight : await pull().catch(() => null);
   // Struck on another screen, which was closed before it had done the rest.
   if (campaign) finishThem(campaign, adopt);
@@ -153,6 +163,9 @@ function paint() {
   const desk = () => ({ campaign, log: events, keep: (saved) => { adopt(saved); draw(); }, goTo: (day) => turnDay(null, day) });
   container.append(dueStrip(desk));
   container.append(dialsPanel());
+  container.append(readyList(campaign, { always: true }));
+  const asked = suggestedPanel({ campaign, redraw: draw });
+  if (asked) container.append(asked);
   // A review in progress is THE current work - it jumps to the top rather
   // than living six panels down where nobody found it. A fresh book-founded
   // campaign that has not been ingested yet gets a one-line nudge instead.
@@ -160,10 +173,11 @@ function paint() {
   else if (campaign.sourceSlug && !(campaign.regions || []).length) {
     container.append(bookNudge());
   }
-  container.append(el('div', { class: 'desk-pair' },
-    el('div', {}, clocksPanel(), regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
+  // What moves during play stands above what is prepared between two nights.
+  container.append(el('div', { class: 'desk-pair' }, el('div', {}, clocksPanel()),
+    el('div', {}, questBoard({ campaign, events: () => events, onCampaign: adopt }))));
+  container.append(el('div', { class: 'desk-pair' }, el('div', {}, regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
   container.append(calendarPanel(desk));
-  container.append(questBoard({ campaign, events: () => events, onCampaign: adopt }));
   container.append(el('div', { 'data-board': '' }, theBoard()));
   container.append(mapPanel());
   container.append(el('div', { class: 'desk-pair' }, ...(ingest ? [] : [ingestPanel()]), campaignPanel()));
@@ -521,6 +535,8 @@ function dialsPanel() {
       await turnDay(jump, d);
     },
   }, 'Go to that day'));
+  const look = lookButton();
+  if (look) row.append(look);
   panel.append(row);
   return panel;
 }

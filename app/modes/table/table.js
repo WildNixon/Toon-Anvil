@@ -74,7 +74,7 @@ export async function render(root) {
   // stack listeners - each mode is re-rendered on mode switches and on live
   // updates - so the previous one is dropped first.
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe([...LIVE_KINDS, 'pages'],
+  unsubscribe = live.subscribe([...LIVE_KINDS, 'pages', 'notes'],
     async (news) => {
     // Only redraw if this screen still OWNS the view. The container is #view
     // itself, which is always connected - the honest check is the mode stamp,
@@ -87,6 +87,7 @@ export async function render(root) {
       await refreshBoard();
       return;
     }
+    if (news.changes.length && news.changes.every((c) => c.kind === 'notes')) { draw(); return; }
     // The DM writes in a hidden page and every phone hears that pages changed.
     if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
       if (!await readNotes()) return;
@@ -102,7 +103,7 @@ async function refresh(news = null) {
   // A hero may be somebody else's now, and with it what is written for them.
   // A person or a map shown now has a name in the texts that link to it.
   const notes = !news || news.gap || news.changes.some((c) => ['pages', 'table', 'campaigns', 'npcs', 'maps'].includes(c.kind));
-  await Promise.all([refreshLive(news), notes && readNotes(), readKnown(news)]);
+  await Promise.all([refreshLive(news), notes && readNotes({ first: !news }), readKnown(news)]);
   if (!skies) skies = await dataFile('dm-tables.json', null);
   await readLog();
 }
@@ -160,7 +161,7 @@ function paint() {
   if (days) cols.append(days);
   const known = knownPanel(liveCampaign());
   if (known) cols.append(known);
-  const notes = notesPanel(liveCampaign());
+  const notes = notesPanel(liveCampaign(), draw);
   if (notes) cols.append(notes);
   container.append(cols);
 }

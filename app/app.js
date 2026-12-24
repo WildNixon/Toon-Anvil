@@ -353,7 +353,8 @@ let kept = null;   // { mode, fields } on their way from one repaint to the next
 
 // Words that wait for a button and not for the field to be left. Who may read
 // them goes with them.
-const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"]';
+const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"], '
+  + '[data-keep^="suggest:"], [data-keep^="fold:suggest:"]';
 const waiting = new Map();   // mode -> the fields of a form it was left with
 
 /** What stands half written in a form on the screen. */
@@ -997,6 +998,7 @@ async function mountGates() {
  */
 export function startSandbox() {
   const url = new URL(location.href);
+  if (url.searchParams.has('as')) { toast('You are only looking. Nothing is changed here.', 'warn'); return; }
   url.searchParams.set('storage', 'memory');
   location.href = url.toString();
 }
@@ -1224,6 +1226,12 @@ moments.install();
 const started = () => window.__toonStarted?.();
 
 async function boot() {
+  // The DM looking at the game as a player has it: ui/lookas.js, in a frame.
+  const as = new URLSearchParams(location.search).get('as');
+  if (as !== null && !(await again(() => import('./ui/lookas.js'))).install(as)) {
+    location.replace(location.pathname + location.hash);
+    return;
+  }
   // Theme first: everything below renders under it.
   theme.init();
   // Sound: off until this device says otherwise, and never from a frame.
@@ -1265,8 +1273,10 @@ async function boot() {
   }
 
   const adapter = await initDb({ prefer,
-    onLost: (tryOnce) => { started(); return askForServer(tryOnce); },
+    onLost: as !== null ? null : (tryOnce) => { started(); return askForServer(tryOnce); },
     onWait: () => { started(); askToCloseTab(); } });
+  // Only the server knows what a player sees. This device's own store does not.
+  if (as !== null && adapter.mode !== 'server') throw new Error('The server is not answering.');
   setState({ dataSource: adapter.mode, ephemeral: prefer === 'memory' });
 
   if (prefer === 'memory') mountSandboxBar();
@@ -1348,6 +1358,9 @@ async function boot() {
   await renderMode();
   started();
   watchForServer();
+  if (db.mode === 'server') {
+    again(() => import('./modes/table/heard.js')).then((m) => m.listen()).catch(() => {});
+  }
 
   // Overlays, in rank order. A table being open outranks the seat question:
   // the table decides the seat, so asking "player or DM?" under a join gate

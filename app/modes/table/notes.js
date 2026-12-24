@@ -8,11 +8,13 @@
  */
 
 import { el, md, plainLinks } from '../../core/store.js';
-import { db } from '../../core/db.js';
-import { pagesOf, partsOf } from '../../core/pages.js';
-import { asParty, STATES, stepsOf } from '../../core/quests.js';
+import { db, listTogether } from '../../core/db.js';
+import { hasPicture, lookAt, pagesOf, partsOf } from '../../core/pages.js';
+import { asSeen, STATES, stepsOf } from '../../core/quests.js';
 import { castOf } from '../../core/campaign.js';
+import { readMine, suggestForm, suggestedList } from '../../ui/suggest.js';
 import * as session from '../../core/session.js';
+import { isNew, opened } from './heard.js';
 
 let shown = [];
 let people = [];
@@ -26,26 +28,28 @@ let says = '';
 
 /**
  * Read them again. True when they say something else than before. With no
- * table there is no server rule to lean on: this is the DM's own browser on
- * the player's side, and it gets what the whole party would.
+ * table there is no server rule to lean on: that is one device for everybody,
+ * and it gets what the hero in hand would. The DM's own browser at an open
+ * table gets what the whole party would.
  */
-export async function readNotes() {
+export async function readNotes({ first = false } = {}) {
+  const answered = await readMine({ quick: !first });
   let rows;
-  try { rows = await db.list('pages'); } catch { return false; }   // not read is not gone
-  shown = rows.filter((p) => p.shown === true && !p._error);
-  if (session.me()?.role !== 'player') {
-    shown = shown.map(asParty);
-  }
+  try { rows = await listTogether('pages'); } catch { return answered; }   // not read is not gone
+  shown = asSeen(rows);
   // A name is asked for only when a quest says who gave it.
   if (shown.some((p) => p.giverId)) people = await db.list('npcs').catch(() => people);
-  const now = JSON.stringify(shown.map((p) => [p.id, p.campaignId, p.kind, p.name, p.order, partsOf(p).map((x) => x.text), p.day, p.year, p.when,
+  const now = JSON.stringify(shown.map((p) => [p.id, p.campaignId, p.kind, p.name, p.order, p.picture?.url || p.picture, p.given?.at, partsOf(p).map((x) => x.text), p.day, p.year, p.when,
     ...(p.kind === 'quest' ? [p.state, p.reward, giverOf(p), p.regionId, p.placeId, stepsOf(p).map((s) => [s.text, s.done])] : [])]));
   const changed = now !== says;
   says = now;
-  return changed;
+  return changed || answered;
 }
 
 const giverOf = (q) => (q.giverId && people.find((n) => n.id === q.giverId && n.shown !== false)?.name) || '';
+/** The handouts among them, the last one shown first. */
+export const handoutsOf = (campaign) => pagesOf(shown, campaign).filter((p) => p.kind === 'handout')
+  .sort((a, b) => String(b.given?.at || '').localeCompare(String(a.given?.at || '')));
 
 const KIND = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout' };
 const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
@@ -79,8 +83,8 @@ export function questsPanel(campaign) {
     }));
 }
 
-/** The section, or null while the DM has shown nothing. */
-export function notesPanel(campaign) {
+/** The section, or null while the DM has shown nothing. `after` draws the screen. */
+export function notesPanel(campaign, after = () => {}) {
   const mine = pagesOf(shown, campaign).filter((p) => p.kind !== 'quest' && p.kind !== 'event');
   if (!mine.length) return null;
   mine.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || sorter.compare(a.name || '', b.name || ''));
@@ -88,9 +92,23 @@ export function notesPanel(campaign) {
     el('h3', {}, 'Notes from the DM'),
     mine.map((p) => {
       const text = partsOf(p).map((x) => x.text.trim()).filter(Boolean);
-      return el('details', { 'data-keep': `note:${p.id}`, 'data-opened': 'false' },
-        el('summary', {}, p.name || 'No name', el('small', {}, KIND[p.kind] || '')),
+      const has = hasPicture(p);
+      const look = has ? el('button', { class: 'handout-thumb', 'aria-label': `Look at ${p.name || 'the picture'}, full screen`,
+        onClick: () => lookAt(p) }) : null;
+      const chip = isNew(p.id) ? el('span', { class: 'chip accent' }, 'New') : null;
+      const fold = el('details', { 'data-keep': `note:${p.id}`, 'data-opened': 'false',
+        onToggle: (e) => { if (e.target.open) opened(p.id); } },
+        el('summary', {}, p.name || 'No name', el('small', {}, KIND[p.kind] || ''), ' ', chip),
+        look,
         text.length ? el('div', { class: 'note-text', html: text.map(md).join('') })
-          : el('p', { class: 'muted' }, 'No text yet.'));
-    }));
+          : has ? null : el('p', { class: 'muted' }, 'No text yet.'),
+        suggestForm({ key: p.id, pageId: p.id, after }));
+      // The picture is asked for when somebody looks, and not before.
+      if (has) fold.addEventListener('toggle', async () => {
+        if (!fold.open || look.firstChild) return;
+        const { thumb } = await import('../../ui/handout.js');
+        if (!look.firstChild) look.append(thumb(p));
+      });
+      return fold;
+    }), suggestedList());
 }

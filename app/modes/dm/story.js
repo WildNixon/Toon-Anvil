@@ -28,6 +28,8 @@ import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';
 import { timelinePanel } from './timeline.js';
 import { effectLine } from './strikes.js';
+import { heroName, inWords } from '../../core/reveal.js';
+import { readSuggested, suggestedPanel } from './suggested.js';
 
 let box = null;
 let campaign = null;
@@ -62,6 +64,7 @@ async function draw() {
   const all = await wholeLog();
   campaign = await activeCampaign();
   people = people || await db.list('npcs').catch(() => null);
+  await readSuggested();
   const part = campaign ? forCampaign(all, campaign.id)
     : { events: all, untracked: 0, elsewhere: 0 };
   const events = filter.everything ? all : part.events;
@@ -70,6 +73,8 @@ async function draw() {
     box.innerHTML = '';
     const ask = peopleQuestion({ people: people || [], campaign, after: () => { people = null; return draw(); } });
     if (ask) box.append(ask);
+    const asked = suggestedPanel({ campaign, redraw: draw });
+    if (asked) box.append(asked);
     box.append(headlinePanel(events, part));
     box.append(timelinePanel(() => ({ campaign, log: all })));
     if (!events.length) return;   // nothing to chart, chase or search yet
@@ -102,6 +107,9 @@ function storyLine(ev) {
   if (ev.type === 'faction_standing' && p.factionId) {
     const f = find('factions', p.factionId);
     if (f) return `${f.name}: standing ${p.value}`;
+  }
+  if (ev.type === 'note_shown') {
+    return `Told ${ev.for === 'party' ? 'everybody' : inWords([].concat(ev.for || []).map((id) => heroName(id, p)))}: ${p.name || 'a note'}`;
   }
   if ((ev.type === 'encounter_start' || ev.type === 'encounter_end') && p.difficulty) {
     return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty`;

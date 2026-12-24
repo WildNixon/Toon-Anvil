@@ -2633,7 +2633,7 @@ export const FLOWS = [
       c.ok(await drops('Vorpal Sword (Scimitar)'), 'and is that');
       button(doc, 'Overview')?.click();
 
-      await goToMode(doc, 'Chronicle');
+      c.ok(await goToMode(doc, 'Chronicle', () => button(doc, 'Mark session end')), 'the Chronicle opens');
       button(doc, 'Mark session end')?.click();
       const told = await waitFor(() => {
         const t = mainText(doc);
@@ -2882,6 +2882,48 @@ export const FLOWS = [
         button(doc, 'Remove this page')?.click();
         await waitFor(() => !pane().querySelector('h3') || null, { timeout: 8000 });
       } finally { win.confirm = realConfirm; }
+    },
+  },
+
+  {
+    id: 'reveal_from_the_fight',
+    title: 'A page is made ready in the World book, and told from the Stage in two taps',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'worldbook', 'runner');
+      const { db } = await win.eval("import('/core/db.js')");
+      const { activeCampaign } = await win.eval("import('/core/campaign.js')");
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      const camp = await activeCampaign();
+      const id = 'gym-reveal';
+      await db.put('pages', { id, campaignId: camp?.id ?? null, kind: 'lore', name: 'Gym Bell', shown: false,
+        parts: [{ id: 'a', text: 'The gym bell is hollow.', who: 'dm' }] });
+      const at = (label) => doc.querySelector(`main [aria-label="${label}"]`);
+      const realConfirm = win.confirm;
+      const asked = [];
+      win.confirm = (words) => { asked.push(words); return true; };
+      try {
+        c.ok(await goToMode(doc, 'Deck', 'Ready to reveal'), 'the Deck has the list');
+        c.ok(/Ready for tonight/.test(mainText(doc)), 'and says how to fill it');
+        c.ok(await goToMode(doc, 'World book', 'Gym Bell'), 'the World book has the page');
+        [...doc.querySelectorAll('main .book-row')].find((r) => /Gym Bell/.test(r.textContent))?.click();
+        c.ok(!!await waitFor(() => at('Ready for tonight: text'), { timeout: 6000 }), 'the page opens');
+        at('Ready for tonight: text').click();
+        c.ok(!!await waitFor(() => (at('Ready for tonight: text')?.getAttribute('aria-pressed') === 'true' ? true : null), { timeout: 6000 }), 'it is made ready');
+        c.ok(await goToMode(doc, 'Stage', 'Gym Bell'), 'and it is on the Stage');
+        c.ok(!doc.querySelector('main [data-ready] :is(input, select, textarea)'), 'with no field beside the fight');
+        at('Reveal Gym Bell')?.click();
+        const everybody = await waitFor(() => button(doc, 'To everybody'), { timeout: 6000 });
+        c.ok(/This page is hidden/.test(mainText(doc)), 'what else opens is said first');
+        everybody?.click();
+        c.ok(!!await waitFor(() => (/Everybody can read this now/.test(mainText(doc)) ? true : null), { timeout: 6000 }), 'two taps, and it is told');
+        c.eq((await db.get('pages', id)).shown, true, 'the page is open');
+        button(doc, 'Undo')?.click();
+        c.ok(!!await waitFor(async () => ((await db.get('pages', id)).shown === false ? true : null), { timeout: 6000 }), 'and one tap takes it back');
+      } finally {
+        win.confirm = realConfirm;
+        await db.del('pages', id);
+      }
+      c.eq(asked.length, 0, 'nothing stood in the way');
     },
   },
 
