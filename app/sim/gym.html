@@ -71,7 +71,8 @@ import { runLogic, grade, publishRun, loadHistory, runMutations, Check, BARS, MU
 import { runFlows, journeyGroups, journeyIds } from './uiflows.js';
 import { initDb, MemoryAdapter, db, KINDS, compendia, dataFile,
   compendiumWithCustom, CLIENT_ID, pickEvents } from '../core/db.js';
-import * as engine from '../core/engine.js';
+import * as coreEngine from '../core/engine.js';
+import * as simEngine from './engine.js';
 import * as events from '../core/events.js';
 import * as adapters from '../homebrew/adapters.js';
 import * as mapping from '../homebrew/mapping.js';
@@ -163,7 +164,7 @@ async function buildCtx() {
     feats: c.feats, equipment: c.equipment, srdEffects, homebrew: [],
   };
   return {
-    sources, db, KINDS, engine, events, exec, sim, enc,
+    sources, db, KINDS, engine: { ...coreEngine, ...simEngine }, events, exec, sim, enc,
     monsters: c.monsters, spells: c.spells, equipment: c.equipment,
     magicItems: c['magic-items'], tables,
     mechanics: mechFile.mechanics,

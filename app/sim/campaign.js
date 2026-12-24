@@ -15,9 +15,10 @@ import { derive } from '../core/derive.js';
 import { seededRng } from '../core/rng.js';
 import { d20, roll } from '../core/dice.js';
 import {
-  resolveAttack, resolveSpell, applyDamage, deathSave, fireTriggers,
-  shortRest, longRest, spendResource, useSlot, expectedDamage,
+  resolveAttack, applyDamage, deathSave, fireTriggers,
+  shortRest, longRest, spendResource, useSlot,
 } from '../core/engine.js';
+import { expectedDamage, resolveSpell } from './engine.js';
 import { buildEncounter, monsterTurn } from './encounter.js';
 import {
   chooseAction, chooseReaction, shouldShortRest, hitDiceToSpend,

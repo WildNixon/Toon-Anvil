@@ -15,7 +15,7 @@
  */
 
 import { derive } from '../core/derive.js';
-import { expectedDamage } from '../core/engine.js';
+import { expectedDamage } from './engine.js';
 import { runCampaign, makeCharacter } from './campaign.js';
 import { score, SIBLING } from './tune.js';
 import { project, nearest, axisGaps, FAR } from './vectors.js';
