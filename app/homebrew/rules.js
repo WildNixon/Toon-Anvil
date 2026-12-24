@@ -15,6 +15,13 @@
  * beside it in `ownNumbers`: { 'cost.amount': 2 }. So it moves with the rule,
  * goes when the rule goes, and can go back in any store and with no network.
  *
+ * The words are a person's too: a name, a level, a text, the class, features
+ * added, joined and removed. What was put right is named in `byHand` (true for
+ * each field, `added` for a whole feature), so a new import of the page leaves
+ * it be, and `pageId` finds the subclass again after its name was changed. What
+ * only the bench needs begins with `_`: `_key` and `_was` are a feature as it
+ * was opened, `_uid` is the subclass for as long as it lies there.
+ *
  * Pure functions, no DOM.
  */
 
@@ -55,8 +62,31 @@ function withSaved(f, effects) {
   return { ...f, suggestions: [...saved, ...guesses.map((g) => ({ ...g, on: false }))] };
 }
 
-const marked = (brew) => ({ ...brew, features: brew.features.map((f) => ({ ...f,
-  suggestions: (f.suggestions || []).map((s) => (isOn(s) ? { ...s, opened: s.effect } : s)) })) });
+const WORDS = ['name', 'level', 'text'];
+const HEAD = ['name', 'class', 'ruleset'];
+const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
+
+const marked = (brew) => {
+  const keys = keysOf(brew.features);
+  return { ...brew, _uid: brew.id, _id: brew.id, _was: pick(brew, HEAD), _keys: keys, features: brew.features.map((f, i) => ({ ...f, _key: keys[i], _was: pick(f, WORDS),
+    suggestions: (f.suggestions || []).map((s) => (isOn(s) ? { ...s, opened: s.effect } : s)) })) };
+};
+
+const differs = (x, keys) => (x._was ? keys.filter((k) => (x[k] ?? null) !== x._was[k]) : []);
+/** Were the words of this feature changed here, or is it a new one? */
+export const isReworded = (f) => ('_key' in f ? differs(f, WORDS).length > 0 : Boolean(f._new));
+const headChanged = (brew) => differs(brew, HEAD);
+/** The features taken off the bench, by the key they had when it was opened. */
+const removedFrom = (brew) => (brew._keys || []).filter((k) => !brew.features.some((f) => f._key === k));
+
+/** The guesses again, after a person put the words right. A rule somebody decided about stays. */
+export function reguess(brew, f) {
+  const [fresh] = suggestAll({ ...brew, features: [f] }).features;
+  const kept = (f.suggestions || []).filter((s) => s.own || s.on !== undefined || s.form || s.was || (brew._saved && s.opened));
+  const more = (fresh.suggestions || []).filter((s) => !kept.some((k) => same(k.effect, s.effect) || same(k.guess, s.effect)));
+  // In the library already: a new guess is offered there, and not switched on unasked.
+  f.suggestions = [...kept, ...more.map((s) => (brew._saved && f._key ? { ...s, on: false } : isOn(s) ? { ...s, opened: s.effect } : s))];
+}
 
 /** A saved subclass, opened again with its own rules and not with new guesses. */
 export function reopen(saved) {
@@ -65,24 +95,46 @@ export function reopen(saved) {
     features: guessed.features.map((f, i) => withSaved(f, saved.features[i].effects)) });
 }
 
+/** The page with what a person put right in the words of the last one. */
+function correctedAs(page, had) {
+  const before = new Map(keysOf(had.features).map((k, i) => [k, had.features[i]]));
+  const keys = keysOf(page.features);
+  const byHand = had.byHand || {};
+  const features = page.features.map((f, i) => {
+    const was = before.get(keys[i]);
+    const fields = WORDS.filter((k) => was?.byHand?.[k]);
+    return fields.length ? { ...f, ...pick(was, fields), byHand: was.byHand, _guess: false } : f;
+  });
+  const added = had.features.filter((f, i) => f.byHand?.added && !keys.includes(keysOf(had.features)[i])).map((f) => ({ ...f }));
+  return { ...page, id: had.id, ...pick(had, HEAD.filter((k) => byHand[k])), ...(had.byHand ? { byHand } : {}), ...(had.pageId ? { pageId: had.pageId } : {}),
+    features: [...features, ...added] };
+}
+
 /**
  * A page just read. `had` is the subclass of that id in the library: what
  * somebody decided there stays. `_lost` names the features whose rules made by
  * hand have no place on the new page.
  */
-export function stage(brew, had = null) {
+export function stage(page, had = null) {
+  // An export of this app brings its own rules, and they are not guesses.
+  if (page._ownRules) {
+    const { _ownRules, ...own } = page;
+    const read = stage(own, had);
+    return marked({ ...read, features: read.features.map((f, i) => withSaved(f, own.features[i]?.effects)) });
+  }
+  if (!had?.features) return marked(suggestAll(page));
+  const brew = correctedAs(page, had);
   const guessed = suggestAll(brew);
-  if (!had?.features) return marked(guessed);
   const before = new Map(keysOf(had.features).map((k, i) => [k, had.features[i]]));
   const keys = keysOf(guessed.features);
-  const features = guessed.features.map((f, i) => {
+  const rules = guessed.features.map((f, i) => {
     const was = before.get(keys[i]);
     return was?.mappingStatus === 'hand'
       ? { ...withSaved(f, was.effects.map(ownBack)), mappingStatus: 'hand', kept: true } : f;
   });
   const lost = had.features.filter((f, i) => f.mappingStatus === 'hand' && live(f.effects).length
     && !keys.includes(keysOf(had.features)[i])).map((f) => f.name);
-  return marked({ ...guessed, features, _replaces: true, _lost: lost, _wasBalanced: balancedNumbers(had).length > 0 });
+  return marked({ ...guessed, features: rules, _replaces: true, _lost: lost, _wasBalanced: balancedNumbers(had).length > 0 });
 }
 
 /** What was done here to one rule since the bench was opened: { from, to }, or null. */
@@ -93,8 +145,11 @@ function step(s) {
 }
 
 /** Does this feature say something else than when it was opened? */
-export const isChanged = (f) => (f.suggestions || []).some(step);
-export const anyChange = (brew) => Boolean(brew.batch) || !brew._saved || brew.features.some(isChanged);
+const rulesChanged = (f) => (f.suggestions || []).some(step);
+export const isChanged = (f) => rulesChanged(f) || isReworded(f);
+/** Was anything done here to what was opened? */
+export const isTouched = (brew) => brew.features.some(isChanged) || headChanged(brew).length > 0 || removedFrom(brew).length > 0;
+export const anyChange = (brew) => Boolean(brew.batch) || !brew._saved || isTouched(brew);
 
 /* ------------------------------------------------------------------ */
 /* into the library                                                    */
@@ -102,14 +157,27 @@ export const anyChange = (brew) => Boolean(brew.batch) || !brew._saved || brew.f
 
 /** The record to save, without what only the bench needs. */
 export function finished(brew) {
-  const { _saved, _replaces, _lost, _wasBalanced, ...rest } = acceptSuggestions(brew);
-  return { ...rest, features: rest.features.map((f, i) => {
-    const { suggestions, adding, kept, ...clean } = f;
+  const rest = bare(acceptSuggestions(brew));
+  const head = Object.fromEntries(headChanged(brew).map((k) => [k, true]));
+  if (Object.keys(head).length) rest.byHand = { ...rest.byHand, ...head };
+  const out = rest.features.map((f, i) => {
+    const { suggestions, adding, kept, ...clean } = bare(f);
+    const from = brew.features[i];
+    const words = '_key' in from ? Object.fromEntries(differs(from, WORDS).map((k) => [k, true])) : from._new ? { added: true } : {};
+    if (Object.keys(words).length) clean.byHand = { ...clean.byHand, ...words };
+    // The page's own markup and its list of terms are of the old text.
+    if (words.text) Object.assign(clean, { html: '', terms: [] });
     // A number the balance moved is nobody's decision about what the words mean.
     const decided = (suggestions || []).map(step).some((x) => x && !(x.from && x.to && same(ownBack(x.from), ownBack(x.to))));
     return decided || brew.features[i].mappingStatus === 'hand' ? { ...clean, mappingStatus: 'hand' } : clean;
-  }) };
+  });
+  return { ...rest, features: inOrder(out) };
 }
+
+const bare = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith('_')));
+/** By level, and as they were within one. */
+const inOrder = (features) => (features.every((f, i) => !i || (features[i - 1].level || 0) <= (f.level || 0)) ? features
+  : [...features].sort((a, b) => (a.level || 0) - (b.level || 0)));
 
 /**
  * Which rule of `now` each rule of `old` has become. The same rule first, then
@@ -160,8 +228,12 @@ function mergedRules(effects, f) {
  * hand. Throws in words, with `clashes`, when a person has to choose.
  */
 export function mergedInto(now, brew) {
+  // `finished` puts them in order of level, and the marks go by the bench.
   const record = finished(brew);
-  const keys = keysOf(record.features);
+  const done = finished({ ...brew, features: brew.features.map((f) => ({ ...f, level: 0 })) }).features
+    .map((f, i) => ({ ...f, level: brew.features[i].level }));
+  const plain = keysOf(brew.features);
+  const keys = brew.features.map((f, i) => ('_key' in f ? f._key : f._new ? null : plain[i]));
   const theirs = keysOf(now.features);
   const clashes = [];
   const joined = (i, effects) => {
@@ -171,28 +243,54 @@ export function mergedInto(now, brew) {
   };
   let next;
   if (!brew._saved) {
-    next = { ...record, features: record.features.map((f, i) => {
+    next = { ...record, features: inOrder(done.map((f, i) => {
       const had = (now.features || [])[theirs.indexOf(keys[i])];
       return had?.mappingStatus === 'hand'
         ? { ...f, effects: joined(i, had.effects.map(ownBack)), mappingStatus: 'hand' } : f;
-    }) };
+    })) };
   } else {
-    const gone = keys.findIndex((k, i) => isChanged(brew.features[i]) && !theirs.includes(k));
-    if (gone >= 0) {
-      throw new Error(`Not saved: "${record.features[gone].name}" is no longer in this subclass. It was changed on another screen.`);
-    }
-    next = { ...now, features: now.features.map((f, at) => {
-      const i = keys.indexOf(theirs[at]);
-      if (i < 0 || !isChanged(brew.features[i])) return f;
-      const effects = joined(i, f.effects);
-      const own = record.features[i].mappingStatus;
-      return { ...f, effects, mappingStatus: f.mappingStatus === 'hand' ? 'hand' : own };
-    }) };
+    next = ontoNewest(now, brew, { done, keys, theirs, joined });
   }
   if (clashes.length) {
     const names = [...new Set(clashes.map((c) => `"${brew.features[c.feature].name}"`))];
     throw Object.assign(new Error(`Not saved yet: another screen changed a rule in ${names.join(' and ')} too. `
       + 'Choose which one to keep, then save again.'), { clashes });
+  }
+  return next;
+}
+
+/** What was done to a saved subclass here, on the record another screen may have changed. */
+function ontoNewest(now, brew, { done, keys, theirs, joined }) {
+  const gone = keys.findIndex((k, i) => k && isChanged(brew.features[i]) && !theirs.includes(k));
+  if (gone >= 0) {
+    throw new Error(`Not saved: "${brew.features[gone]._was?.name ?? brew.features[gone].name}" is no longer in this subclass. It was changed on another screen.`);
+  }
+  // Words that both changed: said once, and a second press on Save keeps what stands here.
+  const over = [];
+  const write = (into, from, fields, called) => {
+    for (const k of fields) {
+      if (!same(into[k], from._was[k]) && !same(into[k], from[k])) over.push(called);
+    }
+    return fields.length ? { ...into, ...pick(from, fields), byHand: { ...into.byHand, ...Object.fromEntries(fields.map((k) => [k, true])) } } : into;
+  };
+  const removed = removedFrom(brew);
+  const features = now.features.flatMap((f, at) => {
+    if (removed.includes(theirs[at])) return [];
+    const i = keys.indexOf(theirs[at]);
+    if (i < 0 || !isChanged(brew.features[i])) return [f];
+    const out = write(f, brew.features[i], differs(brew.features[i], WORDS), f.name);
+    if (differs(brew.features[i], ['text']).length) Object.assign(out, { html: '', terms: [] });
+    if (!rulesChanged(brew.features[i])) return [out];
+    const effects = joined(i, f.effects);
+    return [{ ...out, effects, mappingStatus: f.mappingStatus === 'hand' ? 'hand' : done[i].mappingStatus }];
+  });
+  // One that is there already was saved by a press whose answer was lost.
+  const added = done.filter((f, i) => keys[i] === null && !now.features.some((n) => WORDS.every((k) => same(n[k], f[k]))));
+  const next = write({ ...now, features: added.length || features.some((f, i) => f.level !== now.features[i]?.level) ? inOrder([...features, ...added]) : features },
+    brew, headChanged(brew), `the ${headChanged(brew)[0]} of the subclass`);
+  if (over.length && !brew._insist) {
+    throw Object.assign(new Error(`Not saved yet: another screen changed ${[...new Set(over)].map((n) => (n.startsWith('the ') ? n : `"${n}"`)).join(' and ')} too. `
+      + 'Save again to keep what stands here.'), { again: true });
   }
   return next;
 }

@@ -15,21 +15,21 @@ import { getState, setState, sources as rules, el, inTurn, inWords, keeping, md,
 import { CUSTOM_KINDS, changeRecord, compendiumWithCustom, db, notSaved, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
-import { scrapeFile, scrape } from './scraper.js';
-import { extract } from './ingest.js';
+import { bring, doorPanel, fromBook, useDoor } from './door.js';
+import { blankBrew, contentRow, DEAD_WORDS, headFields, missing, placeOf, underFeatures, wordsForm } from './correct.js';
+import { understand } from './reader.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, effectProblems } from './effects.js';
 import {
-  anyChange, balancedNumbers, fingerprint, finished, goneBack, hasMore, isChanged, keysOf, mergedInto, reopen, same, settle, stage,
+  anyChange, balancedNumbers, fingerprint, finished, goneBack, hasMore, isChanged, isTouched, keysOf, mergedInto, reopen, same, settle, stage,
   withBalance, withClashes, withOwnNumbers,
 } from './rules.js';
 import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './rule-form.js';
 import { loadSheet } from '../ui/kit.js';
-import { detect, parse as parseAdapter } from './adapters.js';
+import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
-import { uploadPdf, verdictLine, CATEGORY_LABELS } from '../core/shelf.js';
 
 export const title = 'Homebrew';
 
@@ -60,105 +60,83 @@ function paint() {
 /* ------------------------------------------------------------------ */
 
 function importPanel() {
-  const panel = el('div', { class: 'panel rivets accent' });
-  panel.append(el('span', { class: 'lvl accent' }, 'Import'));
-  panel.append(el('h3', {}, 'Ingest a homebrew page'));
-  panel.append(el('p', { class: 'muted' },
-    'Drop .html homebrew (rendered in a sandbox, so script-built tables are '
-    + 'captured) - or drop a whole .pdf book: the shelf detects whether it is '
-    + 'a setting, an adventure, player options or a bestiary, files it, and '
-    + 'splits it.'));
+  return doorPanel([
+    el('button', {
+      type: 'button', class: 'act ghost',
+      onClick: () => {
+        showDrop = !showDrop;
+        // Re-read every time it is opened: the listing is what splits a PDF
+        // that was just put in the inbox.
+        if (showDrop) dropListing = null;
+        draw();
+      },
+    }, showDrop ? 'Hide library' : 'Open library'),
+    // Only offered when the server actually finds files beside the project.
+    sampleListing?.files?.length ? el('button', { type: 'button', class: 'act ghost', onClick: importFromFolder }, `Import from ${sampleListing.dir}`) : null,
+  ]);
+}
 
-  const drop = el('div', {
-    class: 'empty',
-    'aria-label': 'Drop homebrew pages or PDF books',
-    style: 'cursor:pointer;border-style:dashed;border-width:2px',
-  }, 'Drop .html pages or .pdf books here, or click to choose');
+/** What the door needs of the bench. */
+useDoor({
+  draw: () => { if (container?.isConnected) draw(); },
+  stageAll,
+  stateOf: (brew) => (onBench().some((b) => b._from === brew) ? 'open' : getState().homebrew.some((h) => h.id === brew.id || h.pageId === brew.id) ? 'saved' : null),
+  readAs,
+  blank() {
+    const open = onBench().find((b) => b._blank);
+    if (!open) stageAll([blankBrew()]);
+    container.querySelector('.hb-review .hb-name')?.focus();
+  },
+  saved: async () => { dropListing = null; await readOwn(); },
+  openBook(doc) {
+    showDrop = true;
+    dropListing = null;
+    openDocs.add(doc);
+    draw();
+    container.querySelector('.hb-library')?.scrollIntoView({ block: 'start' });
+  },
+  openDeck(slug) {
+    // The Deck marks this book's row, and opens nothing unasked.
+    try { sessionStorage.setItem('toonanvil.deckOpenBook', slug); } catch { /* private mode */ }
+    go('dm-deck');
+  },
+});
 
-  // .html goes to the sandbox scraper, .pdf to the shelf. The old handler
-  // FILTERED to html, which discarded a dropped PDF without a word.
-  const routeFiles = (files) => {
-    const html = files.filter((f) => /\.html?$/i.test(f.name));
-    const pdfs = files.filter((f) => /\.pdf$/i.test(f.name));
-    if (html.length) handleFiles(html);
-    for (const f of pdfs) shelvePdf(f);
-    if (!html.length && !pdfs.length && files.length) {
-      toast('Only .html pages and .pdf books land here', 'warn');
-    }
-  };
+const onBench = () => (staged ? staged.batch || [staged] : []);
 
-  const pick = () => {
-    const input = el('input', {
-      type: 'file', accept: '.html,.htm,.pdf', multiple: true,
-    });
-    input.addEventListener('change', () => routeFiles([...input.files]));
-    input.click();
-  };
-  drop.addEventListener('click', pick);
-  drop.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    drop.style.borderColor = 'var(--accent)';
-  });
-  drop.addEventListener('dragleave', () => { drop.style.borderColor = ''; });
-  drop.addEventListener('drop', (e) => {
-    e.preventDefault();
-    drop.style.borderColor = '';
-    routeFiles([...e.dataTransfer.files]);
-  });
+/** The subclass a page was saved as before, also when its name was put right since. */
+const savedOf = (brew) => inLibrary(brew.id) || (brew._saved ? null
+  : (getState().homebrew || []).find((h) => h.pageId === brew.id && h.sourceFile === brew.sourceFile && !h._error) || null);
 
-  panel.append(drop);
-
-  // The last verdict stays visible: a toast is gone in four seconds, and
-  // "where did my book go" deserves a standing answer with a next step.
-  if (lastShelved) {
-    const row = el('div', {
-      style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;'
-        + 'margin-top:10px',
-    });
-    row.append(el('span', { class: 'chip accent' },
-      CATEGORY_LABELS[lastShelved.category] || lastShelved.category || '?'));
-    row.append(el('span', { style: 'flex:1;font-size:13px' },
-      `${lastShelved.name || 'The book'}: ${verdictLine(lastShelved)}`));
-    if (['settings', 'adventures'].includes(lastShelved.category)) {
-      row.append(el('button', {
-        class: 'act small',
-        title: 'Settings and adventures are Deck material - regions, factions, lore',
-        onClick: () => {
-          // Stash the slug so the Deck can highlight this book's row.
-          // Highlight only - auto-opening anything from here would yank
-          // the DM into a review they did not ask for.
-          try {
-            sessionStorage.setItem('toonanvil.deckOpenBook', lastShelved.slug);
-          } catch { /* private mode */ }
-          go('dm-deck');
-        },
-      }, 'Open in the Deck'));
-    }
-    panel.append(row);
+/** Onto the bench, beside what lies there. `_from` is the reading it came from. */
+function stageAll(brews) {
+  let list = [...onBench()];
+  let first = null;
+  for (const brew of brews) {
+    const open = list.find((b) => b._from === brew);
+    if (open) { first ||= open; continue; }
+    // The words of the reading stay as they were, so that it can be opened again.
+    const next = { ...stage(structuredClone(brew), savedOf(brew)), _from: brew };
+    if (brew._blank) Object.assign(next, { _uid: 'by-hand', features: next.features.map(({ _key, _was, ...f }, i) => ({ ...f, ...brew.features[i] })) });
+    for (const f of next.features) if (f._guess) f._edit = false;
+    const same = list.find((b) => !b._blank && !brew._blank && b._uid === next._uid);
+    if (same && isTouched(same) && !window.confirm(`"${same.name}" is open with changes that are not saved. Put the new reading in its place?`)) { first ||= same; continue; }
+    list = same ? list.map((b) => (b === same ? next : b)) : [...list, next];
+    first ||= next;
   }
+  staged = list.length === 1 ? list[0] : list.length ? { batch: list } : null;
+  draw();
+  if (!first) return;
+  const panel = [...container.querySelectorAll('.hb-review')].find((n) => n.dataset.brew === first._uid);
+  panel?.scrollIntoView({ block: 'start' });
+  panel?.querySelector(first.class ? 'h3' : '.hb-class')?.focus({ preventScroll: true });
+}
 
-  const folderRow = el('div', { class: 'btnrow', style: 'margin-top:12px' });
-  folderRow.append(el('button', {
-    class: 'act',
-    onClick: () => {
-      showDrop = !showDrop;
-      // Re-read every time it is opened. The listing is what triggers
-      // auto-split server-side, so a cached one means a file you just dropped
-      // is invisible AND unprocessed until you reload the whole page.
-      if (showDrop) dropListing = null;
-      draw();
-    },
-  }, showDrop ? 'Hide library' : 'Open library'));
-  // Only offered when the server actually finds files beside the project - on
-  // a fresh clone there is no such folder, and a button naming someone else's
-  // directory is worse than no button.
-  if (sampleListing?.files?.length) {
-    folderRow.append(el('button', {
-      class: 'act ghost', onClick: importFromFolder,
-    }, `Import from ${sampleListing.dir}`));
-  }
-  panel.append(folderRow);
-  return panel;
+/** The same page read as another kind of thing. */
+function readAs(part, kind, done) {
+  const results = understand(part.blocks, { ...part.meta, as: kind });
+  if (!results.length) { toast(`Nothing in it reads as a ${kind === 'magic-item' ? 'magic item' : kind}.`, 'warn'); draw(); return; }
+  done(results);
 }
 
 /* ------------------------------------------------------------------ */
@@ -168,25 +146,6 @@ function importPanel() {
 let showDrop = false;
 let dropListing = null;
 let dropFilter = '';
-let lastShelved = null;   // the most recent PDF verdict, kept on screen
-
-async function shelvePdf(f) {
-  toast(`Reading ${f.name} - a big book takes a minute or two...`, 'ok');
-  const res = await uploadPdf(f);
-  lastShelved = { ...res, name: res.name || f.name };
-  if (res.status !== 200) {
-    toast(verdictLine(res), 'bad');
-  } else {
-    toast(verdictLine(res), 'ok');
-    // The listing is re-read on next open; a shelved book is split already,
-    // so it appears under "From your PDFs" without a reload.
-    showDrop = true;
-    dropListing = null;
-    loadDrop();
-    return;
-  }
-  draw();
-}
 let openDocs = new Set();
 // Per-document selection of extracted subclass groups, so a reader can
 // combine what the splitter guessed apart.
@@ -230,7 +189,7 @@ function fileRow(f, label = null) {
  * both the inbox and the answer to "where did my PDF go".
  */
 function dropPanel() {
-  const panel = el('div', { class: 'panel rivets' });
+  const panel = el('div', { class: 'panel rivets hb-library' });
   panel.append(el('span', { class: 'lvl' }, 'Library'));
 
   if (!dropListing) {
@@ -273,7 +232,7 @@ function dropPanel() {
     // A first-time user with nothing to drop still gets to see it work.
     for (const ex of examples || []) {
       empty.append(el('button', {
-        class: 'act', onClick: () => ingestDropFile({ ...ex, kind: 'html' }),
+        class: 'act ghost small', onClick: () => ingestDropFile({ ...ex, kind: 'html' }),
       }, `Try the example: ${ex.name.replace(/\.[^.]+$/, '')}`));
     }
     panel.append(empty);
@@ -448,6 +407,11 @@ function dropPanel() {
 
 /** Ingest one drop-folder file through the right adapter. */
 async function ingestDropFile(f) {
+  if (f.kind !== 'content' && f.kind !== 'subclass' && f.kind !== 'subclass-merge' && f.kind !== 'pdf') {
+    // The same readers as for a file that is dropped.
+    await bring([{ name: f.name, arrayBuffer: async () => (await readFrom(f.url)).arrayBuffer() }]);
+    return;
+  }
   toast(`Reading ${f.name}...`);
   try {
     const res = await fetch(`${serverBase()}${f.url}`, { headers: authHeaders() });
@@ -525,25 +489,8 @@ async function ingestDropFile(f) {
       const payload = await res.json();
       if (payload.error) throw new Error(payload.error);
       brew = parseAdapter('pdf', payload.text, { filename: f.name });
-    } else if (f.kind === 'html' || f.kind === 'htm') {
-      const raw = await res.text();
-      const scraped = await scrape(raw);
-      brew = extract(scraped.doc, { filename: f.name, title: scraped.title, raw });
-      brew.ranScripts = scraped.ranScripts;
-      brew.adapter = 'html';
-      brew.fidelity = 'high';
-    } else {
-      const raw = await res.text();
-      const kind = detect(f.name, raw);
-      brew = parseAdapter(kind, raw, { filename: f.name });
     }
-
-    staged = stage(brew, inLibrary(brew.id));
-    draw();
-    window.scrollTo(0, 0);
-    const s = mappingStats(acceptSuggestions(staged));
-    toast(`${brew.name}: ${s.live}/${s.features} features live (${brew.fidelity} fidelity)`,
-      s.live ? 'ok' : 'warn');
+    stageAll([f.kind === 'pdf' ? brew : fromBook(brew)]);
   } catch (err) {
     console.error('[homebrew] drop ingest failed', f.name, err);
     toast(`${f.name}: ${err.message}`, 'bad');
@@ -566,44 +513,23 @@ async function probeSamples() {
   } catch { /* no server, or nothing there - the button just stays hidden */ }
 }
 
+async function readFrom(path) {
+  const res = await fetch(serverBase() + path, { headers: authHeaders() });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `the server answered ${res.status}`);
+  return res;
+}
+
 /** The folder's pages go in the way a dropped file does. */
 async function importFromFolder() {
-  const read = async (path) => {
-    const res = await fetch(serverBase() + path);
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `the server answered ${res.status}`);
-    return res;
-  };
   let listing;
   try {
-    listing = await (await read('/api/samples')).json();
+    listing = await (await readFrom('/api/samples')).json();
   } catch (err) {
     toast(`The folder could not be read: ${err.message}`, 'bad');
     return;
   }
   if (!listing.files?.length) { toast(`No .html files found in ${listing.dir}`, 'warn'); return; }
-  await handleFiles(listing.files.map((f) => ({ name: f.name, text: async () => (await read(f.url)).text() })));
-}
-
-async function handleFiles(files) {
-  if (!files.length) return;
-  toast(`Ingesting ${files.length} file${files.length > 1 ? 's' : ''}...`);
-  const results = [];
-  for (const file of files) {
-    try {
-      const scraped = await scrapeFile(file);
-      const brew = extract(scraped.doc, {
-        filename: scraped.filename, title: scraped.title, raw: scraped.raw,
-      });
-      brew.ranScripts = scraped.ranScripts;
-      results.push(stage(brew, inLibrary(brew.id)));
-    } catch (err) {
-      console.error('[homebrew] ingest failed', file.name, err);
-      toast(`${file.name}: ${err.message}`, 'bad');
-    }
-  }
-  if (!results.length) return;
-  staged = results.length === 1 ? results[0] : { batch: results };
-  draw();
+  await bring(listing.files.map((f) => ({ name: f.name, arrayBuffer: async () => (await readFrom(f.url)).arrayBuffer() })));
 }
 
 /* ------------------------------------------------------------------ */
@@ -632,19 +558,37 @@ function reviewPanel(brew) {
   const stats = mappingStats(acceptSuggestions(brew));
   const have = whatItHas(acceptSuggestions(brew), rules());
   const panel = el('div', {
-    class: 'panel rivets hb-review',
+    class: 'panel rivets hb-review', 'data-brew': brew._uid,
     style: brew.accent ? `border-top-color:${brew.accent}` : '',
   });
 
   panel.append(el('span', {
     class: 'lvl', style: brew.accent ? `background:${brew.accent}` : '',
-  }, `${brew.kind} · ${brew.class || 'unknown class'} · ${brew.ruleset}`));
+  }, `${brew.kind} · ${brew.class || 'class not known'} · ${brew.ruleset}`));
   panel.append(el('h3', {
-    style: brew.accent ? `color:${brew.accent}` : '',
-  }, brew.name));
+    tabindex: '-1', style: brew.accent ? `color:${brew.accent}` : '',
+  }, brew.name || 'A new subclass'));
+  const part = brew._part;
+  panel.append(...headFields(brew, { draw, readAs: part && !brew._saved ? (kind) => (kind === 'subclass' ? null : readAs(part, kind, (results) => {
+    // It leaves the review, and is saved from here as what it is.
+    brew._other = results;
+    draw();
+  })) : null }));
+  if (brew._other) {
+    panel.append(...brew._other.map((x) => contentRow(x, { draw, saved: readOwn })), el('div', { class: 'btnrow' },
+      el('button', { type: 'button', class: 'act ghost small', onClick: () => { brew._other = null; draw(); } }, 'It is a subclass after all'),
+      el('button', { type: 'button', class: 'act ghost small', onClick: () => { dropStaged(brew); draw(); } }, brew._other.every((x) => x.done) ? 'Close' : 'Discard')));
+    return panel;
+  }
+  const words = brew.features.filter((f) => f._guess).length;
+  if (words) panel.append(el('p', { class: 'is-warn' }, `${words === brew.features.length ? 'No level was found' : `For ${words} of ${brew.features.length} features no level was found`}, so ${words === 1 ? 'that level is' : 'those levels are'} a guess. Open a feature to put its level right.`));
+  if (brew._scanned && !brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, 'The page was scanned and its words were read by a machine. Look them over before you save.'));
+  if (brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, brew.extractionWarning));
 
   if (brew._saved) panel.append(el('p', { class: 'muted' }, 'This is in your library. Saving changes it for every hero who has it.'));
-  if (brew._replaces) {
+  const had = !brew._saved && inLibrary(brew.id);
+  if (had && brew._blank) panel.append(el('p', { class: 'is-warn' }, 'You have a subclass of that name already. Give this one another name.'));
+  else if (had) {
     panel.append(el('p', { class: 'muted' }, 'You have this one already. Saving puts the new page in its place.'
       + `${brew.features.some((f) => f.kept) ? ' The rules you set by hand are kept.' : ''}`
       + `${brew._wasBalanced ? ' The balanced numbers go, and the numbers of the page come back.' : ''}`));
@@ -709,7 +653,8 @@ function reviewPanel(brew) {
     + 'A ticked rule counts. Change one that is wrong, or add one that is missing.'));
 
   const keys = keysOf(brew.features);
-  brew.features.forEach((f, i) => panel.append(featureRow(brew, f, `${brew.id}:${keys[i]}`, have)));
+  brew.features.forEach((f, i) => panel.append(featureRow(brew, f, `${brew._uid}:${placeOf(f, keys[i])}`, have, i)));
+  panel.append(underFeatures(brew, { draw, redrawAt }));
 
   const row = el('div', { class: 'btnrow', style: 'margin-top:16px' });
   row.append(el('button', {
@@ -988,7 +933,7 @@ function outputsBlock(rawBrew) {
 
   row.append(el('button', {
     class: 'act ghost', onClick: () => {
-      saveJson(`${brew.id}.json`, brew);
+      saveJson(`${brew.id || 'homebrew'}.json`, finished(rawBrew));
       toast('JSON downloaded', 'ok');
     },
   }, 'JSON'));
@@ -1069,14 +1014,15 @@ function analysisSummary(res, rawBrew) {
 const wordsOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /** One feature: its rules, the form for one being written, and its words. */
-function featureRow(brew, f, id, have) {
+function featureRow(brew, f, id, have, i) {
   const box = el('details', {
-    class: 'hb-feature', 'data-keep': `feature:${id}`,
+    class: 'hb-feature', 'data-keep': `feature:${id}`, open: Boolean(f._edit),
     style: 'border-bottom:1px solid var(--etch);padding:10px 0',
   });
   const sum = el('summary', { style: 'cursor:pointer' });
   sum.append(el('span', { class: 'lvl ghost', style: 'margin:0 8px 0 0' }, `L${f.level}`));
-  sum.append(el('strong', {}, f.name));
+  sum.append(el('strong', {}, f.name || 'No name yet'));
+  if (f._guess) sum.append(el('span', { class: 'chip warn', style: 'margin-left:8px' }, 'level guessed'));
 
   f.suggestions ||= [];
   const accepted = f.suggestions.filter((s) => isOn(s));
@@ -1086,7 +1032,8 @@ function featureRow(brew, f, id, have) {
   if (isChanged(f)) sum.append(el('span', { class: 'chip accent', style: 'margin-left:8px' }, 'changed'));
   box.append(sum);
 
-  const body = el('div', { style: 'padding:10px 0 0 12px' });
+  const body = el('div', { class: 'hb-body' });
+  body.append(wordsForm(brew, f, placeOf(f, keysOf(brew.features)[i]), { draw, redrawAt, i }));
   if (!f.suggestions.length) {
     body.append(el('p', { class: 'muted', style: 'font-size:14px' },
       'No mechanics found. This feature is on the sheet as text, and you play it from that text.'));
@@ -1125,7 +1072,7 @@ function featureRow(brew, f, id, have) {
     }, 'Add a rule')));
   }
 
-  body.append(el('div', { html: md(f.text || ''), style: 'font-size:14px;margin-top:8px' }));
+  if (!f._edit) body.append(el('div', { html: md(f.text || ''), style: 'font-size:14px;margin-top:8px' }));
   box.append(body);
   return box;
 }
@@ -1133,7 +1080,10 @@ function featureRow(brew, f, id, have) {
 /** Draw, and put the focus where the person's own press led. */
 function redrawAt(at) {
   draw();
-  [...container.querySelectorAll('[data-at], [data-keep]')].find((n) => n.dataset.at === at || n.dataset.keep === at)?.focus();
+  const to = [...container.querySelectorAll('[data-at], [data-keep]')].find((n) => n.dataset.at === at || n.dataset.keep === at);
+  const fold = to?.closest('.hb-feature');
+  if (fold) fold.open = true;
+  to?.focus();
 }
 
 /** Draw, and put the focus on the first thing to fill in. */
@@ -1218,6 +1168,16 @@ const changeNewest = (b, fn) => changeRecord('homebrew', b, fn, { wait: WAIT,
 
 /** Save what is on the bench. False when it was not saved, and then the bench still has it all. */
 async function save(brew, word = null, from = brew) {
+  if (brew._other) { toast(`${brew.name} is open as something else than a subclass. Save it there, or discard it.`, 'warn'); return false; }
+  const lack = missing(brew) || (brew._blank && inLibrary(brew.id) ? { say: `You have "${brew.name}" already. Give this one another name.`, at: '.hb-name' } : null);
+  if (lack) {
+    from._asked = true;
+    if (lack.feature) lack.feature._edit = true;
+    draw();
+    toast(lack.say, 'warn');
+    [...container.querySelectorAll('.hb-review')].find((n) => n.dataset.brew === from._uid)?.querySelector(lack.at)?.focus();
+    return false;
+  }
   const open = brew.features.find((f) => f.adding?.effect || (f.suggestions || []).some((s) => s.form));
   if (open) {
     toast(`A rule in "${open.name}" is not finished. Use it or cancel it first.`, 'warn');
@@ -1233,6 +1193,7 @@ async function save(brew, word = null, from = brew) {
     const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew), { wait: WAIT });
     record = first.made ? first.record : await changeNewest(first.record, (now) => mergedInto(now, brew));
   } catch (err) {
+    if (err.again) from._insist = true;     // a second press keeps what stands here
     if (err.clashes) {
       // The work stays on the bench, beside what the other screen has.
       swapStaged(from, withClashes(brew, err.clashes));
@@ -1242,8 +1203,8 @@ async function save(brew, word = null, from = brew) {
       toast(err.message, 'warn');
       return false;
     }
-    console.error('[homebrew] not saved', brew.id, err.detail || err);
-    toast(notSaved(err), 'bad');
+    if (!err.again) console.error('[homebrew] not saved', brew.id, err.detail || err);
+    toast(err.again ? err.message : notSaved(err), err.again ? 'warn' : 'bad');
     return false;
   }
   put(record);
@@ -1329,7 +1290,7 @@ function libraryPanel() {
     const info = el('div', { class: 'hb-info' });
     info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: 'chip ok', style: 'margin-left:8px' }, 'Balanced') : null));
     info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
-      `${b.class || 'unknown'} · ${stats.live}/${stats.features} features live · `
+      `${b.class || 'class not known'} · ${stats.live}/${stats.features} features live · `
       + `${stats.effects} effects · ${b.sourceFile || 'manual'}`));
     if (moved.length) {
       info.append(el('details', { class: 'hb-changes', 'data-keep': `balanced:${b.id}` },

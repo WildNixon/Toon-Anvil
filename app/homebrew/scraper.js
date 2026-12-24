@@ -110,11 +110,16 @@ export function scrape(html, { timeout = 6000 } = {}) {
   });
 }
 
+// The page's own scripts may run, and nothing is fetched: no picture that tells
+// its maker who opened it, and no library that empties the page when it fails.
+const NO_NETWORK = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+  + "script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:\">";
+
 function injectCollector(html) {
   if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `${COLLECTOR}</body>`);
+    return NO_NETWORK + html.replace(/<\/body>/i, () => `${COLLECTOR}</body>`);
   }
-  return html + COLLECTOR;
+  return NO_NETWORK + html + COLLECTOR;
 }
 
 /** Read a File/Blob as text, then scrape it. */
