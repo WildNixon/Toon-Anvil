@@ -34,8 +34,20 @@ function says(s, campaign) {
 
 const did = (fired, campaign) => [
   ...(fired.standing || []).filter((s) => s.by).map((s) => `${factionOf(campaign, s.factionId)?.name || 'A faction'}: standing ${signed(s.by)}`),
-  ...(fired.did || []).map((d) => (d.kind === 'quest' ? `${questOf(campaign, d.questId)?.name || 'A quest'}: ${(STATES[d.state] || '').toLowerCase()}`
+  ...(fired.did || []).filter((d) => !d.failed).map((d) => (d.kind === 'quest' ? `${questOf(campaign, d.questId)?.name || 'A quest'}: ${(STATES[d.state] || '').toLowerCase()}`
     : 'a reminder was written'))].join('. ');
+
+/** What the server would not do, for the DM to do by hand. */
+const undoable = (fired, campaign) => (fired.did || []).filter((d) => d.failed).map((d) => (d.kind === 'quest'
+  ? `${questOf(campaign, d.questId)?.name || 'A quest'} could not be set to ${(STATES[d.state] || '').toLowerCase()}. Its file may be damaged.`
+  : `This reminder could not be written: ${d.text}`));
+
+/** What was left alone when a strike was taken back. */
+const stayed = (stays, campaign) => stays.map((d) => {
+  const name = d.kind === 'quest' ? questOf(campaign, d.questId)?.name || 'A quest' : 'The reminder';
+  if (d.failed) return `${name} could not be ${d.kind === 'quest' ? 'put back' : 'removed'}.`;
+  return `${name} was changed since, so it stays as it is.`;
+}).join(' ');
 
 /** The Story's line about a strike, for the DM alone. */
 export function effectLine(ev, campaign) {
@@ -54,7 +66,10 @@ export function finishThem(campaign, keep) {
     if (!saved) return;
     keep(saved);
     await readEvents(true);
-  }).catch(() => { /* the next news, or the next visit, tries again */ }).finally(() => { finishing = null; repaintDays(); });
+  }).catch((err) => {
+    // Silence is said by the app itself. The next news or visit tries again.
+    if (err.status) toast(`What a clock does is not all done yet. ${err.message}`, 'bad');
+  }).finally(() => { finishing = null; repaintDays(); });
   return finishing;
 }
 
@@ -75,15 +90,21 @@ export function strikePart(clock, { campaign, change, keep, redraw }) {
   const plan = strikesOf(clock);
   const cal = calendarOf(campaign);
   const due = Number.isInteger(clock.dueDay) ? clock.dueDay : null;
+  // Nothing comes to a day that is over: the DM set the date past it, or took the strike back.
+  const passed = due !== null && due <= (Number(campaign.day) || 1);
   const put = (strikes) => change({ strikes });
   const out = [];
-  if (canUndo(clock) && did(clock.fired, campaign)) {
-    out.push(el('div', { class: 'strike-did' }, el('p', { class: 'fine' }, el('strong', {}, 'It struck. '), `${did(clock.fired, campaign)}.`),
+  const failed = canUndo(clock) ? undoable(clock.fired, campaign) : [];
+  if (canUndo(clock) && (did(clock.fired, campaign) || failed.length)) {
+    const done = did(clock.fired, campaign);
+    out.push(el('div', { class: 'strike-did' }, el('p', { class: 'fine' }, el('strong', {}, 'It struck. '), done ? `${done}.` : ''),
+      failed.map((words) => el('p', { class: 'fine strike-failed' }, words)),
       el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Take back what ${clock.label} did`, 'data-keep': `strike:undo:${clock.id}`,
         onClick: () => once(`undo:${clock.id}`, async () => {
-          const saved = await undoStrike(campaign, clock.id, clock.fired.id);
-          if (!saved) { toast('Another screen has taken it back already', 'warn'); return; }
-          keep(saved);
+          const back = await undoStrike(campaign, clock.id, clock.fired.id);
+          if (!back) { toast('Another screen has taken it back already', 'warn'); return; }
+          if (back.stays.length) toast(stayed(back.stays, campaign), 'warn');
+          keep(back.saved);
           await readEvents(true);
           await redraw();
         }, '') }, 'Take it back')));
@@ -93,8 +114,13 @@ export function strikePart(clock, { campaign, change, keep, redraw }) {
   if (spent && plan.length && !isFull(clock)) {
     out.push(el('p', { class: 'fine strike-plan' }, 'It has done its work. Empty it to let it strike again.'));
   } else if ((plan.length || due !== null) && !isFull(clock)) {
-    out.push(el('p', { class: 'fine strike-plan' }, el('strong', {}, due === null ? 'When it strikes: ' : `Strikes on ${dayWords(cal, due)}: `),
+    out.push(el('p', { class: 'fine strike-plan' }, el('strong', {}, due === null || passed ? 'When it strikes: ' : `Strikes on ${dayWords(cal, due)}: `),
       plan.length ? `${plan.map((s) => says(s, campaign)).join('. ')}.` : 'you are told.'));
+    if (passed) {
+      out.push(el('p', { class: 'fine strike-passed' }, `${dayWords(cal, due)} has passed, so it does not strike by itself. `,
+        el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Choose a new day for ${clock.label}`,
+          onClick: () => { on.closest('details').open = true; on.focus(); } }, 'Choose a new day')));
+    }
   }
 
   /* ---- changing it ---- */
@@ -130,7 +156,7 @@ export function strikePart(clock, { campaign, change, keep, redraw }) {
       put([...plan, { id, kind: 'reminder', text: said, after: Math.max(0, Math.min(999, Math.round(Number(after.value)) || 0)) }]);
     }
   };
-  const on = el('input', { type: 'text', maxlength: '60', placeholder: 'No day of its own', value: due === null ? '' : dayWords(cal, due),
+  const on = el('input', { type: 'text', maxlength: '60', placeholder: 'No day of its own', value: due === null || passed ? '' : dayWords(cal, due),
     'aria-label': `The day ${clock.label} strikes`, ...keyed('due'),
     onChange: (e) => {
       const typed = e.target.value.trim();
