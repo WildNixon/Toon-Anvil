@@ -32,7 +32,9 @@ for p in (str(ROOT), str(ROOT / "tools")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import connectors   # noqa: E402
 import serve   # noqa: E402
+import spend   # noqa: E402
 import table   # noqa: E402
 
 
@@ -51,6 +53,9 @@ class Sandbox:
         self._rebind(serve, "DATA", self.data)
         self._rebind(serve, "EVENT_LOG", self.data / "events.jsonl")
         self._rebind(table, "TABLE", self.data / "table.json")
+        # A developer's own keys and bill are not the tests' to read or write.
+        self._rebind(connectors, "SECRETS", self.dir / "secrets.json")
+        self._rebind(spend, "LEDGER", self.data / "spend.jsonl")
         # redact_events resolves campaigns from ROOT/data, not from TABLE.
         self._rebind(table, "ROOT", self.dir)
         serve._rev = 0

@@ -5,25 +5,31 @@
 
 KEYS
 ----
-No key ships with this project and none is ever asked for by the app. A key is
-read from ONE of:
+No key ships with this project. A key is read from ONE of:
 
     1. an environment variable, or
-    2. secrets.json in the project root, which .gitignore excludes.
+    2. secrets.json in the project root, which .gitignore excludes. Settings
+       writes it there (`save_secret`, called by /api/keys in serve.py), and
+       only for somebody at the computer that runs the server.
 
-The browser never receives a key. The page calls the local server, the server
+A key goes in and never comes out. The page calls the local server, the server
 calls the provider. That removes two standard failure modes at once: a key
 sitting in localStorage where any injected script can read it, and provider
 CORS refusing a request that originates from a browser.
 
-`describe()` reports only WHETHER a key is present, never its value, so the
-Settings screen can say "configured" without the key ever crossing the wire.
+`describe()` reports only WHETHER a key is present and where it was set, never
+any part of it. What a provider answers is told in our own words (`_why`), and
+`without_keys` goes over every answer once more before it leaves.
 
 PROVIDERS
 ---------
-    llm     anthropic | openai | ollama (local, no key)
-    image   local Stable Diffusion (Automatic1111 / ComfyUI compatible)
+    llm     ollama (local, no key) | anthropic | openai | openrouter
+    image   local Stable Diffusion (Automatic1111) | openrouter | openai
     sfx     elevenlabs (generate) | freesound (search, CC-licensed)
+
+Which of them does a job is the DM's to choose, job by job (`save_job`). With
+no choice it is Automatic: local first, then a hosted model for text whose key
+is there. A picture is never bought on Automatic.
 
 Local providers are listed first everywhere because they cost nothing, need no
 key, and work on a train - which is the rest of this project's posture too.
@@ -33,11 +39,13 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 try:
     import truststore
@@ -56,6 +64,24 @@ CAPABILITIES = ROOT / "app" / "data" / "connector-capabilities.json"
 
 TIMEOUT = 120
 
+# The hosted services. Names, so that a test can put a stand-in there.
+ANTHROPIC_URL = "https://api.anthropic.com/v1"
+ELEVENLABS_URL = "https://api.elevenlabs.io/v1"
+FREESOUND_URL = "https://freesound.org/apiv2"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+OPENAI_URL = "https://api.openai.com/v1"
+
+# provider id -> the name its key goes by. With the cap, all that Settings may
+# write into secrets.json.
+KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY",
+        "openrouter": "OPENROUTER_API_KEY",
+        "elevenlabs": "ELEVENLABS_API_KEY", "freesound": "FREESOUND_API_KEY"}
+CAP = "TOON_ANVIL_BUDGET_CENTS"
+JOBS = "TOON_ANVIL_JOBS"            # capability id -> who does it, in secrets.json
+SERVICE = {"anthropic": "Anthropic", "openai": "OpenAI", "openrouter": "OpenRouter",
+           "elevenlabs": "ElevenLabs",
+           "freesound": "Freesound", "ollama": "Ollama", "sd-local": "Stable Diffusion"}
+
 
 # --------------------------------------------------------------------------
 # secrets
@@ -64,13 +90,214 @@ TIMEOUT = 120
 def _secrets() -> dict:
     """Read secrets.json, if the user made one. Never cached: editing it should
     take effect without restarting the server."""
-    if not SECRETS.exists():
-        return {}
     try:
-        data = json.loads(SECRETS.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (json.JSONDecodeError, OSError):
+        return _read_secrets()
+    except (NotSaved, OSError):
         return {}
+
+
+class NotSaved(ValueError):
+    """A key or a cap that was not taken, in words for the person who typed it."""
+
+
+def _read_secrets() -> dict:
+    """secrets.json as it stands. NotSaved when it is there and makes no sense."""
+    try:
+        # -sig: Notepad puts a mark in front, and the whole file read as broken.
+        data = json.loads(SECRETS.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {}
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        raise NotSaved("The file secrets.json in the app's folder is damaged, so nothing was "
+                       "written to it. Mend it or move it away, then try again.") from None
+    return data
+
+
+def secrets_damaged() -> bool:
+    try:
+        _read_secrets()
+    except NotSaved:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+_secrets_lock = threading.Lock()
+
+
+def _clean_key(value) -> str:
+    value = value.strip() if isinstance(value, str) else ""
+    if not value:
+        raise NotSaved("Nothing was pasted.")
+    if re.search(r"\s", value):
+        raise NotSaved("A key is one piece, with no spaces or line breaks. Copy only the key.")
+    if not re.fullmatch(r"[!#-&(-~]+", value):       # printable ASCII, no quotes
+        raise NotSaved("There are signs in it that no key has. Copy only the key, without quotes.")
+    if len(value) < 16:
+        raise NotSaved("That is too short to be a key. Copy all of it.")
+    if len(value) > 400:
+        raise NotSaved("That is too long to be a key. Copy only the key.")
+    return value
+
+
+def _clean_cap(value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not 1 <= value <= 1_000_000:
+        raise NotSaved("The cap is an amount from 0.01 to 10,000 dollars.")
+    return round(value, 2)
+
+
+def save_secret(name, value=None, *, remove: bool = False) -> None:
+    """Save or remove one key, or the cap. Raises NotSaved, with words to show.
+
+    The file is read, changed and swapped in whole under a lock, so nothing
+    else in it is touched and a cut leaves the old one.
+    """
+    if name not in (*KEYS.values(), CAP):
+        raise NotSaved("That is not something Settings can save.")
+    if (os.environ.get(name) or "").strip():
+        raise NotSaved("This is set on this computer outside the app, and that one is used.")
+    if not remove:
+        value = _clean_cap(value) if name == CAP else _clean_key(value)
+    with _secrets_lock:
+        data = _read_secrets()
+        if remove:
+            if name not in data:
+                return
+            del data[name]
+        else:
+            data[name] = value
+        _write_secrets(data)
+    _lists.clear()                       # another key may see other models
+
+
+def save_job(job, service=None, model=None) -> None:
+    """Who does one job. No service, or "auto", is Automatic again."""
+    cap = capability(job) if isinstance(job, str) and job else None
+    if not cap or cap.get("internal") or cap.get("status") != "built":
+        raise NotSaved("That is not a job the app has.")
+    choice = None
+    if service not in (None, "auto"):
+        if service not in cap.get("providers", []) \
+                or (cap.get("contentClass") == "user" and service not in LOCAL):
+            raise NotSaved("That service cannot do this job.")
+        if service in KEYS and not key_for(KEYS[service]):
+            raise NotSaved(f"{SERVICE[service]} has no key yet.")
+        choice = {"service": service}
+        if service not in NO_MODELS:
+            choice.update(_checked_model(cap, service, model))
+    with _secrets_lock:
+        data = _read_secrets()
+        jobs = data.get(JOBS) if isinstance(data.get(JOBS), dict) else {}
+        if choice:
+            jobs[job] = choice
+        else:
+            jobs.pop(job, None)
+        data[JOBS] = jobs
+        _write_secrets(data)
+
+
+def job_choice(job) -> dict | None:
+    """What the DM chose for a job, or None for Automatic."""
+    jobs = _secrets().get(JOBS)
+    got = jobs.get(job) if isinstance(jobs, dict) and isinstance(job, str) else None
+    return got if isinstance(got, dict) and isinstance(got.get("service"), str) else None
+
+
+def _write_secrets(data: dict) -> None:
+    from table import patiently                            # noqa: PLC0415
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    raw = text.encode("utf-8", "surrogatepass")
+    path = Path(os.path.realpath(SECRETS))                 # somebody may keep a link there
+    # The name ends as .gitignore expects: this holds the keys too.
+    tmp = path.with_name(".tmp.secrets.json")
+    try:
+        tmp.unlink(missing_ok=True)                        # left by a cut, with who knows what rights
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        patiently(tmp.replace, path)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def without_keys(out):
+    """An answer with every key of ours blotted out, wherever it stands."""
+    known = {k for n in KEYS.values() for k in (key_for(n),) if k and len(k) >= 8}
+    known |= {quote(k, safe="") for k in known}
+
+    def clean(v):
+        if isinstance(v, str):
+            for k in known:
+                v = v.replace(k, "(key hidden)")
+            return v
+        if isinstance(v, dict):
+            return {clean(k): clean(x) for k, x in v.items()}
+        return [clean(x) for x in v] if isinstance(v, list) else v
+    return clean(out) if known else out
+
+
+class ServiceSaid(Exception):
+    """An error a service put inside an answer that calls itself fine."""
+
+    def __init__(self, code, words=""):
+        super().__init__()
+        self.code, self.words = code if isinstance(code, int) else 0, str(words or "")
+
+
+def _why(provider: str, exc: Exception, model: str | None = None) -> str:
+    """What went wrong, in our words. Never the service's and never the
+    exception's: a service can say the key back, and a library quotes the
+    header or the address it choked on."""
+    who = SERVICE.get(provider, provider)
+    code, words = None, ""
+    if isinstance(exc, ServiceSaid):
+        code, words = exc.code, exc.words
+    elif isinstance(exc, urllib.error.HTTPError):
+        code = exc.code
+        try:
+            words = exc.read(65536).decode("utf-8", "replace")
+        except Exception:                                  # noqa: BLE001
+            pass
+    if code == 0:
+        return f"{who} could not do this. Try again later."
+    if code is not None:
+        # The words are only looked at, to tell two meanings of one number apart.
+        if provider == "openrouter" and code in (404, 503) \
+                and re.search(r"data policy|privacy|routing requirement|no (allowed|available) provider",
+                              words, re.I):
+            return ("No service at OpenRouter offers this model without collecting what is sent. "
+                    "Choose another model in Settings.")
+        if provider == "openrouter" and code == 403:
+            return "OpenRouter would not take these words, or this key may not use this model."
+        if code in (401, 403) and provider in KEYS:
+            return f"The key was refused by {who}."
+        if code == 402:
+            return f"There is no credit left at {who}."
+        if code == 404 and model:
+            return f"{who} has no model called {model}. Choose another in Settings."
+        if code == 429:
+            return f"{who} is busy, or your limit there is used up. Try again in a while."
+        if code in (502, 503) and provider == "openrouter":
+            return "The model is not running at the moment. Try again, or choose another in Settings."
+        if code >= 500:
+            return f"{who} has a problem of its own ({code}). Try again later."
+        return f"{who} refused the request ({code}). The account there may have no credit."
+    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+        return f"{who} did not answer in time."
+    if isinstance(exc, OSError):
+        return f"{who} could not be reached. Is this computer online?" if provider in KEYS \
+            else f"{who} could not be reached. Is it started?"
+    return f"{who} gave an answer the app cannot use ({type(exc).__name__})."
 
 
 def catalogue() -> dict:
@@ -111,6 +338,33 @@ def estimate_cents(cap: dict, provider: str, prices: dict) -> float | None:
     return None
 
 
+def about_cents(cap: dict, provider: str, prices: dict) -> float | None:
+    """What a call counts as when nobody said what it cost: what was shown when
+    the service was chosen for the job, else the catalogue's estimate."""
+    if not cap:
+        return None
+    choice = job_choice(cap.get("id")) or {}
+    if choice.get("service") == provider and _number(choice.get("cents")) is not None:
+        return choice["cents"]
+    return estimate_cents(cap, provider, prices)
+
+
+def price_of(provider: str, model: str | None, prices: dict) -> dict:
+    """What a model costs, for the ledger. A model with no known price counts
+    as the dearest of its service: the cap must not be passed by not knowing."""
+    p = prices.get(provider)
+    if not isinstance(p, dict):
+        return {}
+    known = p.get("models") or {}
+    if provider == "openai" and _openai_base() != OPENAI_URL:
+        return p                             # somebody's own server, with its own names
+    if not model or model == p.get("model") or not known:
+        return p
+    if model in known:
+        return known[model]
+    return {**max(known.values(), key=lambda m: m.get("outPerMTok", 0)), "guess": True}
+
+
 def key_for(name: str) -> str | None:
     """A key by name, from the environment first, then secrets.json."""
     env = os.environ.get(name)
@@ -135,6 +389,15 @@ def _ollama_base() -> str:
 
 def _sd_base() -> str:
     return setting("SD_URL", "http://127.0.0.1:7860")
+
+
+def _shown(url: str) -> str:
+    """An address as a page may show it: a name and password can stand in one."""
+    try:
+        at = urlsplit(url)
+        return f"{at.scheme}://{at.hostname}{f':{at.port}' if at.port else ''}"
+    except ValueError:
+        return "an address that is not one"
 
 
 def _reachable(url: str, timeout: float = 1.5) -> bool:
@@ -217,43 +480,54 @@ def describe(*, fresh: bool = False) -> dict:
             "label": "Local model (Ollama)",
             "kind": "llm",
             "configured": up[f"{_ollama_base()}/api/tags"],
-            "note": f"No key needed. Looking at {_ollama_base()} - start Ollama "
-                    "and pull a model to enable this.",
+            "note": "Runs on your own computer, with no key and no cost. Install Ollama, "
+                    f"start it and pull a model. The app looks for it at {_shown(_ollama_base())}.",
         },
         "anthropic": {
             "label": "Anthropic (Claude)",
             "kind": "llm",
             "configured": bool(key_for("ANTHROPIC_API_KEY")),
-            "note": "Set ANTHROPIC_API_KEY in your environment or secrets.json.",
+            "note": "Writes for you: a voice for a person you made up, for example.",
         },
         "openai": {
             "label": "OpenAI",
             "kind": "llm",
             "configured": bool(key_for("OPENAI_API_KEY")),
-            "note": "Set OPENAI_API_KEY in your environment or secrets.json.",
+            "note": "Writes for you: a voice for a person you made up, for example.",
         },
         "sd-local": {
             "label": "Local Stable Diffusion",
             "kind": "image",
             "configured": up[f"{_sd_base()}/sdapi/v1/sd-models"],
-            "note": f"No key needed. Looking at {_sd_base()} (Automatic1111 API). "
-                    "Hosted image providers are deliberately not wired up.",
+            "note": "Draws on your own computer, with no key and no cost. Start "
+                    f"Automatic1111 with --api. The app looks for it at {_shown(_sd_base())}.",
+        },
+        "openrouter": {
+            "label": "OpenRouter",
+            "kind": "llm",
+            "configured": bool(key_for("OPENROUTER_API_KEY")),
+            "note": "One key for many companies' models, for Writing and for "
+                    "Pictures. You choose a model for each job.",
         },
         "elevenlabs": {
             "label": "ElevenLabs (sound effects)",
             "kind": "sfx",
             "configured": bool(key_for("ELEVENLABS_API_KEY")),
-            "note": "Set ELEVENLABS_API_KEY. Your own key - none ships with "
-                    "this project.",
+            "note": "Makes a sound from a few words, on the Stage.",
         },
         "freesound": {
             "label": "Freesound (search)",
             "kind": "sfx",
             "configured": bool(key_for("FREESOUND_API_KEY")),
-            "note": "Set FREESOUND_API_KEY. Results are CC-licensed and the "
-                    "attribution comes back with them.",
+            "note": "Finds sounds other people share, on the Stage. Who made "
+                    "each one is shown with it.",
         },
     }
+    for pid, name in KEYS.items():
+        providers[pid]["keyName"] = name
+        providers[pid]["keyState"] = (
+            "outside" if (os.environ.get(name) or "").strip()
+            else "saved" if providers[pid]["configured"] else "none")
     # The catalogue rides along, with every cost worked out per provider, so
     # the screen can answer "what would this key give me, and what would it
     # cost" in one fetch and without a second opinion about either.
@@ -267,7 +541,10 @@ def describe(*, fresh: bool = False) -> dict:
             "providers": usable,
             # Only providers that are actually set up right now. This is what
             # turns the catalogue from a brochure into a status board.
-            "readyProviders": [p for p in usable if providers[p]["configured"]],
+            # A paid picture service counts once the DM has chosen it.
+            "readyProviders": [p for p in usable if providers[p]["configured"] and (
+                cap.get("kind") != "image" or p in LOCAL
+                or (job_choice(cap.get("id")) or {}).get("service") == p)],
             "estCents": {p: estimate_cents(cap, p, prices) for p in usable},
         })
 
@@ -281,16 +558,16 @@ def describe(*, fresh: bool = False) -> dict:
                 if pid in c["providers"] and not c.get("internal")]
         prov["unlocks"] = [c["id"] for c in mine]
         prov["unlocksBuilt"] = [c["id"] for c in mine if c.get("status") == "built"]
-        prov["free"] = all(
-            (prices.get(pid) or {}).get(k, 1) == 0
-            for k in ("inPerMTok", "perImage", "perSearch", "perSecond")
-            if k in (prices.get(pid) or {})
-        ) and bool(prices.get(pid))
+        costs = [v for k, v in (prices.get(pid) or {}).items()
+                 if k in ("inPerMTok", "perImage", "perSearch", "perSecond")]
+        prov["free"] = bool(costs) and not any(costs)     # no price is not a price of nothing
 
     return {
         "available": True,
-        "secretsFile": str(SECRETS),
-        "secretsFileExists": SECRETS.exists(),
+        "secretsDamaged": secrets_damaged(),
+        # serve.py keeps these from the players.
+        "jobs": {c["id"]: job_choice(c["id"]) for c in caps
+                 if c.get("status") == "built" and not c.get("internal")},
         "providers": providers,
         "anyConfigured": any(p["configured"] for p in providers.values()),
         "capabilities": caps,
@@ -302,6 +579,8 @@ def describe(*, fresh: bool = False) -> dict:
 
 
 LOCAL_LLM = ("ollama",)
+LOCAL = ("ollama", "sd-local")
+NO_MODELS = ("sd-local", "freesound")       # nothing to choose there
 
 
 def _usage(in_tok, out_tok) -> dict:
@@ -366,18 +645,253 @@ def capability(cap_id: str | None) -> dict | None:
 # http
 # --------------------------------------------------------------------------
 
+class _StayHere(urllib.request.HTTPRedirectHandler):
+    """A redirect would carry the key to another address."""
+
+    def redirect_request(self, *_):
+        return None
+
+
+_open = urllib.request.build_opener(_StayHere).open
+BIGGEST = 48 * 1024 * 1024
+
+
+def _json(req, timeout: int) -> dict:
+    with _open(req, timeout=timeout) as resp:
+        raw = resp.read(BIGGEST + 1)
+    if len(raw) > BIGGEST:
+        raise ValueError("too big")
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("not an object")
+    err = data.get("error")
+    if err:                                  # OpenRouter does this with a 200
+        raise ServiceSaid(err.get("code"), err.get("message")) if isinstance(err, dict) \
+            else ServiceSaid(0)
+    return data
+
+
 def _post_json(url: str, payload: dict, headers: dict, timeout: int = TIMEOUT) -> dict:
-    body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body, method="POST", headers={
-        "Content-Type": "application/json", **headers,
-    })
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    return _json(urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json", **headers}), timeout)
+
+
+def _get_json(url: str, headers: dict | None = None, timeout: int = 20) -> dict:
+    return _json(urllib.request.Request(url, headers=headers or {}), timeout)
+
+
+def _bearer(name: str) -> dict:
+    return {"Authorization": f"Bearer {key_for(name) or ''}"}
+
+
+def _anthropic_headers() -> dict:
+    return {"x-api-key": key_for("ANTHROPIC_API_KEY") or "", "anthropic-version": "2026-10-21"}
+
+
+def _openai_base() -> str:
+    return setting("OPENAI_URL", OPENAI_URL)
+
+
+# --------------------------------------------------------------------------
+# which models there are
+# --------------------------------------------------------------------------
+
+LIST_KEPT = 24 * 3600.0
+_lists: dict = {}                    # (service, kind) -> (when, rows)
+
+
+def _number(raw) -> float | None:
+    try:
+        n = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n < 1e6 else None       # OpenRouter writes -1 for "it depends"
+
+
+def _ask_models(service: str, kind: str) -> list[dict]:
+    """[{id, name, price}], price as the catalogue writes one, or None."""
+    if service == "elevenlabs":
+        return [{"id": "eleven_text_to_sound_v2", "name": "Sound effects v2", "price": None},
+                {"id": "eleven_text_to_sound_v3", "name": "Sound effects v3", "price": None}]
+    if service == "ollama":
+        got = _get_json(f"{_ollama_base()}/api/tags", timeout=5).get("models") or []
+        return [{"id": m["name"], "name": m["name"], "price": {"inPerMTok": 0, "outPerMTok": 0}}
+                for m in got if isinstance(m.get("name"), str)]
+    if service == "openrouter":
+        if kind == "image":              # the list gives no prices: see _picture_cents
+            got = _get_json(f"{OPENROUTER_URL}/images/models").get("data") or []
+            return [{"id": m["id"], "name": m.get("name") or m["id"], "price": None}
+                    for m in got if isinstance(m.get("id"), str)]
+        rows = []
+        for m in _get_json(f"{OPENROUTER_URL}/models").get("data") or []:
+            makes = (m.get("architecture") or {}).get("output_modalities") or ["text"]
+            if not isinstance(m.get("id"), str) or "text" not in makes:
+                continue
+            p = m.get("pricing") or {}
+            i, o, each = (_number(p.get(k, d)) for k, d in
+                          (("prompt", None), ("completion", None), ("request", 0)))
+            rows.append({"id": m["id"], "name": m.get("name") or m["id"],
+                         "price": None if None in (i, o, each) else
+                         {"inPerMTok": i * 1e8, "outPerMTok": o * 1e8, "perCall": each * 100}})
+        return rows
+    known = ((catalogue().get("prices") or {}).get(service) or {})
+    if service == "anthropic":
+        got = _get_json(f"{ANTHROPIC_URL}/models?limit=1000", _anthropic_headers()).get("data") or []
+        return [{"id": m["id"], "name": m.get("display_name") or m["id"],
+                 "price": (known.get("models") or {}).get(m["id"])}
+                for m in got if isinstance(m.get("id"), str)]
+    got = [m["id"] for m in _get_json(f"{_openai_base()}/models", _bearer("OPENAI_API_KEY")).get("data") or []
+           if isinstance(m.get("id"), str)]
+    if kind == "image":
+        # Only those whose price we know: a picture is the easy way to overspend.
+        per = known.get("images") or {}
+        return [{"id": i, "name": i, "price": {"perImage": per[i]}} for i in sorted(got) if i in per]
+    if _openai_base() == OPENAI_URL:         # its list says nothing of what a model can do
+        got = [i for i in got if re.match(r"gpt-|o\d|chatgpt", i) and not re.search(
+            r"image|audio|realtime|transcribe|tts|search|instruct|codex|-pro", i)]
+    return [{"id": i, "name": i, "price": (known.get("models") or {}).get(i)} for i in sorted(got)]
+
+
+def _models(service: str, kind: str) -> list[dict]:
+    """The list, asked for once a day. An old one is better than none."""
+    kept = _lists.get((service, kind))
+    if service in ("ollama", "elevenlabs") or not kept or time.monotonic() - kept[0] > LIST_KEPT:
+        try:
+            kept = _lists[(service, kind)] = (time.monotonic(), _ask_models(service, kind))
+        except Exception:                                  # noqa: BLE001
+            if not kept:
+                raise
+    return kept[1]
+
+
+def _use_cents(cap: dict, price: dict | None) -> float | None:
+    cents = estimate_cents(cap, "it", {"it": price}) if price else None
+    return None if cents is None else cents + price.get("perCall", 0)
+
+
+def models_for(job, service) -> dict:
+    """What can do this job at that service, with about what one use costs."""
+    cap = capability(job) if isinstance(job, str) and job else None
+    if not cap or service not in cap.get("providers", []) or service in NO_MODELS:
+        return {"ok": False, "error": "There is no list for that."}
+    try:
+        rows = _models(service, cap.get("kind"))
+    except Exception as exc:                               # noqa: BLE001
+        return {"ok": False, "error": _why(service, exc)}
+    prices = catalogue().get("prices", {})
+    return {"ok": True, "models": [
+        {"id": m["id"], "name": m["name"],
+         "cents": estimate_cents(cap, service, prices) if service == "elevenlabs"
+         else _use_cents(cap, m["price"])} for m in rows]}
+
+
+def _picture_cents(model: str) -> float | None:
+    """About what one picture costs at OpenRouter: the dearest place it may be
+    drawn, at its smallest size. None when it is not priced by the picture."""
+    try:
+        got = _get_json(f"{OPENROUTER_URL}/images/models/{quote(model, safe='/')}/endpoints")
+        data = got.get("data", got)
+        ends = data.get("endpoints") if isinstance(data, dict) else data
+        each = []
+        for e in ends or []:
+            costs = [_number(p.get("cost_usd")) for p in e.get("pricing") or []
+                     if p.get("billable") == "output_image" and p.get("unit") in ("image", "megapixel")]
+            costs = [c for c in costs if c is not None]
+            if costs:
+                each.append(min(costs))
+        return max(each) * 100 if each else None
+    except Exception:                                      # noqa: BLE001
+        return None
+
+
+def _checked_model(cap: dict, service: str, model) -> dict:
+    if not isinstance(model, str) or ".." in model \
+            or not re.fullmatch(r"[A-Za-z0-9~][A-Za-z0-9._:/@~+-]{0,199}", model):
+        raise NotSaved("Choose a model first.")
+    try:
+        rows = _models(service, cap.get("kind"))
+    except Exception:                                      # noqa: BLE001
+        return {"model": model, "name": model, "cents": None}     # typed by hand
+    row = next((m for m in rows if m["id"] == model), None)
+    if not row:
+        raise NotSaved(f"{SERVICE[service]} has no model called {model} for this job.")
+    if service == "openrouter" and cap.get("kind") == "image":
+        cents = _picture_cents(model)
+    elif service == "elevenlabs":
+        cents = estimate_cents(cap, service, catalogue().get("prices", {}))
+    else:
+        cents = _use_cents(cap, row["price"])
+    return {"model": model, "name": str(row["name"])[:200], "cents": cents}
+
+
+def _done_by(cap_id: str | None, cap: dict) -> tuple[str | None, str | None, str | None]:
+    """(service, model, refusal) for a job the DM chose somebody for.
+
+    All three empty means Automatic. A choice that cannot be kept is refused,
+    never handed to another service: that one may cost more, or be read by
+    somebody the DM did not pick.
+    """
+    if secrets_damaged():
+        # The choices and the cap are in there, so nothing is bought unseen.
+        return None, None, ("The file secrets.json in the app's folder is damaged, and your choices "
+                            "and spending cap are in it. Mend it or move it away.")
+    choice = job_choice(cap_id)
+    if not choice:
+        return None, None, None
+    service, model = choice["service"], choice.get("model")
+    who = SERVICE.get(service, service)
+    if service not in cap.get("providers", []) \
+            or (cap.get("contentClass") == "user" and service not in LOCAL):
+        return None, None, f"{who} cannot do this job. Choose another in Settings."
+    if service in KEYS and not key_for(KEYS[service]):
+        return None, None, (f"You chose {who} for this, and its key is gone. "
+                            "Add it again or choose another in Settings.")
+    return service, model if isinstance(model, str) else None, None
 
 
 # --------------------------------------------------------------------------
 # text
 # --------------------------------------------------------------------------
+
+# A model that thinks spends tokens on it before the first word, out of the same
+# limit. Without room for that the answer came back empty and was still paid for.
+THINKING_ROOM = 1500
+
+# Asked of OpenRouter with everything sent: nobody who collects the words.
+KEEPS_NOTHING = {"data_collection": "deny"}
+
+
+def _cost(usage: dict) -> float | None:
+    """What OpenRouter says it took, in cents. One credit is one dollar."""
+    n = _number((usage or {}).get("cost"))
+    return None if n is None else n * 100
+
+
+def _told(out: dict, text, refused=False) -> dict:
+    """An answer in words, or why there is none. Paid for either way, so the
+    usage stays in it and the ledger counts it."""
+    text = (text if isinstance(text, str) else "").strip()
+    if text and not refused:
+        return {"ok": True, **out, "text": text}
+    who = SERVICE.get(out["provider"], out["provider"])
+    return {"ok": False, **out, "error":
+            f"The model at {who} did not want to write this. Try again, or choose another in Settings."
+            if refused else "The model sent no words back. Try again, or choose another in Settings."}
+
+
+def _try_openrouter() -> dict:
+    """Is the key good? Asking about the key itself costs nothing."""
+    if not key_for("OPENROUTER_API_KEY"):
+        return {"ok": False, "error": "OpenRouter is not set up."}
+    try:
+        data = _get_json(f"{OPENROUTER_URL}/key", _bearer("OPENROUTER_API_KEY")).get("data")
+    except Exception as exc:                               # noqa: BLE001
+        return {"ok": False, "provider": "openrouter", "error": _why("openrouter", exc)}
+    left = _number((data or {}).get("limit_remaining"))
+    return {"ok": True, "provider": "openrouter", "text": "", "free": True,
+            "leftCents": None if left is None else left * 100}
+
 
 def generate_text(prompt: str, system: str | None = None, provider: str | None = None,
                   max_tokens: int = 400, temperature: float = 0.9,
@@ -399,7 +913,18 @@ def generate_text(prompt: str, system: str | None = None, provider: str | None =
                          "machine or what it should cost. Refusing rather than "
                          "guessing."}
     local_only = cap.get("contentClass") == "user"
-    chosen = _pick_llm(provider, local_only=local_only)
+    if cap_id == "connector_test":
+        # Trying one key must not quietly spend another.
+        if provider == "openrouter":
+            return _try_openrouter()
+        if not describe()["providers"].get(provider or "", {}).get("configured"):
+            return {"ok": False, "error": f"{SERVICE.get(provider, 'That service')} is not set up."}
+        chosen, picked, refusal = provider, None, None
+    else:
+        chosen, picked, refusal = _done_by(cap_id, cap)
+    if refusal:
+        return {"ok": False, "capability": cap_id, "error": refusal}
+    chosen = chosen or _pick_llm(provider, local_only=local_only)
     if not chosen and local_only:
         # Deliberately NOT falling back to a hosted model. This capability
         # carries the user's own writing, and the whole point of the rule is
@@ -408,13 +933,17 @@ def generate_text(prompt: str, system: str | None = None, provider: str | None =
                 "error": "this one sends your own writing, so it only runs on "
                          "a local model. Start Ollama and pull a model - or "
                          "pick a capability that does not carry your content."}
+    if not chosen and key_for("OPENROUTER_API_KEY"):
+        return {"ok": False, "error": "Choose a model at OpenRouter for this job first: "
+                                      "Settings, under Writing."}
     if not chosen:
         return {"ok": False,
                 "error": "no language model is configured. Start Ollama for a "
-                         "free local one, or add a key in secrets.json."}
+                         "free local one, or add a key in Settings."}
+    model = picked
     try:
         if chosen == "ollama":
-            model = setting("OLLAMA_MODEL", "llama3.2")
+            model = picked or setting("OLLAMA_MODEL", "llama3.2")
             data = _post_json(f"{_ollama_base()}/api/generate", {
                 "model": model,
                 "prompt": f"{system}\n\n{prompt}" if system else prompt,
@@ -431,64 +960,80 @@ def generate_text(prompt: str, system: str | None = None, provider: str | None =
                                     data.get("eval_count"))}
 
         if chosen == "anthropic":
-            model = setting("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+            model = picked or setting("ANTHROPIC_MODEL", "claude-sonnet-5-6")
+            # No temperature: this version of the API refuses one.
             payload = {
-                "model": model, "max_tokens": max_tokens,
-                "temperature": temperature,
+                "model": model, "max_tokens": max_tokens + THINKING_ROOM,
                 "messages": [{"role": "user", "content": prompt}],
             }
+            if not re.search(r"claude-3|(haiku|sonnet)-4-5|(opus|sonnet)-4-(0|1|2025)", model):
+                payload["output_config"] = {"effort": "low"}      # two lines, not a proof
             if system:
                 payload["system"] = system
-            data = _post_json("https://api.anthropic.com/v1/messages", payload, {
-                "x-api-key": key_for("ANTHROPIC_API_KEY") or "",
-                "anthropic-version": "2023-06-01",
-            })
-            parts = [b.get("text", "") for b in data.get("content", [])
-                     if b.get("type") == "text"]
+            data = _post_json(f"{ANTHROPIC_URL}/messages", payload, _anthropic_headers())
             u = data.get("usage") or {}
-            return {"ok": True, "provider": chosen, "model": model,
-                    "capability": cap_id, "text": "".join(parts).strip(),
-                    "usage": _usage(u.get("input_tokens"), u.get("output_tokens"))}
+            text = "".join(b.get("text", "") for b in data.get("content", [])
+                           if b.get("type") == "text")
+            return _told({"provider": chosen, "model": model, "capability": cap_id,
+                          "usage": _usage(u.get("input_tokens"), u.get("output_tokens"))},
+                         text, data.get("stop_reason") == "refusal")
 
-        model = setting("OPENAI_MODEL", "gpt-4o-mini")
         messages = ([{"role": "system", "content": system}] if system else []) + [
             {"role": "user", "content": prompt}]
-        data = _post_json(
-            f"{setting('OPENAI_URL', 'https://api.openai.com/v1')}/chat/completions",
-            {"model": model, "messages": messages, "max_tokens": max_tokens,
-             "temperature": temperature},
-            {"Authorization": f"Bearer {key_for('OPENAI_API_KEY') or ''}"})
-        u = data.get("usage") or {}
-        return {"ok": True, "provider": chosen, "model": model,
-                "capability": cap_id,
-                "text": (data["choices"][0]["message"]["content"] or "").strip(),
-                "usage": _usage(u.get("prompt_tokens"), u.get("completion_tokens"))}
+        if chosen == "openrouter":
+            data = _post_json(f"{OPENROUTER_URL}/chat/completions", {
+                "model": model, "messages": messages, "temperature": temperature,
+                "max_tokens": max_tokens + THINKING_ROOM, "reasoning": {"effort": "low"},
+                "provider": KEEPS_NOTHING}, _bearer("OPENROUTER_API_KEY"))
+            u = data.get("usage") or {}
+            first = data["choices"][0]
+            if isinstance(first.get("error"), dict):
+                raise ServiceSaid(first["error"].get("code"), first["error"].get("message"))
+            return _told({"provider": chosen, "model": model, "capability": cap_id,
+                          "usage": _usage(u.get("prompt_tokens"), u.get("completion_tokens")),
+                          "costCents": _cost(u)},
+                         first["message"].get("content"), first["message"].get("refusal"))
 
-    except urllib.error.HTTPError as exc:
-        # Report the status, never the request - a body can echo a key back.
-        return {"ok": False, "provider": chosen,
-                "error": f"{chosen} refused the request ({exc.code})"}
+        model = picked or setting("OPENAI_MODEL", "gpt-4o-mini")
+        payload = {"model": model, "messages": messages}
+        if _openai_base() == OPENAI_URL and not re.match(r"gpt-[34]|chatgpt-4", model):
+            # The ones that think: no temperature, and another name for the limit.
+            payload.update(max_completion_tokens=max_tokens + THINKING_ROOM, reasoning_effort="low")
+        else:
+            payload.update(max_tokens=max_tokens, temperature=temperature)
+        data = _post_json(f"{_openai_base()}/chat/completions", payload, _bearer("OPENAI_API_KEY"))
+        u = data.get("usage") or {}
+        said = data["choices"][0]["message"]
+        return _told({"provider": chosen, "model": model, "capability": cap_id,
+                      "usage": _usage(u.get("prompt_tokens"), u.get("completion_tokens"))},
+                     said.get("content"), said.get("refusal"))
+
     except Exception as exc:                               # noqa: BLE001
-        return {"ok": False, "provider": chosen,
-                "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": False, "provider": chosen, "error": _why(chosen, exc, model)}
 
 
 # --------------------------------------------------------------------------
 # images
 # --------------------------------------------------------------------------
 
-def generate_image(prompt: str, size: str = "512x512", provider: str | None = None) -> dict:
-    """Local Stable Diffusion only, on purpose. Hosted image APIs are the
-    easiest way to spend real money by accident, and this tool otherwise costs
-    nothing to run - so connecting one is left as the user's decision."""
+def generate_image(prompt: str, size: str = "512x512", provider: str | None = None,
+                   cap_id: str | None = None) -> dict:
+    """The DM's own Stable Diffusion, unless the DM chose a paid service for
+    this job. Buying pictures is the easiest way to spend real money by
+    accident, so a request alone cannot ask for one: only the saved choice."""
+    chosen, model, refusal = _done_by(cap_id, capability(cap_id) or {})
+    if refusal:
+        return {"ok": False, "error": refusal}
+    if chosen in ("openrouter", "openai"):
+        return _paid_image(chosen, model, prompt)
     if provider and provider != "sd-local":
         return {"ok": False,
-                "error": f"{provider} is not wired up. Only a local Stable "
-                         "Diffusion endpoint ships enabled."}
+                "error": "A paid picture service has to be chosen for the job in Settings first."}
     if not _reachable(f"{_sd_base()}/sdapi/v1/sd-models"):
         return {"ok": False,
-                "error": f"no Stable Diffusion API at {_sd_base()}. Start "
-                         "Automatic1111 with --api, or set SD_URL."}
+                "error": f"no Stable Diffusion API at {_shown(_sd_base())}. Start "
+                         "Automatic1111 with --api, or choose another service "
+                         "for pictures in Settings."}
     try:
         w, _, h = size.partition("x")
         data = _post_json(f"{_sd_base()}/sdapi/v1/txt2img", {
@@ -501,30 +1046,75 @@ def generate_image(prompt: str, size: str = "512x512", provider: str | None = No
         return {"ok": True, "provider": "sd-local",
                 "image": f"data:image/png;base64,{images[0]}"}
     except Exception as exc:                               # noqa: BLE001
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": False, "error": _why("sd-local", exc)}
+
+
+def _paid_image(service: str, model: str | None, prompt: str) -> dict:
+    # Shorter than the page waits, so that it hears how this ended.
+    wait = 170
+    out = {"provider": service, "model": model}
+    try:
+        if service == "openrouter":
+            data = _post_json(f"{OPENROUTER_URL}/images", {
+                "model": model, "prompt": prompt, "n": 1, "aspect_ratio": "1:1",
+                "response_format": "b64_json", "provider": KEEPS_NOTHING},
+                _bearer("OPENROUTER_API_KEY"), wait)
+            out["costCents"] = _cost(data.get("usage"))
+        else:
+            # Kept at 256 pixels, so the cheapest quality is plenty.
+            data = _post_json(f"{_openai_base()}/images/generations", {
+                "model": model, "prompt": prompt, "n": 1, "size": "1024x1024",
+                "quality": "low", "output_format": "jpeg"}, _bearer("OPENAI_API_KEY"), wait)
+            u = data.get("usage") or {}
+            i, o = u.get("input_tokens"), u.get("output_tokens")
+            if isinstance(i, int) and isinstance(o, int):
+                per = (catalogue().get("prices") or {}).get("openai", {}).get("imageTokens") or {}
+                if per:
+                    out["costCents"] = (i * per["inPerMTok"] + o * per["outPerMTok"]) / 1e6
+        first = (data.get("data") or [{}])[0]
+        raw = first.get("b64_json")
+        kind = first.get("media_type") or ("image/jpeg" if service == "openai" else "image/png")
+        if not isinstance(raw, str) or not re.fullmatch(r"[A-Za-z0-9+/\s]+={0,2}\s*", raw) \
+                or kind not in ("image/png", "image/jpeg", "image/webp"):
+            return {"ok": False, **out, "error": f"{SERVICE[service]} sent no picture back. "
+                                                 "Try again, or choose another model in Settings."}
+        return {"ok": True, **out, "image": f"data:{kind};base64,{raw}"}
+    except Exception as exc:                               # noqa: BLE001
+        return {"ok": False, **out, "error": _why(service, exc, model)}
 
 
 # --------------------------------------------------------------------------
 # sound
 # --------------------------------------------------------------------------
 
-def search_sounds(query: str, limit: int = 8) -> dict:
+def _sound_refusal(cap_id: str | None, service: str) -> tuple[str | None, str | None]:
+    """(model, refusal): somebody else was chosen for sounds, or nobody can."""
+    if cap_id == "sound_test":
+        return None, None
+    chosen, model, refusal = _done_by(cap_id, capability(cap_id) or {})
+    if chosen and chosen != service:
+        refusal = f"You chose {SERVICE[chosen]} for sounds. Settings can change that."
+    return model, refusal
+
+
+def search_sounds(query: str, limit: int = 8, cap_id: str | None = None) -> dict:
     """Freesound search. Attribution travels WITH the result - a CC-BY sound
     used without credit is a licence breach, and the app should not make that
     easy to do by accident."""
+    refusal = _sound_refusal(cap_id, "freesound")[1]
+    if refusal:
+        return {"ok": False, "error": refusal}
     key = key_for("FREESOUND_API_KEY")
     if not key:
         return {"ok": False,
                 "error": "no Freesound key. Get a free one at freesound.org and "
-                         "set FREESOUND_API_KEY."}
+                         "add it in Settings."}
     try:
-        from urllib.parse import quote                     # noqa: PLC0415
-        url = (f"https://freesound.org/apiv2/search/text/?query={quote(query)}"
+        url = (f"{FREESOUND_URL}/search/text/?query={quote(query)}"
                f"&page_size={int(limit)}"
                "&fields=id,name,license,username,previews,duration"
                f"&token={quote(key)}")
-        with urllib.request.urlopen(url, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        data = _get_json(url, timeout=25)
         return {"ok": True, "provider": "freesound", "results": [
             {"id": r.get("id"), "name": r.get("name"),
              "seconds": round(r.get("duration") or 0, 1),
@@ -535,34 +1125,34 @@ def search_sounds(query: str, limit: int = 8) -> dict:
              "preview": (r.get("previews") or {}).get("preview-hq-mp3")}
             for r in data.get("results", [])
         ]}
-    except urllib.error.HTTPError as exc:
-        return {"ok": False, "error": f"Freesound refused the request ({exc.code})"}
     except Exception as exc:                               # noqa: BLE001
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": False, "error": _why("freesound", exc)}
 
 
-def generate_sound(prompt: str, seconds: float = 4.0) -> dict:
+def generate_sound(prompt: str, seconds: float = 4.0, cap_id: str | None = None) -> dict:
     """ElevenLabs sound-effect generation, behind the user's own key."""
+    model, refusal = _sound_refusal(cap_id, "elevenlabs")
+    if refusal:
+        return {"ok": False, "error": refusal}
     key = key_for("ELEVENLABS_API_KEY")
     if not key:
         return {"ok": False,
                 "error": "no ElevenLabs key. This project ships without one - "
-                         "set ELEVENLABS_API_KEY to use your own."}
+                         "add your own in Settings."}
     try:
         import base64                                      # noqa: PLC0415
         body = json.dumps({"text": prompt,
-                           "duration_seconds": max(0.5, min(22.0, float(seconds)))}
+                           "duration_seconds": max(0.5, min(22.0, float(seconds))),
+                           **({"model_id": model} if model else {})}
                           ).encode("utf-8")
         req = urllib.request.Request(
-            "https://api.elevenlabs.io/v1/sound-generation",
+            f"{ELEVENLABS_URL}/sound-generation",
             data=body, method="POST",
             headers={"Content-Type": "application/json", "xi-api-key": key})
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            audio = resp.read()
-        return {"ok": True, "provider": "elevenlabs",
+        with _open(req, timeout=120) as resp:
+            audio = resp.read(BIGGEST)
+        return {"ok": True, "provider": "elevenlabs", "model": model,
                 "audio": "data:audio/mpeg;base64,"
                          + base64.b64encode(audio).decode("ascii")}
-    except urllib.error.HTTPError as exc:
-        return {"ok": False, "error": f"ElevenLabs refused the request ({exc.code})"}
     except Exception as exc:                               # noqa: BLE001
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": False, "error": _why("elevenlabs", exc)}

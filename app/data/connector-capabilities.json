@@ -1,5 +1,5 @@
 {
-  "_why": "What an optional API key actually unlocks, and roughly what it costs, so a person can decide BEFORE putting a credential in a file. Read by tools/connectors.py and served to the browser through /api/providers, so the screen and the server cannot drift apart about what is on offer.",
+  "_why": "What an optional API key actually unlocks, and roughly what it costs, so a person can decide BEFORE adding a key. Read by tools/connectors.py and served to the browser through /api/providers, so the screen and the server cannot drift apart about what is on offer.",
   "_honesty": [
     "`status` is the load-bearing field. Most rows are `planned`: the connector transport is finished but almost nothing is plugged into it, and a catalogue that hid that would be advertising rather than a menu.",
     "`insteadOf` says what already works for free. This app ships good seeded generators and a measured simulator; a capability that duplicates one of those is not worth your money and should say so.",
@@ -11,7 +11,7 @@
     "balance_verdicts": "Nothing here replaces a measured verdict from the campaign simulator. Those numbers come from hundreds of simulated campaigns with confidence intervals; a model's opinion would read the same and mean far less.",
     "read_aloud": "Speaking your boxed text aloud would mean uploading your boxed text, and there is no local voice model here the way there is a local writing model. The rule that anything carrying your own words stays on your machine does not get an exception because a feature is nice. It also does not need one: your browser's own speech synthesis reads any text on the screen, offline, with no key and no bill. That is the version worth building. (The DM's own voice changer on the Stage is a different thing: it is inbound - your microphone through a pitch shifter to your own speakers - runs entirely on the DM's machine, and sends nothing anywhere.)"
   },
-  "pricesAsOf": "2026-08",
+  "pricesAsOf": "2026-12",
   "priceNote": "Published list prices, per million tokens, in US cents. They move, and this file does not move with them - treat every figure as 'roughly', and check your provider. The ledger's measured figures are the honest ones.",
   "prices": {
     "ollama": {
@@ -22,12 +22,155 @@
     "openai": {
       "inPerMTok": 15,
       "outPerMTok": 60,
-      "model": "gpt-4o-mini"
+      "model": "gpt-4o-mini",
+      "perImage": 0.588,
+      "models": {
+        "gpt-4o-mini": {
+          "inPerMTok": 15,
+          "outPerMTok": 60
+        },
+        "gpt-6-luna": {
+          "inPerMTok": 10,
+          "outPerMTok": 50
+        },
+        "gpt-5.6-luna": {
+          "inPerMTok": 20,
+          "outPerMTok": 120
+        },
+        "gpt-5.4-nano": {
+          "inPerMTok": 20,
+          "outPerMTok": 125
+        },
+        "gpt-5.4-mini": {
+          "inPerMTok": 75,
+          "outPerMTok": 450
+        },
+        "gpt-4.1-mini": {
+          "inPerMTok": 40,
+          "outPerMTok": 160
+        },
+        "gpt-4.1": {
+          "inPerMTok": 200,
+          "outPerMTok": 800
+        },
+        "gpt-4o": {
+          "inPerMTok": 250,
+          "outPerMTok": 1000
+        },
+        "gpt-6.1-terra": {
+          "inPerMTok": 100,
+          "outPerMTok": 500
+        },
+        "gpt-6.2-sol": {
+          "inPerMTok": 200,
+          "outPerMTok": 1000
+        },
+        "gpt-6.1-sol": {
+          "inPerMTok": 200,
+          "outPerMTok": 1000
+        },
+        "gpt-6-sol": {
+          "inPerMTok": 200,
+          "outPerMTok": 1000
+        },
+        "gpt-6.3-astra": {
+          "inPerMTok": 800,
+          "outPerMTok": 4000
+        },
+        "gpt-6.2-astra": {
+          "inPerMTok": 800,
+          "outPerMTok": 4000
+        },
+        "gpt-6-astra": {
+          "inPerMTok": 1000,
+          "outPerMTok": 5000
+        }
+      },
+      "images": {
+        "gpt-image-2.5-flare": 0.588,
+        "gpt-image-2.5-sunburst": 0.588,
+        "gpt-image-2.6-flare": 2.472,
+        "gpt-image-2.6-sunburst": 2.472
+      },
+      "imageTokens": {
+        "inPerMTok": 500,
+        "outPerMTok": 3000
+      },
+      "note": "Pictures are asked for square, at the lowest quality: they are kept small."
     },
     "anthropic": {
-      "inPerMTok": 300,
-      "outPerMTok": 1500,
-      "model": "claude-sonnet-4-5"
+      "inPerMTok": 200,
+      "outPerMTok": 1000,
+      "model": "claude-sonnet-5-6",
+      "models": {
+        "claude-fable-5-2": {
+          "inPerMTok": 800,
+          "outPerMTok": 4000
+        },
+        "claude-fable-5-1": {
+          "inPerMTok": 1000,
+          "outPerMTok": 5000
+        },
+        "claude-fable-5": {
+          "inPerMTok": 1000,
+          "outPerMTok": 5000
+        },
+        "claude-opus-5-6": {
+          "inPerMTok": 400,
+          "outPerMTok": 2000
+        },
+        "claude-opus-5-5": {
+          "inPerMTok": 400,
+          "outPerMTok": 2000
+        },
+        "claude-opus-5": {
+          "inPerMTok": 500,
+          "outPerMTok": 2500
+        },
+        "claude-opus-4-8": {
+          "inPerMTok": 500,
+          "outPerMTok": 2500
+        },
+        "claude-opus-4-7": {
+          "inPerMTok": 500,
+          "outPerMTok": 2500
+        },
+        "claude-opus-4-6": {
+          "inPerMTok": 500,
+          "outPerMTok": 2500
+        },
+        "claude-sonnet-5-6": {
+          "inPerMTok": 200,
+          "outPerMTok": 1000
+        },
+        "claude-sonnet-5-5": {
+          "inPerMTok": 200,
+          "outPerMTok": 1000
+        },
+        "claude-sonnet-5": {
+          "inPerMTok": 200,
+          "outPerMTok": 1000
+        },
+        "claude-sonnet-4-6": {
+          "inPerMTok": 300,
+          "outPerMTok": 1500
+        },
+        "claude-haiku-5-5": {
+          "inPerMTok": 10,
+          "outPerMTok": 50
+        },
+        "claude-haiku-4-5": {
+          "inPerMTok": 100,
+          "outPerMTok": 500
+        },
+        "claude-haiku-4-5-20251001": {
+          "inPerMTok": 100,
+          "outPerMTok": 500
+        }
+      }
+    },
+    "openrouter": {
+      "note": "Every model has its own price, shown where you choose one. Each answer says what it really cost, and that is what the ledger keeps."
     },
     "sd-local": {
       "perImage": 0,
@@ -35,7 +178,7 @@
     },
     "elevenlabs": {
       "perSecond": 1.2,
-      "note": "Sound generation, billed in credits; this is an approximation."
+      "note": "Sound generation, billed in credits; this is an approximation, from 2026-08."
     },
     "freesound": {
       "perSearch": 0,
@@ -53,7 +196,8 @@
       "providers": [
         "ollama",
         "openai",
-        "anthropic"
+        "anthropic",
+        "openrouter"
       ],
       "est": {
         "inTokens": 120,
@@ -159,13 +303,15 @@
       "status": "built",
       "contentClass": "none",
       "providers": [
-        "sd-local"
+        "sd-local",
+        "openrouter",
+        "openai"
       ],
       "est": {
         "images": 1
       },
-      "what": "A portrait from the NPC's own description, drawn on your own machine.",
-      "insteadOf": "Nothing. Local Stable Diffusion only, on purpose: a hosted image API is the easiest way to spend real money by accident, and this is a tool that otherwise costs nothing to run."
+      "what": "A portrait from a person's name and a few words, drawn on your own machine or by a service you choose for it.",
+      "insteadOf": "Nothing. Without a choice from you it is local Stable Diffusion only, on purpose: a hosted image API is the easiest way to spend real money by accident."
     },
     {
       "id": "table_sfx",
@@ -202,7 +348,25 @@
         "outTokens": 60
       },
       "what": "One sentence about a harbour town, asked of a provider you just configured, to prove the key and the endpoint are right.",
-      "insteadOf": "Nothing - this is the only row here you did not choose. It is the Test button below, and it is listed so that what it costs shows up in your ledger under a name rather than under a blank."
+      "insteadOf": "Nothing - this is the only row here you did not choose. It is the Try it button below, and it is listed so that what it costs shows up in your ledger under a name rather than under a blank."
+    },
+    {
+      "id": "sound_test",
+      "title": "Check that a sound key works",
+      "forSeat": "dm",
+      "kind": "sfx",
+      "status": "built",
+      "internal": true,
+      "contentClass": "none",
+      "providers": [
+        "freesound",
+        "elevenlabs"
+      ],
+      "est": {
+        "seconds": 0.5
+      },
+      "what": "The shortest sound there is, or one search, to prove the key is right.",
+      "insteadOf": "Nothing - like the one above, it is listed so that what it costs has a name in your ledger."
     }
   ]
 }
