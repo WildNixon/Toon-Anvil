@@ -13,6 +13,7 @@ import { listTogether } from '../../core/db.js';
 import { hasPicture, partsOf } from '../../core/pages.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
+import { hearRecap } from './recap.js';
 
 let known = null;                 // what this seat could read when last asked
 let whose = '';
@@ -39,6 +40,8 @@ async function look(say = true, hand = true) {
   let rows;
   try { rows = await listTogether('pages'); } catch { setTimeout(look, 3000, say, hand); return; }
   const up = hand ? await handOver(rows) : [];
+  if (!up.length) hearRecap(rows);
+  rows = rows.filter((p) => p.kind !== 'recap');       // it says so itself, once
   const now = new Map(rows.filter((p) => p.shown === true).flatMap((p) => [[`${p.id}/`, p.id],
     ...(hasPicture(p) ? [[`${p.id}/picture`, p.id]] : []),
     ...partsOf(p).filter((x) => x.text.trim()).map((x) => [`${p.id}/${x.id}`, p.id])]));

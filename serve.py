@@ -51,7 +51,7 @@ try:
 except OSError:
     VERSION = "0.0.0+unknown"
 
-KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "shops", "encounters", "maps",
+KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -1145,6 +1145,7 @@ class Handler(SimpleHTTPRequestHandler):
         if me is None or me.get("role") == "dm":
             return items
         hides = mod.HIDES_WHOLE if mod else KINDS
+        items = [c for c in items if c["kind"] not in (mod.DMS_OWN if mod else ())]
 
         def hidden(kind: str, rid: str | None) -> bool:
             if kind not in hides or not rid:
@@ -2298,14 +2299,14 @@ class Handler(SimpleHTTPRequestHandler):
                     if len(waiting) > mod.SUGGESTIONS_WAITING:
                         return self._send_json({"error": "the DM has enough from you to read for "
                                                 "now. Send this one later."}, 429)
-                events = mod.stamp_events([mod.plain_suggestion(ev) for ev in events], who, idle)
+                events = mod.stamp_events([mod.plain_suggestion(mod.plain_answer(ev)) for ev in events], who, idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
             append_events(events)
         # "Only me" is news to nobody: no other screen shows the line, so
         # nothing says that one was written. One for the DM is still said, as
         # "something in the log" like a die, or their Story would stand still.
-        # A suggestion, and its answer, would be a line that a player hears of
+        # A suggestion, its answer, and who comes next time would be a line that a player hears of
         # and cannot find. So it is said as a page that is not there: the DM
         # looks at the list again, and to a player it is what every save of a
         # hidden page is.
@@ -2313,7 +2314,7 @@ class Handler(SimpleHTTPRequestHandler):
         # Nor does anything say that somebody was told something. The save of
         # the page, a moment before, is what wakes their phone, and that looks
         # like any other save of a page.
-        asides = mod.SUGGESTED if mod else ()
+        asides = mod.ASIDES if mod else ()
         unsaid = (*asides, mod.NOTE_SHOWN) if mod else ()
         rev = _rev
         if any(ev.get("type") in asides for ev in events):
@@ -3006,7 +3007,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return mod.redact_events(events, me)
 
             def chosen(ev: dict) -> bool:
-                if mod and ev.get("type") in mod.SUGGESTED and not types and own != "*":
+                if mod and ev.get("type") in mod.ASIDES and not types and own != "*":
                     return False
                 return ((not types or ev.get("type") in types)
                         and (not want_char or ev.get("characterId") == want_char)

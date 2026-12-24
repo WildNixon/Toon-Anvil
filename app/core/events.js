@@ -25,6 +25,7 @@ export const EVENT_TYPES = {
   // --- session / progression
   session_start:      { cat: 'session',     label: 'Session began' },
   session_end:        { cat: 'session',     label: 'Session ended' },
+  session_answer:     { cat: 'session',     label: 'Said whether they come' },
   level_up:           { cat: 'progression', label: 'Levelled up' },
   feature_gained:     { cat: 'progression', label: 'Gained a feature' },
   rest_short:         { cat: 'progression', label: 'Short rest' },

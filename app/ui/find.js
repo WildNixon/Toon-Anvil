@@ -417,6 +417,7 @@ function forPlayer(e, record) {
     case 'people': return [walk('Go to Roleplay', 'rp')];
     case 'spells': case 'items': return [walk('Go to Play', 'sheet')];
     case 'events': return [walk('Go to the Chronicle', 'chronicle')];
+    case 'pages': if (record.kind === 'recap') return [walk('Read it in the Chronicle', 'chronicle')]; break;
     case 'heroes':
       if (record.own) {
         return [{ label: 'Open on Play', main: async () => {

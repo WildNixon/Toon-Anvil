@@ -53,6 +53,7 @@ const PAGE = {
   quest: { label: 'Quests', one: 'Quest', add: 'A quest' },
   handout: { label: 'Handouts', one: 'Handout', add: 'A handout' },
   event: { label: 'Timeline', one: 'Event', add: 'An event' },
+  recap: { label: 'Recaps', one: 'Recap', add: 'A recap' },
 };
 const FEW = 8;        // of each kind, when all four are listed
 const ROWS = 200;

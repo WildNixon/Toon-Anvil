@@ -4537,6 +4537,7 @@ export const SUITES = [
             }
             return null;
           };
+          performance.clearResourceTimings();    // it keeps 250, and the app is more files than that
           const url = `/data/compendium/glossary.json?t=${Date.now()}`;
           await fetch(url, { cache: 'no-store' }).then((r) => r.arrayBuffer());
           const e = await entryFor(url);
@@ -4592,6 +4593,7 @@ export const SUITES = [
             }
             return null;
           };
+          performance.clearResourceTimings();
           const url = `/data/fonts/alegreya-400.woff2?t=${Date.now()}`;
           await fetch(url, { cache: 'no-store' }).then((r) => r.arrayBuffer());
           const e = await entryFor(url);
@@ -4689,7 +4691,7 @@ export const SUITES = [
           // module actually asks for it by name.
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
-            '/core/portraits.js', '/modes/dm/soundboard.js'];
+            '/core/portraits.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
@@ -5538,6 +5540,72 @@ export const SUITES = [
           c.eq([readWhen(null, 'in 3 days', 5), readWhen(null, 'year 12', 5), readWhen(null, 'long ago', 5), readWhen(null, ' ', 5)],
             [{ day: 8 }, { year: 12 }, { when: 'long ago' }, null], 'when, as people type it');
           c.eq(calendarOf({ calendar: { months: [{ name: 'X', days: 0 }, 'y'], moons: 7 } }), null, 'a damaged one is none');
+        },
+      },
+      {
+        id: 'a_prep_sheet_carries_over_what_was_not_used',
+        title: 'What was not used is on the next sheet, clues first, and nothing is asked for',
+        async run(c) {
+          c.feature('world');
+          const { STEPS, countLeft, leftOver, newLine, openSheet } = await import('../core/prep.js');
+          const camp = { id: 'c' };
+          const empty = openSheet([], camp);
+          c.eq([STEPS.length, empty.n, empty.lines], [8, 1, []], 'eight steps, all of them empty');
+          c.eq(openSheet([], camp).id, empty.id, 'two screens begin the same sheet');
+          const lines = [newLine('scenes', 'The ferry sinks'), newLine('clues', 'Found', { used: 'x' }), newLine('clues', ' Vex paid '), newLine('start', ' ')];
+          const sheet = { ...empty, createdAt: 'x', lines };
+          c.eq(openSheet([sheet], camp), sheet, 'it is the same one until the session is over');
+          const next = openSheet([{ ...sheet, over: 'y' }], camp);
+          c.eq([next.n, next.id === sheet.id, next.lines.map((l) => [l.text, l.from])], [2, false, [['Vex paid', 1], ['The ferry sinks', 1]]], 'then the next, the clues first');
+          c.eq(openSheet([{ ...next, over: 'z' }, { ...sheet, over: 'y' }], camp).lines.map((l) => l.from), [1, 1], 'and it still says where a line is from');
+          c.eq(countLeft(next.lines), '1 clue and 1 other line', 'said in words');
+          c.eq([countLeft([]), leftOver({ lines: 'damaged' }), leftOver({ n: 1, lines: [null, 4, { id: 'a' }] })], ['', [], []], 'a damaged one is empty');
+          c.eq(openSheet([{ ...sheet, campaignId: 'other' }, { _error: 'x', campaignId: 'c' }], camp).n, 1, 'and another campaign has its own');
+        },
+      },
+      {
+        id: 'a_recap_is_drafted_by_plain_rules',
+        title: 'The draft tells what the lines say, once each, and nothing else',
+        async run(c) {
+          c.feature('world');
+          const { draftOf } = await import('../core/recap.js');
+          const ev = (type, payload, characterId = 'kim') => ({ id: `${type}${JSON.stringify(payload)}`, ts: '2026-01-01T10:00:00Z', type, characterId, payload, summary: `${type} said so` });
+          const names = new Map([['kim', 'Kim']]);
+          const draft = (...party) => draftOf({ party, names });
+          c.eq(draft(), '', 'an evening of nothing has no words');
+          c.eq(draft(ev('damage', { amount: 9 }), ev('section_filed', { title: 'A page' })), '', 'and a kind it does not know is left out');
+          c.eq(draft(ev('npc_met', { name: 'Ilse', where: 'the inn' }), ev('npc_met', { name: 'Ilse', where: 'the inn' })), 'Kim met Ilse in the inn.', 'the same thing is told once');
+          c.ok(draft(ev('encounter_end', { outcome: 'lost' }), ev('kill', {}), ev('kill', {})).includes('There was one fight, and it was lost. 2 foes were beaten.'), 'the fights are counted');
+          const open = draft(ev('promise_made', { to: 'Ilse', what: 'the ledger' }));
+          c.ok(open.startsWith('Kim promised Ilse: the ledger.') && open.includes('**Still open.**'), 'and what is still open is said', open);
+          c.ok(draft(...Array.from({ length: 20 }, (_, i) => ev('npc_met', { name: `N${i}` }))).endsWith('And 6 more things.'), 'a long night is cut, and says so');
+        },
+      },
+      {
+        id: 'the_next_session_is_one_moment_everywhere',
+        title: 'A date in one zone is the same moment in another, and in the calendar file',
+        async run(c) {
+          c.feature('world');
+          const { answersTo, fieldsOf, icsOf, momentOf, nextOf, whenWords } = await import('../core/nextsession.js');
+          const next = { id: 'ns-1', at: '2027-01-08T18:00:00.000Z', zone: 'Europe/Amsterdam', hours: 3, place: 'Kim\'s; 2nd floor, left\nbell' };
+          const at = Date.parse(next.at);
+          const home = whenWords(next, 'Europe/Amsterdam');
+          c.ok(/Amsterdam time/.test(home.when) && !home.theirs, 'the DM reads their own time', JSON.stringify(home));
+          const away = whenWords(next, 'America/New_York');
+          c.ok(/New York time/.test(away.when) && /Amsterdam time/.test(away.theirs), 'and somebody else both', JSON.stringify(away));
+          c.eq(whenWords(next, 'Europe/Paris').theirs, '', 'the same clock is not said twice');
+          c.ok(whenWords({ ...next, zone: 'Nowhere/None' }, 'UTC').when, 'a zone this device does not know breaks nothing');
+          const { date, time } = fieldsOf(next.at);
+          c.eq([momentOf(date, time), momentOf('', '19:00'), momentOf(date, '')], [next.at, null, null], 'the two fields and back');
+          const camp = { nextSession: next };
+          c.eq([nextOf(camp, at + 2 * 3600000)?.id, nextOf(camp, at + 3 * 3600000), nextOf({}), nextOf({ nextSession: { id: 'x', at: 'no' } })], ['ns-1', null, null, null], 'there until it is over');
+          const ics = icsOf(next, { name: 'The Drowned Bell'.repeat(8), now: at });
+          const rows = ics.split('\r\n');
+          c.ok(rows.includes('DTSTART:20270108T180000Z') && rows.includes('DTEND:20270108T210000Z'), 'the file has the moment in UTC');
+          c.ok(rows.includes('LOCATION:Kim\'s\\; 2nd floor\\, left\\nbell'), 'with its signs written as the format wants', ics);
+          c.ok(rows.every((r) => new TextEncoder().encode(r).length <= 75) && !/[^\r]\n/.test(ics), 'and no line longer than it allows');
+          const say = (ts, answer, nextId = 'ns-1') => ({ type: 'session_answer', ts, characterId: 'kim', payload: { nextId, answer, word: '' } });
+          c.eq([...answersTo(next, [say('2', 'no'), say('1', 'yes'), say('3', 'yes', 'ns-0')])], [['kim', { answer: 'no', word: '' }]], 'the newest answer to this date counts');
         },
       },
       {
@@ -7388,7 +7456,7 @@ export const SUITES = [
             { id: 'shop', shell: 'player' },
             { id: 'table', shell: 'player', tableOnly: true },
             { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
-            { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
+            { id: 'dm-prep', shell: 'dm' }, { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
             { id: 'dm-story', shell: 'dm' },
             { id: 'dm-setup', shell: 'dm' },
             { id: 'settings', gear: true },
@@ -7401,7 +7469,7 @@ export const SUITES = [
           // which is deliberate: the boot mode falls back to the FIRST
           // visible mode, and a lobby earlier in the list would silently
           // move the DM's home screen.
-          const DM_SHELL = 'dm-stage,dm-deck,dm-world,dm-book,dm-story,dm-setup,'
+          const DM_SHELL = 'dm-stage,dm-deck,dm-prep,dm-world,dm-book,dm-story,dm-setup,'
             + 'settings,lobby';
 
           // The claim worth pinning: the DM's app is the SAME app solo and

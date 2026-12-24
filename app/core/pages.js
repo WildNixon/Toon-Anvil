@@ -6,7 +6,7 @@
  *     id,          random ("pg-..."): never made out of the name, because ids
  *                  travel in links and in notices of change
  *     campaignId,
- *     kind,        'lore' | 'place' | 'quest' | 'handout' | 'event'
+ *     kind,        'lore' | 'place' | 'quest' | 'handout' | 'event' | 'recap'
  *     name,
  *     shown,       `true` shows it, or a list of heroes shows it to them
  *                  alone. Anything else, and for a player it does not exist.
@@ -55,6 +55,10 @@
  * An EVENT of the timeline has `day`, `year` or `when`: core/timeline.js. A
  * quest that a clock moved has `byClock`: core/strikes.js.
  *
+ * A RECAP has `night`, the number of the night it tells of, and `sessionId`,
+ * that session, which is the DM's alone. A player gets `opens`: true once
+ * another session is on (core/recap.js).
+ *
  * WHO READS IT is decided by the server, in redact_page in tools/table.py. A
  * player is sent the fields named in PAGE_FIELDS there and nothing else, the
  * parts that are for the party or for a hero of theirs, and no sign of the
@@ -77,7 +81,7 @@ import { changeRecord, db } from './db.js';
 import { castOf, changeCampaign } from './campaign.js';
 import { toast } from './store.js';
 
-export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout', 'event'];
+export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout', 'event', 'recap'];
 
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';   // 32, so each is as likely
 const random = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => LETTERS[b % 32]).join('');
@@ -145,6 +149,10 @@ export const lookAt = async (page) => {
  * person is, so that no text is out of reach.
  */
 export const pagesOf = castOf;
+
+/** The recaps among them, the newest first. */
+export const recapsIn = (pages) => pages.filter((p) => p.kind === 'recap' && !p._error)
+  .sort((a, b) => (Number(b.night) || 0) - (Number(a.night) || 0) || String(b.createdAt).localeCompare(String(a.createdAt)));
 
 /* ------------------------------------------------------------------ */
 /* reading them, on a screen that stays open                           */

@@ -12,7 +12,7 @@ import { KINDS, readable } from './db.js';
 import { ABILITIES } from './rules2024.js';
 
 export const BACKUP_FORMAT = 'toon-anvil-backup';
-// 2 holds pages. 3.0.1 reads up to 1 and would leave them out without a word,
+// 2 holds pages and prep sheets. 3.0.1 reads up to 1 and would leave them out without a word,
 // so a file with none in it still says 1 and one with some is refused there.
 export const BACKUP_VERSION = 2;
 const SANDBOX = 'toon-anvil-sandbox';
@@ -23,7 +23,7 @@ export const BACKUP_KINDS = KINDS.filter((k) => k !== 'profiles');
 const NOUNS = {
   characters: ['hero', 'heroes'], campaigns: ['campaign', 'campaigns'],
   homebrew: ['homebrew entry', 'homebrew entries'], npcs: ['NPC', 'NPCs'],
-  pages: ['page', 'pages'],
+  pages: ['page', 'pages'], preps: ['prep sheet', 'prep sheets'],
   shops: ['shop', 'shops'], maps: ['map', 'maps'], encounters: ['fight', 'fights'],
   'custom-monsters': ['custom monster', 'custom monsters'],
   'custom-items': ['custom item', 'custom items'],
@@ -232,7 +232,7 @@ export async function makeBackup(db, version = '') {
   // restoring a copy without them would lose a player's words.
   const events = (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e);
   return {
-    format: BACKUP_FORMAT, version: records.pages.length ? BACKUP_VERSION : 1, app: version,
+    format: BACKUP_FORMAT, version: records.pages.length || records.preps.length ? BACKUP_VERSION : 1, app: version,
     exportedAt: new Date().toISOString(), records, events,
   };
 }

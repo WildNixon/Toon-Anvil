@@ -34,6 +34,7 @@ import { log } from '../../core/events.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, SESSION_MOMENT } from '../../ui/moments.js';
 import { go, newHero, refreshChrome, selectCharacter } from '../../app.js';
+import { nextPanel, readAnswers } from '../table/next.js';
 import { classOf, crest } from '../../ui/classes.js';
 import { seatCard, heroPicks } from '../../ui/welcome.js';
 
@@ -50,12 +51,15 @@ let campaigns = [];
 let activeCamp = null;
 let shelfListing = null;
 let shelfFetching = false;
+// What was carried over when the table was closed just now, in words, or null.
+let ended = null;
 // { name } while a dropped PDF is being read - which can be minutes.
 let filing = null;
 
 async function refreshCampaigns() {
   campaigns = await listCampaigns().catch(() => []);
   activeCamp = await activeCampaign().catch(() => null);
+  await readAnswers(activeCamp);
 }
 
 /** One in-flight shelf fetch, however many redraws ask. */
@@ -83,9 +87,16 @@ export async function render(root) {
   // and on characters - a claim changes a row without changing the table.
   // Campaigns too: the host face lists them, and a founding in another tab
   // should appear here without a reload.
-  unsubscribe = live.subscribe(['table', 'characters', 'campaigns'], async () => {
+  unsubscribe = live.subscribe(['table', 'characters', 'campaigns', 'pages'], async ({ changes, gap }) => {
     if (container?.dataset.rendered !== 'lobby') {
       unsubscribe?.(); unsubscribe = null; return;
+    }
+    // Who comes is said as a change of the pages, and players are not told.
+    if (!gap && changes.every((c) => c.kind === 'pages')) {
+      if (!session.isDm() || !activeCamp?.nextSession) return;
+      await readAnswers(activeCamp);
+      if (container?.dataset.rendered === 'lobby') draw();
+      return;
     }
     const wasStarted = session.started();
     await session.refresh().catch(() => {});
@@ -177,6 +188,7 @@ function drawHost() {
   // -- then the table -----------------------------------------------------
   const host = el('div', { class: 'host-row' });
   panel.append(host);
+  if (ended !== null) container.append(endedPanel());
   host.append(el('p', {}, activeCamp
     ? `Playing: ${activeCamp.name}`
     : 'No campaign picked - hosting a pickup game'));
@@ -215,6 +227,7 @@ function drawHost() {
   }, 'Host a game'));
   host.append(row);
   container.append(panel);
+  comingNext();
 
   const { character } = getState();
   const solo = el('div', { class: 'lobby-solo' });
@@ -227,6 +240,24 @@ function drawHost() {
     seatCard('dm', { label: 'Prep as the DM', line: 'The desk: fights, places, the story so far',
       onClick: async () => { await session.setLocalRole('dm'); go('dm-stage'); } })));
   container.append(solo);
+}
+
+/** When the table plays again, and who comes. Last on the screen, and gone when it is over. */
+function comingNext() {
+  const next = nextPanel(activeCamp, draw);
+  if (next) container.append(next);
+}
+
+/** After a session: what is on the next sheet already, and the recap while it is fresh. */
+function endedPanel() {
+  return el('div', { class: 'panel rivets', role: 'status' }, el('h3', {}, 'That was tonight'),
+    ended ? el('p', {}, `${ended} carried over to the next prep sheet.`) : null,
+    el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: async () => {
+      ended = null;
+      const [{ openRecap }] = await Promise.all([import('../dm/shared.js'), session.setLocalRole('dm')]);
+      openRecap();
+    } }, 'Write the recap'),
+    el('button', { class: 'act ghost', onClick: () => { ended = null; draw(); } }, 'Not now')));
 }
 
 /** Drop a book, watch it file itself, begin from it - without leaving. */
@@ -344,6 +375,7 @@ function drawQueue(status) {
     container.append(el('div', { class: 'lobby-dm' }, hostCard(status),
       el('div', {}, rosterCard(status, isDm), dmControls(status, started))));
   } else container.append(pickCard(status), rosterCard(status, isDm));
+  comingNext();
 }
 
 function startedBanner(isDm) {
@@ -561,6 +593,10 @@ function dmControls(status, started) {
       }
       const out = await session.closeTable();
       if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return; }
+      // What was not used is on the next prep sheet. The table is closed whether or not that works.
+      if (started && activeCamp) {
+        ended = await import('../dm/tonight.js').then((m) => m.endPrep(activeCamp)).catch(() => '');
+      }
       endSaid = false;
       await refreshChrome().catch(() => {});
       toast('The table is closed', 'ok');

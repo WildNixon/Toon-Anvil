@@ -23,6 +23,7 @@ import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
 import { readQuests } from './quests.js';
+import { readPrep } from './tonight.js';
 import { readEvents } from './days.js';
 import { lookAtReady } from './reveal.js';
 import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
@@ -45,7 +46,7 @@ export async function render(root) {
   // the first DM-side use of the npcs kind. Best-effort: an offline solo
   // Stage still runs.
   npcs = castOf(await db.list('npcs').catch(() => []), campaign);
-  await Promise.all([hearRolls(), readQuests(true), readEvents(true)]);
+  await Promise.all([hearRolls(), readQuests(true), readPrep(true), readEvents(true)]);
   draw();
   lookAtReady();
   // Lore from before there were pages. The World book says so if it cannot.

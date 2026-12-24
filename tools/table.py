@@ -347,6 +347,8 @@ def seat_of(who) -> dict | None:
     """
     if not isinstance(who, str):
         return None
+    if who == EVERYBODY["id"]:
+        return dict(EVERYBODY)
     data = read()
     seats = data["profiles"] if data.get("open") else {}
     players = [p for p in seats.values() if p.get("role") == "player"]
@@ -578,7 +580,7 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
-SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "shops", "encounters", "maps",
+SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
                 "custom-monsters", "custom-items", "custom-spells"}
 
 
@@ -1010,6 +1012,17 @@ def player_calendar(cal) -> dict | None:
     return out
 
 
+_NEXT_FIELDS = {"id": str, "at": str, "zone": str, "hours": (int, float), "place": str}
+
+
+def player_next(nxt) -> dict | None:
+    """When the table plays again, field by field (app/core/nextsession.js)."""
+    if not isinstance(nxt, dict):
+        return None
+    return {k: nxt[k] for k, t in _NEXT_FIELDS.items()
+            if isinstance(nxt.get(k), t) and not isinstance(nxt[k], bool)}
+
+
 def _ties_for(record: dict, profile: dict) -> dict:
     """{"ties": [...]}, who this person or faction knows as a player may read
     it, or {} when there is nothing: that there is more is not said.
@@ -1075,6 +1088,8 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
         {k: c[k] for k in CLOCK_FIELDS if k in c} for c in (record.get("clocks") or [])
         if isinstance(c, dict) and c.get("public")
     ]
+    if "nextSession" in record:
+        out["nextSession"] = player_next(record["nextSession"])
     if "calendar" in record:
         out["calendar"] = player_calendar(record["calendar"])
     # Up to which day the DM has read the reminders: it says there are some.
@@ -1115,7 +1130,7 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
 # what each field means are at the top of app/core/pages.js. These are the only
 # fields a player is ever sent, each only when it is of its type. `source` is
 # the DM's: it names the book.
-PAGE_KINDS = ("lore", "place", "quest", "handout", "event")
+PAGE_KINDS = ("lore", "place", "quest", "handout", "event", "recap")
 PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str,
                "regionId": str, "order": (int, float), "createdAt": str}
 # When an event of the timeline is (app/core/timeline.js). An event's alone.
@@ -1191,6 +1206,12 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
     if record["kind"] == "event":
         out.update((k, record[k]) for k, t in EVENT_FIELDS.items()
                    if isinstance(record.get(k), t) and not isinstance(record[k], bool))
+    if record["kind"] == "recap":
+        # It opens by itself once another session than the one it tells of is on.
+        if type(record.get("night")) is int:
+            out["night"] = record["night"]
+        now = read()
+        out["opens"] = bool(now.get("open")) and now.get("sessionId") != (record.get("sessionId") or "")
     return out
 
 
@@ -1474,11 +1495,25 @@ def redact_map(record: dict, profile: dict | None) -> dict | None:
 # refused by serve.py and fails tests/test_private.py, so a new one cannot be
 # readable because nobody thought about it.
 OPEN = "open"
+
+
+def redact_prep(record: dict, profile: dict | None) -> dict | None:
+    """A prep sheet (app/core/prep.js) is the DM's. FAILS CLOSED: there is
+    nothing in it for anybody else, whatever it says."""
+    return record if profile is None or profile.get("role") == "dm" else None
+
+
+# Somebody at the table who plays nobody: what they may read, every player may.
+# A recap is drafted from that (GET /api/events?as=p-everybody), and seat_of knows it.
+EVERYBODY = {"id": "p-everybody", "name": "Everybody", "role": "player", "colour": None, "characterIds": []}
+
+
 PLAYER_SEES = {
     "characters": OPEN,          # a hero is on the table for all to read
     "campaigns": redact_campaign,
     "npcs": redact_npc,
     "pages": redact_page,
+    "preps": redact_prep,
     "maps": redact_map,
     "encounters": redact_encounter,
     "shops": OPEN,               # what is on the shelf, and what it costs
@@ -1490,7 +1525,9 @@ PLAYER_SEES = {
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "maps"}
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps"}
+# Kinds no player hears of at all, not even that one was saved.
+DMS_OWN = {"preps"}
 
 
 def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
@@ -1635,6 +1672,10 @@ _FIGHT_PUBLIC = ("combatants", "round", "rounds", "outcome", "standing", "day")
 READERS = ("me", "dm", "party")
 HAS_READERS = ("secret_learned", "secret_used", "journal")   # not a set: a type off the disk may be a list
 READERS_CHANGED = "readers_changed"
+# Whether a hero comes to the next session.
+SESSION_ANSWER = "session_answer"
+ANSWERS = ("yes", "maybe", "no")
+ANSWER_LONG = 200
 # What a player suggests to the DM, and what became of it: "kept" or "read".
 # Always the writer's and the DM's, whatever the line says and whatever a later
 # line says about it. They are in no answer that did not ask for them by type,
@@ -1642,6 +1683,8 @@ READERS_CHANGED = "readers_changed"
 SUGGESTED = ("suggestion", "suggestion_answered")
 SUGGESTION_LONG = 600
 SUGGESTIONS_WAITING = 10          # of one seat's, before the DM has seen any
+# All that is said to the DM like that, beside the Story.
+ASIDES = (*SUGGESTED, SESSION_ANSWER)
 # What a hero says and does in the Story. A player writes these for their own
 # hero only. Dice, blows and coin are left alone: they are arithmetic, and the
 # fight writes some of them about somebody else.
@@ -1657,7 +1700,7 @@ def line_key(ev: dict, line: dict) -> tuple:
 
 def readers_of(ev: dict, changed: dict) -> str:
     """Who reads this line now. A word nobody knows is the narrowest one."""
-    if ev.get("type") in SUGGESTED:
+    if ev.get("type") in ASIDES:
         return "dm"
     if ev.get("type") not in HAS_READERS:
         return "party"
@@ -1707,8 +1750,8 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             if who != "party" and not (isinstance(who, list) and who and all(isinstance(h, str) for h in who)):
                 return "that does not say who was told"
             continue
-        if ev.get("type") in SUGGESTED:
-            why = _refuse_suggestion(ev, profile)
+        if ev.get("type") in ASIDES:
+            why = (_refuse_answer if ev["type"] == SESSION_ANSWER else _refuse_suggestion)(ev, profile)
             if why:
                 return why
             continue
@@ -1730,6 +1773,31 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
         if profile is not None and ev.get("characterId") not in (profile.get("characterIds") or []):
             return "only the player of that hero decides who reads the line"
     return None
+
+
+def _refuse_answer(ev: dict, profile: dict | None) -> str | None:
+    """As _refuse_suggestion, for whether a hero comes to the next session."""
+    said = ev.get("payload")
+    if profile is None or profile.get("role") != "player":
+        return "only a player at the table says whether their hero comes"
+    if not isinstance(ev.get("characterId"), str) or ev["characterId"] not in (profile.get("characterIds") or []):
+        return "only the player of that hero can answer for them"
+    if not isinstance(said, dict) or said.get("answer") not in ANSWERS \
+            or not isinstance(said.get("nextId"), str) or not _LINK_ID.match(said["nextId"]):
+        return "that does not say which session, or whether they come"
+    if not isinstance(said.get("word", ""), str) or len(said.get("word", "")) > ANSWER_LONG:
+        return f"that is too long: {ANSWER_LONG} letters is the most"
+    return None
+
+
+def plain_answer(ev: dict) -> dict:
+    """The line with what is known here and nothing else a browser put in it."""
+    if ev.get("type") != SESSION_ANSWER:
+        return ev
+    said = ev["payload"]
+    out = {k: ev[k][:128] for k in ("id", "ts", "type", "characterId", "campaignId") if isinstance(ev.get(k), str)}
+    return {**out, "cat": "session", "v": 2, "payload": {
+        "nextId": said["nextId"], "answer": said["answer"], "word": str(said.get("word") or "").strip()}}
 
 
 # --------------------------------------------------------------------------

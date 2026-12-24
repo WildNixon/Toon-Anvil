@@ -57,9 +57,9 @@ PIN_KINDS = ["location", "npc", "faction", "quest", "party"]
 # Growth per in-world day, as 1-in-N. Tuned so day 60 lands near a campaign
 # a real table would recognise: ~10 factions, ~8 clocks, ~24 pins.
 EVERY = {
-    "faction": 6, "clock": 8, "region": 10, "pin": 5, "page": 4,
+    "faction": 6, "clock": 8, "region": 10, "pin": 5, "page": 4, "session": 7,
 }
-PAGE_KINDS = ["lore", "lore", "place", "quest", "handout", "event"]
+PAGE_KINDS = ["lore", "lore", "place", "quest", "handout", "event", "recap"]
 EVENTS_PER_DAY = 25
 
 
@@ -207,6 +207,9 @@ def seed_bench_world(base, token, seed, *, source="synthetic"):
     for page in _req(base, "/api/pages?light=1", token=token):
         if page.get("campaignId") in mine:
             _req(base, f"/api/pages/{page['id']}", "DELETE", token=token)
+    for sheet in _req(base, "/api/preps", token=token):
+        if sheet.get("campaignId") in mine:
+            _req(base, f"/api/preps/{sheet['id']}", "DELETE", token=token)
     for slot, active in (("main", True), ("other", False)):
         name, _ = take()
         cid = f"night-{seed}-{slot}"
@@ -296,11 +299,22 @@ def grow(base, token, ids, to_day, *, source="synthetic", quiet=True):
             _req(base, f"/api/pages/{pid}", "PUT", {
                 "id": pid, "campaignId": ids["main"], "name": title,
                 **({"day": day + rng.randint(-20, 20)} if kind == "event" else {}),
+                **({"night": day // 7 + 1} if kind == "recap" else {}),
                 "kind": kind, "shown": rng.random() < 0.3,
                 "source": ids.get("source", "synthetic"),
                 "parts": [{"id": "pt-a", "text": text, "who": "party"},
                           {"id": "pt-b", "text": f"SECRETPART-{seed}-{day}", "who": "dm"}],
                 "createdAt": "2026-01-01T00:00:00+00:00"}, token)
+
+        if day % EVERY["session"] == 0:
+            n = day // EVERY["session"]
+            _req(base, f"/api/preps/prep-{seed}-{n}", "PUT", {
+                "id": f"prep-{seed}-{n}", "campaignId": ids["main"], "n": n,
+                "lines": [{"id": f"pt-{i}", "step": step, "text": f"SECRETPREP-{seed}-{day} {take()[0]}",
+                           "used": "2026-01-01T00:00:00Z" if rng.random() < 0.6 else None}
+                          for i, step in enumerate(["start", "scenes", "scenes", "clues", "clues", "clues",
+                                                    "places", "people", "monsters", "treasure"])],
+                "over": "2026-01-01T00:00:00Z", "createdAt": "2026-01-01T00:00:00+00:00"}, token)
 
         # Calendar clocks tick, and a clock that STRIKES is a story beat -
         # the same shape advanceDayClocks() produces client-side.

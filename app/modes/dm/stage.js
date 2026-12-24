@@ -40,6 +40,7 @@ import { readyList } from './reveal.js';
 import { lookButton } from './look.js';
 import * as speak from '../../core/speak.js';
 import { hasQuests, stageQuests } from './quests.js';
+import { hasPrep, stagePrep } from './tonight.js';
 
 // dm-tables.json, for today's sky. Fetched once, lazily, and the screen
 // redraws when it lands - the lobby's shelf listing does the same.
@@ -122,7 +123,7 @@ function paint() {
 
   box.append(sendNotice());
   if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));
-  box.append(el('div', { class: 'stage-bar' }, tableStrip(), lookButton(), chartsButton()));
+  box.append(el('div', { class: 'stage-bar' }, tableStrip(), prepButton(), lookButton(), chartsButton()));
 
   // Every mutation in the runner ends in a redraw, so publishing here covers
   // all of them without each button having to remember. publish() skips a
@@ -167,6 +168,7 @@ function paint() {
     if (done) rail.append(fold('Called their turn', done));
   }
   if (campaign && !quiet) rail.append(fold('Prepared', preparedPanel()));
+  if (campaign && hasPrep(campaign)) rail.append(fold('Prep sheet', stagePrep(campaign, deploy), false));
   if (campaign && hasQuests(campaign)) rail.append(fold('Quests', stageQuests(campaign)));
   rail.append(fold('Ambience', ambiencePanel()));
   rail.append(fold('Voice', voicePanel(), false));
@@ -209,15 +211,7 @@ function preparedPanel() {
     row.append(el('button', {
       class: 'act small',
       onClick: () => {
-        let landed = 0;
-        for (const m of t.monsters || []) {
-          const mon = (ctx.monsters || []).find((x) => x.id === m.monsterId);
-          if (mon) { addMonsters(mon, m.count); landed += m.count; }
-        }
-        toast(landed
-          ? `${t.name} deployed — fresh hit points rolled`
-          : 'None of those monsters are in the bestiary any more', landed ? 'ok' : 'warn');
-        draw();
+        deploy(t);
       },
     }, 'Deploy'));
     row.append(el('button', {
@@ -259,6 +253,33 @@ function preparedPanel() {
       },
     }, 'Save as prepared')));
   return panel;
+}
+
+/** Put a prepared fight on the Stage. True when any of it is there. */
+function deploy(t) {
+  let landed = 0;
+  for (const m of t.monsters || []) {
+    const mon = (ctx.monsters || []).find((x) => x.id === m.monsterId);
+    if (mon) { addMonsters(mon, m.count); landed += m.count; }
+  }
+  toast(landed
+    ? `${t.name} deployed — fresh hit points rolled`
+    : 'None of those monsters are in the bestiary any more', landed ? 'ok' : 'warn');
+  draw();
+  return landed > 0;
+}
+
+/** One tap to the prep sheet: it opens where it stands, beside the fight. */
+function prepButton() {
+  if (!campaign || !hasPrep(campaign)) return null;
+  return el('button', { class: 'act ghost small stage-charts', type: 'button', onClick: () => {
+    const sheet = box.querySelector('.prep-stage');
+    const fold = sheet?.closest('details');
+    if (!fold) return;
+    fold.open = true;
+    fold.scrollIntoView({ block: 'nearest' });
+    fold.querySelector('summary').focus({ preventScroll: true });
+  } }, 'Prep sheet');
 }
 
 /** `make` gets the list as it is now, not as this screen last saw it. */
