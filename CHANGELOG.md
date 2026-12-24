@@ -65,6 +65,7 @@ keys. Reload any page that is still open from 3.5.1.
 - The death save no longer sounds like a natural 1.
 - The words for a portrait of somebody from the world book were treated as if
   none of them were yours.
+- The spending cap holds when several paid calls are made at once.
 
 ## [3.5.1] - 2026-12-24
 

@@ -350,6 +350,8 @@ Three rules the server enforces rather than promises:
 - **Only the DM spends.** With a table open, `/api/llm`, `/api/image` and
   `/api/sfx` require a DM token; a player's phone gets a 403. With no table
   open the machine running the server may spend, so solo play needs nothing.
+  Each paid call names the service, the model and the price that was shown, and
+  the server refuses it when any of them is no longer the DM's choice.
 - **Writing jobs that carry your own words go to a local model only.** Homebrew
   prose, book extracts, campaign lore and session chronicles are marked
   `contentClass: 'user'` in the catalogue and are routed to Ollama. With no
@@ -366,12 +368,11 @@ the estimate, and the summary tells you what share of the total is guesswork,
 because "you have spent $2" is a sentence with a lot of shrugging in it if
 most of it was inferred. OpenRouter reports the true cost and that is what is
 recorded. Set a cap in Settings (or `TOON_ANVIL_BUDGET_CENTS`) and the server
-refuses new calls once it is reached; the last one can go a little over.
+refuses a paid call that may not fit under it, or whose price nobody gives. A
+call that costs more than its price said can still go over.
 
-Most rows in the catalogue are marked **planned**, and say so. One capability
-is built — *Give this NPC a voice* in the DM's Improvise panel — chosen as the
-smallest honest proof that catalogue, estimate, gate, call, ledger and shown
-cost are one working path rather than six intentions.
+Four of these jobs are built: a voice for an NPC, a smoother recap, a portrait,
+and a sound for the moment. The others are marked as not built yet.
 
 ## Playing together on one network
 
