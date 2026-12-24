@@ -351,6 +351,25 @@ class ServerAdapter {
   }
 
   /**
+   * The picture of a map, from the address its record gives: a src for <img>.
+   * One that may hold a script (an SVG) is made a data: address, because a
+   * blob: one opened in a tab of its own would run it as this app.
+   */
+  async picture({ url, type }) {
+    const token = this.#token();
+    const res = await fetch(this.base + url, { headers: token ? { 'X-Toon-Token': token } : {} });
+    if (!res.ok) throw new Error(`picture -> ${res.status}`);
+    const bytes = await res.blob();
+    if (/^image\//.test(bytes.type)) return URL.createObjectURL(bytes);
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([bytes], { type }));
+    });
+  }
+
+  /**
    * `base` is the record this edit started from. With it, only what changed
    * is written, and what comes back holds whatever anyone else changed
    * meanwhile. Without it the record is written whole.
