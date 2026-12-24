@@ -36,7 +36,7 @@ import {
 } from '../../core/shelf.js';
 import { bookLink, dmData, chartHeroes, wantedOnDeck } from './shared.js';
 import { linkable } from '../../ui/links.js';
-import { addPage } from '../../core/pages.js';
+import { addPage, allPages } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
@@ -90,7 +90,6 @@ export async function render(root) {
   // A book may have come or gone since the last visit.
   shelfListing = null;
   container = root;
-  ({ tables } = await dmData());
   // Entering the mode re-reads the shelf: it is server state another surface
   // (the workshop drop, the CLI) may have grown since the Deck last looked.
   shelfListing = null;
@@ -100,11 +99,12 @@ export async function render(root) {
   } catch { highlightSlug = null; }
   const want = wantedOnDeck();
   if (want) viewing = want.map;
-  await Promise.all([refresh(), readQuests(true), readEvents(true)]);
+  // All of it at once, and the pages one time for everybody on this screen.
+  const pages = allPages();
+  [{ tables }] = await Promise.all([dmData(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   draw();
   if (want && mapRecord?.id === want.map) showMap(want.pin);
-  lookAtReady();
   if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
@@ -134,18 +134,21 @@ export async function render(root) {
 }
 
 async function refresh() {
+  // Read before the draw, so every chart comes with its numbers and nothing
+  // on the page moves when they arrive.
+  const rest = Promise.all([
+    wholeLog().then((log) => { events = log; }, () => {}), readSuggested(),
+    fight.combatants.length ? null : pull().catch(() => null),
+  ]);
   all = await listCampaigns();
   const mine = campaign;
-  campaign = await activeCampaign();
+  campaign = await activeCampaign(all);
   // Asked for before our own last change and answered after it: nobody will
   // tell this screen again, because the change was its own.
   if (mine && campaign?.id === mine.id && String(mine.updatedAt || '') > String(campaign.updatedAt || '')) campaign = mine;
   await readMaps();
-  // Read before the draw, so every chart comes with its numbers and nothing
-  // on the page moves when they arrive.
-  events = await wholeLog().catch(() => events);
-  await readSuggested();
-  encounter = fight.combatants.length ? fight : await pull().catch(() => null);
+  const [, , shared] = await rest;
+  encounter = fight.combatants.length ? fight : shared;
   // Struck on another screen, which was closed before it had done the rest.
   if (campaign) finishThem(campaign, adopt);
 }

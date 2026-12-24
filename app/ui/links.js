@@ -74,14 +74,23 @@ function tell() {
   }
 }
 
-/** Run `fn` now that `node` is on the page, and each time there is news. */
-function follow(node, fn) {
+// What there is to link to is read when somebody comes to a field, and not for
+// one that is folded away or further down: the index is seven reads.
+const near = new IntersectionObserver((seen) => {
+  for (const { isIntersecting, target } of seen) if (isIntersecting) { near.unobserve(target); index(); }
+}, { rootMargin: '100px' });
+
+/**
+ * Run `fn` now that `node` is on the page, and each time there is news. With
+ * `field` the index may wait until that is on the screen.
+ */
+function follow(node, fn, field = null) {
   const w = { node, fn, seen: false };
   watchers.add(w);
   setTimeout(() => {
     if (!node.isConnected) { watchers.delete(w); return; }
     w.seen = true;
-    index();
+    if (!finds && field?.isConnected && !field.value.match(LINK)) near.observe(field); else index();
     fn();
   });
 }
@@ -220,7 +229,7 @@ export function linkable(field, { readers = () => false, view = false, offer = t
   field.addEventListener('blur', () => letGo(() => { if (field.isConnected && !editing()) paint(); }));
   field.addEventListener('input', warn);
   picker(field, more, self);
-  follow(more, paint);
+  follow(more, paint, field);
   return more;
 }
 
@@ -326,7 +335,7 @@ function picker(field, more, self) {
     e.preventDefault();
     e.stopPropagation();
   });
-  follow(list, () => { if (ask) look(); });
+  follow(list, () => { if (ask) look(); }, field);
 }
 
 /* ------------------------------------------------------------------ */

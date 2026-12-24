@@ -29,16 +29,17 @@ export async function listCampaigns() {
 
 /**
  * The campaign the table is playing: active flag first, pointer second.
- * Whatever is logged from here on belongs to it.
+ * Whatever is logged from here on belongs to it. `list` is listCampaigns(), when
+ * the screen has just read that.
  */
-export async function activeCampaign() {
-  const c = await pickActive();
+export async function activeCampaign(list = null) {
+  const c = await pickActive(list);
   setContext({ campaignId: c?.id || null });
   return c;
 }
 
-async function pickActive() {
-  const all = await listCampaigns();
+async function pickActive(list) {
+  const all = list || await listCampaigns();
   if (!all.length) return null;
   const flagged = all.find((c) => c.active);
   if (flagged) return flagged;

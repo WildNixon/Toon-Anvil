@@ -72,7 +72,12 @@ const MODES = [
     load: () => import('./modes/dm/stage-mode.js') },
   { id: 'dm-deck',   label: 'Deck',  shell: 'dm', group: 'The Session',
     blurb: 'The campaign dashboard: the calendar, the sky, regions, factions, clocks, and the map.',
-    load: () => import('./modes/dm/deck.js') },
+    // Asked for with the Deck. Else a browser finds them one after the other, inside each other.
+    load: () => {
+      for (const get of [() => import('./modes/dm/timeline.js'), () => import('./ui/timeline.js'), () => import('./core/quests.js'),
+        () => import('./ui/find-data.js'), () => import('./core/calendar-text.js')]) get().catch(() => {});
+      return import('./modes/dm/deck.js');
+    } },
   { id: 'dm-world',  label: 'World', shell: 'dm', group: 'The Campaign',
     blurb: 'Prep and reference: the bestiary, encounter building, treasure, and the rules.',
     load: () => import('./modes/dm/world-mode.js') },

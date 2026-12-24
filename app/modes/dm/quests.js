@@ -41,8 +41,9 @@ const FEW = 8;
 /**
  * Read them once, and hear of every change from then on. `again` is for a
  * screen that opens: what the World book saved in this window is not news.
+ * `from` is allPages(), when that screen reads them for more than this.
  */
-export async function readQuests(again = false) {
+export async function readQuests(again = false, from = null) {
   if (!hearing) {
     hearing = true;
     session.onOwnChange(() => { ready = false; });
@@ -54,7 +55,7 @@ export async function readQuests(again = false) {
     });
   }
   if (ready && !again) return;
-  try { await kept.read(); ready = true; } catch { /* the last list stands */ }
+  try { await kept.read(null, from); ready = true; } catch { /* the last list stands */ }
   await nameGivers(true);
 }
 
