@@ -3233,12 +3233,12 @@ export const FLOWS = [
         'connectors are presented as optional');
       // The claim that matters, stated where somebody will read it.
       c.ok(/Your keys, not ours/i.test(t), 'it says whose keys these are');
-      c.ok(/secrets\.json/i.test(t), 'and where to put your own');
+      c.ok(/secrets\.json/i.test(t), 'and where a saved one lies');
 
       // Every provider is listed whether or not it works, so "why can't I do
       // X" is answered on screen rather than in a README.
       for (const name of ['Ollama', 'Anthropic', 'OpenAI', 'Stable Diffusion',
-        'ElevenLabs', 'Freesound']) {
+        'OpenRouter', 'ElevenLabs', 'Freesound']) {
         c.ok(t.includes(name), `${name} is listed`);
       }
       c.ok(/not set up|ready/i.test(t), 'each says whether it is configured');
@@ -3250,11 +3250,14 @@ export const FLOWS = [
       // And the app says which version it is, where a person would look.
       c.ok(/Toon Anvil \d+\.\d+\.\d+/.test(t), 'Settings states the version');
 
-      // And no key is ever typed here.
-      const fields = [...doc.querySelectorAll('main input')];
-      c.ok(!fields.some((i) => /key|token|secret|password/i.test(
-        `${i.placeholder} ${i.name} ${i.type}`)),
-      'there is no field to type a key into');
+      // A key is typed here and never read back. With a table open only the
+      // DM has the fields, so the screen says why instead.
+      const fields = [...doc.querySelectorAll('main .key-card input')];
+      c.ok(fields.length > 0 || doc.querySelector('main .keys-why'),
+        'there is a place for a key, or a reason why not');
+      c.ok(fields.every((i) => i.type === 'password' && !i.value && !i.name && !i.form
+        && !i.hasAttribute('data-keep')),
+      'and it is hidden, empty, and kept by nobody');
     },
   },
 

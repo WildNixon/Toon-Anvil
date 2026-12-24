@@ -2,14 +2,12 @@
  * Settings: storage, and the optional connectors.
  *
  * The connector half of this screen exists mostly to be honest about what is
- * NOT connected. Every provider is listed whether or not it is configured,
- * with the exact variable name to set, so "why can't I generate a portrait"
- * has an answer on the screen rather than in a README.
+ * NOT connected. Every provider is listed whether or not it is configured, so
+ * "why can't I generate a portrait" has an answer on the screen rather than in
+ * a README.
  *
- * No key is ever typed here. The page cannot read one and cannot set one -
- * keys live in the environment or in a gitignored secrets.json that only the
- * local server reads. That is deliberate: a field on a web page is the easiest
- * place in the world to leak a credential from.
+ * A key is pasted here (keys.js) and never read back: the server keeps it in a
+ * gitignored secrets.json and only says that there is one.
  */
 
 import { el, inWords, toast, getState } from '../../core/store.js';
@@ -21,12 +19,14 @@ import {
   copiesInOrder, countOf, makeBackup, nounOf, planRestore, privateLines, readFile, restore, restoreQuestion,
 } from '../../core/transfer.js';
 import {
-  capabilities, forget, generateText, spendSummary,
+  capabilities, forget, spendSummary,
   BEDS, playBed, stopBed, nowPlaying,
 } from '../../core/providers.js';
 import {
-  catalogueSection, providerSection, spendSection,
+  catalogueSection, serviceSections, spendSection,
 } from './connectors-panel.js';
+import { fresh, keepingFocus, whyNoKeys } from './keys.js';
+import { forgetList } from './jobs.js';
 import { startSandbox, refreshChrome, wearLook } from '../../app.js';
 import * as session from '../../core/session.js';
 import * as theme from '../../ui/theme.js';
@@ -39,11 +39,11 @@ export const title = 'Settings';
 let container = null;
 let caps = null;
 let spendInfo = null;
-let testing = null;
 
 export async function render(root) {
   container = root;
   copies = null;            // they were read for the last visit
+  if (!fresh()) forgetList();
   draw();
   const done = sessionStorage.getItem('toonanvil.restored');
   if (done) {
@@ -54,6 +54,9 @@ export async function render(root) {
   // were probed a moment ago. Probing a local service that is not running
   // costs a real wait, and this screen used to spend three seconds of it on
   // every single visit. "Check again" below is the button that asks properly.
+  // It does ask the server again, which is quick: whether this device may add
+  // a key changes when a table opens.
+  forget();
   caps = await capabilities();
   draw();
   // Second, and separately: what has actually been spent. Slower and less
@@ -62,7 +65,9 @@ export async function render(root) {
   draw();
 }
 
-function draw() {
+const draw = () => keepingFocus(container, drawAll);
+
+function drawAll() {
   container.innerHTML = '';
   container.append(storagePanel());
   container.append(backupPanel());
@@ -414,6 +419,15 @@ function seatPanel() {
 
 /* ------------------------------------------------------------------ */
 
+/** Ask again after a change. An answer that does not come leaves the screen as it is. */
+async function recheck() {
+  forget();
+  const now = await capabilities();
+  if (now.available || !caps?.available) caps = now; else forget();
+  spendInfo = await spendSummary();
+  return caps;
+}
+
 function connectorPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Connectors'));
@@ -422,49 +436,35 @@ function connectorPanel() {
     'Toon Anvil works completely without any of these. They add writing, '
     + 'pictures and sound - nothing that changes a rule or a number.'));
 
-  // The part people actually need to read.
   const note = el('div', { class: 'note' });
   note.append(el('p', { style: 'margin:0 0 6px' },
     el('strong', {}, 'Your keys, not ours.')));
+  note.append(el('p', { style: 'margin:0 0 6px;font-size:14px' },
+    'A key is like a password that lets this app use a service in your name. '
+    + 'You get it from that company, and what the app uses there costs you '
+    + 'money. Set a limit there too, and tell nobody your key.'));
   note.append(el('p', { style: 'margin:0;font-size:14px' },
-    'No key ships with this project and none can be typed on this page - a '
-    + 'field on a web page is the easiest place in the world to leak a '
-    + 'credential from. Put yours in an environment variable, or in a file '
-    + 'called secrets.json in the project folder, which is excluded from git. '
-    + 'The browser never receives a key: it asks the local server, and the '
-    + 'server makes the call.'));
+    'A key you save stays on the computer that runs Toon Anvil, in the file '
+    + 'secrets.json in the app\'s folder. No screen shows it again, and it is '
+    + 'in no backup.'));
   panel.append(note);
 
   if (!caps) {
     panel.append(el('p', { class: 'muted' }, 'Checking...'));
     return panel;
   }
+  const ctx = { caps, spend: spendInfo, sandbox: Boolean(getState().ephemeral), redraw: draw, recheck };
+  const why = whyNoKeys(ctx);
+  if (why) panel.append(el('p', { class: 'keys-why', style: 'margin:12px 0' }, why));
   if (!caps.available) {
     panel.append(el('div', { class: 'empty' },
-      caps.reason || 'The local server is not running, so connectors are '
-      + 'unavailable. Everything else still works.'));
+      'The local server is not running, so connectors are unavailable. Everything else still works.'));
     return panel;
   }
 
-  // The catalogue comes FIRST: what a key would buy is the question a
-  // person has before they care which vendor sells it.
+  for (const node of serviceSections(ctx)) panel.append(node);
+  for (const node of spendSection(ctx)) panel.append(node);
   for (const node of catalogueSection(caps)) panel.append(node);
-
-  const onTest = async (id, p) => {
-    testing = id; draw();
-    const r = await generateText({
-      provider: id, maxTokens: 60, capability: 'connector_test',
-      prompt: 'In one sentence, describe a rain-soaked harbour town at '
-        + 'dusk. Do not mention rules or dice.',
-    });
-    testing = null;
-    spendInfo = await spendSummary();
-    draw();
-    toast(r.ok ? `${p.label}: ${r.text.slice(0, 110)}`
-      : `${p.label} failed: ${r.reason}`, r.ok ? 'ok' : 'bad');
-  };
-  for (const node of providerSection(caps, { testing, onTest })) panel.append(node);
-  for (const node of spendSection(spendInfo)) panel.append(node);
 
   panel.append(el('button', {
     class: 'act ghost', style: 'margin-top:12px',
@@ -480,7 +480,7 @@ function connectorPanel() {
     panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin-top:10px' },
       'Nothing is configured, which is a perfectly good place to stay. The '
       + 'cheapest thing to add is a local model: install Ollama, pull a model, '
-      + 'and everything above marked "no cost" works with no key and no bill.'));
+      + 'and the writing works with no key and no bill.'));
   }
   return panel;
 }

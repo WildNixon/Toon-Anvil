@@ -1,11 +1,10 @@
 /**
- * What an API key would unlock, and roughly what it would cost - read before
- * you put a credential anywhere.
+ * What an API key would unlock, and roughly what it would cost.
  *
  * This screen exists because of a gap that was hard to see from inside: the
  * connector transport has been finished, tested and security-reviewed for a
  * long time, and has almost nothing plugged into it. So a user was being
- * asked to put a credential in a file in exchange for an unnamed, unpriced
+ * asked for a credential in exchange for an unnamed, unpriced
  * and mostly nonexistent set of benefits. The old panel said one sentence
  * about "a writing assistant, portraits and sound", and the word cost did not
  * appear anywhere on it.
@@ -19,15 +18,16 @@
  *      of those is not worth anybody's money and should say so on its face.
  *   3. A PRICE SHOWS ITS WORKING, and never pretends to be current. The
  *      figures are list prices on a date that is printed beside them; what
- *      you actually spent is measured separately and shown underneath.
+ *      you actually spent is measured separately and shown above it.
  *
  * Split out of settings.js because it is a screen, not a setting.
  */
 
 import { el } from '../../core/store.js';
 import { money } from '../../core/providers.js';
+import { capBox, keyCard } from './keys.js';
+import { jobRow } from './jobs.js';
 
-const KIND_LABEL = { llm: 'Writing', image: 'Pictures', sfx: 'Sound' };
 const SEAT_LABEL = { dm: 'For the DM', player: 'For a player' };
 
 /** "~120 in + 180 out tokens" - the arithmetic behind the price. */
@@ -105,7 +105,7 @@ export function catalogueSection(caps) {
   out.push(el('div', { class: 'rule' }));
   out.push(el('h3', { style: 'margin-top:14px' }, 'What a key unlocks'));
   out.push(el('p', { class: 'muted', style: 'font-size:13px;margin:2px 0 8px' },
-    'Read this before you put a credential anywhere. Every line says what it '
+    'Every line says what it '
     + 'adds, what already works without it, and roughly what one use costs.'));
 
   // `internal` rows are real capabilities that really spend - they are in the
@@ -124,7 +124,7 @@ export function catalogueSection(caps) {
     out.push(el('p', { class: 'muted', style: 'font-size:12px;margin-top:10px' },
       `Prices are list prices as of ${caps.pricesAsOf}, and this file does not `
       + 'move when they do. Treat every figure as roughly, and check your '
-      + 'provider. What you actually spend is measured separately, below.'));
+      + 'provider. What you actually spend is measured separately, above.'));
   }
 
   const no = caps.notOffered;
@@ -146,53 +146,28 @@ export function catalogueSection(caps) {
   return out;
 }
 
-/** One provider row: status, what it unlocks, and how to set it up. */
-export function providerSection(caps, { testing, onTest }) {
-  const out = [el('div', { class: 'rule' }),
-    el('h3', { style: 'margin-top:14px' }, 'Providers')];
+/** What the DM wants to do, the services that can do it, and who does each job. */
+const GROUPS = [
+  ['llm', 'Writing', ['openrouter', 'anthropic', 'openai', 'ollama']],
+  ['image', 'Pictures', ['sd-local']],
+  ['sfx', 'Sound', ['elevenlabs', 'freesound']],
+];
 
-  const byKind = {};
-  for (const [id, p] of Object.entries(caps.providers || {})) {
-    (byKind[p.kind] ||= []).push([id, p]);
-  }
-
-  for (const [kind, list] of Object.entries(byKind)) {
-    out.push(el('div', { class: 'eyebrow', style: 'margin-top:12px' },
-      KIND_LABEL[kind] || kind));
-    for (const [id, p] of list) {
-      const row = el('div', {
-        style: 'padding:8px 0;border-bottom:1px solid var(--etch)',
-      });
-      const top = el('div', {
-        style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap',
-      });
-      top.append(el('span', {
-        class: 'chip',
-        style: p.configured ? 'background:rgba(47,107,98,.3)'
-          : 'background:rgba(58,66,71,.2)',
-      }, p.configured ? 'ready' : 'not set up'));
-      top.append(el('strong', { style: 'flex:1;min-width:150px' }, p.label));
-      if (p.free) top.append(el('span', { class: 'chip ok' }, 'no cost'));
-      if (p.configured && kind === 'llm') {
-        top.append(el('button', {
-          class: 'act small', onClick: () => onTest(id, p),
-        }, testing === id ? 'Asking...' : 'Test'));
-      }
-      row.append(top);
-      row.append(el('p', {
-        class: 'muted', style: 'font-size:13px;margin:4px 0 0',
-      }, p.note));
-      // Counted from the catalogue rather than asserted in prose, so adding
-      // a capability updates the sales pitch on its own.
-      if (p.unlocks?.length) {
-        row.append(el('p', { class: 'muted', style: 'font-size:12px;margin:3px 0 0' },
-          `Unlocks ${p.unlocks.length} `
-          + `${p.unlocks.length === 1 ? 'capability' : 'capabilities'}`
-          + `${p.unlocksBuilt?.length
-            ? `, ${p.unlocksBuilt.length} built today` : ' - none built yet'}.`));
-      }
-      out.push(row);
+export function serviceSections(ctx) {
+  const { caps } = ctx;
+  const out = [];
+  const say = (text) => out.push(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0' }, text));
+  for (const [kind, title, services] of GROUPS) {
+    out.push(el('div', { class: 'rule' }), el('h3', { style: 'margin-top:14px' }, title));
+    if (kind === 'llm') say('OpenRouter is asked to use only services that do not collect what you send.');
+    if (kind === 'image') {
+      const ready = ['openrouter', 'openai'].filter((id) => caps.providers[id]?.configured).map((id) => caps.providers[id].label);
+      say(`OpenRouter and OpenAI draw with the same key as under Writing. ${ready.length
+        ? `Ready: ${ready.join(' and ')}.` : 'Neither has a key yet.'} A paid picture is only made when you choose it below.`);
     }
+    for (const id of services) { const card = keyCard(id, ctx); if (card) out.push(card); }
+    const jobs = (caps.capabilities || []).filter((c) => c.kind === kind && c.status === 'built' && !c.internal);
+    for (const cap of jobs) out.push(jobRow(cap, ctx));
   }
   return out;
 }
@@ -204,10 +179,12 @@ export function providerSection(caps, { testing, onTest }) {
  * spend; this reports what the providers said afterwards, and letting the
  * two share a number is how a price table stays wrong for a year.
  */
-export function spendSection(spendInfo) {
-  if (!spendInfo || !spendInfo.calls) return [];
+export function spendSection(ctx) {
+  const spendInfo = ctx.spend;
+  if (!spendInfo) return [];
   const out = [el('div', { class: 'rule' }),
     el('h3', { style: 'margin-top:14px' }, 'What you have spent')];
+  if (!spendInfo.calls) return [...out, capBox(ctx)];
   const total = money(spendInfo.cents) || 'free';
   out.push(el('p', { style: 'font-size:14px;margin:2px 0' },
     spendInfo.budgetCents
@@ -222,8 +199,9 @@ export function spendSection(spendInfo) {
   }
   if (spendInfo.overBudget) {
     out.push(el('p', { style: 'font-size:13px;color:var(--accent-text)' },
-      'You are at your cap, so connector calls are being refused. Raise '
-      + 'TOON_ANVIL_BUDGET_CENTS to carry on.'));
+      'You are at your cap, so the app asks no service any more. Raise '
+      + 'the cap to carry on.'));
   }
+  out.push(capBox(ctx));
   return out;
 }

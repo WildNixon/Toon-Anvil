@@ -204,6 +204,8 @@ const SHELL = [
   './modes/lobby/lobby.js',
   './modes/lobby/close.js',
   './modes/settings/connectors-panel.js',
+  './modes/settings/keys.js',
+  './modes/settings/jobs.js',
   './homebrew/parse-content.js',
   // Found by the gym's import-graph walk the first time it ran: perf.js is
   // a STATIC import of app.js, so an install that had never loaded it would
