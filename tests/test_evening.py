@@ -88,7 +88,7 @@ class Evening(_Table):
 
     # ---- the fight ----
 
-    def add_while_it_reads(self, shared):
+    def add_while_it_reads(self, shared, late=False):
         if shared:
             self.keep("encounters", FIGHT)
         desk = self.desk("dm-deck")
@@ -98,8 +98,14 @@ class Evening(_Table):
         def slow(handler):
             if "encounters/current" in handler.path:
                 asked.append(handler.path)
-                time.sleep(1.2)
+                time.sleep(0 if late else 1.2)
             return real(handler)
+        if late:
+            # In the page and not on the server: Chromium asks one address once at a time.
+            desk.evaluate("""() => { const real = window.fetch; let n = 0; window.fetch = async (...a) => {
+              const res = await real(...a);
+              if (String(a[0]).includes('encounters/current') && (a[1]?.method || 'GET') === 'GET' && !n++) await new Promise((r) => setTimeout(r, 1500));
+              return res; }; }""")
         with mock.patch.object(serve.Handler, "do_GET", slow):
             desk.evaluate("() => { location.hash = 'dm-stage'; }")
             for _ in range(100):
@@ -122,6 +128,9 @@ class Evening(_Table):
 
     def test_the_same_when_there_is_no_fight_yet(self):
         self.add_while_it_reads(False)
+
+    def test_an_answer_that_comes_late_is_not_put_over_it(self):
+        self.add_while_it_reads(True, late=True)
 
     # ---- switching seats ----
 

@@ -77,12 +77,13 @@ export function render(root, context, activeCamp = null, extra = {}) {
 /**
  * The quests and the lines of the timeline are here, after the first draw.
  * Nothing the DM may be reaching for moves for them: the quests go under the
- * rail, and what is due is said now and stands at the top from the next draw.
+ * rail, and what is due is said now and stands at the top once the Stage is
+ * drawn again.
  */
 export function arrived() {
   if (!box?.isConnected || !campaign) return;
   if (hasQuests(campaign)) box.querySelector('.cockpit-rail')?.append(fold('Quests', stageQuests(campaign)));
-  if (somethingDue(campaign) && !box.querySelector('.due-strip')) toast('A day you planned for has come. It is at the top of the Stage in a moment, and on the Deck.');
+  if (somethingDue(campaign) && !box.querySelector('.due-strip')) toast('A day you planned for has come. The Deck says what it brings.');
 }
 
 /**
