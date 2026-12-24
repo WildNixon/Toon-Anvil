@@ -196,7 +196,7 @@ def run_checks() -> Check:
                "The app still works and falls back to system fonts.\n"
                "        Restore with:  python tools/fetch_fonts.py")
     else:
-        c.ok("Fonts", "5 bundled")
+        c.ok("Fonts", f"{len(fonts)} files bundled")
 
     # --- folders -----------------------------------------------------------
     (ROOT / "inbox").mkdir(exist_ok=True)

@@ -482,8 +482,9 @@ only on a network you trust.
 
 A player's menu is about playing: Play, Party, Roleplay, Market, Chronicle —
 no DM screen, no homebrew analyser, no solo Combat tracker (the DM's runner
-IS the fight), and Build only when the forge or a grant opens it. The DM at a
-table sees the four lenses and the gear, nothing else. That is navigation,
+IS the fight), and Build only when the forge or a grant opens it. The DM
+sees eight screens and the gear: Stage, Deck and Prep for the session, World,
+World book, Story and Setup for the campaign, and the Lobby. That is navigation,
 not security: what stops a player changing the fight is the server refusing
 the write.
 
@@ -651,7 +652,10 @@ verdict says 30%, and you should treat the balance number accordingly.
 [ATTRIBUTION.md](ATTRIBUTION.md) and in the app's credits. Toon Anvil is not
 affiliated with or endorsed by Wizards of the Coast.
 
-**Fonts:** Archivo Black and IBM Plex, both SIL Open Font License.
+**Fonts:** Alegreya, Alegreya Sans, IBM Plex Mono, Cinzel, Almendra, Grenze
+Gotisch, IM Fell English SC, Metamorphous, Modern Antiqua, New Rocker and Pirata
+One, all under the SIL Open Font License 1.1. [ATTRIBUTION.md](ATTRIBUTION.md)
+says who made each one.
 
 **Your homebrew stays yours.** It's never uploaded anywhere, and `data/` — your
 characters, your event log, your subclasses — is gitignored so it can't
@@ -671,9 +675,16 @@ The committed compendium is built from the SRD by scripts that stay in the repo:
 ```bash
 python tools/fetch_srd.py      # download SRD 5.2.1
 python tools/srd_convert.py    # parse it into app/data/compendium
+python tools/spell_extract.py  # what each spell does, read from its new text
 python tools/fetch_fonts.py    # fonts, OFL
-python tools/fetch_open5e.py   # optional reference corpus
+python tools/fetch_sfx.py DIR  # sounds, from Kenney's packs unzipped in DIR
+python tools/make_icons.py     # the app's icons
+python tools/fetch_open5e.py   # optional reference corpus, into library/corpus/
 ```
+
+Run `spell_extract.py` each time after `srd_convert.py`, or new spells keep the
+old mechanics. `fetch_sfx.py` needs ffmpeg, and `make_icons.py` needs
+`requirements-reports.txt`.
 
 You should never need these. They exist so that when the SRD updates, the path
 forward is documented rather than archaeological.
@@ -695,16 +706,20 @@ python tools/charts.py      # render the report
 The last two need `requirements-reports.txt` (another 120 MB or so). The gym
 needs Playwright, and says so.
 
-Three things run before a commit, and the same three run in CI on every push
-(`.github/workflows/checks.yml`):
+Four things run before a commit, and the same four run in CI on every push
+(`.github/workflows/checks.yml`). The times are of a computer with four cores:
 
 ```bash
-python -m unittest discover -s tests -t .   # the Python side, ~1 min
-python run.py --check                        # the setup and the version mirrors
-python tools/gym.py                          # the app, headless, ~5 min
-python tools/gym.py --logic --no-mutations   # the fast gate, ~30 s
-python tools/session.py                      # a DM and three phones on bad wifi, ~1 min
+python tools/run_tests.py    # the Python side, about 4 minutes
+python run.py --check        # the setup and the version mirrors, a second
+python tools/gym.py          # the app, headless, about 4 minutes
+python tools/session.py      # a DM and three phones on bad wifi, about 2 minutes
 ```
+
+While you work, `python tools/gym.py --logic --no-mutations` is the short form of
+the gym (20 seconds), and `python tools/run_tests.py table find` runs only those two
+files. `python -m unittest discover -s tests -t .` runs the same tests one file
+after another, which takes about 7 minutes.
 
 CI also runs the first two on Windows, macOS and Linux with no packages
 installed, and starts the app there (`python tools/smoke.py`).
@@ -751,7 +766,7 @@ Two harnesses run in the browser once the server is up:
 throwaway directory, serves that copy on a free port, drives the gym page in
 headless Chromium, and exits red on any failed bar, any mutation that
 escaped, or an app that does not reload offline. `--logic --no-mutations` is
-the thirty-second version; `--open` starts the same isolated instance and
+the twenty-second version; `--open` starts the same isolated instance and
 opens the gym in your browser for a look by hand.
 
 It has to be an isolated instance. The gym closes tables and writes records,
