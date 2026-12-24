@@ -539,7 +539,7 @@ class LostFiles(Browser):
                 page.reload()
             except Exception as exc:                             # noqa: BLE001
                 # The page was loading itself again at that very moment.
-                if "ERR_ABORTED" not in str(exc):
+                if not any(w in str(exc) for w in ("ERR_ABORTED", "Not attached to an active page")):
                     raise
             page.wait_for_selector("#hp-amount")
         self.side_by_side(("/core/dice.js", "/data/compendium/spells.json"), start, finish)

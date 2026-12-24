@@ -719,7 +719,8 @@ export const FLOWS = [
       button(doc, 'Long rest')?.click();
       c.ok(await waitFor(() => (/Nobody can rest at 0/.test(doc.body.textContent) ? true : null)),
         'a rest is refused, and says why');
-      c.eq(hp(), 0, 'and heals nothing');
+      // The blow may still be drawing the sheet again: wait for it to be there.
+      c.ok(await becomes(hp, 0), 'and heals nothing', String(hp()));
       press(max, 'Heal');
       c.ok(await becomes(hp, max), 'healed again');
     },

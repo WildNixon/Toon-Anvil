@@ -65,6 +65,9 @@ and be quick at the table.
 
 ## Wave 1: close the holes
 
+**Built, 2026-12-24, as 3.0.1.** Every item is done with a test, and somebody who
+built none of it reviewed it. All eleven things they found are fixed.
+
 | # | What | Done when | Size |
 |---|---|---|---|
 | A1 | People start hidden, and the DM shows them | A newly filed person is absent from a player's answer until shown. People already saved stay as they are, and the DM is told which can be seen | M |

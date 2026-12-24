@@ -15,6 +15,12 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-24
+
+What the first look at other campaign tools turned up in our own. Secrets are
+secret, everything the DM files can be read again, and a map no longer travels
+with every blow. Reload any phone or tablet that had the app open.
+
 ### Added
 - **The World book**, a new DM screen. Every person, place, faction and piece of
   lore can be found, read, changed and removed, and each text says whether
@@ -41,6 +47,14 @@ and are left as they are.
 - "Add to People" put a person where the DM could not see them.
 - Filed Markdown text began with the last two letters of its heading.
 - A pin's note could be lost if the Deck redrew as it was being saved.
+- Clicking into a text without typing could put its old words back over what the
+  DM's other screen had just saved.
+- Two DM screens changing the same long text keep both wordings, and say so.
+- Half-written text in the World book, the Deck, Roleplay and the journal is no
+  longer lost by going back or reloading.
+- A player could write a story line as somebody else's hero.
+- A player's device could tell how many people the DM had hidden, and that a
+  private line had been written.
 
 ## [3.0.0] - 2026-12-24
 
@@ -488,7 +502,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.1...v3.0.0
 [2.3.1]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/WildNixon/Toon-Anvil/compare/v2.2.0...v2.3.0
