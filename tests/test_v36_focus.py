@@ -371,7 +371,7 @@ class Volume(Screens):
           const real = window.fetch;
           window.fetch = async (u, o) => (/sfx/.test(String(u)) ? new Response(JSON.stringify({ ok: true,
               results: [{ name: 'Gate', preview: 'https://x.test/a.mp3', attribution: 'x' }] }), { headers: { 'content-type': 'application/json' } })
-            : /providers/.test(String(u)) ? new Response(JSON.stringify({ providers: { freesound: { configured: true } }, capabilities: [],
+            : /providers/.test(String(u)) ? new Response(JSON.stringify({ available: true, providers: { freesound: { configured: true } }, capabilities: [],
                 willDo: { table_sfx: { find: { service: 'freesound', label: 'Freesound', model: null, cents: 0 } } } }),
               { headers: { 'content-type': 'application/json' } }) : real(u, o));
           const { soundboard } = await import('/modes/dm/soundboard.js');
