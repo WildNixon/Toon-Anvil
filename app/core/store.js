@@ -93,7 +93,13 @@ export function esc(s) {
  * cannot inject markup.
  */
 export function md(text) {
-  const safe = esc(text);
+  const links = [];
+  const marked = String(text ?? '').replace(LINK, (_, name, kind, id) => {
+    const ref = readLink(name, kind, id);
+    return `\u0002${links.push(ref.opens
+      ? `<button type="button" class="ref" data-link="${esc(`${kind}/${id}`)}">${esc(ref.name)}</button>` : esc(ref.name)) - 1}\u0003`;
+  });
+  const safe = esc(marked);
   return safe
     .split(/\n{2,}/)
     .map((para) => `<p>${para
@@ -101,7 +107,52 @@ export function md(text) {
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/_(.+?)_/g, '<em>$1</em>')
       .replace(/\n/g, '<br>')}</p>`)
-    .join('');
+    .join('')
+    .replace(/\u0002(\d+)\u0003/g, (all, n) => links[n] ?? all);
+}
+
+/* ---- a link in a text: [Baron Vex](people/npc-baron-vex) ---- */
+
+// The form is explained at the top of ui/links.js. The server has the same
+// pattern in tools/table.py, and never sends a player one.
+export const LINK = /\[([^[\]\n]*)\]\((people|pages|places|factions|maps|heroes)\/([^()[\] \n]+)\)/g;
+export const GAP = '...';
+
+/** The link itself, whatever the name has in it. */
+export function linkTo(kind, id, name) {
+  const safe = String(name ?? '').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ').trim();
+  return `[${safe || 'No name'}](${kind}/${id})`;
+}
+
+/**
+ * What this screen knows of a target. `known(kind, id)` is its name now, or
+ * null; ui/find-data.js sets it while it has read them. `seat()` is 'dm',
+ * 'player', or 'alone' for the player's side with no table open, where nobody
+ * but this screen keeps a hidden name back; core/session.js sets that.
+ */
+export const refs = { known: () => null, seat: () => 'alone' };
+
+function readLink(name, kind, id) {
+  const seat = refs.seat();
+  const now = refs.known(kind, id) ?? null;
+  return { name: now ?? (seat === 'alone' ? GAP : name || GAP), opens: seat === 'dm' && now !== null };
+}
+
+/** A text as plain words, each link as the name it has now. */
+export const plainLinks = (text) => String(text ?? '').replace(LINK, (_, name, kind, id) => readLink(name, kind, id).name);
+
+/** The same as nodes, for el(): names the DM can press, and the rest as text. */
+export function linked(text) {
+  const all = String(text ?? '');
+  const out = [];
+  let at = 0;
+  for (const m of all.matchAll(LINK)) {
+    const ref = readLink(m[1], m[2], m[3]);
+    out.push(all.slice(at, m.index), ref.opens
+      ? el('button', { type: 'button', class: 'ref', 'data-link': `${m[2]}/${m[3]}` }, ref.name) : ref.name);
+    at = m.index + m[0].length;
+  }
+  return [...out, all.slice(at)].filter(Boolean);
 }
 
 /** `el('div', {class:'x'}, 'text')` - terse element construction. */

@@ -2785,6 +2785,55 @@ export const FLOWS = [
   },
 
   {
+    id: 'link_a_name',
+    title: 'A name typed after @ becomes a link, and the entry it names says where it is written',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'worldbook');
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      c.ok(await goToMode(doc, 'World book'), 'the World book opens');
+      const pane = () => doc.querySelector('.book-pane');
+      const head = (name) => waitFor(() => pane()?.querySelector('h3')?.textContent === name || null, { timeout: 8000 });
+      const add = async (kind, name) => {
+        doc.querySelector('[data-keep="book:add"]').open = true;
+        setField(doc.querySelector('[aria-label="What to add"]'), kind);
+        setField(doc.querySelector('[data-keep="book:add-name"]'), name);
+        button(doc, 'Add', { within: doc.querySelector('.desk-add') }).click();
+        return head(name);
+      };
+      c.ok(await add('people', 'Gym Marrow'), 'a person is added');
+      c.ok(await add('lore', 'Gym Tide Table'), 'and a page');
+      const area = pane().querySelector('textarea');
+      area.focus();
+      area.value = 'Kept by @gym mar';
+      area.setSelectionRange(area.value.length, area.value.length);
+      area.dispatchEvent(new win.Event('input', { bubbles: true }));
+      const row = await waitFor(() => pane().querySelector('.link-list:not([hidden]) .link-row'), { timeout: 8000 });
+      c.ok(/Gym Marrow/.test(row?.textContent), 'the person is offered while typing');
+      row?.click();
+      c.ok(/^Kept by \[Gym Marrow\]\(people\/[\w-]+\)$/.test(area.value), 'and picking them writes a link');
+      area.blur();
+      const link = await waitFor(() => pane().querySelector('.link-view:not([hidden]) .ref'), { timeout: 8000 });
+      c.eq(link?.textContent, 'Gym Marrow', 'which is read as the name');
+      link?.click();
+      c.ok(await head('Gym Marrow'), 'pressing it opens the person');
+      c.ok(await waitFor(() => /Gym Tide Table/.test(pane().querySelector('.book-written')?.textContent) || null, { timeout: 8000 }),
+        'who says where they are written of');
+      const realConfirm = win.confirm;
+      try {
+        win.confirm = () => true;
+        button(doc, 'Remove this person')?.click();
+        await waitFor(() => !pane().querySelector('h3') || null, { timeout: 8000 });
+        [...doc.querySelectorAll('.book-row')].find((r) => /Gym Tide Table/.test(r.textContent))?.click();
+        await head('Gym Tide Table');
+        c.eq(await waitFor(() => pane().querySelector('.link-view:not([hidden])')?.textContent, { timeout: 8000 }),
+          'Kept by Gym Marrow', 'a person who is gone leaves the name');
+        button(doc, 'Remove this page')?.click();
+        await waitFor(() => !pane().querySelector('h3') || null, { timeout: 8000 });
+      } finally { win.confirm = realConfirm; }
+    },
+  },
+
+  {
     id: 'find_anything',
     title: 'Find reads a rule over the Stage, adds a monster to the fight, and leaves for the bestiary',
     async run(c, { doc, win }) {

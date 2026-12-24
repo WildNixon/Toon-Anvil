@@ -12,7 +12,7 @@
  */
 
 import {
-  el, toast, getState, keeping, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
+  el, toast, getState, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
 } from '../../core/store.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
@@ -24,6 +24,7 @@ import { drawPortrait } from '../../core/portraits.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
 import { peopleQuestion } from './panels.js';
+import { linkable, saved as tellLinks, writtenPanel } from '../../ui/links.js';
 import {
   PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,
   partsOf, removePage, removePart,
@@ -132,12 +133,13 @@ function keepCampaign(saved) {
   if (campaign?.id === saved.id && String(saved.updatedAt || '') >= String(campaign.updatedAt || '')) campaign = saved;
 }
 
-const amend = async (change) => keepCampaign(await changeCampaign(campaign, change));
+const amend = async (change) => { keepCampaign(await changeCampaign(campaign, change)); tellLinks('campaigns'); };
 
 /** `save(record)` resolves the person as saved. */
 async function amendPerson(id, save) {
   const saved = await save(mustFind(everybody, id));
   everybody = everybody.map((p) => (p.id === id ? saved : p));
+  tellLinks('npcs');
 }
 
 /** For a button: says so when it was not saved, and draws again either way. */
@@ -162,6 +164,7 @@ const SAVES = {
 /** `save(page)` resolves the page as saved. */
 async function amendPage(id, save) {
   pages.put(await save(mustFind(pages.all(), id)));
+  tellLinks('pages');
 }
 
 /** The Deck's chart of standings over the days is drawn from this line. */
@@ -177,7 +180,7 @@ async function setStanding(id, value) {
 /* ------------------------------------------------------------------ */
 
 const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
-const words = (...parts) => parts.flat().filter((s) => typeof s === 'string' && s.trim());
+const words = (...parts) => parts.flat().filter((s) => typeof s === 'string' && s.trim()).map(plainLinks);
 
 /** One shape for all four: { kind, id, name, about, hidden, text }. */
 function gather() {
@@ -489,6 +492,7 @@ const ADDS = {
     // Hidden until shown.
     const saved = await writePerson({ name, shown: false, ...(campaign ? { campaignId: campaign.id } : {}) });
     everybody = [...everybody.filter((p) => p.id !== saved.id), saved];
+    tellLinks('npcs');
     return saved.id;
   },
   async places(name) {
@@ -507,7 +511,9 @@ const ADDS = {
     return made.id;
   },
   async pages(name, kind) {
-    return pages.put(await addPage({ campaignId: campaign.id, kind, name })).id;
+    const made = pages.put(await addPage({ campaignId: campaign.id, kind, name }));
+    tellLinks('pages');
+    return made.id;
   },
 };
 
@@ -549,6 +555,7 @@ async function remove(kind, rec, name) {
       });
     }
     for (const key of [...drafts.keys()]) if (key.startsWith(`${kind}:${rec.id}:`)) drafts.delete(key);
+    tellLinks('npcs', 'pages');
     toast(`${name} is removed`, 'ok');
   });
   if (!view.open) { step(); window.scrollTo(0, listAt); }
@@ -576,7 +583,7 @@ const readers = (open, who = 'Players can see this', shut = 'Only you can see th
  * resolves what was stored, when that is not what was typed. `said` is who can
  * read it, in other words than the two.
  */
-function textField({ key: first, rekey = null, label, value, open, said = [], save, long = false, needed = false, placeholder = '' }) {
+function textField({ key: first, rekey = null, label, value, open, said = [], mayRead = () => open, save, long = false, needed = false, placeholder = '' }) {
   let saved = String(value ?? '');
   let key = first;
   let id = `f-${key}`;
@@ -620,8 +627,10 @@ function textField({ key: first, rekey = null, label, value, open, said = [], sa
     if (now !== input) draw();
   });
   if (long) input.addEventListener('input', () => grow(input));
+  // Every text but the fields of one line can hold links.
+  const names = long ? linkable(input, { readers: mayRead, view: true, grow, self: key.split(':').slice(0, 2).join(':') }) : null;
   const box = el('div', { class: 'book-field' },
-    el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open, ...said)), input, waits);
+    el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open, ...said)), input, names, waits);
   box.savedText = () => saved;
   return box;
 }
@@ -745,7 +754,7 @@ function pane() {
   panel.append(el('button', { class: 'act ghost small book-back', onClick: closeEntry }, 'Back to the list'),
     el('span', { class: 'lvl' }, (kind === 'pages' && PAGE[rec.kind]?.one) || KINDS[kind].one.replace(/^./, (c) => c.toUpperCase())),
     el('h3', { tabindex: '-1' }, name), ...PANES[kind](rec, text, say));
-  panel.append(el('div', { class: 'btnrow book-end' }, el('button', { class: 'act ghost small',
+  panel.append(writtenPanel(kind, id), el('div', { class: 'btnrow book-end' }, el('button', { class: 'act ghost small',
     onClick: () => remove(kind, rec, book[kind].find(isOpen)?.name || name) }, `Remove this ${KINDS[kind].one}`)));
   return panel;
 }
@@ -838,7 +847,7 @@ const heroNames = (ids) => inWords(ids.map((id) => (getState().characters || [])
 function partField(page, part, label, more, say) {
   const [open, ...said] = partReaders(page, part.who);
   const key = `pages:${page.id}:part:${part.id}`;
-  const box = textField({ key, label, value: part.text, open, said, long: true,
+  const box = textField({ key, label, value: part.text, open, said, long: true, mayRead: () => part.who === 'party' || (Array.isArray(part.who) && part.who.length > 0),
     placeholder: 'What is true, and what is only said',
     save: async (typed, was) => {
       let stored = typed;
@@ -951,7 +960,7 @@ function notes(p, say) {
   });
   fresh.addEventListener('input', () => grow(fresh));
   box.append(el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
-    el('label', { for: `f-${key}` }, 'New note'), readers(false)), fresh,
+    el('label', { for: `f-${key}` }, 'New note'), readers(false)), fresh, linkable(fresh, { offer: false }),
   el('button', { class: 'act ghost small', onClick: () => sendTyped(box) }, 'Add note')));
   return box;
 }

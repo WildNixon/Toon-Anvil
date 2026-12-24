@@ -53,13 +53,14 @@ const nameFold = (e) => (e.nameFold ??= fold(e.name));
 const textFold = (e) => (e.textFold ??= fold(typeof e.text === 'function' ? e.text() : e.text));
 
 /** 0 is the very name; -1 is no match. */
-function score(e, typed, words) {
+function score(e, typed, words, names) {
   const name = nameFold(e);
   const at = name.indexOf(typed);
   if (at === 0) return name.length === typed.length ? 0 : 1;
   if (at > 0 && !LETTER.test(name[at - 1])) return 2;
   if (typed.length < 2) return -1;
   if (at > 0) return 3;
+  if (names) return words.every((w) => name.includes(w)) ? 4 : -1;
   let fit = 4;
   for (const w of words) {
     if (name.includes(w)) continue;
@@ -120,17 +121,19 @@ export function makeFinder(order) {
         }
       }
     },
-    /** { total, groups: [{ group, total, hits }] }, the best group first. */
-    search(text, { most = 5, all = null } = {}) {
+    /** { total, groups: [{ group, total, hits }] }, the best group first.
+        `only` is the groups to look in, and then only in their names. */
+    search(text, { most = 5, all = null, only = null } = {}) {
       const typed = fold(text).trim().replace(/\s+/g, ' ');
       if (!typed) return { total: 0, groups: [] };
       const words = typed.split(' ');
       const found = new Map();
       let any = false;
       for (const [group, list] of groups) {
+        if (only && !only.includes(group)) continue;
         const piles = [];
         for (const e of list) {
-          const s = score(e, typed, words);
+          const s = score(e, typed, words, only);
           if (s < 0) continue;
           const at = 2 * s + (e.small ? 1 : 0);
           (piles[at] ??= []).push(e);
@@ -140,6 +143,7 @@ export function makeFinder(order) {
       }
       if (!any) {
         for (const e of slips(words)) {
+          if (only && !only.includes(e.group)) continue;
           const piles = found.get(e.group) || [];
           (piles[2 * SLIP] ??= []).push(e);
           found.set(e.group, piles);

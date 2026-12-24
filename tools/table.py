@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import errno
+import functools
 import hashlib
 import json
 import os
@@ -553,6 +554,97 @@ SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "shops", "encounters",
 # what a player is allowed to SEE
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# links in a text
+# --------------------------------------------------------------------------
+#
+# A link the DM wrote is "[Baron Vex](people/npc-baron-vex)" in the text itself;
+# the form is explained at the top of app/ui/links.js, and LINK in
+# app/core/store.js is the same pattern (tests/test_links.py compares them).
+# No player is ever sent one. In its place they read the name the target has
+# NOW, when they may read the target, and otherwise GAP: the name written in
+# the link may be an old one, and the id is made out of a name too. GAP is the
+# same for every kind, for a hidden one and for one that is gone.
+LINK = re.compile(r"\[([^\[\]\n]*)\]\((people|pages|places|factions|maps|heroes)/([^()\[\] \n]+)\)")
+GAP = "..."
+_LINK_FILES = {"people": "npcs", "pages": "pages", "maps": "maps", "heroes": "characters"}
+_LINK_LISTS = {"places": "regions", "factions": "factions"}
+_briefs: dict = {}
+
+
+def _brief(path: Path) -> dict | None:
+    """What decides who may read a record, and its names, from memory while its
+    file is as it was: a text with twenty links is not twenty files to read."""
+    try:
+        st = path.stat()
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        had = _briefs.get(path)
+        if had is None or had[0] != sig:
+            rec = read_record(path)
+            if not isinstance(rec, dict):
+                return None
+            brief = {k: rec[k] for k in ("name", "shown", "kind") if k in rec}
+            for key in _LINK_LISTS.values():
+                rows = rec.get(key)
+                brief[key] = [{k: x.get(k) for k in ("id", "name", "public")}
+                              for x in (rows if isinstance(rows, list) else []) if isinstance(x, dict)]
+            had = _briefs[path] = (sig, brief)
+        return had[1]
+    except (OSError, Damaged):
+        _briefs.pop(path, None)
+        return None
+
+
+def _link_name(kind: str, rid: str, profile: dict) -> str:
+    """The name this reader may read for the target of a link, or GAP."""
+    name = None
+    if kind in _LINK_FILES:
+        store = _LINK_FILES[kind]
+        if _LINK_ID.match(rid) and ".." not in rid:
+            rec = _brief(ROOT / "data" / store / f"{rid}.json")
+            if rec is not None and not hidden_from(profile, store, rec):
+                name = rec.get("name")
+    else:
+        found = [x for path in (ROOT / "data" / "campaigns").glob("*.json")
+                 for x in (_brief(path) or {}).get(_LINK_LISTS[kind]) or [] if x["id"] == rid]
+        if found and (kind == "places" or all(x["public"] for x in found)):
+            name = found[0]["name"]
+    # A name is not looked through for links again, so one cannot name another.
+    name = " ".join(re.sub(r"[\[\]]", " ", name).split()) if isinstance(name, str) else ""
+    return name or GAP
+
+
+def without_links(value, profile: dict, names: dict):
+    """`value` with each link in any of its texts as this reader reads it.
+    Nothing is changed in place. `names` is one dict for each answer."""
+    if isinstance(value, str):
+        if "](" not in value:
+            return value
+
+        def said(m):
+            key = (m[2], m[3])
+            if key not in names:
+                names[key] = _link_name(*key, profile)
+            return names[key]
+        return LINK.sub(said, value)
+    if isinstance(value, dict):
+        return {k: without_links(v, profile, names) for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_links(v, profile, names) for v in value]
+    return value
+
+
+def reads_links(rule):
+    """The rule of a kind the DM writes in, with its links as a player reads them."""
+    @functools.wraps(rule)
+    def seen(record, profile):
+        out = rule(record, profile)
+        if out is None or profile is None or profile.get("role") == "dm":
+            return out
+        return without_links(out, profile, {})
+    return seen
+
+
 def hp_band(hp: float, hp_max: float) -> str:
     """How hurt something looks from across the room.
 
@@ -569,6 +661,7 @@ def hp_band(hp: float, hp_max: float) -> str:
     return "unhurt"
 
 
+@reads_links
 def redact_encounter(record: dict, profile: dict | None) -> dict:
     """Strip monster hit points unless the DM chose to show them.
 
@@ -845,6 +938,7 @@ def player_board(record: dict) -> list:
     return out[:_BOARD_MOST]
 
 
+@reads_links
 def redact_campaign(record: dict, profile: dict | None) -> dict:
     """Strip the campaign's secrets for players.
 
@@ -894,6 +988,7 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     return out
 
 
+@reads_links
 def redact_npc(record: dict, profile: dict | None) -> dict:
     """Players meet the person, not the DM's page about them.
 
@@ -921,6 +1016,7 @@ PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str, "picture"
 PAGE_LIGHT = ("id", "kind", "name", "shown", "campaignId", "updatedAt")
 
 
+@reads_links
 def redact_page(record: dict, profile: dict | None) -> dict | None:
     """The page as this player's heroes may read it, or None: there is none.
 
@@ -1084,6 +1180,7 @@ def list_map(rec: dict) -> dict:
 _LINK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 
 
+@reads_links
 def redact_map(record: dict, profile: dict | None) -> dict | None:
     """Players see only revealed pins, and never a pin's DM note.
 
@@ -1155,7 +1252,8 @@ def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
     """
     if kind not in HIDES_WHOLE or profile is None or profile.get("role") == "dm":
         return False
-    return record is None or PLAYER_SEES[kind](record, profile) is None
+    return record is None or getattr(
+        PLAYER_SEES[kind], "__wrapped__", PLAYER_SEES[kind])(record, profile) is None
 
 
 def hidden_map(rid, profile: dict | None) -> bool:
@@ -1424,7 +1522,8 @@ def redact_events(events: list, profile: dict | None) -> list:
             continue
 
         out.append(ev)
-    return out
+    names: dict = {}
+    return [without_links(ev, profile, names) for ev in out]
 
 
 def may_read(profile: dict | None, kind: str) -> tuple[bool, str]:

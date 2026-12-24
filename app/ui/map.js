@@ -17,7 +17,7 @@
  * nothing to hide client-side, because the client was never sent it.
  */
 
-import { el, md, whenTyped, giveBack, bothWordings, settle } from '../core/store.js';
+import { el, linked, md, plainLinks, whenTyped, giveBack, bothWordings, settle } from '../core/store.js';
 import { db } from '../core/db.js';
 import { castOf, mapIsShown, trailTo } from '../core/campaign.js';
 import * as session from '../core/session.js';
@@ -113,6 +113,9 @@ function placeOf(campaign, { linkKind, linkId }) {
 // throws the board back to the corner every time a player's hit points move.
 const views = new Map();
 
+/** Open a map at one pin, and all of it in sight, the next time it is drawn. */
+export const openPin = (viewKey, id) => views.set(viewKey, { k: 1, px: 0, py: 0, editing: id });
+
 // Somebody is holding a pin, a token or the map itself. A redraw now would
 // take it out of their hand, so the live redraws wait for mapIdle().
 let holding = false;
@@ -138,6 +141,9 @@ export function mapView(host, {
   // The campaign's maps by name, and what to do when somebody goes to one.
   maps = [],
   onGo = null,
+  // Lets names be linked in a pin's two texts (ui/links.js). The DM's alone,
+  // so it is handed in and a player's browser never fetches it.
+  linkable = null,
   // Told of each change. One that resolves to false was not saved.
   onChange = null,
   onPartyMoved = null,
@@ -340,7 +346,7 @@ export function mapView(host, {
         style: `left:${(pin.x * 100).toFixed(2)}%;top:${(pin.y * 100).toFixed(2)}%`,
         // The note rides the tooltip: hover answers "what is this place"
         // without opening the editor.
-        title: pin.note ? `${pin.label} — ${pin.note}` : pin.label,
+        title: pin.note ? `${pin.label} — ${plainLinks(pin.note)}` : pin.label,
         'aria-label': `${pin.label} — ${pin.kind}`
           + (pin.revealed ? '' : ' (hidden from players)'),
         onClick: () => {
@@ -371,7 +377,7 @@ export function mapView(host, {
   function drawCard(pin, tapped) {
     editor.append(el('strong', {}, pin.label || 'Unnamed pin'),
       el('span', { class: 'map-card-kind' }, KIND_WORDS[pin.kind] || 'Place'));
-    if (pin.tell) editor.append(el('p', {}, pin.tell));
+    if (pin.tell) editor.append(el('p', {}, linked(pin.tell)));
     if (pin.linkId && pin.linkKind) {
       const box = el('div', { class: 'map-card-link', hidden: true });
       const show = (it) => {
@@ -392,7 +398,7 @@ export function mapView(host, {
       } else if (!go) show(placeOf(campaign, pin));
     }
     // Only a DM's own record has one: the board on the Stage is this face too.
-    if (pin.note) editor.append(el('p', { class: 'map-card-note' }, `Your note: ${pin.note}`));
+    if (pin.note) editor.append(el('p', { class: 'map-card-note' }, 'Your note: ', linked(pin.note)));
   }
 
   /* ---- the pin editor (editable face only) -------------------------- */
@@ -415,7 +421,8 @@ export function mapView(host, {
       drawPins();
       giveBack(keep, typed, opened);
     });
-    return field;
+    return tag === 'textarea' && linkable
+      ? el('div', { class: 'link-field' }, field, linkable(field, { view: true, readers: () => key === 'tell' })) : field;
   }
 
   /** What the pin opens: one list, so the kind and the name are one choice. */

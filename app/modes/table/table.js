@@ -26,10 +26,10 @@ import { tabs } from '../../ui/kit.js';
 import { classOf, otherClasses, crest } from '../../ui/classes.js';
 import { flask } from '../../ui/charts/index.js';
 import { partyPanel } from '../dm/party.js';
-import { mapView, mapIdle, mapTrail } from '../../ui/map.js';
+import { mapView, mapIdle, mapTrail, openPin } from '../../ui/map.js';
 import { boardPanel, claimedIds } from './board.js';
 import { standsOn } from '../dm/runner.js';
-import { notesPanel, readNotes } from './notes.js';
+import { notesPanel, readNotes, wantedOnTable } from './notes.js';
 // The fight and the dice live in one place, because the sheet carries them
 // too - see components/liveside.js.
 import {
@@ -58,8 +58,15 @@ function sources() {
 
 export async function render(root) {
   container = root;
+  const want = wantedOnTable();
   await refresh();
+  if (want?.map) {
+    await lookAt(want.map).catch(() => {});
+    openPin(`table:${want.map}`, want.pin || null);
+    tab = 'map';
+  }
   draw();
+  if (want) showWanted(want);
 
   // Re-read when the DM changes the fight. Subscribing on every render would
   // stack listeners - each mode is re-rendered on mode switches and on live
@@ -90,7 +97,8 @@ export async function render(root) {
 
 async function refresh(news = null) {
   // A hero may be somebody else's now, and with it what is written for them.
-  const notes = !news || news.gap || news.changes.some((c) => ['pages', 'table', 'campaigns'].includes(c.kind));
+  // A person or a map shown now has a name in the texts that link to it.
+  const notes = !news || news.gap || news.changes.some((c) => ['pages', 'table', 'campaigns', 'npcs', 'maps'].includes(c.kind));
   await Promise.all([refreshLive(news), notes && readNotes()]);
   if (!skies) skies = await dataFile('dm-tables.json', null);
   await readLog();
@@ -283,6 +291,15 @@ function sidePanels() {
     return [bar, partyPanel(here.length ? here : all, sources())];
   }
   return [bar, fightPanel(draw), el('div', { class: 'party-dice' }, dicePanel())];
+}
+
+/** Opened from Find for one page, map or pin: that is in sight and has the focus. */
+function showWanted({ page, pin }) {
+  const at = page ? container.querySelector(`[data-keep="${CSS.escape(`note:${page}`)}"]`) : container.querySelector('.map-frame');
+  if (!at) return;
+  if (page) at.open = true;
+  at.scrollIntoView({ block: page ? 'start' : 'center' });
+  (page ? at.querySelector('summary') : pin && at.querySelector(`.map-pin[data-id="${CSS.escape(pin)}"]`))?.focus({ preventScroll: true });
 }
 
 async function goToMap(id) {

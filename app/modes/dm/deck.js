@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
+import { getState, setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { logAfter, wholeLog } from '../../core/events.js';
@@ -27,14 +27,15 @@ import { weatherFor, forecastFor } from '../../core/weather.js';
 import { statTile, sheetPrompt } from '../../ui/kit.js';
 import { draw as drawChart, dial } from '../../ui/charts/index.js';
 import { buildMetric, boardOf } from '../../core/chartdata.js';
-import { mapView, mapIdle, mapTrail, PIN_KINDS } from '../../ui/map.js';
+import { mapView, mapIdle, mapTrail, openPin, PIN_KINDS } from '../../ui/map.js';
 import { changeRecord, db } from '../../core/db.js';
 import { detect, parse } from '../../homebrew/adapters.js';
 import {
   uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
-import { bookLink, dmData, chartHeroes } from './shared.js';
+import { bookLink, dmData, chartHeroes, wantedOnDeck } from './shared.js';
+import { linkable } from '../../ui/links.js';
 import { addPage } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
@@ -88,8 +89,12 @@ export async function render(root) {
     highlightSlug = sessionStorage.getItem('toonanvil.deckOpenBook');
     sessionStorage.removeItem('toonanvil.deckOpenBook');
   } catch { highlightSlug = null; }
+  const want = wantedOnDeck();
+  if (want) viewing = want.map;
   await refresh();
+  if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   draw();
+  if (want && mapRecord?.id === want.map) showMap(want.pin);
   if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
@@ -589,6 +594,14 @@ async function readMaps() {
   }
 }
 
+/** Opened for one map, or a pin on it: that is what is in sight, and has the focus. */
+function showMap(pin) {
+  const on = (pin && container.querySelector(`.map-pin[data-id="${CSS.escape(pin)}"]`))
+    || container.querySelector('.map-list [aria-pressed="true"]') || container.querySelector('.map-tools input');
+  container.querySelector('.map-frame')?.scrollIntoView({ block: 'center' });
+  on?.focus({ preventScroll: true });
+}
+
 /** Do something to the maps, say how it went, and show them as they are now. */
 async function onMaps(work, done = '') {
   try {
@@ -772,6 +785,7 @@ function mapPanel() {
     campaign,
     maps,
     onGo: goToMap,
+    linkable,
     onChange: saveMap,
     onPartyMoved: async (regionId) => {
       if (campaign.currentRegionId !== regionId) await moveParty(regionId);
@@ -895,8 +909,8 @@ function factionRow(f) {
   });
   row.append(el('details', { class: 'desk-fold is-wide', 'data-keep': `agenda-fold:${f.id}`, 'data-opened': 'false' },
     el('summary', {}, 'Agenda', el('span', { class: 'muted fine' },
-      f.agenda ? ` ${f.agenda.slice(0, 70)}${f.agenda.length > 70 ? '...' : ''}` : ' none written')),
-    agenda, el('p', { class: 'muted fine' }, 'Secret: the server never sends an agenda to a player.')));
+      f.agenda ? ` ${plainLinks(f.agenda).slice(0, 70)}${plainLinks(f.agenda).length > 70 ? '...' : ''}` : ' none written')),
+    el('div', { class: 'link-field' }, agenda, linkable(agenda, { view: true, self: `factions:${f.id}` })), el('p', { class: 'muted fine' }, 'Secret: the server never sends an agenda to a player.')));
   return row;
 }
 

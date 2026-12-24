@@ -11,9 +11,9 @@
  * read without a name, which is how the store leaves those lines out.
  */
 
-import { getState, watch } from '../core/store.js';
+import { getState, plainLinks, refs, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
-import { CAMPAIGN_KEY, castOf } from '../core/campaign.js';
+import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
 import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
 import { keepPages, pagesOf, partsOf } from '../core/pages.js';
 import { derive } from '../core/derive.js';
@@ -58,7 +58,7 @@ let held = null;
 export function openFinds(changed) {
   if (held?.seat !== seatNow()) held = makeHeld(seatNow());
   const mine = held;
-  mine.changed = changed;
+  mine.told.add(changed);
   mine.start();
   const stop = live.subscribe(KINDS, (news) => {
     // Another seat, or the table shut: the box closes and this is forgotten.
@@ -71,13 +71,17 @@ export function openFinds(changed) {
     /** Groups still being read, and those that could not be. */
     state: () => mine.state(),
     record: mine.record,
+    known: mine.known,
+    /** This screen saved one of these kinds itself, so no news will come of it. */
+    again: (...kinds) => mine.read({ changes: kinds.map((kind) => ({ kind })) }),
     names: () => ({ campaign: mine.campaign, heroes: heroNames() }),
     close() {
       stop();
       stopOwn();
       stopHeroes();
-      mine.changed = () => {};
-      if (!session.isDm() || mine.seat !== seatNow()) forgetFinds();
+      mine.told.delete(changed);
+      if (held === mine && !mine.told.size && !session.isDm()) forgetFinds();
+      if (held?.seat !== seatNow()) forgetFinds();
     },
   };
 }
@@ -86,6 +90,9 @@ export function forgetFinds() {
   if (held) held.over = true;
   held = null;
 }
+
+// Links in a text say the name their target has now. See core/store.js.
+refs.known = (kind, id) => (held?.seat === seatNow() ? held.known(kind, id) : null);
 
 const heroNames = () => new Map((getState().characters || []).map((c) => [c.id, c.name || 'Unnamed']));
 
@@ -99,11 +106,12 @@ function makeHeld(seat) {
   const lost = new Set();
   let people = [];
   let light = null;                // the pages by name, until the texts are here
-  let map = null;
+  let maps = [];                   // each whole but for its picture
   let log = null;
   let warming = null;
 
-  const me = { seat, finder, campaign: null, changed: () => {}, over: false };
+  const me = { seat, finder, campaign: null, told: new Set(), over: false };
+  me.changed = (news) => { for (const fn of [...me.told]) fn(news); };
 
   const put = (group, list, opts) => {
     if (me.over) return;
@@ -114,6 +122,11 @@ function makeHeld(seat) {
     me.changed({ group });
   };
   me.record = (group, id) => records.get(group)?.get(id) ?? null;
+  me.known = (kind, id) => {
+    const it = me.record(kind, id);
+    if (!it || it.pin) return null;
+    return said((it.map || it.hero || it).name) || (kind === 'heroes' ? 'Unnamed' : 'No name');
+  };
   me.state = () => ({ reading: [...waiting.keys()], lost: [...lost] });
 
   /** One read. What it says is dropped when the seat changed while it was out. */
@@ -139,7 +152,7 @@ function makeHeld(seat) {
   function drawPeople() {
     put('people', castOf(some(people), me.campaign).filter((p) => dm || p.shown !== false).map((p) => ({
       id: p.id, name: said(p.name) || 'No name', about: said(p.where), hidden: dm && p.shown === false,
-      text: words(p.where, p.want, dm ? p.notes || [] : []),
+      text: () => plainLinks(words(p.where, p.want, dm ? p.notes || [] : [])),
       record: dm || !trim ? p : { ...p, notes: [] } })));
   }
 
@@ -148,16 +161,16 @@ function makeHeld(seat) {
     put('pages', all.filter((p) => dm || p.shown === true).map((p) => {
       const parts = partsOf(p).filter((x) => !trim || x.who === 'party');
       return { id: p.id, name: said(p.name) || 'No name', about: PAGE[p.kind] || 'Page', hidden: dm && p.shown !== true,
-        text: () => words(parts.map((x) => x.text)), record: { ...p, parts, reading: Boolean(light) } };
+        text: () => plainLinks(words(parts.map((x) => x.text))), record: { ...p, parts, reading: Boolean(light) } };
     }));
   }
 
   function drawCampaign() {
     const c = me.campaign;
     put('places', some(c?.regions).map((r) => ({ id: r.id, name: said(r.name) || 'No name', about: cap(r.terrain),
-      text: words(r.terrain, dm ? r.note : ''), record: dm ? r : { ...r, note: '' } })));
+      text: () => plainLinks(words(r.terrain, dm ? r.note : '')), record: dm ? r : { ...r, note: '' } })));
     put('factions', some(c?.factions).filter((f) => dm || f.public).map((f) => ({ id: f.id, name: said(f.name) || 'No name',
-      about: `Standing ${Number(f.standing) || 0}`, hidden: dm && !f.public, text: words(dm ? f.agenda : ''),
+      about: `Standing ${Number(f.standing) || 0}`, hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
       record: dm ? f : { ...f, agenda: '' } })));
     put('fights', dm ? some(c?.encounterTemplates).map((t) => ({ id: t.id, name: said(t.name) || 'No name',
       about: fightLine(t), text: () => fightLine(t), record: t })) : []);
@@ -166,11 +179,20 @@ function makeHeld(seat) {
   const fightLine = (t) => (t.monsters || []).map((m) => `${m.count} x ${
     me.record('monsters', m.monsterId)?.name || m.monsterId}`).join(', ');
 
-  function drawMap() {
-    const pins = some(map?.pins).filter((p) => dm || p.revealed);
-    put('maps', !map ? [] : [{ id: map.id, name: said(map.name) || 'The map', about: 'Map', record: { map } },
-      ...pins.filter((p) => said(p.label)).map((p) => ({ id: `${map.id}/${p.id}`, name: p.label, about: `Pin on ${said(map.name) || 'the map'}`,
-        hidden: dm && !p.revealed, text: words(p.tell, dm ? p.note : ''), record: { map, pin: dm ? p : { ...p, note: '' } } }))]);
+  function drawMaps() {
+    const nameOf = (map) => said(map.name) || 'The map';
+    put('maps', maps.flatMap((map) => [
+      { id: map.id, name: nameOf(map), about: 'Map', hidden: dm && !mapIsShown(map), record: { map } },
+      ...some(map.pins).filter((p) => (dm || p.revealed) && said(p.label)).map((p) => ({ id: `${map.id}/${p.id}`, name: p.label,
+        about: `Pin on ${nameOf(map)}`, hidden: dm && !(p.revealed && mapIsShown(map)),
+        text: () => plainLinks(words(p.tell, dm ? p.note : '')), record: { map, pin: dm ? p : { ...p, note: '' } } }))]));
+  }
+
+  /** Every map of the campaign, the one on the table first. */
+  async function readMaps() {
+    const list = me.campaign ? await listMaps(me.campaign) : [];
+    const mine = list.filter((m) => dm || mapIsShown(m)).sort((a, b) => (b.id === me.campaign.mapId) - (a.id === me.campaign.mapId));
+    return (await Promise.all(mine.map((m) => db.get('maps', m.id)))).filter((m) => m && !m._error);
   }
 
   function drawHeroes() {
@@ -298,7 +320,7 @@ function makeHeld(seat) {
       drawPages();
     });
     if (!me.over) {
-      await reading('maps', () => (me.campaign?.mapId ? db.get('maps', me.campaign.mapId) : null), (rec) => { map = rec || null; drawMap(); });
+      await reading('maps', readMaps, (list) => { maps = list; drawMaps(); });
     }
   }
 

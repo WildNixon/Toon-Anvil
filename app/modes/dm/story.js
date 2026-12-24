@@ -11,7 +11,7 @@
  * next scene on Stage and in World, not by editing the record.
  */
 
-import { getState, el, keeping } from '../../core/store.js';
+import { getState, el, keeping, linked, plainLinks } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   wholeLog, openThreads, summarise, CATEGORIES, EVENT_TYPES,
@@ -104,7 +104,7 @@ function linkedLine(ev) {
   const [kind, list, id] = factionId ? ['factions', 'factions', factionId] : ['places', 'regions', regionId];
   const it = id && (campaign?.[list] || []).find((x) => x.id === id);
   const at = it?.name ? line.indexOf(it.name) : -1;
-  if (at < 0) return [line];
+  if (at < 0) return linked(line);
   return [line.slice(0, at), bookLink(kind, id, it.name), line.slice(at + it.name.length)];
 }
 
@@ -269,7 +269,7 @@ const nameOf = (ev, who) => (ev.characterId ? who.get(ev.characterId) || '' : ''
 /** Every word typed has to be somewhere in the line, in any order. */
 function matches(ev, who, words) {
   if (!words.length) return true;
-  const text = [storyLine(ev), nameOf(ev, who), EVENT_TYPES[ev.type]?.label,
+  const text = [plainLinks(storyLine(ev)), nameOf(ev, who), EVENT_TYPES[ev.type]?.label,
     CATEGORIES[ev.cat], ev.payload?.text].join(' ').toLowerCase();
   return words.every((w) => text.includes(w));
 }

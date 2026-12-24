@@ -97,6 +97,17 @@ export const wantedInBook = () => takeWanted('dm-book');
 export const openInWorld = (tab, { id, name }) => openAt('dm-world', { tab, id, name });
 export const wantedInWorld = () => takeWanted('dm-world');
 
+/** Open the Deck at one map, and at a pin on it. */
+export const openOnDeck = (map, pin = null) => openAt('dm-deck', { map, pin });
+export const wantedOnDeck = () => takeWanted('dm-deck');
+
+/** Open what a link names, or an entry of Find. A pin is "<map>/<pin>". */
+export function openEntry(kind, id) {
+  if (kind === 'maps') openOnDeck(...id.split('/'));
+  else if (kind === 'heroes') go('dm-stage');
+  else openInBook(kind, id);
+}
+
 /** Open the Story at one event, with what was written around it. */
 export const openInStory = ({ id, ts, characterId }) => openAt('dm-story', { id, ts, characterId });
 export const wantedInStory = () => takeWanted('dm-story');

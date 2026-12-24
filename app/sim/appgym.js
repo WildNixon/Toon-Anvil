@@ -6719,6 +6719,31 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_link_keeps_its_name',
+        title: 'A link in a text is read by the name its target has now, and no name can break one',
+        run: async (c) => {
+          c.feature('campaign', 'worldbook');
+          const { LINK, linkTo, md, linked, plainLinks, refs } = await import('../core/store.js');
+          const was = { ...refs };
+          try {
+            const text = `Ask ${linkTo('people', 'npc-a_b_c', 'Old Vex')} at **dawn**.`;
+            c.eq(text, 'Ask [Old Vex](people/npc-a_b_c) at **dawn**.', 'the form is a Markdown link');
+            Object.assign(refs, { seat: () => 'dm', known: () => 'Lord Vex' });
+            c.eq(plainLinks(text), 'Ask Lord Vex at **dawn**.', 'a renamed target has its new name');
+            c.ok(/data-link="people\/npc-a_b_c">Lord Vex<\/button> at <strong>dawn/.test(md(text)), 'an id with underscores is not made slanted');
+            refs.known = () => null;
+            c.eq(linked(text).join('|'), 'Ask |Old Vex| at **dawn**.', 'one that is gone keeps the written name, as words');
+            refs.seat = () => 'alone';
+            c.eq(plainLinks(text), 'Ask ... at **dawn**.', 'on the player side a name not known is not said');
+            for (const name of ['a](people/x)[b', '[[z]]', 'one\n\ntwo', '']) {
+              const link = linkTo('pages', 'pg-1', name);
+              c.eq([...link.matchAll(LINK)].map((m) => m[0]).join('|'), link, `one whole link, for the name ${JSON.stringify(name)}`);
+            }
+            c.eq(md('<b>[x](people/y)</b>'), '<p>&lt;b&gt;...&lt;/b&gt;</p>', 'and the rest of the text is still escaped');
+          } finally { Object.assign(refs, was); }
+        },
+      },
+      {
         id: 'find_puts_the_best_first',
         title: 'Find puts a name before a text, forgives a slip, and loses nothing to a capital or an accent',
         run: async (c) => {

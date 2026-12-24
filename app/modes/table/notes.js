@@ -13,6 +13,12 @@ import { pagesOf, partsOf } from '../../core/pages.js';
 import * as session from '../../core/session.js';
 
 let shown = [];
+let want = null;
+
+/** What the Party screen is opened for, once: { page }, or { map, pin }. */
+export const wantOnTable = (what) => { want = what; };
+export function wantedOnTable() { const was = want; want = null; return was; }
+
 let says = '';
 
 /**

@@ -10,10 +10,11 @@
  * and by whom, is find-data.js; what fits what was typed is find-index.js.
  */
 
-import { captureFields, el, FOCUS, getState, md, refocus, toast, watch } from '../core/store.js';
+import { captureFields, el, FOCUS, getState, linked, md, refocus, toast, watch } from '../core/store.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
-import { go, selectCharacter } from '../app.js';
+import { go, goTo, selectCharacter } from '../app.js';
+import { wantOnTable } from '../modes/table/notes.js';
 import { fold, around } from './find-index.js';
 import { GROUPS, openFinds } from './find-data.js';
 
@@ -32,7 +33,8 @@ export function ready() {
 let desk = null;
 let deskAsked = null;
 function getDesk() {
-  deskAsked ??= Promise.all([import('../modes/dm/shared.js'), import('../modes/dm/world.js'), import('../modes/dm/runner.js')])
+  deskAsked ??= Promise.all([import('../modes/dm/shared.js'), import('../modes/dm/world.js'), import('../modes/dm/runner.js'),
+    import('./links.js')])       // which opens a name that is pressed
     .then(([shared, world, runner]) => { desk = { shared, world, runner }; return desk; });
   deskAsked.catch(() => { deskAsked = null; });
   return deskAsked;
@@ -67,6 +69,7 @@ export function open() {
     el('div', { class: 'find-body' }, mine.list, el('div', { class: 'find-side' }, mine.preview, mine.acts)),
     mine.status);
   mine.back = el('div', { class: 'find-back', onKeydown: keys,
+    onClick: (e) => { if (e.target.closest('.ref')) close(false); },
     onMousedown: (e) => { if (e.target === mine.back) close(); } }, mine.sheet);
   document.body.append(mine.back);
   app.inert = true;
@@ -252,9 +255,9 @@ const dayOf = (ts) => {
   const d = new Date(ts);
   return Number.isNaN(d.getTime()) ? 'Undated' : d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
 };
-const sum = (label, value) => (value || value === 0 ? el('p', { class: 'find-fact' }, el('strong', {}, `${label}: `), String(value)) : null);
+const sum = (label, value) => (value || value === 0 ? el('p', { class: 'find-fact' }, el('strong', {}, `${label}: `), linked(value)) : null);
 const prose = (text) => (text && String(text).trim() ? el('div', { class: 'find-text', html: md(text) }) : null);
-const plain = (text) => (text && String(text).trim() ? el('p', { class: 'find-text is-plain' }, String(text)) : null);
+const plain = (text) => (text && String(text).trim() ? el('p', { class: 'find-text is-plain' }, linked(text)) : null);
 const chip = (words) => el('span', { class: 'chip' }, words);
 
 function show(e) {
@@ -369,7 +372,9 @@ const leaveTo = (way) => async () => {
 };
 const walk = (label, mode) => ({ label, main: () => { close(false); go(mode); } });
 
-const LINKS = { npc: 'people', region: 'places', faction: 'factions' };
+const LINKS = { npc: 'people', page: 'pages', region: 'places', faction: 'factions', map: 'maps' };
+
+const openOnTable = (what) => { wantOnTable(what); goTo('table'); };
 
 /** The first is what Enter does. None: all there is to read is here already. */
 function actionsFor(e) {
@@ -390,8 +395,8 @@ function actionsFor(e) {
     case 'heroes': return [walk('Go to the Stage', 'dm-stage')];
     case 'maps': {
       const kind = LINKS[record.pin?.linkKind];
-      return [walk('Go to the Deck', 'dm-deck'), kind && record.pin.linkId
-        ? { label: 'Open what it points to', main: leaveTo((s) => s.openInBook(kind, record.pin.linkId)) } : null].filter(Boolean);
+      return [{ label: 'Open on the Deck', main: leaveTo((s) => s.openEntry('maps', e.id)) }, kind && record.pin.linkId
+        ? { label: 'Open what it points to', main: leaveTo((s) => s.openEntry(kind, record.pin.linkId)) } : null].filter(Boolean);
     }
     default: return [];
   }
@@ -414,7 +419,10 @@ function forPlayer(e, record) {
     case 'rules': return [];
     default:
   }
-  return session.isOpen() ? [walk('Go to Party', 'table')] : [];
+  if (!session.isOpen()) return [];
+  const [map, pin] = e.id.split('/');
+  const at = { pages: { page: e.id }, maps: { map, pin } }[e.group];
+  return [at ? { label: 'Open it', main: () => { close(false); openOnTable(at); } } : walk('Go to Party', 'table')];
 }
 
 /** Added from here, and this stays open: the Stage underneath shows it at once. */

@@ -353,7 +353,7 @@
 :where([data-seat='dm']) .book-back { display: none; margin-bottom: 10px; }
 :where([data-seat='dm']) .book-field { margin-top: 16px; max-width: 74ch; }
 :where([data-seat='dm']) .book-field > textarea { display: block; min-height: 62px; line-height: 1.5; field-sizing: content; }
-:where([data-seat='dm']) .book-field > textarea + .act, :where([data-seat='dm']) .book-field > .book-waits + .act { margin-top: 6px; }
+:where([data-seat='dm']) .book-field > textarea + .act, :where([data-seat='dm']) .book-field > .book-waits + .act, :where([data-seat='dm']) .book-field > .link-more + .act { margin-top: 6px; }
 :where([data-seat='dm']) .book-part { margin-top: 6px; }
 :where([data-seat='dm']) .book-part select { width: auto; max-width: 100%; }
 :where([data-seat='dm']) .book-label { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; margin-bottom: 4px; }
@@ -375,3 +375,34 @@
   :where([data-seat='dm']) .book-row { min-height: 44px; align-content: center; }
   :where([data-seat='dm']) .file-row .book-link, :where([data-seat='dm']) .desk-row .book-link { min-height: 44px; }
 }
+
+/* ---------- links in a text, ui/links.js ---------- */
+
+:where([data-seat='dm']) .ref { display: inline; border: 0; background: none; padding: 0; margin: 0; min-height: 0; color: var(--accent-2); font: inherit; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
+:where([data-seat='dm']) :is(.book-field, .link-field) { position: relative; }
+:where([data-seat='dm']) .link-field { display: block; width: 100%; }
+/* Out of sight and still a field: the keyboard gets to it, and then it shows. */
+:root[data-seat='dm'] textarea.is-behind { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+:where([data-seat='dm']) .link-view { padding: 9px 11px; min-height: 62px; border: 1px solid var(--etch); border-radius: 4px; font-family: var(--serif); font-size: 16px; line-height: 1.5; cursor: text; white-space: pre-line; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .link-view[hidden], :where([data-seat='dm']) .link-says[hidden], :where([data-seat='dm']) .link-list[hidden] { display: none; }
+:where([data-seat='dm']) .link-view p { margin: 0 0 10px; }
+:where([data-seat='dm']) .link-view p:last-child { margin: 0; }
+:where([data-seat='dm']) .link-says { margin: 6px 0 0; font: 500 14px/1.4 var(--ui); color: var(--accent-text); }
+:where([data-seat='dm']) .link-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; font: 400 14px/1.4 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .link-list { position: absolute; left: 0; z-index: 30; width: min(380px, 100%); max-height: 300px; overflow-y: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgba(0, 0, 0, .3); font-family: var(--ui); }
+:where([data-seat='dm']) .link-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 12px; border-left: 3px solid transparent; font-size: 15px; cursor: pointer; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .link-row span { flex: none; font-size: 13px; color: var(--muted); }
+:where([data-seat='dm']) .link-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+:where([data-seat='dm']) .link-row[aria-selected='true'] { background: var(--etch); border-left-color: var(--accent-text); }
+:where([data-seat='dm']) .link-none { margin: 0; padding: 10px 12px; font-size: 14px; color: var(--muted); }
+:where([data-seat='dm']) .book-written { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--etch); max-width: 74ch; }
+:where([data-seat='dm']) .book-written h4 { margin: 0; font: 600 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .book-written h5 { margin: 12px 0 2px; font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .written-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; width: calc(100% + 16px); padding: 7px 8px; margin-inline: -8px; border: 0; border-radius: 4px; background: none; color: inherit; font: 400 14px/1.35 var(--ui); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .written-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+:where([data-seat='dm']) .written-row strong { font-size: 15px; }
+:where([data-seat='dm']) .written-row small { font-size: 13px; color: var(--muted); }
+:where([data-seat='dm']) .written-row span { grid-column: 1 / -1; color: var(--muted); }
+:where([data-seat='dm']) .written-row mark { background: none; color: inherit; font-weight: 600; }
+:where([data-seat='dm']) .statblock-text p { margin: 0 0 6px; }
+@media (max-width: 720px) { :where([data-seat='dm']) .written-row, :where([data-seat='dm']) .link-row { min-height: 44px; } }

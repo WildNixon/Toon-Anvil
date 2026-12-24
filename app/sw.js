@@ -58,6 +58,7 @@ const SHELL = [
   './ui/find.js',
   './ui/find-data.js',
   './ui/find-index.js',
+  './ui/links.js',
   './ui/find.css',
   './core/store.js',
   './core/db.js',

@@ -15,6 +15,7 @@
 
 import { serverBase, db, CLIENT_ID, ownComputer } from './db.js';
 import * as live from './live.js';
+import { refs } from './store.js';
 
 const TOKEN_KEY = 'toonanvil.token';
 
@@ -213,6 +214,8 @@ export function isDm() {
 export function isPlayer() { return !isDm(); }
 
 /** No table, no chosen seat: the first-run welcome should ask. */
+refs.seat = () => (isDm() ? 'dm' : isOpen() ? 'player' : 'alone');
+
 export function needsSeat() { return !isOpen() && !waiting() && !localRole(); }
 
 /* ------------------------------------------------------------------ */
