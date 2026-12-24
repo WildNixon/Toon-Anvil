@@ -51,7 +51,7 @@ library/_vectors.prev.json
 
 # --- simulation output and generated reports -------------------------------
 # The soak run's raw notebook - one JSON line per confirmed finding, and the
-# machine-local scratch a hunt leaves behind. SOAK-REPORT.md IS tracked: the
+# machine-local scratch a hunt leaves behind. docs/history/SOAK-REPORT.md IS tracked: the
 # report is the deliverable, the notebook it was generated from is not.
 soak/
 

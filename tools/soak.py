@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOAK = ROOT / "soak"
 FINDINGS = SOAK / "findings.jsonl"
-REPORT = ROOT / "SOAK-REPORT.md"
+REPORT = ROOT / "docs" / "history" / "SOAK-REPORT.md"
 
 # Ordered worst-first: this is the order the report is written in, and the
 # order we should read it in together.

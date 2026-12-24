@@ -117,7 +117,7 @@ def run_checks() -> Check:
 
     # Said, but not counted as a note: a player never misses these.
     reports = extras.missing(extras.REPORTS)
-    if reports:
+    if reports and (ROOT / extras.FULL).exists():               # the ZIP for players leaves them out
         print(f"  {DIM}--    Balance reports for developers are off "
               f"({' and '.join(reports)} not installed).\n"
               f"        The app does not use them. They take about 120 MB and "
@@ -128,7 +128,7 @@ def run_checks() -> Check:
                  "in this folder:\n          "
                  + "\n          ".join(extras.install_lines(extras.FULL)))
               + OFF)
-    else:
+    elif not reports:
         c.ok("Report packages", " and ".join(extras.REPORTS))
 
     # --- the app itself ----------------------------------------------------
@@ -161,7 +161,9 @@ def run_checks() -> Check:
         mirrors["app/version.js"] = _grab(APP / "version.js", r"VERSION\s*=\s*'([^']+)'")
         mirrors["app/sw.js"] = _grab(APP / "sw.js", r"'toon-anvil-v([^']+)'")
         # The first RELEASED heading: [Unreleased] has no digits and is skipped.
-        mirrors["CHANGELOG.md"] = _grab(ROOT / "CHANGELOG.md", r"^## \[(\d+\.\d+\.\d+)\]")
+        # The ZIP for players has no changelog, so there is nothing to compare.
+        if (ROOT / "CHANGELOG.md").exists() or (ROOT / "tests").exists():
+            mirrors["CHANGELOG.md"] = _grab(ROOT / "CHANGELOG.md", r"^## \[(\d+\.\d+\.\d+)\]")
         drift = {k: v for k, v in mirrors.items() if v != truth}
         if drift:
             c.fail(f"Version drift: VERSION says {truth}",
@@ -169,7 +171,7 @@ def run_checks() -> Check:
                        f"{k} says {v or 'nothing'}" for k, v in drift.items())
                    + "\n        Bump every mirror in the same commit as VERSION, then tag.")
         else:
-            c.ok(f"Version {truth}", "VERSION, app/version.js, sw.js and CHANGELOG agree")
+            c.ok(f"Version {truth}", f"VERSION, {', '.join(mirrors)} agree")
 
     # --- bundled rules data ------------------------------------------------
     meta = APP / "data" / "compendium" / "_meta.json"
@@ -326,7 +328,7 @@ def closed_to_phones(mine: dict, port: int) -> bool:
     at = f" --port {port}" if port != 7801 else ""
     print(f"\n{YELLOW}Toon Anvil is already running, but only for this "
           f"computer. Phones cannot join it.{OFF}")
-    print("  To let them in, stop it and start it again:\n")
+    print("  To let them in, close its window and start this again, or type:\n")
     print(f"      {extras.RUN} --stop{at}")
     print(f"      {extras.RUN} --lan{at}\n")
     print(f"{DIM}  Nothing saved is lost. Reload the page in your browser "

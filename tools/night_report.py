@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NIGHT = ROOT / "night"
 ROWS = NIGHT / "reach.jsonl"
 STATE = NIGHT / "state.json"
-OUT = ROOT / "NIGHT-REPORT.md"
+OUT = ROOT / "docs" / "history" / "NIGHT-REPORT.md"
 
 MIN_OBS = 3          # below this a cell is SUPPRESSED, never averaged
 BROWSER_FLOOR = 0.50  # below this, coverage goes at the TOP, not in a footnote

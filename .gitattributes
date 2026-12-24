@@ -1,0 +1,40 @@
+# Windows reads a .bat only with its own line ends. They are stored that way,
+# and git leaves them alone.
+*.bat -text
+
+# What GitHub's "Download ZIP" leaves out: everything that is not needed to
+# play. A clone has it all. tests/test_easy_install.py unpacks the ZIP and
+# starts it, so a line too many here is noticed.
+/.gitattributes            export-ignore
+/.gitignore                export-ignore
+/.github                   export-ignore
+/.claude                   export-ignore
+/docs                      export-ignore
+/tests                     export-ignore
+/sim                       export-ignore
+/extension                 export-ignore
+/sync_extension.py         export-ignore
+/requirements-reports.txt  export-ignore
+/CHANGELOG.md              export-ignore
+
+/app/sim/appgym.js             export-ignore
+/app/sim/uiflows.js            export-ignore
+/app/sim/fixtures.js           export-ignore
+/app/sim/gym.html              export-ignore
+/app/sim/night.html            export-ignore
+/app/sim/pending.*             export-ignore
+/app/sim/probe.js              export-ignore
+/app/sim/reach.js              export-ignore
+/app/sim/reach-catalogue.json  export-ignore
+/app/sim/seats.js              export-ignore
+
+/tools/*             export-ignore
+/tools/connectors.py -export-ignore
+/tools/extras.py     -export-ignore
+/tools/make_pdf.py   -export-ignore
+/tools/setup_app.py  -export-ignore
+/tools/shelf.py      -export-ignore
+/tools/spend.py      -export-ignore
+/tools/split_pdf.py  -export-ignore
+/tools/table.py      -export-ignore
+/tools/yield_eval.py -export-ignore

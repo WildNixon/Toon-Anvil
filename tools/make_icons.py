@@ -108,6 +108,12 @@ def main() -> int:
         path = OUT / name
         img.save(path, "PNG", optimize=True)
         print(f"  wrote {name:<22} {size}x{size}  {path.stat().st_size:>7,} B")
+    # For the Windows shortcuts. Each size is drawn, not shrunk from the largest.
+    sizes = [16, 24, 32, 48, 64, 128, 256]
+    drawn = [draw_icon(n) for n in sizes]
+    ico = OUT / "toon-anvil.ico"
+    drawn[-1].save(ico, "ICO", sizes=[(n, n) for n in sizes], append_images=drawn[:-1])
+    print(f"  wrote {ico.name:<22} {len(sizes)} sizes  {ico.stat().st_size:>7,} B")
     return 0
 
 

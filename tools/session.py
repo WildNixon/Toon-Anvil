@@ -214,7 +214,7 @@ class Night:
             self.faults["reload"] += 1
             # Once the phone has finished with the hit: what a reload may not do
             # then is bring an old number back. Sooner, and the hit is kept but
-            # its line in the Story can be lost (ROADMAP.md, after 3.0.0).
+            # its line in the Story can be lost (docs/history/ROADMAP.md, after 3.0.0).
             end = time.time() + 2
             while self.told() < self.taps - self.faults["request lost"] and time.time() < end:
                 page.wait_for_timeout(40)

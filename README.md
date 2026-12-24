@@ -21,13 +21,9 @@ your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key — and your own writing never
 leaves the machine.
 
-```bash
-python run.py
-```
-
-That's the whole setup: it needs Python and nothing else. It health-checks
-itself, starts a local server and opens the app. Never used Python? Start at
-[Install](#install).
+**On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
+extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
+`python3 run.py`. Step by step in [Install](#install).
 
 ---
 
@@ -178,7 +174,7 @@ dark.
 The DM's desk is plain and quiet instead: slate, one typeface, more on the
 screen. Settings → Appearance switches light and dark, which otherwise follow
 your device, and can turn the class look off. Every font is SIL OFL and
-bundled as woff2, no CDN. `DESIGN.md` is the guide the screens are built to.
+bundled as woff2, no CDN. `docs/DESIGN.md` is the guide the screens are built to.
 
 **Two apps, one world.** The seat picks the whole app, and the **seat
 plaque** in the top bar says which at all times. Solo,
@@ -202,61 +198,68 @@ change, exactly as before.
 You need one computer. Phones and tablets only need a browser. The rules and
 fonts come with the app, so after this it works with no internet.
 
-**1. Get Python** (3.9 or newer; it is free).
+[**Download Toon Anvil (ZIP)**](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip)
 
-- **Windows:** from [python.org/downloads/windows](https://www.python.org/downloads/windows/)
-  get the newest **Windows installer (64-bit)** and open it. Tick
-  **Add python.exe to PATH** at the bottom of the first screen, then press
-  **Install Now**.
-- **macOS:** from [python.org/downloads](https://www.python.org/downloads/) get
-  the macOS installer, open it and keep pressing Continue.
-- **Linux:** you almost certainly have it. `python3 --version` in a terminal
-  shows which.
+### Windows
 
-**2. Get the app.** Download
-[this ZIP file](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip)
-and unpack it: on Windows right-click it and choose **Extract All**; elsewhere
-double-click it. You get a folder named `Toon-Anvil-main`, with a file named
-`run.py` in it. Put it anywhere you like.
+1. Right-click the ZIP you downloaded and choose **Extract All**. You get a
+   folder named `Toon-Anvil-main`. Put it where it can stay: the app and your
+   heroes live in it.
+2. Open it and double-click **1-INSTALL-Toon-Anvil**. It fetches Python if you
+   have none, installs what the app can use, and puts **Toon Anvil** on your
+   desktop and in the Start menu.
+3. Double-click **Toon Anvil** on your desktop.
 
-**3. Open a terminal in that folder.** This is a window you type commands into.
+Windows may say it does not know the publisher, because these files are not
+signed. Choose **More info**, then **Run anyway**, or **Run**.
 
-- **Windows:** open the folder, click the address bar at the top, type `cmd`
-  and press Enter.
-- **macOS:** open the Terminal app, type `cd` and a space, drag the folder
-  onto the window and press Enter.
-- **Linux:** right-click inside the folder and choose **Open in Terminal**, or
-  `cd` to it.
-
-**4. Start it.** Type this and press Enter:
-
-| Windows | macOS and Linux |
+| Double-click | What it does |
 |---|---|
-| `py run.py` | `python3 run.py` |
+| `1-INSTALL-Toon-Anvil` | Installs. Once, and again after you move the folder. |
+| `2-RUN-Toon-Anvil` | Starts the app. The same as **Toon Anvil** on the desktop. |
+| `3-RUN-with-players-phones` | Starts it so that phones can join. The same as **Toon Anvil with players**. |
+
+A window with a list of checks stays open while you play; closing it stops the
+app. To remove it all, delete the folder and the shortcuts.
+
+### macOS and Linux
+
+1. Get Python 3.9 or newer. On macOS get the installer from
+   [python.org/downloads](https://www.python.org/downloads/), open it and keep
+   pressing Continue. On Linux you almost certainly have it.
+2. Double-click the ZIP to unpack it. You get a folder named `Toon-Anvil-main`.
+3. Open a terminal in that folder. On macOS open the Terminal app, type `cd`
+   and a space, drag the folder onto the window and press Enter. On Linux
+   right-click inside the folder and choose **Open in Terminal**.
+4. Type `python3 run.py` and press Enter.
 
 You should see a list of checks, most of them marked `OK`, and then your
 browser opens on the Lobby. A `NOTE` is fine: it names something extra that is
-off. Leave the terminal window open while you play; closing it stops the app.
-Next time, only steps 3 and 4 are needed.
+off. Leave the terminal window open while you play. Next time, only steps 3
+and 4 are needed.
 
-**5. Let phones join.** Press Ctrl-C to stop the app, then start it with
-`--lan` on the end: `py run.py --lan` or `python3 run.py --lan`. If the
-computer asks whether Python may use the network, say yes, for **Private**
+### Then
+
+**Let phones join.** Close the app's window, then start **Toon Anvil with
+players**; on macOS and Linux type `python3 run.py --lan`. If the computer asks whether Python may use the network, say yes, for **Private**
 networks. Host a game in the Lobby, and each player scans the square code on
 your screen. More in [Playing together](#playing-together-on-one-network).
 
 **Reading PDFs is extra.** Dropping in a PDF, or saving a sheet as one, needs a
-few more packages (about 60 MB). Start the app with `--check` on the end; it
-prints the lines to type for your computer.
+few more packages (about 60 MB). The Windows installer gets them. Elsewhere
+start the app with `--check` on the end; it prints the lines to type.
 
-**Your heroes live in the `data` folder.** When you download a newer version,
+**Your heroes live in the `data` folder.** After a newer version, the Windows
+installer offers to copy them, with your books, from the older one. Elsewhere,
 copy that folder into the new one.
 
 **If something goes wrong**
 
 | What you see | What to do |
 |---|---|
-| `py` or `python3` is "not recognized" or "not found" | Python is not installed, or the window was open before you installed it. Do step 1, then open a new window. |
+| "This file is still inside the ZIP" | Windows showed you into the ZIP without unpacking it. Right-click it and choose **Extract All**, then use the new folder. |
+| The installer cannot get Python | It opens the page to get it from. Tick **Add python.exe to PATH**, press **Install Now**, then start the installer again. |
+| `python3` is "not found" | Python is not installed, or the window was open before you installed it. Do step 1, then open a new window. |
 | `can't open file ... run.py` | The window is in the wrong folder. Look for the folder that has `run.py` in it, and on Windows check that you unpacked the ZIP rather than opening it. |
 | No browser opens | Go to `http://127.0.0.1:7801`, or the address the window shows. |
 | "Toon Anvil is ALREADY running" | It is, in another window, and that one is opened for you. To stop it, start with `--stop` on the end. |
