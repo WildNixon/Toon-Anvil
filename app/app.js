@@ -359,6 +359,7 @@ const loadedModes = new Set();
 // holds a root that is off the page and no longer carries its name, so what
 // it paints is seen by nobody and its live listener lets go.
 let modeRoot = null;
+let glass = null;  // { mode, root } that somebody is looking at: not modeRoot while that one still reads
 let kept = null;   // { mode, fields } on their way from one repaint to the next
 
 // Words that wait for a button and not for the field to be left. Who may read
@@ -369,21 +370,24 @@ const waiting = new Map();   // mode -> the fields of a form it was left with
 
 /** What stands half written in a form on the screen. */
 function halfWritten() {
-  const forms = new Set([...(modeRoot?.querySelectorAll(FORMS) || [])].map((n) => n.dataset.keep));
-  const fields = [...captureFields(modeRoot)].filter(([k, f]) => forms.has(k) && !f.untouched);
+  const forms = new Set([...(glass?.root.querySelectorAll(FORMS) || [])].map((n) => n.dataset.keep));
+  const fields = [...captureFields(glass?.root)].filter(([k, f]) => forms.has(k) && !f.untouched);
   return new Map(fields.map(([k, f]) => [k, { ...f, focused: false }]));
 }
 
 /** A screen is left by any road: its fields save, and its forms are kept. */
 function leaveMode() {
-  if (!modeRoot) return;
-  sendTyped(modeRoot);
+  if (!glass) return;
+  sendTyped(glass.root);
   const fields = halfWritten();
-  if (fields.size) waiting.set(modeRoot.dataset.rendered, fields);
+  if (fields.size) waiting.set(glass.mode, fields);
 }
 
 function newModeRoot(id) {
-  if (modeRoot) { delete modeRoot.dataset.rendered; modeRoot.remove(); }
+  if (modeRoot) {
+    delete modeRoot.dataset.rendered;
+    if (modeRoot !== glass?.root) modeRoot.remove();
+  }
   modeRoot = document.createElement('div');
   modeRoot.dataset.rendered = id;
   return modeRoot;
@@ -460,32 +464,46 @@ async function renderMode() {
   // no controls, ever.
   paintNameplate(entry);
   document.title = `${entry.label} · Toon Anvil`;
-  // A repaint of the same screen keeps what somebody is typing on it. Held
+  // A repaint of the same screen keeps what somebody is typing on it, and the
+  // screen itself until the new one is drawn: on a busy machine a sheet stood
+  // empty for a second because somebody else had sat down. `kept` is held
   // outside this call because a repaint can itself be overtaken by another.
-  if (kind === 'repaint') {
-    const now = captureFields(modeRoot);
-    const waiting = kept?.mode === entry.id ? kept.fields : [];
-    kept = { mode: entry.id, fields: new Map([...waiting, ...now]) };
+  const stays = kind === 'repaint' && glass?.mode === entry.id;
+  if (stays) {
+    if (kept?.mode !== entry.id) kept = { mode: entry.id, fields: new Map() };
   } else {
     leaveMode();
     kept = waiting.has(entry.id) ? { mode: entry.id, fields: waiting.get(entry.id) } : null;
     waiting.delete(entry.id);
   }
   const root = newModeRoot(entry.id);
-  view.innerHTML = '<div class="empty">Loading&hellip;</div>';
+  if (!stays) {
+    glass = null;
+    view.innerHTML = '<div class="empty">Loading&hellip;</div>';
+  }
   try {
     const mod = await again(entry.load, [300, 900]);
     if (seq !== renderSeq) return;
     const moduleMs = performance.now() - t0;
     loadedModes.add(entry.id);
     const t1 = performance.now();
-    view.replaceChildren(root);
+    // Before the old one, and empty: whatever looks for a thing on the screen
+    // finds the new one's from the moment it is drawn.
+    if (stays) view.prepend(root);
+    else { view.replaceChildren(root); glass = { mode: entry.id, root }; }
+    const swap = () => {
+      if (glass?.root === root) return;
+      kept.fields = new Map([...kept.fields, ...captureFields(glass.root)]);
+      glass.root.remove();
+      glass = { mode: entry.id, root };
+    };
     // Put back the moment there is somewhere to put it, not when the render
     // is over. An action that ends while this render waits draws the screen
     // early, and a tap then took the damage box's starting 5 for the number
     // typed. An observer runs before the next tap can.
     const putBack = () => {
       if (seq !== renderSeq || !kept) return;
+      swap();
       const { fields } = kept;
       const here = [...root.querySelectorAll('[data-keep]')].map((n) => n.dataset.keep);
       restoreFields(root, new Map([...fields].filter(([k]) => here.includes(k))));
@@ -535,6 +553,7 @@ async function renderMode() {
     // A screen that fails after it was left has nothing to say on this one.
     if (seq !== renderSeq) return;
     console.error(`[app] mode "${entry.id}" failed`, err);
+    glass = null;
     view.innerHTML = `<div class="panel accent rivets">
       <span class="lvl accent">Error</span>
       <h3>${esc(entry.label)} did not open</h3>
@@ -1375,9 +1394,9 @@ window.addEventListener('hashchange', () => {
 
 // The page itself can go: a reload, a closed tab, a phone that puts the app
 // away. What is typed is sent, and the browser asks only while some is unsaved.
-document.addEventListener('visibilitychange', () => { if (document.hidden) sendTyped(modeRoot); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) sendTyped(glass?.root); });
 window.addEventListener('beforeunload', (e) => {
-  sendTyped(modeRoot);
+  sendTyped(glass?.root);
   const forms = [halfWritten(), ...waiting.values()];
   if (!drafts.size && !forms.some((f) => [...f].some(([k, v]) => v.value && k !== 'chronicle:readers'))) return;
   e.preventDefault();
