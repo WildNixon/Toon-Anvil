@@ -289,8 +289,13 @@ class Hosting(Browser):
         self.press(page, "Join", ".welcome")
         self.press(page, "Play as Kim Ironhand")
         page.wait_for_selector("#hp-amount")
-        self.post("/api/table/close", token=self.dm)
-        self.shows(page, "The table was closed")
+        # Noted as it comes: with these quick pauses it is gone after a second,
+        # and a busy machine looked too late.
+        page.evaluate("""() => { new MutationObserver(() => {
+          if (document.body.innerText.includes('The table was closed')) window.wasSaid = true;
+        }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true }); }""")
+        self.assertEqual(self.post("/api/table/close", token=self.dm).status, 200)
+        self.until(page, "() => window.wasSaid === true")
 
     def test_the_table_closes_while_a_hero_is_being_picked(self):
         # The phone reads the table again after its own claim. That read used

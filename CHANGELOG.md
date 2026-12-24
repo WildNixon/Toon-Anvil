@@ -38,7 +38,8 @@ still open from 3.5.0.
 - Measuring a homebrew subclass takes less than half the time and works offline.
 - The old corpus tool saves to `library/corpus/`. `tools/run_tests.py` runs the
   Python tests several files at a time.
-- Repeated and unused code is gone.
+- Repeated and unused code is gone, and so are the old overnight test tools, about
+  3,200 lines. They could no longer give a result.
 
 ### Fixed
 - **A press could change the wrong hero.** After a change of hero, by Find,

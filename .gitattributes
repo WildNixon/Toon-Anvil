@@ -21,12 +21,6 @@
 /app/sim/uiflows.js            export-ignore
 /app/sim/fixtures.js           export-ignore
 /app/sim/gym.html              export-ignore
-/app/sim/night.html            export-ignore
-/app/sim/pending.*             export-ignore
-/app/sim/probe.js              export-ignore
-/app/sim/reach.js              export-ignore
-/app/sim/reach-catalogue.json  export-ignore
-/app/sim/seats.js              export-ignore
 
 /tools/*             export-ignore
 /tools/connectors.py -export-ignore

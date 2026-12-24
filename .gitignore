@@ -50,9 +50,7 @@ library/_vectors.prev.json
 !library/_vectors.json
 
 # --- simulation output and generated reports -------------------------------
-# The soak run's raw notebook - one JSON line per confirmed finding, and the
-# machine-local scratch a hunt leaves behind. docs/history/SOAK-REPORT.md IS tracked: the
-# report is the deliverable, the notebook it was generated from is not.
+# What the soak run, gone since 3.5.1, may have left on a machine.
 soak/
 
 # --- build inputs and generated copies -------------------------------------
@@ -81,7 +79,6 @@ venv/
 Thumbs.db
 desktop.ini
 
-# The overnight measurement run. night/bench.json holds LIVE join tokens for
-# the isolated instance, and the jsonl files are raw measurement rows that
-# regenerate from a re-run - the report is the artefact worth keeping.
+# What the overnight run, gone since 3.5.1, may have left on a machine.
+# night/bench.json holds join tokens and keys may lie beside it.
 night/

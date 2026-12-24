@@ -4470,7 +4470,7 @@ export const SUITES = [
            + 'failed to import them. The list had been maintained by hand and '
            + 'by memory. This walks every import from app.js outward and '
            + 'refuses any module the shell does not carry - so the next epic '
-           + 'cannot forget one. Promoted from sim/pending.js.',
+           + 'cannot forget one.',
         async run(c) {
           c.feature('version', 'offline');
           const sw = await fetch('/sw.js', { cache: 'no-store' }).then((r) => r.text());
@@ -4478,7 +4478,7 @@ export const SUITES = [
           const shell = new Set([...block.matchAll(/^\s*'\.\/([^']*)',/gm)].map((m) => `/${m[1]}`));
           c.ok(shell.size > 60, 'the shell is readable from the worker source', String(shell.size));
 
-          const HARNESS = ['appgym', 'uiflows', 'fixtures', 'pending', 'probe', 'reach', 'runner', 'seats']
+          const HARNESS = ['appgym', 'uiflows', 'fixtures', 'runner']
             .map((n) => `/sim/${n}.js`);
           const seen = new Set();
           const queue = ['/app.js'];
@@ -4657,7 +4657,7 @@ export const SUITES = [
            + 'belonged raised inside the handler thread on eleven routes, and '
            + 'the caller got a closed socket with no answer. Nothing in app/ '
            + 'ever sends these shapes, which is exactly why nothing had tested '
-           + 'them. Promoted from sim/pending.js when the fix landed.',
+           + 'them.',
         async run(c, { table }) {
           c.feature('transport', 'safety');
           for (const [label, body] of [['a list', [1, 2]], ['a string', 'hello'],
@@ -9869,8 +9869,7 @@ export function grade(suites, ui = null, mutations = null) {
    *
    * Deliberately absent from `bars`: BARS is the gate every developer runs
    * before a commit, and a research number in there would redden the gym
-   * for everyone the first time a screen got one tap slower. Reach and ease
-   * bars live in sim/bars.json and are read by the night report instead.
+   * for everyone the first time a screen got one tap slower.
    *
    * `values` is kept whole, not just the mean, because a median and an IQR
    * cannot be recovered from a mean and nobody can tell a flat distribution
