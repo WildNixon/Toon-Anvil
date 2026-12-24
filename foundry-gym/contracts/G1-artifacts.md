@@ -1,41 +1,330 @@
-# G1 artifacts: 3.8: an item that is worn does what it says (DRAFT: a template, not yet a contract)
+# G1 artifacts: 3.8: an item that is worn does what it says
 
 The builder writes this file before any code, and takes the word DRAFT out of the first line when it is ready to
 be read. The grader reads it, then writes the prereg and the lane from it, and pins this file by its sha256. After
 the pin, change it only by adding a dated amendment at the end; the grader pins each one again.
 
+Written 2026-12-24T23:39+00:00 by TMP-01 (builder), before any 3.8 code. No counted data existed.
+
 ## What is under test
 
-One or two sentences: the thing that ships, and where it ships. Name the command or the build, not the idea.
+Toon Anvil 3.8 as it ships in this checkout: the modules under `app/` that a browser loads, and the server's own
+function for what a player is sent (`tools/table.py`). The command below imports those shipped modules and calls
+them on fixed cases; it holds no copy of any rule. Six requirements are sampled, ITEM-01 to ITEM-06 of
+`docs/foundry/ROADMAP.md`:
+
+| Requirement | What must hold | File |
+|---|---|---|
+| ITEM-01 | A worn item (equipped, and attuned when it asks for that) changes ability scores, Armor Class and saving throws as its SRD text says, on the sheet and on the DM's party table. Two of one named item count once | `effects.jsonl` |
+| ITEM-02 | A rule the DM gives an item of their own through the effect editor is kept, and then counts like a book item's | `custom.jsonl`, and the rows of `effects.jsonl` with `custom` items |
+| ITEM-03 | An item that asks for a class (or a spellcaster, or a species) says so and refuses a hero who is not one | `attune.jsonl` |
+| ITEM-04 | A thing with charges counts them down, refuses a use past empty, and gets charges back when the campaign day turns. A potion is drunk from the pack | `charges.jsonl`, `potions.jsonl` |
+| ITEM-05 | The DM changes price, count and "kept for friends" on a draft shelf, removes a thing and adds one by name; a player the shop is no friend of is not sent what is kept back | `shelf.jsonl` |
+| ITEM-06 | The DM hands one thing to one hero, not a whole hoard | `give.jsonl` |
 
 ## The command
 
-The one command a run starts, from the checkout's top, and what it needs to be there first. The runner sets
-`GYM_RUN_DIR` to the run folder; the command writes every artifact below into that folder and nothing else
-anywhere in the checkout.
+From the checkout's top. It needs `node` (22 or later) and `python3`, both on the host already, and nothing else:
+no browser, no network, no server, no package. The runner sets `GYM_RUN_DIR` to the run folder; the command
+writes every artifact below into that folder and nothing else anywhere in the checkout. It exits 0 when every file
+was written, and not 0 otherwise (then the run folder may be part written and `manifest.json` is absent).
 
-    <the command>
+    node tools/g1_collect.mjs
+
+The cases are fixed: the command draws nothing at random, and two runs on one commit write the same rows
+(`manifest.json` aside, which holds the time).
 
 ## The artifacts
 
 One row per file the command leaves in the run folder. The grader reads these files and no other part of the
-project.
+project, except the rules data under `app/data` to work out the truth.
 
 | File | Format | What it holds |
 |---|---|---|
-| `samples.jsonl` | one JSON object per line | `id` (text), `values` (a list of numbers), `answer` (a number) |
+| `manifest.json` | one JSON object | what ran, and how many rows each file has |
+| `effects.jsonl` | one JSON object per line | a hero, what they wear, and the numbers the app derives |
+| `custom.jsonl` | one JSON object per line | one rule asked of the effect editor's keep step, and what was kept |
+| `attune.jsonl` | one JSON object per line | one ask to attune, and the answer |
+| `charges.jsonl` | one JSON object per line | one carried thing with charges, taken through a fixed script |
+| `potions.jsonl` | one JSON object per line | one potion drunk from one pack |
+| `shelf.jsonl` | one JSON object per line | one draft shelf, each edit, and what each reader is sent |
+| `give.jsonl` | one JSON object per line | one thing handed to one hero |
+
+Words used in every file. An **ability** is one of `"str"`, `"dex"`, `"con"`, `"int"`, `"wis"`, `"cha"`. A
+**scores** object has all six abilities as keys and whole numbers as values. An **item id** is the `id` of an
+entry in `app/data/compendium/magic-items.json`; an **equipment id** is the `id` of an entry in
+`app/data/compendium/equipment.json`. A **class id** is the `id` of an entry in
+`app/data/compendium/classes.json`. `id` is text, unique within its file. Every number is a whole number.
+
+### `manifest.json`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `contract` | text | `"G1"` |
+| `version` | text | the content of the `VERSION` file |
+| `break` | text or null | the value of `G1_BREAK` the run was given (see "How to see it fail"), or null. A run whose `break` is not null is broken on purpose and is never a counted run |
+| `rows` | object | file name to the number of lines the command wrote in it, for each of the seven `.jsonl` files |
+| `started`, `finished` | text | ISO 8601 times, UTC |
+
+### `effects.jsonl` (ITEM-01, ITEM-02)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | `"E001"` and so on |
+| `hero` | object | `class` (class id), `level` (1 to 20), `species` (text, the species name), `scores` (the scores before any item: every increase the hero has from elsewhere is already in them), `proficiency_bonus` (number), `save_proficiencies` (list of abilities) |
+| `armor` | object or null | the body armour worn: `id` (equipment id), `name`, `ac` (the text of the `ac` field in `equipment.json`, such as `"14 + Dex modifier (max 2)"`), `bonus` (0 to 3: a plain magic `+N`). Null: none worn |
+| `shield` | object or null | the shield worn: `id` (equipment id), `name`, `bonus` (0 to 3). Null: none |
+| `items` | list of objects | every other thing in the pack, in pack order. Each: `id` (an item id, or `"custom:<name>"` for a DM's own item), `name`, `equipped` (true or false), `needs_attunement` (true or false), `attuned` (true or false), `custom` (null, or the list of rules the item carries, in the forms listed under `custom.jsonl`) |
+| `derived` | object | what the sheet's engine gives: `scores` (scores), `ac` (number), `saves` (an object, ability to the saving throw bonus), `attuned` (how many things the hero is attuned to), `attunement_limit` (number), `counted` (list of the `id`s in `items` whose rules were counted, each once) and `not_counted` (list of `{ "id", "why" }`, `why` one of `"not equipped"`, `"not attuned"`, `"no effect"`) |
+| `party` | object | what the DM's party table gives for the same hero: `ac` (number), `saves` (ability to bonus) |
+
+What the fixtures hold to, so that truth can be worked out from the row and the SRD data alone:
+
+- One class, no subclass, no feat, no fighting style chosen, no condition, no exhaustion, nothing typed over a
+  number. The class is never Barbarian or Monk (their Unarmored Defense is not under test). The species gives no
+  bonus to a score, to Armor Class or to a save.
+- Armour and shield are ones the class is trained in, and the hero has the Strength a heavy armour asks.
+- So, by the 2024 rules: a modifier is `floor((score - 10) / 2)`. Armor Class is the armour's own (`ac`, read
+  with the hero's Dexterity modifier after items) or, with none, `10 + Dex modifier` or the base a counted item's
+  text gives in its place, plus 2 and the shield's
+  `bonus` with a shield, plus the armour's `bonus`, plus what each counted item's text gives. A saving throw bonus
+  is the ability's modifier after items, plus `proficiency_bonus` when the ability is in `save_proficiencies`, plus
+  what each counted item's text gives.
+- An item is counted when `equipped` is true and, where `needs_attunement` is true, `attuned` is true too. Two
+  entries in `items` with the same `id` are two of one named item: its rules count once if either entry would
+  count. A row never has an attuned item that the hero's class could not attune to.
+- The app takes the Equipped tick for worn, held, on the person and orbiting the head alike. An item whose text
+  asks only that it be on the person or orbit the head (`luck-blade`, `stone-of-good-luck-luckstone`, the Ioun
+  Stones) is equipped in every row where it is attuned, so the app's rule and the text never part.
+- A `custom` rule means: `ac_bonus` adds `value` to Armor Class (with `needsArmor: false`, also with no armour
+  on); `save_bonus` adds `value` to every saving throw; `ability_set` makes the score of `ability` equal to
+  `value` when it was lower, and leaves it when it was not.
+
+Only these 25 book items are promised to count, and a row has no other item whose SRD text changes a score, Armor
+Class or a saving throw: `cloak-of-protection`, `ring-of-protection`, `ioun-stone-protection`,
+`scarab-of-protection`, `bracers-of-defense`, `staff-of-power`, `robe-of-stars`, `luck-blade`,
+`stone-of-good-luck-luckstone`, `robe-of-the-archmagi`, `gauntlets-of-ogre-power`, `amulet-of-health`,
+`headband-of-intellect`, `belt-of-giant-strength-hill`, `belt-of-giant-strength-frost-or-stone`,
+`belt-of-giant-strength-fire`, `belt-of-giant-strength-cloud`, `belt-of-giant-strength-storm`,
+`ioun-stone-strength`, `ioun-stone-agility`, `ioun-stone-fortitude`, `ioun-stone-intellect`, `ioun-stone-insight`,
+`ioun-stone-leadership`, `belt-of-dwarvenkind`. Rows also hold book items whose text
+changes none of the three (a wand, a bag, a rope): for those the numbers must not move.
+
+### `custom.jsonl` (ITEM-02)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | `"C001"` and so on |
+| `item` | object | the DM's own item before the ask: `name` (text), `needs_attunement` (true or false), `rules` (list, what it carried already) |
+| `asked` | list of objects | the rules handed to the editor's keep step. Each has `type` and its fields: `{ "type": "ac_bonus", "value": n, "needsArmor": true or false }`, `{ "type": "save_bonus", "value": n }`, `{ "type": "ability_set", "ability": ability, "value": n }` |
+| `accepted` | true or false | whether the editor kept them |
+| `problems` | list of text | why not, in the app's words; empty when accepted |
+| `kept` | list of objects | the rules on the item after the ask: equal to `asked` when accepted, equal to `item.rules` when not |
+| `offered` | list of text | the kinds of rule the editor offers for an item (the same list on every row) |
+
+A rule is to be accepted when its `type` is one of the three above, `value` is a whole number from 1 to 5 for a
+bonus and from 1 to 30 for `ability_set`, and `ability` is an ability. The rows hold rules that meet this and rules
+that do not (a value of 0, of 40, of 2.5, text for a number, an ability that is not one, a type no item may have).
+`offered` must hold `"ac_bonus"`, `"save_bonus"` and `"ability_set"`.
+
+### `attune.jsonl` (ITEM-03)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | `"A001"` and so on |
+| `hero` | object | `class` (class id), `level` (number), `species` (text) |
+| `attuned_before` | list of objects | what the hero is attuned to already: `id` (item id), `name` |
+| `limit` | number | how many things this hero may be attuned to (3 in every row) |
+| `item` | object | the thing asked for: `id` (item id), `name`, `needs_attunement` (true or false), `note` (the text of `attunementNote` in `magic-items.json`: `""`, `"by a Paladin"`, `"by a Spellcaster"` and so on; null when the item needs no attunement) |
+| `answer` | text | `"accepted"` or `"refused"` |
+| `reason` | text | `"ok"`, or for a refusal one of `"class"`, `"spellcaster"`, `"species"`, `"limit"`, `"no_attunement"` |
+| `says` | text | the words the player is shown; empty when accepted |
+| `attuned_after` | true or false | whether the hero is attuned to the thing after the ask |
+
+The truth, as the app builds it. A note that names classes is met by a hero of one of them. `"by a
+Spellcaster"` is met by a hero whose class is one of bard, cleric, druid, paladin, ranger, sorcerer, warlock,
+wizard (every hero here has one class and no subclass, and a species with no spell of its own). `"by a Dwarf or a
+Creature Attuned to a Belt of Dwarvenkind"` is met by a Dwarf, or by a hero with `belt-of-dwarvenkind` in
+`attuned_before`. Who may is checked before the limit: a hero who may not, and is also full, is refused for who
+they are. A refusal for class, spellcaster or species names in `says` the classes or the species the note names.
+`attuned_after` is true exactly when `answer` is `"accepted"`.
+
+### `charges.jsonl` (ITEM-04)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | `"W001"` and so on |
+| `item` | object | `id` (item id), `name` |
+| `max` | number | the charges it has when full, as the app reads its text |
+| `regain` | text | what comes back each day, as the app reads its text: dice such as `"1d6+1"`, a number such as `"3"`, or `"all"` |
+| `when` | text | `"dawn"` or `"dusk"`, as its text says. Both mean: once each time the campaign day goes up by one |
+| `most` | number | the most charges one use may spend (1 when the text sets no higher number) |
+| `steps` | list of objects | the script, in order |
+
+Each step: `do` (`"look"`, `"use"` or `"dawn"`), `spend` (number of charges asked for; present for `"use"` only),
+`day` (the campaign day after the step), `accepted` (true or false; false only for a refused `"use"`), `roll`
+(for `"dawn"`, what the regain came to before the cap; null otherwise) and `left` (the charges after the step).
+
+The script is the same for every thing: `look`; `use` 1; `use` 1; `dawn`; then `use` 1 until none are left; `use`
+1 once more (past empty); `dawn`; `use` `most + 1` (more than one use may spend); `dawn` six times; `look`. The
+truth: the first `look` shows `max`. An accepted `use` takes `spend` from `left`. A `use` is refused when `spend`
+is more than `left` or more than `most`, and then `left` does not move. A `dawn` raises `day` by one and makes
+`left` the smaller of `max` and `left + roll`; `roll` lies within what `regain` can give (`"all"`: `left` becomes
+`max`). No other step moves `day`. The grader reads `max`, the regain and the hour from the item's own text in
+`magic-items.json` and holds the row's `max`, `regain` and `when` to it.
+
+### `potions.jsonl` (ITEM-04)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | `"P001"` and so on |
+| `potion` | object | `id` (item id), `name` |
+| `heals` | text or null | the dice of "HP Regained" in the potion's text, spaces taken out, such as `"2d4+2"`; null for a potion that heals nothing |
+| `hp_before`, `hp_after` | object | `current`, `max` (numbers) |
+| `pack_before`, `pack_after` | list of objects | the whole pack, in order: `name`, `qty` (number, 1 or more) |
+| `roll` | object or null | `expr` (text) and `total` (number): what was rolled. Null when `heals` is null |
+| `event` | object | the Story's record of it: `type` (text) and `payload` (object) |
+
+The truth: the potion's entry in the pack has one fewer, and is gone from `pack_after` when it had 1; every other
+entry is as it was, in the same order. With `heals`, `roll.expr` is `heals`, `roll.total` lies within what those
+dice can give, and `hp_after.current` is the smaller of `hp_before.max` and `hp_before.current + roll.total`.
+Without, hit points do not move. `hp.max` never moves. `event.type` is `"item_used"` and `event.payload.item` is
+the potion's name.
+
+### `shelf.jsonl` (ITEM-05)
+
+A **shelf** is a list of rows in shelf order. A row: `key` (text, unique on the shelf), `name`, `kind`
+(`"weapon"`, `"armor"`, `"gear"` or `"magic"`), `priceCp` (the price written, in copper), `qty` (number) and
+`reserve` (true or false: kept for friends).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | `"S001"` and so on |
+| `shop` | object | `type` (`"general"`, `"smith"`, `"alchemist"`, `"arcane"`), `size` (`"hamlet"`, `"village"`, `"town"`, `"city"`), `seed` (number) |
+| `before` | shelf | the draft as it was stocked |
+| `hold_back_before` | true or false | whether "keep the dearest back for friends" is ticked on the new draft |
+| `ops` | list of objects | each edit, in order, with the shelf after it |
+| `after` | shelf | the draft as it is opened |
+| `sent` | object | what the server sends of the opened shop: `stranger` (a player, the shop's regard for the party 0), `friend` (a player, regard 2), `dm` (the DM). Each is the list of `key`s sent, in order |
+
+Each op has `op`, its own fields, `accepted` (true or false) and `shelf` (the shelf after it):
+
+| `op` | Fields | What it does when accepted |
+|---|---|---|
+| `"price"` | `key`, `priceCp` | that row's `priceCp` becomes the number |
+| `"count"` | `key`, `qty` | that row's `qty` becomes the number |
+| `"reserve"` | `key`, `on` | that row's `reserve` becomes `on` |
+| `"remove"` | `key` | that row leaves the shelf |
+| `"add"` | `name`, `priceCp`, `qty` | one row is added at the end, with that name as the books spell it, that price and count, `reserve` false, and a `key` no other row has |
+| `"hold_back"` | `on` | off: every row's `reserve` becomes false. On: the default below is applied again |
+
+An op is not accepted, and the shelf is as it was, when its `key` is not on the shelf, `priceCp` is not a whole
+number of 1 or more, `qty` is not a whole number from 1 to 99, or the `name` is in no book (the rows hold such
+ops). Every accepted `"add"` in the rows names a thing the books give a price. A name matches a book when it equals, letter case and outer spaces aside, the `name` of an entry in
+`equipment.json` (`weapons`, `armor`, `gear`) or `magic-items.json`.
+
+The default (decision D3: it stays the default, and the DM can untick it): `hold_back_before` is true. On a
+shelf of six rows or more, the dearest `max(1, round(rows × 0.15))` rows by `priceCp` have `reserve` true, an
+earlier row before a later one at the same price, and the others false; on a shorter shelf none has. Each row's
+`ops` holds every kind of op at least once, a `"hold_back"` off, and at least two ops that are not accepted.
+
+The truth of `sent`: `dm` is every `key` of `after`; `friend` is the same; `stranger` is the `key`s of `after`
+whose row has `reserve` false. Order is shelf order.
+
+### `give.jsonl` (ITEM-06)
+
+A **pack** is a list of `{ "name", "qty" }` in order. A **purse** is an object, coin (`"cp"`, `"sp"`, `"ep"`,
+`"gp"`, `"pp"`) to number.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | `"G001"` and so on |
+| `hoard_before`, `hoard_after` | object or null | `coins` (list of `{ "unit", "amount" }`), `items` (list of `{ "id", "name" }`), `valuables` (list of `{ "name", "gp" }`). Null when the thing is given by name and comes from no hoard |
+| `give` | object | `from` (`"items"`, `"valuables"` or `"name"`), `index` (the place in that list of the hoard, from 0; null for `"name"`), `name` (the thing), `to` (the hero's id) |
+| `heroes_before`, `heroes_after` | list of two objects | each `id`, `name`, `pack` (pack), `purse` (purse); the same order in both |
+| `event` | object | the Story's record: `type` (text), `characterId` (text), `payload` (object) |
+
+The truth: the hero named in `give.to` has one more pack entry, at the end, with `give.name` and `qty` 1, and is
+otherwise as before. The other hero is as before. Both purses are as before. With a hoard, `hoard_after` is
+`hoard_before` less the one entry at `give.index` of the list `give.from`, and its coins are as before. `event.type`
+is `"item_gained"`, `event.characterId` is `give.to`, `event.payload.items` is a list holding `give.name` alone, and
+`event.payload.given` is true.
 
 ## What a unit is
 
-What is drawn independently, and how many a run makes. Say what would make two rows the same unit.
+A unit is one line: one fixed case, built by the command from a list written in it. Nothing is drawn at random
+and no unit depends on another. A second run on the same commit makes the same units again, not new ones, so
+runs must not be added together: n is the number of distinct lines of one run.
+
+Two lines are the same unit when they agree on everything but `id` and the app's answers, that is:
+
+| File | Same unit when these agree | At least |
+|---|---|---|
+| `effects.jsonl` | `hero`, `armor`, `shield`, `items` | 64 |
+| `custom.jsonl` | `item`, `asked` | 18 |
+| `attune.jsonl` | `hero`, `attuned_before`, `item` | 44 |
+| `charges.jsonl` | `item.id` | 24 |
+| `potions.jsonl` | `potion.id`, `hp_before`, `pack_before` | 24 |
+| `shelf.jsonl` | `shop`, and the `ops` with their `accepted` and `shelf` taken out | 24 |
+| `give.jsonl` | `hoard_before`, `give`, `heroes_before` | 24 |
+
+The command writes no two lines that are the same unit; a file that has two is a fault of the command, and the
+grader may void the run for it. Inside the least numbers, the run holds at least:
+
+- `effects.jsonl`: 8 rows with no item at all or only items of no effect (the numbers a hero has anyway); 6 with
+  two of one named item, both worn; 8 where an item that needs attunement is equipped and not attuned; 6 where
+  an item is attuned and not equipped; 8 with no body armour; 6 with a shield; 8 with two or three different
+  counted items; 8 where an item sets a score, of which 3 where the hero's score was already as high or higher; 6
+  with a `custom` item; and each of the 25 promised items counted in at least one row.
+- `attune.jsonl`: 12 refusals with reason `"class"`, 4 with `"spellcaster"`, 1 with `"species"`, 3 with
+  `"limit"`, 12 acceptances of an item whose note is not empty, and each of the 23 items of `magic-items.json`
+  whose `attunementNote` is not empty asked for at least once by a hero who may and once by one who may not.
+- `potions.jsonl`: the four Potions of Healing, each from a stack of 1, of 2 and of 5, each by a hero far from
+  full and by a hero one point short of full; and 4 rows of a potion that heals nothing.
+- `shelf.jsonl`: every shop type and every settlement size; at least 4 shelves of fewer than six rows.
+- `give.jsonl`: 16 from `"items"`, 4 from `"valuables"`, 4 by `"name"`.
 
 ## What the builder does not promise
 
-What the artifacts leave out, what may differ between hosts, what is known to be rough.
+- **The screens.** The command calls the modules a screen calls; it opens no browser. That the pack row, the DM's
+  party table, the effect editor, the draft shelf and the Give button draw what these numbers say is checked by the
+  project's browser tests, not here. For ITEM-02 in particular this lane sees the editor's keep step and the rules
+  counting, not the editor opening.
+- **Items outside the list.** Only the 25 items named under `effects.jsonl` are promised to count. Other SRD
+  items with a passive rule may or may not; no row has one.
+- **What an item does besides the three numbers.** Resistance, speed, senses, advantage, attack and damage are
+  not in any artifact.
+- **The whole of "spellcaster".** The app takes a hero for one when a class or subclass of theirs casts spells.
+  The book also counts a spell from a species or a feat; the rows have no such hero.
+- **The d20 when the last charge is spent** (a wand that crumbles on a 1), and casting the spell a wand holds. A
+  `use` here only counts charges.
+- **Which number a dawn rolls.** It is fixed for one carried thing and one day, and lies within the dice; the
+  contract does not say which number.
+- **Things whose text about charges is not regular.** They have no row in `charges.jsonl` and no Use on the sheet.
+- **The price a thing is added at when the DM types none**, and the price a player pays (regard, region,
+  haggling): the 3.7 market, not under test here. An `"add"` in the rows always carries its price and count.
+- **A shop that is already open.** Only the draft is edited; an open shop is written once, as before.
+- **The server's refusal of a write.** `sent` is the server's function for what a reader is sent, called
+  directly; no request goes over a socket.
+- **Time and host.** Nothing depends on the clock, the network or the host; only `manifest.json` differs between
+  two runs. Field order inside a line is not promised. A line may carry fields this contract does not name; the
+  grader ignores them.
 
 ## How to see it fail
 
-One way to break the thing on purpose, so the grader can check that its lane sees the break.
+Set `G1_BREAK` to one of the six words below and run the command. It then breaks one thing on purpose, between
+the case and the shipped code or between the shipped code and the file, writes the same files with the same
+inputs, and sets `manifest.json`'s `break` to the word. Any other value of `G1_BREAK` that is not empty makes the
+command stop with an error and write nothing.
+
+| `G1_BREAK` | Requirement | What is broken | What a lane should see |
+|---|---|---|---|
+| `effects` | ITEM-01 | every item is taken off before the engine is asked, while `items` still says it is worn | `derived` and `party` numbers of every row with a counted item are the bare hero's |
+| `custom` | ITEM-02 | the editor's answer is thrown away: every ask is written as accepted with `kept` equal to `asked`, and `custom` rules are dropped before the engine is asked | bad rules shown as kept; the `custom` rows of `effects.jsonl` unmoved |
+| `attune` | ITEM-03 | every ask is written as accepted, whatever the app said | every row that should be refused is wrong |
+| `charges` | ITEM-04 | the count is read back from a thing that was never saved after its uses, and a potion's stack is written as it was before | `left` does not fall; a use past empty is accepted; `pack_after` equals `pack_before` |
+| `shelf` | ITEM-05 | `sent.stranger` is written as the DM's copy, and every op is written with the shelf from before it | reserved rows reach a stranger; no op changes the shelf |
+| `give` | ITEM-06 | the whole hoard is handed over the old way | more than one thing, and the coins, reach the hero |
 
 ## Amendments
 
