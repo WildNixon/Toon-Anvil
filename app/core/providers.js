@@ -216,10 +216,10 @@ export async function generateSound({ prompt, seconds = 4, capability = null } =
 export const BEDS = {
   rain: { label: 'Rain', gain: 0.24 },
   wind: { label: 'Wind', gain: 0.155 },
-  tavern: { label: 'Tavern murmur', gain: 0.42 },
+  tavern: { label: 'Tavern murmur', gain: 0.4 },
   cave: { label: 'Cave drip', gain: 0.48 },
-  fire: { label: 'Fireside', gain: 0.38 },
-  sea: { label: 'Sea', gain: 0.26 },
+  fire: { label: 'Fireside', gain: 0.4 },
+  sea: { label: 'Sea', gain: 0.22 },
 };
 
 let playing = null;

@@ -271,7 +271,7 @@ const MAKE = {
     b.wander(roar.gain, 0.35, 0.8, 0.15, 0.6);
     b.wide(b.filter('lowpass', 210, 0.6, roar));
     const breath = b.gain(0.05, b.out);
-    b.wander(breath.gain, 0.12, 0.36, 0.2, 0.9);
+    b.wander(breath.gain, 0.15, 0.42, 0.2, 0.9);
     b.wide(b.filter('bandpass', 620, 0.6, breath));
     const hearth = b.places(b.out);
     const crackle = (t, most) => b.burst(t, b.between(1500, 6500), b.between(0.8, 3),
