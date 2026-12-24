@@ -8,7 +8,7 @@
 
 import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
-import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
+import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
   captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
@@ -121,17 +121,6 @@ function visibleModes() {
 /* ------------------------------------------------------------------ */
 /* derived character - recomputed whenever the character changes       */
 /* ------------------------------------------------------------------ */
-
-export function sources({ compendium, homebrew } = getState()) {
-  return {
-    classes: compendium.classes || [],
-    species: compendium.species || [],
-    backgrounds: compendium.backgrounds || [],
-    feats: compendium.feats || [],
-    srdEffects: compendium.srdEffects || {},
-    homebrew: homebrew || [],
-  };
-}
 
 /**
  * Save something worked out from the sheet: a cast, a rest, a slot got back.

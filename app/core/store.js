@@ -26,6 +26,16 @@ let state = {
 
 export function getState() { return state; }
 
+/** What derive() needs, out of the state: the rules, and the homebrew beside them. */
+export function sources({ compendium: c, homebrew } = getState()) {
+  return {
+    classes: c.classes || [], species: c.species || [],
+    backgrounds: c.backgrounds || [], feats: c.feats || [],
+    srdEffects: c.srdEffects || {}, equipment: c.equipment,
+    homebrew: homebrew || [],
+  };
+}
+
 /** Shallow-merge a patch and notify. Never mutate `state` directly. */
 export function setState(patch) {
   const prev = state;

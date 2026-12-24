@@ -7,7 +7,7 @@
  * silently assumed to be correct.
  */
 
-import { getState, setState, el, keeping, md, toast } from '../core/store.js';
+import { getState, setState, sources as rules, el, keeping, md, toast } from '../core/store.js';
 import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
@@ -706,16 +706,6 @@ function reviewPanel(brew) {
 /** Cached per brew id so re-rendering does not re-run the simulator. */
 const analyses = new Map();
 
-function simSources() {
-  const { compendium, homebrew } = getState();
-  return {
-    classes: compendium.classes || [], species: compendium.species || [],
-    backgrounds: compendium.backgrounds || [], feats: compendium.feats || [],
-    srdEffects: compendium.srdEffects || {}, equipment: compendium.equipment,
-    homebrew: homebrew || [],
-  };
-}
-
 /**
  * Run the measurement: campaigns for this subclass and its SRD sibling, paired
  * ablations for each live effect, then the play guide.
@@ -732,7 +722,8 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
 
   const c = await compendia('monsters', 'spells');
   const mechFile = await dataFile('spell-mechanics.json');
-  const sources = { ...simSources(), homebrew: [...simSources().homebrew.filter((h) => h.id !== brew.id), brew] };
+  const sources = rules();
+  sources.homebrew = [...sources.homebrew.filter((h) => h.id !== brew.id), brew];
   const base = {
     sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, maxLevel: 20,
@@ -895,17 +886,6 @@ function outputsBlock(rawBrew) {
 
   if (cached) wrap.append(analysisSummary(cached));
 
-  const sources = () => {
-    const { compendium, homebrew } = getState();
-    return {
-      classes: compendium.classes || [], species: compendium.species || [],
-      backgrounds: compendium.backgrounds || [], feats: compendium.feats || [],
-      srdEffects: compendium.srdEffects || {},
-      equipment: compendium.equipment,
-      homebrew: [...(homebrew || []).filter((h) => h.id !== brew.id), brew],
-    };
-  };
-
   const row = el('div', { class: 'btnrow' });
 
   row.append(el('button', {
@@ -951,7 +931,7 @@ function outputsBlock(rawBrew) {
   row.append(el('button', {
     class: 'act ghost', onClick: () => {
       const lvl = Math.max(1, Math.min(20, +lvlInput.value || 10));
-      downloadSheet(brew, lvl, sources());
+      downloadSheet(brew, lvl, rules());
       toast(`Level ${lvl} sheet downloaded`, 'ok');
     },
   }, 'Character sheet (HTML)'));
@@ -960,7 +940,7 @@ function outputsBlock(rawBrew) {
     class: 'act ghost', onClick: async () => {
       const lvl = Math.max(1, Math.min(20, +lvlInput.value || 10));
       try {
-        const sheet = sheetJson(brew, lvl, sources());
+        const sheet = sheetJson(brew, lvl, rules());
         const res = await fetch(`${serverBase()}/api/pdf`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ sheet }),

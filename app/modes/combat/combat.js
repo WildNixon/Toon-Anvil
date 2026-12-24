@@ -10,7 +10,7 @@
  * a copy, and the first hit in here undid whatever had happened on Play.
  */
 
-import { getState, setState, el, sign, toast } from '../../core/store.js';
+import { getState, setState, sources, el, sign, toast } from '../../core/store.js';
 import { changeRecord, compendium } from '../../core/db.js';
 import { log, logAfter } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
@@ -18,7 +18,7 @@ import { applyDamage, deathSave, setExhaustion, DAMAGE_TYPES } from '../../core/
 import * as acts from '../../core/heroacts.js';
 import { derive } from '../../core/derive.js';
 import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
-import { saveCharacter, saveWorked, sources } from '../../app.js';
+import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { rollModeBar } from '../sheet/rollmode.js';
