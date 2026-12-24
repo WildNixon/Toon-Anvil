@@ -189,7 +189,10 @@ function wrap(label, control) {
 
 function generate(typeKey, sizeKey) {
   shop = makeShop(catalog, typeKey, sizeKey, { campaignId: campaign?.id || null });
-  toast(`${shop.name} - ${shop.stock.length} items in stock`);
+  // A shop on a player's own screen has no DM to say how it regards anybody,
+  // so it keeps nothing back: what nobody could ever be shown is not stock.
+  if (session.isOpen() && !session.isDm()) for (const item of shop.stock) delete item.reserve;
+  toast(`${shop.name} - ${onShelf(shop).length} items in stock`);
   draw();
 }
 
@@ -372,9 +375,13 @@ async function pay(item, priceCp) {
     const books = await smithy().catch(() => null);
     if (books) bought = await askMade(bought, books);
     if (!bought) return null;
-    // The question may have stood a while, and the last one be sold.
+    // The question may have stood a while: the last one may be sold, and the
+    // DM may have changed what the shop thinks of the party meanwhile.
     events = await shopLog();
-    if (counter().left[item.key] <= 0 || getState().derived.copper < priceCp) {
+    const still = shop && onShelf(shop).find((i) => i.key === item.key);
+    const now = still && regard().sells
+      ? unitPrice(still.priceCp, counter().attitude, priceModFor(campaign), standingOf(shop)) : null;
+    if (now !== priceCp || counter().left[item.key] <= 0 || getState().derived.copper < priceCp) {
       draw();
       return toast(`${item.name} can no longer be bought`, 'bad');
     }

@@ -89,7 +89,7 @@ function heroCell(character, r) {
  * The party in one narrow table: who, how hurt, how hard to hit, and what
  * they notice. The rest is under it, for the moment somebody needs it.
  */
-export function partyPanel(characters, sources) {
+export function partyPanel(characters, sources, { packs = false } = {}) {
   const panel = el('div', { class: 'panel rivets party' });
   panel.append(el('span', { class: 'lvl' }, 'The party'));
 
@@ -149,7 +149,8 @@ export function partyPanel(characters, sources) {
   }
   panel.append(el('details', { class: 'desk-fold', 'data-keep': 'party:about', 'data-opened': 'false' },
     el('summary', {}, 'Speed, senses and defences'), about));
-  panel.append(packsFold(characters));
+  // For the DM's desk. The players' Party screen draws this panel too.
+  if (packs) panel.append(packsFold(characters));
   return panel;
 }
 

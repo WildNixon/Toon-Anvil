@@ -158,7 +158,7 @@ function paint() {
     rail.append(fold('Board', boardPanel()));
   }
   rail.append(fold('The party',
-    partyPanel(getState().characters || [], ctx.sources())));
+    partyPanel(getState().characters || [], ctx.sources(), { packs: true })));
   // The players' rolls, as they land - the DM sees the nat 20 without
   // anyone shouting the number across the couch. Only at a table: solo,
   // there is nobody else rolling.

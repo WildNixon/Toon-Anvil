@@ -54,8 +54,12 @@ class WhatAPlayerIsSent(unittest.TestCase):
         self.assertEqual(seen["standing"], 5)
 
     def test_a_regard_that_is_no_number_is_neutral(self):
-        for odd in ("friendly", None, [], {"a": 1}, "nan"):
+        for odd in ("friendly", None, [], {"a": 1}, "nan", "inf", "5", True, float("inf"), float("nan")):
             self.assertEqual(self.names({**SHOP, "standing": odd}), ["Rope", "Plate Armor"])
+        # A whole number too long to be a float is still a number, and a high one.
+        self.assertEqual(len(self.names({**SHOP, "standing": 10 ** 400})), 3)
+        self.assertEqual(len(self.names({**SHOP, "standing": -(10 ** 400)})), 2)
+        self.assertEqual([len(self.names({**SHOP, "standing": n})) for n in (1.4, 1.5, 2.5)], [2, 3, 3])
         self.assertEqual(table.redact_shop("not a shop", PLAYER), "not a shop")
         self.assertEqual(table.redact_shop({"id": "x", "stock": "none"}, PLAYER), {"id": "x", "stock": "none"})
 
@@ -227,6 +231,11 @@ class OnTheDesk(Screens):
     def test_the_dm_limits_haggling_and_sets_the_regard(self):
         page = self.shops()
         fold = "details[data-shop='s1']"
+        # Past the most there is, it is kept at the most, and the box says so.
+        page.fill(f"{fold} input[aria-label='Most off, in percent']", "50")
+        page.press(f"{fold} input[aria-label='Most off, in percent']", "Tab")
+        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 30})
+        self.until(page, "(s) => document.querySelector(s)?.value === '30'", f"{fold} input[aria-label='Most off, in percent']")
         page.fill(f"{fold} input[aria-label='Most off, in percent']", "10")
         page.press(f"{fold} input[aria-label='Most off, in percent']", "Tab")
         self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 10})
@@ -255,6 +264,16 @@ class OnTheDesk(Screens):
         page.click(".party-packs summary:has-text('Cloak of Protection')")
         self.shows(page, "bonus to Armor Class and saving throws", ".party-packs")
         self.assertEqual(page.crashed, [])
+
+    def test_a_note_read_by_the_dm_is_not_called_theirs(self):
+        kim = self.disk("characters", "kim")
+        kim["inventory"][2]["note"] = "Opens the vault under the mill."
+        self.keep("characters", kim)
+        page = self.open("dm-stage", role="dm")
+        page.click("summary:text-is('What they carry')")
+        page.click(".party-packs summary:has-text('A silver key')")
+        self.shows(page, "Their note Opens the vault under the mill.", ".party-packs")
+        self.assertNotIn("Your note", page.inner_text(".party-packs"))
 
 
 if __name__ == "__main__":

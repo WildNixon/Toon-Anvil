@@ -42,19 +42,36 @@ const VENDORS = ['Aldric', 'Brenna', 'Corvin', 'Delphine', 'Ewan', 'Fenna',
 export const RARITY_CP = { common: 10000, uncommon: 40000, rare: 400000,
   'very rare': 4000000, legendary: 20000000 };
 
-/** Used once and gone: a potion, a scroll, an arrow. The book values these at half. */
-export const usedUp = (item) => /^(potion|scroll)\b/i.test(item?.kind || '')
+/**
+ * Used once and gone: a potion, an arrow. The table's own note: "Halve the
+ * value for a consumable item other than a Spell Scroll". A wondrous thing
+ * that is used up says so only in its prose, and is priced whole.
+ */
+export const usedUp = (item) => /^potion\b/i.test(item?.kind || '')
   || /ammunition/i.test(item?.qualifier || '') || /^ammunition\b/i.test(item?.name || '');
 
 /**
+ * A Spell Scroll is worth twice what it costs to scribe, by the level of its
+ * spell: the two the book prices outright (30 and 50 GP) are the first two of
+ * these.
+ */
+const SCROLL_GP = [30, 50, 200, 300, 2000, 3000, 20000, 25000, 30000, 100000];
+export function scrollPrice(item) {
+  const at = /^spell scroll \((cantrip|level (\d))\)/i.exec(item?.name || '');
+  return at ? SCROLL_GP[Number(at[2]) || 0] * 100 : null;
+}
+
+/**
  * What a magic item costs, or null when nobody can say. An item from a book
- * is priced by its rarity, and at half that when it is used up; the few the
- * book prices itself, and a DM's own, may carry their own price instead. One
+ * is priced by its rarity, and at half that when it is used up; a Spell Scroll
+ * by the level of its spell; the few the book prices itself, and a DM's own,
+ * may carry their own price instead. One
  * with neither is not put on the counter at a price we made up, and an
  * artifact is not for sale at all.
  */
 export function magicPrice(item) {
   if (Number(item.costCp) > 0) return Number(item.costCp);
+  if (scrollPrice(item)) return scrollPrice(item);
   const worth = RARITY_CP[rarityOf(item)] || null;
   return worth && usedUp(item) ? worth / 2 : worth;
 }
@@ -186,13 +203,17 @@ export function standing(shop, events, characterId = null, day = null) {
     if (ev.type === 'purchase') sold[ev.payload.stockKey] = (sold[ev.payload.stockKey] || 0) + 1;
     else if (ev.type === 'haggle' && ev.characterId === characterId) {
       attitude = Number(ev.payload.attitude) || 0;
-      if (day === null || ev.payload.day === undefined || ev.payload.day === day) tried += 1;
+      // One from before tries were counted has no day: it was some earlier day.
+      if (day === null || ev.payload.day === day) tried += 1;
     }
   }
   const left = {};
   for (const item of shop.stock || []) left[item.key] = Math.max(0, item.qty - (sold[item.key] || 0));
   const rules = haggleRules(shop);
-  return { left, attitude: Math.min(rules.most, attitude), tried, triesLeft: Math.max(0, rules.tries - tried) };
+  // Where the DM has ended haggling, the price asked is the price: what was
+  // won or lost before is set aside, and comes back if haggling does.
+  return { left, attitude: rules.on ? Math.min(rules.most, attitude) : 0, tried,
+    triesLeft: Math.max(0, rules.tries - tried) };
 }
 
 /** The kept shops of one campaign, or of no campaign at all. */

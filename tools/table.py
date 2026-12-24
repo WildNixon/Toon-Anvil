@@ -24,6 +24,7 @@ import errno
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -1609,9 +1610,14 @@ def redact_shop(record: dict, profile: dict | None) -> dict:
     if not isinstance(record, dict) or profile is None or profile.get("role") == "dm":
         return record
     out = {k: v for k, v in record.items() if k != "factionId"}
-    try:
-        regard = max(-10, min(10, round(float(record.get("standing") or 0))))
-    except (TypeError, ValueError):
+    # A number as the app reads one, and nothing else: no "3", no true, no
+    # infinity out of a file somebody mended by hand.
+    said = record.get("standing")
+    if type(said) is int:
+        regard = max(-10, min(10, said))
+    elif type(said) is float and math.isfinite(said):
+        regard = math.floor(max(-10.0, min(10.0, said)) + 0.5)      # as Math.round does
+    else:
         regard = 0
     if regard < SHOP_FRIENDLY_FROM and isinstance(record.get("stock"), list):
         out["stock"] = [i for i in record["stock"] if not (isinstance(i, dict) and i.get("reserve"))]

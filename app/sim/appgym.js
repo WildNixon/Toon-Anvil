@@ -7122,6 +7122,8 @@ export const SUITES = [
             stock.magicPrice({ kind: 'Weapon', qualifier: 'Any Ammunition', rarity: 'Uncommon' }),
             stock.magicPrice({ kind: 'Ring', rarity: 'Artifact' }), stock.magicPrice({ kind: 'Ring', rarity: 'Rare', costCp: 7 })],
           [200000, 400000, 20000, null, 7], 'what is used up is worth half, an artifact is not for sale, a set price wins');
+          c.eq(['Cantrip', 'Level 1', 'Level 3', 'Level 9'].map((l) => stock.magicPrice({ name: `Spell Scroll (${l})`, kind: 'Scroll', rarity: 'Rare' }) / 100),
+            [30, 50, 300, 100000], 'a scroll is no half-price consumable: it costs twice its scribing, by its level');
 
           const catalog = await stock.loadCatalog();
           let n = 0;
@@ -7176,6 +7178,12 @@ export const SUITES = [
             'two tries today are two, and what was won under a looser rule stands no higher than the rule now');
           c.eq(stock.standing(shop, log, 'h1', 2).triesLeft, 2, 'a new day is a new start, with the price already won');
           c.eq(stock.standing(shop, log, 'h2', 2).triesLeft, 1, 'and each hero has their own tries');
+          const old = [1, 2, 3, 4].map(() => ({ type: 'haggle', characterId: 'h1', payload: { shopId: 's', attitude: 5 } }));
+          c.eq([stock.standing(shop, old, 'h1', 7).triesLeft, stock.standing(shop, old, 'h1', 7).attitude, stock.standing(shop, old, 'h1', null).triesLeft],
+            [2, 5, 0], 'haggling from before days were stamped keeps its price and uses up no try today; with no days at all it is one long day');
+          const shut = { ...shop, haggle: { on: false, most: 20 } };
+          c.eq([stock.standing(shut, log, 'h1', 1).attitude, stock.standing(shut, log, 'h2', 2).attitude], [0, 0],
+            'where the DM has ended haggling, the price asked is the price, for the one who had won and the one who had lost');
           c.eq([stock.onShelf(shop).map((i) => i.key), stock.onShelf({ ...shop, standing: 2 }).map((i) => i.key)],
             [['rope'], ['rope', 'gem']], 'what is kept back is shown to friends only');
 

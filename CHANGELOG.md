@@ -39,7 +39,7 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
 - **A shop regards the party.** A number from -10 to 10 on each shop, set by the
   DM or made to follow a faction's standing. Hostile shops do not serve you,
   unfriendly ones charge a tenth more and will not haggle, friends pay less.
-- **Under the counter.** A stocked shop keeps its dearest few things back and
+- **Under the counter.** A shop stocked with six things or more keeps its dearest few back and
   shows them to friends. Until then the server does not send them to a player
   at all.
 
@@ -48,7 +48,8 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
   plate armour "150 PP". They are "14 GP" and "1,500 GP". A purse is still said
   coin by coin.
 - **Magic costs what the SRD says.** 100, 400, 4,000, 40,000 and 200,000 GP by
-  rarity, and half that for a potion, a scroll or ammunition. It was 100, 500,
+  rarity, and half that for a potion or ammunition. A Spell Scroll costs twice
+  what it costs to scribe, from 30 GP for a cantrip to 100,000 GP at level 9. It was 100, 500,
   5,000, 50,000 and 500,000 with no half. An arcane dealer's markup is 15%, not
   50%.
 - **A small place has a short shelf.** A hamlet sells common magic only, a

@@ -97,8 +97,13 @@ function rulesOf(shop, change) {
   // while it was typed in holds the typed number and has no change to tell of.
   const num = (label, value, lo, hi, set, more = {}) => {
     const keep = (e) => {
-      const typed = Math.min(hi, Math.max(lo, Math.round(Number(e.target.value)) || 0));
-      if (e.target.value !== '' && typed !== value) change((s) => set(s, typed));
+      const empty = e.target.value === '';
+      const typed = empty ? value : Math.min(hi, Math.max(lo, Math.round(Number(e.target.value)) || 0));
+      // The box says what was kept: 50 typed where 30 is the most reads 30,
+      // and is not taken for something still to be saved when drawn again.
+      e.target.value = String(typed);
+      e.target.defaultValue = String(typed);
+      if (typed !== value) change((s) => set(s, typed));
     };
     return el('input', { type: 'number', min: String(lo), max: String(hi), step: '1', value: String(value),
       'aria-label': label, 'data-keep': `shop-rule:${shop.id}:${label}`, ...more, onChange: keep, onBlur: keep });

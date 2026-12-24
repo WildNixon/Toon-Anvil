@@ -24,7 +24,7 @@ were read line by line.
 |---|---|---|
 | A price was the book price times a markup times a random swing, never rounded | Forgery Kit "13 GP, 5 SP, 6 CP" | "14 GP" |
 | From 100 GP up, prices were said in platinum | Plate Armor "150 PP", a rare item "500 PP" | "1,500 GP", "4,000 GP" |
-| Magic used the wrong table, with no half price for things used up | 100 / 500 / 5,000 / 50,000 / 500,000 GP | 100 / 400 / 4,000 / 40,000 / 200,000 GP, half for potions, scrolls and ammunition |
+| Magic used the wrong table, with no half price for things used up | 100 / 500 / 5,000 / 50,000 / 500,000 GP | 100 / 400 / 4,000 / 40,000 / 200,000 GP, half for potions and ammunition, and a Spell Scroll at twice its scribing cost |
 | A place with fewer than five things it could afford sold from every shelf | A hamlet's dealer with a Ring of Three Wishes | A hamlet sells common magic and has a short shelf |
 
 "Values confused with amount" is most likely the second: "20 PP" beside a
@@ -32,9 +32,14 @@ were read line by line.
 also fell from 50% to 15%, because 50% on top of the book made every magic
 price look wrong even when it was computed as written.
 
-The rarity values are the SRD 5.2.1 table "Magic Item Rarities and Values".
-They were checked against a published copy of that table, not against the SRD
-file itself.
+The rarity values are the SRD 5.2.1 table "Magic Item Rarities and Values",
+with its note: "Halve the value for a consumable item other than a Spell
+Scroll". They were checked against a published copy of that table, not
+against the SRD file itself. Two limits. A wondrous item that is used up, such
+as Dust of Disappearance, says so only in its prose, so it is priced whole. And
+the scroll prices above level 1 (200, 300, 2,000, 3,000, 20,000, 25,000, 30,000
+and 100,000 GP) are twice the scribing costs as remembered: the data carries
+only the first two, 30 and 50 GP, which agree.
 
 ## 2. What 3.7.0 builds
 
@@ -69,6 +74,8 @@ How the research shaped these:
 
 Not changed on purpose: a shop opened before 3.7 keeps its written prices
 (shown round) and haggles under the usual limits of three tries and 20%.
+Haggling done there before 3.7 keeps the price it won and counts as no try
+today.
 
 ## 3. The research, checked against the app and the rules
 
@@ -214,8 +221,10 @@ pack. Alignment.
 
 ## 5. What needs deciding
 
-1. **Should friendly shops hold goods back by default?** Today every stocked
-   shop keeps its dearest few for friends. It could be a tick the DM sets.
+1. **Should friendly shops hold goods back by default?** Today a shop the DM
+   stocks with six things or more keeps its dearest few for friends. A shelf
+   shorter than that, and a shop a player generates at a table, keeps nothing
+   back. It could be a tick the DM sets.
 2. **Should buying change a shop's regard by itself?** Today only the DM moves
    it. The note said "controlled by the DM", so it was left alone.
 3. **Regard for the party, or for each hero?** Today the party. Haggling is

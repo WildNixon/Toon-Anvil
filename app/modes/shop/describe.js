@@ -82,7 +82,8 @@ export function aboutItem(key, item, books, { onNote = null, more = [] } = {}) {
   const body = el('div', { class: 'item-about-body' });
   if (lines.length) body.append(el('p', { class: 'item-facts' }, lines.join(' · ')));
   if (about.text) body.append(el('div', { class: 'item-text', html: md(about.text) }));
-  if (about.note) body.append(el('p', { class: 'item-note' }, el('small', {}, 'Your note'), ' ', about.note));
+  // Read by the DM or another player, it is the holder's note and not theirs.
+  if (about.note) body.append(el('p', { class: 'item-note' }, el('small', {}, onNote ? 'Your note' : 'Their note'), ' ', about.note));
   if (!lines.length && !about.text && !about.note) {
     body.append(el('p', { class: 'muted' }, onNote
       ? 'No book says what this is. Write down what you know of it.'
