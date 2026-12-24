@@ -206,25 +206,13 @@ def autosplit_inbox() -> list[dict]:
             continue
         try:
             tools_on_path()
-            from split_pdf import split as split_pdf_file      # noqa: PLC0415
-            from shelf import _folder_for, default_paths      # noqa: PLC0415
-            here = {**default_paths(), "extracted": EXTRACTED, "manifest": MANIFEST}
-            report = split_pdf_file(path, _folder_for(path.name, digest, {}, here), digest)
-            fresh[digest] = {
-                "file": path.name,
-                "at": now_iso(),
-                "outputDir": report.get("outputDir"),
-                "written": report.get("written", {}), "pages": report.get("pages"),
-            }
-            results.append(report)
+            import shelf as shelf_mod                          # noqa: PLC0415
+            fresh[digest] = shelf_mod.read_book(path, digest, {"file": path.name, "at": now_iso()}, _shelf_paths())
+            results.append(fresh[digest])
         except ImportError:
             # No PDF packages. Not recorded as done, so the file is split on
             # the first visit after they are installed.
             break
-        except Exception as exc:                               # noqa: BLE001
-            fresh[digest] = {"file": path.name, "at": now_iso(),
-                             "error": f"{type(exc).__name__}: {exc}"}
-            results.append({"file": path.name, "error": str(exc)})
 
     # Write only when something actually changed - this used to rewrite the
     # manifest on EVERY /api/library call, which would clobber entries a CLI
@@ -1898,9 +1886,9 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
-            # ?name= takes any letters; a header takes only some.
             q = parse_qs(parsed.query)
-            name = ((q.get("name") or [None])[0] or self.headers.get("X-Filename") or "").strip()
+            name = self.headers.get("X-Filename") or ""
+            name = (unquote(name) if self.headers.get("X-Filename-Encoded") else name).strip()
             if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]|\.\.", name):
                 return self._send_json(
                     {"error": "X-Filename must be a .pdf file name"}, 400)
@@ -1940,7 +1928,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "category": entry.get("category"),
                     "confidence": entry.get("confidence"),
                     "evidence": entry.get("evidence", []),
-                    "slug": shelf_mod.slug_for(entry.get("file", name)),
+                    "slug": shelf_mod.folder_name(entry),
                     "written": entry.get("written", {}),
                     "pages": entry.get("pages"),
                     "error": entry.get("error"),
@@ -2818,7 +2806,7 @@ class Handler(SimpleHTTPRequestHandler):
                         pass
                 cats.setdefault(e["category"], []).append({
                     "name": e.get("file"), "hash": digest,
-                    "slug": shelf_mod.slug_for(e.get("file", "")),
+                    "slug": shelf_mod.folder_name(e),
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),

@@ -1,6 +1,7 @@
 """What comes out of a PDF: names, classes, titles, levels and whole texts."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from unittest import mock
 from urllib.parse import quote
 
 from tests._harness import LiveServer, serve
+from tests.test_v36_homebrew import Bench, setUpModule, tearDownModule  # noqa: F401
 import extras
 import shelf
 import split_pdf
@@ -22,6 +24,14 @@ if not extras.missing(extras.WRITE_PDF):
 
 def flat(text):
     return re.sub(r"\s+", " ", text).strip()
+
+
+def own_library(sandbox):
+    """The shelf and the inbox are the tests' own too."""
+    for name, sub in (("SHELF", "shelf"), ("EXTRACTED", "extracted"), ("INBOX", "inbox")):
+        (sandbox.dir / sub).mkdir()
+        sandbox._rebind(serve, name, sandbox.dir / sub)
+    sandbox._rebind(serve, "MANIFEST", sandbox.dir / "_manifest.json")
 
 
 def wrong_with(got: list[dict], want: list[dict]) -> list[str]:
@@ -114,14 +124,10 @@ class Upload(LiveServer):
 
     def setUp(self):
         super().setUp()
-        # The shelf and the inbox are the tests' own too.
-        for name, sub in (("SHELF", "shelf"), ("EXTRACTED", "extracted"), ("INBOX", "inbox")):
-            (self.sandbox.dir / sub).mkdir()
-            self.sandbox._rebind(serve, name, self.sandbox.dir / sub)
-        self.sandbox._rebind(serve, "MANIFEST", self.sandbox.dir / "_manifest.json")
+        own_library(self.sandbox)
 
     def drop(self, data, name="book.pdf"):
-        return self.post(f"/api/shelf?name={quote(name)}", raw=data, headers={"Content-Type": "application/pdf"})
+        return self.post("/api/shelf", raw=data, headers={"Content-Type": "application/pdf", "X-Filename": quote(name), "X-Filename-Encoded": "1"})
 
     def test_the_answer_is_enough_to_open_the_review(self):
         data, want = pdfs.CASES["machine_read"]()
@@ -197,6 +203,37 @@ class Upload(LiveServer):
         self.assertIn("3rd-level thing", (folder / "before" / "subclasses.json").read_text(encoding="utf-8"))
         self.assertFalse(self.get("/api/library").body["documents"][0]["stale"])
 
+    def test_an_adventure_s_answer(self):
+        data, want = pdfs.adventure_book()
+        got = self.drop(data, "mill.pdf").body
+        self.assertEqual((got["category"], got["subclasses"], got["why"]), ("adventures", [], None))
+        self.assertEqual({k["kind"]: k["count"] for k in got["kinds"]}, {"monster": 3, "magic_item": 1})
+        a = got["adventure"]
+        self.assertEqual((a["title"], a["sections"], a["front"]), ("The Mill at Low Water", len(want), 3))
+        secs = self.get(quote(a["url"])).body
+        self.assertEqual([s["title"] for s in secs], [w[0] for w in want])
+        # The Deck gets the parts in their order too.
+        rows = self.get(f"/api/shelf/sections/{got['slug']}").body["sections"]
+        self.assertEqual([r["title"] for r in rows if r["title"] == "Developments" or r["title"].startswith("Part")],
+                         ["Part 1: The Road by the Empty River", "Part 2: Under the Stones", "Developments", "Developments"])
+        self.assertTrue(all(r["body"] for r in rows))
+        self.assertEqual(self.get("/api/library").body["documents"][0]["adventure"], a)
+
+    def test_the_inbox_is_read_too_and_a_failure_of_an_older_splitter_tried_again(self):
+        pdf = serve.INBOX / "book.pdf"
+        pdf.write_bytes(pdfs.CASES["word_like"]()[0])
+        with mock.patch.object(shelf, "split", side_effect=ValueError("no")):
+            self.get("/api/library")
+        with mock.patch.object(shelf, "split") as again:
+            self.get("/api/library")
+        again.assert_not_called()                          # this splitter has tried
+        man = json.loads(serve.MANIFEST.read_text(encoding="utf-8"))
+        for e in man["processed"].values():
+            self.assertEqual((e.pop("tried"), e["why"]), (split_pdf.VERSION, "broken"))
+        serve.MANIFEST.write_text(json.dumps(man), encoding="utf-8")
+        docs = self.get("/api/library").body["documents"]
+        self.assertEqual([s["name"] for d in docs for s in d["subclasses"]], ["Path of the Avalanche"])
+
     def test_a_failed_reading_leaves_the_old_one(self):
         got = self.drop(pdfs.CASES["word_like"]()[0]).body
         folder = serve.EXTRACTED / got["document"]
@@ -204,6 +241,43 @@ class Upload(LiveServer):
         with mock.patch.object(split_pdf, "extract_pages", side_effect=ValueError("no")), self.assertRaises(ValueError):
             split_pdf.split(next(serve.SHELF.rglob("*.pdf")), folder)
         self.assertEqual({p.name: p.read_bytes() for p in folder.glob("*.json")}, before)
+
+
+@unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
+class FromDropToSheet(Bench):
+    def test_a_scanned_subclass_is_read_on_the_sheet_level_by_level(self):
+        own_library(self.sandbox)
+        data, (want,) = pdfs.CASES["machine_read"]()
+        page = self.bench()
+        self.drop_file(page, data)
+        self.shows(page, "Path of the Hollow Drum (barbarian, 5 features)")
+        self.shows(page, "look over the words")
+        page.locator("div", has_text=re.compile("^\\+?pdf-")).last.click()
+        page.get_by_role("button", name="Analyse", exact=True).last.click()
+        page.wait_for_selector(".hb-review")
+        page.locator(".hb-review").get_by_role("button", name=re.compile("^Save")).first.click()
+        self.came(lambda: (self.sandbox.data / "homebrew" / "path-of-the-hollow-drum.json").exists(), True)
+        self.assertEqual("\n".join(wrong_with([self.disk("homebrew", "path-of-the-hollow-drum")], [want])), "")
+        for level in (3, 6, 10, 14):
+            kim = self.disk("characters", "kim")
+            kim.update(ruleset="2014", classes=[{"class": "barbarian", "subclass": "path-of-the-hollow-drum", "level": level}])
+            self.keep("characters", kim)
+            sheet = self.page(role="player", last="kim")
+            sheet.goto(f"{self.base}/#sheet")
+            sheet.wait_for_selector("main [data-rendered='sheet']")
+            sheet.get_by_role("button", name="Features", exact=True).or_(sheet.get_by_role("tab", name="Features", exact=True)).first.click()
+            self.shows(sheet, "Skin and Sinew")
+            text = sheet.inner_text("main")
+            for title, at, _ in want["features"]:
+                self.assertEqual(title in text, at <= level, f"{title} at level {level}")
+            self.contexts.pop().close()
+
+    def drop_file(self, page, data):
+        page.evaluate("""([data, name]) => { const dt = new DataTransfer();
+          dt.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name, { type: 'application/pdf' }));
+          document.querySelector('[aria-label="Drop homebrew pages or PDF books"]')
+            .dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); }""",
+                      [base64.b64encode(data).decode(), "\u0411\u0430\u0440\u0430\u0431\u0430\u043d.pdf"])
 
 
 if __name__ == "__main__":

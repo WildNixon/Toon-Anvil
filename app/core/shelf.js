@@ -27,9 +27,10 @@ async function jfetch(path, opts = {}) {
  *  minute or two, so callers show a busy toast before awaiting this. */
 export async function uploadPdf(file, category = null) {
   const bytes = await file.arrayBuffer();
-  const headers = { 'Content-Type': 'application/pdf', ...authHeaders() };
-  // In the address: a header cannot carry a name with letters beyond Latin ones.
-  const q = `?name=${encodeURIComponent(file.name)}${category ? `&category=${encodeURIComponent(category)}` : ''}`;
+  // A header cannot carry a name with letters beyond Latin ones as it is.
+  const headers = { 'Content-Type': 'application/pdf', 'X-Filename': encodeURIComponent(file.name),
+    'X-Filename-Encoded': '1', ...authHeaders() };
+  const q = category ? `?category=${encodeURIComponent(category)}` : '';
   let res;
   try {
     res = await fetch(`${serverBase()}/api/shelf${q}`,

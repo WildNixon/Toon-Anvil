@@ -300,6 +300,10 @@ def why_unread(exc: Exception) -> tuple[str, str]:
             "and drop that one."), "broken"
 
 
+def folder_name(entry: dict) -> str:
+    return Path(entry["outputDir"]).name if entry.get("outputDir") else slug_for(entry.get("file", ""))
+
+
 def found_in(entry: dict) -> dict:
     """What a book gave, for the screen: the fields the upload and the list share."""
     folder = Path(entry["outputDir"]) if entry.get("outputDir") else None
@@ -355,13 +359,13 @@ def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None) -
         source = _source_of(entry, digest, inbox)
         if not source or missing(READ_PDF):
             return entry
-        new = _read_book(source, digest, entry, paths)
+        new = read_book(source, digest, entry, paths)
         with MANIFEST_LOCK:
             man = read_manifest(paths)
             now = man.setdefault("processed", {}).get(digest)
             if now is None:
                 return new                                 # removed while it was read
-            for key in ("outputDir", "written", "pages", "error", "say", "why"):
+            for key in ("outputDir", "written", "pages", "error", "say", "why", "tried"):
                 if key in new:
                     now[key] = new[key]
                 else:
@@ -384,7 +388,9 @@ def refresh_small(paths: dict | None = None, inbox: Path | None = None, pages: i
     for digest, e in read_manifest(paths).get("processed", {}).items():
         if time.monotonic() - start > seconds:
             return
-        if (e.get("pages") or report_of(e.get("outputDir")).get("pages") or 0) <= pages and e.get("outputDir") and is_stale(e):
+        failed = e.get("error") and e.get("tried", 0) < VERSION          # a newer splitter may manage it
+        small = e.get("outputDir") and (e.get("pages") or report_of(e["outputDir"]).get("pages") or 0) <= pages
+        if (failed or small) and is_stale(e):
             refresh(digest, paths, inbox)
 
 
@@ -402,15 +408,17 @@ def _folder_for(name: str, digest: str, entry: dict, paths: dict) -> Path:
     return folder
 
 
-def _read_book(pdf: Path, digest: str, entry: dict, paths: dict) -> dict:
+def read_book(pdf: Path, digest: str, entry: dict, paths: dict) -> dict:
     """The entry with what a reading of the PDF gave, or with why it failed."""
-    new = {k: v for k, v in entry.items() if k not in ("error", "say", "why")}
+    new = {k: v for k, v in entry.items() if k not in ("error", "say", "why", "tried")}
     try:
         report = split(pdf, _folder_for(pdf.name, digest, entry, paths), digest)
         new.update(outputDir=report["outputDir"], written=report["written"], pages=report["pages"])
+    except ImportError:
+        raise                              # no PDF packages: not this file's fault
     except Exception as exc:                               # noqa: BLE001
         say, why = why_unread(exc)
-        new.update(error=f"{type(exc).__name__}: {exc}".rstrip(": "), say=say, why=why)
+        new.update(tried=VERSION, error=f"{type(exc).__name__}: {exc}".rstrip(": "), say=say, why=why)
     return new
 
 
@@ -472,7 +480,7 @@ def shelve_file(src: Path, category: str | None = None, *,
     # Extract it - unless a previous run already did.
     new_entry = dict(entry or {})
     if is_stale(new_entry):
-        new_entry = _read_book(dest, digest, new_entry, paths)
+        new_entry = read_book(dest, digest, new_entry, paths)
 
     new_entry.update({
         "file": dest.name, "hash": digest, "category": category,
