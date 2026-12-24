@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import collections
 import json
+import re
+import shutil
+import subprocess
 import threading
 import unittest
 from unittest import mock
@@ -132,6 +135,7 @@ class ATrade(Table):
         a, b = self.lines()
         self.assertEqual((a["characterId"], a["payload"]), ("ann", {"with": "Bob", "gave": ["Moonblade", "5 x Arrow", "2 GP"],
                          "got": ["Lamp", "7 SP"], "delta": -130, "day": 4}))
+        self.assertEqual(a["summary"], "Traded Moonblade, 5 x Arrow and 2 GP to Bob for Lamp and 7 SP")
         self.assertEqual((b["characterId"], b["payload"]["delta"], b["campaignId"]), ("bob", 130, "camp"))
 
     def test_a_gift_and_change_out_of_a_larger_coin(self):
@@ -460,6 +464,77 @@ class Alone(Table):
         self.assertIn("Moonblade", self.has("ann")[0])
         with mock.patch.object(serve.Handler, "_is_local", return_value=False):
             self.send("/api/trade", {"act": "act-solo03", "do": "offer", "from": "ann", "to": "eve", "give": sold(gp=1)}, want=403)
+
+    def test_the_same_where_there_is_no_server(self):
+        """app/core/trade.js, on a device's own storage, against the server: the same bags, lines and log."""
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        self.send("/api/table/close", {}, self.dm)
+        self.keeps = False                                # the last ones put loot in
+        steps = [
+            ["offer", {"from": "ann", "to": "bob", "give": sold(["sw", ("arr", 5)], gp=2), "want": sold(["lamp"], sp=7)}],
+            ["back", {"trade": 0}],
+            ["offer", {"from": "ann", "to": "eve", "give": sold(gp=15)}],
+            ["back", {"trade": 0}],                       # a second time
+            ["offer", {"from": "eve", "to": "ann", "give": sold(gp=9)}],
+            ["back", {"trade": 2}],                       # ten of the fifteen are left
+            ["offer", {"from": "ann", "to": "chest", "give": sold([("arr", 20)])}],
+            ["offer", {"from": "ann", "to": "bob", "give": sold([("arr", 1)])}],
+            ["offer", {"from": "bob", "to": "ann", "give": sold(gp=5000)}],
+            ["offer", {"from": "bob", "to": "ann", "give": {}, "want": {}}],
+            ["offer", {"from": "bob", "to": "ann", "give": sold(gp=1.5)}],
+            ["loot", {"items": [{"name": "Wand", "costCp": 9}], "coins": {"gp": 3}, "campaign": "camp"}],
+        ]
+        ids, ours = [], []
+        for n, (do, body) in enumerate(steps):
+            body = {**body, **({"trade": ids[body["trade"]]} if "trade" in body else {})}
+            status, out = self.call("POST", "/api/trade", {"act": f"act-same-{n}", "do": do, **body})
+            ids.append(out.get("id"))
+            ours.append([status == 200, out.get("state"), out.get("missing") or []])
+        js = """
+          import { readFileSync } from 'node:fs';
+          const at = process.argv[1];
+          const { heroes, camp, steps } = JSON.parse(readFileSync(0, 'utf8'));
+          globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+          const { MemoryAdapter, initDb, db } = await import(`${at}/core/db.js`);
+          await initDb({ inject: new MemoryAdapter() });
+          await db.put('campaigns', camp);
+          for (const h of heroes) await db.put('characters', h);
+          const { trade } = await import(`${at}/core/trade.js`);
+          const ids = []; const said = [];
+          for (const [what, body] of steps) {
+            const out = await trade(what, 'trade' in body ? { ...body, trade: ids[body.trade] } : body).catch((e) => ({ error: e.message }));
+            ids.push(out.id); said.push([!out.error, out.state || null, out.missing || []]);
+          }
+          console.log(JSON.stringify({ said, heroes: await db.list('characters'), chests: await db.list('chests'),
+            trades: await db.list('trades'), lines: (await db.queryEvents({})) }));
+        """
+        done = subprocess.run(["node", "--input-type=module", "-e", js, (serve.ROOT / "app").as_uri()], capture_output=True, text=True, timeout=60,
+                              input=json.dumps({"heroes": [hero(h) for h in HEROES], "steps": steps,
+                                                "camp": {"id": "camp", "name": "Camp", "day": 4, "active": True}}))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        theirs = json.loads(done.stdout)
+        self.assertEqual(theirs["said"], ours)
+
+        def bare(x):
+            """Without stamps, and without the ids that each made up."""
+            text = json.dumps(x, sort_keys=True)
+            return json.loads(re.sub(r'"(it|tr)-[^"]*"', '"made"', text))
+
+        def bag(r):
+            return bare({"id": r["id"], "inventory": r["inventory"], "purse": {k: v for k, v in r["currency"].items() if v}})
+
+        for hid in HEROES:
+            self.assertEqual(bag(next(h for h in theirs["heroes"] if h["id"] == hid)), bag(self.disk("characters", hid)), hid)
+        self.assertEqual([bag(c) for c in theirs["chests"]], [bag(self.disk("chests", "camp"))])
+        self.assertEqual([[e["characterId"], e["summary"], e["payload"]] for e in theirs["lines"]],
+                         [[e["characterId"], e["summary"], e["payload"]] for e in self.lines()])
+
+        def told(t):
+            return bare([t["kind"], t["state"], [[s["hero"], s["name"], s["worth"], s["coins"], [[i["name"], i["qty"], i["worth"]] for i in s["items"]]]
+                                                 for s in t["sides"]], t["log"][-1]["what"], t["log"][-1].get("note"), t["log"][-1]["day"]])
+        mine = [self.disk("trades", i) for i in ids if i and self.disk("trades", i)]
+        self.assertEqual(sorted(map(json.dumps, map(told, theirs["trades"]))), sorted({json.dumps(told(t)) for t in mine}))
 
 
 if __name__ == "__main__":

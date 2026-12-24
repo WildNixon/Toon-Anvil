@@ -29,6 +29,7 @@ const NOUNS = {
   'custom-monsters': ['custom monster', 'custom monsters'],
   'custom-items': ['custom item', 'custom items'],
   'custom-spells': ['custom spell', 'custom spells'],
+  trades: ['trade', 'trades'], chests: ['party chest', 'party chests'],
   events: ['Story entry', 'Story entries'],
 };
 export const nounOf = (kind) => NOUNS[kind]?.[0] || 'record';

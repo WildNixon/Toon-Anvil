@@ -15,7 +15,7 @@
  */
 
 import { db, HAS_READERS, READERS_CHANGED } from './db.js';
-import { toast } from './store.js';
+import { inWords, toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
 /* taxonomy                                                            */
@@ -67,6 +67,8 @@ export const EVENT_TYPES = {
   sale:               { cat: 'shop', label: 'Sold something' },
   haggle:             { cat: 'shop', label: 'Haggled' },
   gold_change:        { cat: 'shop', label: 'Wealth changed' },
+  // Both heroes get one, from whoever did the trade: tools/trading.py.
+  traded:             { cat: 'shop', label: 'Traded' },
   item_gained:        { cat: 'shop', label: 'Gained an item' },
   item_lost:          { cat: 'shop', label: 'Lost an item' },
   attuned:            { cat: 'shop', label: 'Attuned to an item' },
@@ -295,6 +297,12 @@ export function describe(type, p = {}) {
     case 'quest_state': return { rumour: 'A quest is a rumour', open: 'A quest is open', done: 'A quest is done',
       failed: 'A quest has failed' }[p.state] || 'A quest changed';
     case 'feature_gained': return `Gained ${(p.features || []).join(', ') || 'a feature'}`;
+    case 'traded': {
+      const [gave, got, who] = [inWords(p.gave || []), inWords(p.got || []), p.with || 'somebody'];
+      if (p.back) return `Trade with ${who} taken back: ${[got && `got ${got}`, gave && `gave ${gave}`].filter(Boolean).join(', ')}`;
+      if (gave && got) return `Traded ${gave} to ${who} for ${got}`;
+      return gave ? `Gave ${gave} to ${who}` : `Got ${got} from ${who}`;
+    }
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;
     case 'attuned':     return `Attuned to ${p.item || 'an item'}`;

@@ -487,6 +487,17 @@ def chest_kept(cid) -> dict:
         raise together.Refused("The party chest cannot be read. A daily copy can be put back in Settings.") from None
 
 
+def campaign_played():
+    """The campaign marked as the one being played, for play with no table."""
+    for path in sorted(kind_dir("campaigns").glob("*.json")):
+        try:
+            if read_record(path).get("active"):
+                return path.stem
+        except (Damaged, OSError):
+            continue
+    return None
+
+
 def day_kept(cid):
     try:
         return read_record(kind_dir("campaigns") / f"{cid}.json").get("day") if safe_id(cid) else None
@@ -1640,7 +1651,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if gives_too_much(seat):
                     raise together.Refused("That is a lot in one minute. Wait a moment.", 429)
                 desk = trading.Desk(me, mod.trading_way(table) if seated else "free", heroes_kept(), claimed,
-                                    trades_kept, chest_kept, day_kept, now_iso(), table.get("campaignId"))
+                                    trades_kept, chest_kept, day_kept, now_iso(),
+                                    table.get("campaignId") if seated else campaign_played())
                 records, lines, answer = desk.act(do, payload, ident)
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:

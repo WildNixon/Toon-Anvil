@@ -23,7 +23,7 @@
  */
 export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
-  'custom-monsters', 'custom-items', 'custom-spells', 'profiles'];
+  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'profiles'];
 
 /** Which compendium each custom store extends. */
 export const CUSTOM_KINDS = {
@@ -33,7 +33,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 3;         // 2: pages, 3: prep sheets
+const DB_VERSION = 4;         // 2: pages, 3: prep sheets, 4: trades
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
@@ -97,9 +97,9 @@ function tx(db, store, mode, fn) {
         ? fault({ why: 'a newer Toon Anvil is open in another tab. Reload this page', method: mode === 'readonly' ? 'GET' : 'PUT' }, err) : err);
       return;
     }
-    const s = t.objectStore(store);
+    const s = t.objectStore([].concat(store)[0]);
     let out;
-    try { out = fn(s); } catch (err) { reject(err); return; }
+    try { out = fn(s, t); } catch (err) { reject(err); return; }
     t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
@@ -265,6 +265,15 @@ class IndexedDBAdapter {
     });
     return events.length;
   }
+  /** Records of several kinds and their lines in the log: all of it is kept, or none. */
+  async putTogether(files, events) {
+    const at = new Date().toISOString();
+    const names = [...new Set([...files.map(([kind]) => kind), EVENT_STORE])];
+    await tx(this.db, names, 'readwrite', (_s, t) => {
+      for (const [kind, record] of files) t.objectStore(kind).put({ ...record, updatedAt: at });
+      for (const ev of events) t.objectStore(EVENT_STORE).add(ev);
+    });
+  }
   async #log() { return tx(this.db, EVENT_STORE, 'readonly', (st) => st.getAll()); }
   /** History goes in FRONT: the log is read as oldest first. */
   async restoreEvents(events) {
@@ -335,6 +344,11 @@ export class MemoryAdapter {
   async queryEvents(filter = {}) { return pickEvents(readable(this.events, filter.own, filter.type).events, filter); }
 
   async eventsAfter(_cursor, filter) { return allAgain(this.events, filter); }
+
+  async putTogether(files, events) {
+    for (const [kind, record] of files) this.stores.get(kind).set(record.id, { ...record, updatedAt: new Date().toISOString() });
+    this.events.push(...events);
+  }
 
   /** Drop everything - called between simulated campaigns. */
   reset() {

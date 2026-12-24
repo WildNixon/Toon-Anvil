@@ -283,6 +283,20 @@ def _home(bag, thing, other: str) -> dict:
 # what is asked for
 # --------------------------------------------------------------------------
 
+def _and(names) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}" if names else ""
+
+
+def sentence(p) -> str:
+    """The Story's line. app/core/events.js says the same without a server."""
+    gave, got, who = _and(p["gave"]), _and(p["got"]), p["with"]
+    if p.get("back"):
+        return f"Trade with {who} taken back: " + ", ".join([*([f"got {got}"] if got else []), *([f"gave {gave}"] if gave else [])])
+    if gave and got:
+        return f"Traded {gave} to {who} for {got}"
+    return f"Gave {gave} to {who}" if gave else f"Got {got} from {who}"
+
+
 class Desk:
     """One request, over the records as they are on disk under the write lock.
 
@@ -433,9 +447,10 @@ class Desk:
         for i, side in enumerate(trade["sides"]):
             if side["hero"] in (CHEST, "dm") or not (went[0] or went[1]):
                 continue
-            self.lines.append({"type": "traded", "characterId": side["hero"], "campaignId": trade["campaignId"], "payload": {
-                "with": trade["sides"][1 - i]["name"], "gave": went[i], "got": went[1 - i], "delta": cp[1 - i] - cp[i],
-                **({"day": day} if whole(day) else {}), **more}})
+            p = {"with": trade["sides"][1 - i]["name"], "gave": went[i], "got": went[1 - i], "delta": cp[1 - i] - cp[i],
+                 **({"day": day} if whole(day) else {}), **more}
+            self.lines.append({"type": "traded", "characterId": side["hero"], "campaignId": trade["campaignId"],
+                               "summary": sentence(p), "payload": p})
 
     def _change(self, ask, _ident):
         trade = self._open(ask, *OPEN)
