@@ -37,10 +37,22 @@ const SAID = {
   quest_state: (p, who, ev) => ['done', 'failed'].includes(p.state) && ev.summary,
   downed: (p, who) => `${who} fell in the fight`,
   level_up: (p, who) => p.level && `${who} reached level ${p.level}`,
-  item_gained: (p, who) => p.items?.length && `${who} gained ${p.items.join(', ')}`,
+  item_gained: (p, who) => p.items?.length && `${who} gained ${[].concat(p.items).join(', ')}`,
   journal: (p, who) => p.text && `${who} wrote: "${short(p.text)}"`,
 };
 const MOST = 14;
+
+/**
+ * A line with only words and numbers in it. A browser wrote it, and one odd
+ * field in one line is no reason to have no recap of that night.
+ */
+const word = (v) => typeof v === 'string' || Number.isFinite(v);
+function plain(ev) {
+  const said = ev.payload && typeof ev.payload === 'object' ? Object.entries(ev.payload) : [];
+  return { ...ev, summary: word(ev.summary) ? String(ev.summary) : '', payload: Object.fromEntries(said
+    .map(([k, v]) => [k, k === 'items' && Array.isArray(v) ? v.filter(word) : v])
+    .filter(([k, v]) => word(v) || (k === 'items' && Array.isArray(v)))) };
+}
 
 /** The lines both have, by what names one. */
 const keyOf = (ev) => `${ev.characterId}\n${ev.id}\n${ev.ts}`;
@@ -50,6 +62,8 @@ const keyOf = (ev) => `${ev.characterId}\n${ev.id}\n${ev.ts}`;
  * `before` all they may read up to then, and `names` hero -> name.
  */
 export function draftOf({ party, before = party, names = new Map() }) {
+  party = party.map(plain);
+  before = before.map(plain);
   const said = new Set();
   const told = [];
   for (const ev of party) {
@@ -78,7 +92,7 @@ export async function draftNight(night, campaign, names) {
   if (!db.partyLog) return null;
   const all = await db.partyLog(campaign.id);
   const mine = new Set(night.events.map(keyOf));
-  const party = all.filter((e) => mine.has(keyOf(e)));
+  const party = all.filter((e) => mine.has(keyOf(e))).map(plain);
   const last = party.at(-1)?.ts || '';
   return { party, text: draftOf({ party, before: all.filter((e) => String(e.ts) <= last), names }) };
 }
@@ -92,4 +106,11 @@ export async function keepRecap(campaign, night, { name, text }) {
   return record;
 }
 
-export const showRecap = (page, shown) => changePage(page, (now) => ({ ...now, shown }));
+/**
+ * Show it or take it back. `during` is the session that is being played: shown
+ * then, it waits for the next one like that session's own (`shownIn`).
+ */
+export const showRecap = (page, shown, during = null) => changePage(page, (now) => ({ ...now, shown, shownIn: shown ? during : null }));
+
+/** Does it open now? `at` is the status of the table. redact_page in tools/table.py is the rule, and this is what the DM is told of it. */
+export const opensNow = (page, at) => Boolean(at?.open) && (!at.sessionId || ![page.sessionId, page.shownIn].includes(at.sessionId));

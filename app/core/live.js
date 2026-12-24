@@ -186,7 +186,11 @@ const place = () => `since=${rev}${run ? `&run=${run}` : ''}&client=${CLIENT_ID}
 
 async function pollOnce() {
   try {
-    const res = await fetch(`${serverBase()}/api/changes?${place()}`);
+    // With the seat, which the stream cannot send: what only the DM may hear
+    // of, a prep sheet, comes this way.
+    let token = null;
+    try { token = localStorage.getItem('toonanvil.token'); } catch { /* no storage */ }
+    const res = await fetch(`${serverBase()}/api/changes?${place()}`, token ? { headers: { 'X-Toon-Token': token } } : {});
     if (!res.ok) return false;
     apply(await res.json());
     return true;

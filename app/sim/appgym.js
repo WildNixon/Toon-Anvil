@@ -5605,7 +5605,7 @@ export const SUITES = [
           c.ok(rows.includes('LOCATION:Kim\'s\\; 2nd floor\\, left\\nbell'), 'with its signs written as the format wants', ics);
           c.ok(rows.every((r) => new TextEncoder().encode(r).length <= 75) && !/[^\r]\n/.test(ics), 'and no line longer than it allows');
           const say = (ts, answer, nextId = 'ns-1') => ({ type: 'session_answer', ts, characterId: 'kim', payload: { nextId, answer, word: '' } });
-          c.eq([...answersTo(next, [say('2', 'no'), say('1', 'yes'), say('3', 'yes', 'ns-0')])], [['kim', { answer: 'no', word: '' }]], 'the newest answer to this date counts');
+          c.eq([...answersTo(next, [say('9999', 'yes'), say('1', 'no'), say('3', 'yes', 'ns-0')])], [['kim', { answer: 'no', word: '' }]], 'the last answer in the log to this date counts, whatever its phone took for the time');
         },
       },
       {

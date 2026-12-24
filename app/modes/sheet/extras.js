@@ -7,7 +7,7 @@
  * not know who stands beside whom.
  */
 
-import { el, toast } from '../../core/store.js';
+import { el, inTurn, toast } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, payFor, smites } from '../../core/spellcast.js';
@@ -123,14 +123,18 @@ export async function stand(key, value) {
  * the slot is spent, because a natural 1 is a miss and a miss smites nobody.
  */
 export async function swing(atk, d) {
-  if (paidLast && performance.now() - paidLast < BOUNCE_MS) return null;
-  return oneAtATime('swing', () => swingNow(atk, d));
+  const what = atk.key || atk.id || atk.name;
+  if (paidFor === what && performance.now() - paidLast < BOUNCE_MS) return null;
+  return swings(() => swingNow(atk, d, what), what);
 }
+/** Another weapon while the first is being paid for is the next attack. */
+const swings = inTurn();
 
 /** When a smite was last paid for: a bounce after it is no second attack. */
 let paidLast = 0;
+let paidFor = null;
 
-async function swingNow(atk, d) {
+async function swingNow(atk, d, what) {
   const { extras, smite } = chosen(atk, d);
   const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis',
     extraDamage: acts.asDamage(atk, extras) });
@@ -142,6 +146,7 @@ async function swingNow(atk, d) {
     });
     if (!saved) return null;
     paidLast = performance.now();
+    paidFor = what;
     await logAfter('spell_cast', { spell: SMITE.name, level: smite.level });
   }
   takeRollMode();

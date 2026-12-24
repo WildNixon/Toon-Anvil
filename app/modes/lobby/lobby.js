@@ -51,8 +51,10 @@ let campaigns = [];
 let activeCamp = null;
 let shelfListing = null;
 let shelfFetching = false;
-// What was carried over when the table was closed just now, in words, or null.
+// What was carried over when the table was closed just now, in words. Null is
+// that no session was closed, and false that the prep sheet was not ended.
 let ended = null;
+let ending = null;       // { left }: the sheet is ended, for a table that would not close yet
 // { name } while a dropped PDF is being read - which can be minutes.
 let filing = null;
 
@@ -252,6 +254,7 @@ function comingNext() {
 function endedPanel() {
   return el('div', { class: 'panel rivets', role: 'status' }, el('h3', {}, 'That was tonight'),
     ended ? el('p', {}, `${ended} carried over to the next prep sheet.`) : null,
+    ended === false ? el('p', {}, 'Your prep sheet was not ended, so nothing is carried over yet. Press "That session is over" on Prep.') : null,
     el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: async () => {
       ended = null;
       const [{ openRecap }] = await Promise.all([import('../dm/shared.js'), session.setLocalRole('dm')]);
@@ -591,15 +594,20 @@ function dmControls(status, started) {
         endSaid = await log('session_end', { at: new Date().toISOString(), via: 'lobby' },
           { characterId: null, ...(campaignId ? { campaignId } : {}) }).then(() => true, () => false);
       }
+      // What was not used goes on the next prep sheet. Before the table closes:
+      // after it, a DM on another device than the server has no seat to save from.
+      if (started && activeCamp && !ending) {
+        ending = await import('../dm/tonight.js')
+          .then((m) => m.endPrep(activeCamp, { since: session.current()?.createdAt })).then((left) => ({ left }), () => null);
+      }
       const out = await session.closeTable();
       if (!out.ok) { toast(out.error || 'The table is still open. Try again.', 'bad'); return; }
-      // What was not used is on the next prep sheet. The table is closed whether or not that works.
-      if (started && activeCamp) {
-        ended = await import('../dm/tonight.js').then((m) => m.endPrep(activeCamp)).catch(() => '');
-      }
+      ended = started && activeCamp ? ending?.left ?? false : null;
+      ending = null;
       endSaid = false;
       await refreshChrome().catch(() => {});
-      toast('The table is closed', 'ok');
+      if (ended === false) toast('The table is closed. Your prep sheet was not ended.', 'warn');
+      else toast(`The table is closed${ended ? `. ${ended} carried over to the next prep sheet` : ''}`, 'ok');
       draw();
     },
   }, 'Close the table'));

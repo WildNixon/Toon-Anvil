@@ -26,7 +26,8 @@ export const HOURS = 4;
 /** The clock this device goes by. */
 export const zoneHere = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 
-const hoursOf = (next) => (Number(next.hours) > 0 ? Number(next.hours) : HOURS);
+/** A day at the most: a slip of 500 would keep it on every phone for weeks. */
+export const hoursOf = (next) => (Number(next.hours) > 0 ? Math.min(Number(next.hours), 24) : HOURS);
 export const endOf = (next) => Date.parse(next.at) + hoursOf(next) * 3600000;
 
 /** The next session while it is still to come or going on, or null. */
@@ -37,7 +38,9 @@ export function nextOf(campaign, now = Date.now()) {
 
 const HOW = { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' };
 function inZone(at, zone) {
-  try { return new Intl.DateTimeFormat([], { ...HOW, timeZone: zone }).format(at); } catch { return null; }
+  // Another year than this one is said: it is far off, or a slip of the finger.
+  const year = at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+  try { return new Intl.DateTimeFormat([], { ...HOW, ...year, timeZone: zone }).format(at); } catch { return null; }
 }
 const cityOf = (zone) => (/^(UTC|GMT|Etc\/)/.test(zone) ? 'UTC' : `${zone.split('/').at(-1).replace(/_/g, ' ')} time`);
 
@@ -65,10 +68,14 @@ export function fieldsOf(iso) {
   return { date: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, time: `${two(d.getHours())}:${two(d.getMinutes())}` };
 }
 
-/** The newest answer for each hero to this date: Map(hero -> { answer, word }). */
+/**
+ * The newest answer for each hero to this date: Map(hero -> { answer, word }).
+ * `events` is in the order of the log, and that is the order they came in. The
+ * time on a line is the phone's own, and a phone can be a day ahead.
+ */
 export function answersTo(next, events) {
   const out = new Map();
-  for (const ev of [...events].sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) {
+  for (const ev of events) {
     if (ev.type === 'session_answer' && ev.payload?.nextId === next?.id && ANSWERS[ev.payload.answer]) {
       out.set(ev.characterId, { answer: ev.payload.answer, word: String(ev.payload.word || '') });
     }
@@ -79,7 +86,7 @@ export function answersTo(next, events) {
 /* ---- the calendar file, as RFC 5545 has it ---- */
 
 const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d+/g, '');
-const words = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/([;,])/g, '\\$1').replace(/\r?\n/g, '\\n');
+const words = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/([;,])/g, '\\$1').replace(/\r\n?|\n/g, '\\n');
 
 /** A line is 75 bytes at most, and a letter of more than one byte is not cut in two. */
 function fold(line) {

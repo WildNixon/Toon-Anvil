@@ -219,6 +219,30 @@ def normalise_code(raw: str) -> str:
 # lifecycle
 # --------------------------------------------------------------------------
 
+def session_now(data: dict) -> str | None:
+    """The session that an open table is in the middle of. None before the
+    first thing of the evening is on the record, whatever was played last."""
+    try:
+        idle = time.time() - (TABLE.parent / "events.jsonl").stat().st_mtime
+    except OSError:
+        return None
+    return data.get("sessionId") if idle <= SESSION_GAP and not data.get("sessionOver") else None
+
+
+def _evening(data: dict, campaign=...) -> dict | None:
+    """What a table that is closed or replaced hands to the next one: opened
+    again the same evening, for the same campaign, it is the same session."""
+    if data.get("open"):
+        now = session_now(data)
+        was = {"sessionId": now, "campaignId": data.get("campaignId"), "at": time.time()} if now else None
+    else:
+        was = data.get("evening")
+    if not isinstance(was, dict) or not isinstance(was.get("sessionId"), str) or not isinstance(was.get("at"), (int, float)) \
+            or time.time() - was["at"] > SESSION_GAP or campaign not in (..., was.get("campaignId")):
+        return None
+    return was
+
+
 def open_table(dm_name: str = "DM", campaign_id: str | None = None,
                campaign_name: str | None = None) -> dict:
     """Start a table. Returns the code and the DM's own token.
@@ -227,7 +251,10 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
     pregens is a first-class way to play, not a degraded one.
     """
     with _lock:
+        evening = _evening(read(), campaign_id or None)
         data = _blank()
+        if evening:
+            data["sessionId"] = evening["sessionId"]
         data["open"] = True
         data["code"] = new_code()
         data["campaignId"] = campaign_id or None
@@ -255,7 +282,8 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
 def close_table() -> dict:
     """End it. Every token stops working immediately."""
     with _lock:
-        _replace_table(_blank())
+        evening = _evening(read())
+        _replace_table({**_blank(), **({"evening": evening} if evening else {})})
     return {"ok": True, "closed": True}
 
 
@@ -289,7 +317,8 @@ def join(code: str, name: str) -> dict:
         pid = f"p-{re.sub(r'[^a-z0-9]+', '-', clean.lower()).strip('-') or 'player'}"
         # Nor the seat of somebody who has left: an old hero may name it as its
         # owner, and the next Kim is not always the same Kim.
-        used, first, n = {*data["profiles"], *data.get("left", [])}, pid, 1
+        # Nor one that means something else: EVERYBODY is what all may read.
+        used, first, n = {*data["profiles"], *data.get("left", []), EVERYBODY["id"], "p-dm"}, pid, 1
         while pid in used:
             n += 1
             pid = f"{first}-{n}"
@@ -399,6 +428,8 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         "campaignId": data.get("campaignId"),
         "campaignName": data.get("campaignName"),
         "grants": visible_grants,
+        # For the DM, who is told when a recap opens (app/core/recap.js).
+        **({"sessionId": session_now(data)} if me and me.get("role") == "dm" else {}),
         "me": me,
         "profiles": [
             {"id": p["id"], "name": p["name"], "role": p["role"],
@@ -1210,8 +1241,10 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
         # It opens by itself once another session than the one it tells of is on.
         if type(record.get("night")) is int:
             out["night"] = record["night"]
-        now = read()
-        out["opens"] = bool(now.get("open")) and now.get("sessionId") != (record.get("sessionId") or "")
+        # Shown while one was played, it waits for the next, like that one's own.
+        data = read()
+        now = session_now(data)
+        out["opens"] = bool(data.get("open")) and (now is None or now not in (record.get("sessionId"), record.get("shownIn")))
     return out
 
 
@@ -1632,8 +1665,12 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
             return events
         # Closing up the morning after ends last night; it is not a new one.
         closing = all(e.get("type") == "session_end" for e in events)
-        if not data.get("sessionId") or (idle > SESSION_GAP and not closing):
+        if not data.get("sessionId") or ((idle > SESSION_GAP or data.get("sessionOver")) and not closing):
             data["sessionId"] = "s-" + secrets.token_hex(6)
+            data.pop("sessionOver", None)
+            _write(data)
+        elif idle > SESSION_GAP:
+            data["sessionOver"] = True      # that was last night's end, a moment ago
             _write(data)
     try:
         current = ROOT / "data" / "encounters" / "current.json"

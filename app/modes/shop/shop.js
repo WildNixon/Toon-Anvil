@@ -5,7 +5,7 @@
  * spent 340 GP on rope and antitoxin and none on armour.
  */
 
-import { getState, el, keeping, sign, toast } from '../../core/store.js';
+import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { log, logAfter, logOf } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
@@ -312,13 +312,10 @@ async function haggle() {
   return null;
 }
 
-let paying = false;
-
-async function buy(item, priceCp) {
-  if (paying) return null;
-  paying = true;
-  try { return await pay(item, priceCp); } finally { paying = false; }
-}
+// A second thing bought while the first is paid for is bought after it. The
+// same one pressed twice is one.
+const paying = inTurn();
+const buy = (item, priceCp) => paying(() => pay(item, priceCp), item.key);
 
 async function pay(item, priceCp) {
   const { derived } = getState();
