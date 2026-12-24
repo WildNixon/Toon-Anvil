@@ -15,14 +15,15 @@ import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { logAfter } from '../../core/events.js';
 import {
-  activeCampaign, changeCampaign, writePerson, newRegion, newFaction,
+  activeCampaign, changeCampaign, writePerson, newRegion, newFaction, castOf, setShown,
 } from '../../core/campaign.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
+import { peopleQuestion } from './panels.js';
 import {
   loreOf, addLore, changeLore, removeLore, mustFind,
-  isShown, peopleOf, setShown, changeNote, addNote,
+  isShown, changeNote, addNote,
 } from './book-data.js';
 
 export const title = 'World book';
@@ -143,7 +144,7 @@ const words = (...parts) => parts.flat().filter((s) => typeof s === 'string' && 
 function gather() {
   const some = (list) => (Array.isArray(list) ? list : []).filter((x) => x?.id);
   const made = {
-    people: peopleOf(everybody, campaign).map((p) => ({ id: p.id, name: p.name, about: p.where || '',
+    people: castOf(everybody, campaign).map((p) => ({ id: p.id, name: p.name, about: p.where || '',
       hidden: !isShown(p), text: words(p.where, p.want && `Wants: ${p.want}`, p.notes || []) })),
     places: some(campaign?.regions).map((r) => ({ id: r.id, name: r.name, about: r.terrain || '', text: words(r.note, r.terrain) })),
     factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: `standing ${f.standing || 0}`,
@@ -194,7 +195,7 @@ function draw() {
 
 function listPanel() {
   const panel = el('div', { class: 'panel rivets book-list' });
-  const visible = peopleOf(everybody, campaign).filter(isShown).length;
+  const visible = castOf(everybody, campaign).filter(isShown).length;
   const all = book.people.length;
   panel.append(el('div', { class: 'book-head' }, el('span', { class: 'lvl' }, campaign?.name || 'No campaign yet'),
     all ? el('span', { class: 'chip book-count' }, `Players can see ${visible} of ${all} ${all === 1 ? 'person' : 'people'}`) : null));
@@ -204,6 +205,8 @@ function listPanel() {
   }
   const notice = oldPeople();
   if (notice) panel.append(notice);
+  const whose = peopleQuestion({ people: everybody, campaign, inside: true, after: async () => { await refresh(); draw(); } });
+  if (whose) panel.append(whose);
 
   const found = el('div', { class: 'book-found' });
   const paint = () => found.replaceChildren(...foundParts());
@@ -313,7 +316,7 @@ function sayAgain({ kind, id }) {
 /* ---- people who were saved before anybody could be hidden ---- */
 
 function oldPeople() {
-  const old = peopleOf(everybody, campaign).filter((p) => p.shown === undefined);
+  const old = castOf(everybody, campaign).filter((p) => p.shown === undefined);
   if (!campaign || !old.length || campaign.oldPeopleSeen) return null;
   return el('div', { class: 'strip book-notice', role: 'note' },
     el('span', { class: 'grow' }, old.length === 1 ? `Players can see ${old[0].name}, saved earlier.`
@@ -374,7 +377,7 @@ function adder() {
 const ADDS = {
   async people(name) {
     const plain = (s) => String(s || '').trim().toLowerCase();
-    const had = peopleOf(everybody, campaign).find((p) => plain(p.name) === plain(name));
+    const had = castOf(everybody, campaign).find((p) => plain(p.name) === plain(name));
     if (had) { toast(`${had.name} is already here`, 'warn'); return had.id; }
     // Hidden until shown.
     const saved = await writePerson({ name, shown: false, ...(campaign ? { campaignId: campaign.id } : {}) });

@@ -17,7 +17,7 @@
 import { getState, el, keeping, toast } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
-  openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log,
+  openThreads, summarise, bySession, wholeLog, EVENT_TYPES, CATEGORIES, log, hasReaders,
 } from '../../core/events.js';
 import { fromCopper } from '../../core/rules2024.js';
 import { earnedDeeds, dateInWords, countInWords } from '../../core/deeds.js';
@@ -26,7 +26,9 @@ import { inRange, nightsOf } from '../../core/chartdata.js';
 import { classOf, crest, heroTag } from '../../ui/classes.js';
 import { chartHeroes, chartWall } from '../table/board.js';
 import { notSaved } from '../../core/db.js';
+import * as session from '../../core/session.js';
 import { mark } from './marks.js';
+import { readersField, readersPick, SHARED_BEFORE } from './readers.js';
 import {
   storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf,
 } from './recap.js';
@@ -62,15 +64,16 @@ export async function render(root) {
 
 async function reload() {
   const { characterId } = getState();
-  [whole, campaign] = await Promise.all([wholeLog(), activeCampaign().catch(() => null)]);
+  [whole, campaign] = await Promise.all([
+    wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null)]);
   events = characterId ? whole.filter((e) => e.characterId === characterId) : whole;
   sessions = whole.filter((e) => e.type === 'session_start');
   draw();
 }
 
 /** Write one line and show it. What was typed stays until it is saved. */
-async function record(type, payload, said, used = () => {}) {
-  try { await log(type, payload); } catch (err) { toast(notSaved(err), 'bad'); return; }
+async function record(type, payload, said, used = () => {}, opts = {}) {
+  try { await log(type, payload, opts); } catch (err) { toast(notSaved(err), 'bad'); return; }
   used();
   toast(said, 'ok');
   await reload().catch(() => draw());
@@ -246,6 +249,9 @@ function journalPanel() {
     'data-keep': 'chronicle:journal',
   });
   panel.append(input);
+  const readers = readersField({ keep: 'chronicle:readers' });
+  panel.append(el('label', { class: 'journal-readers' }, el('span', { class: 'eyebrow' }, 'Who can read it?'),
+    readers.select, readers.note));
   panel.append(el('div', { class: 'btnrow' },
     el('button', {
       class: 'act',
@@ -256,7 +262,10 @@ function journalPanel() {
           // The one on the screen now: a redraw may have replaced this one.
           const field = container.querySelector('[data-keep="chronicle:journal"]');
           if (field) field.value = '';
-        });
+          // A new line starts with you and the DM again, whatever this one was.
+          const choice = container.querySelector('[data-keep="chronicle:readers"]');
+          if (choice) choice.value = 'dm';
+        }, { for: readers.select.value });
       },
     }, 'Add entry'),
     el('button', {
@@ -313,6 +322,7 @@ function timelinePanel({ hero, story, part }) {
     || (!e.characterId && (e.cat === 'session' || (e.cat === 'world' && isNotable(e))))) : part;
   if (filter.cat) shown = shown.filter((e) => e.cat === filter.cat);
   if (filter.notableOnly) shown = shown.filter(isNotable);
+  const mineToChange = ownHero();
   const total = shown.length;
   shown = shown.slice(-page).reverse();
 
@@ -330,6 +340,10 @@ function timelinePanel({ hero, story, part }) {
     const key = n ? `n${n}` : day;
     if (groups.at(-1)?.key !== key) groups.push({ key, n, day, list: [] });
     groups.at(-1).list.push(ev);
+  }
+  // Said once, for the hero whose lines these are.
+  if (mineToChange && shown.some((e) => hasReaders(e) && !e.for && e.characterId === mineToChange)) {
+    panel.append(el('p', { class: 'muted shared-before' }, SHARED_BEFORE));
   }
   for (const g of groups) {
     panel.append(el('h4', { class: 'time-head' }, g.n ? `Night ${g.n}` : g.day || 'Undated',
@@ -352,11 +366,20 @@ function whose(ev, hero, people) {
   return el('span', { class: 'time-who' }, said ? crest(classOf(c), { size: 16 }) : heroTag(c, { size: 16 }));
 }
 
+/** The hero in hand, when this person decides who reads that hero's lines. */
+function ownHero() {
+  const { characterId } = getState();
+  if (!session.isOpen()) return characterId;
+  return (session.me()?.characterIds || []).includes(characterId) ? characterId : null;
+}
+
 function eventRow(ev, hero, people) {
+  const pick = ev.for && hasReaders(ev) && ev.characterId === ownHero()
+    ? readersPick(ev, () => reload().catch(() => draw())) : null;
   return el('li', { class: `${isNotable(ev) ? 'is-notable' : ''}${LOUD.has(ev.type) ? ' is-loud' : ''}`,
     'data-cat': ev.cat },
   el('span', { class: 'mark-disc' }, mark(ev.type, { size: 16 })),
-  el('span', { class: 'time-what' }, whose(ev, hero, people), say(ev)),
+  el('span', { class: 'time-what' }, whose(ev, hero, people), say(ev), pick),
   el('time', {}, clock(ev.ts)));
 }
 
@@ -375,8 +398,12 @@ function rollsRow(rolls, hero, people) {
 /* export                                                              */
 /* ------------------------------------------------------------------ */
 
+/** What goes to the DM: not the lines only their writer may read. */
+const forTheDm = () => events.filter((e) => e.for !== 'me');
+
 function buildMarkdown() {
   const { character, derived } = getState();
+  const events = forTheDm();
   const s = summarise(events);
   const threads = openThreads(events);
   const sessions = bySession(events);
@@ -467,13 +494,16 @@ function buildMarkdown() {
 
 function exportAs(format) {
   const { character } = getState();
+  const given = forTheDm();
+  const kept = events.length - given.length;
+  if (kept) toast(`${kept === 1 ? '1 line only you can read is' : `${kept} lines only you can read are`} not in it.`, 'info');
   saveRecord(format, {
     title: character?.name || 'Chronicle',
     name: `${character?.name || 'character'}-chronicle`,
     markdown: buildMarkdown,
     data: () => ({
       character: character?.name, exported: new Date().toISOString(),
-      summary: summarise(events), openThreads: openThreads(events), events,
+      summary: summarise(given), openThreads: openThreads(given), events: given,
     }),
   });
 }

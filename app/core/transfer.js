@@ -8,7 +8,7 @@
  * under the word "Imported".
  */
 
-import { KINDS } from './db.js';
+import { KINDS, readable } from './db.js';
 import { ABILITIES } from './rules2024.js';
 
 export const BACKUP_FORMAT = 'toon-anvil-backup';
@@ -222,12 +222,17 @@ export async function makeBackup(db, version = '') {
     if (bad) throw new Error(`${NOUNS[kind][0]} "${bad.id}" cannot be read, so the copy would be missing it`);
     records[kind] = rows;
   }
-  const events = (await db.queryEvents({ limit: 0 })).map(({ seq, ...e }) => e);
+  // Every line as written, the ones only their writer may read included:
+  // restoring a copy without them would lose a player's words.
+  const events = (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e);
   return {
     format: BACKUP_FORMAT, version: BACKUP_VERSION, app: version,
     exportedAt: new Date().toISOString(), records, events,
   };
 }
+
+/** How many lines in a backup only their writer may read. */
+export const privateLines = (events) => Object.values(readable(events).held).reduce((a, b) => a + b, 0);
 
 /** What restoring would do, before it does it. */
 export async function planRestore(db, file) {

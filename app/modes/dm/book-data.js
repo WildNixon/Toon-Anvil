@@ -95,15 +95,6 @@ export const removeLore = (campaign, id) => changeCampaign(campaign, (c) => {
 /** Missing means visible: people saved by 3.0.0 stay as they were. */
 export const isShown = (person) => person?.shown !== false;
 
-/** This campaign's people, and those who never said which campaign is theirs. */
-export const peopleOf = (people, campaign) => people
-  .filter((p) => !campaign || !p.campaignId || p.campaignId === campaign.id);
-
-// SWAP: core/campaign.js gets setShown(person, bool) from the "privacy" work.
-// When it is there, delete these two lines and re-export that one.
-export const setShown = (person, shown) => changeRecord('npcs', person,
-  (n) => ({ ...n, shown }));
-
 /**
  * One of somebody's notes, found by what it said when it was opened and not
  * only by its place: another screen may have added or removed one. If that

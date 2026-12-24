@@ -18,7 +18,7 @@ import {
 } from '../../core/db.js';
 import { saveRecord } from '../../core/export.js';
 import {
-  copiesInOrder, countOf, makeBackup, nounOf, planRestore, readFile, restore, restoreQuestion,
+  copiesInOrder, countOf, makeBackup, nounOf, planRestore, privateLines, readFile, restore, restoreQuestion,
 } from '../../core/transfer.js';
 import {
   capabilities, forget, generateText, spendSummary,
@@ -206,7 +206,9 @@ async function saveBackup(prefix = 'toon-anvil-backup') {
     title: 'Backup', name: `${prefix}-${data.exportedAt.slice(0, 10)}`, data: () => data,
   });
   const rows = Object.entries(data.records).flatMap(([kind, r]) => r.map(() => [kind]));
-  toast(`Saved ${tally(rows, data.events.length)}.`, 'ok');
+  const kept = privateLines(data.events);
+  toast(`Saved ${tally(rows, data.events.length)}.${kept
+    ? ` ${kept} of them ${kept === 1 ? 'is a line' : 'are lines'} only the writer reads in the app.` : ''}`, 'ok');
 }
 
 function chooseBackup() {
@@ -256,7 +258,7 @@ function backupPanel() {
     return panel;
   }
   say('One file with your heroes, campaigns, homebrew, maps and Story. '
-    + 'It includes the DM\'s secrets, so do not hand it to a player. '
+    + 'It includes the DM\'s secrets and what players marked "Only me", so do not hand it to anyone. '
     + 'Books on the shelf, seats at the table and API keys are not in it.');
   const row = el('div', { class: 'btnrow' });
   row.append(el('button', { class: 'act small', disabled: Boolean(busy),

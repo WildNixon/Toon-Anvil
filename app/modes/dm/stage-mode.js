@@ -16,7 +16,7 @@ import { el, keeping, setState, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
-import { activeCampaign, changeCampaign } from '../../core/campaign.js';
+import { activeCampaign, changeCampaign, castOf } from '../../core/campaign.js';
 import { recover, hearFight, hearRolls } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
@@ -40,7 +40,7 @@ export async function render(root) {
   // The campaign's NPCs, so the DM can save a voice to one from the Stage -
   // the first DM-side use of the npcs kind. Best-effort: an offline solo
   // Stage still runs.
-  npcs = await db.list('npcs').catch(() => []);
+  npcs = castOf(await db.list('npcs').catch(() => []), campaign);
   await hearRolls();
   draw();
 
@@ -78,7 +78,7 @@ export async function render(root) {
     if (news.gap || news.changes.some((c) => c.kind === 'encounters')) await hearFight();
     if (news.gap || news.changes.some((c) => c.kind === 'events')) await hearRolls();
     campaign = await activeCampaign();
-    npcs = await db.list('npcs').catch(() => []);
+    npcs = castOf(await db.list('npcs').catch(() => []), campaign);
     await mapIdle();
     if (!left()) draw();
   });

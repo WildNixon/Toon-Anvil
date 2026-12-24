@@ -15,15 +15,19 @@ import { getState, el, keeping } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   wholeLog, openThreads, summarise, CATEGORIES, EVENT_TYPES,
-  forCampaign, isUntracked, numberSessions,
+  forCampaign, isUntracked, numberSessions, heldBack,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
+import { db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import { bookLink, chartHeroes } from './shared.js';
+import { peopleQuestion } from './panels.js';
 
 let box = null;
 let campaign = null;
+// Read once: this screen redraws on every roll, and portraits are heavy.
+let people = null;
 const filter = { cat: null, notableOnly: false, everything: false, find: '' };
 const PAGE = 200;
 let shown = PAGE;
@@ -39,12 +43,15 @@ async function draw() {
   // last thousand things that happened to anybody.
   const all = await wholeLog();
   campaign = await activeCampaign();
+  people = people || await db.list('npcs').catch(() => null);
   const part = campaign ? forCampaign(all, campaign.id)
     : { events: all, untracked: 0, elsewhere: 0 };
   const events = filter.everything ? all : part.events;
   // Somebody may be halfway through a search when the next roll lands.
   keeping(box, () => {
     box.innerHTML = '';
+    const ask = peopleQuestion({ people: people || [], campaign, after: () => { people = null; return draw(); } });
+    if (ask) box.append(ask);
     box.append(headlinePanel(events, part));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));
@@ -123,6 +130,11 @@ function headlinePanel(events, { untracked, elsewhere }) {
   panel.append(el('h3', {}, s.total
     ? `${s.total} moments on the record`
     : 'Nothing on the record yet'));
+  const held = heldBack(filter.everything ? null : campaign?.id);
+  if (held) {
+    panel.append(el('p', { class: 'muted fine', 'data-held': held },
+      held === 1 ? '1 private line is not shown.' : `${held} private lines are not shown.`));
+  }
   if (!s.total) {
     panel.append(el('p', { class: 'muted fine' },
       'Everything the party does - rolls, purchases, promises, journal '
@@ -288,7 +300,9 @@ function feedRows(events, who, night, again) {
     const row = el('div', { class: `feed-row${EVENT_TYPES[ev.type]?.notable ? ' is-notable' : ''}` });
     row.append(el('span', { class: 'mono muted feed-time' }, timeOf(ev)));
     row.append(el('span', { class: 'feed-who' }, nameOf(ev, who) || '—'));
-    row.append(el('span', { class: 'feed-what' }, linkedLine(ev)));
+    row.append(el('span', { class: 'feed-what' }, linkedLine(ev),
+      // Before the DM says it out loud: the others at the table have not read it.
+      ev.for === 'dm' ? el('small', { class: 'muted' }, ' (only they and you can read this)') : null));
     row.append(el('span', { class: 'feed-cat' }, CATEGORIES[ev.cat] || kindWord(ev.cat)));
     if (campaign && isUntracked(ev)) {
       row.append(el('span', {

@@ -96,6 +96,40 @@ export function pickEvents(all, { characterId, campaignId, type, since, limit = 
   return limit > 0 && Number.isFinite(limit) ? out.slice(-limit) : out;
 }
 
+/**
+ * What a player writes in their own words says who it is `for`: "me", "dm"
+ * (them and the DM) or "party", which is also what no word at all means. The
+ * log is never rewritten, so a change of mind is an event of its own that
+ * names the line. tools/table.py is the same rule for a server's log, and
+ * tests/test_private.py compares the lists.
+ */
+export const HAS_READERS = ['secret_learned', 'secret_used', 'journal'];
+export const READERS_CHANGED = 'readers_changed';
+const lineKey = (ev, line) => JSON.stringify([ev.characterId, line.id, line.ts]);
+
+/**
+ * A log as it may be read here: { events, held }. `own` is the hero in hand,
+ * who also gets the lines only they may read; '*' is every line as written,
+ * for a backup. `held` counts the lines left out, by campaign.
+ */
+export function readable(all, own = null) {
+  if (own === '*') return { events: all, held: {} };
+  const changed = new Map();
+  for (const e of all) if (e.type === READERS_CHANGED) changed.set(lineKey(e, e.payload || {}), e.payload?.for);
+  const held = {};
+  const events = [];
+  for (const ev of all) {
+    if (ev.type === READERS_CHANGED) continue;
+    if (!HAS_READERS.includes(ev.type)) { events.push(ev); continue; }
+    const now = changed.size ? changed.get(lineKey(ev, ev)) : undefined;
+    const who = now ?? ev.for ?? 'party';
+    if (who === 'party' || who === 'dm' || (own && ev.characterId === own)) {
+      events.push(now === undefined ? ev : { ...ev, for: now });
+    } else held[ev.campaignId || ''] = (held[ev.campaignId || ''] || 0) + 1;
+  }
+  return { events, held };
+}
+
 /** Past events, oldest first, that this log does not already hold. */
 async function pastEvents(have, incoming) {
   // Imported when asked for: transfer.js needs KINDS from this file.
@@ -110,7 +144,10 @@ function changedKeys(a, b) {
 }
 
 /** eventsAfter() for a store that hands over its whole log at once. */
-const allAgain = (events, filter) => ({ events: pickEvents(events, filter), cursor: '', reset: true });
+const allAgain = (log, filter) => {
+  const { events, held } = readable(log, filter?.own);
+  return { events: pickEvents(events, filter), cursor: '', reset: true, held };
+};
 
 /* ------------------------------------------------------------------ */
 /* a save that failed, in words                                        */
@@ -199,7 +236,7 @@ class IndexedDBAdapter {
     });
     return past.length;
   }
-  async queryEvents(filter = {}) { return pickEvents(await this.#log(), filter); }
+  async queryEvents(filter = {}) { return pickEvents(readable(await this.#log(), filter.own).events, filter); }
   async eventsAfter(_cursor, filter) { return allAgain(await this.#log(), filter); }
 }
 
@@ -250,7 +287,7 @@ export class MemoryAdapter {
     return past.length;
   }
 
-  async queryEvents(filter = {}) { return pickEvents(this.events, filter); }
+  async queryEvents(filter = {}) { return pickEvents(readable(this.events, filter.own).events, filter); }
 
   async eventsAfter(_cursor, filter) { return allAgain(this.events, filter); }
 
@@ -392,7 +429,8 @@ class ServerAdapter {
       // Only the reply may have been lost, and told it was not saved, somebody
       // writes the same promise twice. So look, as changeNow() does.
       const [last] = events.slice(-1);
-      const there = err.status ? [] : await this.queryEvents({ type: last.type, limit: 20 }).catch(() => []);
+      const there = err.status ? [] : await this.queryEvents({
+        type: last.type, limit: 20, own: last.characterId }).catch(() => []);
       if (!there.some((e) => e.id === last.id && e.ts === last.ts)) throw err;
     }
     return events.length;
@@ -412,19 +450,21 @@ class ServerAdapter {
     return added;
   }
 
-  queryEvents({ characterId, campaignId, type, since, limit = 0 } = {}) {
+  queryEvents({ characterId, campaignId, type, since, limit = 0, own } = {}) {
     const q = new URLSearchParams();
     if (characterId) q.set('character', characterId);
     if (campaignId) q.set('campaign', campaignId);
     if (type) q.set('type', [].concat(type).join(','));
     if (since) q.set('since', since);
+    if (own) q.set('own', own);
     q.set('limit', String(limit));
     return this.#json(`/api/events?${q}`);
   }
 
-  /** What the log has gained since `cursor`: { events, cursor, reset }. */
-  eventsAfter(cursor = '', { type } = {}) {
-    const only = type ? `&type=${[].concat(type).join(',')}` : '';
+  /** What the log has gained since `cursor`: { events, cursor, reset, held }. */
+  eventsAfter(cursor = '', { type, own } = {}) {
+    const only = (type ? `&type=${[].concat(type).join(',')}` : '')
+      + (own ? `&own=${encodeURIComponent(own)}` : '');
     return this.#json(`/api/events?cursor=${encodeURIComponent(cursor)}${only}`);
   }
 }
