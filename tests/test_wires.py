@@ -19,7 +19,7 @@ ZAP = {"id": "zap-bolt", "name": "Zap Bolt", "level": 1, "school": None, "castin
 FIZZ = {**ZAP, "id": "zap-cantrip", "name": "Zap Cantrip", "level": 0, "concentration": False}
 
 
-class OwnSpells(Screens):
+class Caster(Screens):
     def setUp(self):
         super().setUp()
         for s in (ZAP, FIZZ):
@@ -29,6 +29,8 @@ class OwnSpells(Screens):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": "wizard", "subclass": None, "level": 3}],
                                  "spells": {"known": known, "prepared": prepared}})
 
+
+class OwnSpells(Caster):
     def test_one_is_picked_in_build_and_cast_on_the_sheet(self):
         self.wizard(["fire-bolt"], ["magic-missile"])
         page = self.open("build")
@@ -58,4 +60,42 @@ class OwnSpells(Screens):
         self.shows(page, "Chosen, but not found here: gone-spell.")
         page.locator(".spell", has_text="Zap Cantrip").locator("button:text-is('Cast')").click()
         self.until(page, "() => window.said.some((t) => t.includes('Zap Cantrip cast'))")
+        self.assertEqual(page.crashed, [])
+
+
+OGRE = {"id": "bog-ogre", "name": "Bog Ogre", "cr": 3, "ac": 11, "hp": 60, "abilities": {}, "custom": True}
+
+
+class OwnLists(Caster):
+    def test_they_are_listed_and_removed_after_a_question(self):
+        self.wizard([], ["zap-bolt"])
+        # A name the rules have too: it is shown under an id of its own, and removed all the same.
+        self.keep("custom-spells", {**ZAP, "id": "fire-bolt", "name": "Fire Bolt"})
+        self.keep("custom-monsters", OGRE)
+        self.keep("encounters", {"id": "fight", "name": "At the ford", "combatants": [{"monsterId": "bog-ogre"}]})
+        page = self.open("dm-setup", role="dm")
+        asked = []
+        page.evaluate("() => { window.asked = []; window.confirm = (t) => { window.asked.push(t); return window.yes; }; }")
+
+        def remove(kind, name, yes):
+            page.evaluate("(y) => { window.yes = y; }", yes)
+            fold = page.locator("details", has=page.locator(f"summary:text-is('{kind}')"))
+            if fold.get_attribute("open") is None:
+                fold.locator("summary").click()
+            page.click(f"[aria-label='Remove {name}']")
+            n = len(asked) + 1
+            self.until(page, "(n) => window.asked.length === n", n)
+            asked[:] = page.evaluate("() => window.asked")
+            return asked[-1]
+        self.assertIn("Kim Ironhand (hero)", remove("3 custom spells", "Zap Bolt", False))
+        self.assertTrue(self.disk("custom-spells", "zap-bolt"))
+        remove("3 custom spells", "Zap Bolt", True)
+        self.shows(page, "2 custom spells")
+        self.assertNotIn("Still in use", remove("2 custom spells", "Zap Cantrip", True))
+        self.shows(page, "1 custom spell")
+        remove("1 custom spell", "Fire Bolt", True)
+        self.assertIn("At the ford (fight)", remove("1 custom monster", "Bog Ogre", True))
+        self.until(page, "() => !document.body.innerText.includes('Your monsters, items and spells')")
+        left = [p.name for k in ("custom-spells", "custom-monsters") for p in (self.sandbox.data / k).glob("*.json")]
+        self.assertEqual(left, [])
         self.assertEqual(page.crashed, [])

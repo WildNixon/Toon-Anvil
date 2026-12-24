@@ -8,7 +8,8 @@
  */
 
 import { getState, setState, el, esc, md, toast } from '../core/store.js';
-import { db, serverBase } from '../core/db.js';
+import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
+import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { scrapeFile, scrape } from './scraper.js';
 import { extract } from './ingest.js';
@@ -29,6 +30,7 @@ export async function render(root) {
   container = root;
   draw();
   probeSamples();
+  readOwn();
 }
 
 function draw() {
@@ -37,6 +39,7 @@ function draw() {
   if (showDrop) container.append(dropPanel());
   if (staged) container.append(reviewPanel(staged));
   container.append(libraryPanel());
+  if (own.length) container.append(ownPanel());
 }
 
 /* ------------------------------------------------------------------ */
@@ -464,6 +467,7 @@ async function ingestDropFile(f) {
       const store = { monster: 'custom-monsters', magic_item: 'custom-items',
         spell: 'custom-spells' }[f.contentKind];
       await db.put(store, parsed.record);
+      await readOwn();
       const pct = Math.round(parsed.coverage * 100);
       toast(`Saved ${parsed.record.name} — ${pct}% of its fields parsed`
         + (parsed.missing.length ? ` (missing ${parsed.missing.join(', ')})` : ''),
@@ -1187,6 +1191,66 @@ function libraryPanel() {
       },
     }, 'Remove'));
     panel.append(row);
+  }
+  return panel;
+}
+
+/* ------------------------------------------------------------------ */
+/* monsters, items and spells of your own                              */
+/* ------------------------------------------------------------------ */
+
+let own = [];   // [{ store, rows }], only the kinds there are any of
+
+async function readOwn() {
+  const lists = await Promise.all(Object.entries(CUSTOM_KINDS).map(async ([store, name]) => {
+    // The big rules file is read only when there is something to put beside it.
+    if (!(await db.list(store).catch(() => [])).length) return null;
+    return { store, rows: (await compendiumWithCustom(name)).filter((r) => r.custom) };
+  }));
+  own = lists.filter(Boolean);
+  if (container?.isConnected) draw();
+}
+
+const lineOf = (store, r) => (r._error ? 'Its file is damaged' : {
+  'custom-monsters': `Challenge ${r.cr ?? 'unknown'}`,
+  'custom-items': r.rarity || 'Rarity unknown',
+  'custom-spells': r.level === 0 ? 'Cantrip' : `Level ${r.level}`,
+}[store]);
+
+/** What still names this, by its id or, for a thing in a pack or a shop, by its name. */
+async function usersOf(row) {
+  const names = (v) => (typeof v === 'string' ? v === row.id || v === row.name
+    : v && typeof v === 'object' && Object.values(v).some(names));
+  const kinds = BACKUP_KINDS.filter((k) => !CUSTOM_KINDS[k]);
+  const found = await Promise.all(kinds.map(async (kind) => (await db.list(kind)).filter(names)
+    .map((r) => (r.name ? `${r.name} (${nounOf(kind)})` : `a ${nounOf(kind)}`))));
+  return [...new Set(found.flat())];
+}
+
+async function removeOwn(store, row) {
+  const name = row.name || row.id;
+  let users;
+  try { users = await usersOf(row); } catch (err) { toast(err.message, 'bad'); return; }
+  const more = users.length > 8 ? ` and ${users.length - 8} more` : '';
+  if (!window.confirm(`Remove "${name}" for good?${users.length
+    ? `\n\nStill in use by ${users.slice(0, 8).join(', ')}${more}. They keep the name and lose the rules behind it.` : ''}`)) return;
+  await db.del(store, row.shadowed || row.id);
+  toast(`${name} removed`, 'ok');
+  await readOwn();
+}
+
+function ownPanel() {
+  const panel = el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Library'),
+    el('h3', {}, 'Your monsters, items and spells'));
+  for (const { store, rows } of own) {
+    const list = el('details', { 'data-keep': store }, el('summary', {}, countOf(store, rows.length)));
+    for (const r of [...rows].sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id))) {
+      const name = r.name || r.id;
+      list.append(el('div', { class: 'own-row', style: 'display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--etch)' },
+        el('div', { style: 'flex:1' }, el('strong', {}, name), el('div', { class: 'mono muted', style: 'font-size:11px' }, lineOf(store, r))),
+        el('button', { class: 'act ghost small', 'aria-label': `Remove ${name}`, onClick: () => removeOwn(store, r) }, 'Remove')));
+    }
+    panel.append(list);
   }
   return panel;
 }
