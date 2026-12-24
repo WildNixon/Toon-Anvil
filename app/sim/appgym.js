@@ -836,6 +836,174 @@ export const SUITES = [
     ],
   },
 
+  /* ---------------- worn items -------------------------------------- */
+  {
+    id: 'items',
+    title: 'Worn items',
+    why: 'A cloak that is worn and attuned to has to be in the Armor Class the '
+       + 'player reads and in the one the DM reads. One that is only carried must not be.',
+    scenarios: [
+      {
+        id: 'worn_and_attuned_counts',
+        title: 'An item counts when it is equipped and, where it asks, attuned to',
+        async run(c, { sources }) {
+          c.feature('derive', 'ac', 'inventory', 'item-effects');
+          const { wornEffects } = await import('../core/items.js');
+          const dex14 = { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 };
+          const cloak = (more = {}) => ({ id: 'i-cloak', name: 'Cloak of Protection', kind: 'magic',
+            attunement: true, equipped: true, attuned: true, ...more });
+          const ring = { id: 'i-ring', name: 'Ring of Protection', kind: 'magic', attunement: true,
+            equipped: true, attuned: true };
+          const see = (inventory) => derive(makeChar({ abilities: dex14, inventory }), sources);
+          const bare = see([]);
+          const worn = see([cloak()]);
+          c.eq([bare.ac, worn.ac], [12, 13], 'a cloak adds one with no armour on');
+          c.eq(worn.saves.wis.mod - bare.saves.wis.mod, 1, 'and one to a save');
+          c.eq(see([cloak({ attuned: false })]).ac, 12, 'not attuned: nothing');
+          c.eq(see([cloak({ equipped: false })]).ac, 12, 'attuned and in the pack: nothing');
+          c.eq(see([cloak(), cloak({ id: 'i-cloak-2' })]).ac, 13, 'two of one named item count once');
+          c.eq(see([cloak(), ring]).ac, 14, 'two different items both count');
+          c.eq(wornEffects({ inventory: [cloak({ attuned: false }), cloak({ id: 'i-2', equipped: false })] })
+            .map((w) => [w.key, w.counted, w.why, w.from.length]), [['cloak-of-protection', false, 'not attuned', 2]],
+          'one entry for the name, and why it does not count');
+          c.eq(worn.features.filter((f) => f.origin === 'Item').map((f) => f.id), ['item:cloak-of-protection'],
+            'it is a feature like any other');
+          c.eq(worn.attuned, 1, 'attunement is counted as before');
+        },
+      },
+      {
+        id: 'ability_set',
+        title: 'An item that sets a score raises a lower one and leaves a higher one',
+        run(c, { sources }) {
+          c.feature('derive', 'abilities', 'item-effects');
+          const thing = (name) => ({ id: `i-${name}`, name, kind: 'magic', attunement: true, equipped: true, attuned: true });
+          const see = (str, ...names) => derive(makeChar({
+            abilities: { str, dex: 10, con: 14, int: 10, wis: 10, cha: 10 }, inventory: names.map(thing) }), sources);
+          const weak = see(10, 'Gauntlets of Ogre Power');
+          c.eq([weak.abilities.str, weak.mods.str], [19, 4], 'Strength 10 becomes 19');
+          c.eq(weak.saves.str.mod - see(10).saves.str.mod, 4, 'and the Strength save follows');
+          c.eq(see(20, 'Gauntlets of Ogre Power').abilities.str, 20, 'a higher score is left alone');
+          c.eq(see(10, 'Gauntlets of Ogre Power', 'Belt of Giant Strength (Fire)').abilities.str, 25, 'the higher of two sets');
+          c.eq(see(18, 'Ioun Stone (Strength)').abilities.str, 20, 'an increase of 2');
+          c.eq(see(19, 'Ioun Stone (Strength)').abilities.str, 20, 'stops at 20');
+          c.eq(see(16, 'Ioun Stone (Strength)', 'Gauntlets of Ogre Power').abilities.str, 19, 'the set is read after the increase');
+          c.eq(see(10, 'Amulet of Health').hp.max - see(10).hp.max, 10, 'Constitution 19 is in the hit points: +2 a level');
+        },
+      },
+      {
+        id: 'ac_bonus_needs_armour_or_not',
+        title: 'A bonus to Armor Class counts without armour only when it says so',
+        run(c, { sources }) {
+          c.feature('derive', 'ac', 'item-effects');
+          const dex14 = { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 };
+          const leather = { id: 'i-l', name: 'Leather Armor', kind: 'armor', ac: '11 + Dex modifier', equipped: true,
+            category: 'Light Armor' };
+          const shield = { id: 'i-s', name: 'Shield', kind: 'armor', ac: '+2', equipped: true };
+          const own = (effects) => ({ id: 'i-own', name: 'A thing of the DM\'s', kind: 'magic', equipped: true, effects });
+          const bracers = { id: 'i-b', name: 'Bracers of Defense', kind: 'magic', attunement: true, equipped: true, attuned: true };
+          const robe = { id: 'i-r', name: 'Robe of the Archmagi', kind: 'magic', attunement: true, equipped: true, attuned: true };
+          const ac = (...inventory) => derive(makeChar({ abilities: dex14, inventory }), sources).ac;
+          c.eq(ac(own([{ type: 'ac_bonus', value: 2 }])), 12, 'a bonus to armour, and none worn');
+          c.eq(ac(leather, own([{ type: 'ac_bonus', value: 2 }])), 15, 'the same with armour on');
+          c.eq(ac(own([{ type: 'ac_bonus', value: 2, needsArmor: false }])), 14, 'one that needs no armour');
+          c.eq(ac(leather, own([{ type: 'ac_bonus', value: 2, needsArmor: false }])), 15, 'counts in armour too');
+          c.eq([ac(bracers), ac(bracers, leather), ac(bracers, shield)], [14, 13, 14], 'bracers: not in armour, not with a shield');
+          c.eq([ac(robe), ac(robe, shield), ac(robe, leather)], [17, 19, 13], 'the robe is a base of 15 with no armour');
+        },
+      },
+      {
+        id: 'item_rules_match_the_books',
+        title: 'Every item with rules is an item of the book, and the DM reads the same numbers',
+        async run(c, { sources }) {
+          c.feature('inventory', 'item-effects', 'party');
+          const { ITEM_RULES, itemKey, countedWords } = await import('../core/items.js');
+          const { partyRow } = await import('../modes/dm/party.js');
+          const books = await (await import('../core/db.js')).compendium('magic-items');
+          const keys = Object.keys(ITEM_RULES.items || {});
+          c.eq(keys.length, 25, 'the passive items of the SRD that are built');
+          c.eq(keys.filter((k) => !books.some((m) => m.id === k)), [], 'each key is an id in magic-items.json');
+          c.eq(books.filter((m) => itemKey(m) !== m.id).map((m) => m.id), [], 'the key of every book item is its id');
+          const pack = keys.slice(0, 3).map((k, n) => {
+            const m = books.find((x) => x.id === k);
+            return { id: `i-${n}`, name: m.name, kind: 'magic', attunement: m.attunement, equipped: true, attuned: true };
+          });
+          const hero = makeChar({ inventory: [...pack, { ...pack[0], id: 'i-again' }, { ...pack[1], id: 'i-off', attuned: false }] });
+          const d = derive(hero, sources);
+          const row = partyRow(hero, sources);
+          c.eq([row.ac, row.saves], [d.ac, Object.fromEntries(Object.entries(d.saves).map(([a, s]) => [a, s.mod]))],
+            'the party table has the sheet\'s numbers');
+          c.ok(d.ac > derive(makeChar(), sources).ac, 'and they moved');
+          c.eq(countedWords(hero), { 'i-0': 'counted', 'i-1': 'counted', 'i-2': 'counted', 'i-again': 'Counted once',
+            'i-off': 'Counted once' }, 'what each pack row says');
+          c.eq(countedWords(makeChar({ inventory: [{ ...pack[0], attuned: false }] })), { 'i-0': 'Attune to count it' },
+            'and what it says to one who has not attuned');
+        },
+      },
+      {
+        id: 'attunement_by_class',
+        title: 'Attuning asks who may before it asks how many',
+        async run(c, { sources }) {
+          c.feature('inventory', 'attunement');
+          const { canAttune } = await import('../core/items.js');
+          const item = (name) => ({ id: `i-${name}`, name, kind: 'magic', attunement: true });
+          const full = ['Cloak of Protection', 'Ring of Protection', 'Amulet of Health']
+            .map((n) => ({ ...item(n), equipped: true, attuned: true }));
+          const ask = (over, name, note, inventory = []) => {
+            const hero = makeChar({ ...over, inventory: [...inventory, item(name)] });
+            const said = canAttune(hero, item(name), derive(hero, sources), note);
+            return [said.ok, said.reason];
+          };
+          const paladin = { classes: [{ class: 'paladin', level: 3, subclass: null }] };
+          const wizard = { classes: [{ class: 'wizard', level: 3, subclass: null }] };
+          c.eq(ask({}, 'Holy Avenger', 'by a Paladin'), [false, 'class'], 'a fighter and a paladin\'s sword');
+          c.eq(ask(paladin, 'Holy Avenger', 'by a Paladin'), [true, 'ok'], 'a paladin');
+          c.eq(ask({ classes: [{ class: 'fighter', level: 4, subclass: null }, { class: 'paladin', level: 1, subclass: null }] },
+            'Holy Avenger', 'by a Paladin'), [true, 'ok'], 'any level in the class');
+          c.eq(ask(wizard, 'Staff of Healing', 'by a Bard, Cleric, or Druid'), [false, 'class'], 'a list of three');
+          c.eq(ask({}, 'Wand of Web', 'by a Spellcaster'), [false, 'spellcaster'], 'a fighter is no spellcaster');
+          c.eq(ask(wizard, 'Wand of Web', 'by a Spellcaster'), [true, 'ok'], 'a wizard is');
+          const thrower = 'by a Dwarf or a Creature Attuned to a Belt of Dwarvenkind';
+          c.eq(ask({}, 'Dwarven Thrower', thrower), [false, 'species'], 'a human');
+          c.eq(ask({ species: 'dwarf' }, 'Dwarven Thrower', thrower), [true, 'ok'], 'a dwarf');
+          c.eq(ask({}, 'Dwarven Thrower', thrower, [{ ...item('Belt of Dwarvenkind'), equipped: true, attuned: true }]),
+            [true, 'ok'], 'the belt stands in');
+          c.eq(ask({}, 'Gauntlets of Ogre Power', '', full), [false, 'limit'], 'three already');
+          c.eq(ask({}, 'Holy Avenger', 'by a Paladin', full), [false, 'class'], 'who may is said before how many');
+          c.eq(canAttune(makeChar(), { name: 'Rope', attunement: false }, derive(makeChar(), sources), '').reason,
+            'no_attunement', 'a thing that asks for none');
+          const said = canAttune(makeChar(), item('Staff of Healing'), derive(makeChar(), sources), 'by a Bard, Cleric, or Druid').says;
+          c.eq(said, 'Only a Bard, Cleric or Druid can attune to Staff of Healing.', 'the words name who may');
+        },
+      },
+      {
+        id: 'rules_on_a_dms_own_item',
+        title: 'A rule is kept on a DM\'s own item only when it is one an item may have',
+        async run(c) {
+          c.feature('homebrew', 'item-effects');
+          const { ITEM_RULE_KINDS, setItemRules } = await import('../core/items.js');
+          const record = { id: 'custom-sash', name: 'Moonlit Sash', custom: true, effects: [{ type: 'save_bonus', value: 1 }] };
+          const keep = (effects) => setItemRules(record, effects);
+          const good = [{ type: 'ac_bonus', value: 1, needsArmor: false }, { type: 'ability_set', ability: 'dex', value: 18 }];
+          c.eq(keep(good).record.effects, good, 'good rules are kept');
+          c.eq(keep(good).problems, [], 'with nothing to say');
+          c.ok(keep(good).record !== record && record.effects.length === 1, 'the record handed in is not changed');
+          for (const [bad, why] of [
+            [{ type: 'ac_bonus', value: 0 }, 'a bonus of 0'], [{ type: 'save_bonus', value: 6 }, 'a bonus of 6'],
+            [{ type: 'save_bonus', value: 2.5 }, 'half a point'], [{ type: 'save_bonus', value: '2' }, 'text for a number'],
+            [{ type: 'ability_set', ability: 'luck', value: 18 }, 'an ability that is not one'],
+            [{ type: 'ability_set', ability: 'str', value: 31 }, 'a score of 31'],
+            [{ type: 'resource', name: 'Sparks', max: 3 }, 'a kind no item may have'],
+          ]) {
+            const got = keep([good[0], bad]);
+            c.ok(got.record === record && got.problems.length > 0, `${why}: nothing is kept, and it says why`, got.problems.join('; '));
+          }
+          c.eq(['ac_bonus', 'save_bonus', 'ability_set'].filter((k) => !ITEM_RULE_KINDS.includes(k)), [], 'the three are offered');
+          c.eq(keep([]).record.effects, [], 'an empty list takes the rules away');
+        },
+      },
+    ],
+  },
+
   /* ---------------- persistence ------------------------------------ */
   {
     id: 'persistence',
