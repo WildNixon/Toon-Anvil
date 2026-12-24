@@ -161,7 +161,9 @@ class SeeItAs(Table):
     def setUp(self):
         super().setUp()
         # A phone is not the DM's computer, and both sides of this are asked as phones.
-        away = mock.patch.object(serve.Handler, "_is_local", lambda _self: False)
+        # The phones are away. A look keeps the rule as it is, at the DM's own computer.
+        real = serve.Handler._is_local
+        away = mock.patch.object(serve.Handler, "_is_local", lambda h: bool(h._as) and real(h))
         away.start()
         self.addCleanup(away.stop)
         for hid in ("ann", "bo", "cy"):
