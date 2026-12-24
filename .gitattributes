@@ -13,6 +13,9 @@
 /tests                     export-ignore
 /sim                       export-ignore
 /extension                 export-ignore
+/.foundry                  export-ignore
+/foundry-gym               export-ignore
+/scripts                   export-ignore
 /sync_extension.py         export-ignore
 /requirements-reports.txt  export-ignore
 /CHANGELOG.md              export-ignore
