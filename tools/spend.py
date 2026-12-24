@@ -105,7 +105,8 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
     return row
 
 
-def rows(limit: int = 2000) -> list[dict]:
+def rows() -> list[dict]:
+    """Every paid call there was: a cap that counts only the latest is none."""
     if not LEDGER.exists():
         return []
     out = []
@@ -118,7 +119,7 @@ def rows(limit: int = 2000) -> list[dict]:
                     continue
     except OSError:
         return []
-    return out[-limit:]
+    return out
 
 
 def summary() -> dict:

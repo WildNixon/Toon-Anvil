@@ -10,52 +10,22 @@
 # and expect no output.
 # ---------------------------------------------------------------------------
 
-# --- personal play data ----------------------------------------------------
-data/characters/
-data/campaigns/
-data/npcs/
-data/shops/
-# Who sat at your table, by the name they typed. These kind files only began
-# appearing when seats gained a colour (a profile write-through); before that
-# profiles lived solely in the already-ignored data/table.json. Names of real
-# people are the most personal thing in the tree.
-data/profiles/
-data/events.jsonl
-# What YOUR key cost YOU. A record of your own usage, and nobody
-# else's business.
-data/spend.jsonl
-# The fight currently on the table: whose turn it is, who is hurt, and every
-# monster's hit points. Live play state, not something to publish.
-data/encounters/
-# The campaign's world map images - personal play data like the rest.
-data/maps/
-# Who is at the table, and every join token. Ending a session deletes it;
-# it must never reach a commit.
-data/table.json
-# Daily copies of the same personal records (serve.py).
-data/copies/
-data/_table_test.json
-data/events-*.jsonl
-
-# --- the user's own homebrew: theirs, not ours to publish -------------------
-data/homebrew/
-data/homebrew-variants/
+# --- everything the app saves ------------------------------------------------
+# Heroes, the DM's secrets, who sat at the table and with which token, the
+# story, homebrew, what your key cost. All of it, and not a list of folders:
+# each new kind of record was one that somebody forgot to add here.
+data/
 
 # --- anything extracted from a source document -----------------------------
 # May contain copyrighted text (Unearthed Arcana, commercial PDFs). The
 # extractor ships; its output does not.
 library/extracted/
-data/extracted/
 
 # --- the shelf: the user's source PDFs, organised --------------------------
 # Whole commercial books live here. *.pdf is not globally ignored, so this
 # folder is - a shelved Monster Manual must never be one `git add -A` away
 # from a public repo.
 library/shelf/
-
-# Personal tooling kept beside personal data (e.g. the campaign map
-# generator) - not app code, not for the repo.
-data/*.py
 
 # --- whatever the user dropped in --------------------------------------------
 inbox/*
@@ -66,7 +36,6 @@ inbox/*
 # VECTORS built from it do ship (see below), because without them a fresh
 # clone has no "plays most like" at all.
 library/corpus/
-data/corpus/
 library/_manifest*.json
 library/damaged/
 # The server's safety copy of the previous vectors artifact - measurement
@@ -80,11 +49,6 @@ library/_vectors.prev.json
 !library/_vectors.json
 
 # --- simulation output and generated reports -------------------------------
-data/sim/
-data/sheets/
-# Gym run history: machine-local measurements, not source.
-data/appgym.jsonl
-data/_*.txt
 # The soak run's raw notebook - one JSON line per confirmed finding, and the
 # machine-local scratch a hunt leaves behind. SOAK-REPORT.md IS tracked: the
 # report is the deliverable, the notebook it was generated from is not.
@@ -120,4 +84,3 @@ desktop.ini
 # the isolated instance, and the jsonl files are raw measurement rows that
 # regenerate from a re-run - the report is the artefact worth keeping.
 night/
-data/night/
