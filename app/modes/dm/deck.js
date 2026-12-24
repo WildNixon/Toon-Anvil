@@ -877,7 +877,9 @@ function factionRow(f) {
     class: 'act ghost small', 'aria-label': `Remove ${f.name}`, title: 'Remove this faction',
     onClick: async () => {
       if (!window.confirm(`Remove ${f.name} and its agenda?`)) return;
-      await amendAndDraw((c) => { letGo(`agenda:${f.id}`); c.factions = c.factions.filter((x) => x.id !== f.id); });
+      if (!await amendAndDraw((c) => { c.factions = c.factions.filter((x) => x.id !== f.id); })) return;
+      letGo(`agenda:${f.id}`);
+      draw();
     },
   }, '×'));
 

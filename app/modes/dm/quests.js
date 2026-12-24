@@ -237,9 +237,12 @@ export function offered(events, campaign) {
 const threadOf = (t, stepId = null) => ({ key: t.key, kind: t.kind,
   ...(t.kind === 'secret' && t.characterId ? { characterId: t.characterId } : {}), ...(stepId ? { stepId } : {}) });
 
+/** A secret its writer did not give to the whole party. */
+const isPrivate = (t) => t.kind === 'secret' && Boolean(t.for) && t.for !== 'party';
+
 /** Its name: never the words of a secret that only its writer and the DM read. */
 function nameFor(t) {
-  if (t.kind === 'secret' && t.for === 'dm') {
+  if (isPrivate(t)) {
     const hero = (getState().characters || []).find((c) => c.id === t.characterId)?.name;
     return hero ? `A secret of ${hero}` : 'A secret';
   }
@@ -277,8 +280,8 @@ function offers(campaign, events, open, onCampaign) {
       onChange: (e) => {
         const quest = kept.get(e.target.value);
         if (!quest) return;
-        // Their own words are no news to them. A secret for the DM alone is.
-        const step = { ...newStep(nameFor(t)), shown: t.for !== 'dm' };
+        // Their own words are no news to them. A secret told to the DM alone is.
+        const step = { ...newStep(nameFor(t)), shown: !isPrivate(t) };
         run(async () => {
           kept.put(await changePage(quest, (now) => ((now.threads || []).some((x) => x?.key === t.key) ? now
             : { ...now, steps: [...(now.steps || []), step], threads: [...(now.threads || []), threadOf(t, step.id)] })));

@@ -29,7 +29,7 @@ export function lostWords({ campaign, map, maps, redraw }) {
     const forget = () => { for (const [k] of mine) drafts.delete(k); redraw(); };
     let going = false;
     return el('div', { class: 'strip is-trouble', role: 'status', 'data-lost': key },
-      el('div', { class: 'grow' }, el('strong', {}, `${name} was removed on another screen.`), ' What you typed is not saved:',
+      el('div', { class: 'grow' }, el('strong', {}, `${name} was removed.`), ' What you typed is not saved:',
         said.map(([label, text]) => el('p', { class: 'lost-text' }, label ? `${label}: ${text}` : text))),
       el('div', { class: 'btnrow' },
         el('button', { type: 'button', class: 'act small', onClick: async () => {
