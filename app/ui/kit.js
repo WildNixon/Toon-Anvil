@@ -63,6 +63,9 @@ const cancel = (done) => choice('Cancel', () => done(null), 'ghost ');
  */
 export const askSheet = (title, fill) => openSheet(title, (done) => [fill(done), cancel(done)].flat());
 
+/** Something to read, with one way out. */
+export const showSheet = (title, fill) => openSheet(title, (done) => [fill(done), choice('Close', () => done(null), 'ghost ')].flat());
+
 /**
  * A bottom action sheet - the phone-sized replacement for window.prompt
  * menus, which cannot be styled, cannot be tapped comfortably, and cannot

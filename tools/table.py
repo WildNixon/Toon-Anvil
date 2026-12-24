@@ -629,15 +629,16 @@ SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "enc
 # No player is ever sent one. In its place they read the name the target has
 # NOW, when they may read the target, and otherwise GAP: the name written in
 # the link may be an old one, and the id is made out of a name too. GAP is the
-# same for every kind, for a hidden one and for one that is gone.
-LINK = re.compile(r"\[([^\[\]\n]*)\]\((people|pages|places|factions|maps|heroes)/([^()\[\] \n]+)\)")
+# same for every kind, for a hidden one and for one that is gone. A monster is
+# the exception: "three thugs" are the words of the text itself, and they stay.
+LINK = re.compile(r"\[([^\[\]\n]*)\]\((people|pages|places|factions|maps|heroes|monsters)/([^()\[\] \n]+)\)")
 GAP = "..."
 # A player's text is read more widely than that. A DM can type a link inside the
 # name of another, forget a bracket, put a line end in a name or a word after
 # the id: none is a link on the DM's screen, and each holds an id. So whatever
 # ends like a link goes, from the bracket it closes, or from the start of its
 # line when it closes none, and is GAP unless it is one whole link.
-_LINK_PART = re.compile(r"\[|\](\(\s*(?:people|pages|places|factions|maps|heroes)/"
+_LINK_PART = re.compile(r"\[|\](\(\s*(?:people|pages|places|factions|maps|heroes|monsters)/"
                         r"(?:[^()\n]*\)|(?:(?!\]\()[^\s()])*))?", re.I)
 # A name goes out once for every link to it, and a player names their own hero.
 _LINK_NAME_LONG = 200
@@ -657,7 +658,7 @@ def what_decides(path: Path) -> dict | None:
             rec = read_record(path)
             if not isinstance(rec, dict):
                 return None
-            brief = {k: rec[k] for k in ("name", "shown", "kind", "pictureWho") if k in rec}
+            brief = {k: rec[k] for k in ("name", "shown", "kind", "pictureWho", "dmOnly") if k in rec}
             # Whether a handout is there for a reader is in who reads what is on it.
             parts = rec.get("parts")
             brief["parts"] = [{"id": "", "text": "x" if _says(x["text"]) else "", "who": x.get("who")}
@@ -715,9 +716,10 @@ def links_read(text: str, profile: dict, names: dict) -> list:
         while out and out[-1][1] > start:
             start, alone = min(start, out.pop()[0]), False         # one inside another: neither
         whole = LINK.fullmatch(text, start, m.end()) if alone else None
-        if whole and (whole[2], whole[3]) not in names:
+        if whole and whole[2] != "monsters" and (whole[2], whole[3]) not in names:
             names[whole[2], whole[3]] = _link_name(whole[2], whole[3], profile)
-        out.append((start, m.end(), names[whole[2], whole[3]] if whole else GAP))
+        out.append((start, m.end(), GAP if not whole else whole[1] or GAP if whole[2] == "monsters"
+                    else names[whole[2], whole[3]]))
     return out
 
 
@@ -1589,6 +1591,15 @@ def redact_prep(record: dict, profile: dict | None) -> dict | None:
     return record if profile is None or profile.get("role") == "dm" else None
 
 
+@reads_links
+def redact_custom(record: dict, profile: dict | None) -> dict | None:
+    """The DM's own monsters and items are everybody's to look up, but for those
+    an adventure brought in (`dmOnly`): their names alone tell the story."""
+    if profile is None or profile.get("role") == "dm":
+        return record
+    return record if isinstance(record, dict) and not record.get("dmOnly") else None
+
+
 # Somebody at the table who plays nobody: what they may read, every player may.
 # A recap is drafted from that (GET /api/events?as=p-everybody), and seat_of knows it.
 EVERYBODY = {"id": "p-everybody", "name": "Everybody", "role": "player", "colour": None, "characterIds": []}
@@ -1604,14 +1615,14 @@ PLAYER_SEES = {
     "encounters": redact_encounter,
     "shops": OPEN,               # what is on the shelf, and what it costs
     "homebrew": OPEN,            # the rules everybody plays by
-    "custom-monsters": OPEN,     # a shared bestiary, like the bundled one
-    "custom-items": OPEN,
+    "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
+    "custom-items": redact_custom,
     "custom-spells": OPEN,
     "profiles": OPEN,            # who is at the table: a name and a colour
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "preps", "maps"}
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "custom-monsters", "custom-items"}
 # Kinds no player hears of at all, not even that one was saved.
 DMS_OWN = {"preps"}
 
