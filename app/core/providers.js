@@ -13,10 +13,10 @@
  *    failure modes at once - a key sitting in localStorage where any injected
  *    script can read it, and provider CORS refusing a browser-origin request.
  *
- * 3. THE KEY IS ALWAYS THE USER'S. No key ships with this project, and none is
- *    ever asked for here. The server reads whatever the user put in an
- *    environment variable or a gitignored secrets file, and this module only
- *    ever learns WHETHER one is present.
+ * 3. THE KEY IS ALWAYS THE USER'S. No key ships with this project. One is
+ *    pasted in Settings, on the computer that runs the server, and handed over
+ *    by saveKey below. It goes one way: from then on this module only learns
+ *    WHETHER there is one.
  */
 
 import * as audio from './audio.js';
@@ -42,7 +42,8 @@ export async function capabilities({ refresh = false } = {}) {
     // server re-probes the local services rather than answering from its own
     // short-lived cache. Every other call takes the cheap path, because
     // probing a service that is not running costs a real wait.
-    const res = await fetch(`${serverBase()}/api/providers${refresh ? '?fresh=1' : ''}`);
+    // With the seat: the DM's choices are not told to the players.
+    const res = await fetch(`${serverBase()}/api/providers${refresh ? '?fresh=1' : ''}`, { headers: authHeaders() });
     if (!res.ok) throw new Error(String(res.status));
     cached = await res.json();
   } catch {
@@ -72,6 +73,16 @@ export function money(cents) {
   if (d < 0.01) return `$${d.toFixed(4)}`;
   if (d < 1) return `$${d.toFixed(3)}`;
   return `$${d.toFixed(2)}`;
+}
+
+/** The same money in the words of somebody deciding: "about 0.2 cents". */
+export function inCents(cents) {
+  if (cents === null || cents === undefined) return 'price not given';
+  if (cents === 0) return 'free';
+  if (cents < 0.01) return 'less than 0.01 cents';
+  if (cents >= 100) return `about $${(cents / 100).toFixed(2)}`;
+  const n = Number(cents.toPrecision(cents < 1 ? 1 : 2));
+  return `about ${n} ${n === 1 ? 'cent' : 'cents'}`;
 }
 
 /**
@@ -132,6 +143,41 @@ async function call(path, body, { timeout = 60000 } = {}) {
 }
 
 /* ------------------------------------------------------------------ */
+/* keys, the cap, and who does which job                               */
+/* ------------------------------------------------------------------ */
+
+/** One change to what the server keeps. The answer never holds what was sent. */
+async function change(body) {
+  const r = await call('/api/keys', body, { timeout: 30000 });
+  forget();              // every screen asks again
+  return r;
+}
+
+export const saveKey = (name, value) => change({ name, value });
+export const removeKey = (name) => change({ name, remove: true });
+/** `service` null is Automatic again. */
+export const chooseFor = (job, service = null, model = null) => change({ job, service, model });
+
+/** The models that can do a job at a service: { ok, models } or { ok, reason }. */
+export async function modelsFor(job, service) {
+  try {
+    const res = await fetch(`${serverBase()}/api/models?${new URLSearchParams({ job, service })}`, { headers: authHeaders() });
+    const data = await res.json();
+    return res.ok ? data : { ok: false, reason: data.error || `server said ${res.status}` };
+  } catch { return { ok: false, reason: 'The app did not answer.' }; }
+}
+
+/** The smallest use of a key there is. OpenRouter's costs nothing. */
+export function tryKey(service) {
+  if (service === 'freesound') return searchSounds({ query: 'rain', limit: 1, capability: 'sound_test' });
+  if (service === 'elevenlabs') return generateSound({ prompt: 'one short knock on wood', seconds: 0.5, capability: 'sound_test' });
+  return generateText({
+    provider: service, maxTokens: 60, capability: 'connector_test',
+    prompt: 'In one sentence, describe a rain-soaked harbour town at dusk. Do not mention rules or dice.',
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* text                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -158,7 +204,7 @@ export async function generateText({
   // by the server, because otherwise a typo would pick the privacy policy.
   return call('/api/llm', {
     prompt, system, provider, maxTokens, temperature, capability,
-  });
+  }, { timeout: 130000 });     // longer than the server waits: an answer is paid for
 }
 
 /* ------------------------------------------------------------------ */
@@ -168,10 +214,9 @@ export async function generateText({
 /**
  * Ask for a picture.
  *
- * Ships wired to a LOCAL Stable Diffusion endpoint only. Hosted providers are
- * deliberately left for the user to connect: an image API is the easiest way
- * to spend real money by accident, and this is a tool that otherwise costs
- * nothing to run.
+ * Drawn by a LOCAL Stable Diffusion unless the DM chose a paid service for the
+ * job in Settings. The server holds to that: an image API is the easiest way
+ * to spend real money by accident, so no call can ask for one by itself.
  */
 export async function generateImage({
   prompt, provider = null, size = '512x512', capability = null,
@@ -199,7 +244,7 @@ export async function generateSound({ prompt, seconds = 4, capability = null } =
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to make a sound of' };
   }
-  return call('/api/sfx/generate', { prompt, seconds, capability }, { timeout: 120000 });
+  return call('/api/sfx/generate', { prompt, seconds, capability }, { timeout: 130000 });
 }
 
 /* ------------------------------------------------------------------ */

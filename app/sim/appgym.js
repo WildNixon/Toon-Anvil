@@ -4948,7 +4948,7 @@ export const SUITES = [
           // module actually asks for it by name.
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
-            '/core/portraits.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js'];
+            '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
@@ -5047,6 +5047,23 @@ export const SUITES = [
           for (const p of Object.values(caps.providers || {})) {
             c.ok(typeof p.configured === 'boolean',
               `${p.label}: reports only whether it is configured`);
+          }
+        },
+      },
+      {
+        id: 'prices_in_words_and_models_by_name',
+        title: 'A price is said in cents, free is only said of free, and a model is found by any of its words',
+        async run(c, { providers }) {
+          c.feature('connectors', 'cost');
+          for (const [cents, said] of [[null, 'price not given'], [undefined, 'price not given'], [0, 'free'],
+            [0.001, 'less than 0.01 cents'], [0.0102, 'about 0.01 cents'], [0.204, 'about 0.2 cents'], [1, 'about 1 cent'],
+            [4.56, 'about 4.6 cents'], [250, 'about $2.50']]) {
+            c.eq(providers.inCents(cents), said, `${cents} cents`);
+          }
+          const { matching } = await import('/modes/settings/jobs.js');
+          const rows = [{ id: 'ink/quill-1', name: 'Ink: Quill One' }, { id: 'mass/m-1', name: 'Mass: Number 1' }];
+          for (const [typed, ids] of [['', 2], ['QUILL', 1], ['one ink', 1], ['mass/m', 1], ['quill mass', 0]]) {
+            c.eq(matching(rows, typed).length, ids, `"${typed}" finds ${ids}`);
           }
         },
       },

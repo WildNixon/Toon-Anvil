@@ -47,7 +47,8 @@ class BodyShapes(LiveServer):
     def test_post_routes(self):
         for path in ("/api/appgym", "/api/sim", "/api/pdf",
                      "/api/vectors", "/api/table/open", "/api/table/join",
-                     "/api/shelf/refile", "/api/shelf/remove", "/api/llm"):
+                     "/api/shelf/refile", "/api/shelf/remove", "/api/llm",
+                     "/api/keys"):
             for raw in self.HOSTILE:
                 res = self.post(path, raw=raw)
                 self.assertFalse(res.dropped, f"POST {path} {raw!r}: dropped")

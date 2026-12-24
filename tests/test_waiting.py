@@ -85,7 +85,7 @@ class AnotherDevice(LiveServer):
             self.closed(self.far("PUT", f"/api/{kind}/c", {"id": "c"}), kind)
             self.closed(self.far("DELETE", f"/api/{kind}/c"), kind)
         for path in ("/api/events", "/api/events/restore", "/api/copies/restore", "/api/pdf",
-                     "/api/shelf", "/api/shelf/remove", "/api/llm",
+                     "/api/shelf", "/api/shelf/remove", "/api/llm", "/api/keys",
                      "/api/table/claim", "/api/table/grant"):
             self.closed(self.far("POST", path, {"type": "roll"}), path)
         for path in ("/api/table/open", "/api/table/close", "/api/quit"):

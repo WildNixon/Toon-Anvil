@@ -1,0 +1,148 @@
+/**
+ * Who does each job: Automatic, or a service and one of its models.
+ *
+ * OpenRouter has hundreds of models, so the list is asked for when somebody
+ * wants to choose, searched by name, and shown a few at a time.
+ */
+
+import { el, toast } from '../../core/store.js';
+import { chooseFor, inCents, modelsFor } from '../../core/providers.js';
+import { drop, held, isBusy, once, whyNoKeys } from './keys.js';
+
+const AT_FIRST = 8;         // until something is typed: the page goes on below
+const AT_ONCE = 20;
+const NO_MODELS = ['sd-local', 'freesound'];
+const AUTOMATIC = {
+  llm: 'Automatic: this computer first, then Anthropic or OpenAI if they have a key',
+  image: 'Automatic: only this computer',
+  sfx: 'Automatic: find at Freesound, make at ElevenLabs',
+};
+const USE = { llm: 'a use', image: 'a picture', sfx: 'a sound' };
+
+let picking = null;        // { job, service, rows, error }: a list that is open
+
+const per = (cents, kind) => (cents === null || cents === undefined || cents === 0 ? inCents(cents) : `${inCents(cents)} ${USE[kind]}`);
+
+async function openList(job, service, ctx) {
+  drop('find-model');
+  const mine = { job, service, rows: null, error: '' };
+  picking = mine;
+  ctx.redraw();
+  const got = await modelsFor(job, service);
+  if (picking !== mine) return;                 // another was opened meanwhile
+  if (got.ok) mine.rows = got.models; else mine.error = got.reason;
+  ctx.redraw();
+}
+
+function close(ctx) { picking = null; drop('find-model'); ctx.redraw(); }
+/** Settings is opened anew: no list stands open. */
+export function forgetList() { picking = null; }
+
+async function choose(cap, service, model, ctx) {
+  await once(`job:${cap.id}`, ctx.redraw, async () => {
+    const r = await chooseFor(cap.id, service, model);
+    if (r.ok) { picking = null; drop('find-model'); }
+    await ctx.recheck();
+    toast(r.ok ? `Saved: ${cap.title}` : `Not saved. ${r.reason}`, r.ok ? 'ok' : 'bad');
+  });
+}
+
+/** Every word somebody typed is in the name or the id. Pure. */
+export function matching(rows, typed) {
+  const words = String(typed || '').toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter((m) => { const t = `${m.name} ${m.id}`.toLowerCase(); return words.every((w) => t.includes(w)); });
+}
+
+function modelList(cap, ctx) {
+  const { service, rows, error } = picking;
+  const label = ctx.caps.providers[service]?.label || service;
+  const box = el('div', { class: 'model-list', style: 'margin-top:8px;padding-left:12px;border-left:3px solid var(--etch)' });
+  const say = (text) => box.append(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0' }, text));
+  const cancel = el('button', { type: 'button', class: 'act ghost small', 'data-act': `close:${cap.id}`, onClick: () => close(ctx) }, 'Cancel');
+  if (!rows && !error) { say(`Reading the list of ${label}...`); box.append(cancel); return box; }
+
+  if (error) {
+    say(`The list cannot be read. ${error} You can type the model's id as ${label} writes it.`);
+    const typed = held('find-model', () => el('input', { type: 'text', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false',
+      placeholder: 'company/model', 'aria-label': 'Model id', 'data-act': 'find-model', style: 'flex:1 1 200px;min-width:0' }));
+    box.append(el('div', { class: 'btnrow' }, typed,
+      el('button', { type: 'button', class: 'act small', 'data-act': `type:${cap.id}`, disabled: isBusy(),
+        onClick: () => choose(cap, service, typed.value.trim(), ctx) }, 'Use it'), cancel));
+    return box;
+  }
+  if (service === 'openrouter' && cap.kind === 'image') say('The price of a picture shows once you have chosen, if the service gives one.');
+  const found = el('div', { class: 'model-rows' });
+  const count = el('p', { class: 'muted', role: 'status', style: 'font-size:13px;margin:6px 0' });
+  const field = held('find-model', () => el('input', { type: 'search', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false',
+    placeholder: 'Find a model by name', 'aria-label': 'Find a model by name', 'data-act': 'find-model' }));
+  const fill = () => {
+    const hits = matching(rows, field.value);
+    const most = field.value.trim() ? AT_ONCE : AT_FIRST;
+    found.replaceChildren(...hits.slice(0, most).map((m) => el('button', {
+      type: 'button', class: 'act ghost small model-row', 'data-act': `model:${m.id}`, disabled: isBusy(),
+      style: 'display:flex;gap:10px;width:100%;text-align:left;justify-content:space-between;align-items:center;margin:0 0 6px;white-space:normal',
+      onClick: () => choose(cap, service, m.id, ctx),
+    }, el('span', { style: 'min-width:0;overflow-wrap:anywhere' }, m.name),
+    service === 'openrouter' && cap.kind === 'image' ? null
+      : el('span', { class: 'muted', style: 'flex:0 0 auto;max-width:45%;text-align:right' }, per(m.cents, cap.kind)))));
+    count.textContent = !hits.length ? 'No model is called that.'
+      : hits.length > most ? `${most} of ${hits.length}. Type part of a name to find another.`
+        : `${hits.length} ${hits.length === 1 ? 'model' : 'models'}.`;
+  };
+  field.oninput = fill;
+  fill();
+  if (!rows.length) say(service === 'ollama' ? 'No model is pulled yet. Pull one in Ollama first.' : `${label} offers this key no model for this.`);
+  else box.append(field, count, found);
+  box.append(cancel);
+  return box;
+}
+
+/** One job, and who does it. */
+export function jobRow(cap, ctx) {
+  const { caps } = ctx;
+  const chosen = caps.jobs?.[cap.id] || null;
+  const list = picking?.job === cap.id ? picking : null;
+  const now = list?.service || chosen?.service || 'auto';
+  const row = el('div', { class: 'job-row', 'data-card': `job-${cap.id}`, tabindex: '-1', style: 'padding:12px 0;border-bottom:1px solid var(--etch)' });
+  row.append(el('strong', {}, cap.title));
+  const label = (id) => caps.providers[id]?.label || id;
+  const local = ['ollama', 'sd-local'];
+
+  if (whyNoKeys(ctx)) {
+    if (caps.jobs) row.append(el('p', { style: 'font-size:14px;margin:6px 0 0' }, `Done by: ${chosen ? label(chosen.service) : 'Automatic'}${chosen?.name ? `, ${chosen.name}` : ''}`));
+    return row;
+  }
+  const pick = el('select', { 'data-act': `job:${cap.id}`, 'aria-label': `Done by, for: ${cap.title}`, disabled: isBusy(), style: 'flex:1 1 200px;min-width:0' },
+    el('option', { value: 'auto' }, cap.contentClass === 'user' ? 'Automatic: this computer' : AUTOMATIC[cap.kind]),
+    ...cap.providers.map((id) => {
+      // A chosen service whose key is gone stays in the list: it is still the choice.
+      const no = !local.includes(id) && !caps.providers[id]?.configured;
+      return el('option', { value: id, disabled: no && now !== id }, `${label(id)}${no ? ' (no key)' : ''}`);
+    }));
+  pick.value = now;
+  pick.addEventListener('change', () => {
+    const id = pick.value;
+    if (id === 'auto') { picking = null; choose(cap, null, null, ctx); } else if (NO_MODELS.includes(id)) choose(cap, id, null, ctx);
+    else openList(cap.id, id, ctx);
+  });
+  row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' }, el('span', {}, 'Done by'), pick));
+  if (cap.contentClass === 'user') {
+    row.append(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0 0' },
+      'This sends your own writing, so only a model on this computer may do it.'));
+  }
+  if (list) { row.append(modelList(cap, ctx)); return row; }
+  if (chosen) {
+    const gone = !local.includes(chosen.service) && !caps.providers[chosen.service]?.configured;
+    if (gone) {
+      row.append(el('p', { style: 'font-size:14px;margin:6px 0 0;color:var(--accent-text)' },
+        `${label(chosen.service)} has no key any more, so this does not work. Add the key or choose another.`));
+    }
+    if (chosen.model) {
+      row.append(el('div', { class: 'btnrow', style: 'margin-top:8px;align-items:center' },
+        el('span', { class: 'job-model', style: 'flex:1 1 180px;min-width:0;overflow-wrap:anywhere;font-size:14px' }, `${chosen.name || chosen.model}, ${per(chosen.cents, cap.kind)}`),
+        gone ? null : el('button', { type: 'button', class: 'act ghost small', 'data-act': `list:${cap.id}`, disabled: isBusy(),
+          onClick: () => openList(cap.id, chosen.service, ctx) }, 'Change the model')));
+    }
+  }
+  return row;
+}

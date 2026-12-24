@@ -77,6 +77,23 @@ TARGETS = [
     ("POST", "/api/table/claim", True),
     ("POST", "/api/table/forge", True),
     ("POST", "/api/table/grant", True),
+    ("POST", "/api/keys", True),
+]
+
+# The keys lie beside the app and not in the data directory, so not one of
+# these may be a value the server would keep. Any 2xx is a finding.
+KEYS = [
+    ("no name", '{"value": "a"}'),
+    ("another setting", '{"name": "OPENAI_URL", "value": "http://127.0.0.1:1/aaaaaaaaaaaa"}'),
+    ("a list as name", '{"name": ["OPENAI_API_KEY"], "value": "aaaaaaaaaaaaaaaaaaaa"}'),
+    ("two lines", '{"name": "OPENAI_API_KEY", "value": "aaaaaaaaaaaa\\nX-Evil: aaaaaaaa"}'),
+    ("an object", '{"name": "OPENAI_API_KEY", "value": {"a": 1}}'),
+    ("nonsense length", '{"name": "OPENAI_API_KEY", "value": "' + "A" * 20000 + '"}'),
+    ("half an emoji", '{"name": "OPENAI_API_KEY", "value": "aaaaaaaaaaaaaaaaaaaa\\ud83d"}'),
+    ("a cap below zero", '{"name": "TOON_ANVIL_BUDGET_CENTS", "value": -1}'),
+    ("a cap without end", '{"name": "TOON_ANVIL_BUDGET_CENTS", "value": Infinity}'),
+    ("no such job", '{"job": ["npc_voice"], "service": {"a": 1}, "model": 5}'),
+    ("a way out", '{"job": "npc_voice", "service": "../openai", "model": "../../key"}'),
 ]
 
 # Path segments that should never escape the data directory.
@@ -84,13 +101,16 @@ NASTY_IDS = ["../../etc/passwd", "..%2f..%2fserve.py", "a/../../b",
              "con", "nul", "  ", ".", "..", "a" * 300, "%00", "a\\b"]
 
 
-def call(url: str, method: str, body: str | None, token: str | None = None):
+def call(url: str, method: str, body: str | None, token: str | None = None,
+         origin: str | None = None):
     """Returns (status, note). status is None when the connection dropped."""
     data = body.encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("X-Toon-Token", token)
+    if origin:
+        req.add_header("Origin", origin)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
             return res.status, ""
@@ -140,6 +160,15 @@ def main(argv: list[str]) -> int:
             elif status >= 500:
                 findings.append(("SERVER", f"{method} {path}", label,
                                  f"HTTP {status}"))
+
+    # From the app's own page, so that they get as far as the keys.
+    for label, body in [*KEYS, *HOSTILE]:
+        tried += 1
+        status, note = call(base + "/api/keys", "POST", body, origin=base)
+        kind = "DROPPED" if status is None else "SERVER" if status >= 500 \
+            else "ACCEPTED" if status < 300 else None
+        if kind:
+            findings.append((kind, "POST /api/keys", label, note or f"HTTP {status}"))
 
     # Ids that should never reach the filesystem.
     for rid in NASTY_IDS:

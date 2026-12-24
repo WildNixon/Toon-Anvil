@@ -1,11 +1,10 @@
 /**
- * What an API key would unlock, and roughly what it would cost - read before
- * you put a credential anywhere.
+ * What an API key would unlock, and roughly what it would cost.
  *
  * This screen exists because of a gap that was hard to see from inside: the
  * connector transport has been finished, tested and security-reviewed for a
  * long time, and has almost nothing plugged into it. So a user was being
- * asked to put a credential in a file in exchange for an unnamed, unpriced
+ * asked for a credential in exchange for an unnamed, unpriced
  * and mostly nonexistent set of benefits. The old panel said one sentence
  * about "a writing assistant, portraits and sound", and the word cost did not
  * appear anywhere on it.
@@ -19,30 +18,21 @@
  *      of those is not worth anybody's money and should say so on its face.
  *   3. A PRICE SHOWS ITS WORKING, and never pretends to be current. The
  *      figures are list prices on a date that is printed beside them; what
- *      you actually spent is measured separately and shown underneath.
+ *      you actually spent is measured separately and shown above it.
  *
  * Split out of settings.js because it is a screen, not a setting.
  */
 
 import { el } from '../../core/store.js';
-import { money } from '../../core/providers.js';
+import { inCents, money } from '../../core/providers.js';
+import { capBox, keyCard } from './keys.js';
+import { jobRow } from './jobs.js';
 
-const KIND_LABEL = { llm: 'Writing', image: 'Pictures', sfx: 'Sound' };
 const SEAT_LABEL = { dm: 'For the DM', player: 'For a player' };
 
-/** "~120 in + 180 out tokens" - the arithmetic behind the price. */
-export function working(cap) {
-  const e = cap.est || {};
-  if (cap.kind === 'llm' && (e.inTokens || e.outTokens)) {
-    return `~${e.inTokens || 0} in + ${e.outTokens || 0} out tokens`;
-  }
-  if (cap.kind === 'image') return `${e.images || 1} image`;
-  if (cap.kind === 'sfx' && e.seconds) return `${e.seconds}s of audio`;
-  return null;
-}
-
-function capabilityRow(cap) {
+function capabilityRow(cap, labels) {
   const row = el('div', {
+    class: 'menu-row',
     style: 'padding:10px 0;border-bottom:1px solid var(--etch)',
   });
   const top = el('div', {
@@ -55,9 +45,9 @@ function capabilityRow(cap) {
       : 'Not built yet - listed so you can choose what to build next',
   }, built ? 'built' : 'not built yet'));
   top.append(el('strong', { style: 'flex:1;min-width:170px' }, cap.title));
-  if (cap.readyProviders?.length) {
+  if (built && cap.readyProviders?.length) {
     top.append(el('span', {
-      class: 'chip ok', title: 'You already have a provider for this',
+      class: 'chip ok', title: 'You already have what this needs',
     }, 'ready'));
   }
   row.append(top);
@@ -71,23 +61,16 @@ function capabilityRow(cap) {
     }, `Today: ${cap.insteadOf}`));
   }
 
-  const bits = [];
-  for (const pid of cap.providers || []) {
-    const m = money(cap.estCents?.[pid]);
-    if (m) bits.push(`${pid} ${m}`);
-  }
-  if (bits.length) {
-    const w = working(cap);
-    row.append(el('div', {
-      class: 'mono', style: 'font-size:12px;margin-top:6px;color:var(--muted)',
-    }, `${w ? `${w} - ` : ''}${bits.join(' · ')} each`));
+  const costs = (cap.providers || []).filter((id) => Number.isFinite(cap.estCents?.[id]))
+    .map((id) => `${inCents(cap.estCents[id])} with ${labels[id] || id}`);
+  if (costs.length) {
+    row.append(el('p', { class: 'muted', style: 'font-size:13px;margin:4px 0 0' }, `One use: ${costs.join(', ')}.`));
   }
 
   if (cap.contentClass === 'user') {
     row.append(el('p', {
       style: 'font-size:12px;margin:4px 0 0;color:var(--accent-text)',
-    }, 'Sends your own writing, so it runs on a local model only - the server '
-     + 'refuses to send it anywhere else.'));
+    }, 'It sends your own writing, so only a model on this computer may do it.'));
   }
   if (cap.blockedBy) {
     row.append(el('p', { class: 'muted', style: 'font-size:12px;margin:4px 0 0' },
@@ -96,6 +79,8 @@ function capabilityRow(cap) {
   return row;
 }
 
+let menuOpen = false;       // a redraw of the page leaves it as it was
+
 /** The catalogue half: what a key buys, before anybody commits one. */
 export function catalogueSection(caps) {
   const out = [];
@@ -103,9 +88,12 @@ export function catalogueSection(caps) {
   if (!cat.length) return out;
 
   out.push(el('div', { class: 'rule' }));
-  out.push(el('h3', { style: 'margin-top:14px' }, 'What a key unlocks'));
-  out.push(el('p', { class: 'muted', style: 'font-size:13px;margin:2px 0 8px' },
-    'Read this before you put a credential anywhere. Every line says what it '
+  const menu = el('details', { class: 'key-menu', open: menuOpen, onToggle: () => { menuOpen = menu.open; }, style: 'margin-top:14px' },
+    el('summary', { style: 'cursor:pointer;padding:12px 0' }, el('strong', {}, 'What a key adds, and what may come later')));
+  out.push(menu);
+  const labels = Object.fromEntries(Object.entries(caps.providers || {}).map(([id, v]) => [id, v.label]));
+  menu.append(el('p', { class: 'muted', style: 'font-size:13px;margin:2px 0 8px' },
+    'Every line says what it '
     + 'adds, what already works without it, and roughly what one use costs.'));
 
   // `internal` rows are real capabilities that really spend - they are in the
@@ -115,22 +103,21 @@ export function catalogueSection(caps) {
   for (const seat of ['dm', 'player']) {
     const mine = cat.filter((c) => c.forSeat === seat && !c.internal);
     if (!mine.length) continue;
-    out.push(el('div', { class: 'eyebrow', style: 'margin-top:12px' },
+    menu.append(el('div', { class: 'eyebrow', style: 'margin-top:12px' },
       SEAT_LABEL[seat] || seat));
-    for (const cap of mine) out.push(capabilityRow(cap));
+    for (const cap of mine) menu.append(capabilityRow(cap, labels));
   }
 
   if (caps.pricesAsOf) {
-    out.push(el('p', { class: 'muted', style: 'font-size:12px;margin-top:10px' },
-      `Prices are list prices as of ${caps.pricesAsOf}, and this file does not `
-      + 'move when they do. Treat every figure as roughly, and check your '
-      + 'provider. What you actually spend is measured separately, below.'));
+    menu.append(el('p', { class: 'muted', style: 'font-size:12px;margin-top:10px' },
+      `Prices are from ${caps.pricesAsOf} and may have changed since. `
+      + 'What you really spend is counted above.'));
   }
 
   const no = caps.notOffered;
   if (no) {
     const box = el('details', { style: 'margin-top:10px' });
-    box.append(el('summary', { style: 'cursor:pointer;font-size:13px' },
+    box.append(el('summary', { style: 'cursor:pointer;font-size:13px;padding:12px 0' },
       'What is deliberately not offered'));
     // Every key except the intro, rather than a hardcoded list: a refusal
     // added to the data and rendered nowhere is a refusal nobody made.
@@ -141,58 +128,33 @@ export function catalogueSection(caps) {
       if (k === 'why' || typeof text !== 'string') continue;
       box.append(el('p', { class: 'muted', style: 'font-size:13px' }, text));
     }
-    out.push(box);
+    menu.append(box);
   }
   return out;
 }
 
-/** One provider row: status, what it unlocks, and how to set it up. */
-export function providerSection(caps, { testing, onTest }) {
-  const out = [el('div', { class: 'rule' }),
-    el('h3', { style: 'margin-top:14px' }, 'Providers')];
+/** What the DM wants to do, the services that can do it, and who does each job. */
+const GROUPS = [
+  ['llm', 'Writing', ['openrouter', 'anthropic', 'openai', 'ollama']],
+  ['image', 'Pictures', ['sd-local']],
+  ['sfx', 'Sound', ['elevenlabs', 'freesound']],
+];
 
-  const byKind = {};
-  for (const [id, p] of Object.entries(caps.providers || {})) {
-    (byKind[p.kind] ||= []).push([id, p]);
-  }
-
-  for (const [kind, list] of Object.entries(byKind)) {
-    out.push(el('div', { class: 'eyebrow', style: 'margin-top:12px' },
-      KIND_LABEL[kind] || kind));
-    for (const [id, p] of list) {
-      const row = el('div', {
-        style: 'padding:8px 0;border-bottom:1px solid var(--etch)',
-      });
-      const top = el('div', {
-        style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap',
-      });
-      top.append(el('span', {
-        class: 'chip',
-        style: p.configured ? 'background:rgba(47,107,98,.3)'
-          : 'background:rgba(58,66,71,.2)',
-      }, p.configured ? 'ready' : 'not set up'));
-      top.append(el('strong', { style: 'flex:1;min-width:150px' }, p.label));
-      if (p.free) top.append(el('span', { class: 'chip ok' }, 'no cost'));
-      if (p.configured && kind === 'llm') {
-        top.append(el('button', {
-          class: 'act small', onClick: () => onTest(id, p),
-        }, testing === id ? 'Asking...' : 'Test'));
-      }
-      row.append(top);
-      row.append(el('p', {
-        class: 'muted', style: 'font-size:13px;margin:4px 0 0',
-      }, p.note));
-      // Counted from the catalogue rather than asserted in prose, so adding
-      // a capability updates the sales pitch on its own.
-      if (p.unlocks?.length) {
-        row.append(el('p', { class: 'muted', style: 'font-size:12px;margin:3px 0 0' },
-          `Unlocks ${p.unlocks.length} `
-          + `${p.unlocks.length === 1 ? 'capability' : 'capabilities'}`
-          + `${p.unlocksBuilt?.length
-            ? `, ${p.unlocksBuilt.length} built today` : ' - none built yet'}.`));
-      }
-      out.push(row);
+export function serviceSections(ctx) {
+  const { caps } = ctx;
+  const out = [];
+  const say = (text) => out.push(el('p', { class: 'muted', style: 'font-size:14px;margin:6px 0' }, text));
+  for (const [kind, title, services] of GROUPS) {
+    out.push(el('div', { class: 'rule' }), el('h3', { style: 'margin-top:14px' }, title));
+    if (kind === 'llm') say('OpenRouter is asked to use only services that do not train on what you send. They may still keep a copy for a while.');
+    if (kind === 'image') {
+      const ready = ['openrouter', 'openai'].filter((id) => caps.providers[id]?.configured).map((id) => caps.providers[id].label);
+      say(`OpenRouter and OpenAI draw with the same key as under Writing. ${ready.length
+        ? `Ready: ${ready.join(' and ')}.` : 'Neither has a key yet.'} A paid picture is only made when you choose it below.`);
     }
+    for (const id of services) { const card = keyCard(id, ctx); if (card) out.push(card); }
+    const jobs = (caps.capabilities || []).filter((c) => c.kind === kind && c.status === 'built' && !c.internal);
+    for (const cap of jobs) out.push(jobRow(cap, ctx));
   }
   return out;
 }
@@ -204,10 +166,12 @@ export function providerSection(caps, { testing, onTest }) {
  * spend; this reports what the providers said afterwards, and letting the
  * two share a number is how a price table stays wrong for a year.
  */
-export function spendSection(spendInfo) {
-  if (!spendInfo || !spendInfo.calls) return [];
+export function spendSection(ctx) {
+  const spendInfo = ctx.spend;
+  if (!spendInfo) return [];
   const out = [el('div', { class: 'rule' }),
     el('h3', { style: 'margin-top:14px' }, 'What you have spent')];
+  if (!spendInfo.calls) return [...out, capBox(ctx)];
   const total = money(spendInfo.cents) || 'free';
   out.push(el('p', { style: 'font-size:14px;margin:2px 0' },
     spendInfo.budgetCents
@@ -222,8 +186,9 @@ export function spendSection(spendInfo) {
   }
   if (spendInfo.overBudget) {
     out.push(el('p', { style: 'font-size:13px;color:var(--accent-text)' },
-      'You are at your cap, so connector calls are being refused. Raise '
-      + 'TOON_ANVIL_BUDGET_CENTS to carry on.'));
+      'You are at your cap, so the app asks no service any more. Raise '
+      + 'the cap to carry on.'));
   }
+  out.push(capBox(ctx));
   return out;
 }

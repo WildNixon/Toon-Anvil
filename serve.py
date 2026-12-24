@@ -1198,6 +1198,46 @@ class Handler(SimpleHTTPRequestHandler):
         except (AttributeError, OSError):
             return False
 
+    KEYS_HERE = "Keys are added on the computer that runs Toon Anvil."
+
+    def _no_keys(self, writing: bool = True) -> str | None:
+        """Why this caller may not save a key, or None when it may.
+
+        Stricter than _is_local and _from_elsewhere, because a key is money:
+        - a tunnel or a proxy on this computer calls from 127.0.0.1 too, and
+          it says so in a header;
+        - own_name lets any bare or .local name through, and somebody on the
+          wifi can give such a name to 127.0.0.1. Only the loopback names and
+          the very address the call came in on will do;
+        - a browser always says where a POST comes from, so no Origin, another
+          port or an extension's (any of them, not only ours) is a no;
+        - at an open table it takes the DM's token: a player may be using a
+          browser on this computer.
+        """
+        if not self._is_local() or any(self.headers.get(h) for h in self.PASSED_ON):
+            return self.KEYS_HERE
+        host = (self.headers.get("Host") or "").strip().lower()
+        try:
+            mine = self.connection.getsockname()[0]
+        except OSError:
+            mine = None
+        if not host or not (is_loopback(host) or split_host(host)[0] == mine):
+            return self.KEYS_HERE
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if (writing or origin) and origin != f"http://{host}":
+            return "Keys are added in the app's own page."
+        mod = self._table()
+        if mod is None:
+            return "The table's file could not be read."
+        if mod.read().get("open"):
+            who = mod.whoami(self._token())
+            if not who or who.get("role") != "dm":
+                return "While a table is open, only the DM adds keys."
+        return None
+
+    PASSED_ON = ("Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip",
+                 "Cf-Connecting-Ip")
+
     def _client(self) -> str | None:
         """Which browser tab sent this. Absent for curl, which is fine."""
         return (self.headers.get("X-Toon-Client") or "").strip()[:40] or None
@@ -2224,6 +2264,28 @@ class Handler(SimpleHTTPRequestHandler):
 
             return self._send_json({"error": "unknown table action"}, 404)
 
+        # ---- a key goes in, and never comes out -------------------------
+        #
+        # Write only: there is no GET. No answer holds what was sent, and
+        # /api/providers says only that there is a key.
+        if parsed.path == "/api/keys":
+            payload = self._read_json()           # drain before judging
+            refusal = self._no_keys()
+            if refusal:
+                return self._send_json({"error": refusal}, 403)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            import connectors                              # noqa: PLC0415
+            try:
+                if "job" in payload:
+                    connectors.save_job(payload["job"], payload.get("service"), payload.get("model"))
+                else:
+                    connectors.save_secret(payload.get("name"), payload.get("value"),
+                                           remove=payload.get("remove") is True)
+            except connectors.NotSaved as err:
+                return self._send_json({"error": str(err)}, 400)
+            return self._send_json({"ok": True})
+
         # ---- optional connectors ---------------------------------------
         #
         # The browser never receives a key: it posts here, and this process
@@ -2304,15 +2366,17 @@ class Handler(SimpleHTTPRequestHandler):
                     out = connectors.generate_image(
                         prompt=str(payload.get("prompt") or ""),
                         size=str(payload.get("size") or "512x512"),
-                        provider=payload.get("provider"))
+                        provider=payload.get("provider"), cap_id=cap_id)
                 elif parsed.path == "/api/sfx/search":
                     out = connectors.search_sounds(
                         query=str(payload.get("query") or ""),
-                        limit=int(_clamp(payload.get("limit"), 1, 50, 8)))
+                        limit=int(_clamp(payload.get("limit"), 1, 50, 8)),
+                        cap_id=cap_id)
                 elif parsed.path == "/api/sfx/generate":
                     out = connectors.generate_sound(
                         prompt=str(payload.get("prompt") or ""),
-                        seconds=_clamp(payload.get("seconds"), 0.5, 22, 4))
+                        seconds=_clamp(payload.get("seconds"), 0.5, 22, 4),
+                        cap_id=cap_id)
                 else:
                     return self._send_json({"error": "unknown endpoint"}, 404)
             except Exception as exc:                       # noqa: BLE001
@@ -2321,21 +2385,27 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(
                     {"ok": False, "error": f"{type(exc).__name__}"}, 502)
 
+            # A service, or whatever answers in its place, may say it back.
+            out = connectors.without_keys(out)
+
             # Record what it actually cost. Every provider already tells us,
             # and the app used to throw it away - so the ledger's figures are
-            # measured rather than a second guess at the estimate.
-            if out.get("ok"):
-                cat = connectors.catalogue()
-                prices = cat.get("prices", {})
+            # measured rather than a second guess at the estimate. An answer
+            # nobody could use was paid for too.
+            paid = out.get("ok") or (out.get("usage") or {}).get("measured") \
+                or out.get("costCents") is not None
+            if paid and not out.get("free"):
+                prices = connectors.catalogue().get("prices", {})
+                who = out.get("provider")
                 kind = cap.get("kind") or (
                     "llm" if parsed.path == "/api/llm"
                     else "image" if parsed.path == "/api/image" else "sfx")
                 out["spend"] = spend.record(
-                    cap_id=cap_id, provider=out.get("provider"),
+                    cap_id=cap_id, provider=who,
                     model=out.get("model"), kind=kind,
-                    usage=out.get("usage"), prices=prices,
-                    est_cents=connectors.estimate_cents(
-                        cap, out.get("provider"), prices) if cap else None)
+                    usage=out.get("usage"), cost_cents=out.get("costCents"),
+                    prices={who: connectors.price_of(who, out.get("model"), prices)},
+                    est_cents=connectors.about_cents(cap, who, prices))
             return self._send_json(out, 200 if out.get("ok") else 502)
 
         if parsed.path == "/api/appgym":
@@ -2948,14 +3018,30 @@ class Handler(SimpleHTTPRequestHandler):
                 # endpoint off the critical path of both the screen and of
                 # every model call that has to pick a provider.
                 fresh = parse_qs(urlparse(self.path).query).get("fresh", ["0"])[0]
-                return self._send_json(
-                    connectors.describe(fresh=fresh not in ("0", "", "false")))
+                said = connectors.describe(fresh=fresh not in ("0", "", "false"))
+                why = self._no_keys(writing=False)
+                # Whether THIS reader may add a key, and if not, why.
+                said["keys"] = {"mayChange": why is None, "why": why}
+                me = self._viewer()
+                if me is not None and me.get("role") != "dm":
+                    said.pop("jobs", None)
+                return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
                 return self._send_json({
                     "available": False,
                     "reason": f"connectors unavailable: {type(exc).__name__}",
                     "providers": {},
                 })
+
+        if parts == ["api", "models"]:
+            # Asked with the DM's key, for whoever may choose.
+            why = self._no_keys(writing=False)
+            if why:
+                return self._send_json({"error": why}, 403)
+            import connectors                              # noqa: PLC0415
+            out = connectors.without_keys(connectors.models_for(
+                query.get("job", [""])[0], query.get("service", [""])[0]))
+            return self._send_json(out, 200 if out.get("ok") else 502)
 
         if parts == ["api", "spend"]:
             # What the connectors have actually cost. Read-only and local-ish

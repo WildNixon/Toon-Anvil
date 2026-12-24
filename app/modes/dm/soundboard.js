@@ -68,12 +68,15 @@ export function soundboard(redraw) {
     }, 'Find or make a sound'));
     return box;
   }
+  // A key or a choice made in Settings since is a new answer.
+  capabilities().then((c) => { if (c !== caps) { caps = c; redraw(); } });
+  const chosen = caps?.jobs?.table_sfx;
   const words = el('input', {
     type: 'text', placeholder: 'a portcullis dropping',
     'aria-label': 'What it should sound like', 'data-keep': 'sound-words',
   });
   box.append(words);
-  const has = (id) => Boolean(caps?.providers?.[id]?.configured);
+  const has = (id) => Boolean(caps?.providers?.[id]?.configured) && (!chosen || chosen.service === id);
   const price = money((caps?.capabilities || [])
     .find((c) => c.id === 'table_sfx')?.estCents?.elevenlabs);
   box.append(el('div', { class: 'btnrow', style: 'margin-top:8px' },
@@ -86,11 +89,15 @@ export function soundboard(redraw) {
       onClick: () => ask('make', words.value.trim(), redraw),
     }, busy === 'make' ? 'Making it...' : `Make one${price ? ` (about ${price})` : ''}`)));
   if (!caps) box.append(el('p', { class: 'welcome-fine' }, 'Checking what is connected...'));
-  else if (!has('freesound') || !has('elevenlabs')) {
+  else if (chosen) {
+    box.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' }, has(chosen.service)
+      ? `You chose ${caps.providers[chosen.service].label} for sounds, in Settings.`
+      : `You chose ${caps.providers[chosen.service]?.label || chosen.service} for sounds, and its key is gone. Settings can change that.`));
+  } else if (!has('freesound') || !has('elevenlabs')) {
     box.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' },
       [!has('freesound') && 'Finding needs a free Freesound key.',
         !has('elevenlabs') && 'Making needs an ElevenLabs key.',
-        'Settings says where a key goes.'].filter(Boolean).join(' ')));
+        'Add a key in Settings, under Sound.'].filter(Boolean).join(' ')));
   }
   for (const s of found) {
     const on = playing?.sound === s;

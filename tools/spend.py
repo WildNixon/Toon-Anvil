@@ -37,7 +37,7 @@ BUDGET_ENV = "TOON_ANVIL_BUDGET_CENTS"
 def budget_cents() -> float | None:
     """The cap, from the environment or secrets.json. None means uncapped."""
     raw = os.environ.get(BUDGET_ENV)
-    if raw is None:
+    if not (raw or "").strip():             # set to nothing is not set
         try:
             import connectors                              # noqa: PLC0415
             raw = connectors.setting(BUDGET_ENV)
@@ -72,15 +72,20 @@ def _cost_cents(kind: str, usage: dict, price: dict) -> float | None:
 
 
 def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
-           seat="dm") -> dict:
+           cost_cents=None, seat="dm") -> dict:
     """Append one row. Returns it, so a caller can show the cost it just paid.
+
+    `cost_cents` is what the service itself says it took: it beats any table.
 
     Never raises: a ledger that can take the app down is worse than one with a
     gap in it, and the thing it is recording already happened.
     """
     usage = usage or {}
     measured = bool(usage.get("measured"))
-    cents = _cost_cents(kind, usage, prices.get(provider, {})) if measured else None
+    price = prices.get(provider, {})
+    cents = _cost_cents(kind, usage, price) if measured else None
+    if cost_cents is not None:
+        cents, measured, price = cost_cents, True, {}
     row = {
         "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "capability": cap_id,
@@ -93,7 +98,8 @@ def record(*, cap_id, provider, model, kind, usage, prices, est_cents=None,
         # carries the catalogue's guess, and says so.
         "measured": measured,
         "cents": cents if cents is not None else est_cents,
-        "centsAreEstimate": cents is None,
+        # A price we had to guess makes the sum a guess, however good the count.
+        "centsAreEstimate": cents is None or bool((price or {}).get("guess")),
         "seat": seat,
     }
     try:
@@ -146,6 +152,8 @@ def summary() -> dict:
         "estimatedShare": round(guessed / total, 3) if total else 0,
         "byCapability": by_cap,
         "budgetCents": cap,
+        # Set outside the app: Settings cannot change that one.
+        "budgetOutside": bool((os.environ.get(BUDGET_ENV) or "").strip()),
         "overBudget": bool(cap is not None and total >= cap),
         "ledger": str(LEDGER),
     }
@@ -167,9 +175,8 @@ def check_budget() -> dict | None:
     fmt = (lambda v: f"{v:.0f}c" if v >= 10 else f"{v:.2f}c")
     return {"ok": False, "overBudget": True,
             "budgetCents": cap, "spentCents": round(spent, 4),
-            "error": f"your budget of {fmt(cap)} is used up ({fmt(spent)} "
-                     f"spent). Raise {BUDGET_ENV} or clear {LEDGER.name} "
-                     f"to carry on."}
+            "error": f"your spending cap of {fmt(cap)} is used up ({fmt(spent)} "
+                     f"spent). Raise it in Settings to carry on."}
 
 
 def selftest() -> int:
