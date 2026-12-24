@@ -22,6 +22,7 @@ class Door(Screens):
         if wide:
             page.set_viewport_size({"width": 1300, "height": 900})
         self.shows(page, "Ingest a homebrew page")
+        page.wait_for_selector(".hb-drop")       # the workshop comes a moment after its heading
         return page
 
     def drop(self, page, *files):

@@ -319,7 +319,7 @@ function bookRows(r) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its own screen comes in a later version, and until then its parts are on the Deck under "On the shelf".'),
       small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));
   } else if (pdf.category === 'settings') {
-    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `It is filed under ${CATEGORY_LABELS[pdf.category]}.`),
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Filed under ${CATEGORY_LABELS[pdf.category]}.`),
       small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));
   }
   return out;
