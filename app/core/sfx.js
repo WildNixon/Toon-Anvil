@@ -32,7 +32,8 @@ export const STINGS = {
   hit: { label: 'Took a hit', file: 'hit.mp3', gain: 0.34 },
   heal: { label: 'Healed', file: 'heal.mp3', gain: 0.3 },
   downed: { label: 'Down', file: 'downed.mp3', gain: 0.42 },
-  'death-tick': { label: 'Death save', file: 'death-tick.mp3', gain: 0.36 },
+  // Slower: else it is the thump of a natural one.
+  'death-tick': { label: 'Death save', file: 'death-tick.mp3', gain: 0.36, rate: 0.7 },
   revive: { label: 'Back on your feet', file: 'revive.mp3', gain: 0.4 },
   'your-turn': { label: 'Your turn', file: 'your-turn.mp3', gain: 0.36 },
   round: { label: 'New round', file: 'round.mp3', gain: 0.3 },
@@ -100,7 +101,7 @@ export function play(id, { gain = 1, rate = 1, pan = 0 } = {}) {
   try {
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = rate;
+    src.playbackRate.value = rate * (sting.rate || 1);
     const g = ctx.createGain();
     g.gain.value = sting.gain * gain;
     let tail = src.connect(g);
