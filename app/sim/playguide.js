@@ -415,7 +415,9 @@ const withBrew = (sources, brew) =>
  * Build the guide.
  *
  * @param {object} cfg {brew, sources, monsters, spells, mechanics, seeds,
- *                      ablations, corpus}
+ *                      ablations, corpus, runs, siblingRuns}
+ *   `runs` and `siblingRuns` are the campaigns of seeds 0 to seeds - 1, for a
+ *   caller who has run them: the same seed gives the same campaign.
  */
 export function buildGuide(cfg) {
   const {
@@ -426,7 +428,7 @@ export function buildGuide(cfg) {
   const srcs = { ...sources, homebrew: withBrew(sources, brew) };
   const base = { sources: srcs, monsters, spells, mechanics, maxLevel };
 
-  const runs = Array.from({ length: seeds }, (_, s) => runCampaign({
+  const runs = cfg.runs || Array.from({ length: seeds }, (_, s) => runCampaign({
     classId: brew.class, subclassId: brew.id, seed: s, ...base,
   }));
   const mean = (k) => runs.reduce((n, r) => n + r.metrics[k], 0) / runs.length;
@@ -443,7 +445,7 @@ export function buildGuide(cfg) {
   let sibling = null;
   const sibId = SIBLING[brew.class];
   if (sibId) {
-    const sibRuns = Array.from({ length: seeds }, (_, s) => runCampaign({
+    const sibRuns = cfg.siblingRuns || Array.from({ length: seeds }, (_, s) => runCampaign({
       classId: brew.class, subclassId: sibId, seed: s, ...base,
     }));
     const sMean = (k) => sibRuns.reduce((n, r) => n + r.metrics[k], 0) / sibRuns.length;

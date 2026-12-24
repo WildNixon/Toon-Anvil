@@ -172,13 +172,15 @@ function measure(cfg, seeds) {
  * Coordinate descent over one homebrew subclass's knobs.
  *
  * @param {object} cfg {brew, sources, monsters, spells, mechanics, band,
- *                      seeds, maxRounds, deadband, onProgress}
+ *                      seeds, maxRounds, deadband, onProgress, measured}
+ *   `measured` is {mine, sibling}, for a caller who has both at seeds 0 to
+ *   seeds - 1 already: a campaign with the same seed comes out the same.
  */
 export async function tune(cfg) {
   const {
     brew, sources, monsters, spells, mechanics,
     band = 0.10, seeds = 10, maxRounds = 6, deadband = 0.02,
-    maxLevel = 20, onProgress = () => {},
+    maxLevel = 20, onProgress = () => {}, measured = null,
   } = cfg;
 
   const classId = String(brew.class || '').toLowerCase();
@@ -189,9 +191,9 @@ export async function tune(cfg) {
   const seedSetB = Array.from({ length: seeds }, (_, i) => 1000 + i);
 
   const base = { sources, monsters, spells, mechanics, maxLevel };
-  const sibling = measure(
-    { ...base, classId, subclassId: siblingId }, seedSetA,
-  );
+  const measureSibling = (set) => measure({ ...base, classId, subclassId: siblingId }, set);
+  const sibling = measured?.sibling || measureSibling(seedSetA);
+  let siblingB = null;      // the sibling never changes, so once is enough
 
   // Work on a deep copy. The stored record is never mutated.
   let current = structuredClone(brew);
@@ -201,7 +203,7 @@ export async function tune(cfg) {
     classId, subclassId: b.id,
   });
 
-  let currentMetrics = measure(withBrew(current), seedSetA);
+  let currentMetrics = measured?.mine || measure(withBrew(current), seedSetA);
   let currentScore = score(currentMetrics, sibling);
 
   const history = [{
@@ -246,13 +248,9 @@ export async function tune(cfg) {
     // TWO-CONSECUTIVE CONFIRMATION on an independent seed set. A change that
     // only wins on the seeds it was selected with is a selection artifact.
     const confirmMetrics = measure(withBrew(best.candidate), seedSetB);
-    const confirmScore = score(confirmMetrics, measure(
-      { ...base, classId, subclassId: siblingId }, seedSetB,
-    ));
-    const baselineB = score(
-      measure(withBrew(current), seedSetB),
-      measure({ ...base, classId, subclassId: siblingId }, seedSetB),
-    );
+    siblingB ||= measureSibling(seedSetB);
+    const confirmScore = score(confirmMetrics, siblingB);
+    const baselineB = score(measure(withBrew(current), seedSetB), siblingB);
     const confirmed = Math.abs(baselineB.composite)
       - Math.abs(confirmScore.composite) > deadband;
 

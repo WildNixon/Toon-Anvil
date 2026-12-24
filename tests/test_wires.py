@@ -236,3 +236,58 @@ class OutOfASandbox(Screens):
           await t.restore(db, await t.planRestore(db, t.readFile(text)));
           return (await db.queryEvents({ own: '*' })).length; }""", json.dumps(file))
         self.assertEqual(out, 2)
+
+
+class Measure(Screens):
+    """The balance measure in Homebrew: with no network, and each campaign once."""
+    BREW = """const { scrape } = await import('/homebrew/scraper.js');
+      const { extract } = await import('/homebrew/ingest.js'); const { suggestAll } = await import('/homebrew/mapping.js');
+      const { analyse } = await import('/homebrew/homebrew-ui.js');
+      const page = await scrape(raw); const brew = suggestAll(extract(page.doc, { filename: 'kindled.html', title: page.title, raw }));"""
+    RAW = (ROOT / "examples/kindled-blade-fighter.html").read_text(encoding="utf-8")
+
+    def test_no_campaign_runs_twice_and_the_answer_is_the_same(self):
+        page = self.page(role="dm", last="kim")
+        source = (ROOT / "app/sim/campaign.js").read_text(encoding="utf-8")
+        head = "export function runCampaign(cfg) {"
+        self.assertIn(head, source)
+        page.route("**/sim/campaign.js", lambda r: r.fulfill(content_type="text/javascript", body=source.replace(
+            head, head + " (globalThis.ran ||= []).push(JSON.stringify([cfg.subclassId, cfg.seed, cfg.ablate || null]));")))
+        page.goto(f"{self.base}/#dm-setup")
+        page.wait_for_selector("main button:visible")
+        out = page.evaluate("async (raw) => {" + self.BREW + """
+          const seeds = 2;
+          const a = await analyse(brew, { seeds });
+          const ran = [...globalThis.ran];
+          // The long way: everything measured anew, as it was done before.
+          const { runCampaign } = await import('/sim/campaign.js'); const { buildGuide } = await import('/sim/playguide.js');
+          const { tune } = await import('/sim/tune.js'); const { loadVectors } = await import('/sim/vectors.js');
+          const { compendia, dataFile } = await import('/core/db.js'); const { getState } = await import('/core/store.js');
+          const c = await compendia('monsters', 'spells'); const { mechanics } = await dataFile('spell-mechanics.json');
+          const sources = { ...getState().compendium, homebrew: [a.brew] };
+          const base = { sources, ...c, mechanics };
+          const run = (seed, ablate) => runCampaign({ classId: a.brew.class, subclassId: a.brew.id, seed, maxLevel: 20, ...base,
+            ...(ablate ? { ablate } : {}) }).metrics.dpr;
+          const effects = a.ablations.map((x) => { const on = { brewId: a.brew.id, featureId: x.featureId, effectType: x.effectType };
+            return (run(0) - run(0, on) + run(1) - run(1, on)) / 2; });
+          const guide = buildGuide({ brew: a.brew, ...base, seeds, ablations: a.ablations, corpus: await loadVectors().catch(() => null) });
+          delete guide.generated; delete a.guide.generated;
+          const sibling = a.analysis.sibling.metrics;
+          const small = { brew: a.brew, ...base, seeds: 2, maxRounds: 1 };
+          const mine = Object.fromEntries(['stDpr', 'dpr', 'wipeRate', 'cpa', 'downRate'].map((k) => [k, a.guide.metrics[k]]));
+          const same = Object.fromEntries(Object.keys(mine).map((k) => [k, sibling[k]]));
+          return { ran, effects: [a.ablations.map((x) => x.dDpr), effects], guide: [JSON.stringify(a.guide), JSON.stringify(guide)],
+            tuned: [JSON.stringify(await tune({ ...small, measured: { mine, sibling: same } })), JSON.stringify(await tune(small))] }; }""", self.RAW)
+        self.assertGreater(len(out["effects"][0]), 2)
+        self.assertEqual(len(out["ran"]), len(set(out["ran"])), "a campaign ran twice")
+        for what in ("effects", "guide", "tuned"):
+            self.assertEqual(*out[what], what)
+
+    def test_it_measures_with_no_network(self):
+        page = self.page(role="dm", last="kim", workers="allow")
+        page.goto(f"{self.base}/#dm-setup")
+        page.evaluate("async () => { await navigator.serviceWorker.ready; }")
+        self.until(page, "() => Boolean(navigator.serviceWorker.controller)")
+        page.context.set_offline(True)
+        got = page.evaluate("async (raw) => {" + self.BREW + " return (await analyse(brew, { seeds: 1 })).guide.combat.length; }", self.RAW)
+        self.assertGreater(got, 0)

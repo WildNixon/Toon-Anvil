@@ -723,7 +723,7 @@ function simSources() {
  * Deliberately NOT automatic. It runs hundreds of simulated campaigns, and
  * quietly burning that on every ingest would make the app feel broken.
  */
-async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
+export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
   const brew = acceptSuggestions(rawBrew);
   const { compendia, dataFile, serverBase: sb } = await import('../core/db.js');
   const { runCampaign } = await import('../sim/campaign.js');
@@ -772,16 +772,12 @@ async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
       if (eff.type === 'narrative_only') continue;
       if (!['ac_formula', 'unarmed_strike', 'damage_rider', 'trigger',
         'ability_substitution', 'crit_range', 'action_option'].includes(eff.type)) continue;
-      const on = [];
-      const off = [];
-      for (let s = 0; s < seeds; s += 1) {
-        on.push(runCampaign({ classId: brew.class, subclassId: brew.id, seed: s, ...base }));
-        off.push(runCampaign({
-          classId: brew.class, subclassId: brew.id, seed: s, ...base,
-          ablate: { brewId: brew.id, featureId: f.id, effectType: eff.type },
-        }));
-      }
-      const d = on.map((r, i) => r.metrics.dpr - off[i].metrics.dpr);
+      // With the effect on is what was measured above: the same seed is the same campaign.
+      const off = Array.from({ length: seeds }, (_, s) => runCampaign({
+        classId: brew.class, subclassId: brew.id, seed: s, ...base,
+        ablate: { brewId: brew.id, featureId: f.id, effectType: eff.type },
+      }));
+      const d = mine.runs.map((r, i) => r.metrics.dpr - off[i].metrics.dpr);
       const m = d.reduce((a, b) => a + b, 0) / d.length;
       const sd = Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, d.length - 1));
       const se = sd / Math.sqrt(d.length);
@@ -812,6 +808,7 @@ async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
   const guide = buildGuide({
     brew, sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, seeds, ablations, corpus,
+    runs: mine.runs, siblingRuns: sibling?.metrics.runs,
   });
 
   // --- auto-balance -----------------------------------------------------
@@ -821,6 +818,7 @@ async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
       mechanics: mechFile.mechanics, band: 0.10, seeds, maxRounds: 4,
+      measured: { mine, sibling: sibling.metrics },
     });
     changes = result.applied.map((a) => ({
       knob: a.knob, from: a.from, to: a.to, compositeAfter: a.compositeAfter,
