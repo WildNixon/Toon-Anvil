@@ -2465,6 +2465,8 @@ export const SUITES = [
           const init = (...modes) => { const d = hero('fighter', modes.map((m) => rule(m, 'Initiative'))); return [d.initiativeAdvantage, d.initiativeDisadvantage]; };
           c.eq([init('advantage'), init('disadvantage'), init('advantage', 'disadvantage')], [[true, false], [false, true], [true, true]], 'and Initiative is rolled that way');
           c.eq(init(undefined), [true, false], 'an older rule that does not say is advantage');
+          c.eq(['initiative rolls', 'Initiative roll', ' your Initiative checks ', 'Dexterity checks', 'saves after initiative'].map((on) => hero('fighter', [rule('advantage', on)]).initiativeAdvantage),
+            [true, true, true, false, false], 'however Initiative is written, and nothing else');
         },
       },
       {

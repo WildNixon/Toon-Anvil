@@ -452,7 +452,7 @@ export function derive(character, sources = {}) {
   const attuned = (ch.inventory || []).filter((i) => i.attuned);
 
   /* ---- 12. small rules the sheet asks about --------------------------- */
-  const onInitiative = (list) => list.some((a) => a.on === 'Initiative');
+  const onInitiative = (list) => list.some((a) => /^(all |your )?initiative( rolls?| checks?)?$/i.test(String(a.on || '').trim()));
   const initiativeAdvantage = onInitiative(advantages);
   const spellDamage = byType('spell_damage').map((e) => ({
     spell: e.spell || null, cantripsOf: e.cantripsOf || null,
