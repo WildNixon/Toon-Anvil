@@ -28,6 +28,7 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
+import { nowReading, readAgain, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
 
@@ -164,7 +165,30 @@ async function loadDrop() {
     examples = (await (await fetch(`${serverBase()}/api/examples`)).json()).files || [];
   } catch { examples = []; }
   draw();
+  watchReading();
 }
+
+/** A thick book of the inbox is read beside the page: the list follows it. */
+let watching = 0;
+function watchReading() {
+  clearTimeout(watching);
+  if (!dropListing?.reading?.length) return;
+  watching = setTimeout(async () => {
+    if (!showDrop || !dropListing || !container?.isConnected) return;
+    const { reading } = await nowReading();
+    if (!showDrop || !dropListing || !container?.isConnected) return;
+    if (!reading) { watchReading(); return; }          // the line dropped: ask again
+    // Another file, or none: the whole list is new.
+    if (reading.map((r) => r.hash).join() !== dropListing.reading.map((r) => r.hash).join()) { await loadDrop(); return; }
+    dropListing.reading = reading;
+    for (const now of reading) {
+      const at = container.querySelector(`[data-reading="${now.hash}"]`);
+      if (at) at.textContent = readingWords(now);
+    }
+    watchReading();
+  }, 2000);
+}
+const readingWords = (now) => `Reading it${now.page ? `, page ${now.page}` : ''}...`;
 
 const ROW = 'display:flex;gap:9px;align-items:center;padding:6px 0;'
           + 'border-bottom:1px solid var(--etch)';
@@ -174,6 +198,24 @@ function fileRow(f, label = null) {
   row.append(el('span', { class: 'chip' }, f.kind || 'file'));
   row.append(el('span', { style: 'flex:1;font-size:13px;overflow:hidden' },
     label || f.name));
+  const now = f.hash && (dropListing?.reading || []).find((r) => r.hash === f.hash);
+  if (now) {
+    row.append(el('span', { class: 'muted', style: 'font-size:12px', 'data-reading': f.hash }, readingWords(now)));
+    row.append(el('button', { type: 'button', class: 'act ghost small',
+      onClick: async () => { await stopReading(f.hash); await loadDrop(); } }, 'Stop'));
+    return row;
+  }
+  if (f.why && f.say) {
+    row.append(el('span', { class: 'muted', style: 'flex:2;font-size:12px' }, f.say));
+    row.append(el('button', { type: 'button', class: 'act ghost small', onClick: async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = 'Reading it...';
+      const got = await readAgain(f.hash);
+      if (got.error) toast(got.error, 'warn');
+      await loadDrop();
+    } }, 'Read again'));
+    return row;
+  }
   row.append(el('button', {
     class: 'act small', onClick: () => ingestDropFile(f),
   }, 'Analyse'));

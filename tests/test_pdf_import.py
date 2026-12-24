@@ -410,6 +410,31 @@ class Names(unittest.TestCase):
 
 @unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
 class FromDropToSheet(Bench):
+    def test_the_library_follows_a_slow_book_of_the_inbox(self):
+        own_library(self.sandbox)
+        self.addCleanup(inbox_done)
+        tools_limits = mock.patch.multiple(pdf_guard, SILENCE=9.0)
+        tools_limits.start()
+        self.addCleanup(tools_limits.stop)
+        page = self.bench()
+        (serve.INBOX / "laughs.pdf").write_bytes(pdfs.endless())
+        page.get_by_role("button", name="Open library").click()
+        page.locator("[data-reading]").wait_for()
+        self.assertEqual(page.locator(".hb-library").get_by_role("button", name="Stop", exact=True).count(), 1)
+        # Nobody touches the page: it says by itself how the reading ended.
+        page.locator(".hb-library", has_text="too heavy").wait_for(timeout=25000)
+        self.assertEqual(page.locator("[data-reading]").count(), 0)
+        page.get_by_role("button", name="Read again", exact=True).click()
+        self.until_reading()
+        page.get_by_role("button", name="Hide library").click()
+        page.get_by_role("button", name="Open library").click()
+        page.locator(".hb-library").get_by_role("button", name="Stop", exact=True).click()
+        page.get_by_role("button", name="Read again", exact=True).wait_for()
+        self.assertEqual(pdf_guard.reading(), [])
+
+    def until_reading(self):
+        self.came(lambda: len(pdf_guard.reading()), 1)
+
     def test_a_scanned_subclass_is_read_on_the_sheet_level_by_level(self):
         own_library(self.sandbox)
         data, (want,) = pdfs.CASES["machine_read"]()
