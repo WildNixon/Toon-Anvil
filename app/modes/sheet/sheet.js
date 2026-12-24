@@ -11,7 +11,7 @@ import { carry } from '../shop/stock.js';
 import { askMade, byName, smithy, unmade } from '../shop/magic.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
-  shortRest as engineShortRest, longRest as engineLongRest,
+  shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
   suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
 } from '../../core/engine.js';
@@ -623,11 +623,23 @@ async function dropTemp() {
  * "How many dice?", each class with its own. Resolves {fighter: 2}, or null
  * when the rest is called off. Not asked when there is nothing to gain by it.
  */
-function askHitDice(d) {
-  const pools = d.hitDice.pools.filter((p) => p.left > 0);
-  if (!pools.length || d.hp.current >= d.hp.max) return Promise.resolve({});
-  const pick = suggestHitDice(d);
-  return askSheet('Short rest', (done) => {
+/**
+ * What a rest cannot know by itself: how many Hit Dice, and which conditions are
+ * over. Asked only when there is something to ask. Null is "not now".
+ */
+function askRest(kind, d) {
+  const long = kind === 'long';
+  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
+  const over = new Set(long ? d.conditions.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
+  if (!pools.length && !d.conditions.length) return Promise.resolve({ dice: {}, over: [] });
+  const pick = pools.length ? suggestHitDice(d) : {};
+  const fades = () => (d.conditions.length ? el('fieldset', { class: 'rest-over' },
+    el('legend', {}, long ? 'These are over by morning' : 'Is one of these over after an hour?'),
+    d.conditions.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
+      onChange: (ev) => { if (ev.target.checked) over.add(c); else over.delete(c); } }), ` ${c}`)),
+    el('p', { class: 'fine' }, long ? 'Untick what lasts longer, such as a curse. Exhaustion eases by one level.'
+      : 'A short rest ends no condition by itself. Tick what has run out.')) : null);
+  return askSheet(long ? 'Long rest' : 'Short rest', (done) => {
     const rows = el('div', { class: 'rest-dice' });
     const said = el('p', { class: 'fine' });
     const paint = () => {
@@ -648,21 +660,30 @@ function askHitDice(d) {
         (back.disabled ? rows.querySelector('button:enabled') : back)?.focus();
       }
     };
-    paint();
-    return [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`),
-      rows, said,
-      el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(pick) }, 'Take the rest')];
+    if (pools.length) paint();
+    return [...(pools.length
+      ? [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`), rows, said] : []),
+      fades(),
+      el('button', { type: 'button', class: 'act sheet-act', onClick: () => done({ dice: pick, over: [...over] }) },
+        'Take the rest')].filter(Boolean);
   });
+}
+
+/** Has the spell they hold run out after an hour? One nobody knows is left alone. */
+function goneInAnHour(d) {
+  const known = allSpells || getState().compendium?.spells || [];
+  const lasts = d.concentration && known.find((s) => s.name === d.concentration)?.duration;
+  return /\b(rounds?|minutes?|1 hour)\b/i.test(lasts || '');
 }
 
 async function rest(kind) {
   const { derived } = getState();
   // Said before anybody counts dice. The save below looks again.
-  const dice = kind === 'short' && derived.hp.current > 0 ? await askHitDice(derived) : {};
-  if (!dice) return;
+  const said = derived.hp.current > 0 ? await askRest(kind, derived) : { dice: {}, over: [] };
+  if (!said) return;
   let res;
   const saved = await saveWorked((c, d) => {
-    res = kind === 'long' ? engineLongRest(c, d) : engineShortRest(c, d, { dice });
+    res = kind === 'long' ? engineLongRest(c, d, said) : engineShortRest(c, d, { ...said, spellOver: goneInAnHour(d) });
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
     // A Human wakes up inspired.
@@ -676,6 +697,10 @@ async function rest(kind) {
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast(res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
     : `${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
+  // Arcane Recovery and its kind belong to the end of a short rest.
+  const ready = kind === 'short' ? getState().derived.resources.filter((r) => r.gives && r.current > 0
+    && /finish(?:es)? a Short Rest/i.test(getState().derived.features.find((f) => f.name === r.name)?.text || '')) : [];
+  if (ready.length) toast(`You can use ${ready.map((r) => r.name).join(' and ')} now`, 'ok');
   draw();
 }
 

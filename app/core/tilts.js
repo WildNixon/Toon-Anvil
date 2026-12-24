@@ -61,8 +61,8 @@ function read(said) {
     }
     ended = true;
   }
-  // A skill needs no "checks" after it. An ability does.
-  if (!ended) for (const w of who) { if (w in SKILLS) keys.add(`check:${w}`); else return null; }
+  // A bare "Stealth" may be all an older import kept of "Stealth checks in dim light".
+  if (!ended && who.length) return null;
   return keys.size ? [...keys] : null;
 }
 
