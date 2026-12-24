@@ -54,6 +54,16 @@ export const refileBook = (hash, category) => jfetch('/api/shelf/refile',
 export const removeBook = (hash) => jfetch('/api/shelf/remove',
   { method: 'POST', body: JSON.stringify({ hash }) });
 
+/** What is being read now: { reading: [{ hash, name, page, seconds }] }. */
+export const nowReading = () => jfetch('/api/shelf/reading');
+
+export const stopReading = (hash) => jfetch('/api/shelf/stop',
+  { method: 'POST', body: JSON.stringify({ hash }) });
+
+/** Read a refused book again. Answers as uploadPdf does. */
+export const readAgain = (hash) => jfetch('/api/shelf/retry',
+  { method: 'POST', body: JSON.stringify({ hash }) });
+
 export const CATEGORIES = ['settings', 'adventures', 'options', 'bestiaries',
   'unsorted'];
 

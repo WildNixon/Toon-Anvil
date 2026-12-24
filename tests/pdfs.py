@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import random
+import zlib
 
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -650,6 +651,46 @@ def locked():
     p = Press(password=StandardEncryption("secret", ownerPassword="other"))
     p.para("Nobody may read this.")
     return p.done()
+
+
+# --------------------------------------------------------------------------
+# what asks too much
+# --------------------------------------------------------------------------
+
+
+def _raw(objects):
+    """A PDF of these objects, the first one the catalog."""
+    out, at = b"%PDF-1.4\n", []
+    for n, body in enumerate(objects, start=1):
+        at.append(len(out))
+        out += b"%d 0 obj\n" % n + body + b"\nendobj\n"
+    table = b"".join(b"%010d 00000 n \n" % x for x in at)
+    return (out + b"xref\n0 %d\n0000000000 65535 f \n" % (len(at) + 1) + table
+            + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(at) + 1, len(out)))
+
+
+def _stream(extra, data):
+    return b"<< %s /Length %d >>\nstream\n" % (extra, len(data)) + data + b"\nendstream"
+
+
+PAGE = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> /XObject << /X 6 0 R >> >> >>"]
+FONT = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+
+
+def endless(deep=12):
+    """A drawing that draws ten drawings, each of which draws ten: 10^12 in 3 KB."""
+    forms = [_stream(b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F 5 0 R >> /XObject << /X %d 0 R >> >>" % (7 + i),
+                     b"/X Do\n" * 10) for i in range(deep)]
+    last = _stream(b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F 5 0 R >> >>", b"BT /F 9 Tf 72 700 Td (again) Tj ET")
+    return _raw([*PAGE, _stream(b"", b"/X Do\n" * 10), FONT, *forms, last])
+
+
+def swollen(megabytes=400):
+    """Some hundred kilobytes that unpack to all this."""
+    pack = zlib.compressobj(9)
+    data = b"".join(pack.compress(b" " * (1 << 20)) for _ in range(megabytes)) + pack.flush()
+    return _raw([*PAGE, _stream(b"/Filter /FlateDecode", data), FONT, _stream(b"/Type /XObject /Subtype /Form /BBox [0 0 1 1]", b"")])
 
 
 CASES = {f.__name__: f for f in (homebrewery, two_pages, word_like, all_alike, new_rules, run_in, three_in_one, by_table, one_type,
