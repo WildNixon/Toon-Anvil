@@ -1,0 +1,75 @@
+"""What opening the app costs, and what a press or a piece of news costs.
+
+Each test counts: what the server sent, what a screen asked for, how often it
+was drawn. In a real browser against a real server, as in test_link.py, and
+skipped where Playwright is not installed.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import tests.test_words as words
+from tests._harness import QuietHandler, serve
+from tests.test_link import APP, Browser, hero
+
+setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
+
+
+class Worker(Browser):
+    """The service worker keeps every file, and asks for none of them twice."""
+
+    def setUp(self):
+        super().setUp()
+        self.app = Path(tempfile.mkdtemp(prefix="toon-anvil-test-app-")) / "app"
+        self.addCleanup(shutil.rmtree, self.app.parent, True)
+        shutil.copytree(APP, self.app)
+        swap = mock.patch.object(serve, "APP", self.app)
+        swap.start()
+        self.addCleanup(swap.stop)
+        self.sent = sent = []
+
+        class Counting(QuietHandler):
+            def send_response(self, code, message=None):
+                sent.append((self.path, int(code)))
+                super().send_response(code, message)
+        self.srv.RequestHandlerClass = Counting
+
+    def kept(self, page, version, path):
+        return page.evaluate("async ([v, p]) => (await (await caches.open(v)).match(p))?.text()", [version, path])
+
+    def write(self, path, was, now):
+        file = self.app / path
+        text = file.read_text(encoding="utf-8")
+        self.assertIn(was, text)
+        file.write_text(text.replace(was, now, 1), encoding="utf-8")
+
+    def test_nothing_is_sent_twice_and_nothing_old_stays(self):
+        version = "toon-anvil-v" + (APP.parent / "VERSION").read_text(encoding="utf-8").strip()
+        page = self.page(workers="allow")
+        page.goto(self.base)
+        page.wait_for_function("() => !!navigator.serviceWorker?.controller", timeout=60000)
+        whole = [p for p, code in self.sent if code == 200 and not p.startswith("/api/")]
+        self.assertGreater(len(whole), 150, "the worker did not fetch the shell")
+        twice = sorted({p for p in whole if whole.count(p) > 1 and p != "/sw.js"})
+        self.assertEqual(twice, [], "these were sent a second time")
+
+        # An update: one script the page had, one it had not, one rules file.
+        # The rules file is the one an old copy would be answered from for good.
+        self.write("sw.js", version, "toon-anvil-v99.0.0")
+        self.write("core/rng.js", "/**", "/** the new one")
+        self.write("modes/dm/loot.js", "/**", "/** the new one")
+        self.write("data/compendium/feats.json", "[", "[ ")
+        self.sent.clear()
+        page.evaluate("async () => { await (await navigator.serviceWorker.getRegistration()).update(); }")
+        self.until(page, "async () => (await caches.keys()).join() === 'toon-anvil-v99.0.0'", timeout=60)
+        for path in ("core/rng.js", "modes/dm/loot.js", "data/compendium/feats.json"):
+            self.assertEqual(self.kept(page, "toon-anvil-v99.0.0", f"/{path}"),
+                             (self.app / path).read_text(encoding="utf-8"), path)
+        whole = sorted({p for p, code in self.sent if code == 200 and not p.startswith("/api/")})
+        self.assertEqual(whole, ["/core/rng.js", "/data/compendium/feats.json", "/modes/dm/loot.js", "/sw.js"],
+                         "only what changed is sent again")
