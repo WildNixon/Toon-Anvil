@@ -1800,6 +1800,133 @@ export const SUITES = [
     ],
   },
 
+  /* ---------------- charges and use -------------------------------- */
+  {
+    id: 'item_use',
+    title: 'Charges and Use',
+    why: 'A wand that never ran out, or a potion that stayed in the pack after '
+       + 'it was drunk, is a number the table stops believing.',
+    scenarios: [
+      {
+        id: 'the_counts_are_the_books',
+        title: 'How many, what comes back and when are each item\'s own words',
+        async run(c, { magicItems }) {
+          c.feature('item-charges');
+          const { CHARGE_RULES, chargeSpec, consumable } = await import('../core/charges.js');
+          const rows = Object.entries(CHARGE_RULES.charges || {});
+          c.ok(rows.length >= 40, 'the file arrived, with the wands and staffs in it', `${rows.length} things`);
+          const wrong = [];
+          for (const [id, spec] of rows) {
+            const text = magicItems.find((m) => m.id === id)?.text || '';
+            const back = spec.regain === 'all' ? 'all' : spec.regain.replace('+', ' + ');
+            if (!new RegExp(`\\b(has|have|starts with) ${spec.max} charges\\b`).test(text)
+              || !new RegExp(`regains? ${back.replace(/[+]/g, '\\+')} expended charges? daily at ${spec.when}`).test(text)
+              || (spec.last && !text.includes(spec.last))) wrong.push(id);
+          }
+          c.eq(wrong, [], 'every count is in the text of the item it is for');
+          c.eq(chargeSpec({ name: 'Wand of Web' })?.max, 7, 'a carried thing is found by its name');
+          c.eq(chargeSpec({ name: 'Wand of Web, cracked', magic: 'Wand of Web' })?.max, 7, 'or by what it is made as');
+          c.eq([chargeSpec({ name: 'Rope' }), chargeSpec({ name: 'Ring of Three Wishes' })], [null, null],
+            'and a thing whose text is not regular has no count');
+          const potions = magicItems.filter((m) => m.kind === 'Potion');
+          c.ok(potions.length > 20 && potions.every((p) => consumable({ name: p.name })),
+            'every potion is used up by one use');
+          c.eq(['Potion of Healing', 'Potion of Flying', 'Rope'].map((name) => consumable({ name })?.heal ?? null),
+            ['2d4+2', null, null], 'and a healing one says its dice');
+        },
+      },
+      {
+        id: 'a_wand_counts_down_and_dawn_brings_it_back',
+        title: 'Spent, refused past empty, and back when the day turns',
+        async run(c) {
+          c.feature('item-charges', 'dawn-recharge');
+          const { chargeSpec, chargesNow, spend, dayOf } = await import('../core/charges.js');
+          let wand = { id: 'gym-wand', name: 'Wand of Magic Missiles', qty: 1 };
+          const spec = chargeSpec(wand);
+          const frozen = JSON.stringify(wand);
+          c.eq(chargesNow(wand, spec, 12), { left: 7, max: 7, dawns: [] }, 'one never used is full');
+          const three = spend(wand, spec, 12, 3);
+          c.eq([three.ok, three.left, three.item.charges], [true, 4, { left: 4, day: 12 }],
+            'three at once, as its text allows, and the day is written with what is left');
+          c.eq(JSON.stringify(wand), frozen, 'the item that went in is not changed');
+          const four = spend(three.item, spec, 12, 4);
+          c.eq([four.ok, four.reason, four.item === three.item], [false, 'too many', true],
+            'more than one use may spend is refused, and nothing moves');
+          wand = spend(spend(three.item, spec, 12, 3).item, spec, 12, 1).item;
+          c.eq(chargesNow(wand, spec, 12).left, 0, 'down to none');
+          const dry = spend(wand, spec, 12, 1);
+          c.eq([dry.ok, dry.reason, dry.left], [false, 'empty', 0], 'a use past empty is refused');
+          c.eq([0, 1.5, -1, '1'].map((n) => spend(three.item, spec, 12, n).ok), [false, false, false, false],
+            'and so is a number that is no number of charges');
+
+          const next = chargesNow(wand, spec, 13);
+          c.ok(next.dawns.length === 1 && next.dawns[0].roll >= 2 && next.dawns[0].roll <= 7
+            && next.left === next.dawns[0].roll, 'one dawn rolls 1d6+1', JSON.stringify(next));
+          c.same(chargesNow(wand, spec, 13), next, 'and drawing it again does not roll again');
+          c.eq(wand.charges, { left: 0, day: 12 }, 'nothing is written when the day turns');
+          c.eq(chargesNow(wand, spec, 11).left, 0, 'a day that goes backwards gives nothing');
+          const week = chargesNow(wand, spec, 19);
+          c.ok(week.left === 7 && week.dawns.length === 7 && week.dawns.every((d) => d.left <= 7),
+            'a week fills it and never past full');
+          const rolls = new Set();
+          for (let i = 0; i < 60; i += 1) {
+            rolls.add(chargesNow({ ...wand, id: `gym-wand-${i}` }, spec, 13).dawns[0].roll);
+          }
+          c.ok(rolls.size >= 4 && [...rolls].every((r) => r >= 2 && r <= 7),
+            'each wand has its own dice, all of them inside 1d6+1', [...rolls].join(' '));
+          const days = new Set(chargesNow(wand, { ...spec, max: 99 }, 40).dawns.map((d) => d.roll));
+          c.ok(days.size >= 4, 'and one wand does not roll the same every morning', [...days].join(' '));
+          const long = chargesNow(wand, spec, 100000);
+          c.ok(long.left === 7 && long.dawns.length <= 8, 'a hundred thousand days is not that many dice');
+          const used = spend(wand, spec, 13, 1);
+          c.eq(used.item.charges, { left: next.left - 1, day: 13 }, 'a use after the dawn starts from what it brought');
+
+          const eyes = chargeSpec({ name: 'Eyes of Charming' });
+          c.eq(chargesNow({ id: 'e', charges: { left: 0, day: 3 } }, eyes, 4).dawns, [{ day: 4, roll: 3, left: 3 }],
+            'one that regains all of them is full the next morning');
+          const rod = chargeSpec({ name: 'Rod of Resurrection' });
+          c.eq(chargesNow({ id: 'r', charges: { left: 0, day: 3 } }, rod, 6).left, 3, 'and one a day is one a day');
+          c.eq([dayOf({ day: 12 }, { restDay: 4 }), dayOf(null, { restDay: 4 }), dayOf(null, {}), dayOf({}, {})],
+            [12, 4, 0, 1], 'the day is the campaign\'s, or with none the nights slept');
+        },
+      },
+      {
+        id: 'a_potion_is_drunk_from_the_stack',
+        title: 'One fewer, gone at none, and hit points up by its dice',
+        async run(c) {
+          c.feature('item-use', 'inventory', 'hp');
+          const { drink } = await import('../core/charges.js');
+          const hero = makeChar({ hp: { current: 5, max: 30, temp: 0 }, inventory: [
+            { id: 'a', name: 'Rope', qty: 1 },
+            { id: 'p', name: 'Potion of Healing', qty: 2 },
+            { id: 'f', name: 'Potion of Flying', qty: 1 }] });
+          const frozen = JSON.stringify(hero);
+          const one = drink(hero, 'p', { rng: seededRng(11), maxHp: 30 });
+          c.ok(one.ok && one.roll.expr === '2d4+2' && one.roll.total >= 4 && one.roll.total <= 10,
+            'it rolls the dice its text names', JSON.stringify(one.roll));
+          c.eq([one.character.hp.current, one.healed], [5 + one.roll.total, one.roll.total], 'and heals that much');
+          c.eq(one.character.inventory.map((i) => [i.id, i.qty]), [['a', 1], ['p', 1], ['f', 1]],
+            'one fewer in the stack, the rest as it was');
+          c.eq(JSON.stringify(hero), frozen, 'the hero that went in is not changed');
+          c.eq(drink(hero, 'p', { rng: seededRng(11), maxHp: 30 }).roll, one.roll, 'the same dice give the same roll');
+          const two = drink(one.character, 'p', { rng: seededRng(12), maxHp: 30 });
+          c.eq(two.character.inventory.map((i) => i.id), ['a', 'f'], 'the last one takes the entry with it');
+          const near = drink({ ...hero, hp: { current: 29, max: 30, temp: 0 } }, 'p', { maxHp: 30 });
+          c.eq([near.character.hp.current, near.healed, near.character.hp.max], [30, 1, 30], 'never past full');
+          const fly = drink(hero, 'f', { maxHp: 30 });
+          c.eq([fly.ok, fly.roll, fly.healed, fly.character.hp.current, fly.character.inventory.length],
+            [true, null, 0, 5, 2], 'one that heals nothing is used up and moves no hit points');
+          const rope = drink(hero, 'a', { maxHp: 30 });
+          c.ok(!rope.ok && rope.character === hero, 'a rope is not drunk');
+          c.ok(!drink(hero, 'nothing', {}).ok, 'and nor is what is not there');
+          const totals = new Set();
+          for (let s = 0; s < 200; s += 1) totals.add(drink(hero, 'p', { rng: seededRng(s), maxHp: 99 }).roll.total);
+          c.eq([Math.min(...totals), Math.max(...totals)], [4, 10], 'over many, 2d4+2 runs from 4 to 10');
+        },
+      },
+    ],
+  },
+
   /* ---------------- dice and rng ----------------------------------- */
   {
     id: 'dice',

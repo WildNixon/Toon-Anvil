@@ -34,6 +34,7 @@ import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
 import { addedDice, extrasBar, newTap, oneAtATime, secondTap, stand, swing } from './extras.js';
+import { useRow } from './use.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -665,6 +666,8 @@ async function rest(kind) {
     res = kind === 'long' ? engineLongRest(c, d) : engineShortRest(c, d, { dice });
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
+    // With no campaign to turn the day, a night's sleep is the dawn a wand waits for.
+    if (kind === 'long') c.restDay = (Number(c.restDay) || 0) + 1;
     // A Human wakes up inspired.
     if (kind === 'long' && !c.inspiration
         && d.features.some((f) => /gain Heroic Inspiration whenever you finish a Long Rest/i.test(f.text || ''))) {
@@ -1779,6 +1782,7 @@ function inventoryPanel(d) {
         class: `act small${it.attuned ? '' : ' ghost'}`, 'aria-pressed': String(Boolean(it.attuned)),
         onClick: () => attune(it),
       }, it.attuned ? 'Attuned' : 'Attune') : null,
+      useRow(it, d, draw),
       el('button', {
         class: 'act ghost small', 'aria-label': `Drop ${it.name}`, onClick: () => dropItem(it),
       }, 'Drop'),
