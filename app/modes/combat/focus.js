@@ -35,7 +35,7 @@ export function takeBack(who, id) {
   const last = who.concentrationLast;
   if (who.concentration || !last || last.id !== id) return { hero: who, counted: false, events: [] };
   return { counted: true, events: [{ type: 'concentration_back', payload: { spell: last.on } }],
-    hero: { ...who, concentration: last.on, concentrationLast: null,
+    hero: { ...who, concentration: last.on, concentrationId: last.held || null, concentrationLast: null,
       concentrationSaves: last.due?.length ? { on: last.on, due: last.due } : null } };
 }
 
@@ -51,7 +51,8 @@ const speaks = (list) => (list || []).some((a) => !a.when
   && readRolls(a.on)?.some((k) => k === 'save' || k === 'save:con' || k === 'concentration'));
 export const concentrationEdge = (d) => speaks((d.advantages || []).filter((a) => a.mode !== 'disadvantage'));
 const rollConcentration = (d, { advantage = false, disadvantage = false } = {}) => d20({ mod: d.saves.con.mod,
-  advantage: advantage || concentrationEdge(d), disadvantage: disadvantage || Boolean(d.saves.con.disadvantage) || speaks(d.disadvantages) });
+  advantage: advantage || concentrationEdge(d), disadvantage: disadvantage || Boolean(d.saves.con.disadvantage) || speaks(d.disadvantages),
+  dice: d.concentrationDice });
 
 /* ---------- the screens ---------- */
 

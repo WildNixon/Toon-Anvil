@@ -1295,6 +1295,7 @@ button.chip { cursor: pointer; }
 .rc-faces .face.used { color: var(--ink); border-color: var(--muted); }
 .rc-faces .face.spare { opacity: .7; text-decoration: line-through; }
 .rc-mod { font-size: 15px; color: var(--muted); }
+.rc-added { font-size: 14px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .rc-flag { font-size: 16px; font-weight: 700; margin-top: 2px; }
 .rc-extra { font-size: 14px; color: var(--muted); margin-top: 2px; }
 /* What the total was made of. Quieter than .rc-extra, which carries the

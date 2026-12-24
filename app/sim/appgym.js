@@ -3093,6 +3093,61 @@ export const SUITES = [
         },
       },
       {
+        id: 'what_others_lay_on_you',
+        title: 'An effect from somebody else counts in every number and roll it speaks of, once',
+        why: 'Bless was a word on a phone. The die was forgotten by whoever got it.',
+        run(c, { sources, engine }) {
+          c.feature('combat', 'effects');
+          const eff = (name, rules, more = {}) => ({ id: name, key: name, name, from: { name: 'Ann' }, rules, ...more });
+          const at = (effects, more = {}) => derive(makeChar({ classes: [{ class: 'cleric', level: 5 }], ...more, effects }), sources);
+          const bless = eff('Bless', [{ type: 'roll_die', dice: '1d4', on: 'attack rolls and saving throws' }]);
+          const bane = eff('Bane', [{ type: 'roll_die', dice: '1d4', on: 'attack rolls and saving throws', less: true }]);
+          const plain = at([]);
+          const d = at([bless]);
+          // A d20 of 10, and the d4 shows 3.
+          const rng = { die: (n) => (n === 20 ? 10 : 3) };
+          const more = (read) => read(d) - read(plain);
+          c.eq([more((x) => heroacts.rollAttack(x.attacks[0], x, { rng }).roll.total),
+            more((x) => heroacts.rollDeathSave(x, rng).roll.total),
+            more((x) => spellcast.rollSpell({ name: 'Bolt', kind: 'attack', toHit: 5, dice: '1d10', times: 1, dieMore: x.spellcasting.leans.ranged.dice }, x, { rng }).rolls[0].d20.total)],
+          [3, 3, 3], 'the d4 is in attacks, spells that attack and death saves');
+          c.eq([d.saves.wis.dice.length, d.concentrationDice.length, d.checks.str.dice.length, d.skills.stealth.dice.length, d.initiativeDice.length],
+            [1, 1, 0, 0, 0], 'in every save, and in no check');
+          c.eq(at([bless, { ...bless, id: '2' }]).saves.wis.dice.length, 1, 'twice is once');
+          c.eq(at([bless, bane]).saves.wis.dice.map((x) => x.less), [false, true], 'two different ones both count');
+          c.eq(at([{ ...bless, over: { why: 'time' } }]).saves.wis.dice, [], 'and one that is over does not');
+          c.eq(at([{ ...eff('Bardic Inspiration', [{ type: 'roll_die', dice: '1d8', on: 'D20 Tests' }]), one: true }]).saves.wis.dice, [], 'one to spend is in no roll by itself');
+          c.eq(at([{ ...eff('Bardic Inspiration', [{ type: 'roll_die', dice: '1d8', on: 'D20 Tests' }]), one: true }]).offers.map((x) => [x.one, x.dice]),
+            [['Bardic Inspiration', '1d8']], 'it is offered');
+
+          const diff = (effects, read, hero = {}) => read(at(effects, hero)) - read(at([], hero));
+          const shield = eff('Shield of Faith', [{ type: 'ac_bonus', value: 2 }]);
+          c.eq([diff([shield], (x) => x.ac), diff([shield], (x) => x.ac, { inventory: [{ name: 'Chain Mail', kind: 'armor', category: 'Heavy', equipped: true, ac: '16' }] })],
+            [2, 2], '+2 AC, in armour and without');
+          c.eq([diff([eff('Haste', [{ type: 'speed_times', value: 2 }])], (x) => x.speeds.walk), at([eff('Slow', [{ type: 'speed_times', value: 0.5 }])]).speeds.walk], [30, 15], 'speed doubled, and halved');
+          c.eq(diff([eff('Longstrider', [{ type: 'speed_bonus', value: 10 }])], (x) => x.speeds.walk), 10, '10 feet more');
+          c.eq([diff([eff('Slow', [{ type: 'save_bonus', value: -2, abilities: ['dex'] }])], (x) => x.saves.dex.mod), diff([eff('Slow', [{ type: 'save_bonus', value: -2, abilities: ['dex'] }])], (x) => x.saves.wis.mod)],
+            [-2, 0], 'a bonus to one save');
+          c.eq([diff([eff('x', [{ type: 'attack_bonus', value: 1 }])], (x) => x.attacks[0].attackBonus), diff([eff('x', [{ type: 'attack_bonus', value: 1 }])], (x) => x.spellcasting.attackBonus),
+            diff([eff('x', [{ type: 'damage_bonus', value: 1 }])], (x) => x.attacks[0].damageBonus), diff([eff('x', [{ type: 'check_bonus', value: 2 }])], (x) => x.skills.arcana.mod),
+            diff([eff('x', [{ type: 'check_bonus', value: 2 }])], (x) => x.initiative)], [1, 1, 1, 2, 2], 'attack, damage and checks');
+          const aid = eff('Aid', [{ type: 'hp_max', value: 5 }], { level: 2 });
+          c.eq([diff([aid], (x) => x.hp.max), diff([aid, { ...aid, id: 'b', level: 4, rules: [{ type: 'hp_max', value: 15 }] }], (x) => x.hp.max),
+            at([aid], { hp: { override: 40, current: 40 } }).hp.max], [5, 15, 45], 'the maximum: the stronger alone, and on a rolled one too');
+          const held = at([eff('Hold Person', [{ type: 'condition', condition: 'Paralyzed' }])]);
+          c.eq([held.conditions, held.saves.dex.fails, held.speeds.walk], [['Paralyzed'], true, 0], 'a condition does what it does');
+          c.eq(at([eff('Barkskin', [{ type: 'ac_floor', value: 17 }])]).ac, 17, 'Barkskin: no less than 17');
+          c.eq(at([eff('Protection', [{ type: 'resistance', types: ['fire'] }])]).resistances.includes('fire'), true, 'resistance');
+          c.eq(d.features.some((f) => f.name === 'Bless'), false, 'none of it is called a feature of theirs');
+
+          const one = engine.startConcentration({}, 'Bless').hero;
+          const two = engine.startConcentration(one, 'Bless').hero;
+          c.ok(one.concentrationId && one.concentrationId !== two.concentrationId, 'the same spell cast again is another one');
+          const lost = engine.endConcentration(one, 'save').hero;
+          c.eq([lost.concentrationId, lost.concentrationLast.held], [null, one.concentrationId], 'and one that ended is remembered');
+        },
+      },
+      {
         id: 'exhaustion_and_temporary',
         title: 'Exhaustion and temporary hit points, wherever they count',
         run(c, { sources, engine }) {

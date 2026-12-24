@@ -34,11 +34,11 @@ import { atSteps, isExhaustion } from './rules2024.js';
 export function resolveAttack(attack, opts = {}) {
   const {
     rng = defaultRng, target = null, advantage = false, disadvantage = false,
-    critRange = 20, extraDamage = [], attackerName = null,
+    critRange = 20, extraDamage = [], attackerName = null, dice = [],
   } = opts;
 
   const hitRoll = d20({
-    mod: attack.attackBonus, advantage, disadvantage, critRange, rng,
+    mod: attack.attackBonus, advantage, disadvantage, critRange, rng, dice,
   });
 
   // A natural 20 always hits and a natural 1 always misses, regardless of AC.
@@ -232,7 +232,8 @@ export const concentrationDc = (damage) => Math.min(30, Math.max(10, Math.floor(
 
 /* Concentration, on a hero's record: `concentration` is the spell,
  * `concentrationSaves` { on, due: [{ id, dc }] } what is still owed for it, and
- * `concentrationLast` how the last one ended. Answers: modes/combat/focus.js.
+ * `concentrationLast` how the last one ended. `concentrationId` is this one
+ * casting, so that what others have from it ends and comes back with it. Answers: modes/combat/focus.js.
  * Each returns the changed copy, and the events to log. */
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -249,8 +250,8 @@ export function endConcentration(who, why, more) {
   const spell = who.concentration;
   if (!spell) return { hero: who, events: [] };
   return {
-    hero: { ...who, concentration: null, concentrationSaves: null,
-      concentrationLast: { id: newId(), on: spell, why, due: savesDue(who), ...more } },
+    hero: { ...who, concentration: null, concentrationId: null, concentrationSaves: null,
+      concentrationLast: { id: newId(), on: spell, why, due: savesDue(who), ...(who.concentrationId ? { held: who.concentrationId } : {}), ...more } },
     events: [{ type: 'concentration_broken', payload: { spell, why, ...more } }],
   };
 }
@@ -258,7 +259,7 @@ export function endConcentration(who, why, more) {
 /** Ends the one before it, also when it is the same. */
 export function startConcentration(who, spell, why = 'cast') {
   const { hero, events } = endConcentration(who, why, { to: spell });
-  return { events, hero: { ...hero, concentration: spell, concentrationLast: null } };
+  return { events, hero: { ...hero, concentration: spell, concentrationId: newId(), concentrationLast: null } };
 }
 
 /** What a condition just gained does to it. Exhaustion 6 is death. */
@@ -287,8 +288,8 @@ export function setExhaustion(hero, level) {
  * Returns the deltas to apply to {successes, failures} plus the outcome.
  * `mod` is what exhaustion takes off: a death save is a d20 test like any other.
  */
-export function deathSave(rng = defaultRng, { mod = 0, advantage = false, disadvantage = false, twenty = 20 } = {}) {
-  const r = d20({ mod, advantage, disadvantage, rng });
+export function deathSave(rng = defaultRng, { mod = 0, advantage = false, disadvantage = false, twenty = 20, dice = [] } = {}) {
+  const r = d20({ mod, advantage, disadvantage, rng, dice });
   let successes = 0;
   let failures = 0;
   let outcome;
@@ -604,6 +605,7 @@ export function longRest(character, derived) {
       ...easeExhaustion(character, derived),
       deathSaves: { successes: 0, failures: 0 },
       concentration: null,
+      ...(character.concentrationId ? { concentrationId: null } : {}),
       ...(character.concentrationSaves || character.concentrationLast
         ? { concentrationSaves: null, concentrationLast: null } : {}),
       hitDice: { ...(character.hitDice || {}), spent: {}, remaining: derived.level },

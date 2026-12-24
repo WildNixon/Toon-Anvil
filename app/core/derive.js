@@ -22,7 +22,8 @@ import {
 } from './rules2024.js';
 import { isActive, resolveFormula } from './formula.js';
 import { conditionRules } from './conditions.js';
-import { tiltsOf } from './tilts.js';
+import { readRolls, tiltsOf } from './tilts.js';
+import { asFeatures } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
   applyIncreases, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
@@ -80,7 +81,9 @@ export function derive(character, sources = {}) {
   // A stance nobody has pressed stands where the sheet shows it: at its default.
   const stands = { ...Object.fromEntries(toggleDefs.filter((t) => t.default).map((t) => [t.key, t.default])), ...toggles };
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles: stands };
-  const effects = [...features, ...kits]
+  // What others laid on them counts like the rest, and is no feature of theirs.
+  const given = asFeatures(ch.effects);
+  const effects = [...features, ...kits, ...given]
     .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
     .filter((e) => isActive(e, ctx0));
 
@@ -116,7 +119,8 @@ export function derive(character, sources = {}) {
     || ((ch.conditions || []).some(isExhaustion) ? 1 : 0);
   const d20Penalty = exhaustionPenalty(exhaustion);
   const conditionImmunities = dedupe(byType('condition_immunity').flatMap((e) => e.conditions || []));
-  const condition = conditionRules(ch.conditions, conditionImmunities);
+  const conditions = [...new Set([...(ch.conditions || []), ...byType('condition').map((e) => e.condition)])];
+  const condition = conditionRules(conditions, conditionImmunities);
 
   /** An effect's number: 2, "cha", "classLevel" or [[level, value], ...]. */
   const amount = (e, v = e.value) => {
@@ -126,6 +130,7 @@ export function derive(character, sources = {}) {
     return Math.max(Number(e.min ?? -Infinity), Number(n) || 0);
   };
   const totalOf = (list) => list.reduce((n, e) => n + amount(e), 0);
+  const laid = (t) => byType(t).filter((e) => e._from.given);
 
   /* ---- 3. armour class --------------------------------------------- */
   const training = trainingOf(ch, sources, features, byType('proficiency'));
@@ -163,9 +168,10 @@ export function derive(character, sources = {}) {
                      shield: e.allowShield !== false });
   }
   const best = acOptions.reduce((a, b) => (b.value > a.value ? b : a));
-  const ac = best.value + (shieldCounts && best.shield ? 2 + shieldBonus : 0)
-    + (armorWorn ? totalOf(byType('ac_bonus')) : 0)
-    + Number(ch.acBonus || 0);
+  // A feature's bonus is for armour that is worn (Defense). A spell's is not.
+  const ac = Math.max(best.value + (shieldCounts && best.shield ? 2 + shieldBonus : 0)
+    + totalOf(armorWorn ? byType('ac_bonus') : laid('ac_bonus'))
+    + Number(ch.acBonus || 0), ...byType('ac_floor').map((e) => amount(e)));
 
   /* ---- 4. hit points, speed, senses -------------------------------- */
   const speeds = { walk: Number(ch.speed || speciesSpeed(ch, sources)) };
@@ -184,7 +190,8 @@ export function derive(character, sources = {}) {
   ].filter((x) => x.n);
   for (const mode of Object.keys(speeds)) {
     speeds[mode] = condition.stop.length ? 0
-      : Math.max(0, speeds[mode] - slowed.reduce((n, x) => n + x.n, 0));
+      : Math.max(0, Math.floor((speeds[mode] - slowed.reduce((n, x) => n + x.n, 0))
+        * byType('speed_times').reduce((n, e) => n * e.value, 1)));
   }
 
   /* ---- 5. saves and skills ----------------------------------------- */
@@ -195,11 +202,16 @@ export function derive(character, sources = {}) {
   const advantages = leans.filter((e) => e.mode !== 'disadvantage');
   const disadvantages = leans.filter((e) => e.mode === 'disadvantage');
   const rulesOn = tiltsOf(advantages, disadvantages);
+  // Dice that others added to a roll. One that is spent by it is offered, and in no roll by itself.
+  const thrown = byType('roll_die').map((e) => ({ from: e._from.name, dice: e.dice, less: Boolean(e.less),
+    one: e.one ? e._from.given.id : null, keys: readRolls(e.on) || [] }));
+  const dice = thrown.filter((x) => !x.one);
   const NO_ARMOUR = ['armour without training'];
   const lean = (keys, up = [], down = []) => {
     const said = rulesOn(...keys);
     const tilt = { up: [...new Set([...said.up, ...up])], down: [...new Set([...said.down, ...down])] };
-    return { advantage: tilt.up.length > 0, disadvantage: tilt.down.length > 0, tilt };
+    return { advantage: tilt.up.length > 0, disadvantage: tilt.down.length > 0, tilt,
+      dice: dice.filter((x) => x.keys.some((k) => keys.includes(k))).map(({ from, dice: die, less }) => ({ from, dice: die, less })) };
   };
   const badArmour = (ability) => (hampers(ability) ? NO_ARMOUR : []);
   const onAttack = (ability, kind, reach, whose = '') => lean(['attack', `attack:${kind}`, `attack:${reach}`,
@@ -209,12 +221,15 @@ export function derive(character, sources = {}) {
   for (const e of byType('proficiency')) {
     if (e.kind === 'save') for (const v of e.values || []) saveProfs.add(v);
   }
-  const saveBonus = totalOf(byType('save_bonus'));
+  const saveBonusOf = (ab) => totalOf(byType('save_bonus').filter((e) => !e.abilities || e.abilities.includes(ab)));
+  const checkBonus = totalOf(byType('check_bonus'));
   const saves = Object.fromEntries(ABILITIES.map((ab) => {
     const prof = saveProfs.has(ab);
+    const saveBonus = saveBonusOf(ab);
     return [ab, {
       proficient: prof,
       bonus: saveBonus,
+      bonusFrom: laid('save_bonus').length ? 'bonus' : 'aura',
       ...lean(['save', `save:${ab}`], [], [...badArmour(ab), ...(ab === 'dex' ? condition.dexSave : [])]),
       fails: (ab === 'str' || ab === 'dex') && condition.fails.length > 0,
       mod: modFor(ab, 'save') + (prof ? pb : 0) + saveBonus + d20Penalty,
@@ -222,7 +237,7 @@ export function derive(character, sources = {}) {
   }));
 
   const checks = Object.fromEntries(ABILITIES.map((ab) => [ab,
-    lean(['check', `check:${ab}`], [], [...badArmour(ab), ...condition.checks])]));
+    { bonus: checkBonus, ...lean(['check', `check:${ab}`], [], [...badArmour(ab), ...condition.checks]) }]));
 
   const skillProfs = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const expertise = new Set((ch.expertise || []).map((s) => s.toLowerCase()));
@@ -230,7 +245,7 @@ export function derive(character, sources = {}) {
     if (e.kind === 'skill') for (const v of e.values || []) skillProfs.add(v.toLowerCase());
   }
   picks.settleExpertise(skillProfs, expertise);
-  const skillBonus = {};
+  const skillBonus = Object.fromEntries(Object.keys(checkBonus ? SKILLS : {}).map((s) => [s, checkBonus]));
   for (const e of byType('skill_bonus')) {
     for (const s of e.skills) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
   }
@@ -244,6 +259,7 @@ export function derive(character, sources = {}) {
       expertise: exp,
       half: exp || prof ? 0 : jack,
       bonus: skillBonus[skill] || 0,
+      bonusFrom: laid('skill_bonus').concat(laid('check_bonus')).length ? 'bonus' : 'order',
       ...lean(['check', `check:${ab}`, `check:${skill}`], [], [...badArmour(ab), ...condition.checks]),
       mod: mods[ab] + (exp ? pb * 2 : prof ? pb : jack)
         + (skillBonus[skill] || 0) + d20Penalty,
@@ -342,7 +358,7 @@ export function derive(character, sources = {}) {
   // 10d6), so resolve them here rather than leaving "sneakAttackDice" to reach
   // the dice parser as a literal and silently roll nothing.
   const riders = byType('damage_rider').map((e) => ({
-    ...e,
+    ...e, given: Boolean(e._from.given),
     dice: classFormula(e.dice, e._from?.classLevel ?? totalLevel) ?? e.dice,
     source: e._from?.name || null,
   }));
@@ -376,7 +392,8 @@ export function derive(character, sources = {}) {
     mod: modFor(ability, 'save_dc'),
     saveDc: 8 + pb + modFor(ability, 'save_dc') + totalOf(byType('spell_dc')
       .filter((e) => !className || !e._from?.className || e._from.className === className)),
-    attackBonus: pb + modFor(ability, 'spell_attack') + d20Penalty,
+    attackBonus: pb + modFor(ability, 'spell_attack') + d20Penalty
+      + totalOf(laid('attack_bonus').filter((e) => !e.weapons)),
     leans: Object.fromEntries(['melee', 'ranged'].map((reach) => [reach,
       onAttack(null, 'spell', reach, String(className || '').toLowerCase())])),
   });
@@ -502,13 +519,14 @@ export function derive(character, sources = {}) {
     initiativeAdvantage: first.advantage,
     initiativeDisadvantage: first.disadvantage,
     initiativeTilt: first.tilt,
-    initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
+    initiativeDice: first.dice,
+    initiative: checkBonus + modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
       + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
     speeds,
     slowed,
     untrained,
     hampered: ABILITIES.filter(hampers),
-    hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus'))),
+    hp: hitPoints(ch, sources, modFor('con'), totalOf(byType('hp_bonus')), totalOf(byType('hp_max'))),
     hitDice: hitDicePools(ch, sources),
     deathSaves: ch.deathSaves || { successes: 0, failures: 0 },
 
@@ -545,8 +563,12 @@ export function derive(character, sources = {}) {
     resistances,
     immunities,
     conditionImmunities,
-    conditions: (ch.conditions || []).filter((x) => !isExhaustion(x)),
+    conditions: conditions.filter((x) => !isExhaustion(x)),
     condition,
+    deathDice: lean(['save', 'death']).dice,
+    concentrationDice: lean(['save', 'save:con', 'concentration']).dice,
+    // Dice they may add to one roll, and then have no more.
+    offers: thrown.filter((x) => x.one),
     concentration: ch.concentration || null,
 
     actions,
@@ -1034,7 +1056,7 @@ function collectFeatures(ch, sources) {
  * those are play state and deriving them would undo every point of damage on
  * the next render.
  */
-export function hitPoints(ch, sources, conMod = 0, bonus = 0) {
+export function hitPoints(ch, sources, conMod = 0, bonus = 0, more = 0) {
   const stored = {
     current: Number(ch.hp?.current ?? 0),
     temp: Number(ch.hp?.temp || 0),
@@ -1056,7 +1078,8 @@ export function hitPoints(ch, sources, conMod = 0, bonus = 0) {
     first = false;
   }
   // A negative Con on a low-level character must not produce 0 or less.
-  max = Math.max(1, override || (max && max + bonus) || Number(ch.hp?.max || 0));
+  // What Aid gives is on top of a maximum that was rolled as well.
+  max = override || max ? Math.max(1, (override || max + bonus) + more) : Math.max(1, Number(ch.hp?.max || 0));
 
   // Current HP is play state, so it is taken as-is and only clamped to the
   // maximum. Nothing clever here on purpose: an earlier version tried to infer

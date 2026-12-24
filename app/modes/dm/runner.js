@@ -283,7 +283,7 @@ function setTrouble(next, { quiet = false } = {}) {
 
 /** What a hero's record decides, in a row. See heroNumbers(). */
 const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
-  'conditions', 'concentrating', 'concentrationSaves', 'concentrationLast', 'resistances', 'immunities', 'exhaustion',
+  'conditions', 'concentrating', 'concentrationId', 'initDice', 'concentrationSaves', 'concentrationLast', 'resistances', 'immunities', 'exhaustion',
   'initMod', 'initAdvantage', 'initDisadvantage', 'vulnerabilities']);
 
 /**
@@ -584,7 +584,7 @@ function admit(combatant) {
 /** Initiative for one of them, with the advantage or disadvantage they have. */
 const rollFor = (c, rng) => d20({
   mod: c.initMod, advantage: Boolean(c.initAdvantage),
-  disadvantage: Boolean(c.initDisadvantage), rng,
+  disadvantage: Boolean(c.initDisadvantage), rng, dice: c.initDice || [],
 }).total;
 
 /* ---------- initiative the players rolled themselves ---------- */
@@ -665,6 +665,7 @@ function heroNumbers(character, d) {
     initMod: d.initiative,
     initAdvantage: Boolean(d.initiativeAdvantage),
     initDisadvantage: Boolean(d.initiativeDisadvantage),
+    initDice: d.initiativeDice,
   };
 }
 

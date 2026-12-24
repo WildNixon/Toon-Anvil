@@ -51,7 +51,7 @@ let tab = 'overview';
 /** The armed mode, and what the hero's own rules say of this roll. */
 function rollMode(own = {}) {
   const mode = takeRollMode();
-  return { advantage: mode.advantage || Boolean(own.advantage), disadvantage: mode.disadvantage || Boolean(own.disadvantage) };
+  return { advantage: mode.advantage || Boolean(own.advantage), disadvantage: mode.disadvantage || Boolean(own.disadvantage), dice: own.dice };
 }
 
 /**
@@ -389,7 +389,7 @@ function heroPanel(d) {
     figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
-        const r = d20({ mod: d.initiative, ...rollMode({ advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage }) });
+        const r = d20({ mod: d.initiative, ...rollMode({ advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice }) });
         log('initiative', { total: r.total, nat: r.nat });
         tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt));
       },
@@ -794,7 +794,7 @@ function abilitiesPanel(d) {
     const saveWhy = breakdown([
       { n: d.mods[ab], what: ab.toUpperCase() },
       { n: save.proficient ? d.proficiencyBonus : 0, what: 'prof' },
-      { n: save.bonus, what: 'aura' },
+      { n: save.bonus, what: save.bonusFrom },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
     // d20Penalty is folded into saves, skills, attacks and initiative by
@@ -802,13 +802,14 @@ function abilitiesPanel(d) {
     // roll exhaustion never touched. Added here rather than in derive
     // because `mods` is the plain ability modifier that everything else
     // is built from, and moving the penalty into it would count it twice.
-    const mod = d.mods[ab] + (d.d20Penalty || 0);
+    const mod = d.mods[ab] + d.checks[ab].bonus + (d.d20Penalty || 0);
     rows.append(el('button', {
       type: 'button', class: 'stat clickable ability-check', onClick: () => {
         const r = d20({ mod, ...rollMode(d.checks[ab]) });
         log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
         tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
+          { n: d.checks[ab].bonus, what: 'bonus' },
           { n: d.d20Penalty, what: 'exhausted' },
         ]), tiltWords(d.checks[ab].tilt));
       },
@@ -863,7 +864,7 @@ function skillsPanel(d) {
         : info.proficient ? d.proficiencyBonus : 0,
       what: info.expertise ? 'expertise' : 'prof' },
       { n: info.half, what: 'half prof' },
-      { n: info.bonus, what: 'order' },
+      { n: info.bonus, what: info.bonusFrom },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
     list.append(el('button', {

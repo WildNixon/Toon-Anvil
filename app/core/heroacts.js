@@ -26,7 +26,7 @@ export function rollAttack(atk, d, {
   const res = resolveAttack(atk, {
     attackerName: d.name, critRange: d.critRange || 20,
     advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
-    extraDamage, target, rng,
+    extraDamage, target, rng, dice: atk.dice || [],
   });
   const set = natTriggers(d, res.roll.nat, rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
@@ -148,7 +148,7 @@ export function deathEdge(d) {
  */
 export function rollDeathSave(d, rng, mode = {}) {
   const edge = deathEdge(d);
-  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty,
+  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
     advantage: Boolean(mode.advantage) || edge.advantage,
     disadvantage: Boolean(mode.disadvantage) || edge.disadvantage });
 }

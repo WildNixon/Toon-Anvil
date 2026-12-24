@@ -173,7 +173,7 @@ async function startEncounter() {
     if (c.initiative === null || c.initiative === undefined) {
       const d = now(c).derived;
       const r = d20(d ? { mod: d.initiative, advantage: d.initiativeAdvantage,
-        disadvantage: d.initiativeDisadvantage } : { mod: c.initiativeMod || 0 });
+        disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice } : { mod: c.initiativeMod || 0 });
       c.initiative = r.total;
     }
   }
