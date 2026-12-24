@@ -19,8 +19,8 @@ enforcing who may see and change what.
 It runs entirely on your machine. No account, no upload, no network beyond
 your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. Your own writing never leaves the
-machine, with one exception you confirm each time: the words for a portrait
-drawn by a paid service.
+machine, with two exceptions you confirm each time: the words for a portrait
+drawn by a paid service, and a recap, if you turn that on in Settings.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -352,11 +352,12 @@ Three rules the server enforces rather than promises:
   open the machine running the server may spend, so solo play needs nothing.
   Each paid call names the service, the model and the price that was shown, and
   the server refuses it when any of them is no longer the DM's choice.
-- **Writing jobs that carry your own words go to a local model only.** Homebrew
-  prose, book extracts, campaign lore and session chronicles are marked
+- **Writing jobs that carry your own words go to a local model.** Homebrew
+  prose, book extracts, campaign lore and session recaps are marked
   `contentClass: 'user'` in the catalogue and are routed to Ollama. With no
   local model running, those capabilities *refuse with a reason* — they never
-  quietly fall back to a hosted provider. The promise elsewhere in this README
+  quietly fall back to a hosted provider. Only the recap has a switch, off at
+  the start, that lets a service you choose do it. The promise elsewhere in this README
   that your homebrew is never uploaded anywhere stays literally true.
 - **Completion length is clamped.** An unclamped integer from a request body
   is how one call becomes a hundred dollars.
