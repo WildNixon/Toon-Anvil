@@ -30,7 +30,7 @@ import * as session from '../../core/session.js';
 import { mark } from './marks.js';
 import * as live from '../../core/live.js';
 import { handoutsOf, readNotes } from '../table/notes.js';
-import { hasPicture, openHandout } from '../../ui/handout.js';
+import { hasPicture, lookAt } from '../../core/pages.js';
 import { suggestForm, suggestedList } from '../../ui/suggest.js';
 import { hasChoice, readersField, readersPick, SHARED_BEFORE } from './readers.js';
 import {
@@ -302,7 +302,7 @@ function handoutsPanel() {
   return el('div', { class: 'panel rivets chron-handouts' }, el('span', { class: 'lvl' }, 'Handouts'),
     el('h3', {}, all.length === 1 ? '1 from the DM' : `${all.length} from the DM`),
     el('ul', { class: 'handout-list' }, all.map((p) => el('li', {},
-      el('button', { class: 'act ghost', onClick: () => openHandout(p) }, p.name || 'No name'),
+      el('button', { class: 'act ghost', onClick: () => lookAt(p) }, p.name || 'No name'),
       el('small', {}, [hasPicture(p) && 'Picture', p.given?.at && `shown ${dayOf(p.given.at)}`].filter(Boolean).join(', '))))));
 }
 

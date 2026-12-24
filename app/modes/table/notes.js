@@ -9,8 +9,7 @@
 
 import { el, getState, md } from '../../core/store.js';
 import { db } from '../../core/db.js';
-import { asReader, pagesOf, partsOf } from '../../core/pages.js';
-import { hasPicture, openHandout, thumb } from '../../ui/handout.js';
+import { asReader, hasPicture, lookAt, pagesOf, partsOf } from '../../core/pages.js';
 import { readMine, suggestForm, suggestedList } from '../../ui/suggest.js';
 import * as session from '../../core/session.js';
 
@@ -56,7 +55,7 @@ export function notesPanel(campaign, after = () => {}) {
       const text = partsOf(p).map((x) => x.text.trim()).filter(Boolean);
       const has = hasPicture(p);
       const look = has ? el('button', { class: 'handout-thumb', 'aria-label': `Look at ${p.name || 'the picture'}, full screen`,
-        onClick: () => openHandout(p) }) : null;
+        onClick: () => lookAt(p) }) : null;
       const fold = el('details', { 'data-keep': `note:${p.id}`, 'data-opened': 'false' },
         el('summary', {}, p.name || 'No name', el('small', {}, KIND[p.kind] || '')),
         look,
@@ -64,7 +63,11 @@ export function notesPanel(campaign, after = () => {}) {
           : has ? null : el('p', { class: 'muted' }, 'No text yet.'),
         suggestForm({ key: p.id, pageId: p.id, after }));
       // The picture is asked for when somebody looks, and not before.
-      if (has) fold.addEventListener('toggle', () => { if (fold.open && !look.firstChild) look.append(thumb(p)); });
+      if (has) fold.addEventListener('toggle', async () => {
+        if (!fold.open || look.firstChild) return;
+        const { thumb } = await import('../../ui/handout.js');
+        if (!look.firstChild) look.append(thumb(p));
+      });
       return fold;
     }), suggestedList());
 }

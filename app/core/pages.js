@@ -48,6 +48,7 @@
 
 import { changeRecord, db } from './db.js';
 import { castOf, changeCampaign } from './campaign.js';
+import { toast } from './store.js';
 
 export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout'];
 
@@ -92,6 +93,18 @@ export const partsOf = (page) => (Array.isArray(page?.parts) ? page.parts : [])
   .filter((p) => p && typeof p === 'object' && typeof p.text === 'string');
 
 /* ---- a handout ---- */
+
+/** Has it a picture to show: one of its own, or the address of one? */
+export const hasPicture = (page) => (typeof page.picture === 'string' ? page.picture.startsWith('data:image/')
+  : Boolean(page.picture?.url));
+
+/** Open one full screen. The viewer is read when somebody looks, and not before. */
+export const lookAt = async (page) => {
+  try { (await import('../ui/handout.js')).openHandout(page); } catch (err) {
+    console.error(err);
+    toast('That did not open. Try again.', 'bad');
+  }
+};
 
 /** Who reads it when `who` is let in beside `was`. Nobody loses it. */
 const wider = (was, who) => (was === 'party' || who === 'party' ? 'party'

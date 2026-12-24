@@ -13,7 +13,7 @@
 
 import { el, md } from '../core/store.js';
 import { db } from '../core/db.js';
-import { partsOf } from '../core/pages.js';
+import { hasPicture, partsOf } from '../core/pages.js';
 import { mapView, pictureOf } from './map.js';
 
 const NOW = 60;                  // seconds after which it waits in the notes
@@ -21,8 +21,6 @@ const NOW = 60;                  // seconds after which it waits in the notes
 /** As ui/map.js wants it: here the page holds the picture, or says where it is. */
 const asRecord = (page) => ({ name: page.name || 'Handout', pins: [],
   ...(typeof page.picture === 'string' ? { image: page.picture } : { picture: page.picture }) });
-export const hasPicture = (page) => (typeof page.picture === 'string' ? page.picture.startsWith('data:image/')
-  : Boolean(page.picture?.url));
 
 /** Its picture, small, in a screen that is otherwise words. */
 export function thumb(page, more = {}) {

@@ -7,12 +7,11 @@
  * dots, and leaves out where a photograph was taken.
  */
 
-import { el, toast } from '../../core/store.js';
-import { asReader, handOut, partsOf, takeBack } from '../../core/pages.js';
+import { el, getState, toast } from '../../core/store.js';
+import { asReader, handOut, hasPicture, partsOf, takeBack } from '../../core/pages.js';
 import * as session from '../../core/session.js';
 import { askSheet } from '../../ui/kit.js';
-import { hasPicture, openHandout, thumb } from '../../ui/handout.js';
-import { getState } from '../../core/store.js';
+import { openHandout, thumb } from '../../ui/handout.js';
 
 const LONG = 1800;           // dots on the longer side: a letter is readable at twice a phone's width
 
