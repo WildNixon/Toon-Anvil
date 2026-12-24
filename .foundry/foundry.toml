@@ -6,7 +6,7 @@
 project = "Toon Anvil"
 crew = "toonanvil"
 badge_prefix = "FB1"
-main_branch = "main"
+main_branch = "claude/bold-franklin-o752iv"   # where merged work lands in this session: D1, "Stack on the same branch"
 
 [commands]
 python = "python3"
@@ -27,9 +27,9 @@ decisions = "docs/foundry/decisions"
 gym = "foundry-gym"
 rules = ".foundry/rules.md"
 
-[limits]                        # every number here is the user's; these are the Foundry's defaults until D1 is answered
-usage_stop = 80
-crew_max = 4
+[limits]                        # the user's numbers: D1, 2026-12-24
+usage_stop = 90
+crew_max = 6
 
 [measure]
 done_means = "the milestone's lane says PASS on a counted run"
@@ -45,5 +45,5 @@ goal = "3.11"
 stage_id = 'R\d+'
 
 [git]
-push = false                    # the user's: see D1
+push = false                    # the crew does not push; the manager pushes to the session's one branch (D1)
 branch_prefix = "claude/"

@@ -1,6 +1,6 @@
 {
  "v": 1,
- "head": "b921804310f946854927ae59489182b02cdc0f0d97c82f30670e107ec057e043",
+ "head": "0feff40b9a8b25b48b62274c03273ed17dbe0407e9dd104699eb849b016467e4",
  "nodes": {
   "M1": {
    "type": "milestone"
@@ -66,53 +66,6 @@
    "to": "3.11",
    "in": "exit",
    "why": "3.11 is every release, so it needs 3.10 out"
-  },
-  {
-   "from": "D1",
-   "out": "decides",
-   "to": "M1",
-   "in": "gate",
-   "why": "no hire without the user's headcount"
-  },
-  {
-   "from": "D3",
-   "out": "decides",
-   "to": "M1",
-   "in": "gate",
-   "why": "the shelf editor shows or hides the kept-for-friends default",
-   "ids": [
-    "ITEM-05"
-   ]
-  },
-  {
-   "from": "D4",
-   "out": "decides",
-   "to": "M2",
-   "in": "gate",
-   "why": "whether a purchase moves regard changes what demand reads",
-   "ids": [
-    "MKT-02"
-   ]
-  },
-  {
-   "from": "D5",
-   "out": "decides",
-   "to": "M2",
-   "in": "gate",
-   "why": "a ripple moves a standing shops follow: for the party or a hero",
-   "ids": [
-    "MKT-04"
-   ]
-  },
-  {
-   "from": "D6",
-   "out": "decides",
-   "to": "M2",
-   "in": "gate",
-   "why": "a re-price of old shops is built with restocking or not at all",
-   "ids": [
-    "MKT-01"
-   ]
   },
   {
    "from": "M1",

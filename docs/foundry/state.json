@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T23:22:11+00:00",
+ "updated": "2026-12-24T23:30:40+00:00",
  "now": {
   "headline": "Toon Anvil: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -9,8 +9,8 @@
  "shift": {
   "id": "start",
   "title": "No shift planned yet",
-  "when": "not started",
-  "crew_max": 4,
+  "when": "not started; 2026-12-24 23:30 FDR-1: crew_max 6, milestone M1, on the user's words: \"6 at once, stop at 90%\"",
+  "crew_max": 6,
   "heavy_ok": false,
   "before_start": [],
   "blocks": [
@@ -39,7 +39,8 @@
     "checkpoint": "G1",
     "status": "pending"
    }
-  ]
+  ],
+  "milestone": "M1"
  },
  "queue": [],
  "blockers": [],
@@ -48,7 +49,7 @@
   {
    "id": "M1",
    "title": "3.8, items that do things",
-   "status": "planned",
+   "status": "in-progress",
    "lane": "G1",
    "note": ""
   },
@@ -112,11 +113,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M2 (MKT-01)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "Yes, add the button",
+   "answered": "2026-12-24T23:30+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D5",
@@ -126,11 +128,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M2 (MKT-04)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "The party, as now",
+   "answered": "2026-12-24T23:30+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D4",
@@ -140,11 +143,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M2 (MKT-02)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "Yes, a little, DM can override",
+   "answered": "2026-12-24T23:30+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D3",
@@ -154,11 +158,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M1 (ITEM-05)",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "Keep as default, DM can untick",
+   "answered": "2026-12-24T23:30+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   },
   {
    "id": "D2",
@@ -182,11 +187,12 @@
    "options": [],
    "recommend": "",
    "needed_before": "M1",
-   "status": "open",
-   "answer": "",
-   "answered": "",
+   "status": "answered",
+   "answer": "6 at once, stop at 90% (picked in this session, 2026-12-24, when asked how many agents may work at once and where to stop on usage). On where the work lands: Stack on the same branch",
+   "answered": "2026-12-24T23:30+00:00",
    "brief": "",
-   "from": "roadmap"
+   "from": "roadmap",
+   "settled": "register"
   }
  ]
 }
