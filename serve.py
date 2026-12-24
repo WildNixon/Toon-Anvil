@@ -1630,7 +1630,6 @@ class Handler(SimpleHTTPRequestHandler):
         # /samples/ is handled by the API router too - it reads from the parent
         # folder, not from app/, so it must not reach the static handler.
         if (parsed.path.startswith("/api/") or parsed.path.startswith("/samples/")
-                or parsed.path.startswith("/drop/")
                 or parsed.path.startswith("/examples/")
                 or parsed.path.startswith("/library/")):
             return self._api_get(parsed)
@@ -2710,7 +2709,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         # A book is the DM's: whole chapters, the villain's name included.
         if parts[:2] in (["api", "library"], ["api", "drop"], ["api", "shelf"]) \
-                or parts[:1] in (["library"], ["drop"]):
+                or parts[:1] == ["library"]:
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
@@ -3042,10 +3041,9 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 return self._send_json({"error": "unreadable record"}, 500)
 
-        if len(parts) == 3 and parts[0] in ("library", "drop"):
+        if len(parts) == 3 and parts[0] == "library":
             origin, name = parts[1], parts[2]
-            bases = {"inbox": INBOX, "corpus": CORPUS if CORPUS.exists() else DATA / "corpus",
-                     "drop": INBOX}
+            bases = {"inbox": INBOX, "corpus": CORPUS if CORPUS.exists() else DATA / "corpus"}
             base = bases.get(origin)
             if base is None or not safe_name(name):
                 return self._send_json({"error": "bad path"}, 400)

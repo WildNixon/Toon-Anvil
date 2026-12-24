@@ -84,7 +84,7 @@ class Hidden(LiveServer):
 
     def test_books_are_the_dms(self):
         for path in ("/api/library", "/api/drop", "/api/shelf", "/api/shelf/sections/x",
-                     "/library/extracted/x/y.json", "/library/inbox/x.txt", "/drop/drop/x.txt"):
+                     "/library/extracted/x/y.json", "/library/inbox/x.txt"):
             with self.subTest(path):
                 self.assertEqual(self.get(path).status, 401)
                 self.assertEqual(self.get(path, token=self.kim["token"]).status, 403)
