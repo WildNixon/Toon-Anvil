@@ -97,7 +97,7 @@ class WhoReads(Seated):
         self.assertEqual(self.post("/api/events", lines, token=self.dm).status, 200)
         raw = self.get("/api/events?limit=0", token=self.ann).raw
         self.assertIn(b"e1", raw)
-        for word in (b"e2", b"clock_effect", b"k1", b"SECRET"):
+        for word in (b'"e2"', b"clock_effect", b"k1", b"SECRET"):      # a session's random id may hold e2
             self.assertNotIn(word, raw)
         self.assertIn(b"clock_effect", self.get("/api/events?limit=0", token=self.dm).raw)
 

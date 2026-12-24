@@ -35,7 +35,7 @@ export function nextOf(campaign, now = Date.now()) {
   return next && typeof next === 'object' && next.id && endOf(next) > now ? next : null;
 }
 
-const HOW = { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' };
+const HOW = { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' };
 function inZone(at, zone) {
   try { return new Intl.DateTimeFormat([], { ...HOW, timeZone: zone }).format(at); } catch { return null; }
 }

@@ -227,7 +227,8 @@ class Book(Screens):
         self.shows(page, "Players can see 1 of 3 people", ".book-list")
         self.assertEqual([self.disk("npcs", i).get("shown") for i in ("npc-old", "npc-vex", "npc-met", "npc-far")],
                          [False, False, True, None])
-        self.assertEqual(page.locator(".book-notice:not([data-whose-people])").count(), 0)
+        # Another notice may stand for a moment: lore from before becoming pages.
+        self.assertEqual(page.locator(".book-notice", has_text="saved earlier").count(), 0)
         self.read(page, "Baron Vex")
         self.press(page, "Players can see this person")
         self.came(lambda: self.disk("npcs", "npc-vex")["shown"], True)
