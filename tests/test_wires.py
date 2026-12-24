@@ -4,7 +4,7 @@ with its Story, and closing the table from Setup."""
 from __future__ import annotations
 
 import json
-import re
+from pathlib import Path
 
 import tests.test_words as words
 from tests._harness import ROOT
@@ -123,3 +123,116 @@ class FromTheFolder(Screens):
         page.click("button:text-is('Import from /brews')")
         page.wait_for_selector("button:text-is('Save to library')")
         self.assertNotIn("by hand below", page.inner_text("body"))
+
+
+
+class Lich(Screens):
+    def test_its_card_says_how_many_legendary_actions(self):
+        page = self.open("dm-world", role="dm")
+        page.locator("main input[type=text]:visible").first.fill("Lich")
+        page.locator("main :text-is('Lich')").first.click()
+        self.shows(page, "Legendary Action Uses: 3 (4 in Lair).")
+
+
+class OutOfASandbox(Screens):
+    MADE = """async () => {
+      const { db } = await import('/core/db.js');
+      const { log } = await import('/core/events.js');
+      const put = (kind, r) => db.put(kind, r);
+      await put('maps', { id: 'm1', name: 'My map', pins: [] });
+      await put('campaigns', { id: 'c', name: 'Sandland', active: true, mapId: 'm1', timbres: { 'npc:npc-vex': { pitch: 2 } },
+        factions: [], clocks: [], lore: [], regions: [] });
+      await put('npcs', { id: 'npc-vex', name: 'Vex', campaignId: 'c', where: 'With [Kim](heroes/kim) on [it](maps/m1)',
+        ties: [{ id: 'tie-1', to: { kind: 'heroes', id: 'kim' }, words: 'owes' }] });
+      await put('characters', { ...HERO, name: 'Sand Kim', campaignId: 'c' });
+      await put('npcs', { id: 'npc-lone', name: 'Lone', campaignId: null });
+      await log('promise_made', { to: 'Vex', what: 'kim' }, { characterId: 'kim', campaignId: 'c' });
+      await log('journal', { text: 'Only mine' }, { characterId: 'kim', campaignId: 'c', for: 'me' });
+    }"""
+
+    def setUp(self):
+        super().setUp()
+        for kind, name in (("npcs", "npc-vex"), ("maps", "m1")):
+            self.keep(kind, {"id": name, "name": "Mine already", "campaignId": "c"})
+
+    def sandbox_page(self):
+        page = self.page(role="dm")
+        page.goto(f"{self.base}/?storage=memory#dm-setup")
+        page.wait_for_selector("#sandbox-bar .keep")
+        return page
+
+    def make(self, page):
+        page.evaluate(self.MADE.replace("HERO", json.dumps(hero("kim", "Sand Kim"))))
+
+    def all(self, kind):
+        return {r["id"]: r for r in (json.loads(p.read_text(encoding="utf-8")) for p in (self.sandbox.data / kind).glob("*.json"))}
+
+    def save(self, page, says):
+        page.click("#sandbox-bar .keep")
+        self.until(page, "(t) => (document.querySelector('#toast').innerText || '').includes(t)", says)
+
+    def story_all(self):
+        lines = [json.loads(line) for p in sorted(self.sandbox.data.glob("events*.jsonl"))
+                 for line in p.read_text(encoding="utf-8").splitlines()]
+        return [e for e in lines if e["type"] in ("promise_made", "journal")]
+
+    def test_the_bar_counts_the_story(self):
+        page = self.sandbox_page()
+        self.assertEqual(page.get_attribute("#sandbox-bar", "data-count"), "0")
+        page.evaluate("async () => { await (await import('/core/events.js')).log('journal', { text: 'One line' }); }")
+        self.shows(page, "1 item made here", "#sandbox-bar")
+        self.assertTrue(page.evaluate("() => { const e = new Event('beforeunload', { cancelable: true });"
+                                      " window.dispatchEvent(e); return e.defaultPrevented; }"), "the tab closes without asking")
+
+    def test_saved_beside_what_is_there_with_every_pointer(self):
+        page = self.sandbox_page()
+        self.make(page)
+        self.save(page, "Saved 7 item(s)")
+        # What was there is as it was.
+        self.assertEqual(self.disk("characters", "kim")["name"], "Kim Ironhand")
+        self.assertEqual(self.disk("campaigns", "c")["name"], "The Drowned Bell")
+        kim, = [r for r in self.all("characters").values() if r["name"] == "Sand Kim (copy)"]
+        camp, = [r for r in self.all("campaigns").values() if r["name"] == "Sandland (copy)"]
+        vex, = [r for r in self.all("npcs").values() if r["name"] == "Vex (copy)"]
+        chart, = [r for r in self.all("maps").values() if r["name"] == "My map (copy)"]
+        self.assertEqual(self.all("npcs")["npc-lone"]["name"], "Lone")
+        self.assertEqual((camp["mapId"], camp["active"], list(camp["timbres"])), (chart["id"], False, [f"npc:{vex['id']}"]))
+        self.assertEqual((kim["campaignId"], vex["campaignId"], vex["ties"][0]["to"]["id"]), (camp["id"], camp["id"], kim["id"]))
+        self.assertEqual(vex["where"], f"With [Kim](heroes/{kim['id']}) on [it](maps/{chart['id']})")
+        lines = self.story_all()
+        self.assertEqual([(e["characterId"], e["campaignId"]) for e in lines], [(kim["id"], camp["id"])] * 2)
+        self.assertEqual(lines[1]["for"], "me")
+
+    def test_saving_again_adds_only_what_is_new(self):
+        page = self.sandbox_page()
+        self.make(page)
+        self.save(page, "Saved 7 item(s)")
+        counts = {k: len(self.all(k)) for k in ("characters", "campaigns", "npcs", "maps")}
+        self.save(page, "All of it was in your library already")
+        page.evaluate("""async () => { const { db } = await import('/core/db.js');
+          await db.put('characters', { ...(await db.get('characters', 'kim')), name: 'Sand Kim II' });
+          await (await import('/core/events.js')).log('journal', { text: 'More' }, { characterId: 'kim', campaignId: 'c' }); }""")
+        self.save(page, "Saved 2 item(s)")
+        self.assertEqual(counts, {k: len(self.all(k)) for k in counts})
+        self.assertEqual(len(self.story_all()), 3)
+        kim, = [r for r in self.all("characters").values() if r["name"] == "Sand Kim II (copy)"]
+        # Played on in the library since: that stays, and the sandbox's is a copy beside it.
+        self.keep("characters", {**kim, "name": "Played on"})
+        page.evaluate("""async () => { const { db } = await import('/core/db.js');
+          await db.put('characters', { ...(await db.get('characters', 'kim')), name: 'Sand Kim III' }); }""")
+        self.save(page, "kept as a copy")
+        self.assertEqual({r["name"] for r in self.all("characters").values()}, {"Kim Ironhand", "Played on", "Sand Kim III (copy)"})
+        self.assertEqual(len(self.story_all()), 3)
+
+    def test_the_file_brings_the_story_back(self):
+        page = self.sandbox_page()
+        self.make(page)
+        with page.expect_download() as got:
+            page.click("#sandbox-bar .download")
+        file = json.loads(Path(got.value.path()).read_text(encoding="utf-8"))
+        self.assertEqual([e["type"] for e in file["events"]], ["promise_made", "journal"])
+        out = page.evaluate("""async (text) => { const { MemoryAdapter } = await import('/core/db.js');
+          const t = await import('/core/transfer.js'); const db = new MemoryAdapter();
+          await t.restore(db, await t.planRestore(db, t.readFile(text)));
+          return (await db.queryEvents({ own: '*' })).length; }""", json.dumps(file))
+        self.assertEqual(out, 2)

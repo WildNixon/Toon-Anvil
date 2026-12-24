@@ -178,7 +178,7 @@ export function readFile(text, classIds = null) {
       return { error: `${h.name || h.id} is damaged. ${wrong.join(' ')} Nothing was changed.` };
     }
   }
-  const events = (backup && data.events) || [];
+  const events = data.events || [];
   if (!Array.isArray(events) || !events.every((e) => isObject(e) && typeof e.type === 'string')) {
     return { error: 'Its Story is damaged. Nothing was changed.' };
   }
@@ -270,6 +270,118 @@ export async function restore(db, plan, { replace = false } = {}) {
     await db.put(kind, kind === 'campaigns' && playing ? { ...row, active: false } : { ...row });
   }
   return { records: rows.length, events: await db.restoreEvents(plan.events) };
+}
+
+/* ------------------------------------------------------------------ */
+/* out of a sandbox                                                    */
+/* ------------------------------------------------------------------ */
+
+const LINK_KINDS = { people: 'npcs', heroes: 'characters', pages: 'pages', maps: 'maps' };
+const PLAIN = ['name', 'summary', 'text', 'title', 'kind', 'type', 'cat'];   // never an id, even where they spell one
+const INSIDE = /\]\((people|heroes|pages|maps)\/([^()[\] \n]+)\)/g;
+
+/**
+ * A copy of `value` in which whatever points at a moved record points at where
+ * it went. `ids` is old id -> new, `links` 'kind/old id' -> new. An id stands
+ * alone, behind a prefix ("npc:npc-vex", also as a key) or in a link in a text.
+ */
+function repoint(value, { ids, links }) {
+  const swap = (s) => {
+    const [, before, id] = /^([a-z]+[:/])?([^:/\s]+)$/.exec(s) || [];
+    return ids.has(id) ? (before || '') + ids.get(id) : s;
+  };
+  const walk = (v, key) => {
+    if (Array.isArray(v)) return v.map((x) => walk(x, key));
+    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [swap(k), walk(x, k)]));
+    if (typeof v !== 'string') return v;
+    if (!PLAIN.includes(key) && swap(v) !== v) return swap(v);
+    return v.replace(INSIDE, (all, kind, id) => {
+      const to = links.get(`${LINK_KINDS[kind]}/${id}`);
+      return to ? `](${kind}/${to})` : all;
+    });
+  };
+  return ids.size ? walk(value) : structuredClone(value);
+}
+
+/** The records of a store and all its lines, as makeBackup reads them, without `seq`. */
+export async function contentsOf(db, kinds) {
+  const records = {};
+  for (const kind of kinds) {
+    // eslint-disable-next-line no-await-in-loop
+    const rows = await db.list(kind);
+    if (rows.length) records[kind] = rows;
+  }
+  return { records, events: (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e) };
+}
+
+/**
+ * Write a sandbox's work beside what `real` holds, and change nothing there: a
+ * record whose id is taken by another goes in under a new one, and what points
+ * at it goes along. One that is there already is left, line and record alike.
+ *
+ * `landed` remembers what this sandbox saved before ('kind/id' -> { id, saved }),
+ * so that saving again brings that up to date, unless somebody has changed it
+ * there since. Safe to run again after a failure.
+ */
+export async function keepIn(real, { records, events }, landed = new Map()) {
+  const all = Object.entries(records).flatMap(([kind, rows]) => rows.map((row) => ({ kind, row, key: `${kind}/${row.id}` })));
+  const have = {};
+  // eslint-disable-next-line no-await-in-loop
+  for (const kind of Object.keys(records)) have[kind] = new Map((await whole(real, kind)).map((r) => [r.id, r]));
+  const at = new Map(all.map(({ key, row }) => [key, landed.get(key)?.id || row.id]));
+
+  const moves = () => {
+    const moved = all.filter(({ key, row }) => at.get(key) !== row.id);
+    return { ids: new Map(moved.map(({ key, row }) => [row.id, at.get(key)])),
+      links: new Map(moved.map(({ key }) => [key, at.get(key)])) };
+  };
+  const final = ({ kind, row, key }, to) => {
+    const id = at.get(key);
+    const out = { ...repoint(row, to), id };
+    if (id !== row.id) out.name = `${row.name || 'Untitled'} (copy)`;
+    // One campaign is being played at a time, and it is the one already there.
+    if (kind === 'campaigns' && out.active && [...have[kind].values()].some((c) => c.active && c.id !== id)) out.active = false;
+    return out;
+  };
+  const mayWrite = ({ kind, key }) => {
+    const there = have[kind].get(at.get(key));
+    return !there || (landed.has(key) && landed.get(key).id === there.id && same(there, landed.get(key).saved));
+  };
+  // A record that moves changes what points at it, which may then have to move too.
+  for (let again = true; again;) {
+    again = false;
+    const to = moves();
+    for (const one of all) {
+      if (mayWrite(one) || same(have[one.kind].get(at.get(one.key)), final(one, to))) continue;
+      at.set(one.key, `${one.row.id}-copy-${Math.random().toString(36).slice(2, 7)}`);
+      again = true;
+    }
+  }
+
+  const to = moves();
+  const done = { records: 0, copies: 0, events: 0 };
+  for (const one of all) {
+    const record = final(one, to);
+    const there = have[one.kind].get(record.id);
+    if (there && same(there, record)) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const saved = (await real.put(one.kind, record)) || record;
+    landed.set(one.key, { id: record.id, saved: structuredClone(saved) });
+    done.records += 1;
+    if (!there && record.id !== one.row.id) done.copies += 1;
+  }
+  if (events.length) {
+    // By id and moment, not whole: a line that is there may name the hero by its first id.
+    const mark = (e) => `${e.id}|${e.ts}`;
+    try {
+      const there = new Set((await real.queryEvents({ limit: 0, own: '*' })).map(mark));
+      const missing = events.filter((e) => !there.has(mark(e))).map((e) => ({ ...repoint(e, to), id: e.id }));
+      if (missing.length) done.events = await real.restoreEvents(missing);
+    } catch (err) {
+      throw Object.assign(err, { onlyStory: true });
+    }
+  }
+  return done;
 }
 
 /* ------------------------------------------------------------------ */
