@@ -1607,6 +1607,14 @@ export const FLOWS = [
       setField(doc.querySelector('main textarea[aria-label="Journal entry"]'), WORDS);
       button(doc, 'Add entry')?.click();
       c.ok(!!await waitFor(() => mainText(doc).includes(WORDS)), 'its writer can read it');
+      setField(doc.querySelector('main textarea[aria-label="Journal entry"]'), 'The gym diary, page two.');
+      button(doc, 'Add entry')?.click();
+      await waitFor(() => mainText(doc).includes('page two'));
+      c.ok(await goToMode(doc, 'Roleplay', 'Learned a secret'), 'Roleplay opens');
+      button(doc, 'Learned a secret')?.click();
+      setField(await waitFor(() => doc.querySelector('main form input')), 'the gym mole');
+      button(doc, 'Record the secret')?.click();
+      c.ok(!!await waitFor(() => mainText(doc).includes('the gym mole')), 'and a secret is for them and the DM');
 
       c.ok(await ensureSeat(doc, 'dm'), 'the DM shell is on');
       c.ok(await goToMode(doc, 'Story', 'on the record'), 'the Story opens');
@@ -1614,28 +1622,21 @@ export const FLOWS = [
       c.ok(!mainText(doc).includes(WORDS), 'and not what');
 
       // A line for the DM alone says so wherever the DM may read it out.
-      const ONLY = '(only they and you can read this)';
-      const told = (text) => [text, `${text} ${ONLY}`];
-      for (const [type, payload] of [['journal', { text: 'The gym diary, page two.' }],
-        ['secret_learned', { what: 'the gym mole', threadKey: 'the gym mole' }]]) {
-        await win.fetch('/api/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify([{ id: `gym-only-${type}`, type, cat: 'rp', v: 2, characterId: 'gym-only', for: 'dm',
-            payload, summary: payload.text || 'Learned: the gym mole' }]) });
-      }
+      const told = (text) => `${text} (only they and you can read this)`;
       const threads = () => [...doc.querySelectorAll('main .panel')]
         .find((p) => p.querySelector('.lvl')?.textContent === 'Open threads')?.textContent || '';
-      c.ok(!!await waitFor(() => threads().includes(told('Learned: the gym mole')[1]), { timeout: 8000 }),
+      c.ok(!!await waitFor(() => threads().includes(told('Learned: the gym mole')), { timeout: 8000 }),
         'Open threads marks it', threads());
       const realCreate = win.URL.createObjectURL;
       try {
-        for (const label of ['Markdown', 'HTML']) {
+        for (const label of ['Export (Markdown)', 'Printable HTML']) {
           let captured = '';
           win.URL.createObjectURL = (blob) => { blob.text().then((t) => { captured = t; }); return 'blob:gym'; };
           button(doc, label)?.click();
           await waitFor(() => captured);
           for (const text of ['Learned: the gym mole', 'The gym diary, page two.']) {
             const all = captured.split(text).length - 1;
-            c.ok(all > 0 && captured.split(told(text)[1]).length - 1 === all, `${label}: "${text}" is marked each time`);
+            c.ok(all > 0 && captured.split(told(text)).length - 1 === all, `${label}: "${text}" is marked each time`);
           }
         }
       } finally { win.URL.createObjectURL = realCreate; }

@@ -264,7 +264,7 @@ class PrivateLines(Seated):
         self.assertEqual(self.get("/api/health").body["counts"]["npcs"], 1)
 
     def test_a_notice_names_its_writer_to_nobody_else(self):
-        self.post("/api/events", [line(5, **{"for": "me"})], token=self.ann, headers={"X-Toon-Client": "c-ann"})
+        self.post("/api/events", [line(5, **{"for": "dm"})], token=self.ann, headers={"X-Toon-Client": "c-ann"})
 
         def by(client, **kw):
             asked = f"since=0&client={client}"
@@ -280,6 +280,19 @@ class PrivateLines(Seated):
         for token in (self.bo, self.dm, None):
             self.assertEqual(by("c-bo", token=token), (None, None))
             self.assertIsNone(self.get("/api/changes?since=0", token=token).body["changes"][-1]["by"])
+
+    def test_an_only_me_line_is_not_announced(self):
+        def news():
+            got = self.get("/api/changes?since=0", token=self.bo).body
+            return got["rev"], len(got["changes"])
+        before = news()
+        self.post_ok([line(5, **{"for": "me"}), line(6, "journal", **{"for": "me"})], self.ann)
+        self.assertEqual(news(), before)
+        self.assertEqual(self.seen(self.ann), ["e1", "e2", "e3", "e4", "e5", "e6"])
+        # The DM's Story listens for theirs, and for a change of mind.
+        for n, ev in enumerate((line(7, **{"for": "dm"}), moved(3, "me")), 1):
+            self.post_ok([ev], self.ann)
+            self.assertEqual(news()[0], before[0] + n)
 
     def test_a_cursor_does_not_measure_the_log(self):
         def at():

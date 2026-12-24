@@ -2187,8 +2187,12 @@ class Handler(SimpleHTTPRequestHandler):
             for ev in events:
                 ev.setdefault("ts", now_iso())
             append_events(events)
+        # "Only me" is news to nobody: no other screen shows the line, so
+        # nothing says that one was written. One for the DM is still said, as
+        # "something in the log" like a die, or their Story would stand still.
+        quiet = all(ev.get("for") == "me" for ev in events)
         return self._send_json({"ok": True, "written": len(events),
-                                "rev": bump("events", None, self._client())})
+                                "rev": _rev if quiet else bump("events", None, self._client())})
 
     @saves
     def do_DELETE(self) -> None:
