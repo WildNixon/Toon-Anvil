@@ -6719,6 +6719,33 @@ export const SUITES = [
         },
       },
       {
+        id: 'handout_and_its_readers',
+        title: 'A handout goes to whom it is shown to, and a suggestion is in nobody\'s story',
+        async run(c, { db }) {
+          c.feature('worldbook', 'storage');
+          const { addPage, asReader, handOut, partsOf, takeBack } = await import('../core/pages.js');
+          const { readable } = await import('../core/db.js');
+          const texts = (p) => p && partsOf(p).map((x) => x.text).join();
+          let p = await addPage({ campaignId: 'gym-hand', kind: 'handout', name: 'Letter', picture: 'data:image/png;base64,AA==',
+            pictureWho: 'party', parts: [{ id: 'a', text: 'A', who: 'party' }, { id: 'b', text: 'B', who: 'dm' }] });
+          c.eq(asReader(p, 'kim'), null, 'hidden is not there');
+          p = await handOut(p, { who: ['kim'], parts: ['b'] });
+          c.eq([asReader(p, 'bo'), texts(asReader(p, 'kim')), asReader(p, 'kim').picture], [null, 'B', undefined],
+            'shown to one hero: what was ticked, and nothing that was only marked for the party');
+          p = await handOut(p, { who: ['bo'], picture: true, parts: ['b'] });
+          c.eq([texts(asReader(p, 'kim')), texts(asReader(p, 'bo')), Boolean(asReader(p, 'bo').picture), asReader(p, 'kim').given],
+            ['B', 'B', true, undefined], 'shown to another as well: the first keeps it');
+          p = await takeBack(p);
+          c.eq([asReader(p, 'kim'), asReader(p, 'bo'), p.given], [null, null, null], 'and taken back from both');
+          await db.del('pages', p.id);
+
+          const lines = [{ id: '1', ts: 'T', type: 'journal', payload: {} }, { id: '2', ts: 'T', type: 'suggestion', payload: {} }];
+          const ids = (r) => r.events.map((e) => e.id).join();
+          c.eq([ids(readable(lines)), ids(readable(lines, null, ['suggestion'])), ids(readable(lines, '*'))], ['1', '1,2', '1,2'],
+            'a suggestion is there for who asks for it, and for a backup');
+        },
+      },
+      {
         id: 'find_puts_the_best_first',
         title: 'Find puts a name before a text, forgives a slip, and loses nothing to a capital or an accent',
         run: async (c) => {

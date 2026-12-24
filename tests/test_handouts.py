@@ -257,6 +257,8 @@ class AtTheTable(Screens):
         self.came(lambda: str(self.disk("pages", "pg-h")["picture"])[:15], "data:image/jpeg")
         self.until(desk, "() => document.querySelector('.handout-thumb img')?.naturalWidth === 1800")
         self.assertFalse(phones[0].locator(".handout").count())
+        copy = desk.evaluate("async () => JSON.stringify(await (await import('/core/transfer.js')).makeBackup((await import('/core/db.js')).db))")
+        self.assertIn(self.disk("pages", "pg-h")["picture"], copy, "a backup holds the picture")
         began = time.monotonic()
         self.give(desk, also=["Part 1: Come alone."])
         for phone in phones:
