@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T23:30:40+00:00",
+ "updated": "2026-12-24T23:32:00+00:00",
  "now": {
   "headline": "Toon Anvil: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -75,7 +75,9 @@
    "note": ""
   }
  ],
- "lanes": {},
+ "lanes": {
+  "G1": "M1"
+ },
  "rota": {
   "slots": [
    {
@@ -96,7 +98,17 @@
   ],
   "days": []
  },
- "checkpoints": [],
+ "checkpoints": [
+  {
+   "lane": "G1",
+   "milestone": "M1",
+   "shift": "start",
+   "builder": "TMP-01",
+   "grader": "EMP-01",
+   "set_at": "2026-12-24 23:31",
+   "note": "3.8: an item that is worn does what it says"
+  }
+ ],
  "failures": [],
  "notes": [],
  "research_review": [],
