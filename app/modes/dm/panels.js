@@ -14,7 +14,7 @@ import { getState, setState, el, toast } from '../../core/store.js';
 import { changeRecord, db } from '../../core/db.js';
 import { rollHoard, applyToCharacter } from './loot.js';
 import * as gen from './generators.js';
-import { generateText } from '../../core/providers.js';
+import { capabilities, generateText, inCents } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { log } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
@@ -174,8 +174,21 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
 /* improvisation                                                       */
 /* ------------------------------------------------------------------ */
 
+/** Who does which job, as the last answer had it. A key or a choice made in Settings is a new answer. */
+let caps = null;
+function askWhoDoes(redraw) {
+  capabilities().then((c) => { if (c !== caps) { caps = c; redraw(); } });
+}
+
+/** The paid service chosen for a job: { at, price }, or null. */
+function paidFor(job) {
+  const c = caps?.jobs?.[job];
+  if (!c || ['ollama', 'sd-local'].includes(c.service)) return null;
+  return { at: caps.providers?.[c.service]?.label || c.service, price: inCents(c.cents) };
+}
+
 /**
- * The one connector capability that is actually wired up.
+ * Two lines and a sentence for somebody the generator made up.
  *
  * The generator gives you {name, trait, want, secret}. That is a slot fill,
  * not a person, and putting a voice on it is the part a DM does at 11pm with
@@ -194,6 +207,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
  * local tables, so pressing this sends nothing of yours anywhere.
  */
 function npcVoice(npc, redraw) {
+  askWhoDoes(redraw);
   const box = el('div', { style: 'margin:2px 0 10px' });
 
   if (npc._voice) {
@@ -218,6 +232,7 @@ function npcVoice(npc, redraw) {
     class: 'act ghost small',
     disabled: npc._voiceBusy || undefined,
     onClick: async () => {
+      if (npc._voiceBusy) return;
       npc._voiceBusy = true;
       redraw();
       const r = await generateText({
@@ -252,6 +267,11 @@ function npcVoice(npc, redraw) {
     },
   }, npc._voiceBusy ? 'Writing...' : npc._voice ? 'Try again' : 'Give them a voice'));
   box.append(row);
+  const who = paidFor('npc_voice');
+  if (who) {
+    box.append(el('p', { class: 'muted', style: 'font-size:13px;margin:6px 0 0' },
+      `Sends the rolled name, trait, want and secret above to ${who.at}, and nothing you wrote.`));
+  }
   return box;
 }
 
@@ -272,14 +292,16 @@ function npcFace(npc, redraw) {
     el('button', {
       class: 'act ghost small', disabled: Boolean(npc._drawing),
       onClick: async () => {
+        if (npc._drawing) return;
         npc._drawing = true;
         redraw();
-        const r = await drawPortrait(npc.name, [npc.trait]);
+        const r = await drawPortrait(npc.name, [npc.trait], { rolled: true });
         npc._drawing = false;
         if (r.ok) npc._face = r.portrait; else toast(r.reason || 'no answer', 'bad');
         redraw();
       },
-    }, npc._drawing ? 'Drawing...' : npc._face ? 'Draw again' : 'Draw a portrait'),
+    }, npc._drawing ? 'Drawing...' : (npc._face ? 'Draw again' : 'Draw a portrait')
+      + (paidFor('npc_portrait') ? ` (${paidFor('npc_portrait').price})` : '')),
     el('button', {
       class: 'act ghost small',
       onClick: async () => {
