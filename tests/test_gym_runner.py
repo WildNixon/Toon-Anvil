@@ -18,6 +18,7 @@ from tests._harness import ROOT
 
 sys.path.insert(0, str(ROOT / "tools"))
 import gym  # noqa: E402
+import run_tests  # noqa: E402
 
 
 class TimeoutError(Exception):  # noqa: A001 - the name Playwright's own has
@@ -115,6 +116,34 @@ class Copying(unittest.TestCase):
             self.assertEqual(sorted(p.relative_to(temp).as_posix() for p in temp.rglob("*") if p.is_file()),
                              sorted(self.WANTED))
             self.assertEqual(list((temp / "data").iterdir()), [])
+
+
+class SideBySide(unittest.TestCase):
+    """tools/run_tests.py: what is red, and that no file is left out."""
+
+    CASE = "import unittest\nclass T(unittest.TestCase):\n    def test(self): {}\n"
+
+    def run_one(self, text, **kw):
+        with tempfile.TemporaryDirectory() as td:
+            plant(Path(td), "tests/__init__.py", text="")
+            plant(Path(td), "tests/test_one.py", text=text)
+            got = run_tests.run_file(Path(td, "tests/test_one.py"), Path(td), **kw)
+        return got["why"], got["tests"], got["skipped"]
+
+    def test_what_is_red(self):
+        for body, want in (("pass", ("", 1, 0)), ("self.skipTest('x')", ("", 1, 1)),
+                           ("self.fail()", ("red", 1, 0))):
+            self.assertEqual(self.run_one(self.CASE.format(body)), want, body)
+        self.assertEqual(self.run_one("import no_such_module")[0], "red")
+        self.assertIn(self.run_one("")[0], ("red", "it ran no test"))   # 3.12 calls it red itself
+
+    def test_one_that_never_ends_is_red(self):
+        self.assertEqual(self.run_one("import time; time.sleep(60)", timeout=1)[0], "it never ended")
+
+    def test_no_file_is_left_out(self):
+        have = {p.name for p in (ROOT / "tests").iterdir() if p.name.startswith("test")}
+        self.assertGreater(len(have), 30)
+        self.assertEqual({p.name for p in run_tests.test_files()}, have)
 
 
 if __name__ == "__main__":
