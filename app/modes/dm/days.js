@@ -6,7 +6,7 @@
  * The panels paint themselves again, as those of quests.js do.
  */
 
-import { el, toast, keeping, plainLinks, LINK } from '../../core/store.js';
+import { el, toast, inTurn, keeping, plainLinks, LINK } from '../../core/store.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
@@ -17,7 +17,6 @@ import { dueOf, hear, isOut, lineOf } from '../../core/timeline.js';
 const kept = keepPages({ kind: 'event' });
 let ready = false;
 let hearing = false;
-const busy = new Set();
 
 /** Read them once, and hear of every change from then on, as readQuests() does. */
 export async function readEvents(again = false) {
@@ -46,18 +45,18 @@ export function selfPainting(paint, attrs) {
 }
 export const repaintDays = () => document.querySelectorAll('[data-days]').forEach((host) => host.paint?.());
 
-/** For a button: once at a time, and it says so when it was not saved. */
+const turn = inTurn();
+/** For a button: one after the other, the same `key` once, and it says so when it was not saved. */
 export async function once(key, work, said = '') {
-  if (busy.has(key)) return false;
-  busy.add(key);
+  const doing = turn(work, key);
+  if (!doing) return false;
   let did = true;
-  try { await work(); if (said) toast(said, 'ok'); } catch (err) {
+  try { await doing; if (said) toast(said, 'ok'); } catch (err) {
     did = false;
     toast(err.message || String(err), 'bad');
     await kept.read().catch(() => {});
   }
-  busy.delete(key);
-  repaintDays();
+  if (!turn.waiting()) repaintDays();
   return did;
 }
 

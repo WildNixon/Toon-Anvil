@@ -11,7 +11,7 @@
  * not offered again.
  */
 
-import { el, toast, keeping, getState, plainLinks } from '../../core/store.js';
+import { el, toast, inTurn, keeping, getState, plainLinks } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
@@ -31,6 +31,7 @@ let givers = new Map();        // id -> name, only of people who gave one
 let by = 'region';
 let closing = null;            // the quest on the Stage that asks how it ended
 const busy = new Set();
+const turn = inTurn();
 const FEW = 8;
 
 /* ------------------------------------------------------------------ */
@@ -89,19 +90,18 @@ function panel(paint, attrs) {
 const repaint = () => document.querySelectorAll('[data-quests]').forEach((host) => host.paint?.());
 
 /** `work(quest as last read)` resolves the page as saved. */
-async function act(id, work, said = '') {
-  if (busy.has(id)) return;
-  busy.add(id);
+async function act(id, work, said = '', what = '') {
+  const doing = turn(() => work(kept.get(id)), `${id}:${what}`);
+  if (!doing) return;
   try {
-    const saved = await work(kept.get(id));
+    const saved = await doing;
     if (saved) kept.put(saved);
     if (said) toast(said, 'ok');
   } catch (err) {
     toast(err.message || String(err), 'bad');
     if (err.gone || err.status === 404) await kept.read().catch(() => {});
   }
-  busy.delete(id);
-  repaint();
+  if (!turn.waiting()) repaint();
 }
 
 /** How each change of state is said on its button, and afterwards. */
@@ -118,7 +118,7 @@ function stateButtons(q, campaign) {
     'data-keep': `quest:${state}:${q.id}`,
     onClick: () => {
       closing = null;
-      act(q.id, (now) => setQuestState(now, state, campaign), `${q.name}: ${STATES[state].toLowerCase()}`);
+      act(q.id, (now) => setQuestState(now, state, campaign), `${q.name}: ${STATES[state].toLowerCase()}`, 'state');
     },
   }, label));
 }
@@ -131,7 +131,7 @@ function stepList(q) {
   if (!steps.length) return null;
   return el('div', { class: 'quest-steps' }, steps.map((s) => el('button', {
     type: 'button', class: 'quest-step', 'aria-pressed': String(s.done === true), 'data-keep': `quest:step:${s.id}`,
-    onClick: () => act(q.id, (now) => changeStep(now, s.id, { done: s.done !== true })),
+    onClick: () => act(q.id, (now) => changeStep(now, s.id, { done: s.done !== true }), '', s.id),
   }, el('span', { class: 'quest-tick', 'aria-hidden': 'true' }, s.done === true ? '✓' : ''), el('span', {}, plainLinks(s.text)),
   isShownPage(q) && s.shown === true ? el('small', {}, `${whoSees(q)} see${shownTo(q).length === 1 ? 's' : ''} it`) : null)));
 }
@@ -396,7 +396,7 @@ export function questFields({ page: q, campaign, people, places, tools: { text, 
       return box;
     }),
     el('div', { class: 'btnrow book-more' }, el('button', { type: 'button', class: 'act ghost small',
-      onClick: () => press(() => save((now) => ({ steps: [...(now.steps || []), newStep()] }))) }, 'Add a step'),
+      onClick: () => press(() => save((now) => ({ steps: [...(now.steps || []), newStep()] })), 'step') }, 'Add a step'),
     q.reward ? el('button', { type: 'button', class: 'act ghost small', onClick: () => giveReward(q) }, 'Give the reward') : null),
   ].filter(Boolean);
 }

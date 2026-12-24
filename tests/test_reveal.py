@@ -467,6 +467,20 @@ class OnTheScreens(Screens):
         self.assertEqual(self.now()["shown"], False)
         self.assertEqual(desk.get_by_label("Text", exact=True).input_value(), "New words")
 
+    def test_two_secrets_revealed_quickly_are_both_told(self):
+        self.bell(parts=[part("pt-a", SECRET, tonight=True), part("pt-b", "The rope is cut", tonight=True)])
+        desk = self.open("dm-stage", role="dm", token=self.dm)
+        self.shows(desk, "The rope is cut", "[data-ready]")
+        for n in (0, 1):
+            desk.locator("[data-ready] button", has_text="Reveal").nth(n).click()
+        desk.route("**/api/pages/**", lambda route: (desk.wait_for_timeout(400), route.continue_()))
+        self.assertEqual(desk.evaluate("""() => { const all = [...document.querySelectorAll('[data-ready] button')]
+            .filter((b) => b.textContent === 'To everybody'); all.forEach((b) => b.click()); return all.length; }"""), 2)
+        desk.wait_for_timeout(1500)
+        self.assertEqual([p["who"] for p in self.now()["parts"]], ["party", "party"])
+        desk.unroute_all(behavior="wait")
+        self.assertEqual(desk.crashed, [])
+
     def test_two_taps_from_the_fight(self):
         self.bell(parts=[part("pt-a", SECRET, tonight=True), part("pt-b", "Not pinned")])
         ann, desk = self.open("table", token=self.ann), self.desk("dm-stage")

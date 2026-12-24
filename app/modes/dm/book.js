@@ -12,7 +12,7 @@
  */
 
 import {
-  el, toast, getState, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
+  el, toast, inTurn, getState, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
 } from '../../core/store.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
@@ -65,7 +65,7 @@ let terrains = [];
 let book = {};             // kind -> its entries, by name
 let shown = ROWS;
 let listAt = 0;            // where the list was, for the way back on a phone
-let busy = false;
+const turn = inTurn();
 const view = { kind: 'all', page: 'all', find: '', open: null };
 const seen = new Map();    // `kind:id` -> { campaignId, name, rec }: entries opened here, as last read
 const pages = keepPages();
@@ -151,13 +151,13 @@ async function amendPerson(id, save) {
 }
 
 /** For a button: says so when it was not saved, and draws again either way. */
-async function press(act) {
-  if (busy) return false;
-  busy = true;
+async function press(act, what = null) {
+  const doing = turn(act, what);
+  if (!doing) return false;
   let did = true;
-  try { await act(); } catch (err) { did = false; toast(err.message || String(err), 'bad'); }
-  busy = false;
-  if (container.dataset.rendered === 'dm-book') draw();
+  try { await doing; } catch (err) { did = false; toast(err.message || String(err), 'bad'); }
+  // Drawn between two, the choice still waiting would jump back for a moment.
+  if (!turn.waiting() && container.dataset.rendered === 'dm-book') draw();
   return did;
 }
 
@@ -179,7 +179,7 @@ async function amendPage(id, save) {
 const revealHost = () => ({ campaign, redraw: () => { if (container.dataset.rendered === 'dm-book') draw(); },
   act: async (save) => {
     let saved = null;
-    const did = await press(async () => { saved = await save(); pages.put(saved); tellLinks('pages'); });
+    const did = await press(async () => { saved = await save(); pages.put(saved); tellLinks('pages'); }, 'reveal');
     return did ? saved : null;
   } });
 
@@ -447,9 +447,9 @@ function oldPeople() {
     el('span', { class: 'grow' }, old.length === 1 ? `Players can see ${old[0].name}, saved earlier.`
       : `Players can see ${old.length} people saved earlier.`),
     el('div', { class: 'btnrow' },
-      el('button', { class: 'act small', disabled: busy, onClick: () => press(() => hideAll(old)) }, 'Hide them all'),
-      el('button', { class: 'act ghost small', disabled: busy,
-        onClick: () => press(() => amend((c) => { c.oldPeopleSeen = true; })) }, 'Leave as they are')));
+      el('button', { class: 'act small', disabled: turn.waiting() > 0, onClick: () => press(() => hideAll(old), 'old') }, 'Hide them all'),
+      el('button', { class: 'act ghost small', disabled: turn.waiting() > 0,
+        onClick: () => press(() => amend((c) => { c.oldPeopleSeen = true; }), 'old') }, 'Leave as they are')));
 }
 
 async function hideAll(old) {
@@ -486,7 +486,7 @@ function adder() {
     let id = null;
     const page = PAGE[kind.value] ? kind.value : null;
     const which = page ? 'pages' : kind.value;
-    if (await press(async () => { id = await ADDS[which](said, page); })) {
+    if (await press(async () => { id = await ADDS[which](said, page); }, 'add')) {
       view.find = '';
       const box = container.querySelector('[data-keep="book-search"]');
       if (box) box.value = '';
@@ -898,7 +898,7 @@ function pagePane(p, text, say) {
         save: (patch) => SAVES.pages(p.id, patch), change: (fn) => amendPage(p.id, fn) } }) : []),
     ...parts.map((part, i) => partField(p, part, parts.length > 1 ? `Part ${i + 1}` : 'Text', parts.length > 1, say)),
     el('div', { class: 'btnrow book-more' }, el('button', { class: 'act ghost small',
-      onClick: () => press(() => amendPage(p.id, (now) => addPart(now))) }, 'Add a part')),
+      onClick: () => press(() => amendPage(p.id, (now) => addPart(now)), 'part') }, 'Add a part')),
   ].filter(Boolean);
 }
 

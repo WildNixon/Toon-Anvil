@@ -274,6 +274,34 @@ class Board(Screens):
         self.came(lambda: len(self.story("quest_state")), 1)
         self.assertEqual(page.crashed, [])
 
+    def test_a_choice_made_while_the_last_is_saved_waits_for_it(self):
+        self.one()
+        page = self.desk("dm-book")
+        page.locator(".book-row", has_text="The light").click()
+        slow = lambda route: (page.wait_for_timeout(400), route.continue_())       # noqa: E731
+        page.route("**/api/pages/**", lambda route: slow(route) if route.request.method != "GET" else route.continue_())
+        page.evaluate("""() => {
+          const set = (label, value) => { const box = document.querySelector(`.book-pane select[aria-label="${label}"]`);
+            box.value = value; box.dispatchEvent(new Event('change')); };
+          set('Region', 'r1'); set('How it stands', 'done');
+          const add = [...document.querySelectorAll('.book-pane button')].find((b) => b.textContent === 'Add a step');
+          add.click(); }""")
+        self.came(lambda: (self.quests()[0].get("regionId"), self.quests()[0]["state"]), ("r1", "done"))
+        self.assertEqual(page.locator(".book-pane").get_by_label("How it stands", exact=True).input_value(), "done")
+        self.assertEqual(self.quests()[0].get("steps") or [], [], "adding twice by a double press is still not done")
+        page.unroute_all(behavior="wait")
+        self.assertEqual(page.crashed, [])
+
+    def test_two_steps_ticked_quickly_are_both_done(self):
+        self.one(steps=[{"id": "s1", "text": "Climb up", "done": False, "shown": False},
+                        {"id": "s2", "text": "Light it", "done": False, "shown": False}])
+        page = self.desk()
+        page.route("**/api/pages/**", lambda route: (page.wait_for_timeout(400), route.continue_()))
+        page.evaluate("""() => [...document.querySelectorAll('.quest-board .quest-step')].forEach((b) => { b.click(); b.click(); })""")
+        self.came(lambda: [s["done"] for s in self.quests()[0]["steps"]], [True, True])
+        page.unroute_all(behavior="wait")
+        self.assertEqual(page.crashed, [])
+
     def test_the_reward_opens_the_treasure_screen_filled_in(self):
         self.one(state="done", reward="1,200 gp, 5 silver and a Bag of Holding, and the thanks of the town")
         page = self.desk()

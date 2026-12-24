@@ -97,7 +97,7 @@ function dayCard({ campaign, cal, day, today, planned, played, goTo, desk }) {
 function setUp(desk, cal, keep) {
   const { campaign } = desk();
   const today = todayOf(campaign);
-  const change = (fn, said) => once('calendar', async () => keep(await changeCampaign(campaign, fn)), said);
+  const change = (fn, said) => once(null, async () => keep(await changeCampaign(campaign, fn)), said);
   /** `make(calendar as it is now)` answers the fields that change. */
   const patch = (make) => (c) => {
     if (!calendarOf(c)) throw new Error('Another screen went back to numbered days.');

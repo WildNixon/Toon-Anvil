@@ -355,6 +355,28 @@ export function settle(key, typed, stored) {
   if (stored !== typed) toast('Another screen changed this too. Both wordings are kept.', 'warn');
 }
 
+/**
+ * Presses on one screen, done one after the other, so that a second choice made
+ * while the first is being saved is not lost. `run(work, what)` resolves as
+ * `work` does. The same `what` pressed again before it is done is one press,
+ * and gives null. Never run one from inside another: it would wait for itself.
+ */
+export function inTurn() {
+  const held = new Set();
+  let last = Promise.resolve();
+  let waiting = 0;
+  const run = (work, what = null) => {
+    if (what !== null && held.has(what)) return null;
+    if (what !== null) held.add(what);
+    waiting += 1;
+    const mine = last.then(work).finally(() => { waiting -= 1; held.delete(what); });
+    last = mine.catch(() => {});
+    return mine;
+  };
+  run.waiting = () => waiting;
+  return run;
+}
+
 /** Redraw `root` with `paint`, keeping what somebody is in the middle of. */
 export function keeping(root, paint) {
   const kept = captureFields(root);

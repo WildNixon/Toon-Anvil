@@ -11,7 +11,7 @@
  * number field is the damage field.
  */
 
-import { el, keeping, toast } from '../../core/store.js';
+import { el, inTurn, keeping, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { changePage, changePart, hasPicture, partsOf, shownTo } from '../../core/pages.js';
@@ -216,7 +216,7 @@ export function wholeOf(page) {
 let ready = [];            // pages with something for tonight, or that can be undone
 let asked = 0;
 let camp = null;
-let busy = false;
+const turn = inTurn();
 let listening = false;
 const hosts = () => document.querySelectorAll('[data-ready]');
 const waitsOn = (p) => p.tonight === true || partsOf(p).some((x) => x.tonight === true);
@@ -242,12 +242,11 @@ function keepOne(page) {
   ready = ready.some((p) => p.id === page.id) ? ready.map((p) => (p.id === page.id ? page : p)) : [...ready, page];
 }
 
-async function act(save) {
-  if (busy) return;
-  busy = true;
-  try { keepOne(await save()); } catch (err) { toast(err.message || String(err), 'bad'); await look(); }
-  busy = false;
-  repaint();
+async function act(save, what) {
+  const doing = turn(save, what);
+  if (!doing) return;
+  try { keepOne(await doing); } catch (err) { toast(err.message || String(err), 'bad'); await look(); }
+  if (!turn.waiting()) repaint();
 }
 
 const HOW = 'In the World book, press "Ready for tonight" on a part of a page or on a handout. Then it is one tap away here and on the Stage.';
@@ -278,7 +277,7 @@ function paint(host) {
           el('span', { class: 'ready-text' }, words.trim().replace(/\s+/g, ' ').slice(0, 140) || 'No text yet.')),
         now.length && !undos.has(keyOf(page, item))
           ? el('p', { class: 'fine' }, `Told so far: ${toWhom(item, camp, now)}.`) : null,
-        revealRow(page, item, { campaign: camp, act, redraw: repaint, label: page.name || 'this', quick: true, whole,
+        revealRow(page, item, { campaign: camp, act: (save) => act(save, keyOf(page, item)), redraw: repaint, label: page.name || 'this', quick: true, whole,
           ready: () => (whole && !whole.length ? 'Nothing in it is marked for the players yet. Open it in the World book.' : null) }));
     }))));
 }
