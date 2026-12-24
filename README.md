@@ -267,15 +267,17 @@ then step 3.
 
 ## Running a session
 
-The **DM app** is six screens, built to stay open at the table, all of it
-working with no network.
+The **DM app** is eight screens, built to stay open at the table, all of it
+working with no network. **Find** (Ctrl K or /) searches all of it from any
+screen, and **See it as a player** shows what one player has on their phone.
 
 | Screen | What it shows |
 |---|---|
 | **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
 | **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart, public toggles and SECRET agendas plus a standing-over-days chart, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
-| **World book** | Everybody and everything written down: people, places, factions and lore, with one search over names and text. Every text says whether players can see it, and new people start hidden. |
+| **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
+| **World book** | Everybody and everything written down: people, factions, places, lore, quests, handouts and events, linked to each other. Each text says who can read it, and **Reveal** shows it to everybody or to chosen heroes. New things start hidden. Also here: who knows whom, and the whole world out as Markdown notes and back in. |
 | **Story** | The whole party's event log as it happens — every roll, purchase and promise with the character's name on it — plus the open threads: promises unkept, secrets unused, NPCs met once. Headed by day and session, searchable, one campaign at a time, and exported whole as Markdown, a printable page or JSON. Read-only: the story is what the table did. |
 | **Lobby** | Where a session starts, for both seats: the DM sets the campaign (resume one, begin from a book, drop a PDF, or start blank), opens the table — the code shows big, with a join link and QR, and only to the DM's seat — and everyone waits in one queue that shows who has arrived, what they picked, and what the room is playing. |
 | **Setup** | Before the campaign: forge a **quick party** of ready SRD heroes for the join gate, the forge toggle, and the homebrew workshop — homebrew is added and accepted by the DM here, before the start, and stays a DM-only tool after. Hosting itself lives in the Lobby; Setup keeps a status strip and Close for disaster recovery. |

@@ -15,6 +15,52 @@ and are left as they are.
 
 ## [Unreleased]
 
+The DM's world is one book now. Pages, links, quests, a calendar, handouts and a
+prep sheet all sit together, and the DM decides line by line who reads what.
+Reload any phone or tablet that had the app open.
+
+**Make a backup before you update** (Settings, "Save a backup"). 3.0.1 does not
+know what 3.5 hides. If you go back to 3.0.1 with the same data, players can be
+sent hidden maps, ties, what clocks do, festivals, and lines meant for one hero.
+Go back only with a backup made before the update.
+
+### Added
+- **Pages** in the World book: lore, places, quests, handouts, events and recaps.
+  Each part of a page has its own readers: only the DM, some heroes, or the
+  party. Lore from before becomes pages by itself, hidden.
+- **Links between things.** Type `@` or `[[` and a name to link a person, a page, a place, a
+  faction, a map or a hero. Each entry lists where it is mentioned, and players
+  read "..." where a link leads to something hidden.
+- **Find** (Ctrl K or /): people, pages, places, maps, pins, monsters, spells,
+  items and the story, on every screen. A player finds only what they may read.
+- **Reveal.** Show a page, a part, a picture or a quest to everybody or to some
+  heroes, from the World book, the Deck or the Stage. Their phones say so, and
+  ten seconds of Undo follow. "Ready for tonight" puts it one tap away.
+- **Handouts.** A letter or a picture, and "Show it now" opens it on the phones.
+- **See it as a player:** what one player has on their phone, as the server sends
+  it to them, to read and not to change.
+- **Players can suggest a note.** The DM reads it and adds it, or does not.
+- **Quests** with steps, who gave it, where, and a reward. The Deck and the
+  Stage tick them off, and players see the steps the DM shows.
+- **Several maps** for a campaign, one shown or many, and pins that open another
+  map.
+- **A calendar** with your own months, weekdays, moons and festivals, or a ready
+  one. Lines on a day remind the DM when it comes. Day numbers and the weather
+  stay as they were.
+- **A timeline** of the history, what was played and what is to come.
+- **Clocks that do something** when they fill or on a day: a standing, a quest, a
+  reminder. The DM reads it before it happens and can take it back.
+- **Who knows whom:** ties between people, factions and heroes, as a picture and
+  as a list.
+- **Prep**, a new DM screen: a sheet of eight short steps that opens beside the
+  fight, a recap drafted from what players may know, and the next session, which
+  players answer from their phones and can save to their calendar.
+- **Notes out and in.** The whole world as Markdown notes with their pictures,
+  for Obsidian or any editor, and back. What comes in is hidden from players.
+
+### Fixed
+- A choice made on the DM's screens while the last was being saved was lost.
+
 ## [3.0.1] - 2026-12-24
 
 What the first look at other campaign tools turned up in our own. Secrets are
