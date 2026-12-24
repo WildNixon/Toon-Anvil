@@ -438,3 +438,12 @@ export function writtenPanel(kind, id) {
   follow(box, paint);
   return box;
 }
+
+/** Tall enough for all of its words, so that a long text is simply read. */
+export function grow(area) {
+  if (CSS.supports('field-sizing', 'content') || !area.isConnected) return;
+  const at = window.scrollY;
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight + 2}px`;
+  window.scrollTo(0, at);
+}

@@ -20,10 +20,19 @@ import {
 } from '../../core/reveal.js';
 import { bookLink } from './shared.js';
 
-const UNDO_MS = 10000;
 const keyOf = (page, item) => `${page.id}:${item.id}`;
 const choosing = new Map();   // thing -> the heroes ticked, while its choice is open
 const undos = new Map();      // thing -> { undo, told }, for ten seconds
+
+/** Keep a way back in `undos` for ten seconds. `gone` draws without it. */
+export function keepUndo(undos, key, mine, gone) {
+  undos.set(key, mine);
+  setTimeout(() => {
+    if (undos.get(key) !== mine) return;
+    undos.delete(key);
+    gone();
+  }, 10000);
+}
 
 const namesOf = (item, campaign, list) => inWords(list.map((id) => heroName(id, item, campaign)));
 const toWhom = (item, campaign, who) => (who === 'party' ? 'Everybody' : namesOf(item, campaign, who));
@@ -81,14 +90,11 @@ export async function tellNow(page, item, who, { act, redraw, campaign }, { what
     choosing.delete(key);
     if (done.told.length || now) {
       const mine = { undo: done.undo, told: now ? who : done.told, now };
-      undos.set(key, mine);
-      setTimeout(() => {
-        if (undos.get(key) !== mine) return;
+      keepUndo(undos, key, mine, () => {
         const then = leaving(key);
-        undos.delete(key);
         redraw();
         then();
-      }, UNDO_MS);
+      });
     }
     return done.page;
   });

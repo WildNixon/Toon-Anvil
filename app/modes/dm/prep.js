@@ -10,7 +10,7 @@
  */
 
 import {
-  bothWordings, drafts, el, getState, giveBack, keeping, linkTo, settle, toast, whenTyped,
+  bothWordings, drafts, el, getState, giveBack, keeping, linkTo, savedField, settle, toast, whenTyped,
 } from '../../core/store.js';
 import { compendiumWithCustom, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
@@ -23,12 +23,13 @@ import { draftNight, keepRecap, nightsFor, opensNow, showRecap } from '../../cor
 import { HOURS, fieldsOf, hoursOf, momentOf, zoneHere } from '../../core/nextsession.js';
 import { capabilities, generateText } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
-import { linkable } from '../../ui/links.js';
+import { grow, linkable } from '../../ui/links.js';
 import { bestBlow, titleOf } from '../chronicle/recap.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { dmThreads, readQuests } from './quests.js';
-import { UNDO_MS, allSheets, clueRow, endPrep, fightOf, named, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
-import { takeWanted } from './shared.js';
+import { allSheets, clueRow, endPrep, fightOf, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
+import { keepUndo } from './reveal.js';
+import { named, takeWanted } from './shared.js';
 
 export const title = 'Prep';
 
@@ -222,9 +223,7 @@ const gone = new Map();        // step -> { line, at }: removed here, for ten se
 async function remove(step, line) {
   const at = linesOf(sheetNow(campaign)).findIndex((l) => l.id === line.id);
   if (!await onSheet(campaign, line.id, (sheet) => removeLine(sheet, line.id))) return;
-  const mine = { line, at };
-  gone.set(step.id, mine);
-  setTimeout(() => { if (gone.get(step.id) === mine) { gone.delete(step.id); redraw(); } }, UNDO_MS);
+  keepUndo(gone, step.id, { line, at }, redraw);
   redraw();
 }
 
@@ -237,13 +236,6 @@ function removedRow(step) {
       if (gone.get(step.id) === was) gone.delete(step.id);
       redraw();
     } }, 'Undo'));
-}
-
-/** Where the browser does not do it by itself. */
-function grow(area) {
-  if (CSS.supports('field-sizing', 'content') || !area.isConnected) return;
-  area.style.height = 'auto';
-  area.style.height = `${area.scrollHeight + 2}px`;
 }
 
 const byName = (list, kind) => list.filter((x) => x && !x._error && x.id && x.name)
@@ -371,15 +363,10 @@ function recapPanel() {
   }
   const part = partsOf(page)[0];
   const shown = page.shown === true;
-  const saves = (field, key, save) => whenTyped(field, async (typed, was) => {
-    try { settle(key, typed, await save(typed, was)); } catch (err) { giveBack(key, typed, was); toast(err.message || String(err), 'bad'); }
-  });
-  const nameKey = `recap:name:${page.id}`;
-  const name = el('input', { type: 'text', maxlength: '200', value: page.name || '', 'aria-label': 'Name of the recap', 'data-keep': nameKey });
-  saves(name, nameKey, async (typed) => { kept.put(await changePage(page, (p) => ({ ...p, name: typed.trim() || p.name }))); return kept.get(page.id).name; });
-  const textKey = `recap:text:${page.id}`;
-  const text = el('textarea', { class: 'is-tall', 'aria-label': 'The recap', 'data-keep': textKey }, part?.text || '');
-  saves(text, textKey, async (typed, was) => {
+  const name = el('input', { type: 'text', maxlength: '200', value: page.name || '', 'aria-label': 'Name of the recap', 'data-keep': `recap:name:${page.id}` });
+  savedField(name, async (typed) => { kept.put(await changePage(page, (p) => ({ ...p, name: typed.trim() || p.name }))); return kept.get(page.id).name; });
+  const text = el('textarea', { class: 'is-tall', 'aria-label': 'The recap', 'data-keep': `recap:text:${page.id}` }, part?.text || '');
+  savedField(text, async (typed, was) => {
     let stored = typed;
     kept.put(await changePage(page, (p) => ({ ...p, parts: p.parts.map((x) => (x?.id === part.id ? { ...x, text: (stored = bothWordings(x.text, was, typed)) } : x)) })));
     return stored;

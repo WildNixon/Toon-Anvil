@@ -28,6 +28,7 @@ import { allPages } from '../../core/pages.js';
 import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';
 import { timelinePanel } from './timeline.js';
+import { statTile } from '../../ui/kit.js';
 import { effectLine } from './strikes.js';
 import { heroName } from '../../core/reveal.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
@@ -208,12 +209,7 @@ function headlinePanel(events, { untracked, elsewhere }) {
     return panel;
   }
   const stats = el('div', { class: 'grid stats' });
-  const add = (k, v) => {
-    const c = el('div', { class: 'stat' });
-    c.append(el('div', { class: 'k' }, k));
-    c.append(el('div', { class: 'v' }, String(v)));
-    stats.append(c);
-  };
+  const add = (k, v) => stats.append(statTile(k, v));
   add('Moments', s.total);
   add('Sessions', s.sessions);
   add('Fights', s.fights);

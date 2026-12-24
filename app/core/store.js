@@ -404,6 +404,24 @@ export function inTurn() {
   return run;
 }
 
+/**
+ * A field that saves when it is left, found by its data-keep. `save(typed, was)`
+ * may resolve what was stored, when that is not what was typed. `after` runs
+ * when the field says what is stored.
+ */
+export function savedField(field, save, after = null) {
+  const key = field.dataset.keep;
+  whenTyped(field, async (typed, was) => {
+    try {
+      settle(key, typed, await save(typed, was) ?? typed);
+      after?.();
+    } catch (err) {
+      giveBack(key, typed, was);
+      toast(err.message || String(err), 'bad');
+    }
+  });
+}
+
 /** Redraw `root` with `paint`, keeping what somebody is in the middle of. */
 export function keeping(root, paint) {
   const kept = captureFields(root);
@@ -411,6 +429,15 @@ export function keeping(root, paint) {
   restoreFields(root, kept);
   return out;
 }
+
+/** A panel that can paint itself again, wherever it hangs: repaint() finds it by `mark`. */
+export function selfPainting(mark, paint, attrs = {}) {
+  const host = el('div', { ...attrs, [mark]: '' });
+  host.paint = () => keeping(host, () => host.replaceChildren(...paint().filter(Boolean)));
+  host.append(...paint().filter(Boolean));
+  return host;
+}
+export const repaint = (mark) => document.querySelectorAll(`[${mark}]`).forEach((host) => host.paint?.());
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 

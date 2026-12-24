@@ -11,7 +11,7 @@
 
 import { derive } from '../../core/derive.js';
 import { colourOf } from '../../core/session.js';
-import { el, getState, sources } from '../../core/store.js';
+import { LINK, el, getState, sources } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
 import { go, goTo } from '../../app.js';
 
@@ -110,3 +110,10 @@ export const wantedInStory = () => takeWanted('dm-story');
 export const bookLink = (kind, id, words, title = 'Open in the World book') => el('button', {
   type: 'button', class: 'book-link', title, onClick: () => openInBook(kind, id),
 }, words);
+
+/** A line with the names in it. What finds them is read only when there are any. */
+export function named(text) {
+  const node = el('span', {}, text.replace(LINK, '$1'));
+  if (text.match(LINK)) import('../../ui/links.js').then((m) => m.linkedIn(node, text), () => {});
+  return node;
+}

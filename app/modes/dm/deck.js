@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
+import { setState, plainLinks, el, toast, keeping, whenTyped, giveBack, bothWordings, savedField } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { forCampaign, logAfter, wholeLog } from '../../core/events.js';
@@ -19,7 +19,7 @@ import {
   listCampaigns, activeCampaign, changeCampaign, setActive, writePerson,
   newRegion, newFaction, currentRegion,
   newClock,
-  listMaps, mapIsShown, changeMap, addMap, putOnTable, orderMaps, pinsInto, removeMap,
+  listMaps, mapIsShown, changeMap, addMap, putOnTable, orderMaps, pinsInto, removeMap, logStanding,
 } from '../../core/campaign.js';
 import {
   campaignStartBlock as foundingBlock, deckBooks, cleanTitle,
@@ -238,10 +238,6 @@ async function amendAndDraw(change, field = null) {
 
 const faction = (c, id) => (c.factions || []).find((x) => x.id === id);
 
-// The id carries the standing; the NAME does not travel. A faction the DM has
-// not made public is absent from redact_campaign entirely, so writing its name
-// here would publish the one thing that redaction exists to hide - that it
-// exists at all.
 async function setStanding(id, value) {
   if (!await amend((c) => {
     if (!faction(c, id)) return false;
@@ -250,8 +246,7 @@ async function setStanding(id, value) {
   })) return false;
   const f = faction(campaign, id);
   if (!f) return moved();
-  await logAfter('faction_standing', { factionId: f.id, public: !!f.public, value, day: campaign.day },
-    { campaignId: campaign.id });
+  await logStanding(campaign, f, value);
   return moved();
 }
 
@@ -940,19 +935,14 @@ function factionRow(f) {
     placeholder: 'What they are actually doing...', 'aria-label': `${f.name} agenda`,
     'data-keep': `agenda:${f.id}`,
   }, f.agenda || '');
-  whenTyped(agenda, async (text, was) => {
-    let stored = text;
-    try {
-      await amend((c) => {
-        const it = mustFind(c.factions, f.id);
-        stored = bothWordings(it.agenda, was, text);
-        it.agenda = stored;
-      });
-      settle(`agenda:${f.id}`, text, stored);
-    } catch (err) {
-      giveBack(`agenda:${f.id}`, text, was);
-      toast(err.message || String(err), 'bad');
-    }
+  savedField(agenda, async (text, was) => {
+    let stored;
+    await amend((c) => {
+      const it = mustFind(c.factions, f.id);
+      stored = bothWordings(it.agenda, was, text);
+      it.agenda = stored;
+    });
+    return stored;
   });
   row.append(el('details', { class: 'desk-fold is-wide', 'data-keep': `agenda-fold:${f.id}`, 'data-opened': 'false' },
     el('summary', {}, 'Agenda', el('span', { class: 'muted fine' },
