@@ -115,12 +115,20 @@ export async function refreshLive(news = null) {
   }
 }
 
+// A save applied to six is six changes in a second, and each is read. An
+// answer that was asked for earlier and came back later is the older fight:
+// the last read asked for is the one that is kept.
+let fightReads = 0;
+
 async function readFight() {
   const coming = session.isOpen() ? getRunner() : null;
   coming?.catch(() => {});       // it is only missed when there is a fight
+  fightReads += 1;
+  const mine = fightReads;
   try {
     const now = await session.sharedFight();
     const { adopt } = now ? await coming : runner || {};
+    if (mine !== fightReads) return;
     record = now;
     // A cleared encounter comes back as null. Adopting an empty snapshot
     // rather than leaving the last one on screen is the honest answer: the
@@ -128,6 +136,7 @@ async function readFight() {
     adopt?.(record || { combatants: [], round: 0, turn: 0, started: false });
     staleSince = null;
   } catch {
+    if (mine !== fightReads) return;
     // Not read is not ended. One dropped request used to make the whole
     // fight vanish from a phone; the last one stays, and says how old it is.
     staleSince = staleSince || new Date();
