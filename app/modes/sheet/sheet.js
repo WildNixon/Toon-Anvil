@@ -26,6 +26,7 @@ import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
+import { tradesOf } from '../../ui/trade.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
@@ -1788,6 +1789,7 @@ function inventoryPanel(d) {
         ? el('span', { class: 'fine' }, cap(d.encumbrance)) : null),
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
+  if (getState().characterId) panel.append(tradesOf(getState().characterId));
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
   if (!books && d.inventory.some((it) => it.kind === 'magic')) {
     readBooks().then((b) => { if (b && panel.isConnected) draw(); });

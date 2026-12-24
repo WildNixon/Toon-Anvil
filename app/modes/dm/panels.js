@@ -19,6 +19,7 @@ import { drawPortrait } from '../../core/portraits.js';
 import { log } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
 import { toCopper } from '../../core/rules2024.js';
+import { trade } from '../../core/trade.js';
 
 /** Label + control, matching the layout dm.js uses elsewhere. */
 function field(label, control) {
@@ -165,6 +166,21 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         },
       }, `Give to ${ch.name || 'Unnamed'}`));
     }
+    give.append(el('button', {
+      class: 'act ghost small',
+      onClick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        const pile = applyToCharacter({}, h);
+        const camp = await activeCampaign().catch(() => null);
+        try {
+          await trade('loot', { items: pile.inventory.map(({ id, ...it }) => it), coins: pile.currency,
+            ...(camp?.active ? { campaign: camp.id } : {}) });
+          toast(`${h.totalGp.toLocaleString()} gp of loot into the party chest`, 'ok');
+        } catch (err) { toast(err.message, 'bad'); }
+        button.disabled = false;
+      },
+    }, 'Put in the party chest'));
     panel.append(give);
   }
   return panel;
