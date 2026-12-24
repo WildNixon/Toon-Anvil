@@ -24,7 +24,7 @@ export function rollAttack(atk, d, {
 } = {}) {
   const res = resolveAttack(atk, {
     attackerName: d.name, critRange: d.critRange || 20,
-    advantage, disadvantage: disadvantage || Boolean(atk.disadvantage),
+    advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
     extraDamage, target, rng,
   });
   const set = natTriggers(d, res.roll.nat, rng);
@@ -129,8 +129,26 @@ export function useAction(a, hero, d) {
   };
 }
 
-/** Roll a death save. Exhaustion counts against it like any d20 test. */
-export const rollDeathSave = (d, rng) => deathSave(rng, { mod: d.d20Penalty || 0 });
+/** What a hero's rules say of their death saves. `twenty` is the lowest face that counts as a 20. */
+export function deathEdge(d) {
+  const about = (list) => (list || []).filter((e) => !e.when
+    && /\bdeath sav|^(all |your )?sav(es|ing throws)$/i.test(String(e.on || '').trim()));
+  const good = about(d.advantages);
+  return { advantage: good.length > 0, disadvantage: about(d.disadvantages).length > 0,
+    twenty: Math.min(20, ...good.map((e) => Number(e.twentyOn) || 20)) };
+}
+
+/**
+ * Roll a death save. Exhaustion counts against it like any d20 test, and what
+ * is added to every save is added. `mode` is what somebody chose for this roll,
+ * on top of the hero's own rules.
+ */
+export function rollDeathSave(d, rng, mode = {}) {
+  const edge = deathEdge(d);
+  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty,
+    advantage: Boolean(mode.advantage) || edge.advantage,
+    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage });
+}
 
 /**
  * Put a rolled death save on the hero as they are now. `counted` is false

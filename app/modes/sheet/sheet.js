@@ -58,8 +58,8 @@ function rollMode(hampered = false) {
  * the Chronicle, and a `roll` event for the shared dice rail - allow-listed,
  * because the event stream reaches every seat at the table.
  */
-function tellTable(kind, label, r, extra = null, why = null) {
-  showCard(cardModel({ label, roll: r, extra, why }));
+function tellTable(kind, label, r, extra = null, why = null, because = []) {
+  showCard(cardModel({ label, roll: r, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null }));
   log('roll', safeRollPayload({
     kind,
     label,
@@ -380,7 +380,7 @@ function heroPanel(d) {
   // The maximum in force is a table's rolled number, not the rules' - said
   // out loud, since every other figure on this screen is derived.
   if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));
-  const speed = figure('Speed', `${d.speeds.walk}`, d.slowed.length ? 'feet, slowed' : 'feet', { cls: 'is-speed' });
+  const speed = figure('Speed', `${d.speeds.walk}`, d.condition.stop.length ? d.condition.stop[0].toLowerCase() : d.slowed.length ? 'feet, slowed' : 'feet', { cls: 'is-speed' });
   for (const other of otherSpeeds(d)) speed.append(el('div', { class: 'sub' }, other));
   const tilt = Number(d.initiativeAdvantage) - Number(d.initiativeDisadvantage);
   vitals.append(ac,
@@ -392,7 +392,7 @@ function heroPanel(d) {
         const r = d20({ mod: d.initiative, ...mode,
           advantage: mode.advantage || d.initiativeAdvantage });
         log('initiative', { total: r.total, nat: r.nat });
-        tellTable('initiative', 'Initiative', r);
+        tellTable('initiative', 'Initiative', r, null, null, [...new Set([...d.condition.checks, ...d.condition.idle, ...d.condition.attacksUp])]);
       },
     }),
     figure('Passive', d.passivePerception, 'perception', { cls: 'is-passive' }),
@@ -447,6 +447,9 @@ function heroPanel(d) {
       + [d.hampered.length ? 'disadvantage on Strength and Dexterity rolls, and no spells' : '',
         d.shieldWorn && d.untrained.some((n) => /shield/i.test(n)) ? 'the shield adds nothing' : '',
       ].filter(Boolean).join('. ')));
+  }
+  for (const { name, text } of d.condition.lines) {
+    hands.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
   }
   hands.append(conditionsFold(d), rareFold(d, ch));
   body.append(hands);
@@ -754,15 +757,16 @@ function deathPanel(d) {
     wrap.append(el('p', { class: 'death-word' },
       'Stable - unconscious, but the dice are done with you.'));
   } else {
+    const edge = acts.deathEdge(d);
     wrap.append(el('button', {
       class: 'act', onClick: () => rollDeathSave(),
-    }, 'Death save'));
+    }, `Death save${edge.advantage === edge.disadvantage ? '' : edge.advantage ? ', with advantage' : ', with disadvantage'}`));
   }
   return wrap;
 }
 
 async function rollDeathSave() {
-  const res = acts.rollDeathSave(getState().derived);
+  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
   tellTable('save', 'Death save', res.roll);
   let counted = false;
   await saveCharacter((c) => {
@@ -802,12 +806,12 @@ function abilitiesPanel(d) {
     const mod = d.mods[ab] + (d.d20Penalty || 0);
     rows.append(el('button', {
       type: 'button', class: 'stat clickable ability-check', onClick: () => {
-        const r = d20({ mod, ...rollMode(d.hampered.includes(ab)) });
+        const r = d20({ mod, ...rollMode(d.hampered.includes(ab) || d.condition.checks.length) });
         log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
         tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
           { n: d.d20Penalty, what: 'exhausted' },
-        ]));
+        ]), d.condition.checks);
       },
     }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, 'check'),
     el('span', { class: 'v' }, sign(mod))),
@@ -816,11 +820,17 @@ function abilitiesPanel(d) {
       'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}`,
       title: saveWhy || null,
       onClick: () => {
+        if (save.fails) {
+          const why = `${ABILITY_NAMES[ab]} save fails: ${d.condition.fails.join(' and ')}`;
+          log('journal', { text: why });
+          toast(why, 'bad');
+          return;
+        }
         const r = d20({ mod: save.mod, ...rollMode(save.disadvantage) });
         log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
-        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy);
+        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, ab === 'dex' ? d.condition.dexSave : []);
       },
-    }, el('span', { class: 'sub' }, save.proficient ? 'save, prof' : 'save'),
+    }, el('span', { class: 'sub' }, save.fails ? 'save fails' : save.proficient ? 'save, prof' : 'save'),
     el('span', { class: 'v' }, sign(save.mod))));
   }
   side.append(rows);
@@ -859,7 +869,7 @@ function skillsPanel(d) {
       onClick: () => {
         const r = d20({ mod: info.mod, ...rollMode(info.disadvantage) });
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
-        tellTable('skill', cap(skill), r, null, why);
+        tellTable('skill', cap(skill), r, null, why, d.condition.checks);
       },
     }, el('span', { class: 'skill-name' }, cap(skill), why ? el('small', {}, why) : null),
     el('span', { class: 'skill-mod' }, sign(info.mod))));
@@ -1169,7 +1179,7 @@ async function rollAttack(atk, d) {
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
   ].filter(Boolean).join(' · ');
-  tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why);
+  tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why, [...d.condition.attacks, ...d.condition.attacksUp]);
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();
@@ -1672,6 +1682,7 @@ async function castSpell(spell, how = {}) {
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
   if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
   // Said, not refused: the table may have trained them some way we cannot read.
+  if (now.condition.idle.length) toast(`${now.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();
 }

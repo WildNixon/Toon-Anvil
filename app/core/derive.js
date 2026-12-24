@@ -21,6 +21,8 @@ import {
   SIZES, isExhaustion, exhaustionSlows, pounds,
 } from './rules2024.js';
 import { isActive, resolveFormula } from './formula.js';
+import { conditionRules } from './conditions.js';
+import { DAMAGE_TYPES } from './engine.js';
 import {
   applyIncreases, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
@@ -112,6 +114,8 @@ export function derive(character, sources = {}) {
   const exhaustion = Math.max(0, Math.min(6, Number(ch.exhaustion) || 0))
     || ((ch.conditions || []).some(isExhaustion) ? 1 : 0);
   const d20Penalty = exhaustionPenalty(exhaustion);
+  const conditionImmunities = dedupe(byType('condition_immunity').flatMap((e) => e.conditions || []));
+  const condition = conditionRules(ch.conditions, conditionImmunities);
 
   /** An effect's number: 2, "cha", "classLevel" or [[level, value], ...]. */
   const amount = (e, v = e.value) => {
@@ -178,7 +182,8 @@ export function derive(character, sources = {}) {
       why: `${armorWorn?.name} needs Str ${strengthNeeded(armorWorn)}` },
   ].filter((x) => x.n);
   for (const mode of Object.keys(speeds)) {
-    speeds[mode] = Math.max(0, speeds[mode] - slowed.reduce((n, x) => n + x.n, 0));
+    speeds[mode] = condition.stop.length ? 0
+      : Math.max(0, speeds[mode] - slowed.reduce((n, x) => n + x.n, 0));
   }
 
   /* ---- 5. saves and skills ----------------------------------------- */
@@ -192,7 +197,8 @@ export function derive(character, sources = {}) {
     return [ab, {
       proficient: prof,
       bonus: saveBonus,
-      disadvantage: hampers(ab),
+      disadvantage: hampers(ab) || (ab === 'dex' && condition.dexSave.length > 0),
+      fails: (ab === 'str' || ab === 'dex') && condition.fails.length > 0,
       mod: modFor(ab, 'save') + (prof ? pb : 0) + saveBonus + d20Penalty,
     }];
   }));
@@ -217,13 +223,13 @@ export function derive(character, sources = {}) {
       expertise: exp,
       half: exp || prof ? 0 : jack,
       bonus: skillBonus[skill] || 0,
-      disadvantage: hampers(ab),
+      disadvantage: hampers(ab) || condition.checks.length > 0,
       mod: mods[ab] + (exp ? pb * 2 : prof ? pb : jack)
         + (skillBonus[skill] || 0) + d20Penalty,
     }];
   }));
 
-  const passivePerception = 10 + skills.perception.mod;
+  const passivePerception = 10 + skills.perception.mod - (skills.perception.disadvantage ? 5 : 0);
 
   /* ---- 6. attacks --------------------------------------------------- */
   // Last writer wins, and collectFeatures emits class features before subclass
@@ -253,7 +259,8 @@ export function derive(character, sources = {}) {
     magical: strikes.some((e) => e.magical),
     source: unarmedOverride?._from?.name || 'Base rules',
     proficient: true,
-    disadvantage: hampers(unarmedAbility),
+    disadvantage: hampers(unarmedAbility) || condition.attacks.length > 0,
+    advantage: condition.attacksUp.length > 0,
   }];
 
   // Weapons a monk uses the Monk way, and the warlock's one pact weapon. The
@@ -287,7 +294,8 @@ export function derive(character, sources = {}) {
       ability: ab,
       attackBonus: modFor(ab, 'attack') + (proficient ? pb : 0) + d20Penalty + magic,
       proficient,
-      disadvantage: hampers(ab),
+      disadvantage: hampers(ab) || condition.attacks.length > 0,
+      advantage: condition.attacksUp.length > 0,
       damage: biggerDie((item.damage || '').replace(/\s*[A-Za-z]+$/, '') || '1d4',
         monkish ? unarmedDie : null),
       damageBonus: modFor(ab, 'attack') + magic,
@@ -422,11 +430,8 @@ export function derive(character, sources = {}) {
   }
 
   /* ---- 9. defences --------------------------------------------------- */
-  const resistances = dedupe(byType('resistance').flatMap((e) => e.types || []));
+  const resistances = condition.stone ? [...DAMAGE_TYPES] : dedupe(byType('resistance').flatMap((e) => e.types || []));
   const immunities = dedupe(byType('immunity').flatMap((e) => e.types || []));
-  const conditionImmunities = dedupe(
-    byType('condition_immunity').flatMap((e) => e.conditions || []),
-  );
 
   /* ---- 10. things the combat screen can act on ------------------------ */
   const actions = byType('action_option').map((e) => {
@@ -453,7 +458,7 @@ export function derive(character, sources = {}) {
 
   /* ---- 12. small rules the sheet asks about --------------------------- */
   const onInitiative = (list) => list.some((a) => /^(all |your )?initiative( rolls?| checks?)?$/i.test(String(a.on || '').trim()));
-  const initiativeAdvantage = onInitiative(advantages);
+  const initiativeAdvantage = onInitiative(advantages) || condition.attacksUp.length > 0;
   const spellDamage = byType('spell_damage').map((e) => ({
     spell: e.spell || null, cantripsOf: e.cantripsOf || null,
     bonus: amount(e), from: e._from?.name }));
@@ -475,7 +480,9 @@ export function derive(character, sources = {}) {
     acSource: best.label,
     shieldWorn,
     initiativeAdvantage,
-    initiativeDisadvantage: hampers('dex') || onInitiative(disadvantages),
+    // Initiative is a Dexterity check, and hard for somebody who cannot act.
+    initiativeDisadvantage: hampers('dex') || onInitiative(disadvantages)
+      || condition.checks.length > 0 || condition.idle.length > 0,
     initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
       + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
     speeds,
@@ -518,6 +525,7 @@ export function derive(character, sources = {}) {
     immunities,
     conditionImmunities,
     conditions: (ch.conditions || []).filter((x) => !isExhaustion(x)),
+    condition,
     concentration: ch.concentration || null,
 
     actions,

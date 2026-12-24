@@ -70,6 +70,7 @@ const SHELL = [
   './core/db.js',
   './core/events.js',
   './core/derive.js',
+  './core/conditions.js',
   './core/feats.js',
   './core/levelup.js',
   './core/dice.js',

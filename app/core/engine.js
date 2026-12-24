@@ -287,12 +287,12 @@ export function setExhaustion(hero, level) {
  * Returns the deltas to apply to {successes, failures} plus the outcome.
  * `mod` is what exhaustion takes off: a death save is a d20 test like any other.
  */
-export function deathSave(rng = defaultRng, { mod = 0 } = {}) {
-  const r = d20({ mod, rng });
+export function deathSave(rng = defaultRng, { mod = 0, advantage = false, disadvantage = false, twenty = 20 } = {}) {
+  const r = d20({ mod, advantage, disadvantage, rng });
   let successes = 0;
   let failures = 0;
   let outcome;
-  if (r.nat === 20) { outcome = 'revive'; }
+  if (r.nat >= twenty) { outcome = 'revive'; }
   else if (r.nat === 1) { failures = 2; outcome = 'critical failure'; }
   else if (r.total >= 10) { successes = 1; outcome = 'success'; }
   else { failures = 1; outcome = 'failure'; }

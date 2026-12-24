@@ -38,6 +38,7 @@ import {
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
+import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, logAfter, query, setContext } from '../../core/events.js';
@@ -1553,7 +1554,8 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   }
   const has = c.exhaustion
     ? [...c.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : c.conditions || [];
-  if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`));
+  if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`,
+    againstWords(c.conditions) ? el('small', {}, `. ${againstWords(c.conditions)}`) : null));
   row.append(who);
 
   const ac = el('span', { class: 'c-ac mono' }, `AC ${c.ac}`);

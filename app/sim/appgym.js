@@ -28,6 +28,7 @@ import * as heroacts from '../core/heroacts.js';
 import { byName, entriesNamed, forge, madeOn, unmade } from '../modes/shop/magic.js';
 import * as spellcast from '../core/spellcast.js';
 import { derive, setChoice } from '../core/derive.js';
+import { attacksAgainst, conditionRules } from '../core/conditions.js';
 import * as feats from '../core/feats.js';
 import * as levelup from '../core/levelup.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
@@ -2983,6 +2984,59 @@ export const SUITES = [
         },
       },
       {
+        id: 'conditions_apply',
+        title: 'A condition changes the rolls, and not only the label',
+        why: 'All but Exhaustion were a tag: a poisoned hero attacked as if nothing were wrong.',
+        run(c, { sources }) {
+          c.feature('combat', 'conditions');
+          const at = (...conditions) => derive(makeChar({ classes: [{ class: 'fighter', level: 5 }], conditions }), sources);
+          const says = (d) => ({
+            attack: d.attacks.every((a) => a.advantage) ? 'adv' : d.attacks.every((a) => a.disadvantage) ? 'dis' : '',
+            check: d.condition.checks.length && Object.values(d.skills).every((s) => s.disadvantage) ? 'dis' : '',
+            dex: d.saves.dex.fails ? 'fail' : d.saves.dex.disadvantage ? 'dis' : '',
+            str: d.saves.str.fails ? 'fail' : d.saves.str.disadvantage ? 'dis' : '',
+            wis: d.saves.wis.fails || d.saves.wis.disadvantage ? 'bad' : '',
+            init: (d.initiativeAdvantage ? 'adv' : '') + (d.initiativeDisadvantage ? 'dis' : ''),
+            stop: d.speeds.walk === 0, idle: d.condition.idle.length > 0 });
+          const none = { attack: '', check: '', dex: '', str: '', wis: '', init: '', stop: false, idle: false };
+          const out = { dex: 'fail', str: 'fail', init: 'dis', idle: true };
+          for (const [name, want] of Object.entries({
+            Blinded: { attack: 'dis' }, Charmed: {}, Deafened: {},
+            Frightened: { attack: 'dis', check: 'dis', init: 'dis' }, Grappled: { stop: true },
+            Incapacitated: { idle: true, init: 'dis' }, Invisible: { attack: 'adv', init: 'adv' },
+            Paralyzed: { ...out, stop: true }, Petrified: { ...out, stop: true },
+            Poisoned: { attack: 'dis', check: 'dis', init: 'dis' }, Prone: { attack: 'dis' },
+            Restrained: { attack: 'dis', dex: 'dis', stop: true }, Stunned: out,
+            Unconscious: { ...out, attack: 'dis', stop: true },
+          })) {
+            const d = at(name);
+            c.eq(says(d), { ...none, ...want }, `${name} does what the rules say`);
+            c.ok(d.condition.lines[0].text.length > 10, `${name} is explained`);
+          }
+          c.eq(says(at()), none, 'and without one nothing is changed');
+          c.eq(at('Poisoned').passivePerception, at().passivePerception - 5, 'disadvantage is 5 off a passive score');
+          c.eq(at('Petrified').resistances.length, 13, 'stone resists everything');
+          c.eq(says(at('Petrified', 'Poisoned')).attack, '', 'and is not poisoned');
+
+          const two = (...faces) => ({ die: (n) => (n === 20 ? faces.shift() : 1) });
+          const hit = (d, more, ...f) => heroacts.rollAttack(d.attacks[0], d, { ...more, rng: two(...f) }).roll;
+          c.eq([hit(at('Poisoned'), {}, 15, 4).nat, hit(at(), {}, 15, 4).nat, hit(at('Invisible'), {}, 4, 15).nat],
+            [4, 15, 15], 'the dice follow');
+          c.eq(hit(at('Poisoned'), { advantage: true }, 15, 4).faces.length, 1, 'one of each is neither');
+          c.eq(hit(at('Poisoned', 'Invisible'), {}, 15, 4).faces.length, 1, 'also when both are conditions');
+
+          const wizard = derive(makeChar({ classes: [{ class: 'wizard', level: 5 }], conditions: ['Restrained'] }), sources);
+          const bolt = { name: 'Fire Bolt', kind: 'attack', toHit: 5, dice: '1d10', type: 'fire', times: 1 };
+          c.eq(spellcast.rollSpell(bolt, wizard, { rng: two(15, 4) }).rolls[0].d20.nat, 4, 'a spell that attacks is an attack');
+
+          c.eq([attacksAgainst(['Prone']), attacksAgainst(['Prone', 'Restrained']), attacksAgainst(['Unconscious'])],
+            [{ near: 'advantage', far: 'disadvantage', crit: false }, { near: 'advantage', far: '', crit: false },
+              { near: 'advantage', far: '', crit: true }], 'and so do the attacks against them');
+          const warded = conditionRules(['Poisoned', 'Prone'], ['poisoned']);
+          c.eq([warded.checks, warded.attacks], [[], ['Prone']], 'whoever is immune feels nothing of it');
+        },
+      },
+      {
         id: 'exhaustion_and_temporary',
         title: 'Exhaustion and temporary hit points, wherever they count',
         run(c, { sources, engine }) {
@@ -3006,6 +3060,26 @@ export const SUITES = [
 
           c.eq(heroacts.rollDeathSave(worn, { die: () => 12 }).successes, 0, 'a death save is a d20 roll too');
           c.eq(heroacts.rollDeathSave(fresh, { die: () => 12 }).successes, 1, 'which 12 would have made');
+
+          // Two dice, as they come: the first misses, the second makes it.
+          const two = (...faces) => ({ die: () => faces.shift() });
+          const roll = (d, mode, ...faces) => heroacts.rollDeathSave(d, two(...faces), mode);
+          c.eq([roll(fresh, {}, 4, 15).outcome, roll(fresh, { advantage: true }, 4, 15).outcome,
+            roll(fresh, { disadvantage: true }, 15, 4).outcome,
+            roll(fresh, { advantage: true, disadvantage: true }, 4, 15).outcome],
+          ['failure', 'success', 'failure', 'failure'], 'a death save is rolled with advantage or disadvantage when asked');
+          const champion = derive(makeChar({ classes: [{ class: 'fighter', level: 18, subclass: 'champion' }] }), sources);
+          c.eq(heroacts.deathEdge(champion), { advantage: true, disadvantage: false, twenty: 18 }, 'Survivor speaks of death saves');
+          c.eq([roll(champion, {}, 4, 15).outcome, roll(champion, { disadvantage: true }, 4, 15).outcome],
+            ['success', 'failure'], 'so theirs has advantage by itself, and one of each is neither');
+          c.eq([roll(champion, {}, 4, 18).outcome, roll(fresh, { advantage: true }, 4, 18).outcome],
+            ['revive', 'success'], 'and 18 is a 20 for them alone');
+          const cursed = { ...fresh, disadvantages: [{ mode: 'disadvantage', on: 'Death Saving Throws' }] };
+          c.eq(roll(cursed, {}, 15, 4).outcome, 'failure', 'a rule can make it harder too');
+          c.eq(heroacts.deathEdge({ ...fresh, advantages: [{ on: 'Dexterity saving throws' }] }).advantage, false,
+            'another save is not this one');
+          const warded = { ...fresh, saves: { ...fresh.saves, con: { ...fresh.saves.con, bonus: 2 } } };
+          c.eq(heroacts.rollDeathSave(warded, { die: () => 8 }).outcome, 'success', 'what is added to every save is added here');
 
           let hero = engine.gainTemp(makeChar({ hp: { current: 20 } }), 8);
           hero = engine.gainTemp(hero, 5);
@@ -5444,6 +5518,7 @@ export const SUITES = [
           c.eq(moments.momentFor({ type: 'crit', payload: {} }), null,
             'the separate crit event is silent, or an attack crit would ring twice');
           const revive = moments.momentFor({ type: 'death_save', payload: { roll: 20 } });
+          c.eq(moments.momentFor({ type: 'death_save', payload: { roll: 18, result: 'revive' } })?.sting, 'revive', 'and so is an 18 for a Champion');
           c.eq(revive?.sting, 'revive', 'a twenty on a death save is the revive');
           c.ok(!!revive?.title, 'and it is a moment with a card');
           c.eq(moments.momentFor({ type: 'death_save', payload: { roll: 11 } })?.sting,

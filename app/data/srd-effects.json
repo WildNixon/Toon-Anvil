@@ -396,7 +396,7 @@
       {"type": "advantage_rule", "mode": "advantage", "on": "Athletics checks"}
     ],
     "Survivor": [
-      {"type": "advantage_rule", "mode": "advantage", "on": "Death saving throws"}
+      {"type": "advantage_rule", "mode": "advantage", "on": "Death saving throws", "twentyOn": 18}
     ],
     "Second Wind": [
       { "type": "resource", "name": "Second Wind", "max": "secondWindUses", "recharge": "short", "shortRest": 1 }
