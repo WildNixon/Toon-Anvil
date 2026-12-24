@@ -262,16 +262,31 @@ def _region_text(region) -> str:
     return text
 
 
+# Each visit to the library reads these files, so they must stay small enough
+# for that. A book of 500 pages makes some 5 million letters.
+MOST_TEXT = 60_000_000
+
+
 def slug_for(name: str) -> str:
     """The folder of a document. Also for a name with no Latin letter in it."""
     stem = Path(name).stem
-    return (re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-.")
-            or "pdf-" + hashlib.sha256(stem.encode("utf-8", "replace")).hexdigest()[:8])
+    return portable(re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-.")[:120].strip("-.")
+                    or "pdf-" + hashlib.sha256(stem.encode("utf-8", "replace")).hexdigest()[:8])
 
 
-def extract_pages(path: Path, layout: list | None = None) -> list[str]:
+def portable(name: str) -> str:
+    """A name that Windows can make too. It has no : ? * and the like, no dot or
+    space at the end, and it keeps CON, NUL, COM1 and some more for itself, also
+    as "nul.txt"."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip(" ").rstrip(" .")
+    if re.match(r"(?i)(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])\s*(?:\.|$)", name):
+        name = f"book-{name}"
+    return name
+
+
+def extract_pages(path: Path, layout: list | None = None, tick=lambda at: None) -> list[str]:
     """Layout-aware page text, column by column. `layout` is also given each
-    page as pdf_layout reads it.
+    page as pdf_layout reads it. `tick` is told the number of each page done.
 
     pypdf reads glyphs in layout order, which interleaves columns and, on some
     documents, returns the encoded space glyph verbatim (UA_ModernMagic extracts
@@ -284,9 +299,12 @@ def extract_pages(path: Path, layout: list | None = None) -> list[str]:
     with pdfplumber.open(str(path)) as pdf:
         meta = pdf.metadata or {}
         for number, page in enumerate(pdf.pages, start=1):
+            tick(number - 1)
             if layout is not None:
                 try:
                     layout.append({**pdf_layout.read_page(page, number), "meta": meta})
+                except MemoryError:
+                    raise
                 except Exception:                      # noqa: BLE001
                     layout.append({"lines": [], "height": 0, "picture": False, "number": number, "meta": meta})
                 if not layout[-1]["lines"] and layout[-1]["picture"]:
@@ -295,6 +313,8 @@ def extract_pages(path: Path, layout: list | None = None) -> list[str]:
                     continue
             try:
                 gutter = _column_split(page)
+            except MemoryError:
+                raise
             except Exception:                          # noqa: BLE001
                 gutter = None
             try:
@@ -308,6 +328,8 @@ def extract_pages(path: Path, layout: list | None = None) -> list[str]:
                     ])
                 else:
                     text = _region_text(page)
+            except MemoryError:
+                raise
             except Exception:                          # noqa: BLE001
                 text = page.extract_text() or ""
             # layout=True pads with runs of spaces to preserve position; collapse
@@ -1579,7 +1601,7 @@ def sentence(report: dict) -> tuple[str, str | None]:
             f'"At 3rd level" to make a subclass of.{look}'), "nothing"
 
 
-def split(path: Path, out_dir: Path | None = None, digest: str | None = None) -> dict:
+def split(path: Path, out_dir: Path | None = None, digest: str | None = None, tick=lambda at: None) -> dict:
     """Read one PDF into a folder of its own. What the folder held before stays
     until all of the new is there, so a failed run costs nothing."""
     from extras import READ_PDF, require
@@ -1587,7 +1609,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None) ->
     out_dir = Path(out_dir or OUT_ROOT / slug_for(path.name))
 
     layout: list[dict] = []
-    pages = extract_pages(path, layout)
+    pages = extract_pages(path, layout, tick)
+    tick(len(pages))
     blocks = blocks_from(pages)
     meta = layout[0]["meta"] if layout else {}
     title = str(meta.get("Title") or "")
@@ -1595,6 +1618,7 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None) ->
         title = ""
     doc = pdf_layout.Document(layout, path.stem, title, " ".join(str(meta.get(k) or "") for k in ("Producer", "Creator")))
     book = pdf_book.read_book(doc, path.stem)
+    tick(len(pages))
     subclasses, whole = ([], []) if book["adventure"] else pdf_layout.find_subclasses(doc, path.stem)
     # The buyer's own line goes into no file.
     for line in doc.buyer:
@@ -1669,7 +1693,11 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None) ->
             "readAloud": book["readAloud"], "sidebars": book["sidebars"], "maps": book["maps"]}
         report["scanned"] = 0 if len(book["maps"]) >= doc.scanned else doc.scanned
     report["say"], report["why"] = sentence(report)
-    _put(out_dir, {**files, "_report.json": report})
+    texts = {name: json.dumps(data, ensure_ascii=False, indent=1) for name, data in {**files, "_report.json": report}.items()}
+    if sum(map(len, texts.values())) > MOST_TEXT:
+        raise MemoryError("more text than a book has")
+    tick("saving")
+    _put(out_dir, texts)
     return report
 
 
@@ -1680,7 +1708,7 @@ def _put(out_dir: Path, files: dict) -> None:
     new = Path(tempfile.mkdtemp(prefix=".new-", dir=out_dir))
     try:
         for name, data in files.items():
-            (new / name).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            (new / name).write_text(data, encoding="utf-8")
         made = out_dir / "_report.json"
         when = made.stat().st_mtime if made.exists() else None
         # The report goes last each way: with no report, the folder is read anew.
