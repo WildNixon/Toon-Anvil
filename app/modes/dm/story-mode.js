@@ -7,6 +7,7 @@
 
 import * as live from '../../core/live.js';
 import * as story from './story.js';
+import { readSuggested } from './suggested.js';
 
 export const title = 'Story';
 
@@ -18,11 +19,13 @@ export async function render(root) {
   await story.render(root);
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['events', 'characters'], async () => {
+  unsubscribe = live.subscribe(['events', 'characters', 'pages'], async (news) => {
     // #view is always connected; the guard is whether Story still owns it.
     if (container.dataset.rendered !== 'dm-story') {
       unsubscribe?.(); unsubscribe = null; return;
     }
-    await story.render(container);
+    // A suggestion is told as a page (serve.py), and most pages are not one.
+    if (!news.gap && news.changes.every((c) => c.kind === 'pages') && !await readSuggested()) return;
+    if (container.dataset.rendered === 'dm-story') await story.render(container);
   });
 }

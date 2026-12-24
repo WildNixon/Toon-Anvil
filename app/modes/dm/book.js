@@ -29,6 +29,7 @@ import {
   partsOf, removePage, removePart,
 } from '../../core/pages.js';
 import { mustFind, isShown, changeNote, addNote, patched } from './book-data.js';
+import { handoutFields } from './handing.js';
 
 export const title = 'World book';
 
@@ -811,10 +812,13 @@ function pagePane(p, text, say) {
   };
   return [
     shownSwitch({ open, yes: 'Players can see this page', set: (on) => SAVES.pages(p.id, { shown: on }) }),
-    open && !parts.some((x) => x.who !== 'dm')
-      ? el('p', { class: 'fine' }, 'Players see only the name. Choose below who can read the text.') : null,
+    open && !parts.some((x) => x.who !== 'dm') && !(p.picture && p.pictureWho && p.pictureWho !== 'dm')
+      ? el('p', { class: 'fine' }, p.kind === 'handout' ? 'Nothing in it is for the players yet, so they do not see it.'
+        : 'Players see only the name. Choose below who can read the text.') : null,
     text('name', 'Name', open, { needed: true }),
     pick('kind', 'Kind', PAGE_KINDS.map((k) => [k, PAGE[k].one]), p.kind, (kind) => SAVES.pages(p.id, { kind })),
+    ...(p.kind === 'handout' || p.picture ? handoutFields(p, { names: heroNames, readers,
+      set: (patch) => press(() => SAVES.pages(p.id, patch)), save: (fn) => press(() => amendPage(p.id, fn)) }) : []),
     p.kind === 'place' ? pick('region', 'Region', [['', 'None'],
       ...(campaign?.regions || []).filter((r) => r?.id).map((r) => [r.id, r.name || 'No name'])],
     regionName(p) ? p.regionId : '', (id) => SAVES.pages(p.id, { regionId: id || null })) : null,

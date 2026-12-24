@@ -28,6 +28,10 @@ import { chartHeroes, chartWall } from '../table/board.js';
 import { notSaved } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import { mark } from './marks.js';
+import * as live from '../../core/live.js';
+import { handoutsOf, readNotes } from '../table/notes.js';
+import { hasPicture, openHandout } from '../../ui/handout.js';
+import { suggestForm, suggestedList } from '../../ui/suggest.js';
 import { hasChoice, readersField, readersPick, SHARED_BEFORE } from './readers.js';
 import {
   storyOf, rangesOf, firstRange, titleOf, numbersOf, bestBlow, chartsOf,
@@ -36,6 +40,7 @@ import {
 export const title = 'Chronicle';
 
 let container = null;
+let unsubscribe = null;
 let events = [];
 // Session starts the whole seat can see - the DM marks them, so they do not
 // carry this character's id and the scoped query above would miss them.
@@ -60,12 +65,21 @@ export async function render(root) {
   if (lastHero !== characterId) { who = null; when = null; lastHero = characterId; }
   page = PAGE;
   await reload();
+  // Only the handouts, and what the DM made of a suggestion: the story itself
+  // stands still while somebody reads it.
+  if (unsubscribe) unsubscribe();
+  const stop = live.subscribe(['pages'], async () => {
+    const left = () => root !== container || root.dataset.rendered !== 'chronicle';
+    if (left()) { stop(); return; }
+    if (await readNotes() && !left()) draw();
+  });
+  unsubscribe = stop;
 }
 
 async function reload() {
   const { characterId } = getState();
   [whole, campaign] = await Promise.all([
-    wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null)]);
+    wholeLog({ own: session.isDm() ? null : characterId }), activeCampaign().catch(() => null), readNotes({ first: true })]);
   events = characterId ? whole.filter((e) => e.characterId === characterId) : whole;
   sessions = whole.filter((e) => e.type === 'session_start');
   draw();
@@ -93,7 +107,7 @@ function paint() {
   container.innerHTML = '';
   container.append(recapPanel(view));
   container.append(el('div', { class: 'chron-cols' },
-    el('div', { class: 'chron-side' }, journalPanel(), threadsPanel(), deedsPanel()),
+    el('div', { class: 'chron-side' }, journalPanel(), handoutsPanel(), threadsPanel(), deedsPanel()),
     timelinePanel(view)));
 }
 
@@ -276,7 +290,20 @@ function journalPanel() {
       class: 'act ghost',
       onClick: () => record('session_end', { at: new Date().toISOString() }, 'Session closed'),
     }, 'Mark session end')));
+  const sent = suggestedList();
+  if (sent) panel.append(sent);
   return panel;
+}
+
+/** What the DM handed out and this reader may still see, or null. */
+function handoutsPanel() {
+  const all = handoutsOf(campaign);
+  if (!all.length) return null;
+  return el('div', { class: 'panel rivets chron-handouts' }, el('span', { class: 'lvl' }, 'Handouts'),
+    el('h3', {}, all.length === 1 ? '1 from the DM' : `${all.length} from the DM`),
+    el('ul', { class: 'handout-list' }, all.map((p) => el('li', {},
+      el('button', { class: 'act ghost', onClick: () => openHandout(p) }, p.name || 'No name'),
+      el('small', {}, [hasPicture(p) && 'Picture', p.given?.at && `shown ${dayOf(p.given.at)}`].filter(Boolean).join(', '))))));
 }
 
 /* ------------------------------------------------------------------ */
@@ -379,7 +406,9 @@ function eventRow(ev, hero, people) {
   return el('li', { class: `${isNotable(ev) ? 'is-notable' : ''}${LOUD.has(ev.type) ? ' is-loud' : ''}`,
     'data-cat': ev.cat },
   el('span', { class: 'mark-disc' }, mark(ev.type, { size: 16 })),
-  el('span', { class: 'time-what' }, whose(ev, hero, people), say(ev), pick),
+  el('span', { class: 'time-what' }, whose(ev, hero, people), say(ev), pick,
+    ev.type === 'journal' && pick ? suggestForm({ key: `${ev.id}:${ev.ts}`, label: 'Suggest this to the DM',
+      text: String(ev.payload?.text || ''), after: draw }) : null),
   el('time', {}, clock(ev.ts)));
 }
 

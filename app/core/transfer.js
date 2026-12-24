@@ -215,12 +215,15 @@ export const asCopy = (hero) => ({
 /* everything                                                          */
 /* ------------------------------------------------------------------ */
 
+/** A list as a server sends it leaves out the pictures of pages. */
+const whole = (db, kind) => (db.listWhole ? db.listWhole(kind) : db.list(kind));
+
 /** All of it, as one object. Throws rather than leave something out unsaid. */
 export async function makeBackup(db, version = '') {
   const records = {};
   for (const kind of BACKUP_KINDS) {
     // eslint-disable-next-line no-await-in-loop
-    const rows = await db.list(kind);
+    const rows = await whole(db, kind);
     const bad = rows.find((r) => r._error);
     if (bad) throw new Error(`${NOUNS[kind][0]} "${bad.id}" cannot be read, so the copy would be missing it`);
     records[kind] = rows;
@@ -242,7 +245,7 @@ export async function planRestore(db, file) {
   const plan = { add: [], differ: [], same: 0, events: file.events };
   for (const [kind, rows] of Object.entries(file.records)) {
     // eslint-disable-next-line no-await-in-loop
-    const have = new Map((await db.list(kind)).map((r) => [r.id, r]));
+    const have = new Map((await whole(db, kind)).map((r) => [r.id, r]));
     for (const row of rows) {
       const mine = have.get(row.id);
       if (!mine) plan.add.push([kind, row]);

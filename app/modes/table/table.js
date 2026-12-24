@@ -91,7 +91,7 @@ export async function render(root) {
 async function refresh(news = null) {
   // A hero may be somebody else's now, and with it what is written for them.
   const notes = !news || news.gap || news.changes.some((c) => ['pages', 'table', 'campaigns'].includes(c.kind));
-  await Promise.all([refreshLive(news), notes && readNotes()]);
+  await Promise.all([refreshLive(news), notes && readNotes({ first: !news })]);
   if (!skies) skies = await dataFile('dm-tables.json', null);
   await readLog();
 }
@@ -143,7 +143,7 @@ function paint() {
   if (dice) cols.append(dice);
   const board = boardPanel({ campaign: liveCampaign(), events, hpOf: (c) => sheet(c).hp });
   if (board) cols.append(board);
-  const notes = notesPanel(liveCampaign());
+  const notes = notesPanel(liveCampaign(), draw);
   if (notes) cols.append(notes);
   container.append(cols);
 }

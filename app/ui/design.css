@@ -1215,6 +1215,52 @@ button.chip { cursor: pointer; }
   color: var(--chrome-dim); max-width: 380px;
 }
 
+/* ---------- a handout, over the whole screen ----------------------------- */
+
+.handout {
+  position: fixed; inset: 0; z-index: 215;
+  display: flex; flex-direction: column;
+  background: var(--panel); color: var(--ink);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.handout-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px 16px; border-bottom: 1px solid var(--line);
+}
+.handout-head h2 { margin: 0; font-size: calc(22px * var(--heading-scale)); overflow-wrap: anywhere; }
+.handout-shut { flex: none; }
+.handout .map-frame { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
+.handout .map-lost { padding: 0 16px; }
+.handout-text { flex: none; max-height: 38vh; overflow-y: auto; padding: 14px 16px 18px; border-top: 1px solid var(--line); }
+.handout-text > p { max-width: 68ch; margin: 0 auto 12px; overflow-wrap: anywhere; }
+.handout.is-words .handout-text { flex: 1; max-height: none; border-top: 0; font-size: 18px; }
+.handout-notice {
+  position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 191;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  max-width: 560px; margin: 0 auto; padding: 10px 14px;
+  background: var(--panel); color: var(--ink); font-family: var(--ui);
+  border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+}
+.handout-notice > span { flex: 1 1 200px; overflow-wrap: anywhere; }
+.handout-thumb { display: block; padding: 0; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: zoom-in; max-width: 100%; }
+.handout-thumb img { display: block; max-width: min(100%, 320px); max-height: 240px; border-radius: 3px; }
+.handout-list { list-style: none; margin: 0; padding: 0; }
+.handout-list li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--etch); }
+.handout-list .act { text-align: left; overflow-wrap: anywhere; }
+.handout-list small { color: var(--muted); font-size: 14px; }
+
+/* ---------- a player suggests something to the DM ------------------------ */
+
+.suggest { margin: 2px 0 8px; font-family: var(--ui); }
+.suggest > summary { min-height: 44px; padding: 11px 0; font: 400 15px/1.4 var(--ui); color: var(--muted); cursor: pointer; }
+.suggest textarea { width: 100%; max-width: 74ch; min-height: 84px; }
+.suggested h4 { margin: 16px 0 4px; }
+.suggested ul { list-style: none; margin: 0; padding: 0; }
+.suggested li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--etch); }
+.suggested li span { overflow-wrap: anywhere; min-width: 0; }
+.suggested li small { flex: none; color: var(--muted); font: 400 14px/1.6 var(--ui); }
+
 /* ---------- roll cards: results worth looking at ----------------------- */
 /* The stack sits above the toast and never blocks a tap (pointer-events
    none). Crit and fumble carry their meaning in TEXT and border - the

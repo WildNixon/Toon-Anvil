@@ -15,7 +15,14 @@
  *       text,      plain, with the light Markdown md() in store.js draws
  *       who,       'dm', 'party', or a list of the heroes it is for
  *     }],
- *     picture?,    a data: address, as a map's `image` is
+ *     picture?,    a data: address, as a map's `image` is. A server hands over
+ *                  { v, type, url } instead, and a page saved with that in it
+ *                  keeps the picture it has. null takes it away
+ *     pictureWho?, who sees the picture, in the words of a part's `who`. It
+ *                  does not follow the parts. Missing is the DM only
+ *     given?,      { id, at, who }: when the DM last put it on the phones, and
+ *                  whose. handOut() and takeBack() write it. A player who is
+ *                  in it gets { id, at, ago }, `ago` in seconds
  *     regionId?,   a place's region, on the campaign
  *     source?,     where it came from. The DM's alone
  *     order?, createdAt, updatedAt
@@ -24,7 +31,9 @@
  * WHO READS IT is decided by the server, in redact_page in tools/table.py. A
  * player is sent the fields named in PAGE_FIELDS there and nothing else, the
  * parts that are for the party or for a hero of theirs, and no sign of the
- * others. `who` then says 'party' or their own heroes. A new field is
+ * others. A handout with nothing in it for them is not there at all, so a
+ * letter to one hero is not announced to the rest. A page of another kind is
+ * there by its name. `who` then says 'party' or their own heroes. A new field is
  * invisible to players until it is on that list. Heroes and not seats: a
  * player gets a new seat each time they join.
  *
@@ -32,7 +41,7 @@
  * writing in two parts keep both. READING THEM on a screen that stays open
  * goes through keepPages(): the texts are read once, and then only what
  * changed. GET /api/pages?light=1 is the list without texts: id, kind, name,
- * shown, campaignId, and for the DM updatedAt.
+ * shown, campaignId, `given` where there is one, and for the DM updatedAt.
  *
  * LORE was a list on the campaign until 3.0.1. moveLore() makes pages of it.
  */
@@ -81,6 +90,45 @@ export const removePage = (id) => db.del('pages', id);
 /** The parts of a page, whatever a damaged file holds. */
 export const partsOf = (page) => (Array.isArray(page?.parts) ? page.parts : [])
   .filter((p) => p && typeof p === 'object' && typeof p.text === 'string');
+
+/* ---- a handout ---- */
+
+/** Who reads it when `who` is let in beside `was`. Nobody loses it. */
+const wider = (was, who) => (was === 'party' || who === 'party' ? 'party'
+  : [...new Set([...(Array.isArray(was) ? was : []), ...who])]);
+
+/**
+ * Put a page on the phones: `who` is 'party' or a list of heroes, `picture`
+ * and `parts` (ids) are what they get. What others read already they keep. Of
+ * a page that was hidden nobody read anything, so it goes to these and to
+ * nobody else: a part marked for the party must not come out with it.
+ */
+export const handOut = (page, { who, picture = false, parts = [] }) => changePage(page, (now) => {
+  const next = (was, on) => (now.shown === true ? (on ? wider(was, who) : was) : on ? who : 'dm');
+  return { ...now,
+    shown: true,
+    ...(now.picture ? { pictureWho: next(now.pictureWho || 'dm', picture) } : {}),
+    parts: saved(now).map((p) => (p && typeof p === 'object' ? { ...p, who: next(p.who, parts.includes(p.id)) } : p)),
+    given: { id: `gv-${random(10)}`, at: new Date().toISOString(), who },
+  };
+});
+
+/** Off the phones, and out of the players' notes. */
+export const takeBack = (page) => changePage(page, (now) => ({ ...now, shown: false, given: null }));
+
+/**
+ * The page as a player with `hero` in hand would have it, or null. For a
+ * device with no table, where no server has decided: redact_page is the rule.
+ */
+export function asReader(page, hero = null) {
+  const reads = (who) => who === 'party' || (Array.isArray(who) && Boolean(hero) && who.includes(hero));
+  if (page.shown !== true || !PAGE_KINDS.includes(page.kind)) return null;
+  const { picture, pictureWho, given, source, ...rest } = page;
+  const out = { ...rest, parts: partsOf(page).filter((p) => reads(p.who)) };
+  if (picture && reads(pictureWho)) out.picture = picture;
+  if (given && reads(given.who)) out.given = given;
+  return page.kind === 'handout' && !out.parts.length && !out.picture ? null : out;
+}
 
 /**
  * The pages of one campaign. One whose campaign is gone is in every one, as a
@@ -166,7 +214,7 @@ function shortHash(s) {
 }
 
 /** 64 bits: an address is not enough reason for two texts to be one. */
-function longHash(s) {
+export function longHash(s) {
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < s.length; i += 1) {

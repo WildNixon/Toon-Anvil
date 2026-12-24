@@ -101,8 +101,8 @@ def tools_on_path() -> None:
 
 
 tools_on_path()
-from table import (PICTURE_TYPES, Damaged, FileBusy, light_map,  # noqa: E402
-                   list_map, patiently, picture_of, picture_version, plain_json, read_map,
+from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E402
+                   light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
 
 
@@ -489,6 +489,22 @@ def _keyed(what: bytes, size: int) -> bytes:
     return hmac.new(_SEAL, what, "sha256").digest()[:size]
 
 
+def suggestions_waiting(mod, heroes: list) -> set:
+    """Which suggestions in the name of these heroes the DM has not answered."""
+    asked, answered = set(), set()
+    for path in event_files():
+        with path.open("rb") as fh:
+            for line in fh:
+                ev = parse_event(line) if b'"suggestion' in line else None
+                if not ev or ev.get("characterId") not in heroes or not isinstance(ev.get("payload"), dict):
+                    continue
+                if ev.get("type") == "suggestion":
+                    asked.add(mod.line_key(ev, ev))
+                elif ev.get("type") == "suggestion_answered":
+                    answered.add(mod.line_key(ev, ev["payload"]))
+    return asked - answered
+
+
 def seal_place(viewer: str, file: int, offset: int) -> str:
     once = secrets.token_bytes(16)
     plain = file.to_bytes(4, "big") + offset.to_bytes(8, "big")
@@ -848,25 +864,6 @@ def lore_count(campaign) -> int:
     return len(lore) if isinstance(lore, list) else 0
 
 
-_pages_read: dict = {}
-
-
-def read_page(path: Path) -> dict:
-    """A page, from memory while its file is as it was. One hidden page saved
-    makes every phone ask for the list, and there may be 2,000 files. Whoever
-    is given one must not change it."""
-    try:
-        st = path.stat()
-        sig = (st.st_mtime_ns, st.st_size, st.st_ino)
-        had = _pages_read.get(path)
-        if had is None or had[0] != sig:
-            had = _pages_read[path] = (sig, read_record(path))
-        return had[1]
-    except (OSError, Damaged):
-        _pages_read.pop(path, None)
-        raise
-
-
 def safe_id(raw: str) -> str | None:
     """Reject anything that could escape the data directory."""
     if not isinstance(raw, str) or not ID_RE.fullmatch(raw):
@@ -1054,7 +1051,7 @@ class Handler(SimpleHTTPRequestHandler):
             if kind not in hides or not rid:
                 return False
             try:
-                rec = (read_map if kind == "maps" else read_record)(
+                rec = {"maps": read_map, "pages": read_page}.get(kind, read_record)(
                     kind_dir(kind) / f"{rid}.json")
             except (OSError, Damaged):
                 rec = None
@@ -1416,7 +1413,7 @@ class Handler(SimpleHTTPRequestHandler):
                 pass
             except Damaged:
                 damaged = True
-            picture = (stored or {}).get("image")
+            picture = (stored or {}).get(PICTURE_FIELD.get(parts[1]))
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
             if new and stored is not None:
                 held = stored
@@ -1424,8 +1421,9 @@ class Handler(SimpleHTTPRequestHandler):
                 # Only what the sender changed. Two people hold the same hero -
                 # the player taking a hit, the DM handing out loot - and a whole
                 # record from either one used to undo the other.
+                there = light_record("pages", stored, rid) if parts[1] == "pages" else stored
                 if isinstance(was, dict) and any(
-                        stored.get(k) != was.get(k) for k in changed[0].split(",")):
+                        there.get(k) != was.get(k) for k in changed[0].split(",")):
                     held = dict(stored)
                 for key in changed[0].split(","):
                     if key in payload:
@@ -1439,6 +1437,10 @@ class Handler(SimpleHTTPRequestHandler):
                 # when the save names `image` and has none to give. A map loses
                 # its picture to another picture, or with the map.
                 payload["image"] = picture
+            if parts[1] == "pages" and isinstance(payload.get("picture"), dict):
+                # The address it was read with, and not a picture: it keeps
+                # the one it has. Without `picture`, or with null, it has none.
+                payload["picture"] = picture
 
             allowed, refusal = self._guard_write(parts[1], rid, payload)
             if damaged and (allowed or parts[1] == "characters" and self._holds(rid)):
@@ -1457,7 +1459,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # sender gets the hero as they are now and works it out again.
                 return self._send_json(
                     {"error": "somebody changed that a moment ago",
-                     "record": light_map(held, rid) if parts[1] == "maps" else held}, 409)
+                     "record": light_record(parts[1], held, rid)}, 409)
             if changed and isinstance(was, dict) and not path.exists():
                 return self._send_json({"error": "that is not saved here any more"}, 404)
 
@@ -1471,6 +1473,10 @@ class Handler(SimpleHTTPRequestHandler):
                 keep_replaced(parts[1], rid, path)
             write_whole(path, text)       # atomic: never leave a half-written character
             keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
+        if parts[1] == "pages" and changed and "given" in changed[0].split(","):
+            mod = self._table()
+            if mod:
+                mod.just_given(payload)
         rev = bump(parts[1], rid, self._client())
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
@@ -1493,7 +1499,7 @@ class Handler(SimpleHTTPRequestHandler):
                 bump("table", rid, None)
         out = {"ok": True, "id": rid, "rev": rev, "updatedAt": payload["updatedAt"]}
         if changed:
-            out["record"] = light_map(payload, rid) if parts[1] == "maps" else payload
+            out["record"] = light_record(parts[1], payload, rid)
         return self._send_json(out)
 
     @saves
@@ -2179,16 +2185,31 @@ class Handler(SimpleHTTPRequestHandler):
                     pass   # nothing is lost: it grows, and the next event tries again
             if mod is not None:
                 idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
-                events = mod.stamp_events(events, mod.whoami(self._token()), idle)
+                who = mod.whoami(self._token())
+                if any(ev.get("type") == "suggestion" for ev in events):
+                    waiting = suggestions_waiting(mod, who.get("characterIds") or [])
+                    waiting |= {mod.line_key(ev, ev) for ev in events if ev["type"] == "suggestion"}
+                    if len(waiting) > mod.SUGGESTIONS_WAITING:
+                        return self._send_json({"error": "the DM has enough from you to read for "
+                                                "now. Send this one later."}, 429)
+                events = mod.stamp_events([mod.plain_suggestion(ev) for ev in events], who, idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
             append_events(events)
         # "Only me" is news to nobody: no other screen shows the line, so
         # nothing says that one was written. One for the DM is still said, as
         # "something in the log" like a die, or their Story would stand still.
-        quiet = all(ev.get("for") == "me" for ev in events)
-        return self._send_json({"ok": True, "written": len(events),
-                                "rev": _rev if quiet else bump("events", None, self._client())})
+        # A suggestion, and its answer, would be a line that a player hears of
+        # and cannot find. So it is said as a page that is not there: the DM
+        # looks at the list again, and to a player it is what every save of a
+        # hidden page is.
+        asides = mod.SUGGESTED if mod else ()
+        rev = _rev
+        if any(ev.get("type") in asides for ev in events):
+            rev = bump("pages", "suggested", self._client())
+        if any(ev.get("for") != "me" and ev.get("type") not in asides for ev in events):
+            rev = bump("events", None, self._client())
+        return self._send_json({"ok": True, "written": len(events), "rev": rev})
 
     @saves
     def do_DELETE(self) -> None:
@@ -2301,8 +2322,9 @@ class Handler(SimpleHTTPRequestHandler):
                 _streams -= 1
         return None
 
-    def _picture(self, raw: str) -> None:
-        """A map's picture, for whoever redact_map leaves it to and nobody else.
+    def _picture(self, kind: str, raw: str) -> None:
+        """The picture of a map or a page, for whoever its rule in PLAYER_SEES
+        leaves the address to and nobody else.
 
         A browser keeps it and asks each time whether it still may: the answer
         is a 304 of a few bytes, or a refusal once it has left the table. The
@@ -2313,9 +2335,9 @@ class Handler(SimpleHTTPRequestHandler):
         if not rid:
             return self._send_json({"error": "bad id"}, 400)
         try:
-            rec = read_record(kind_dir("maps") / f"{rid}.json")
-            mod = self._table()
-            seen = mod.redact_map(rec, self._viewer()) if mod else rec
+            rec = read_record(kind_dir(kind) / f"{rid}.json")
+            mod, light = self._table(), light_record(kind, rec, rid)
+            seen = mod.PLAYER_SEES[kind](light, self._viewer()) if mod else light
         except FileNotFoundError:
             return self._send_json({"error": "not found"}, 404)
         except FileBusy:
@@ -2324,13 +2346,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json({"error": "unreadable record"}, 500)
         if seen is None:
             return self._send_json({"error": "not found"}, 404)       # as if it were not there
-        held = picture_of(seen)
-        if held is None:
-            if picture_of(rec) is not None:
+        if not isinstance(seen.get("picture"), dict):
+            # That a page has a picture somebody else may see is not said.
+            if kind == "maps" and isinstance(light.get("picture"), dict):
                 return self._send_json({"error": "join the table to see the map"}, 403)
             return self._send_json({"error": "not found"}, 404)
-        ctype, body = held
-        now = picture_version(seen)
+        ctype, body = picture_of(rec, PICTURE_FIELD[kind])
+        now = light["picture"]["v"]
         same = any(t.strip() == f'"{now}"'
                    for t in (self.headers.get("If-None-Match") or "").split(","))
         self.send_response(304 if same else 200)
@@ -2863,6 +2885,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return mod.redact_events(events, me)
 
             def chosen(ev: dict) -> bool:
+                if mod and ev.get("type") in mod.SUGGESTED and not types and own != "*":
+                    return False
                 return ((not types or ev.get("type") in types)
                         and (not want_char or ev.get("characterId") == want_char)
                         and (not want_campaign or ev.get("campaignId") == want_campaign)
@@ -2903,8 +2927,8 @@ class Handler(SimpleHTTPRequestHandler):
             # a hundred-thousand-line log to fill a quota.
             return self._send_json(told(out) if mod else out)
 
-        if len(parts) == 4 and parts[:2] == ["api", "maps"] and parts[3] == "picture":
-            return self._picture(parts[2])
+        if len(parts) == 4 and parts[0] == "api" and parts[1] in PICTURE_FIELD and parts[3] == "picture":
+            return self._picture(parts[1], parts[2])
 
         if len(parts) >= 2 and parts[0] == "api" and parts[1] in KINDS:
             d, mod = kind_dir(parts[1]), self._table()
@@ -2921,6 +2945,8 @@ class Handler(SimpleHTTPRequestHandler):
 
             light = query.get("light") == ["1"]
             read = read_page if parts[1] == "pages" else read_record
+            if query.get("whole") == ["1"] and (me is None or me.get("role") == "dm"):
+                read = read_record                     # for a backup: pictures and all
             if parts[1] == "maps" and (light or len(parts) > 2):
                 read = read_map
 

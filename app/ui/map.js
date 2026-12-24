@@ -148,6 +148,8 @@ export function mapView(host, {
   tokens = null,
   tokensEditable = false,
   onTokenMoved = null,
+  // Begin with all of the picture in sight, as a handout does.
+  fit = false,
 }) {
   // `editing` is the pin whose editor or card is open.
   let { k, px, py, editing } = views.get(viewKey) || { k: 1, px: 0, py: 0, editing: null };
@@ -162,6 +164,19 @@ export function mapView(host, {
   const lost = el('p', { class: 'map-lost', role: 'status', hidden: true });
   host.append(frame, lost);
 
+  let least = 0.2;
+  if (fit) {
+    img.addEventListener('load', () => {
+      const [w, h] = [frame.clientWidth, frame.clientHeight];
+      if (!w || !h || !img.naturalWidth) return;
+      k = Math.min(1, w / img.naturalWidth, h / img.naturalHeight);
+      least = Math.min(least, k);
+      px = (w - img.naturalWidth * k) / 2;
+      py = (h - img.naturalHeight * k) / 2;
+      apply();
+    }, { once: true });
+  }
+
   function showPicture() {
     lost.hidden = true;
     const src = pictureOf(record);
@@ -172,7 +187,7 @@ export function mapView(host, {
       img.removeAttribute('width'); img.removeAttribute('height');
     }, { once: true });
     src.then((ready) => { img.src = ready; }, () => {
-      lost.replaceChildren('The picture of the map did not load. ', el('button', {
+      lost.replaceChildren(fit ? 'The picture did not load. ' : 'The picture of the map did not load. ', el('button', {
         class: 'act ghost small', onClick: showPicture,
       }, 'Try again'));
       lost.hidden = false;
@@ -192,21 +207,41 @@ export function mapView(host, {
   };
 
   /* ---- zoom about the cursor -------------------------------------- */
-  frame.addEventListener('wheel', (e) => {
-    e.preventDefault();
+  function zoomAt(clientX, clientY, by) {
     const rect = frame.getBoundingClientRect();
-    const cx = e.clientX - rect.left;
-    const cy = e.clientY - rect.top;
-    const next = Math.min(8, Math.max(0.2, k * (1.0015 ** -e.deltaY)));
+    const cx = clientX - rect.left;
+    const cy = clientY - rect.top;
+    const next = Math.min(8, Math.max(least, k * by));
     px = cx - ((cx - px) * (next / k));
     py = cy - ((cy - py) * (next / k));
     k = next;
     apply();
+  }
+  frame.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, 1.0015 ** -e.deltaY);
   }, { passive: false });
+
+  /* ---- two fingers -------------------------------------------------- */
+  const fingers = new Map();
+  let pinch = null;            // how far apart they were, and the middle
+  const between = () => {
+    const [a, b] = [...fingers.values()];
+    return { apart: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
 
   /* ---- pan (and pin drag) ------------------------------------------ */
   let drag = null;
   frame.addEventListener('pointerdown', (e) => {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 2) {
+      // What the first finger had hold of stays where it is now.
+      if (drag?.moved) dropped();
+      pinch = between();
+      drag = null;
+      return;
+    }
+    if (fingers.size > 2) return;
     const tokenBtn = e.target.closest?.('.map-token');
     const pinBtn = e.target.closest?.('.map-pin');
     if (tokenBtn && tokensEditable) {
@@ -219,7 +254,10 @@ export function mapView(host, {
     holding = true;
     // On the window: a pointer let go outside the frame, or after the frame
     // left the page, must still count as let go.
-    const release = () => {
+    const release = (up) => {
+      fingers.delete(up.pointerId);
+      if (fingers.size < 2) pinch = null;
+      if (fingers.size) return;
       window.removeEventListener('pointerup', release);
       window.removeEventListener('pointercancel', release);
       drag = null;
@@ -237,6 +275,16 @@ export function mapView(host, {
     };
   };
   frame.addEventListener('pointermove', (e) => {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) {
+      if (fingers.size !== 2) return;
+      const now = between();
+      px += now.x - pinch.x;
+      py += now.y - pinch.y;
+      zoomAt(now.x, now.y, now.apart / pinch.apart);
+      pinch = now;
+      return;
+    }
     if (!drag) return;
     if (drag.from) {
       // A tap that trembles is a tap. And the pointer is taken only now: taken
@@ -269,9 +317,9 @@ export function mapView(host, {
       drawPins();
     }
   });
-  frame.addEventListener('pointerup', (e) => {
+  /** One write per drop, not per twitch. */
+  function dropped() {
     if (drag?.kind === 'pin' && drag.moved) {
-      // One write per drop, not per twitch.
       onChange?.(record);
       const pin = (record.pins || []).find((x) => x.id === drag.id);
       if (pin?.kind === 'party') settleParty(pin);
@@ -280,8 +328,11 @@ export function mapView(host, {
       const t = (tokens || []).find((x) => x.id === drag.id);
       if (t) onTokenMoved?.(t.id, t.x, t.y);
     }
+  }
+  frame.addEventListener('pointerup', (e) => {
+    dropped();
     drag = null;
-    letGo();
+    if (fingers.size < 2) letGo();
     try { frame.releasePointerCapture(e.pointerId); } catch { /* gone */ }
   });
 

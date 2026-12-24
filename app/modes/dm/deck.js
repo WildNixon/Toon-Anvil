@@ -38,6 +38,7 @@ import { bookLink, dmData, chartHeroes } from './shared.js';
 import { addPage } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
+import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
@@ -93,10 +94,15 @@ export async function render(root) {
   if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
-  unsubscribe = live.subscribe(['campaigns', 'maps', 'table', 'events', 'characters'], async (news) => {
+  unsubscribe = live.subscribe(['campaigns', 'maps', 'table', 'events', 'characters', 'pages'], async (news) => {
     const left = () => container.dataset.rendered !== 'dm-deck';
     if (left()) {
       unsubscribe?.(); unsubscribe = null; return;
+    }
+    if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
+      // A suggestion is told as a page (serve.py). Nothing else here is one.
+      if (await readSuggested() && !left()) { await mapIdle(); if (!left()) draw(); }
+      return;
     }
     if (live.onlyEvents(news)) {
       // Somebody rolled. Only the charts can say anything new about that.
@@ -124,6 +130,7 @@ async function refresh() {
   // Read before the draw, so every chart comes with its numbers and nothing
   // on the page moves when they arrive.
   events = await wholeLog().catch(() => events);
+  await readSuggested();
   encounter = fight.combatants.length ? fight : await pull().catch(() => null);
 }
 
@@ -136,6 +143,8 @@ function paint() {
     return;
   }
   container.append(dialsPanel());
+  const asked = suggestedPanel({ campaign, redraw: draw });
+  if (asked) container.append(asked);
   // A review in progress is THE current work - it jumps to the top rather
   // than living six panels down where nobody found it. A fresh book-founded
   // campaign that has not been ingested yet gets a one-line nudge instead.
