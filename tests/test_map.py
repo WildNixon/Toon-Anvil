@@ -149,11 +149,12 @@ class WhatAPinOpens(LiveServer):
         keep("npcs", "npc-tom", {"id": "npc-tom", "name": "Tom"})
         keep("npcs", "npc-ann", {"id": "npc-ann", "name": "Ann", "shown": True})
         keep("npcs", "npc-vex-traitor", {"id": "npc-vex-traitor", "name": "Vex", "shown": False})
+        keep("npcs", "npc-odd-spy", {"id": "npc-odd-spy", "name": "Odd", "shown": None})
         keep("campaigns", "c", {"id": "c", "regions": [{"id": "reg-vale", "name": "Vale"}], "factions": [
             {"id": "fac-wardens", "name": "Wardens", "public": True},
             {"id": "fac-veil", "name": "Veil", "public": False}]})
         cases = [("npc", "npc-tom", True), ("npc", "npc-ann", True), ("npc", "npc-vex-traitor", False),
-                 ("npc", "npc-gone", False), ("npc", "../campaigns/c", False),
+                 ("npc", "npc-odd-spy", False), ("npc", "npc-gone", False), ("npc", "../campaigns/c", False),
                  ("region", "reg-vale", True), ("region", "reg-gone", False),
                  ("faction", "fac-wardens", True), ("faction", "fac-veil", False),
                  ("page", "npc-tom", False), (None, "npc-vex-traitor", False), ("npc", ["npc-tom"], False)]
@@ -162,7 +163,7 @@ class WhatAPinOpens(LiveServer):
             pin("unshown", revealed=False, tell="HIDDENTELL", linkKind="npc", linkId="npc-tom")]))
         for path in ("/api/maps/map-c", "/api/maps"):
             res = self.get(path, token=kim)
-            for secret in ("vex", "veil", "gone", "NOTE", "HIDDENTELL", "unshown"):
+            for secret in ("vex", "spy", "veil", "gone", "NOTE", "HIDDENTELL", "unshown"):
                 self.assertNotIn(secret, res.raw.decode(), path)
             pins = (res.body[0] if path == "/api/maps" else res.body)["pins"]
             self.assertEqual(len(pins), len(cases))

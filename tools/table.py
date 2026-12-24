@@ -912,7 +912,7 @@ def _opens_for_players(pin: dict, cache: dict) -> bool:
                 rec = read_record(ROOT / "data" / "npcs" / f"{rid}.json")
             except (OSError, Damaged):
                 rec = None
-            cache[rid] = isinstance(rec, dict) and rec.get("shown") in (None, True)
+            cache[rid] = isinstance(rec, dict) and rec.get("shown", True) is True
         return cache[rid]
     if kind not in ("region", "faction"):
         return False
