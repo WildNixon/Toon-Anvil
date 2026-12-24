@@ -34,7 +34,6 @@ let armed = false;
 let wasRunningWhenHidden = false;
 const unlockListeners = [];
 const changeListeners = new Set();
-let loudness = null;       // what was set last, where nothing can be stored
 
 /** Pure: is sound on, given what is stored and whether we are in a frame? */
 export function resolveEnabled(stored, framed) {
@@ -70,11 +69,7 @@ export function onChange(fn) {
   return () => changeListeners.delete(fn);
 }
 
-function changed() {
-  for (const fn of changeListeners) {
-    try { fn(); } catch { /* one listener must not stop the rest */ }
-  }
-}
+const changed = () => { for (const fn of changeListeners) fn(); };
 
 /** Pure: 0..1 from what is stored. Nothing stored is the default, and 0 is 0. */
 export function resolveVolume(stored) {
@@ -84,13 +79,10 @@ export function resolveVolume(stored) {
 
 /** The device's volume, 0..1. */
 export function volume() {
-  return resolveVolume(read(VOLUME_KEY) ?? loudness);
+  return resolveVolume(read(VOLUME_KEY));
 }
 
-/**
- * Bring what is playing to the volume. Not a ramp from the last change, which
- * may be an hour ago: that is a jump, and a jump is a click in the speakers.
- */
+/** Not a ramp: that starts at the last change, an hour ago, and so it clicks. */
 function applyVolume() {
   if (!ctx || !masterNode || document.hidden) return;
   masterNode.gain.cancelScheduledValues(ctx.currentTime);
@@ -99,8 +91,7 @@ function applyVolume() {
 
 export function setVolume(v) {
   const clamped = Math.max(0, Math.min(1, Number(v) || 0));
-  loudness = clamped;
-  try { localStorage.setItem(VOLUME_KEY, String(clamped)); } catch { /* it lasts the page */ }
+  try { localStorage.setItem(VOLUME_KEY, String(clamped)); } catch { /* fine */ }
   applyVolume();
   changed();
   return clamped;

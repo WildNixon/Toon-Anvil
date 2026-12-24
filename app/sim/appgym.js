@@ -7900,7 +7900,8 @@ export const SUITES = [
         title: 'Each hit owes its own save, and a spell ends once',
         async run(c, { dm }) {
           c.feature('shared', 'encounter', 'concentration');
-          const e = await import('../core/engine.js');
+          const e = { ...await import('../core/engine.js'), ...await import('../modes/combat/focus.js'),
+            ...await import('../core/combatant.js') };
           const { describe } = await import('../core/events.js');
           const says = (out) => out.events.map((x) => describe(x.type, x.payload));
           const kim = { id: 'k', concentration: 'Bless', hp: { current: 20 } };

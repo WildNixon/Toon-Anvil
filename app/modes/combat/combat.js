@@ -15,16 +15,16 @@ import { changeRecord, compendium } from '../../core/db.js';
 import { log, logAfter } from '../../core/events.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
-  applyDamage, asHolder, conditionEnds, deathSave, endConcentration, fromHolder, oweSave, setExhaustion,
-  startConcentration, DAMAGE_TYPES,
+  applyDamage, conditionEnds, deathSave, oweSave, setExhaustion, DAMAGE_TYPES,
 } from '../../core/engine.js';
+import { asHolder, fromHolder } from '../../core/combatant.js';
 import * as acts from '../../core/heroacts.js';
 import { derive } from '../../core/derive.js';
 import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
 import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { focusNote, plainSave, respond, saveOf } from './focus.js';
+import { byHand, rowNote } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
 import { addedDice, extrasBar, stand, swing } from '../sheet/extras.js';
 import { classOf, crest } from '../../ui/classes.js';
@@ -104,14 +104,11 @@ async function changeHeld(c, work) {
 function heldNote(c) {
   if (!c.concentrating && !c.concentrationLast) return null;
   const yours = c.characterId && c.characterId === getState().characterId;
-  return focusNote({ key: c.id, name: c.name, named: true, held: asHolder(c), up: c.hp > 0,
-    save: c.derived ? saveOf(c.derived) : plainSave(c.conSave),
-    async act(kind, id, roll) {
-      const mode = yours ? { advantage: armed() === 'adv', disadvantage: armed() === 'dis' } : {};
-      const out = await respond(kind, id, { name: c.name, roll, mode, change: (work) => changeHeld(c, work) });
-      if (yours && out?.rolled && out.counted) takeRollMode();
-      draw();
-    } });
+  return rowNote(c, c.derived, { change: (work) => changeHeld(c, work),
+    mode: () => (yours ? { advantage: armed() === 'adv', disadvantage: armed() === 'dis' } : {}) }, (out) => {
+    if (yours && out?.rolled && out.counted) takeRollMode();
+    draw();
+  });
 }
 
 function newEncounter() {
@@ -413,9 +410,7 @@ async function editCombatant(index) {
       value: seen.concentrating || '',
     });
     if (what === null) return;
-    const spell = what.trim();
-    await changeHeld(c, (who) => (spell === (who.concentration || '') ? { hero: who, events: [] }
-      : spell ? startConcentration(who, spell, 'changed') : endConcentration(who, 'let go')));
+    await changeHeld(c, byHand(what));
   } else if (choice === 'death') {
     const res = seen.hero ? acts.rollDeathSave(seen.derived) : deathSave();
     if (seen.hero) {

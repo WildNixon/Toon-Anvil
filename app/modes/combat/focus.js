@@ -9,9 +9,49 @@
 import { el, sign, toast } from '../../core/store.js';
 import { describe } from '../../core/events.js';
 import { d20 } from '../../core/dice.js';
-import {
-  answerSave, concentrationEdge, endConcentration, rollConcentration, savesDue, takeBack,
-} from '../../core/engine.js';
+import { asHolder } from '../../core/combatant.js';
+import { endConcentration, savesDue, startConcentration } from '../../core/engine.js';
+
+/* ---------- the answers: run on the record as it is when the save's turn
+   comes, so of two people who answer at once only one ends anything, and only
+   that one has a line to write ---------- */
+
+/** Answer one save, by the app's roll or by what the table says. */
+export function answerSave(who, id, { kept = false, roll = null } = {}) {
+  const due = savesDue(who);
+  const one = due.find((x) => x.id === id);
+  if (!one) return { hero: who, counted: false, events: [] };
+  const holds = roll ? roll.total >= one.dc : kept;
+  const rest = due.filter((x) => x !== one);
+  const hero = { ...who, concentrationSaves: rest.length ? { on: who.concentration, due: rest } : null };
+  const said = { counted: true, kept: holds, dc: one.dc };
+  return holds ? { ...said, hero, events: [] }
+    : { ...said, ...endConcentration(hero, 'save', { dc: one.dc, ...(roll ? { roll: roll.total } : {}) }) };
+}
+
+/** It did not end after all. Saves that were still open are open again. */
+export function takeBack(who, id) {
+  const last = who.concentrationLast;
+  if (who.concentration || !last || last.id !== id) return { hero: who, counted: false, events: [] };
+  return { counted: true, events: [{ type: 'concentration_back', payload: { spell: last.on } }],
+    hero: { ...who, concentration: last.on, concentrationLast: null,
+      concentrationSaves: last.due?.length ? { on: last.on, due: last.due } : null } };
+}
+
+/** The DM typed what it is now. Nothing is: they let it go. */
+export const byHand = (what) => (who) => {
+  const spell = what.trim();
+  if (spell === (who.concentration || '')) return { hero: who, events: [] };
+  return spell ? startConcentration(who, spell, 'changed') : endConcentration(who, 'let go');
+};
+
+/** Does something they have give advantage on this save? */
+export const concentrationEdge = (d) => (d.advantages || []).some((a) => a.mode !== 'disadvantage'
+  && /sav(e|ing)/i.test(a.on) && (/concentration/i.test(a.on) || /^constitution sav(es?|ing throws?)$/i.test(a.on)));
+const rollConcentration = (d, { advantage = false, disadvantage = false } = {}) => d20({ mod: d.saves.con.mod,
+  advantage: advantage || concentrationEdge(d), disadvantage: disadvantage || Boolean(d.saves.con.disadvantage) });
+
+/* ---------- the screens ---------- */
 
 /** How a hero's save is rolled: { mod, advantage, roll(mode) }. */
 export const saveOf = (d) => ({ mod: d.saves.con.mod, advantage: concentrationEdge(d),
@@ -91,17 +131,25 @@ export function focusNote({ key, name, held, save, up, act, named = false }) {
   return box;
 }
 
+/**
+ * The note in a list of fighters. `d` is the hero's sheet, when the row stands
+ * for one; `more` goes to respond().
+ */
+export const rowNote = (c, d, more, done, failed) => focusNote({ key: c.id, name: c.name, named: true,
+  held: asHolder(c), up: c.hp > 0, save: d ? saveOf(d) : plainSave(c.conSave),
+  act: (kind, id, roll) => respond(kind, id, { name: c.name, roll, ...more }).then(done, failed) });
+
 const undone = (who) => ({ hero: who, counted: false, events: [] });
 
 /**
  * Do what a button says. `change(work)` saves it: it runs `work` on whoever
  * they are when the save's turn comes, writes the lines it brings, and
- * resolves to what `work` returned. `mode` is what is armed for the next roll.
+ * resolves to what `work` returned. `mode()` says what is armed for the next roll.
  * A roll is only told once it is saved, and only to whoever got there first.
  */
-export async function respond(kind, id, { name = null, roll = null, mode = {}, hidesOnly = false, change }) {
+export async function respond(kind, id, { name = null, roll = null, mode = () => ({}), hidesOnly = false, change }) {
   if (kind === 'ok' && hidesOnly) { read.add(id); return null; }
-  const rolled = kind === 'roll' ? roll(mode) : null;
+  const rolled = kind === 'roll' ? roll(mode()) : null;
   let spell = null;
   const out = await change((who) => {
     spell = who.concentration || who.concentrationLast?.on || null;

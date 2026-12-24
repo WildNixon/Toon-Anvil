@@ -54,7 +54,6 @@ export const EVENT_TYPES = {
   resource_spent:     { cat: 'combat', label: 'Spent a resource' },
   condition_gained:   { cat: 'combat', label: 'Gained a condition' },
   condition_cleared:  { cat: 'combat', label: 'Lost a condition' },
-  // `why` says how: it is also let go on purpose, or given up for another spell.
   concentration_broken: { cat: 'combat', label: 'Concentration ended' },
   concentration_back: { cat: 'combat', label: 'Concentration held after all' },
   homebrew_trigger:   { cat: 'combat', label: 'Homebrew feature fired', notable: true },
@@ -235,20 +234,18 @@ export function subscribe(fn) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** How a spell stopped being concentrated on. The sheet says it in the same words. */
-function endedWords({ spell, why, dc, roll, condition, to }) {
-  const lost = `Lost Concentration on ${spell || 'a spell'}`;
-  switch (why) {
-    case 'save':      return `${lost}: ${roll === undefined ? 'failed a save of' : `rolled ${roll} against`} DC ${dc}`;
-    case 'down':      return `${lost} at 0 hit points`;
-    case 'condition': return `${lost}: ${condition}`;
-    case 'dead':      return `${lost} by dying`;
-    case 'let go':    return `Let go of ${spell}`;
-    case 'changed':   return `Stopped concentrating on ${spell}, now on ${to}`;
-    case 'cast':      return to === spell ? `The first ${spell} ended when it was cast again`
-      : `Stopped concentrating on ${spell} to cast ${to}`;
-    default:          return lost;
-  }
+/** How a held spell ended, for the Story and the sheet alike. */
+function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
+  const lost = `Lost Concentration on ${spell}`;
+  return {
+    save: `${lost}: ${roll === undefined ? 'failed a save of' : `rolled ${roll} against`} DC ${dc}`,
+    down: `${lost} at 0 hit points`,
+    condition: `${lost}: ${condition}`,
+    dead: `${lost} by dying`,
+    'let go': `Let go of ${spell}`,
+    changed: `Stopped concentrating on ${spell}, now on ${to}`,
+    cast: to === spell ? `The first ${spell} ended when it was cast again` : `Stopped concentrating on ${spell} to cast ${to}`,
+  }[why] || lost;
 }
 
 /** A short human sentence for an event, used when no summary is supplied. */

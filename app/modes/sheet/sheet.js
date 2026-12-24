@@ -210,7 +210,7 @@ function paint() {
   // Armed is armed wherever you are: the act bar and the spells roll from
   // other tabs, and advantage nobody can see is a wrong roll.
   if (tab !== 'overview' && armed()) main.append(rollModeBar());
-  // So is a save that is due: the DM's hit can land while the spells are open.
+  // So is a save that is due.
   if (tab !== 'overview' && savesDue(character).length) main.append(focusLine(derived));
 
   // Beside the sheet there is a column, and out of a fight it is empty.
@@ -451,16 +451,14 @@ function heroPanel(d) {
   return panel;
 }
 
-// The saves for a held spell. Fetched for the first hero who holds one.
+// Fetched for the first hero who holds a spell.
 let focus = null;
-let fetching = null;
 
 /** What they concentrate on, the saves that are due for it, or how it ended. */
 function focusLine(d) {
   const ch = getState().character;
   if (!focus) {
-    fetching ||= import('../combat/focus.js').then((m) => { focus = m; if (container?.dataset.rendered === 'sheet') draw(); }, () => {})
-      .finally(() => { fetching = null; });
+    import('../combat/focus.js').then((m) => { focus = m; if (container?.dataset.rendered === 'sheet') draw(); }, () => {});
     return d.concentration ? el('p', { class: 'hero-note' }, 'Concentrating on ', el('strong', {}, d.concentration)) : '';
   }
   return focus.focusNote({ key: ch.id, name: d.name, held: ch, save: focus.saveOf(d), up: d.hp.current > 0,
@@ -468,8 +466,8 @@ function focusLine(d) {
 }
 
 async function answerFocus(kind, id, roll) {
-  const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
-  const out = await focus.respond(kind, id, { roll, mode,
+  const out = await focus.respond(kind, id, { roll,
+    mode: () => ({ advantage: armed() === 'adv', disadvantage: armed() === 'dis' }),
     async change(work) {
       let done;
       await saveCharacter((c) => { done = work(c); return done.hero; });
@@ -478,7 +476,7 @@ async function answerFocus(kind, id, roll) {
     } });
   if (out?.rolled && out.counted) {
     takeRollMode();
-    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}: ${out.kept ? 'kept' : 'lost'}`);
+    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}`);
   }
   draw();
 }
@@ -696,15 +694,13 @@ async function toggleCondition(cond) {
   // in the same moment, and two hands marking it must not cancel out.
   const had = (getState().derived?.conditions || []).includes(cond);
   let moved = false;
-  let ended = [];
+  let ended;
   await saveCharacter((c) => {
-    ended = [];
     const set = new Set(c.conditions || []);
     moved = set.has(cond) === had;
     if (had) set.delete(cond); else set.add(cond);
     c.conditions = [...set];
-    if (had || !moved) return c;
-    const out = conditionEnds(c, cond);
+    const out = conditionEnds(c, moved && !had && cond);
     ended = out.events;
     return out.hero;
   });

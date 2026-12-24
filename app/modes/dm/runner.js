@@ -34,11 +34,11 @@ import { el, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  asHolder, conditionEnds, endConcentration, fromHolder, oweSave, savesDue, startConcentration,
+  conditionEnds, endConcentration, oweSave, savesDue,
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
-import { instantiate } from '../../core/combatant.js';
+import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, logAfter, query, setContext } from '../../core/events.js';
 import { CONDITIONS, CR_XP, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
@@ -958,8 +958,7 @@ export function applyTo(id, delta, damageType = null) {
   // model enforces the rule so every screen inherits it; without this, the
   // save toast fired and was instantly overwritten by "is down".
   if (res.downed && c.concentrating) {
-    const ended = endConcentration(asHolder(c), 'down');
-    res.events.push(...ended.events);
+    res.events.push(...endConcentration(asHolder(c), 'down').events);
     Object.assign(c, fromHolder({}));
   } else if (res.concentrationDc) Object.assign(c, fromHolder(oweSave(asHolder(c), res.concentrationDc)));
   return outcome(res, delta);
@@ -1000,11 +999,7 @@ export async function setHeroCondition(id, condition, on) {
   await changeHero(c, (hero) => {
     const had = (hero.conditions || []).filter((x) => x !== condition);
     moved = on !== (hero.conditions || []).includes(condition);
-    ended = [];
-    if (!moved) return hero;
-    const next = { ...hero, conditions: on ? [...had, condition] : had };
-    if (!on) return next;
-    const out = conditionEnds(next, condition);
+    const out = conditionEnds(moved ? { ...hero, conditions: on ? [...had, condition] : had } : hero, moved && on && condition);
     ended = out.events;
     return out.hero;
   });
@@ -1065,10 +1060,7 @@ async function tellEnds(c, events) {
   for (const ev of events) await logAfter(ev.type, ev.payload, { characterId: c.characterId || null });
 }
 
-/**
- * Change what one of them concentrates on: a hero's record, or the row of
- * somebody who has none. `work` is run on whoever they are by then.
- */
+/** Change what one of them concentrates on: the hero's record, or the row of who has none. */
 async function changeHeld(id, work) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return null;
@@ -1079,29 +1071,17 @@ async function changeHeld(id, work) {
   return out;
 }
 
-// The saves, their buttons and their words. Fetched when somebody in a fight
-// first needs them, so that no first screen waits for it.
+// The saves and their buttons. Fetched for the first who needs them, so that no
+// first screen waits for it.
 let focus = null;
-let fetching = null;
-function focusTools(redraw) {
-  if (!focus) {
-    fetching ||= import('../combat/focus.js').then((m) => { focus = m; redraw(); }, () => {}).finally(() => { fetching = null; });
-  }
-  return focus;
-}
 
-/** What is owed or was lost, in a hero's or a foe's line on the DM's screen. */
+/** What is owed or was lost, in a line of the fight. */
 function heldNote(c, characters, redraw, notSaved) {
-  const held = asHolder(c);
-  if (!held.concentration && !held.concentrationLast) return null;
-  const tools = focusTools(redraw);
-  if (!tools) return null;
-  const hero = isLinked(c) ? heroOf(c, characters) : null;
-  return tools.focusNote({ key: c.id, name: c.name, held, named: true,
-    save: hero ? tools.saveOf(derive(hero, rules)) : tools.plainSave(c.conSave),
-    up: c.hp > 0,
-    act: (kind, one, roll) => tools.respond(kind, one, { name: c.name, roll, hidesOnly: Boolean(hero),
-      change: (work) => changeHeld(c.id, work) }).then(redraw, notSaved) });
+  if (!c.concentrating && !c.concentrationLast) return null;
+  if (!focus) { import('../combat/focus.js').then((m) => { focus = m; redraw(); }, () => {}); return null; }
+  const hero = isLinked(c) && heroOf(c, characters);
+  return focus.rowNote(c, hero && derive(hero, rules),
+    { hidesOnly: Boolean(hero), change: (work) => changeHeld(c.id, work) }, redraw, notSaved);
 }
 
 /** A short line per combatant, for pasting into notes or the chronicle. */
@@ -1662,7 +1642,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       .catch((err) => { notSaved(err); throw err; });
   }, redraw), ac);
 
-  // What wants an answer stands in the line. A spell that is only held is under More.
+  // What wants an answer stands in the line, and what is only held under More.
   const note = heldNote(c, characters, redraw, notSaved);
   const asks = !c.concentrating || savesDue(asHolder(c)).length > 0;
 
@@ -1708,10 +1688,8 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
         value: c.concentrating || '',
       });
       if (what === null) return;
-      const spell = what.trim();
       if (linked) {
-        await changeHeld(c.id, (hero) => (spell === (hero.concentration || '') ? { hero, events: [] }
-          : spell ? startConcentration(hero, spell, 'changed') : endConcentration(hero, 'let go'))).catch(notSaved);
+        await import('../combat/focus.js').then((m) => changeHeld(c.id, m.byHand(what))).catch(notSaved);
       } else setConcentration(c.id, what);
       redraw();
     },
