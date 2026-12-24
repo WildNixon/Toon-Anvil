@@ -68,7 +68,9 @@ export function derive(character, sources = {}) {
         ...(burdened[e.unless] ? { blocked: `Not in ${e.unless} armor` } : {}) })));
   for (const t of toggleDefs) if (t.blocked) toggles = { ...toggles, [t.key]: t.default };
 
-  const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles };
+  // A stance nobody has pressed stands where the sheet shows it: at its default.
+  const stands = { ...Object.fromEntries(toggleDefs.filter((t) => t.default).map((t) => [t.key, t.default])), ...toggles };
+  const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles: stands };
   const effects = features
     .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
     .filter((e) => isActive(e, ctx0));
