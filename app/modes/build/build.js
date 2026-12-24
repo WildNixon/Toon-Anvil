@@ -11,7 +11,7 @@ import { log, newFeatures } from '../../core/events.js';
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, abilityMod,
   parseStartingEquipment, pointBuySpend, arrayAssignment,
-  POINT_BUY_BUDGET, STANDARD_ARRAY, spellbookProblems,
+  POINT_BUY_BUDGET, STANDARD_ARRAY, onLists, spellbookProblems,
 } from '../../core/rules2024.js';
 import { rollAbilityScores } from '../../core/dice.js';
 import { setChoice } from '../../core/derive.js';
@@ -378,12 +378,11 @@ function spellsPanel(ch, compendium) {
       return;
     }
     const lvlMatch = /^l(\d)$/.exec(q);
-    const mine = spells.filter((s) => (s.classes || []).some((n) => (
-      s.level === 0 ? problems.cantripLists : problems.spellLists).includes(n)));
+    const mine = spells.filter((s) => onLists(s, s.level === 0 ? problems.cantripLists : problems.spellLists));
     const list = mine.filter((s) => {
       if (lvlMatch) return s.level === Number(lvlMatch[1]);
       return s.name.toLowerCase().includes(q)
-        || s.school.toLowerCase() === q;
+        || s.school?.toLowerCase() === q;
     }).slice(0, 25);
     if (!list.length) {
       hits.append(el('p', { class: 'muted' }, 'No match on your lists.'));
@@ -396,7 +395,7 @@ function spellsPanel(ch, compendium) {
         : count.prepared >= budget.prepared;
       const row = el('div', { class: 'pick-row' });
       row.append(el('span', { class: 'pick-what' }, s.name, el('small', {},
-        `${isCantrip ? 'cantrip' : `level ${s.level}`} · ${s.school}`
+        `${isCantrip ? 'cantrip' : `level ${s.level}`} · ${s.school || 'no school'}`
         + `${s.custom ? ' · custom' : ''}`)));
       if (have || granted.has(s.name)) {
         row.append(el('span', { class: 'chip ok' }, have ? 'in the book' : 'always yours'));

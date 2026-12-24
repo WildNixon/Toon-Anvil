@@ -20,7 +20,7 @@ import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core
 import {
   ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
-import { dataFile, db } from '../../core/db.js';
+import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { setChoice } from '../../core/derive.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
@@ -108,6 +108,8 @@ export async function render(root) {
     // wrong root as drawn, and the side panels then never moved again.
     if (container !== root) return;
   }
+  await readOwnSpells();
+  if (container !== root) return;
   draw();
   drawn = root;
 
@@ -128,6 +130,30 @@ export async function render(root) {
     // in that moment took 5 damage instead of the number typed.
     if (container === drawn) (redrawRail || draw)();
   });
+}
+
+/** The rules' spells with this table's own behind them, once a hero needs one. */
+let allSpells = null;
+
+/**
+ * The spells of this hero: {byId, byName, lost}. A name two spells share is the
+ * rules' own, and `lost` is what is written in the book and is nowhere to be found.
+ */
+function spellsOf({ spellcasting: sc }) {
+  const list = allSpells || getState().compendium?.spells || [];
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const byName = new Map([...list].reverse().map((s) => [s.name, s]));
+  return { byId, byName, lost: [...sc.known, ...sc.prepared].filter((id) => !byId.has(id)),
+    missing: sc.alwaysPrepared.some((s) => !byName.has(s.name)) };
+}
+
+/** Homebrew spells are asked for only when the rules do not know one: most heroes wait for nothing. */
+async function readOwnSpells() {
+  const { derived } = getState();
+  allSpells = null;
+  if (!derived?.spellcasting) return;
+  const { lost, missing } = spellsOf(derived);
+  if (lost.length || missing) allSpells = await compendiumWithCustom('spells');
 }
 
 /**
@@ -1023,10 +1049,10 @@ function actBar() {
   // left would be a button whose whole job is to answer "no".
   const sc = d.spellcasting;
   if (sc) {
-    const byId = new Map((getState().compendium?.spells || []).map((s) => [s.id, s]));
+    const { byId, byName } = spellsOf(d);
     const always = new Set(sc.alwaysPrepared.map((s) => s.name));
     const castable = [...new Set([...[...sc.known, ...sc.prepared].map((id) => byId.get(id)),
-      ...[...byId.values()].filter((s) => always.has(s.name))])].filter(Boolean)
+      ...[...byName.values()].reverse().filter((s) => always.has(s.name))])].filter(Boolean)
       .filter((s) => s.level === 0 || freeCast(d, s.name) || slotForSpell(sc, s.level) !== null)
       .slice(0, 8);
     if (castable.length) {
@@ -1398,8 +1424,7 @@ function spellName(s) {
 
 function spellPanel(d) {
   const sc = d.spellcasting;
-  const { compendium } = getState();
-  const byId = new Map((compendium?.spells || []).map((s) => [s.id, s]));
+  const { byId, byName, lost } = spellsOf(d);
 
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Spellcasting'));
@@ -1462,8 +1487,11 @@ function spellPanel(d) {
 
   // Prepared by a feature rather than picked. Castable like any other: they
   // were a row of names nobody could cast from.
-  const byName = new Map([...byId.values()].map((s) => [s.name, s]));
   section('Always prepared', [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
+  if (lost.length) {
+    panel.append(el('p', { class: 'muted' }, `Chosen, but not found here: ${lost.join(', ')}. `
+      + 'A homebrew spell that was removed leaves its place in the book. Take it out in Build, under Spellbook.'));
+  }
   return panel;
 }
 
