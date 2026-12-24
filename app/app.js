@@ -9,7 +9,7 @@
 import { initDb, db, changeRecord, compendia, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
 import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
-  captureFields, restoreFields, refocus, giveBack, FOCUS }
+  captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -351,6 +351,26 @@ const loadedModes = new Set();
 let modeRoot = null;
 let kept = null;   // { mode, fields } on their way from one repaint to the next
 
+// Words that wait for a button and not for the field to be left. Who may read
+// them goes with them.
+const FORMS = '.beat-form [data-keep], [data-keep="chronicle:journal"], [data-keep="chronicle:readers"]';
+const waiting = new Map();   // mode -> the fields of a form it was left with
+
+/** What stands half written in a form on the screen. */
+function halfWritten() {
+  const forms = new Set([...(modeRoot?.querySelectorAll(FORMS) || [])].map((n) => n.dataset.keep));
+  const fields = [...captureFields(modeRoot)].filter(([k, f]) => forms.has(k) && !f.untouched);
+  return new Map(fields.map(([k, f]) => [k, { ...f, focused: false }]));
+}
+
+/** A screen is left by any road: its fields save, and its forms are kept. */
+function leaveMode() {
+  if (!modeRoot) return;
+  sendTyped(modeRoot);
+  const fields = halfWritten();
+  if (fields.size) waiting.set(modeRoot.dataset.rendered, fields);
+}
+
 function newModeRoot(id) {
   if (modeRoot) { delete modeRoot.dataset.rendered; modeRoot.remove(); }
   modeRoot = document.createElement('div');
@@ -431,7 +451,11 @@ async function renderMode() {
     const now = captureFields(modeRoot);
     const waiting = kept?.mode === entry.id ? kept.fields : [];
     kept = { mode: entry.id, fields: new Map([...waiting, ...now]) };
-  } else kept = null;
+  } else {
+    leaveMode();
+    kept = waiting.has(entry.id) ? { mode: entry.id, fields: waiting.get(entry.id) } : null;
+    waiting.delete(entry.id);
+  }
   const root = newModeRoot(entry.id);
   view.innerHTML = '<div class="empty">Loading&hellip;</div>';
   try {
@@ -1341,6 +1365,17 @@ async function boot() {
 window.addEventListener('hashchange', () => {
   const hash = location.hash.replace('#', '');
   if (visibleModes().some((m) => m.id === hash)) setState({ mode: hash });
+});
+
+// The page itself can go: a reload, a closed tab, a phone that puts the app
+// away. What is typed is sent, and the browser asks only while some is unsaved.
+document.addEventListener('visibilitychange', () => { if (document.hidden) sendTyped(modeRoot); });
+window.addEventListener('beforeunload', (e) => {
+  sendTyped(modeRoot);
+  const forms = [halfWritten(), ...waiting.values()];
+  if (!drafts.size && !forms.some((f) => [...f].some(([k, v]) => v.value && k !== 'chronicle:readers'))) return;
+  e.preventDefault();
+  e.returnValue = '';
 });
 
 // Surface real failures instead of a blank page.

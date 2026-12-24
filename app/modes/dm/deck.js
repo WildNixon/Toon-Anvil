@@ -10,7 +10,7 @@
  * from the campaign's seed.
  */
 
-import { getState, setState, el, toast, keeping, whenTyped, giveBack } from '../../core/store.js';
+import { getState, setState, el, toast, keeping, whenTyped, giveBack, bothWordings, settle } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { logAfter, wholeLog } from '../../core/events.js';
@@ -34,7 +34,7 @@ import {
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
 import { bookLink, dmData, chartHeroes } from './shared.js';
-import { MOST_KEPT, addLore, keepText } from './book-data.js';
+import { MOST_KEPT, addLore, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { state as fight, pull } from './runner.js';
 import * as sfx from '../../core/sfx.js';
@@ -550,7 +550,9 @@ async function saveMap(map) {
       m.pins = (m.pins || []).filter((p) => !gone.has(p.id));
       for (const { pin, fresh, keys } of touched) {
         const there = m.pins.find((p) => p.id === pin.id);
-        if (there) for (const k of keys) there[k] = pin[k];
+        if (there) for (const k of keys) {
+          there[k] = ['note', 'tell'].includes(k) ? bothWordings(there[k], was.get(pin.id)?.[k], pin[k]) : pin[k];
+        }
         else if (fresh) m.pins.push(structuredClone(pin));
       }
       return m;
@@ -759,9 +761,17 @@ function factionRow(f) {
     placeholder: 'What they are actually doing...', 'aria-label': `${f.name} agenda`,
     'data-keep': `agenda:${f.id}`,
   }, f.agenda || '');
-  whenTyped(agenda, async (text) => {
-    try { await amend((c) => { if (faction(c, f.id)) faction(c, f.id).agenda = text; }); } catch (err) {
-      agenda.defaultValue = '';   // so that leaving it again tries again
+  whenTyped(agenda, async (text, was) => {
+    let stored = text;
+    try {
+      await amend((c) => {
+        const it = mustFind(c.factions, f.id);
+        stored = bothWordings(it.agenda, was, text);
+        it.agenda = stored;
+      });
+      settle(`agenda:${f.id}`, text, stored);
+    } catch (err) {
+      giveBack(`agenda:${f.id}`, text, was);
       toast(err.message || String(err), 'bad');
     }
   });

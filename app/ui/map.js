@@ -17,7 +17,7 @@
  * nothing to hide client-side, because the client was never sent it.
  */
 
-import { el, whenTyped, giveBack } from '../core/store.js';
+import { el, whenTyped, giveBack, bothWordings, settle } from '../core/store.js';
 import { db } from '../core/db.js';
 
 export const PIN_KINDS = ['location', 'npc', 'faction', 'quest', 'party'];
@@ -326,14 +326,17 @@ export function mapView(host, {
     const field = tag === 'textarea'
       ? el('textarea', { rows: 2, 'aria-label': label, 'data-keep': keep, ...attrs }, pin[key] || '')
       : el('input', { type: 'text', value: pin[key] || '', 'aria-label': label, 'data-keep': keep, ...attrs });
-    whenTyped(field, async (typed) => {
+    whenTyped(field, async (typed, opened) => {
       const was = pin[key] || '';
-      pin[key] = typed.trim();
+      pin[key] = tag === 'textarea' ? bothWordings(was, opened, typed.trim()) : typed.trim();
       drawPins();
-      if (await onChange?.(record) !== false) return;
+      if (await onChange?.(record) !== false) {
+        settle(keep, typed, pin[key] === typed.trim() ? typed : pin[key] || '');
+        return;
+      }
       pin[key] = was;
       drawPins();
-      giveBack(keep, typed, was);
+      giveBack(keep, typed, opened);
     });
     return field;
   }

@@ -153,7 +153,8 @@ export function captureFields(root) {
       : node.defaultValue;
     const focused = node === active;
     if (node.value === built && !focused) continue;
-    const kept = { value: node.value, focused, untouched: node.value === built };
+    // Saved by the Enter key and still on its way is not untouched.
+    const kept = { value: node.value, focused, untouched: node.value === built && !drafts.get(key)?.sending };
     // Number inputs have no selection to read, and say so by throwing or null.
     try { kept.from = node.selectionStart; kept.to = node.selectionEnd; } catch { /* no caret */ }
     out.set(key, kept);
@@ -189,7 +190,8 @@ export function restoreFields(root, kept) {
     const was = kept.get(node.dataset.keep);
     if (!was) continue;
     if ('open' in was) { node.open = was.open; continue; }
-    if (node.value !== was.value) {
+    // Only entered: what it says now is newer than what it said then.
+    if (!was.untouched && node.value !== was.value) {
       node.value = was.value;
       // A search box owes its results to its input event.
       node.dispatchEvent(new Event('input', { bubbles: true }));
@@ -208,32 +210,98 @@ export function restoreFields(root, kept) {
 }
 
 /**
+ * Words typed and not saved yet, by the `data-keep` of their field:
+ * { text, was, sending, failed }. `was` is what the field said when the typing
+ * began, which a redraw may have replaced since. They outlive their field, so
+ * it has them again whenever it is next on the screen.
+ */
+export const drafts = new Map();
+const senders = new WeakMap();   // field -> save what is in it now
+
+/**
  * Save what was typed when the person walks away from it. A redraw puts the
  * words back by code, and the browser then sees no change to tell anyone of,
  * so leaving the field counts as well. Once for each thing typed.
+ * `save(text, was)` may return a promise: until it is done, it is not saved.
  */
 export function whenTyped(field, save) {
+  const key = () => field.dataset.keep;
+  const held = drafts.get(key());
+  if (held) field.value = held.text;
+  field.addEventListener('input', () => {
+    if (!key()) return;
+    const had = drafts.get(key());
+    if (field.value === field.defaultValue && !had?.failed) { drafts.delete(key()); return; }
+    drafts.set(key(), { text: field.value, failed: had?.failed,
+      was: had?.sending ? had.text : had?.was ?? field.defaultValue });
+  });
+  const send = () => {
+    const text = field.value;
+    if (text === field.defaultValue) return;
+    const had = drafts.get(key());
+    if (had && !had.failed && !had.sending && had.was === text) {
+      // Typed and taken back. What another screen wrote meanwhile stands.
+      field.value = field.defaultValue;
+      drafts.delete(key());
+      return;
+    }
+    const now = { text, was: had?.was ?? field.defaultValue, sending: true };
+    if (key()) drafts.set(key(), now);
+    field.defaultValue = text;
+    const done = () => { for (const [k, d] of drafts) if (d === now) drafts.delete(k); };
+    Promise.resolve(save(text, now.was)).finally(done);
+  };
+  senders.set(field, send);
   // A redraw takes the field away, and that blurs it too. A moment later it
   // is gone, which is how being replaced is told from being left.
-  const tell = () => queueMicrotask(() => {
-    if (!field.isConnected || field.value === field.defaultValue) return;
-    field.defaultValue = field.value;
-    save(field.value);
-  });
+  const tell = () => queueMicrotask(() => { if (field.isConnected) send(); });
   field.addEventListener('change', tell);
   field.addEventListener('blur', tell);
+}
+
+/** Save what is typed under `root` now, because nobody will leave the field. */
+export function sendTyped(root) {
+  for (const field of root?.querySelectorAll('[data-keep]') || []) senders.get(field)?.();
 }
 
 /**
  * A save failed: what was typed goes back in its field, as typed and not yet
  * used, so that the next redraw keeps it and leaving the field tries again.
  * The field is found by its key, since the one typed in may be gone by now.
+ * With `was` the words also wait for a field that is not on the screen, and
+ * anything typed since the save began is kept and not written over.
  */
 export function giveBack(key, typed, was = null) {
+  let text = typed;
+  if (was !== null) {
+    const held = drafts.get(key);
+    if (held && !held.sending) text = held.text;
+    drafts.set(key, { text, was, failed: true });
+  }
   const field = document.querySelector(`[data-keep="${CSS.escape(key)}"]`);
   if (!field) return;
   if (was !== null && 'defaultValue' in field) field.defaultValue = was;
-  field.value = typed;
+  field.value = text;
+}
+
+/**
+ * The words to save, when the stored ones may have changed since `was` was
+ * read. Two people wrote: both wordings stay, and a person makes one of them.
+ */
+export function bothWordings(stored, was, typed) {
+  const now = String(stored ?? '');
+  if (now === String(was ?? '') || typed.includes(now)) return typed;
+  return now.includes(typed) ? now : `${now}\n\nThe other wording:\n\n${typed}`;
+}
+
+/** After a save: its field says what is stored, unless more was typed since. */
+export function settle(key, typed, stored) {
+  const field = document.querySelector(`[data-keep="${CSS.escape(key)}"]`);
+  if (field) {
+    if (field.value === typed) field.value = stored;
+    field.defaultValue = stored;
+  }
+  if (stored !== typed) toast('Another screen changed this too. Both wordings are kept.', 'warn');
 }
 
 /** Redraw `root` with `paint`, keeping what somebody is in the middle of. */

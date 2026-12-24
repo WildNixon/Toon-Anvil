@@ -27,11 +27,14 @@ export function keepText(text) {
   return { text: room.slice(0, at > MOST_KEPT - 200 ? at : MOST_KEPT), cut: true };
 }
 
+/** Puts a patch on a record. A function gets the record as it is stored now. */
+export const patched = (rec, patch) => Object.assign(rec, typeof patch === 'function' ? patch(rec) : patch);
+
 const GONE = 'That was removed on another screen.';
 /** The one with that id, or a sentence for the person who was changing it. */
 export function mustFind(list, id) {
   const it = (list || []).find((x) => x?.id === id);
-  if (!it) throw new Error(GONE);
+  if (!it) throw Object.assign(new Error(GONE), { gone: true });
   return it;
 }
 
@@ -81,7 +84,7 @@ export async function addLore(campaign, { title, text = '', source = 'dm' }) {
 /** Changes the fields named in `patch`. Resolves the campaign as saved. */
 export const changeLore = (campaign, id, patch) => changeCampaign(campaign, (c) => {
   c.lore = withIds(c.lore);
-  Object.assign(mustFind(c.lore, id), patch);
+  patched(mustFind(c.lore, id), patch);
 });
 
 export const removeLore = (campaign, id) => changeCampaign(campaign, (c) => {
