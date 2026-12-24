@@ -613,6 +613,9 @@ export function suggestAll(brew) {
 
 const normalise = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/** Is this rule taken? What a person ticked or unticked, else how sure the guess is. */
+export const isOn = (s, least = 0.7) => s.on ?? s.confidence >= least;
+
 /**
  * Accept suggestions above a threshold. Returns the brew with `effects`
  * populated, ready for derive.js.
@@ -620,7 +623,7 @@ const normalise = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 export function acceptSuggestions(brew, { minConfidence = 0.7 } = {}) {
   const features = (brew.features || []).map((f) => {
     const accepted = (f.suggestions || [])
-      .filter((s) => s.confidence >= minConfidence)
+      .filter((s) => isOn(s, minConfidence))
       .map((s) => s.effect);
     return {
       ...f,

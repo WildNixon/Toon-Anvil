@@ -5,16 +5,25 @@
  * exactly what was found and what the mapper *thinks* each feature does, with
  * its confidence and the sentence it matched. You accept or reject. Nothing is
  * silently assumed to be correct.
+ *
+ * A guess that is wrong is changed, and a rule nobody guessed is added, in the
+ * form of rule-form.js. What a person decided is kept apart from the guesses in
+ * rules.js, also through a new import of the same page.
  */
 
-import { getState, setState, sources as rules, el, keeping, md, saveFile, saveJson, toast } from '../core/store.js';
-import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
+import { getState, setState, sources as rules, el, inTurn, inWords, keeping, md, saveFile, saveJson, toast } from '../core/store.js';
+import { CUSTOM_KINDS, changeRecord, compendiumWithCustom, db, notSaved, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { scrapeFile, scrape } from './scraper.js';
 import { extract } from './ingest.js';
-import { suggestAll, acceptSuggestions, mappingStats } from './mapping.js';
-import { describeEffect, validateEffect } from './effects.js';
+import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
+import { EFFECT_TYPES, effectProblems } from './effects.js';
+import {
+  anyChange, balancedNumbers, fingerprint, finished, isChanged, keysOf, mergedInto, reopen, same, stage, withBalance, withOwnNumbers,
+} from './rules.js';
+import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './rule-form.js';
+import { loadSheet } from '../ui/kit.js';
 import { detect, parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
 import { sheetJson, downloadSheet } from './sheet.js';
@@ -25,9 +34,11 @@ export const title = 'Homebrew';
 
 let container = null;
 let staged = null;   // brew awaiting confirmation
+const saving = inTurn();   // one save at a time, and a second tap is the same press
 
 export async function render(root) {
   container = root;
+  loadSheet(new URL('./homebrew.css', import.meta.url).href).catch(() => {});   // plain without it
   draw();
   probeSamples();
   readOwn();
@@ -526,7 +537,7 @@ async function ingestDropFile(f) {
       brew = parseAdapter(kind, raw, { filename: f.name });
     }
 
-    staged = suggestAll(brew);
+    staged = stage(brew, inLibrary(brew.id));
     draw();
     window.scrollTo(0, 0);
     const s = mappingStats(acceptSuggestions(staged));
@@ -583,7 +594,7 @@ async function handleFiles(files) {
         filename: scraped.filename, title: scraped.title, raw: scraped.raw,
       });
       brew.ranScripts = scraped.ranScripts;
-      results.push(suggestAll(brew));
+      results.push(stage(brew, inLibrary(brew.id)));
     } catch (err) {
       console.error('[homebrew] ingest failed', file.name, err);
       toast(`${file.name}: ${err.message}`, 'bad');
@@ -603,11 +614,12 @@ function reviewPanel(brew) {
     const row = el('div', { class: 'btnrow', style: 'margin-bottom:20px' });
     row.append(el('button', {
       class: 'act',
-      onClick: async () => {
-        for (const b of brew.batch) await save(b);
-        staged = null;
+      onClick: () => saving(async () => {
+        // One that is refused stays here with those after it.
+        while (brew.batch.length && await save(brew.batch[0])) brew.batch.shift();
+        if (!brew.batch.length && staged === brew) staged = null;
         draw();
-      },
+      }, 'save'),
     }, `Save all ${brew.batch.length}`));
     row.append(el('button', {
       class: 'act ghost', onClick: () => { staged = null; draw(); },
@@ -617,8 +629,9 @@ function reviewPanel(brew) {
   }
 
   const stats = mappingStats(acceptSuggestions(brew));
+  const have = whatItHas(acceptSuggestions(brew), rules());
   const panel = el('div', {
-    class: 'panel rivets',
+    class: 'panel rivets hb-review',
     style: brew.accent ? `border-top-color:${brew.accent}` : '',
   });
 
@@ -628,6 +641,16 @@ function reviewPanel(brew) {
   panel.append(el('h3', {
     style: brew.accent ? `color:${brew.accent}` : '',
   }, brew.name));
+
+  if (brew._saved) panel.append(el('p', { class: 'muted' }, 'This is in your library. Saving changes it for every hero who has it.'));
+  if (brew._replaces) {
+    panel.append(el('p', { class: 'muted' }, 'You have this one already. Saving puts the new page in its place.'
+      + `${brew.features.some((f) => f.kept) ? ' The rules you set by hand are kept.' : ''}`
+      + `${brew._wasBalanced ? ' The balanced numbers go, and the numbers of the page come back.' : ''}`));
+  }
+  if (brew._lost?.length) {
+    panel.append(el('p', { style: 'color:var(--warn)' }, `Not on the new page: ${inWords(brew._lost)}. The rules you set there go when you save.`));
+  }
 
   if (brew.flavor?.quote) {
     panel.append(el('p', { style: 'font-style:italic' }, `"${brew.flavor.quote}"`));
@@ -651,7 +674,7 @@ function reviewPanel(brew) {
     ? Object.values(brew.spellTable.byLevel).flat().length : 0, 'spells');
   panel.append(found);
 
-  if (!brew.ranScripts) {
+  if (brew.ranScripts === false) {
     panel.append(el('p', { class: 'mono', style: 'color:var(--warn)' },
       'Note: the page\'s scripts did not report back in time - only static '
       + 'content was read. Anything built at runtime may be missing.'));
@@ -680,18 +703,19 @@ function reviewPanel(brew) {
   // --- feature mapping
   panel.append(el('div', { class: 'rule' }));
   panel.append(el('div', { class: 'eyebrow', style: 'margin-bottom:10px' },
-    'Features and proposed mechanics'));
+    'Features and their rules'));
+  panel.append(el('p', { class: 'muted', style: 'font-size:14px' }, 'Open a feature to see what the sheet will do with it. '
+    + 'A ticked rule counts. Change one that is wrong, or add one that is missing.'));
 
-  for (const f of brew.features) {
-    panel.append(featureRow(brew, f));
-  }
+  const keys = keysOf(brew.features);
+  brew.features.forEach((f, i) => panel.append(featureRow(brew, f, `${brew.id}:${keys[i]}`, have)));
 
   const row = el('div', { class: 'btnrow', style: 'margin-top:16px' });
   row.append(el('button', {
-    class: 'act', onClick: async () => { await save(brew); staged = null; draw(); },
-  }, 'Save to library'));
+    class: 'act', onClick: () => saveAndClose(brew),
+  }, brew._saved ? 'Save changes' : 'Save to library'));
   row.append(el('button', {
-    class: 'act ghost', onClick: () => { staged = null; draw(); },
+    class: 'act ghost', onClick: () => { dropStaged(brew); draw(); },
   }, 'Discard'));
   panel.append(row);
 
@@ -703,8 +727,9 @@ function reviewPanel(brew) {
 /* analysis: balance verdict + play guide                              */
 /* ------------------------------------------------------------------ */
 
-/** Cached per brew id so re-rendering does not re-run the simulator. */
+/** Cached per brew id so re-rendering does not re-run the simulator. Other rules have no answer yet. */
 const analyses = new Map();
+const analysisOf = (brew) => { const a = analyses.get(brew.id); return a?.of === fingerprint(brew) ? a : null; };
 
 /**
  * Run the measurement: campaigns for this subclass and its SRD sibling, paired
@@ -805,6 +830,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
   // --- auto-balance -----------------------------------------------------
   let changes = [];
   let balanced = null;
+  let tuned = null;
   if (autoBalance && sc && Math.abs(sc.composite) > 0.10) {
     const result = await tune({
       brew, sources, monsters: c.monsters, spells: c.spells,
@@ -816,7 +842,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
       evidence: `composite ${(sc.composite * 100).toFixed(0)}% -> `
         + `${(a.compositeAfter * 100).toFixed(0)}%`,
     }));
-    if (changes.length) balanced = result.variant;
+    if (changes.length) { balanced = result.variant; tuned = { applied: result.applied, variant: result.variant }; }
   }
 
   const analysis = sc ? {
@@ -826,7 +852,7 @@ export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) 
     metrics: { stDpr: mine.stDpr, wipeRate: mine.wipeRate, cpa: mine.cpa },
   } : null;
 
-  return { brew, balanced, analysis, guide, ablations, seeds };
+  return { brew, balanced, tuned, triedBalance: autoBalance, of: fingerprint(rawBrew), analysis, guide, ablations, seeds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -851,7 +877,7 @@ function outputsBlock(rawBrew) {
   wrap.append(lvlWrap);
 
   // ---- balance + play guide -------------------------------------------
-  const cached = analyses.get(brew.id);
+  const cached = analysisOf(rawBrew);
   const analysisRow = el('div', { class: 'btnrow', style: 'margin-bottom:12px' });
   const status = el('div', { class: 'mono muted', style: 'font-size:12px;margin-bottom:10px' });
 
@@ -884,7 +910,7 @@ function outputsBlock(rawBrew) {
   wrap.append(analysisRow);
   wrap.append(status);
 
-  if (cached) wrap.append(analysisSummary(cached));
+  if (cached) wrap.append(analysisSummary(cached, rawBrew));
 
   const row = el('div', { class: 'btnrow' });
 
@@ -894,7 +920,7 @@ function outputsBlock(rawBrew) {
       // play guide - and telling the user afterwards that they should have
       // pressed a different button first - hands them a worse artifact than
       // the one they asked for. Measure first if we have not already.
-      let a = analyses.get(brew.id);
+      let a = analysisOf(rawBrew);
       const btn = ev.currentTarget;
       if (!a) {
         const label = btn.textContent;
@@ -977,7 +1003,7 @@ function outputsBlock(rawBrew) {
 }
 
 /** Compact in-app view of what the measurement found. */
-function analysisSummary(res) {
+function analysisSummary(res, rawBrew) {
   const { analysis, guide, ablations, seeds } = res;
   const box = el('div', {
     style: 'background:var(--paper);padding:14px;border-left:4px solid var(--accent);'
@@ -1001,6 +1027,12 @@ function analysisSummary(res) {
         box.append(el('div', { class: 'mono', style: 'font-size:12px' },
           `${c.knob}: ${c.from} → ${c.to}  (${c.evidence})`));
       }
+      box.append(el('p', { class: 'muted', style: 'font-size:14px;margin:8px 0' },
+        'These are not in use yet. Keeping them saves them for every hero who has it. Your own numbers stay beside them, so you can go back at any time.'),
+      el('button', { class: 'act small', onClick: () => keepVersion(rawBrew, res) }, 'Keep this version'));
+    } else if (res.triedBalance) {
+      box.append(el('p', { class: 'muted', style: 'font-size:14px;margin-top:8px' }, analysis.inBand
+        ? 'It is balanced already, so no number was changed.' : 'No change of a number brought it closer, so none was changed.'));
     }
   } else {
     box.append(el('p', { class: 'muted' },
@@ -1033,51 +1065,63 @@ function analysisSummary(res) {
   return box;
 }
 
-function featureRow(brew, f) {
+const wordsOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** One feature: its rules, the form for one being written, and its words. */
+function featureRow(brew, f, id, have) {
   const box = el('details', {
+    class: 'hb-feature', 'data-keep': `feature:${id}`,
     style: 'border-bottom:1px solid var(--etch);padding:10px 0',
   });
   const sum = el('summary', { style: 'cursor:pointer' });
   sum.append(el('span', { class: 'lvl ghost', style: 'margin:0 8px 0 0' }, `L${f.level}`));
   sum.append(el('strong', {}, f.name));
 
-  const accepted = (f.suggestions || []).filter((s) => s.confidence >= 0.7);
+  f.suggestions ||= [];
+  const accepted = f.suggestions.filter((s) => isOn(s));
   sum.append(el('span', {
     class: `chip ${accepted.length ? 'ok' : ''}`, style: 'margin-left:8px',
   }, accepted.length ? `${accepted.length} live` : 'text only'));
+  if (isChanged(f)) sum.append(el('span', { class: 'chip accent', style: 'margin-left:8px' }, 'changed'));
   box.append(sum);
 
   const body = el('div', { style: 'padding:10px 0 0 12px' });
-
-  if (!f.suggestions?.length) {
+  if (!f.suggestions.length) {
     body.append(el('p', { class: 'muted', style: 'font-size:14px' },
       'No mechanics found. This feature is on the sheet as text, and you play it from that text.'));
   }
-
-  for (const s of f.suggestions || []) {
-    const on = s.confidence >= 0.7;
-    const line = el('div', {
-      style: 'display:flex;gap:10px;align-items:flex-start;padding:6px 0',
-    });
-    line.append(el('input', {
-      type: 'checkbox', checked: on, style: 'width:auto;margin-top:4px',
-      onChange: (e) => {
-        s.confidence = e.target.checked ? Math.max(0.7, s.confidence) : 0.1;
-        draw();
+  f.suggestions.forEach((s, i) => body.append(s.form
+    ? ruleForm(s.form, { id: `${id}:${i}`, have,
+      done: (effect) => {
+        s.was ||= { effect: s.effect, on: isOn(s) };
+        Object.assign(s, { effect, on: true, form: null });
+        redrawAt(`rule:${id}:${i}:change`);
       },
+      cancel: () => { s.form = null; redrawAt(`rule:${id}:${i}:change`); } })
+    : ruleRow(s, `rule:${id}:${i}`, have)));
+
+  if (f.adding?.effect) {
+    body.append(ruleForm(f.adding, { id: `${id}:new`, have, isNew: true,
+      done: (effect) => {
+        f.suggestions.push({ effect, confidence: 1, evidence: '', own: true, on: true, added: true });
+        f.adding = null;
+        redrawAt(`rule:${id}:${f.suggestions.length - 1}:change`);
+      },
+      cancel: () => { f.adding = null; redrawAt(`rule:${id}:add`); } }));
+  } else if (f.adding) {
+    body.append(kindPicker((type) => {
+      f.adding = type ? begin(type, f, have) : null;
+      if (type) intoForm(`${id}:new`); else redrawAt(`rule:${id}:add`);
     }));
-    const detail = el('div', { style: 'flex:1' });
-    detail.append(el('div', {}, describeEffect(s.effect)));
-    detail.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
-      `${Math.round(s.confidence * 100)}% · matched: "${s.evidence.slice(0, 90)}"`));
-    const errs = validateEffect(s.effect);
-    if (errs.length) {
-      detail.append(el('div', { class: 'mono', style: 'font-size:11px;color:var(--bad)' },
-        errs.join('; ')));
-    }
-    line.append(detail);
-    line.append(el('span', { class: 'chip' }, s.effect.type));
-    body.append(line);
+  } else {
+    body.append(el('div', { class: 'btnrow', style: 'margin:8px 0' }, el('button', {
+      type: 'button', class: 'act ghost small', 'data-at': `rule:${id}:add`, 'aria-label': `Add a rule to ${f.name}`,
+      onClick: () => {
+        f.adding = {};
+        draw();
+        container.querySelector('.rule-kinds button')?.focus();
+      },
+    }, 'Add a rule')));
   }
 
   body.append(el('div', { html: md(f.text || ''), style: 'font-size:14px;margin-top:8px' }));
@@ -1085,17 +1129,145 @@ function featureRow(brew, f) {
   return box;
 }
 
-async function save(brew) {
-  const record = acceptSuggestions(brew);
-  // Drop the suggestion scaffolding; keep only what the engine consumes.
-  record.features = record.features.map(({ suggestions, ...f }) => f);
-  await db.put('homebrew', record);
-  const homebrew = await db.list('homebrew');
-  setState({ homebrew });
-  recompute();
-  const stats = mappingStats(record);
-  toast(`Saved ${record.name}: ${stats.live}/${stats.features} features live`, 'ok');
+/** Draw, and put the focus where the person's own press led. */
+function redrawAt(at) {
+  draw();
+  [...container.querySelectorAll('[data-at], [data-keep]')].find((n) => n.dataset.at === at || n.dataset.keep === at)?.focus();
 }
+
+/** Draw, and put the focus on the first thing to fill in. */
+function intoForm(id) {
+  draw();
+  [...container.querySelectorAll('.rule-form [data-keep]')].find((n) => n.dataset.keep.startsWith(`rule:${id}:`))?.focus();
+}
+
+/** One rule in words, with a tick to say whether it counts. */
+function ruleRow(s, at, have) {
+  const on = isOn(s);
+  const words = ruleLine(s.effect, have);
+  const known = EFFECT_TYPES[s.effect.type];
+  const changed = s.was && !(same(s.was.effect, s.effect) && s.was.on === on);
+  const small = (text, cls) => (text ? el('small', { class: cls }, text) : null);
+  const button = (label, onClick, key) => el('button', {
+    type: 'button', class: 'act ghost small', 'aria-label': `${label}: ${words}`, 'data-at': `${at}:${key}`, onClick,
+  }, label);
+  // A guess is switched off by its tick. A rule of one's own is removed, and can be put back until the save.
+  const gone = s.own && !on;
+  return el('div', { class: `rule-line${gone ? ' is-gone' : ''}` },
+    s.own ? null : el('label', { class: 'rule-tick' }, el('input', {
+      type: 'checkbox', checked: on, 'aria-label': words, 'data-keep': `${at}:on`,
+      onChange: (e) => { s.on = e.target.checked; draw(); },
+    })),
+    el('div', { class: 'rule-say' },
+      el('div', { class: 'rule-what' }, words),
+      small(gone ? 'Removed when you save' : s.added ? 'Added by you' : s.guess || s.was ? 'Not what was guessed'
+        : s.own ? 'Saved earlier' : `${Math.round(s.confidence * 100)}% sure · matched: "${String(s.evidence || '').slice(0, 90)}"`),
+      ...effectProblems(s.effect).map((p) => small(p.say, 'is-wrong')),
+      small(idleWords(s.effect, have), 'is-idle'),
+      ...balancedNumbers({ features: [{ effects: [s.effect] }] }).map((n) => small(`Balanced: ${n.what} ${n.now}. Yours was ${n.own}`))),
+    el('div', { class: 'btnrow' },
+      known && !gone ? button('Change', () => {
+        s.form = { effect: structuredClone(s.effect), typed: {}, before: s.effect };
+        intoForm(at.slice(5));
+      }, 'change') : null,
+      changed ? button('Take back the change', () => { Object.assign(s, s.was, { was: null }); redrawAt(`${at}:change`); }, 'was')
+        : s.guess && !gone ? button('Back to the guess', () => {
+          s.was = { effect: s.effect, on };
+          s.effect = s.guess;
+          redrawAt(`${at}:change`);
+        }, 'guess') : null,
+      s.own ? button(gone ? 'Put back' : 'Remove', () => { s.on = !on; redrawAt(`${at}:own`); }, 'own') : null));
+}
+
+/* ------------------------------------------------------------------ */
+/* saving                                                              */
+/* ------------------------------------------------------------------ */
+
+const inLibrary = (id) => (getState().homebrew || []).find((h) => h.id === id && !h._error) || null;
+
+/** Who has this subclass, by name. */
+const followers = (id) => (getState().characters || [])
+  .filter((c) => (c.classes || []).some((x) => x.subclass === id)).map((c) => c.name || 'A hero without a name');
+function followWords(id) {
+  const names = followers(id);
+  if (!names.length) return '';
+  const said = names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : inWords(names);
+  return ` ${said} ${names.length === 1 ? 'has' : 'have'} it, and the sheet follows.`;
+}
+
+/** A record of the library as it is now, on every screen of this app. */
+function put(record) {
+  const { homebrew } = getState();
+  setState({ homebrew: homebrew.some((h) => h.id === record.id)
+    ? homebrew.map((h) => (h.id === record.id ? record : h)) : [...homebrew, record] });
+  recompute();
+}
+
+/** Save what is on the bench. False when it was not saved, and then the bench still has it all. */
+async function save(brew, word = null) {
+  const open = brew.features.find((f) => f.adding?.effect || (f.suggestions || []).some((s) => s.form));
+  if (open) {
+    toast(`A rule in "${open.name}" is not finished. Use it or cancel it first.`, 'warn');
+    const form = container.querySelector('.rule-form');
+    const fold = form?.closest('.hb-feature');
+    if (fold) fold.open = true;
+    form?.querySelector('input, select, textarea')?.focus();
+    return false;
+  }
+  let record;
+  try {
+    const known = brew._saved && inLibrary(brew.id);
+    const first = known ? { made: false, record: known } : await db.add('homebrew', finished(brew));
+    record = first.made ? first.record : await changeRecord('homebrew', first.record, (now) => mergedInto(now, brew));
+  } catch (err) {
+    console.error('[homebrew] not saved', brew.id, err.detail || err);
+    toast(notSaved(err), 'bad');
+    return false;
+  }
+  put(record);
+  const stats = mappingStats(record);
+  toast((word || `Saved ${record.name}: ${stats.live}/${stats.features} features live.`) + followWords(record.id), 'ok');
+  return true;
+}
+
+function dropStaged(brew) {
+  if (staged === brew) staged = null;
+  else if (staged?.batch) {
+    staged.batch = staged.batch.filter((b) => b !== brew);
+    if (!staged.batch.length) staged = null;
+  }
+}
+
+const saveAndClose = (brew, from = brew, word = null) => saving(async () => {
+  if (!(await save(from, word))) return;
+  dropStaged(brew);
+  draw();
+  // The panel that was pressed is gone. Its place in the library is where the work went.
+  const row = [...container.querySelectorAll('.hb-row')].find((n) => n.dataset.brew === brew.id);
+  row?.scrollIntoView({ block: 'center' });
+  row?.querySelector('button')?.focus({ preventScroll: true });
+}, 'save');
+
+/** The numbers auto-balance found become the subclass's, with the author's beside them. */
+function keepVersion(brew, res) {
+  return saveAndClose(brew, withBalance(brew, res.tuned), `${brew.name} is saved with the balanced numbers.`);
+}
+
+/** The author's numbers again. One that was set by hand since then stays. */
+const goBack = (b) => saving(async () => {
+  let record;
+  try {
+    record = await changeRecord('homebrew', b, withOwnNumbers);
+  } catch (err) {
+    toast(notSaved(err), 'bad');
+    return;
+  }
+  // The same subclass open on the bench must not bring the balanced numbers back.
+  if (staged?._saved && staged.id === b.id) staged = withOwnNumbers(staged);
+  put(record);
+  toast(`${b.name} has your own numbers again.${followWords(b.id)}`, 'ok');
+  draw();
+}, 'back');
 
 /* ------------------------------------------------------------------ */
 
@@ -1112,23 +1284,28 @@ function libraryPanel() {
 
   for (const b of homebrew) {
     const stats = mappingStats(b);
-    const row = el('div', {
-      style: 'display:flex;gap:12px;align-items:center;padding:10px 0;'
-           + 'border-bottom:1px solid var(--etch)',
-    });
+    const moved = balancedNumbers(b);
+    const row = el('div', { class: 'hb-row', 'data-brew': b.id });
     row.append(el('span', {
       class: 'chip', style: b.accent ? `background:${b.accent};color:#fff` : '',
     }, b.kind));
-    const info = el('div', { style: 'flex:1' });
-    info.append(el('div', {}, el('strong', {}, b.name)));
+    const info = el('div', { class: 'hb-info' });
+    info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: 'chip ok', style: 'margin-left:8px' }, 'Balanced') : null));
     info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
       `${b.class || 'unknown'} · ${stats.live}/${stats.features} features live · `
       + `${stats.effects} effects · ${b.sourceFile || 'manual'}`));
+    if (moved.length) {
+      info.append(el('details', { class: 'hb-changes', 'data-keep': `balanced:${b.id}` },
+        el('summary', {}, wordsOf(moved.length, 'number was changed', 'numbers were changed')),
+        el('ul', {}, moved.map((n) => el('li', {}, `${n.feature}: ${n.what} ${n.now}. Yours was ${n.own}.`))),
+        el('p', { class: 'muted' }, 'Going back changes these and nothing else. A number you set by hand after the balance stays as you set it.'),
+        el('button', { class: 'act ghost small', onClick: () => goBack(b) }, 'Go back to your own numbers')));
+    }
     row.append(info);
     row.append(el('button', {
-      class: 'act ghost small',
-      onClick: () => { staged = suggestAll(b); draw(); window.scrollTo(0, 0); },
-    }, 'Review'));
+      class: 'act ghost small', 'aria-label': `Edit ${b.name}`, disabled: Boolean(b._error) || !b.features,
+      onClick: () => openSaved(b),
+    }, 'Edit'));
     row.append(el('button', {
       class: 'act ghost small',
       onClick: () => exportBrew(b),
@@ -1137,8 +1314,9 @@ function libraryPanel() {
       class: 'act ghost small',
       onClick: async () => {
         if (!confirm(`Remove "${b.name}" from the library?`)) return;
-        await db.del('homebrew', b.id);
-        setState({ homebrew: await db.list('homebrew') });
+        try { await db.del('homebrew', b.id); } catch (err) { toast(err.message, 'bad'); return; }
+        if (staged?._saved && staged.id === b.id) staged = null;
+        setState({ homebrew: getState().homebrew.filter((h) => h.id !== b.id) });
         recompute();
         draw();
       },
@@ -1206,6 +1384,18 @@ function ownPanel() {
     panel.append(list);
   }
   return panel;
+}
+
+/** Open a subclass of the library on the bench. */
+function openSaved(b) {
+  if (!(staged?._saved && staged.id === b.id)) {
+    if (staged && (anyChange(staged) || staged.features.some((f) => f.adding?.effect || f.suggestions.some((s) => s.form)))
+      && !window.confirm(`Leave "${staged.batch ? 'the imported pages' : staged.name}" without saving?`)) return;
+    staged = reopen(b);
+    draw();
+  }
+  container.querySelector('.hb-review')?.scrollIntoView({ block: 'start' });
+  container.querySelector('.hb-review summary')?.focus({ preventScroll: true });
 }
 
 function exportBrew(b) {
