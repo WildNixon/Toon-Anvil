@@ -31,7 +31,7 @@ import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
-import { addedDice, extrasBar, stand, swing, oneAtATime, secondTap } from './extras.js';
+import { addedDice, extrasBar, newTap, oneAtATime, secondTap, stand, swing } from './extras.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -1520,7 +1520,8 @@ function spellNumbers() {
  * bigger slot is there and does more, the player says which.
  */
 async function castSpell(spell, how = {}) {
-  if (secondTap('cast')) return;
+  const tap = `cast:${spell.id}`;     // another spell right after is another spell
+  if (secondTap(tap)) return;
   const numbers = await spellNumbers();
   const mech = numbers?.[spell.id];
   let pay = how;
@@ -1531,6 +1532,7 @@ async function castSpell(spell, how = {}) {
       const pick = await actionSheet({ title: `${spell.name}: which slot?`,
         actions: slots.map((slot, i) => ({ id: String(i), label: [`Level ${slot.level}${slot.pact ? ' pact' : ''}`,
           planWords(planSpell(spell, mech, d, { slotLevel: slot.level }))].filter(Boolean).join(': ') })) });
+      newTap(tap);
       if (pick === null) return;
       pay = { slot: slots[Number(pick)] };
     }
@@ -1540,7 +1542,7 @@ async function castSpell(spell, how = {}) {
   let now;
   // Nothing is rolled until the slot is paid for: a refused casting that left
   // its dice on the screen would be played.
-  const saved = await oneAtATime('cast', () => saveWorked((c, d) => {
+  const saved = await oneAtATime(tap, () => saveWorked((c, d) => {
     const paid = payFor(c, d, spell, pay);
     if (paid.error) throw new Error(paid.error);
     now = d;

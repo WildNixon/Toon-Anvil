@@ -32,6 +32,8 @@ export function secondTap(what) {
   lastTap.set(what, now);
   return false;
 }
+/** Something was asked and answered since: the next tap is a new one. */
+export const newTap = (what) => lastTap.delete(what);
 /** Run `fn` with every other tap on `what` turned away until it is done. */
 export async function oneAtATime(what, fn) {
   if (saving.has(what)) return null;

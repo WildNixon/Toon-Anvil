@@ -1266,6 +1266,8 @@ export const FLOWS = [
         tick('Rage')?.click();
         c.ok(await waitFor(() => (getState().character.resourceState?.Rage === 2 && tick('Rage')?.checked ? true : null)),
           'raging spends one');
+        // Quicker than this is a thumb that bounced, and the box ignores it.
+        await new Promise((r) => { setTimeout(r, 500); });
         tick('Rage')?.click();
         c.ok(await waitFor(() => (getState().character.toggles?.rage === 'calm' ? true : null)), 'and can be ended');
         c.eq(getState().character.resourceState.Rage, 2, 'which gives none back');
