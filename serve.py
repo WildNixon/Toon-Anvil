@@ -2605,7 +2605,10 @@ class Handler(SimpleHTTPRequestHandler):
             while time.time() < deadline:
                 with _rev_wake:
                     # Wake on a write, or on the heartbeat - whichever first.
-                    _rev_wake.wait(timeout=self.HEARTBEAT_SECONDS)
+                    # One made while the last was being sent rang already:
+                    # waiting then left a phone up to 20 seconds behind.
+                    if _rev == last:
+                        _rev_wake.wait(timeout=self.HEARTBEAT_SECONDS)
                     current = _rev
                 if current != last:
                     rev, items, gap = changes_since(last)
