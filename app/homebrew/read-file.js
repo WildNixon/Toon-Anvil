@@ -5,7 +5,7 @@
  */
 
 import { decode, fromMarkdown, fromPage, fromText, plain } from './blocks.js';
-import { findClass, levelLine, levelSaid, understand, whyNothing } from './reader.js';
+import { findClass, understand, whyNothing } from './reader.js';
 import { fromJson } from './read-json.js';
 import { extract } from './ingest.js';
 import { scrape } from './scraper.js';
@@ -46,7 +46,7 @@ async function readPage(raw, meta) {
   const said = (doc, title) => [plain(doc.querySelector('meta[property="og:title"]')?.getAttribute('content') || ''), plain(title || doc.title || '')];
   const read = (doc, title) => {
     const blocks = fromPage(doc);
-    return { blocks, results: understand(blocks, { ...meta, titles: said(inert, title) }) };
+    return { blocks, results: understand(blocks, { ...meta, off: blocks.off, titles: said(inert, title) }) };
   };
   const still = read(inert);
   // A page may build itself with a script. One with none need not wait for it.
@@ -101,7 +101,7 @@ export async function readBrought(name, content) {
       if (boxed?.features.length) got = { ...got, results: [ours(boxed, doc)] };
     }
   } else {
-    const blocks = kind === 'markdown' ? fromMarkdown(raw) : fromText(raw, (l) => levelLine(l) !== null, (l) => levelSaid(l.slice(0, 48)) !== null);
+    const blocks = kind === 'markdown' ? fromMarkdown(raw) : fromText(raw);
     got = { blocks, results: understand(blocks, meta) };
   }
   const results = got.results || [];

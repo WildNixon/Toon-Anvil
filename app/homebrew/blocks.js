@@ -9,6 +9,8 @@
  * further than this file: a text is words, line ends and **names** in bold.
  */
 
+import { headOf, levelLine, levelSaid, looksLikeName } from './levels.js';
+
 const squash = (s) => mend(String(s || '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ').replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
   .replace(/[\u2018\u2019\u201b]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[ \t]+/g, ' '));
 /** What a scanner makes of a page's words, where there is no doubt what stood there. */
@@ -104,7 +106,13 @@ function inline(node, css) {
 export function fromPage(doc) {
   const css = looks(doc);
   const out = [];
-  const text = (s, extra = {}) => { const words = tidy(s); if (words) out.push(...paragraph(words, extra)); };
+  // What a site puts round the text is left out. Words in it that sound like rules are told of (reader.js).
+  out.off = [...doc.querySelectorAll('[class], [id]')].filter((n) => n.textContent.length < 4000 && !SKIP.has(n.tagName.toUpperCase()) && [...n.classList, n.id].some((c) => ROUND.test(c)))
+    .map((n) => tidy(n.textContent)).filter((t) => t.length > 40 && /level/i.test(t) && /\byou\b/i.test(t)).slice(0, 20);
+  // Which nodes have a block somewhere in them: asked once for all, or a deep page takes minutes.
+  const holding = new WeakSet();
+  for (const n of doc.querySelectorAll(HOLDS)) for (let up = n.parentNode; up && !holding.has(up); up = up.parentNode) holding.add(up);
+  const text = (s, extra = {}) => { const words = tidy(s); if (words) out.push(...paragraph(words, { ...extra, spells: underSpells(out) })); };
   const walk = (node) => {
     let run = null;                        // loose words between the blocks of a div
     const flush = () => { if (run) { text(inline(run, css)); run = null; } };
@@ -115,7 +123,7 @@ export function fromPage(doc) {
       }
       if (n.nodeType !== 1 || skipped(n)) continue;
       const tag = n.tagName.toUpperCase();
-      const holds = [...n.children].some((c) => BLOCK.has(c.tagName.toUpperCase()) || c.querySelector(HOLDS));
+      const holds = holding.has(n);
       if (!BLOCK.has(tag) && !holds) { run ||= doc.createElement('span'); run.append(n.cloneNode(true)); continue; }
       flush();
       const word = /^(?:Mso)?(Title|Heading\s?([1-6]))$/i.exec([...n.classList].find((c) => /^(Mso)?(Title|Heading)/i.test(c)) || '');
@@ -154,13 +162,14 @@ export function fromPage(doc) {
   walk(doc.body || doc);
   return out;
 }
-const HOLDS = 'p, div, h1, h2, h3, h4, h5, h6, li, table, dl, section, article';
+const HOLDS = [...BLOCK].filter((t) => t !== 'HTML' && t !== 'BODY').map((t) => t.toLowerCase()).join(', ');
+const underSpells = (out) => /spell/i.test(out.findLast((b) => b.t === 'h')?.text || '');
 
 function table(node, css, out, walk) {
   const rows = [...node.querySelectorAll('tr')].filter((tr) => tr.closest('table') === node)
     .map((tr) => [...tr.children].filter((c) => /^T[DH]$/.test(c.tagName)));
   // Old sites lay a whole page out in one table.
-  if (node.querySelector('h1, h2, h3, h4, table') || (rows.length === 1 && rows[0].length <= 2)) {
+  if (node.querySelector('h1, h2, h3, h4, table') || (rows.length === 1 && rows[0].length <= 2) || rows.every((r) => r.length < 2)) {
     for (const cell of rows.flat()) walk(cell);
     return;
   }
@@ -174,20 +183,40 @@ function table(node, css, out, walk) {
 
 /** A term and its definition. */
 const term = (lead, rest) => ({ t: 'p', lead, rest, text: `${lead}. ${rest}`, dl: true });
-const RUN_IN = /^(?:\u2022 )?\*\*_?([^*\n]{2,70}?)_?\*\*[ ]?(?:[:.]\s*)?(\S[\s\S]*)$/;
+const RUN_IN = /^(?:\u2022 |\d{1,2}[.)] )?\*\*_?([^*\n]{2,70}?)_?\*\*[ ]?(?:[:.]\s*)?(\S[\s\S]*)$/;
 
 // The same in italics, but not "Melee Weapon Attack: +5" of a monster.
 const LEANS = /^(?:\u2022 )?_((?!(?:melee|ranged|hit|prerequisite|note|\d))[^_\n]{2,70}?[.:])_ (\S[\s\S]*)$/i;
 
 /** Words with marks on them as one block or more: a name in bold on its own line looks like a heading. */
 function paragraph(words, extra = {}) {
+  // "Whistle (7th level)" is a name with its level, wherever it stands in the lines.
+  const lines = words.split('\n');
+  const heads = lines.map((l) => headOf(l, extra));
+  if (heads.some(Boolean)) {
+    const out = [];
+    let from = 0;
+    const plainly = (to) => { const some = tidy(lines.slice(from, to).join('\n')); if (some) out.push(...paragraph(some, extra)); };
+    heads.forEach((h, i) => {
+      if (!h) return;
+      plainly(i);
+      from = i + 1;
+      const called = `${h.name} (Level ${h.level})`;
+      if (!h.rest) { out.push({ t: 'h', level: 7, text: called }); return; }
+      while (from < lines.length && !heads[from]) from += 1;
+      const rest = tidy([h.rest, ...lines.slice(i + 1, from)].join('\n'));
+      out.push({ t: 'p', lead: called, rest: plain(rest), text: `${called}. ${plain(rest)}`, ...(words[0] === '\u2022' ? { item: true } : {}) });
+    });
+    plainly(lines.length);
+    return out;
+  }
   const alone = /^\*\*_?([^*\n]{2,70}?)_?\*\*(?:\n([\s\S]+))?$/.exec(words);
   if (alone && !/[.!?,;]$/.test(alone[1].trim())) {
     return [{ t: 'h', level: 7, text: plain(alone[1]) }, ...(alone[2] ? paragraph(tidy(alone[2])) : [])];
   }
   // "**The Clock Saint** - Cleric Domain": a name and a word on it.
-  const told = /^\*\*_?([^*\n]{2,70}?)_?\*\*\s*[-\u2013\u2014|]\s*([^.\n]{3,60})$/.exec(words);
-  if (told) return [{ t: 'h', level: 7, text: plain(told[1]) }, { t: 'p', text: plain(told[2]) }];
+  const told = /^\*\*_?([^*\n]{2,70}?)_?\*\*\s*(?:[-\u2013\u2014|]\s*([^.\n]{3,60})|\(([^().\n]{3,60})\))$/.exec(words);
+  if (told) return [{ t: 'h', level: 7, text: plain(told[1]) }, { t: 'p', text: plain(told[2] || told[3]) }];
   const run = RUN_IN.exec(words) || LEANS.exec(words);
   // A name ends in a full stop or a colon: "**Ember Fist.** At 3rd level". Bold words in a sentence do not.
   if (run && (/[.:!?]\s*$/.test(run[1]) || /^[.:]/.test(words.slice(words.indexOf('**', 3) + 2).replace(/^[_*]+/, '')))) {
@@ -236,7 +265,7 @@ export function fromMarkdown(source) {
   const flush = () => {
     if (rows.length) out.push({ t: 'table', rows });
     rows = [];
-    if (para.length) out.push(...paragraph(tidy(para.join('\n').replace(/([^\n:|])\n(?=[^\n\u2022*_|])/g, '$1 '))));
+    if (para.length) out.push(...paragraph(tidy(para.join('\n').replace(/([^\n:|])\n(?=[^\n\u2022*_|])/g, '$1 ')), { spells: underSpells(out) }));
     para = [];
   };
   const bold = (s) => s.replace(/\\([*_#\\-])/g, '$1').replace(/__([^_\n]+)__/g, '**$1**')
@@ -276,12 +305,17 @@ export function fromMarkdown(source) {
     }
     const item = /^\s*(?:[-*+]|\u2022)\s+(.*)$/.exec(line);
     if (item) { flush(); para.push(`\u2022 ${bold(item[1])}`); continue; }
+    if (/^\s*\d{1,2}[.)]\s+\S/.test(line)) flush();
     const said = bold(line.trim());
+    const named = headOf(said, { spells: underSpells(out) });
+    const only = levelLine(said) !== null;
+    if (named || only) flush();
     if (/^\*\*[^*]+\*\*/.test(said) && para.length) flush();
     // "*3rd-level feature*" is a line of its own, blank line or none.
     if (para.length === 1 && /^[*_][^*_]+[*_]$/.test(para[0])) flush();
     if (/^\*\*[^*]+\*\*$/.test(said) && !para.length) { para.push(said); flush(); continue; }
     para.push(said.replace(/^\*([^*]+)\*(?=\s|$)/, '_$1_'));
+    if (only || (named && !named.rest)) flush();
   }
   flush();
   return out;
@@ -291,45 +325,76 @@ export function fromMarkdown(source) {
 /* text                                                                */
 /* ------------------------------------------------------------------ */
 
-const SMALL = /^(of|the|and|a|an|in|on|to|with|for|or|at|from|by|de|la|le|du|des|del|der|die|das|und|et|y|e|von|il|di)$/i;
-/** A short line in capitals or Title Case, with no end to it. */
-export function looksLikeName(line) {
-  const t = line.trim();
-  if (t.length < 3 || t.length > 64 || /[.,;!?]$/.test(t) || !/^["'(]?[A-Z\u00c0-\u00de0-9]/.test(t) || /\t|\|/.test(t)) return false;
-  const words = t.replace(/[^\p{L}\p{N}' -]/gu, ' ').split(/\s+/).filter(Boolean);
-  if (!words.length || words.length > 9) return false;
-  const big = words.filter((w) => /^[\p{Lu}\p{N}]/u.test(w) || SMALL.test(w)).length;
-  return big / words.length >= 0.75;
-}
-
 // The lines of a stat block and of a spell.
 const LABEL = /^(?:Armou?r Class|AC|Hit Points|HP|Speed|Challenge|CR|Senses|Languages|Skills|Casting Time|Range|Components|Duration|Saving Throws|Gear|Damage \w+|Condition \w+)\b/;
 
-/** Text with nothing to tell a heading but its looks. `isLevel` knows a line that only
- * names a level, `isStart` one that begins with it: "At 3rd level, you". */
-export function fromText(source, isLevel = () => false, isStart = () => false) {
-  const lines = String(source).replace(/\r\n?/g, '\n').replace(/\f/g, '\n\n').split('\n').map((l) => squash(l).trim());
+// Lines that say a fact of a feat or a background, each by itself.
+const FACT = /^(?:(?:(?:origin|general|epic boon|fighting style|racial|homebrew)\s+)?feat(?:\s*\(.*\))?$|(?:prerequisites?|skill proficienc(?:y|ies)|tool proficienc(?:y|ies)|languages?|equipment|ability scores?|feat)\s*:)/i;
+const LEVEL_HEAD = /^(?:\p{L}+ )?levels?\b/iu;
+const cellsOf = (line) => line.trim().replace(/^\||\|$/g, '').split(/\t+| {2,}|\s*\|\s*/).map((c) => squash(c).trim());
+
+/** "Level  Features" and the lines "3rd  Steam, Whistle" below it. Null when it is no such table. */
+function levelTable(lines, at) {
+  if (!LEVEL_HEAD.test(lines[at].trim().replace(/^\|\s*/, ''))) return null;
+  let head = cellsOf(lines[at]);
+  if (head.length < 2) head = /^(.*?levels?)\s+(features?|abilit(?:y|ies)|spells?|name)$/i.exec(squash(lines[at]).trim())?.slice(1);
+  if (!head) return null;
+  const rows = [head];
+  let end = at + 1;
+  for (; end < lines.length; end += 1) {
+    const line = lines[end].trim();
+    if (!line || /^[\s|:+=-]+$/.test(line)) continue;
+    const row = /^\|?\s*(\d{1,2})(?:st|nd|rd|th)?(?:\s*level)?[\s|:.\u2013\u2014-]+(\S.*)$/i.exec(line);
+    if (!row) break;
+    const cells = cellsOf(line);
+    rows.push(cells.length > 1 ? cells : [row[1], squash(row[2])]);
+  }
+  return rows.length > 2 ? { rows, end } : null;
+}
+
+/** Text with nothing to tell a heading but its looks, and a level near it. */
+export function fromText(source) {
+  const whole = String(source).replace(/\r\n?/g, '\n').replace(/\f/g, '\n\n').split('\n');
+  const lines = whole.map((l) => squash(l).trim());
+  const isLevel = (l) => levelLine(l) !== null;
+  const isStart = (l) => levelSaid(l.slice(0, 48)) !== null;
   const out = [];
   let para = [];
   const flush = () => {
     if (!para.length) return;
     const words = para.join(' ').replace(/(\p{L})- (?=\p{Ll})/gu, '$1');
-    const run = /^(\u2022 )?((?:\p{Lu}|\d)[^.:!?\n]{2,48})[.:]\s+(\S[\s\S]*)$/u.exec(words);
+    para = [];
+    if (headOf(words)) { out.push(...paragraph(words)); return; }
+    const run = /^(\u2022 )?((?:\p{Lu}|\d)[^.:!?()\n]{2,48})[.:]\s+(\S[\s\S]*)$/u.exec(words);
     out.push(run && looksLikeName(run[2]) && run[2].split(' ').length <= 6
       ? { t: 'p', lead: run[2], rest: run[3], text: words, ...(run[1] ? { item: true } : {}) } : { t: 'p', text: words });
-    para = [];
   };
   let first = true;
-  for (const [i, raw] of lines.entries()) {
-    const line = raw.replace(/^(?:[-*\u2022\u25cf\u25aa]|\u2013)\s+/, '\u2022 ');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].replace(/^(?:[-*\u2022\u25cf\u25aa]|\u2013)\s+/, '\u2022 ');
     if (!line || /^[-=_*~]{3,}$/.test(line)) { flush(); continue; }
+    const table = levelTable(whole, i);
+    if (table) { flush(); out.push({ t: 'table', rows: table.rows }); i = table.end - 1; first = false; continue; }
     if (isLevel(line)) { flush(); out.push({ t: 'p', text: line }); continue; }
+    const named = headOf(line, { spells: underSpells(out) });
+    if (named) {
+      flush();
+      para.push(line);
+      if (!named.rest) flush();
+      first = false;
+      continue;
+    }
+    if (FACT.test(line)) {
+      flush();
+      const [, lead, rest] = /^([^:(]+):\s*(\S.*)$/.exec(line) || [];
+      out.push(lead ? term(lead, rest) : { t: 'p', text: line });
+      continue;
+    }
     const next = lines.slice(i + 1).find(Boolean) || '';
     const fresh = !para.length || /[.!?:)]$/.test(para.at(-1));
     const caps = /\p{Lu}{3}/u.test(line) && line === line.toUpperCase();
-    const cells = raw.split(/\t| {3,}/);
-    if (!line.startsWith('\u2022') && fresh && next && cells.length < 3
-      && (looksLikeName(line) || (line.length < 50 && /^\p{Lu}[^.,;:!?]*$/u.test(line) && isStart(next)))
+    if (!line.startsWith('\u2022') && fresh && next && whole[i].trim().split(/\t| {3,}/).length < 3
+      && (looksLikeName(line) || (line.length < 50 && /^\p{Lu}[^.,;:!?]*$/u.test(line) && (isStart(next) || isLevel(next))))
       && (isLevel(next) || caps || first || !lines[i - 1] || !para.length || next.length > 40)
       && !LABEL.test(line) && !/^(?:STR|DEX)\b.*\b(?:CON|INT)\b/.test(line) && !/^\d+$/.test(line)) {
       flush();

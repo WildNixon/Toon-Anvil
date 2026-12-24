@@ -16,7 +16,7 @@ import { CUSTOM_KINDS, changeRecord, compendiumWithCustom, db, notSaved, serverB
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { bring, doorPanel, fromBook, useDoor } from './door.js';
-import { blankBrew, contentRow, DEAD_WORDS, headFields, missing, placeOf, underFeatures, wordsForm } from './correct.js';
+import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { understand } from './reader.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, effectProblems } from './effects.js';
@@ -580,6 +580,7 @@ function reviewPanel(brew) {
       el('button', { type: 'button', class: 'act ghost small', onClick: () => { dropStaged(brew); draw(); } }, brew._other.every((x) => x.done) ? 'Close' : 'Discard')));
     return panel;
   }
+  panel.append(...leftRows(brew, { draw, redrawAt }));
   const words = brew.features.filter((f) => f._guess).length;
   if (words) panel.append(el('p', { class: 'is-warn' }, `${words === brew.features.length ? 'No level was found' : `For ${words} of ${brew.features.length} features no level was found`}, so ${words === 1 ? 'that level is' : 'those levels are'} a guess. Open a feature to put its level right.`));
   if (brew._scanned && !brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, 'The page was scanned and its words were read by a machine. Look them over before you save.'));

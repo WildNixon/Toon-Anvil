@@ -265,6 +265,41 @@ class Correcting(Door):
         self.assertFalse(list((self.sandbox.data / "homebrew").glob("*.json")) if (self.sandbox.data / "homebrew").exists() else [])
 
 
+class LeftOver(Door):
+    def test_what_was_not_placed_is_shown_and_added(self):
+        page = self.bench()
+        self.drop(page, "no-names.txt")
+        box = self.review(page)
+        self.assertIn("3 parts of the text are in no feature", box.inner_text())
+        page.locator("button[aria-label^='Add as a feature: At 6th level']").click()
+        self.assertEqual(page.get_by_label("Level", exact=True).input_value(), "6")
+        page.get_by_label("Name of the feature").fill("Rain Call")
+        page.locator("button[aria-label^='Leave out: At 14th']").click()
+        self.shows(page, "One part of the text is in no feature", ".hb-review")
+        self.assertEqual(page.get_by_label("Name of the feature").input_value(), "Rain Call")
+        self.saved(page, "Storm Soul")
+        self.assertNotIn("_left", self.disk("homebrew", "storm-soul"))
+        self.to_the_sheet("Storm Soul", "sorcerer", 6, "Rain Call", "2 sorcery points")
+
+    def test_a_level_no_feature_has(self):
+        page = self.bench()
+        self.drop(page, "two-in-one.md")
+        self.assertIn("names level 17, and no feature has that level", self.review(page).inner_text())
+        page.click("button[aria-label='Look at Shake, which names level 17']")
+        text = page.get_by_label("Text", exact=True)
+        text.evaluate("(n) => { n.selectionStart = n.selectionEnd = n.value.indexOf('Then,'); }")
+        self.press(page, "Split at the cursor")
+        page.get_by_label("Name of the feature").last.fill("Hold Water")
+        page.get_by_label("Level", exact=True).last.select_option("17")
+        page.wait_for_function("() => !document.querySelector('.hb-left')")
+
+    def test_a_greeting_waits_folded(self):
+        page = self.bench()
+        self.drop(page, "reddit.md")
+        self.review(page)
+        self.assertFalse(page.locator(".hb-left details").evaluate("(n) => n.open"))
+
+
 class Answers(Door):
     def test_several_at_once(self):
         page = self.bench()

@@ -108,6 +108,7 @@ const SHELL = [
   './homebrew/read-file.js',
   './homebrew/read-json.js',
   './homebrew/reader.js',
+  './homebrew/levels.js',
   './homebrew/blocks.js',
   './homebrew/rules.js',
   './homebrew/rule-form.js',
