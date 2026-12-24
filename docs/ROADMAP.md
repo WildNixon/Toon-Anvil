@@ -45,7 +45,8 @@ hero has on the sheet without somebody choosing it.
 - **Effects from the party and the DM.** A buff is given to a hero, is listed on
   their sheet, counts by itself, and runs out in rounds during a fight.
 - **Trading between heroes.** Items and coins, both sides agree, and the DM
-  approves each trade, only watches, or switches it off. A party chest.
+  approves each trade (the default), only watches, or switches it off. Every
+  trade is logged for the DM in all three. A party chest.
 - **Adventures.** A PDF becomes pages in the World book, monsters, items and
   people, and only the DM sees them until they are shown.
 
