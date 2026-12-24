@@ -293,6 +293,8 @@ class OutAndIn(Notes):
         with screen.expect_download() as got:
             self.press(screen, "Save the copy", ".action-sheet")
         self.assertRegex(got.value.suggested_filename, r"^The Drowned Bell \d{4}-\d\d-\d\d\.zip$")
+        solo = self.open("settings")
+        self.assertEqual(solo.locator("button", has_text="Bring in notes").count(), 0, "the player's side")
         self.host()
         phone = self.open("settings", token=self.seat("Kim", "kim"))
         self.assertEqual(phone.locator("button", has_text="Bring in notes").count(), 0)
@@ -391,6 +393,7 @@ class SomebodysNotes(Notes):
         screen.locator(".notes-acts button").first.click()
         self.shows(screen, "The rest is not saved", ".notes-io")
         self.shows(screen, "20 of 60 notes came in", ".notes-sum")
+        self.assertGreaterEqual(left[0], -6, "a server that is gone is not asked for each of the rest")
         self.assertEqual(len(self.seen()), 20)
         self.shows(screen, "20 notes saved", ".notes-io")
         self.shot(screen, "stopped")
@@ -422,8 +425,11 @@ class Hostile(Notes):
         struct.pack_into("<I", raw, at + 24, 10)
         path.write_bytes(raw)
         screen = self.desk()
+        screen.evaluate("""() => { window.came = 0; const own = ReadableStreamDefaultReader.prototype.read;
+          ReadableStreamDefaultReader.prototype.read = async function read() { const got = await own.call(this); window.came += got.value?.length || 0; return got; }; }""")
         self.bring(screen, path)
         self.shows(screen, "1 file left out", ".notes-io")
+        self.assertLess(screen.evaluate("() => window.came"), 8_000_000, "it stops at the limit, not after all 80 MB")
         self.assertIn("bomb.md: it is larger than 4 MB", screen.evaluate("() => document.querySelector('.notes-io').textContent"))
         self.go(screen)
         self.shut(screen)
