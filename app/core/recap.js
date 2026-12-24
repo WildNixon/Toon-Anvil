@@ -62,8 +62,6 @@ const keyOf = (ev) => `${ev.characterId}\n${ev.id}\n${ev.ts}`;
  * `before` all they may read up to then, and `names` hero -> name.
  */
 export function draftOf({ party, before = party, names = new Map() }) {
-  party = party.map(plain);
-  before = before.map(plain);
   const said = new Set();
   const told = [];
   for (const ev of party) {
@@ -90,9 +88,9 @@ export const nightsFor = (log, campaign) => nightsOf(forCampaign(log, campaign.i
 /** The draft of one of those nights, or null where no server says what players read. */
 export async function draftNight(night, campaign, names) {
   if (!db.partyLog) return null;
-  const all = await db.partyLog(campaign.id);
+  const all = (await db.partyLog(campaign.id)).map(plain);
   const mine = new Set(night.events.map(keyOf));
-  const party = all.filter((e) => mine.has(keyOf(e))).map(plain);
+  const party = all.filter((e) => mine.has(keyOf(e)));
   const last = party.at(-1)?.ts || '';
   return { party, text: draftOf({ party, before: all.filter((e) => String(e.ts) <= last), names }) };
 }
