@@ -219,13 +219,28 @@ class Night:
             while self.told() < self.taps - self.faults["request lost"] and time.time() < end:
                 page.wait_for_timeout(40)
             page.reload()
-            page.wait_for_selector("#hp-amount")
+            self.back(page, hid)
         landed = max(0, min(HP_MAX, now + sign * n))
         got = self.settle(page, hid, {landed}, 1.0 if self.lossy else 2.0)
         lost = self.faults["request lost"] > before["request lost"]
         want = now if lost else landed
         if got != want:
             self.wrong.append(f"{hid}: {now} {sign * n:+d} should be {want}, is {got}")
+
+    def back(self, page, hid, seconds=30.0):
+        """The sheet after a reload. When every try of the first read is lost,
+        the app says that it could not start, and a person presses the button."""
+        end = time.time() + seconds
+        while not page.locator("#hp-amount").is_visible():
+            if time.time() > end:
+                raise AssertionError(f"{hid}'s sheet never came back. The phone shows: "
+                                     f"{page.evaluate('document.body.innerText')[:300]!r}")
+            again = page.locator("button:text-is('Try again')")
+            if again.is_visible():
+                self.faults["tried again"] += 1
+                again.click()
+                page.wait_for_timeout(500)
+            page.wait_for_timeout(50)
 
     def type(self, page, n: str):
         """Typed, and looked at before anything is tapped, as a person does.
