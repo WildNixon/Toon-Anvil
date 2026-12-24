@@ -20,7 +20,7 @@ import {
   ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug, spellName,
   SIZES, isExhaustion, exhaustionSlows, pounds,
 } from './rules2024.js';
-import { isActive, resolveFormula } from '../homebrew/effects.js';
+import { isActive, resolveFormula } from './formula.js';
 import {
   applyIncreases, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
@@ -69,7 +69,7 @@ export function derive(character, sources = {}) {
   // itself could never be switched on. One that what they wear rules out
   // (Rage in heavy armour) stands at its default, whatever was pressed.
   const toggleDefs = features
-    .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle')
+    .flatMap((f) => (f.effects || []).filter((e) => e.type === 'toggle' && !(e.minLevel > totalLevel))
       .map((e) => ({ ...e, from: f.name,
         ...(burdened[e.unless] ? { blocked: `Not in ${e.unless} armor` } : {}) })));
   for (const t of toggleDefs) if (t.blocked) toggles = { ...toggles, [t.key]: t.default };
@@ -437,7 +437,9 @@ export function derive(character, sources = {}) {
   const reactions = byType('reaction_option').map((e) => ({ ...e, from: e._from?.name }));
   const rollTables = byType('roll_table').map((e) => ({ ...e, from: e._from?.name }));
   const triggers = byType('trigger').map((e) => ({ ...e, from: e._from?.name }));
-  const advantages = byType('advantage_rule').map((e) => ({ ...e, from: e._from?.name }));
+  const tilts = byType('advantage_rule').map((e) => ({ ...e, from: e._from?.name }));
+  const advantages = tilts.filter((e) => e.mode !== 'disadvantage');
+  const disadvantages = tilts.filter((e) => e.mode === 'disadvantage');
   const choices = picks.list;
   choices.push(...feats.choices, ...grown.choices);
 
@@ -450,7 +452,8 @@ export function derive(character, sources = {}) {
   const attuned = (ch.inventory || []).filter((i) => i.attuned);
 
   /* ---- 12. small rules the sheet asks about --------------------------- */
-  const initiativeAdvantage = advantages.some((a) => a.on === 'Initiative');
+  const onInitiative = (list) => list.some((a) => a.on === 'Initiative');
+  const initiativeAdvantage = onInitiative(advantages);
   const spellDamage = byType('spell_damage').map((e) => ({
     spell: e.spell || null, cantripsOf: e.cantripsOf || null,
     bonus: amount(e), from: e._from?.name }));
@@ -472,7 +475,7 @@ export function derive(character, sources = {}) {
     acSource: best.label,
     shieldWorn,
     initiativeAdvantage,
-    initiativeDisadvantage: hampers('dex'),
+    initiativeDisadvantage: hampers('dex') || onInitiative(disadvantages),
     initiative: modFor('dex', 'initiative') + Number(ch.initiativeBonus || 0) + d20Penalty
       + byType('initiative_bonus').reduce((n, e) => n + resolveFormula(e.value, ctx), 0),
     speeds,
@@ -522,6 +525,7 @@ export function derive(character, sources = {}) {
     rollTables,
     triggers,
     advantages,
+    disadvantages,
     toggles: toggleDefs,
     shortRestEasesExhaustion: byType('rest_exhaustion').length > 0,
     choices,
@@ -763,6 +767,10 @@ function choiceOptions(e, f, ch, sources) {
     default: return [];
   }
 }
+
+/** The ways of moving besides walking, as a sheet says them: ['fly 60', 'swim 30']. */
+export const otherSpeeds = (d) => ['fly', 'climb', 'swim', 'burrow']
+  .filter((mode) => mode in d.speeds).map((mode) => `${mode} ${d.speeds[mode]}`);
 
 /**
  * Write one pick down, on the copy of the hero about to be saved.

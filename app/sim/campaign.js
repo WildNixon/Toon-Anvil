@@ -525,14 +525,12 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
       dealt = res.total;
       primary = res.total;
     }
-    if (res.fumble) {
-      const t = fireTriggers(derived, res.roll.nat, rng);
-      for (const f of t.fired) {
-        bump(cov.triggers, f.trigger?.from);
-        if (f.table) bump(cov.rollTables, f.table.name);
-      }
-      for (const ev of t.events) bump(cov.eventTypes, ev.type);
+    const t = fireTriggers(derived, res.roll.nat, rng);
+    for (const f of t.fired) {
+      bump(cov.triggers, f.trigger?.from);
+      if (f.table) bump(cov.rollTables, f.table.name);
     }
+    for (const ev of t.events) bump(cov.eventTypes, ev.type);
     if (res.crit) bump(cov.effectTypes, 'crit');
   } else if (action.kind === 'spell') {
     const targets = action.mech?.area

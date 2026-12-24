@@ -22,7 +22,7 @@ import {
 } from '../../core/rules2024.js';
 import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
-import { setChoice } from '../../core/derive.js';
+import { otherSpeeds, setChoice } from '../../core/derive.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
@@ -378,9 +378,12 @@ function heroPanel(d) {
   // The maximum in force is a table's rolled number, not the rules' - said
   // out loud, since every other figure on this screen is derived.
   if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));
+  const speed = figure('Speed', `${d.speeds.walk}`, d.slowed.length ? 'feet, slowed' : 'feet', { cls: 'is-speed' });
+  for (const other of otherSpeeds(d)) speed.append(el('div', { class: 'sub' }, other));
+  const tilt = Number(d.initiativeAdvantage) - Number(d.initiativeDisadvantage);
   vitals.append(ac,
-    figure('Speed', `${d.speeds.walk}`, d.slowed.length ? 'feet, slowed' : 'feet', { cls: 'is-speed' }), hp,
-    figure('Initiative', sign(d.initiative), d.initiativeAdvantage && !d.initiativeDisadvantage ? 'advantage' : 'tap to roll', {
+    speed, hp,
+    figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
         const mode = rollMode(d.initiativeDisadvantage);
@@ -889,8 +892,8 @@ function defencesPanel(d) {
  */
 function readinessPanel(d) {
   const reactions = d.reactions || [];
-  const advantages = d.advantages || [];
-  if (!reactions.length && !advantages.length) return null;
+  const tilts = [['advantage', d.advantages], ['disadvantage', d.disadvantages]].filter(([, list]) => list?.length);
+  if (!reactions.length && !tilts.length) return null;
 
   const panel = el('div', { class: 'panel rivets' });
   if (reactions.length) {
@@ -902,9 +905,9 @@ function readinessPanel(d) {
         r.text ? el('div', { class: 'muted' }, r.text) : null));
     }
   }
-  if (advantages.length) {
-    panel.append(el('h3', {}, 'You roll with advantage on'));
-    for (const a of advantages) {
+  for (const [way, list] of tilts) {
+    panel.append(el('h3', {}, `You roll with ${way} on`));
+    for (const a of list) {
       panel.append(el('div', { class: 'line' }, a.on || a.scope || a.name || 'a roll',
         a.from ? el('span', { class: 'muted' }, ` ${a.from}`) : null));
     }

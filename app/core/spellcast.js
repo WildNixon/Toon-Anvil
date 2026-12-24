@@ -158,11 +158,9 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
         total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss' : `${res.total} ${typeWords(p)}`,
         why: p.note });
       events.push(...res.events.filter((ev) => ev.type !== 'attack'));
-      if (res.fumble) {
-        const set = natTriggers(d, res.roll.nat, rng);
-        events.push(...set.events);
-        told.push(...set.told);
-      }
+      const set = natTriggers(d, res.roll.nat, rng);
+      events.push(...set.events);
+      told.push(...set.told);
     }
   } else if (!p.dice) {
     rolls.push({ label: p.name, d20: null, total: null, faces: [], extra: saveWords(p), why: p.note });

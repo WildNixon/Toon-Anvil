@@ -15,7 +15,9 @@
  * concession of the whole ingest design.
  */
 
-import { abilityMod, classFormula } from '../core/rules2024.js';
+import { classFormula } from '../core/rules2024.js';
+
+export { isActive, resolveFormula } from '../core/formula.js';
 
 /** @typedef {{type:string, [k:string]:any}} Effect */
 
@@ -86,8 +88,8 @@ export const EFFECT_TYPES = {
     example: { conditions: ['Poisoned'] },
   },
   speed_grant: {
-    label: 'Walking speed', hint: 'The feet a hero walks in a turn, in place of what the species gives',
-    fields: { mode: 'speedMode', value: 'number' },
+    label: 'Speed', hint: 'The feet a hero walks, flies, climbs, swims or burrows in a turn',
+    fields: { mode: 'speedMode', value: 'speed' },
     example: { mode: 'walk', value: 40 },
   },
   proficiency: {
@@ -96,9 +98,9 @@ export const EFFECT_TYPES = {
     example: { kind: 'skill', values: ['Acrobatics'] },
   },
   advantage_rule: {
-    label: 'Advantage',
-    hint: 'A line on the sheet that says when to roll with advantage. For "Initiative" the sheet rolls it so by itself',
-    fields: { on: 'string' },
+    label: 'Advantage or disadvantage',
+    hint: 'A line on the sheet that says when to roll with it. For "Initiative" the sheet rolls it so by itself',
+    fields: { mode: 'rollMode', on: 'string' },
     example: { mode: 'advantage', on: 'Deception checks to appear harmless' },
   },
   always_prepared_spells: {
@@ -125,8 +127,8 @@ export const EFFECT_TYPES = {
   },
   trigger: {
     label: 'Something that happens on a natural 1',
-    hint: 'When the d20 of an attack shows a 1, the sheet rolls on a table of this subclass',
-    fields: { rollTable: 'rollTable' },
+    hint: 'When the d20 of an attack shows a 1, or other numbers you choose, the sheet rolls on a table of this subclass',
+    fields: { natRange: 'natNumbers', rollTable: 'rollTable' },
     example: { on: 'nat_roll', natRange: [1], action: 'roll_table',
                rollTable: "Fool's Fortune" },
   },
@@ -189,57 +191,6 @@ export function formulaProblem(formula) {
   } catch { return 'This does not add up. Try "pb + cha" or "level / 2"'; }
 }
 
-/** Resolve a resource max written as a formula: 'level', 'pb', '3', 'level/2'. */
-export function resolveFormula(formula, ctx) {
-  if (typeof formula === 'number') return formula;
-  const src = String(formula || '0').toLowerCase().trim();
-  if (/^\d+$/.test(src)) return parseInt(src, 10);
-  // Aliases matter more than they look. An unknown token is substituted with
-  // 0, so "proficiencyBonus" silently produced a pool of size 0 - a resource
-  // that exists, costs nothing to declare, and can never be spent.
-  const mods = Object.fromEntries(
-    Object.entries(ctx.abilities || {}).map(([k, v]) => [k, abilityMod(v)]),
-  );
-  const vars = {
-    level: ctx.level || 0,
-    classlevel: ctx.level || 0,
-    pb: ctx.proficiencyBonus || 0,
-    prof: ctx.proficiencyBonus || 0,
-    proficiencybonus: ctx.proficiencyBonus || 0,
-    ...mods,
-    strength: mods.str ?? 0,
-    dexterity: mods.dex ?? 0,
-    constitution: mods.con ?? 0,
-    intelligence: mods.int ?? 0,
-    wisdom: mods.wis ?? 0,
-    charisma: mods.cha ?? 0,
-  };
-  const expr = src.replace(/[a-z_]+/g, (name) => (name in vars ? vars[name] : '0'));
-  if (!/^[\d+\-*/(). ]+$/.test(expr)) return 0;
-  try {
-    // eslint-disable-next-line no-new-func
-    const n = Function(`"use strict";return (${expr})`)();
-    return Number.isFinite(n) ? Math.floor(n) : 0;
-  } catch { return 0; }
-}
-
-/**
- * Is this effect currently live?
- *
- * Effects can be gated on a toggle (Polarity: attract) or on a temporary state
- * (Apotheosis active). A gated effect that isn't satisfied contributes nothing.
- */
-export function isActive(effect, ctx = {}) {
-  const toggles = ctx.toggles || {};
-  if (effect.requiresToggle) {
-    const [key, value] = String(effect.requiresToggle).split(':');
-    if (value === undefined) return Boolean(toggles[key]);
-    if (toggles[key] !== value) return false;
-  }
-  if (effect.minLevel && (ctx.level || 0) < effect.minLevel) return false;
-  return true;
-}
-
 /** A one-line human description of an effect, for the mapping editor. */
 export function describeEffect(effect) {
   const t = EFFECT_TYPES[effect.type];
@@ -271,11 +222,11 @@ export function describeEffect(effect) {
     case 'condition_immunity':
       return `Immune to ${(effect.conditions || []).join(', ')}`;
     case 'speed_grant':
-      return `${effect.mode} speed ${effect.value === 'equal' ? '= walking speed' : effect.value}`;
+      return `${effect.mode} speed ${effect.value === 'equal' ? 'equal to walking' : effect.value}`;
     case 'proficiency':
       return `Proficiency: ${(effect.values || []).join(', ') || `${effect.choose || 'some'} of the hero's choice`}`;
     case 'advantage_rule':
-      return `${effect.mode} on ${effect.on}${effect.when ? ` ${effect.when}` : ''}`;
+      return `${effect.mode || 'advantage'} on ${effect.on}${effect.when ? ` ${effect.when}` : ''}`;
     case 'always_prepared_spells': {
       const n = Object.values(effect.byLevel || {}).flat().length;
       return `${n} always-prepared spells`;
@@ -359,7 +310,7 @@ export function effectProblems(effect) {
       // A sheet that lists tools asks the hero which ones.
       if (!(e.kind === 'tool' && e.choose > 0)) some('values', e.choose ? 'Choose which ones. Until then the sheet has none' : 'Choose at least one');
       break;
-    case 'advantage_rule': need('on', 'Say what the advantage is on'); break;
+    case 'advantage_rule': need('on', 'Say which rolls'); break;
     case 'always_prepared_spells':
       if (!Object.values(e.byLevel || {}).flat().length) bad('byLevel', 'It names no spells yet');
       break;
@@ -370,7 +321,10 @@ export function effectProblems(effect) {
       need('key', 'Give it a name');
       if (!(e.options || []).length) bad('options', 'Write at least two ways it can stand', 'toggle: needs options');
       break;
-    case 'trigger': need('on', 'Say when it happens'); break;
+    case 'trigger':
+      need('on', 'Say when it happens');
+      if (e.natRange && !(e.natRange.length && e.natRange.every((n) => isWhole(n, 1, 20)))) bad('natRange', 'Numbers from 1 to 20, such as 1, 2');
+      break;
     case 'reaction_option': need('name', 'Give it a name'); break;
     default: break;
   }

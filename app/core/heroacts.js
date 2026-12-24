@@ -27,7 +27,7 @@ export function rollAttack(atk, d, {
     advantage, disadvantage: disadvantage || Boolean(atk.disadvantage),
     extraDamage, target, rng,
   });
-  const set = res.fumble ? natTriggers(d, res.roll.nat, rng) : { told: [], events: [] };
+  const set = natTriggers(d, res.roll.nat, rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
 }
 

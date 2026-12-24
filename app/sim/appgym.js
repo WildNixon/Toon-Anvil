@@ -2387,8 +2387,8 @@ export const SUITES = [
             c.eq(idleWords(effect, have), null, `${type}: and nothing says it is idle`);
             c.ok(JSON.stringify(reads[type](sheet({}, effect))) !== JSON.stringify(reads[type](plain)), `${type} changes the sheet`);
           }
-          for (const e of [{ type: 'speed_grant', mode: 'fly', value: 'equal' }, { type: 'proficiency', kind: 'language', values: ['Elvish'] },
-            { type: 'trigger', on: 'nat_roll', natRange: [2] }, { type: 'resistance', types: ['cold'], requiresToggle: 'gone:on' }]) {
+          for (const e of [{ type: 'proficiency', kind: 'language', values: ['Elvish'] },
+            { type: 'trigger', on: 'nat_save', natRange: [1] }, { type: 'resistance', types: ['cold'], requiresToggle: 'gone:on' }]) {
             c.ok(Boolean(idleWords(e, whatItHas(brew(), sources))), `${e.type} that does nothing says so`);
           }
 
@@ -2404,6 +2404,67 @@ export const SUITES = [
 
           c.eq(readSpells('3: magic missile, Shield\n5 fireball').byLevel, { 3: ['Magic Missile', 'Shield'], 5: ['Fireball'] }, 'spells by level');
           c.ok(Boolean(readSpells('Shield').wrong), 'a line without a level is refused');
+        },
+      },
+      {
+        id: 'the_sheet_honours_all_that_the_form_can_say',
+        title: 'Any number on the d20, any way of moving, and disadvantage',
+        why: 'The form had to say that the sheet knew only a natural 1, only '
+           + 'walking and only advantage.',
+        async run(c, { effects, sources }) {
+          c.feature('homebrew', 'effects', 'attacks');
+          const { idleWords, readNumbers, whatItHas } = await import('../homebrew/rule-form.js');
+          const { otherSpeeds } = await import('../core/derive.js');
+          const { sheetHtml, sheetJson } = await import('../homebrew/sheet.js');
+          const table = { type: 'roll_table', name: 'Luck', die: 'd1', entries: [{ n: 1, text: 'a coin' }] };
+          const brew = (cls, ...list) => ({ id: 'gym-says', name: 'Gym Says', class: cls,
+            features: [{ id: 'gift', name: 'Gift', level: 3, text: 'A gift.', effects: list }] });
+          const hero = (cls, list, more = {}) => derive(makeChar({ classes: [{ class: cls, level: 5, subclass: 'gym-says' }], ...more }),
+            { ...sources, homebrew: [brew(cls, ...list)] });
+          const always = (n) => ({ die: (sides) => Math.min(n, sides) });
+          const have = whatItHas(brew('fighter', table), sources);
+          const says = (e) => c.eq([effects.effectProblems(e), idleWords(e, have)], [[], null], `no excuse for ${effects.describeEffect(e)}`);
+
+          for (const [natRange, want] of [[[1, 2], [1, 2]], [[2], [2]], [[20], [20]], [undefined, [1]]]) {
+            const rule = { type: 'trigger', on: 'nat_roll', ...(natRange && { natRange }), rollTable: 'Luck' };
+            says(rule);
+            const d = hero('wizard', [table, rule]);
+            const bolt = { name: 'Bolt', kind: 'attack', times: 1, toHit: 5, dice: '1d10', type: 'fire', note: '' };
+            const swing = [];
+            const cast = [];
+            for (let n = 1; n <= 20; n += 1) {
+              const hit = heroacts.rollAttack({ ...d.attacks[0], damage: '1d1' }, d, { rng: always(n) });
+              if (hit.told.length) swing.push(n);
+              if (hit.told.length !== hit.events.filter((e) => e.type === 'homebrew_trigger').length) swing.push(`${n} untold`);
+              if (spellcast.rollSpell(bolt, d, { rng: always(n) }).told.length) cast.push(n);
+            }
+            c.eq(swing, want, `an attack sets it off on ${want}`);
+            c.eq(cast, want, `and so does a spell attack, on ${want}`);
+          }
+          c.eq(['1, 2', '1-3', '2 or 1', '20', '5-2', 'one'].map(readNumbers), [[1, 2], [1, 2, 3], [1, 2], [20], [NaN], [NaN]], 'numbers as typed');
+          for (const natRange of [[], [NaN], [0], [21], [1.5]]) {
+            c.eq(effects.effectProblems({ type: 'trigger', on: 'nat_roll', natRange }).map((p) => p.field), ['natRange'], `${natRange} is no face of a d20`);
+          }
+
+          const wings = [{ type: 'speed_grant', mode: 'fly', value: 'equal' }, { type: 'speed_grant', mode: 'burrow', value: 15 }];
+          wings.forEach(says);
+          c.eq(otherSpeeds(hero('fighter', wings)), ['fly 30', 'burrow 15'], 'flying as far as walking, and a number');
+          c.eq(otherSpeeds(hero('fighter', [])), [], 'nothing for a hero who only walks');
+          const [with_, without] = [brew('fighter', ...wings), brew('fighter')];
+          c.ok(/fly 30<.*burrow 15</s.test(sheetHtml(with_, 5, sources)) && !/fly|burrow/.test(sheetHtml(without, 5, sources)), 'on the printed sheet');
+          c.eq([with_, without].map((b) => sheetJson(b, 5, sources).otherSpeeds), [['fly 30', 'burrow 15'], []], 'and in what the PDF is made of');
+          const dragon = (level, on) => derive(makeChar({ species: 'dragonborn', classes: [{ class: 'fighter', level }],
+            toggles: on ? { 'draconic-flight': 'on' } : {} }), sources);
+          c.eq([dragon(5), dragon(5, true), dragon(4, true)].map(otherSpeeds), [[], ['fly 30'], []], 'a dragonborn flies from level 5, with the wings out');
+          c.eq([4, 5].map((n) => dragon(n).toggles.length), [0, 1], 'and has no such stance before');
+
+          const rule = (mode, on) => ({ type: 'advantage_rule', mode, on });
+          const both = hero('fighter', [rule('advantage', 'Stealth checks'), rule('disadvantage', 'Persuasion checks')]);
+          says(rule('disadvantage', 'Persuasion checks'));
+          c.eq([both.advantages, both.disadvantages].map((l) => l.map((a) => a.on)), [['Stealth checks'], ['Persuasion checks']], 'each in its own list');
+          const init = (...modes) => { const d = hero('fighter', modes.map((m) => rule(m, 'Initiative'))); return [d.initiativeAdvantage, d.initiativeDisadvantage]; };
+          c.eq([init('advantage'), init('disadvantage'), init('advantage', 'disadvantage')], [[true, false], [false, true], [true, true]], 'and Initiative is rolled that way');
+          c.eq(init(undefined), [true, false], 'an older rule that does not say is advantage');
         },
       },
       {

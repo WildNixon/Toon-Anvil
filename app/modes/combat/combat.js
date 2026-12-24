@@ -3,8 +3,8 @@
  *
  * Tracks the whole initiative order (PCs, allies, enemies), not just your turn.
  * Concentration prompts automatically on damage, death saves are tracked, and
- * homebrew triggers fire here - a natural 1 on any roll made through this
- * screen runs the ingested Fool's Fortune table without anyone remembering to.
+ * homebrew triggers fire here - an attack whose d20 shows one of their numbers
+ * runs the ingested Fool's Fortune table without anyone remembering to.
  *
  * A hero's row is a window on the hero as saved, never a copy. It used to be
  * a copy, and the first hit in here undid whatever had happened on Play.

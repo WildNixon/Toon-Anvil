@@ -26,6 +26,7 @@
 .rule-fields :is(input:not([type='checkbox']), select, textarea) { width: 100%; box-sizing: border-box; }
 .rule-fields small { display: block; min-height: 0; font-family: var(--ui); font-size: 13px; }
 .rule-fields .rule-pair { display: grid; grid-template-columns: 1fr 88px; gap: 8px; }
+.rule-fields .rule-pair.is-feet { grid-template-columns: 88px 1fr; }
 .rule-checks { margin: 0; padding: 0; border: 0; min-width: 0; }
 .rule-checks > div { display: flex; flex-wrap: wrap; gap: 2px 14px; max-height: 260px; overflow-y: auto; }
 .rule-check { display: inline-flex; gap: 8px; align-items: center; min-height: 30px; font-family: var(--ui); cursor: pointer; }

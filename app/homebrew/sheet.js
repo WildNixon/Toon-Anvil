@@ -7,7 +7,7 @@
  * engine and a second set of bugs.
  */
 
-import { derive } from '../core/derive.js';
+import { derive, otherSpeeds } from '../core/derive.js';
 import {
   ABILITIES, ABILITY_NAMES, abilityMod,
 } from '../core/rules2024.js';
@@ -172,7 +172,7 @@ export function sheetHtml(brew, level, sources) {
     <div class="s">d${d.hitDice.die} hit dice</div></div>
   <div class="box"><div class="k">Init</div><div class="v">${sign(d.initiative)}</div></div>
   <div class="box"><div class="k">Speed</div><div class="v">${d.speeds.walk}</div>
-    <div class="s">feet</div></div>
+    ${['feet', ...otherSpeeds(d)].map((s) => `<div class="s">${esc(s)}</div>`).join('')}</div>
   <div class="box"><div class="k">Prof</div><div class="v">${sign(d.proficiencyBonus)}</div></div>
   <div class="box"><div class="k">Passive</div><div class="v">${d.passivePerception}</div>
     <div class="s">perception</div></div>
@@ -220,7 +220,7 @@ export function sheetJson(brew, level, sources) {
     name: brew.name, class: brew.class, level,
     ruleset: brew.ruleset, source: brew.source || null,
     ac: d.ac, acSource: d.acSource, hp: d.hp.max, hitDie: d.hitDice.die,
-    initiative: d.initiative, speed: d.speeds.walk,
+    initiative: d.initiative, speed: d.speeds.walk, otherSpeeds: otherSpeeds(d),
     proficiencyBonus: d.proficiencyBonus, passivePerception: d.passivePerception,
     abilities: Object.fromEntries(ABILITIES.map((a) => [a, {
       score: d.abilities[a], mod: d.mods[a], save: d.saves[a].mod,
