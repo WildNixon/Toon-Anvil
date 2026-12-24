@@ -29,6 +29,7 @@ import { byName, entriesNamed, forge, madeOn, unmade } from '../modes/shop/magic
 import * as spellcast from '../core/spellcast.js';
 import { derive, setChoice } from '../core/derive.js';
 import * as feats from '../core/feats.js';
+import * as levelup from '../core/levelup.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
 import { serverBase } from '../core/db.js';
 import { STANDARD_ARRAY } from '../core/rules2024.js';
@@ -776,7 +777,7 @@ export const SUITES = [
           const at = (cls, level) => derive(makeChar({ species: 'orc', abilities: { str: 10, dex: 10,
             con: 14, int: 16, wis: 10, cha: 10 },
           classes: [{ class: cls, level, subclass: null }] }), sources);
-          const wiz = feats.levelChanges(at('wizard', 4), at('wizard', 5));
+          const wiz = levelup.levelChanges(at('wizard', 4), at('wizard', 5));
           const row = (g, name) => { const r = g.rows.find((x) => x.name === name); return r && [r.from, r.to]; };
           c.eq([wiz.from, wiz.to], [4, 5], 'it names the levels');
           // d6: 6 + 2, then 4 + 2 a level. 26 at 4, 32 at 5.
@@ -787,12 +788,12 @@ export const SUITES = [
           c.eq(row(wiz, 'Spell save DC'), ['13', '14'], 'the save DC');
           c.ok(wiz.features.some((f) => f.name === 'Memorize Spell'), 'the new feature is named',
             wiz.features.map((f) => f.name).join(', '));
-          const fig = feats.levelChanges(at('fighter', 4), at('fighter', 5));
+          const fig = levelup.levelChanges(at('fighter', 4), at('fighter', 5));
           c.eq(row(fig, 'Attacks each turn'), ['1', '2'], 'a fighter\'s second attack');
           c.eq(row(fig, 'Spell save DC'), undefined, 'and no spell talk for a fighter');
 
           const compendium = { ...sources, spells };
-          const ask = (ch) => feats.openQuestions(ch, derive(ch, sources), compendium);
+          const ask = (ch) => levelup.openQuestions(ch, derive(ch, sources), compendium);
           const fresh = makeChar({ species: 'human', background: 'sage', skills: [],
             classes: [{ class: 'wizard', level: 3, subclass: null }] });
           const open = ask(fresh).map((q) => q.key);
@@ -5458,6 +5459,8 @@ export const SUITES = [
             const d = derive(hero, src);
             c.eq(d.choices.filter((x) => x.panel === 'feats' && (!x.value || x.problem)), [],
               `${who}: the background's feat and every choice after it are made`);
+            c.eq(levelup.openQuestions(hero, d, src).map((q) => q.text), [],
+              `${who}: nothing is still to choose`);
             c.eq([hero.choices['feat:background'], hero.abilityBonuses],
               [feats.backgroundGifts(bg).feat, {}], `${who}: as choices, the way Build makes them`);
 
@@ -7362,7 +7365,7 @@ export const SUITES = [
           const p = rules.spellbookProblems(tome, sources.classes, spells, given);
           c.eq([p.count.cantrips, p.budget.cantrips, p.overCantrips, p.wrongClass], [1, 2, false, []],
             'one of two is spent, though Guidance is written down as well');
-          c.ok(feats.openQuestions(tome, d, { ...sources, spells }).some((q) => q.text === '1 cantrip'),
+          c.ok(levelup.openQuestions(tome, d, { ...sources, spells }).some((q) => q.text === '1 cantrip'),
             'and the guide says one cantrip is still to pick');
           const full = { ...tome, spells: { known: ['eldritch-blast', 'chill-touch', 'guidance'], prepared: [] } };
           c.eq(checkAll({ character: full, derived: derive(full, sources) }).map((x) => x.id), [],

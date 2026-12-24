@@ -219,6 +219,28 @@ class Tools(Screens):
         self.assertEqual(self.put("/api/characters/kim", rec, token=other).status, 403)
         self.assertEqual(page.crashed, [])
 
+    def test_a_monks_kit_holds_the_tool_that_was_chosen(self):
+        old = {"id": "old", "name": "Artisan's Tools or Musical Instrument chosen for the tool proficiency above", "kind": "gear", "qty": 1}
+        self.keep("characters", one("monk", "soldier", inventory=[old]))
+        page = self.open("build")
+        self.shows(page, "chosen for the tool proficiency above", "main")
+        page.select_option("select[aria-label=\"Artisan's tools or musical instrument\"]", label="Weaver's Tools")
+        self.came(lambda: (self.disk("characters", "kim").get("choices") or {}).get("tool-monk"), "weaver-s-tools")
+        page.select_option("select[aria-label='Gaming set']", label="Dice")
+        self.came(lambda: self.disk("characters", "kim")["choices"].get("tool-background-soldier"), "dice")
+        self.until(page, "() => !document.querySelector('main').innerText.includes('chosen for the tool proficiency above')")
+        page.click("button:text-is('Take option A')")
+        self.came(lambda: self.disk("characters", "kim").get("startingEquipment"), "a")
+        page.click("button:text-is('Take background option A')")
+        self.came(lambda: self.disk("characters", "kim").get("startingEquipmentBg"), "a")
+        pack = {i["name"]: i for i in self.disk("characters", "kim")["inventory"]}
+        self.assertEqual(pack["Weaver's Tools"]["costCp"], 100)
+        self.assertIn("Dice", pack)
+        self.assertFalse([n for n in pack if "same as above" in n or n == "Gaming Set"])
+        # What an older monk was given is left as it was.
+        self.assertEqual(pack[old["name"]], old)
+        self.assertEqual(page.crashed, [])
+
     def test_the_printed_sheet_lists_them(self):
         page = self.open("sheet")
         out = page.evaluate("""async () => {

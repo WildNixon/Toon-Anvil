@@ -26,7 +26,8 @@ import { STANDARD_ARRAY, abilityMod } from './rules2024.js';
  * own two on top) and `extraSkill` is the one a human or an elf adds;
  * `bonuses` come from the background's three listed abilities, 2024-style
  * (+2/+1). The background's feat follows from the background, so `magic` only
- * says which spells Magic Initiate brings. Names are authored here - original, short,
+ * says which spells Magic Initiate brings. `choices` answers the rest of what
+ * the rules ask, and `practised` the weapon masteries, which a rest may change. Names are authored here - original, short,
  * shoutable across a couch.
  */
 export const RECIPES = [
@@ -35,7 +36,8 @@ export const RECIPES = [
     speciesId: 'human', backgroundId: 'soldier',
     priority: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
     bonuses: { str: 2, con: 1 },
-    choices: { 'feat:species': 'alert' },
+    choices: { 'feat:species': 'alert', 'fighting-style-fighter': 'defense', 'tool-background-soldier': 'dice' },
+    practised: ['greatsword', 'longbow', 'javelin'],
     skills: ['Perception', 'Insight'], extraSkill: 'Survival',
     kit: { weapon: 'Greatsword', armor: 'Chain Mail' },
     spells: null,
@@ -51,13 +53,14 @@ export const RECIPES = [
     magic: { ability: 'int', cantrips: ['Minor Illusion', 'Ray of Frost'], spell: 'Mage Armor' },
     kit: { weapon: 'Quarterstaff' },
     spells: {
-      prepared: ['magic-missile', 'shield', 'sleep'],
+      prepared: ['magic-missile', 'shield', 'sleep', 'thunderwave'],
       known: ['fire-bolt', 'light', 'mage-hand'],
     },
     names: ['Illyra', 'Thessaly', 'Vael', 'Quenneth', 'Sorel', 'Ariq', 'Nyx', 'Fenwick'],
   },
   {
     id: 'warpriest', label: 'Warpriest', classId: 'cleric',
+    choices: { 'divine-order': 'protector' },
     speciesId: 'dwarf', backgroundId: 'acolyte',
     priority: ['wis', 'con', 'str', 'dex', 'cha', 'int'],
     bonuses: { wis: 2, cha: 1 },
@@ -65,13 +68,15 @@ export const RECIPES = [
     magic: { ability: 'wis', cantrips: ['Light', 'Spare the Dying'], spell: 'Shield of Faith' },
     kit: { weapon: 'Mace', armor: 'Chain Shirt', shield: true },
     spells: {
-      prepared: ['cure-wounds', 'bless', 'guiding-bolt'],
+      prepared: ['cure-wounds', 'bless', 'guiding-bolt', 'healing-word'],
       known: ['sacred-flame', 'guidance', 'thaumaturgy'],
     },
     names: ['Brunna', 'Kordan', 'Eska', 'Tormund', 'Hildy', 'Varga', 'Ozren', 'Mabel'],
   },
   {
     id: 'shadow', label: 'Shadow', classId: 'rogue',
+    choices: { 'expertise-rogue-1': 'stealth', 'expertise-rogue-2': 'perception', 'language-rogue': 'halfling' },
+    practised: ['shortsword', 'dagger'],
     speciesId: 'halfling', backgroundId: 'criminal',
     priority: ['dex', 'con', 'int', 'wis', 'cha', 'str'],
     bonuses: { dex: 2, con: 1 },
@@ -82,7 +87,8 @@ export const RECIPES = [
   },
   {
     id: 'berserker', label: 'Berserker', classId: 'barbarian',
-    choices: { 'giant-ancestry': 'stone' },
+    choices: { 'giant-ancestry': 'stone', 'tool-background-soldier': 'three-dragon-ante' },
+    practised: ['greataxe', 'handaxe'],
     speciesId: 'goliath', backgroundId: 'soldier',
     priority: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
     bonuses: { str: 2, con: 1 },
@@ -93,7 +99,7 @@ export const RECIPES = [
   },
   {
     id: 'skald', label: 'Skald', classId: 'bard',
-    choices: { 'fiendish-legacy': 'infernal' },
+    choices: { 'fiendish-legacy': 'infernal', 'tool-bard-1': 'lute', 'tool-bard-2': 'flute', 'tool-bard-3': 'drum' },
     speciesId: 'tiefling', backgroundId: 'acolyte',
     priority: ['cha', 'dex', 'con', 'wis', 'int', 'str'],
     bonuses: { cha: 2, wis: 1 },
@@ -101,24 +107,27 @@ export const RECIPES = [
     magic: { ability: 'cha', cantrips: ['Guidance', 'Sacred Flame'], spell: 'Bless' },
     kit: { weapon: 'Rapier', armor: 'Leather Armor' },
     spells: {
-      prepared: ['healing-word', 'charm-person', 'heroism'],
+      prepared: ['healing-word', 'charm-person', 'heroism', 'dissonant-whispers'],
       known: ['vicious-mockery', 'minor-illusion'],
     },
     names: ['Lyric', 'Damaia', 'Orin', 'Calliope', 'Zevran', 'Melody', 'Aris', 'Faye'],
   },
   {
     id: 'warden', label: 'Warden', classId: 'ranger',
+    choices: { 'tool-background-soldier': 'dragonchess' },
+    practised: ['longbow', 'shortsword'],
     speciesId: 'orc', backgroundId: 'soldier',
     priority: ['dex', 'wis', 'con', 'str', 'int', 'cha'],
     bonuses: { dex: 2, con: 1 },
     skills: ['Perception', 'Stealth', 'Survival'],
     kit: { weapon: 'Longbow', armor: 'Leather Armor' },
-    spells: { prepared: ['hunter-s-mark', 'cure-wounds'], known: [] },
+    spells: { prepared: ['hunter-s-mark', 'cure-wounds', 'goodberry'], known: [] },
     names: ['Karga', 'Fenn', 'Ashvale', 'Rook', 'Senna', 'Grosh', 'Talia', 'Vorn'],
   },
   {
     id: 'crusader', label: 'Crusader', classId: 'paladin',
-    choices: { 'draconic-ancestry': 'gold' },
+    choices: { 'draconic-ancestry': 'gold', 'tool-background-soldier': 'playing-cards' },
+    practised: ['longsword', 'javelin'],
     speciesId: 'dragonborn', backgroundId: 'soldier',
     priority: ['str', 'cha', 'con', 'wis', 'dex', 'int'],
     bonuses: { str: 2, con: 1 },
@@ -220,7 +229,8 @@ function forgeOne(recipe, sources, rng, seed, i) {
       : { prepared: [], known: [] },
     slotState: {},
     resourceState: {},
-    toggles: {},
+    toggles: Object.fromEntries((recipe.practised || [])
+      .map((w, n) => [`weapon-mastery-${recipe.classId}-${n + 1}`, w])),
     conditions: [],
     exhaustion: 0,
     deathSaves: { successes: 0, failures: 0 },
