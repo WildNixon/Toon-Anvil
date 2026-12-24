@@ -77,6 +77,7 @@ const SHELL = [
   './core/spellcast.js',
   './modes/sheet/rollmode.js',
   './modes/sheet/extras.js',
+  './modes/sheet/words.js',
   './core/session.js',
   './core/live.js',
   './core/rng.js',

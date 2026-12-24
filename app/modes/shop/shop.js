@@ -16,6 +16,7 @@ import {
   SHOP_TYPES, SETTLEMENT, carry, loadCatalog, makeShop, shopsOf, standing,
 } from './stock.js';
 import { askMade, smithy } from './magic.js';
+import { wordRow } from '../sheet/words.js';
 import * as session from '../../core/session.js';
 import {
   activeCampaign, currentRegion, priceModFor, stampDay,
@@ -266,6 +267,8 @@ function stockPanel() {
         'aria-label': `Buy ${item.name} for ${fromCopper(price)}`,
         onClick: () => buy(item, price),
       }, 'Buy'))));
+    const words = item.kind === 'weapon' && wordRow(`${shop.id}|${item.key}`, item);
+    if (words) body.append(el('tr', { class: 'goods-words' }, el('td', { colspan: '5' }, words)));
   }
   table.append(body);
   panel.append(el('div', { class: 'scroll-x' }, table));

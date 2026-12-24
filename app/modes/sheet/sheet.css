@@ -177,6 +177,22 @@
   grid-template-columns: minmax(0, 1fr) auto; border-top: 1px solid var(--etch);
   grid-template-areas: 'name act' 'nums act';
 }
+/* A weapon's words: quiet, and under the row, out of the way of Roll. */
+.attack [data-weapon-words] { grid-column: 1 / -1; margin-bottom: -6px; }
+.weapon-words { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.weapon-word { display: inline-flex; align-items: center; min-height: 32px; min-width: 32px; padding: 0; font: 400 14px/1.3 var(--ui); color: var(--muted); text-align: left; }
+button.weapon-word { border: 0; background: none; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
+button.weapon-word:hover, .weapon-word[aria-expanded='true'] { color: var(--ink); text-decoration-style: solid; }
+.weapon-said { margin: 2px 0 10px; padding: 10px 12px; border-left: 3px solid var(--accent-2); background: var(--etch); font-size: 15px; line-height: 1.45; }
+.weapon-said p { margin: 4px 0 0; }
+.weapon-said .is-not-yet { font-weight: 600; }
+.goods .goods-words td { grid-area: auto; grid-column: 1 / -1; padding: 0; font-size: 15px; font-weight: 400; text-align: left; }
+.goods tr:has(+ .goods-words), .goods tr:has(+ .goods-words) td { border-bottom: 0; }
+@media (max-width: 720px) { .weapon-word { min-height: 44px; min-width: 44px; } }
+.tools-head { margin: 14px 0 4px; }
+.tools { list-style: none; margin: 0; padding: 0; }
+.tools li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 4px 0; font-weight: 600; }
+.tools small { font-size: 13px; font-weight: 400; color: var(--muted); }
 :where([data-seat='player']) .attack:first-of-type { border-top: 0; }
 :where([data-seat='player']) .attack-name { grid-area: name; overflow-wrap: anywhere; }
 :where([data-seat='player']) .attack-name strong { font-size: 18px; }
