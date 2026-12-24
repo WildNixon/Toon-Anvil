@@ -797,7 +797,7 @@ function pane() {
     save: async (typed, was) => {
       let stored = typed;
       await SAVES[kind](id, (now) => {
-        if (more.long) stored = bothWordings(now[field], was, typed);
+        stored = bothWordings(now[field], was, typed, !more.long);
         return { [field]: stored };
       });
       say();
@@ -895,7 +895,7 @@ function pagePane(p, text, say) {
     regionName(p) ? p.regionId : '', (id) => SAVES.pages(p.id, { regionId: id || null })) : null,
     ...(p.kind === 'quest' ? questFields({ page: p, campaign, people: castOf(everybody, campaign),
       places: pagesOf(pages.all(), campaign).filter((x) => x.kind === 'place'),
-      tools: { text, field: (o) => textField({ ...o, save: async (...typed) => { await o.save(...typed); say(); } }), pick, press,
+      tools: { text, field: (o) => textField({ ...o, save: async (...typed) => { const stored = await o.save(...typed); say(); return stored; } }), pick, press,
         save: (patch) => SAVES.pages(p.id, patch), change: (fn) => amendPage(p.id, fn) } }) : []),
     ...parts.map((part, i) => partField(p, part, parts.length > 1 ? `Part ${i + 1}` : 'Text', parts.length > 1, say)),
     el('div', { class: 'btnrow book-more' }, el('button', { class: 'act ghost small',

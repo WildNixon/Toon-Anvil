@@ -9,12 +9,16 @@
  *   clock.dueDay?   the clock fills by itself when this day comes
  *   clock.fired?    the last strike: { id, n, day, from, standing: [{ factionId,
  *                   by, value }], todo: [], did: [], again?, undone? }
+ *                   One in `did` with `failed: true` could not be done. One in
+ *                   `todo` with `of: { id, day }` is left from the strike before
+ *                   this one, whose id and day it keeps.
  *
  * ONCE. A standing is on the same record as the clock and is changed in the
  * same save, so two DM screens cannot both do it: the second is refused, reads
  * the record and finds `fired`. Quests and reminders are records of their own.
  * They are written down in `fired.todo` in that same save, and done after it
- * by whichever screen gets there; doing one twice changes nothing. A clock
+ * by whichever screen gets there; doing one twice changes nothing. One that the
+ * server refuses is said and stops none of the others. A clock
  * strikes again only when it was undone, or emptied and filled anew.
  *
  * PLAYERS are sent none of these fields (redact_campaign in tools/table.py),
@@ -24,7 +28,7 @@
 import { db } from './db.js';
 import { advanceDayClocks, changeCampaign, tickClock } from './campaign.js';
 import { logAfter } from './events.js';
-import { changePage, longHash, newPage, newPart, removePage } from './pages.js';
+import { changePage, isShownPage, longHash, newPage, newPart, removePage } from './pages.js';
 import { STATES, stateOf } from './quests.js';
 import { daysPass } from './timeline.js';
 
@@ -47,7 +51,9 @@ function strike(c, id, from) {
   const plan = strikesOf(clock);
   if (!plan.length || (clock.fired && !clock.fired.again && !clock.fired.undone)) return null;
   const n = (Number(clock.fired?.n) || 0) + 1;
-  const fired = { id: `${id}:${n}`, n, day: Number(c.day) || 1, from, standing: [], todo: [], did: [] };
+  const before = clock.fired;
+  const fired = { id: `${id}:${n}`, n, day: Number(c.day) || 1, from, standing: [], did: [],
+    todo: list(before?.todo).map((s) => ({ of: { id: before.id, day: before.day }, ...s })) };
   for (const s of plan) {
     if (s.kind !== 'standing') { fired.todo.push(s); continue; }
     const f = list(c.factions).find((x) => x.id === s.factionId);
@@ -117,9 +123,10 @@ export async function tellStrike(campaign, clock, fired) {
     // eslint-disable-next-line no-await-in-loop
     if (s.by) await logStanding(campaign, s);
   }
+  const own = fired.todo.filter((t) => !t.of);
   await logAfter('clock_effect', { clockId: clock.id, standing: fired.standing, day: campaign.day,
-    quests: fired.todo.filter((t) => t.kind === 'quest').map(({ questId, state }) => ({ questId, state })),
-    reminders: fired.todo.filter((t) => t.kind === 'reminder').length }, here(campaign));
+    quests: own.filter((t) => t.kind === 'quest').map(({ questId, state }) => ({ questId, state })),
+    reminders: own.filter((t) => t.kind === 'reminder').length }, here(campaign));
 }
 
 const reminderId = (campaign, fired, s) => `pg-${longHash([campaign.id, fired.id, s.id].join('\n'))}`;
@@ -127,6 +134,7 @@ const reminderId = (campaign, fired, s) => `pg-${longHash([campaign.id, fired.id
 /**
  * Do what is left of a strike: quests and reminders. Any screen of the DM's
  * may, and may again. Resolves the campaign as saved, or null: nothing left.
+ * Rejects when nobody answers, with all of it still to do.
  */
 export async function finishStrikes(campaign) {
   const waits = list(campaign?.clocks).filter((x) => list(x?.fired?.todo).length);
@@ -135,10 +143,20 @@ export async function finishStrikes(campaign) {
   for (const { fired } of waits) {
     const did = [];
     for (const s of fired.todo) {
-      // eslint-disable-next-line no-await-in-loop
-      did.push(s.kind === 'quest' ? await setByClock(campaign, fired, s) : await remind(campaign, fired, s));
+      const by = s.of || fired;
+      let d;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        d = s.kind === 'quest' ? await setByClock(campaign, by, s) : await remind(campaign, by, s);
+      } catch (err) {
+        if (!err.status || err.refused) throw err;
+        const { of, id, ...what } = s;
+        d = { ...what, failed: true };
+      }
+      // What was left from the strike before is not this one's to take back.
+      if (d && (!s.of || d.failed)) did.push(d);
     }
-    done.set(fired.id, did.filter(Boolean));
+    done.set(fired.id, did);
   }
   return changeCampaign(campaign, (c) => {
     c.clocks = list(c.clocks).map((x) => (done.has(x?.fired?.id) && list(x.fired.todo).length
@@ -148,10 +166,17 @@ export async function finishStrikes(campaign) {
 
 async function remind(campaign, fired, s) {
   const id = reminderId(campaign, fired, s);
-  await db.add('pages', { ...newPage({ campaignId: campaign.id, kind: 'event', name: '',
-    day: fired.day + (Number(s.after) || 0), clock: fired.id }), parts: [newPart(String(s.text || ''), 'party')], id });
-  return { kind: 'reminder', pageId: id };
+  const day = fired.day + (Number(s.after) || 0);
+  await db.add('pages', { ...newPage({ campaignId: campaign.id, kind: 'event', name: '', day, clock: fired.id }), parts: [newPart(String(s.text || ''), 'party')], id });
+  return { kind: 'reminder', pageId: id, text: String(s.text || ''), day };
 }
+
+/** Is `id` this strike, or a later one of the same clock? */
+const sinceStrike = (id, fired) => {
+  const cut = (x) => [x.slice(0, x.lastIndexOf(':')), Number(x.slice(x.lastIndexOf(':') + 1))];
+  const [[clock, n], [ours, at]] = [cut(String(id || '')), cut(fired.id)];
+  return clock === ours && n >= at;
+};
 
 async function setByClock(campaign, fired, { questId, state }) {
   const quest = await db.get('pages', questId);
@@ -159,7 +184,7 @@ async function setByClock(campaign, fired, { questId, state }) {
   let was = null;
   await changePage(quest, (now) => {
     was = null;
-    if (now.byClock?.id === fired.id) return now;
+    if (sinceStrike(now.byClock?.id, fired)) return now;
     was = stateOf(now);
     return { ...now, state, byClock: { id: fired.id, was } };
   });
@@ -169,9 +194,10 @@ async function setByClock(campaign, fired, { questId, state }) {
 
 /**
  * Take the last strike of a clock back: the standing by as much as it moved,
- * a quest to what it was unless somebody changed it since, the reminder away,
- * and the clock to what it said before. Resolves the campaign as saved, or
- * null when another screen has done so already.
+ * a quest to what it was and the reminder away unless somebody changed them
+ * since, and the clock to what it said before. Resolves { saved, stays }, or
+ * null when another screen has done so already. `stays` are those of
+ * `fired.did` that were left alone, with `failed` when that was not by choice.
  */
 export async function undoStrike(campaign, clockId, firedId) {
   let undone = null;
@@ -192,21 +218,38 @@ export async function undoStrike(campaign, clockId, firedId) {
     clock.fired = { ...undone, undone: true };
   });
   if (!undone) return null;
-  for (const d of list(undone.did)) {
-    // eslint-disable-next-line no-await-in-loop
-    if (d.kind === 'reminder') await removePage(d.pageId).catch(() => {}); else await putBack(campaign, undone, d);
+  const stays = [];
+  for (const d of list(undone.did).filter((x) => !x.failed)) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      if (!await (d.kind === 'reminder' ? takeAway : putBack)(campaign, undone, d)) stays.push(d);
+    } catch { stays.push({ ...d, failed: true }); }
   }
   for (const s of moved) {
     // eslint-disable-next-line no-await-in-loop
     await logStanding(saved, s);
   }
   await logAfter('clock_effect', { clockId, standing: moved, quests: [], reminders: 0, day: saved.day, undone: true }, here(saved));
-  return saved;
+  return { saved, stays };
+}
+
+/** The reminder away, if it is still as it was written. Answers false when it is not. */
+async function takeAway(campaign, fired, { pageId, text, day = null }) {
+  const page = await db.get('pages', pageId);
+  if (!page) return true;
+  const [part, ...more] = list(page.parts);
+  // One from before its text was kept: the clock's own list may still have it.
+  const wrote = typeof text === 'string' ? [text]
+    : list(campaign.clocks).filter((x) => fired.id.startsWith(`${x?.id}:`)).flatMap(strikesOf).map((s) => String(s.text || ''));
+  if (more.length || (day !== null && page.day !== day) || !wrote.includes(part?.text)
+    || part.who !== 'party' || isShownPage(page) || page.name || page.picture) return false;
+  await removePage(pageId);
+  return true;
 }
 
 async function putBack(campaign, fired, { questId, state }) {
-  const quest = await db.get('pages', questId).catch(() => null);
-  if (!quest) return;
+  const quest = await db.get('pages', questId);
+  if (!quest) return true;
   let back = null;
   await changePage(quest, (now) => {
     back = null;
@@ -217,4 +260,5 @@ async function putBack(campaign, fired, { questId, state }) {
     return { ...rest, state: back };
   });
   if (back && back !== state) await logAfter('quest_state', { questId, state: back, day: campaign.day }, here(campaign));
+  return back !== null;
 }

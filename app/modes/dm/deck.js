@@ -147,7 +147,12 @@ async function refresh() {
   await readSuggested();
   encounter = fight.combatants.length ? fight : await pull().catch(() => null);
   // Struck on another screen, which was closed before it had done the rest.
-  if (campaign) finishThem(campaign, adopt);
+  if (campaign) {
+    finishThem(campaign, (saved) => {
+      adopt(saved);
+      if (container.dataset.rendered === 'dm-deck') draw();   // it can be taken back now
+    });
+  }
 }
 
 function draw() { keeping(container, paint); }

@@ -6,7 +6,10 @@
  * core/zip.js reads and writes the zip. Here is what is asked of the DM, and
  * the saving. Files are read on this device and nothing is fetched.
  *
- * Nothing is saved before the DM has seen what each file becomes. Every entry
+ * Nothing is saved before the DM has seen what each file becomes. Of an entry
+ * that is here already only what was edited in the file changes, and what that
+ * is, and what stays because it changed here too, is said beside it
+ * (core/notes-merge.js). Every entry
  * is saved by itself under an id worked out from its file, so whoever stops
  * half way starts again and finds what is there.
  */
@@ -17,6 +20,7 @@ import { activeCampaign, castOf, changeCampaign, listCampaigns } from '../../cor
 import { PAGE_KINDS, loreOf, moveLore } from '../../core/pages.js';
 import { authHeaders } from '../../core/session.js';
 import { asPicture, fileName, isImage, pathOf, picturesOf, planNotes, readNote, toBase64, topless, worldToFiles } from '../../core/markdown.js';
+import { wordsFor } from '../../core/notes-merge.js';
 import { makeZip, readZip } from '../../core/zip.js';
 import { saved as tellLinks } from '../../ui/links.js';
 import { askSheet } from '../../ui/kit.js';
@@ -194,7 +198,10 @@ export async function readChosen(files, { tell = () => {}, stopped = () => false
         const bytes = f && room > 0 ? await f.read(Math.min(room, LIMITS.picture)) : null;
         if (bytes) { room -= bytes.length; data = asPicture(path, bytes); }
       } catch { /* said below */ }
-      if (data) { note.rec[field] = data; taken += 1; } else { delete note.rec[field]; left.push({ path, why: `the picture of ${note.rec.name} cannot be read` }); }
+      if (data) { note.rec[field] = data; taken += 1; } else {
+        delete note.rec[field];
+        note.noPicture = f ? 'could not be read' : 'was not among the files';
+      }
     }
   }
   const pictures = list.filter((f) => isImage(f.path)).length - taken;
@@ -204,6 +211,20 @@ export async function readChosen(files, { tell = () => {}, stopped = () => false
 /* ------------------------------------------------------------------ */
 /* in: saving                                                          */
 /* ------------------------------------------------------------------ */
+
+/** An entry with its pictures in it, when a server gave their addresses and they are the ones that were read. */
+function filled(now, listed, whole) {
+  const at = Object.keys(now).filter((k) => typeof now[k]?.url === 'string' && now[k].url === listed?.[k]?.url && typeof whole?.[k] === 'string');
+  return { ...now, ...Object.fromEntries(at.map((k) => [k, whole[k]])) };
+}
+/** What `row` makes of it, and a picture that stays goes back as its address. */
+function applied(row, now, world) {
+  const find = (list) => (list || []).find((r) => r.id === row.had.id);
+  const full = filled(now, find(world[row.group]), find(world.seen?.[row.group]));
+  const next = row.apply(full);
+  for (const k of Object.keys(now)) if (now[k] !== full[k] && next[k] === full[k]) next[k] = now[k];
+  return next;
+}
 
 /**
  * Save what the plan says. { done: [row], failed: [{ row, why }], stopped }.
@@ -242,7 +263,7 @@ export async function bringIn(plan, world, { replace = false, tell = () => {} } 
     const kind = KIND[row.group];
     try {
       if (row.state === 'new') await db.add(kind, { ...row.rec, campaignId: world.campaign.id, ...(row.note.own ? {} : { createdAt: now }) });
-      else await changeRecord(kind, world[row.group].find((r) => r.id === row.had.id), row.apply);
+      else await changeRecord(kind, world[row.group].find((r) => r.id === row.had.id), (now) => applied(row, now, world));
       done.push(row);
     } catch (err) { missed([row], err); }
   };
@@ -331,13 +352,16 @@ export async function bringNotes({ after = () => {} } = {}) {
       const left = [...of('left').map((r) => ({ path: r.path, why: r.why, dm: as.get(r.path) === 'skip' })), ...read.left];
       const kinds = Object.entries(NAMES).map(([k, [, one, more]]) => [fresh.filter((r) => r.kind === k).length, one, more]).filter(([n]) => n);
       const coming = fresh.length + (pick.replace ? changed.length : 0);
-      const list = [...fresh, ...changed, ...plan.rows.filter((r) => as.get(r.path) === 'skip')];
+      // Edited in the file and here too, and nothing of it can be taken.
+      const stay = here.filter((r) => r.does && (r.does.kept?.length || r.does.asks?.length));
+      const list = [...changed, ...stay, ...fresh, ...plan.rows.filter((r) => as.get(r.path) === 'skip')];
       const odd = read.notes.filter((n) => n.odd || n.badFront);
       const missing = read.pictures + plan.images;
       paint(
         el('p', { class: 'notes-sum', role: 'status' }, fresh.length ? `${inWords(kinds.map((k) => many(...k)))} will come in${pick.readers ? '' : ', hidden from players'}.` : 'Nothing new in these notes.'),
         here.length ? say(`${many(here.length, 'is', 'are')} here already and stay${here.length === 1 ? 's' : ''} as ${here.length === 1 ? 'it is' : 'they are'}.`) : null,
-        changed.length ? tick('replace', `Also bring in ${many(changed.length, 'note')} that you have already and that read${changed.length === 1 ? 's' : ''} differently here. A page takes the words of the file, and a person or faction from your own notes gets them added.${pick.readers ? '' : ' What is replaced is hidden from players again.'}`) : null,
+        changed.length ? tick('replace', `Also bring in ${many(changed.length, 'note')} that you have already. Only what was changed in the files changes here, and each one below says what that is.${pick.readers ? '' : ' Words from a file are hidden from players until you show them.'}`) : null,
+        here.some((r) => r.note.noPicture) ? say('Pictures that were not among the files stay as they are here.') : null,
         read.notes.some((n) => n.own) ? tick('readers', 'Take who can read what from the files too. Leave this off, and all of it is only yours until you show it.') : null,
         missing ? say(`${many(missing, 'picture is', 'pictures are')} left out. The text says where one was.`) : null,
         read.others ? say(`${many(read.others, 'other file', 'other files')}, not Markdown, ${read.others === 1 ? 'is' : 'are'} left out.`) : null,
@@ -351,17 +375,34 @@ export async function bringNotes({ after = () => {} } = {}) {
           button('Choose something else', () => start(), { class: 'act ghost' })));
     }
 
+    /** What the file does to one that is here, and what it cannot do, in words. */
+    function doesOf(r) {
+      const d = r.does || {};
+      const what = (keys) => inWords(wordsFor(keys));
+      const old = r.note.own && !r.note.was;
+      return [
+        d.took?.length ? `Changes ${what(d.took)}.` : null,
+        d.gone?.length ? `Removes from ${what(d.gone)} what was taken out in the file.` : null,
+        d.both?.length ? `${old ? 'Reads differently here' : 'Changed here too'}: ${what(d.both)}. Both wordings stay.` : null,
+        d.kept?.length ? `${old ? 'Different here' : 'Changed here too'}, and stays as it is here: ${what(d.kept)}.` : null,
+        d.asks?.length ? `Players see ${what(d.asks)} of every region, so that comes only with who can read what.` : null,
+        d.hid && r.state === 'changed' ? 'Players can see it now. What changes is hidden from them.' : null,
+        r.note.noPicture && r.state !== 'left' ? `Its picture ${r.note.noPicture}. ${r.had ? 'The one here stays.' : 'It comes in without one.'}` : null,
+      ].filter(Boolean);
+    }
+
     function rowOf(r) {
       const note = r.note;
       const kinds = note.own ? [r.kind] : [...PAGE_KINDS.filter((k) => k !== 'recap'), 'people', 'factions'];
       const chosen = as.get(r.path) || (r.state === 'left' ? 'skip' : r.kind);
-      const skip = r.state === 'changed' ? null : el('select', { 'aria-label': `What ${r.name} becomes`, 'data-keep': `notes:as:${r.path}`,
+      const skip = r.state === 'changed' || r.state === 'same' ? null : el('select', { 'aria-label': `What ${r.name} becomes`, 'data-keep': `notes:as:${r.path}`,
         onChange: (e) => { as.set(r.path, e.target.value); redo(); } },
       kinds.map((k) => el('option', { value: note.own ? 'as-it-is' : k, selected: chosen !== 'skip' && k === r.kind }, NAMES[k]?.[0] || 'Page')),
       el('option', { value: 'skip', selected: chosen === 'skip' }, 'Leave out'));
       return el('div', { class: `notes-row${r.state === 'left' ? ' is-left' : ''}` }, el('div', {}, el('strong', {}, r.name),
-        el('span', { class: 'notes-from' }, r.path), r.why && r.state !== 'left' ? el('span', { class: 'notes-from' }, r.why) : null),
-      skip || el('span', { class: 'notes-from' }, 'Here already'));
+        el('span', { class: 'notes-from' }, r.path), r.why && r.state !== 'left' ? el('span', { class: 'notes-from' }, r.why) : null,
+        doesOf(r).map((words) => el('span', { class: 'notes-does' }, words))),
+      skip || el('span', { class: 'notes-from' }, r.state === 'same' ? 'Stays as it is' : 'Here already'));
     }
 
     async function save() {
@@ -372,7 +413,7 @@ export async function bringNotes({ after = () => {} } = {}) {
       } catch (err) { start(err.message || String(err)); return; }
       const { done, failed, wanted } = out;
       const words = failed.length ? `${done.length.toLocaleString()} of ${many(wanted, 'note')} came in.`
-        : `${many(done.length, 'note')} came in${readers ? '' : ', hidden from players'}.`;
+        : `${many(done.length, 'note')} came in${readers ? '' : done.some((r) => r.state !== 'new') ? '. The words from the files are hidden from players' : ', hidden from players'}.`;
       if (done.length) await Promise.resolve(after()).catch(() => {});
       if (!open) { toast(failed.length ? `${words} Bring them in again for the rest.` : words, failed.length ? 'bad' : 'ok'); return; }
       const close = box.parentElement?.lastElementChild;

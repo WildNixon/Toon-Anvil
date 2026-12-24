@@ -252,6 +252,91 @@ class Days(Screens):
         page.get_by_role("button", name="Take back what The siege did").click()
         self.came(self.did, (3, "done", 0, 3))
 
+    def strike(self, page, fired=1):
+        page.get_by_text("Advance the day").first.click()
+        self.came(lambda: ((self.now()["clocks"][0].get("fired") or {}).get("n"), self.now()["clocks"][0].get("fired", {}).get("todo")), (fired, []))
+
+    def test_a_reminder_that_was_written_in_since_is_left(self):
+        for change in ({"parts": "The gates are shut. LONG NOTES"}, {"shown": True}, {"day": 30}):
+            with self.subTest(change):
+                for e in self.events():
+                    (self.sandbox.data / f"pages/{e['id']}.json").unlink()
+                self.clock(advanceOnDay=True)
+                page = self.desk()
+                self.strike(page)
+                now = self.events()[0]
+                now.update({**change, **({"parts": [{**now["parts"][0], "text": change["parts"]}]} if "parts" in change else {})})
+                self.put(f"/api/pages/{now['id']}", now, token=self.dm, headers={"X-Toon-Client": "tablet"})
+                page.get_by_role("button", name="Take back what The siege did").click()
+                self.told(page, "The reminder was changed since, so it stays as it is.")
+                self.came(self.did, (1, "open", 1, 3))
+                self.assertEqual({k: self.events()[0][k] for k in ("parts", "shown", "day")}, {k: now[k] for k in ("parts", "shown", "day")})
+                self.assertEqual(page.crashed, [])
+                page.close()
+
+    def test_one_thing_that_cannot_be_done_stops_none_of_the_others(self):
+        self.clock(advanceOnDay=True)
+        broken = self.sandbox.data / "pages/pg-q.json"
+        broken.write_text("{broken", encoding="utf-8")
+        page = self.desk()
+        self.strike(page)
+        self.came(lambda: len(self.events()), 1)
+        self.shows(page, "could not be set to failed", ".strike-failed")
+        page.reload()
+        self.shows(page, "could not be set to failed", ".strike-failed")
+        page.get_by_role("button", name="Take back what The siege did").click()
+        self.came(lambda: (self.now()["factions"][0]["standing"], len(self.events()), self.now()["clocks"][0]["filled"]), (1, 0, 3))
+        self.assertEqual(broken.read_text(encoding="utf-8"), "{broken")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_day_that_has_passed_is_not_promised_again(self):
+        self.clock(filled=0, dueDay=15)
+        page = self.desk()
+        page.locator("[data-day='20']").click()
+        page.get_by_role("button", name="Make this today").click()
+        self.came(self.did, (-10, "failed", 1, 4))
+        page.get_by_role("button", name="Take back what The siege did").click()
+        self.shows(page, "Day 15 has passed", ".strike-passed")
+        self.assertNotIn("Strikes on Day 15", page.locator(".strike-part").inner_text())
+        page.get_by_role("button", name="Choose a new day for The siege").click()
+        field = page.get_by_label("The day The siege strikes")
+        self.assertEqual((field.input_value(), page.evaluate("() => document.activeElement.ariaLabel")), ("", "The day The siege strikes"))
+        page.keyboard.type("day 21")
+        page.keyboard.press("Tab")
+        self.shows(page, "Strikes on Day 21", ".strike-plan")
+        self.assertEqual(page.locator(".strike-passed").count(), 0)
+        page.get_by_text("Advance the day").first.click()
+        self.came(self.did, (-10, "failed", 1, 4))
+        self.assertEqual(page.crashed, [])
+
+    def test_a_second_strike_does_what_the_first_had_left(self):
+        left = [{"id": "s2", "kind": "quest", "questId": "pg-q", "state": "failed"}, {"id": "s0", "kind": "reminder", "text": "The first bell", "after": 2}]
+        self.clock(strikes=[{"id": "s3", "kind": "reminder", "text": "The second bell", "after": 0}], advanceOnDay=True)
+        # Emptied and filled again on a screen that had saved the clock and not
+        # yet the rest: as a press on a slow line leaves it.
+        page = self.desk()
+        now = self.now()
+        now["clocks"][0]["fired"] = {"id": "k1:1", "n": 1, "day": 12, "from": 3, "standing": [], "did": [], "todo": left, "again": True}
+        hold = lambda route: route.abort()                                        # noqa: E731
+        page.route("**/api/pages**", hold)
+        page.route("**/api/pages/**", hold)
+        self.put("/api/campaigns/c", now, token=self.dm, headers={"X-Toon-Client": "tablet"})
+        self.came(lambda: "fired" in self.now()["clocks"][0], True)
+        self.until(page, "() => /The siege/.test(document.querySelector('main').innerText)")
+        page.get_by_text("Advance the day").first.click()
+        self.came(lambda: self.now()["clocks"][0]["fired"]["n"], 2)
+        self.assertEqual([(t["id"], t.get("of")) for t in self.now()["clocks"][0]["fired"]["todo"]],
+                         [("s2", {"id": "k1:1", "day": 12}), ("s0", {"id": "k1:1", "day": 12}), ("s3", None)])
+        page.unroute_all(behavior="wait")
+        page.reload()
+        self.came(lambda: (self.quest(), sorted((e["parts"][0]["text"], e["day"]) for e in self.events())),
+                  ("failed", [("The first bell", 14), ("The second bell", 13)]))
+        self.came(lambda: self.now()["clocks"][0]["fired"]["todo"], [])
+        # Taking the second back takes back its own work and not the first's.
+        page.get_by_role("button", name="Take back what The siege did").click()
+        self.came(lambda: (self.quest(), [e["parts"][0]["text"] for e in self.events()]), ("failed", ["The first bell"]))
+        self.assertEqual(page.crashed, [])
+
     def test_a_strike_left_half_done_is_finished_by_the_next_screen(self):
         self.clock(filled=4, fired={"id": "k1:1", "n": 1, "day": 12, "from": 3, "standing": [], "did": [], "todo": [
             {"id": "s2", "kind": "quest", "questId": "pg-q", "state": "failed"}, {"id": "s3", "kind": "reminder", "text": "The gates are shut", "after": 0}]})

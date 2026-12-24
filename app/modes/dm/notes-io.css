@@ -15,4 +15,5 @@
 .notes-row strong { font-size: 16px; }
 .notes-row select { flex: none; width: auto; max-width: 130px; }
 .notes-row.is-left strong { color: var(--muted); }
+.notes-does { display: block; font-size: 14px; line-height: 1.45; }
 .notes-from { display: block; font-size: 13px; line-height: 1.4; color: var(--muted); }

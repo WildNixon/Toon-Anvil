@@ -11,7 +11,7 @@
  * not offered again.
  */
 
-import { el, toast, inTurn, keeping, getState, plainLinks } from '../../core/store.js';
+import { el, toast, bothWordings, inTurn, keeping, getState, plainLinks } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
@@ -376,10 +376,15 @@ export function questFields({ page: q, campaign, people, places, tools: { text, 
     ...steps.map((s, i) => {
       const box = field({ key: `pages:${q.id}:step:${s.id}`, label: `Step ${i + 1}`, value: s.text, open: open && s.shown === true,
         said: once(s.shown === true), placeholder: 'What has to be done',
-        save: async (typed) => { await save((now) => {
-          const there = stepsOf(now).some((x) => x.id === s.id);
-          return there ? setStep(s.id, { text: typed })(now) : { steps: [...(now.steps || []), { ...s, text: typed }] };
-        }); } });
+        save: async (typed, was) => {
+          let stored = typed;
+          await save((now) => {
+            const there = stepsOf(now).find((x) => x.id === s.id);
+            stored = there ? bothWordings(there.text, was, typed, true) : typed;
+            return there ? setStep(s.id, { text: stored })(now) : { steps: [...(now.steps || []), { ...s, text: typed }] };
+          });
+          return stored;
+        } });
       box.append(el('div', { class: 'btnrow book-part' },
         el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(s.done === true), 'aria-label': `Step ${i + 1} is done`,
           onClick: () => press(() => save(setStep(s.id, { done: s.done !== true }))) }, 'Done'),

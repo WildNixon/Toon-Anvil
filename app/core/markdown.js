@@ -12,6 +12,9 @@
  *                                YAML can read. None is named here, so one that
  *                                is added later is carried and comes back
  *   sections: [{"id":"pt-...","who":"dm"}]
+ *   was: {"name":"1x9...",...}   a mark of each field as it was that day, so
+ *                                that only what is edited in the file comes
+ *                                back: core/notes-merge.js
  *   aliases: ["The Flood"]       for Obsidian; not read back
  *   tags: ["lore"]               the same
  *   ---
@@ -38,9 +41,10 @@
  * that. Otherwise whatever comes in is hidden (hideAll).
  */
 
-import { LINK, linkTo } from './store.js';
+import { LINK, bothWordings, linkTo } from './store.js';
 import { PAGE_KINDS, longHash } from './pages.js';
 import { castOf, newFaction, newRegion } from './campaign.js';
+import { HIDDEN, hideAll, marksOf, markOf, mergeNote, same } from './notes-merge.js';
 
 export const FORM = 1;
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -190,7 +194,7 @@ export function yaml(text) {
 /* out                                                                 */
 /* ------------------------------------------------------------------ */
 
-const RESERVED = new Set(['toonanvil', 'entry', 'sections', 'aliases', 'tags', 'more']);
+const RESERVED = new Set(['toonanvil', 'entry', 'sections', 'was', 'aliases', 'tags', 'more']);
 const PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NOT_KEPT = ['campaignId', 'updatedAt'];
 const PICTURE = /^data:image\/(png|jpeg|webp|gif|avif|svg\+xml);base64,([A-Za-z0-9+/]+={0,2})$/;
@@ -298,11 +302,16 @@ export function worldToFiles({ campaign, people, pages, heroes = new Map(), when
     front.push(['sections', sections.map((s) => s.meta)], ['aliases', [String(rec.name ?? '')]],
       ['tags', [group === 'pages' ? String(rec.kind || 'lore') : KINDS[group].entry]]);
     if (Object.keys(more).length) front.push(['more', more]);
+    const at = front.push(['was', undefined]) - 1;
     const body = sections.map((s, n) => (s.head === undefined ? null
       : `###### ${s.head.replace(ONE_LINE, ' ')} ^part-${n + 1}\n\n${text(s.text)}\n`)).filter((s) => s !== null).join('\n');
     const folder = (group === 'pages' && FOLDER[rec.kind]) || KINDS[group].folder;
-    files.push({ path: `${folder}/${names[i]}.md`,
-      data: `---\n${front.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join('')}---\n${body}` });
+    const path = `${folder}/${names[i]}.md`;
+    const note = () => `---\n${front.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${JSON.stringify(v)}\n`).join('')}---\n${body}`;
+    // The marks are of what reading this very note gives, its pictures in it.
+    const read = readNote(path, note()).rec;
+    if (read) front[at][1] = marksOf(rec, { ...read, ...Object.fromEntries(Object.keys(rec).filter((k) => typeof rec[k] === 'string' && PICTURE.test(rec[k])).map((k) => [k, rec[k]])) });
+    files.push({ path, data: note() });
   });
   files.unshift({ path: `${about}.md`, data: `---\ntoonanvil: ${FORM}\nentry: "about"\n---\n# ${String(campaign.name || 'The world').replace(ONE_LINE, ' ')}\n\n`
     + '**This is the DM\'s copy. It has every secret in it, so do not hand it to a player.**\n\n'
@@ -375,7 +384,7 @@ export function readNote(path, raw) {
     if (front.entry === 'about') return { path, about: true };
     if (front.toonanvil > FORM) return { path, left: 'it was made by a newer Toon Anvil' };
     const group = groupOf(front.entry);
-    if (group && goodId(front.id) && Array.isArray(front.sections)) return { path, own: true, group, ...together(group, front, text.slice(head[0].length)) };
+    if (group && goodId(front.id) && Array.isArray(front.sections)) return { path, own: true, group, was: isObject(front.was) ? front.was : null, ...together(group, front, text.slice(head[0].length)) };
   }
   const badFront = front === undefined;
   let body = badFront || !head ? text : text.slice(head[0].length);
@@ -459,31 +468,7 @@ export function asPicture(path, bytes) {
 /* in: what each becomes                                               */
 /* ------------------------------------------------------------------ */
 
-/** Nobody but the DM, whatever it says, however deep, in fields of any version. */
-export function hideAll(v) {
-  if (Array.isArray(v)) return v.map(hideAll);
-  if (!isObject(v)) return v;
-  const out = {};
-  for (const [k, x] of Object.entries(v)) {
-    if (k === 'who' || /[a-z]Who$/.test(k)) out[k] = 'dm';
-    else if (k === 'shown' || k === 'public' || k === 'revealed') out[k] = false;
-    else if (k === 'told') out[k] = [];
-    else if (k !== 'given') out[k] = hideAll(x);
-  }
-  return out;
-}
-const HIDDEN = { people: { shown: false }, pages: { shown: false }, places: {}, factions: { public: false } };
 const hidden = (group, rec) => ({ ...hideAll(rec), ...HIDDEN[group] });
-
-const plain = (v) => (Array.isArray(v) ? v.map(plain) : isObject(v)
-  ? Object.fromEntries(Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => [k, plain(v[k])])) : v);
-function same(group, a, b, readers) {
-  const says = (r) => {
-    const { campaignId, updatedAt, ...rest } = r;
-    return JSON.stringify(plain(readers ? rest : hidden(group, rest)));
-  };
-  return says(a) === says(b);
-}
 
 /** Every string that is exactly an id with a new one gets it, and links too. */
 function renamed(v, ids) {
@@ -507,8 +492,10 @@ const PREFIX = { people: 'npc', pages: 'pg', factions: 'fac', places: 'reg' };
  * `readers`: who can read what comes from the file. `as` is a Map of what the
  * DM made of a file: a kind, or 'skip'.
  *
- * { rows: [{ path, name, group, kind, state, rec, had, why, apply }], links,
- *   lost: [{ name, in }], images }. `state` is new, same, changed or left.
+ * { rows: [{ path, name, group, kind, state, rec, had, why, apply,
+ *   does }], links,
+ *   lost: [{ name, in }], images }. `state` is new, same, changed or left, and
+ *   `does` what mergeNote() says of one that is here already.
  */
 export function planNotes(notes, world, { readers = false, as = new Map() } = {}) {
   const { campaign } = world;
@@ -646,13 +633,18 @@ export function planNotes(notes, world, { readers = false, as = new Map() } = {}
           else if (Array.isArray(rec[f])) rec[f] = rec[f].map((t) => (typeof t === 'string' ? join(t, row) : t));
         }
       }
+      const asRead = rec;
       if (!readers) rec = hidden(group, rec);
-      row.state = !row.had ? 'new' : same(group, row.had, rec, readers) ? 'same' : 'changed';
+      const texts = group === 'pages' ? ['parts'] : Object.keys(KINDS[group].texts);
+      const meet = (now) => mergeNote({ group, now, raw: row.note.rec, rec: asRead, was: row.note.was, readers, texts });
+      const { rec: met, ...does } = row.had ? meet(row.had) : {};
+      if (row.had) row.does = does;
+      row.state = !row.had ? 'new' : same(row.had, met) ? 'same' : 'changed';
       // Fields it cannot do without, for a note somebody took them out of.
       if (group === 'places') rec = { ...newRegion(rec.name), ...rec };
       if (group === 'factions') rec = { ...newFaction(rec.name), ...rec };
       row.rec = rec;
-      row.apply = (now) => ({ ...rec, ...(now.campaignId !== undefined ? { campaignId: now.campaignId } : {}) });
+      row.apply = (now) => meet(now).rec;
       continue;
     }
     const text = join(row.note.text, row);
@@ -660,20 +652,34 @@ export function planNotes(notes, world, { readers = false, as = new Map() } = {}
     if (group === 'pages') {
       const part = { id: `pt-${h}`, text, who: 'dm' };
       const parts = (p) => (Array.isArray(p.parts) ? p.parts : []);
-      row.rec = { id: row.id, kind: row.kind, name: row.name, shown: false, parts: [part], source: row.path };
-      const ours = had && (parts(had).find((p) => p?.id === part.id) || parts(had).find((p) => p?.text === text));
-      row.state = !had ? 'new' : ours?.text === text || !had.id.endsWith(h) ? 'same' : 'changed';
-      row.apply = (now) => ({ ...now, parts: parts(now).some((p) => p?.id === part.id)
-        ? parts(now).map((p) => (p?.id === part.id ? { ...p, text, who: 'dm' } : p)) : [...parts(now), part] });
+      // What the file said, and what that was here, when it last came in.
+      const broughtIn = `${markOf(row.note.text)}.${markOf(text)}`;
+      row.rec = { id: row.id, kind: row.kind, name: row.name, shown: false, parts: [part], source: row.path, broughtIn };
+      const meet = (now) => {
+        const ours = parts(now).find((p) => p?.id === part.id);
+        const [a, b] = typeof now.broughtIn === 'string' ? now.broughtIn.split('.') : [];
+        const mine = !ours || markOf(ours.text) !== b;                 // changed here, or removed
+        if (!now.id.endsWith(h) || parts(now).some((p) => p?.text === text) || (a === markOf(row.note.text) && mine)) return { rec: now };
+        const said = ours && mine ? bothWordings(ours.text, null, text) : text;
+        if (said === ours?.text) return { rec: now };
+        return { rec: { ...now, broughtIn, parts: ours ? parts(now).map((p) => (p === ours ? { ...p, text: said, who: 'dm' } : p)) : [...parts(now), part] },
+          [ours && mine ? 'both' : 'took']: ['parts'], hid: Boolean(ours && ours.who !== 'dm') };
+      };
+      const { rec: met, ...does } = had ? meet(had) : {};
+      if (had) row.does = does;
+      row.state = !had ? 'new' : met === had ? 'same' : 'changed';
+      row.apply = (now) => meet(now).rec;
     } else if (group === 'people') {
       const has = (n) => !text || (n.notes || []).includes(text);
       row.rec = { id: row.id, name: row.name, disposition: 0, notes: text ? [text] : [], shown: false };
       row.state = !had ? 'new' : has(had) ? 'same' : 'changed';
+      row.does = { took: ['notes'] };
       row.apply = (now) => (has(now) ? now : { ...now, notes: [...(now.notes || []), text] });
     } else {
       const has = (f) => !text || String(f.agenda || '').includes(text);
       row.rec = { ...newFaction(row.name, rows.indexOf(row)), id: row.id, agenda: text };
       row.state = !had ? 'new' : has(had) ? 'same' : 'changed';
+      row.does = { took: ['agenda'] };
       row.apply = (now) => (has(now) ? now : { ...now, agenda: [now.agenda, text].filter(Boolean).join('\n\n') });
     }
   }
