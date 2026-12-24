@@ -419,6 +419,7 @@ export function wearLook() {
   if (entry && root.dataset.class !== before) paintNameplate(entry);
 }
 
+let newest = null;         // the render a change of mode began
 async function renderMode() {
   // Renders await module imports, and two calls can be in flight when the
   // seat resolves mid-boot. Only the NEWEST call may paint - a stale async
@@ -436,6 +437,9 @@ async function renderMode() {
     entry = allowed[0] || MODES[0];
     setState({ mode: entry.id });
     if (location.hash.replace('#', '') !== entry.id) location.hash = `#${entry.id}`;
+    // That drew it already. Going on would take the word that it is on the
+    // screen off the one that is, and it would hear no news from then on.
+    if (seq !== renderSeq) return newest;
   }
   // Arriving at a screen you were not on is a different thing from
   // repainting the one you are looking at, and they are timed apart.
@@ -1211,7 +1215,7 @@ watch('toast', (state) => {
 });
 
 // The ribbon watches the store itself; nothing else needs these hooks now.
-watch('mode', renderMode);
+watch('mode', () => { newest = renderMode(); });
 
 /* ------------------------------------------------------------------ */
 /* the level-up moment                                                 */

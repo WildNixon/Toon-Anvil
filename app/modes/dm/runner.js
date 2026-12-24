@@ -497,8 +497,9 @@ export async function hearFight() {
 /**
  * Add to the fight from anywhere but the Stage's own buttons. The Stage opens
  * by reading the shared fight, and may still be reading it, so what is added
- * has to be in that one first: read it, add, and send. False when it could not be read, and nothing was
- * added. A send that fails is retried, and the Stage says so.
+ * has to be in that one first: read it, add, and send. False when it could not
+ * be read, and nothing was added. A send that fails is retried, and the Stage
+ * says so.
  */
 export async function bringToFight(add) {
   if (!isShared()) { add(); return true; }

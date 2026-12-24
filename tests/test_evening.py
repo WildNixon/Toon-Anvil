@@ -123,6 +123,23 @@ class Evening(_Table):
     def test_the_same_when_there_is_no_fight_yet(self):
         self.add_while_it_reads(False)
 
+    # ---- switching seats ----
+
+    def test_the_stage_hears_of_a_monster_after_the_seat_was_switched_on_a_heros_screen(self):
+        # No table, as before it opens. The sheet is no screen of the DM's, so
+        # the switch goes on to the Stage, and that was drawn as if it was left.
+        self.post("/api/table/close", {}, token=self.dm)
+        page = self.open("sheet")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.click("#seat")
+        page.wait_for_selector("main .cockpit .cockpit-main")
+        self.assertEqual(page.evaluate("() => document.querySelector('main .cockpit').closest('[data-rendered]:not(main)')?.dataset.rendered"), "dm-stage")
+        page.keyboard.press("Control+k")
+        page.fill(".find input", "owlbear")
+        page.click(".find-acts button:text-is('Add to the fight')")
+        self.until(page, "() => document.querySelector('main').innerText.includes('Owlbear')")
+        self.assertEqual(page.crashed, [])
+
     # ---- opening ----
 
     def test_the_deck_asks_for_the_pages_once(self):
