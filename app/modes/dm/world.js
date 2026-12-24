@@ -420,10 +420,9 @@ export function statBlock(m) {
     card.append(el('div', { class: 'rule' }));
     card.append(el('div', { class: 'eyebrow' }, label));
     for (const entry of list) {
-      const p = el('p', { class: 'statblock-text' });
-      p.append(el('strong', { class: 'term' }, `${entry.name}. `));
-      p.append(document.createTextNode(entry.text));
-      card.append(p);
+      const box = el('div', { class: 'statblock-text', html: md(entry.text) });
+      (box.querySelector('p') || box).prepend(el('strong', { class: 'term' }, `${entry.name}.`), ' ');
+      card.append(box);
     }
   }
   if (m.abilitiesPatched) {
