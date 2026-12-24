@@ -1243,7 +1243,7 @@ button.chip { cursor: pointer; }
   box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
 }
 .handout-notice > span { flex: 1 1 200px; overflow-wrap: anywhere; }
-.handout-thumb { display: block; padding: 0; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: zoom-in; max-width: 100%; }
+.handout-thumb { display: block; padding: 0; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: zoom-in; max-width: 100%; min-width: 48px; min-height: 48px; }
 .handout-thumb img { display: block; max-width: min(100%, 320px); max-height: 240px; border-radius: 3px; }
 .handout-list { list-style: none; margin: 0; padding: 0; }
 .handout-list li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--etch); }

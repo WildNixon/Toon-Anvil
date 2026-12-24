@@ -344,6 +344,7 @@ class AtTheTable(Screens):
         phone = self.open("table", token=self.kim)
         phone.click(".dm-notes summary")
         phone.click(".dm-notes .handout-thumb")
+        self.up(phone)
         width = "() => document.querySelector('.handout .map-img').getBoundingClientRect().width"
         self.until(phone, f"() => Math.abs(({width})() - 390) < 2")
         cdp = phone.context.new_cdp_session(phone)
