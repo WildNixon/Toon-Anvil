@@ -117,3 +117,113 @@ class Asking(words.Screens):
         self.until(page, "async () => (await import('/core/store.js')).getState().characters[0].hp.current === 9")
         page.wait_for_timeout(300)
         self.assertEqual(page.asked.count("/api/campaigns"), 1, page.asked)
+
+    def held(self, page, this, until):
+        """`this` is answered only once `until` has been asked for. A page that
+        waits for the one before it asks for the other never opens."""
+        waiting, seen = [], []
+
+        def hold(route):
+            if seen:
+                route.fallback()
+            else:
+                waiting.append(route)
+
+        def let_go(route):
+            seen.append(route.request.url)
+            route.fallback()
+            while waiting:
+                waiting.pop().fallback()
+        page.route(f"**{this}", hold)
+        page.route(f"**{until}", let_go)
+        return seen
+
+    def test_what_does_not_wait_for_an_answer_is_asked_at_once(self):
+        self.host()
+        for role, mode, this, until in (
+                ("player", "sheet", "/api/homebrew", "/api/table"),
+                ("player", "sheet", "/api/encounters/current", "/data/dm-tables.json"),
+                ("dm", "dm-stage", "/api/custom-monsters", "/api/encounters/current")):
+            with self.subTest(f"{mode}: {this}"):
+                page = self.page(role=role, last="kim",
+                                 token=self.dm if role == "dm" else self.seat(f"Kim {this[-9:]}", None))
+                page.set_default_timeout(6000)
+                seen = self.held(page, this, until)
+                page.goto(f"{self.base}/#{mode}")
+                page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
+                self.assertTrue(seen)
+
+    def test_nothing_is_asked_twice_or_for_nothing_at_the_start(self):
+        for role, mode in (("player", "sheet"), ("dm", "dm-stage")):
+            with self.subTest(mode):
+                asked = self.asked(mode, role=role).asked
+                files = [u for u in asked if not u.startswith("/api/")]
+                self.assertEqual(sorted({u for u in files if files.count(u) > 1}), [])
+                self.assertEqual(asked.count("/api/health"), 1)
+                for unread in ("conditions.json", "_meta.json"):
+                    self.assertNotIn(unread, " ".join(files))
+                other = "modes/sheet/sheet.js" if role == "dm" else "sim/encounter.js"
+                self.assertNotIn(other, " ".join(files))
+
+
+class Late(words.Screens):
+    """What is fetched after the first screen is missed by nobody."""
+
+    WIZARD = {**hero("wiz", "Wanda"), "classes": [{"class": "wizard", "subclass": None, "level": 3}],
+              "spells": {"known": [], "prepared": ["magic-missile"]}}
+
+    def hp(self):
+        return self.disk("characters", "kim")["hp"]["current"]
+
+    def test_the_stage_does_not_wait_for_the_spells_and_the_sheet_does(self):
+        self.keep("characters", self.WIZARD)
+        page = self.page(role="dm", last="wiz")
+        waiting = []
+        page.route("**/spells.json", lambda r: waiting.append(r))
+        page.goto(f"{self.base}/#dm-stage")
+        page.wait_for_selector("main [data-rendered='dm-stage'] button:visible")
+        page.click("#seat")
+        page.wait_for_function("() => document.querySelector('#modehead').innerText.includes('Play')")
+        page.wait_for_timeout(300)
+        self.assertEqual(page.locator("#hp-amount").count(), 0, "the sheet came without its spells")
+        for route in waiting:
+            route.fallback()
+        page.wait_for_selector("#hp-amount")
+        self.press(page, "Spells", "main")
+        self.shows(page, "Magic Missile", "main")
+
+    def test_the_first_blow_waits_for_the_fight_and_lands(self):
+        page = self.page(last="kim")
+        waiting = []
+        page.route("**/modes/dm/runner.js", lambda r: waiting.append(r))
+        page.goto(f"{self.base}/#sheet")
+        page.fill("#hp-amount", "9")
+        self.press(page, "Damage", "main")
+        page.wait_for_timeout(300)
+        self.assertEqual(self.hp(), 28)
+        page.unroute("**/modes/dm/runner.js")
+        for route in waiting:
+            route.fallback()
+        self.came(self.hp, 19)
+
+    def test_the_fight_is_there_before_the_first_blow(self):
+        page = self.page(last="kim")
+        lost = self.drop(page, "/modes/dm/runner.js")
+        with page.expect_response("**/modes/dm/runner.js"):
+            page.goto(f"{self.base}/#sheet")
+            page.wait_for_selector("#hp-amount")
+        self.assertTrue(lost)
+        page.wait_for_timeout(200)
+        page.route("**/modes/dm/runner.js", lambda r: r.abort())
+        page.fill("#hp-amount", "9")
+        self.press(page, "Damage", "main")
+        self.came(self.hp, 19)
+
+    def test_a_blow_that_could_not_be_worked_out_says_so(self):
+        page = self.page(last="kim")
+        page.route("**/modes/dm/runner.js", lambda r: r.abort())
+        page.goto(f"{self.base}/#sheet")
+        page.fill("#hp-amount", "9")
+        self.press(page, "Damage", "main")
+        self.shows(page, "part of the app did not arrive", "#toast")
+        self.assertEqual(self.hp(), 28)

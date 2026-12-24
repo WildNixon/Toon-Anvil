@@ -103,7 +103,8 @@ async function reachPing() {
 
 function startReachWatch() {
   if (reachTimer) return;
-  reachPing();
+  // The server has just answered mark(), so it is there.
+  if (!marked) reachPing();
   reachTimer = setInterval(reachPing, REACH_MS);
 }
 

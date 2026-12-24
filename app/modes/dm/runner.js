@@ -422,14 +422,8 @@ async function send() {
 /** Is this browser's fight newer than the one on the server? */
 export function hasUnsent() { return Boolean(trouble) && !unread; }
 
-/**
- * Read the shared encounter, if there is one. Throws when it cannot be read:
- * null means there is no fight, and a caller that is told null will say so.
- */
-export async function pull() {
-  if (!isShared()) return null;
-  return await db.get('encounters', SHARED_ID) || null;
-}
+/** Read the shared encounter. Throws when it cannot be read. */
+export const pull = session.sharedFight;
 
 /**
  * The DM's catch-up when the Stage opens: take over the shared fight.

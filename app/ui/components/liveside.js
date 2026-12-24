@@ -21,12 +21,11 @@ import { rollHistory, onRoll } from './rollcard.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import * as sfx from '../../core/sfx.js';
-import { runnerPanel, adopt, pull } from '../../modes/dm/runner.js';
 import { diceRail } from './dicerail.js';
 import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { weatherFor } from '../../core/weather.js';
-import { db, dataFile, listTogether } from '../../core/db.js';
+import { again, db, dataFile, listTogether } from '../../core/db.js';
 
 // One copy of the world, shared by every screen showing it. Two modules
 // each holding their own would drift the moment one refreshed and the
@@ -43,11 +42,19 @@ let wasMyTurn = false;
 let staleSince = null;    // when the fight stopped being readable, or null
 let asking = null;
 
+// The DM's fight runner, which draws the fight here too. It is most of the
+// weight of these panels, so it is fetched for a table and not for every phone.
+let runner = null;
+const getRunner = async () => {
+  runner ??= await again(() => import('../../modes/dm/runner.js'));
+  return runner;
+};
+
 /** Keep asking quietly, and wake the screens once when an answer comes. */
 function askAgain() {
   if (asking) return;
   asking = setInterval(async () => {
-    try { await pull(); } catch { return; }
+    try { await session.sharedFight(); } catch { return; }
     clearInterval(asking);
     asking = null;
     live.wake('encounters');
@@ -80,29 +87,17 @@ export async function refreshLive(news = null) {
   // The heroes in the fight show their own records, so those are read too.
   // Failing leaves the last ones: the fight below says when touch was lost,
   // and the shell goes on asking.
-  const heroes = await listTogether('characters').catch(() => null);
-  if (heroes) setState({ characters: heroes });
+  const heroes = listTogether('characters')
+    .then((list) => setState({ characters: list }), () => {});
   // A hero alone changes nothing below. A table can: it decides who may see.
   if (news && !news.gap && news.changes?.length && !staleSince
-    && news.changes.every((c) => ['characters', 'events'].includes(c.kind))) return;
-  try {
-    record = await pull();
-    // A cleared encounter comes back as null. Adopting an empty snapshot
-    // rather than leaving the last one on screen is the honest answer: the
-    // fight ended.
-    adopt(record || { combatants: [], round: 0, turn: 0, started: false });
-    staleSince = null;
-  } catch {
-    // Not read is not ended. One dropped request used to make the whole
-    // fight vanish from a phone; the last one stays, and says how old it is.
-    staleSince = staleSince || new Date();
-    askAgain();
-  }
-
+    && news.changes.every((c) => ['characters', 'events'].includes(c.kind))) { await heroes; return; }
   // Lost is not gone: the last world stays, and is asked for again.
   const lost = (err) => { if (!err?.refused) askAgain(); };
-  try { campaign = await activeCampaign(); } catch (err) { lost(err); }
-  if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
+  // Together, because none of them needs the answer of another.
+  await Promise.all([heroes, readFight(),
+    activeCampaign().then((c) => { campaign = c; }, lost),
+    dmTables ? null : dataFile('dm-tables.json', null).then((t) => { dmTables = t; }, () => {})]);
   // The DM put another map on the table: everybody goes there.
   if (tableMap !== (campaign?.mapId || null)) looking = null;
   tableMap = campaign?.mapId || null;
@@ -116,6 +111,26 @@ export async function refreshLive(news = null) {
     lost(err);
     mapLost = true;
     if (mapRecord?.id !== (looking || tableMap)) mapRecord = null;
+  }
+}
+
+async function readFight() {
+  const coming = session.isOpen() ? getRunner() : null;
+  coming?.catch(() => {});       // it is only missed when there is a fight
+  try {
+    const now = await session.sharedFight();
+    const { adopt } = now ? await coming : runner || {};
+    record = now;
+    // A cleared encounter comes back as null. Adopting an empty snapshot
+    // rather than leaving the last one on screen is the honest answer: the
+    // fight ended.
+    adopt?.(record || { combatants: [], round: 0, turn: 0, started: false });
+    staleSince = null;
+  } catch {
+    // Not read is not ended. One dropped request used to make the whole
+    // fight vanish from a phone; the last one stays, and says how old it is.
+    staleSince = staleSince || new Date();
+    askAgain();
   }
 }
 
@@ -177,8 +192,9 @@ export function turnBanner() {
 }
 
 export function fightPanel(redraw) {
+  if (!runner) return el('div', { class: 'panel rivets' }, el('p', { class: 'muted' }, 'The fight is on its way.'));
   const { characters, compendium: c, homebrew } = getState();
-  const panel = runnerPanel({
+  const panel = runner.runnerPanel({
     readOnly: true,
     characters: characters || [],
     sources: {
