@@ -34,6 +34,7 @@ class ThisComputer(unittest.TestCase):
 
     def test_by_loopback_or_its_own_address_and_nobody_else(self):
         for caller, reached, here in (("127.0.0.1", "127.0.0.1", True), ("::1", "::1", True),
+                                      ("localhost", "127.0.0.1", True),
                                       ("192.168.1.20", "192.168.1.20", True),
                                       ("192.168.1.31", "192.168.1.20", False),
                                       ("", "", False)):
@@ -41,6 +42,12 @@ class ThisComputer(unittest.TestCase):
             handler.client_address = (caller, 5)
             handler.connection = mock.Mock(getsockname=lambda r=reached: (r, 7801))
             self.assertIs(serve.Handler._is_local(handler), here, caller)
+        # A connection that is gone cannot say where it reached us.
+        handler.client_address = ("10.0.0.5", 5)
+        handler.connection.getsockname = mock.Mock(side_effect=OSError)
+        self.assertIs(serve.Handler._is_local(handler), False)
+        del handler.connection
+        self.assertIs(serve.Handler._is_local(handler), False)
 
 
 class AnotherDevice(LiveServer):

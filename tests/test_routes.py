@@ -152,6 +152,16 @@ class TableOverHttp(LiveServer):
         self.assertEqual(res.status, 401)
         self.assertTrue(res.body["needsJoin"])
 
+    def test_what_takes_the_dms_own_token(self):
+        # These requests come from the DM's computer, and that is not enough.
+        _, kim = self.seat()
+        for action, words in (("forge", "only the DM can open or close the forge"),
+                              ("start", "only the DM starts the session"),
+                              ("grant", "only the DM grants level-ups")):
+            for token, want in ((None, (401, {"error": "join first"})), (kim["token"], (403, {"error": words}))):
+                res = self.post(f"/api/table/{action}", {"characterId": "party"}, token=token)
+                self.assertEqual((res.status, res.body), want, action)
+
     def test_a_player_cannot_write_shared_kinds(self):
         _, kim = self.seat()
         for kind in sorted(table.SHARED_KINDS):
@@ -215,22 +225,7 @@ class TableOverHttp(LiveServer):
         self.assertEqual(len(theirs.body), 2)
 
 
-class LocalOnly(LiveServer):
-    """Routes that must answer only the machine the server runs on.
-
-    Every test here connects over loopback, so it can only check the OPEN
-    side of each gate. The refusal side is a pure function of the client
-    address, pinned below without binding a LAN socket.
-    """
-
-    def test_is_local_is_a_function_of_the_client_address(self):
-        class Fake:
-            def __init__(self, host):
-                self.client_address = (host, 1)
-        for host, want in (("127.0.0.1", True), ("::1", True), ("localhost", True),
-                           ("192.168.1.20", False), ("10.0.0.5", False), ("", False)):
-            self.assertEqual(serve.Handler._is_local(Fake(host)), want, host)
-
+class Quit(LiveServer):
     def test_quit_is_not_a_get(self):
         self.assertGreaterEqual(self.get("/api/quit").status, 400)
         self.assertEqual(self.get("/api/health").status, 200)
