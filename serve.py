@@ -2589,8 +2589,11 @@ class Handler(SimpleHTTPRequestHandler):
 
             client = (query.get("client") or [None])[0]
             rev, items, gap = changes_since(since, (query.get("run") or [None])[0])
-            send({"type": "hello", "run": RUN, "rev": rev, "gap": gap,
-                  "changes": self._changes(items, client)})
+            news = self._changes(items, client)
+            # A stream has no seat. What it may not name stays uncounted, so
+            # that a poll, which has one, asks for it again.
+            send({"type": "hello", "run": RUN, "rev": rev if news or gap or not items else since,
+                  "gap": gap, "changes": news})
 
             deadline = time.time() + self.STREAM_SECONDS
             last = rev
@@ -2601,8 +2604,11 @@ class Handler(SimpleHTTPRequestHandler):
                     current = _rev
                 if current != last:
                     rev, items, gap = changes_since(last)
-                    send({"type": "change", "run": RUN, "rev": rev, "gap": gap,
-                          "changes": self._changes(items, client)})
+                    news = self._changes(items, client)
+                    # With nothing in it for this reader it would only tell
+                    # them that, and when, the DM saved something of their own.
+                    if news or gap:
+                        send({"type": "change", "run": RUN, "rev": rev, "gap": gap, "changes": news})
                     last = rev
                 else:
                     # Somebody is holding this stream open, so they are

@@ -80,6 +80,9 @@ export async function changeSheet(sheet, fn) {
 
 export const addLine = (sheet, line) => changeSheet(sheet, (now) => ({ ...now, lines: [...(now.lines || []), line] }));
 export const removeLine = (sheet, id) => changeSheet(sheet, (now) => ({ ...now, lines: (now.lines || []).filter((l) => l?.id !== id) }));
+/** A line that was removed, back where it stood. Only the sheet it is not on gets it. */
+export const putBack = (sheet, line, at) => changeSheet(sheet, (now) => (linesOf(now).some((l) => l.id === line.id) ? now
+  : { ...now, lines: [...(now.lines || []).slice(0, at), line, ...(now.lines || []).slice(at)] }));
 export const changeLine = (sheet, id, patch) => changeSheet(sheet, (now) => {
   if (!linesOf(now).some((l) => l.id === id)) throw new Error('That line was removed on another screen.');
   return { ...now, lines: now.lines.map((l) => (l?.id === id ? { ...l, ...patch } : l)) };

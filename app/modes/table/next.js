@@ -5,19 +5,26 @@
  * is made on this device. What it is and how it is kept: core/nextsession.js.
  */
 
-import { el, getState, toast } from '../../core/store.js';
+import { el, getState, inTurn, toast } from '../../core/store.js';
 import { db, notSaved } from '../../core/db.js';
 import { log } from '../../core/events.js';
 import * as session from '../../core/session.js';
 import { ANSWERS, answersTo, icsOf, nextOf, whenWords } from '../../core/nextsession.js';
 
 let said = [];
-let busy = false;
+let sent = [];                 // answers saved here that no read has brought back yet
+const wanted = new Map();      // hero and date -> what was pressed last, while it is on its way
+const send = inTurn();
 
 /** The answers this seat may read: a player's own, and all of them for the DM. */
 export async function readAnswers(campaign) {
   if (!nextOf(campaign)) { said = []; return; }
-  if (session.isOpen() || session.isDm()) said = await db.queryEvents({ type: 'session_answer', campaignId: campaign.id }).catch(() => said);
+  if (!session.isOpen() && !session.isDm()) return;
+  const rows = await db.queryEvents({ type: 'session_answer', campaignId: campaign.id }).catch(() => null);
+  if (!rows) return;
+  // One asked for before an answer was saved does not have it.
+  sent = sent.filter((ev) => !rows.some((r) => r.id === ev.id));
+  said = [...rows, ...sent];
 }
 
 function saveFile(next, name) {
@@ -45,25 +52,49 @@ function ownAnswer(next, id, redraw, campaign) {
   const now = answersTo(next, said).get(id);
   const word = el('input', { type: 'text', maxlength: '200', value: now?.word || '', placeholder: 'A word to the DM, if you like',
     'aria-label': `A word to the DM for ${heroName(id)}`, 'data-keep': `next:word:${id}` });
-  const send = async (answer) => {
-    if (busy) return;
-    busy = true;
+  const which = `${next.id}\n${id}`;
+  let told = now?.word || '';
+  // Every press counts, and the last one is the last the DM is sent.
+  const say = (answer) => {
     const text = word.value.trim();
-    try {
-      const ev = await log('session_answer', { nextId: next.id, answer, word: text }, { characterId: id, campaignId: campaign.id });
-      said = [...said, ev];
-      word.defaultValue = text;
-      toast('The DM can read your answer', 'ok');
-    } catch (err) { toast(notSaved(err), 'bad'); }
-    busy = false;
-    redraw();
+    const mine = { answer };
+    told = text;
+    wanted.set(which, mine);
+    return send(async () => {
+      try {
+        const ev = await log('session_answer', { nextId: next.id, answer, word: text }, { characterId: id, campaignId: campaign.id });
+        sent.push(ev);
+        said = [...said, ev];
+        word.defaultValue = text;
+        if (wanted.get(which) === mine) toast('The DM can read your answer', 'ok');
+      } catch (err) { toast(notSaved(err), 'bad'); }
+      if (wanted.get(which) !== mine) return;       // the next one draws
+      wanted.delete(which);
+      redraw();
+    }, `${which}\n${answer}\n${text}`);
   };
-  word.addEventListener('change', () => { if (now && word.value.trim() !== now.word) send(now.answer); });
+  // Another word goes with the answer there is. Leaving the field for one of
+  // the buttons is no answer yet: that press brings the word along, and a
+  // redraw now would take the button from under the finger.
+  let pressing = false;
+  const tellWord = () => {
+    const answer = wanted.get(which)?.answer || now?.answer;
+    if (!pressing && answer && word.value.trim() !== told) say(answer);
+  };
+  word.addEventListener('change', tellWord);
   const many = (session.ownedCharacterIds()?.size || 0) > 1;
+  const press = () => {
+    pressing = true;
+    const over = () => {
+      for (const e of ['pointerup', 'pointercancel']) window.removeEventListener(e, over);
+      setTimeout(() => { pressing = false; tellWord(); });
+    };
+    for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, over);
+  };
   return el('div', { class: 'next-own' }, many ? el('strong', {}, heroName(id)) : null,
-    el('div', { class: 'btnrow', role: 'group', 'aria-label': many ? `Is ${heroName(id)} coming?` : 'Are you coming?' },
+    el('div', { class: 'btnrow', role: 'group', onPointerdown: press, 'aria-label': many ? `Is ${heroName(id)} coming?` : 'Are you coming?' },
       Object.entries(ANSWERS).map(([answer, label]) => el('button', { type: 'button', class: `act small${now?.answer === answer ? '' : ' ghost'}`,
-        'aria-pressed': String(now?.answer === answer), 'data-keep': `next:${answer}:${id}`, onClick: () => send(answer) }, label))), word);
+        'aria-pressed': String(now?.answer === answer), 'data-keep': `next:${answer}:${id}`, onClick: () => say(answer) }, label))), word);
 }
 
 /** The panel, or null when there is no next session or it is over. */

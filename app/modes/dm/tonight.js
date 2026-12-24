@@ -13,9 +13,9 @@ import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { heroesFor } from '../../core/reveal.js';
-import { STEPS, changeLine, countLeft, endSheet, leftOver, linesOf, openSheet, setUsed, tellClue } from '../../core/prep.js';
+import { STEPS, changeLine, countLeft, endSheet, leftOver, linesOf, openSheet, setUsed, sheetsOf, tellClue } from '../../core/prep.js';
 
-const UNDO_MS = 10000;
+export const UNDO_MS = 10000;
 let sheets = [];
 let ready = false;
 let hearing = false;
@@ -28,15 +28,20 @@ export async function readPrep(again = false) {
   if (!hearing) {
     hearing = true;
     session.onOwnChange(() => { ready = false; });
-    live.subscribe(['preps'], async () => {
+    // Of anything, not only of a sheet: with a table open the stream names no
+    // sheet (serve.py), and news that came after one may have gone past it.
+    live.subscribe(null, async () => {
       if (!ready || !session.isDm()) return;
+      if (!document.querySelector('[data-prep]')) { ready = false; return; }
+      const was = said();
       await read();
-      repaintPrep();
+      if (said() !== was) repaintPrep();
     });
   }
   if (ready && !again) return;
   await read();
 }
+const said = () => JSON.stringify(sheets.map((s) => [s.id, s.updatedAt]));
 async function read() {
   try { sheets = await db.list('preps'); ready = true; } catch { /* the last list stands */ }
 }
@@ -63,10 +68,21 @@ export async function onSheet(campaign, key, work) {
   return did;
 }
 
-/** The session is over. Resolves the words for what is on the next sheet, or ''. */
-export async function endPrep(campaign) {
+const EVENING = 6 * 3600000;       // as SESSION_GAP in tools/table.py
+
+/**
+ * The session is over. Resolves the words for what is on the next sheet, or ''.
+ * `id` is the sheet on the screen where it was pressed. Without one it is the
+ * table that closes, open since `since`: a sheet that was ended while it was
+ * open was tonight's, and the one there now is for next time.
+ */
+export async function endPrep(campaign, { id = null, since = null } = {}) {
   await readPrep(true);
-  const saved = await endSheet(sheetNow(campaign));
+  const sheet = sheetNow(campaign);
+  const last = Date.parse(sheetsOf(sheets, campaign).filter((s) => s.over).at(-1)?.over);
+  const done = id ? sheet.id !== id : last > Math.max(Date.parse(since) || 0, Date.now() - EVENING);
+  if (done) return countLeft(linesOf(sheet));
+  const saved = await endSheet(sheet);
   keep(saved);
   repaintPrep();
   return saved ? countLeft(leftOver(saved)) : '';
@@ -87,12 +103,17 @@ function reveal(campaign, line, who, words) {
     telling = null;
     const mine = { words, undo: async () => {
       await done.undo(done.page);
-      return changeLine(sheetNow(campaign), line.id, { used: line.used || null, told: line.told || null });
+      undos.delete(line.id);
+      return changeLine(sheetNow(campaign), line.id, { used: line.used || null, told: line.told || null }).catch(() => {
+        throw new Error(`Taken back from ${words}. Only the tick on your sheet was not saved.`);
+      });
     } };
     undos.set(line.id, mine);
     setTimeout(() => { if (undos.get(line.id) === mine) { undos.delete(line.id); repaintPrep(); } }, UNDO_MS);
     const told = who === 'party' || !line.told ? words : [...new Set([...line.told.split(', '), words])].join(', ');
-    return changeLine(sheet, line.id, { used: line.used || new Date().toISOString(), told });
+    return changeLine(sheet, line.id, { used: line.used || new Date().toISOString(), told }).catch(() => {
+      throw new Error(`${words} can read this now. Only the tick on your sheet was not saved.`);
+    });
   });
 }
 
@@ -102,7 +123,7 @@ export function clueRow(campaign, line, where = '') {
   if (undo) {
     return el('div', { class: 'btnrow prep-tell', role: 'status' }, el('span', { class: 'grow' }, `${undo.words} can read this now.`),
       el('button', { type: 'button', class: 'act small', 'data-keep': `prep:undo:${line.id}${where}`,
-        onClick: () => onSheet(campaign, line.id, async () => { const back = await undo.undo(); undos.delete(line.id); return back; }) }, 'Undo'));
+        onClick: () => onSheet(campaign, line.id, () => undo.undo()) }, 'Undo'));
   }
   const open = telling === line.id;
   const row = el('div', { class: 'btnrow prep-tell' },

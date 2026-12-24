@@ -56,8 +56,9 @@
  * quest that a clock moved has `byClock`: core/strikes.js.
  *
  * A RECAP has `night`, the number of the night it tells of, and `sessionId`,
- * that session, which is the DM's alone. A player gets `opens`: true once
- * another session is on (core/recap.js).
+ * that session, which is the DM's alone, as is `shownIn`, the session it was
+ * shown in. A player gets `opens`: true once another session is on
+ * (core/recap.js).
  *
  * WHO READS IT is decided by the server, in redact_page in tools/table.py. A
  * player is sent the fields named in PAGE_FIELDS there and nothing else, the

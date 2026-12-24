@@ -10,7 +10,7 @@
  */
 
 import {
-  bothWordings, el, getState, giveBack, keeping, linkTo, settle, toast, whenTyped,
+  bothWordings, drafts, el, getState, giveBack, keeping, linkTo, settle, toast, whenTyped,
 } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
@@ -18,16 +18,16 @@ import * as session from '../../core/session.js';
 import { activeCampaign, castOf, changeCampaign } from '../../core/campaign.js';
 import { forCampaign, wholeLog } from '../../core/events.js';
 import { changePart, changePage, keepPages, newId, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
-import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, removeLine, sheetsOf } from '../../core/prep.js';
-import { draftNight, keepRecap, nightsFor, showRecap } from '../../core/recap.js';
-import { HOURS, fieldsOf, momentOf, zoneHere } from '../../core/nextsession.js';
+import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, putBack, removeLine, sheetsOf } from '../../core/prep.js';
+import { draftNight, keepRecap, nightsFor, opensNow, showRecap } from '../../core/recap.js';
+import { HOURS, fieldsOf, hoursOf, momentOf, zoneHere } from '../../core/nextsession.js';
 import { capabilities, generateText } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { linkable } from '../../ui/links.js';
 import { bestBlow, titleOf } from '../chronicle/recap.js';
 import { nextPanel, readAnswers } from '../table/next.js';
 import { dmThreads, readQuests } from './quests.js';
-import { allSheets, clueRow, endPrep, fightOf, named, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
+import { UNDO_MS, allSheets, clueRow, endPrep, fightOf, named, onSheet, readPrep, sheetNow, tickButton } from './tonight.js';
 import { dmData, takeWanted } from './shared.js';
 
 export const title = 'Prep';
@@ -74,7 +74,7 @@ async function read(news = null) {
   maps = all;
 }
 
-function draw() { keeping(container, paint); }
+function draw() { saveWords(); keeping(container, paint); }
 
 /** One thing at a time, and it says so when it was not saved. */
 async function press(work, said = '') {
@@ -96,7 +96,7 @@ function paint() {
   }
   container.append(el('div', { class: 'desk-pair' }, recapPanel(), nextSession()));
   const host = el('div', { class: 'prep-sheet', 'data-prep': '' });
-  host.paint = () => keeping(host, () => host.replaceChildren(...sheetParts()));
+  host.paint = () => { saveWords(); keeping(host, () => host.replaceChildren(...sheetParts())); };
   host.append(...sheetParts());
   container.append(host);
 }
@@ -111,7 +111,7 @@ function sheetParts() {
   const old = sheetsOf(allSheets(), campaign).filter((s) => s.id !== sheet.id && linesOf(s).length).reverse();
   return [
     el('div', { class: 'prep-head' }, el('h3', {}, 'The prep sheet'),
-      lines.length ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'prep:end', onClick: end }, 'That session is over') : null),
+      lines.length ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'prep:end', onClick: () => end(sheet.id) }, 'That session is over') : null),
     el('p', { class: 'muted fine' }, 'Fill in what helps you and leave the rest. Only you can read it. '
       + 'At the table one tap on the Stage opens it.'),
     el('div', { class: 'prep-steps' }, STEPS.map((step) => stepPanel(step, lines.filter((l) => l.step === step.id)))),
@@ -120,8 +120,9 @@ function sheetParts() {
   ].filter(Boolean);
 }
 
-async function end() {
-  const words = await endPrep(campaign);
+async function end(id) {
+  let words;
+  try { words = await endPrep(campaign, { id }); } catch (err) { toast(err.message || String(err), 'bad'); return; }
   toast(words ? `${words} carried over to the next sheet` : 'The next sheet is empty', 'ok');
   redraw();
 }
@@ -136,7 +137,7 @@ function oldSheet(sheet) {
 function stepPanel(step, lines) {
   return el('section', { class: 'panel rivets prep-step', 'data-step': step.id, 'aria-label': step.name },
     el('h4', {}, step.name), step.id === 'heroes' ? heroesNow() : null,
-    lines.map((line) => lineRow(step, line)), adder(step));
+    lines.map((line) => lineRow(step, line)), removedRow(step), adder(step));
 }
 
 /** What the record says of each hero. What they want is for the DM to write. */
@@ -171,7 +172,9 @@ function lineRow(step, line) {
         stored = bothWordings(now?.text, was, typed);
         return changeLine(sheet, line.id, { text: stored });
       });
-      if (did) settle(key, typed, stored); else giveBack(key, typed, was);
+      if (did) { settle(key, typed, stored); return; }
+      if (linesOf(sheetNow(campaign)).some((l) => l.id === line.id)) { giveBack(key, typed, was); return; }
+      wordsBack(step.id, typed);
     });
     // Only what a clue says is ever told to somebody.
     body = el('div', { class: 'prep-text' }, field, linkable(field, { readers: () => step.id === 'clues', view: true, grow }));
@@ -179,7 +182,50 @@ function lineRow(step, line) {
   return el('div', { class: `prep-line${line.used ? ' is-used' : ''}`, 'data-line': line.id }, tickButton(campaign, line, step.used),
     el('div', { class: 'grow' }, body, line.from ? el('small', { class: 'muted' }, 'Carried over') : null, step.id === 'clues' ? clueRow(campaign, line) : null),
     el('button', { type: 'button', class: 'act ghost small', title: 'Remove this line', 'aria-label': `Remove: ${(fight?.name || line.text).slice(0, 60)}`,
-      onClick: () => onSheet(campaign, line.id, (sheet) => removeLine(sheet, line.id)) }, '×'));
+      onClick: () => remove(step, line) }, '×'));
+}
+
+/** A line was removed on another screen. What was typed in it here waits in the field below, to be added again. */
+function wordsBack(step, typed) {
+  const add = `prep:add:${step}`;
+  const there = container.querySelector(`[data-keep="${add}"]`)?.value.trim();
+  giveBack(add, [there, typed].filter(Boolean).join('\n'));
+  toast(`That line was removed on another screen. Your words are in the field under ${STEPS.find((s) => s.id === step).name}.`, 'warn');
+}
+
+/** Before a redraw takes such a line away with somebody still typing in it. */
+function saveWords() {
+  if (!campaign) return;
+  const there = new Set(linesOf(sheetNow(campaign)).map((l) => l.id));
+  for (const field of container.querySelectorAll('.prep-line textarea')) {
+    if (field.value === field.defaultValue || there.has(field.closest('[data-line]').dataset.line)) continue;
+    const typed = field.value;
+    field.value = field.defaultValue;
+    drafts.delete(field.dataset.keep);
+    wordsBack(field.closest('[data-step]').dataset.step, typed);
+  }
+}
+
+const gone = new Map();        // step -> { line, at }: removed here, for ten seconds
+
+async function remove(step, line) {
+  const at = linesOf(sheetNow(campaign)).findIndex((l) => l.id === line.id);
+  if (!await onSheet(campaign, line.id, (sheet) => removeLine(sheet, line.id))) return;
+  const mine = { line, at };
+  gone.set(step.id, mine);
+  setTimeout(() => { if (gone.get(step.id) === mine) { gone.delete(step.id); redraw(); } }, UNDO_MS);
+  redraw();
+}
+
+function removedRow(step) {
+  const was = gone.get(step.id);
+  if (!was) return null;
+  return el('div', { class: 'btnrow prep-tell', role: 'status' }, el('span', { class: 'grow' }, 'Removed: ', named(was.line.text)),
+    el('button', { type: 'button', class: 'act small', 'data-keep': `prep:back:${step.id}`, onClick: async () => {
+      if (!await onSheet(campaign, was.line.id, (sheet) => putBack(sheet, was.line, was.at))) return;
+      if (gone.get(step.id) === was) gone.delete(step.id);
+      redraw();
+    } }, 'Undo'));
 }
 
 /** Where the browser does not do it by itself. */
@@ -268,7 +314,7 @@ function nextSession() {
     if (Date.parse(at) < Date.now()) { toast('That moment is past already', 'warn'); return; }
     press(async () => {
       // Another moment is another question. Another place is not.
-      const next = { id: had?.at === at ? had.id : newId('ns'), at, zone: zoneHere(), hours: Number(value(hours)) || HOURS, place: value(place).trim() };
+      const next = { id: had?.at === at ? had.id : newId('ns'), at, zone: zoneHere(), hours: hoursOf({ hours: value(hours) }), place: value(place).trim() };
       campaign = await changeCampaign(campaign, (c) => { c.nextSession = next; });
       setting = false;
       await readAnswers(campaign);
@@ -329,11 +375,16 @@ function recapPanel() {
   });
   const offer = smoother?.id === page.id ? smoother : null;
   panel.append(name, text, linkable(text, { readers: () => true, offer: false, grow }),
-    el('p', { class: 'muted fine', role: 'status' }, shown ? 'Players can read it in their Chronicle. It opens on each phone by itself at the next session, once.'
-      : 'Only you can read it.'),
+    el('p', { class: 'muted fine', role: 'status' }, shown ? `It opens on each phone ${opensNow(page, session.current()) ? 'at the table' : 'at the next session'}, once. `
+      + 'It is in their Chronicle too, and what you change here they read at once.' : 'Only you can read it.'),
     el('div', { class: 'btnrow' },
       el('button', { type: 'button', class: `act small${shown ? ' ghost' : ''}`, 'aria-pressed': String(shown), 'data-keep': 'recap:show',
-        onClick: () => press(async () => { kept.put(await showRecap(kept.get(page.id) || page, !shown)); }, shown ? 'Hidden from players' : 'It opens on each phone at the next session') },
+        onClick: () => press(async () => {
+          await session.refresh().catch(() => {});
+          const now = await showRecap(kept.get(page.id) || page, !shown, session.started() ? session.current()?.sessionId || null : null);
+          kept.put(now);
+          toast(shown ? 'Hidden from players' : `It opens on each phone ${opensNow(now, session.current()) ? 'now' : 'at the next session'}`, 'ok');
+        }) },
       shown ? 'Shown to players' : 'Show to players'),
       local && !offer ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:smooth', onClick: () => press(() => smooth(page.id, text.value)) }, 'Smooth the words') : null));
   if (offer) {

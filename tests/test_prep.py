@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
+import time
 import unittest
 
 import tests.test_words as words
-from tests._harness import table
+from tests._harness import serve, table
 from tests.test_private import Seated
 from tests.test_words import CAMPAIGN, Screens, hero
 
@@ -24,6 +26,12 @@ RECAP = {"id": "pg-r", "campaignId": "c", "kind": "recap", "name": "Night 1", "s
 def line(i, kind, payload, who="ann", **more):
     return {"id": f"e{i}", "ts": f"2026-12-24T10:00:{i:02d}.000Z", "type": kind, "characterId": who, "campaignId": "c", "v": 2,
             "cat": "rp", "summary": f"{kind} {json.dumps(payload)}", "payload": payload, **more}
+
+
+def a_week_on(self):
+    """Nothing was logged for a week. A table closed and opened the same evening is the same session."""
+    then = time.time() - 7 * 86400
+    os.utime(serve.EVENT_LOG, (then, then))
 
 
 class WhoReads(Seated):
@@ -88,6 +96,7 @@ class WhoReads(Seated):
         now = table.read()["sessionId"]
         self.file("pages", RECAP, sessionId=now)
         self.assertIs(self.get("/api/pages/pg-r", token=self.ann).body["opens"], False)
+        a_week_on(self)
         self.post("/api/table/close", {}, token=self.dm)
         self.open()
         self.assertIs(self.get("/api/pages/pg-r", token=self.ann).body["opens"], True)
@@ -318,7 +327,8 @@ class Prep(Screens):
         phone.wait_for_timeout(400)
         self.assertEqual(phone.locator(".handout").count(), 0, "not while that session is still on")
         self.assertFalse(any("Notes from the DM" in s for s in phone.evaluate("() => window.said")), "and no word of it either")
-        # The next session: another table.
+        # The next session: another table, another evening.
+        a_week_on(self)
         self.post("/api/table/close", {}, token=self.dm)
         got = self.open_table("DM")
         kim = self.sit(got["code"], "Kim", "kim")
