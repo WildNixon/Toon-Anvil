@@ -440,22 +440,23 @@ def moment(ts) -> str | None:
     return when.replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
-_readers = {"files": [], "changed": {}, "count": 0}
+_readers = {"files": [], "changed": {}, "count": 0, "notes": []}
 _readers_lock = threading.Lock()
 
 
 def readers_changed(mod) -> tuple[dict, int]:
     """(who reads a line now, for each line where that was changed; how many
-    changes there have been). Kept, and topped up with what the log has gained:
+    changes there have been). In _readers["notes"] it leaves every line that
+    says the DM told somebody something, oldest first. Kept, and topped up with what the log has gained:
     every answer needs it, and only a handful of lines in a log are changes."""
-    word = mod.READERS_CHANGED.encode()
+    word, note = mod.READERS_CHANGED.encode(), mod.NOTE_SHOWN.encode()
     with _readers_lock:
         files, had = event_files(), _readers["files"]
         # A file set aside, put in front or cut short: read it all again.
         if len(files) < len(had) or any(
                 str(p) != name or p.stat().st_size < done
                 for p, (name, done) in zip(files, had)):
-            _readers.update(files=[], changed={}, count=0)
+            _readers.update(files=[], changed={}, count=0, notes=[])
             had = _readers["files"]
         for i, path in enumerate(files):
             if i == len(had):
@@ -469,7 +470,9 @@ def readers_changed(mod) -> tuple[dict, int]:
                     if not line.endswith(b"\n"):
                         break                    # still being written
                     done += len(line)
-                    ev = parse_event(line) if word in line else None
+                    ev = parse_event(line) if word in line or note in line else None
+                    if ev and ev.get("type") == mod.NOTE_SHOWN:
+                        _readers["notes"].append(ev)
                     if ev and ev.get("type") == mod.READERS_CHANGED \
                             and isinstance(ev.get("payload"), dict):
                         _readers["changed"][mod.line_key(ev, ev["payload"])] = ev["payload"].get("for")
@@ -867,6 +870,14 @@ def read_page(path: Path) -> dict:
         raise
 
 
+def page_now(rid) -> dict | None:
+    """The page of that id, or None when there is none or nobody can read it."""
+    try:
+        return read_page(kind_dir("pages") / f"{safe_id(rid)}.json")
+    except (OSError, Damaged):
+        return None
+
+
 def safe_id(raw: str) -> str | None:
     """Reject anything that could escape the data directory."""
     if not isinstance(raw, str) or not ID_RE.fullmatch(raw):
@@ -913,6 +924,12 @@ class Handler(SimpleHTTPRequestHandler):
         # would be attached to the next file served - which is how a browser
         # ends up holding monsters.json under design.css's ETag.
         self._etag = None
+        self._as = None                        # see _look_as
+        if ok and self.command not in ("GET", "HEAD", "OPTIONS") and "as" in parse_qs(
+                urlparse(self.path).query, keep_blank_values=True):
+            self.close_connection = True       # any body is left unread
+            self._send_json({"error": "nothing is changed while you look as somebody else"}, 403)
+            return False
         if ok and self._from_elsewhere():
             self.close_connection = True        # any body is left unread
             self._send_json({"error": "that request came from another website"}, 403)
@@ -994,6 +1011,8 @@ class Handler(SimpleHTTPRequestHandler):
         over the network would let a player rotate the code and shut the DM
         out of their own game.
         """
+        if getattr(self, "_as", None):
+            return False                       # a seat is a phone's
         host = (self.client_address[0] if self.client_address else "")
         if host in ("127.0.0.1", "::1", "localhost"):
             return True
@@ -1017,9 +1036,28 @@ class Handler(SimpleHTTPRequestHandler):
     # secret clocks: everything the DM had decided not to show. The seat is
     # what earns the player view; no seat earns strictly less, never more.
     UNSEATED = {"id": None, "role": "unseated", "characterIds": []}
+    # The seat the DM looks at the game as, for this one request: _look_as.
+    _as = None
+
+    def _look_as(self, who: str):
+        """`?as=<hero or seat>` on a GET: the answer that seat would be given.
+
+        The DM's, or this computer's with no table open: they may read all of
+        it already. Everything after this asks _viewer or _dm_or_solo who is
+        there, and those answer with the seat, so there is one set of rules.
+        One thing is left out that the seat itself is given: a line its writer
+        marked "only me" is on no screen of the DM's, and nothing here says so.
+        """
+        mod, me = self._table(), self._viewer()
+        if mod is None or (me is not None and me.get("role") != "dm"):
+            return {"error": "only the DM can look as somebody else"}, 403
+        self._as = mod.seat_of(who)
+        return None if self._as else ({"error": "nobody here is called that"}, 404)
 
     def _viewer(self):
         """The profile the redactors should judge this reader by."""
+        if self._as:
+            return self._as
         mod = self._table()
         if mod is None:
             return None if self._is_local() else dict(self.UNSEATED)
@@ -1074,7 +1112,7 @@ class Handler(SimpleHTTPRequestHandler):
         with a second device; a damaged table file is not a closed table, so
         that flag does not open one.
         """
-        if self._is_local():
+        if self._as or self._is_local():
             return False
         if data is None:
             mod = self._table()
@@ -1215,6 +1253,8 @@ class Handler(SimpleHTTPRequestHandler):
     def _dm_or_solo(self, refusal: str):
         """(allowed, response_tuple) for what is the DM's at a table, and
         yours when you play alone."""
+        if self._as:
+            return False, ({"error": refusal}, 403)
         mod = self._table()
         data = mod.read() if mod else {}
         if not data.get("open"):
@@ -2186,7 +2226,11 @@ class Handler(SimpleHTTPRequestHandler):
         # "Only me" is news to nobody: no other screen shows the line, so
         # nothing says that one was written. One for the DM is still said, as
         # "something in the log" like a die, or their Story would stand still.
-        quiet = all(ev.get("for") == "me" for ev in events)
+        # Nor does anything say that somebody was told something. The save of
+        # the page, a moment before, is what wakes their phone, and that looks
+        # like any other save of a page.
+        quiet = all(ev.get("for") == "me" or ev.get("type") == getattr(mod, "NOTE_SHOWN", "")
+                    for ev in events)
         return self._send_json({"ok": True, "written": len(events),
                                 "rev": _rev if quiet else bump("events", None, self._client())})
 
@@ -2359,6 +2403,10 @@ class Handler(SimpleHTTPRequestHandler):
         parts = [unquote(p) for p in parsed.path.split("/") if p]
         # An empty value is an answer here: `cursor=` asks from the beginning.
         query = parse_qs(parsed.query, keep_blank_values=True)
+        if "as" in query:
+            refusal = self._look_as(query["as"][0])
+            if refusal:
+                return self._send_json(*refusal)
 
         # The Story and the copies are what a backup is made of; a hero is
         # refused rather than "not found", which would read as deleted.
@@ -2599,7 +2647,7 @@ class Handler(SimpleHTTPRequestHandler):
             mod = self._table()
             if mod is None:
                 return self._send_json({"open": False, "me": None, "profiles": []})
-            out = mod.status(self._token())
+            out = mod.status(self._token(), self._as)
             if not out["open"] and self._waits():
                 # Not `open: false`: that is what solo play looks like, and a
                 # phone that reads it offers its owner the DM's seat.
@@ -2841,12 +2889,18 @@ class Handler(SimpleHTTPRequestHandler):
             changed, moves = readers_changed(mod) if mod else ({}, 0)
             whole = me is None or me.get("role") == "dm"
             held: Counter = Counter()
+            notes = list(_readers["notes"]) if mod else []
+            standing, fallen = mod.notes_standing(notes, me, page_now) if notes else (set(), [])
 
             def want(ev: dict) -> bool:
                 # Who reads a line is asked here and not afterwards, so that a
                 # limit counts what this reader may read. Coming up short of it
                 # would say that something was left out.
                 if not chosen(ev):
+                    return False
+                if mod is not None and own != "*" and ev.get("type") == mod.NOTE_SHOWN:
+                    return mod.line_key(ev, ev) in standing
+                if self._as and mod.readers_of(ev, changed) == "me":
                     return False
                 if mod is None or mod.may_read_line(ev, me, changed, own):
                     return True
@@ -2873,7 +2927,8 @@ class Handler(SimpleHTTPRequestHandler):
                 key = "all" if whole else f"{me.get('role')}-{me.get('id')}"
                 # What this reader may read is another log once a hero is
                 # claimed, or once somebody changes who reads an old line.
-                mine = json.dumps([own, moves, [] if whole else me.get("characterIds")])
+                # And so it is once something they were told is taken back.
+                mine = json.dumps([own, moves, [] if whole else me.get("characterIds"), fallen, bool(self._as)])
                 key += "-" + hashlib.sha256(mine.encode()).hexdigest()[:12]
                 # A restore puts files in front of the ones a cursor counts.
                 key += f"+{len(list(DATA.glob('events-*-restored-*.jsonl')))}"
@@ -2957,6 +3012,12 @@ class Handler(SimpleHTTPRequestHandler):
                     except (Damaged, OSError):
                         records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
                                         "_error": "unreadable"})
+                if parts[1] == "pages" and query.get("tonight") == ["1"]:
+                    # Pinned by the DM. No player is sent that word, so a
+                    # player who asks has none.
+                    records = [r for r in records if any(
+                        isinstance(p, dict) and p.get("tonight") is True
+                        for p in (r["parts"] if isinstance(r.get("parts"), list) else []))]
                 if parts[1] == "pages" and mod and light:
                     records = [{k: r[k] for k in (*mod.PAGE_LIGHT, "_error") if k in r}
                                for r in records]

@@ -423,7 +423,7 @@ class RedactEvents(WithTable):
         # event cannot land without being added here on purpose.
         self.assertEqual(table.WORLD_TYPES, {
             "day_advanced", "clock_advanced", "faction_standing", "region_moved",
-            "campaign_founded", "section_filed", "price_changed", "quest_state"})
+            "campaign_founded", "section_filed", "price_changed", "quest_state", "note_shown"})
 
 
 if __name__ == "__main__":

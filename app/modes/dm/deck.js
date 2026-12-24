@@ -42,6 +42,8 @@ import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
 import { questBoard, readQuests, repaintQuests } from './quests.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
+import { lookAtReady, readyList } from './reveal.js';
+import { lookButton } from './look.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
@@ -97,6 +99,7 @@ export async function render(root) {
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   draw();
   if (want && mapRecord?.id === want.map) showMap(want.pin);
+  lookAtReady();
   if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
@@ -145,6 +148,7 @@ function paint() {
   const lost = lostWords({ campaign, map: mapRecord, maps, redraw: draw });
   if (lost) container.append(lost);
   container.append(dialsPanel());
+  container.append(readyList(campaign, { always: true }));
   // A review in progress is THE current work - it jumps to the top rather
   // than living six panels down where nobody found it. A fresh book-founded
   // campaign that has not been ingested yet gets a one-line nudge instead.
@@ -468,6 +472,8 @@ function dialsPanel() {
       () => ingestFromShelf(campaign.sourceSlug, campaign.sourceName)));
   }
   panel.append(dials);
+  const look = lookButton();
+  if (look) panel.append(el('div', { class: 'btnrow' }, look));
 
   if (sky?.event) {
     panel.append(el('p', { class: 'today-event' }, `Today: ${sky.event}`));

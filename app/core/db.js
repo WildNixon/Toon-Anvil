@@ -495,6 +495,8 @@ class ServerAdapter {
 
   /** The pages of one kind, whole. */
   async pagesOfKind(kind) { return this.#json(`/api/pages?kind=${encodeURIComponent(kind)}`); }
+  /** The pages with a part the DM pinned for tonight, whole. */
+  async pagesTonight() { return this.#json('/api/pages?tonight=1'); }
 
   /** The maps by name, without pictures or pins. campaign.js says what is in it. */
   async lightMaps() { return this.#json('/api/maps?light=1'); }

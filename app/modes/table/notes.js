@@ -8,11 +8,12 @@
  */
 
 import { el, md, plainLinks } from '../../core/store.js';
-import { db } from '../../core/db.js';
+import { db, listTogether } from '../../core/db.js';
 import { pagesOf, partsOf } from '../../core/pages.js';
 import { asParty, STATES, stepsOf } from '../../core/quests.js';
 import { castOf } from '../../core/campaign.js';
 import * as session from '../../core/session.js';
+import { isNew, opened } from './heard.js';
 
 let shown = [];
 let people = [];
@@ -31,7 +32,7 @@ let says = '';
  */
 export async function readNotes() {
   let rows;
-  try { rows = await db.list('pages'); } catch { return false; }   // not read is not gone
+  try { rows = await listTogether('pages'); } catch { return false; }   // not read is not gone
   shown = rows.filter((p) => p.shown === true && !p._error);
   if (session.me()?.role !== 'player') {
     shown = shown.map(asParty);
@@ -85,8 +86,10 @@ export function notesPanel(campaign) {
     el('h3', {}, 'Notes from the DM'),
     mine.map((p) => {
       const text = partsOf(p).map((x) => x.text.trim()).filter(Boolean);
-      return el('details', { 'data-keep': `note:${p.id}`, 'data-opened': 'false' },
-        el('summary', {}, p.name || 'No name', el('small', {}, KIND[p.kind] || '')),
+      const chip = isNew(p.id) ? el('span', { class: 'chip accent' }, 'New') : null;
+      return el('details', { 'data-keep': `note:${p.id}`, 'data-opened': 'false',
+        onToggle: (e) => { if (e.target.open) opened(p.id); } },
+        el('summary', {}, p.name || 'No name', el('small', {}, KIND[p.kind] || ''), ' ', chip),
         text.length ? el('div', { class: 'note-text', html: text.map(md).join('') })
           : el('p', { class: 'muted' }, 'No text yet.'));
     }));

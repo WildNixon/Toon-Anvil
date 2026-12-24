@@ -14,6 +14,7 @@ import { stepsOf } from '../core/quests.js';
 import { captureFields, el, FOCUS, getState, linked, md, plainLinks, refocus, toast, watch } from '../core/store.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
+import { isShownPage } from '../core/pages.js';
 import { go, goTo, selectCharacter } from '../app.js';
 import { wantOnTable } from '../modes/table/notes.js';
 import { fold, around } from './find-index.js';
@@ -339,7 +340,7 @@ const PREVIEW = {
     return [title(p.name, e.about, e.hidden && 'Hidden from players'),
       typeof p.picture === 'string' && /^data:image\//.test(p.picture) ? el('img', { class: 'find-picture', src: p.picture, alt: '' }) : null,
       p.reading ? el('p', { class: 'muted' }, 'Reading it...') : null,
-      p.parts.map((x) => [session.isDm() && p.shown === true ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
+      p.parts.map((x) => [session.isDm() && isShownPage(p) ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
       p.kind === 'quest' ? [stepsOf(p).map((s) => el('p', { class: 'find-fact' }, `${s.done === true ? 'Done: ' : 'To do: '}${plainLinks(s.text)}`)), sum('Reward', p.reward && plainLinks(p.reward))] : null,
       !p.reading && !p.parts.some((x) => x.text.trim()) && !(p.kind === 'quest' && (p.reward || stepsOf(p).length)) ? el('p', { class: 'muted' }, 'No text yet.') : null];
   },
