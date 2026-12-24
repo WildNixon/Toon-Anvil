@@ -127,7 +127,7 @@ async function call(path, body, { timeout = 60000 } = {}) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status };
+      return { ok: false, reason: data.error || `server said ${res.status}`, status: res.status, askAgain: data.askAgain };
     }
     return { ok: true, ...data };
   } catch (err) {
@@ -167,12 +167,58 @@ export async function modelsFor(job, service) {
   } catch { return { ok: false, reason: 'The app did not answer.' }; }
 }
 
+/** Who would do a job now, as { service, label, model, name, cents, paid }, or null. `how` is find or make, for sounds. */
+export function dealFor(caps, job, how = null) {
+  const deal = how ? caps?.willDo?.[job]?.[how] : caps?.willDo?.[job];
+  return deal?.service ? deal : null;
+}
+
+/** "OpenRouter (Ink: Quill One)" */
+export const dealName = (deal) => `${deal.label}${deal.name ? ` (${deal.name})` : ''}`;
+
+const terms = (deal) => deal && { service: deal.service, model: deal.model, cents: deal.cents };
+const same = (a, b) => JSON.stringify(terms(a) || null) === JSON.stringify(terms(b) || null);
+
+/**
+ * Do a job that may be paid for, on terms the DM has seen.
+ *
+ * What a page knows can be hours old, and the choice made on another device
+ * since. So it is read anew first, and `send` is given the terms to hand to the
+ * server, which refuses when they are not the ones of that moment. The DM is
+ * asked when `always`, or when the terms are not those `shown` beside the button.
+ */
+export async function onTerms(job, send, { how = null, shown = null, words = '', always = false } = {}) {
+  let ask = always;
+  for (let i = 0; i < 4; i += 1) {
+    const before = cached;
+    forget();
+    const caps = await capabilities();
+    if (!caps.available) return { ok: false, reason: 'The app did not answer, so nothing was sent.' };
+    // The same answer again is the same object, so that no screen is drawn for nothing.
+    if (JSON.stringify(before) === JSON.stringify(caps)) cached = before;
+    const deal = dealFor(caps, job, how);
+    if (deal?.paid && (ask || !same(deal, shown))) {
+      if (!window.confirm(`These words go to ${dealName(deal)}:\n\n${words}\n\nIt costs: ${inCents(deal.cents)}. Send them?`)) {
+        return { ok: false, reason: 'Nothing was sent.' };
+      }
+    }
+    const r = await send(terms(deal));
+    if (!r.askAgain) return r;
+    ask = true;
+  }
+  return { ok: false, reason: 'Who does this keeps changing, so nothing was sent.' };
+}
+
 /** The smallest use of a key there is. OpenRouter's costs nothing. */
-export function tryKey(service) {
-  if (service === 'freesound') return searchSounds({ query: 'rain', limit: 1, capability: 'sound_test' });
-  if (service === 'elevenlabs') return generateSound({ prompt: 'one short knock on wood', seconds: 0.5, capability: 'sound_test' });
+export async function tryKey(service) {
+  forget();
+  const deal = (await capabilities()).tries?.[service];
+  if (deal?.refusal) return { ok: false, reason: deal.refusal };
+  const agreed = terms(deal);
+  if (service === 'freesound') return searchSounds({ query: 'rain', limit: 1, capability: 'sound_test', agreed });
+  if (service === 'elevenlabs') return generateSound({ prompt: 'one short knock on wood', seconds: 0.5, capability: 'sound_test', agreed });
   return generateText({
-    provider: service, maxTokens: 60, capability: 'connector_test',
+    agreed, provider: service, maxTokens: 60, capability: 'connector_test',
     prompt: 'In one sentence, describe a rain-soaked harbour town at dusk. Do not mention rules or dice.',
   });
 }
@@ -191,7 +237,7 @@ export function tryKey(service) {
  */
 export async function generateText({
   prompt, system = null, provider = null, maxTokens = 400, temperature = 0.9,
-  capability = null,
+  capability = null, agreed = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to write about' };
@@ -203,7 +249,7 @@ export async function generateText({
   // nothing of the user's. Naming one that is not in the catalogue is refused
   // by the server, because otherwise a typo would pick the privacy policy.
   return call('/api/llm', {
-    prompt, system, provider, maxTokens, temperature, capability,
+    prompt, system, provider, maxTokens, temperature, capability, agreed,
   }, { timeout: 130000 });     // longer than the server waits: an answer is paid for
 }
 
@@ -219,12 +265,12 @@ export async function generateText({
  * to spend real money by accident, so no call can ask for one by itself.
  */
 export async function generateImage({
-  prompt, provider = null, size = '512x512', capability = null,
+  prompt, provider = null, size = '512x512', capability = null, agreed = undefined,
 } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to draw' };
   }
-  return call('/api/image', { prompt, provider, size, capability }, { timeout: 180000 });
+  return call('/api/image', { prompt, provider, size, capability, agreed }, { timeout: 180000 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -232,19 +278,19 @@ export async function generateImage({
 /* ------------------------------------------------------------------ */
 
 /** Search a CC-licensed sound library. Attribution comes back with the result. */
-export async function searchSounds({ query, limit = 8, capability = null } = {}) {
+export async function searchSounds({ query, limit = 8, capability = null, agreed = undefined } = {}) {
   if (!query || !String(query).trim()) {
     return { ok: false, reason: 'nothing to search for' };
   }
-  return call('/api/sfx/search', { query, limit, capability }, { timeout: 30000 });
+  return call('/api/sfx/search', { query, limit, capability, agreed }, { timeout: 30000 });
 }
 
 /** Generate a sound effect from a description. */
-export async function generateSound({ prompt, seconds = 4, capability = null } = {}) {
+export async function generateSound({ prompt, seconds = 4, capability = null, agreed = undefined } = {}) {
   if (!prompt || !String(prompt).trim()) {
     return { ok: false, reason: 'nothing to make a sound of' };
   }
-  return call('/api/sfx/generate', { prompt, seconds, capability }, { timeout: 130000 });
+  return call('/api/sfx/generate', { prompt, seconds, capability, agreed }, { timeout: 130000 });
 }
 
 /* ------------------------------------------------------------------ */

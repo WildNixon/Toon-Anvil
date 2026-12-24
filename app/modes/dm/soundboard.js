@@ -7,7 +7,7 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { capabilities, money, searchSounds, generateSound } from '../../core/providers.js';
+import { capabilities, dealFor, dealName, generateSound, inCents, onTerms, searchSounds } from '../../core/providers.js';
 import * as audio from '../../core/audio.js';
 
 const SECONDS = 4;
@@ -41,14 +41,14 @@ function play(sound, redraw) {
   redraw();
 }
 
-async function ask(kind, words, redraw) {
+async function ask(kind, words, redraw, shown) {
   if (!words) { toast('Say what it should sound like first', 'warn'); return; }
   if (busy) return;
   busy = kind;
   redraw();
-  const r = kind === 'find'
-    ? await searchSounds({ query: words, limit: 6, capability: 'table_sfx' })
-    : await generateSound({ prompt: words, seconds: SECONDS, capability: 'table_sfx' });
+  const r = await onTerms('table_sfx', (agreed) => (kind === 'find'
+    ? searchSounds({ query: words, limit: 6, capability: 'table_sfx', agreed })
+    : generateSound({ prompt: words, seconds: SECONDS, capability: 'table_sfx', agreed })), { how: kind, shown, words });
   busy = '';
   if (!r.ok) toast(r.reason, 'bad');
   else if (kind === 'make') {
@@ -80,17 +80,19 @@ export function soundboard(redraw) {
   });
   box.append(words);
   const has = (id) => Boolean(caps?.providers?.[id]?.configured) && (!chosen || chosen.service === id);
-  const price = money((caps?.capabilities || [])
-    .find((c) => c.id === 'table_sfx')?.estCents?.elevenlabs);
+  const deal = { find: dealFor(caps, 'table_sfx', 'find'), make: dealFor(caps, 'table_sfx', 'make') };
   box.append(el('div', { class: 'btnrow', style: 'margin-top:8px' },
     el('button', {
       class: 'act small', disabled: Boolean(busy) || !has('freesound'),
-      onClick: () => ask('find', words.value.trim(), redraw),
+      onClick: () => ask('find', words.value.trim(), redraw, deal.find),
     }, busy === 'find' ? 'Looking...' : 'Find one'),
     el('button', {
       class: 'act small ghost', disabled: Boolean(busy) || !has('elevenlabs'),
-      onClick: () => ask('make', words.value.trim(), redraw),
-    }, busy === 'make' ? 'Making it...' : `Make one${price ? ` (about ${price})` : ''}`)));
+      onClick: () => ask('make', words.value.trim(), redraw, deal.make),
+    }, busy === 'make' ? 'Making it...' : `Make one${deal.make ? ` (${inCents(deal.make.cents)})` : ''}`)));
+  const to = [deal.find && has('freesound') && `Find one sends your words to ${dealName(deal.find)}.`,
+    deal.make && has('elevenlabs') && `Make one sends them to ${dealName(deal.make)}.`].filter(Boolean);
+  if (to.length) box.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' }, to.join(' ')));
   if (!caps) box.append(el('p', { class: 'welcome-fine' }, 'Checking what is connected...'));
   else if (chosen) {
     box.append(el('p', { class: 'welcome-fine', style: 'margin-top:6px' }, has(chosen.service)
