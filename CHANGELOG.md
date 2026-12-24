@@ -52,6 +52,11 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
 - A player is still never sent what the DM keeps: a foe's save, the damage
   waiting on it, legendary actions left, or whether the breath is back.
 
+### Fixed
+- **A refusal always arrives.** The server read none of a request it refused
+  because it came from another website, and closed on it. Windows could then
+  lose the answer. It reads the request first now.
+
 ## [3.6.0] - 2026-12-24
 
 What was begun and never finished is finished, and there is a place for your

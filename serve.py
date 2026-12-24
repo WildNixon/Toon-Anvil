@@ -1102,11 +1102,13 @@ class Handler(SimpleHTTPRequestHandler):
         self._as = None                        # see _look_as
         if ok and self.command not in ("GET", "HEAD", "OPTIONS") and "as" in parse_qs(
                 urlparse(self.path).query, keep_blank_values=True):
-            self.close_connection = True       # any body is left unread
+            self._drain()
+            self.close_connection = True       # it may have been too much to read
             self._send_json({"error": "nothing is changed while you look as somebody else"}, 403)
             return False
         if ok and self._from_elsewhere():
-            self.close_connection = True        # any body is left unread
+            self._drain()
+            self.close_connection = True       # it may have been too much to read
             self._send_json({"error": "that request came from another website"}, 403)
             return False
         return ok
@@ -1502,6 +1504,17 @@ class Handler(SimpleHTTPRequestHandler):
         raw = self.rfile.read(n)
         return raw if len(raw) == n else None
 
+    def _drain(self) -> None:
+        """Read the body of a request that is refused, and forget it.
+
+        Closing on an unread body resets the connection, and Windows then
+        throws away the refusal the caller was about to read. Kept open, the
+        body is taken for the next request. Up to 1 MB: what is longer is not
+        worth reading to say no to, and then the connection is closed.
+        """
+        if self.headers.get("Content-Length") and self._read_bytes(1024 * 1024) is None:
+            self.close_connection = True
+
     def _shelf_guard(self):
         """(allowed, response_tuple). The forge posture exactly: with no table
         open the door is open - solo must not grow a login - and the moment a
@@ -1687,9 +1700,11 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
         if len(parts) != 3 or parts[0] != "api" or parts[1] not in KINDS:
+            self._drain()
             return self._send_json({"error": "unknown endpoint"}, 404)
         rid = safe_id(parts[2])
         if not rid:
+            self._drain()
             return self._send_json({"error": "bad id"}, 400)
         payload = self._read_json()
         if payload is None:

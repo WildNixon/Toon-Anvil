@@ -9,6 +9,8 @@ than a dropped connection, a 500, or a 200 it did not deserve.
 from __future__ import annotations
 
 import json
+import select
+import socket
 import unittest
 
 from tests._harness import LiveServer, serve, table
@@ -260,6 +262,30 @@ class PdfExport(LiveServer):
         for p in sheets.iterdir() if sheets.exists() else []:
             self.assertEqual(p.parent, sheets)
             self.assertNotIn("..", p.name)
+
+
+class Refusals(LiveServer):
+    """A refusal is an answer, so it has to arrive.
+
+    A connection closed on a body nobody read is reset and not ended, and
+    Windows then throws away the answer that was already sent.
+    """
+
+    def test_a_refused_body_is_read_before_the_answer(self):
+        body = b'{"name": "x", "value": "y"}'
+        end = (f"Host: 127.0.0.1:{self.port}\r\nContent-Type: application/json\r\n"
+               f"Content-Length: {len(body)}\r\nConnection: close\r\n")
+        for line, more in (("POST /api/keys", "Origin: https://evil.example\r\n"),
+                           ("POST /api/events?as=kim", ""), ("PUT /api/keys", ""), ("PUT /api/characters/..", "")):
+            with self.subTest(line), socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+                s.sendall(f"{line} HTTP/1.1\r\n{end}{more}\r\n".encode())
+                early = select.select([s], [], [], 0.3)[0]
+                self.assertEqual(early, [], "answered before the body was read")
+                s.sendall(body)
+                got = b""
+                while part := s.recv(65536):
+                    got += part
+                self.assertRegex(got, rb"^HTTP/1.1 40[034] ")
 
 
 if __name__ == "__main__":
