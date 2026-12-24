@@ -4636,6 +4636,136 @@ export const SUITES = [
           c.ok(Number.isFinite(row.saves.dex), 'saves are finite numbers');
         },
       },
+      {
+        id: 'the_dm_works_a_draft_shelf',
+        title: 'Before a shop opens, the DM changes a price, a count and what is kept for friends, and removes or adds a thing',
+        why: 'A stocked shelf was take it or leave it: "Try another" until it suited. And the '
+           + 'dearest few were always held back, whether the DM wanted that or not (decision D3).',
+        async run(c) {
+          c.feature('dm', 'shop', 'market', 'shelf');
+          const stock = await import('../modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          let n = 0;
+          const random = () => { n += 1; const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+          const keptOf = (shop) => shop.stock.filter((r) => r.reserve).map((r) => r.key);
+          // The rule, worked out here a second way: the dearest first, the earlier of two at one price.
+          const dearest = (rows) => {
+            const want = rows.length >= 6 ? Math.max(1, Math.round(rows.length * 0.15)) : 0;
+            return rows.map((r, i) => [r, i]).sort((a, b) => b[0].priceCp - a[0].priceCp || a[1] - b[1])
+              .slice(0, want).map(([r]) => r.key).sort();
+          };
+          let odd = [];
+          for (const type of Object.keys(stock.SHOP_TYPES)) {
+            for (const size of Object.keys(stock.SETTLEMENT)) {
+              const shop = stock.makeShop(catalog, type, size, { random });
+              if (shop.holdBack !== true || JSON.stringify(keptOf(shop).sort()) !== JSON.stringify(dearest(shop.stock))) {
+                odd.push(`${type} in a ${size}`);
+              }
+            }
+          }
+          c.eq(odd, [], 'a stocked shop still keeps its dearest few for friends: that is the default');
+
+          const row = (name, priceCp) => ({ key: `k-${name}`, name, kind: 'gear', qty: 2, priceCp, costCp: priceCp });
+          const seven = { id: 's', type: 'general', holdBack: true, stock: stock.holdBack(
+            [row('a', 100), row('b', 900), row('c', 900), row('d', 50), row('e', 20), row('f', 10), row('g', 5)]) };
+          c.eq(keptOf(seven), ['k-b'], 'of seven, one: and of two at one price, the earlier');
+          c.eq(keptOf({ stock: stock.holdBack(seven.stock.slice(0, 5)) }), [], 'a shelf of five keeps nothing back');
+          const asWas = JSON.stringify(seven);
+
+          const open = stock.editShelf(seven, { op: 'holdBack', on: false });
+          c.eq([keptOf(open), open.holdBack], [[], false], 'unticked, nothing is kept back');
+          c.eq(stock.onShelf(open).length, 7, 'and a stranger is shown the whole shelf');
+          c.eq(stock.onShelf(seven).map((r) => r.key).includes('k-b'), false, 'where ticked, the dearest is not shown to one');
+          c.eq(keptOf(stock.editShelf(open, { op: 'holdBack', on: true })), ['k-b'], 'ticked again, the dearest few are kept again');
+          c.eq(keptOf(stock.editShelf(seven, { op: 'reserve', key: 'k-b', on: false })), [], 'the DM unticks one thing');
+          c.eq(keptOf(stock.editShelf(open, { op: 'reserve', key: 'k-g', on: true })), ['k-g'], 'or keeps back a thing of their own choosing');
+
+          const at = (shop, key) => shop.stock.find((r) => r.key === key);
+          c.eq(at(stock.editShelf(seven, { op: 'price', key: 'k-a', priceCp: 1234 }), 'k-a').priceCp, 1234,
+            'a price is kept as it was typed, not rounded');
+          c.eq(at(stock.editShelf(seven, { op: 'count', key: 'k-a', qty: 99 }), 'k-a').qty, 99, 'a count is kept');
+          const less = stock.editShelf(seven, { op: 'remove', key: 'k-d' });
+          c.eq(less.stock.map((r) => r.name).join(''), 'abcefg', 'a thing is taken off, and the rest keep their order');
+          odd = [{ op: 'price', key: 'k-a', priceCp: 0 }, { op: 'price', key: 'k-a', priceCp: 1.5 },
+            { op: 'price', key: 'k-a', priceCp: '5' }, { op: 'price', key: 'k-none', priceCp: 5 },
+            { op: 'count', key: 'k-a', qty: 0 }, { op: 'count', key: 'k-a', qty: 100 }, { op: 'count', key: 'k-a', qty: 2.5 },
+            { op: 'reserve', key: 'k-none', on: true }, { op: 'remove', key: 'k-none' },
+            { op: 'add', item: null }, { op: 'add', item: { name: 'Rope' }, qty: 0 }, { op: 'melt', key: 'k-a' },
+          ].filter((op) => stock.editShelf(seven, op) !== seven).map((op) => JSON.stringify(op));
+          c.eq(odd, [], 'a change that cannot be made leaves the shop as it was');
+
+          const rope = stock.findInCatalog(catalog, '  rOPE ');
+          c.eq([rope?.name, stock.findInCatalog(catalog, 'cloak-of-protection')?.name,
+            stock.findInCatalog(catalog, 'A thing in no book'), stock.findInCatalog(catalog, '  ')],
+          ['Rope', 'Cloak of Protection', null, null], 'a thing is found by its name however it is typed, and a made-up one is not');
+          let more = stock.editShelf(seven, { op: 'add', item: rope, priceCp: 150, qty: 4 });
+          more = stock.editShelf(more, { op: 'add', item: rope });
+          const [first, second] = more.stock.slice(-2);
+          c.eq([more.stock.length, first.name, first.priceCp, first.qty, first.key, !!first.reserve],
+            [9, 'Rope', 150, 4, 'a1-rope', false], 'a thing added by name goes at the end, at the price and count given');
+          c.eq([second.key, second.priceCp, second.qty], ['a2-rope', rope.costCp, 1],
+            'with no price given it asks what this kind of shop asks, for one of it');
+          c.eq(new Set(more.stock.map((r) => r.key)).size, 9, 'and no two things on a shelf share a key');
+          c.ok(!('id' in first) && !('equipped' in first), 'a row of a shelf is no pack entry: it has no id of its own');
+          c.eq(JSON.stringify(seven), asWas, 'none of this touched the shop it was given');
+
+          const own = { id: 'my-ring', name: 'Ring of the Gym', kind: 'magic', custom: true, costCp: 500,
+            effects: [{ type: 'ac_bonus', value: 1, needsArmor: false }] };
+          c.eq([stock.carry(own).effects, 'effects' in stock.carry({ ...own, custom: false }), 'effects' in stock.carry(rope)],
+            [own.effects, false, false], 'the rules a DM gave an item of their own travel with it, and a book item carries none');
+        },
+      },
+      {
+        id: 'one_thing_to_one_hero',
+        title: 'The DM hands one thing out of a hoard to one hero, and the rest stays',
+        why: '"Give to hero" handed over the whole hoard, coins and all: a party of four '
+           + 'could not share one out.',
+        async run(c, { tables, magicItems, dm }) {
+          c.feature('dm', 'loot', 'inventory');
+          if (!tables) { c.ok(false, 'dm-tables.json loaded'); return; }
+          let hoard = null;
+          for (let seed = 1; seed < 60 && !hoard; seed += 1) {
+            const h = dm.loot.rollHoard({ tables, magicItems, cr: 12, seed });
+            if (h.items.length >= 2 && h.valuables.length >= 1) hoard = h;
+          }
+          if (!hoard) { c.ok(false, 'a hoard with two magic items and a gem in sixty seeds'); return; }
+          const hero = { id: 'gym-kim', name: 'Kim', currency: { gp: 3 },
+            inventory: [{ id: 'old', name: 'Rope', kind: 'gear', qty: 1 }] };
+          const asWas = JSON.stringify([hoard, hero]);
+          const whole = dm.loot.applyToCharacter(hero, hoard).inventory;
+          const sameBut = (a, b) => JSON.stringify({ ...a, id: 0 }) === JSON.stringify({ ...b, id: 0 });
+
+          const one = dm.loot.giveOne(hoard, 'items', 1, hero);
+          c.eq(one.given, { name: hoard.items[1].name, kind: 'magic' }, 'it says what was given');
+          c.eq(one.hoard.items.map((i) => i.id), hoard.items.filter((_, i) => i !== 1).map((i) => i.id),
+            'that one thing leaves the hoard, and no other');
+          c.eq([one.hoard.coins, one.hoard.valuables], [hoard.coins, hoard.valuables], 'the coins and the gems stay in it');
+          c.eq([one.character.inventory.length, one.character.inventory[0], one.character.currency],
+            [2, hero.inventory[0], { gp: 3 }], 'the hero has one thing more, at the end, and not a coin more');
+          c.ok(sameBut(one.character.inventory[1], whole[1 + 1]),
+            'and it lies in the pack as it would have with the whole hoard', JSON.stringify(one.character.inventory[1]));
+          c.ok(one.character.inventory[1].id && one.character.inventory[1].id !== 'old', 'with an id of its own');
+
+          const gem = dm.loot.giveOne(one.hoard, 'valuables', 0, one.character);
+          c.eq([gem.given.name, gem.given.kind, gem.character.inventory.length, gem.hoard.valuables.length],
+            [hoard.valuables[0].name, hoard.valuables[0].kind, 3, hoard.valuables.length - 1], 'a gem is handed over the same way');
+          c.ok(sameBut(gem.character.inventory[2], whole[1 + hoard.items.length]), 'and lies in the pack as a gem does');
+          c.near(gem.hoard.totalGp, hoard.totalGp - hoard.valuables[0].gp, 0.001, 'the hoard is worth that much less');
+
+          const none = [dm.loot.giveOne(hoard, 'items', 99, hero), dm.loot.giveOne(hoard, 'items', -1, hero),
+            dm.loot.giveOne(hoard, 'coins', 0, hero), dm.loot.giveOne(hoard, 'valuables', 1.5, hero)];
+          c.ok(none.every((r) => r.given === null && r.hoard === hoard && r.character === hero),
+            'a place that holds nothing gives nothing, and changes neither');
+          c.eq(JSON.stringify([hoard, hero]), asWas, 'none of this touched the hoard or the hero it was given');
+
+          const stock = await import('../modes/shop/stock.js');
+          const entry = stock.findInCatalog(await stock.loadCatalog(), 'cloak of protection');
+          const gift = dm.loot.giveNamed(hero, entry);
+          c.eq([gift.inventory.length, gift.inventory[1]?.name, gift.inventory[1]?.qty, gift.inventory[1]?.attunement, gift.currency],
+            [2, 'Cloak of Protection', 1, true, { gp: 3 }], 'a gift that was in no hoard is one thing from the books, by its name');
+          c.eq(dm.loot.giveNamed(hero, null), hero, 'and a name in no book gives nothing');
+        },
+      },
     ],
   },
 

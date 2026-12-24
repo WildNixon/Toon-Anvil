@@ -276,5 +276,180 @@ class OnTheDesk(Screens):
         self.assertNotIn("Your note", page.inner_text(".party-packs"))
 
 
+class ADraftShelf(Screens):
+    """A shop that is stocked and not yet open: the DM works its shelf (ITEM-05, decision D3)."""
+
+    def stocked(self):
+        page = self.open("dm-world", role="dm")
+        self.press(page, "Shops")
+        self.press(page, "Stock a shop")
+        page.wait_for_selector(".shelf-draft tr[data-row]")
+        return page
+
+    def rows(self, page):
+        """The draft as the screen has it: key, name, price in copper, count, kept for friends."""
+        return page.evaluate("""() => [...document.querySelectorAll('.shelf-draft tr[data-row]')].map((tr) => ({
+          key: tr.dataset.row, name: tr.querySelector('strong').textContent,
+          priceCp: Math.round(Number(tr.querySelector("input[aria-label^='Price of']").value) * 100),
+          qty: Number(tr.querySelector("input[aria-label^='How many']").value),
+          reserve: tr.querySelector("input[type='checkbox']").checked }))""")
+
+    def row(self, page, key):
+        return next(r for r in self.rows(page) if r["key"] == key)
+
+    def type_in(self, page, key, label, text):
+        box = f".shelf-draft tr[data-row={json.dumps(key)}] input[aria-label^={json.dumps(label)}]"
+        page.fill(box, text)
+        page.press(box, "Tab")
+
+    def opened(self):
+        """The one shop on disk that this test opened."""
+        new = [p for p in (self.sandbox.data / "shops").glob("*.json") if p.stem != "s1"]
+        return json.loads(new[0].read_text(encoding="utf-8")) if len(new) == 1 else None
+
+    def test_the_dearest_are_held_back_until_the_dm_unticks_it(self):
+        page = self.stocked()
+        rows = self.rows(page)
+        want = max(1, int(len(rows) * 0.15 + 0.5)) if len(rows) >= 6 else 0
+        kept = [r["key"] for r in rows if r["reserve"]]
+        self.assertGreaterEqual(len(rows), 6, "a town's general store is a long shelf")
+        self.assertEqual(len(kept), want)
+        self.assertGreaterEqual(min(r["priceCp"] for r in rows if r["reserve"]),
+                                max(r["priceCp"] for r in rows if not r["reserve"]))
+        self.assertTrue(page.is_checked("input[aria-label='Keep the dearest back for friends']"))
+        self.shows(page, f"{want} of {len(rows)}", "[data-shelf-desk]")
+
+        # One of them, by itself.
+        page.uncheck(f".shelf-draft tr[data-row={json.dumps(kept[0])}] input[type='checkbox']")
+        self.until(page, "(n) => document.querySelectorAll('.shelf-draft input[type=checkbox]:checked').length === n", want - 1)
+        # All of them.
+        page.uncheck("input[aria-label='Keep the dearest back for friends']")
+        self.until(page, "() => document.querySelectorAll('.shelf-draft input[type=checkbox]:checked').length === 0")
+        self.shows(page, "Nothing is kept back", "[data-shelf-desk]")
+        # And the default again.
+        page.check("input[aria-label='Keep the dearest back for friends']")
+        self.until(page, "(n) => document.querySelectorAll('.shelf-draft input[type=checkbox]:checked').length === n", want)
+        self.assertEqual([r["key"] for r in self.rows(page) if r["reserve"]], kept)
+        page.uncheck("input[aria-label='Keep the dearest back for friends']")
+        self.until(page, "() => document.querySelectorAll('.shelf-draft input[type=checkbox]:checked').length === 0")
+        page.fill("input[aria-label='Shop name']", "Nothing Hidden")
+        self.press(page, "Open this shop")
+        self.came(lambda: (self.opened() or {}).get("name"), "Nothing Hidden")
+        shop = self.opened()
+        self.assertEqual([i for i in shop["stock"] if i.get("reserve")], [])
+        self.assertNotIn("holdBack", shop, "the tick was about the draft; it is not part of a kept shop")
+        self.assertEqual(len(table.redact_shop(shop, PLAYER)["stock"]), len(rows), "a stranger is sent the whole shelf")
+        self.assertEqual(page.crashed, [])
+
+    def test_the_dm_changes_a_shelf_and_opens_it_as_changed(self):
+        page = self.stocked()
+        before = self.rows(page)
+        first, second, third = (before[i]["key"] for i in (0, 1, 2))
+        free = next(r["key"] for r in before if not r["reserve"] and r["key"] not in (first, second, third))
+
+        self.type_in(page, first, "Price of", "12.34")
+        self.until(page, "(k) => document.querySelector(`.shelf-draft tr[data-row=\"${k}\"]`).innerText.includes('12 GP')", first)
+        self.type_in(page, first, "How many", "7")
+        self.until(page, "(k) => document.querySelector(`.shelf-draft tr[data-row=\"${k}\"] input[aria-label^='How many']`).defaultValue === '7'", first)
+        # No price and too many: the first is put back, the second is kept at the most there is.
+        self.type_in(page, second, "Price of", "0")
+        self.type_in(page, second, "How many", "500")
+        self.until(page, "(k) => document.querySelector(`.shelf-draft tr[data-row=\"${k}\"] input[aria-label^='How many']`).defaultValue === '99'", second)
+        self.assertEqual(self.row(page, second)["priceCp"], before[1]["priceCp"])
+
+        page.check(f".shelf-draft tr[data-row={json.dumps(free)}] input[type='checkbox']")
+        self.until(page, "(k) => document.querySelector(`.shelf-draft tr[data-row=\"${k}\"] input[type=checkbox]`).checked", free)
+        page.click(f".shelf-draft tr[data-row={json.dumps(third)}] button:text-is('Remove')")
+        self.until(page, "(n) => document.querySelectorAll('.shelf-draft tr[data-row]').length === n", len(before) - 1)
+
+        page.fill("input[aria-label='Add a thing by name']", "a thing in no book")
+        self.press(page, "Add to the shelf")
+        self.shows(page, "nothing was added")
+        self.assertEqual(len(self.rows(page)), len(before) - 1)
+        page.fill("input[aria-label='Add a thing by name']", "  cloak of PROTECTION ")
+        self.press(page, "Add to the shelf")
+        self.until(page, "(n) => document.querySelectorAll('.shelf-draft tr[data-row]').length === n", len(before))
+        added = self.rows(page)[-1]
+        self.assertEqual((added["name"], added["qty"], added["reserve"], added["key"]),
+                         ("Cloak of Protection", 1, False, "a1-cloak-of-protection"))
+        self.assertEqual(page.input_value("input[aria-label='Add a thing by name']"), "")
+        self.type_in(page, added["key"], "Price of", "380")
+
+        page.fill("input[aria-label='Shop name']", "The Changed Shelf")
+        self.type_in(page, first, "How many", "8")           # the name typed is not lost when the shelf is drawn again
+        self.until(page, "(k) => document.querySelector(`.shelf-draft tr[data-row=\"${k}\"] input[aria-label^='How many']`).defaultValue === '8'", first)
+        self.assertEqual(page.input_value("input[aria-label='Shop name']"), "The Changed Shelf")
+        on_screen = self.rows(page)
+        self.press(page, "Open this shop")
+        self.came(lambda: (self.opened() or {}).get("name"), "The Changed Shelf")
+        shop = self.opened()
+        kept = {i["key"]: i for i in shop["stock"]}
+        self.assertEqual([(i["key"], i["priceCp"], i["qty"], bool(i.get("reserve"))) for i in shop["stock"]],
+                         [(r["key"], r["priceCp"], r["qty"], r["reserve"]) for r in on_screen])
+        self.assertEqual((kept[first]["priceCp"], kept[first]["qty"]), (1234, 8), "the price is as typed, not rounded")
+        self.assertEqual(kept[second]["qty"], 99)
+        self.assertTrue(kept[free]["reserve"])
+        self.assertNotIn(third, kept)
+        self.assertEqual((kept[added["key"]]["priceCp"], kept[added["key"]]["attunement"]), (38000, True))
+
+        # What is kept for friends is refused at the server, not hidden on the screen.
+        sent = [i["key"] for i in table.redact_shop(shop, PLAYER)["stock"]]
+        self.assertEqual(sent, [i["key"] for i in shop["stock"] if not i.get("reserve")])
+        self.assertNotIn(free, sent)
+        self.assertIn(free, [i["key"] for i in table.redact_shop({**shop, "standing": 2}, PLAYER)["stock"]])
+
+        # Open, it is written once: its shelf has no box to change it by.
+        fold = f"details[data-shop='{shop['id']}']"
+        page.click("summary:text-is('The Changed Shelf')")
+        self.shows(page, "Cloak of Protection", fold)
+        self.assertEqual(page.locator(f"{fold} .shop-shelf input, {fold} .shop-shelf button").count(), 0)
+        self.assertEqual(page.locator(".shelf-draft").count(), 0)
+        self.assertEqual(page.crashed, [])
+
+
+class OneThingToOneHero(Screens):
+    """One thing out of a hoard, to one hero (ITEM-06). The buttons are in app/modes/dm/panels.js."""
+
+    def setUp(self):
+        if "giveOne" not in (ROOT / "app/modes/dm/panels.js").read_text(encoding="utf-8"):
+            self.skipTest("the Treasure screen has no give-one choice yet: app/modes/dm/panels.js does not use giveOne")
+        super().setUp()
+        self.keep("characters", {**hero("bo", "Bo Reed"), "currency": {"gp": 7}, "inventory": []})
+
+    def test_one_thing_goes_to_one_hero_and_the_rest_stays(self):
+        page = self.open("dm-world", role="dm")
+        self.press(page, "Treasure")
+        page.fill("main input[type='number'] >> nth=0", "12")
+        for seed in range(1, 40):
+            page.fill("main input[type='number'] >> nth=1", str(seed))
+            self.press(page, "Roll")
+            if page.locator("select[data-give^='items:']").count() >= 2:
+                break
+        else:
+            self.fail("no hoard with two magic items in forty seeds")
+        lines = page.locator("select[data-give]").count()
+        coins = page.evaluate("() => [...document.querySelectorAll('main p')].map((p) => p.innerText).find((t) => /\\d (PP|GP|SP|CP)/.test(t))")
+        name = page.get_attribute("select[data-give='items:1']", "aria-label")[len("Give "):-len(" to one hero")]
+        other = page.get_attribute("select[data-give='items:0']", "aria-label")[len("Give "):-len(" to one hero")]
+        was = self.disk("characters", "kim")
+        page.select_option("select[data-give='items:1']", label="Bo Reed")
+        self.came(lambda: [i["name"] for i in self.disk("characters", "bo")["inventory"]], [name])
+        self.came(lambda: len(self.story("item_gained")), 1)
+        said = self.story("item_gained")[0]
+        self.assertEqual((said["characterId"], said["payload"]), ("bo", {"items": [name], "given": True, "day": 12}))
+        got = self.disk("characters", "bo")
+        self.assertEqual((got["inventory"][0]["qty"], got["currency"]), (1, {"gp": 7}), "one thing, and not a coin")
+        self.assertEqual(self.disk("characters", "kim"), was, "nobody else got anything")
+        self.assertEqual(self.story("gold_change"), [])
+
+        # The line has gone; the rest of the hoard is still there to hand out.
+        self.until(page, "(n) => document.querySelectorAll('select[data-give]').length === n", lines - 1)
+        self.assertEqual(page.get_attribute("select[data-give='items:0']", "aria-label"), f"Give {other} to one hero")
+        self.shows(page, coins, "main")
+        self.assertEqual(page.locator("button:text-is('Give to Kim Ironhand')").count(), 1, "the whole hoard can still go to one hero")
+        self.shows(page, f"{name} to Bo Reed")
+        self.assertEqual(page.crashed, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,12 +12,15 @@ import {
   HAGGLE_MOST, HAGGLE_TRIES, REPUTE_MAX, REPUTE_MIN, asPrice, clampRepute, haggleRules, repute, unitPrice,
 } from '../shop/pricing.js';
 import {
-  SHOP_TYPES, SETTLEMENT, loadCatalog, makeShop, standing, standingOf, shopsOf,
+  SHOP_TYPES, SETTLEMENT, editShelf, findInCatalog, loadCatalog, makeShop, standing, standingOf, shopsOf,
 } from '../shop/stock.js';
 import { aboutItem } from '../shop/describe.js';
 import { smithy } from '../shop/magic.js';
 
 let draft = null;
+// The name typed for the draft, kept while its shelf is worked on. Null: the name it was stocked with.
+let named = null;
+let catalog = null;
 let shops = [];
 let events = [];
 let heroes = [];
@@ -48,28 +51,116 @@ export async function readShops() {
 
 const KINDS = { weapon: 'Weapon', armor: 'Armour', gear: 'Gear', magic: 'Magic' };
 
-/** The shelf as the DM reads it: what each thing is, its book price, and what is asked. */
-function shelves(shop) {
+/**
+ * The shelf as the DM reads it: what each thing is, its book price, and what
+ * is asked. A shop that is not open yet is given `edit(op)`, and then every
+ * row can be changed: its price, its count, whether it is kept for friends,
+ * and whether it is there at all. An open shop has none of that: it is
+ * written once.
+ */
+function shelves(shop, edit = null) {
   const { left } = standing(shop, events);
   const regard = standingOf(shop);
   const wrap = el('div', { class: 'scroll-x' });
-  const table = el('table', { class: 'shop-shelf' });
-  table.append(el('tr', {}, el('th', { scope: 'col' }, 'Item'), el('th', { scope: 'col' }, 'Kind'),
-    el('th', { scope: 'col' }, 'Book price'), el('th', { scope: 'col' }, 'Asked'), el('th', { scope: 'col' }, 'Left')));
+  const table = el('table', { class: edit ? 'shop-shelf shelf-draft' : 'shop-shelf' });
+  const head = edit ? ['Item', 'Kind', 'Book price', 'Its price, in GP', 'Asked', 'Count', '']
+    : ['Item', 'Kind', 'Book price', 'Asked', 'Left'];
+  table.append(el('tr', {}, head.map((h) => (h ? el('th', { scope: 'col' }, h) : el('td', {})))));
+  // Kept when the box is left as well as when it changes, as the boxes of the rules are.
+  const box = (label, key, was, attrs, read, op) => {
+    let value = was;
+    const keep = (e) => {
+      const typed = e.target.value === '' ? value : read(e.target.value);
+      // A number the shelf will not take (no price, a count of none) is put back as it was.
+      const took = editShelf(shop, op(typed)) !== shop;
+      const now = took ? typed : value;
+      e.target.value = String(attrs.shown(now));
+      e.target.defaultValue = e.target.value;
+      if (now === value) return;
+      // Leaving the box after changing it tells of the same change twice: it is kept once.
+      value = now;
+      edit(op(now));
+    };
+    return el('input', { type: 'number', value: String(attrs.shown(value)), min: attrs.min, max: attrs.max,
+      step: attrs.step, 'aria-label': label, 'data-keep': `shop-draft:${key}:${attrs.what}`,
+      onChange: keep, onBlur: keep });
+  };
   for (const item of shop.stock) {
     const asked = unitPrice(item.priceCp, 0, priceModFor(campaign), regard);
-    table.append(el('tr', {},
+    const kind = [KINDS[item.kind] || item.kind, item.rarity || (item.kind === 'magic' ? 'no rarity' : null)]
+      .filter(Boolean).join(', ');
+    if (!edit) {
+      table.append(el('tr', {},
+        el('td', {}, el('strong', {}, item.name),
+          item.reserve ? el('small', { class: 'shelf-kept' }, 'Kept for friends') : null,
+          aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
+        el('td', {}, kind),
+        el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
+        el('td', { class: 'mono' }, asPrice(asked)),
+        el('td', { class: 'mono' }, String(left[item.key]))));
+      continue;
+    }
+    table.append(el('tr', { 'data-row': item.key },
       el('td', {}, el('strong', {}, item.name),
-        item.reserve ? el('small', { class: 'shelf-kept' }, 'Kept for friends') : null,
+        el('label', { class: 'check shelf-kept' }, el('input', {
+          type: 'checkbox', checked: !!item.reserve, 'aria-label': `Keep ${item.name} for friends`,
+          onChange: (e) => edit({ op: 'reserve', key: item.key, on: e.target.checked }),
+        }), ' Kept for friends'),
         aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
-      el('td', {}, [KINDS[item.kind] || item.kind, item.rarity || (item.kind === 'magic' ? 'no rarity' : null)]
-        .filter(Boolean).join(', ')),
+      el('td', {}, kind),
       el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
+      el('td', {}, box(`Price of ${item.name}, in GP`, item.key, item.priceCp,
+        { what: 'price', min: '0.01', step: '0.01', shown: (cp) => cp / 100 },
+        (v) => Math.round(Number(v) * 100), (cp) => ({ op: 'price', key: item.key, priceCp: cp }))),
       el('td', { class: 'mono' }, asPrice(asked)),
-      el('td', { class: 'mono' }, String(left[item.key]))));
+      el('td', {}, box(`How many of ${item.name}`, item.key, item.qty,
+        { what: 'count', min: '1', max: '99', step: '1', shown: (n) => n },
+        (v) => Math.min(99, Math.max(1, Math.round(Number(v)) || 0)),
+        (qty) => ({ op: 'count', key: item.key, qty }))),
+      el('td', {}, el('button', {
+        class: 'act ghost small', 'aria-label': `Take ${item.name} off the shelf`,
+        onClick: () => edit({ op: 'remove', key: item.key }),
+      }, 'Remove'))));
   }
   wrap.append(table);
   return wrap;
+}
+
+/**
+ * What the DM does to the whole of a shelf that is not open yet: keep the
+ * dearest few back for friends or keep nothing back, and put one more thing
+ * on it by its name in the books.
+ */
+function shelfDesk(shop, edit) {
+  const kept = shop.stock.filter((i) => i.reserve).length;
+  const name = el('input', { type: 'text', 'aria-label': 'Add a thing by name', 'data-keep': 'shop-draft:add',
+    placeholder: 'Rope, Longsword, Cloak of Protection' });
+  const add = async () => {
+    const typed = name.value.trim();
+    if (!typed) return;
+    if (!catalog) catalog = await loadCatalog();
+    const item = findInCatalog(catalog, typed);
+    if (!item) { toast(`No book here has a thing called "${typed}", so nothing was added`, 'bad'); return; }
+    // The box is used up: it goes back to empty before the shelf is drawn again.
+    name.value = '';
+    edit({ op: 'add', item });
+    toast(`${item.name} is on the shelf, at the end`, 'ok');
+  };
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+  return el('div', { class: 'shop-rules', 'data-shelf-desk': '' },
+    el('div', { class: 'shop-rule' },
+      el('label', { class: 'check' }, el('input', {
+        type: 'checkbox', checked: shop.holdBack !== false, 'aria-label': 'Keep the dearest back for friends',
+        onChange: (e) => edit({ op: 'holdBack', on: e.target.checked }),
+      }), ' Keep the dearest back for friends'),
+      el('p', { class: 'shop-says' }, kept
+        ? `${kept} of ${shop.stock.length} ${kept === 1 ? 'is' : 'are'} kept for friends: a player sees ${kept === 1 ? 'it' : 'them'} only once this shop is friendly. Untick any one of them below.`
+        : 'Nothing is kept back: every player sees the whole shelf.')),
+    el('div', { class: 'shop-rule' },
+      field('Add a thing by name', name),
+      el('button', { class: 'act ghost', onClick: add }, 'Add to the shelf'),
+      el('p', { class: 'shop-says' },
+        'The name as a book spells it. It comes at this kind of shop\'s price, one of it; change both in its row.')));
 }
 
 /** Why the price asked is not the price written: the region, and the regard. */
@@ -179,24 +270,32 @@ export function shopsPanel(draw) {
     el('button', {
       class: draft ? 'act ghost' : 'act',
       onClick: async () => {
-        draft = makeShop(await loadCatalog(), shown.type, shown.size,
-          { campaignId: campaign?.id || null });
+        catalog = await loadCatalog();
+        draft = makeShop(catalog, shown.type, shown.size, { campaignId: campaign?.id || null });
+        named = null;
         redraw();
       },
     }, draft ? 'Try another' : 'Stock a shop')));
 
   if (draft) {
-    const name = el('input', { type: 'text', value: draft.name, 'aria-label': 'Shop name' });
+    // A change to the shelf draws the panel again: the name typed so far is held, not lost.
+    const name = el('input', { type: 'text', value: named ?? draft.name, 'aria-label': 'Shop name',
+      onInput: (e) => { named = e.target.value; } });
+    const edit = (op) => { draft = editShelf(draft, op); redraw(); };
     panel.append(el('div', { style: 'margin-top:14px' }, field('Shop name', name)));
     panel.append(el('div', { class: 'btnrow', style: 'margin:10px 0' },
       el('button', {
         class: 'act',
         onClick: async () => {
-          const shop = { ...draft, name: name.value.trim() || draft.name };
+          // Whether the dearest were held back was a choice about the draft. What is
+          // kept for friends is on each row; the tick itself is not part of a kept shop.
+          const { holdBack, ...asStocked } = draft;
+          const shop = { ...asStocked, name: name.value.trim() || draft.name };
           try { await db.put('shops', shop); } catch (err) {
             toast(String(err.message || err), 'bad'); return;
           }
           draft = null;
+          named = null;
           await readShops();
           toast(`${shop.name} is open`, 'ok');
           redraw();
@@ -204,7 +303,8 @@ export function shopsPanel(draw) {
       }, 'Open this shop')));
     panel.append(rulesOf(draft, (fn) => { draft = fn(draft); redraw(); }));
     panel.append(whyAsked(draft));
-    panel.append(shelves(draft));
+    panel.append(shelfDesk(draft, edit));
+    panel.append(shelves(draft, edit));
   }
 
   for (const shop of shops) {

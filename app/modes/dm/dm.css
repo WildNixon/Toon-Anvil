@@ -556,6 +556,12 @@
 :where([data-seat='dm']) .shop-shelf td { vertical-align: top; }
 :where([data-seat='dm']) .shop-shelf td:first-child { min-width: 200px; }
 :where([data-seat='dm']) .shelf-kept { display: block; font-size: 13px; color: var(--muted); }
+/* A shelf that is not open yet: every row has boxes to change it by. */
+:where([data-seat='dm']) .shelf-draft label.shelf-kept { display: flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--ui); }
+:where([data-seat='dm']) .shelf-draft input[type='number'] { width: 9ch; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .shelf-draft input[aria-label^='How many'] { width: 6ch; }
+:where([data-seat='dm']) .shelf-draft button { min-height: 44px; }
+:where([data-seat='dm']) [data-shelf-desk] input[type='text'] { min-width: min(260px, 70vw); }
 :where([data-seat='dm']) .party-packs h4 { margin: 12px 0 4px; font-size: 16px; }
 :where([data-seat='dm']) .party-packs h4 small { font-weight: 400; color: var(--muted); }
 :where([data-seat='dm']) .party-pack { margin: 0; padding: 0; list-style: none; }

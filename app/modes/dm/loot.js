@@ -14,7 +14,7 @@
 
 import { seededRng } from '../../core/rng.js';
 import { roll } from '../../core/dice.js';
-import { magicPrice, packId } from '../shop/stock.js';
+import { carry, magicPrice, packId } from '../shop/stock.js';
 
 /** Coin totals are written as dice expressions with a multiplier: "6d6*100". */
 export function rollCoinExpr(expr, rng) {
@@ -159,18 +159,44 @@ export function applyToCharacter(character, hoard) {
   for (const c of hoard.coins) currency[c.unit] = (currency[c.unit] || 0) + c.amount;
 
   const inventory = [...(character.inventory || [])];
-  for (const item of hoard.items) {
-    inventory.push({
-      id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
-      costCp: item.costCp ?? (magicPrice(item) || 0),
-      magical: true, rarity: item.rarity, attunement: item.attunement,
-    });
-  }
-  for (const v of hoard.valuables) {
-    inventory.push({
-      id: packId(), name: v.name,
-      qty: 1, equipped: false, valueGp: v.gp, kind: v.kind,
-    });
-  }
+  for (const item of hoard.items) inventory.push(packed.items(item));
+  for (const v of hoard.valuables) inventory.push(packed.valuables(v));
   return { ...character, currency, inventory };
+}
+
+/** One thing of a hoard as it lies in a pack: a magic item, or a gem or a piece of art. */
+const packed = {
+  items: (item) => ({
+    id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
+    costCp: item.costCp ?? (magicPrice(item) || 0),
+    magical: true, rarity: item.rarity, attunement: item.attunement,
+  }),
+  valuables: (v) => ({
+    id: packId(), name: v.name,
+    qty: 1, equipped: false, valueGp: v.gp, kind: v.kind,
+  }),
+};
+
+/**
+ * One thing out of a hoard, to one hero. `from` is 'items' or 'valuables' and
+ * `index` its place in that list. The thing leaves the hoard and goes into the
+ * pack as it would have with the whole hoard; the coins stay where they are.
+ * A place that holds nothing changes nothing, and `given` is null.
+ */
+export function giveOne(hoard, from, index, character) {
+  const list = packed[from] && Array.isArray(hoard?.[from]) ? hoard[from] : [];
+  const thing = Number.isInteger(index) ? list[index] : undefined;
+  if (!thing || !character) return { hoard, character, given: null };
+  const left = { ...hoard, [from]: list.filter((_, i) => i !== index) };
+  return {
+    hoard: { ...left, totalGp: totalGp(left.coins || [], left.valuables || []) },
+    character: { ...character, inventory: [...(character.inventory || []), packed[from](thing)] },
+    given: { name: thing.name, kind: from === 'items' ? 'magic' : thing.kind },
+  };
+}
+
+/** One thing from the books, by its catalog entry, into a pack: a gift that was in no hoard. */
+export function giveNamed(character, entry) {
+  if (!entry?.name || !character) return character;
+  return { ...character, inventory: [...(character.inventory || []), carry(entry)] };
 }

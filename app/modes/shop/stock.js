@@ -9,6 +9,7 @@
  */
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
+import { slug } from '../../core/rules2024.js';
 import { clampRepute, haggleRules, repute, tidy } from './pricing.js';
 
 export const SHOP_TYPES = {
@@ -121,6 +122,7 @@ export function carry(item, costCp = item.costCp || 0) {
     rarity: item.rarity, attunement: item.attunement, equipped: false, costCp,
     // A DM's own item is in no book on a phone that has not read it: its words travel with it.
     ...(item.custom && item.text ? { text: item.text } : {}),
+    ...(item.custom && item.effects?.length ? { effects: item.effects } : {}),
   };
 }
 
@@ -145,6 +147,24 @@ function draw(pool, n, weight, random) {
 /** How much of a shelf is kept under the counter for friends. */
 const RESERVED = 0.15;
 
+/**
+ * The shelf with its dearest few kept for friends, and nothing else kept: of
+ * six things or more, about one in seven; of fewer, none. At one price the
+ * thing earlier on the shelf is kept first. The rows that come back are new.
+ */
+export function holdBack(stock) {
+  const rows = (stock || []).map(({ reserve, ...row }) => row);
+  const kept = rows.length >= 6 ? Math.max(1, Math.round(rows.length * RESERVED)) : 0;
+  for (const row of [...rows].sort((a, b) => b.priceCp - a.priceCp).slice(0, kept)) row.reserve = true;
+  return rows;
+}
+
+/** One thing as a row of a shelf: what a pack would hold of it, a price and a count. */
+function shelfRow(item, key, priceCp, qty) {
+  const { id, equipped, ...goods } = carry(item);
+  return { ...goods, key, qty, priceCp };
+}
+
 export function makeShop(catalog, typeKey, sizeKey, { campaignId = null, random = Math.random } = {}) {
   const type = SHOP_TYPES[typeKey];
   const size = SETTLEMENT[sizeKey];
@@ -160,25 +180,78 @@ export function makeShop(catalog, typeKey, sizeKey, { campaignId = null, random 
   const chosen = draw(pool, size.stock, (i) => (i.kind === 'magic' ? TURNS_UP[rarityOf(i)] || 1 : 1), random);
   const vendor = VENDORS[Math.floor(random() * VENDORS.length)];
   const stock = chosen.map((item, n) => {
-    const { id, equipped, ...goods } = carry(item);
     const swing = 1 + (random() * 2 - 1) * size.variance;
-    return {
-      ...goods,
-      key: `${n}-${item.id || item.name}`,
-      qty: item.kind === 'gear' ? 1 + Math.floor(random() * 5) : 1,
-      priceCp: Math.max(1, tidy((item.costCp || 100) * type.markup * swing)),
-    };
+    // The count is rolled before the price, as it always was: a seed gives the shelf it gave.
+    const qty = item.kind === 'gear' ? 1 + Math.floor(random() * 5) : 1;
+    return shelfRow(item, `${n}-${item.id || item.name}`,
+      Math.max(1, tidy((item.costCp || 100) * type.markup * swing)), qty);
   });
-  // The dearest few are not on the shelf. They are shown to friends.
-  const kept = stock.length >= 6 ? Math.max(1, Math.round(stock.length * RESERVED)) : 0;
-  for (const item of [...stock].sort((a, b) => b.priceCp - a.priceCp).slice(0, kept)) item.reserve = true;
   return {
     id: `shop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name: `${vendor}'s ${type.label}`,
     vendor, type: typeKey, size: sizeKey, campaignId,
     standing: 0, factionId: null, haggle: haggleRules(null),
-    stock,
+    // The dearest few are not on the shelf. They are shown to friends, until the DM says otherwise.
+    holdBack: true,
+    stock: holdBack(stock),
   };
+}
+
+/** A thing in the catalog by its name as typed, capitals and outer spaces aside; then by its id. */
+export function findInCatalog(catalog, name) {
+  const typed = String(name || '').trim().toLowerCase();
+  if (!typed) return null;
+  const list = (catalog || []).filter((i) => i?.name);
+  return list.find((i) => i.name.trim().toLowerCase() === typed)
+    || list.find((i) => slug(i.name) === slug(typed)) || null;
+}
+
+const whole = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+
+/**
+ * One change the DM makes to a shelf that is not open yet. The shop that
+ * comes back is a new one; the one given is never touched. A change that
+ * cannot be made (a thing the shelf does not have, a price under one copper,
+ * a count that is not 1 to 99) gives the shop back as it was, the very same
+ * one, which is how the screen knows to say so.
+ *
+ *   { op: 'price', key, priceCp }      kept as typed, not rounded
+ *   { op: 'count', key, qty }
+ *   { op: 'reserve', key, on }         "kept for friends" on one thing
+ *   { op: 'remove', key }
+ *   { op: 'add', item, priceCp, qty }  a catalog entry, put at the end; with no
+ *                                      price it asks what this kind of shop asks
+ *   { op: 'holdBack', on }             off keeps nothing back; on keeps the dearest few again
+ */
+export function editShelf(shop, op) {
+  const stock = shop?.stock;
+  if (!Array.isArray(stock) || !op) return shop;
+  const has = stock.some((row) => row.key === op.key);
+  const row = (change) => ({ ...shop, stock: stock.map((r) => (r.key === op.key ? change(r) : r)) });
+  switch (op.op) {
+    case 'price':
+      return has && whole(op.priceCp, 1, Infinity) ? row((r) => ({ ...r, priceCp: op.priceCp })) : shop;
+    case 'count':
+      return has && whole(op.qty, 1, 99) ? row((r) => ({ ...r, qty: op.qty })) : shop;
+    case 'reserve':
+      return has ? row(({ reserve, ...r }) => (op.on ? { ...r, reserve: true } : r)) : shop;
+    case 'remove':
+      return has ? { ...shop, stock: stock.filter((r) => r.key !== op.key) } : shop;
+    case 'add': {
+      const item = op.item;
+      const markup = SHOP_TYPES[shop.type]?.markup || 1;
+      const priceCp = op.priceCp ?? Math.max(1, tidy((item?.costCp || 100) * markup));
+      const qty = op.qty ?? 1;
+      if (!item?.name || !whole(priceCp, 1, Infinity) || !whole(qty, 1, 99)) return shop;
+      const n = 1 + Math.max(0, ...stock.map((r) => Number(/^a(\d+)-/.exec(r.key)?.[1]) || 0));
+      return { ...shop, stock: [...stock, shelfRow(item, `a${n}-${item.id || slug(item.name)}`, priceCp, qty)] };
+    }
+    case 'holdBack':
+      return { ...shop, holdBack: !!op.on,
+        stock: op.on ? holdBack(stock) : stock.map(({ reserve, ...r }) => r) };
+    default:
+      return shop;
+  }
 }
 
 /** What the shop thinks of the party: its own number, -10 to 10. */
