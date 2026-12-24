@@ -1567,7 +1567,7 @@ def sentence(report: dict) -> tuple[str, str | None]:
             f'"At 3rd level" to make a subclass of.{look}'), "nothing"
 
 
-def split(path: Path, out_dir: Path | None = None) -> dict:
+def split(path: Path, out_dir: Path | None = None, digest: str | None = None) -> dict:
     """Read one PDF into a folder of its own. What the folder held before stays
     until all of the new is there, so a failed run costs nothing."""
     from extras import READ_PDF, require
@@ -1616,6 +1616,7 @@ def split(path: Path, out_dir: Path | None = None) -> dict:
     report = {
         "file": path.name,
         "splitter": VERSION,
+        "hash": digest,
         "pages": len(pages),
         "scanned": doc.scanned,
         "ocr": doc.ocr,
