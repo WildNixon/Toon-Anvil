@@ -21,7 +21,7 @@ import { allPages, changePart, changePage, keepPages, newId, pagesOf, partsOf, r
 import { STEPS, addLine, changeLine, linesOf, lookAtHeroes, newLine, putBack, removeLine, sheetsOf } from '../../core/prep.js';
 import { draftNight, keepRecap, nightsFor, opensNow, showRecap } from '../../core/recap.js';
 import { HOURS, fieldsOf, hoursOf, momentOf, zoneHere } from '../../core/nextsession.js';
-import { capabilities, generateText } from '../../core/providers.js';
+import { capabilities, dealFor, dealName, forget, generateText, inCents, lettersIn, onTerms } from '../../core/providers.js';
 import { heroTag } from '../../ui/classes.js';
 import { grow, linkable } from '../../ui/links.js';
 import { bestBlow, titleOf } from '../chronicle/recap.js';
@@ -42,8 +42,9 @@ let people = [];
 let maps = [];
 let magic = [];
 let night = null;            // the night the recap is about; null is the last one
-let local = false;           // is there a model on this computer
-let smoother = null;         // { id, text }: what it made of the recap, not used yet
+let canSmooth = false;       // a model on this computer, or a service the DM let have recaps
+let smoother = null;         // { id, text, by, cut }: what it made of the recap, not used yet
+let smoothing = null;        // { id, ask }: at work; `ask` while the DM is asked { deal, text, answer }
 let setting = false;         // the fields of the next session are open
 let busy = false;
 
@@ -55,7 +56,14 @@ export async function render(root) {
   await Promise.all([read(null, pages), readPrep(true), readQuests(true, pages), compendiumWithCustom('magic-items').then((list) => { magic = list || []; })]);
   draw();
   if (want?.recap) container.querySelector('.recap-write')?.scrollIntoView({ block: 'start' });
-  capabilities().then((c) => { local = Boolean(c.providers?.ollama?.configured); if (local) redraw(); });
+  // Asked anew: who does it may have been changed on another device.
+  smoothing?.ask?.answer(false);
+  forget();
+  capabilities().then((c) => {
+    const deal = dealFor(c, 'session_recap');
+    canSmooth = Boolean(deal && (deal.paid || c.providers?.ollama?.configured));
+    redraw();
+  });
 
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(['campaigns', 'characters', 'npcs', 'pages', 'maps', 'table'], async (news) => {
@@ -347,7 +355,7 @@ function recapPanel() {
   const pages = recapsIn(pagesOf(kept.all(), campaign));
   const page = pages.find((p) => (at.sessionId ? p.sessionId === at.sessionId : p.night === at.n));
   if (nights.length > 1) {
-    panel.append(el('select', { 'aria-label': 'Which night', 'data-keep': 'recap:night', onChange: (e) => { night = Number(e.target.value); smoother = null; redraw(); } },
+    panel.append(el('select', { 'aria-label': 'Which night', 'data-keep': 'recap:night', onChange: (e) => { night = Number(e.target.value); smoother = null; smoothing?.ask?.answer(false); redraw(); } },
       [...nights].reverse().map((x) => el('option', { value: String(x.n), selected: x.n === at.n },
         `Night ${x.n}, ${new Date(x.events[0].ts).toLocaleDateString([], { day: 'numeric', month: 'long' })}`))));
   }
@@ -384,9 +392,21 @@ function recapPanel() {
           toast(shown ? 'Hidden from players' : `It opens on each phone ${opensNow(now, session.current()) ? 'now' : 'at the next session'}`, 'ok');
         }) },
       shown ? 'Shown to players' : 'Show to players'),
-      local && !offer ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:smooth', onClick: () => press(() => smooth(page.id, text.value)) }, 'Smooth the words') : null));
+      canSmooth && !offer ? el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:smooth', disabled: Boolean(smoothing),
+        onClick: () => smooth(page.id, text.value) }, smoothing && !smoothing.ask ? 'Smoothing...' : 'Smooth the words') : null));
+  const ask = smoothing?.id === page.id ? smoothing.ask : null;
+  if (ask) {
+    panel.append(el('div', { class: 'recap-offer recap-ask', role: 'group', tabindex: '-1', 'aria-label': 'Send these words?' },
+      el('p', {}, el('strong', {}, `These words go to ${dealName(ask.deal)}`)),
+      el('p', { class: 'recap-words', tabindex: '0', role: 'region', 'aria-label': 'The words that are sent', style: 'max-height:40vh;overflow:auto' }, ask.text),
+      el('p', { class: 'muted fine' }, `It costs: ${inCents(ask.deal.cents)}. The company may keep a copy for a while.`),
+      el('div', { class: 'btnrow' },
+        el('button', { type: 'button', class: 'act small', 'data-keep': 'recap:send', onClick: () => ask.answer(true) }, 'Send them'),
+        el('button', { type: 'button', class: 'act ghost small', 'data-keep': 'recap:hold', onClick: () => ask.answer(false) }, 'Do not send'))));
+  }
   if (offer) {
-    panel.append(el('div', { class: 'recap-offer' }, el('p', { class: 'muted fine' }, 'Written by the model on this computer. Read it before you use it.'),
+    panel.append(el('div', { class: 'recap-offer' }, el('p', { class: 'muted fine' }, `Written by ${offer.by}. Read it before you use it.`
+      + (offer.cut ? ' It stopped before the end, so something may be missing.' : '')),
       el('p', {}, offer.text), el('div', { class: 'btnrow' },
         el('button', { type: 'button', class: 'act small', onClick: () => press(async () => {
           kept.put(await changePart(page, part.id, { text: offer.text }));
@@ -397,12 +417,35 @@ function recapPanel() {
   return panel;
 }
 
-/** Only when the DM asks, only the words in the box, and only to a model on this computer: the catalogue says so for 'session_recap'. */
+const SMOOTH = 'You rewrite the notes of a tabletop game master as a short "last time" that is read aloud. '
+  + 'Keep every name and every fact as it stands. Add nothing that is not there. No headings.';
+const LONGEST = 18000;       // in UTF-8: what the server lets a model write back
+
+/**
+ * Only when the DM asks, and only the words in the box. A model on this computer
+ * just does it. Before they go to a service, which the DM must have let have
+ * recaps in Settings, the DM reads them as they are sent, each time.
+ */
 async function smooth(id, text) {
-  const got = await generateText({ capability: 'session_recap', provider: 'ollama', maxTokens: 500, temperature: 0.5,
-    system: 'You rewrite the notes of a tabletop game master as a short "last time" that is read aloud. '
-      + 'Keep every name and every fact as it stands. Add nothing that is not there. No headings.',
-    prompt: text });
-  if (!got.ok) throw new Error(got.reason || got.error || 'The model did not answer.');
-  smoother = { id, text: got.text.trim() };
+  if (smoothing) return;
+  if (!text.trim()) { toast('There are no words to smooth yet', 'warn'); return; }
+  if (lettersIn(text) > LONGEST) { toast('This recap is too long to smooth in one go. Make it shorter first.', 'warn'); return; }
+  const mine = { id, ask: null };
+  smoothing = mine;
+  redraw();
+  const got = await onTerms('session_recap', (agreed) => generateText({ capability: 'session_recap', agreed,
+    maxTokens: Math.max(500, Math.ceil(lettersIn(text) / 3)), temperature: 0.5, system: SMOOTH, prompt: text }), {
+    always: true, letters: lettersIn(SMOOTH + text),
+    ask: (deal) => (left() ? false : new Promise((done) => {
+      mine.ask = { deal, text, answer: (yes) => { mine.ask = null; redraw(); done(yes); } };
+      redraw();
+      container.querySelector('.recap-ask')?.focus();
+    })),
+  });
+  smoothing = null;
+  if (got.ok) {
+    const by = got.deal?.paid ? `${dealName(got.deal)}${got.spend ? `, for ${inCents(got.spend.cents)}` : ''}` : 'the model on this computer';
+    smoother = { id, text: got.text.trim(), by, cut: got.cut === true };
+  } else toast(got.reason || 'The model did not answer.', 'bad');
+  redraw();
 }
