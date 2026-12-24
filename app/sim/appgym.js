@@ -2976,11 +2976,52 @@ export const SUITES = [
             conditions: ['Petrified', 'Poisoned'] };
           const long = engine.longRest(ch, sheet(ch)).patch;
           c.eq(sheet({ ...ch, ...long }).hitDice.remaining, 5, 'a long rest brings every one back');
-          c.eq(long.conditions, ['Petrified', 'Poisoned'], 'and cures nobody of being petrified');
+          c.eq(long.conditions, ['Petrified'], 'the poison is over by morning, and nobody is cured of being petrified');
+          const cursed = engine.longRest(ch, sheet(ch), { over: ['Petrified'] });
+          c.eq([cursed.patch.conditions, cursed.events.map((e) => e.payload.condition).filter(Boolean)],
+            [['Poisoned'], ['Petrified']], 'the player has the last word');
+
+          const spent = makeChar({ classes: [{ class: 'barbarian', level: 5 }], toggles: { rage: 'raging', mine: 'on' },
+            conditions: ['Poisoned', 'Prone'], concentration: 'Bless', hp: { current: 9, temp: 4 } });
+          const hour = engine.shortRest(spent, sheet(spent));
+          c.eq([hour.patch.toggles, hour.patch.conditions, 'concentration' in hour.patch, hour.patch.hp.temp],
+            [{ rage: 'calm', mine: 'on' }, undefined, false, 4], 'an hour ends Rage, and no condition by itself');
+          const told = engine.shortRest(spent, sheet(spent), { over: ['Prone'], spellOver: true });
+          c.eq([told.patch.conditions, told.patch.concentration, told.events.map((e) => e.type)],
+            [['Poisoned'], null, ['rest_short', 'condition_cleared', 'concentration_broken']], 'it ends what it is told to');
+          c.eq(engine.longRest(spent, sheet(spent)).patch.toggles.rage, 'calm', 'and so does a night');
 
           const down = makeChar({ hp: { current: 0 } });
           c.ok(/0 hit points/.test(rest(down, {}).error), 'nobody rests at 0 hit points');
           c.ok(engine.longRest(down, sheet(down)).error, 'nor the whole night');
+        },
+      },
+      {
+        id: 'homebrew_advantage_keeps_its_limits',
+        title: 'Advantage that homebrew gives sometimes is not given always',
+        why: 'The import cut "Stealth checks in dim light" to "Stealth", and the sheet rolls by those words.',
+        async run(c) {
+          c.feature('homebrew', 'mapping');
+          const { suggestForFeature } = await import('../homebrew/mapping.js');
+          const { readRolls } = await import('../core/tilts.js');
+          const counted = (text) => {
+            const e = suggestForFeature({ name: 'X', level: 3, text }, { class: 'fighter' })
+              .map((x) => x.effect || x).find((x) => x.type === 'advantage_rule');
+            c.ok(!!e, `a rule comes of: ${text}`);
+            return e && !e.when ? readRolls(e.on) : null;
+          };
+          for (const [text, want] of [
+            ['You have advantage on Stealth checks.', ['check:stealth']],
+            ['You feel calm. You gain advantage on Insight checks and Wisdom saving throws.', ['check:insight', 'save:wis']],
+            ['You have advantage on Strength checks and Strength saving throws.', ['check:str', 'save:str']],
+            ['You have advantage on Stealth checks made in dim light.', null],
+            ['While raging, you have advantage on Athletics checks.', null],
+            ['If you are bloodied, you have advantage on attack rolls.', null],
+            ['Once per turn you can gain advantage on attack rolls.', null],
+            ['As a bonus action, you gain advantage on Strength checks.', null],
+            ['You have advantage on Strength saving throws while your blade burns.', null],
+          ]) c.eq(counted(text), want, text);
+          c.eq(readRolls('Stealth'), null, 'what an older import cut short stays a reminder');
         },
       },
       {
@@ -3046,7 +3087,7 @@ export const SUITES = [
           const read = (words) => (readRolls(words) || ['?']).join(' ');
           for (const [words, want] of Object.entries({
             'Strength checks and saves': 'check:str save:str', 'Strength checks and Strength saving throws': 'check:str save:str',
-            'Dexterity saving throws': 'save:dex', 'Athletics checks': 'check:athletics', Stealth: 'check:stealth',
+            'Dexterity saving throws': 'save:dex', 'Athletics checks': 'check:athletics', 'Stealth checks': 'check:stealth',
             'Wisdom (Perception) checks': 'check:perception', 'Sleight of Hand checks': 'check:sleight of hand',
             'Intelligence, Wisdom, and Charisma saving throws': 'save:int save:wis save:cha',
             'Wisdom saves and Death saving throws': 'save:wis death', 'attack rolls, ability checks, and saving throws': 'attack check save',

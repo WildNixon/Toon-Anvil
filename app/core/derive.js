@@ -250,7 +250,7 @@ export function derive(character, sources = {}) {
     }];
   }));
 
-  const passivePerception = 10 + skills.perception.mod 
+  const passivePerception = 10 + skills.perception.mod
     + 5 * (Number(skills.perception.advantage) - Number(skills.perception.disadvantage));
 
   /* ---- 6. attacks --------------------------------------------------- */

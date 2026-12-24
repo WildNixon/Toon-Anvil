@@ -64,6 +64,63 @@ class DeathSaves(Screens):
         self.came(lambda: self.disk("characters", "kim")["deathSaves"], {"successes": 1, "failures": 0})
 
 
+class Rests(Screens):
+    def sick(self, **more):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": "barbarian", "level": 5}],
+                                 "hp": {"current": 20, "temp": 0}, "toggles": {"rage": "raging"}, "concentration": "Bless",
+                                 "conditions": ["Poisoned", "Petrified", "Frightened"], "exhaustion": 2, **more})
+
+    def rest(self, kind):
+        page = self.open("sheet")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.click(f"main button:text-is('{kind}')")
+        page.wait_for_selector(".rest-over")
+        if os.environ.get("DEATH_SHOTS"):
+            page.wait_for_timeout(300)
+            page.screenshot(path=f"{os.environ['DEATH_SHOTS']}/{kind.replace(' ', '-')}.png")
+        return page
+
+    def now(self):
+        kim = self.disk("characters", "kim")
+        return [kim["conditions"], kim.get("exhaustion"), kim["toggles"].get("rage"), kim.get("concentration")]
+
+    def test_a_night_ends_all_but_what_the_player_keeps(self):
+        self.sick()
+        page = self.rest("Long rest")
+        self.assertFalse(page.locator(".rest-over label:has-text('Petrified') input").is_checked())
+        page.uncheck(".rest-over label:has-text('Frightened') input")
+        page.click("button:text-is('Take the rest')")
+        self.came(self.now, [["Petrified", "Frightened"], 1, "calm", None])
+        self.came(lambda: [e["payload"]["condition"] for e in self.story("condition_cleared")], ["Poisoned"])
+
+    def test_not_now_changes_nothing(self):
+        self.sick()
+        before = self.now()
+        page = self.rest("Long rest")
+        page.click("button:text-is('Cancel')")
+        page.wait_for_selector(".rest-over", state="detached")
+        self.assertEqual((self.now(), self.story("rest_long")), (before, []))
+
+    def test_an_hour_ends_what_lasts_minutes(self):
+        self.sick()
+        page = self.rest("Short rest")
+        page.check(".rest-over label:has-text('Frightened') input")
+        page.click("button:text-is('Take the rest')")
+        self.came(self.now, [["Poisoned", "Petrified"], 2, "calm", None])
+
+    def test_a_spell_of_eight_hours_is_kept(self):
+        self.sick(concentration="Control Weather", conditions=["Poisoned"])
+        page = self.rest("Short rest")
+        page.click("button:text-is('Take the rest')")
+        self.came(self.now, [["Poisoned"], 2, "calm", "Control Weather"])
+
+    def test_a_wizard_is_told_of_arcane_recovery(self):
+        self.sick(classes=[{"class": "wizard", "level": 4}], toggles={}, conditions=["Prone"])
+        page = self.rest("Short rest")
+        page.click("button:text-is('Take the rest')")
+        page.wait_for_selector("text=You can use Arcane Recovery now")
+
+
 class Conditions(Screens):
     def test_a_tap_on_the_sheet_changes_the_rolls(self):
         page = self.open("sheet")
