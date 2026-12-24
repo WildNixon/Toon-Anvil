@@ -25,7 +25,7 @@ li b.n{font-size:30px;line-height:1;color:var(--hot);font-weight:800}li h3{margi
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px 44px}
 </style></head><body>
 <header><h1>Every link is connected</h1>
-<p>This traces Toon Anvil from every screen to every saved file. Twelve links were broken or missing when it was first drawn. All twelve now work, and each is listed below.</p>
+<p>This traces Toon Anvil from every screen to every saved file. Twelve links were broken or missing when it was first drawn. All twelve now work, and each is listed below. The server also keeps a week of daily copies, which Settings can put back.</p>
 <div class="row"><button id="all" aria-pressed="true">Show everything</button></div>
 <p id="say" aria-live="polite">Tap any box to follow its connections.</p></header>
 <div class="land"><section style="padding-block:12px"><div class="scroll"><svg id="map" role="group" aria-label="Screens, browser services, server routes and saved files, with the connections between them"></svg></div></section></div>
@@ -36,11 +36,11 @@ li b.n{font-size:30px;line-height:1;color:var(--hot);font-weight:800}li h3{margi
 <script>{
 const cols=[["Screens",["Play","Build","Combat (solo)","Roleplay","Market","Chronicle","Party","Stage","Deck","World","Story","Setup","Lobby","Settings"]],
 ["In the browser",["Hero saves","Records","Live updates","Seat and table","Story log","Campaign","Charts","Bookshelf","Homebrew workshop","Connectors","Backup"]],
-["Server routes",["Records","Changes, stream","Table","Events","Events restore","Shelf","Library, PDF, examples","Text (LLM), prices","Pictures","Sounds"]],
-["Saved files",["Heroes","Fight","Campaigns","Maps","NPCs","Homebrew","Custom content","Shops","Table and seats","Story events","Books","Outside services"]]];
+["Server routes",["Records","Changes, stream","Table","Events","Events restore","Daily copies","Shelf","Library, PDF, examples","Text (LLM), prices","Pictures","Sounds"]],
+["Saved files",["Heroes","Fight","Campaigns","Maps","NPCs","Homebrew","Custom content","Shops","Table and seats","Story events","Kept copies","Books","Outside services"]]];
 const L=[["Play","Hero saves,Records,Live updates,Seat and table,Story log,Campaign,Charts"],["Build","Hero saves,Records,Seat and table,Story log,Backup"],["Combat (solo)","Hero saves,Story log"],["Roleplay","Records,Live updates,Seat and table,Story log,Connectors"],["Market","Hero saves,Records,Live updates,Seat and table,Story log,Campaign"],["Chronicle","Story log,Charts"],["Party","Records,Live updates,Seat and table,Campaign,Story log,Charts"],["Stage","Records,Live updates,Seat and table,Story log,Campaign,Connectors,Charts"],["Deck","Records,Live updates,Campaign,Bookshelf,Story log,Charts"],["World","Records,Live updates,Hero saves,Campaign,Connectors,Story log"],["Story","Story log,Live updates,Campaign,Charts"],["Setup","Records,Homebrew workshop,Bookshelf,Seat and table,Live updates"],["Lobby","Seat and table,Live updates,Campaign,Bookshelf,Story log"],["Settings","Records,Backup,Connectors,Seat and table"]];
-const M=[["Hero saves","Records"],["Records","Records"],["Live updates","Changes, stream"],["Seat and table","Table"],["Story log","Events"],["Campaign","Records"],["Charts","Records,Events"],["Bookshelf","Shelf"],["Homebrew workshop","Records,Library, PDF, examples"],["Connectors","Text (LLM), prices,Pictures,Sounds"],["Backup","Records,Events,Events restore"]];
-const R=[["Records","Heroes,Fight,Campaigns,Maps,NPCs,Homebrew,Custom content,Shops"],["Table","Table and seats"],["Events","Story events"],["Events restore","Story events"],["Shelf","Books"],["Library, PDF, examples","Books"],["Text (LLM), prices","Outside services"],["Pictures","Outside services"],["Sounds","Outside services"]];
+const M=[["Hero saves","Records"],["Records","Records"],["Live updates","Changes, stream"],["Seat and table","Table"],["Story log","Events"],["Campaign","Records"],["Charts","Records,Events"],["Bookshelf","Shelf"],["Homebrew workshop","Records,Library, PDF, examples"],["Connectors","Text (LLM), prices,Pictures,Sounds"],["Backup","Records,Events,Events restore,Daily copies"]];
+const R=[["Records","Heroes,Fight,Campaigns,Maps,NPCs,Homebrew,Custom content,Shops"],["Table","Table and seats"],["Events","Story events"],["Events restore","Story events"],["Daily copies","Kept copies,Heroes,Campaigns,Maps,Homebrew"],["Shelf","Books"],["Library, PDF, examples","Books"],["Text (LLM), prices","Outside services"],["Pictures","Outside services"],["Sounds","Outside services"]];
 const B=[];
 const X=[10,280,560,830],W=[150,160,180,170],H=800,pos={},svg=document.getElementById('map'),esc=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 svg.setAttribute('viewBox',`0 0 1060 ${H}`);
