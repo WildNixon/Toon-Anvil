@@ -232,11 +232,11 @@ export const concentrationDc = (damage) => Math.min(30, Math.max(10, Math.floor(
 
 /* Concentration, on a hero's record: `concentration` is the spell,
  * `concentrationSaves` { on, due: [{ id, dc }] } what is still owed for it, and
- * `concentrationLast` how the last one ended. The answers are in
- * modes/combat/focus.js. Each returns the changed copy, and the events to log. */
+ * `concentrationLast` how the last one ended. Answers: modes/combat/focus.js.
+ * Each returns the changed copy, and the events to log. */
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-/** The saves still to be made, oldest first, and none that were for another spell. */
+/** The saves still to be made, oldest first. */
 export const savesDue = ({ concentration, concentrationSaves: owed }) => (
   (concentration && owed?.on === concentration && owed.due) || []);
 
@@ -255,7 +255,7 @@ export function endConcentration(who, why, more) {
   };
 }
 
-/** Taking up another spell ends the one before it, also when it is the same. */
+/** Ends the one before it, also when it is the same. */
 export function startConcentration(who, spell, why = 'cast') {
   const { hero, events } = endConcentration(who, why, { to: spell });
   return { events, hero: { ...hero, concentration: spell, concentrationLast: null } };

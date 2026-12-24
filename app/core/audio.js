@@ -63,7 +63,7 @@ export function enabled() {
   return resolveEnabled(read(SOUND_KEY), isFramed());
 }
 
-/** Called when this device's switch or volume changes. Returns unsubscribe. */
+/** Called when the switch or the volume changes. Returns unsubscribe. */
 export function onChange(fn) {
   changeListeners.add(fn);
   return () => changeListeners.delete(fn);
@@ -195,7 +195,7 @@ function arm() {
  */
 export function install() {
   if (typeof document === 'undefined') return;
-  // Another tab of this device: one volume, whichever of them it was set in.
+  // Set in another tab.
   window.addEventListener('storage', (e) => {
     if (e.key !== VOLUME_KEY && e.key !== SOUND_KEY) return;
     applyVolume();
