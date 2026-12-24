@@ -26,8 +26,10 @@ import { wantedInBook } from './shared.js';
 import { peopleQuestion } from './panels.js';
 import {
   PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,
-  partsOf, removePage, removePart,
+  isShownPage, partsOf, removePage, removePart, shownTo,
 } from '../../core/pages.js';
+import { heroName, openTo } from '../../core/reveal.js';
+import { askToHide, revealRow, tellFrom } from './reveal.js';
 import { mustFind, isShown, changeNote, addNote, patched } from './book-data.js';
 
 export const title = 'World book';
@@ -190,7 +192,7 @@ function gather() {
       hidden: !f.public, text: words(f.agenda) })),
     pages: pagesOf(pages.all(), campaign).map((p) => {
       const text = words(partsOf(p).map((x) => x.text));
-      return { id: p.id, name: p.name, page: p.kind, hidden: p.shown !== true, text,
+      return { id: p.id, name: p.name, page: p.kind, hidden: !isShownPage(p), text,
         about: [[PAGE[p.kind]?.one, regionName(p)].filter(Boolean).join(' in '), (text[0] || '').slice(0, 90)].filter(Boolean).join('. ') };
     }),
   };
@@ -796,6 +798,7 @@ const PANES = {
 function pagePane(p, text, say) {
   if (p._error) return [el('p', {}, 'This page cannot be read: its file is damaged. A daily copy can be put back in Settings.')];
   const open = p.shown === true;
+  const seen = [isShownPage(p), open ? undefined : `Only ${heroNames(shownTo(p))} can see this`];
   // A part removed elsewhere stays while there are words for it that nobody has.
   const start = `pages:${p.id}:part:`;
   const lost = [...drafts].filter(([k, d]) => k.startsWith(start) && d.text.trim()
@@ -807,13 +810,15 @@ function pagePane(p, text, say) {
       options.map(([value, said]) => el('option', { value, selected: value === now }, said)));
     box.addEventListener('change', () => press(() => save(box.value)));
     return el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
-      el('label', { for: box.id }, label), readers(open)), box);
+      el('label', { for: box.id }, label), readers(...seen)), box);
   };
   return [
-    shownSwitch({ open, yes: 'Players can see this page', set: (on) => SAVES.pages(p.id, { shown: on }) }),
+    // For some heroes only: neither of the two is so, and both can be chosen.
+    !open && isShownPage(p) ? el('p', { class: 'fine' }, `Only ${heroNames(shownTo(p))} can see that there is such a page.`) : null,
+    shownSwitch({ open: isShownPage(p) ? open || null : false, yes: 'Players can see this page', set: (on) => SAVES.pages(p.id, { shown: on }) }),
     open && !parts.some((x) => x.who !== 'dm')
       ? el('p', { class: 'fine' }, 'Players see only the name. Choose below who can read the text.') : null,
-    text('name', 'Name', open, { needed: true }),
+    text('name', 'Name', seen[0], { needed: true, said: seen.slice(1) }),
     pick('kind', 'Kind', PAGE_KINDS.map((k) => [k, PAGE[k].one]), p.kind, (kind) => SAVES.pages(p.id, { kind })),
     p.kind === 'place' ? pick('region', 'Region', [['', 'None'],
       ...(campaign?.regions || []).filter((r) => r?.id).map((r) => [r.id, r.name || 'No name'])],
@@ -825,18 +830,22 @@ function pagePane(p, text, say) {
 }
 
 /** Who a part is for: whether players read it now, and the words for it. */
-function partReaders(page, who) {
-  const open = page.shown === true;
+function partReaders(page, part) {
+  const { who } = part;
+  const now = openTo(page, part);
+  const open = now.length > 0;
+  if (open && now !== 'party' && now.length < (who === 'party' ? Infinity : who.length)) {
+    return [true, `Only ${heroNames(now, part)} can see this so far`];
+  }
   if (who === 'party') return [open, 'Players can see this', 'Players can see this once the page is shown'];
   if (!Array.isArray(who) || !who.length) return [false];
-  return [open, `Only ${heroNames(who)} can see this`, `Only ${heroNames(who)} can see this, once the page is shown`];
+  return [open, `Only ${heroNames(who, part)} can see this`, `Only ${heroNames(who, part)} can see this, once the page is shown`];
 }
 
-const heroNames = (ids) => inWords(ids.map((id) => (getState().characters || [])
-  .find((c) => c.id === id)?.name || 'a hero who is gone'));
+const heroNames = (ids, part = null) => inWords(ids.map((id) => heroName(id, part, campaign)));
 
 function partField(page, part, label, more, say) {
-  const [open, ...said] = partReaders(page, part.who);
+  const [open, ...said] = partReaders(page, part);
   const key = `pages:${page.id}:part:${part.id}`;
   const box = textField({ key, label, value: part.text, open, said, long: true,
     placeholder: 'What is true, and what is only said',
@@ -854,16 +863,28 @@ function partField(page, part, label, more, say) {
   const some = Array.isArray(part.who) && part.who.length;
   const now = some ? 'some' : part.who === 'party' ? 'party' : 'dm';
   const who = el('select', { 'aria-label': `Who can read: ${label}` },
-    [['dm', 'Only you'], ['party', 'The whole party'], ...(some ? [['some', `Only ${heroNames(part.who)}`]] : [])]
+    [['dm', 'Only you'], ['party', 'The whole party'], ...(some ? [['some', `Only ${heroNames(part.who, part)}`]] : [])]
       .map(([value, words_]) => el('option', { value, selected: value === now }, words_)));
-  who.addEventListener('change', () => press(() => amendPage(page.id,
-    (p) => changePart(p, part.id, { who: who.value === 'some' ? part.who : who.value }))));
+  // On a page players see, choosing is telling them: the same save, line and undo.
+  const act = (save) => press(async () => { pages.put(await save()); });
+  const host = { campaign, act, redraw: () => { if (container.dataset.rendered === 'dm-book') draw(); } };
+  who.addEventListener('change', async () => {
+    const live_ = mustFind(pages.all(), page.id);
+    if (who.value === 'dm' && openTo(live_, part).length) {
+      if (!await askToHide(live_, part, host)) who.value = now;
+    } else if (who.value === 'party' && live_.shown === true && box.savedText().trim()) await tellFrom(live_, part, 'party', host);
+    else await press(() => amendPage(page.id, (p) => changePart(p, part.id, { who: who.value === 'some' ? part.who : who.value })));
+  });
   box.append(el('div', { class: 'btnrow book-part' }, who, more ? el('button', { class: 'act ghost small',
     'aria-label': `Remove ${label}`, onClick: () => {
       if (box.savedText().trim() && !window.confirm(`Remove ${label.toLowerCase()} and its text?`)) return;
       drafts.delete(key);
       press(() => amendPage(page.id, (p) => removePart(p, part.id)));
     } }, 'Remove part') : null));
+  if (partsOf(page).some((x) => x.id === part.id)) {
+    box.append(revealRow(page, part, { ...host, label: label.toLowerCase(), text: box.savedText,
+      ready: () => (drafts.get(key)?.failed ? 'What you typed here is not saved yet.' : null) }));
+  }
   return box;
 }
 

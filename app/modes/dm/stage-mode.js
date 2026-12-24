@@ -22,6 +22,7 @@ import { recover, hearFight, hearRolls } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
+import { lookAtReady } from './reveal.js';
 import { DM_CUSTOM, dmData, makeCtx } from './shared.js';
 
 export const title = 'Stage';
@@ -44,6 +45,7 @@ export async function render(root) {
   npcs = castOf(await db.list('npcs').catch(() => []), campaign);
   await hearRolls();
   draw();
+  lookAtReady();
   // Lore from before there were pages. The World book says so if it cannot.
   const before = campaign;
   if (campaign?.lore?.length) {

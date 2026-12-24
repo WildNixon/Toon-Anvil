@@ -3,6 +3,9 @@ B4 and B5). First by hand, on every route there is; then on the screens."""
 from __future__ import annotations
 
 import json
+import os
+import re
+import time
 import unittest
 from unittest import mock
 
@@ -293,4 +296,190 @@ class SeeItAtHome(Table):
             self.assertEqual(self.get("/api/pages?as=ann").status, 403, "a phone on the wifi")
 
 
+class OnTheScreens(Screens):
+    """The DM's desk and two phones, on one real server."""
+
+    def setUp(self):
+        super().setUp()
+        self.keep("characters", hero("ann", "Ann Ashdown"))
+        self.host()
+        self.kim, self.ann = self.seat("Kim", "kim"), self.seat("Ann", "ann")
+
+    def bell(self, shown=False, parts=None, **more):
+        self.keep("pages", page("pg-x", shown, parts, **{"campaignId": "c", **more}))
+
+    def desk(self, mode="dm-book"):
+        desk = self.open(mode, role="dm", token=self.dm)
+        desk.set_viewport_size({"width": 1280, "height": 900})
+        if mode == "dm-book":
+            self.press(desk, "Pages 1")
+            desk.click(".book-row:has-text('The Bell')")
+            self.shows(desk, "Reveal", ".book-pane")
+        return desk
+
+    def now(self):
+        return self.disk("pages", "pg-x")
+
+    def shot(self, page, name, sizes=((390, 844), (1280, 900))):
+        where = os.environ.get("REVEAL_SHOTS")
+        if not where:
+            return
+        was = page.viewport_size
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme)
+            for w, h in sizes:
+                page.set_viewport_size({"width": w, "height": h})
+                page.wait_for_timeout(250)
+                page.screenshot(path=f"{where}/{name}-{w}-{scheme}.png")
+        page.emulate_media(color_scheme="light")
+        page.set_viewport_size(was)
+
+    def fits(self, page):
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth - innerWidth"), 0)
+
+    def test_one_hero_is_told_and_the_other_learns_nothing(self):
+        self.bell()
+        kim, ann, desk = self.open("table", token=self.kim), self.open("sheet", token=self.ann), self.desk()
+        heard = []
+        kim.on("response", lambda r: heard.append(r) if "/api/" in r.url and "stream" not in r.url else None)
+        desk.click("[aria-label='Reveal text']")
+        self.shows(desk, "This page is hidden.", ".reveal-choice")
+        desk.get_by_label("Ann Ashdown", exact=True).check()
+        self.shot(desk, "book-choose")
+        t = time.monotonic()
+        self.press(desk, "Reveal to Ann Ashdown")
+        self.told(ann, "The DM has something for you. It is on Party, in Notes from the DM.")
+        self.assertLess(time.monotonic() - t, 2.0, "within two seconds, on another screen than Party")
+        if os.environ.get("REVEAL_SHOTS"):
+            ann.screenshot(path=os.environ["REVEAL_SHOTS"] + "/phone-notice-390-light.png")
+        self.assertNotIn("Bell", " ".join(ann.evaluate("() => window.said")), "a phone on a table is read by others")
+        self.shows(desk, "Ann Ashdown can read this now.", ".reveal-done")
+        self.shot(desk, "book-told")
+        self.assertEqual((self.now()["shown"], self.now()["parts"][0]["who"]), (["ann"], ["ann"]))
+        self.assertEqual(desk.locator(".book-pane .book-readers").all_inner_texts(),
+                         ["Only Ann Ashdown can see this"] * 3, "no field she reads is called the DM's alone")
+        self.came(lambda: [e["for"] for e in self.story("note_shown")], [["ann"]])
+        ann.evaluate("() => { location.hash = 'table'; }")
+        self.shows(ann, "New", ".dm-notes")
+        ann.click(".dm-notes summary")
+        self.shows(ann, SECRET, ".dm-notes")
+        self.fits(ann)
+        self.shot(ann, "phone-note")
+        ann.evaluate("() => { location.hash = 'chronicle'; }")
+        self.shows(ann, "From the DM: The Bell", "main")
+        kim.wait_for_timeout(1500)
+        self.assertEqual(kim.evaluate("() => window.said"), [])
+        self.assertNotIn("Notes from the DM", kim.inner_text("main"))
+        for r in heard:
+            for word in ("pg-x", "Bell", "note_shown", "hollow"):
+                self.assertNotIn(word, r.text(), r.url)
+        self.assertEqual(desk.crashed + kim.crashed + ann.crashed, [])
+
+    def test_undo_and_hide_again(self):
+        self.bell(parts=[part("pt-a", SECRET, tonight=True)])
+        ann, desk = self.open("table", token=self.ann), self.desk()
+        desk.click("[aria-label='Reveal text']")
+        self.press(desk, "Reveal to everybody")
+        self.shows(ann, "Notes from the DM", "main")
+        self.press(desk, "Undo")
+        self.told(desk, "Taken back. They may have seen it for a moment.")
+        self.until(ann, "() => !document.querySelector('main').innerText.includes('Notes from the DM')")
+        self.assertEqual((self.now()["shown"], self.now()["parts"][0]["who"], self.now()["parts"][0]["tonight"]),
+                         (False, "dm", True), "as it was, on the list for tonight and all")
+        self.assertEqual(self.get("/api/events?limit=0", token=self.ann).raw.count(b"note_shown"), 0)
+        desk.click("[aria-label='Reveal text']")
+        self.press(desk, "Reveal to everybody")
+        self.shows(ann, "Notes from the DM", "main")
+        desk.wait_for_selector("[aria-label='Hide text again']", timeout=15000)     # the ten seconds are over
+        self.assertEqual(desk.locator(".reveal-done").count(), 0)
+        # The page's own listener says yes to everything, so the answers are given here.
+        desk.evaluate("() => { window.asked = []; window.answer = false; window.confirm = (w) => { asked.push(w); return answer; }; }")
+        desk.click("[aria-label='Hide text again']")
+        asked = desk.evaluate("() => asked")
+        self.assertIn("The players may have read it already.", asked[0])
+        self.assertIn("The name of the page stays", asked[0])
+        self.assertEqual(self.now()["parts"][0]["who"], "party", "no is no")
+        desk.evaluate("() => { answer = true; }")
+        desk.click("[aria-label='Hide text again']")
+        self.came(lambda: self.now()["parts"][0]["who"], "dm")
+        self.until(ann, "(w) => !document.querySelector('main').innerText.includes(w)", SECRET)
+
+    def test_words_not_saved_yet_are_not_told_as_the_old_ones(self):
+        self.bell()
+        desk = self.desk()
+        self.cut(desk)
+        desk.get_by_label("Text", exact=True).fill("New words")
+        desk.keyboard.press("Tab")
+        self.shows(desk, "ot saved", ".book-pane")
+        desk.click("[aria-label='Reveal text']")
+        self.press(desk, "Reveal to everybody")
+        self.told(desk, "What you typed here is not saved yet.")
+        self.assertEqual(self.now()["shown"], False)
+        self.assertEqual(desk.get_by_label("Text", exact=True).input_value(), "New words")
+
+    def test_two_taps_from_the_fight(self):
+        self.bell(parts=[part("pt-a", SECRET, tonight=True), part("pt-b", "Not pinned")])
+        ann, desk = self.open("table", token=self.ann), self.desk("dm-stage")
+        self.shows(desk, "Ready to reveal", "main")
+        self.assertNotIn("Not pinned", desk.inner_text("[data-ready]"))
+        self.assertEqual(desk.locator("[data-ready] input, [data-ready] select, [data-ready] textarea").count(), 0)
+        self.shot(desk, "stage-ready")
+        desk.click("[aria-label='Reveal The Bell']")
+        self.shot(desk, "stage-choose")
+        desk.click("[aria-label='Only to Ann Ashdown']")
+        self.told(ann, "The DM has something for you, in Notes from the DM.")
+        self.shows(desk, "Ann Ashdown can read this now.", "[data-ready]")
+        self.fits(desk)
+        # Pinned on another screen: here without a visit.
+        self.put("/api/pages/pg-y", page("pg-y", campaignId="c", name="The Weir",
+                                                          parts=[part("pt-c", "Rotten", tonight=True)]), token=self.dm)
+        self.shows(desk, "The Weir", "[data-ready]")
+        desk.evaluate("() => { location.hash = 'dm-deck'; }")
+        self.shows(desk, "The Weir", "[data-ready]")
+        self.shot(desk, "deck-ready")
+        self.assertEqual(desk.crashed, [])
+
+    def test_a_hero_who_left_is_named(self):
+        self.bell(shown=["ann", "zed"], parts=[part("pt-a", SECRET, ["ann", "zed"], names={"zed": "Zed Moor"})])
+        desk = self.desk()
+        self.shows(desk, "Zed Moor (left the campaign)", ".book-pane")
+        self.shows(desk, "Ann Ashdown", ".book-pane")
+
+    def test_as_kim(self):
+        self.bell(shown=True, parts=[part("pt-a", SECRET, ["kim"]), part("pt-b", "ONLYTHEDM")])
+        desk = self.desk("dm-deck")
+        kept = desk.evaluate("() => JSON.stringify(Object.entries(localStorage).sort())")
+        wrote, asked = [], []
+        desk.on("request", lambda r: (asked.append(r.url), wrote.append(r.url) if r.method not in ("GET", "HEAD") else None)
+                if r.frame != desk.main_frame else None)
+        self.press(desk, "See it as a player")
+        self.shows(desk, "You see what Kim sees", ".look-bar")
+        self.shows(desk, "Only me", ".look-bar")
+        seen = desk.frame_locator(".look-as iframe")
+        seen.locator(".dm-notes summary").first.click()
+        seen.get_by_text(SECRET).first.wait_for()
+        self.assertNotIn("ONLYTHEDM", seen.locator("body").inner_text())
+        self.shot(desk, "look-as")
+        seen.locator("button:text-is('Try a sandbox')").click()
+        seen.get_by_text("You are only looking.").first.wait_for()
+        frame = [f for f in desk.frames if f != desk.main_frame][0]
+        self.assertEqual(frame.evaluate("""async () => (await fetch('/api/pages/pg-x', { method: 'PUT', body: '{}' })).status"""), 403)
+        for mode in ("chronicle", "sheet", "shop"):
+            frame.evaluate("(m) => { location.hash = m; }", mode)
+            frame.wait_for_selector(f"main [data-rendered='{mode}']")
+            frame.wait_for_timeout(300)
+        self.assertEqual(wrote, [])
+        for url in asked:
+            if "/api/" in url and not re.search(r"/api/(changes|stream|health)", url):
+                self.assertIn("as=", url)
+        desk.select_option(".look-bar select", label="Ann (Ann Ashdown)")
+        self.shows(desk, "You see what Ann sees", ".look-bar")
+        self.press(desk, "Back to the desk")
+        self.assertEqual(desk.locator(".look-as").count(), 0)
+        self.assertEqual(desk.evaluate("() => JSON.stringify(Object.entries(localStorage).sort())"), kept, "the desk is as it was")
+        self.assertEqual(desk.evaluate("() => [location.hash, document.querySelector('#app').inert]"), ["#dm-deck", False])
+        self.assertEqual(desk.crashed, [])
+
+
+del Screens
 del Table, Seated          # so that nothing of theirs runs twice

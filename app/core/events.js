@@ -99,6 +99,8 @@ export const EVENT_TYPES = {
   campaign_founded:   { cat: 'world', label: 'A campaign began', notable: true },
   section_filed:      { cat: 'world', label: 'Filed from a book' },
   price_changed:      { cat: 'world', label: 'Prices turned' },
+  // `for` says who was told: 'party', or the heroes. See core/reveal.js.
+  note_shown:         { cat: 'world', label: 'Told by the DM', notable: true },
 };
 
 export const CATEGORIES = {
@@ -249,6 +251,7 @@ export function describe(type, p = {}) {
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
     case 'campaign_founded': return `${p.name || 'A campaign'} begins${p.source ? `, from ${p.source}` : ''}`;
     case 'section_filed':    return `${p.title || 'A section'} filed as ${p.as}`;
+    case 'note_shown':       return `From the DM: ${p.name || 'a note'}`;
     case 'price_changed':    return `${p.name || 'A region'}: prices x${p.value}`;
     case 'attack':      return `Attacked ${p.target || 'a target'}${p.hit === false ? ' and missed' : ''}`;
     case 'crit':        return `Critical hit on ${p.target || 'a target'}`;

@@ -13,6 +13,7 @@
 import { captureFields, el, FOCUS, getState, md, refocus, toast, watch } from '../core/store.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
+import { isShownPage } from '../core/pages.js';
 import { go, selectCharacter } from '../app.js';
 import { fold, around } from './find-index.js';
 import { GROUPS, openFinds } from './find-data.js';
@@ -335,7 +336,7 @@ const PREVIEW = {
     return [title(p.name, e.about, e.hidden && 'Hidden from players'),
       typeof p.picture === 'string' && /^data:image\//.test(p.picture) ? el('img', { class: 'find-picture', src: p.picture, alt: '' }) : null,
       p.reading ? el('p', { class: 'muted' }, 'Reading it...') : null,
-      p.parts.map((x) => [session.isDm() && p.shown === true ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
+      p.parts.map((x) => [session.isDm() && isShownPage(p) ? el('p', { class: 'find-who' }, who(x.who)) : null, prose(x.text)]),
       !p.reading && !p.parts.some((x) => x.text.trim()) ? el('p', { class: 'muted' }, 'No text yet.') : null];
   },
   places: (r, e) => [title(r.name, e.about), sum('Prices', Number(r.priceMod) && Number(r.priceMod) !== 1 ? `x${r.priceMod}` : ''), plain(r.note)],

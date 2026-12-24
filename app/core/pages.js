@@ -8,12 +8,18 @@
  *     campaignId,
  *     kind,        'lore' | 'place' | 'quest' | 'handout'
  *     name,
- *     shown,       only `true` shows it. Anything else, and for a player it
- *                  does not exist
+ *     shown,       `true` shows it, or a list of heroes shows it to them
+ *                  alone. Anything else, and for a player it does not exist.
+ *                  Ask shownTo(), never the field
  *     parts: [{
  *       id,        random too ("pt-..."): a number would say one is missing
  *       text,      plain, with the light Markdown md() in store.js draws
- *       who,       'dm', 'party', or a list of the heroes it is for
+ *       who,       'dm', 'party', or a list of the heroes it is for. To open
+ *                  it to somebody, use tell() in core/reveal.js, which says so
+ *                  in the Story and can be undone
+ *       names?,    { hero: name } of those in `who`, for when one has left.
+ *                  The DM's alone
+ *       tonight?,  true: on the DM's "Ready to reveal" list. The DM's alone
  *     }],
  *     picture?,    a data: address, as a map's `image` is
  *     regionId?,   a place's region, on the campaign
@@ -77,6 +83,11 @@ export const removePart = (page, partId) => changePage(page,
   (now) => ({ ...now, parts: saved(now).filter((p) => p?.id !== partId) }));
 
 export const removePage = (id) => db.del('pages', id);
+
+/** Who can see that there is such a page: true for everybody, or the heroes. */
+export const shownTo = (page) => (page?.shown === true ? true : Array.isArray(page?.shown) ? page.shown : []);
+/** Can any player see it? */
+export const isShownPage = (page) => shownTo(page) === true || shownTo(page).length > 0;
 
 /** The parts of a page, whatever a damaged file holds. */
 export const partsOf = (page) => (Array.isArray(page?.parts) ? page.parts : [])

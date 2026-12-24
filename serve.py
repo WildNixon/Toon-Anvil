@@ -3010,6 +3010,12 @@ class Handler(SimpleHTTPRequestHandler):
                     except (Damaged, OSError):
                         records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
                                         "_error": "unreadable"})
+                if parts[1] == "pages" and query.get("tonight") == ["1"]:
+                    # Pinned by the DM. No player is sent that word, so a
+                    # player who asks has none.
+                    records = [r for r in records if any(
+                        isinstance(p, dict) and p.get("tonight") is True
+                        for p in (r["parts"] if isinstance(r.get("parts"), list) else []))]
                 if parts[1] == "pages" and mod and light:
                     records = [{k: r[k] for k in (*mod.PAGE_LIGHT, "_error") if k in r}
                                for r in records]

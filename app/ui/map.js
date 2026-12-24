@@ -20,6 +20,7 @@
 import { el, md, whenTyped, giveBack, bothWordings, settle } from '../core/store.js';
 import { db } from '../core/db.js';
 import { castOf, mapIsShown, trailTo } from '../core/campaign.js';
+import { isShownPage } from '../core/pages.js';
 import * as session from '../core/session.js';
 
 export const PIN_KINDS = ['location', 'npc', 'faction', 'quest', 'party'];
@@ -440,7 +441,7 @@ export function mapView(host, {
       for (const [kind, title, list] of groups) {
         if (!list.length) continue;
         pick.append(el('optgroup', { label: title }, list.map((x) => {
-          const unseen = { npc: x.shown === false, page: x.shown !== true, map: !mapIsShown(x),
+          const unseen = { npc: x.shown === false, page: !isShownPage(x), map: !mapIsShown(x),
             faction: !x.public }[kind];
           return el('option', { value: `${kind}:${x.id}`, selected: `${kind}:${x.id}` === now },
             `${x.name}${unseen ? ' (hidden from players)' : ''}`);

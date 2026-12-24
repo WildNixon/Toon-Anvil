@@ -23,6 +23,7 @@ import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import { bookLink, chartHeroes, wantedInStory } from './shared.js';
 import { peopleQuestion } from './panels.js';
+import { heroName, inWords } from '../../core/reveal.js';
 
 let box = null;
 let campaign = null;
@@ -90,6 +91,9 @@ function storyLine(ev) {
   if (ev.type === 'faction_standing' && p.factionId) {
     const f = find('factions', p.factionId);
     if (f) return `${f.name}: standing ${p.value}`;
+  }
+  if (ev.type === 'note_shown') {
+    return `Told ${ev.for === 'party' ? 'everybody' : inWords([].concat(ev.for || []).map((id) => heroName(id, p)))}: ${p.name || 'a note'}`;
   }
   if ((ev.type === 'encounter_start' || ev.type === 'encounter_end') && p.difficulty) {
     return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty`;

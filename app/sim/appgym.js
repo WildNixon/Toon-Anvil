@@ -6719,6 +6719,45 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_secret_is_told',
+        title: 'A part is told to one hero, then to all, taken back, and hidden again',
+        async run(c, { db }) {
+          c.feature('worldbook', 'events', 'storage');
+          const { changePart, isShownPage, partsOf } = await import('../core/pages.js');
+          const { comesAlong, hideAgain, openTo, tell } = await import('../core/reveal.js');
+          const stamp = `gym-tell-${Date.now()}`;
+          const fresh = () => db.get('pages', stamp);
+          const lines = async () => (await db.queryEvents({ campaignId: stamp })).filter((e) => e.type === 'note_shown');
+          const part = (p, id) => partsOf(p).find((x) => x.id === id);
+          await db.put('pages', { id: stamp, campaignId: stamp, kind: 'lore', name: 'Bell', shown: false,
+            parts: [{ id: 'a', text: 'Hollow', who: 'dm', tonight: true }, { id: 'b', text: 'Old', who: 'party' }, { id: 'c', text: 'Mine', who: 'dm' }] });
+          try {
+            const was = JSON.stringify([(await fresh()).shown, (await fresh()).parts]);
+            const along = comesAlong(await fresh(), 'a', ['ann']);
+            c.eq([along.name, along.parts.map((p) => p.id)], [true, ['b']], 'what else opens is known before');
+            const one = await tell(await fresh(), 'a', ['ann'], { ann: 'Ann' });
+            c.eq([one.told, one.page.shown, part(one.page, 'a').who, part(one.page, 'c').who], [['ann'], ['ann'], ['ann'], 'dm'], 'one hero has the page and the part, and no more');
+            c.eq((await lines()).map((e) => [e.for, e.characterId, e.payload.partId]), [[['ann'], null, 'a']], 'one line, for her');
+            await tell(await fresh(), 'a', ['ann'], { ann: 'Ann' });
+            c.eq((await lines()).length, 1, 'told twice is one line');
+            await one.undo(await fresh());
+            const back = await fresh();
+            c.eq(JSON.stringify([back.shown, back.parts]), was, 'undo puts it back as it was, pin and all');
+            const first = await tell(await fresh(), 'a', ['ann'], { ann: 'Ann' });
+            await tell(await fresh(), 'a', ['bo'], { bo: 'Bo' });
+            c.eq(openTo(await fresh(), part(await fresh(), 'a')), ['ann', 'bo'], 'the next hero is added');
+            let refused = '';
+            try { await first.undo(await fresh()); } catch (e) { refused = e.message; }
+            c.ok(/Another screen/.test(refused) && openTo(await fresh(), part(await fresh(), 'a')).length === 2, 'an undo that comes too late changes nothing, and says so');
+            const all = await tell(await fresh(), 'a', 'party');
+            c.eq([all.told, all.page.shown, part(all.page, 'a').tonight], ['party', true, false], 'everybody, and off the list');
+            await changePart(await fresh(), 'b', { who: 'dm' });
+            await hideAgain(await fresh(), 'a');
+            c.eq([part(await fresh(), 'a').who, isShownPage(await fresh())], ['dm', true], 'hidden again, and the page stays');
+          } finally { await db.del('pages', stamp); }
+        },
+      },
+      {
         id: 'find_puts_the_best_first',
         title: 'Find puts a name before a text, forgives a slip, and loses nothing to a capital or an accent',
         run: async (c) => {

@@ -15,7 +15,7 @@ import { getState, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf } from '../core/campaign.js';
 import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
-import { keepPages, pagesOf, partsOf } from '../core/pages.js';
+import { isShownPage, keepPages, pagesOf, partsOf } from '../core/pages.js';
 import { derive } from '../core/derive.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
@@ -147,7 +147,7 @@ function makeHeld(seat) {
     const all = pagesOf(some(light || pages.all()), me.campaign);
     put('pages', all.filter((p) => dm || p.shown === true).map((p) => {
       const parts = partsOf(p).filter((x) => !trim || x.who === 'party');
-      return { id: p.id, name: said(p.name) || 'No name', about: PAGE[p.kind] || 'Page', hidden: dm && p.shown !== true,
+      return { id: p.id, name: said(p.name) || 'No name', about: PAGE[p.kind] || 'Page', hidden: dm && !isShownPage(p),
         text: () => words(parts.map((x) => x.text)), record: { ...p, parts, reading: Boolean(light) } };
     }));
   }
