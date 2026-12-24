@@ -507,7 +507,7 @@ class OldPhone(Browser):
 class LostFiles(Browser):
     FILES = ("/app.js", "/core/dice.js", "/ui/design.css", "/ui/ribbon.js", "/modes/sheet/sheet.js",
              "/data/compendium/spells.json", "/data/srd-effects.json",
-             "/api/characters$", "/api/homebrew$", "/api/table$", r"/api/changes\?since=0")
+             "/data/feat-effects.json", "/api/characters$", "/api/homebrew$", "/api/table$", r"/api/changes\?since=0")
 
     def test_the_sheet_opens_whichever_file_is_lost(self):
         def start(path):
@@ -542,7 +542,39 @@ class LostFiles(Browser):
                 if not any(w in str(exc) for w in ("ERR_ABORTED", "Not attached to an active page")):
                     raise
             page.wait_for_selector("#hp-amount")
-        self.side_by_side(("/core/dice.js", "/data/compendium/spells.json"), start, finish)
+        self.side_by_side(("/core/dice.js", "/data/compendium/spells.json", "/data/feat-effects.json"),
+                          start, finish)
+
+    def tough(self):
+        """Forty hit points, four of them from a feat, and eleven gone."""
+        kim = {**hero("kim", "Kim Ironhand"), "hp": {"max": 40, "current": 29, "temp": 0},
+               "classes": [{"class": "fighter", "subclass": None, "level": 4}],
+               "choices": {"feat:fighter:4": "ability-score-improvement", "feat:fighter:4:increase": "con+2"}}
+        self.sandbox.write_record("characters", "kim", kim)
+        return lambda: self.get("/api/characters/kim").body["hp"]
+
+    def test_hit_points_outlive_lost_feat_rules(self):
+        saved = self.tough()
+        page = self.page(last="kim")
+        page.route(re.compile("/data/feat-effects.json"), lambda r: r.abort())
+        page.goto(f"{self.base}/#sheet", wait_until="commit")
+        page.wait_for_selector("#hp-amount, main button:text-is('Try again')")
+        self.assertEqual(saved(), {"max": 40, "current": 29, "temp": 0})
+        page.unroute(re.compile("/data/feat-effects.json"))
+        page.reload()
+        page.wait_for_selector("#hp-amount")
+        self.assertEqual(saved(), {"max": 40, "current": 29, "temp": 0})
+
+    def test_hit_points_outlive_a_damaged_homebrew_file(self):
+        saved = self.tough()
+        # Three more than the rules give: what the damaged file may have held.
+        kim = {**self.get("/api/characters/kim").body, "hp": {"max": 43, "current": 43, "temp": 0}}
+        self.sandbox.write_record("characters", "kim", kim)
+        self.sandbox.write_record("homebrew", "hb", {"id": "hb"}).write_text("{half", encoding="utf-8")
+        page = self.page(last="kim")
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("#hp-amount")
+        self.assertEqual(saved()["max"], 43)
 
 
 class OpenForHours(Browser):

@@ -270,8 +270,10 @@ export async function saveCharacter(patch, { failed = null } = {}) {
  * as full and heal itself on every render.
  */
 function reconcileHp(character, state = getState()) {
-  const { compendium } = state;
+  const { compendium, homebrew } = state;
   if (!character?.classes?.length || !compendium?.classes) return character;
+  // A damaged homebrew file may be what this hero's hit points rest on.
+  if (homebrew?.some((h) => h._error)) return character;
   const storedMax = Number(character.hp?.max || 0);
   const d = derive(character, sources(state));
   if (storedMax === d.hp.max) return character;

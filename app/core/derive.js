@@ -21,7 +21,7 @@ import {
   SIZES, isExhaustion, exhaustionSlows, pounds,
 } from './rules2024.js';
 import { isActive, resolveFormula } from '../homebrew/effects.js';
-import { applyIncreases, capstones, castingNote, heroFeats } from './feats.js';
+import { applyIncreases, capstones, castingNote, heroFeats, rulesHere } from './feats.js';
 
 /**
  * @param {object} character
@@ -29,6 +29,7 @@ import { applyIncreases, capstones, castingNote, heroFeats } from './feats.js';
  *                           equipment} - compendium slices plus homebrew defs
  */
 export function derive(character, sources = {}) {
+  rulesHere();
   const ch = character || {};
   let toggles = ch.toggles || {};
   const totalLevel = (ch.classes || []).reduce((n, c) => n + (Number(c.level) || 0), 0) || 1;
