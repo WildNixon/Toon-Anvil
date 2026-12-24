@@ -238,6 +238,18 @@ class AWand(Screens):
         self.came(lambda: [(p["charges"], p["left"]) for p in self.story()], [(1, 0)])
         self.assertEqual(page.crashed, [])
 
+    def test_a_use_past_empty_or_past_what_one_use_may_spend_is_refused(self):
+        # The button is off at none, so the rule is asked of the module the button goes through.
+        page = self.inventory()
+        got = page.evaluate("""async () => {
+          const { chargeSpec, chargesNow, spend } = await import('/core/charges.js');
+          const wand = { id: 'wand', name: 'Wand of Magic Missiles', charges: { left: 2, day: 12 } };
+          const spec = chargeSpec(wand);
+          const said = (r) => [r.ok, r.reason, chargesNow(r.item, spec, 12).left];
+          return [said(spend(wand, spec, 12, 3)), said(spend(wand, spec, 12, 4)), said(spend(wand, spec, 12, 2)),
+                  said(spend({ ...wand, charges: { left: 0, day: 12 } }, spec, 12, 1))]; }""")
+        self.assertEqual(got, [[False, "empty", 2], [False, "too many", 2], [True, "ok", 0], [False, "empty", 0]])
+
 
 class APotion(Screens):
     def test_it_is_drunk_from_the_stack_and_heals_by_its_dice(self):
