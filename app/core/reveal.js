@@ -152,10 +152,13 @@ export const hideAgain = (page, id) => changePage(page, (now) => {
  * must not put its name on every phone.
  */
 export function asKind(page, kind) {
-  if (page.kind !== 'handout' || kind === 'handout' || shownTo(page) !== true) return { kind };
+  if (page.kind !== 'handout' || kind === 'handout') return { kind };
   const readers = itemsOf(page).filter((x) => x.id === 'picture' || x.text.trim()).map((x) => x.who);
   if (readers.includes('party')) return { kind };
-  const some = [...new Set(readers.flatMap(ids))];
+  const all = [...new Set(readers.flatMap(ids))];
+  // Shown to some heroes, it is there for those of them it says something to.
+  const some = shownTo(page) === true ? all : shownTo(page).filter((hero) => all.includes(hero));
+  if (same(some, shownTo(page))) return { kind };
   return { kind, shown: some.length ? some : false };
 }
 

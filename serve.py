@@ -16,6 +16,7 @@ Stdlib only. No dependencies, no build step.
 from __future__ import annotations
 
 import argparse
+import bisect
 import difflib
 import errno
 import functools
@@ -34,7 +35,7 @@ import socket
 import sys
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -273,18 +274,19 @@ _streams = 0
 _stream_lock = threading.Lock()
 
 
-def bump(kind: str, rid: str | None = None, by: str | None = None) -> int:
+def bump(kind: str, rid: str | None = None, by: str | None = None, about: list | None = None) -> int:
     """Record that something changed. Returns the new revision.
 
     `by` is the client that caused it, so a browser can ignore the echo of its
     own write. Without that a tab re-renders on its own keystrokes and the
-    cursor jumps mid-word.
+    cursor jumps mid-word. `about` is the lines of the log it is for, when only
+    some readers have them; _changes asks, and it is never sent.
     """
     global _rev
     with _rev_wake:
         _rev += 1
         _changes.append({"rev": _rev, "kind": kind, "id": rid,
-                         "by": by, "at": time.time()})
+                         "by": by, "at": time.time(), **({"about": about} if about else {})})
         if len(_changes) > MAX_CHANGES:
             del _changes[:-MAX_CHANGES]
         _rev_wake.notify_all()
@@ -494,9 +496,10 @@ def _keyed(what: bytes, size: int) -> bytes:
     return hmac.new(_SEAL, what, "sha256").digest()[:size]
 
 
-def suggestions_waiting(mod, heroes: list) -> set:
-    """Which suggestions in the name of these heroes the DM has not answered."""
-    asked, answered = set(), set()
+def suggestions_of(mod, heroes: list) -> tuple[dict, set]:
+    """({which: what it says}, those the DM has answered) of the suggestions in
+    the name of these heroes."""
+    asked, answered = {}, set()
     for path in event_files():
         with path.open("rb") as fh:
             for line in fh:
@@ -504,10 +507,10 @@ def suggestions_waiting(mod, heroes: list) -> set:
                 if not ev or ev.get("characterId") not in heroes or not isinstance(ev.get("payload"), dict):
                     continue
                 if ev.get("type") == "suggestion":
-                    asked.add(mod.line_key(ev, ev))
+                    asked.setdefault(mod.line_key(ev, ev), ev["payload"])
                 elif ev.get("type") == "suggestion_answered":
                     answered.add(mod.line_key(ev, ev["payload"]))
-    return asked - answered
+    return asked, answered
 
 
 def seal_place(viewer: str, file: int, offset: int) -> str:
@@ -897,55 +900,188 @@ def touch() -> None:
     LAST_SEEN = time.time()
 
 
-def links_put_back(now, stored, seen, reads, me):
+# What a player may send where the DM pasted links. Comparing two texts word by
+# word takes the cube of their length, so a save has so many words of it, then as
+# many lines. And whoever asks for a hero waits while its links are read.
+COMPARED = 2000                   # words or lines, in all the texts of one save
+LONG_LINKED = 200_000             # letters, in all the texts with links of one hero
+TRIED = 2_000_000                 # letters, over again for each text that a link may be in
+THINGS = 100_000                  # lists, fields and texts looked through for them
+# A hero is some 20 KB, and holds no picture. Writing 30 MB of one takes two
+# seconds in which nobody else can save.
+PLAYERS_MOST = 1_000_000
+
+
+class TooLong(ValueError):
+    """More text where links are than a save gets time for."""
+
+
+def _texts(record, places: dict):
+    """(place, kind of place, what holds it, its key there, text) for each text
+    in a record. A place is the way down to it, by id where a list holds things
+    with ids, and its kind is that without saying which one of the list.
+    `places` numbers them, so that a deep one is no longer than another."""
+    todo = deque([(record, None, None, 0, 0)])
+    count = 0
+    while todo:
+        v, holder, key, place, kind = todo.popleft()
+        if isinstance(v, str):
+            yield place, kind, holder, key, v
+        elif isinstance(v, (dict, list)):
+            row, count = isinstance(v, list), count + len(v)
+            if count > THINGS:
+                raise TooLong
+            for k, x in enumerate(v) if row else v.items():
+                step = ("id", x["id"]) if row and isinstance(x, dict) and isinstance(x.get("id"), str) else k
+                todo.append((x, v, k, places.setdefault((place, step), len(places) + 1),
+                             places.setdefault((kind, "*" if row else k, row), len(places) + 1)))
+
+
+def linked_letters(record) -> float:
+    try:
+        return sum(len(t[4]) for t in _texts(record, {}) if "](" in t[4])
+    except TooLong:
+        return float("inf")
+
+
+def links_put_back(now: dict, stored: dict, seen: dict, links_of) -> dict:
     """`now` as a player saves it, with the links that are in `stored` again.
 
     They were sent `seen`, which has a name or "..." where the DM pasted a link,
-    and they save that back. What they did not touch is what is stored. In a
-    text they wrote in, a link among words they left alone stays.
+    and they save that back. `links_of` finds the links in a text. A text they did not touch is what is stored, also
+    when it moved in its list. In one they wrote in, a link stays while the word
+    that stands for it does: at its place among the words they left alone, and
+    otherwise at the next such word they wrote. It goes when they take that
+    out of that text.
+
+    Both are bounded. Past COMPARED only the ends of a text that are the same
+    are compared, and a link between them goes to the next such word: it may
+    stand at another "..." than it did, but it is there. Past LONG_LINKED,
+    TRIED or THINGS it is TooLong: the save is refused, and what is stored stays as it is.
     """
-    if now == seen or stored == seen:
-        return stored if now == seen else now
-    if isinstance(now, str) and isinstance(stored, str):
-        words = [re.findall(r"\w+|\W", t) for t in (seen, now)]
-        starts = [[0, *itertools.accumulate(map(len, w))] for w in words]
-        same = [(starts[0][i], starts[0][i + n], starts[1][j]) for i, j, n in
-                difflib.SequenceMatcher(None, *words).get_matching_blocks() if n]
-        out, at, read, end = [], 0, 0, 0     # `at` in now, `read` in seen, `end` in stored
-        for m in _links_in(stored):
-            read += m.start() - end
-            stop, end = read + len(reads(m[0], me)), m.end()
-            here = next((c + read - a for a, b, c in same if a <= read and stop <= b), None)
-            if here is not None:
-                out += [now[at:here], m[0]]
-                at = here + stop - read
-            read = stop
-        return "".join(out) + now[at:]
-    if isinstance(now, dict) and isinstance(stored, dict):
-        return {k: links_put_back(v, stored[k], seen[k], reads, me) if k in stored else v
-                for k, v in now.items()}
-    if isinstance(now, list) and isinstance(stored, list):
-        # The very same first, then the one of that id, then the one in its place.
-        pair = {}
-        free = list(range(len(stored)))
-        for test in (lambda i, v, j: seen[j] == v,
-                     lambda i, v, j: isinstance(v, dict) and isinstance(seen[j], dict)
-                     and v.get("id") is not None and v["id"] == seen[j].get("id"),
-                     lambda i, v, j: i == j and len(now) == len(stored)):
-            for i, v in enumerate(now):
-                j = next((j for j in free if test(i, v, j)), None) if i not in pair else None
-                if j is not None:
-                    pair[i] = j
-                    free.remove(j)
-        out = [links_put_back(v, stored[pair[i]], seen[pair[i]], reads, me) if i in pair else v
-               for i, v in enumerate(now)]
-        return out
+    places: dict = {}
+    gone = []                         # (place, its kind, as it was sent, as it is, its links, their words)
+    for (p, kind, _, _, text), was in zip(_texts(seen, places), _texts(stored, {})):
+        if text != was[4]:
+            links, moved = [], 0      # (where in `text`, the word there, the link)
+            for start, end, word in links_of(was[4]):
+                links.append((start - moved, word, was[4][start:end]))
+                moved += end - start - len(word)
+            gone.append((p, kind, text, was[4], links, {word for _, word, _ in links}))
+    if not gone:
+        return now
+    texts = list(_texts(now, places))
+    left = {"words": COMPARED, "letters": LONG_LINKED, "tried": TRIED}
+
+    def same(old, text):
+        return old[3]
+
+    def alike(old, text):
+        a, b = _same_ends(old[2], text)
+        return anyhow(old, text) if 2 * (a + b) >= min(len(old[2]), len(text)) else None
+
+    def anyhow(old, text):
+        words = old[5]
+        there = any(word in text for word in words)
+        left["tried"] -= len(words) * len(text) + (len(old[2]) if there else 0)
+        if left["tried"] < 0:
+            raise TooLong
+        if not there:
+            return None
+        return _relinked(text, old[2], old[4], left)
+
+    for by, how in (((0, 4), same), ((1, 4), same), ((0,), alike), ((1,), alike), ((0,), anyhow), ((1,), anyhow)):
+        there: dict = {}
+        for old in gone:
+            there.setdefault(tuple(old[2 if i == 4 else i] for i in by), deque()).append(old)
+        rest = []
+        for t in texts:
+            olds = there.get(tuple(t[i] for i in by))
+            done = how(olds[0], t[4]) if olds else None
+            if done is None:
+                rest.append(t)
+            else:
+                olds.popleft()
+                t[2][t[3]] = done
+        gone = [old for olds in there.values() for old in olds]
+        texts = rest
     return now
 
 
-def _links_in(text: str):
-    import table as table_mod                                  # noqa: PLC0415
-    return table_mod.LINK.finditer(text)
+def _same_ends(a: str, b: str) -> tuple[int, int]:
+    """How many letters two texts begin with alike, and then end with."""
+    def alike(most, same):
+        n = 0
+        while n < most:                            # halves, so that each is compared once
+            to = (n + most + 1) // 2
+            if same(n, to):
+                n = to
+            else:
+                most = to - 1
+        return n
+    n = alike(min(len(a), len(b)), lambda i, j: a[i:j] == b[i:j])
+    return n, alike(min(len(a), len(b)) - n,
+                    lambda i, j: a[len(a) - j:len(a) - i] == b[len(b) - j:len(b) - i])
+
+
+def _relinked(now: str, seen: str, links: list, left: dict) -> str | None:
+    """One text with its links again, or None when it has room for none."""
+    left["letters"] -= len(now)
+    if left["letters"] < 0:
+        raise TooLong
+    a, b = _same_ends(seen, now)
+    ends = len(seen) - b, len(now) - b
+    same = [(0, 0, a)]                             # (in `seen`, in `now`, how long)
+    between = seen[a:ends[0]], now[a:ends[1]]
+    if between[1] and len(between[0]) <= LONG_LINKED and any(
+            at + len(word) > a and at < ends[0] for at, word, _ in links):
+        for piece in (r"\.{3}|\w+|\W", r"[^\n]*\n|[^\n]+"):
+            words = [re.findall(piece, t) for t in between]
+            most = max(map(len, words))
+            if most <= left["words"]:
+                left["words"] -= most
+                starts = [list(itertools.accumulate(map(len, w), initial=a)) for w in words]
+                same += [(starts[0][i], starts[1][j], starts[0][i + n] - starts[0][i]) for i, j, n in
+                         difflib.SequenceMatcher(None, *words).get_matching_blocks() if n]
+                break
+    same.append((*ends, b))
+    taken = bytearray(len(now))
+    for _, j, n in same:
+        taken[j:j + n] = b"\1" * n
+    put, moved_out = [], []
+    firsts = [i for i, _, _ in same]
+    for at, word, link in links:
+        i, j, n = same[max(0, bisect.bisect_right(firsts, at) - 1)]
+        if i <= at and at + len(word) <= i + n:
+            put.append((j + at - i, word, link))
+        else:
+            moved_out.append((word, link))
+    looked: dict = {}
+    for word, link in moved_out:
+        at = looked.get(word, 0)
+        while (at := now.find(word, at)) >= 0:
+            end = at + len(word)
+            if taken[at]:
+                at = taken.find(0, at)
+                if at < 0:
+                    break
+            elif any(taken[at:end]) or (word[0].isalnum() and now[at - 1:at].isalnum()) \
+                    or (word[-1].isalnum() and now[end:end + 1].isalnum()):
+                at += 1
+            else:
+                taken[at:end] = b"\1" * len(word)
+                put.append((at, word, link))
+                at = end
+                break
+        looked[word] = at if at >= 0 else len(now)
+    if not put:
+        left["letters"] += len(now)                # it may be tried for another
+        return None
+    out, at = [], 0
+    for start, word, link in sorted(put):
+        out += [now[at:start], link]
+        at = start + len(word)
+    return "".join(out) + now[at:]
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -1139,10 +1275,24 @@ class Handler(SimpleHTTPRequestHandler):
         reader may not see keeps its kind and loses its id: something among
         the people changed, which is all a screen needs to look again.
         """
-        items = [c if c["by"] is None or c["by"] == client else dict(c, by=None) for c in items]
         mod = self._table()
         me = self._viewer()
-        if me is None or me.get("role") == "dm":
+        whole = me is None or me.get("role") == "dm"
+        out, seen = [], {}
+        for c in items:
+            about = c.get("about")
+            c = {k: v for k, v in c.items() if k != "about"}
+            if c["by"] != client:
+                c["by"] = None
+            if about and not whole and not (mod and any(mod.event_is_there(ev, me, seen) for ev in about)):
+                # A line they may not have is not "something in the log": they
+                # would look, find nothing, and know. Left out, the number of
+                # the next one would say it. So it is what every save of a
+                # hidden page is.
+                c.update(kind="pages", id=None)
+            out.append(c)
+        items = out
+        if whole:
             return items
         hides = mod.HIDES_WHOLE if mod else KINDS
         items = [c for c in items if c["kind"] not in (mod.DMS_OWN if mod else ())]
@@ -1159,6 +1309,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         return [dict(c, id=None) if hidden(c["kind"], c["id"]) else c for c in items]
 
+    TOO_LONG = ({"error": "Not saved: that text is too long. What was there is still there."}, 413)
     CLOSED = ({"error": "The table is closed.", "waiting": True}, 403)
 
     def _waits(self, data: dict | None = None) -> bool:
@@ -1227,6 +1378,8 @@ class Handler(SimpleHTTPRequestHandler):
         who = mod.whoami(self._token()) if mod else None
         return cid in ((who or {}).get("characterIds") or [])
 
+    SAME = object()
+
     def _guard_write(self, kind: str, rid: str, incoming=None):
         """(allowed, response_tuple_or_None). Open door when no table.
 
@@ -1235,26 +1388,30 @@ class Handler(SimpleHTTPRequestHandler):
         there let a player overwrite anybody's character just by omitting the
         ownerId field.
 
+        Only a hero's file is opened for it: nothing in another record decides,
+        and the time that takes would say that a hidden one is there.
+
         `incoming` (the PUT payload; None on DELETE) is passed through so the
         character-building gate can ask what CHANGED - identity fields are set
         at the forge, levelling needs the DM's grant. Ownership still comes
-        from disk alone.
+        from disk alone. SAME asks only who may write there at all.
         """
         mod = self._table()
         data = mod.read() if mod else {}
         if not data.get("open"):
             return (False, self.CLOSED) if self._waits(data) else (True, None)
 
+        who = mod.whoami(self._token())
         path = kind_dir(kind) / f"{rid}.json"
-        exists = path.exists()
+        exists = who is not None and kind == "characters" and path.exists()
         stored = None
         if exists:
             try:
                 stored = read_record(path)
             except (Damaged, OSError):
                 stored = None
-
-        who = mod.whoami(self._token())
+        if incoming is self.SAME:
+            incoming = stored or {}
         ok, why = mod.may_write(who, kind, rid, stored, exists, incoming)
         if ok:
             return True, None
@@ -1506,6 +1663,16 @@ class Handler(SimpleHTTPRequestHandler):
         was = payload.pop("_was", None)
         held = None
 
+        # Refused before anything is read or compared, and outside the lock: the
+        # answer takes as long for a record that is hidden as for none.
+        allowed, refusal = self._guard_write(parts[1], rid, self.SAME)
+        if not allowed:
+            return self._send_json(*refusal)
+        me = self._viewer()
+        player = me is not None and me.get("role") != "dm"
+        if player and int(self.headers["Content-Length"]) > PLAYERS_MOST:
+            return self._send_json(*self.TOO_LONG)
+
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
             stored, damaged = None, False
@@ -1515,11 +1682,17 @@ class Handler(SimpleHTTPRequestHandler):
                 pass
             except Damaged:
                 damaged = True
-            me = self._viewer()
+            mod = self._table()
+            linked = 0
             if stored is not None and (seen := self._reads(stored, me)) != stored:
                 # A player saves the hero as they were sent them.
-                payload = links_put_back(payload, stored, seen, self._reads, me)
-                was = links_put_back(was, stored, seen, self._reads, me)
+                linked, names = linked_letters(stored), {}
+                try:
+                    payload = links_put_back(payload, stored, seen, lambda t: mod.links_read(t, me, names))
+                except TooLong:
+                    return self._send_json(*self.TOO_LONG)
+                if isinstance(was, dict):
+                    was = {k: stored[k] if k in stored and v == seen[k] else v for k, v in was.items()}
             picture = (stored or {}).get(PICTURE_FIELD.get(parts[1]))
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
             if new and stored is not None:
@@ -1572,6 +1745,9 @@ class Handler(SimpleHTTPRequestHandler):
 
             payload["updatedAt"] = write_stamp()
             text = json.dumps(payload, ensure_ascii=False, indent=1)
+            if player and (len(text) > max(PLAYERS_MOST, path.stat().st_size if path.exists() else 0)
+                           or "](" in text and linked_letters(payload) > max(linked, LONG_LINKED)):
+                return self._send_json(*self.TOO_LONG)
             keep_yesterday(parts[1], rid, path)
             if had_lore > lore_count(payload):
                 # Lore moved to pages. The campaign as it was is what an
@@ -2294,9 +2470,22 @@ class Handler(SimpleHTTPRequestHandler):
                 idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
                 who = mod.whoami(self._token())
                 if any(ev.get("type") == "suggestion" for ev in events):
-                    waiting = suggestions_waiting(mod, who.get("characterIds") or [])
-                    waiting |= {mod.line_key(ev, ev) for ev in events if ev["type"] == "suggestion"}
-                    if len(waiting) > mod.SUGGESTIONS_WAITING:
+                    asked, answered = suggestions_of(mod, (who or {}).get("characterIds") or [])
+                    new = []
+                    for ev in events:
+                        key = mod.line_key(ev, ev) if ev.get("type") == "suggestion" else None
+                        said = key and mod.plain_suggestion(ev)["payload"]
+                        if key and key in asked:
+                            if asked[key] != said:
+                                return self._send_json({"error": "that one was sent already"}, 409)
+                            continue            # word for word: the reply was lost
+                        if key:
+                            asked[key] = said
+                        new.append(ev)
+                    if not new:
+                        return self._send_json({"ok": True, "written": 0, "rev": _rev})
+                    events = new
+                    if len(asked.keys() - answered) > mod.SUGGESTIONS_WAITING:
                         return self._send_json({"error": "the DM has enough from you to read for "
                                                 "now. Send this one later."}, 429)
                 events = mod.stamp_events([mod.plain_suggestion(mod.plain_answer(ev)) for ev in events], who, idle)
@@ -2319,8 +2508,10 @@ class Handler(SimpleHTTPRequestHandler):
         rev = _rev
         if any(ev.get("type") in asides for ev in events):
             rev = bump("pages", "suggested", self._client())
-        if any(ev.get("for") != "me" and ev.get("type") not in unsaid for ev in events):
-            rev = bump("events", None, self._client())
+        said = [ev for ev in events if ev.get("for") != "me" and ev.get("type") not in unsaid]
+        if said:
+            some = mod is not None and all(mod.for_some(ev) for ev in said)
+            rev = bump("events", None, self._client(), said if some else None)
         return self._send_json({"ok": True, "written": len(events), "rev": rev})
 
     @saves
@@ -2979,6 +3170,7 @@ class Handler(SimpleHTTPRequestHandler):
             changed, moves = readers_changed(mod) if mod else ({}, 0)
             whole = me is None or me.get("role") == "dm"
             held: Counter = Counter()
+            seen: dict = {}
             notes = list(_readers["notes"]) if mod else []
             standing, fallen = mod.notes_standing(notes, me, page_now) if notes else (set(), [])
 
@@ -2993,7 +3185,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if self._as and mod.readers_of(ev, changed) == "me":
                     return False
                 if mod is None or mod.may_read_line(ev, me, changed, own):
-                    return True
+                    return mod is None or mod.event_is_there(ev, me, seen)
                 if whole and ev.get("type") != mod.READERS_CHANGED:
                     held[str(ev.get("campaignId") or "")] += 1
                 return False
@@ -3041,13 +3233,8 @@ class Handler(SimpleHTTPRequestHandler):
             # The kind routes have redacted since the beginning. This one
             # never did, and it sits ABOVE them in the dispatch, so it was
             # never going to inherit it - which is how a secret clock's
-            # label reached every player's Chronicle.
-            #
-            # Redaction runs AFTER the limit so the work is bounded by what
-            # was asked for rather than by the size of the log. A player can
-            # therefore receive slightly fewer than `limit` events, which is
-            # the correct trade: the alternative is resolving every clock in
-            # a hundred-thousand-line log to fill a quota.
+            # label reached every player's Chronicle. Which lines there are is
+            # asked in `want`, before the limit; this is what is in them.
             return self._send_json(told(out) if mod else out)
 
         if len(parts) == 4 and parts[0] == "api" and parts[1] in PICTURE_FIELD and parts[3] == "picture":
@@ -3078,6 +3265,11 @@ class Handler(SimpleHTTPRequestHandler):
                 damaged entry and never the end of the whole list. One that is
                 not for this reader is not there, and nor is a damaged one
                 that might not be."""
+                if len(parts) > 2 and mod and parts[1] in mod.HIDES_WHOLE \
+                        and mod.hidden_from(me, parts[1], mod.what_decides(path)):
+                    # From memory: a big one, read to be refused, took longer
+                    # than one that is not there.
+                    raise FileNotFoundError(path.name)
                 try:
                     rec = read(path)
                     try:
@@ -3096,7 +3288,10 @@ class Handler(SimpleHTTPRequestHandler):
                 records = []
                 if parts[1] == "characters" and self._waits():
                     return self._send_json(records)
-                for p in sorted(d.glob("*.json")):
+                files = sorted(d.glob("*.json"))
+                if parts[1] == "maps" and mod:
+                    files.sort(key=mod.map_place)
+                for p in files:
                     try:
                         rec = shown(p)
                         records.append(list_map(rec) if light and parts[1] == "maps" else rec)

@@ -68,7 +68,7 @@ export function asReader(p, hero = null) {
   const page = { ...rest, shown: true, parts: partsOf(p).filter((x) => reads(x.who)) };
   if (picture && reads(pictureWho)) page.picture = picture;
   if (given && reads(given.who)) page.given = given;
-  if (p.kind === 'handout' && !page.parts.length && !page.picture) return null;
+  if (p.kind === 'handout' && !page.parts.some((x) => x.text.trim()) && !page.picture) return null;
   if (p.kind !== 'quest') return { ...page, ...(regionId ? { regionId } : {}) };
   const seen = stepsOf(p).filter((s) => s.shown === true && s.text.trim());
   const may = (what) => Array.isArray(told) && told.includes(what);

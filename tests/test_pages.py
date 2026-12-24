@@ -37,7 +37,7 @@ class WhoReads(Seated):
     def test_a_player_gets_only_the_fields_and_parts_for_them(self):
         self.file()
         plain = {"id": "pg-x", "campaignId": "c", "kind": "place", "name": "The Weir", "shown": True,
-                 "regionId": "r1", "order": 2, "createdAt": "T0"}
+                 "regionId": "r1", "createdAt": "T0"}
         both = {"id": "pt-a", "text": "For all", "who": "party"}
         self.assertEqual(self.seen_by(self.ann), {**plain, "parts": [
             both, {"id": "pt-c", "text": "For Ann", "who": ["ann"]}]}, "and not who else can read it")

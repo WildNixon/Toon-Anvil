@@ -92,12 +92,12 @@ class WhoReads(Seated):
             return {"id": i, "ts": "2026-12-24T10:00:00.000Z", "type": kind, "cat": "world", "campaignId": "c",
                     "summary": "SECRETSUMMARY" if kind == "clock_effect" else "", "payload": payload}
         lines = [line("e1", "faction_standing", {"factionId": "f1", "public": True, "value": -2, "day": 12}),
-                 line("e2", "clock_effect", {"clockId": "k1", "standing": [{"factionId": "f1", "by": -2}], "quests": [], "reminders": 1, "day": 12})]
+                 line("hidden-line", "clock_effect", {"clockId": "k1", "standing": [{"factionId": "f1", "by": -2}], "quests": [], "reminders": 1, "day": 12})]
         self.assertEqual(self.post("/api/events", lines[1:], token=self.ann).status, 403)
         self.assertEqual(self.post("/api/events", lines, token=self.dm).status, 200)
         raw = self.get("/api/events?limit=0", token=self.ann).raw
         self.assertIn(b"e1", raw)
-        for word in (b'"e2"', b"clock_effect", b"k1", b"SECRET"):      # a session's random id may hold e2
+        for word in (b"hidden-line", b"clock_effect", b"k1", b"SECRET"):
             self.assertNotIn(word, raw)
         self.assertIn(b"clock_effect", self.get("/api/events?limit=0", token=self.dm).raw)
 
