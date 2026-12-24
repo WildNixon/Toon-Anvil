@@ -1,0 +1,335 @@
+/**
+ * Any page, Markdown or text, as one plain list of blocks (import layer 1).
+ *
+ *   { t: 'h', level, text }            a heading: 1 to 6, or 7 for a line that only looks like one
+ *   { t: 'p', text, lead?, rest? }     a paragraph; lead is a bold name it runs in with
+ *   { t: 'table', rows }               cells as text, the heading row first
+ *
+ * What the blocks mean is reader.js. Nothing of the page's own markup goes any
+ * further than this file: a text is words, line ends and **names** in bold.
+ */
+
+const squash = (s) => String(s || '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ').replace(/[\u200b-\u200d\ufeff\u00ad]/g, '')
+  .replace(/[\u2018\u2019\u201b]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[ \t]+/g, ' ');
+/** What a scanner makes of a page's words, where there is no doubt what stood there. */
+const mend = (s) => s.replace(/\b[lI](\d)th(?=[ -]level)/gi, '1$1th').replace(/\b(?:ll|[lI1][lI]|[lI]1)th(?=[ -]level)/g, '11th').replace(/\b1[oO]th(?=[ -]level)/g, '10th')
+  .replace(/\bleveL(?=\s+(?:you|your|the|when|whenever|as|if|a|an)\b)/g, 'level,').replace(/\bleveL\b/g, 'level').replace(/\bO(?= hit points?\b)/g, '0');
+export const tidy = (s) => mend(squash(s)).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+/** Bold and italic marks off. */
+export const plain = (s) => tidy(String(s || '').replace(/\*\*|__/g, '').replace(/(^|[\s("])[*_](?=\S)|(\S)[*_](?=[\s).,:;"!?]|$)/g, '$1$2'));
+
+/* ------------------------------------------------------------------ */
+/* bytes                                                               */
+/* ------------------------------------------------------------------ */
+
+/** A file's letters. Old tools save windows-1252, some save UTF-16, and few say so. */
+export function decode(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const as = (name) => new TextDecoder(name).decode(bytes).replace(/^\ufeff/, '');
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return as('utf-16le');
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return as('utf-16be');
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    const head = new TextDecoder('windows-1252').decode(bytes.subarray(0, 2048));
+    const said = /charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1];
+    try { if (said && !/^utf-?8$/i.test(said)) return as(said); } catch { /* no such charset */ }
+    return as('windows-1252');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* a page                                                              */
+/* ------------------------------------------------------------------ */
+
+const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'NAV', 'FOOTER', 'FORM', 'BUTTON', 'SELECT', 'TEXTAREA',
+  'IFRAME', 'SVG', 'CANVAS', 'VIDEO', 'AUDIO', 'OBJECT', 'IMG', 'HEAD', 'TITLE', 'LINK', 'META']);
+// What a site puts round the text. One word of a class or an id, never a part of a longer one.
+const ROUND = new RegExp('^(?:toc|toctitle|tableofcontents|table-of-contents|nav|navbar|navbox|navigation|menu|breadcrumbs?|footer|'
+  + 'site-footer|page-footer|comments?|comment-list|comments-area|sidebar|widget|widget-area|catlinks|mw-editsection|editsection|'
+  + 'mw-jump-link|siteSub|contentSub|printfooter|mw-indicators|references|reflist|cookie-banner|cookies|share|sharing|social|'
+  + 'pagination|licen[cs]e|copyright|advert|ad|ads|pageNumber|footnote|pagenumber|screen-reader-text|visually-hidden|sr-only|'
+  + 'global-navigation|page-header__contribution|page-side-tools|fandom-sticky-header)$', 'i');
+const BLOCK = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BODY', 'CENTER', 'DETAILS', 'DIV', 'DL', 'DT', 'DD', 'FIGURE',
+  'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'MAIN', 'OL', 'P', 'PRE', 'SECTION', 'SUMMARY',
+  'TABLE', 'UL', 'HTML']);
+
+const skipped = (n) => SKIP.has(n.tagName.toUpperCase()) || n.hidden || /display\s*:\s*none/i.test(n.getAttribute('style') || '')
+  || /^(navigation|contentinfo|complementary|search)$/.test(n.getAttribute('role') || '')
+  || [...n.classList, n.id].some((c) => ROUND.test(c));
+
+/** Google Docs and Word say what is bold in a style sheet: class -> { bold, italic }. */
+function looks(doc) {
+  const out = {};
+  for (const sheet of doc.querySelectorAll('style')) {
+    for (const [, names, rules] of sheet.textContent.slice(0, 200000).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const bold = /font-weight\s*:\s*(?:bold|[6-9]00)/i.test(rules);
+      const italic = /font-style\s*:\s*italic/i.test(rules);
+      if (!bold && !italic) continue;
+      for (const name of names.split(',')) {
+        const cls = /^\s*(?:span|p)?\.([\w-]+)\s*$/.exec(name)?.[1];
+        if (cls) out[cls] = { bold: bold || out[cls]?.bold, italic: italic || out[cls]?.italic };
+      }
+    }
+  }
+  return out;
+}
+
+/** The words of a node with **bold** and _italic_ on them. */
+function inline(node, css) {
+  let out = '';
+  for (const n of node.childNodes) {
+    if (n.nodeType === 3) { out += n.textContent.replace(/\s+/g, ' ').replace(/\*/g, '\u2217'); continue; }
+    if (n.nodeType !== 1 || skipped(n)) continue;
+    const tag = n.tagName.toUpperCase();
+    if (tag === 'BR') { out += '\n'; continue; }
+    // Footnote numbers are no part of a name.
+    if (tag === 'SUP' && /^\s*\[?\w{1,2}\]?\s*$/.test(n.textContent) && !/^(st|nd|rd|th)$/i.test(n.textContent.trim())) continue;
+    const words = inline(n, css);
+    const style = n.getAttribute('style') || '';
+    const cls = [...n.classList].map((c) => css[c]).filter(Boolean);
+    const bold = /^(B|STRONG)$/.test(tag) || /font-weight\s*:\s*(?:bold|[6-9]00)/i.test(style) || cls.some((c) => c.bold) || n.classList.contains('term');
+    const italic = /^(I|EM|CITE)$/.test(tag) || /font-style\s*:\s*italic/i.test(style) || cls.some((c) => c.italic);
+    const mark = (s, m) => s.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, a, b, c) => (b ? `${a}${m}${b}${m}${c}` : a + c));
+    const said = italic ? mark(words.replace(/_/g, ''), '_') : words;
+    out += bold ? mark(said.replace(/\*\*/g, ''), '**') : said;
+    if (BLOCK.has(tag)) out += '\n';
+  }
+  // Word cuts one bold name into three.
+  return out.replace(/\*\*(\s*)\*\*/g, '$1').replace(/_(\s*)_(?=\S)/g, '$1');
+}
+
+/** A document as blocks. */
+export function fromPage(doc) {
+  const css = looks(doc);
+  const out = [];
+  const text = (s, extra = {}) => { const words = tidy(s); if (words) out.push(...paragraph(words, extra)); };
+  const walk = (node) => {
+    let run = null;                        // loose words between the blocks of a div
+    const flush = () => { if (run) { text(inline(run, css)); run = null; } };
+    for (const n of [...node.childNodes]) {
+      if (n.nodeType === 3) {
+        if (n.textContent.trim() || run) { run ||= doc.createElement('span'); run.append(n.cloneNode()); }
+        continue;
+      }
+      if (n.nodeType !== 1 || skipped(n)) continue;
+      const tag = n.tagName.toUpperCase();
+      const holds = [...n.children].some((c) => BLOCK.has(c.tagName.toUpperCase()) || c.querySelector(HOLDS));
+      if (!BLOCK.has(tag) && !holds) { run ||= doc.createElement('span'); run.append(n.cloneNode(true)); continue; }
+      flush();
+      const word = /^(?:Mso)?(Title|Heading\s?([1-6]))$/i.exec([...n.classList].find((c) => /^(Mso)?(Title|Heading)/i.test(c)) || '');
+      if (/^H[1-6]$/.test(tag) || (tag === 'P' && word)) {
+        const said = tidy([...n.childNodes].map((c) => (c.nodeType === 3 ? c.textContent
+          : c.nodeType === 1 && !skipped(c) ? ` ${inline(c, css)} ` : '')).join('').replace(/\s+/g, ' '));
+        const level = tag === 'P' ? Number(word[2] || 1) : Number(tag[1]);
+        if (plain(said)) out.push({ t: 'h', level, text: plain(said).replace(/\s+([,.:;)])/g, '$1') });
+      } else if (tag === 'TABLE') {
+        table(n, css, out, walk);
+      } else if (tag === 'DL') {
+        let name = null;
+        for (const c of n.querySelectorAll('dt, dd')) {
+          const said = tidy(inline(c, css));
+          if (c.tagName === 'DT') { if (name) text(`**${name}**`); name = plain(said).replace(/[.:]+$/, ''); } else if (said) {
+            if (name) out.push({ t: 'p', lead: name, rest: plain(said.replace(/^:+\s*/, '')), dl: true }); else text(said);
+            name = null;
+          }
+        }
+        if (name) text(`**${name}**`);
+      } else if (tag === 'SUMMARY') {
+        const said = plain(inline(n, css));
+        if (said) out.push({ t: 'h', level: 6, text: said });
+      } else if (tag === 'LI' && !holds) {
+        text(`\u2022 ${tidy(inline(n, css))}`);
+      } else if (tag === 'PRE') {
+        text(n.textContent);
+      } else if (holds) {
+        walk(n);
+      } else {
+        text(inline(n, css), { quote: tag === 'BLOCKQUOTE' });
+      }
+    }
+    flush();
+  };
+  walk(doc.body || doc);
+  return out;
+}
+const HOLDS = 'p, div, h1, h2, h3, h4, h5, h6, li, table, dl, section, article';
+
+function table(node, css, out, walk) {
+  const rows = [...node.querySelectorAll('tr')].filter((tr) => tr.closest('table') === node)
+    .map((tr) => [...tr.children].filter((c) => /^T[DH]$/.test(c.tagName)));
+  // Old sites lay a whole page out in one table.
+  if (node.querySelector('h1, h2, h3, h4, table') || (rows.length === 1 && rows[0].length <= 2)) {
+    for (const cell of rows.flat()) walk(cell);
+    return;
+  }
+  const said = rows.map((r) => r.map((c) => plain(inline(c, css)).replace(/\n+/g, ' '))).filter((r) => r.some(Boolean));
+  if (said.length) out.push({ t: 'table', rows: said });
+}
+
+/* ------------------------------------------------------------------ */
+/* a paragraph                                                         */
+/* ------------------------------------------------------------------ */
+
+const RUN_IN = /^(?:\u2022 )?\*\*_?([^*\n]{2,70}?)_?\*\*[ ]?(?:[:.]\s*)?(\S[\s\S]*)$/;
+
+/** Words with marks on them as one block or more: a name in bold on its own line looks like a heading. */
+function paragraph(words, extra = {}) {
+  const alone = /^\*\*_?([^*\n]{2,70}?)_?\*\*(?:\n([\s\S]+))?$/.exec(words);
+  if (alone && !/[.!?,;]$/.test(alone[1].trim())) {
+    return [{ t: 'h', level: 7, text: plain(alone[1]) }, ...(alone[2] ? paragraph(tidy(alone[2])) : [])];
+  }
+  const run = RUN_IN.exec(words);
+  // A name ends in a full stop or a colon: "**Ember Fist.** At 3rd level". Bold words in a sentence do not.
+  if (run && (/[.:!?]\s*$/.test(run[1]) || /^[.:]/.test(words.slice(words.indexOf('**', 3) + 2).replace(/^[_*]+/, '')))) {
+    const lead = plain(run[1]).replace(/[.:]+$/, '');
+    if (lead) return [{ t: 'p', lead, rest: plain(run[2].replace(/^[.:]\s*/, '')), text: plain(words) }];
+  }
+  return [{ t: 'p', text: plain(words), ...(extra.quote ? { quote: true } : {}),
+    ...(/^_[^_]+_$/.test(words) || /^\*[^*]+\*$/.test(words) ? { italic: true } : {}) }];
+}
+
+/** The words of a block, the name in bold, for a text somebody will read. */
+export function wordsOf(b) {
+  if (b.t === 'h') return `**${b.text}**`;
+  if (b.t === 'table') return b.rows.map((r, i) => (i ? r.join(' | ') : `**${r.join(' | ')}**`)).join('\n');
+  return b.lead ? `**${b.lead}.** ${b.rest}` : b.text;
+}
+
+/* ------------------------------------------------------------------ */
+/* Markdown                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Markdown as it is written on Homebrewery, GM Binder, Reddit and in notes. */
+export function fromMarkdown(source) {
+  let src = String(source).replace(/\r\n?/g, '\n');
+  const out = [];
+  // What stands before the text: a title in the front matter or in Homebrewery's metadata.
+  const front = /^\s*(?:---\n([\s\S]*?)\n---|```metadata\n([\s\S]*?)\n```)\s*\n/.exec(src);
+  if (front) {
+    const said = front[1] ?? front[2];
+    const title = /^title\s*:\s*['"]?(.+?)['"]?\s*$/m.exec(said)?.[1];
+    if (title) out.push({ t: 'h', level: 0, text: plain(title) });
+    for (const [, key, value] of said.matchAll(/^(class|subclass|type|kind|system|edition|level)\s*:\s*(.+)$/gmi)) {
+      out.push({ t: 'p', text: `${key}: ${plain(value)}` });
+    }
+    src = src.slice(front[0].length);
+  }
+  src = src.replace(/^```(?:css|metadata|js)\n[\s\S]*?\n```\s*$/gm, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '').replace(/^```\w*\s*$/gm, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?/g, '').replace(/\[([^\]]+)\]\([^)\s]*(?:\s"[^"]*")?\)/g, '$1')
+    .replace(/\{\{(?:pageNumber|footnote|imageMask\w*|watermark|toc)[^{}]*\}\}/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n').replace(/<\/?[a-z][^<>]*>/gi, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"');
+
+  let para = [];
+  let rows = [];
+  const flush = () => {
+    if (rows.length) out.push({ t: 'table', rows });
+    rows = [];
+    if (para.length) out.push(...paragraph(tidy(para.join('\n').replace(/([^\n:|])\n(?=[^\n\u2022*_|])/g, '$1 '))));
+    para = [];
+  };
+  const bold = (s) => s.replace(/\\([*_#\\-])/g, '$1').replace(/__([^_\n]+)__/g, '**$1**')
+    .replace(/(^|\s)(?:\*\*\*|_\*\*|\*\*_)([^*_\n]+?)(?:\*\*\*|\*\*_|_\*\*)/g, '$1**$2**');
+  const lines = src.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    let line = lines[i].replace(/^\s*(?:>\s?)+/, '').replace(/\s+$/, '');
+    // Homebrewery's own marks: a block opens, closes, or is styled.
+    line = line.replace(/^\s*\{\{[\w,:;.#%='"() -]*$/, '').replace(/^\s*\}\}\s*$/, '')
+      .replace(/\{\{[\w,:;.#%='"()-]*\s([^{}]*)\}\}/g, '$1').replace(/(\S)\s*\{[\w,:;.#%='" -]*\}\s*$/, '$1');
+    if (/^\s*(?:\\(?:page|column|pagebreak(?:Num)?|columnbreak)\b.*|:+|\{[^}]*\}|_{3,}|-{3,}|\*{3,}|={3,})\s*$/.test(line)) { flush(); continue; }
+    if (!line.trim()) { flush(); continue; }
+    const head = /^\s{0,3}(#{1,6})\s*(\S.*?)\s*#*$/.exec(line);
+    if (head && (head[1].length > 1 || /^\s{0,3}#\s/.test(line))) {
+      flush();
+      out.push({ t: 'h', level: head[1].length, text: plain(bold(head[2])) });
+      continue;
+    }
+    if (/^\s*(=+|-+)\s*$/.test(lines[i + 1] || '') && !para.length && line.length < 80 && !/\|/.test(line)) {
+      out.push({ t: 'h', level: /=/.test(lines[i + 1]) ? 1 : 2, text: plain(bold(line)) });
+      i += 1;
+      continue;
+    }
+    if (/\|/.test(line) && (/^\s*\|/.test(line) || rows.length || /^[\s|:-]+$/.test(lines[i + 1] || ''))) {
+      if (para.length) flush();
+      if (!/^[\s|:-]+$/.test(line)) {
+        rows.push(line.trim().replace(/^\||\|$/g, '').split('|').map((c) => plain(bold(c))));
+      }
+      continue;
+    }
+    if (rows.length) flush();
+    const term = /^(\S.{1,60}?)\s*::\s*(\S.*)$/.exec(line);
+    if (term) {
+      flush();
+      out.push({ t: 'p', lead: plain(bold(term[1])).replace(/[.:]+$/, ''), rest: plain(bold(term[2])), dl: true });
+      continue;
+    }
+    const item = /^\s*(?:[-*+]|\u2022)\s+(.*)$/.exec(line);
+    if (item) { flush(); para.push(`\u2022 ${bold(item[1])}`); continue; }
+    const said = bold(line.trim());
+    if (/^\*\*[^*]+\*\*/.test(said) && para.length) flush();
+    // "*3rd-level feature*" is a line of its own, blank line or none.
+    if (para.length === 1 && /^[*_][^*_]+[*_]$/.test(para[0])) flush();
+    para.push(said.replace(/^\*([^*]+)\*$/, '_$1_'));
+  }
+  flush();
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* text                                                                */
+/* ------------------------------------------------------------------ */
+
+const SMALL = /^(of|the|and|a|an|in|on|to|with|for|or|at|from|by|de|la|le|du|des|del|der|die|das|und|et|y|e|von|il|di)$/i;
+/** A short line in capitals or Title Case, with no end to it. */
+export function looksLikeName(line) {
+  const t = line.trim();
+  if (t.length < 3 || t.length > 64 || /[.,;!?]$/.test(t) || !/^["'(]?[A-Z\u00c0-\u00de0-9]/.test(t) || /\t|\|/.test(t)) return false;
+  const words = t.replace(/[^\p{L}\p{N}' -]/gu, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 9) return false;
+  const big = words.filter((w) => /^[\p{Lu}\p{N}]/u.test(w) || SMALL.test(w)).length;
+  return big / words.length >= 0.75;
+}
+
+/** Text with nothing to tell a heading but its looks. `isLevel` knows a line that only names a level. */
+export function fromText(source, isLevel = () => false) {
+  const lines = String(source).replace(/\r\n?/g, '\n').replace(/\f/g, '\n\n').split('\n').map((l) => squash(l).trim());
+  const out = [];
+  let para = [];
+  const flush = () => {
+    if (!para.length) return;
+    const words = para.join(' ').replace(/(\p{L})- (?=\p{Ll})/gu, '$1');
+    const run = /^(\u2022 )?((?:\p{Lu}|\d)[^.:!?\n]{2,48})[.:]\s+(\S[\s\S]*)$/u.exec(words);
+    out.push(run && looksLikeName(run[2]) && run[2].split(' ').length <= 6
+      ? { t: 'p', lead: run[2], rest: run[3], text: words } : { t: 'p', text: words });
+    para = [];
+  };
+  let first = true;
+  for (const [i, raw] of lines.entries()) {
+    const line = raw.replace(/^(?:[-*\u2022\u25cf\u25aa]|\u2013)\s+/, '\u2022 ');
+    if (!line || /^[-=_*~]{3,}$/.test(line)) { flush(); continue; }
+    if (isLevel(line)) { flush(); out.push({ t: 'p', text: line }); continue; }
+    const next = lines.slice(i + 1).find(Boolean) || '';
+    const fresh = !para.length || /[.!?:)]$/.test(para.at(-1));
+    const caps = /\p{Lu}{3}/u.test(line) && line === line.toUpperCase();
+    const cells = raw.split(/\t| {3,}/);
+    if (!line.startsWith('\u2022') && fresh && next && cells.length < 3 && looksLikeName(line)
+      && (isLevel(next) || caps || first || !lines[i - 1] || !para.length || next.length > 40)
+      && !/^(?:STR|DEX)\b.*\b(?:CON|INT)\b/.test(line) && !/^\d+$/.test(line)) {
+      flush();
+      const name = caps ? line.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/ (Of|The|And|A|In|To|With|For) /g, (m) => m.toLowerCase()) : line;
+      out.push({ t: 'h', level: first ? 1 : caps ? 6 : 7, text: name });
+      first = false;
+      continue;
+    }
+    first = false;
+    if (line.startsWith('\u2022')) flush();
+    para.push(line);
+    // In a stat block or a spell each line is one of its own.
+    if (/^(?:Armor Class|AC|Hit Points|HP|Speed|Challenge|CR|Senses|Languages|Skills|Casting Time|Range|Components|Duration|Saving Throws|Gear|Damage |Condition )\b/.test(line)
+      || (line.length < 48 && /^(?:STR\b|\d+ \([+-])/.test(line)) || (out.at(-1)?.t === 'h' && para.length === 1 && line.length < 90 && /^(?:Tiny|Small|Medium|Large|Huge|Gargantuan|Wondrous|Weapon|Arm|Ring|Potion|Rod|Staff|Wand|\d\w\w-level|Level \d)/i.test(line))) flush();
+  }
+  flush();
+  return out;
+}

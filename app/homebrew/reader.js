@@ -1,0 +1,572 @@
+/**
+ * What the blocks of a page say (import layer 1, the half that understands).
+ *
+ * `understand(blocks, meta)` gives one result for each thing it finds:
+ *
+ *   { kind: 'subclass', brew }                          for the review
+ *   { kind: 'monster' | 'spell' | 'magic-item', record, name }
+ *   { kind: 'species' | 'background' | 'feat' | 'class', name }   nothing in Build takes these yet
+ *   { kind: 'nothing', why }                            in words, for the person who brought it
+ *
+ * Nobody writes homebrew to our conventions, so each part looks for several
+ * signs and takes the strongest. What is a guess is marked as one. Pure: no DOM.
+ */
+
+import { slug } from '../core/rules2024.js';
+import { plain, wordsOf } from './blocks.js';
+import { parseContent } from './parse-content.js';
+import { sequentialEntries } from './ingest.js';
+
+export const CLASS_NAMES = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk',
+  'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
+/** The level a subclass begins at, which is what a feature without a level most often has. */
+const BEGINS = { 2014: { cleric: 1, sorcerer: 1, warlock: 1, druid: 2, wizard: 2 }, 2024: {} };
+export const firstLevel = (cls, ruleset) => BEGINS[ruleset]?.[cls] || 3;
+
+/* ------------------------------------------------------------------ */
+/* levels                                                              */
+/* ------------------------------------------------------------------ */
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh',
+  'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth'];
+const TH = '(?:st|nd|rd|th|\\.|\u00b0|\u00ba|er|e|\u00e8me|eme|o)';
+const WORD = '(?:level|lvl\\.?|lv\\.?|niveau|nivel|n\u00edvel|livello|stufe)';
+const digits = (text) => String(text).replace(new RegExp(`\\b(${ORDINALS.join('|')})(?=[ -]level)`, 'gi'),
+  (w) => { const n = ORDINALS.indexOf(w.toLowerCase()) + 1; return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th'}`; });
+const inRange = (n) => (Number(n) >= 1 && Number(n) <= 20 ? Number(n) : null);
+
+const N = `(?:${WORD}\\s*(\\d{1,2})|(\\d{1,2})\\s*${TH}?[ -]?\\s*${WORD})`;
+const LINE = new RegExp(`^(?:prerequisite|requires|available|gained|unlocks?|voraussetzung)?[:\\s]*(?:at|ab)?\\s*(?:\\p{L}+\\s+)?${N}\\b(?<tail>[^.]*)$`, 'iu');
+/** "3rd-level Way of the Ember feature", "(Level 3)", "Monk level 6": a line that only says a level. */
+export function levelLine(text) {
+  const t = digits(plain(text)).replace(/^[\s([]+|[\s)\].:]+$/g, '');
+  if (!t || t.length > 90) return null;
+  const m = LINE.exec(t);
+  if (!m) return null;
+  const tail = m.groups.tail.trim();
+  if (tail && !/\b(feature|features|ability|required|or higher|merkmal|aptitude|rasgo|privilegio|capacit\u00e9)s?$/i.test(tail)) return null;
+  return inRange(m[1] || m[2]);
+}
+
+const SAID = new RegExp(`\\b(?:at|by|from|on|when|once|after|reach(?:ing|es)?|starting|beginning|upon|until|ab|auf|mit|erreichst|au|du|\u00e0|partir|al|a|en|dal|del|no|do)\\s+`
+  + `(?:(?:the|you|der|dem|your|le|la|el|il|\\p{L}+er|\\p{L}+)\\s+){0,2}${N}(?!\\s*(?:or (?:lower|higher)\\s+(?:spell|slot)|spell|slot))`, 'giu');
+/** The level a text gives itself: "At 3rd level, ...", "When you reach level 6 ...". */
+export function levelSaid(text) {
+  const t = digits(text).slice(0, 420);
+  for (const m of t.matchAll(SAID)) {
+    const n = inRange(m[1] || m[2]);
+    if (n && !/\b(spells?|slots?)\b[^.]{0,20}$/i.test(t.slice(Math.max(0, m.index - 24), m.index))) return n;
+  }
+  return inRange(/^\s*level\s+(\d{1,2})\s*[:.+]/i.exec(t)?.[1]);
+}
+
+/** A heading's own words apart from the level in them. */
+export function nameAndLevel(text) {
+  const t = digits(plain(text)).replace(/\s+/g, ' ').trim();
+  const before = new RegExp(`^${N}\\s*[:.\\u2013\\u2014-]\\s*(\\S.*)$`, 'iu').exec(t);
+  if (before) return { name: before[3], level: inRange(before[1] || before[2]) };
+  const after = new RegExp(`^(.+?)\\s*[([,:\\u2013\\u2014-]+\\s*(?:at\\s+|\\p{L}+\\s+)?(?:${N}|(\\d{1,2})(?:st|nd|rd|th))(?:\\s+(?:[\\p{L} ]+\\s)?(?:feature|ability))?\\s*[)\\]]?$`, 'iu').exec(t);
+  if (after) return { name: after[1].trim(), level: inRange(after[2] || after[3] || after[4]) };
+  return { name: t.replace(/[.:]+$/, ''), level: null };
+}
+
+/* ------------------------------------------------------------------ */
+/* the class                                                           */
+/* ------------------------------------------------------------------ */
+
+const ONE_OF = {
+  barbarian: { family: /primal path|barbarian(?:'s)? path/i, title: /^path of\b/i, own: /\brage(?:s|ing)?\b/i, abroad: /barbar|b\u00e1rbaro/i },
+  bard: { family: /bard(?:ic)? college/i, title: /^college of\b/i, own: /bardic inspiration/i, abroad: /\bbarde\b|\bbardo\b/i },
+  cleric: { family: /divine domain|cleric domain/i, title: /\bdomain$/i, own: /channel divinity|divine intervention/i, abroad: /kleriker|\bclerc\b|cl\u00e9rigo|chierico/i },
+  druid: { family: /druid(?:ic)? circle/i, title: /^circle of\b/i, own: /wild shape/i, abroad: /druide|druida|druido/i },
+  fighter: { family: /martial archetype/i, title: null, own: /action surge|second wind|superiority di(?:e|ce)/i, abroad: /k\u00e4mpfer|\bguerrier\b|guerrero|guerriero|guerreiro/i },
+  monk: { family: /monastic tradition/i, title: /^(?:way|warrior) of\b/i, own: /\bki\b|focus points?|flurry of blows/i, abroad: /m\u00f6nch|\bmoine\b|\bmonje\b|\bmonaco\b|\bmonge\b/i },
+  paladin: { family: /sacred oath/i, title: /^oath of\b/i, own: /lay on hands|divine smite/i, abroad: /palad\u00edn|paladino/i },
+  ranger: { family: /ranger (?:archetype|conclave)/i, title: /\bconclave$/i, own: /favou?red enemy|hunter's mark|primeval awareness/i, abroad: /waldl\u00e4ufer|r\u00f4deur|explorador|\bguardaboschi\b/i },
+  rogue: { family: /roguish archetype/i, title: null, own: /sneak attack|cunning action/i, abroad: /schurke|roublard|p\u00edcaro|\bladro\b|ladino/i },
+  sorcerer: { family: /sorcerous origin/i, title: /\b(?:sorcery|bloodline|soul)$/i, own: /sorcery points?|metamagic/i, abroad: /zauberer|ensorceleur|hechicero|stregone|feiticeiro/i },
+  warlock: { family: /otherworldly patron|warlock patron/i, title: /\bpatron$/i, own: /eldritch (?:blast|invocation)|pact magic|pact boon/i, abroad: /hexenmeister|occultiste|\bbrujo\b|\bbruxo\b/i },
+  wizard: { family: /arcane tradition|wizard school/i, title: /^school of\b/i, own: /arcane recovery|spellbook/i, abroad: /magier|magicien|\bmago\b/i },
+};
+const KIND_WORDS = '(?:sub-?class|archetype|domain|circle|college|oath|patron|tradition|path|school|conclave|origin|unterklasse|sous-classe|subclase|sottoclasse|subclasse)';
+const OTHERS = /\b(artificer|blood hunter|mystic|psion|gunslinger|warden|shaman|witch)\b/i;
+
+/** Every sign of a class, weighed: { class, sure, other }. */
+export function findClass({ title = '', head = '', all = '', file = '' }) {
+  const score = Object.fromEntries(CLASS_NAMES.map((c) => [c, 0]));
+  const count = (re, s) => (s.match(new RegExp(re, 'gi')) || []).length;
+  for (const c of CLASS_NAMES) {
+    const { family, title: shape, own, abroad } = ONE_OF[c];
+    const word = `(?:${c}|${abroad.source})`;
+    if (new RegExp(`^${word}\\s*[:\\u2013\\u2014-]`, 'i').test(title)) score[c] += 60;
+    if (new RegExp(`${word}`, 'i').test(title)) score[c] += 25;
+    if (family.test(title)) score[c] += 40;
+    if (shape?.test(title)) score[c] += 14;
+    if (new RegExp(`\\bclass(?:e|es|name)?\\s*[:|]\\s*${word}|\\bklasse\\s*[:|]\\s*${word}`, 'i').test(head)) score[c] += 45;
+    if (new RegExp(`${word}\\s+${KIND_WORDS}|${KIND_WORDS}\\s+(?:for|of|du|del|des|f\u00fcr|de)(?:\\s+(?:the|a|an|den|le|el))?\\s+${word}`, 'i').test(head)) score[c] += 35;
+    if (family.test(head)) score[c] += 30;
+    score[c] += Math.min(5, count(`${word}s?\\b`, head)) * 2;
+    if (new RegExp(word, 'i').test(file)) score[c] += 12;
+    // "paladin levels", "your monk level", "3rd-level Druid feature" are said of one's own class.
+    score[c] += Math.min(6, count(`\\b${word}\\s+levels?\\b|level\\s+${word}\\b|\\bas an? ${word}\\b`, all)) * 5;
+    score[c] += Math.min(3, count(own.source, all)) * (c === 'cleric' ? 2 : 4);
+    score[c] += Math.min(4, count(`${word}s?\\b`, all));
+  }
+  const [[best, most], [, next]] = Object.entries(score).sort((a, b) => b[1] - a[1]);
+  const other = OTHERS.exec(`${title}\n${head}`)?.[1]?.toLowerCase() || null;
+  if (other && score[best] < 40) return { class: null, sure: false, other };
+  if (most < 5 || most === next) return { class: null, sure: false, other };
+  return { class: best, sure: most >= 25 && most >= next * 1.5, other };
+}
+
+export function findEdition(all) {
+  if (/\b(?:2024|5\.5e?|5e24|one d&d|5r)\b/i.test(all)) return '2024';
+  if (/\b2014\b/.test(all)) return '2014';
+  if ((all.match(/^\W*level \d+:/gim) || []).length >= 2 || /\bfocus points?\b|\bmagic action\b/i.test(all)) return '2024';
+  return '2014';
+}
+
+/* ------------------------------------------------------------------ */
+/* headings and what is under them                                     */
+/* ------------------------------------------------------------------ */
+
+// Parts of a page that are about the page.
+const JUNK = new RegExp('^(?:(?:table of )?contents|index|licen[cs]e|credits?|art(?:ist)? credits?|attributions?|change ?-?log|version history|'
+  + 'comments?(?: \\(\\d+\\))?|\\d+ comments?|see also|references|external links|navigation|navigation menu|categories|related(?: posts| articles| pages)?|share(?: this)?|'
+  + 'discussion|sources?|legal(?: notice)?|disclaimer|open game licen[cs]e.*|about the author|leave a (?:reply|comment)|tags|search|menu|recent posts|archives|'
+  + 'follow us|support me.*|patreon|you may also like.*|post navigation|footnotes?|inhalt(?:sverzeichnis)?|sommaire|\u00edndice|indice)$', 'i');
+const NOTES = /^(?:design(?:er)?(?:'s)? notes?|balance(?: notes?)?|notes?(?: (?:&|and) suggestions)?|author'?s? notes?|dev(?:eloper)? notes?|for whoever.*|playtest notes?)$/i;
+const SECTION = /^(?:(?:the |new )?(?:sub)?class(?: |-)?features?|features?|archetype features|.{2,40} features|at a glance|overview|summary|description|introduction|background|lore|flavou?r(?: text)?|rules|mechanics|sub-?class(?:es)?|merkmale|aptitudes|rasgos)$/i;
+const LORE = /^(?:overview|summary|description|introduction|lore|history|flavou?r(?: text)?|quick build|playing an? .*|roleplaying.*|creating an? .*|building an? .*|becoming an? .*|appearance|personality|why .*|tenets of.*)$/i;
+const MECHANIC = /\byou (?:gain|can|have|learn|know|become|are immune|add|regain|may|deal|choose)\b|\bsaving throw\b|\bbonus action\b|\bdu (?:erh\u00e4ltst|kannst|hast|bist)\b|\bvous (?:gagnez|pouvez|avez|apprenez)\b|\b(?:ganas|puedes|obtienes|tienes|puoi|ottieni|pode|ganha)\b/i;
+const IMPROVES = /^(?:ability score (?:improvement|increase)|asi|\w+ archetype|subclass feature)$/i;
+const same = (s) => slug(String(s).replace(/\([^)]*\)/g, '').replace(/\bimprovements?\b/gi, '')).replace(/-/g, '');
+
+/** Headings as a list of sections, each with its own blocks and how deep it is. */
+function sectionsOf(blocks) {
+  const out = [{ level: -1, name: '', body: [], said: null }];
+  for (const [i, b] of blocks.entries()) {
+    if (b.t !== 'h') { out.at(-1).body.push(b); continue; }
+    // "##### 3rd-level Ember feature" is about the heading above it.
+    const only = levelLine(b.text);
+    if (only && out.at(-1).name && !out.at(-1).body.length) { out.at(-1).body.push({ t: 'p', text: b.text }); continue; }
+    const { name, level } = nameAndLevel(b.text);
+    out.push({ at: i, level: b.level, name, said: level, body: [], raw: b.text });
+  }
+  return out;
+}
+
+function withoutJunk(list) {
+  const out = [];
+  let until = null;
+  for (const s of list) {
+    if (until !== null && s.level > until) continue;
+    until = null;
+    if (JUNK.test(s.name)) { until = s.level; continue; }
+    out.push(s);
+  }
+  return out;
+}
+
+/** A body that is only links or crumbs says nothing. */
+const CRUMBS = /\u2192|^back to\b|^(?:home|main page)\b|^\s*(?:posted|published|updated) (?:on|by)\b|^by [\w .]+$|^(?:share|tweet|like|reply|edit|view source|print|download)\b.{0,30}$|(?:\u00a9|\(c\)|all rights reserved|creative commons|open gaming license)/i;
+const said = (s) => s.body.filter((b) => b.t !== 'p' || !CRUMBS.test(b.text));
+
+/** The level a section gives itself, and its body without the line that says so. */
+function ownLevel(s) {
+  const body = said(s);
+  if (s.said) return { level: s.said, body: levelLine(body[0]?.text || '') ? body.slice(1) : body };
+  for (const [i, b] of body.slice(0, 2).entries()) {
+    if (b.t !== 'p') continue;
+    const [first, ...rest] = b.lead ? [''] : b.text.split('\n');
+    const level = levelLine(first);
+    if (level) return { level, body: [...body.slice(0, i), ...(rest.length ? [{ ...b, text: rest.join('\n').trim() }] : []), ...body.slice(i + 1)] };
+  }
+  const prose = body.find((b) => b.t === 'p');
+  return { level: prose ? levelSaid(prose.lead ? prose.rest : prose.text) : null, body };
+}
+
+/* ------------------------------------------------------------------ */
+/* monsters, items, spells                                             */
+/* ------------------------------------------------------------------ */
+
+const RARITY = '(?:common|uncommon|rare|very rare|legendary|artifact|unique|rarity varies|varies)';
+const ITEM = new RegExp(`^(?:wondrous item|weapon|armou?r|ring|potion|rod|staff|wand|scroll|shield|ammunition|instrument|adventuring gear|tattoo)\\b[^.]{0,60}\\b${RARITY}\\b|^${RARITY}\\s+(?:wondrous item|weapon|armou?r|ring|potion|rod|staff|wand|scroll)`, 'i');
+const SCHOOL = '(?:abjuration|conjuration|divination|enchantment|evocation|illusion|necromancy|transmutation)';
+const SPELL = new RegExp(`^(?:\\d(?:st|nd|rd|th)[- ]level ${SCHOOL}|${SCHOOL} cantrip|level \\d ${SCHOOL}|\\d(?:st|nd|rd|th)[- ]level (?:spell )?\\(?${SCHOOL})`, 'i');
+const CREATURE = /^(?:tiny|small|medium|large|huge|gargantuan)\b(?: or \w+)? [\w' -]+(?:\([^)]*\))?,/i;
+const STAT_PART = /^(?:traits|actions|bonus actions|reactions|legendary actions|lair actions|mythic actions|regional effects)$/i;
+
+/** What kind of thing one section is by the line under its name. */
+function contentKind(s) {
+  const near = said(s).slice(0, 4).map((b) => b.text || '').join('\n');
+  const lines = near.split('\n').map((l) => l.trim());
+  if (lines.slice(0, 3).some((l) => SPELL.test(l)) && /casting time/i.test(said(s).map(wordsOf).join('\n'))) return 'spell';
+  if (lines.slice(0, 3).some((l) => ITEM.test(l))) return 'magic-item';
+  if (lines.slice(0, 2).some((l) => CREATURE.test(l)) && /armou?r class|\bAC\b/i.test(said(s).map(wordsOf).join('\n'))) return 'monster';
+  return null;
+}
+
+/** Lines as parse-content.js wants them: a label and its value on one, a trait as "Name. Text". */
+function linesOf(body, monster) {
+  const out = [];
+  let traits = !monster;
+  for (const b of body) {
+    if (b.t === 'h') { out.push(b.text); traits = true; continue; }
+    if (b.t === 'table') { for (const r of b.rows) out.push(r.join(' ')); continue; }
+    const label = b.lead && (b.dl || /^(?:armou?r class|ac|hit points|hp|speed|skills|senses|languages|challenge|cr|proficiency bonus|saving throws|gear|initiative|(?:damage|condition) \w+|casting time|range|components?|duration|classes)\b/i.test(b.lead));
+    if (b.lead && !label && !traits) { out.push('Traits'); traits = true; }
+    out.push(b.lead ? `${b.lead}${label ? '' : '.'} ${b.rest}` : b.text);
+  }
+  return out.join('\n').replace(/Armour Class/g, 'Armor Class').replace(/^Casting Time (?!:)/gm, 'Casting Time: ')
+    .replace(new RegExp(`^Level (\\d) (${SCHOOL})`, 'gim'), '$1th-level $2').replace(/^\u2022 /gm, '');
+}
+
+function content(kind, name, body, meta) {
+  const text = `${name}\n${linesOf(body, kind === 'monster')}`;
+  const got = parseContent(kind, text, { name, source: meta.filename ? { document: meta.filename } : null });
+  if (kind === 'spell' && got.record) {
+    const list = /^classes:?\s*(.+)$/im.exec(text)?.[1] || /\(([^)]*)\)/.exec(text.split('\n')[1] || '')?.[1] || '';
+    const classes = CLASS_NAMES.filter((c) => new RegExp(c, 'i').test(list)).map((c) => c[0].toUpperCase() + c.slice(1));
+    if (classes.length) got.record.classes = classes;
+  }
+  return got.record ? { kind, name, record: got.record, missing: got.missing, ok: got.ok } : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* a subclass                                                          */
+/* ------------------------------------------------------------------ */
+
+const FAMILY = Object.values(ONE_OF).map((x) => x.family.source).join('|');
+const CLASS_LINE = new RegExp(`\\b(?:${CLASS_NAMES.join('|')}|${Object.values(ONE_OF).map((x) => x.abroad.source).join('|')})\\b[^.\\n]{0,24}\\b${KIND_WORDS}\\b|${FAMILY}|\\bsub-?class\\b`, 'i');
+const SHAPE = Object.values(ONE_OF).map((x) => x.title).filter(Boolean);
+
+/** How much a heading looks like the name of a subclass. */
+function titleScore(s) {
+  const t = plain(s.raw || s.name);
+  if (SECTION.test(t) || LORE.test(t) || JUNK.test(t)) return 0;
+  let n = 0;
+  if (SHAPE.some((re) => re.test(cleanTitle(t).name))) n += 3;
+  if (new RegExp(`^(?:${CLASS_NAMES.join('|')})\\s*[:\\u2013\\u2014-]\\s*\\S`, 'i').test(t) || new RegExp(`(?:${FAMILY}|sub-?class|archetype)\\s*[:\\u2013\\u2014-]\\s*\\S`, 'i').test(t)) n += 4;
+  if (CLASS_LINE.test(t)) n += 2;
+  const under = said(s).slice(0, 2).map((b) => b.text || '').filter((x) => x.length < 90 && !levelLine(x)).join('\n');
+  if (CLASS_LINE.test(under)) n += 3;
+  return n;
+}
+
+const SITE = /\s*(?:[|\u2013\u2014\u00b7-]|\s-)\s*(?:the homebrewery|homebrewery|gm ?binder|d&d wiki|dungeons? (?:&|and) dragons wiki|dandwiki|google docs|notion|reddit|r\/\w+|.*\bwiki\b.*|.*fandom.*|.*\.(?:com|net|org).*|world ?anvil)\s*$/i;
+/** "Monk: Way of the Ember (5e Subclass)" -> { name: 'Way of the Ember' }. */
+export function cleanTitle(text) {
+  let t = plain(text).replace(/\s+/g, ' ').replace(SITE, '').trim();
+  t = t.replace(/\s*[([][^)\]]*(?:5e|2014|2024|sub-?class|archetype|homebrew|variant|v\d|version|unearthed|\bclass)[^)\]]*[)\]]\s*/gi, ' ').trim();
+  t = t.replace(/\s+v?\d+\.\d+(?:\.\d+)?$/i, '');
+  const word = `(?:new |homebrew |a |5e )*(?:${CLASS_NAMES.join('|')})?\\s*(?:${FAMILY}|sub-?class|archetype|domain|circle|college|oath|patron|tradition|path)?`;
+  const cut = new RegExp(`^${word}\\s*[:\\u2013\\u2014]\\s*(\\S.+)$|^(?:${CLASS_NAMES.join('|')})\\s+-\\s+(\\S.+)$`, 'i').exec(t);
+  if (cut) t = cut[1] || cut[2];
+  const tail = new RegExp(`^(.{3,}?)\\s*(?:[,:\\u2013\\u2014-])\\s*(?:an? |new |homebrew )*(?:${CLASS_NAMES.join('|')})?\\s*(?:${KIND_WORDS}|${FAMILY})(?:\\s+for\\s.*)?$`, 'i').exec(t);
+  if (tail) [, t] = tail;
+  return { name: t.trim() };
+}
+const DULL = /^(?:untitled.*|document\d*|my (?:document|homebrew|brew).*|homebrew(?: (?:sub)?class(?:es)?)?|new page|page \d+|home|index|main page|subclass(?:es)?|the homebrewery.*)$/i;
+
+/** "3rd | Ember Fist, Banked Coals": the level of each feature that a table names. */
+function tableLevels(sections) {
+  const out = new Map();
+  for (const b of sections.flatMap((s) => s.body)) {
+    if (b.t !== 'table') continue;
+    const [head, ...rows] = b.rows;
+    const lvl = head.findIndex((h) => new RegExp(WORD, 'i').test(h));
+    const feat = head.findIndex((h) => /feature|merkmal|aptitude|rasgo|privileg|abilit/i.test(h));
+    if (lvl < 0 || feat < 0) continue;
+    for (const r of rows) {
+      const level = inRange(/\d+/.exec(r[lvl] || '')?.[0]);
+      if (!level) continue;
+      for (const name of (r[feat] || '').split(/,(?![^(]*\))|;|\n/)) {
+        const key = same(name);
+        if (key && !IMPROVES.test(name.trim()) && !out.has(key)) out.set(key, level);
+      }
+    }
+  }
+  return out;
+}
+
+function spellTable(sections) {
+  for (const s of sections) {
+    for (const b of s.body) {
+      if (b.t !== 'table') continue;
+      const [head, ...rows] = b.rows;
+      const lvl = head.findIndex((h) => new RegExp(WORD, 'i').test(h));
+      const col = head.findIndex((h, i) => i !== lvl && /spell|zauber|sort|hechizo|conjuro|incantesim|magia/i.test(h));
+      if (lvl < 0 || col < 0 || /slot|known|cantrip/i.test(head[col])) continue;
+      const byLevel = {};
+      for (const r of rows) {
+        const n = inRange(/\d+/.exec(r[lvl] || '')?.[0]);
+        const list = (r[col] || '').split(/\s*[,;]\s*/).map((x) => x.replace(/\*/g, '').trim()).filter(Boolean);
+        if (n && list.length) byLevel[n] = list;
+      }
+      if (Object.keys(byLevel).length) return { table: { byLevel, source: 'table' }, section: s };
+    }
+  }
+  return null;
+}
+
+const COST = /\b(?:expend(?:ing)?|spend(?:ing)?)\s+(\d+|one|two|three|four|five)\s+([A-Za-z ]{2,24}?)\s*(points?|dice|die|uses?)\b/i;
+const NUMBER = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+
+/** A feature as the rest of the app knows it. `_guess` marks a level nobody wrote down. */
+export function feature(name, body, level, guess = false) {
+  const blocks = typeof body === 'string' ? [{ t: 'p', text: body }] : body;
+  const text = typeof body === 'string' ? body.trim() : blocks.map(wordsOf).join('\n\n').replace(/\n\n(?=\u2022 )/g, '\n').trim();
+  const cost = COST.exec(text);
+  return {
+    id: slug(name) || 'feature',
+    level,
+    name,
+    text,
+    html: '',
+    terms: blocks.filter((b) => b.lead).map((b) => ({ name: b.lead, text: b.rest })),
+    costs: cost ? [{ raw: cost[0], amount: NUMBER[cost[1].toLowerCase()] ?? Number(cost[1]), variable: false,
+      resource: `${cost[2]} ${/point/i.test(cost[3]) ? 'Points' : ''}`.trim().replace(/\b\w/g, (c) => c.toUpperCase()) }] : [],
+    effects: [],
+    mappingStatus: 'unmapped',
+    ...(guess ? { _guess: true } : {}),
+  };
+}
+
+/** The features under a title. */
+function featuresOf(list, { cls, ruleset }) {
+  const levels = tableLevels(list);
+  const start = firstLevel(cls, ruleset);
+  const lede = [];
+  const rows = list.map((s, i) => {
+    const own = ownLevel(s);
+    const known = levels.get(same(s.name)) || null;
+    // Everything deeper, up to the next heading of this height.
+    let end = i + 1;
+    while (end < list.length && list[end].level > s.level) end += 1;
+    return { s, i, end, body: own.body, level: s.said || known || own.level, sure: Boolean(s.said || known || levelLine(said(s)[0]?.text || '')) };
+  });
+
+  // Bold names with levels of their own, where the heading above has none: "**Ember Fist.** At 3rd level ..."
+  const leads = (r) => {
+    const from = r.body.map((b, at) => ({ b, at })).filter(({ b }) => b.lead);
+    if (r.s.said || levels.has(same(r.s.name))) return null;
+    const got = from.map(({ b, at }) => {
+      const { name, level } = nameAndLevel(b.lead);
+      return { at, name, b, level: level || levels.get(same(name)) || levelSaid(b.rest.slice(0, 160)) || levelLine(b.rest.split('\n')[0]) };
+    });
+    const with_ = got.filter((x) => x.level).length;
+    return with_ >= 2 || (with_ && got.length === 1 && (SECTION.test(r.s.name) || r.i === 0)) ? got : null;
+  };
+
+  const out = [];
+  const taken = new Set();
+  let last = null;
+  const add = (name, body, level) => {
+    const f = feature(name, body, level || last || start, !level);
+    if (level) last = level;
+    if (!out.some((x) => x.id === f.id && x.level === f.level && x.text === f.text)) out.push(f);
+  };
+  const anyLevel = rows.some((r) => r.level && r.i > 0);
+  for (const r of rows) {
+    if (taken.has(r.i)) continue;
+    const inside = rows.slice(r.i + 1, r.end);
+    const kids = inside.filter((x) => x.level && x.level !== r.level);
+    const run = leads(r);
+    if (run) {
+      lede.push(...r.body.slice(0, run[0].at));
+      run.forEach((x, k) => {
+        const end = run[k + 1]?.at ?? r.body.length;
+        add(x.name, [{ t: 'p', text: x.b.rest }, ...r.body.slice(x.at + 1, end)], x.level);
+      });
+      continue;
+    }
+    if (r.i === 0) { lede.push(...r.body); continue; }        // the title itself
+    const empty = !r.body.length || r.body.every((b) => b.t === 'table' && levels.size && !/spell/i.test(r.s.name));
+    if (NOTES.test(r.s.name)) { inside.forEach((x) => taken.add(x.i)); continue; }
+    if (empty && !inside.length && !r.sure) continue;
+    const mechanics = MECHANIC.test(r.body.map(wordsOf).join('\n'));
+    // A heading over the features, and the pages of story before them.
+    const over = !r.sure && inside.length && (kids.length || SECTION.test(r.s.name) || (empty && !r.level));
+    if (over || SECTION.test(r.s.name) || (LORE.test(r.s.name) && !r.sure)
+      || (anyLevel && !r.level && !out.length && !mechanics && !/spell/i.test(r.s.name))) {
+      lede.push(...r.body.filter((b) => b.t === 'p'));
+      continue;
+    }
+    // Headings below a feature are parts of it, unless they have a level of their own.
+    const body = [...r.body];
+    for (const x of inside) {
+      if (kids.some((k) => k.i === x.i || (x.i > k.i && x.i < k.end))) continue;
+      taken.add(x.i);
+      const [first, ...rest] = x.body;
+      if (first?.t === 'p' && !first.lead) body.push({ t: 'p', lead: x.s.name, rest: first.text, text: `${x.s.name}. ${first.text}` }, ...rest);
+      else body.push({ t: 'h', level: 7, text: x.s.name }, ...x.body);
+    }
+    add(r.s.name, body, r.level);
+  }
+  // A table is the last word on a feature the text puts elsewhere.
+  return { features: out.map((f, i) => ({ f, i })).sort((a, b) => a.f.level - b.f.level || a.i - b.i).map((x) => x.f), lede };
+}
+
+function rollTables(list) {
+  const out = [];
+  for (const s of list) {
+    for (const b of s.body) {
+      if (b.t !== 'table') continue;
+      const rows = b.rows.filter((r) => /^\d+$/.test(r[0]));
+      const entries = sequentialEntries(rows.map((r) => ({ n: r[0], text: r.slice(1).join(' ').trim() })));
+      if (entries) out.push({ name: s.name || `d${entries.length} table`, die: `d${entries.length}`, entries });
+    }
+  }
+  return out;
+}
+
+/** One title and what stands under it, as a record for the review. */
+function subclass(list, meta, wide = '') {
+  const [top] = list;
+  const all = list.map((s) => [s.raw || '', ...s.body.map((b) => plain(wordsOf(b)))].join('\n')).join('\n');
+  const words = said(top).filter((b) => b.t === 'p').map((b) => b.text);
+  const names = [top.raw, ...(meta.titles || [])].filter(Boolean);
+  const name = names.map((t) => cleanTitle(t).name).find((t) => t && !DULL.test(t)) || fileName(meta.filename) || 'Untitled homebrew';
+  const head = [...names, ...words.filter((w) => w.length < 160).slice(0, 4), ...words.slice(0, 2).map((w) => w.slice(0, 300)), wide.slice(0, 600)].join('\n');
+  const got = findClass({ title: plain(top.raw || names[0] || ''), head, all, file: meta.filename || '' });
+  const ruleset = findEdition(`${head}\n${all}`);
+  const { features, lede } = featuresOf(list, { cls: got.class, ruleset });
+  const spells = spellTable(list);
+  if (spells) {
+    const host = features.find((f) => f.name === spells.section.name);
+    const low = Math.min(...Object.keys(spells.table.byLevel).map(Number));
+    if (host?._guess) { host.level = low; delete host._guess; }
+  }
+  const quote = lede.find((b) => b.quote)?.text || '';
+  return {
+    id: slug(name) || 'homebrew',
+    name,
+    kind: 'subclass',
+    class: got.class,
+    ruleset,
+    accent: null,
+    flavor: { eyebrow: words.find((w) => w.length < 90 && CLASS_LINE.test(w)) || '', subtitle: '', quote,
+      lede: lede.filter((b) => b.t === 'p' && b.text !== quote && b.text.length > 40).map((b) => b.text).slice(0, 3) },
+    features,
+    spellTable: spells?.table || null,
+    rollTables: rollTables(list),
+    designNotes: [],
+    sourceFile: meta.filename || null,
+    adapter: meta.adapter || null,
+    ingestedAt: new Date().toISOString(),
+    mapped: false,
+    _classSure: got.sure,
+    ...(got.other && !got.class ? { _otherClass: got.other } : {}),
+  };
+}
+
+const fileName = (f) => plain(String(f || '').replace(/^.*[\\/]/, '').replace(/\.\w{1,8}$/, '').replace(/[_-]+/g, ' ')).replace(/^\w/, (c) => c.toUpperCase());
+
+/* ------------------------------------------------------------------ */
+/* the whole page                                                      */
+/* ------------------------------------------------------------------ */
+
+/** What a page is that is no subclass, by the names of its parts. */
+function otherKind(list, titles) {
+  const leads = list.flatMap((s) => s.body.filter((b) => b.lead).map((b) => b.lead));
+  const names = [...list.map((s) => s.name), ...leads].map((n) => n.toLowerCase().replace(/[.:]$/, ''));
+  const has = (re) => names.some((n) => re.test(n));
+  const text = list.flatMap((s) => s.body.map((b) => plain(wordsOf(b)))).join('\n');
+  const head = `${titles.join('\n')}\n${list[0]?.name}\n${text.slice(0, 400)}`;
+  if (new RegExp(CLASS_LINE.source, 'i').test(head) && !/\bhit (?:dice|die)\b/i.test(text)) return null;
+  if (/\bhit (?:dice|die)\s*:|\bhit points at 1st level\b|hit point die/i.test(text) && (has(/^(hit points|proficiencies|equipment|class features|hit dice)/) || /saving throws/i.test(text))) return 'class';
+  const race = [/^ability score (increase|improvement)s?$/, /^age$/, /^size$/, /^speed$/, /^languages?$/, /^creature type$/, /^alignment$/, /^darkvision$/].filter(has).length;
+  if (race >= 2 || (race && /\b(?:species|race|ancestry|lineage)\b/i.test(head))) return 'species';
+  if (/skill proficienc/i.test(text) && (/\bbackground\b/i.test(head) || has(/^feature\b|^suggested characteristics|^equipment$|^tool proficienc/))) return 'background';
+  if (/\b(?:origin|general|epic boon|fighting style|homebrew|new)?\s*feat\b/i.test(head) && !/\bfeature\b/i.test(head.slice(0, 200))
+    && (/^prerequisites?\b/im.test(text) || /\bfeat\b/i.test(titles.join(' ')) || /^\W*(?:\w+ )?feat\b/im.test(text))) return 'feat';
+  return null;
+}
+
+/** Why nothing came of it, in one or two sentences. */
+export function whyNothing(blocks, meta) {
+  const words = blocks.map((b) => plain(wordsOf(b))).join(' ').split(/\s+/).filter(Boolean).length;
+  const heads = blocks.filter((b) => b.t === 'h').length;
+  if (!words) return meta.empty || 'There are no words in it. A page that is built by its own site when you open it, or a picture of a page, cannot be read this way.';
+  const short = blocks.filter((b) => b.t === 'p').filter((b) => b.text.length < 60).length;
+  const read = `${words} ${words === 1 ? 'word' : 'words'} and ${heads || 'no'} ${heads === 1 ? 'heading' : 'headings'} were read`;
+  if (blocks.length > 4 && short / blocks.length > 0.8) return `${read}. It looks like a list of names or links, and not like the rules themselves.`;
+  return `${read}. No feature in them says at what level a hero gets it, and nothing names a class, a monster, an item or a spell.`;
+}
+
+/**
+ * @param {object[]} blocks  from blocks.js
+ * @param {object} meta      { filename, titles: [what the page calls itself], adapter, as: a kind to read it as }
+ */
+export function understand(blocks, meta = {}) {
+  const list = withoutJunk(sectionsOf(blocks));
+  const results = [];
+  const titles = (meta.titles || []).filter(Boolean);
+
+  // Monsters, items and spells first, wherever they stand.
+  const used = new Set();
+  if (!meta.as || ['monster', 'magic-item', 'spell'].includes(meta.as)) {
+    list.forEach((s, i) => {
+      if (used.has(i) || !(s.name || meta.as)) return;
+      let kind = meta.as || contentKind(s);
+      let { body } = s;
+      let end = i + 1;
+      // A title over the only thing on the page, and that thing's name below it.
+      if (!kind) return;
+      if (meta.as) end = list.length;
+      else while (end < list.length && !contentKind(list[end]) && (list[end].level > s.level || (kind === 'monster' && STAT_PART.test(list[end].name)))) end += 1;
+      body = [...said(s), ...list.slice(i + 1, end).flatMap((x) => [{ t: 'h', text: x.name }, ...said(x)])];
+      const name = nameAndLevel(s.raw || s.name || titles[0] || '').name || fileName(meta.filename);
+      const got = content(kind, cleanTitle(name).name || name, body, meta);
+      if (!got) return;
+      for (let k = i; k < end; k += 1) used.add(k);
+      results.push({ ...got, _part: { blocks: [{ t: 'h', level: 1, text: name }, ...body], meta } });
+    });
+  }
+  const rest = list.filter((_, i) => !used.has(i));
+  if (meta.as && meta.as !== 'subclass') return results;
+
+  const text = rest.map((s) => `${s.raw || ''}\n${s.body.map((b) => plain(wordsOf(b))).join('\n')}`).join('\n');
+  const other = meta.as ? null : otherKind(rest, titles);
+  if (other) {
+    const first = rest.find((s) => s.name && !SECTION.test(s.name) && !DULL.test(s.name));
+    results.push({ kind: other, name: cleanTitle(first?.raw || titles[0] || '').name || fileName(meta.filename), _part: { blocks, meta } });
+    return results;
+  }
+
+  // Titles of subclasses: several at one height are several subclasses.
+  const scored = rest.map((s, i) => ({ s, i, score: s.name ? titleScore(s) : 0 })).filter((x) => x.score >= 3);
+  let parts = [];
+  if (scored.length > 1) {
+    const height = Math.min(...scored.map((x) => x.s.level));
+    const heads = scored.filter((x) => x.s.level === height || !scored.some((y) => y.i < x.i && y.s.level < x.s.level && !rest.slice(y.i + 1, x.i).some((z) => z.level <= y.s.level)));
+    parts = heads.map((x, k) => rest.slice(x.i, heads[k + 1]?.i ?? rest.length)).filter((p) => p.length > 1 || p[0].body.some((b) => b.lead));
+  }
+  const good = parts.map((p) => subclass(p, { ...meta, titles: [] }, text.slice(0, 200))).filter((b) => b.features.length);
+  if (good.length > 1) {
+    good.forEach((brew, k) => results.push({ kind: 'subclass', brew: { ...brew, _part: { blocks: parts[k].flatMap(back), meta } } }));
+    return results;
+  }
+
+  // One subclass: the best title before the features, or the first heading there is.
+  const best = scored.sort((a, b) => b.score - a.score || a.i - b.i)[0]?.i;
+  const from = best ?? rest.findIndex((s) => s.name);
+  if (from < 0 && !rest[0]?.body.length) return results;
+  let part = rest.slice(Math.max(0, from));
+  // The first heading is a feature already when it has a level and the page has a name of its own.
+  if (best === undefined && part[0] && (ownLevel(part[0]).level || part.length === 1) && titles.length + (meta.filename ? 1 : 0)) {
+    part = [{ level: -1, name: '', body: rest[0].name ? [] : rest[0].body, raw: '' }, ...rest.slice(rest[0].name ? 0 : 1)];
+  }
+  const before = rest.slice(0, Math.max(0, from)).flatMap((s) => [s.raw, ...s.body.map((b) => plain(wordsOf(b)))]).filter(Boolean).join('\n');
+  const brew = subclass(part, meta, before);
+  const levelled = brew.features.some((f) => !f._guess);
+  const signs = titleScore(part[0]) >= 3 || titles.some((t) => titleScore({ raw: t, name: t, body: [] }) >= 3) || CLASS_LINE.test(text.slice(0, 1200));
+  const mechanics = brew.features.filter((f) => MECHANIC.test(f.text)).length;
+  if (brew.features.length && (meta.as || levelled || (signs && mechanics))) {
+    results.push({ kind: 'subclass', brew: { ...brew, _part: { blocks, meta } } });
+  }
+  return results;
+}
+
+const back = (s) => [...(s.raw ? [{ t: 'h', level: Math.max(1, s.level), text: s.raw }] : []), ...s.body];
