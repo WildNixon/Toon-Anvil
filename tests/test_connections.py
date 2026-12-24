@@ -86,6 +86,32 @@ class Restart(LiveServer):
         return json.loads(got.partition(b"data: ")[2].partition(b"\n\n")[0])
 
 
+class Stream(LiveServer):
+    def test_a_change_made_while_the_last_is_told_is_told_too(self):
+        """Nobody was waiting for the bell when it rang, so the phone heard of
+        it with the next change, or after 20 seconds."""
+        real, late = serve.Handler._changes, ["frightened"]
+
+        def telling(handler, items, client):
+            if items and late:
+                serve.bump("characters", late.pop())
+            return real(handler, items, client)
+        with mock.patch.object(serve.Handler, "_changes", telling), \
+                socket.create_connection(("127.0.0.1", self.port), timeout=3) as s:
+            s.sendall(b"GET /api/stream?since=0 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            got = b""
+            while b"hello" not in got:
+                got += s.recv(65536)
+            serve.bump("characters", "stunned")
+            while b"frightened" not in got:
+                try:
+                    got += s.recv(65536)
+                except socket.timeout:
+                    self.fail(f"never told of the second change: {got[-300:]!r}")
+        self.assertIn(b"stunned", got)
+        self.assertEqual(late, [])
+
+
 class Arriving(unittest.TestCase):
     def test_forty_phones_at_once(self):
         """Nobody is answered yet, so all of them stand in the queue."""
