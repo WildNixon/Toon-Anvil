@@ -377,6 +377,10 @@ class Pictures(Mill):
     @unittest.skipUnless(os.environ.get("ADV_SHOTS"), "only for the pictures")
     def test_pictures(self):
         out = os.environ["ADV_SHOTS"]
+        yard = [part_ for part_ in MILL["sections.json"] if part_["id"] == YARD][0]
+        calm = {**yard, "parts": [yard["parts"][0], text("Three mill thugs and two wolves wait behind the carts."),
+                                  text("| d6 | Find |\n| --- | --- |\n| 1 | A rusted key |\n| 2 | A dry eel |", "sidebar", title="In the straw")]}
+        self.shelve({"sections.json": [calm if s["id"] == YARD else s for s in MILL["sections.json"]]})
         for wide in (390, 1300):
             page = self.review()
             page.set_viewport_size({"width": wide, "height": 900})
