@@ -1,0 +1,49 @@
+# .foundry/foundry.toml: how the Shiro Foundry's tools read this project.
+# Toon Anvil already has a docs/ROADMAP.md, a docs/flow and a tool called the
+# gym, so everything of the Foundry's lives under docs/foundry and foundry-gym.
+# `python scripts/foundry/foundry_profile.py show` prints the profile in force.
+
+project = "Toon Anvil"
+crew = "toonanvil"
+badge_prefix = "FB1"
+main_branch = "main"
+
+[commands]
+python = "python3"
+test = "python3 tools/run_tests.py"
+
+[paths]
+tools = "scripts/foundry"
+office = "out/foundry"
+state = "docs/foundry/state.json"
+map = "docs/foundry/progress-map.html"
+roadmap = "docs/foundry/ROADMAP.md"
+flow = "docs/foundry/flow"
+flow_out = "out/flow"
+reviews = "docs/foundry/reviews"
+research = "docs/foundry/research"
+handoff = "docs/foundry/handoff"
+decisions = "docs/foundry/decisions"
+gym = "foundry-gym"
+rules = ".foundry/rules.md"
+
+[limits]                        # every number here is the user's; these are the Foundry's defaults until D1 is answered
+usage_stop = 80
+crew_max = 4
+
+[measure]
+done_means = "the milestone's lane says PASS on a counted run"
+counted = "python3 foundry-gym/run.py counted <lane>"
+dev = "python3 foundry-gym/run.py dev <lane>"
+selftest = "python3 foundry-gym/run.py selftest"
+grader_owned = ["foundry-gym/prereg", "foundry-gym/lanes", "foundry-gym/run.py", "foundry-gym/gym_kit.py"]
+records = ["foundry-gym/series", "foundry-gym/charts", "foundry-gym/grades"]
+not_built = ["tests/", "docs/", "*.md"]
+
+[roadmap]
+goal = "3.11"
+stage_id = 'R\d+'
+
+[git]
+push = false                    # the user's: see D1
+branch_prefix = "claude/"

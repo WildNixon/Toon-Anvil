@@ -1,0 +1,192 @@
+{
+ "updated": "2026-12-24T23:22:11+00:00",
+ "now": {
+  "headline": "Toon Anvil: no shift planned yet.",
+  "position": "The state was just started; the manager writes the first shift plan.",
+  "tree": "",
+  "plan_file": "docs/foundry/state.json (the shift's blocks)"
+ },
+ "shift": {
+  "id": "start",
+  "title": "No shift planned yet",
+  "when": "not started",
+  "crew_max": 4,
+  "heavy_ok": false,
+  "before_start": [],
+  "blocks": [
+   {
+    "time": "1h",
+    "title": "G1 contract, then the grader's prereg and lane",
+    "done_when": "the builder's contract for 3.8 is committed, and an independent grader has pinned it and registered G1 before any 3.8 code exists",
+    "status": "pending"
+   },
+   {
+    "time": "3h",
+    "title": "M1: effects on worn items, the DM's own items, attunement by class (ITEM-01, 02, 03)",
+    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
+    "status": "pending"
+   },
+   {
+    "time": "3h",
+    "title": "M1: charges and Use, the DM edits a shelf, give one thing (ITEM-04, 05, 06)",
+    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
+    "status": "pending"
+   },
+   {
+    "time": "1h",
+    "title": "G1 counted run, then 3.8.0 released",
+    "done_when": "G1 has a counted verdict; on PASS, VERSION and its mirrors say 3.8.0 and the changelog has its entry",
+    "checkpoint": "G1",
+    "status": "pending"
+   }
+  ]
+ },
+ "queue": [],
+ "blockers": [],
+ "log": [],
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "3.8, items that do things",
+   "status": "planned",
+   "lane": "G1",
+   "note": ""
+  },
+  {
+   "id": "M2",
+   "title": "3.9, a market that moves",
+   "status": "planned",
+   "lane": "G2",
+   "note": ""
+  },
+  {
+   "id": "M3",
+   "title": "3.10, casting, checked",
+   "status": "planned",
+   "lane": "G3",
+   "note": ""
+  },
+  {
+   "id": "M4",
+   "title": "3.11, a forge for items",
+   "status": "planned",
+   "lane": "G4",
+   "note": ""
+  }
+ ],
+ "lanes": {},
+ "rota": {
+  "slots": [
+   {
+    "id": "day",
+    "start": "06:00",
+    "rr": "06:00-07:30"
+   },
+   {
+    "id": "swing",
+    "start": "14:00",
+    "rr": "14:00-15:30"
+   },
+   {
+    "id": "night",
+    "start": "22:00",
+    "rr": "22:00-23:30"
+   }
+  ],
+  "days": []
+ },
+ "checkpoints": [],
+ "failures": [],
+ "notes": [],
+ "research_review": [],
+ "usage": {
+  "stop": 80,
+  "points": []
+ },
+ "decisions": [
+  {
+   "id": "D6",
+   "asked": "2026-12-24T23:21+00:00",
+   "by": "roadmap",
+   "question": "A \"price it again\" button for shops opened before 3.7 (MKT-01)",
+   "options": [],
+   "recommend": "",
+   "needed_before": "M2 (MKT-01)",
+   "status": "open",
+   "answer": "",
+   "answered": "",
+   "brief": "",
+   "from": "roadmap"
+  },
+  {
+   "id": "D5",
+   "asked": "2026-12-24T23:21+00:00",
+   "by": "roadmap",
+   "question": "Regard for the party, or for each hero (MKT-04)",
+   "options": [],
+   "recommend": "",
+   "needed_before": "M2 (MKT-04)",
+   "status": "open",
+   "answer": "",
+   "answered": "",
+   "brief": "",
+   "from": "roadmap"
+  },
+  {
+   "id": "D4",
+   "asked": "2026-12-24T23:21+00:00",
+   "by": "roadmap",
+   "question": "Should buying change a shop's regard by itself (MKT-02)",
+   "options": [],
+   "recommend": "",
+   "needed_before": "M2 (MKT-02)",
+   "status": "open",
+   "answer": "",
+   "answered": "",
+   "brief": "",
+   "from": "roadmap"
+  },
+  {
+   "id": "D3",
+   "asked": "2026-12-24T23:21+00:00",
+   "by": "roadmap",
+   "question": "Should a stocked shop hold goods back for friends by default (ITEM-05)",
+   "options": [],
+   "recommend": "",
+   "needed_before": "M1 (ITEM-05)",
+   "status": "open",
+   "answer": "",
+   "answered": "",
+   "brief": "",
+   "from": "roadmap"
+  },
+  {
+   "id": "D2",
+   "asked": "2026-12-24T23:21+00:00",
+   "by": "roadmap",
+   "question": "The order of the four releases",
+   "options": [],
+   "recommend": "",
+   "needed_before": "",
+   "status": "answered",
+   "answer": "Decided: 3.8, then 3.9, 3.10 and 3.11, on the user's words \"build 3.8 to 3.11\" (2026-12-24)",
+   "answered": "2026-12-24T23:21+00:00",
+   "brief": "",
+   "from": "roadmap"
+  },
+  {
+   "id": "D1",
+   "asked": "2026-12-24T23:21+00:00",
+   "by": "roadmap",
+   "question": "The crew's limits: how many at once, the usage stop, whether the crew may push",
+   "options": [],
+   "recommend": "",
+   "needed_before": "M1",
+   "status": "open",
+   "answer": "",
+   "answered": "",
+   "brief": "",
+   "from": "roadmap"
+  }
+ ]
+}
