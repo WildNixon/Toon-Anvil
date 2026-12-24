@@ -15,6 +15,48 @@ and are left as they are.
 
 ## [Unreleased]
 
+Your own homebrew comes in, and the sheet applies rules it only used to show.
+Reload any page that is still open from 3.6.0.
+
+### Added
+- **Homebrew import for ordinary files.** Drop files or a folder, paste text, or
+  start from nothing: web pages, Markdown, text, JSON and PDF. Everything found
+  can be put right before it is saved, and a guess is marked as one.
+- **PDFs are read by their layout.** Columns, footers, scanned pages and features
+  that run over a page come out in order.
+- **A recap may go to a paid service**, if the DM turns that on in Settings. It is
+  off at the start, and each time Prep shows the exact words, the service, the
+  model and the price first.
+- **What is over after a rest?** Both rests ask which conditions have ended. A long
+  rest ends all but Petrified unless you say otherwise.
+- **Death saves with advantage or disadvantage**, on the sheet and in solo Combat.
+
+### Changed
+- **Conditions change the rolls**: attacks, checks, saves, initiative, speed and
+  resistances. The card names the condition. The DM's fight says how attacks
+  against somebody go.
+- **Rules that give advantage are rolled**, such as Danger Sense, Rage and
+  Remarkable Athlete. One with a condition the app cannot see stays a reminder.
+- Passive Perception goes up or down by 5 with advantage or disadvantage.
+
+### Fixed
+- A fighter with Magic Initiate, or a hero whose species gives spells, has a spell
+  list and can cast from it. The feat's spells use the ability picked for them.
+- The two skills of a background count without being ticked by hand.
+- Rage and other stances that last minutes end with a rest, and so does a spell
+  of an hour or less.
+- Survivor counts 18 to 20 on a death save, and bonuses to all saves count there.
+
+### Removed
+- **The Chrome side panel.** Heroes that were kept only in it have to be exported
+  from it before it is taken out of Chrome. No browser extension is trusted any
+  more.
+
+### Not yet
+- Species, backgrounds, feats and whole classes of your own are recognised, and
+  cannot be used in Build.
+- An adventure is read into its parts. Its own screen comes with 3.7.
+
 ## [3.6.0] - 2026-12-24
 
 What was begun and never finished is finished, and there is a place for your
