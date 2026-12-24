@@ -1488,7 +1488,11 @@ function spellPanel(d) {
   // Prepared by a feature rather than picked. Castable like any other: they
   // were a row of names nobody could cast from.
   section('Always prepared', [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
-  if (lost.length) {
+  if (lost.length && allSpells?.partial) {
+    panel.append(el('p', { class: 'muted' }, 'Your homebrew spells could not be read just now, so '
+      + `${lost.length === 1 ? 'one is' : `${lost.length} are`} missing from this list. They are still in your book.`),
+    el('button', { class: 'act ghost small', type: 'button', onClick: async () => { await readOwnSpells(); draw(); } }, 'Look again'));
+  } else if (lost.length) {
     panel.append(el('p', { class: 'muted' }, `Chosen, but not found here: ${lost.join(', ')}. `
       + 'A homebrew spell that was removed leaves its place in the book. Take it out in Build, under Spellbook.'));
   }

@@ -13,8 +13,9 @@
 # --- everything the app saves ------------------------------------------------
 # Heroes, the DM's secrets, who sat at the table and with which token, the
 # story, homebrew, what your key cost. All of it, and not a list of folders:
-# each new kind of record was one that somebody forgot to add here.
-data/
+# each new kind of record was one that somebody forgot to add here. With the
+# slash in front: app/data/ holds the rules, and those ship.
+/data/
 
 # --- anything extracted from a source document -----------------------------
 # May contain copyrighted text (Unearthed Arcana, commercial PDFs). The

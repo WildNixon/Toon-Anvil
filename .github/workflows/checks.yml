@@ -54,8 +54,6 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt playwright
       - run: playwright install --with-deps chromium
-      # Not tools/run_tests.py yet: a few browser tests do not wait for what
-      # they read, and side by side that shows (test_find, test_maps, test_quests).
       - name: Python tests
         run: python -m unittest discover -s tests -t . -v
       - name: Setup check

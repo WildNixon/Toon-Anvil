@@ -27,6 +27,14 @@ class Promises(unittest.TestCase):
             self.skipTest("not a git checkout")
         self.assertEqual(got.stdout.split(), paths)
 
+    def test_a_new_file_of_the_rules_is_not_left_out(self):
+        try:
+            got = subprocess.run(["git", "check-ignore", "--no-index", "app/data/new.json", "app/data/compendium/new.json"],
+                                 cwd=ROOT, capture_output=True, text=True, timeout=30)
+        except OSError:
+            self.skipTest("no git here")
+        self.assertEqual(got.stdout, "")
+
     def test_the_cap_counts_every_call(self):
         with tempfile.TemporaryDirectory() as d:
             ledger = Path(d) / "spend.jsonl"

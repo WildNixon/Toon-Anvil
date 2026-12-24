@@ -934,8 +934,11 @@ export async function compendiumWithCustom(name) {
 
   let custom = [];
   try {
-    custom = await db.list(store);
-  } catch { return base; }
+    custom = await again(() => db.list(store), [300, 900]);
+  } catch {
+    // Marked, so that "could not be read" is not taken for "was removed".
+    return Object.assign([...base], { partial: true });
+  }
   if (!custom.length) return base;
 
   const taken = new Set(base.map((r) => r.id));

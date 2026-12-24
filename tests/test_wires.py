@@ -63,6 +63,32 @@ class OwnSpells(Caster):
         self.until(page, "() => window.said.some((t) => t.includes('Zap Cantrip cast'))")
         self.assertEqual(page.crashed, [])
 
+    def test_a_book_that_could_not_be_read_is_not_a_spell_that_was_removed(self):
+        self.wizard(["fire-bolt"], ["zap-bolt"])
+        page = self.open("build")
+        lose = [1]                                          # one lost request is asked for again
+
+        def drop(route):
+            if lose[0]:
+                lose[0] -= 1
+                return route.abort()
+            return route.continue_()
+        page.route("**/api/custom-spells*", drop)
+        go = lambda where, wait: (page.evaluate("(h) => { location.hash = h; }", where), page.wait_for_selector(wait))  # noqa: E731
+        go("sheet", "#hp-amount")
+        page.click("button:text-is('Spells')")
+        page.wait_for_selector(".spell:has-text('Zap Bolt')")
+        lose[0] = 99                                        # and here it stays lost
+        go("build", "main [data-rendered='build'] button:visible")
+        go("sheet", "button:text-is('Spells')")
+        page.click("button:text-is('Spells')")
+        self.shows(page, "could not be read just now", "main")
+        self.assertNotIn("Take it out in Build", page.inner_text("main"))
+        lose[0] = 0
+        page.click("button:text-is('Look again')")
+        page.wait_for_selector(".spell:has-text('Zap Bolt')")
+        self.assertEqual(page.crashed, [])
+
 
 OGRE = {"id": "bog-ogre", "name": "Bog Ogre", "cr": 3, "ac": 11, "hp": 60, "abilities": {}, "custom": True}
 

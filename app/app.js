@@ -1434,7 +1434,7 @@ window.addEventListener('unhandledrejection', (e) => {
   // Part of the app is fetched when it is first used. Lost on the way, the
   // press that asked for it did nothing.
   if (e.reason instanceof TypeError && /import|module/i.test(e.reason.message)) {
-    toast('That did not work, because part of the app did not arrive. Try again.', 'bad');
+    toast('That did not work, because part of the app did not arrive. Try again. If it happens twice, reload the page.', 'bad');
   }
 });
 
