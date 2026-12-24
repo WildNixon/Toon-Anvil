@@ -91,7 +91,8 @@ function reveal(campaign, line, who, words) {
     } };
     undos.set(line.id, mine);
     setTimeout(() => { if (undos.get(line.id) === mine) { undos.delete(line.id); repaintPrep(); } }, UNDO_MS);
-    return changeLine(sheet, line.id, { used: line.used || new Date().toISOString(), told: words });
+    const told = who === 'party' || !line.told ? words : [...new Set([...line.told.split(', '), words])].join(', ');
+    return changeLine(sheet, line.id, { used: line.used || new Date().toISOString(), told });
   });
 }
 

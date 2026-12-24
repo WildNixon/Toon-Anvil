@@ -190,22 +190,22 @@ function grow(area) {
 }
 
 const byName = (list, kind) => list.filter((x) => x && !x._error && x.id && x.name)
-  .sort((a, b) => a.name.localeCompare(b.name)).map((x) => ({ name: x.name, text: linkTo(kind, x.id, x.name) }));
+  .sort((a, b) => a.name.localeCompare(b.name)).map((x) => ({ id: x.id, name: x.name, text: linkTo(kind, x.id, x.name) }));
 
-/** What is there to pick for a step, in groups: [label, [{ name, text, fight? }]]. */
+/** What is there to pick for a step, in groups: [label, [{ id, name, text, fight? }]]. */
 function picksFor(step) {
   const pages = pagesOf(kept.all(), campaign);
   const page = (...kinds) => byName(pages.filter((p) => kinds.includes(p.kind)), 'pages');
   return {
-    heroes: () => [['Heroes', byName((getState().characters || []), 'heroes').map((x) => ({ ...x, text: `${x.text} wants ` }))]],
+    heroes: () => [['Heroes', byName(getState().characters || [], 'heroes')]],
     start: () => [['Quests', page('quest')], ['Pages', page('lore', 'handout')]],
     scenes: () => [['Quests', page('quest')], ['People', byName(castOf(people, campaign), 'people')], ['Pages', page('lore', 'place', 'handout')]],
     clues: () => [['Pages', page('lore', 'handout', 'quest')]],
     places: () => [['Places', page('place')], ['Regions', byName(campaign.regions || [], 'places')],
       ['Maps', byName(maps.filter((m) => !m.campaignId || m.campaignId === campaign.id), 'maps')]],
     people: () => [['People', byName(castOf(people, campaign), 'people')], ['Factions', byName(campaign.factions || [], 'factions')]],
-    monsters: () => [['Prepared fights', (campaign.encounterTemplates || []).map((t) => ({ name: t.name, text: t.name, fight: t.id }))]],
-    treasure: () => [['Magic items', magic.map((m) => ({ name: m.name, text: m.name }))], ['Handouts', page('handout')]],
+    monsters: () => [['Prepared fights', (campaign.encounterTemplates || []).map((t) => ({ id: t.id, name: t.name, text: t.name, fight: t.id }))]],
+    treasure: () => [['Magic items', magic.map((m) => ({ id: m.name, name: m.name, text: m.name }))], ['Handouts', page('handout')]],
   }[step.id]().filter(([, list]) => list.length);
 }
 
@@ -218,19 +218,23 @@ function adder(step) {
     if (await onSheet(campaign, key, (sheet) => addLine(sheet, line))) return;
     giveBack(key, text);
   };
-  const write = () => { const text = field.value; field.value = ''; add(text); };
-  field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); write(); } });
   const groups = picksFor(step);
-  const pick = groups.length ? el('select', { 'aria-label': `Pick for ${step.name}`, onChange: (e) => {
-    const [g, i] = e.target.value.split(':').map(Number);
-    const it = groups[g]?.[1][i];
-    e.target.value = '';
-    if (!it) return;
-    if (step.id !== 'heroes') { add(it.text, it.fight ? { fight: it.fight } : {}); return; }
-    field.value = it.text;                       // what they want is still to be written
-    field.focus();
-  } }, el('option', { value: '' }, 'Pick...'), groups.map(([label, list], g) => el('optgroup', { label },
-    list.map((it, i) => el('option', { value: `${g}:${i}` }, it.name))))) : null;
+  const pick = groups.length ? el('select', { 'aria-label': `Pick for ${step.name}`, 'data-keep': `${key}:pick` },
+    el('option', { value: '' }, 'Pick...'), groups.map(([label, list], g) => el('optgroup', { label },
+      list.map((it) => el('option', { value: `${g}:${it.id}` }, it.name))))) : null;
+  // What is picked waits for Add, like a line that is typed: the arrow keys go through a closed list one by one.
+  const write = () => {
+    const [g, ...id] = (pick?.value || '').split(':');
+    const it = groups[g]?.[1].find((x) => x.id === id.join(':'));
+    const typed = field.value.trim();
+    field.value = '';
+    if (pick) pick.value = '';
+    // A hero is who the words are about. Anything else is a line of its own.
+    const line = it && !it.fight && typed ? `${it.text}${step.id === 'heroes' ? ' wants ' : ': '}${typed}` : it?.text || typed;
+    add(line, it?.fight ? { fight: it.fight } : {});
+    if (it?.fight && typed) field.value = typed;
+  };
+  field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); write(); } });
   return el('div', { class: 'prep-add' }, el('div', { class: 'prep-text' }, field, linkable(field, { readers: () => step.id === 'clues', offer: false, grow })),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Add to ${step.name}`, onClick: write }, 'Add'), pick));
 }

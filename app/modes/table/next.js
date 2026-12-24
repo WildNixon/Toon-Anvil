@@ -16,12 +16,8 @@ let busy = false;
 
 /** The answers this seat may read: a player's own, and all of them for the DM. */
 export async function readAnswers(campaign) {
-  if (!nextOf(campaign) || !session.isOpen()) { if (!campaign?.nextSession) said = []; else await readAlone(campaign); return; }
-  said = await db.queryEvents({ type: 'session_answer', campaignId: campaign.id }).catch(() => said);
-}
-/** With no table open the DM still reads who comes. */
-async function readAlone(campaign) {
-  if (session.isDm()) said = await db.queryEvents({ type: 'session_answer', campaignId: campaign.id }).catch(() => said);
+  if (!nextOf(campaign)) { said = []; return; }
+  if (session.isOpen() || session.isDm()) said = await db.queryEvents({ type: 'session_answer', campaignId: campaign.id }).catch(() => said);
 }
 
 function saveFile(next, name) {

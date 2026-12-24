@@ -201,8 +201,9 @@ class Prep(Screens):
         box.locator("textarea").fill("The bell is cracked")
         box.get_by_role("button", name="Add to Secrets and clues").click()
         self.came(self.lines, [("clues", "The bell is cracked", False)])
-        page.get_by_label("Pick for Important people").select_option(label="Baron Vex")
-        page.get_by_label("Pick for Monsters").select_option(label="Wolves at the ford")
+        for step, name in (("Important people", "Baron Vex"), ("Monsters", "Wolves at the ford")):
+            page.get_by_label(f"Pick for {step}").select_option(label=name)
+            page.get_by_role("button", name=f"Add to {step}").click()
         self.came(lambda: [x[1] for x in self.lines()], ["The bell is cracked", "[Baron Vex](people/npc-vex)", "Wolves at the ford"])
         self.assertEqual(self.sheets()[0]["lines"][2]["fight"], "t1")
         page.locator("[data-step='people'] .ref").wait_for()

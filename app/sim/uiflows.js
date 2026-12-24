@@ -2264,6 +2264,46 @@ export const FLOWS = [
   },
 
   {
+    id: 'prep_sheet_to_the_stage',
+    title: 'A prep sheet is written, used on the Stage, and the next session is set',
+    async run(c, { doc }) {
+      c.feature('ui', 'stage');
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      c.ok(await goToMode(doc, 'Prep', 'prep sheet'), 'Prep opens');
+      const steps = await waitFor(() => (doc.querySelectorAll('main .prep-step').length === 8 ? true : null));
+      c.ok(!!steps, 'with its eight steps');
+      const field = doc.querySelector('main [data-keep="prep:add:clues"]');
+      c.ok(!!field, 'and a field in each');
+      if (!field) return;
+      setField(field, 'The gym paid the ferryman');
+      doc.querySelector('main button[aria-label="Add to Secrets and clues"]').click();
+      const row = await waitFor(() => doc.querySelector('main [data-step="clues"] .prep-line'), { timeout: 8000 });
+      c.ok(!!row, 'a clue is a line on the sheet');
+
+      const soon = new Date(Date.now() + 3 * 86400000);
+      setField(doc.querySelector('main [data-keep="next:date"]'),
+        `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`);
+      button(doc, 'Ask who comes')?.click();
+      c.ok(!!(await waitFor(() => doc.querySelector('main .next-when'), { timeout: 8000 })), 'the next session has a date');
+      button(doc, 'Take it off')?.click();
+      c.ok(!!(await waitFor(() => (doc.querySelector('main .next-when') ? null : true), { timeout: 8000 })), 'and it is taken off again');
+
+      c.ok(await goToMode(doc, 'Stage'), 'the Stage opens');
+      const open = await waitFor(() => button(doc, 'Prep sheet'), { timeout: 8000 });
+      c.ok(!!open, 'and has the sheet one tap away');
+      open?.click();
+      const tick = await waitFor(() => doc.querySelector('main .prep-stage button[aria-label="Found: The gym paid the ferryman"]'));
+      c.ok(!!tick, 'with the clue on it');
+      tick?.click();
+      c.ok(!!(await waitFor(() => doc.querySelector('main .prep-stage .prep-line.is-used'), { timeout: 8000 })), 'which one tap ticks');
+
+      c.ok(await goToMode(doc, 'Prep', 'prep sheet'), 'back on Prep');
+      (await waitFor(() => doc.querySelector('main button[aria-label="Remove: The gym paid the ferryman"]')))?.click();
+      c.ok(!!(await waitFor(() => (doc.querySelector('main [data-step="clues"] .prep-line') ? null : true), { timeout: 8000 })), 'and a line is removed');
+    },
+  },
+
+  {
     id: 'deck_day_and_dials',
     title: 'The week ahead is on the Deck, and every dial takes a typed number',
     async run(c, { doc }) {

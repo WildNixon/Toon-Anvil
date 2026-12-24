@@ -93,7 +93,7 @@ function fold(line) {
   return [...out, row].join('\r\n ');
 }
 
-/** In UTC, so that no calendar has to know a zone. The same id each time: a new file moves the old entry. */
+/** In UTC, so that no calendar has to know a zone. The same id for the same date: a file with another place replaces the entry. */
 export function icsOf(next, { name, now = Date.now() }) {
   return `${['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Toon Anvil//Next session//EN', 'BEGIN:VEVENT',
     `UID:${next.id}@toon-anvil`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(Date.parse(next.at))}`, `DTEND:${stamp(endOf(next))}`,

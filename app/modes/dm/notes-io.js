@@ -29,6 +29,7 @@ const inWords = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1
 const breath = () => new Promise((r) => { setTimeout(r); });
 const say = (text, more = {}) => el('p', { class: 'fine', ...more }, text);
 const NAMES = { lore: ['Lore', 'lore page'], place: ['Place', 'place'], quest: ['Quest', 'quest'], handout: ['Handout', 'handout'],
+  event: ['Event', 'event'],
   people: ['Person', 'person', 'people'], factions: ['Faction', 'faction'], places: ['Region', 'region'] };
 
 let dressed = null;
@@ -352,7 +353,7 @@ export async function bringNotes({ after = () => {} } = {}) {
 
     function rowOf(r) {
       const note = r.note;
-      const kinds = note.own ? [r.kind] : [...PAGE_KINDS, 'people', 'factions'];
+      const kinds = note.own ? [r.kind] : [...PAGE_KINDS.filter((k) => k !== 'recap'), 'people', 'factions'];
       const chosen = as.get(r.path) || (r.state === 'left' ? 'skip' : r.kind);
       const skip = r.state === 'changed' ? null : el('select', { 'aria-label': `What ${r.name} becomes`, 'data-keep': `notes:as:${r.path}`,
         onChange: (e) => { as.set(r.path, e.target.value); redo(); } },
