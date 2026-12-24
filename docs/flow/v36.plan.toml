@@ -96,6 +96,17 @@ needs = []
 anchor = ["tools/connectors.py", "def key_for"]
 
 [[step]]
+id = "K2"
+stage = "S1"
+title = "OpenRouter, and a model for each job"
+what = "One key for writing and pictures, and a choice of service and model for each job."
+state = "new"
+effort = "L"
+confidence = "read"
+needs = ["K1"]
+anchor = ["app/data/connector-capabilities.json", "npc_portrait"]
+
+[[step]]
 id = "R1"
 stage = "S2"
 title = "Independent review"
@@ -103,7 +114,7 @@ what = "Every feature tried by hand against its done-when."
 state = "new"
 effort = "M"
 confidence = "read"
-needs = ["H1", "H2", "W1", "W2", "C1", "C2", "K1"]
+needs = ["H1", "H2", "W1", "W2", "C1", "C2", "K1", "K2"]
 anchor = ["docs/ROADMAP.md", "Done when"]
 
 [[step]]

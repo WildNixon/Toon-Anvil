@@ -4,8 +4,8 @@
 
 Written 2026-12-24, against 3.5.1 (`702d088`). The cleanup found six features
 that were started and never finished: the code or the data is there, and no
-screen uses it. 3.6 finishes all six. The seventh is new: the user missed it on
-the same day.
+screen uses it. 3.6 finishes all six. 7 and 8 are new: the user asked
+for them on the same day.
 
 | # | What | Today | Done when |
 |---|---|---|---|
@@ -16,9 +16,10 @@ the same day.
 | 5 | **Lost concentration** | The Story has a line for it that nothing writes | After damage the player is asked for the save. Losing it ends the spell and is told in the Story, from the sheet and from the DM's fight |
 | 6 | **Volume** | Sound is on or off | A slider in Settings, kept on the device, heard at once |
 | 7 | **A place for keys** | A key for writing, pictures or sound must be written into a file by hand | It is pasted in Settings on the DM's own computer, tried, replaced and removed there. No screen and no answer ever shows it again |
+| 8 | **Choose who does each job** | One local program draws, and the app picks the writer by itself | OpenRouter is added, for writing and pictures with one key. Settings has a choice of service and model for each job that exists, with its price. Your own writing still stays on your computer |
 
 **Order.** Four builders work side by side: 1 and 2, then 3 and 4, then 5 and 6,
-then 7. Their work is joined, somebody who built none of it reviews it, every check
+then 7 and 8. Their work is joined, somebody who built none of it reviews it, every check
 runs, and it ships as 3.6.0. The chart is `docs/flow/v36.plan.toml`.
 
 **Not in 3.6.** New screens, new rules, and anything that changes what an older
