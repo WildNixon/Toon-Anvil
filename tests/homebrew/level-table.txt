@@ -1,0 +1,23 @@
+Oath of the Ferry
+Paladin subclass
+
+Level  Features
+3rd    Toll, Rope
+7th    Calm Water
+15th   Far Shore
+20th   Last Boat
+
+Toll
+Creatures pay you 1 gp.
+
+Rope
+You pull a creature 15 feet.
+
+Calm Water
+No ally within 10 feet falls prone.
+
+Far Shore
+You cross any water.
+
+Last Boat
+You carry ten souls.

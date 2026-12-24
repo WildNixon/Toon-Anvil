@@ -22,6 +22,7 @@ class Door(Screens):
         if wide:
             page.set_viewport_size({"width": 1300, "height": 900})
         self.shows(page, "Ingest a homebrew page")
+        page.wait_for_selector(".hb-drop")       # the workshop comes a moment after its heading
         return page
 
     def drop(self, page, *files):
@@ -265,7 +266,63 @@ class Correcting(Door):
         self.assertFalse(list((self.sandbox.data / "homebrew").glob("*.json")) if (self.sandbox.data / "homebrew").exists() else [])
 
 
+class LeftOver(Door):
+    def test_what_was_not_placed_is_shown_and_added(self):
+        page = self.bench()
+        self.drop(page, "no-names.txt")
+        box = self.review(page)
+        self.assertIn("3 parts of the text are in no feature", box.inner_text())
+        page.locator("button[aria-label^='Add as a feature: At 6th level']").click()
+        self.assertEqual(page.get_by_label("Level", exact=True).input_value(), "6")
+        page.get_by_label("Name of the feature").fill("Rain Call")
+        page.locator("button[aria-label^='Leave out: At 14th']").click()
+        self.shows(page, "One part of the text is in no feature", ".hb-review")
+        self.assertEqual(page.get_by_label("Name of the feature").input_value(), "Rain Call")
+        self.saved(page, "Storm Soul")
+        self.assertNotIn("_left", self.disk("homebrew", "storm-soul"))
+        self.to_the_sheet("Storm Soul", "sorcerer", 6, "Rain Call", "2 sorcery points")
+
+    def test_a_level_no_feature_has(self):
+        page = self.bench()
+        self.drop(page, "two-in-one.md")
+        self.assertIn("names level 17, and no feature has that level", self.review(page).inner_text())
+        page.click("button[aria-label='Look at Shake, which names level 17']")
+        text = page.get_by_label("Text", exact=True)
+        text.evaluate("(n) => { n.selectionStart = n.selectionEnd = n.value.indexOf('Then,'); }")
+        self.press(page, "Split at the cursor")
+        page.get_by_label("Name of the feature").last.fill("Hold Water")
+        page.get_by_label("Level", exact=True).last.select_option("17")
+        page.wait_for_function("() => !document.querySelector('.hb-left')")
+
+    def test_a_greeting_waits_folded(self):
+        page = self.bench()
+        self.drop(page, "reddit.md")
+        self.review(page)
+        self.assertFalse(page.locator(".hb-left details").evaluate("(n) => n.open"))
+
+
 class Answers(Door):
+    def test_an_adventure_goes_to_the_shelf_of_the_deck(self):
+        page = self.bench()
+        page.route("**/api/shelf", lambda r: r.fulfill(json={"ok": True, "name": "mill.pdf", "category": "adventures", "slug": "mill", "document": "mill", "subclasses": [], "why": None, "scanned": 0,
+                   "kinds": [{"kind": "magic_item", "count": 1, "url": "/x"}, {"kind": "monster", "count": 3, "url": "/y"}], "say": "Found an adventure: The Mill.", "adventure": None})
+                   if r.request.method == "POST" else r.fulfill(json={"categories": {"options": [{"slug": f"b{i}", "name": f"Book {i}", "category": "options", "hash": str(i)} for i in range(6)],
+                                                                                 "adventures": [{"slug": "mill", "name": "mill.pdf", "category": "adventures", "hash": "m", "written": {}}]}}))
+        self.drop(page, ("mill.pdf", b"%PDF-1.4"))
+        self.shows(page, "It is filed under Adventures.", ".hb-report")
+        self.assertIn("1 magic item and 3 monsters", page.locator(".hb-report").inner_text())
+        self.press(page, "Open in the Deck")
+        self.shows(page, "On the shelf")
+        self.until(page, "() => { const n = document.querySelector('.shelf'); const r = n?.getBoundingClientRect(); return r && r.top < innerHeight && r.bottom > 0 && document.activeElement?.closest('.shelf .desk-row')?.textContent.includes('mill.pdf'); }")
+
+    def test_the_library_counts_in_words(self):
+        page = self.open("dm-setup", role="dm")
+        page.route("**/api/library", lambda r: r.fulfill(json={"inbox": [], "inboxDir": "inbox", "accepts": [], "corpus": [], "documents": [
+            {"document": "mill", "contents": {"magic_item": 1, "monster": 3, "subclasses": 2}, "subclasses": [], "other": {}}]}))
+        self.press(page, "Open library")
+        self.shows(page, "1 magic item, 3 monsters and 2 subclasses", ".hb-library")
+        self.assertNotIn("magic_item", page.locator(".hb-library").inner_text())
+
     def test_several_at_once(self):
         page = self.bench()
         self.drop(page, "gmbinder.html", "links.html", "species.html", ("notes.docx", b"PK\x03\x04"), "several.html", "monster.md", "empty.md")

@@ -36,7 +36,7 @@ export function loadSheet(href, lost = 'It did not open. Try again.') {
  * done(answer). While it is up the keys belong to it: Escape shuts it, Tab goes
  * round inside it, and the control that opened it gets the focus back.
  */
-function openSheet(title, fill, first = '.sheet-act:enabled') {
+function openSheet(title, fill, first = '.sheet-act') {
   return new Promise((resolve) => {
     const from = document.activeElement;
     const backdrop = el('div', { class: 'sheet-backdrop' });
@@ -52,7 +52,7 @@ function openSheet(title, fill, first = '.sheet-act:enabled') {
     document.body.append(backdrop);
     const go = sheet.querySelector(first);
     // A button that waits for a choice takes no focus, and the keys would stay behind the sheet.
-    (go?.disabled ? sheet.querySelector('input, select') : go)?.focus();
+    (go?.disabled ? sheet.querySelector('input:enabled, select:enabled, .sheet-act:enabled') : go)?.focus();
   });
 }
 

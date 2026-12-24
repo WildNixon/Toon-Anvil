@@ -15,8 +15,8 @@ import { getState, setState, sources as rules, el, inTurn, inWords, keeping, md,
 import { CUSTOM_KINDS, changeRecord, compendiumWithCustom, db, notSaved, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
-import { bring, doorPanel, fromBook, useDoor } from './door.js';
-import { blankBrew, contentRow, DEAD_WORDS, headFields, missing, placeOf, underFeatures, wordsForm } from './correct.js';
+import { bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
+import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { understand } from './reader.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, effectProblems } from './effects.js';
@@ -28,6 +28,7 @@ import { begin, idleWords, kindPicker, ruleForm, ruleLine, whatItHas } from './r
 import { loadSheet } from '../ui/kit.js';
 import { parse as parseAdapter } from './adapters.js';
 import { downloadHtml } from './emit-html.js';
+import { nowReading, readAgain, stopReading } from '../core/shelf.js';
 import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
 
@@ -164,7 +165,30 @@ async function loadDrop() {
     examples = (await (await fetch(`${serverBase()}/api/examples`)).json()).files || [];
   } catch { examples = []; }
   draw();
+  watchReading();
 }
+
+/** A thick book of the inbox is read beside the page: the list follows it. */
+let watching = 0;
+function watchReading() {
+  clearTimeout(watching);
+  if (!dropListing?.reading?.length) return;
+  watching = setTimeout(async () => {
+    if (!showDrop || !dropListing || !container?.isConnected) return;
+    const { reading } = await nowReading();
+    if (!showDrop || !dropListing || !container?.isConnected) return;
+    if (!reading) { watchReading(); return; }          // the line dropped: ask again
+    // Another file, or none: the whole list is new.
+    if (reading.map((r) => r.hash).join() !== dropListing.reading.map((r) => r.hash).join()) { await loadDrop(); return; }
+    dropListing.reading = reading;
+    for (const now of reading) {
+      const at = container.querySelector(`[data-reading="${now.hash}"]`);
+      if (at) at.textContent = readingWords(now);
+    }
+    watchReading();
+  }, 2000);
+}
+const readingWords = (now) => `Reading it${now.page ? `, page ${now.page}` : ''}...`;
 
 const ROW = 'display:flex;gap:9px;align-items:center;padding:6px 0;'
           + 'border-bottom:1px solid var(--etch)';
@@ -174,6 +198,24 @@ function fileRow(f, label = null) {
   row.append(el('span', { class: 'chip' }, f.kind || 'file'));
   row.append(el('span', { style: 'flex:1;font-size:13px;overflow:hidden' },
     label || f.name));
+  const now = f.hash && (dropListing?.reading || []).find((r) => r.hash === f.hash);
+  if (now) {
+    row.append(el('span', { class: 'muted', style: 'font-size:12px', 'data-reading': f.hash }, readingWords(now)));
+    row.append(el('button', { type: 'button', class: 'act ghost small',
+      onClick: async () => { await stopReading(f.hash); await loadDrop(); } }, 'Stop'));
+    return row;
+  }
+  if (f.why && f.say) {
+    row.append(el('span', { class: 'muted', style: 'flex:2;font-size:12px' }, f.say));
+    row.append(el('button', { type: 'button', class: 'act ghost small', onClick: async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = 'Reading it...';
+      const got = await readAgain(f.hash);
+      if (got.error) toast(got.error, 'warn');
+      await loadDrop();
+    } }, 'Read again'));
+    return row;
+  }
   row.append(el('button', {
     class: 'act small', onClick: () => ingestDropFile(f),
   }, 'Analyse'));
@@ -252,12 +294,10 @@ function dropPanel() {
           draw();
         },
       });
-      const total = Object.values(doc.contents || {}).reduce((a, b) => a + b, 0);
       head.append(el('span', { class: 'chip' }, open ? '−' : '+'));
       head.append(el('span', { style: 'flex:1;font-size:13px' }, doc.document));
       head.append(el('span', { class: 'muted', style: 'font-size:11px' },
-        Object.entries(doc.contents || {})
-          .map(([k, n]) => `${n} ${k}`).join(' · ') || `${total} items`));
+        kindWords(doc.contents) || 'Nothing found in it'));
       panel.append(head);
 
       if (open) {
@@ -368,7 +408,7 @@ function dropPanel() {
             `${KIND_LABEL[kind] || kind} (${rows.length})`));
           for (const [i, r] of rows.entries()) {
             const row = el('div', { style: ROW });
-            row.append(el('span', { class: 'chip' }, kind.replace('_', ' ')));
+            row.append(el('span', { class: 'chip' }, kind.replace(/_/g, ' ')));
             row.append(el('span', { style: 'flex:1;font-size:13px' }, r.title));
             row.append(el('span', { class: 'muted', style: 'font-size:11px' },
               `${r.chars} chars · p${r.page ?? '?'}`));
@@ -582,6 +622,7 @@ function reviewPanel(brew) {
   }
   const words = brew.features.filter((f) => f._guess).length;
   if (words) panel.append(el('p', { class: 'is-warn' }, `${words === brew.features.length ? 'No level was found' : `For ${words} of ${brew.features.length} features no level was found`}, so ${words === 1 ? 'that level is' : 'those levels are'} a guess. Open a feature to put its level right.`));
+  panel.append(...leftRows(brew, { draw, redrawAt }));
   if (brew._scanned && !brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, 'The page was scanned and its words were read by a machine. Look them over before you save.'));
   if (brew.extractionWarning) panel.append(el('p', { class: 'is-warn' }, brew.extractionWarning));
 

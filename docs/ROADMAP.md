@@ -30,7 +30,7 @@ A person has listened to the six ambient sounds: each sounds like its name.
 **Not in 3.6.** New screens, new rules, and anything that changes what an older
 hero has on the sheet without somebody choosing it.
 
-## Next: 3.6.1
+## 3.6.1
 
 - Bringing in your own homebrew works for ordinary files: web pages, Markdown,
   text, JSON and PDF, dropped or pasted, with everything correctable before it

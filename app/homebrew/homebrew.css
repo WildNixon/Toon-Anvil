@@ -74,9 +74,14 @@
 .hb-head :is(input, select) { width: 100%; box-sizing: border-box; min-height: 40px; }
 .hb-head [aria-invalid='true'] { outline: 2px solid var(--bad-text); outline-offset: 1px; }
 .hb-words-form { margin: 0 0 10px; padding: 4px 12px 12px; border: 1px solid var(--etch); border-left: 4px solid var(--accent); border-radius: 3px; }
+.hb-left { margin: 10px 0; padding: 8px 12px; border-left: 4px solid var(--warn); background: var(--paper); border-radius: 3px; overflow-wrap: anywhere; }
+.hb-left summary { cursor: pointer; padding: 6px 0; }
+.hb-left details .hb-found { border-top: 1px dashed var(--etch); }
+.hb-left p { margin: 4px 0; }
 .hb-body { padding: 10px 0 0 12px; }
 
 @media (max-width: 980px) {
   .hb-body { padding-left: 0; }
+  .hb-left summary { min-height: 44px; }
   :is(.hb-door, .hb-review) :is(button, select, input[type='text']) { min-height: 44px; }
 }

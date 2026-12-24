@@ -1,0 +1,7 @@
+Storm Soul - Sorcerer
+
+At 1st level, thunder follows you. You learn the thunderclap cantrip.
+
+At 6th level, you can spend 2 sorcery points to call rain.
+
+At 14th level, you fly 60 feet in a storm.

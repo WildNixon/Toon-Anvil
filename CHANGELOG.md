@@ -15,6 +15,8 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-24
+
 Your own homebrew comes in, and the sheet applies rules it only used to show.
 Reload any page that is still open from 3.6.0.
 
@@ -23,7 +25,10 @@ Reload any page that is still open from 3.6.0.
   start from nothing: web pages, Markdown, text, JSON and PDF. Everything found
   can be put right before it is saved, and a guess is marked as one.
 - **PDFs are read by their layout.** Columns, footers, scanned pages and features
-  that run over a page come out in order.
+  that run over a page come out in order. One that asks for too much time or
+  memory is stopped, and the page says so.
+- **Nothing is left out silently.** Text of a page that fits no feature is shown,
+  to be added or left out.
 - **A recap may go to a paid service**, if the DM turns that on in Settings. It is
   off at the start, and each time Prep shows the exact words, the service, the
   model and the price first.
@@ -695,7 +700,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...HEAD
+[3.6.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...v3.5.0

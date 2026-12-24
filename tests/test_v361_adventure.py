@@ -145,13 +145,9 @@ class FromTheDropToTheFight(Mill):
     def test_dropped_on_setup_looked_over_and_fought(self):
         page = self.desk("dm-setup")
         with page.expect_file_chooser() as chosen:
-            page.get_by_text("click to choose").click()
+            page.locator(".hb-drop").click()
         chosen.value.set_files({"name": "Drowned_Mill.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"})
-        page.get_by_role("button", name="Open in the Deck").or_(page.get_by_role("button", name="Open this adventure")).first.click()
-        page.wait_for_selector("main [data-rendered='dm-deck']")
-        page.wait_for_timeout(600)
-        if not page.locator(".adv").count():
-            page.get_by_role("button", name="Open this adventure").first.click()
+        page.locator(".hb-report").get_by_role("button", name="Open this adventure").click()
         page.locator(".adv-rows").first.wait_for()
         self.assertFalse(self.row(page, "how-to-run-this").locator("input").is_checked(), "front matter is left out")
         said = page.locator(".adv").inner_text()
