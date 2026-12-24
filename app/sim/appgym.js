@@ -1320,7 +1320,7 @@ export const SUITES = [
           const strong = d('fighter', 4, { abilityMethod: 'array', choices: grab, abilityBonuses: {},
             abilities: { str: 15, dex: 15, con: 10, int: 10, wis: 10, cha: 10 } });
           c.ok(strong.choices.some((x) => x.key === 'feat:fighter:4:increase'), 'Grappler asks which score goes up');
-          const none = d('rogue', 1, { skills: [] });
+          const none = d('rogue', 1, { skills: [], background: '' });
           c.ok(!none.choices.some((x) => /expertise/.test(x.key)), 'expertise waits for a skill');
           c.ok(d('rogue', 1, { skills: ['stealth'] }).choices.some((x) => /expertise/.test(x.key)), 'and then asks');
 
@@ -2994,6 +2994,28 @@ export const SUITES = [
           const down = makeChar({ hp: { current: 0 } });
           c.ok(/0 hit points/.test(rest(down, {}).error), 'nobody rests at 0 hit points');
           c.ok(engine.longRest(down, sheet(down)).error, 'nor the whole night');
+        },
+      },
+      {
+        id: 'a_background_gives_its_skills',
+        title: 'The two skills of a background count without a tick',
+        why: 'Its tools and its feat were theirs at once, and its skills were left for the player to tick by hand.',
+        run(c, { sources }) {
+          c.feature('characters', 'backgrounds', 'skills');
+          const at = (background, skills = [], more = {}) => derive(makeChar({ classes: [{ class: 'fighter', level: 1 }],
+            species: 'orc', background, skills, ...more }), sources);
+          const has = (d) => Object.entries(d.skills).filter(([, s]) => s.proficient).map(([k]) => k).sort();
+          c.eq(['acolyte', 'criminal', 'sage', 'soldier'].map((b) => has(at(b))),
+            [['insight', 'religion'], ['sleight of hand', 'stealth'], ['arcana', 'history'], ['athletics', 'intimidation']], 'each of the four');
+          const one = at('soldier').skills.athletics;
+          c.eq([one.mod, at('soldier', ['athletics']).skills.athletics.mod], [5, 5], 'Strength 3 and proficiency 2, once, ticked or not');
+          c.eq(has(at('')), [], 'none without a background');
+          const owed = (skills) => {
+            const ch = makeChar({ classes: [{ class: 'fighter', level: 1 }], species: 'orc', background: 'soldier', skills });
+            return levelup.openQuestions(ch, derive(ch, sources), { ...sources, spells: [] }).find((q) => q.key === 'skills')?.text;
+          };
+          c.eq([owed([]), owed(['perception', 'insight']), owed(['athletics', 'perception'])],
+            ['2 more skills', undefined, '1 more skill'], 'and a class pick spent on one of them is still owed');
         },
       },
       {

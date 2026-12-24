@@ -25,8 +25,12 @@ import { conditionRules } from './conditions.js';
 import { tiltsOf } from './tilts.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
-  applyIncreases, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
+  applyIncreases, backgroundGifts, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
+
+/** The skills these features give outright, so that no pick offers them again. */
+const givenSkills = (features) => features.flatMap((f) => (f.effects || [])
+  .filter((e) => e.type === 'proficiency' && e.kind === 'skill').flatMap((e) => (e.values || []).map((v) => v.toLowerCase())));
 
 /**
  * @param {object} character
@@ -48,7 +52,7 @@ export function derive(character, sources = {}) {
     .flatMap((f) => [...(f.effects || []), ...more(f)]), sources.equipment);
   // Feats and the background's gifts, with whatever they still ask.
   const feats = heroFeats(ch, sources, totalLevel,
-    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...tools(picks.effectsOf)
+    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...givenSkills(features), ...tools(picks.effectsOf)
       .map((t) => t.name.toLowerCase())]);
   features.push(...feats.features);
   picks.settleOptions(feats.holds, feats.skills, new Set(tools().map((t) => slug(t.name))));
@@ -973,7 +977,11 @@ function collectFeatures(ch, sources) {
   }
 
   const bg = (sources.backgrounds || []).find((b) => b.id === ch.background);
-  if (bg) push({ name: bg.name, text: bg.text }, 'Background', 1);
+  if (bg) {
+    const { skills } = backgroundGifts(bg);
+    push({ name: bg.name, text: bg.text,
+      effects: skills.length ? [{ type: 'proficiency', kind: 'skill', values: skills }] : [] }, 'Background', 1);
+  }
 
   for (const entry of ch.classes || []) {
     const cls = (sources.classes || []).find(

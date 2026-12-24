@@ -1,4 +1,4 @@
-"""A feat that gives spells to a hero whose class has none (3.6.1), in a browser."""
+"""What a feat or a background gives by itself (3.6.1), in a browser."""
 from __future__ import annotations
 
 import os
@@ -41,3 +41,16 @@ class FeatSpells(Screens):
         self.came(lambda: [e["payload"]["spell"] for e in self.story("spell_cast")], ["Magic Missile", "Fire Bolt"])
         page.click("nav button:text-is('Build')")
         page.wait_for_selector("[data-choice=spells]:has-text('Fire Bolt, Light, Magic Missile')")
+
+    def test_the_skills_of_a_background(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "background": "soldier", "skills": ["perception"]})
+        page = self.open("build")
+        page.set_viewport_size({"width": 390, "height": 844})
+        row = page.locator(".skill-pick", has_text="Athletics")
+        row.wait_for()
+        self.assertEqual((row.locator("input").is_checked(), row.locator("input").is_disabled()), (True, True))
+        self.assertIn("Soldier gives Athletics and Intimidation", page.locator("[data-choice=skills]").inner_text())
+        row.scroll_into_view_if_needed()
+        self.shoot(page, "background-skills")
+        page.locator(".skill-pick", has_text="Insight").locator("input").click()
+        self.came(lambda: self.disk("characters", "kim")["skills"], ["perception", "insight"])
