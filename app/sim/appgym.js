@@ -2537,7 +2537,8 @@ export const SUITES = [
             abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 18 },
             classes: [{ class: 'fighter', level: 5, subclass: 'gym-rules' }] }), { ...sources, homebrew: [brew(...list)] });
           const plain = sheet({});
-          const reads = { ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
+          const reads = { ac_bonus: (d) => d.ac, save_bonus: (d) => d.saves.wis.mod, ability_set: (d) => d.abilities.str,
+            ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
             ability_substitution: (d) => d.initiative, resource: (d) => d.resources.map((r) => [r.name, r.max]), action_option: (d) => d.actions,
             damage_rider: (d) => d.damageRiders, crit_range: (d) => d.critRange, resistance: (d) => d.resistances,
             immunity: (d) => d.immunities, condition_immunity: (d) => d.conditionImmunities, speed_grant: (d) => d.speeds.walk,
