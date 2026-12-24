@@ -1,0 +1,18 @@
+/* Notes in and out (modes/dm/notes-io.js), fetched the first time it is opened. */
+
+.action-sheet:has(.notes-io) { width: min(720px, 100vw); max-height: 88vh; }
+.notes-io p { max-width: 68ch; }
+.notes-io .fine { font-size: 15px; line-height: 1.45; margin: 0 0 10px; }
+.notes-io .notes-sum { font-size: 17px; font-weight: 700; margin: 0 0 8px; }
+.notes-io .notes-wrong { color: var(--bad-text); font-size: 15px; margin: 0 0 10px; }
+.notes-io ul { margin: 6px 0 10px; padding-left: 20px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.notes-io .btnrow { margin-top: 10px; }
+.notes-tick { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px; min-height: 28px; font-size: 15px; line-height: 1.45; }
+.notes-tick input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; }
+.notes-rows { margin-top: 12px; max-height: 38vh; overflow-y: auto; border-top: 1px solid var(--etch); }
+.notes-row { display: flex; gap: 12px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--etch); }
+.notes-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notes-row strong { font-size: 16px; }
+.notes-row select { flex: none; width: auto; max-width: 130px; }
+.notes-row.is-left strong { color: var(--muted); }
+.notes-from { display: block; font-size: 13px; line-height: 1.4; color: var(--muted); }

@@ -2785,6 +2785,58 @@ export const FLOWS = [
   },
 
   {
+    id: 'notes_in_and_out',
+    title: 'A Markdown note is looked at first, comes in hidden, and leaves in the copy',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'worldbook');
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      c.ok(await goToMode(doc, 'World book'), 'the World book opens');
+      const sheet = () => doc.querySelector('.notes-io');
+      const real = win.HTMLInputElement.prototype.click;
+      const realAnchor = win.HTMLAnchorElement.prototype.click;
+      let copy = null;
+      try {
+        // The computer's own window for choosing files is not ours to press.
+        win.HTMLInputElement.prototype.click = function click() {
+          if (this.type !== 'file') { real.call(this); return; }
+          const files = new win.DataTransfer();
+          files.items.add(new win.File(['Kept by [[Nobody]].'], 'Gym Ledger.md'));
+          this.files = files.files;
+          this.dispatchEvent(new win.Event('change'));
+        };
+        win.HTMLAnchorElement.prototype.click = function click() { if (this.download) copy = { name: this.download, href: this.href }; else realAnchor.call(this); };
+        button(doc, 'Bring in notes').click();
+        await waitFor(sheet, { timeout: 8000 });
+        button(doc, 'Choose files or a zip').click();
+        c.ok(await waitFor(() => /1 lore page will come in, hidden from players/.test(sheet()?.textContent) || null, { timeout: 8000 }), 'what comes in is said first');
+        c.ok(/1 name leads nowhere/.test(sheet().textContent), 'and which name leads nowhere');
+        button(doc, 'Bring in 1 note').click();
+        c.ok(await waitFor(() => /1 note came in/.test(sheet()?.textContent) || null, { timeout: 8000 }), 'it is saved when asked');
+        button(doc, 'Close', { within: doc.querySelector('.action-sheet') }).click();
+        const row = await waitFor(() => [...doc.querySelectorAll('.book-row')].find((r) => /Gym Ledger/.test(r.textContent)), { timeout: 8000 });
+        c.ok(/Hidden/.test(row?.textContent), 'it is in the list, hidden');
+        button(doc, 'Take a copy out').click();
+        (await waitFor(() => button(doc, 'Save the copy'), { timeout: 8000 }))?.click();
+        await waitFor(() => copy, { timeout: 8000 });
+        c.ok(/\.zip$/.test(copy?.name), 'the copy is one zip');
+        const { readZip } = await import('../core/zip.js');
+        const files = await readZip(await (await fetch(copy.href)).blob());
+        c.ok(files.some((f) => f.path === 'Lore/Gym Ledger.md'), 'with the note in it');
+        [...doc.querySelectorAll('.book-row')].find((r) => /Gym Ledger/.test(r.textContent))?.click();
+        await waitFor(() => doc.querySelector('.book-pane h3')?.textContent === 'Gym Ledger' || null, { timeout: 8000 });
+        const realConfirm = win.confirm;
+        win.confirm = () => true;
+        button(doc, 'Remove this page')?.click();
+        await waitFor(() => !doc.querySelector('.book-pane h3') || null, { timeout: 8000 });
+        win.confirm = realConfirm;
+      } finally {
+        win.HTMLInputElement.prototype.click = real;
+        win.HTMLAnchorElement.prototype.click = realAnchor;
+      }
+    },
+  },
+
+  {
     id: 'link_a_name',
     title: 'A name typed after @ becomes a link, and the entry it names says where it is written',
     async run(c, { doc, win }) {

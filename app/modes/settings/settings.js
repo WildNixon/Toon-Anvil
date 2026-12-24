@@ -269,6 +269,13 @@ function backupPanel() {
   }
   panel.append(row);
   if (session.isOpen()) say('Close the table to restore a backup.');
+  if (session.isDm()) {
+    const notes = (act) => import('../dm/notes-io.js').then(act).catch((err) => toast(err.message, 'bad'));
+    say('Your world can also leave as Markdown notes that Obsidian opens, and come in as notes. Both are in the World book too.');
+    panel.append(el('div', { class: 'btnrow' },
+      el('button', { class: 'act ghost small', onClick: () => notes((io) => io.takeOut()) }, 'Take the world out as notes'),
+      el('button', { class: 'act ghost small', onClick: () => notes((io) => io.bringNotes()) }, 'Bring in notes')));
+  }
   if (busy) say(busy);
   if (staged && !busy) panel.append(stagedBox());
   if (db.mode === 'server') panel.append(copiesBox());

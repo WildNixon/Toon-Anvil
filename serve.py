@@ -16,12 +16,14 @@ Stdlib only. No dependencies, no build step.
 from __future__ import annotations
 
 import argparse
+import difflib
 import errno
 import functools
 import hashlib
 import hmac
 import gzip
 import io
+import itertools
 import json
 import mimetypes
 import os
@@ -887,6 +889,57 @@ def touch() -> None:
     LAST_SEEN = time.time()
 
 
+def links_put_back(now, stored, seen, reads, me):
+    """`now` as a player saves it, with the links that are in `stored` again.
+
+    They were sent `seen`, which has a name or "..." where the DM pasted a link,
+    and they save that back. What they did not touch is what is stored. In a
+    text they wrote in, a link among words they left alone stays.
+    """
+    if now == seen or stored == seen:
+        return stored if now == seen else now
+    if isinstance(now, str) and isinstance(stored, str):
+        words = [re.findall(r"\w+|\W", t) for t in (seen, now)]
+        starts = [[0, *itertools.accumulate(map(len, w))] for w in words]
+        same = [(starts[0][i], starts[0][i + n], starts[1][j]) for i, j, n in
+                difflib.SequenceMatcher(None, *words).get_matching_blocks() if n]
+        out, at, read, end = [], 0, 0, 0     # `at` in now, `read` in seen, `end` in stored
+        for m in _links_in(stored):
+            read += m.start() - end
+            stop, end = read + len(reads(m[0], me)), m.end()
+            here = next((c + read - a for a, b, c in same if a <= read and stop <= b), None)
+            if here is not None:
+                out += [now[at:here], m[0]]
+                at = here + stop - read
+            read = stop
+        return "".join(out) + now[at:]
+    if isinstance(now, dict) and isinstance(stored, dict):
+        return {k: links_put_back(v, stored[k], seen[k], reads, me) if k in stored else v
+                for k, v in now.items()}
+    if isinstance(now, list) and isinstance(stored, list):
+        # The very same first, then the one of that id, then the one in its place.
+        pair = {}
+        free = list(range(len(stored)))
+        for test in (lambda i, v, j: seen[j] == v,
+                     lambda i, v, j: isinstance(v, dict) and isinstance(seen[j], dict)
+                     and v.get("id") is not None and v["id"] == seen[j].get("id"),
+                     lambda i, v, j: i == j and len(now) == len(stored)):
+            for i, v in enumerate(now):
+                j = next((j for j in free if test(i, v, j)), None) if i not in pair else None
+                if j is not None:
+                    pair[i] = j
+                    free.remove(j)
+        out = [links_put_back(v, stored[pair[i]], seen[pair[i]], reads, me) if i in pair else v
+               for i, v in enumerate(now)]
+        return out
+    return now
+
+
+def _links_in(text: str):
+    import table as table_mod                                  # noqa: PLC0415
+    return table_mod.LINK.finditer(text)
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # An answer goes out as its head and then its body. Left to itself the system
@@ -1030,6 +1083,14 @@ class Handler(SimpleHTTPRequestHandler):
         # another device while no table is open.
         data = mod.read()
         return dict(self.UNSEATED) if data.get("open") or self._waits(data) else None
+
+    def _reads(self, rec, me):
+        """A record nothing else is hidden in, as this reader may have it: a
+        link pasted into a hero or a shop is read as in any other text."""
+        mod = self._table()
+        if mod is None or me is None or me.get("role") == "dm":
+            return rec
+        return mod.without_links(rec, me, {})
 
     def _changes(self, items: list[dict], client: str | None) -> list[dict]:
         """The change notices as this reader may have them.
@@ -1416,6 +1477,11 @@ class Handler(SimpleHTTPRequestHandler):
                 pass
             except Damaged:
                 damaged = True
+            me = self._viewer()
+            if stored is not None and (seen := self._reads(stored, me)) != stored:
+                # A player saves the hero as they were sent them.
+                payload = links_put_back(payload, stored, seen, self._reads, me)
+                was = links_put_back(was, stored, seen, self._reads, me)
             picture = (stored or {}).get("image")
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
             if new and stored is not None:
@@ -1457,7 +1523,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # sender gets the hero as they are now and works it out again.
                 return self._send_json(
                     {"error": "somebody changed that a moment ago",
-                     "record": light_map(held, rid) if parts[1] == "maps" else held}, 409)
+                     "record": light_map(held, rid) if parts[1] == "maps"
+                     else self._reads(held, me)}, 409)
             if changed and isinstance(was, dict) and not path.exists():
                 return self._send_json({"error": "that is not saved here any more"}, 404)
 
@@ -1489,11 +1556,11 @@ class Handler(SimpleHTTPRequestHandler):
             # and only the cosmetic fields cross. Authorless for the same
             # reason as grants: every seat repaints, including the writer's.
             mod = self._table()
-            if mod and mod.restyle_profile(rid, payload).get("ok"):
+            if mod and mod.restyle_profile(rid, self._reads(payload, self.UNSEATED)).get("ok"):
                 bump("table", rid, None)
         out = {"ok": True, "id": rid, "rev": rev, "updatedAt": payload["updatedAt"]}
         if changed:
-            out["record"] = light_map(payload, rid) if parts[1] == "maps" else payload
+            out["record"] = light_map(payload, rid) if parts[1] == "maps" else self._reads(payload, me)
         return self._send_json(out)
 
     @saves
@@ -2916,8 +2983,7 @@ class Handler(SimpleHTTPRequestHandler):
             if fn is None and (mod or me is not None):
                 return self._send_json({"error": "nothing says who may read that"}, 403)
             if fn is None or fn == mod.OPEN:
-                def fn(rec, _me):
-                    return rec
+                fn = self._reads
 
             light = query.get("light") == ["1"]
             read = read_page if parts[1] == "pages" else read_record
