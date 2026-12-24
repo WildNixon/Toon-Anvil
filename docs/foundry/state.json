@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T23:32:00+00:00",
+ "updated": "2026-12-24T23:35:13+00:00",
  "now": {
   "headline": "Toon Anvil: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -42,7 +42,98 @@
   ],
   "milestone": "M1"
  },
- "queue": [],
+ "queue": [
+  {
+   "id": "s39",
+   "title": "3.9, a market that moves",
+   "milestone": "M2",
+   "crew_max": 6,
+   "heavy_ok": false,
+   "blocks": [
+    {
+     "time": "1h",
+     "title": "G2 contract, then the grader's prereg and lane",
+     "done_when": "the contract for 3.9 is committed and an independent grader has pinned it and registered G2 before any 3.9 code exists"
+    },
+    {
+     "time": "3h",
+     "title": "M2: restocking, supply and demand, price it again (MKT-01, 02)",
+     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
+    },
+    {
+     "time": "3h",
+     "title": "M2: haggling three ways, ripples, step names (MKT-03, 04, 05)",
+     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
+    },
+    {
+     "time": "1h",
+     "title": "G2 counted run, then 3.9.0 released",
+     "done_when": "G2 has a counted verdict; on PASS, VERSION and its mirrors say 3.9.0 and the changelog has its entry",
+     "checkpoint": "G2"
+    }
+   ]
+  },
+  {
+   "id": "s310",
+   "title": "3.10, casting, checked",
+   "milestone": "M3",
+   "crew_max": 6,
+   "heavy_ok": false,
+   "blocks": [
+    {
+     "time": "1h",
+     "title": "G3 contract, then the grader's prereg and lane",
+     "done_when": "the contract for 3.10 is committed and an independent grader has pinned it and registered G3 before any 3.10 code exists"
+    },
+    {
+     "time": "3h",
+     "title": "M3: concentration, rituals, targets, materials (CAST-01 to 04)",
+     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
+    },
+    {
+     "time": "3h",
+     "title": "M3: one slot a turn, sorcery points, a cast reaches the DM's fight (CAST-05 to 07)",
+     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
+    },
+    {
+     "time": "1h",
+     "title": "G3 counted run, then 3.10.0 released",
+     "done_when": "G3 has a counted verdict; on PASS, VERSION and its mirrors say 3.10.0 and the changelog has its entry",
+     "checkpoint": "G3"
+    }
+   ]
+  },
+  {
+   "id": "s311",
+   "title": "3.11, a forge for items",
+   "milestone": "M4",
+   "crew_max": 6,
+   "heavy_ok": false,
+   "blocks": [
+    {
+     "time": "1h",
+     "title": "G4 contract, then the grader's prereg and lane",
+     "done_when": "the contract for 3.11 is committed and an independent grader has pinned it and registered G4 before any 3.11 code exists"
+    },
+    {
+     "time": "3h",
+     "title": "M4: made items and the DM's drawer (FORGE-01, 02)",
+     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
+    },
+    {
+     "time": "3h",
+     "title": "M4: unidentified loot (FORGE-03)",
+     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
+    },
+    {
+     "time": "1h",
+     "title": "G4 counted run, then 3.11.0 released",
+     "done_when": "G4 has a counted verdict; on PASS, VERSION and its mirrors say 3.11.0 and the changelog has its entry",
+     "checkpoint": "G4"
+    }
+   ]
+  }
+ ],
  "blockers": [],
  "log": [],
  "milestones": [
@@ -110,7 +201,13 @@
   }
  ],
  "failures": [],
- "notes": [],
+ "notes": [
+  {
+   "at": "2026-12-24T23:35+00:00",
+   "by": "MGR-1",
+   "text": "The user, 2026-12-24, in this session: \"keep going through 3.11 without stopping\". Each shift starts when the one before it is released; no pause for a go-ahead between them."
+  }
+ ],
  "research_review": [],
  "usage": {
   "stop": 80,
