@@ -910,7 +910,11 @@ async function watchTheTable() {
         });
       } while (before !== saves);
       if (fresh && getState().characterId === mine) {
+        const was = getState().character;
         setState({ character: fresh });
+        if (JSON.stringify(was?.effects || []) !== JSON.stringify(fresh.effects || [])) {
+          import('./ui/components/effects.js').then((m) => m.tellMoved([was, fresh]), () => {});
+        }
         // Only the screens this character is ON. The DM's screens listen for
         // themselves, and World promises a half-typed search is never wiped.
         if (HERO_SCREENS.includes(getState().mode)) await renderMode();

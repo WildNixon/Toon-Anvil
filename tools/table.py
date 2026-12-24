@@ -800,7 +800,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         # half of what it was hit for.
         return ("xp",) if c.get("kind") == "pc" else (
             "xp", "resistances", "immunities", "vulnerabilities",
-            "conSave", "concentrationSaves", "concentrationLast")
+            "conSave", "concentrationSaves", "concentrationLast", "given")
 
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points.

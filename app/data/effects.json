@@ -145,6 +145,10 @@
     "minutes": 60
    },
    "one": true,
+   "byLevel": {
+    "class": "bard",
+    "steps": [[1, 6], [5, 8], [10, 10], [15, 12]]
+   },
    "amount": [
     6,
     12

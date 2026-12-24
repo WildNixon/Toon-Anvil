@@ -1577,18 +1577,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     @staticmethod
     def _own_fight(raw):
-        return raw if giving.running(raw) and len(raw["combatants"]) <= 200 \
-            and all(isinstance(c, dict) for c in raw["combatants"]) else None
+        rows = raw.get("combatants") if isinstance(raw, dict) else None
+        return raw if isinstance(rows, list) and len(rows) <= 200 \
+            and all(isinstance(c, dict) for c in rows) else None
 
     def _lay(self, ask, mod, who, dm, fight, heroes, ident):
         Refused = together.Refused                             # noqa: N806
         table = mod.read() if who else {}
         claimed = {c for p in (table.get("profiles") or {}).values() for c in p.get("characterIds") or []}
-        entry, spec = giving.build(ask, dm)
         rows = {c.get("id"): c for c in (fight or {}).get("combatants") or [] if isinstance(c, dict)}
-
         by = ask.get("by")
         giver = heroes.get(by) if isinstance(by, str) else None
+        entry, spec = giving.build(ask, dm, giver)
         source = {"name": "the DM", "dm": True}
         if by is not None and not giver and dm and by in rows:
             source = {"name": str(rows[by].get("name") or "somebody")[:60], "row": by}

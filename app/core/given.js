@@ -21,29 +21,3 @@ export function counting(effects) {
 /** The entries of it by one name, as what `derive` collects from. */
 export const asFeatures = (effects) => counting(effects).map((e) => ({ id: `given:${e.id}`, name: e.name, given: e,
   effects: (e.rules || []).map((r) => (e.one ? { ...r, one: true } : r)) }));
-
-/* ---------- the fight's clock ---------- */
-
-export const running = (f) => Boolean(f?.started && f.fightId && f.combatants?.length);
-const now = (f) => [Math.max(1, whole(f.round)), whole(f.turn)];
-/** Where in the order: a row's id, or "hero:" and the hero's. -1 for nobody. */
-export const rowAt = (f, who) => (who ? f.combatants.findIndex((c) => c.id === who
-  || (c.characterId && `hero:${c.characterId}` === who)) : -1);
-function place(f, ends) {
-  const at = rowAt(f, ends.of);
-  // Whoever it was timed by has left. Their place in the order stays.
-  return at >= 0 ? at : Math.min(whole(ends.place), f.combatants.length);
-}
-
-/** Is that moment of the fight behind us? */
-export function past(f, ends) {
-  const [r, t] = now(f);
-  const i = place(f, ends);
-  return r > ends.round || (r === ends.round && (ends.when === 'end' ? t > i : t >= i));
-}
-
-export function roundsLeft(f, ends) {
-  const [r, t] = now(f);
-  const i = place(f, ends);
-  return Math.max(0, ends.round - r + (t < i || (t === i && ends.when === 'end') ? 1 : 0));
-}

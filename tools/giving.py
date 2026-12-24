@@ -439,7 +439,18 @@ def plain_time(raw) -> dict:
 # giving
 # --------------------------------------------------------------------------
 
-def build(ask, dm) -> tuple:
+def by_level(spec, giver):
+    """The die or number the giver's class level gives. None: not theirs to say."""
+    grows = spec.get("byLevel")
+    if not grows:
+        return None
+    for c in (giver or {}).get("classes") or []:
+        if isinstance(c, dict) and c.get("class") == grows["class"] and _whole(c.get("level")) >= 1:
+            return _value(grows["steps"], _whole(c["level"]), None)
+    return None
+
+
+def build(ask, dm, giver=None) -> tuple:
     """(entry, spec) for what was asked. Only the DM may make one up, or time it."""
     if not isinstance(ask, dict):
         raise Refused("That could not be read.", 400)
@@ -452,7 +463,8 @@ def build(ask, dm) -> tuple:
         spec = catalogue().get(key) if isinstance(key, str) else None
         if not spec or spec.get("hidden"):
             raise Refused("No effect has that name.", 404)
-        entry = _from_spec(key, spec, ask)
+        grown = by_level(spec, giver)
+        entry = _from_spec(key, spec, ask if grown is None else {**ask, "amount": grown})
     if "time" in ask or ask.get("own") is not None:
         if not dm:
             raise Refused("Only the DM says how long it lasts.", 403)

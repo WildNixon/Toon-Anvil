@@ -1,0 +1,441 @@
+/**
+ * What is on somebody, and who gives it: "Effects" on Play and in both fights,
+ * the question who gets a spell that was just cast, the DM's own sheet, and
+ * the word on the bearer's phone. Fetched with the first effect.
+ */
+
+import { el, getState, inWords, sign, toast } from '../../core/store.js';
+import { log } from '../../core/events.js';
+import { roll } from '../../core/dice.js';
+import { DAMAGE_TYPES } from '../../core/engine.js';
+import { CONDITIONS } from '../../core/rules2024.js';
+import * as session from '../../core/session.js';
+import * as g from '../../core/giving.js';
+import { hand, newAct, shownFight } from '../../core/hand.js';
+import { askSheet, loadSheet } from '../kit.js';
+import { safeRollPayload } from './dicerail.js';
+import { cardModel, pushRollCard } from './rollcard.js';
+
+/** The list and the looks, before anything here is drawn. */
+export const ready = () => Promise.all([g.catalogue().then((all) => { list = all; }),
+  loadSheet(new URL('./effects.css', import.meta.url).href).catch(() => {})]);
+let list = {};
+
+/* ---------- words ---------- */
+
+const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const lasting = (m) => (m % 1440 === 0 && m > 1440 ? some(m / 1440, 'day') : m % 60 === 0 ? some(m / 60, 'hour') : some(m, 'minute'));
+
+/** "7 rounds left" in the fight it is counted in, and plain time outside one. */
+export function timeLeft(e, fight) {
+  const { time = {}, ends } = e;
+  if (ends && g.running(fight) && fight.fightId === ends.fight) {
+    if (time.turn) {
+      const who = fight.combatants.find((c) => c.id === ends.of)?.name;
+      return `until the ${ends.when} of ${who ? `${who}'s` : 'that'} turn`;
+    }
+    const n = g.roundsLeft(fight, ends);
+    return n > 100 ? lasting(Math.round(n / 10)) : `${some(n, 'round')} left`;
+  }
+  if (e.left) return `${some(e.left, 'round')} left`;
+  if (time.rounds) return time.rounds % 10 === 0 ? lasting(time.rounds / 10) : some(time.rounds, 'round');
+  if (time.minutes) return lasting(time.minutes);
+  if (time.turn) return 'about one round';
+  if (time.rest) return `until a ${time.rest} rest`;
+  return 'until it is taken off';
+}
+
+const RULE_WORDS = {
+  ac_bonus: (r) => `${sign(r.value)} AC`, ac_floor: (r) => `AC at least ${r.value}`,
+  attack_bonus: (r) => `${sign(r.value)} to hit`, damage_bonus: (r) => `${sign(r.value)} damage`,
+  save_bonus: (r) => `${sign(r.value)} to saves`, check_bonus: (r) => `${sign(r.value)} to checks`,
+  speed_bonus: (r) => `${sign(r.value)} feet speed`,
+  speed_times: (r) => ({ 0: 'no speed', 0.5: 'half speed', 2: 'double speed' }[r.value] || `speed times ${r.value}`),
+  hp_max: (r) => `${sign(r.value)} maximum hit points`, temp_hp: (r) => `${r.value} temporary hit points`,
+  roll_die: (r) => `${r.less ? 'subtract' : 'add'} ${r.dice} ${r.less ? 'from' : 'to'} ${r.on}`,
+  advantage_rule: (r) => `${r.mode} on ${r.on}`, resistance: (r) => `resistance to ${inWords(r.types)}`,
+  condition: (r) => r.condition,
+};
+const does = (e) => e.says || inWords((e.rules || []).map((r) => RULE_WORDS[r.type]?.(r)).filter(Boolean)) || 'Nothing the app counts';
+
+/* ---------- sending ---------- */
+
+/**
+ * Send one act, and the same one again when nobody answered: it has a name,
+ * so it happens once. Null when it was refused or called off; the reason is
+ * on the screen by then.
+ */
+async function send(ask, rows) {
+  ask.act = ask.act || newAct();
+  for (;;) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await hand(ask, rows);
+    } catch (err) {
+      if (err.status || err.refused) { toast(String(err.message || err), 'bad'); return null; }
+      // eslint-disable-next-line no-await-in-loop
+      const more = await askSheet('No answer', (done) => [
+        el('p', {}, 'It may not have arrived. Sent again, it still counts only once.'),
+        el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Try again')]);
+      if (!more) return null;
+    }
+  }
+}
+
+const busy = new Set();
+/** One press, one act, however often a thumb bounces. */
+async function once(key, fn) {
+  if (busy.has(key)) return null;
+  busy.add(key);
+  try { return await fn(); } finally { busy.delete(key); }
+}
+
+/** Take it off, or use it up. */
+const lift = (act, on, e, rows) => once(e.id, () => send({ do: act, on, effect: e.id }, rows));
+
+/** The same by its id, for a menu. */
+export const takeOff = (on, id, rows) => lift('end', on, { id }, rows);
+
+/* ---------- who ---------- */
+
+const fightOf = (rows, live) => rows?.fight || live || shownFight();
+const isHero = (c) => c.characterId && getState().characters.some((x) => x.id === c.characterId);
+
+/** Who can be given something: [{to, name, foe}], the giver first. */
+function people(by, fight, { everybody = false } = {}) {
+  const { characters = [] } = getState();
+  const fighting = new Set((fight?.combatants || []).map((c) => c.characterId).filter(Boolean));
+  const giver = characters.find((c) => c.id === by);
+  let party;
+  if (session.isOpen()) {
+    const claimed = new Set((session.current()?.profiles || []).flatMap((p) => p.characterIds || []));
+    party = characters.filter((c) => claimed.has(c.id) || fighting.has(c.id) || c.id === by);
+  } else party = characters.filter((c) => !giver || fighting.has(c.id) || (c.campaignId || null) === (giver.campaignId || null));
+  const out = party.sort((a, b) => (b.id === by) - (a.id === by) || fighting.has(b.id) - fighting.has(a.id))
+    .map((c) => ({ to: { hero: c.id }, name: c.id === by && !everybody ? `${c.name || 'Unnamed'} (you)` : c.name || 'Unnamed', foe: false }));
+  for (const c of fight?.combatants || []) if (!isHero(c)) out.push({ to: { row: c.id }, name: c.name, foe: c.side === 'enemy' });
+  return out;
+}
+
+const same = (a, b) => a.hero === b.hero && a.row === b.row;
+
+/** Boxes to tick, `most` at most. `picked` is changed in place. */
+function whoBoxes(all, picked, most, after = () => {}) {
+  const box = el('fieldset', { class: 'give-who' }, el('legend', {}, most === 1 ? 'Who gets it?' : `Who gets it? Up to ${most}`));
+  const inputs = all.map((p) => {
+    const input = el('input', { type: 'checkbox', checked: picked.some((t) => same(t, p.to)), onChange: () => {
+      if (input.checked && most === 1) { picked.length = 0; for (const [, i] of inputs) i.checked = i === input; }
+      const at = picked.findIndex((t) => same(t, p.to));
+      if (input.checked && at < 0) picked.push(p.to);
+      if (!input.checked && at >= 0) picked.splice(at, 1);
+      limit();
+      after();
+    } });
+    return [p, input];
+  });
+  const limit = () => { for (const [, i] of inputs) i.disabled = most > 1 && picked.length >= most && !i.checked; };
+  for (const [p, input] of inputs) box.append(el('label', { class: 'give-one' }, input, el('span', {}, p.name)));
+  limit();
+  return box;
+}
+
+const field = (words, control) => el('label', { class: 'give-field' }, el('span', {}, words), control);
+const picker = (options, value, onPick) => el('select', { onChange: (e) => onPick(e.target.value) },
+  options.map(([v, words]) => el('option', { value: v, selected: String(v) === String(value) }, words)));
+
+/** The effect a spell or a feature by this name lays on somebody, or null. */
+export const givenBy = (what) => Object.entries(list).find(([, s]) => !s.hidden
+  && (what.spell ? s.spell === what.spell : s.feature === what.feature))?.[0] || null;
+
+/**
+ * A spell was cast or a feature used: ask who gets what it lays on. Nothing is
+ * asked when it is for the caster alone, or for foes when there are none.
+ */
+export async function offer({ spell, feature, level }, giver, live = null, rows = null) {
+  await ready();
+  const key = givenBy({ spell, feature });
+  if (!key) return false;
+  const spec = list[key];
+  const fight = fightOf(rows, live);
+  const ask = { act: newAct(), do: 'give', key, by: giver.id, ...(spec.level ? { level: level || spec.level } : {}) };
+  let to = [{ hero: giver.id }];
+  if (!spec.self) {
+    const all = people(giver.id, fight).filter((p) => (spec.harm ? !p.to.hero : !p.foe));
+    if (!all.length) return false;
+    const most = g.mostTargets(spec, ask.level);
+    const picked = all.length === 1 ? [all[0].to] : [];
+    if (spec.choices) ask.choice = spec.choices[0].key;
+    const said = await askSheet(spec.name, (done) => {
+      const go = el('button', { type: 'button', class: 'act sheet-act', disabled: !picked.length, onClick: () => done(true) }, 'Give it');
+      return [el('p', { class: 'fine' }, does(g.fromList(key, spec, { ...ask, amount: g.byLevel(spec, giver) ?? undefined }))),
+        spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; })) : null,
+        whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go].filter(Boolean);
+    });
+    if (!said) return false;
+    to = picked;
+  } else if (spec.choices) {
+    ask.choice = await askSheet(spec.name, (done) => spec.choices.map((c) => el('button', { type: 'button', class: 'act sheet-act',
+      onClick: () => done(c.key) }, c.label)));
+    if (!ask.choice) return false;
+  }
+  const out = await once(`give:${key}`, () => send({ ...ask, to }, rows));
+  if (out) toast(`${spec.name} given`, 'ok');
+  return Boolean(out);
+}
+
+/* ---------- the DM's sheet ---------- */
+
+const TIMES = [['', 'As its text says'], ['r', 'Some rounds'], ['m1', '1 minute'], ['m10', '10 minutes'], ['m60', '1 hour'], ['m480', '8 hours'],
+  ['m1440', '1 day'], ['turn', 'Until the end of their next turn'], ['short', 'Until a short rest'], ['long', 'Until a long rest'],
+  ['none', 'Until I take it off']];
+const ROLLS = [['attack rolls', 'attack rolls'], ['saving throws', 'saving throws'], ['ability checks', 'ability checks'],
+  ['attack rolls and saving throws', 'attack rolls and saves'], ['D20 Tests', 'every d20 roll']];
+const NUMBERS = [['ac_bonus', 'AC', 10], ['attack_bonus', 'To hit', 10], ['damage_bonus', 'Damage', 20], ['save_bonus', 'Saves', 10],
+  ['check_bonus', 'Checks', 10], ['speed_bonus', 'Speed, feet', 120], ['hp_max', 'Maximum HP', 200], ['temp_hp', 'Temporary HP', 500]];
+
+const fresh = () => ({ key: '', name: '', says: '', numbers: {}, die: '', dieOn: ROLLS[3][0], lean: '', leanOn: ROLLS[0][0], resist: '',
+  condition: '', time: '', rounds: '3', by: '', level: null, amount: null, choice: null });
+/** What the DM had filled in stays until it was given. */
+let form = fresh();
+
+function timeOf(f) {
+  if (f.time === 'r') return { rounds: Math.max(1, Math.min(100, Math.trunc(+f.rounds) || 1)) };
+  if (f.time === 'turn') return { turn: 'end', of: 'bearer' };
+  if (f.time === 'short' || f.time === 'long') return { rest: f.time };
+  const m = Number(f.time.slice(1));
+  return f.time[0] === 'm' ? (m === 1 ? { rounds: 10 } : { minutes: m }) : {};
+}
+
+function ownRules(f) {
+  const rules = NUMBERS.filter(([t]) => Number(f.numbers[t])).map(([type]) => ({ type, value: Math.trunc(Number(f.numbers[type])) }));
+  if (f.die) rules.push({ type: 'roll_die', dice: f.die.replace('-', ''), on: f.dieOn, ...(f.die[0] === '-' ? { less: true } : {}) });
+  if (f.lean) rules.push({ type: 'advantage_rule', mode: f.lean, on: f.leanOn });
+  if (f.resist) rules.push({ type: 'resistance', types: [f.resist] });
+  if (f.condition) rules.push({ type: 'condition', condition: f.condition });
+  return rules;
+}
+
+/**
+ * The DM gives an effect of the list or their own. `to` is who was pressed.
+ * `prepare(by, spell)` puts a foe's concentration on its row first.
+ */
+export async function dmGive({ to = [], live = null, rows = null, prepare = null } = {}) {
+  await ready();
+  const fight = fightOf(rows, live);
+  const all = people(null, fight, { everybody: true });
+  const picked = [...to];
+  const kinds = Object.entries(list).filter(([, s]) => !s.hidden).sort((a, b) => a[1].name.localeCompare(b[1].name));
+  const group = (words, some_) => el('optgroup', { label: words }, some_.map(([k, s]) => el('option', { value: k, selected: form.key === k }, s.name)));
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop
+    const said = await askSheet('Give an effect', (done) => {
+      const body = el('div', { class: 'give-form' });
+      const go = el('button', { type: 'button', class: 'act sheet-act' }, 'Give it');
+      const check = () => { go.disabled = !picked.length || (!form.key && !form.name.trim()); };
+      const typed = (k, attrs) => el('input', { type: 'text', value: form[k], ...attrs, onInput: (e) => { form[k] = e.target.value; check(); } });
+      const paint = () => {
+        const spec = list[form.key];
+        body.replaceChildren(...(spec ? listed(spec) : own()), timing(), from());
+        check();
+      };
+      const listed = (spec) => {
+        form.level = spec.level ? Math.max(spec.level, form.level || 0) : null;
+        const die = spec.byLevel || !spec.amount ? null : form.amount ?? spec.amount[0];
+        if (spec.amount && form.amount === null) [form.amount] = spec.amount;
+        if (spec.choices && !spec.choices.some((c) => c.key === form.choice)) form.choice = spec.choices[0].key;
+        const span = spec.amount && (spec.dice || Array.from({ length: spec.amount[1] - spec.amount[0] + 1 }, (_, i) => spec.amount[0] + i));
+        const says = el('p', { class: 'fine' });
+        const say = () => { says.textContent = does(g.fromList(form.key, spec, askOf(spec))); };
+        say();
+        return [says,
+          spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), form.choice, (v) => { form.choice = v; say(); })) : null,
+          spec.level ? field('Slot level', picker([1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n >= spec.level).map((n) => [n, n]), form.level, (v) => { form.level = +v; say(); })) : null,
+          span ? field(spec.dice ? 'Die' : 'How much', picker(span.map((n) => [n, spec.dice ? `d${n}` : n]), die ?? form.amount, (v) => { form.amount = +v; say(); })) : null]
+          .filter(Boolean);
+      };
+      const own = () => [field('Name', typed('name', { maxLength: 60, placeholder: 'Blessing of the well' })),
+        field('What it does, in a line', typed('says', { maxLength: 400 })),
+        el('div', { class: 'give-grid' }, NUMBERS.map(([k, words, most]) => field(words, el('input', { type: 'number', inputmode: 'numeric',
+          min: k === 'hp_max' || k === 'temp_hp' ? 0 : -most, max: most, value: form.numbers[k] || '', placeholder: '0', onInput: (e) => { form.numbers[k] = e.target.value; } })))),
+        el('div', { class: 'give-pair' }, field('A die', picker([['', 'none'], ...['1d4', '1d6', '1d8', '1d10', '1d12'].flatMap((x) => [[x, `+${x}`], [`-${x}`, `-${x}`]])], form.die, (v) => { form.die = v; })),
+          field('on', picker(ROLLS, form.dieOn, (v) => { form.dieOn = v; }))),
+        el('div', { class: 'give-pair' }, field('Leaning', picker([['', 'none'], ['advantage', 'advantage'], ['disadvantage', 'disadvantage']], form.lean, (v) => { form.lean = v; })),
+          field('on', picker(ROLLS, form.leanOn, (v) => { form.leanOn = v; }))),
+        el('div', { class: 'give-pair' }, field('Resistance', picker([['', 'none'], ...DAMAGE_TYPES.map((t) => [t, t])], form.resist, (v) => { form.resist = v; })),
+          field('Condition', picker([['', 'none'], ...CONDITIONS.filter((c) => c !== 'Exhaustion').map((c) => [c, c])], form.condition, (v) => { form.condition = v; })))];
+      const timing = () => {
+        const rounds = field('Rounds', typed('rounds', { type: 'number', inputmode: 'numeric', min: 1, max: 100 }));
+        rounds.hidden = form.time !== 'r';
+        return el('div', { class: 'give-pair' }, field('How long?', picker(form.key ? TIMES : TIMES.slice(1), form.time || (form.key ? '' : 'none'),
+          (v) => { form.time = v; rounds.hidden = v !== 'r'; })), rounds);
+      };
+      const from = () => {
+        const givers = [['', 'You, the DM'], ...(fight?.combatants || []).map((c) => [isHero(c) ? c.characterId : c.id, c.name])];
+        return fight?.combatants?.length ? field('From', picker(givers, form.by, (v) => { form.by = v; })) : el('span', { hidden: true });
+      };
+      go.onclick = () => done(true);
+      paint();
+      return [field('What?', el('select', { class: 'give-what', onChange: (e) => { form.key = e.target.value; form.time = ''; form.amount = null; paint(); } },
+        el('option', { value: '', selected: !form.key }, 'My own effect'),
+        group('Good for them', kinds.filter(([, s]) => !s.harm)), group('Bad for them', kinds.filter(([, s]) => s.harm)))),
+      body, whoBoxes(all, picked, 60, check), go];
+    });
+    if (!said) return false;
+    const spec = list[form.key];
+    const by = (fight?.combatants || []).some((c) => c.id === form.by || c.characterId === form.by) ? form.by : '';
+    const ask = { do: 'give', to: picked, ...(by ? { by } : {}), ...(spec ? askOf(spec)
+      : { own: { name: form.name, says: form.says, rules: ownRules(form) } }),
+    ...(spec && !form.time ? {} : { time: timeOf(form.time ? form : { time: 'none' }) }) };
+    // eslint-disable-next-line no-await-in-loop
+    if (by && spec?.concentration && prepare) await prepare(by, spec.name);
+    // eslint-disable-next-line no-await-in-loop
+    if (await once('dm-give', () => send(ask, rows))) {
+      toast(`${spec?.name || form.name.trim()} given`, 'ok');
+      form = fresh();
+      return true;
+    }
+    // Refused: the sheet opens again as it was filled in.
+  }
+}
+
+const askOf = (spec) => ({ key: form.key, ...(spec.level ? { level: form.level } : {}),
+  ...(spec.amount ? { amount: form.amount ?? spec.amount[0] } : {}), ...(spec.choices ? { choice: form.choice } : {}) });
+
+/* ---------- showing ---------- */
+
+/** Every effect on somebody, with its button. `act` is (what, effect), or null where one may only look. */
+function lines(effects, fight, act) {
+  const count = new Set(g.counting(effects));
+  return el('ul', { class: 'given' }, effects.filter((e) => !e.over).map((e) => el('li', { class: `given-one${e.harm ? ' is-harm' : ''}` },
+    el('div', { class: 'given-words' },
+      el('strong', {}, e.name), el('span', { class: 'given-from' }, `from ${e.from?.name || 'somebody'}`),
+      el('span', { class: 'given-time' }, timeLeft(e, fight)),
+      el('p', {}, does(e), count.has(e) ? '' : ' A stronger one counts instead.')),
+    act ? el('div', { class: 'given-hands' },
+      e.one && count.has(e) ? el('button', { type: 'button', class: 'act small', 'data-keep': `use:${e.id}`, onClick: () => act('use', e) }, 'Use it') : null,
+      el('button', { type: 'button', class: 'act ghost small', 'data-keep': `off:${e.id}`, 'aria-label': `Take off ${e.name}`, onClick: () => act('end', e) }, 'Take it off')) : null)));
+}
+
+/** "Effects" on Play. Null when there is nothing to say. */
+export function heroPanel(hero, live, redraw) {
+  const has = (hero.effects || []).filter((e) => !e.over);
+  const holds = hero.concentration && Object.entries(list).find(([, s]) => s.name === hero.concentration && s.concentration && !s.hidden);
+  if (!has.length && !holds) return null;
+  const fight = live || shownFight();
+  const panel = el('section', { class: 'panel rivets effects', 'aria-label': 'Effects' }, el('h3', {}, 'Effects'));
+  if (has.length) {
+    panel.append(lines(has, fight, async (what, e) => {
+      if (what === 'use') await useOne(hero, e); else await lift('end', { hero: hero.id }, e);
+      redraw();
+    }));
+  }
+  if (holds) {
+    const mine = hero.concentrationId || hero.concentration;
+    const on = getState().characters.filter((c) => (c.effects || []).some((e) => !e.over && e.hold?.id === mine)).map((c) => c.name)
+      .concat(Object.entries(fight?.effects || {}).filter(([, es]) => es.some((e) => !e.over && e.hold?.id === mine))
+        .map(([id]) => fight.combatants.find((c) => c.id === id)?.name).filter(Boolean));
+    panel.append(el('div', { class: 'given-mine' }, el('p', {}, on.length ? `Your ${hero.concentration} is on ${inWords(on)}.` : `Nobody has your ${hero.concentration} yet.`),
+      on.length ? null : el('button', { type: 'button', class: 'act small', onClick: () => offer({ spell: holds[1].spell }, hero, live).then(redraw) }, 'Give it')));
+  }
+  return panel;
+}
+
+/** Add a one-use die: gone from the sheet first, and only then rolled. */
+async function useOne(hero, e, first = null) {
+  const die = e.rules.find((r) => r.type === 'roll_die');
+  if (!await lift('use', { hero: hero.id }, e)) return null;
+  if (!die) return null;
+  const r = roll(die.dice);
+  const label = first ? `${first.label}, with ${e.name}` : e.name;
+  const total = (first ? first.total : 0) + (die.less ? -r.total : r.total);
+  pushRollCard({ ...cardModel({ label, roll: { total }, extra: first ? `${first.total} ${die.less ? '-' : '+'} ${r.total} (${die.dice})` : `Add it to your roll (${die.dice})` }),
+    faces: r.rolls.flatMap((x) => x.values).map((v) => ({ v, used: true })) });
+  await log('roll', safeRollPayload({ kind: 'effect', label, total }));
+  return total;
+}
+
+const KEYS = { attack: 'attack', spell: 'attack', save: 'save', initiative: 'initiative' };
+/** Under a roll just made: the dice this hero may add to it, once. */
+export function offerOn(card, { kind, label, total }, hero, d, redraw) {
+  const of = KEYS[kind] || 'check';
+  const fits = (d.offers || []).filter((o) => o.keys.some((k) => k.split(':')[0] === of || (of === 'initiative' && k === 'check')));
+  if (!fits.length) return;
+  card.append(el('div', { class: 'rc-offers' }, fits.map((o) => {
+    const e = hero.effects.find((x) => x.id === o.one);
+    const b = el('button', { type: 'button', class: 'act small', onClick: async () => {
+      b.disabled = true;
+      if (await useOne(hero, e, { label, total }) === null) b.disabled = false; else { b.remove(); redraw(); }
+    } }, `${o.less ? 'Take off' : 'Add'} ${o.dice}: ${o.from}`);
+    return b;
+  })));
+}
+
+/** The effects of one in a fight. `rows` is {fight, keep}, and none for who may only look. */
+export function rowPanel(c, fight, { rows = null, act = false, redraw } = {}) {
+  const hero = isHero(c) && getState().characters.find((x) => x.id === c.characterId);
+  const effects = (hero ? hero.effects : fight?.effects?.[c.id]) || [];
+  if (!effects.some((e) => !e.over)) return null;
+  return lines(effects, fight, act ? async (what, e) => {
+    await lift(what, hero ? { hero: hero.id } : { row: c.id }, e, rows);
+    redraw();
+  } : null);
+}
+
+/** "Bless 7 rounds left", for a row that has no room for more. */
+export const chips = (effects, fight) => g.counting(effects).map((e) => el('span', { class: `chip${e.harm ? ' bad' : ' ok'}`, title: does(e) },
+  `${e.name}, ${timeLeft(e, fight)}`));
+
+/** What a creature without a sheet has from its effects: {ac, conditions, resistances}. */
+export function counted(c, effects) {
+  const rules = g.counting(effects).flatMap((e) => e.rules || []);
+  const of = (t) => rules.filter((r) => r.type === t);
+  return {
+    ac: Math.max((c.ac || 0) + of('ac_bonus').reduce((n, r) => n + r.value, 0), ...of('ac_floor').map((r) => r.value)),
+    conditions: [...new Set([...(c.conditions || []).map((x) => x.name || x), ...of('condition').map((r) => r.condition)])],
+    resistances: [...new Set([...(c.resistances || []), ...of('resistance').flatMap((r) => r.types)])],
+    more: of('hp_max').reduce((n, r) => n + r.value, 0),
+    temp: g.counting(effects).filter((e) => e.rules?.some((r) => r.type === 'temp_hp'))
+      .map((e) => [e.id, e.rules.find((r) => r.type === 'temp_hp').value]),
+  };
+}
+
+/** Hit points on a row follow its effects: Aid comes and goes, and hurts nobody. True when they moved. */
+export function rowHp(c, effects) {
+  const { more, temp } = counted(c, effects);
+  const had = c.given || { more: 0, temp: [] };
+  const late = temp.filter(([id]) => !had.temp.includes(id));
+  if (more === had.more && !late.length && temp.length === had.temp.length) return false;
+  const by = more - had.more;
+  c.hpMax += by;
+  c.hp = by > 0 ? c.hp + by : Math.min(c.hp, c.hpMax);
+  c.temp = Math.max(c.temp || 0, ...late.map(([, n]) => n));
+  c.given = { more, temp: temp.map(([id]) => id) };
+  return true;
+}
+
+/* ---------- the word ---------- */
+
+const ENDED = { concentration: (e) => `${e.name} has ended: ${e.from?.name || 'the giver'} stopped concentrating` };
+
+/** What came and went between two copies of a hero: [words, kind] for each. */
+function moved(was, now, whose) {
+  const out = [];
+  if (!was || !now || was.id !== now.id) return out;
+  const had = new Map((was.effects || []).map((e) => [e.id, e]));
+  for (const e of now.effects || []) {
+    const old = had.get(e.id);
+    had.delete(e.id);
+    if (!old && !e.over) out.push([`${whose}${e.name} from ${e.from?.name || 'somebody'}`, e.harm ? 'warn' : 'ok']);
+    else if (old && !old.over && e.over) out.unshift([whose + (ENDED[e.over.why] || (() => `${e.name} has ended`))(e), 'warn']);
+    else if (old?.over && !e.over) out.push([`${whose}${e.name} is still there`, 'ok']);
+  }
+  // Replaced by the same one, given again, is no end.
+  for (const e of had.values()) if (!e.over && !(now.effects || []).some((x) => x.key === e.key)) out.unshift([`${whose}${e.name} has ended`, 'warn']);
+  return out;
+}
+
+/** Say it, all at once: a second notice would take the place of the first. `pairs` is [was, now, whose]. */
+export function tellMoved(...pairs) {
+  const all = pairs.flatMap(([was, now, whose = '']) => moved(was, now, whose));
+  if (all.length) toast(all.map(([words]) => words).join('. '), all.some(([, kind]) => kind === 'warn') ? 'warn' : 'ok');
+}
