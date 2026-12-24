@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import inspect
 import json
+import random
+import shutil
+import subprocess
 import threading
 import unittest
 from unittest import mock
 
-from tests._harness import LiveServer, serve, table
+from tests._harness import ROOT, LiveServer, serve, table
 import giving
 import together
 from tests.test_link import hero
@@ -339,6 +342,88 @@ class OneAct(Table):
     def test_the_server_does_that_before_it_answers_anybody(self):
         said = inspect.getsource(serve.main)
         self.assertLess(said.index("finish_acts()"), said.index("srv = Server("))
+
+
+class TwoLanguages(unittest.TestCase):
+    """Without a server app/core/giving.js decides. It must decide the same."""
+
+    def test_three_hundred_stories_end_alike(self):
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        rng = random.Random(37)
+        keys = [k for k, s in giving.catalogue().items() if not s.get("hidden")]
+        stories = []
+        for _ in range(300):
+            fights = []
+            rows = [fighter(1), fighter(2, "ann"), fighter(3, "bob"), fighter(4)]
+            f = {"fightId": "f1", "started": True, "round": rng.randint(1, 3), "turn": rng.randint(0, 3), "combatants": rows}
+            for _step in range(6):
+                f = {**f, "round": max(1, f["round"] + rng.choice([-1, 0, 1, 1, 5])), "turn": rng.randint(0, 3)}
+                if rng.random() < .1:
+                    f = {**f, "combatants": rng.sample(rows, 3), "turn": rng.randint(0, 2)}
+                fights.append(rng.choice([f, f, f, f, f, None, {**f, "fightId": "f2"}]))
+            entries = []
+            for i in range(rng.randint(1, 4)):
+                key = rng.choice(keys)
+                spec = giving.catalogue()[key]
+                ask = {"level": min(9, (spec.get("level") or 0) + rng.randint(0, 2)) if spec.get("level") else 0}
+                if spec.get("dice"):
+                    ask["amount"] = rng.choice(spec["dice"])
+                elif spec.get("amount"):
+                    ask["amount"] = rng.randint(*spec["amount"])
+                if spec.get("choices"):
+                    ask["choice"] = rng.choice(spec["choices"])["key"]
+                time = rng.choice([None, None, {"rounds": rng.randint(1, 4)}, {"turn": rng.choice(["start", "end"]), "of": rng.choice(["giver", "bearer", "this"])}])
+                entries.append({"key": key, "ask": ask, "time": time, "id": f"e{i}", "day": 1,
+                                "hold": rng.choice([None, {"by": "hero:ann", "id": "h1"}, {"by": "c1", "id": "h1"}])})
+            holds = [rng.choice([{"concentration": "X", "concentrationId": "h1"}] * 4 + [
+                {"concentration": None, "concentrationLast": {"held": "h1"}}, {"concentration": "Y", "concentrationId": "h2"}]) for _ in range(6)]
+            stories.append({"entries": entries, "fights": fights, "holds": holds, "hp": {"max": 20, "current": rng.randint(0, 20)},
+                            "days": [rng.choice([None, 1, 1, 2]) for _ in range(6)], "timed": [rng.random() > .1 for _ in range(6)]})
+
+        def told(st):
+            hero, out, was = {"id": "bob", "name": "Bob", "hp": st["hp"]}, [], None
+            for x in st["entries"]:
+                e = giving._from_spec(x["key"], giving.catalogue()[x["key"]], x["ask"])
+                e.update({"id": x["id"], "at": "", "day": x["day"], "from": {"name": "Ann", "hero": "ann"}},
+                         **({"time": x["time"]} if x["time"] else {}), **({"hold": x["hold"]} if x["hold"] else {}))
+                hero = giving.lay_on_hero(hero, e, st["fights"][0])
+            for f, hold, day, timed in zip(st["fights"], st["holds"], st["days"], st["timed"]):
+                heroes = {"ann": {"id": "ann", **hold}}
+                now, lines = giving.settle_hero(hero, f, heroes.get, was, day, timed)
+                hero = now or hero
+                out.append([hero["effects"], hero["hp"], lines, giving.settle_rows({"c4": hero["effects"]}, f, heroes.get, was)])
+                was = f
+            return out
+
+        js = """
+          globalThis.fetch = async (u) => ({ ok: true, json: async () => JSON.parse(await (await import('node:fs')).promises.readFile(new URL(u), 'utf8')) });
+          globalThis.location = { origin: '', hostname: 'localhost' };
+          const g = await import(process.argv[1]);
+          const all = await g.catalogue();
+          const text = await new Promise((r) => { let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => r(s)); });
+          process.stdout.write(JSON.stringify(JSON.parse(text).map((st) => {
+            let hero = { id: 'bob', name: 'Bob', hp: st.hp }; let was = null; const out = [];
+            for (const x of st.entries) {
+              const e = { ...g.fromList(x.key, all[x.key], x.ask), id: x.id, at: '', day: x.day, from: { name: 'Ann', hero: 'ann' } };
+              if (x.time) e.time = x.time;
+              if (x.hold) e.hold = x.hold;
+              hero = g.layOnHero(hero, e, st.fights[0]);
+            }
+            st.fights.forEach((f, i) => {
+              const heroes = (id) => (id === 'ann' ? { id, ...st.holds[i] } : undefined);
+              const s = g.settleHero(hero, f, heroes, was, st.days[i], st.timed[i]);
+              hero = s.hero || hero;
+              out.push([hero.effects, hero.hp, s.lines, g.settleRows({ c4: hero.effects }, f, heroes, was)]);
+              was = f;
+            });
+            return out;
+          })));"""
+        done = subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT / "app/core/giving.js")],
+                              input=json.dumps(stories), capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        for i, (st, theirs) in enumerate(zip(stories, json.loads(done.stdout), strict=True)):
+            self.assertEqual(told(st), theirs, f"story {i}")
 
 
 if __name__ == "__main__":

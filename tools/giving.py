@@ -179,9 +179,11 @@ def _holds(hold, heroes, fight) -> bool | None:
     return None if not spell and (last.get("held") or last.get("on")) == hold.get("id") else False
 
 
-def settle(effects, bearer, fight, heroes, was=None, day=None) -> tuple:
+def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tuple:
     """(effects as they are now, ended, came back). `was` is the fight before
-    this change, for what was timed in one that is done. Copies are returned."""
+    this change, for what was timed in one that is done. `timed` is False when
+    nobody here knows the fight: it is on one screen, with no table open.
+    Copies are returned."""
     out, ended, back = [], [], []
     for one in effects or []:
         if not isinstance(one, dict):
@@ -189,7 +191,7 @@ def settle(effects, bearer, fight, heroes, was=None, day=None) -> tuple:
         e = copy.deepcopy(one)
         had = e.get("over")
         ends = e.get("ends")
-        if ends and not (running(fight) and fight["fightId"] == ends.get("fight")):
+        if timed and ends and not (running(fight) and fight["fightId"] == ends.get("fight")):
             # The fight it was timed in is done.
             if had and had.get("why") == "time":
                 continue
@@ -202,7 +204,7 @@ def settle(effects, bearer, fight, heroes, was=None, day=None) -> tuple:
             if running(was) and was["fightId"] == ends.get("fight"):
                 e["left"] = max(1, rounds_left(was, ends))
             ends = None
-        if not ends and running(fight) and _row_at(fight, bearer) is not None:
+        if timed and not ends and running(fight) and _row_at(fight, bearer) is not None:
             ends = anchor(e, fight, bearer)
             if ends:
                 e["ends"] = ends
@@ -214,7 +216,7 @@ def settle(effects, bearer, fight, heroes, was=None, day=None) -> tuple:
                 continue                       # nobody can take that back now
             if not held:
                 why = "concentration"
-        if not why and ends and past(fight, ends):
+        if not why and ends and (past(fight, ends) if timed else (had or {}).get("why") == "time"):
             why = "time"
         if not why and day is not None and isinstance(e.get("day"), int):
             gone = (day - e["day"]) * 1440
@@ -244,13 +246,13 @@ def _minutes(e) -> float:
     return FOREVER
 
 
-def settle_hero(hero, fight, heroes, was=None, day=None) -> tuple:
+def settle_hero(hero, fight, heroes, was=None, day=None, timed=True) -> tuple:
     """(hero as they are now or None when nothing moved, lines for the Story)."""
     if not hero.get("effects"):
         return None, []
     now = dict(hero)
     bearer = f"hero:{hero.get('id')}"
-    now["effects"], ended, back = settle(hero["effects"], bearer, fight, heroes, was, day)
+    now["effects"], ended, back = settle(hero["effects"], bearer, fight, heroes, was, day, timed)
     now["effects"] = _aftermath(now["effects"], ended, back, fight, bearer)
     if now["effects"] == hero["effects"] and not ended:
         return None, []
