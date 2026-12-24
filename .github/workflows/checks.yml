@@ -1,12 +1,12 @@
-# The three things a contributor runs before a commit, run on every push.
+# The four things a contributor runs before a commit, run on every push.
 #
 # `bare` is the app on somebody else's computer: Windows, macOS and Linux, a
 # Python with no packages, the unit tests, and the app started and stopped.
 # Linux takes the oldest Python the README allows, the other two a new one.
 #
 # The other two jobs are split on purpose. `fast` is the gate a pull request
-# waits on: the Python suite, the setup check, and the gym's logic tier, about
-# a minute. `full` adds the UI journeys, the mutation check, the offline reload
+# waits on: the Python suite, the setup check, and the gym's logic tier, some
+# minutes. `full` adds the UI journeys, the mutation check, the offline reload
 # and the fuzz sweep, which together take a quarter of an hour, so it runs
 # alongside rather than in front.
 name: checks
@@ -34,7 +34,7 @@ jobs:
           python-version: ${{ matrix.python }}
       # Nothing is installed here, and that is the point.
       - name: Python tests
-        run: python -m unittest discover -s tests -t . -v
+        run: python tools/run_tests.py
       - name: Setup check
         run: python run.py --check
       - name: Start the app, get a page and /api/health, stop it
@@ -54,6 +54,8 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt playwright
       - run: playwright install --with-deps chromium
+      # Not tools/run_tests.py yet: a few browser tests do not wait for what
+      # they read, and side by side that shows (test_find, test_maps, test_quests).
       - name: Python tests
         run: python -m unittest discover -s tests -t . -v
       - name: Setup check

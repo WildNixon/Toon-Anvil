@@ -16,15 +16,15 @@ A note on "most popular": Open5e exposes no view or vote counts, so popularity
 is proxied by "published in a reputable source". These are professionally
 designed and edited subclasses rather than the most-upvoted amateur ones. That
 is arguably a better yardstick for a balance analyser, but it is NOT the same
-thing, and corpus_report.py says so in its output.
+thing, and the index it writes says so.
 
-This corpus is a LOCAL TEST FIXTURE. It is written to data/corpus/ and is not
+This corpus is a LOCAL TEST FIXTURE. It is written to library/corpus/ and is not
 redistributed by the app - we are measuring our analyser against it, not
 shipping it.
 
 Deliberately NOT used: dandwiki. Its robots.txt disallows ClaudeBot, GPTBot,
 CCBot and similar with Content-Signal "ai-train=no". A human exporting pages and
-dropping them in drop/ is a different matter, and that path exists.
+dropping them in inbox/ is a different matter, and that path exists.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ except ImportError:
     pass
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "data" / "corpus"
+OUT = ROOT / "library" / "corpus"
 
 API = "https://api.open5e.com/v1/classes/?limit=50"
 UA = "toon-anvil-homebrew-analyser/1.0 (local balance testing; contact: local user)"
@@ -63,7 +63,6 @@ def get(url: str) -> dict:
 
 def main() -> int:
     force = "--force" in sys.argv
-    OUT.mkdir(parents=True, exist_ok=True)
     index_path = OUT / "_index.json"
 
     if index_path.exists() and not force:
@@ -110,6 +109,10 @@ def main() -> int:
             })
         print(f"  {cls['name']:<12} {len(arcs):>3} archetypes")
         time.sleep(DELAY_SECONDS / 4)
+
+    # Not before there is something to put in it: the app stops looking in the
+    # older data/corpus/ as soon as this folder is there.
+    OUT.mkdir(parents=True, exist_ok=True)
 
     # One file per archetype so the drop-folder path and the batch path can use
     # exactly the same adapter.

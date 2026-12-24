@@ -39,10 +39,8 @@ class ShouldStop(unittest.TestCase):
                                            seated=True, ceiling=1800))
 
     def test_ceiling_matches_the_watchdog(self):
-        # _idle_watch derives its ceiling as max(seconds * 15, 1800). Pin it
-        # so a change to one is a change to the test too.
         for seconds, want in ((10, 1800), (120, 1800), (200, 3000)):
-            self.assertEqual(max(seconds * 15, 1800), want)
+            self.assertEqual(serve._ceiling(seconds), want)
 
 
 class ChangesSince(unittest.TestCase):

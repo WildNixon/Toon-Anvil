@@ -1,4 +1,6 @@
-"""tools/gym.py shares its work between instances: nothing may get lost there.
+"""The tools that run the tests: what they copy, what they share out, what is red.
+
+tools/gym.py shares its work between instances: nothing may get lost there.
 
 The browser is stood in for, so this runs without Playwright. What a page
 hands over and how the shares are joined is the gym's own scenario,
@@ -7,12 +9,16 @@ hands over and how the shares are joined is the gym's own scenario,
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from tests._harness import ROOT
 
 sys.path.insert(0, str(ROOT / "tools"))
 import gym  # noqa: E402
+import run_tests  # noqa: E402
 
 
 class TimeoutError(Exception):  # noqa: A001 - the name Playwright's own has
@@ -79,6 +85,65 @@ class Sharing(unittest.TestCase):
         self.assertEqual([s["journeys"] for s in shares], [[], [], []])
         shares = gym.share_out(self.PLAN, ui=True, mutate=False)
         self.assertEqual([s["mutations"] for s in shares], [[], [], []])
+
+
+def plant(root: Path, *names, text="x"):
+    for name in names:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+class Copying(unittest.TestCase):
+    """A copy lies in the temp folder, where anybody may read it."""
+
+    WANTED = ("app/app.js", "app/data/a.json", "tools/table.py", "examples/a.html",
+              "serve.py", "VERSION", "library/_vectors.json")
+    MINE = ("secrets.json", "my.secrets.json", "library/shelf/settings/book.pdf",
+            "library/extracted/book/spell.json", "library/corpus/a.json", "library/_manifest.json",
+            "inbox/homebrew.pdf", "data/characters/kim.json", "out/foundry/a.md", "srd_raw/a.md",
+            "venv/lib/a.py", ".git/config", ".claude/worktrees/w/secrets.json",
+            "a-folder-of-next-year/a.txt")
+
+    def test_only_what_a_server_needs(self):
+        with tempfile.TemporaryDirectory() as td:
+            here, temp = Path(td, "here"), Path(td, "temp")
+            temp.mkdir()
+            plant(here, *self.WANTED, *self.MINE, "tools/__pycache__/table.pyc")
+            with mock.patch.object(gym, "ROOT", here), \
+                    mock.patch.object(gym.tempfile, "mkdtemp", lambda **_: str(temp)):
+                gym.build_instance()
+            self.assertEqual(sorted(p.relative_to(temp).as_posix() for p in temp.rglob("*") if p.is_file()),
+                             sorted(self.WANTED))
+            self.assertEqual(list((temp / "data").iterdir()), [])
+
+
+class SideBySide(unittest.TestCase):
+    """tools/run_tests.py: what is red, and that no file is left out."""
+
+    CASE = "import unittest\nclass T(unittest.TestCase):\n    def test(self): {}\n"
+
+    def run_one(self, text, **kw):
+        with tempfile.TemporaryDirectory() as td:
+            plant(Path(td), "tests/__init__.py", text="")
+            plant(Path(td), "tests/test_one.py", text=text)
+            got = run_tests.run_file(Path(td, "tests/test_one.py"), Path(td), **kw)
+        return got["why"], got["tests"], got["skipped"]
+
+    def test_what_is_red(self):
+        for body, want in (("pass", ("", 1, 0)), ("self.skipTest('x')", ("", 1, 1)),
+                           ("self.fail()", ("red", 1, 0))):
+            self.assertEqual(self.run_one(self.CASE.format(body)), want, body)
+        self.assertEqual(self.run_one("import no_such_module")[0], "red")
+        self.assertIn(self.run_one("")[0], ("red", "it ran no test"))   # 3.12 calls it red itself
+
+    def test_one_that_never_ends_is_red(self):
+        self.assertEqual(self.run_one("import time; time.sleep(60)", timeout=1)[0], "it never ended")
+
+    def test_no_file_is_left_out(self):
+        have = {p.name for p in (ROOT / "tests").iterdir() if p.name.startswith("test")}
+        self.assertGreater(len(have), 30)
+        self.assertEqual({p.name for p in run_tests.test_files()}, have)
 
 
 if __name__ == "__main__":

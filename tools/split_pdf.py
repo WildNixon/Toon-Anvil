@@ -21,11 +21,11 @@ Classification is SIGNATURE-based, the same approach srd_convert.py uses:
     equipment    a cost-and-weight table row shape
 
 
-Output goes to data/extracted/<pdf-stem>/ as one JSON file per type, plus
-subclasses written into drop/ so the app picks them up like any other homebrew.
+Output goes to library/extracted/<pdf-stem>/ as one JSON file per type. The app
+lists them, subclasses too, under "From your PDFs".
 
 
-Everything that does NOT classify is written to _unclassified.json rather than
+Everything that does NOT classify is written to unclassified.json rather than
 dropped. A splitter that silently discards what it does not understand is how
 you end up believing a 40-subclass archive contained 6.
 """

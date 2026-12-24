@@ -26,7 +26,7 @@ skips something is red, and what it did not run is listed as failed.
 
 WHAT THIS RUNS AGAINST
 ----------------------
-An isolated copy of this tree, in a temporary directory whose name contains
+An isolated copy of the app and its server, in a temporary directory whose name contains
 "gym" and "test", served by its own serve.py on a free port. The gym closes
 tables and writes records, so it must never point at the data/ a DM is
 using; the page itself refuses unless the server's reported data directory
@@ -57,6 +57,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# What a copy holds. A list of what is needed, and not of what to leave out:
+# that one took along the user's keys, their books and every other worktree.
+NEEDED = ("app", "tools", "examples", "serve.py", "VERSION", "library/_vectors.json")
+
 # Ten minutes for the logic tier alone; the UI tier boots the app forty
 # times and the mutation check re-runs the logic tier once per mutation.
 TIMEOUT_MS = {"logic": 10 * 60_000, "ui": 30 * 60_000}
@@ -67,18 +71,16 @@ TIMEOUT_MS = {"logic": 10 * 60_000, "ui": 30 * 60_000}
 # --------------------------------------------------------------------------
 
 def build_instance() -> Path:
-    """Copy the tree somewhere disposable. Code and compendium only: never
-    data/, never the night and soak notebooks, never .git."""
+    """Copy what a server needs somewhere disposable, and nothing else."""
     inst = Path(tempfile.mkdtemp(prefix="toon-anvil-gym-test-"))
-
-    def ignore(d, names):
-        skip = {n for n in names if n == "__pycache__"}
-        if Path(d) == ROOT:
-            skip |= {".git", ".github", ".venv", "data", "night", "soak", "tests"}
-        return skip
-
-    shutil.copytree(ROOT, inst, ignore=ignore, dirs_exist_ok=True)
-    (inst / "data").mkdir(exist_ok=True)
+    for name in NEEDED:
+        src, dest = ROOT / name, inst / name
+        if src.is_dir():
+            shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+    (inst / "data").mkdir()
     return inst
 
 

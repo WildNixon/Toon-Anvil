@@ -1,9 +1,7 @@
 """The PDF splitter's own quality gate, run without a server in the way.
 
-split_pdf.selftest() already exists and the gym fetches it over HTTP. That
-put the Python pipeline behind the same door as the app - but only when a
-browser was open. Here it runs on its own, so a change to the splitter fails
-the same way a change to the server does.
+split_pdf.selftest() is run here and nowhere else, so a change to the splitter
+fails the same way a change to the server does.
 """
 from __future__ import annotations
 
@@ -21,6 +19,8 @@ class SplitSelfTest(unittest.TestCase):
                         "\n".join(f"{c['name']}: {c.get('note', '')}" for c in failed))
         # A self-test that asserts nothing is the oldest way to report green.
         self.assertGreaterEqual(len(result["cases"]), 20)
+        # Statblocks once came out in pieces. That case may not go missing.
+        self.assertIn("whole_statblock_is_one_monster", [c["name"] for c in result["cases"]])
 
 
 class Classify(unittest.TestCase):

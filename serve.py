@@ -104,6 +104,7 @@ def tools_on_path() -> None:
 
 
 tools_on_path()
+from shelf import file_hash, now_iso  # noqa: E402
 from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E402
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
@@ -180,14 +181,6 @@ def read_manifest() -> dict:
 def write_manifest(man: dict) -> None:
     import shelf as shelf_mod                                  # noqa: PLC0415
     shelf_mod.write_manifest(man, {"manifest": MANIFEST})
-
-
-def file_hash(path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()[:16]
 
 
 def autosplit_inbox() -> list[dict]:
@@ -599,10 +592,6 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("audio/mpeg", ".mp3")
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 _last_stamp = ""
@@ -1334,6 +1323,9 @@ class Handler(SimpleHTTPRequestHandler):
     WAITING_POSTS = {"/api/quit", "/api/table/join", "/api/table/leave",
                      "/api/table/open", "/api/table/close"}
 
+    # What only the tools and the simulator write.
+    TOOL_POSTS = {"/api/vectors", "/api/variant", "/api/appgym", "/api/sim"}
+
     def _dm_or_here(self) -> bool:
         """The DM, or this machine: who may write what only the tools use."""
         if self._is_local():
@@ -1341,6 +1333,17 @@ class Handler(SimpleHTTPRequestHandler):
         mod = self._table()
         who = mod.whoami(self._token()) if mod else None
         return bool(who and who.get("role") == "dm")
+
+    def _dm_token(self, mod, refusal: str) -> bool:
+        """Did the DM's own token come with this? If not, it is refused here.
+
+        No exception for this computer, on purpose: see `forge` in do_POST.
+        """
+        who = mod.whoami(self._token())
+        if who and who.get("role") == "dm":
+            return True
+        self._send_json(*(({"error": refusal}, 403) if who else ({"error": "join first"}, 401)))
+        return False
 
     def _token(self) -> str | None:
         auth = self.headers.get("Authorization") or ""
@@ -1630,7 +1633,6 @@ class Handler(SimpleHTTPRequestHandler):
         # /samples/ is handled by the API router too - it reads from the parent
         # folder, not from app/, so it must not reach the static handler.
         if (parsed.path.startswith("/api/") or parsed.path.startswith("/samples/")
-                or parsed.path.startswith("/drop/")
                 or parsed.path.startswith("/examples/")
                 or parsed.path.startswith("/library/")):
             return self._api_get(parsed)
@@ -1800,6 +1802,10 @@ class Handler(SimpleHTTPRequestHandler):
             if self._read_bytes() is None:
                 self.close_connection = True   # empty, or too much to drain
             return self._send_json(*self.CLOSED)
+
+        if parsed.path in self.TOOL_POSTS and not self._dm_or_here():
+            self._read_bytes()
+            return self._send_json({"error": "only the DM's machine may write that"}, 403)
 
         if parsed.path == "/api/copies/restore":
             payload = self._read_json()          # drain before judging
@@ -1998,9 +2004,6 @@ class Handler(SimpleHTTPRequestHandler):
                 write_manifest(man)
             return self._send_json({"ok": True, "removed": removed})
 
-        if parsed.path == "/api/vectors" and not self._dm_or_here():
-            self._read_bytes()
-            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/vectors":
             payload = self._read_json()
             if payload is None:
@@ -2077,9 +2080,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return None
 
-        if parsed.path == "/api/variant" and not self._dm_or_here():
-            self._read_bytes()
-            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/variant":
             # Tuned homebrew variants are versioned alongside the originals,
             # never over them. The source .html files the user authored are
@@ -2181,12 +2181,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # deliberately NO local-machine bypass, unlike close. Close's
                 # hatch is disaster recovery; a forge hatch would make every
                 # browser on the DM's machine (including a player's) the DM.
-                who = mod.whoami(self._token())
-                if not who:
-                    return self._send_json({"error": "join first"}, 401)
-                if who.get("role") != "dm":
-                    return self._send_json(
-                        {"error": "only the DM can open or close the forge"}, 403)
+                if not self._dm_token(mod, "only the DM can open or close the forge"):
+                    return None
                 out = mod.set_forge(bool(payload.get("open")))
                 bump("table", None, self._client())
                 return self._send_json(out)
@@ -2196,12 +2192,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # close has a local-machine hatch for disaster recovery, but a
                 # start hatch would let any browser on the DM's machine drag
                 # five phones out of the lobby.
-                who = mod.whoami(self._token())
-                if not who:
-                    return self._send_json({"error": "join first"}, 401)
-                if who.get("role") != "dm":
-                    return self._send_json(
-                        {"error": "only the DM starts the session"}, 403)
+                if not self._dm_token(mod, "only the DM starts the session"):
+                    return None
                 out = mod.set_started(bool(payload.get("started", True)))
                 bump("table", None, self._client())
                 return self._send_json(out)
@@ -2209,12 +2201,8 @@ class Handler(SimpleHTTPRequestHandler):
             if action == "grant":
                 # Permit a character (or every player's character) to level.
                 # DM token only - same reasoning as the forge above.
-                who = mod.whoami(self._token())
-                if not who:
-                    return self._send_json({"error": "join first"}, 401)
-                if who.get("role") != "dm":
-                    return self._send_json(
-                        {"error": "only the DM grants level-ups"}, 403)
+                if not self._dm_token(mod, "only the DM grants level-ups"):
+                    return None
 
                 raw = str(payload.get("characterId") or "")
                 if raw == "party":
@@ -2372,9 +2360,6 @@ class Handler(SimpleHTTPRequestHandler):
                         cap, out.get("provider"), prices) if cap else None)
             return self._send_json(out, 200 if out.get("ok") else 502)
 
-        if parsed.path == "/api/appgym" and not self._dm_or_here():
-            self._read_bytes()
-            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/appgym":
             payload = self._read_json()
             if payload is None:
@@ -2388,9 +2373,6 @@ class Handler(SimpleHTTPRequestHandler):
                     fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
             return self._send_json({"ok": True, "at": payload["at"]})
 
-        if parsed.path == "/api/sim" and not self._dm_or_here():
-            self._read_bytes()
-            return self._send_json({"error": "only the DM's machine may write that"}, 403)
         if parsed.path == "/api/sim":
             payload = self._read_json()
             if payload is None:
@@ -2563,6 +2545,22 @@ class Handler(SimpleHTTPRequestHandler):
     STREAM_SECONDS = 240
     HEARTBEAT_SECONDS = 20
 
+    FILE_TYPES = {".html": "text/html", ".htm": "text/html", ".json": "application/json",
+                  ".md": "text/markdown", ".markdown": "text/markdown", ".txt": "text/plain"}
+
+    def _send_file(self, path: Path, otherwise: str) -> None:
+        """A file as it is on disk. `otherwise` is the type of an unknown ending."""
+        if not path.is_file():
+            return self._send_json({"error": "not found"}, 404)
+        body = path.read_bytes()
+        ctype = self.FILE_TYPES.get(path.suffix.lower(), otherwise)
+        self.send_response(200)
+        self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self._cors()
+        self.end_headers()
+        self.wfile.write(body)
+
     def _stream(self, query) -> None:
         global _streams
         with _stream_lock:
@@ -2710,7 +2708,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         # A book is the DM's: whole chapters, the villain's name included.
         if parts[:2] in (["api", "library"], ["api", "drop"], ["api", "shelf"]) \
-                or parts[:1] in (["library"], ["drop"]):
+                or parts[:1] == ["library"]:
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
@@ -2798,18 +2796,6 @@ class Handler(SimpleHTTPRequestHandler):
             rows = shelf_mod.sections_for(slug, include_all=include_all)
             return self._send_json({"slug": slug, "total": len(rows),
                                     "sections": rows})
-
-        if parts == ["api", "split", "selftest"]:
-            # The PDF splitter's quality gate, run in-process on SRD-rendered
-            # fixtures (never book text). The gym calls this so the Python
-            # pipeline sits behind the same green-or-red door as the app.
-            tools_on_path()
-            import split_pdf as split_mod                      # noqa: PLC0415
-            try:
-                return self._send_json(split_mod.selftest())
-            except Exception as exc:                           # noqa: BLE001
-                return self._send_json(
-                    {"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
 
         if parts == ["api", "library"] or parts == ["api", "drop"]:
             # One structured view of everything the app can see, grouped by
@@ -3042,10 +3028,9 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 return self._send_json({"error": "unreadable record"}, 500)
 
-        if len(parts) == 3 and parts[0] in ("library", "drop"):
+        if len(parts) == 3 and parts[0] == "library":
             origin, name = parts[1], parts[2]
-            bases = {"inbox": INBOX, "corpus": CORPUS if CORPUS.exists() else DATA / "corpus",
-                     "drop": INBOX}
+            bases = {"inbox": INBOX, "corpus": CORPUS if CORPUS.exists() else DATA / "corpus"}
             base = bases.get(origin)
             if base is None or not safe_name(name):
                 return self._send_json({"error": "bad path"}, 400)
@@ -3065,19 +3050,7 @@ class Handler(SimpleHTTPRequestHandler):
                                "formatting markers; check the parsed features.",
                 })
 
-            body = path.read_bytes()
-            ctype = {
-                ".html": "text/html", ".htm": "text/html",
-                ".json": "application/json", ".md": "text/markdown",
-                ".markdown": "text/markdown", ".txt": "text/plain",
-            }.get(path.suffix.lower(), "application/octet-stream")
-            self.send_response(200)
-            self.send_header("Content-Type", f"{ctype}; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self._cors()
-            self.end_headers()
-            self.wfile.write(body)
-            return None
+            return self._send_file(path, "application/octet-stream")
 
         if parts == ["api", "examples"]:
             # Shipped with the repo, MIT licensed. This is what a first-time
@@ -3093,21 +3066,7 @@ class Handler(SimpleHTTPRequestHandler):
             name = parts[1]
             if "/" in name or "\\" in name or ".." in name:
                 return self._send_json({"error": "bad name"}, 400)
-            path = EXAMPLES / name
-            if not path.exists() or not path.is_file():
-                return self._send_json({"error": "not found"}, 404)
-            body = path.read_bytes()
-            ctype = {
-                ".html": "text/html", ".htm": "text/html",
-                ".md": "text/markdown", ".json": "application/json",
-            }.get(path.suffix.lower(), "text/plain")
-            self.send_response(200)
-            self.send_header("Content-Type", f"{ctype}; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self._cors()
-            self.end_headers()
-            self.wfile.write(body)
-            return None
+            return self._send_file(EXAMPLES / name, "text/plain")
 
         if parts == ["api", "samples"]:
             # The user's hand-written homebrew pages live beside this project.
@@ -3138,17 +3097,7 @@ class Handler(SimpleHTTPRequestHandler):
             name = parts[1]
             if "/" in name or "\\" in name or ".." in name or not name.endswith((".html", ".htm")):
                 return self._send_json({"error": "bad name"}, 400)
-            path = ROOT.parent / name
-            if not path.exists():
-                return self._send_json({"error": "not found"}, 404)
-            body = path.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self._cors()
-            self.end_headers()
-            self.wfile.write(body)
-            return None
+            return self._send_file(ROOT.parent / name, "text/html")
 
         if parts == ["api", "events"]:
             # ?character= ?campaign= ?type=a,b   as they say; `type` takes a list
@@ -3345,8 +3294,7 @@ def _lan_ip() -> str | None:
 
     The UDP connect sends nothing; it asks the routing table which interface
     faces the network - the only reliable way to get the address a player
-    should type. (Deliberately duplicated from run.py rather than imported:
-    serve must stay runnable on its own.)
+    should type.
     """
     try:
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -3390,6 +3338,11 @@ def _should_stop(quiet: float, seconds: float,
 IDLE_NAP = 5
 
 
+def _ceiling(seconds: float) -> float:
+    """The longest silence a seated table is given."""
+    return max(seconds * 15, 1800)
+
+
 def _overslept(nap: float) -> bool:
     """Did the clock jump while the watchdog slept?
 
@@ -3421,7 +3374,7 @@ def _idle_watch(srv, seconds: float) -> None:
     somebody is there". So the guard now expires: half an hour of complete
     silence means nobody is on a break, they have gone home.
     """
-    ceiling = max(seconds * 15, 1800)
+    ceiling = _ceiling(seconds)
     while True:
         lay_down = time.time()
         time.sleep(IDLE_NAP)

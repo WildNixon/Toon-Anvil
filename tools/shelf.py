@@ -63,8 +63,8 @@ def default_paths() -> dict:
 
 
 # --------------------------------------------------------------------------
-# small shared helpers (same formats serve.py uses; kept standalone so the
-# CLI works without importing the server)
+# small shared helpers. serve.py takes the first two from here. They must work
+# without the PDF packages.
 # --------------------------------------------------------------------------
 
 

@@ -196,7 +196,7 @@ def run_checks() -> Check:
                "The app still works and falls back to system fonts.\n"
                "        Restore with:  python tools/fetch_fonts.py")
     else:
-        c.ok("Fonts", "5 bundled")
+        c.ok("Fonts", f"{len(fonts)} files bundled")
 
     # --- folders -----------------------------------------------------------
     (ROOT / "inbox").mkdir(exist_ok=True)
@@ -361,23 +361,6 @@ def free_port(port: int, host: str = "127.0.0.1") -> bool:
             except OSError:
                 return False
     return True
-
-
-def _lan_ip() -> str:
-    """This machine's address on the local network.
-
-    Connecting a UDP socket sends nothing; it just asks the routing table which
-    interface would be used, which is the only reliable way to get the address
-    a player should type.
-    """
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:                                      # noqa: BLE001
-        return "your-ip-address"
 
 
 def main() -> int:

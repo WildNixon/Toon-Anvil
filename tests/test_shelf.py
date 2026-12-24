@@ -1,9 +1,12 @@
 """The shelf's book detector. Pure and deterministic, per its own docstring."""
 from __future__ import annotations
 
+import contextlib
+import io
 import unittest
 
 from tests._harness import ROOT   # noqa: F401  (puts tools/ on the path)
+import extras
 import shelf
 
 
@@ -102,6 +105,16 @@ class PageShapes(unittest.TestCase):
         self.assertEqual(shelf._norm_pages("a"), [(1, "a")])
         self.assertEqual(shelf._norm_pages(["a", "b"]), [(1, "a"), (2, "b")])
         self.assertEqual(shelf._norm_pages([(9, "a"), [10, "b"]]), [(9, "a"), (10, "b")])
+
+
+@unittest.skipIf(extras.missing((*extras.READ_PDF, *extras.WRITE_PDF)),
+                 "it files a real PDF, and the PDF packages are not installed")
+class SelfTest(unittest.TestCase):
+    def test_thirteen_real_books_and_a_shelf(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            code = shelf.run_selftest()
+        self.assertEqual(code, 0, said.getvalue())
+        self.assertGreaterEqual(said.getvalue().count("  ok "), 40)
 
 
 if __name__ == "__main__":
