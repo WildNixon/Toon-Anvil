@@ -1,0 +1,98 @@
+# The road from 3.7 to 3.11
+
+This is the roadmap the Shiro Foundry's tools read. It holds the four releases
+`docs/ACTION-PLAN-3.7.md` put in an order, and nothing else: that plan says why
+each thing is wanted and what the code has today, and is the place to read
+first. `docs/ROADMAP.md` stays the project's own record of what each release
+was for.
+
+Its decisions were answered on 2026-12-24. Nothing below is built yet.
+
+## The goal
+
+Toon Anvil 3.11 is out: the four releases of the action plan are each built,
+each proved by a measure somebody other than its builder wrote, and each
+released with its version, changelog and checks in step.
+
+It is reached when every row below reads PASS, and for each release:
+
+- `python tools/run_tests.py`, `python tools/gym.py` and `python run.py --check` are green;
+- the release's lane says PASS on a counted run;
+- the changelog says what a person at the table will notice, in plain words.
+
+Out of scope: containers and the Bag of Holding, coin weight, a speed penalty
+for a heavy pack, alignment on heroes. A check of what players post to the
+Story (a made-up haggle or purchase) is a separate piece of work.
+
+## Stages
+
+| Stage | Theme | Exit (requirement IDs) | Milestones | Now |
+|---|---|---|---|---|
+| **R1 Items** | 3.8: an item that is worn does what it says | ITEM-01–06 | M1 | M1 in work |
+| **R2 Market** | 3.9: prices and shelves move with the days | MKT-01–05 | M2 | — |
+| **R3 Casting** | 3.10: a cast is checked, and reaches the DM | CAST-01–07 | M3 | — |
+| **3.11 Forge** | 3.11: the DM makes items and hands them out | every P0 | M4 | — |
+
+## Milestones
+
+**Lanes** (each milestone's gym lane): M1 G1, M2 G2, M3 G3, M4 G4.
+
+| Milestone | Theme | Closes | Why here |
+|---|---|---|---|
+| M1 | 3.8, items that do things | ITEM-01–06 | First: an Equipped tick that does nothing is what a player notices next |
+| M2 | 3.9, a market that moves | MKT-01–05 | After M1: its shelf editing is what restocking fills |
+| M3 | 3.10, casting, checked | CAST-01–07 | After M2: one release at a time on one branch |
+| M4 | 3.11, a forge for items | FORGE-01–03 | Last. After M1, whose effects a made item carries, and M3 |
+
+## Requirements and where they stand
+
+| ID | P | Status | Where | Note |
+|---|---|---|---|---|
+| ITEM-01 | P0 | Planned | M1 | A Cloak of Protection, equipped and attuned, raises AC and saves on the sheet and on the DM's party table. Gauntlets of Ogre Power set Strength to 19. Two of one named item count once |
+| ITEM-02 | P0 | Planned | M1 | The effect editor opens on a DM's own item |
+| ITEM-03 | P1 | Planned | M1 | An item that asks for a paladin says so and refuses a rogue |
+| ITEM-04 | P0 | Planned | M1 | A wand counts its charges and gets them back at dawn. A potion is drunk from the pack |
+| ITEM-05 | P0 | Planned | M1 | The DM changes price, count and "kept for friends" on a draft shelf, and removes or adds a thing by name |
+| ITEM-06 | P1 | Planned | M1 | The DM hands one item to one hero, not a whole hoard |
+| MKT-01 | P0 | Planned | M2 | A shop's shelf fills again as days pass, by settlement size, and no shop record is rewritten to do it. The DM can price a shop opened before 3.7 again with one tap (D6) |
+| MKT-02 | P0 | Planned | M2 | What the party buys up gets dearer in that region and eases back. Buying then selling never makes coin. Good custom raises a shop's regard by a step at most, unless the DM switches that off for the shop (D4) |
+| MKT-03 | P1 | Planned | M2 | Haggling by Persuasion, Intimidation or Deception, with the keeper's stubbornness set by the DM |
+| MKT-04 | P0 | Planned | M2 | A standing change suggests changes to tied factions, one hop, which the DM accepts or not |
+| MKT-05 | P1 | Planned | M2 | A faction's standing says Hostile to Revered wherever it is shown |
+| CAST-01 | P0 | Planned | M3 | A second concentration spell asks before the first is dropped |
+| CAST-02 | P1 | Planned | M3 | A ritual is cast with no slot, and the DM is told ten minutes pass |
+| CAST-03 | P1 | Planned | M3 | Hold Person at 3rd level says two targets |
+| CAST-04 | P0 | Planned | M3 | Revivify with no diamond warns and does not refuse, and uses the diamond up when cast |
+| CAST-05 | P1 | Planned | M3 | In a fight, a second spell slot on the same turn is questioned (the 2024 rule, not the 2014 one) |
+| CAST-06 | P1 | Planned | M3 | Sorcery points to slots and back, at the book's rates |
+| CAST-07 | P0 | Planned | M3 | A cast reaches the DM's fight: the DM's foes are asked for the save, with the DC |
+| FORGE-01 | P0 | Planned | M4 | A made item: a base, one or two properties and a quirk, priced by the rarity they add up to |
+| FORGE-02 | P0 | Planned | M4 | Made items wait where only the DM can read them, to be changed, opened in a shop, handed to one hero, or thrown away. The server does not send them to a player |
+| FORGE-03 | P1 | Planned | M4 | A thing handed over can keep its words back until the DM says what it is |
+
+### Count
+
+| P | PASS | Part | Planned | Decided | Open | Total |
+|---|---|---|---|---|---|---|
+| **P0** | 0 | 0 | 12 | 0 | 0 | 12 |
+| **P1** | 0 | 0 | 9 | 0 | 0 | 9 |
+| **P2** | 0 | 0 | 0 | 0 | 0 | 0 |
+
+## Decisions
+
+D3 to D6 are the open questions of the action plan's section 5. Its fifth, the
+order, is D2.
+
+| # | Decision | Where it stands | Owner | Needed before |
+|---|---|---|---|---|
+| D1 | The crew's limits: how many at once, the usage stop, whether the crew may push | **Decided:** "6 at once, stop at 90%". The crew does not push; the manager pushes to the session's one branch, and 3.8 to 3.11 stack on it ("Stack on the same branch") | the user | — |
+| D2 | The order of the four releases | **Decided:** 3.8, then 3.9, 3.10 and 3.11, on the user's words "build 3.8 to 3.11" (2026-12-24) | the user | — |
+| D3 | Should a stocked shop hold goods back for friends by default (ITEM-05) | **Decided:** "Keep as default, DM can untick" | the user | — |
+| D4 | Should buying change a shop's regard by itself (MKT-02) | **Decided:** "Yes, a little, DM can override": good custom raises a shop's regard by a step at most, and the DM can set it or switch this off for a shop | the user | — |
+| D5 | Regard for the party, or for each hero (MKT-04) | **Decided:** "The party, as now" | the user | — |
+| D6 | A "price it again" button for shops opened before 3.7 (MKT-01) | **Decided:** "Yes, add the button" | the user | — |
+
+## Change log
+
+- 2026-12-24: first draft, from `docs/ACTION-PLAN-3.7.md` section 4.
+- 2026-12-24: D1 and D3 to D6 answered by the user, each picked from a list in the founding session; the words quoted are the user's. MKT-01 and MKT-02 gained what D6 and D4 ask for. My reading, not the user's words: "a little" in D4 is one step of the five at most.
