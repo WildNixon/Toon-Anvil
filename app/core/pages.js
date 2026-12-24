@@ -6,7 +6,7 @@
  *     id,          random ("pg-..."): never made out of the name, because ids
  *                  travel in links and in notices of change
  *     campaignId,
- *     kind,        'lore' | 'place' | 'quest' | 'handout' | 'event'
+ *     kind,        'lore' | 'place' | 'quest' | 'handout' | 'event' | 'recap'
  *     name,
  *     shown,       only `true` shows it. Anything else, and for a player it
  *                  does not exist
@@ -59,7 +59,7 @@
 import { changeRecord, db } from './db.js';
 import { castOf, changeCampaign } from './campaign.js';
 
-export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout', 'event'];
+export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout', 'event', 'recap'];
 
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';   // 32, so each is as likely
 const random = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => LETTERS[b % 32]).join('');

@@ -22,7 +22,7 @@
  * compendium files so that the bundled SRD data stays exactly as shipped and
  * can be rebuilt at any time without taking somebody's homebrew with it.
  */
-export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'shops', 'maps',
+export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
   'custom-monsters', 'custom-items', 'custom-spells', 'profiles'];
 
@@ -34,7 +34,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 2;         // 2: pages
+const DB_VERSION = 3;         // 2: pages, 3: prep sheets
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
@@ -545,6 +545,9 @@ class ServerAdapter {
     q.set('limit', String(limit));
     return this.#json(`/api/events?${q}`);
   }
+
+  /** A campaign's log as every player may read it, by the server's rule. The DM's to ask. */
+  partyLog(campaignId) { return this.#json(`/api/events?as=party&limit=0&campaign=${encodeURIComponent(campaignId)}`); }
 
   /** What the log has gained since `cursor`: { events, cursor, reset, held }. */
   eventsAfter(cursor = '', { type, own } = {}) {

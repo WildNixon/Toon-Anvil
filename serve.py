@@ -51,7 +51,7 @@ try:
 except OSError:
     VERSION = "0.0.0+unknown"
 
-KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "shops", "encounters", "maps",
+KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -1110,6 +1110,7 @@ class Handler(SimpleHTTPRequestHandler):
         if me is None or me.get("role") == "dm":
             return items
         hides = mod.HIDES_WHOLE if mod else KINDS
+        items = [c for c in items if c["kind"] not in (mod.DMS_OWN if mod else ())]
 
         def hidden(kind: str, rid: str | None) -> bool:
             if kind not in hides or not rid:
@@ -2246,14 +2247,18 @@ class Handler(SimpleHTTPRequestHandler):
                     pass   # nothing is lost: it grows, and the next event tries again
             if mod is not None:
                 idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
-                events = mod.stamp_events(events, mod.whoami(self._token()), idle)
+                events = mod.stamp_events([mod.plain_answer(ev) for ev in events], mod.whoami(self._token()), idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
             append_events(events)
         # "Only me" is news to nobody: no other screen shows the line, so
         # nothing says that one was written. One for the DM is still said, as
         # "something in the log" like a die, or their Story would stand still.
-        quiet = all(ev.get("for") == "me" for ev in events)
+        # Whether a hero comes is said to the DM alone, as a page that is not there.
+        answer = mod.SESSION_ANSWER if mod else None
+        if any(ev.get("type") == answer for ev in events):
+            bump("pages", "answered", self._client())
+        quiet = all(ev.get("for") == "me" or ev.get("type") == answer for ev in events)
         return self._send_json({"ok": True, "written": len(events),
                                 "rev": _rev if quiet else bump("events", None, self._client())})
 
@@ -2902,6 +2907,8 @@ class Handler(SimpleHTTPRequestHandler):
                                             "2026-03-01T19:00:00Z"}, 400)
 
             me, mod = self._viewer(), self._table()
+            if mod and query.get("as") == ["party"] and (me is None or me.get("role") == "dm"):
+                me = mod.EVERYBODY
             own = (query.get("own") or [""])[0]
             if me is not None and not (own == "*" and me.get("role") == "dm"):
                 own = ""
@@ -2930,6 +2937,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return mod.redact_events(events, me)
 
             def chosen(ev: dict) -> bool:
+                if mod and ev.get("type") == mod.SESSION_ANSWER and not types and own != "*":
+                    return False
                 return ((not types or ev.get("type") in types)
                         and (not want_char or ev.get("characterId") == want_char)
                         and (not want_campaign or ev.get("campaignId") == want_campaign)
