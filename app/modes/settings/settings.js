@@ -569,6 +569,7 @@ function ambiencePanel() {
         else {
           const r = playBed(id);
           if (!r.ok) toast(r.reason, 'bad');
+          r.ready?.then((said) => { if (!said.ok) { toast(said.reason, 'bad'); draw(); } });
         }
         draw();
       },

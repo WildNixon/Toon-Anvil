@@ -4892,6 +4892,93 @@ export const SUITES = [
         },
       },
       {
+        id: 'six_beds_are_six_sounds',
+        title: 'Rain, wind, tavern, cave, fire and sea can be told apart',
+        why: 'For a year all six were one loop of noise behind six filters. The '
+           + 'only check was that each had a name, so nobody noticed until '
+           + 'somebody listened. This renders the app\'s own beds and listens. '
+           + 'The six old ones are rendered too, and have to fail.',
+        async run(c, { providers }) {
+          c.feature('connectors', 'sfx');
+          const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          if (!Offline) { c.ok(true, 'this browser cannot render offline, so there is nothing to hear'); return; }
+          const { buildBed } = await import('../core/beds.js');
+          const { listen, apart } = await import('./listen.js');
+          const { seededRng } = await import('../core/rng.js');
+          const RATE = 32000;
+          const SECONDS = 20;
+          const FAR = 4;
+          const pairs = (heard) => heard.flatMap(([a, one], i) => heard.slice(i + 1)
+            .map(([b, two]) => ({ pair: `${a} and ${b}`, far: apart(one, two) })));
+
+          const heard = [];
+          for (const [id, { gain }] of Object.entries(providers.BEDS)) {
+            const rng = seededRng(`bed ${id}`).float;
+            const ctx = new Offline(1, RATE * (SECONDS + 2), RATE);
+            const bed = buildBed(ctx, ctx.destination, id, { gain, rng });
+            bed.fill(SECONDS + 2);
+            const open = bed.live.size;
+            ctx.suspend(SECONDS).then(() => { bed.close(); ctx.resume(); });
+            // eslint-disable-next-line no-await-in-loop
+            const x = (await ctx.startRendering()).getChannelData(0);
+            const step = (from, till) => {
+              let most = 0;
+              for (let i = Math.floor(from * RATE) + 1; i < till * RATE; i += 1) most = Math.max(most, Math.abs(x[i] - x[i - 1]));
+              return most;
+            };
+            const peak = (from, till) => x.subarray(from * RATE, till * RATE).reduce((n, v) => Math.max(n, Math.abs(v)), 0);
+            const one = listen(x.subarray(2 * RATE, SECONDS * RATE), RATE);
+            heard.push([id, one]);
+            c.metric('bed_loudness', one.loud, { unit: 'dB', of: id });
+            c.ok(peak(0, SECONDS) < 0.95, `${id} does not clip`, peak(0, SECONDS).toFixed(2));
+            c.ok(step(0, 0.05) < 0.02, `${id} starts without a click`, step(0, 0.05).toFixed(3));
+            c.ok(step(SECONDS, SECONDS + 1.5) <= step(2, SECONDS), `${id} ends without a click`);
+            c.ok(peak(SECONDS + 1.2, SECONDS + 2) < 0.001, `${id} is silent a second after it is stopped`);
+            c.ok(one.again < 0.3, `${id} is not a loop`, one.again.toFixed(2));
+            c.ok(open > 3, `${id} is made of many pieces`, String(open));
+          }
+          const most = Math.max(...heard.map(([, h]) => h.loud));
+          for (const [id, h] of heard) {
+            const quiet = id === 'cave' ? 9 : 4;
+            c.ok(most - h.loud <= quiet, `${id} is about as loud as the others`, `${(most - h.loud).toFixed(1)} dB under the loudest`);
+          }
+          for (const { pair, far } of pairs(heard)) c.ok(far >= FAR, `${pair} are two sounds`, far.toFixed(1));
+
+          // What the app played before, to show that this would have found it.
+          const old = [];
+          for (const [id, type, hz, Q, wobble] of [['rain', 'lowpass', 1400, 0.4, 0.2], ['wind', 'bandpass', 620, 0.7, 0.08],
+            ['tavern', 'bandpass', 420, 1.4, 0.5], ['cave', 'lowpass', 300, 2.2, 0.05],
+            ['fire', 'bandpass', 900, 0.9, 0.9], ['sea', 'lowpass', 800, 0.5, 0.12]]) {
+            const rng = seededRng(`old ${id}`).float;
+            const ctx = new Offline(1, RATE * SECONDS, RATE);
+            const buf = ctx.createBuffer(1, RATE * 4, RATE);
+            const d = buf.getChannelData(0);
+            let last = 0;
+            for (let i = 0; i < d.length; i += 1) { last = (last + 0.02 * (rng() * 2 - 1)) / 1.02; d[i] = last * 3.2; }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            const filter = ctx.createBiquadFilter();
+            filter.type = type;
+            filter.frequency.value = hz;
+            filter.Q.value = Q;
+            const lfo = ctx.createOscillator();
+            const deep = ctx.createGain();
+            lfo.frequency.value = wobble;
+            deep.gain.value = hz * 0.35;
+            lfo.connect(deep).connect(filter.frequency);
+            src.connect(filter).connect(ctx.destination);
+            src.start();
+            lfo.start();
+            // eslint-disable-next-line no-await-in-loop
+            old.push([id, listen((await ctx.startRendering()).getChannelData(0).subarray(2 * RATE), RATE)]);
+          }
+          const same = pairs(old).filter(({ far }) => far < FAR).length;
+          c.ok(same >= 12, 'of the old six nearly every pair is found to be one sound', `${same} of 15`);
+          c.ok(old.every(([, h]) => h.again > 0.6), 'and to be loops', old.map(([, h]) => h.again.toFixed(2)).join(' '));
+        },
+      },
+      {
         id: 'bed_for_sky',
         title: 'The Deck\'s weather names one bed, or none - never plays one',
         why: 'Rain in the Deck and a rain bed on the Stage were two things '

@@ -186,6 +186,7 @@ const SHELL = [
   // all source (see the header): a pulled fix must be the code that runs on
   // the next load, so none of these is IMMUTABLE.
   './core/audio.js',
+  './core/beds.js',
   './core/sfx.js',
   './core/speak.js',
   './core/deeds.js',

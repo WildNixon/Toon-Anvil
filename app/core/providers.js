@@ -207,94 +207,50 @@ export async function generateSound({ prompt, seconds = 4, capability = null } =
 /* ------------------------------------------------------------------ */
 
 /**
- * Ambient beds, synthesised in the browser.
+ * Ambient beds, synthesised in the browser: core/beds.js makes them, and is
+ * fetched when the first one is played.
  *
  * Deliberately not a connector: no key, no request, no cost, works on a train.
- * It is here rather than behind an API because atmosphere at a table is worth
- * having by default, and every hosted alternative is worth having only if you
- * already wanted to pay for one.
- *
- * Each bed is filtered noise plus a little shaped movement. None of it is a
- * recording, so there is nothing to licence.
+ * `gain` is what makes them about as loud as each other to the ear.
  */
 export const BEDS = {
-  rain: { label: 'Rain', filter: 'lowpass', freq: 1400, q: 0.4, gain: 0.14, wobble: 0.2 },
-  wind: { label: 'Wind', filter: 'bandpass', freq: 620, q: 0.7, gain: 0.13, wobble: 0.08 },
-  tavern: { label: 'Tavern murmur', filter: 'bandpass', freq: 420, q: 1.4, gain: 0.16, wobble: 0.5 },
-  cave: { label: 'Cave drip', filter: 'lowpass', freq: 300, q: 2.2, gain: 0.12, wobble: 0.05 },
-  fire: { label: 'Fireside', filter: 'bandpass', freq: 900, q: 0.9, gain: 0.11, wobble: 0.9 },
-  sea: { label: 'Sea', filter: 'lowpass', freq: 800, q: 0.5, gain: 0.15, wobble: 0.12 },
+  rain: { label: 'Rain', gain: 0.24 },
+  wind: { label: 'Wind', gain: 0.155 },
+  tavern: { label: 'Tavern murmur', gain: 0.42 },
+  cave: { label: 'Cave drip', gain: 0.48 },
+  fire: { label: 'Fireside', gain: 0.38 },
+  sea: { label: 'Sea', gain: 0.26 },
 };
 
 let playing = null;
 
-function noiseBuffer(ctx, seconds = 4) {
-  const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  // Brown-ish noise: integrating white noise puts the energy low, which is
-  // what makes it sound like weather rather than static.
-  let last = 0;
-  for (let i = 0; i < data.length; i += 1) {
-    const white = Math.random() * 2 - 1;
-    last = (last + 0.02 * white) / 1.02;
-    data[i] = last * 3.2;
-  }
-  return buf;
-}
-
+/** `ready` in the answer says later whether it really plays: { ok, reason }. */
 export function playBed(id, { volume = 1 } = {}) {
   const bed = BEDS[id];
   if (!bed) return { ok: false, reason: `no bed called "${id}"` };
   stopBed();
-  try {
-    // The core owns the context and the master gain. A bed tap is its own
-    // user gesture, so this is also the unlock - and beds are deliberately
-    // NOT gated by the sound-effects switch: tapping one is the opt-in.
-    const audioCtx = audio.unlock();
-    if (!audioCtx) return { ok: false, reason: 'this browser has no Web Audio' };
-    const src = audioCtx.createBufferSource();
-    src.buffer = noiseBuffer(audioCtx);
-    src.loop = true;
-
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = bed.filter;
-    filter.frequency.value = bed.freq;
-    filter.Q.value = bed.q;
-
-    const gain = audioCtx.createGain();
-    gain.gain.value = 0;
-
-    // A slow LFO on the filter stops it sounding like a fan.
-    const lfo = audioCtx.createOscillator();
-    const lfoGain = audioCtx.createGain();
-    lfo.frequency.value = bed.wobble;
-    lfoGain.gain.value = bed.freq * 0.35;
-    lfo.connect(lfoGain).connect(filter.frequency);
-
-    src.connect(filter).connect(gain).connect(audio.master());
-    src.start();
-    lfo.start();
-    // Fade in: an ambience that starts at full volume is a jump-scare.
-    gain.gain.linearRampToValueAtTime(
-      bed.gain * volume, audioCtx.currentTime + 1.5,
-    );
-
-    playing = { id, src, lfo, gain };
-    return { ok: true, id, label: bed.label };
-  } catch (err) {
-    return { ok: false, reason: err.message };
-  }
+  // The core owns the context and the master gain. A bed tap is its own
+  // user gesture, so this is also the unlock - and beds are deliberately
+  // NOT gated by the sound-effects switch: tapping one is the opt-in.
+  const ctx = audio.unlock();
+  if (!ctx) return { ok: false, reason: 'this browser has no Web Audio' };
+  const mine = { id, stop: null };
+  playing = mine;
+  const ready = import('./beds.js').then((beds) => {
+    // Stopped or changed while it was fetched: only the last one asked for plays.
+    if (playing === mine) mine.stop = beds.startBed(ctx, audio.master(), id, { gain: bed.gain * volume });
+    return { ok: true };
+  }).catch(() => {
+    if (playing === mine) playing = null;
+    return { ok: false, reason: `${bed.label} could not be played. Try again.` };
+  });
+  return { ok: true, id, label: bed.label, ready };
 }
 
 export function stopBed() {
-  if (!playing) return;
-  const { src, lfo, gain } = playing;
-  const audioCtx = audio.context();
-  try {
-    gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.6);
-    setTimeout(() => { try { src.stop(); lfo.stop(); } catch { /* already */ } }, 700);
-  } catch { /* nothing to stop */ }
+  const was = playing;
   playing = null;
+  was?.stop?.();
 }
 
 export function nowPlaying() { return playing?.id || null; }
