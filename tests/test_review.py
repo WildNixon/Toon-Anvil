@@ -149,9 +149,9 @@ class Owners(LiveServer):
     def test_a_grant_counts_only_real_levels(self):
         self.claim(self.alice)
         table.set_forge(False)
-        self.assertTrue(table.grant_level("h", 4)["ok"] if hasattr(table, "grant_level")
-                        else self.post("/api/table/grant", {"characterId": "h", "level": 4},
-                                       token=self.dm["token"]).body["ok"])
+        # Two levels up: one up is what it gives when it is not told.
+        self.assertEqual(self.post("/api/table/grant", {"characterId": "h", "toLevel": 5},
+                                   token=self.dm["token"]).body["granted"], {"h": 5})
 
         def level(*levels):
             return self.put("/api/characters/h?changed=classes", {"id": "h", "classes": [
@@ -160,7 +160,7 @@ class Owners(LiveServer):
         for odd in ((20, -16), ("20.5",), (3.5,), (None,), (0,), (21,), (True, 3)):
             with self.subTest(odd):
                 self.assertEqual(level(*odd), 403)
-        self.assertEqual(level(4), 200)
+        self.assertEqual((level(6), level(5)), (403, 200))
 
 
 class OnTheWifi(unittest.TestCase):

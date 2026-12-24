@@ -1,5 +1,7 @@
 """Two promises of the README about what is yours: your data and your money."""
 
+import contextlib
+import io
 import json
 import subprocess
 import tempfile
@@ -32,6 +34,12 @@ class Promises(unittest.TestCase):
             with mock.patch.object(spend, "LEDGER", ledger), mock.patch.dict("os.environ", {spend.BUDGET_ENV: "250"}):
                 self.assertEqual(spend.summary()["calls"], 2600)
                 self.assertTrue(spend.check_budget()["overBudget"])
+
+    def test_what_a_call_costs(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            code = spend.selftest()
+        self.assertEqual(code, 0, said.getvalue())
+        self.assertGreaterEqual(said.getvalue().count("  ok "), 9)
 
 
 if __name__ == "__main__":
