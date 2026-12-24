@@ -14,7 +14,7 @@
  * Events are immutable. Corrections are new events, never edits.
  */
 
-import { db } from './db.js';
+import { db, HAS_READERS, READERS_CHANGED } from './db.js';
 import { toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
@@ -85,6 +85,8 @@ export const EVENT_TYPES = {
 
   // --- manual
   journal:            { cat: 'journal', label: 'Journal entry' },
+  // Never handed to a screen: the store reads it and answers with the line.
+  readers_changed:    { cat: 'journal', label: 'Changed who reads a line' },
 
   // --- the world (campaign state the DM drives from the Deck)
   day_advanced:       { cat: 'world', label: 'A day passed', notable: true },
@@ -103,6 +105,10 @@ export const CATEGORIES = {
   session: 'Session', progression: 'Progression', combat: 'Combat',
   shop: 'Wealth', rp: 'Roleplay', journal: 'Journal', world: 'The World',
 };
+
+/** Who may read a secret or a journal line, and how that is said. */
+export const READERS = [['dm', 'You and the DM'], ['party', 'The whole party'], ['me', 'Only me']];
+export const hasReaders = (ev) => HAS_READERS.includes(ev.type);
 
 /* ------------------------------------------------------------------ */
 /* writing                                                             */
@@ -148,19 +154,8 @@ let clock = null;
 export function setClock(fn) { clock = fn; }
 const now = () => (clock ? clock() : new Date().toISOString());
 
-/**
- * Append one event.
- *
- * @param {string} type  a key of EVENT_TYPES
- * @param {object} payload  type-specific detail
- * @param {object} [opts]  {summary, tags, characterId, campaignId, actor}.
- *   characterId null means nobody's; left out, it is the hero in hand.
- */
-export async function log(type, payload = {}, opts = {}) {
-  if (!EVENT_TYPES[type]) {
-    console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
-  }
-  const ev = {
+function makeEvent(type, payload, opts) {
+  return {
     id: uid(),
     ts: now(),
     type,
@@ -175,8 +170,40 @@ export async function log(type, payload = {}, opts = {}) {
     actor: opts.actor || null,
     summary: opts.summary || describe(type, payload),
     tags: opts.tags || [],
+    ...(opts.for ? { for: opts.for } : {}),
     payload,
   };
+}
+
+/**
+ * Change who reads a line already written. The words of a secret are repeated
+ * by the line that used it, so those go along, in one request.
+ */
+export async function setReaders(line, to) {
+  const lines = [line];
+  if (line.type === 'secret_learned') {
+    const key = line.payload?.threadKey || line.payload?.what;
+    const used = await db.queryEvents({ type: 'secret_used', characterId: line.characterId, own: line.characterId });
+    lines.push(...used.filter((e) => (e.payload?.threadKey || e.payload?.what) === key));
+  }
+  await db.appendEvents(lines.map((e) => makeEvent(READERS_CHANGED, { id: e.id, ts: e.ts, for: to },
+    { characterId: e.characterId, campaignId: e.campaignId })));
+}
+
+/**
+ * Append one event.
+ *
+ * @param {string} type  a key of EVENT_TYPES
+ * @param {object} payload  type-specific detail
+ * @param {object} [opts]  {summary, tags, characterId, campaignId, actor, for}.
+ *   characterId null means nobody's; left out, it is the hero in hand.
+ *   `for` says who reads it, on the few types that have readers (READERS).
+ */
+export async function log(type, payload = {}, opts = {}) {
+  if (!EVENT_TYPES[type]) {
+    console.warn(`[events] unknown type "${type}" - add it to EVENT_TYPES`);
+  }
+  const ev = makeEvent(type, payload, opts);
   await db.appendEvents([ev]);
   for (const fn of subscribers) {
     try { fn(ev); } catch (err) { console.error('[events] subscriber threw', err); }
@@ -278,34 +305,53 @@ export function describe(type, p = {}) {
  * Kept between calls and topped up with only what is new, so the DM's Story
  * can count a two-year campaign exactly and still redraw on every roll. The
  * store says when to start over: another seat, or another log.
+ *
+ * `own` is the hero in hand, on a player's screen: with no table open the
+ * store cannot know whose lines marked "only me" to hand over. A DM's screen
+ * never says it, and so never has them.
  */
-export const wholeLog = () => readBook('');
+export const wholeLog = ({ own = null } = {}) => readBook('', own);
+
+/**
+ * How many lines the last whole read left out because only their writer may
+ * read them. A campaign's, or everybody's when none is given.
+ */
+export function heldBack(campaignId = null) {
+  const held = books.get('|')?.held || {};
+  return campaignId ? held[campaignId] || 0 : Object.values(held).reduce((a, b) => a + b, 0);
+}
 
 /**
  * The same, for a screen that needs only some types. A phone in the Market
  * should not carry two years of dice to count a shelf. Once some screen has
  * read the whole log, this is chosen from that and there is one copy.
  */
-export async function logOf(types) {
-  if (books.get('')?.read) {
-    return (await wholeLog()).filter((e) => types.includes(e.type));
+export async function logOf(types, { own = null } = {}) {
+  if (books.get(`|${own || ''}`)?.read) {
+    return (await wholeLog({ own })).filter((e) => types.includes(e.type));
   }
-  return readBook(types.join(','));
+  return readBook(types.join(','), own);
 }
 
-const books = new Map();   // '' is the whole log, anything else is its types
+const books = new Map();   // '<types>|<own>'; no types is the whole log
 
-function readBook(name) {
-  if (!books.has(name)) books.set(name, { events: [], cursor: '', reading: null, read: false });
-  const book = books.get(name);
+function readBook(name, own) {
+  const id = `${name}|${own || ''}`;
+  if (!books.has(id)) books.set(id, { events: [], cursor: '', held: {}, reading: null, read: false });
+  const book = books.get(id);
   // One read at a time: two in flight would both append the same lines.
   book.reading = (book.reading || Promise.resolve()).catch(() => {}).then(async () => {
-    const got = await db.eventsAfter(book.cursor, name ? { type: name.split(',') } : {});
-    if (got.reset) book.events = [];
+    const got = await db.eventsAfter(book.cursor, { ...(name ? { type: name.split(',') } : {}), own });
+    if (got.reset) { book.events = []; book.held = {}; }
     for (const ev of got.events) book.events.push(ev);
+    for (const [c, n] of Object.entries(got.held || {})) book.held[c] = (book.held[c] || 0) + n;
     book.cursor = got.cursor;
     book.read = true;
-    if (!name) for (const other of books.keys()) if (other) books.delete(other);
+    // One copy: the parts are chosen from the whole, and another hero's is done with.
+    for (const other of books.keys()) {
+      const [types, whose] = other.split('|');
+      if ((!name && types && whose === (own || '')) || (own && whose && whose !== own)) books.delete(other);
+    }
     return [...book.events];
   });
   return book.reading;
@@ -397,6 +443,7 @@ export function openThreads(events) {
       key: t.key,
       summary: t.event.summary,
       since: t.event.ts,
+      for: t.event.for,
       payload: t.event.payload,
     }));
 

@@ -888,11 +888,15 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
     """Players meet the person, not the DM's page about them.
 
     An NPC filed out of a book carries the start of that page in `notes`.
+    One the DM has not shown yet is None: absent, name, id and all. A person
+    without `shown` was saved by 3.0.0, where everybody was visible.
     """
     if not isinstance(record, dict):
         return record
     if profile is None or profile.get("role") == "dm":
         return record
+    if record.get("shown", True) is not True:
+        return None
     return {k: v for k, v in record.items() if k != "notes"}
 
 
@@ -914,6 +918,41 @@ def redact_map(record: dict, profile: dict | None) -> dict:
         if isinstance(p, dict) and p.get("revealed")
     ]
     return out
+
+
+# What a player sees of every kind of record there is: a function that takes
+# (record, profile) and answers what is left of it, or None when the record is
+# not for them at all; or OPEN, said out loud. A kind that is not in here is
+# refused by serve.py and fails tests/test_private.py, so a new one cannot be
+# readable because nobody thought about it.
+OPEN = "open"
+PLAYER_SEES = {
+    "characters": OPEN,          # a hero is on the table for all to read
+    "campaigns": redact_campaign,
+    "npcs": redact_npc,
+    "maps": redact_map,
+    "encounters": redact_encounter,
+    "shops": OPEN,               # what is on the shelf, and what it costs
+    "homebrew": OPEN,            # the rules everybody plays by
+    "custom-monsters": OPEN,     # a shared bestiary, like the bundled one
+    "custom-items": OPEN,
+    "custom-spells": OPEN,
+    "profiles": OPEN,            # who is at the table: a name and a colour
+}
+# Kinds whose rule can answer None. Even the id of such a record is a secret,
+# because ids are made out of names ("npc-baron-vex").
+HIDES_WHOLE = {"npcs"}
+
+
+def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
+    """Must this reader not even learn that the record is there?
+
+    `record` is None when it is gone or cannot be read, and then nobody can
+    say, so it is hidden.
+    """
+    if kind not in HIDES_WHOLE or profile is None or profile.get("role") == "dm":
+        return False
+    return record is None or PLAYER_SEES[kind](record, profile) is None
 
 
 # Events the DM authors about the WORLD, which is where the prep lives. The
@@ -1022,6 +1061,83 @@ def stamp_events(events: list, profile: dict | None, idle: float) -> list:
 # What a player may know about a fight as a whole. How hard it was, and what
 # it was worth, are the DM's.
 _FIGHT_PUBLIC = ("combatants", "round", "rounds", "outcome", "standing", "day")
+
+
+# --------------------------------------------------------------------------
+# lines with readers of their own
+# --------------------------------------------------------------------------
+#
+# What a player writes in their own words carries `for`: "me", "dm" (them and
+# the DM) or "party". None at all is a line from before there was a choice, or
+# one the app wrote by itself, and those are the party's.
+#
+# The log is never rewritten, so changing it later is another event of the
+# type below, naming the line by its hero, id and time (an id alone starts
+# again at e1 with every page). Those events are never handed to a reader.
+READERS = ("me", "dm", "party")
+HAS_READERS = ("secret_learned", "secret_used", "journal")   # not a set: a type off the disk may be a list
+READERS_CHANGED = "readers_changed"
+
+
+def line_key(ev: dict, line: dict) -> tuple:
+    """Whose line, and which. `line` holds its id and time."""
+    return str(ev.get("characterId")), str(line.get("id")), str(line.get("ts"))
+
+
+def readers_of(ev: dict, changed: dict) -> str:
+    """Who reads this line now. A word nobody knows is the narrowest one."""
+    if ev.get("type") not in HAS_READERS:
+        return "party"
+    said = changed.get(line_key(ev, ev), ev.get("for"))
+    return "party" if said is None else said if said in READERS else "me"
+
+
+def may_read_line(ev: dict, profile: dict | None, changed: dict, own: str = "") -> bool:
+    """Is this line for this reader?
+
+    The hero decides whose it is, not the seat: a player gets a new seat each
+    time they join, and then claims the same hero.
+
+    With no table there is nobody to tell apart, so `own` is the hero in hand
+    asking for their own. "*" is everything, for a backup. It counts for the
+    DM and for this computer with no table open; serve.py sees to that.
+    """
+    if own == "*":
+        return True
+    if ev.get("type") == READERS_CHANGED:
+        return False
+    who = readers_of(ev, changed)
+    if who == "party":
+        return True
+    hero = ev.get("characterId")
+    if profile is None or profile.get("role") == "dm":
+        return who == "dm" or bool(own and hero == own)
+    return isinstance(hero, str) and hero in (profile.get("characterIds") or [])
+
+
+def refuse_readers(events: list, profile: dict | None) -> str | None:
+    """Why these new events may not say who reads them, or None.
+
+    A `for` on somebody else's hero would hide a line from the person it is
+    about, and one on a roll would hide the roll from the table.
+    """
+    for ev in events:
+        if ev.get("type") == READERS_CHANGED:
+            line = ev.get("payload")
+            if not isinstance(line, dict) or line.get("for") not in READERS \
+                    or not isinstance(line.get("id"), str) or not isinstance(line.get("ts"), str):
+                return "that does not say which line, or who may read it"
+        elif ev.get("for") is None:
+            continue
+        elif ev.get("type") not in HAS_READERS:
+            return "only a secret or a journal line can be private"
+        elif ev["for"] not in READERS:
+            return "a line is for me, for the DM or for the party"
+        if profile is not None and not ev.get("characterId"):
+            return "choose your hero first, so that the line has a writer"
+        if profile is not None and ev.get("characterId") not in (profile.get("characterIds") or []):
+            return "only the player of that hero decides who reads the line"
+    return None
 
 
 def redact_events(events: list, profile: dict | None) -> list:

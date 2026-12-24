@@ -438,6 +438,44 @@ def moment(ts) -> str | None:
     return when.replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
+_readers = {"files": [], "changed": {}, "count": 0}
+_readers_lock = threading.Lock()
+
+
+def readers_changed(mod) -> tuple[dict, int]:
+    """(who reads a line now, for each line where that was changed; how many
+    changes there have been). Kept, and topped up with what the log has gained:
+    every answer needs it, and only a handful of lines in a log are changes."""
+    word = mod.READERS_CHANGED.encode()
+    with _readers_lock:
+        files, had = event_files(), _readers["files"]
+        # A file set aside, put in front or cut short: read it all again.
+        if len(files) < len(had) or any(
+                str(p) != name or p.stat().st_size < done
+                for p, (name, done) in zip(files, had)):
+            _readers.update(files=[], changed={}, count=0)
+            had = _readers["files"]
+        for i, path in enumerate(files):
+            if i == len(had):
+                had.append((str(path), 0))
+            done = had[i][1]
+            if path.stat().st_size == done:
+                continue
+            with path.open("rb") as fh:
+                fh.seek(done)
+                for line in fh:
+                    if not line.endswith(b"\n"):
+                        break                    # still being written
+                    done += len(line)
+                    ev = parse_event(line) if word in line else None
+                    if ev and ev.get("type") == mod.READERS_CHANGED \
+                            and isinstance(ev.get("payload"), dict):
+                        _readers["changed"][mod.line_key(ev, ev["payload"])] = ev["payload"].get("for")
+                        _readers["count"] += 1
+            had[i] = (str(path), done)
+        return _readers["changed"], _readers["count"]
+
+
 def events_after(cursor: str, viewer: str) -> tuple[list[dict], str, bool]:
     """(events since `cursor`, the next cursor, whether to forget the rest).
 
@@ -932,6 +970,30 @@ class Handler(SimpleHTTPRequestHandler):
         # another device while no table is open.
         data = mod.read()
         return dict(self.UNSEATED) if data.get("open") or self._waits(data) else None
+
+    def _changes(self, items: list[dict]) -> list[dict]:
+        """The change notices as this reader may have them.
+
+        A notice names a record, and ids are made out of names. One this
+        reader may not see keeps its kind and loses its id: something among
+        the people changed, which is all a screen needs to look again.
+        """
+        mod = self._table()
+        me = self._viewer()
+        if me is None or me.get("role") == "dm":
+            return items
+        hides = mod.HIDES_WHOLE if mod else KINDS
+
+        def hidden(kind: str, rid: str | None) -> bool:
+            if kind not in hides or not rid:
+                return False
+            try:
+                rec = read_record(kind_dir(kind) / f"{rid}.json")
+            except (OSError, Damaged):
+                rec = None
+            return mod is None or mod.hidden_from(me, kind, rec)
+
+        return [dict(c, id=None) if hidden(c["kind"], c["id"]) else c for c in items]
 
     CLOSED = ({"error": "The table is closed.", "waiting": True}, 403)
 
@@ -2007,6 +2069,12 @@ class Handler(SimpleHTTPRequestHandler):
                         {"error": "only the DM writes what the world does",
                          "refused": [e.get("type") for e in forged]}, 403)
 
+        if mod is not None:
+            seats = mod.read().get("open")
+            why = mod.refuse_readers(events, mod.whoami(self._token()) if seats else None)
+            if why:
+                return self._send_json({"error": why}, 403)
+
         DATA.mkdir(parents=True, exist_ok=True)
         with _write_lock:
             if EVENT_LOG.exists() and EVENT_LOG.stat().st_size > MAX_LOG_BYTES:
@@ -2098,7 +2166,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.wfile.flush()
 
             rev, items, gap = changes_since(since, (query.get("run") or [None])[0])
-            send({"type": "hello", "run": RUN, "rev": rev, "gap": gap, "changes": items})
+            send({"type": "hello", "run": RUN, "rev": rev, "gap": gap,
+                  "changes": self._changes(items)})
 
             deadline = time.time() + self.STREAM_SECONDS
             last = rev
@@ -2109,7 +2178,8 @@ class Handler(SimpleHTTPRequestHandler):
                     current = _rev
                 if current != last:
                     rev, items, gap = changes_since(last)
-                    send({"type": "change", "run": RUN, "rev": rev, "gap": gap, "changes": items})
+                    send({"type": "change", "run": RUN, "rev": rev, "gap": gap,
+                          "changes": self._changes(items)})
                     last = rev
                 else:
                     # Somebody is holding this stream open, so they are
@@ -2359,7 +2429,8 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 since = 0
             rev, items, gap = changes_since(since, (query.get("run") or [None])[0])
-            return self._send_json({"run": RUN, "rev": rev, "changes": items, "gap": gap})
+            return self._send_json({"run": RUN, "rev": rev,
+                                    "changes": self._changes(items), "gap": gap})
 
         if parts == ["api", "stream"]:
             return self._stream(query)
@@ -2586,6 +2657,10 @@ class Handler(SimpleHTTPRequestHandler):
             # ?cursor=   only what is new since the last answer, and then the
             #     reply is {events, cursor, reset} instead of a plain list. The
             #     filters above choose from it; `limit` does not apply.
+            # ?own=<hero>   with no table open: that hero's own lines too, the
+            #     ones marked "only me". A seated player has theirs unasked.
+            # ?own=*        every line as it was written, for a backup. The
+            #     DM's, or this computer's with no table open.
             # Filters only ever take away. What a seat may read is decided
             # after them, on every one of these answers.
             want_char = (query.get("character") or [None])[0]
@@ -2599,7 +2674,35 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json({"error": "since is a time like "
                                             "2026-03-01T19:00:00Z"}, 400)
 
+            me, mod = self._viewer(), self._table()
+            own = (query.get("own") or [""])[0]
+            if me is not None and not (own == "*" and me.get("role") == "dm"):
+                own = ""
+            changed, moves = readers_changed(mod) if mod else ({}, 0)
+            whole = me is None or me.get("role") == "dm"
+            held: Counter = Counter()
+
             def want(ev: dict) -> bool:
+                # Who reads a line is asked here and not afterwards, so that a
+                # limit counts what this reader may read. Coming up short of it
+                # would say that something was left out.
+                if not chosen(ev):
+                    return False
+                if mod is None or mod.may_read_line(ev, me, changed, own):
+                    return True
+                if whole and ev.get("type") != mod.READERS_CHANGED:
+                    held[str(ev.get("campaignId") or "")] += 1
+                return False
+
+            def told(events: list[dict]) -> list[dict]:
+                if own != "*":
+                    events = [dict(ev, **{"for": changed[mod.line_key(ev, ev)]})
+                              if ev.get("type") in mod.HAS_READERS
+                              and mod.line_key(ev, ev) in changed else ev
+                              for ev in events] if changed else events
+                return mod.redact_events(events, me)
+
+            def chosen(ev: dict) -> bool:
                 return ((not types or ev.get("type") in types)
                         and (not want_char or ev.get("characterId") == want_char)
                         and (not want_campaign or ev.get("campaignId") == want_campaign)
@@ -2607,17 +2710,21 @@ class Handler(SimpleHTTPRequestHandler):
                         and (not since or (moment(ev.get("ts")) or "") >= since))
 
             if "cursor" in query:
-                me = self._viewer()
-                key = "all" if me is None or me.get("role") == "dm" \
-                    else f"{me.get('role')}-{me.get('id')}"
+                key = "all" if whole else f"{me.get('role')}-{me.get('id')}"
+                # What this reader may read is another log once a hero is
+                # claimed, or once somebody changes who reads an old line.
+                mine = json.dumps([own, moves, [] if whole else me.get("characterIds")])
+                key += "-" + hashlib.sha256(mine.encode()).hexdigest()[:12]
                 # A restore puts files in front of the ones a cursor counts.
                 key += f"+{len(list(DATA.glob('events-*-restored-*.jsonl')))}"
                 found, place, fresh = events_after(query["cursor"][0], key)
                 found = [ev for ev in found if want(ev)]
-                mod = self._table()
-                if mod:
-                    found = mod.redact_events(found, me)
-                return self._send_json({"events": found, "cursor": place, "reset": fresh})
+                out = {"events": told(found) if mod else found, "cursor": place, "reset": fresh}
+                if whole:
+                    # Lines somebody kept to themselves, by campaign. The DM's
+                    # Story says how many there are, and nothing about them.
+                    out["held"] = dict(held)
+                return self._send_json(out)
             try:
                 limit = int((query.get("limit") or ["2000"])[0])
             except ValueError:
@@ -2634,28 +2741,40 @@ class Handler(SimpleHTTPRequestHandler):
             # therefore receive slightly fewer than `limit` events, which is
             # the correct trade: the alternative is resolving every clock in
             # a hundred-thousand-line log to fill a quota.
-            mod = self._table()
-            if mod and hasattr(mod, "redact_events"):
-                out = mod.redact_events(out, self._viewer())
-            return self._send_json(out)
+            return self._send_json(told(out) if mod else out)
 
         if len(parts) >= 2 and parts[0] == "api" and parts[1] in KINDS:
             d, mod = kind_dir(parts[1]), self._table()
-            # One mapping for the list and the single record, because the list
-            # was missed once and the leak was silent.
-            fn = {"encounters": mod.redact_encounter, "campaigns": mod.redact_campaign,
-                  "npcs": mod.redact_npc, "maps": mod.redact_map}.get(parts[1]) if mod else None
-            me = self._viewer() if fn else None
+            me = self._viewer()
+            # One rule for the list and the single record, because the list
+            # was missed once and the leak was silent. A kind with no rule is
+            # nobody's to read, the DM included, so that it is noticed.
+            fn = mod.PLAYER_SEES.get(parts[1]) if mod else None
+            if fn is None and (mod or me is not None):
+                return self._send_json({"error": "nothing says who may read that"}, 403)
+            if fn is None or fn == mod.OPEN:
+                def fn(rec, _me):
+                    return rec
 
             def shown(path: Path) -> dict:
                 """The record as this reader may see it. One that cannot be
                 read, or whose insides are not what they should be, is one
-                damaged entry and never the end of the whole list."""
-                rec = read_record(path)
+                damaged entry and never the end of the whole list. One that is
+                not for this reader is not there, and nor is a damaged one
+                that might not be."""
                 try:
-                    return fn(rec, me) if fn else rec
-                except Exception as err:                   # noqa: BLE001
-                    raise Damaged(path.name) from err
+                    rec = read_record(path)
+                    try:
+                        out = fn(rec, me)
+                    except Exception as err:               # noqa: BLE001
+                        raise Damaged(path.name) from err
+                except Damaged:
+                    if mod and mod.hidden_from(me, parts[1], None):
+                        raise FileNotFoundError(path.name) from None
+                    raise
+                if out is None:
+                    raise FileNotFoundError(path.name)
+                return out
 
             if len(parts) == 2:
                 records = []
