@@ -869,7 +869,7 @@ async function watchTheTable() {
       // Build's locks read them, so the visible mode repaints. Rare events;
       // nothing worth protecting is typed on those screens.
       // Another hero in hand is every hero screen's business.
-      else if ((handed ? HERO_SCREENS : ['sheet', 'build']).includes(getState().mode)) await renderMode();
+      else if ((handed ? [...HERO_SCREENS, 'rp'] : ['sheet', 'build']).includes(getState().mode)) await renderMode();
       // And it can be the table opening or closing around a browser that
       // never joined - the gate appears and disappears live.
       await mountGates();

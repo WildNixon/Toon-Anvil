@@ -410,7 +410,7 @@ function forPlayer(e, record) {
         return [{ label: 'Open on Play', main: async () => {
           close(false);
           if (getState().characterId !== e.id) await selectCharacter(e.id);
-          go('sheet');
+          goTo('sheet');           // Play may be open already, with the other hero on it
         } }];
       }
       break;

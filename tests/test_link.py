@@ -672,6 +672,22 @@ class OpenForHours(Browser):
                 page.wait_for_selector(thing)
                 self.assertNotEqual(page.input_value(thing), "7", "typed for the other one")
 
+    def test_find_opens_the_other_hero_over_the_one_on_play(self):
+        self.sandbox.write_record("characters", "ada", hero("ada", "Ada Vance"))
+        token = self.seat("Kim", "kim")
+        self.assertEqual(self.post("/api/table/claim", {"characterId": "ada"}, token=token).status, 200)
+        page = self.page(token=token, last="kim")
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("#hp-amount")
+        self.heard_all(page)
+        page.evaluate("() => { document.querySelector('#hp-amount').kims = true; }")
+        page.keyboard.press("Control+k")
+        page.fill(".find input", "ada vance")
+        page.click(".find-row:has-text('Ada Vance')")
+        page.click("button:text-is('Open on Play')")
+        self.until(page, "() => document.querySelector(\"[aria-label='Active character']\")?.value === 'ada'")
+        self.until(page, "() => { const n = document.querySelector('#hp-amount'); return n && !n.kims; }", timeout=6)
+
     def test_memory_stays_level(self):
         page = self.sheet()
         cdp = page.context.new_cdp_session(page)
