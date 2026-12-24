@@ -64,7 +64,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.5.0 (see [CHANGELOG.md](CHANGELOG.md))
+## Status: v3.5.1 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -72,7 +72,7 @@ wifi, a damaged file or a second screen no longer costs anybody their work. 3.5
 makes the World book the place where a campaign is written down, linked, found
 again and shown to players, and helps before and after the night. It has been
 tried with simulated game nights and not yet on real phones. **Make a backup
-before you update:** 3.0.1 does not know what 3.5 hides.
+before you update from 3.0.1:** it does not know what 3.5 hides.
 
 The tables below are the 1.0 release notes, kept as they were: everything in
 them was exercised by hand before that release — not "it renders", but "it

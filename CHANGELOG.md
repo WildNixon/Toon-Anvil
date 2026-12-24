@@ -15,6 +15,48 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-24
+
+An installer for Windows, repairs, and less to load. Reload any page that is
+still open from 3.5.0.
+
+### Added
+- **An installer for Windows.** Unpack the ZIP and double-click
+  `1-INSTALL-Toon-Anvil`. It gets Python if there is none, installs the packages
+  for PDFs, puts Toon Anvil on the desktop and in the Start menu, and offers to
+  bring heroes, books and keys along from an older copy that was installed the
+  same way. `2-RUN-Toon-Anvil` starts the app, `3-RUN-with-players-phones` lets
+  phones join.
+- Homebrew lists your own monsters, items and spells, and can remove them.
+- A monster's entry says how many Legendary Actions it may use.
+
+### Changed
+- The ZIP holds only what is needed to play. Plans, reports and the design guide
+  are in `docs/`; tests and developer tools stay in the repository.
+- The app opens faster, updates without downloading its files twice, and draws
+  the Deck again only where something changed. The Story filters at once.
+- Measuring a homebrew subclass takes less than half the time and works offline.
+- The old corpus tool saves to `library/corpus/`. `tools/run_tests.py` runs the
+  Python tests several files at a time.
+- Repeated and unused code is gone.
+
+### Fixed
+- **A press could change the wrong hero.** After a change of hero, by Find,
+  Build, the Lobby or the name menu, the last one's screen could stay up on a
+  slow connection, and Damage, Rest or coin went to the new one.
+- Hit points were saved wrong when one of the rules files could not be read.
+- A homebrew spell picked in Build is on the sheet and can be cast.
+- Players see the fight in columns again, with their own line marked.
+- The spending cap counts every paid call, and not only the latest 2,000.
+- A sandbox keeps its Story and journal when it is downloaded or saved.
+- Closing the table from Setup ends the session as the Lobby does. What was
+  typed in Setup stays when somebody joins, and so does the sheet on a phone.
+- Two changes made at the same moment both reach every screen at once.
+- The name of a new map goes to that map.
+- Import from the folder beside the app follows the server address in Settings.
+- Saved games can no longer be committed to Git by accident, and copies made by
+  the tests leave out keys and books.
+
 ## [3.5.0] - 2026-12-24
 
 The DM's world is one book now. Pages, links, quests, a calendar, handouts and a
@@ -557,7 +599,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...HEAD
+[3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...v3.5.0
 [3.0.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.1...v3.0.0
