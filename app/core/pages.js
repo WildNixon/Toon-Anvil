@@ -13,6 +13,8 @@
  *     parts: [{
  *       id,        random too ("pt-..."): a number would say one is missing
  *       text,      plain, with the light Markdown md() in store.js draws
+ *                  and links, whose form is at the top of ui/links.js. A
+ *                  player is sent the name in place of each, or "..."
  *       who,       'dm', 'party', or a list of the heroes it is for
  *     }],
  *     picture?,    a data: address, as a map's `image` is
