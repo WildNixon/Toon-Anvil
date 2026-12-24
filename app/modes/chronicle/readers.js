@@ -4,13 +4,12 @@
  */
 
 import { el, toast } from '../../core/store.js';
-import { READERS, setReaders } from '../../core/events.js';
+import { READERS, hasReaders, setReaders } from '../../core/events.js';
 import { notSaved } from '../../core/db.js';
 
 /** Said wherever "Only me" is chosen. It is a promise about screens, not files. */
 export const NOT_LOCKED = 'Private, not locked: the file is on the DM\'s computer.';
-export const SHARED_BEFORE = 'Lines that do not say who reads them are older, or written by the app. '
-  + 'The whole party can read those.';
+export const SHARED_BEFORE = 'Older lines start with the whole party. You can change that on each line.';
 
 const choices = (value) => READERS.map(([id, label]) => el('option', { value: id, selected: id === value }, label));
 
@@ -25,23 +24,31 @@ export function readersField({ keep, value = 'dm' }) {
   return { select, note };
 }
 
+/**
+ * Has this line a choice of readers? A check the sheet rolled is a journal line
+ * too, in fmt()'s words, but nobody wrote it: dice belong to the whole table.
+ */
+export const hasChoice = (ev) => hasReaders(ev)
+  && Boolean(ev.for || !/: -?\d+ \(d20:/.test(ev.payload?.text || ''));
+
 /** The choice on a line already written, for whoever wrote it. */
 export function readersPick(ev, after) {
+  const was = ev.for || 'party';      // no word at all is from before there was a choice
   const select = el('select', {
     class: 'readers-pick', 'aria-label': `Who can read: ${String(ev.summary || '').slice(0, 60)}`,
     onChange: async () => {
       const to = select.value;
       select.disabled = true;
       try { await setReaders(ev, to); } catch (err) {
-        select.value = ev.for;
+        select.value = was;
         select.disabled = false;
         toast(notSaved(err), 'bad');
         return;
       }
-      toast({ me: `Only you can read it now. ${NOT_LOCKED}`, dm: 'You and the DM can read it now.',
+      toast({ me: `No other player and no DM screen shows it now. ${NOT_LOCKED}`, dm: 'You and the DM can read it now.',
         party: 'The whole party can read it now.' }[to], 'ok');
       await after();
     },
-  }, choices(ev.for));
+  }, choices(was));
   return select;
 }

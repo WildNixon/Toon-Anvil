@@ -150,6 +150,23 @@ class HiddenPeople(Seated):
         self.assertEqual(self.get("/api/copies", token=self.ann).status, 403)
 
 
+    def test_a_damaged_one_is_refused_like_nobody(self):
+        self.file()
+        self.sandbox.write_record("characters", "bo", {"id": "bo", "name": "Bo"})
+        for path in ("npcs/npc-baron-vex", "characters/bo"):
+            (self.sandbox.data / f"{path}.json").write_text("{", encoding="utf-8")
+        for token, status in ((self.ann, 403), (None, 401)):
+            for query in ("", "?changed=want"):
+                there, not_there = (self.put(f"/api/npcs/{i}{query}", {"want": "x"}, token=token)
+                                    for i in ("npc-baron-vex", "npc-nobody"))
+                self.assertEqual((there.status, there.raw), (status, not_there.raw))
+        self.assertEqual(self.put("/api/characters/bo", {}, token=self.ann).status, 403)
+        # Whoever might have saved it hears what is wrong.
+        for path, token in (("npcs/npc-baron-vex", self.dm), ("characters/bo", self.bo)):
+            res = self.put(f"/api/{path}", {"want": "x"}, token=token)
+            self.assertEqual((res.status, res.body["damaged"]), (409, True))
+
+
 class PrivateLines(Seated):
     def setUp(self):
         super().setUp()
@@ -213,6 +230,83 @@ class PrivateLines(Seated):
         self.post_ok([moved(1, "party", hero="bo")], self.bo)
         self.assertEqual(self.seen(self.bo), ["e3", "e4"])
         self.assertEqual(self.post("/api/events", [moved(1, "dm")], token=self.dm).status, 403)
+
+    def test_nobody_writes_as_another_hero(self):
+        for kind in table.OWN_WORDS:
+            res = self.post("/api/events", [line(9, hero="bo"), line(8, kind)], token=self.bo)
+            self.assertEqual(res.status, 403, kind)
+        self.assertEqual(self.seen(self.dm), ["e2", "e3", "e4"], "nothing of it was written")
+        for kind in table.OWN_WORDS:
+            for hero, token in (("bo", self.bo), ("ann", self.dm), (None, self.bo), ("new-hero", self.bo)):
+                self.post_ok([line(8, kind, hero=hero)], token)
+        self.post_ok([line(8, "damage_taken")], self.bo)      # a fight speaks about others
+        # Handed over, the hero has another writer.
+        table.set_owner(table.whoami(self.bo)["id"], "ann", force=True)
+        self.post_ok([line(8, "journal")], self.bo)
+        self.assertEqual(self.post("/api/events", [line(8, "journal")], token=self.ann).status, 403)
+
+    def test_an_older_line_can_be_made_private(self):
+        self.post_ok([moved(4, "me")], self.ann)
+        self.assertEqual(self.seen(self.bo), ["e3"])
+        self.assertEqual(self.seen(self.ann), ["e1", "e2", "e3", "e4"])
+
+    def test_health_does_not_count_for_a_player(self):
+        self.sandbox.write_record("npcs", "vex", {"id": "vex", "shown": False})
+        for token in (self.ann, None, "made-up"):
+            got = self.get("/api/health", token=token).body
+            self.assertTrue(got["ok"])
+            self.assertEqual({"counts", "events"} & set(got), set())
+        got = self.get("/api/health", token=self.dm).body
+        self.assertEqual((got["counts"]["npcs"], got["events"] > 0), (1, True))
+        with mock.patch.object(serve.Handler, "_is_local", lambda self: False):
+            self.assertNotIn("dataDir", self.get("/api/health", token=self.ann).body)
+        table.close_table()
+        self.assertEqual(self.get("/api/health").body["counts"]["npcs"], 1)
+
+    def test_a_notice_names_its_writer_to_nobody_else(self):
+        self.post("/api/events", [line(5, **{"for": "dm"})], token=self.ann, headers={"X-Toon-Client": "c-ann"})
+
+        def by(client, **kw):
+            asked = f"since=0&client={client}"
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            conn.request("GET", f"/api/stream?{asked}")
+            res = conn.getresponse()
+            while not (said := res.fp.readline()).startswith(b"data: "):
+                pass
+            conn.close()
+            feed = self.get(f"/api/changes?{asked}", **kw).body
+            return feed["changes"][-1]["by"], json.loads(said[6:])["changes"][-1]["by"]
+        self.assertEqual(by("c-ann"), ("c-ann", "c-ann"))
+        for token in (self.bo, self.dm, None):
+            self.assertEqual(by("c-bo", token=token), (None, None))
+            self.assertIsNone(self.get("/api/changes?since=0", token=token).body["changes"][-1]["by"])
+
+    def test_an_only_me_line_is_not_announced(self):
+        def news():
+            got = self.get("/api/changes?since=0", token=self.bo).body
+            return got["rev"], len(got["changes"])
+        before = news()
+        self.post_ok([line(5, **{"for": "me"}), line(6, "journal", **{"for": "me"})], self.ann)
+        self.assertEqual(news(), before)
+        self.assertEqual(self.seen(self.ann), ["e1", "e2", "e3", "e4", "e5", "e6"])
+        # The DM's Story listens for theirs, and for a change of mind.
+        for n, ev in enumerate((line(7, **{"for": "dm"}), moved(3, "me")), 1):
+            self.post_ok([ev], self.ann)
+            self.assertEqual(news()[0], before[0] + n)
+
+    def test_a_cursor_does_not_measure_the_log(self):
+        def at():
+            return self.get("/api/events?cursor=", token=self.bo).body["cursor"]
+        size = str((self.sandbox.data / "events.jsonl").stat().st_size)
+        one, same = at(), at()
+        self.assertNotIn(size, one)
+        self.assertNotEqual(one, same, "a different one would say that something was written")
+        self.post_ok([line(5, **{"for": "me"}, note="x" * 5000)], self.ann)
+        self.assertEqual(len(at()), len(one))
+        got = self.get(f"/api/events?cursor={one}", token=self.bo).body
+        self.assertEqual((got["events"], got["reset"]), ([], False))
+        # Another seat's is no use, and says nothing about where it was.
+        self.assertTrue(self.get(f"/api/events?cursor={one}", token=self.ann).body["reset"])
 
     def test_a_change_of_mind_reaches_everybody(self):
         def follow(token, at=""):

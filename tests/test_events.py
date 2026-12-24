@@ -8,6 +8,7 @@ import json
 import os
 import time
 import unittest
+from unittest import mock
 
 from tests._harness import LiveServer, serve
 
@@ -67,7 +68,7 @@ class Log(LiveServer):
         self.write([line(0), line(1)])
         ids, at, reset = self.follow("")
         self.assertEqual((ids, reset), (["e0", "e1"], True))
-        self.assertEqual(self.follow(at), ([], at, False))
+        self.assertEqual(self.follow(at)[::2], ([], False))
         self.post("/api/events", [line(2)])
         ids, at, reset = self.follow(at)
         self.assertEqual((ids, reset), (["e2"], False))
@@ -89,8 +90,16 @@ class Log(LiveServer):
         _, at, _ = self.follow("")
         self.write([line(0)])
         self.assertEqual(self.follow(at)[::2], (["e0"], True))
-        for junk in ("x", "all|", "all|9:9", "all|-1:0", "all|0:-5", "|||"):
+        for junk in ("x", "all|", "all|9:9", "all|-1:0", "all|0:-5", "|||", "00" * 44, at + "00", at[:-2]):
             self.assertEqual(self.follow(junk)[::2], (["e0"], True), junk)
+
+    def test_a_cursor_from_before_a_restart_starts_over(self):
+        self.write([line(0)])
+        _, at, _ = self.follow("")
+        with mock.patch.object(serve, "_SEAL", bytes(32)):
+            ids, at, reset = self.follow(at)
+            self.assertEqual((ids, reset), (["e0"], True))
+            self.assertEqual(self.follow(at)[::2], ([], False))
 
     def test_changing_seats_starts_over_and_stays_redacted(self):
         dm = self.open_table("DM")

@@ -119,7 +119,8 @@ class Records(LiveServer):
         got = self.get("/api/characters/kim-1")
         self.assertEqual(got.body["name"], "Kim")
         self.assertIn("updatedAt", got.body)
-        feed = self.get("/api/changes?since=0").body
+        self.assertIsNone(self.get("/api/changes?since=0").body["changes"][0]["by"])
+        feed = self.get("/api/changes?since=0&client=tab-1").body
         self.assertEqual(feed["rev"], 1)
         self.assertEqual(feed["changes"][0]["by"], "tab-1")
         self.assertFalse(feed["gap"])

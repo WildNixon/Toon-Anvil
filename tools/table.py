@@ -1120,6 +1120,12 @@ _FIGHT_PUBLIC = ("combatants", "round", "rounds", "outcome", "standing", "day")
 READERS = ("me", "dm", "party")
 HAS_READERS = ("secret_learned", "secret_used", "journal")   # not a set: a type off the disk may be a list
 READERS_CHANGED = "readers_changed"
+# What a hero says and does in the Story. A player writes these for their own
+# hero only. Dice, blows and coin are left alone: they are arithmetic, and the
+# fight writes some of them about somebody else.
+OWN_WORDS = HAS_READERS + (
+    "npc_met", "npc_relationship", "dialogue_beat", "choice_made", "promise_made", "promise_kept",
+    "promise_broken", "quest_step", "quest_complete", "location_visited")
 
 
 def line_key(ev: dict, line: dict) -> tuple:
@@ -1159,12 +1165,21 @@ def may_read_line(ev: dict, profile: dict | None, changed: dict, own: str = "") 
 
 
 def refuse_readers(events: list, profile: dict | None) -> str | None:
-    """Why these new events may not say who reads them, or None.
+    """Why these new events may not be written like this, or None.
 
     A `for` on somebody else's hero would hide a line from the person it is
-    about, and one on a roll would hide the roll from the table.
+    about, and one on a roll would hide the roll from the table. Without a
+    `for`, a line in another player's name is still not this player's to write.
+    A hero nobody holds is free: one made at the forge says so before it is
+    claimed.
     """
+    others: set = set()
+    if profile is not None and profile.get("role") != "dm":
+        others = {cid for p in (read().get("profiles") or {}).values() if p["id"] != profile["id"]
+                  for cid in p.get("characterIds") or []}
     for ev in events:
+        if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
+            return "that hero has another player, and only they write their lines"
         if ev.get("type") == READERS_CHANGED:
             line = ev.get("payload")
             if not isinstance(line, dict) or line.get("for") not in READERS \

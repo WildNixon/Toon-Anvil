@@ -1595,7 +1595,7 @@ export const FLOWS = [
   {
     id: 'a_private_line_stays_off_the_dms_screen',
     title: 'A line marked "Only me" is in the Chronicle and not in the DM\'s Story',
-    async run(c, { doc }) {
+    async run(c, { doc, win }) {
       c.feature('ui', 'chronicle', 'story');
       const WORDS = 'The gym diary, page one.';
       c.ok(await ensureSeat(doc, 'player'), 'the player shell is on');
@@ -1607,11 +1607,39 @@ export const FLOWS = [
       setField(doc.querySelector('main textarea[aria-label="Journal entry"]'), WORDS);
       button(doc, 'Add entry')?.click();
       c.ok(!!await waitFor(() => mainText(doc).includes(WORDS)), 'its writer can read it');
+      setField(doc.querySelector('main textarea[aria-label="Journal entry"]'), 'The gym diary, page two.');
+      button(doc, 'Add entry')?.click();
+      await waitFor(() => mainText(doc).includes('page two'));
+      c.ok(await goToMode(doc, 'Roleplay', 'Learned a secret'), 'Roleplay opens');
+      button(doc, 'Learned a secret')?.click();
+      setField(await waitFor(() => doc.querySelector('main form input')), 'the gym mole');
+      button(doc, 'Record the secret')?.click();
+      c.ok(!!await waitFor(() => mainText(doc).includes('the gym mole')), 'and a secret is for them and the DM');
 
       c.ok(await ensureSeat(doc, 'dm'), 'the DM shell is on');
       c.ok(await goToMode(doc, 'Story', 'on the record'), 'the Story opens');
       c.ok(!!await waitFor(() => /private lines? (is|are) not shown/.test(mainText(doc))), 'it says something is left out');
       c.ok(!mainText(doc).includes(WORDS), 'and not what');
+
+      // A line for the DM alone says so wherever the DM may read it out.
+      const told = (text) => `${text} (only they and you can read this)`;
+      const threads = () => [...doc.querySelectorAll('main .panel')]
+        .find((p) => p.querySelector('.lvl')?.textContent === 'Open threads')?.textContent || '';
+      c.ok(!!await waitFor(() => threads().includes(told('Learned: the gym mole')), { timeout: 8000 }),
+        'Open threads marks it', threads());
+      const realCreate = win.URL.createObjectURL;
+      try {
+        for (const label of ['Export (Markdown)', 'Printable HTML']) {
+          let captured = '';
+          win.URL.createObjectURL = (blob) => { blob.text().then((t) => { captured = t; }); return 'blob:gym'; };
+          button(doc, label)?.click();
+          await waitFor(() => captured);
+          for (const text of ['Learned: the gym mole', 'The gym diary, page two.']) {
+            const all = captured.split(text).length - 1;
+            c.ok(all > 0 && captured.split(told(text)).length - 1 === all, `${label}: "${text}" is marked each time`);
+          }
+        }
+      } finally { win.URL.createObjectURL = realCreate; }
       c.ok(await ensureSeat(doc, 'player'), 'back in the player\'s seat');
     },
   },

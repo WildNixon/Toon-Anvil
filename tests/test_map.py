@@ -69,15 +69,30 @@ class ThePicture(LiveServer):
             self.assertEqual((res.status, res.raw), (200, SMALL))
             self.assertEqual(res.headers["Content-Type"], "image/png")
             self.assertEqual(res.headers["X-Content-Type-Options"], "nosniff")
-            self.assertIn("immutable", res.headers["Cache-Control"])
+            # Kept, and asked about each time: a seat can be given up.
+            self.assertEqual(res.headers["Cache-Control"], "private, no-cache")
             again = self.get(got.body["picture"]["url"], token=seat,
                              headers={"If-None-Match": res.headers["ETag"]})
             self.assertEqual((again.status, again.raw), (304, b""))
         other = self.get("/api/maps/other", token=self.kim).body["picture"]
         self.assertNotEqual(other["v"], got.body["picture"]["v"])
-        # An address without the version, or with an old one, is not kept for good.
+        # An address without the version, or with an old one, is the same.
         for url in ("/api/maps/map-c/picture", "/api/maps/map-c/picture?v=old"):
             self.assertIn("no-cache", self.get(url, token=self.kim).headers["Cache-Control"])
+
+    def test_a_save_without_a_picture_does_not_lose_it(self):
+        whole = a_map(pins=[pin("a")])
+        self.put("/api/maps/map-c", whole, token=self.dm)
+        light = self.get("/api/maps/map-c", token=self.dm).body
+        for path in ("?changed=image", "?changed=image,pins", "?changed=picture", ""):
+            for more in ({}, {"image": None}, {"image": ""}):
+                with self.subTest(path, **more):
+                    res = self.put(f"/api/maps/map-c{path}", {**light, **more}, token=self.dm)
+                    self.assertEqual((res.status, self.disk()["image"]), (200, whole["image"]))
+                    self.assertEqual(res.body["record"]["picture"] if path else light["picture"], light["picture"])
+        other = data_url(png(5, 5))
+        self.put("/api/maps/map-c?changed=image", {"image": other}, token=self.dm)
+        self.assertEqual(self.disk()["image"], other)
 
     def test_no_seat_no_picture_by_any_address(self):
         self.sandbox.write_record("maps", "map-c", a_map())
@@ -258,6 +273,19 @@ class OnTheTable(Screens):
         phone.locator("button:text-is('The map')").first.click()
         self.drawn(phone)
         self.assertEqual(phone.crashed + desk.crashed, [])
+
+    def test_a_browser_that_left_cannot_open_the_picture_again(self):
+        self.keep("maps", a_map())
+        phone = self.open("table", token=self.kim)
+        self.drawn(phone)
+        url = self.get("/api/maps/map-c", token=self.kim).body["picture"]["url"]
+        ask = """([url, seat]) => fetch(url, { headers: seat ? { 'X-Toon-Token': seat } : {} })
+                 .then((r) => r.status)"""
+        self.assertEqual(phone.evaluate(ask, [url, self.kim]), 200)
+        for seat in (None, self.kim):
+            if seat:
+                self.post("/api/table/leave", {}, token=seat)
+            self.assertEqual(phone.evaluate(ask, [url, seat]), 403)
 
     def test_an_older_svg_map_still_shows_and_not_as_the_app(self):
         self.keep("maps", a_map(image=data_url(SVG.encode(), "image/svg+xml")))
