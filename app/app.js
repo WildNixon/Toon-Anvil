@@ -9,7 +9,7 @@
 import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
-  captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
+  cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -724,7 +724,6 @@ function describeClasses(ch) {
   return parts.length ? parts.join(' / ') : 'Level 0';
 }
 
-const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
 
 /* ------------------------------------------------------------------ */
 /* live updates                                                        */
@@ -1095,12 +1094,7 @@ async function downloadSandbox() {
   const bundle = {
     kind: 'toon-anvil-sandbox', exported: new Date().toISOString(), ...records, events,
   };
-  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `toon-anvil-sandbox-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveJson(`toon-anvil-sandbox-${new Date().toISOString().slice(0, 10)}.json`, bundle);
   sandboxKept = total;
   await refreshSandboxBar();
   toast(`Downloaded ${total} item(s)`, 'ok');

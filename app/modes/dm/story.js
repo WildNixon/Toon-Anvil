@@ -11,7 +11,7 @@
  * next scene on Stage and in World, not by editing the record.
  */
 
-import { getState, setState, el, keeping, linked, plainLinks } from '../../core/store.js';
+import { getState, setState, el, inWords, keeping, linked, plainLinks } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   wholeLog, summarise, CATEGORIES, EVENT_TYPES,
@@ -29,7 +29,7 @@ import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';
 import { timelinePanel } from './timeline.js';
 import { effectLine } from './strikes.js';
-import { heroName, inWords } from '../../core/reveal.js';
+import { heroName } from '../../core/reveal.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 
 let box = null;

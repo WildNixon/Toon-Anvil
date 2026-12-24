@@ -11,14 +11,14 @@
  * not offered again.
  */
 
-import { el, toast, bothWordings, inTurn, keeping, getState, plainLinks } from '../../core/store.js';
+import { el, toast, bothWordings, inTurn, inWords, keeping, getState, plainLinks } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { forCampaign, openThreads, questOfThread } from '../../core/events.js';
 import { addPage, changePage, isShownPage, keepPages, longHash, newPage, newPart, pagesOf, shownTo } from '../../core/pages.js';
-import { heroName, hideAgain, inWords, tell } from '../../core/reveal.js';
+import { heroName, hideAgain, tell } from '../../core/reveal.js';
 import {
   STATES, stateOf, stepsOf, questIsOver, questStart, newStep, setQuestState, changeStep,
 } from '../../core/quests.js';

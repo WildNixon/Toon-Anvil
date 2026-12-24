@@ -8,7 +8,7 @@
  * beforehand what that will be; it is not what keeps a secret.
  */
 
-import { el, toast, whenTyped } from '../../core/store.js';
+import { el, inWords, toast, whenTyped } from '../../core/store.js';
 import {
   METRICS, RANGES, boardOf, buildMetric, isRange, newEntry, nightsOf, rangeLabel,
 } from '../../core/chartdata.js';
@@ -38,8 +38,6 @@ const SUBJECTS = {
 };
 
 const titleOf = (e) => e.title || METRICS[e.metric].question;
-const list = (names) => (names.length < 2 ? names.join('')
-  : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 /**
  * What the players will make of a chart that is on: '' when they get what the
@@ -61,7 +59,7 @@ export function playerCaveat(entry, campaign) {
   if (!secret.length) return '';
   if (entry.who !== 'all') return `It names a ${kind} the players do not know of, so they are not sent this chart.`;
   if (secret.length === mine.length) return `Every ${kind} is still secret, so the players get an empty chart.`;
-  return `The players get it without ${list(secret.map((x) => x.name))}.`;
+  return `The players get it without ${inWords(secret.map((x) => x.name))}.`;
 }
 
 /**
@@ -77,7 +75,7 @@ export function boardPanel(d) {
   const shown = board.filter((e) => e.shown);
   panel.append(el('p', { class: `board-now${shown.length ? ' is-on' : ''}`, role: 'status' },
     shown.length ? `The players see ${shown.length === 1 ? 'one chart' : `${shown.length} charts`}: ${
-      list(shown.map(titleOf))}.`
+      inWords(shown.map(titleOf))}.`
       : 'The players see none of these. Turn one on when you want it on their phones.'));
 
   const grid = el('div', { class: 'board-grid' });

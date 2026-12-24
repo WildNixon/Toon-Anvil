@@ -13,6 +13,7 @@
 
 import { derive } from '../core/derive.js';
 import { seededRng } from '../core/rng.js';
+import { STANDARD_ARRAY } from '../core/rules2024.js';
 import { d20, roll } from '../core/dice.js';
 import {
   resolveAttack, applyDamage, deathSave, fireTriggers,
@@ -40,7 +41,6 @@ const PRIORITY = {
   warlock: ['cha', 'con', 'dex', 'wis', 'int', 'str'],
   wizard: ['int', 'con', 'dex', 'wis', 'cha', 'str'],
 };
-const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
 
 /**
  * Adventuring-day pacing by tier.

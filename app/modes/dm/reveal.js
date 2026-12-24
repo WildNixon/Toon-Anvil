@@ -11,12 +11,12 @@
  * number field is the damage field.
  */
 
-import { el, inTurn, keeping, toast } from '../../core/store.js';
+import { el, inTurn, inWords, keeping, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import { changePage, changePart, hasPicture, partsOf, shownTo } from '../../core/pages.js';
 import {
-  tell, openTo, comesAlong, hideAgain, heroesFor, heroName, inWords, pageItem, pictureItem,
+  tell, openTo, comesAlong, hideAgain, heroesFor, heroName, pageItem, pictureItem,
 } from '../../core/reveal.js';
 import { bookLink } from './shared.js';
 

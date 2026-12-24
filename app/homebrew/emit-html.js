@@ -17,9 +17,7 @@
  *   - Every line of play advice is tagged with the basis it came from.
  */
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[c]));
+import { esc, saveFile } from '../core/store.js';
 
 /** Trusted-ish inline markdown from ingested prose. Escaped first. */
 function md(text) {
@@ -300,11 +298,6 @@ ${coverage ? `<section>
 /** Trigger a browser download of the emitted page. */
 export function downloadHtml(cfg) {
   const html = emitHtml(cfg);
-  const blob = new Blob([html], { type: 'text/html' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${cfg.brew.id || 'homebrew'}.html`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveFile(`${cfg.brew.id || 'homebrew'}.html`, new Blob([html], { type: 'text/html' }));
   return html;
 }

@@ -19,10 +19,10 @@
  * one that refuses, because the gap only surfaces mid-session.
  */
 
-const ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+import { slug } from '../core/rules2024.js';
+import { cap } from '../core/store.js';
 
-const slug = (s) => String(s || '').toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
 const clean = (s) => String(s || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim();
 
@@ -259,7 +259,6 @@ export function parseStatblock(text, meta = {}) {
   };
 }
 
-const cap = (s) => String(s || '').replace(/^./, (ch) => ch.toUpperCase());
 
 /* ------------------------------------------------------------------ */
 /* magic items                                                         */

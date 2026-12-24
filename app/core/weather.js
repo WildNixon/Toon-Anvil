@@ -19,6 +19,7 @@
  */
 
 import { seededRng } from './rng.js';
+import { cap } from './store.js';
 
 function pickWeighted(rng, weights) {
   const entries = Object.entries(weights || {});
@@ -32,7 +33,6 @@ function pickWeighted(rng, weights) {
   return entries[entries.length - 1][0];
 }
 
-const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
 
 /**
  * Today's weather in one region. `tables` is dm-tables.json; regions carry

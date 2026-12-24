@@ -12,7 +12,7 @@
  */
 
 import {
-  el, toast, inTurn, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
+  el, toast, inTurn, inWords, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
 } from '../../core/store.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
@@ -534,8 +534,6 @@ const ADDS = {
     return made.id;
   },
 };
-
-const inWords = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /** What a removal takes with it, in words. */
 function goesWith(kind, rec) {

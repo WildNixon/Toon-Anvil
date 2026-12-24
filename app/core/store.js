@@ -163,6 +163,14 @@ export function linked(text) {
   return [...out, all.slice(at)].filter(Boolean);
 }
 
+/** With a capital first letter. */
+export const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
+
+/** "a, b and c". */
+export const inWords = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+
+export const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
 /** `el('div', {class:'x'}, 'text')` - terse element construction. */
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -181,6 +189,16 @@ export function el(tag, attrs = {}, ...children) {
   }
   return node;
 }
+
+/** Hand a file to the person. The address lives a minute: a phone may still be reading it. */
+export function saveFile(name, blob) {
+  const a = el('a', { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/** The same for something kept as JSON. */
+export const saveJson = (name, data) => saveFile(name, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
 
 /* ------------------------------------------------------------------ */
 /* keeping what somebody is in the middle of                           */

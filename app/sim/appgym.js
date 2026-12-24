@@ -31,6 +31,7 @@ import { derive, setChoice } from '../core/derive.js';
 import * as feats from '../core/feats.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
 import { serverBase } from '../core/db.js';
+import { STANDARD_ARRAY } from '../core/rules2024.js';
 
 /**
  * Render a monster to conventional statblock text.
@@ -5355,7 +5356,7 @@ export const SUITES = [
           const ABILITY_WORDS = { str: 'strength', dex: 'dexterity',
             con: 'constitution', int: 'intelligence', wis: 'wisdom',
             cha: 'charisma' };
-          const sortedArray = [...pregen.STANDARD_ARRAY]
+          const sortedArray = [...STANDARD_ARRAY]
             .sort((a, b) => a - b).join(',');
           const parseChoices = (s) => {
             const m = /choose\s+(?:any\s+)?(\d+)/i.exec(s || '');
@@ -6175,9 +6176,7 @@ export const SUITES = [
         title: 'The storage layer and the session agree on the token key',
         async run(c, { session, dbTokenKey }) {
           c.feature('table');
-          // db.js reads the token straight from localStorage to avoid an
-          // import cycle with session.js. That duplication is only safe if
-          // the two names cannot drift apart.
+          // db.js reads the token and session.js writes it.
           c.eq(dbTokenKey, 'toonanvil.token',
             'the storage adapter reads the agreed key');
           const before = localStorage.getItem('toonanvil.token');

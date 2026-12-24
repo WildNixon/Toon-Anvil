@@ -11,11 +11,7 @@ import { derive } from '../core/derive.js';
 import {
   ABILITIES, ABILITY_NAMES, abilityMod,
 } from '../core/rules2024.js';
-
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[c]));
-const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;
+import { esc, saveFile, sign } from '../core/store.js';
 
 /** Standard array assigned by the class's usual priority. */
 const PRIORITY = {
@@ -245,11 +241,6 @@ export function sheetJson(brew, level, sources) {
 
 export function downloadSheet(brew, level, sources) {
   const html = sheetHtml(brew, level, sources);
-  const blob = new Blob([html], { type: 'text/html' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${brew.id}-level-${level}-sheet.html`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveFile(`${brew.id}-level-${level}-sheet.html`, new Blob([html], { type: 'text/html' }));
   return html;
 }

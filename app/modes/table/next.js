@@ -5,7 +5,7 @@
  * is made on this device. What it is and how it is kept: core/nextsession.js.
  */
 
-import { el, getState, inTurn, toast } from '../../core/store.js';
+import { el, getState, inTurn, saveFile, toast } from '../../core/store.js';
 import { db, notSaved } from '../../core/db.js';
 import { log } from '../../core/events.js';
 import * as session from '../../core/session.js';
@@ -27,11 +27,8 @@ export async function readAnswers(campaign) {
   said = [...rows, ...sent];
 }
 
-function saveFile(next, name) {
-  const file = new Blob([icsOf(next, { name })], { type: 'text/calendar' });
-  const a = el('a', { href: URL.createObjectURL(file), download: 'next-session.ics' });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+function saveDate(next, name) {
+  saveFile('next-session.ics', new Blob([icsOf(next, { name })], { type: 'text/calendar' }));
   toast('Saved next-session.ics. Open it to put the date in your calendar.', 'ok');
 }
 
@@ -107,5 +104,5 @@ export function nextPanel(campaign, redraw) {
     el('p', { class: 'next-when' }, el('strong', {}, when), next.place ? `, ${next.place}` : ''),
     theirs ? el('p', { class: 'muted fine' }, theirs) : null,
     session.isDm() ? answersList(next) : own.map((id) => ownAnswer(next, id, redraw, campaign)),
-    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', onClick: () => saveFile(next, campaign.name) }, 'Save to my calendar')));
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', onClick: () => saveDate(next, campaign.name) }, 'Save to my calendar')));
 }

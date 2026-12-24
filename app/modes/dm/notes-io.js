@@ -14,7 +14,7 @@
  * half way starts again and finds what is there.
  */
 
-import { el, keeping, toast } from '../../core/store.js';
+import { el, inWords, keeping, saveFile, toast } from '../../core/store.js';
 import { changeRecord, db, serverBase } from '../../core/db.js';
 import { activeCampaign, castOf, changeCampaign, listCampaigns } from '../../core/campaign.js';
 import { PAGE_KINDS, loreOf, moveLore } from '../../core/pages.js';
@@ -29,7 +29,6 @@ const MB = 1024 * 1024;
 export const LIMITS = { files: 50000, notes: 10000, note: 4 * MB, text: 100 * MB, picture: 16 * MB, pictures: 300 * MB };
 
 const many = (n, one, more = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
-const inWords = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const breath = () => new Promise((r) => { setTimeout(r); });
 const say = (text, more = {}) => el('p', { class: 'fine', ...more }, text);
 const NAMES = { lore: ['Lore', 'lore page'], place: ['Place', 'place'], quest: ['Quest', 'quest'], handout: ['Handout', 'handout'],
@@ -102,9 +101,7 @@ export async function takeOut() {
       status.textContent = 'Writing the notes...';
       try {
         const { blob, name, count, damaged } = await copyOut();
-        const a = el('a', { href: URL.createObjectURL(blob), download: name });
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        saveFile(name, blob);
         toast(`${many(count, 'note')} saved in ${name}`, 'ok');
         if (!damaged) { done(true); return; }
         status.textContent = `${many(damaged, 'entry is', 'entries are')} damaged and not in it. A daily copy can be put back in Settings.`;

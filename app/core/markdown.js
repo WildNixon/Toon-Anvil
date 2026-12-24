@@ -41,14 +41,13 @@
  * that. Otherwise whatever comes in is hidden (hideAll).
  */
 
-import { LINK, bothWordings, linkTo } from './store.js';
+import { LINK, bothWordings, inWords, isObject, linkTo } from './store.js';
+import { goodId } from './transfer.js';
 import { PAGE_KINDS, longHash } from './pages.js';
 import { castOf, newFaction, newRegion } from './campaign.js';
 import { HIDDEN, hideAll, marksOf, markOf, mergeNote, same } from './notes-merge.js';
 
 export const FORM = 1;
-const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-const goodId = (id) => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) && !id.includes('..');
 const fold = (s) => String(s ?? '').normalize('NFC').trim().toLowerCase();
 
 /** Each group of the World book: its word in a file, its folder, its long texts. */
@@ -209,7 +208,6 @@ export function fileName(name) {
   return /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(?:\.|$)/i.test(s) ? `_${s}` : s;
 }
 
-const inWords = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 function whoReads(who, heroes) {
   if (who === 'party') return 'The whole party reads this';
   if (!Array.isArray(who) || !who.length) return 'Only the DM reads this';

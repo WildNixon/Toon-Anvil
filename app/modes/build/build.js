@@ -5,7 +5,7 @@
  * a subclass is just another source; nothing here special-cases it.
  */
 
-import { getState, setState, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
+import { cap, getState, saveJson, setState, el, sign, toast, keeping, giveBack, whenTyped } from '../../core/store.js';
 import { db, compendiumWithCustom } from '../../core/db.js';
 import { log, newFeatures } from '../../core/events.js';
 import {
@@ -438,7 +438,6 @@ function tellGains(was) {
 }
 
 const totalLevel = (c) => (c.classes || []).reduce((n, x) => n + (x.level || 0), 0) || 1;
-const cap = (s) => String(s || '').replace(/^./, (m) => m.toUpperCase());
 const classLine = (c) => (c.classes || [])
   .map((x) => `${cap(x.class)} ${x.level}`).join(' / ') || 'Unclassed';
 
@@ -470,13 +469,7 @@ async function deleteCharacter(c) {
 
 function exportCharacter() {
   const { character } = getState();
-  const blob = new Blob([JSON.stringify(character, null, 2)], { type: 'application/json' });
-  const a = el('a', {
-    href: URL.createObjectURL(blob),
-    download: `${(character.name || 'character').replace(/\W+/g, '-').toLowerCase()}.json`,
-  });
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveJson(`${(character.name || 'character').replace(/\W+/g, '-').toLowerCase()}.json`, character);
   toast('Exported character JSON');
 }
 

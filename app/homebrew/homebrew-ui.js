@@ -7,7 +7,7 @@
  * silently assumed to be correct.
  */
 
-import { getState, setState, sources as rules, el, keeping, md, toast } from '../core/store.js';
+import { getState, setState, sources as rules, el, keeping, md, saveFile, saveJson, toast } from '../core/store.js';
 import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
@@ -951,13 +951,7 @@ function outputsBlock(rawBrew) {
           toast(said.error || `The PDF was not made (${res.status})`, 'bad');
           return;
         }
-        const blob = await res.blob();
-        const a = el('a', {
-          href: URL.createObjectURL(blob),
-          download: `${brew.id}-level-${lvl}.pdf`,
-        });
-        a.click();
-        URL.revokeObjectURL(a.href);
+        saveFile(`${brew.id}-level-${lvl}.pdf`, await res.blob());
         toast(`Level ${lvl} sheet PDF downloaded`, 'ok');
       } catch (err) {
         toast(`PDF needs serve.py running: ${err.message}`, 'bad');
@@ -967,13 +961,7 @@ function outputsBlock(rawBrew) {
 
   row.append(el('button', {
     class: 'act ghost', onClick: () => {
-      const blob = new Blob([JSON.stringify(brew, null, 2)],
-        { type: 'application/json' });
-      const a = el('a', {
-        href: URL.createObjectURL(blob), download: `${brew.id}.json`,
-      });
-      a.click();
-      URL.revokeObjectURL(a.href);
+      saveJson(`${brew.id}.json`, brew);
       toast('JSON downloaded', 'ok');
     },
   }, 'JSON'));
@@ -1221,9 +1209,6 @@ function ownPanel() {
 }
 
 function exportBrew(b) {
-  const blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
-  const a = el('a', { href: URL.createObjectURL(blob), download: `${b.id}.json` });
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveJson(`${b.id}.json`, b);
   toast('Exported homebrew JSON');
 }

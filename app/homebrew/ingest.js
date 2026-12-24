@@ -14,6 +14,9 @@
  * Layer 2 (mapping.js) is what attaches machine-readable effects.
  */
 
+import { slug } from '../core/rules2024.js';
+import { CLASS_NAMES } from './adapters.js';
+
 const FEATURE_SELECTORS = '.panel, .feature, .feat, article.feature';
 const SKIP_HEADINGS = /design notes?|balance|notes? (&|and) suggestions|for whoever/i;
 
@@ -27,8 +30,6 @@ const clean = (s) => String(s || '')
   .replace(/[\u201c\u201d]/g, '"')
   .replace(/\s+/g, ' ')
   .trim();
-
-const slug = (s) => clean(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const textOf = (node) => clean(node?.textContent || '');
 
@@ -83,11 +84,6 @@ export function extract(doc, meta = {}) {
 }
 
 /* ---- identity ---------------------------------------------------- */
-
-const CLASS_NAMES = [
-  'barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk',
-  'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard',
-];
 
 function extractIdentity(body, meta) {
   const h1 = body.querySelector('header h1, h1');

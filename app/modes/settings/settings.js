@@ -12,7 +12,7 @@
  * place in the world to leak a credential from.
  */
 
-import { el, toast, getState } from '../../core/store.js';
+import { el, inWords, toast, getState } from '../../core/store.js';
 import {
   choosesServer, compendium, db, getDataSource, serverBase, setDataSource, setServerBase,
 } from '../../core/db.js';
@@ -187,8 +187,7 @@ function tally(rows, events = 0) {
   for (const [kind] of rows) n[kind] = (n[kind] || 0) + 1;
   const parts = Object.entries(n).map(([kind, k]) => countOf(kind, k));
   if (events) parts.push(countOf('events', events));
-  return parts.length > 1
-    ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || 'nothing';
+  return inWords(parts) || 'nothing';
 }
 
 /** Do one slow thing with the buttons off, and say so if it fails. */

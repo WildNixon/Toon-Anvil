@@ -8,18 +8,10 @@
  * one exists and let the server judge - deciding client-side would be theatre.
  */
 
-import { serverBase } from './db.js';
-
-const TOKEN_KEY = 'toonanvil.token';
-
-const token = () => {
-  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
-};
+import { authHeaders, serverBase } from './db.js';
 
 async function jfetch(path, opts = {}) {
-  const headers = { 'Content-Type': 'application/json' };
-  const t = token();
-  if (t) headers['X-Toon-Token'] = t;
+  const headers = { 'Content-Type': 'application/json', ...authHeaders() };
   let res;
   try {
     res = await fetch(serverBase() + path, { ...opts, headers });
@@ -35,9 +27,7 @@ async function jfetch(path, opts = {}) {
  *  minute or two, so callers show a busy toast before awaiting this. */
 export async function uploadPdf(file, category = null) {
   const bytes = await file.arrayBuffer();
-  const headers = { 'Content-Type': 'application/pdf', 'X-Filename': file.name };
-  const t = token();
-  if (t) headers['X-Toon-Token'] = t;
+  const headers = { 'Content-Type': 'application/pdf', 'X-Filename': file.name, ...authHeaders() };
   const q = category ? `?category=${encodeURIComponent(category)}` : '';
   let res;
   try {

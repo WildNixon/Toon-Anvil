@@ -5,7 +5,7 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { getState, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, smithy, unmade } from '../shop/magic.js';
@@ -1815,4 +1815,3 @@ async function dropItem(it) {
   draw();
 }
 
-const cap = (s) => String(s || '').replace(/^./, (m) => m.toUpperCase());

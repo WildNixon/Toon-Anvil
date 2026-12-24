@@ -187,6 +187,3 @@ export function heroName(id, part = null, campaign = null) {
   const name = hero?.name || part?.names?.[id];
   return name ? `${name} (left the campaign)` : 'a hero who is gone';
 }
-
-export const inWords = (list) => (list.length < 2 ? list.join('')
-  : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
