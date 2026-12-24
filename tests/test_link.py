@@ -612,6 +612,34 @@ class OpenForHours(Browser):
         self.hit("kim", 13)
         page.wait_for_function("() => /\\b13\\b/.test(document.querySelector('.hero')?.innerText)")
 
+    def test_the_sheet_stays_up_while_it_is_drawn_again(self):
+        # Somebody else sitting down draws every sheet again, because a table
+        # decides what may be edited. On a busy machine that read takes a while,
+        # and the sheet stood empty for as long as it took.
+        page = self.sheet()
+        held = []
+        page.route("**/api/encounters/current", lambda r: held.append(r))
+        page.evaluate("""() => { window.gone = 0; const v = document.querySelector('#view');
+          new MutationObserver(() => { if (!v.querySelector('#hp-amount')) window.gone += 1; })
+            .observe(v, { childList: true, subtree: true }); v.querySelector('#hp-amount').was = true; }""")
+        self.seat("Ren")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(held, "the sheet was never drawn again, so this proved nothing")
+        page.wait_for_timeout(300)
+        # What is typed while the old one still stands goes over to the new one.
+        page.fill("#hp-amount", "7", timeout=2000)
+        page.unroute("**/api/encounters/current")
+        for r in held:
+            r.fallback()
+        page.wait_for_function("() => { const n = document.querySelector('#hp-amount'); return n && !n.was; }")
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate("""() => { const n = document.querySelector('#hp-amount');
+          return [window.gone, n.value, document.activeElement === n, document.querySelector('#view').children.length]; }"""),
+          [0, "7", True, 1])
+
     def test_memory_stays_level(self):
         page = self.sheet()
         cdp = page.context.new_cdp_session(page)

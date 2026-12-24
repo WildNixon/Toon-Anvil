@@ -16,7 +16,7 @@
  * whatever a screen offers, and these panels do not offer it.
  */
 
-import { getState, setState, el, sign } from '../../core/store.js';
+import { getState, setState, sources, el, sign } from '../../core/store.js';
 import { rollHistory, onRoll } from './rollcard.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
@@ -193,16 +193,10 @@ export function turnBanner() {
 
 export function fightPanel(redraw) {
   if (!runner) return el('div', { class: 'panel rivets' }, el('p', { class: 'muted' }, 'The fight is on its way.'));
-  const { characters, compendium: c, homebrew } = getState();
   const panel = runner.runnerPanel({
     readOnly: true,
-    characters: characters || [],
-    sources: {
-      classes: c.classes || [], species: c.species || [],
-      backgrounds: c.backgrounds || [], feats: c.feats || [],
-      srdEffects: c.srdEffects || {}, equipment: c.equipment,
-      homebrew: homebrew || [],
-    },
+    characters: getState().characters || [],
+    sources: sources(),
     mine: session.ownedCharacterIds(),
     redraw,
   });

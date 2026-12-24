@@ -12,22 +12,21 @@
  */
 
 import {
-  el, toast, inTurn, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
+  el, toast, inTurn, inWords, keeping, plainLinks, whenTyped, sendTyped, giveBack, bothWordings, settle, drafts,
 } from '../../core/store.js';
 import { changeRecord, dataFile, db } from '../../core/db.js';
 import * as live from '../../core/live.js';
-import { logAfter } from '../../core/events.js';
 import {
-  activeCampaign, changeCampaign, writePerson, newRegion, newFaction, castOf, setShown,
+  activeCampaign, changeCampaign, writePerson, newRegion, newFaction, castOf, setShown, logStanding,
 } from '../../core/campaign.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { go } from '../../app.js';
 import { wantedInBook } from './shared.js';
 import { peopleQuestion } from './whose-people.js';
-import { linkable, saved as tellLinks, writtenPanel } from '../../ui/links.js';
+import { grow, linkable, saved as tellLinks, writtenPanel } from '../../ui/links.js';
 import {
   PAGE_KINDS, addPage, addPart, changePage, changePart, keepPages, loreOf, moveLore, pagesOf,
-  isShownPage, partsOf, removePage, removePart, shownTo,
+  isShownPage, partsOf, removePage, removePart, shownTo, sorter,
 } from '../../core/pages.js';
 import { questFields } from './quests.js';
 import { eventFields } from './timeline.js';
@@ -184,19 +183,15 @@ const revealHost = () => ({ campaign, redraw: () => { if (container.dataset.rend
     return did ? saved : null;
   } });
 
-/** The Deck's chart of standings over the days is drawn from this line. */
 async function setStanding(id, value) {
   await SAVES.factions(id, { standing: value });
-  const f = mustFind(campaign.factions, id);
-  await logAfter('faction_standing', { factionId: f.id, public: !!f.public, value, day: campaign.day },
-    { campaignId: campaign.id });
+  await logStanding(campaign, mustFind(campaign.factions, id), value);
 }
 
 /* ------------------------------------------------------------------ */
 /* the entries                                                         */
 /* ------------------------------------------------------------------ */
 
-const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 const words = (...parts) => parts.flat().filter((s) => typeof s === 'string' && s.trim()).map(plainLinks);
 
 /** One shape for all four: { kind, id, name, about, hidden, text }. */
@@ -535,8 +530,6 @@ const ADDS = {
   },
 };
 
-const inWords = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
-
 /** What a removal takes with it, in words. */
 function goesWith(kind, rec) {
   if (kind === 'people') {
@@ -582,15 +575,6 @@ async function remove(kind, rec, name) {
 /* ------------------------------------------------------------------ */
 /* the reading pane                                                    */
 /* ------------------------------------------------------------------ */
-
-/** Tall enough for all of its words, so that a long text is simply read. */
-function grow(area) {
-  if (CSS.supports('field-sizing', 'content') || !area.isConnected) return;
-  const at = window.scrollY;
-  area.style.height = 'auto';
-  area.style.height = `${area.scrollHeight + 2}px`;
-  window.scrollTo(0, at);
-}
 
 const readers = (open, who = 'Players can see this', shut = 'Only you can see this') => el('span',
   { class: `book-readers${open ? ' is-seen' : ''}` }, open ? who : shut);

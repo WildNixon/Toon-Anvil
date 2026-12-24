@@ -9,11 +9,9 @@
 
 import { el, md, plainLinks } from '../../core/store.js';
 import { db, listTogether } from '../../core/db.js';
-import { hasPicture, lookAt, pagesOf, partsOf, recapsIn } from '../../core/pages.js';
+import { hasPicture, lookAt, pagesOf, partsOf, recapsIn, sorter } from '../../core/pages.js';
 import { asSeen, STATES, stepsOf } from '../../core/quests.js';
-import { castOf } from '../../core/campaign.js';
 import { readMine, suggestForm, suggestedList } from '../../ui/suggest.js';
-import * as session from '../../core/session.js';
 import { isNew, opened } from './heard.js';
 
 let shown = [];
@@ -55,7 +53,6 @@ export const handoutsOf = (campaign) => pagesOf(shown, campaign).filter((p) => p
 export const shownRecaps = (campaign) => recapsIn(pagesOf(shown, campaign));
 
 const KIND = { lore: 'Lore', place: 'Place', quest: 'Quest', handout: 'Handout' };
-const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 /** The events of the timeline the DM has shown. */
 export const shownEvents = (campaign) => pagesOf(shown, campaign).filter((p) => p.kind === 'event');

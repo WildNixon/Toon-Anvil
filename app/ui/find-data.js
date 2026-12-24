@@ -11,7 +11,7 @@
  * read without a name, which is how the store leaves those lines out.
  */
 
-import { getState, plainLinks, refs, watch } from '../core/store.js';
+import { getState, plainLinks, refs, sources, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
 import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
@@ -38,12 +38,6 @@ const words = (...parts) => parts.flat().filter((s) => typeof s === 'string' && 
 const said = (s) => (typeof s === 'string' ? s : '');
 const cap = (s) => said(s).replace(/^./, (c) => c.toUpperCase());
 const rest = () => new Promise((r) => { setTimeout(r); });
-
-function sources() {
-  const { compendium: c, homebrew } = getState();
-  return { classes: c.classes || [], species: c.species || [], backgrounds: c.backgrounds || [],
-    feats: c.feats || [], srdEffects: c.srdEffects || {}, equipment: c.equipment, homebrew: homebrew || [] };
-}
 
 /** Whose answers these are. Anything in here changing means starting over. */
 const seatNow = () => JSON.stringify([db.mode, session.isDm(), session.isOpen(), session.token(),

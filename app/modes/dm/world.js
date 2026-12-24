@@ -15,7 +15,7 @@
 import { getState, el, md, sign, toast } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
 import { saveCharacter } from '../../app.js';
-import { tabs, field } from '../../ui/kit.js';
+import { tabs, field, statTile } from '../../ui/kit.js';
 import { addMonsters, bringToFight, budgetGauge } from './runner.js';
 import { derive } from '../../core/derive.js';
 import { lootPanel, improvPanel } from './panels.js';
@@ -26,6 +26,14 @@ import { wantedInWorld } from './shared.js';
 let sub = 'bestiary';
 // partyLevels null: nobody has typed any, so it is the party's own.
 let build = { partyLevels: null, difficulty: 'moderate', picks: [] };
+/** "cr 1/2" asks for every monster of that challenge rating. */
+function askedCr(q) {
+  const said = /^cr\s*([\d/.]+)$/.exec(q)?.[1];
+  if (!said) return null;
+  const [a, b] = said.split('/');
+  return { said, cr: b ? Number(a) / Number(b) : parseFloat(said) };
+}
+
 const searches = { picker: '', bestiary: '', reference: '' };
 // Loot and generator state: scratch, kept across tab switches so a DM does
 // not lose a hoard they liked by glancing at the bestiary.
@@ -139,13 +147,7 @@ function budgetPanel() {
   panel.append(row);
 
   const stats = el('div', { class: 'grid stats budget-now' });
-  const add = (k, v, sub_) => {
-    const c = el('div', { class: 'stat' });
-    c.append(el('div', { class: 'k' }, k));
-    c.append(el('div', { class: 'v' }, String(v)));
-    if (sub_) c.append(el('div', { class: 'sub' }, sub_));
-    stats.append(c);
-  };
+  const add = (...tile) => stats.append(statTile(...tile));
   add('Budget XP', budget.toLocaleString());
   add('Used XP', spent.toLocaleString(),
     `${Math.round(ratio * 100)}% of budget`);
@@ -229,7 +231,7 @@ function pickerPanel() {
   function renderHits() {
     hits.innerHTML = '';
     const q = searches.picker.trim().toLowerCase();
-    const crMatch = /^cr\s*([\d/.]+)$/.exec(q);
+    const asked = askedCr(q);
     let list;
     if (q.length < 2) {
       // Nothing typed: what a party like this one usually meets.
@@ -237,10 +239,8 @@ function pickerPanel() {
       list = ctx.monsters.filter((m) => m.cr >= mean / 4 && m.cr <= mean)
         .sort((a, b) => a.cr - b.cr || a.name.localeCompare(b.name));
       hits.append(el('p', { class: 'muted fine' }, 'Around the party\'s level. Type to search them all.'));
-    } else if (crMatch) {
-      const [a, b] = crMatch[1].split('/');
-      const want = b ? Number(a) / Number(b) : parseFloat(crMatch[1]);
-      list = ctx.monsters.filter((m) => m.cr === want);
+    } else if (asked) {
+      list = ctx.monsters.filter((m) => m.cr === asked.cr);
     } else {
       list = ctx.monsters.filter((m) => m.name.toLowerCase().includes(q)
         || (m.type || '').includes(q));
@@ -330,18 +330,16 @@ function bestiaryPanel() {
 
     // "cr 5" browses that challenge rating - same syntax the encounter
     // picker honours.
-    const crMatch = /^cr\s*([\d/.]+)$/.exec(q);
-    if (crMatch) {
-      const [a, b] = crMatch[1].split('/');
-      const want = b ? Number(a) / Number(b) : parseFloat(crMatch[1]);
-      const list = ctx.monsters.filter((m) => m.cr === want)
+    const asked = askedCr(q);
+    if (asked) {
+      const list = ctx.monsters.filter((m) => m.cr === asked.cr)
         .sort((x, y) => x.name.localeCompare(y.name));
       if (!list.length) {
         out.append(el('p', { class: 'muted' }, 'No match.'));
         return;
       }
       out.append(el('p', { class: 'muted fine' },
-        `${list.length} at CR ${crMatch[1]}.`));
+        `${list.length} at CR ${asked.said}.`));
       for (const m of list.slice(0, 30)) out.append(browseRow(m));
       return;
     }
@@ -395,11 +393,7 @@ export function statBlock(m) {
   for (const ab of ABILITIES) {
     const a = m.abilities?.[ab];
     if (!a) continue;
-    const c = el('div', { class: 'stat' });
-    c.append(el('div', { class: 'k' }, ab.toUpperCase()));
-    c.append(el('div', { class: 'v' }, String(a.score)));
-    c.append(el('div', { class: 'sub' }, `${sign(a.mod)} / save ${sign(a.save)}`));
-    grid.append(c);
+    grid.append(statTile(ab.toUpperCase(), a.score, `${sign(a.mod)} / save ${sign(a.save)}`));
   }
   card.append(grid);
 
@@ -475,6 +469,3 @@ function referencePanel() {
   renderOut();
   return panel;
 }
-
-/** Getter for the gym: is anything staged in the builder? */
-export function stagedPicks() { return build.picks.length; }

@@ -8,14 +8,15 @@
  * number field of the Stage is the damage field. The record is in core/prep.js.
  */
 
-import { el, keeping, toast, LINK } from '../../core/store.js';
+import { el, repaint, selfPainting, toast, LINK } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { heroesFor } from '../../core/reveal.js';
 import { STEPS, changeLine, countLeft, endSheet, leftOver, linesOf, openSheet, setUsed, sheetsOf, tellClue } from '../../core/prep.js';
+import { keepUndo } from './reveal.js';
+import { named } from './shared.js';
 
-export const UNDO_MS = 10000;
 let sheets = [];
 let ready = false;
 let hearing = false;
@@ -51,7 +52,7 @@ export const sheetNow = (campaign) => openSheet(sheets, campaign);
 export const hasPrep = (campaign) => linesOf(sheetNow(campaign)).length > 0;
 const keep = (sheet) => { if (sheet) sheets = [...sheets.filter((s) => s.id !== sheet.id), sheet]; };
 
-const repaintPrep = () => document.querySelectorAll('[data-prep]').forEach((host) => host.paint?.());
+const repaintPrep = () => repaint('data-prep');
 
 /** `work(sheet)` resolves the sheet as saved. One at a time for each `key`. True when it is saved. */
 export async function onSheet(campaign, key, work) {
@@ -88,13 +89,6 @@ export async function endPrep(campaign, { id = null, since = null } = {}) {
   return saved ? countLeft(leftOver(saved)) : '';
 }
 
-/** A line with the names in it. What finds them is read only when there are any. */
-export function named(text) {
-  const node = el('span', {}, text.replace(LINK, '$1'));
-  if (text.match(LINK)) import('../../ui/links.js').then((m) => m.linkedIn(node, text), () => {});
-  return node;
-}
-
 /** Tell it, tick it as found, and keep the way back for ten seconds. */
 function reveal(campaign, line, who, words) {
   return onSheet(campaign, line.id, async (sheet) => {
@@ -108,8 +102,7 @@ function reveal(campaign, line, who, words) {
         throw new Error(`Taken back from ${words}. Only the tick on your sheet was not saved.`);
       });
     } };
-    undos.set(line.id, mine);
-    setTimeout(() => { if (undos.get(line.id) === mine) { undos.delete(line.id); repaintPrep(); } }, UNDO_MS);
+    keepUndo(undos, line.id, mine, repaintPrep);
     const told = who === 'party' || !line.told ? words : [...new Set([...line.told.split(', '), words])].join(', ');
     return changeLine(sheet, line.id, { used: line.used || new Date().toISOString(), told }).catch(() => {
       throw new Error(`${words} can read this now. Only the tick on your sheet was not saved.`);
@@ -152,8 +145,7 @@ export const fightOf = (campaign, line) => (campaign.encounterTemplates || []).f
 
 /** `deploy(fight)` puts a prepared fight on the Stage and says whether any of it landed. */
 export function stagePrep(campaign, deploy) {
-  const host = el('div', { class: 'panel rivets prep-stage', 'data-prep': '' });
-  const paint = () => {
+  return selfPainting('data-prep', () => {
     const lines = linesOf(sheetNow(campaign));
     return [el('span', { class: 'lvl' }, 'Prep sheet'), ...STEPS.flatMap((step) => {
       const mine = lines.filter((l) => l.step === step.id);
@@ -167,8 +159,5 @@ export function stagePrep(campaign, deploy) {
             onClick: () => { if (deploy(fight)) onSheet(campaign, line.id, (sheet) => setUsed(sheet, line.id, true)); } }, 'To the fight') : null);
       })];
     })];
-  };
-  host.paint = () => keeping(host, () => host.replaceChildren(...paint()));
-  host.append(...paint());
-  return host;
+  }, { class: 'panel rivets prep-stage' });
 }

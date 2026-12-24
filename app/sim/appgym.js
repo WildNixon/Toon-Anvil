@@ -31,6 +31,53 @@ import { derive, setChoice } from '../core/derive.js';
 import * as feats from '../core/feats.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
 import { serverBase } from '../core/db.js';
+import { STANDARD_ARRAY } from '../core/rules2024.js';
+
+/**
+ * Render a monster to conventional statblock text.
+ *
+ * Exists so the parser can be tested against real data rather than a handful
+ * of hand-written fixtures: render each of the 330 bundled monsters, read it
+ * back, and the numbers must match. A fixture proves the parser handles the
+ * fixture; this proves it handles the corpus.
+ */
+function renderStatblock(m) {
+  const lines = [];
+  lines.push(m.name);
+  lines.push(`${m.size || ''} ${m.type || ''}${m.tags ? ` (${m.tags})` : ''}`
+    + `${m.alignment ? `, ${m.alignment}` : ''}`.trim());
+  lines.push(`Armor Class ${m.ac}`);
+  lines.push(`Hit Points ${m.hp}${m.hitDice ? ` (${m.hitDice})` : ''}`);
+  lines.push(`Speed ${m.speed || '30 ft.'}`);
+
+  for (const k of ['str', 'dex', 'con', 'int', 'wis', 'cha']) {
+    const a = m.abilities?.[k];
+    if (!a) continue;
+    const mod = a.mod >= 0 ? `+${a.mod}` : `${a.mod}`;
+    const save = a.save >= 0 ? `+${a.save}` : `${a.save}`;
+    lines.push(`${k.toUpperCase()} ${a.score} ${mod} ${save}`);
+  }
+
+  if (m.skills) lines.push(`Skills ${m.skills}`);
+  if (m.resistances) lines.push(`Damage Resistances ${m.resistances}`);
+  if (m.immunities) lines.push(`Damage Immunities ${m.immunities}`);
+  if (m.vulnerabilities) lines.push(`Damage Vulnerabilities ${m.vulnerabilities}`);
+  if (m.senses) lines.push(`Senses ${m.senses}`);
+  if (m.languages) lines.push(`Languages ${m.languages}`);
+  if (m.gear) lines.push(`Gear ${m.gear}`);
+  lines.push(`Challenge ${m.crText || m.cr} (XP ${m.xp || 0}; PB +${m.pb || 2})`);
+
+  for (const [heading, list] of [
+    ['Traits', m.traits], ['Actions', m.actions],
+    ['Bonus Actions', m.bonusActions], ['Reactions', m.reactions],
+    ['Legendary Actions', m.legendaryActions]]) {
+    if (!list?.length) continue;
+    lines.push('');
+    lines.push(heading);
+    for (const a of list) lines.push(`${a.name}. ${a.text}`);
+  }
+  return lines.join('\n');
+}
 
 /* ------------------------------------------------------------------ */
 /* assertion harness                                                   */
@@ -1602,7 +1649,6 @@ export const SUITES = [
         title: 'Logged events come back out',
         async run(c, { events }) {
           c.feature('events', 'chronicle');
-          events.resetIds('gym');
           let n = 0;
           const off = events.subscribe(() => { n += 1; });
           await events.log('damage_taken', { amount: 7, source: 'goblin' });
@@ -4160,7 +4206,7 @@ export const SUITES = [
           const bad = { ac: 0, hp: 0, cr: 0, abilities: 0, sections: 0, notOk: 0 };
           let first = null;
           for (const m of monsters) {
-            const r = content.parseStatblock(content.renderStatblock(m), { name: m.name });
+            const r = content.parseStatblock(renderStatblock(m), { name: m.name });
             if (!r.ok) { bad.notOk += 1; first = first || `${m.name}: not ok`; }
             if (r.record.ac !== m.ac) { bad.ac += 1; first = first || `${m.name}: AC`; }
             if (r.record.hp !== m.hp) { bad.hp += 1; first = first || `${m.name}: HP`; }
@@ -5310,7 +5356,7 @@ export const SUITES = [
           const ABILITY_WORDS = { str: 'strength', dex: 'dexterity',
             con: 'constitution', int: 'intelligence', wis: 'wisdom',
             cha: 'charisma' };
-          const sortedArray = [...pregen.STANDARD_ARRAY]
+          const sortedArray = [...STANDARD_ARRAY]
             .sort((a, b) => a - b).join(',');
           const parseChoices = (s) => {
             const m = /choose\s+(?:any\s+)?(\d+)/i.exec(s || '');
@@ -6130,9 +6176,7 @@ export const SUITES = [
         title: 'The storage layer and the session agree on the token key',
         async run(c, { session, dbTokenKey }) {
           c.feature('table');
-          // db.js reads the token straight from localStorage to avoid an
-          // import cycle with session.js. That duplication is only safe if
-          // the two names cannot drift apart.
+          // db.js reads the token and session.js writes it.
           c.eq(dbTokenKey, 'toonanvil.token',
             'the storage adapter reads the agreed key');
           const before = localStorage.getItem('toonanvil.token');

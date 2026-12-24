@@ -1,7 +1,7 @@
 /**
  * Casting, as the caster's own screen rolls it.
  *
- * resolveSpell() in engine.js is the simulator's: it knows every target and
+ * resolveSpell() in app/sim/engine.js is the simulator's: it knows every target and
  * rolls their saves. At a table the DM knows the target, so this rolls what
  * the caster rolls (the attack, the damage, the healing) and names the save
  * and its DC for the DM.

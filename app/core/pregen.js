@@ -19,10 +19,7 @@
 
 import { seededRng } from './rng.js';
 import { backgroundGifts } from './feats.js';
-
-export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
-
-const abilityMod = (score) => Math.floor((score - 10) / 2);
+import { STANDARD_ARRAY, abilityMod } from './rules2024.js';
 
 /**
  * Eight archetypes. `skills` are the CLASS choices (the background adds its

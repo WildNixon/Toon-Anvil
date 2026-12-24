@@ -20,7 +20,7 @@
  */
 
 import * as audio from './audio.js';
-import { serverBase } from './db.js';
+import { authHeaders, serverBase } from './db.js';
 
 /* ------------------------------------------------------------------ */
 /* capability discovery                                                */
@@ -92,22 +92,9 @@ export async function spendSummary() {
   }
 }
 
-/** Is a specific provider ready to be called? */
-export async function isConfigured(id) {
-  const caps = await capabilities();
-  return Boolean(caps.providers?.[id]?.configured);
-}
-
 /* ------------------------------------------------------------------ */
 /* calling                                                             */
 /* ------------------------------------------------------------------ */
-
-/** At an open table only the DM may spend, so the server has to know who asks. */
-function seated() {
-  let token = null;
-  try { token = localStorage.getItem('toonanvil.token'); } catch { /* no storage */ }
-  return token ? { 'X-Toon-Token': token } : {};
-}
 
 /**
  * Post to a connector endpoint.
@@ -122,7 +109,8 @@ async function call(path, body, { timeout = 60000 } = {}) {
   try {
     const res = await fetch(`${serverBase()}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...seated() },
+      // At an open table only the DM may spend, so the server has to know who asks.
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(body),
       signal: ctl.signal,
     });

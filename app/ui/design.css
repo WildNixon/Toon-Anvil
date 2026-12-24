@@ -162,7 +162,6 @@
   --mark-w: 0px; --mark-h: 0px; --mark-at: 0 auto auto 0;
 
   --rule: 3px;
-  --sp-1: 4px; --sp-2: 8px; --sp-3: 14px; --sp-4: 20px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -427,11 +426,10 @@
   --chart-good: var(--ok);
   --chart-warn: var(--warn);
   --chart-bad: var(--bad);
-  --page-texture: var(--page-pattern);
   /* The names from the first palette. Old screens and the test pages still
      ask for them; new CSS should not. */
   --steel: var(--bg); --plate: var(--panel); --iron: var(--ink);
-  --slag: var(--muted); --molten: var(--accent); --verdigris: var(--accent-2);
+  --slag: var(--muted);
 }
 /* Named again after the class blocks: nothing on the desk grows a frame. */
 :root[data-seat='dm'] [data-class] { --frame: none; --frame-mark: none; --page-pattern: none; }
@@ -864,11 +862,6 @@ textarea { min-height: 90px; resize: vertical; }
 }
 :root[data-seat='dm'] .tabs .tab { font-size: 15px; }
 
-/* ---------- lens bar ---------- */
-
-.lens-bar { margin-bottom: 4px; }
-.lens-bar .tabs { margin-bottom: 6px; }
-.lens-bar .tabs .tab { font-size: 18px; font-weight: 700; padding: 10px 18px; }
 .lens-sub { color: var(--muted); font-size: 15px; line-height: 1.3; margin: 0 0 14px 2px; }
 
 /* A slim notice - for facts worth a line, not a panel. */
@@ -943,13 +936,13 @@ th { font-size: 14px; font-weight: 500; color: var(--muted); border-bottom: 1px 
   background: var(--etch); color: var(--ink);
 }
 button.chip { cursor: pointer; }
-.chip.accent, .chip.expert { background: var(--accent); color: var(--on-accent); }
+.chip.accent { background: var(--accent); color: var(--on-accent); }
 .chip.ok   { background: var(--ok-fill);   color: var(--zinc); }
 .chip.warn { background: var(--warn-fill); color: var(--zinc); }
 .chip.bad  { background: var(--bad-fill);  color: var(--zinc); }
 .chip.prof { background: var(--accent-2-fill); color: var(--on-accent-2); }
 /* On the desk red is danger or the one main action, never a label's ground. */
-:root[data-seat='dm'] :is(.chip.accent, .chip.expert) { background: var(--accent-2-fill); color: var(--on-accent-2); }
+:root[data-seat='dm'] .chip.accent { background: var(--accent-2-fill); color: var(--on-accent-2); }
 
 .empty {
   color: var(--muted); font-style: italic;
@@ -1053,16 +1046,6 @@ button.chip { cursor: pointer; }
 }
 .welcome-card h2 { font-size: calc(clamp(26px, 5vw, 34px) * var(--heading-scale)); color: var(--accent-text); margin-bottom: 8px; }
 .welcome-card p { color: var(--muted); }
-.welcome-choices { display: flex; gap: 12px; justify-content: center; margin: 18px 0 10px; flex-wrap: wrap; }
-.welcome-choices button {
-  font-family: var(--heading-face); font-weight: var(--heading-weight); font-size: calc(20px * var(--heading-scale));
-  padding: 18px 26px; cursor: pointer;
-  border: 1px solid var(--line); border-top: 3px solid var(--gold);
-  border-radius: 6px;
-  background: var(--paper); color: var(--ink);
-  min-width: 180px;
-}
-.welcome-choices button:hover { border-color: var(--accent); }
 .welcome-fine { font-family: var(--ui); font-size: 13px; color: var(--muted); }
 
 /* ---------- toast ---------- */
@@ -1144,7 +1127,6 @@ button.chip { cursor: pointer; }
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 5px 0; border-bottom: 1px solid var(--etch);
 }
-.clock-label { flex: 1; min-width: 120px; font-weight: 600; }
 .clock-segs { display: inline-flex; gap: 3px; }
 .clock-seg {
   position: relative;

@@ -6,13 +6,14 @@
  * The panels paint themselves again, as those of quests.js do.
  */
 
-import { el, toast, inTurn, keeping, plainLinks, LINK } from '../../core/store.js';
+import { el, toast, inTurn, plainLinks, repaint, selfPainting } from '../../core/store.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { changePage, keepPages, pagesOf } from '../../core/pages.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { dueOf, hear, isOut, lineOf } from '../../core/timeline.js';
+import { named } from './shared.js';
 
 const kept = keepPages({ kind: 'event' });
 let ready = false;
@@ -39,14 +40,9 @@ export async function readEvents(again = false, from = null) {
 export const keepEvent = (page) => kept.put(page);
 export const eventsOf = (campaign) => pagesOf(kept.all(), campaign);
 
-/** A panel that can paint itself again, wherever it hangs. */
-export function selfPainting(paint, attrs) {
-  const host = el('div', { ...attrs, 'data-days': '' });
-  host.paint = () => keeping(host, () => host.replaceChildren(...paint().filter(Boolean)));
-  host.append(...paint().filter(Boolean));
-  return host;
-}
-export const repaintDays = () => document.querySelectorAll('[data-days]').forEach((host) => host.paint?.());
+/** A panel that repaintDays() finds. */
+export const dayPanel = (paint, attrs) => selfPainting('data-days', paint, attrs);
+export const repaintDays = () => repaint('data-days');
 
 const turn = inTurn();
 /** For a button: one after the other, the same `key` once, and it says so when it was not saved. */
@@ -79,13 +75,6 @@ export const deckDay = (campaign, day, short = false) => dayWords(calendarOf(cam
 /* what has come                                                       */
 /* ------------------------------------------------------------------ */
 
-/** A line with the names in it. What finds them is read only when there are any. */
-function named(text) {
-  const node = el('span', {}, text.replace(LINK, '$1'));
-  if (text.match(LINK)) import('../../ui/links.js').then((m) => m.linkedIn(node, text), () => {});
-  return node;
-}
-
 export const somethingDue = (campaign) => dueOf(campaign, eventsOf(campaign)).length > 0;
 
 /**
@@ -93,7 +82,7 @@ export const somethingDue = (campaign) => dueOf(campaign, eventsOf(campaign)).le
  * same on every screen of theirs, and once: `desk()` is { campaign, keep }.
  */
 export function dueStrip(desk) {
-  return selfPainting(() => {
+  return dayPanel(() => {
     const { campaign, keep } = desk();
     const due = campaign ? dueOf(campaign, eventsOf(campaign)) : [];
     if (!due.length) return [];
@@ -103,5 +92,5 @@ export function dueStrip(desk) {
         el('strong', {}, p.day === todayOf(campaign) ? 'Today: ' : `${dayWords(cal, p.day)}: `), named(lineOf(p)), ' ', isOut(p) ? null : showButton(p)))),
       el('button', { class: 'act small', type: 'button', 'data-keep': 'due:read',
         onClick: () => once('due', async () => keep(await changeCampaign(campaign, hear))) }, 'I have read it'))];
-  }, {});
+  });
 }

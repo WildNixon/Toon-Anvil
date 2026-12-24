@@ -80,9 +80,6 @@ export function prefetch() {
 
 audio.onUnlock(() => prefetch());
 
-/** How many stings are decoded and ready. */
-export function ready() { return buffers.size; }
-
 /**
  * Play one sting. Returns { ok } or { ok: false, reason } - never throws,
  * because nothing that calls this should be able to fail because of it.

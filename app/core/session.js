@@ -13,29 +13,19 @@
  * not authentication and this project does not claim it is.
  */
 
-import { serverBase, db, CLIENT_ID, ownComputer } from './db.js';
+import { TOKEN_KEY, authHeaders, serverBase, db, CLIENT_ID, ownComputer, token } from './db.js';
 import * as live from './live.js';
 import { refs } from './store.js';
 
-const TOKEN_KEY = 'toonanvil.token';
+export { authHeaders, token };
 
 let cached = null;
-
-export function token() {
-  try { return localStorage.getItem(TOKEN_KEY) || null; } catch { return null; }
-}
 
 function setToken(value) {
   try {
     if (value) localStorage.setItem(TOKEN_KEY, value);
     else localStorage.removeItem(TOKEN_KEY);
   } catch { /* private mode: the session lasts as long as the tab */ }
-}
-
-/** Headers for an authenticated request. Empty when there is no token. */
-export function authHeaders() {
-  const t = token();
-  return t ? { 'X-Toon-Token': t } : {};
 }
 
 /**
@@ -211,7 +201,6 @@ export function isDm() {
     localRole: localRole(),
   }) === 'dm';
 }
-export function isPlayer() { return !isDm(); }
 
 /** No table, no chosen seat: the first-run welcome should ask. */
 refs.seat = () => (isDm() ? 'dm' : isOpen() ? 'player' : 'alone');

@@ -6,7 +6,7 @@
  * they become a file is here once.
  */
 
-import { el, esc, toast } from './store.js';
+import { esc, saveFile, toast } from './store.js';
 
 /** A quoted passage, however many lines it was written on. */
 export const quote = (text) => String(text || '').split('\n').map((l) => `> ${l}`).join('\n');
@@ -57,8 +57,6 @@ export function saveRecord(format, { title, name, markdown, data }) {
   const base = String(name || 'record').replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-|-$/g, '').toLowerCase() || 'record';
   const filename = `${base}.${format}`;
-  const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: filename });
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveFile(filename, new Blob([text], { type }));
   toast(`Exported ${filename}`, 'ok');
 }

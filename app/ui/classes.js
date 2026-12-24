@@ -17,7 +17,6 @@ import { el, getState } from '../core/store.js';
 const SHADE = 'fill="#000" fill-opacity=".26"';
 const SECOND = 'style="fill:var(--crest-2)"';
 const LINE = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
-const LINE2 = 'fill="none" style="stroke:var(--crest-2)" stroke-linecap="round" stroke-linejoin="round"';
 
 const axe = (turn) => `<g transform="rotate(${turn} 24 25)">`
   + '<path d="M22.3 1h3.4v46h-3.4z"/>'

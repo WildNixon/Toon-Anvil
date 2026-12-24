@@ -20,14 +20,6 @@ export const SKILLS = {
   'sleight of hand': 'dex', stealth: 'dex', survival: 'wis',
 };
 
-export const DAMAGE_TYPES = [
-  'acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic',
-  'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder',
-];
-
-/** The eight 2024 weapon mastery properties. */
-export const MASTERIES = ['Cleave', 'Graze', 'Nick', 'Push', 'Sap', 'Slow', 'Topple', 'Vex'];
-
 export const CONDITIONS = [
   'Blinded', 'Charmed', 'Deafened', 'Exhaustion', 'Frightened', 'Grappled',
   'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone',
@@ -46,17 +38,6 @@ export function abilityMod(score) {
 
 export function proficiencyBonus(level) {
   return 2 + Math.floor((Math.max(1, Math.min(20, level)) - 1) / 4);
-}
-
-export const XP_BY_LEVEL = [
-  0, 0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000,
-  85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000,
-];
-
-export function levelFromXp(xp) {
-  let lvl = 1;
-  for (let i = 2; i <= 20; i += 1) if (xp >= XP_BY_LEVEL[i]) lvl = i;
-  return lvl;
 }
 
 /** Full-caster spell slots, levels 1-20. Index 0 unused. */

@@ -11,14 +11,14 @@
  * not offered again.
  */
 
-import { el, toast, bothWordings, inTurn, keeping, getState, plainLinks } from '../../core/store.js';
+import { el, toast, bothWordings, inTurn, inWords, getState, plainLinks, repaint, selfPainting } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { forCampaign, openThreads, questOfThread } from '../../core/events.js';
-import { addPage, changePage, isShownPage, keepPages, longHash, newPage, newPart, pagesOf, shownTo } from '../../core/pages.js';
-import { heroName, hideAgain, inWords, tell } from '../../core/reveal.js';
+import { addPage, changePage, isShownPage, keepPages, longHash, newPage, newPart, pagesOf, shownTo, sorter } from '../../core/pages.js';
+import { heroName, hideAgain, tell } from '../../core/reveal.js';
 import {
   STATES, stateOf, stepsOf, questIsOver, questStart, newStep, setQuestState, changeStep,
 } from '../../core/quests.js';
@@ -58,7 +58,7 @@ export async function readQuests(again = false, from = null) {
       })();
       await reading;
       // Most pages are no quest, and most people never gave one.
-      if (said() !== was) repaint();
+      if (said() !== was) repaintQuests();
     });
   }
   if (ready && !again) { await reading; return; }
@@ -77,7 +77,6 @@ async function nameGivers(all) {
 
 export const questsOf = (campaign) => pagesOf(kept.all(), campaign);
 
-const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 const inOrder = (list) => [...list].sort((a, b) => (stateOf(a) === 'rumour') - (stateOf(b) === 'rumour')
   || sorter.compare(a.name || '', b.name || ''));
 
@@ -90,14 +89,8 @@ export const dmThreads = (events, campaign) => openThreads(events,
 /* doing                                                               */
 /* ------------------------------------------------------------------ */
 
-/** A panel that can paint itself again, wherever it hangs. */
-function panel(paint, attrs) {
-  const host = el('div', { ...attrs, 'data-quests': '' });
-  host.paint = () => keeping(host, () => host.replaceChildren(...paint().filter(Boolean)));
-  host.append(...paint().filter(Boolean));
-  return host;
-}
-const repaint = () => document.querySelectorAll('[data-quests]').forEach((host) => host.paint?.());
+const panel = (paint, attrs) => selfPainting('data-quests', paint, attrs);
+export const repaintQuests = () => repaint('data-quests');
 
 /** `work(quest as last read)` resolves the page as saved. */
 async function act(id, work, said = '', what = '') {
@@ -111,7 +104,7 @@ async function act(id, work, said = '', what = '') {
     toast(err.message || String(err), 'bad');
     if (err.gone || err.status === 404) await kept.read().catch(() => {});
   }
-  if (!turn.waiting()) repaint();
+  if (!turn.waiting()) repaintQuests();
 }
 
 /** How each change of state is said on its button, and afterwards. */
@@ -154,7 +147,6 @@ function stepList(q) {
 export function questBoard({ campaign, events, onCampaign }) {
   return panel(() => board(campaign, events(), onCampaign), { class: 'panel rivets quest-board' });
 }
-export const repaintQuests = repaint;
 
 function board(campaign, events, onCampaign) {
   const all = questsOf(campaign);
@@ -168,7 +160,7 @@ function board(campaign, events, onCampaign) {
   if (open.length > 1) {
     out.push(el('div', { class: 'btnrow', role: 'group', 'aria-label': 'Quests in order of' }, [['region', 'By region'], ['giver', 'By giver']]
       .map(([k, label]) => el('button', { class: 'act ghost small', 'aria-pressed': String(by === k), 'data-keep': `quest:by:${k}`,
-        onClick: () => { by = k; repaint(); } }, label))));
+        onClick: () => { by = k; repaintQuests(); } }, label))));
   }
   const nameOf = by === 'region'
     ? (q) => (campaign.regions || []).find((r) => r.id === q.regionId)?.name : (q) => givers.get(q.giverId);
@@ -233,7 +225,7 @@ function adder(campaign) {
       toast(err.message || String(err), 'bad');
       return;
     }
-    repaint();
+    repaintQuests();
   };
   return el('div', { class: 'desk-add' }, name, el('button', { class: 'act ghost', type: 'button', onClick: add }, 'Add quest'));
 }
@@ -288,7 +280,7 @@ function offers(campaign, events, open, onCampaign) {
     busy.add('offer');
     try { await work(); toast(said, 'ok'); } catch (err) { toast(err.message || String(err), 'bad'); }
     busy.delete('offer');
-    repaint();
+    repaintQuests();
   };
   const row = (t) => {
     const into = open.length ? el('select', { 'aria-label': `Add to a quest: ${t.summary}`, 'data-keep': `quest:into:${t.key}`,
@@ -336,7 +328,7 @@ export function stageQuests(campaign) {
         el('div', { class: 'quest-head' }, el('strong', { class: 'grow' }, bookLink('pages', q.id, q.name || 'No name')),
           el('div', { class: 'btnrow' }, asks ? stateButtons(q, campaign) : null, el('button', {
             class: 'act ghost small', type: 'button', 'data-keep': `quest:close:${q.id}`, 'aria-label': `${asks ? 'Not yet' : 'Close it'}: ${q.name}`,
-            onClick: () => { closing = asks ? null : q.id; repaint(); },
+            onClick: () => { closing = asks ? null : q.id; repaintQuests(); },
           }, asks ? 'Not yet' : 'Close it'))), stepList(q)));
     }
     if (open.length > FEW) out.push(el('p', { class: 'muted fine' }, `And ${open.length - FEW} more on the Deck.`));

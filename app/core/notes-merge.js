@@ -24,10 +24,9 @@
  * that the DM reads it before anything is saved.
  */
 
-import { bothWordings } from './store.js';
+import { bothWordings, isObject } from './store.js';
 import { longHash } from './pages.js';
 
-const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const isTexts = (v) => Array.isArray(v) && v.every((t) => typeof t === 'string');
 const isEntries = (v) => Array.isArray(v) && v.every((x) => isObject(x) && typeof x.id === 'string' && x.id)
   && new Set(v.map((x) => x.id)).size === v.length;

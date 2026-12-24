@@ -15,15 +15,19 @@
  * not read this file properly".
  */
 
+import { slug } from '../core/rules2024.js';
+
+export const CLASS_NAMES = [
+  'barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk',
+  'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard',
+];
+
 const clean = (s) => String(s || '')
   .replace(/ /g, ' ')
   .replace(/[‘’]/g, "'")
   .replace(/[“”]/g, '"')
   .replace(/[ \t]+/g, ' ')
   .trim();
-
-const slug = (s) => clean(s).toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 /**
  * Level phrasing differs by era and publisher:
@@ -331,11 +335,6 @@ export function fromText(raw, meta = {}) {
 /* dispatch                                                            */
 /* ================================================================== */
 
-const CLASS_NAMES = [
-  'barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk',
-  'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard',
-];
-
 function guessClass(text) {
   const head = String(text).slice(0, 3000).toLowerCase();
   let best = null;
@@ -379,4 +378,3 @@ export function parse(kind, content, meta = {}) {
   }
 }
 
-export const FIDELITY = { high: 1.0, medium: 0.7, low: 0.4 };

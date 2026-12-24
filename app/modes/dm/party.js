@@ -14,7 +14,7 @@
  * player's.
  */
 
-import { el } from '../../core/store.js';
+import { el, sign } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { ABILITIES, ABILITY_NAMES } from '../../core/rules2024.js';
 import { colourOf } from '../../core/session.js';
@@ -70,7 +70,6 @@ export function partyRow(character, sources) {
   };
 }
 
-const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;
 
 const part = (hp) => (hp.max ? hp.current / hp.max : 1);
 

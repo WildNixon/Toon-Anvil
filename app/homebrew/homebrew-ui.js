@@ -7,17 +7,17 @@
  * silently assumed to be correct.
  */
 
-import { getState, setState, el, esc, keeping, md, toast } from '../core/store.js';
+import { getState, setState, sources as rules, el, keeping, md, saveFile, saveJson, toast } from '../core/store.js';
 import { CUSTOM_KINDS, compendiumWithCustom, db, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
 import { scrapeFile, scrape } from './scraper.js';
 import { extract } from './ingest.js';
 import { suggestAll, acceptSuggestions, mappingStats } from './mapping.js';
-import { describeEffect, validateEffect, EFFECT_TYPES } from './effects.js';
+import { describeEffect, validateEffect } from './effects.js';
 import { detect, parse as parseAdapter } from './adapters.js';
-import { emitHtml, downloadHtml } from './emit-html.js';
-import { sheetHtml, sheetJson, downloadSheet } from './sheet.js';
+import { downloadHtml } from './emit-html.js';
+import { sheetJson, downloadSheet } from './sheet.js';
 import { recompute, go } from '../app.js';
 import { uploadPdf, verdictLine, CATEGORY_LABELS } from '../core/shelf.js';
 
@@ -706,16 +706,6 @@ function reviewPanel(brew) {
 /** Cached per brew id so re-rendering does not re-run the simulator. */
 const analyses = new Map();
 
-function simSources() {
-  const { compendium, homebrew } = getState();
-  return {
-    classes: compendium.classes || [], species: compendium.species || [],
-    backgrounds: compendium.backgrounds || [], feats: compendium.feats || [],
-    srdEffects: compendium.srdEffects || {}, equipment: compendium.equipment,
-    homebrew: homebrew || [],
-  };
-}
-
 /**
  * Run the measurement: campaigns for this subclass and its SRD sibling, paired
  * ablations for each live effect, then the play guide.
@@ -725,14 +715,15 @@ function simSources() {
  */
 export async function analyse(rawBrew, { seeds = 6, autoBalance = false } = {}) {
   const brew = acceptSuggestions(rawBrew);
-  const { compendia, dataFile, serverBase: sb } = await import('../core/db.js');
+  const { compendia, dataFile } = await import('../core/db.js');
   const { runCampaign } = await import('../sim/campaign.js');
   const { score, SIBLING, tune } = await import('../sim/tune.js');
   const { buildGuide } = await import('../sim/playguide.js');
 
   const c = await compendia('monsters', 'spells');
   const mechFile = await dataFile('spell-mechanics.json');
-  const sources = { ...simSources(), homebrew: [...simSources().homebrew.filter((h) => h.id !== brew.id), brew] };
+  const sources = rules();
+  sources.homebrew = [...sources.homebrew.filter((h) => h.id !== brew.id), brew];
   const base = {
     sources, monsters: c.monsters, spells: c.spells,
     mechanics: mechFile.mechanics, maxLevel: 20,
@@ -895,17 +886,6 @@ function outputsBlock(rawBrew) {
 
   if (cached) wrap.append(analysisSummary(cached));
 
-  const sources = () => {
-    const { compendium, homebrew } = getState();
-    return {
-      classes: compendium.classes || [], species: compendium.species || [],
-      backgrounds: compendium.backgrounds || [], feats: compendium.feats || [],
-      srdEffects: compendium.srdEffects || {},
-      equipment: compendium.equipment,
-      homebrew: [...(homebrew || []).filter((h) => h.id !== brew.id), brew],
-    };
-  };
-
   const row = el('div', { class: 'btnrow' });
 
   row.append(el('button', {
@@ -951,7 +931,7 @@ function outputsBlock(rawBrew) {
   row.append(el('button', {
     class: 'act ghost', onClick: () => {
       const lvl = Math.max(1, Math.min(20, +lvlInput.value || 10));
-      downloadSheet(brew, lvl, sources());
+      downloadSheet(brew, lvl, rules());
       toast(`Level ${lvl} sheet downloaded`, 'ok');
     },
   }, 'Character sheet (HTML)'));
@@ -960,7 +940,7 @@ function outputsBlock(rawBrew) {
     class: 'act ghost', onClick: async () => {
       const lvl = Math.max(1, Math.min(20, +lvlInput.value || 10));
       try {
-        const sheet = sheetJson(brew, lvl, sources());
+        const sheet = sheetJson(brew, lvl, rules());
         const res = await fetch(`${serverBase()}/api/pdf`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ sheet }),
@@ -971,13 +951,7 @@ function outputsBlock(rawBrew) {
           toast(said.error || `The PDF was not made (${res.status})`, 'bad');
           return;
         }
-        const blob = await res.blob();
-        const a = el('a', {
-          href: URL.createObjectURL(blob),
-          download: `${brew.id}-level-${lvl}.pdf`,
-        });
-        a.click();
-        URL.revokeObjectURL(a.href);
+        saveFile(`${brew.id}-level-${lvl}.pdf`, await res.blob());
         toast(`Level ${lvl} sheet PDF downloaded`, 'ok');
       } catch (err) {
         toast(`PDF needs serve.py running: ${err.message}`, 'bad');
@@ -987,13 +961,7 @@ function outputsBlock(rawBrew) {
 
   row.append(el('button', {
     class: 'act ghost', onClick: () => {
-      const blob = new Blob([JSON.stringify(brew, null, 2)],
-        { type: 'application/json' });
-      const a = el('a', {
-        href: URL.createObjectURL(blob), download: `${brew.id}.json`,
-      });
-      a.click();
-      URL.revokeObjectURL(a.href);
+      saveJson(`${brew.id}.json`, brew);
       toast('JSON downloaded', 'ok');
     },
   }, 'JSON'));
@@ -1086,7 +1054,7 @@ function featureRow(brew, f) {
       'No mechanics found. This feature is on the sheet as text, and you play it from that text.'));
   }
 
-  for (const [i, s] of (f.suggestions || []).entries()) {
+  for (const s of f.suggestions || []) {
     const on = s.confidence >= 0.7;
     const line = el('div', {
       style: 'display:flex;gap:10px;align-items:flex-start;padding:6px 0',
@@ -1241,9 +1209,6 @@ function ownPanel() {
 }
 
 function exportBrew(b) {
-  const blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
-  const a = el('a', { href: URL.createObjectURL(blob), download: `${b.id}.json` });
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveJson(`${b.id}.json`, b);
   toast('Exported homebrew JSON');
 }

@@ -8,8 +8,8 @@
 
 import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
-import { getState, setState, subscribe, watch, esc, el, $, toast, onListenerTime,
-  captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
+import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
+  cap, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -121,17 +121,6 @@ function visibleModes() {
 /* ------------------------------------------------------------------ */
 /* derived character - recomputed whenever the character changes       */
 /* ------------------------------------------------------------------ */
-
-export function sources({ compendium, homebrew } = getState()) {
-  return {
-    classes: compendium.classes || [],
-    species: compendium.species || [],
-    backgrounds: compendium.backgrounds || [],
-    feats: compendium.feats || [],
-    srdEffects: compendium.srdEffects || {},
-    homebrew: homebrew || [],
-  };
-}
 
 /**
  * Save something worked out from the sheet: a cast, a rest, a slot got back.
@@ -328,7 +317,7 @@ export async function selectCharacter(id) {
   );
   setContext({ characterId: id,
     ...(character?.campaignId ? { campaignId: character.campaignId } : {}) });
-  setState({ characterId: id, character, campaignId: character?.campaignId || null });
+  setState({ characterId: id, character });
   recompute();
   localStorage.setItem('toonanvil.lastCharacter', id);
   return character;
@@ -359,6 +348,7 @@ const loadedModes = new Set();
 // holds a root that is off the page and no longer carries its name, so what
 // it paints is seen by nobody and its live listener lets go.
 let modeRoot = null;
+let glass = null;  // { mode, root } that somebody is looking at: not modeRoot while that one still reads
 let kept = null;   // { mode, fields } on their way from one repaint to the next
 
 // Words that wait for a button and not for the field to be left. Who may read
@@ -369,21 +359,24 @@ const waiting = new Map();   // mode -> the fields of a form it was left with
 
 /** What stands half written in a form on the screen. */
 function halfWritten() {
-  const forms = new Set([...(modeRoot?.querySelectorAll(FORMS) || [])].map((n) => n.dataset.keep));
-  const fields = [...captureFields(modeRoot)].filter(([k, f]) => forms.has(k) && !f.untouched);
+  const forms = new Set([...(glass?.root.querySelectorAll(FORMS) || [])].map((n) => n.dataset.keep));
+  const fields = [...captureFields(glass?.root)].filter(([k, f]) => forms.has(k) && !f.untouched);
   return new Map(fields.map(([k, f]) => [k, { ...f, focused: false }]));
 }
 
 /** A screen is left by any road: its fields save, and its forms are kept. */
 function leaveMode() {
-  if (!modeRoot) return;
-  sendTyped(modeRoot);
+  if (!glass) return;
+  sendTyped(glass.root);
   const fields = halfWritten();
-  if (fields.size) waiting.set(modeRoot.dataset.rendered, fields);
+  if (fields.size) waiting.set(glass.mode, fields);
 }
 
 function newModeRoot(id) {
-  if (modeRoot) { delete modeRoot.dataset.rendered; modeRoot.remove(); }
+  if (modeRoot) {
+    delete modeRoot.dataset.rendered;
+    if (modeRoot !== glass?.root) modeRoot.remove();
+  }
   modeRoot = document.createElement('div');
   modeRoot.dataset.rendered = id;
   return modeRoot;
@@ -460,32 +453,46 @@ async function renderMode() {
   // no controls, ever.
   paintNameplate(entry);
   document.title = `${entry.label} · Toon Anvil`;
-  // A repaint of the same screen keeps what somebody is typing on it. Held
+  // A repaint of the same screen keeps what somebody is typing on it, and the
+  // screen itself until the new one is drawn: on a busy machine a sheet stood
+  // empty for a second because somebody else had sat down. `kept` is held
   // outside this call because a repaint can itself be overtaken by another.
-  if (kind === 'repaint') {
-    const now = captureFields(modeRoot);
-    const waiting = kept?.mode === entry.id ? kept.fields : [];
-    kept = { mode: entry.id, fields: new Map([...waiting, ...now]) };
+  const stays = kind === 'repaint' && glass?.mode === entry.id;
+  if (stays) {
+    if (kept?.mode !== entry.id) kept = { mode: entry.id, fields: new Map() };
   } else {
     leaveMode();
     kept = waiting.has(entry.id) ? { mode: entry.id, fields: waiting.get(entry.id) } : null;
     waiting.delete(entry.id);
   }
   const root = newModeRoot(entry.id);
-  view.innerHTML = '<div class="empty">Loading&hellip;</div>';
+  if (!stays) {
+    glass = null;
+    view.innerHTML = '<div class="empty">Loading&hellip;</div>';
+  }
   try {
     const mod = await again(entry.load, [300, 900]);
     if (seq !== renderSeq) return;
     const moduleMs = performance.now() - t0;
     loadedModes.add(entry.id);
     const t1 = performance.now();
-    view.replaceChildren(root);
+    // Before the old one, and empty: whatever looks for a thing on the screen
+    // finds the new one's from the moment it is drawn.
+    if (stays) view.prepend(root);
+    else { view.replaceChildren(root); glass = { mode: entry.id, root }; }
+    const swap = () => {
+      if (glass?.root === root) return;
+      kept.fields = new Map([...kept.fields, ...captureFields(glass.root)]);
+      glass.root.remove();
+      glass = { mode: entry.id, root };
+    };
     // Put back the moment there is somewhere to put it, not when the render
     // is over. An action that ends while this render waits draws the screen
     // early, and a tap then took the damage box's starting 5 for the number
     // typed. An observer runs before the next tap can.
     const putBack = () => {
       if (seq !== renderSeq || !kept) return;
+      swap();
       const { fields } = kept;
       const here = [...root.querySelectorAll('[data-keep]')].map((n) => n.dataset.keep);
       restoreFields(root, new Map([...fields].filter(([k]) => here.includes(k))));
@@ -535,6 +542,7 @@ async function renderMode() {
     // A screen that fails after it was left has nothing to say on this one.
     if (seq !== renderSeq) return;
     console.error(`[app] mode "${entry.id}" failed`, err);
+    glass = null;
     view.innerHTML = `<div class="panel accent rivets">
       <span class="lvl accent">Error</span>
       <h3>${esc(entry.label)} did not open</h3>
@@ -564,12 +572,6 @@ export function goTo(mode) {
 }
 
 /**
- * Rebuild everything above <main> after something changed which modes exist -
- * a seat flip in Settings, joining a table. If the mode on screen just
- * stopped existing for this browser, renderMode's own guard bounces to one
- * that does.
- */
-/**
  * Say it when the server has gone.
  *
  * The failure this replaces: with the server stopped the app looked entirely
@@ -592,6 +594,12 @@ function renderServerDown(reachable) {
       'This page carries on by itself.'));
 }
 
+/**
+ * Rebuild everything above <main> after something changed which modes exist -
+ * a seat flip in Settings, joining a table. If the mode on screen just
+ * stopped existing for this browser, renderMode's own guard bounces to one
+ * that does.
+ */
 export async function refreshChrome() {
   renderNav();
   renderWho();
@@ -716,28 +724,11 @@ function describeClasses(ch) {
   return parts.length ? parts.join(' / ') : 'Level 0';
 }
 
-const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
 
 /* ------------------------------------------------------------------ */
 /* live updates                                                        */
 /* ------------------------------------------------------------------ */
 
-/**
- * Re-read what somebody else changed.
- *
- * The stream says only WHAT changed, so this re-fetches from the store rather
- * than trusting a pushed copy - one source of truth, and no chance of the
- * screen disagreeing with the file on disk.
- *
- * Modes render once and do not watch the store, so refreshing state alone
- * changes nothing on screen - the sheet went on showing the old hit points.
- * The screen is therefore re-rendered explicitly, but ONLY when the change
- * touches the character being looked at. A full re-render on every change
- * would throw away half-typed input elsewhere.
- *
- * Our own writes never reach here: live.js drops them by client id, so typing
- * in Build does not re-render Build underneath the cursor.
- */
 /**
  * A seated player's own heroes. Without this a phone opened on whichever hero
  * came first in the list, and every tap on it was refused.
@@ -749,13 +740,13 @@ function ownHeroes(characters) {
 
 const HERO_SCREENS = ['sheet', 'build', 'combat', 'shop', 'table'];
 
+/** "No" and "that file is damaged" are answers: asking again changes nothing. */
+const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
 /**
  * A read that was lost is asked for until it lands, and then the screens are
  * woken to look again. The news that made us ask has been heard already, so
  * without this a phone kept the old hit points until somebody was hit again.
  */
-/** "No" and "that file is damaged" are answers: asking again changes nothing. */
-const isAnswer = (err) => Boolean(err?.refused || err?.damaged);
 const owed = new Map();   // kind -> the read that was lost
 let owedTimer = null;
 let owedTries = 0;
@@ -823,6 +814,11 @@ async function watchTheTable() {
     if (!getState().ephemeral) await mountGates();
   });
 
+  // Re-read what somebody else changed. The stream says only WHAT changed, so
+  // this asks the store rather than trusting a pushed copy: one source of
+  // truth. Modes render once and do not watch the store, so the screen is
+  // drawn again too, but only when the change touches the hero being looked
+  // at. Our own writes never reach here: live.js drops them by client id.
   live.subscribe(['characters', 'table'], async ({ changes, gap }) => {
     const mine = getState().characterId;
     const touchedMe = gap || changes.some(
@@ -1087,12 +1083,7 @@ async function downloadSandbox() {
   const bundle = {
     kind: 'toon-anvil-sandbox', exported: new Date().toISOString(), ...records, events,
   };
-  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `toon-anvil-sandbox-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveJson(`toon-anvil-sandbox-${new Date().toISOString().slice(0, 10)}.json`, bundle);
   sandboxKept = total;
   await refreshSandboxBar();
   toast(`Downloaded ${total} item(s)`, 'ok');
@@ -1375,9 +1366,9 @@ window.addEventListener('hashchange', () => {
 
 // The page itself can go: a reload, a closed tab, a phone that puts the app
 // away. What is typed is sent, and the browser asks only while some is unsaved.
-document.addEventListener('visibilitychange', () => { if (document.hidden) sendTyped(modeRoot); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) sendTyped(glass?.root); });
 window.addEventListener('beforeunload', (e) => {
-  sendTyped(modeRoot);
+  sendTyped(glass?.root);
   const forms = [halfWritten(), ...waiting.values()];
   if (!drafts.size && !forms.some((f) => [...f].some(([k, v]) => v.value && k !== 'chronicle:readers'))) return;
   e.preventDefault();

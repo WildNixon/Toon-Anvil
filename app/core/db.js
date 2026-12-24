@@ -9,8 +9,9 @@
  *                    cannot share IndexedDB - see one dataset.
  *   IndexedDBAdapter  no server required, origin-local, unlimited quota.
  *
- * Everything above this file is adapter-agnostic. Nothing else in the app may
- * touch IndexedDB or fetch('/api/...') directly.
+ * Everything above this file is adapter-agnostic: records are read and written
+ * here and nowhere else. The table, the live feed, the shelf and the providers
+ * ask the server for what is no record, in files of their own.
  */
 
 /**
@@ -368,29 +369,13 @@ class ServerAdapter {
     return hero;
   }
 
-  /**
-   * The table token, read straight from localStorage.
-   *
-   * session.js owns this key, but importing it here would be circular - it
-   * needs serverBase() from this file. One string constant is a smaller price
-   * than a dependency cycle, and it is asserted in the gym so the two cannot
-   * drift apart.
-   */
-  static get TOKEN_KEY() { return 'toonanvil.token'; }
-
-  #token() {
-    try { return localStorage.getItem(ServerAdapter.TOKEN_KEY) || null; }
-    catch { return null; }
-  }
-
   async #json(path, opts) {
-    const token = this.#token();
     const method = opts?.method || 'GET';
     const res = await fetch(this.base + path, {
       headers: {
         'Content-Type': 'application/json',
         'X-Toon-Client': CLIENT_ID,
-        ...(token ? { 'X-Toon-Token': token } : {}),
+        ...authHeaders(),
       },
       ...opts,
     }).catch((err) => { throw err instanceof TypeError ? fault({ method, path }, err) : err; });
@@ -439,8 +424,7 @@ class ServerAdapter {
    * blob: one opened in a tab of its own would run it as this app.
    */
   async picture({ url, type }) {
-    const token = this.#token();
-    const res = await fetch(this.base + url, { headers: token ? { 'X-Toon-Token': token } : {} });
+    const res = await fetch(this.base + url, { headers: authHeaders() });
     if (!res.ok) throw new Error(`picture -> ${res.status}`);
     const bytes = await res.blob();
     if (/^image\//.test(bytes.type)) return URL.createObjectURL(bytes);
@@ -610,6 +594,18 @@ export const ownComputer = () => choosesServer()
 
 /** Where the extension should look for the shared server. */
 export const DEFAULT_SERVER = 'http://127.0.0.1:7801';
+
+/** The table token of this device. core/session.js writes it. */
+export const TOKEN_KEY = 'toonanvil.token';
+export function token() {
+  try { return localStorage.getItem(TOKEN_KEY) || null; } catch { return null; }
+}
+
+/** Headers that say who asks. Empty when there is no token. */
+export function authHeaders() {
+  const t = token();
+  return t ? { 'X-Toon-Token': t } : {};
+}
 
 /**
  * Who this browser tab is, for the change feed.
@@ -949,15 +945,6 @@ export async function compendiumWithCustom(name) {
     return { ...r, id, custom: true, shadowed: r.id };
   });
   return [...base, ...merged];
-}
-
-/** How much custom content exists, for badges and empty states. */
-export async function customCounts() {
-  const out = {};
-  for (const store of Object.keys(CUSTOM_KINDS)) {
-    try { out[store] = (await db.list(store)).length; } catch { out[store] = 0; }
-  }
-  return out;
 }
 
 /** Load a non-compendium data file (srd-effects, spell-mechanics). Kept, as a compendium file is. */

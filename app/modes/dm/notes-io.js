@@ -14,7 +14,7 @@
  * half way starts again and finds what is there.
  */
 
-import { el, keeping, toast } from '../../core/store.js';
+import { el, inWords, keeping, saveFile, toast } from '../../core/store.js';
 import { changeRecord, db, serverBase } from '../../core/db.js';
 import { activeCampaign, castOf, changeCampaign, listCampaigns } from '../../core/campaign.js';
 import { PAGE_KINDS, loreOf, moveLore } from '../../core/pages.js';
@@ -23,29 +23,20 @@ import { asPicture, fileName, isImage, pathOf, picturesOf, planNotes, readNote, 
 import { wordsFor } from '../../core/notes-merge.js';
 import { makeZip, readZip } from '../../core/zip.js';
 import { saved as tellLinks } from '../../ui/links.js';
-import { askSheet } from '../../ui/kit.js';
+import { askSheet, loadSheet } from '../../ui/kit.js';
 
 const MB = 1024 * 1024;
 export const LIMITS = { files: 50000, notes: 10000, note: 4 * MB, text: 100 * MB, picture: 16 * MB, pictures: 300 * MB };
 
 const many = (n, one, more = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
-const inWords = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const breath = () => new Promise((r) => { setTimeout(r); });
 const say = (text, more = {}) => el('p', { class: 'fine', ...more }, text);
 const NAMES = { lore: ['Lore', 'lore page'], place: ['Place', 'place'], quest: ['Quest', 'quest'], handout: ['Handout', 'handout'],
   event: ['Event', 'event'],
   people: ['Person', 'person', 'people'], factions: ['Faction', 'faction'], places: ['Region', 'region'] };
 
-let dressed = null;
 /** The sheet is not shown before its style sheet is here. */
-const dress = () => {
-  dressed ??= new Promise((resolve, reject) => {
-    const link = el('link', { rel: 'stylesheet', href: new URL('./notes-io.css', import.meta.url).href, onLoad: resolve,
-      onError: () => { link.remove(); dressed = null; reject(new Error('That did not open. Try again.')); } });
-    document.head.append(link);
-  });
-  return dressed;
-};
+const dress = () => loadSheet(new URL('./notes-io.css', import.meta.url).href, 'That did not open. Try again.');
 
 /* ------------------------------------------------------------------ */
 /* the world as it is here                                             */
@@ -102,9 +93,7 @@ export async function takeOut() {
       status.textContent = 'Writing the notes...';
       try {
         const { blob, name, count, damaged } = await copyOut();
-        const a = el('a', { href: URL.createObjectURL(blob), download: name });
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        saveFile(name, blob);
         toast(`${many(count, 'note')} saved in ${name}`, 'ok');
         if (!damaged) { done(true); return; }
         status.textContent = `${many(damaged, 'entry is', 'entries are')} damaged and not in it. A daily copy can be put back in Settings.`;

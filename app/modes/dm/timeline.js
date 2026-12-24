@@ -13,7 +13,7 @@ import { readWhen } from '../../core/calendar-text.js';
 import { addEvent, isOut, lineOf, timelineOf, whenFields } from '../../core/timeline.js';
 import { linkable, linkedIn } from '../../ui/links.js';
 import { heroSay, STEP, timelineList } from '../../ui/timeline.js';
-import { eventsOf, keepEvent, once, repaintDays, selfPainting, showButton } from './days.js';
+import { eventsOf, keepEvent, once, repaintDays, dayPanel, showButton } from './days.js';
 import { bookLink } from './shared.js';
 import { questsOf } from './quests.js';
 
@@ -75,7 +75,7 @@ const view = { side: 'all', before: STEP, after: STEP };
 
 /** `story()` is { campaign, log }, asked for at each paint. */
 export function timelinePanel(story) {
-  return selfPainting(() => {
+  return dayPanel(() => {
     const { campaign, log } = story();
     if (!campaign) return [];
     const all = timelineOf({ campaign, pages: eventsOf(campaign), log: forCampaign(log, campaign.id).events, say: (ev) => dmSay(ev, campaign) });

@@ -12,7 +12,7 @@
  */
 
 import { changeRecord, db } from './db.js';
-import { setContext } from './events.js';
+import { logAfter, setContext } from './events.js';
 import * as session from './session.js';
 
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
@@ -383,3 +383,14 @@ export function newFaction(name, index = 0) {
     colour: FACTION_COLOURS[index % FACTION_COLOURS.length],
   };
 }
+
+/**
+ * The Deck's chart of standings over the days is drawn from this line.
+ *
+ * The id carries the standing; the NAME does not travel. A faction the DM has
+ * not made public is absent from redact_campaign entirely, so writing its name
+ * here would publish the one thing that redaction exists to hide - that it
+ * exists at all.
+ */
+export const logStanding = (campaign, f, value) => logAfter('faction_standing',
+  { factionId: f.id, public: !!f.public, value, day: campaign.day }, { campaignId: campaign.id });

@@ -526,8 +526,9 @@ you've made. If you decide you want to keep something:
 
 - **Save to my library** copies it straight into your real saved data. It asks
   first and tells you exactly what's about to land. Nothing already there is
-  ever replaced — anything whose id happens to clash is saved as a separate
-  copy, so a sandbox can add to your library but never damage it.
+  ever replaced, except what this sandbox saved before. Anything else whose id
+  happens to clash is saved as a separate copy, so a sandbox can add to your
+  library but never damage it.
 - **Download** writes the same thing to a JSON file instead, which is how you
   move work to another machine. *Restore from a file* in Settings reads it back.
 

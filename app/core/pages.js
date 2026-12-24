@@ -145,6 +145,9 @@ export const lookAt = async (page) => {
   }
 };
 
+/** Names in the order a reader expects: 2 before 10, and no difference between a and A. */
+export const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
 /**
  * The pages of one campaign. One whose campaign is gone is in every one, as a
  * person is, so that no text is out of reach.

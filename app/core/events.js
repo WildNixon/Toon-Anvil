@@ -143,38 +143,13 @@ export function getContext() { return { ...context }; }
 
 // Random, and not counted on from the last line: a player is sent the DM's lines
 // with their ids, and a gap in the numbers is a line they may not know of.
-// A simulated campaign counts, once it called resetIds(): it has to be the same
-// each time or it cannot be hashed and compared across runs.
-let seq = 0;
-let idPrefix = null;
-
-function uid() {
-  if (idPrefix === null) {
-    // Digits: no letters that could spell something a test looks for.
-    return `e-${[...crypto.getRandomValues(new Uint8Array(16))].map((b) => b % 10).join('')}`;
-  }
-  seq += 1;
-  return `${idPrefix}${seq.toString(36)}`;
-}
-
-/**
- * Reset the id counter. The emulator calls this between campaigns so run N is
- * byte-identical to run N regardless of what ran before it.
- */
-export function resetIds(prefix = 'e') {
-  seq = 0;
-  idPrefix = prefix;
-}
-
-/** Deterministic clock for simulated runs; null restores wall-clock time. */
-let clock = null;
-export function setClock(fn) { clock = fn; }
-const now = () => (clock ? clock() : new Date().toISOString());
+// Digits: no letters that could spell something a test looks for.
+const uid = () => `e-${[...crypto.getRandomValues(new Uint8Array(16))].map((b) => b % 10).join('')}`;
 
 function makeEvent(type, payload, opts) {
   return {
     id: opts.id || uid(),
-    ts: now(),
+    ts: new Date().toISOString(),
     type,
     cat: EVENT_TYPES[type]?.cat || 'journal',
     // 2: written since events say where they belong. A 2 without a campaign

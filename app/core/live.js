@@ -18,7 +18,7 @@
  * a pushed copy disagreeing with the stored one.
  */
 
-import { serverBase, db, CLIENT_ID } from './db.js';
+import { authHeaders, serverBase, db, CLIENT_ID } from './db.js';
 
 const POLL_MS = 2000;
 // After this many silent polls, stop asking so hard. A tab left open
@@ -189,9 +189,7 @@ async function pollOnce() {
   try {
     // With the seat, which the stream cannot send: what only the DM may hear
     // of, a prep sheet, comes this way.
-    let token = null;
-    try { token = localStorage.getItem('toonanvil.token'); } catch { /* no storage */ }
-    const res = await fetch(`${serverBase()}/api/changes?${place()}`, token ? { headers: { 'X-Toon-Token': token } } : {});
+    const res = await fetch(`${serverBase()}/api/changes?${place()}`, { headers: authHeaders() });
     if (!res.ok) return false;
     apply(await res.json());
     return true;
@@ -360,10 +358,4 @@ export function stop() {
 /** Tell the screens to read `kind` again, when a read of it had failed. */
 export function wake(kind) {
   deliver([{ rev, kind, id: null, by: null }], false);
-}
-
-/** Ask right now rather than waiting for the next tick. */
-export async function refreshNow() {
-  await pollOnce();
-  return status();
 }

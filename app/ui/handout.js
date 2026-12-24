@@ -15,6 +15,7 @@ import { el, md } from '../core/store.js';
 import { db } from '../core/db.js';
 import { hasPicture, partsOf } from '../core/pages.js';
 import { mapView, pictureOf } from './map.js';
+import { tabRound } from './kit.js';
 
 const NOW = 60;                  // seconds after which it waits in the notes
 
@@ -67,13 +68,7 @@ export function openHandout(page) {
   el('div', { class: 'handout-head' }, el('h2', {}, page.name || 'Handout'), shut));
   const keys = (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-    if (e.key !== 'Tab') return;
-    const stops = [...box.querySelectorAll('button, [tabindex="0"]')];
-    const [first, last] = [stops[0], stops.at(-1)];
-    const at = document.activeElement;
-    if (box.contains(at) && at !== (e.shiftKey ? first : last)) return;
-    e.preventDefault();
-    (e.shiftKey ? last : first).focus();
+    if (e.key === 'Tab') tabRound(e, box, 'button, [tabindex="0"]');
   };
   function close(back = true) {
     document.removeEventListener('keydown', keys, true);

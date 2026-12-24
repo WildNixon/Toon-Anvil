@@ -17,8 +17,6 @@ let state = {
   characterId: null,
   character: null,
   derived: null,
-  campaignId: null,
-  sessionId: null,
   characters: [],
   homebrew: [],
   compendium: {},
@@ -27,6 +25,16 @@ let state = {
 };
 
 export function getState() { return state; }
+
+/** What derive() needs, out of the state: the rules, and the homebrew beside them. */
+export function sources({ compendium: c, homebrew } = getState()) {
+  return {
+    classes: c.classes || [], species: c.species || [],
+    backgrounds: c.backgrounds || [], feats: c.feats || [],
+    srdEffects: c.srdEffects || {}, equipment: c.equipment,
+    homebrew: homebrew || [],
+  };
+}
 
 /** Shallow-merge a patch and notify. Never mutate `state` directly. */
 export function setState(patch) {
@@ -155,6 +163,14 @@ export function linked(text) {
   return [...out, all.slice(at)].filter(Boolean);
 }
 
+/** With a capital first letter. */
+export const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
+
+/** "a, b and c". */
+export const inWords = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+
+export const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
 /** `el('div', {class:'x'}, 'text')` - terse element construction. */
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -173,6 +189,16 @@ export function el(tag, attrs = {}, ...children) {
   }
   return node;
 }
+
+/** Hand a file to the person. The address lives a minute: a phone may still be reading it. */
+export function saveFile(name, blob) {
+  const a = el('a', { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/** The same for something kept as JSON. */
+export const saveJson = (name, data) => saveFile(name, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
 
 /* ------------------------------------------------------------------ */
 /* keeping what somebody is in the middle of                           */
@@ -378,6 +404,24 @@ export function inTurn() {
   return run;
 }
 
+/**
+ * A field that saves when it is left, found by its data-keep. `save(typed, was)`
+ * may resolve what was stored, when that is not what was typed. `after` runs
+ * when the field says what is stored.
+ */
+export function savedField(field, save, after = null) {
+  const key = field.dataset.keep;
+  whenTyped(field, async (typed, was) => {
+    try {
+      settle(key, typed, await save(typed, was) ?? typed);
+      after?.();
+    } catch (err) {
+      giveBack(key, typed, was);
+      toast(err.message || String(err), 'bad');
+    }
+  });
+}
+
 /** Redraw `root` with `paint`, keeping what somebody is in the middle of. */
 export function keeping(root, paint) {
   const kept = captureFields(root);
@@ -386,8 +430,16 @@ export function keeping(root, paint) {
   return out;
 }
 
+/** A panel that can paint itself again, wherever it hangs: repaint() finds it by `mark`. */
+export function selfPainting(mark, paint, attrs = {}) {
+  const host = el('div', { ...attrs, [mark]: '' });
+  host.paint = () => keeping(host, () => host.replaceChildren(...paint().filter(Boolean)));
+  host.append(...paint().filter(Boolean));
+  return host;
+}
+export const repaint = (mark) => document.querySelectorAll(`[${mark}]`).forEach((host) => host.paint?.());
+
 export const $ = (sel, root = document) => root.querySelector(sel);
-export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 /** Signed number for modifiers: 3 -> "+3", -1 -> "-1". */
 export const sign = (n) => `${n >= 0 ? '+' : ''}${n}`;

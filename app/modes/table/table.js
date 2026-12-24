@@ -14,7 +14,7 @@
  * this screen simply does not offer it.
  */
 
-import { getState, el, keeping, toast } from '../../core/store.js';
+import { getState, sources, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
@@ -47,17 +47,6 @@ let tab = null;       // null until somebody picks: the fight, or else the map
 let unsubscribe = null;
 let events = [];
 let skies = null;
-
-/** Sources for derive(), assembled the same way the shell does it. */
-function sources() {
-  const { compendium: c, homebrew } = getState();
-  return {
-    classes: c.classes || [], species: c.species || [],
-    backgrounds: c.backgrounds || [], feats: c.feats || [],
-    srdEffects: c.srdEffects || {}, equipment: c.equipment,
-    homebrew: homebrew || [],
-  };
-}
 
 export async function render(root) {
   container = root;

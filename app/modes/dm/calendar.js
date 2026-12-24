@@ -5,13 +5,13 @@
  * core/calendar.js.
  */
 
-import { el, giveBack, settle, toast, whenTyped } from '../../core/store.js';
+import { el, savedField } from '../../core/store.js';
 import { changeCampaign } from '../../core/campaign.js';
 import { forCampaign } from '../../core/events.js';
 import { calendarOf, dateOf, dayWords, festivalsOn, monthOf, moonWords, moonsOn } from '../../core/calendar.js';
 import { PARTS, READY, nameDay, newCalendar } from '../../core/calendar-text.js';
 import { playedOf } from '../../core/timeline.js';
-import { eventsOf, once, repaintDays, selfPainting, todayOf } from './days.js';
+import { eventsOf, once, repaintDays, dayPanel, todayOf } from './days.js';
 import { adder, dmSay, ownLine } from './timeline.js';
 
 let picked = null;        // { campaignId, today, day }: the day looked at
@@ -22,7 +22,7 @@ let picked = null;        // { campaignId, today, day }: the day looked at
 
 /** `desk()` is { campaign, log, keep(saved), goTo(day) }, asked for at each paint. */
 export function calendarPanel(desk) {
-  return selfPainting(() => {
+  return dayPanel(() => {
     const { campaign, log, keep, goTo } = desk();
     const cal = calendarOf(campaign);
     const today = todayOf(campaign);
@@ -145,17 +145,7 @@ function setUp(desk, cal, keep) {
       const field = el(part.long ? 'textarea' : 'input', { id: `f-${key}`, 'data-keep': key, placeholder: part.like,
         ...(part.long ? { rows: String(Math.min(12, Math.max(3, (cal[name]?.length || 0) + 1))) } : { type: 'text', value: part.write(cal), maxlength: '40' }) },
       part.long ? part.write(cal) : null);
-      whenTyped(field, async (typed, was) => {
-        try {
-          const saved = await changeCampaign(campaign, patch((c) => part.read(typed, c)));
-          keep(saved);
-          settle(key, typed, typed);
-          repaintDays();
-        } catch (err) {
-          giveBack(key, typed, was);
-          toast(err.message || String(err), 'bad');
-        }
-      });
+      savedField(field, async (typed) => { keep(await changeCampaign(campaign, patch((c) => part.read(typed, c)))); }, repaintDays);
       return el('div', {}, el('label', { for: field.id }, part.label), field);
     })));
     if (cal.festivals.length) {

@@ -11,7 +11,7 @@
  * next scene on Stage and in World, not by editing the record.
  */
 
-import { getState, setState, el, keeping, linked, plainLinks } from '../../core/store.js';
+import { getState, setState, el, inWords, keeping, linked, plainLinks } from '../../core/store.js';
 import { quote, saveRecord } from '../../core/export.js';
 import {
   wholeLog, summarise, CATEGORIES, EVENT_TYPES,
@@ -28,8 +28,9 @@ import { allPages } from '../../core/pages.js';
 import { STATES } from '../../core/quests.js';
 import { readEvents } from './days.js';
 import { timelinePanel } from './timeline.js';
+import { statTile } from '../../ui/kit.js';
 import { effectLine } from './strikes.js';
-import { heroName, inWords } from '../../core/reveal.js';
+import { heroName } from '../../core/reveal.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 
 let box = null;
@@ -208,12 +209,7 @@ function headlinePanel(events, { untracked, elsewhere }) {
     return panel;
   }
   const stats = el('div', { class: 'grid stats' });
-  const add = (k, v) => {
-    const c = el('div', { class: 'stat' });
-    c.append(el('div', { class: 'k' }, k));
-    c.append(el('div', { class: 'v' }, String(v)));
-    stats.append(c);
-  };
+  const add = (k, v) => stats.append(statTile(k, v));
   add('Moments', s.total);
   add('Sessions', s.sessions);
   add('Fights', s.fights);

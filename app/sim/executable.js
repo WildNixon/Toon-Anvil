@@ -121,17 +121,6 @@ export function executableSplit(brew) {
 }
 
 /**
- * Can this brew's behaviour be measured at all?
- *
- * A brew with zero executable effects will produce a vector identical to a
- * plain member of its class. Reporting that as "plays like X" would be a
- * measurement of the base class wearing the homebrew's name.
- */
-export function isMeasurable(brew) {
-  return executableSplit(brew).counts.executed > 0;
-}
-
-/**
  * Actions that cost a resource nothing grants.
  *
  * This is the quietest failure in the whole pipeline. canAfford() returns

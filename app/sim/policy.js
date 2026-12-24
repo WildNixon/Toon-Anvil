@@ -16,7 +16,8 @@
  * never waste a high slot on a nearly-dead target.
  */
 
-import { expectedDamage, highestAvailableSlot, canAfford, pactLeft } from '../core/engine.js';
+import { pactLeft } from '../core/engine.js';
+import { expectedDamage, highestAvailableSlot, canAfford } from './engine.js';
 import { average } from '../core/dice.js';
 import { reactionVerdict } from './executable.js';
 

@@ -10,6 +10,7 @@
 
 import { KINDS, readable } from './db.js';
 import { ABILITIES } from './rules2024.js';
+import { isObject } from './store.js';
 
 export const BACKUP_FORMAT = 'toon-anvil-backup';
 // 2 holds pages and prep sheets. 3.0.1 reads up to 1 and would leave them out without a word,
@@ -33,9 +34,8 @@ const NOUNS = {
 export const nounOf = (kind) => NOUNS[kind]?.[0] || 'record';
 export const countOf = (kind, n) => `${n.toLocaleString()} ${NOUNS[kind][n === 1 ? 0 : 1]}`;
 
-const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;          // safe_id in serve.py
-const goodId = (id) => typeof id === 'string' && ID.test(id) && !id.includes('..');
+export const goodId = (id) => typeof id === 'string' && ID.test(id) && !id.includes('..');
 
 export const newHeroId = () => `ch-${Date.now().toString(36)}`
   + Math.random().toString(36).slice(2, 6);
