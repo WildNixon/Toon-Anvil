@@ -40,6 +40,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pdf_book                                             # noqa: E402
 import pdf_layout                                           # noqa: E402
 
 
@@ -1545,11 +1546,22 @@ def _many(n: int, one: str, more: str) -> str:
 def sentence(report: dict) -> tuple[str, str | None]:
     """(what came of a PDF, in one or two sentences; why nothing did, or None)."""
     pages, scanned = report["pages"], report["scanned"]
+    book = report.get("adventure")
     look = (" The pages were scanned and their letters read by a program, so look over the words."
             if report["ocr"] else f" {_many(scanned, 'page is', 'pages are')} only pictures, and could not be read."
             if scanned else "")
     subs = report["subclasses"]
     parts = []
+    if book:
+        low, high = book["levels"] or (None, None)
+        maps = [m["page"] for m in book["maps"]]
+        if maps:
+            look = (f" {'Maps are' if len(maps) > 1 else 'A map is'} on page{'s' if len(maps) > 1 else ''} "
+                    + (f"{maps[0]} to {maps[-1]}" if len(maps) > 2 and maps[-1] - maps[0] == len(maps) - 1 else ", ".join(map(str, maps)))
+                    + "." + (look if report["ocr"] else ""))
+        parts.append(f"an adventure: {book['title']}"
+                     + (f" (level {low})" if low and low == high else f" (levels {low} to {high})" if low else "")
+                     + f", {_many(book['sections'], 'section', 'sections')}")
     if len(subs) == 1:
         s = subs[0]
         parts.append(f"1 subclass: {s['name']} ({s['class'] or 'class not known'}, "
@@ -1582,7 +1594,15 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None) ->
     if re.fullmatch(r"(?i)\W*(?:untitled.*|document\d*|microsoft word - .*|.*\.(?:docx?|pdf|indd|html?)|about:blank|https?:.*)?\W*", title):
         title = ""
     doc = pdf_layout.Document(layout, path.stem, title, " ".join(str(meta.get(k) or "") for k in ("Producer", "Creator")))
-    subclasses, whole = pdf_layout.find_subclasses(doc, path.stem)
+    book = pdf_book.read_book(doc, path.stem)
+    subclasses, whole = ([], []) if book["adventure"] else pdf_layout.find_subclasses(doc, path.stem)
+    # The buyer's own line goes into no file.
+    for line in doc.buyer:
+        stamp = re.compile(r"\s*".join(re.escape(ch) for ch in re.sub(r"\s+", "", line)))
+        pages = [stamp.sub("", p) for p in pages]
+        title = stamp.sub("", title)
+    if doc.buyer:
+        blocks = blocks_from(pages)
 
     buckets: dict[str, list] = {}
     for i, b in enumerate(blocks):
@@ -1593,7 +1613,13 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None) ->
         b["evidence"] = evidence
         buckets.setdefault(kind, []).append(b)
 
-    if not subclasses and not whole:
+    # A stat block found by its looks is whole; one found by its words often is not.
+    if book["adventure"]:
+        buckets = {}
+    for kind, items in (("monster", book["monsters"]), ("magic_item", book["items"])):
+        if items and len(items) >= len(buckets.get(kind, [])):
+            buckets[kind] = items
+    if not subclasses and not whole and not book["adventure"]:
         # The page's looks gave nothing. Words alone may, where they give the name.
         subclasses = [s for s in assemble_subclasses(buckets.get("subclass_feature", []), path.stem, _collect_anchors(blocks))
                       if s["nameSource"] != "inferred"]
@@ -1606,6 +1632,8 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None) ->
         if kind != "subclass_feature":
             files[f"{kind}.json"] = items
             written[kind] = len(items)
+    if book["adventure"]:
+        files["sections.json"] = book["sections"]
     if subclasses:
         files["subclasses.json"] = subclasses
         written["subclasses"] = len(subclasses)
@@ -1634,6 +1662,12 @@ def split(path: Path, out_dir: Path | None = None, digest: str | None = None) ->
         "unclassified": len(buckets.get("unclassified", [])),
         "outputDir": str(out_dir),
     }
+    if book["adventure"]:
+        report["adventure"] = {
+            "title": book["title"], "levels": book["levels"], "lede": book["lede"],
+            "sections": len(book["sections"]), "front": sum(1 for s in book["sections"] if s["front"]),
+            "readAloud": book["readAloud"], "sidebars": book["sidebars"], "maps": book["maps"]}
+        report["scanned"] = 0 if len(book["maps"]) >= doc.scanned else doc.scanned
     report["say"], report["why"] = sentence(report)
     _put(out_dir, {**files, "_report.json": report})
     return report

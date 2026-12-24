@@ -2930,7 +2930,7 @@ class Handler(SimpleHTTPRequestHandler):
 
                     seen = shelf_mod.found_in({"outputDir": str(d)})
                     documents.append({
-                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds")},
+                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure")},
                         "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
                         "document": d.name,
                         "source": report.get("file", d.name),

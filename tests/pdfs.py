@@ -31,7 +31,7 @@ class Press:
         self.font, self.header, self.footer, self.hyphens, self.indent = font, header, footer, hyphens, indent
         self.width = (page[0] - 2 * edge - (cols - 1) * gutter) / cols
         self.rand, self.number, self.top = random.Random(seed), 1, page[1] - edge
-        self.col, self.y = 0, self.top
+        self.col, self.y, self.band = 0, self.top, False
         self.furnish()
 
     def furnish(self):
@@ -88,6 +88,8 @@ class Press:
         for i, line in enumerate(lines):
             self.room(size * lead)
             self.y -= size * lead
+            if self.band:                # each line lies on a grey strip of its own
+                self.strip(self.y - 0.3 * size, size * lead, 0.9)
             at = self.x + x + indent + (first if i == 0 else 0)
             for j, (word, font) in enumerate(line):
                 self.c.setFont(font, size)
@@ -143,6 +145,33 @@ class Press:
             for x, cell in zip(at, row):
                 self.c.drawString(self.x + x, self.y, cell)
         self.y -= 6
+
+    def strip(self, y, height, grey):
+        self.c.setFillGray(grey)
+        self.c.rect(self.x - 2, y, self.width + 4, height, stroke=0, fill=1)
+        self.c.setFillGray(0)
+
+    def sidebar(self, title, paras):
+        self.y -= 14
+        was, self.size, self.band, self.indent = (self.size, self.band, self.indent), self.size - 0.5, True, 12
+        self.words([(title, BOLD)], size=self.size + 1.5, keep=3)
+        for t in paras:
+            if t.startswith("- "):
+                self.words([("\u2022 " + t[2:], SANS)])
+            else:
+                self.words([(t, SANS)], first=0 if t is paras[0] else 12)
+        self.size, self.band, self.indent = was
+        self.y -= 14
+
+    def read_aloud(self, text):
+        self.room(len(text) / 4)
+        self.y -= 12
+        self.strip(self.y, 0.7, 0)
+        self.y -= 6
+        self.words([(text, SANS)], size=self.size - 0.5, lead=1.5)
+        self.y -= 10
+        self.strip(self.y, 0.7, 0)
+        self.y -= 12
 
     def done(self):
         self.c.save()
@@ -369,6 +398,180 @@ def landscape():
     p = Press(cols=3, size=9, page=(842, 595), edge=40, footer="page #")
     set_out(p, s, 20, 12, title_text="Order of the Paper Crane, an Artificer Specialist")
     return p.done(), [s]
+
+
+GUARD = {"name": "Mirelle Voss, Lantern Guard", "type": "Medium humanoid (human), lawful neutral", "ac": "16 (chain shirt, shield)", "hp": "39 (6d8 + 12)", "speed": "30 ft.",
+         "scores": (14, 12, 15, 10, 13, 11), "fields": [("Saving Throws", "Con +4, Wis +3"), ("Skills", "Perception +3"), ("Senses", "passive Perception 13"), ("Languages", "Common")],
+         "cr": "2 (450 XP)", "traits": [("Steady", "The guard has advantage on saving throws against being frightened.")],
+         "actions": [("Multiattack", "The guard makes two halberd attacks."), ("Halberd", "Melee Weapon Attack: +4 to hit, reach 10 ft., one target. Hit: 7 (1d10 + 2) slashing damage.")],
+         "reactions": [("Turn Aside", "The guard adds 2 to its AC against one melee attack that would hit it.")]}
+CROW = {"name": "Soot Crow", "type": "Tiny beast, unaligned", "ac": "13", "hp": "3 (2d4 \u2212 2)", "speed": "10 ft., fly 50 ft.", "scores": (2, 16, 8, 3, 12, 6),
+        "fields": [("Senses", "passive Perception 11"), ("Languages", "\u2014")], "cr": "1/8 (25 XP)", "traits": [], "actions": [("Peck", "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 1 piercing damage.")], "reactions": []}
+MILLER = {"name": "The Miller Who Was", "type": "Large undead, chaotic evil", "ac": "17 (natural armor)", "hp": "142 (15d10 + 60)", "speed": "40 ft.", "scores": (20, 9, 18, 13, 14, 16),
+          "fields": [("Saving Throws", "Str +9, Con +8"), ("Damage Resistances", "cold, necrotic; bludgeoning, piercing, and slashing from nonmagical weapons"), ("Condition Immunities", "charmed, exhaustion, frightened"),
+                     ("Senses", "darkvision 60 ft., passive Perception 12"), ("Languages", "the languages it knew in life")], "cr": "10 (5,900 XP)",
+          "traits": [("Dust to Dust", "Any creature that ends its turn within 10 feet of the miller must succeed on a DC 16 Constitution saving throw or be poisoned until the end of its next turn."),
+                     ("Spellcasting", "The miller is a 5th-level spellcaster (spell save DC 15). It has the following spells prepared:\nCantrips (at will): chill touch, light\n1st level (4 slots): fog cloud, shield\n2nd level (3 slots): gust of wind")],
+          "actions": [("Grindstone (Recharge 5\u20136)", "Each creature in a 30-foot line must make a DC 16 Dexterity saving throw, taking 27 (6d8) bludgeoning damage on a failed save."),
+                      ("Slam", "Melee Weapon Attack: +9 to hit, reach 10 ft., one target. Hit: 16 (2d10 + 5) bludgeoning damage.")], "reactions": [],
+          "lead": "The miller can take 3 legendary actions, choosing from the options below. Only one can be used at a time and only at the end of another creature's turn.",
+          "legendary": [("Creak", "The miller moves up to half its speed."), ("Slam (Costs 2 Actions)", "The miller makes one slam attack.")]}
+
+
+def stat_block(p, m):
+    p.y -= 26
+    p.words([(m["name"], BOLD)], size=17, lead=1.12, keep=5)
+    p.words([(m["type"], ITALIC)], size=8, lead=1.6)
+    p.y -= 8
+    line = lambda label, text: p.words([(label, SANS_BOLD), (text, SANS)], size=8.5)    # noqa: E731
+    line("Armor Class", m["ac"])
+    line("Hit Points", m["hp"])
+    line("Speed", m["speed"])
+    p.y -= 8
+    p.room(30)
+    for row in range(2):
+        p.y -= 11
+        p.c.setFont(SANS_BOLD if row == 0 else SANS, 8.5)
+        for i, n in enumerate(m["scores"]):
+            text = ("STR", "DEX", "CON", "INT", "WIS", "CHA")[i] if row == 0 else f"{n} ({(n - 10) // 2:+d})".replace("-", "\u2212")
+            p.c.drawCentredString(p.x + 20 + i * 38, p.y, text)
+    p.y -= 8
+    for label, text in [*m["fields"], ("Challenge", m["cr"])]:
+        line(label, text)
+    p.y -= 8
+    for head, key in (("", "traits"), ("Actions", "actions"), ("Reactions", "reactions"), ("Legendary Actions", "legendary")):
+        if not m.get(key):
+            continue
+        if head:
+            p.y -= 6
+            p.words([(head, BODY)], size=12, keep=3)
+            p.y -= 4
+        if key == "legendary":
+            p.words([(m["lead"], SANS)], size=8.5)
+            p.y -= 5
+        for name, text in m[key]:
+            for i, part in enumerate(text.split("\n")):
+                p.words([(name + ".", SANS_BOLD), (part, SANS)] if i == 0 else [(part, SANS)], size=8.5)
+            p.y -= 6
+
+
+BUYER = "Nobody Atall (Order #40404040)"
+
+
+def adventure_book():
+    """An adventure the way a publisher sets it, sold by a shop that stamps every page."""
+    from reportlab.lib.pdfencrypt import StandardEncryption    # noqa: PLC0415
+    rand = random.Random(8)
+    p = Press(cols=2, size=9, indent=8, password=StandardEncryption("", ownerPassword="shop", canModify=0))
+    want = []
+
+    def furnish(p=p):
+        w, _ = p.page
+        p.c.setFillGray(0.5)
+        p.c.setFont(SANS, 6)
+        p.c.drawString(5, 5, BUYER)
+        p.c.setFillGray(0)
+        if p.number > 1:
+            p.c.setFont(BODY, 12)
+            p.c.drawRightString(w - 58, 44, "The Mill at Low Water")
+            p.c.setFont(BODY, 10)
+            p.c.drawString(134, 32, "Not for resale. Permission granted to print this page for personal use only.")
+            p.c.drawRightString(w - 58, 32, str(p.number))
+    p.furnish = furnish
+    furnish()
+
+    def part(title, size, depth, *things, front=False, printed=None):
+        """Draw a section and note what should be read of it."""
+        lines = printed or [title]
+        p.room(size * 1.2 * len(lines) + 40)
+        p.y -= 12 if p.y < p.top else 0
+        for text in lines:
+            p.y -= size * 1.1
+            p.c.setFont(BODY, size)
+            p.c.drawString(p.x, p.y, text)
+        p.y -= 4
+        parts = []
+        for kind, *what in things:
+            if kind == "text":
+                for t in what[0]:
+                    p.para(t, after=0)
+                text = "\n\n".join(flat_words(t) for t in what[0])
+                if parts and parts[-1][0] == "text":
+                    parts[-1] = ("text", parts[-1][1] + "\n\n" + text)
+                else:
+                    parts.append(("text", text))
+            elif kind == "read":
+                p.read_aloud(what[0])
+                parts.append(("read", what[0]))
+            elif kind == "sidebar":
+                p.sidebar(*what)
+                parts.append(("sidebar", what[0], "\n\n".join(what[1])))
+            elif kind == "table":
+                if what[0]:
+                    p.y -= 6
+                    p.words([(what[0], BOLD)], size=10, keep=4)
+                p.table(what[1], at=(0, 150))
+                parts.append(("table", what[0], what[1]))
+        want.append((title, depth, front, parts))
+
+    def say(n=2):
+        return prose(rand, n)
+
+    # The cover.
+    p.c.setFont(BODY, 36)
+    p.c.drawCentredString(306, 480, "The Mill at Low Water")
+    p.c.setFont(BODY, 9)
+    p.c.drawString(54, 455, "The river has stopped, and something still turns the stones. An adventure for 5th-10th level characters.")
+    p.c.setFont(BOLD, 11)
+    p.c.drawString(54, 400, "Credits")
+    p.c.setFont(BODY, 8.5)
+    p.c.drawString(54, 385, "Adventure Design: Nobody Atall")
+    p.c.drawString(54, 120, "\u00a9 The Press of Nowhere. All rights reserved.")
+    p.next_page()
+
+    part("Introduction", 20, 0, ("text", ["Welcome to this adventure. " + say(1), say(3)]), front=True)
+    part("Adjusting the Adventure for the Table", 20, 0, ("text", [say(2), "- Add up the levels of all the heroes", "- Divide by the number of heroes"]),
+         ("table", "Party Strength", [["Party", "Strength"], ["3-4 heroes", "Weak"], ["5 heroes", "Average"], ["6-7 heroes", "Strong"]]),
+         front=True, printed=["Adjusting the Adventure", "for the Table"])
+    part("Downtime", 15, 1, ("text", [say(3)]), ("sidebar", "Priests Among the Heroes", [say(1), say(1)]), front=True)
+    part("Adventure Background", 20, 0, ("text", [say(3), say(2)]))
+    part("The Dry River", 15, 1, ("text", [say(3), say(3)]), ("sidebar", "Playing the Reeve", [say(2), say(1)]))
+    part("Adventure Hook", 20, 0, ("text", [say(2)]), ("read", "\"You came,\" says the reeve, and shuts the door behind you. " + say(1)), ("text", [say(3)]))
+    p.next_page()
+    part("Part 1: The Road by the Empty River", 24, 0, ("text", [say(2)]), printed=["Part 1: The Road", "by the Empty River"])
+    part("At the Weir", 15, 1, ("text", [say(2)]), ("read", "You see a wheel that turns with no water under it. " + say(1)), ("text", [say(3), say(3), say(3)]),
+         ("sidebar", "Adjusting the Fight", ["These changes are not cumulative.", "- Weak party: take away one soot crow", "- Strong party: add a lantern guard"]))
+    part("Treasure", 12, 2, ("text", ["A search finds a single emerald worth 200 gp."]))
+    p.next_page()
+    part("Part 2: Under the Stones", 24, 0, ("text", [say(2)]))
+    part("1. The Grain Loft", 15, 1, ("text", [say(3), say(4), say(3)]), ("read", "Dust hangs in the air before you, and does not fall. " + say(1)), ("text", [say(3)]))
+    part("Developments", 12, 2, ("text", [say(4), say(3)]))
+    part("2. The Wheel Pit", 15, 1, ("text", [say(4), say(4), say(3)]))
+    part("Developments", 12, 2, ("text", [say(3)]))
+    p.next_page()
+    part("Rewards", 20, 0, ("text", [say(1)]))
+    part("Combat Awards", 12, 1, ("table", "", [["Name of Foe", "XP per Foe"], ["Soot crow", "25"], ["Lantern guard", "450"], ["The miller", "5,900"]]), ("text", [say(1)]))
+    part("Coat of Still Water", 12, 1)
+    p.words([("Wondrous item, rare (requires attunement)", ITALIC)])
+    coat = "While you wear this coat, you can stand on any water that does not move. " + say(1)
+    p.words([(coat, BODY)])
+    want[-1][3].append(("item", "Coat of Still Water", coat))
+    p.next_page()
+    part("Appendix: Creatures", 24, 0)
+    want[-1][3].extend(("monster", m["name"]) for m in (GUARD, CROW, MILLER))
+    for m in (GUARD, CROW, MILLER):
+        stat_block(p, m)
+    for title in ("Map 1: The Weir", "Map 2: Under the Stones"):
+        p.next_page()
+        part(title, 20, 0)
+        want[-1][3].append(("map", title))
+        for i in range(12):
+            p.c.circle(200 + 10 * i, 300, 40)
+    return p.done(), want
+
+
+def flat_words(text):
+    return " ".join(text.split())
 
 
 BOOK = [("Conclave of Kites", "ranger", (3, 7, 11, 15)), ("Oath of Salt", "paladin", (3, 7, 15, 20)), ("Path of Bells", "barbarian", (3, 6, 10, 14)),

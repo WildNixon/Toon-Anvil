@@ -305,13 +305,14 @@ def found_in(entry: dict) -> dict:
     folder = Path(entry["outputDir"]) if entry.get("outputDir") else None
     report = report_of(folder) if folder else {}
     if not report:
-        return {"document": folder.name if folder else None, "subclasses": [], "kinds": [], "scanned": 0, "ocr": False,
+        return {"document": folder.name if folder else None, "subclasses": [], "kinds": [], "adventure": None, "scanned": 0, "ocr": False,
                 "say": entry.get("say") or "This PDF could not be read.", "why": entry.get("why") or "broken"}
     url = f"/library/extracted/{folder.name}"
     return {
         "document": folder.name,
         "subclasses": [{**s, "url": f"{url}/subclasses.json", "index": i} for i, s in enumerate(report.get("subclasses", []))],
         "kinds": [{"kind": k, "count": n, "url": f"{url}/{k}.json"} for k, n in report.get("written", {}).items() if k in KIND_WORDS],
+        "adventure": {**report["adventure"], "url": f"{url}/sections.json"} if report.get("adventure") else None,
         "scanned": report.get("scanned", 0), "ocr": bool(report.get("ocr")),
         "say": report.get("say") or "", "why": report.get("why"),
         "written": report.get("written", {}), "pages": report.get("pages"),
@@ -552,6 +553,13 @@ def sections_for(slug: str, include_all: bool = False,
     if not doc_dir.is_dir():
         return []
     rows = []
+    # A book read as an adventure has its parts in order, and no loose blocks.
+    if (doc_dir / "sections.json").exists():
+        try:
+            return [{**s, "body": s["text"], "kind": "section"}
+                    for s in json.loads((doc_dir / "sections.json").read_text(encoding="utf-8")) if s.get("text")]
+        except (ValueError, KeyError, TypeError):
+            pass
     for fp in sorted(doc_dir.glob("*.json")):
         if fp.name == "_report.json":
             continue

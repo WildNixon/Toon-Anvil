@@ -58,6 +58,44 @@ class Shapes(unittest.TestCase):
             fp = Path(td) / "out" / "subclasses.json"
             return report, json.loads(fp.read_text(encoding="utf-8")) if fp.exists() else []
 
+    def test_an_adventure_is_a_tree_with_its_boxes_and_creatures(self):
+        data, want = pdfs.adventure_book()
+        with tempfile.TemporaryDirectory() as td:
+            pdf, out = Path(td) / "mill.pdf", Path(td) / "out"
+            pdf.write_bytes(data)
+            report = split_pdf.split(pdf, out)
+            files = {p.name: p.read_text(encoding="utf-8") for p in out.iterdir()}
+        for name, text in files.items():
+            self.assertNotRegex(text, r"40404040|Atall|Not for resale", name)       # the buyer, the credits, the foot
+        secs, beasts, items = (json.loads(files[f]) for f in ("sections.json", "monster.json", "magic_item.json"))
+
+        def told(p):
+            return {"text": lambda: ("text", p["text"]), "read": lambda: ("read", p["text"]), "sidebar": lambda: ("sidebar", p["title"], p["text"]),
+                    "table": lambda: ("table", p["title"], p["rows"]), "monster": lambda: ("monster", p["name"]), "map": lambda: ("map", p["title"]),
+                    "item": lambda: ("item", p["name"], next(x["record"]["text"] for x in items if x["id"] == p["id"]))}[p["kind"]]()
+        self.assertEqual([(s["title"], s["depth"], s["front"]) for s in secs], [w[:3] for w in want])
+        for s, w in zip(secs, want):
+            self.assertEqual([told(p) for p in s["parts"]], w[3], s["title"])
+        self.assertEqual([s["order"] for s in secs], list(range(len(secs))))
+        self.assertEqual(len({s["id"] for s in secs}), len(secs))
+        by = {s["id"]: s for s in secs}
+        self.assertEqual(by[next(s for s in secs if s["title"] == "Treasure")["parent"]]["title"], "At the Weir")
+
+        self.assertEqual([m["title"] for m in beasts], [m["name"] for m in (pdfs.GUARD, pdfs.CROW, pdfs.MILLER)])
+        for m, w in zip(beasts, (pdfs.GUARD, pdfs.CROW, pdfs.MILLER)):
+            r = m["record"]
+            self.assertEqual((str(r["ac"]), str(r["hp"]), r["crText"]), (w["ac"].split()[0], w["hp"].split()[0], w["cr"].split()[0]))
+            self.assertEqual([r["abilities"][k]["score"] for k in ("str", "dex", "con", "int", "wis", "cha")], list(w["scores"]))
+            for key, mine in (("traits", "traits"), ("actions", "actions"), ("reactions", "reactions"), ("legendaryActions", "legendary")):
+                self.assertEqual([(e["name"], e["text"]) for e in r[key]], w.get(mine, []), w["name"])
+            self.assertEqual(r["legendaryLead"], w.get("lead"))
+        self.assertEqual([beasts[0]["record"]["abilities"][k]["save"] for k in ("con", "wis", "str")], [4, 3, 2])
+        self.assertEqual([(x["title"], x["record"]["rarity"], x["record"]["attunement"]) for x in items], [("Coat of Still Water", "Rare", True)])
+        a = report["adventure"]
+        self.assertEqual((a["title"], a["levels"], a["front"], a["readAloud"], [m["title"] for m in a["maps"]]),
+                         ("The Mill at Low Water", [5, 10], 3, 3, ["Map 1: The Weir", "Map 2: Under the Stones"]))
+        self.assertIn("an adventure: The Mill at Low Water (levels 5 to 10)", report["say"])
+
     def test_each_shape_is_wholly_right(self):
         right = 0
         for name, make in pdfs.CASES.items():

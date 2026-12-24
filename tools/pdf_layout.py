@@ -29,7 +29,7 @@ class Line:
     """One printed line, or one row of a table when it has more than one cell."""
 
     __slots__ = ("cells", "runs", "text", "size", "bold", "italic", "caps", "x0", "x1", "y", "page", "col",
-                 "left", "right", "gap", "margin")
+                 "left", "right", "gap", "margin", "box")
 
     def __init__(self, cells, page, col):
         self.cells = [c["text"] for c in cells]
@@ -44,6 +44,7 @@ class Line:
         self.y = cells[0]["y"]
         self.page, self.col = page, col
         self.left, self.right, self.gap, self.margin = self.x0, self.x1, 0.0, None
+        self.box = None            # (page, which, how it is drawn)
         # Where each cell begins, for a table's columns.
         self.cells = [(c["text"], c["x0"], c["x1"]) for c in cells]
 
@@ -67,7 +68,10 @@ def _letters(page):
         if t:
             out.append({"t": t, "x0": c["x0"], "x1": c["x1"], "top": c["top"], "size": c["size"],
                         "y": -m[5] if m else c["bottom"], "font": c.get("fontname") or ""})
-    return out
+    # A raised "TM" is no word.
+    usual = median(c["size"] for c in out) if out else 0
+    drop = {id(c) for a, b in zip(out, out[1:]) if a["t"] + b["t"] == "TM" and max(a["size"], b["size"]) < 0.75 * usual for c in (a, b)}
+    return [c for c in out if id(c) not in drop]
 
 
 def _rows(chars):
@@ -80,13 +84,12 @@ def _rows(chars):
             rows.append([c])
     # "3rd" with a raised "rd" is one word on two baselines.
     for up, row in zip(rows, rows[1:]):
-        size = median(c["size"] for c in row)
-        if not 0.1 * size < row[0]["y"] - up[-1]["y"] < 0.7 * size:
-            continue
-        ends = [c["x1"] for c in row if c["t"].strip()]
+        # Measured against the letter it hangs on: the other column may have a title there.
+        ends = [(c["x1"], c["size"], c["y"]) for c in row if c["t"].strip()]
         for c in sorted(up, key=lambda c: c["x0"]):
-            if c["size"] < 0.85 * size and any(abs(c["x0"] - e) < 1.5 for e in ends):
-                ends.append(c["x1"])
+            base = next(((s, y) for x, s, y in ends if abs(c["x0"] - x) < 1.5 and c["size"] < 0.85 * s and 0.1 * s < y - c["y"] < 0.7 * s), None)
+            if base:
+                ends.append((c["x1"], *base))
                 up.remove(c)
                 row.append(c)
     return [r for r in rows if any(c["t"].strip() for c in r)]
@@ -264,7 +267,57 @@ def read_page(page, number: int) -> dict:
     for ln in lines:
         at = (ln.y - y0) / height if ln.y < 0 else ln.y / height
         ln.margin = "top" if at < 0.09 else "foot" if at > 0.915 else None
-    return {"lines": lines, "height": height, "picture": False, "number": number, "under": under}
+    _boxes(page, lines, body)
+    return {"lines": lines, "height": height, "picture": False, "number": number, "under": under,
+            "drawn": bool(page.images) or len(page.curves) > 5}
+
+
+def _shade(colour):
+    """(lightness, how far from grey) of a fill, whichever way the PDF says it."""
+    c = [colour] if isinstance(colour, (int, float)) else list(colour or [])
+    if not c or not all(isinstance(x, (int, float)) for x in c):
+        return 0.0, 0.0
+    if len(c) == 4:
+        c = [(1 - x) * (1 - c[3]) for x in c[:3]]
+    return sum(c) / len(c), max(c) - min(c)
+
+
+def _boxes(page, lines, body):
+    """Mark the lines that stand in a tinted box, a frame, or between two dark rules."""
+    drawn = [d for d in [*page.rects, *page.lines, *page.curves] if d["x1"] - d["x0"] > 100]
+    height = float(page.bbox[3] - page.bbox[1])
+    found, rules = [], []
+    for d in sorted(drawn, key=lambda d: (round(d["x0"]), -d["y1"])):
+        x0, x1, top, foot = d["x0"], d["x1"], -d["y1"], -d["y0"]
+        light, tint = _shade(d.get("non_stroking_color") if d.get("fill") else d.get("stroking_color"))
+        if foot - top < 2.5:
+            if light < 0.4 and tint < 0.1:
+                rules.append((x0, x1, top, foot))
+        elif foot - top > 0.8 * height:
+            continue                       # the paper itself
+        elif d.get("fill") and 0.5 < light < 0.985:
+            last = found[-1] if found else None
+            if last and last[4] == "fill" and abs(last[0] - x0) < 3 and abs(last[1] - x1) < 3 and top - last[3] < 2:
+                last[3] = max(last[3], foot)       # one band for each line
+            else:
+                found.append([x0, x1, top, foot, "fill"])
+        elif d.get("stroke") and foot - top > 15:
+            found.append([x0, x1, top, foot, "frame"])
+    i = 0
+    while i + 1 < len(rules):
+        a, b = rules[i], rules[i + 1]
+        inside = [ln for ln in lines if a[0] - 3 <= ln.x0 and ln.x1 <= a[1] + 3 and a[3] < ln.y < b[2]]
+        # Two rules round plain words are a frame; round a title they are ornament.
+        if abs(a[0] - b[0]) < 3 and abs(a[1] - b[1]) < 3 and inside and len(inside) < 40 \
+                and max(ln.size for ln in inside) < body + 0.9 and not any(ln.bold for ln in inside):
+            found.append([a[0], a[1], a[2], b[3], "rules"])
+            i += 1
+        i += 1
+    for n, (x0, x1, top, foot, how) in enumerate(found):
+        inside = [ln for ln in lines if x0 - 3 <= ln.x0 and ln.x1 <= x1 + 3 and top - 1 < ln.y - 0.3 * ln.size < foot + 1]
+        if len(inside) > 1 or (inside and how == "rules"):
+            for ln in inside:
+                ln.box = ln.box or (page.page_number, n, how)
 
 
 # --------------------------------------------------------------------------
@@ -360,6 +413,8 @@ def class_named(title: str) -> tuple[str, str | None]:
     return (m.group(1), None) if m else (t, None)
 
 
+ITEM_LINE = re.compile(r"^(?:wondrous item|weapon|armou?r|ring|rod|staff|wand|potion|scroll)\b[^.]{0,60}\b(?:common|uncommon|rare|legendary|artifact)(?: \(requires attunement[^)]*\))?$", re.I)
+SPELL_LIST = re.compile(r"^(?:cantrips?|\d(?:st|nd|rd|th)[- ]level|at will|\d+/(?:day|rest))\b[^.]{0,40}:", re.I)
 SMALL = {"of", "the", "and", "a", "an", "or", "in", "to", "for", "with", "on", "at", "by"}
 
 
@@ -404,6 +459,10 @@ def markdown(rows):
     return "\n".join([lines[0], "|" + "---|" * width, *lines[1:]])
 
 
+# The buyer's name or number, stamped on every page by the shop. It is nobody's
+# to keep: it goes before anything else sees it.
+BUYER = re.compile(r"\border\s*(?:#|no\b\.?|number|id)\s*:?\s*\w*\d{3,}|\b(?:licen[sc]ed|sold) to\b.{3,}|"
+                   r"\b(?:purchased|downloaded|prepared|printed)\b[^.]{0,20}\b(?:by|for)\b.*(?:@|\d{4,})|\S+@\S+\.\w+.*\d{4,}", re.I)
 READ_BY = re.compile(r"paper ?capture|clearscan|\bocr|tesseract|abbyy|finereader|omnipage|scansoft|readiris|hiddentext", re.I)
 
 
@@ -446,8 +505,18 @@ class Document:
             for ln in p["lines"]:
                 sizes[ln.size] += len(ln.text)
         self.body = sizes.most_common(1)[0][0] if sizes else 10.0
-        self.furniture = []
+        self.furniture, self.buyer = [], set()
+        self.pages = pages
         lines = self._without_furniture(pages)
+        self.lines = lines
+        # A book that sets in the first line of its paragraphs says so itself
+        # where one begins; a short line before is then only a short line.
+        begun = Counter()
+        for a, b in zip(lines, lines[1:]):
+            if a.col == b.col and a.page == b.page and re.search(r"[.!?:)\"]$", a.text) and a.x0 <= a.left + 2 and a.right - a.x1 > 0.1 * (a.right - a.left) \
+                    and b.gap < 1.5 * b.size and re.match(r"[A-Z]", b.text):
+                begun["in" if 5 < b.x0 - b.left < 25 else "flush" if b.x0 < b.left + 2 else ""] += 1
+        self.indents = begun["in"] >= 4 and begun["in"] > 2 * begun["flush"]
         steps = [ln.gap for ln in lines if 0 < ln.gap < 2.2 * self.body and abs(ln.size - self.body) < 1]
         self.step = median(steps) if steps else 1.2 * self.body
         self.words = Counter(w.lower() for ln in lines for w in re.findall(r"[A-Za-z][A-Za-z'-]+", ln.text))
@@ -467,6 +536,9 @@ class Document:
         for p in pages:
             for ln in p["lines"]:
                 t = ln.text
+                if (ln.margin or ln.size < 0.85 * self.body) and BUYER.search(t) and len(t) < 160:
+                    self.buyer.add(t)
+                    continue
                 if ln.margin and (seen[key(ln)] >= (2 if len(pages) <= 6 else 3)
                                   or re.fullmatch(r"[\W_]*(?:page\s*)?(?:\d{1,4}|[ivxl]{1,5})(?:\s*(?:/|of)\s*\d+)?[\W_]*", t, re.I)
                                   or (ln.size <= self.body and re.search(r"^\d+\s*\||\|\s*\d+$", t))
@@ -580,7 +652,7 @@ class Document:
     def _fits(a, b):
         """Would the first word of b have had room at the end of a?"""
         per = (a.x1 - a.x0) / max(1, len(a.text))
-        return a.right - a.x1 > 1.1 * per * (len(b.text.split()[0]) + 1)
+        return a.right - a.x1 > 1.3 * per * (len(b.text.split()[0]) + 1)
 
     def _by_shape(self, lines, i):
         """A file of one plain type: a short line of capitals over a paragraph."""
@@ -645,7 +717,7 @@ class Document:
             end += 1
         return (rows, end) if len(rows) >= 2 else (None, i)
 
-    def _paragraph(self, lines, ranks, i, out):
+    def _paragraph(self, lines, ranks, i, out, names=True):
         """Take one paragraph; a bold name at its head may begin a feature."""
         text, first, at = "", lines[i], i
         if len(first.text) < 45 and any(re.fullmatch(rf"(?:{ANY_CLASS})?\s*(?:{w})", first.text, re.I) for w in CATEGORY.values()):
@@ -667,11 +739,16 @@ class Document:
                 if same and ln.x0 > ln.left + 5 and prev.x0 <= prev.left + 2 and (
                         ended or (ln.text[0].isupper() and not BULLET.match(text))):
                     break
+                if not same and ended and ln.x0 > ln.left + 5 and not BULLET.match(text):
+                    break
+                if ITEM_LINE.match(text) or SPELL_LIST.match(ln.text):
+                    break
                 if ended and ln.x0 < first.x0 - 5 and BULLET.match(text):
                     break
                 if ended and self._name_at_head(ln):
                     break
-                if ended and short and re.match(r"^[A-Z\"(]", ln.text):
+                hangs = same and BULLET.match(text) and ln.x0 > first.x0 + 5
+                if ended and short and not hangs and not self.indents and re.match(r"^[A-Z\"(]", ln.text):
                     break
             text = self._join(text, ln.text)
             at += 1
@@ -684,7 +761,7 @@ class Document:
             title = name.strip(" .:")
             level = level_in_text(rest) or self._title_level(title)[1]
             m = MARK_START.match(rest)
-            if m or level:
+            if names and (m or level):
                 new = Section(title, self.body + 0.05, first.page, "run-in")
                 new.run_in = True
                 if m:
@@ -721,12 +798,13 @@ class Document:
             return b
         if a.endswith("\u00ad"):
             return a[:-1] + b
-        if a.endswith(("-", "\u2010")) and len(a) > 1 and a[-2].isalnum() and b[:1].isalnum():
+        if a.endswith(("-", "\u2010")) and len(a) > 1 and (a[-2].isalnum() or a[-2] == "'") and b[:1].isalnum():
             head = re.search(r"([\w']+)[-\u2010]$", a).group(1)
-            tail = re.match(r"[\w']+", b).group()
+            tail = re.match(r"[\w'-]+", b).group().rstrip("-")
+            before = re.search(r"([\w'-]*?)[\w']+[-\u2010]$", a).group(1)
             whole, linked = (head + tail).lower(), f"{head}-{tail}".lower()
             # Keep the hyphen of "3rd-level" and of a word the page writes so elsewhere.
-            if head[0].isdigit() or tail[0].isupper() or tail.lower() == "level" or self.words[linked] > self.words[whole]:
+            if head[0].isdigit() or tail[0].isupper() or tail.lower() == "level" or self.words[before.lower() + linked] > self.words[before.lower() + whole]:
                 return a[:-1] + "-" + b
             return a[:-1] + b
         return f"{a} {b}"
