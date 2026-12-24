@@ -688,6 +688,37 @@ class OpenForHours(Browser):
         self.until(page, "() => document.querySelector(\"[aria-label='Active character']\")?.value === 'ada'")
         self.until(page, "() => { const n = document.querySelector('#hp-amount'); return n && !n.kims; }", timeout=6)
 
+    def test_a_hero_that_comes_late_is_the_one_on_the_screen(self):
+        # Tapped in Build, still being read, and Play opened meanwhile.
+        self.sandbox.write_record("characters", "ada", hero("ada", "Ada Vance"))
+        token = self.seat("Kim", "kim")
+        self.assertEqual(self.post("/api/table/claim", {"characterId": "ada"}, token=token).status, 200)
+        page = self.page(token=token, last="kim")
+        page.goto(f"{self.base}/#build")
+        page.wait_for_selector(".roster-card:has-text('Ada Vance')")
+        self.heard_all(page)
+        held = []
+        page.route("**/api/characters/ada", lambda r: held.append(r) if r.request.method == "GET" else r.fallback())
+        page.click(".roster-card:has-text('Ada Vance')")
+        page.evaluate("() => { location.hash = 'sheet'; }")
+        page.wait_for_selector("#hp-amount")
+        self.assertTrue(held)
+        page.evaluate("() => { document.querySelector('#hp-amount').kims = true; }")
+        page.unroute("**/api/characters/ada")
+        for r in held:
+            r.fallback()
+        self.until(page, "() => document.querySelector(\"[aria-label='Active character']\")?.value === 'ada'")
+        self.until(page, "() => { const n = document.querySelector('#hp-amount'); return n && !n.kims; }", timeout=6)
+        page.fill("#hp-amount", "3")
+        page.click("button:text-is('Damage')")
+        full = hero("ada", "Ada")["hp"]["current"]
+        for _ in range(60):
+            if self.get("/api/characters/ada", token=self.dm).body["hp"]["current"] < full:
+                break
+            page.wait_for_timeout(50)
+        else:
+            self.fail("the hit reached nobody")
+
     def test_memory_stays_level(self):
         page = self.sheet()
         cdp = page.context.new_cdp_session(page)

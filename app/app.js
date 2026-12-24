@@ -309,7 +309,9 @@ async function migrateHp(character) {
 export async function selectCharacter(id) {
   if (!id) {
     setContext({ characterId: null });
-    return setState({ characterId: null, character: null, derived: null });
+    setState({ characterId: null, character: null, derived: null });
+    await showWhoIsInHand();
+    return null;
   }
   const character = await migrateHp(
     await db.get('characters', id).catch(() => getState().characters
@@ -320,8 +322,21 @@ export async function selectCharacter(id) {
   setState({ characterId: id, character });
   recompute();
   localStorage.setItem('toonanvil.lastCharacter', id);
+  await showWhoIsInHand();
   return character;
 }
+
+/**
+ * Draw again when the screen shows another hero than the one in hand. A press
+ * goes to the one in hand, and whoever asked for the change may be a screen
+ * that was left while the hero was still being read. So it is done here, once.
+ */
+async function showWhoIsInHand() {
+  if (glass && glass.who !== whoseScreen() && [...HERO_SCREENS, 'rp'].includes(glass.mode)) await renderMode();
+}
+
+/** The seat and the hero a screen is drawn for. */
+const whoseScreen = () => `${session.isDm() ? 'dm' : 'player'}:${getState().characterId || ''}`;
 
 /* ------------------------------------------------------------------ */
 /* routing                                                             */
@@ -459,7 +474,7 @@ async function renderMode() {
   // outside this call because a repaint can itself be overtaken by another.
   // Only for the same hero in the same seat. A press goes to the hero in hand,
   // so the last one's sheet left standing would hurt or heal the next one.
-  const who = `${session.isDm() ? 'dm' : 'player'}:${getState().characterId || ''}`;
+  const who = whoseScreen();
   const redrawn = kind === 'repaint' && (glass ? glass.mode : kept?.mode) === entry.id;
   const stays = redrawn && glass?.who === who;
   if (redrawn) {
