@@ -47,7 +47,7 @@ if(t.tagName==='SCRIPT'&&!up){say('Part of the page was lost on the way');if(n<3
      for the DM. -->
 <script>(function(){var dm=document.documentElement.dataset.seat==='dm';
 if(dm&&!/^(#|#dm|#dm-stage)?$/.test(location.hash))return;
-var list=dm?`modes/dm/stage-mode.js core/pages.js modes/dm/runner.js ui/map.js
+var list=dm?`modes/dm/stage-mode.js modes/dm/trades.js core/pages.js modes/dm/runner.js ui/map.js
 modes/dm/stage.js modes/dm/quests.js modes/dm/tonight.js modes/dm/days.js
 modes/dm/reveal.js modes/dm/shared.js core/combatant.js modes/dm/board.js
 modes/dm/party.js core/providers.js modes/dm/soundboard.js modes/dm/look.js
@@ -85,6 +85,8 @@ document.head.append(l)})})()</script>
 <link rel="modulepreload" href="./core/conditions.js">
 <link rel="modulepreload" href="./core/tilts.js">
 <link rel="modulepreload" href="./core/given.js">
+<link rel="modulepreload" href="./core/trade.js">
+<link rel="modulepreload" href="./ui/trade.js">
 <link rel="modulepreload" href="./core/engine.js">
 <link rel="modulepreload" href="./core/session.js">
 <link rel="modulepreload" href="./core/transfer.js">

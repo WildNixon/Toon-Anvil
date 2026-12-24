@@ -178,7 +178,7 @@ def take(bag, side) -> tuple:
             thing = copy.deepcopy(there)
             if want["qty"] < count(there):
                 left[at] = {**there, "qty": count(there) - want["qty"]}
-                thing["split"] = True
+                thing["_split"] = True
             else:
                 left.pop(at)
             # All that it is goes along. In whose hand it was does not.
@@ -200,7 +200,7 @@ def put(bag, arrived, coins, mark: str) -> tuple:
     now, moved = list(bag.get("inventory") or []), []
     for i, thing in enumerate(arrived):
         was = thing["id"]
-        if thing.pop("split", False) or any(isinstance(x, dict) and x.get("id") == was for x in now):
+        if thing.pop("_split", False) or any(isinstance(x, dict) and x.get("id") == was for x in now):
             thing["id"] = f"it-{mark}-{i}"
         now.append(thing)
         moved.append({"id": thing["id"], "was": was, "name": str(thing.get("name") or "Something")[:200], "qty": thing["qty"]})

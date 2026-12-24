@@ -151,6 +151,14 @@ class ATrade(Table):
         self.ask("yes", "ann", 409, trade=t["id"], rev=t["rev"])        # what she saw was another trade
         self.assertEqual(self.ask("yes", "ann", trade=t["id"], rev=c["rev"])["state"], "waiting")
 
+    def test_a_whole_stack_whose_id_the_other_has_too(self):
+        self.way("free")
+        t = self.swapped(give=sold([("arr", 20)]))
+        self.assertEqual(len({i["id"] for i in self.disk("characters", "bob")["inventory"]}), 3)
+        self.ask("back", "dm", trade=t["id"])
+        self.assertEqual(self.disk("characters", "ann")["inventory"][-1]["id"], "arr")
+        self.assertEqual((self.has("ann")[0]["Arrow"], self.has("bob")[0]), (20, {"Lamp": 1, "Red arrow": 3}))
+
     def test_no_and_calling_it_off(self):
         for who, state in (("bob", "refused"), ("ann", "off")):
             t = self.offer("ann", "bob", sold(["sw"]))
@@ -479,6 +487,8 @@ class Alone(Table):
             ["offer", {"from": "eve", "to": "ann", "give": sold(gp=9)}],
             ["back", {"trade": 2}],                       # ten of the fifteen are left
             ["offer", {"from": "ann", "to": "chest", "give": sold([("arr", 20)])}],
+            ["offer", {"from": "eve", "to": "ann", "give": {}, "want": sold(["sw"])}],
+            ["offer", {"from": "bob", "to": "chest", "give": sold([("arr", 3)])}],   # another 'arr' is in there
             ["offer", {"from": "ann", "to": "bob", "give": sold([("arr", 1)])}],
             ["offer", {"from": "bob", "to": "ann", "give": sold(gp=5000)}],
             ["offer", {"from": "bob", "to": "ann", "give": {}, "want": {}}],
