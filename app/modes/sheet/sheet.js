@@ -486,11 +486,8 @@ function effectsPanel() {
 }
 function countDown() {
   const { character } = getState();
-  if (!effectsAt || !character || (!character.effects?.length && !character.concentration)) return;
-  if (!fx) { needEffects().catch(() => {}); return; }
-  const kept = document.activeElement?.closest?.('.effects-at button')?.getAttribute('data-keep');
-  effectsAt.replaceChildren(fx.heroPanel(character, fightNow(), draw) || '');
-  if (kept) effectsAt.querySelector(`[data-keep="${CSS.escape(kept)}"]`)?.focus();
+  if (!effectsAt || (!character?.effects?.length && !character?.concentration)) return;
+  if (fx) fx.fill(effectsAt, character, fightNow(), draw); else needEffects().catch(() => {});
 }
 
 /** Something was cast or used that may be for somebody. */
@@ -724,17 +721,12 @@ async function rest(kind) {
   if (!said) return;
   let res;
   // What was laid on them runs out in that time as well.
-  const hands = getState().character.effects?.length ? await Promise.all([import('../../core/giving.js'), import('../../core/hand.js')]) : null;
-  let off = [];
+  const over = getState().character.effects?.length ? (await needEffects()).restOver(kind) : null;
   const saved = await saveWorked((c, d) => {
     res = kind === 'long' ? engineLongRest(c, d, said) : engineShortRest(c, d, { ...said, spellOver: goneInAnHour(d) });
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
-    if (hands) {
-      const out = hands[0].without(c, hands[1].restEnds(kind));
-      off = out.off;
-      Object.assign(c, out.hero);
-    }
+    over?.from(c);
     // A Human wakes up inspired.
     if (kind === 'long' && !c.inspiration
         && d.features.some((f) => /gain Heroic Inspiration whenever you finish a Long Rest/i.test(f.text || ''))) {
@@ -744,10 +736,8 @@ async function rest(kind) {
   });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
-  for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' });
-  if (off.length) toast(`Over with the rest: ${off.map((e) => e.name).join(', ')}`, 'info');
-  toast(res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
-    : `${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
+  toast((res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
+    : `${kind === 'long' ? 'Long' : 'Short'} rest taken`) + (await over?.tell() || ''), 'ok');
   // Arcane Recovery and its kind belong to the end of a short rest.
   const ready = kind === 'short' ? getState().derived.resources.filter((r) => r.gives && r.current > 0
     && /finish(?:es)? a Short Rest/i.test(getState().derived.features.find((f) => f.name === r.name)?.text || '')) : [];

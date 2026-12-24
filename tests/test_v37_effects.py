@@ -288,9 +288,11 @@ class Alone(Effects):
         self.keep("characters", {**self.disk("characters", "bob"), "effects": [
             on("Hour", minutes=60), on("Eight", minutes=480), on("Day", minutes=1440), on("Aura"), on("Sleepless", rest="long")]})
         page = self.phone("bob")
-        for button, left in (("Short rest", ["Eight", "Day", "Aura", "Sleepless"]), ("Long rest", ["Day", "Aura"])):
+        for button, left, over in (("Short rest", ["Eight", "Day", "Aura", "Sleepless"], "Over with it: Hour"),
+                                   ("Long rest", ["Day", "Aura"], "Over with it: Eight and Sleepless")):
             page.click(f"main button:text-is('{button}')")
             self.came(lambda: self.has("bob"), left)
+            self.told(page, over)
             page.wait_for_timeout(500)
 
     def test_without_a_server_it_is_the_same(self):

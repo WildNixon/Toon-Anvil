@@ -5,13 +5,13 @@
  */
 
 import { el, getState, inWords, sign, toast } from '../../core/store.js';
-import { log } from '../../core/events.js';
+import { log, logAfter } from '../../core/events.js';
 import { roll } from '../../core/dice.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
 import * as g from '../../core/giving.js';
-import { hand, newAct, shownFight } from '../../core/hand.js';
+import { hand, newAct, restEnds, shownFight } from '../../core/hand.js';
 import { askSheet, loadSheet } from '../kit.js';
 import { safeRollPayload } from './dicerail.js';
 import { cardModel, pushRollCard } from './rollcard.js';
@@ -357,6 +357,25 @@ export function heroPanel(hero, live, redraw) {
       on.length ? null : el('button', { type: 'button', class: 'act small', onClick: () => offer({ spell: holds[1].spell }, hero, live).then(redraw) }, 'Give it')));
   }
   return panel;
+}
+
+/** The panel in its frame on the sheet, again with each turn. */
+export function fill(at, hero, live, redraw) {
+  const kept = document.activeElement?.closest?.('.effects-at button')?.getAttribute('data-keep');
+  at.replaceChildren(heroPanel(hero, live, redraw) || '');
+  if (kept) at.querySelector(`[data-keep="${CSS.escape(kept)}"]`)?.focus();
+}
+
+/** What a rest ends: taken from the hero in the same save as the rest, and told after it. */
+export function restOver(kind) {
+  let off = [];
+  return {
+    from(hero) { const out = g.without(hero, restEnds(kind)); off = out.off; Object.assign(hero, out.hero); },
+    async tell() {
+      for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' }); // eslint-disable-line no-await-in-loop
+      return off.length ? `. Over with it: ${inWords(off.map((e) => e.name))}` : '';
+    },
+  };
 }
 
 /** Add a one-use die: gone from the sheet first, and only then rolled. */
