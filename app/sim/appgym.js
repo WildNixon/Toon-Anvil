@@ -6453,6 +6453,30 @@ export const SUITES = [
             'and with no campaign there is no day to claim');
         },
       },
+      {
+        id: 'lore_gets_ids',
+        title: 'Lore kept without ids gets them, and a filed text is kept whole',
+        async run(c) {
+          c.feature('campaign', 'worldbook');
+          const { withIds, loreOf, keepText, MOST_KEPT } = await import('../modes/dm/book-data.js');
+          const old = [{ title: 'A', text: 'one', source: 'ingest' }, { title: 'A', text: 'one', source: 'ingest' },
+            'a stray line', { id: 'kept', title: 'B', text: 'two', more: 1 }];
+          const first = withIds(old);
+          c.eq(JSON.stringify(withIds(old)), JSON.stringify(first), 'two screens call an entry by the same id');
+          c.eq(JSON.stringify(withIds(first)), JSON.stringify(first), 'and an id once given stays');
+          c.eq(new Set(first.map((e) => e.id)).size, 4, 'two entries alike are still two');
+          c.ok(!old[0].id && first[2] === 'a stray line' && first[3].more === 1, 'nothing is lost or changed in place');
+          c.eq(loreOf({ lore: old }).length, 3, 'only entries are listed');
+          c.eq(loreOf(null).length + loreOf({}).length, 0, 'and none is no lore');
+          const whole = 'x'.repeat(MOST_KEPT);
+          c.ok(keepText(whole).text === whole && !keepText(whole).cut, 'a text at the limit is whole');
+          const long = keepText('word '.repeat(MOST_KEPT));
+          c.ok(long.cut && long.text.length <= MOST_KEPT && long.text.endsWith('word'), 'a longer one is cut between words, and says so');
+          const { fromMarkdown } = await import('../homebrew/adapters.js');
+          c.eq(fromMarkdown('# The Keep\n\nA tower.\n\n# The Mill\n\nA mill.').features.map((f) => f.text.slice(0, 7)).join('|'),
+            'A tower|A mill.', 'a section starts after its heading, not with the end of it');
+        },
+      },
     ],
   },
 
@@ -6842,7 +6866,8 @@ export const SUITES = [
             { id: 'shop', shell: 'player' },
             { id: 'table', shell: 'player', tableOnly: true },
             { id: 'dm-stage', shell: 'dm' }, { id: 'dm-deck', shell: 'dm' },
-            { id: 'dm-world', shell: 'dm' }, { id: 'dm-story', shell: 'dm' },
+            { id: 'dm-world', shell: 'dm' }, { id: 'dm-book', shell: 'dm' },
+            { id: 'dm-story', shell: 'dm' },
             { id: 'dm-setup', shell: 'dm' },
             { id: 'settings', gear: true },
             // The lobby: hosting and joining are one room seen from two
@@ -6854,7 +6879,7 @@ export const SUITES = [
           // which is deliberate: the boot mode falls back to the FIRST
           // visible mode, and a lobby earlier in the list would silently
           // move the DM's home screen.
-          const DM_SHELL = 'dm-stage,dm-deck,dm-world,dm-story,dm-setup,'
+          const DM_SHELL = 'dm-stage,dm-deck,dm-world,dm-book,dm-story,dm-setup,'
             + 'settings,lobby';
 
           // The claim worth pinning: the DM's app is the SAME app solo and

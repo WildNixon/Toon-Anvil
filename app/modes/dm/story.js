@@ -20,7 +20,7 @@ import {
 import { activeCampaign } from '../../core/campaign.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
-import { chartHeroes } from './shared.js';
+import { bookLink, chartHeroes } from './shared.js';
 
 let box = null;
 let campaign = null;
@@ -76,6 +76,17 @@ function storyLine(ev) {
     return `${ev.summary}, ${p.unrated ? 'at least ' : ''}${p.difficulty} difficulty`;
   }
   return ev.summary || EVENT_TYPES[ev.type]?.label || ev.type;
+}
+
+/** The same line, with the region or faction it names opening its entry. */
+function linkedLine(ev) {
+  const line = storyLine(ev);
+  const { factionId, regionId } = ev.payload || {};
+  const [kind, list, id] = factionId ? ['factions', 'factions', factionId] : ['places', 'regions', regionId];
+  const it = id && (campaign?.[list] || []).find((x) => x.id === id);
+  const at = it?.name ? line.indexOf(it.name) : -1;
+  if (at < 0) return [line];
+  return [line.slice(0, at), bookLink(kind, id, it.name), line.slice(at + it.name.length)];
 }
 
 /* ------------------------------------------------------------------ */
@@ -277,7 +288,7 @@ function feedRows(events, who, night, again) {
     const row = el('div', { class: `feed-row${EVENT_TYPES[ev.type]?.notable ? ' is-notable' : ''}` });
     row.append(el('span', { class: 'mono muted feed-time' }, timeOf(ev)));
     row.append(el('span', { class: 'feed-who' }, nameOf(ev, who) || '—'));
-    row.append(el('span', { class: 'feed-what' }, storyLine(ev)));
+    row.append(el('span', { class: 'feed-what' }, linkedLine(ev)));
     row.append(el('span', { class: 'feed-cat' }, CATEGORIES[ev.cat] || kindWord(ev.cat)));
     if (campaign && isUntracked(ev)) {
       row.append(el('span', {

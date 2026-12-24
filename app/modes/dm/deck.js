@@ -33,7 +33,8 @@ import {
   uploadPdf, listShelf, getSections, refileBook, removeBook, verdictLine,
   CATEGORIES as SHELF_CATEGORIES, CATEGORY_LABELS,
 } from '../../core/shelf.js';
-import { dmData, chartHeroes } from './shared.js';
+import { bookLink, dmData, chartHeroes } from './shared.js';
+import { MOST_KEPT, addLore, keepText } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { state as fight, pull } from './runner.js';
 import * as sfx from '../../core/sfx.js';
@@ -168,11 +169,15 @@ const chart = (metric, form, id, more = {}) => drawChart(
 async function amend(change) {
   let did = true;
   const saved = await changeCampaign(campaign, (c) => { did = change(c) !== false; });
-  // News may have brought a later one, or another campaign, meanwhile.
+  adopt(saved);
+  return did;
+}
+
+/** News may have brought a later one, or another campaign, meanwhile. */
+function adopt(saved) {
   if (campaign?.id === saved.id && String(saved.updatedAt || '') >= String(campaign.updatedAt || '')) {
     campaign = saved;
   }
-  return did;
 }
 
 /**
@@ -714,7 +719,7 @@ function factionRow(f) {
   const row = el('div', { class: 'desk-row faction-row' });
   const dot = el('span', { class: 'faction-dot', 'aria-hidden': 'true' });
   dot.style.background = f.colour;
-  row.append(dot, el('strong', { class: 'grow' }, f.name));
+  row.append(dot, el('strong', { class: 'grow' }, bookLink('factions', f.id, f.name)));
   row.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(!!f.public), 'data-keep': `faction:public:${f.id}`,
     title: 'Whether players see this faction and its standing at all',
@@ -781,7 +786,7 @@ function regionsPanel() {
   for (const region of campaign.regions) {
     const row = el('div', { class: 'desk-row region-row' });
     const here = campaign.currentRegionId === region.id;
-    row.append(el('strong', { class: 'grow' }, region.name,
+    row.append(el('strong', { class: 'grow' }, bookLink('places', region.id, region.name),
       here ? el('span', { class: 'chip accent' }, 'the party pays this') : null));
     row.append(el('button', {
       class: 'act ghost small', 'aria-pressed': String(here),
@@ -898,6 +903,7 @@ function ingestPanel() {
     head.append(el('strong', { class: 'grow' }, s.title));
     if (s.filedAs) {
       head.append(el('span', { class: 'chip ok' }, `filed as ${s.filedAs}`));
+      if (s.ref) head.append(bookLink(...s.ref, 'Open in the World book'));
     } else {
       for (const [kind, act] of [
         ['region', fileAsRegion], ['faction', fileAsFaction],
@@ -905,12 +911,13 @@ function ingestPanel() {
       ]) {
         head.append(el('button', {
           class: 'act ghost small',
-          onClick: async () => { await act(s); s.filedAs = kind; draw(); },
+          onClick: () => fileIt(s, kind, act),
         }, kind));
       }
     }
     row.append(head);
     row.append(el('p', { class: 'muted fine' }, s.body.slice(0, 180) + (s.body.length > 180 ? '…' : '')));
+    if (s.cut) row.append(el('p', { class: 'fine', role: 'status' }, cutLine(s)));
     panel.append(row);
   }
 
@@ -1042,10 +1049,9 @@ function splitText(text, filename) {
     const sections = (brew.features || [])
       .filter((f) => f.name && f.text)
       .map((f) => ({ title: f.name, body: f.text, filedAs: null }));
-    if (brew.flavor?.lede) {
-      sections.unshift({ title: brew.name || 'Preamble',
-        body: brew.flavor.lede, filedAs: null });
-    }
+    // Paragraphs, and an empty list when nothing stands before the headings.
+    const lede = [].concat(brew.flavor?.lede || []).join('\n\n');
+    if (lede) sections.unshift({ title: brew.name || 'Preamble', body: lede, filedAs: null });
     if (!sections.length) {
       toast('No headed sections found - is there any # or Title-cased structure?', 'warn');
       return;
@@ -1057,41 +1063,63 @@ function splitText(text, filename) {
   }
 }
 
-// Ingested text lands where the DM points it. Bodies are clipped - a
-// campaign record is an instrument panel, not an archive; the source
-// document remains the archive.
-async function fileAsRegion(s) {
+/** One section, once, and said when it was not saved or not all of it was. */
+async function fileIt(s, kind, act) {
+  if (s.filing) return;
+  s.filing = true;
+  try {
+    const kept = keepText(s.body);
+    s.ref = await act(s, kept.text);
+    s.cut = kind !== 'lore' && kept.cut;
+    s.filedAs = kind;
+    if (s.cut) toast(cutLine(s), 'warn');
+  } catch (err) { toast(err.message || String(err), 'bad'); }
+  s.filing = false;
+  draw();
+}
+
+const cutLine = (s) => `${s.title}: only the first ${MOST_KEPT.toLocaleString()} of ${
+  s.body.length.toLocaleString()} letters were kept. Lore keeps all of a text.`;
+
+// Ingested text lands where the DM points it, whole up to MOST_KEPT. Each of
+// these resolves what bookLink() opens.
+async function fileAsRegion(s, text) {
   const region = newRegion(s.title, guessTerrain(s.body));
-  region.note = s.body.slice(0, 500);
+  region.note = text;
   await amend((c) => {
     c.regions.push(region);
     if (!c.currentRegionId) c.currentRegionId = region.id;
   });
   await logFiled(s, 'region');
   toast(`${s.title} is a region`, 'ok');
+  return ['places', region.id];
 }
 
-async function fileAsFaction(s) {
+async function fileAsFaction(s, text) {
+  const { id } = newFaction(s.title);
   await amend((c) => {
     // The ingested text becomes the SECRET agenda, private by default.
-    c.factions.push({ ...newFaction(s.title, c.factions.length), agenda: s.body.slice(0, 500) });
+    c.factions.push({ ...newFaction(s.title, c.factions.length), id, agenda: text });
   });
   await logFiled(s, 'faction');
   toast(`${s.title} is a faction (agenda private)`, 'ok');
+  return ['factions', id];
 }
 
-async function fileAsNpc(s) {
-  await writePerson({ name: s.title, where: '', want: '', note: s.body.slice(0, 500) });
+async function fileAsNpc(s, text) {
+  // Hidden until shown. Somebody already known stays as they are.
+  const person = await writePerson({ name: s.title, where: '', want: '', note: text, shown: false });
   await logFiled(s, 'npc');
   toast(`${s.title} is an NPC`, 'ok');
+  return ['people', person.id];
 }
 
 async function fileAsLore(s) {
-  await amend((c) => {
-    c.lore = [...(c.lore || []), { title: s.title, text: s.body, source: 'ingest' }];
-  });
+  const { campaign: saved, id } = await addLore(campaign, { title: s.title, text: s.body, source: 'ingest' });
+  adopt(saved);
   await logFiled(s, 'lore');
   toast(`${s.title} kept as lore`, 'ok');
+  return ['lore', id];
 }
 
 /** The Story feed sees the setup happen - quiet rows, but on the record. */

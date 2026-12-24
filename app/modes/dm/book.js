@@ -1,0 +1,708 @@
+/**
+ * WORLD BOOK - everything the DM has written down, in one place.
+ *
+ * People, places, factions and lore, with one search over names and text. A
+ * list beside a reading pane; on a phone, one and then the other. An entry is
+ * read and edited in the same fields, and each says who can read it. That is
+ * decided in tools/table.py (redact_campaign and redact_npc), not here.
+ *
+ * Text saves when the field is left. A save never redraws the page: the click
+ * that left the field would land on a row that had just been replaced.
+ */
+
+import { el, toast, keeping, whenTyped } from '../../core/store.js';
+import { changeRecord, dataFile, db } from '../../core/db.js';
+import * as live from '../../core/live.js';
+import { logAfter } from '../../core/events.js';
+import {
+  activeCampaign, changeCampaign, writePerson, newRegion, newFaction,
+} from '../../core/campaign.js';
+import { drawPortrait } from '../../core/portraits.js';
+import { go } from '../../app.js';
+import { wantedInBook } from './shared.js';
+import {
+  loreOf, addLore, changeLore, removeLore, mustFind,
+  isShown, peopleOf, setShown, changeNote, addNote,
+} from './book-data.js';
+
+export const title = 'World book';
+
+const KINDS = {
+  people: { label: 'People', one: 'person', add: 'A person' },
+  places: { label: 'Places', one: 'place', add: 'A place' },
+  factions: { label: 'Factions', one: 'faction', add: 'A faction' },
+  lore: { label: 'Lore', one: 'lore entry', add: 'Lore' },
+};
+const FEW = 8;        // of each kind, when all four are listed
+const PAGE = 200;
+
+let container = null;
+let unsubscribe = null;
+let campaign = null;
+let everybody = [];
+let terrains = [];
+let book = {};             // kind -> its entries, by name
+let shown = PAGE;
+let listAt = 0;            // where the list was, for the way back on a phone
+let busy = false;
+const view = { kind: 'all', find: '', open: null };
+const drafts = new Map();  // key -> words that could not be saved yet
+const removed = new Set(); // people removed here, for a list asked for before
+
+export async function render(root) {
+  container = root;
+  const want = wantedInBook();
+  if (want) {
+    view.open = want;
+    view.find = '';
+    view.kind = 'all';
+  }
+  const [tables] = await Promise.all([dataFile('dm-tables.json', null), refresh()]);
+  terrains = Object.keys(tables?.terrain || {}).filter((k) => !k.startsWith('_'));
+  draw();
+  if (want) showEntry();
+
+  const left = () => root !== container || root.dataset.rendered !== 'dm-book';
+  if (left()) return;
+  if (unsubscribe) unsubscribe();
+  const stop = live.subscribe(['campaigns', 'npcs'], async (news) => {
+    if (left()) { stop(); return; }
+    await refresh(news.gap ? null : new Set(news.changes.map((c) => c.kind)));
+    if (!left()) draw();
+  });
+  unsubscribe = stop;
+}
+
+/** Read again. What was saved here since the question was asked is newer. */
+async function refresh(kinds = null) {
+  const newer = (a, b) => String(a?.updatedAt || '') > String(b?.updatedAt || '');
+  await Promise.all([
+    (!kinds || kinds.has('campaigns')) && activeCampaign().then((c) => {
+      if (!(campaign && c?.id === campaign.id && newer(campaign, c))) campaign = c;
+    }),
+    // A read that fails is not an empty book: the last list stands.
+    (!kinds || kinds.has('npcs')) && db.list('npcs').then((list) => {
+      const mine = new Map(everybody.map((p) => [p.id, p]));
+      everybody = list.filter((p) => !removed.has(p.id))
+        .map((p) => (newer(mine.get(p.id), p) ? mine.get(p.id) : p));
+    }).catch(() => {}),
+  ]);
+}
+
+/* ------------------------------------------------------------------ */
+/* saving                                                              */
+/* ------------------------------------------------------------------ */
+
+function keepCampaign(saved) {
+  if (campaign?.id === saved.id && String(saved.updatedAt || '') >= String(campaign.updatedAt || '')) campaign = saved;
+}
+
+const amend = async (change) => keepCampaign(await changeCampaign(campaign, change));
+
+/** `save(record)` resolves the person as saved. */
+async function amendPerson(id, save) {
+  const saved = await save(mustFind(everybody, id));
+  everybody = everybody.map((p) => (p.id === id ? saved : p));
+}
+
+/** For a button: says so when it was not saved, and draws again either way. */
+async function press(act) {
+  if (busy) return false;
+  busy = true;
+  let did = true;
+  try { await act(); } catch (err) { did = false; toast(err.message || String(err), 'bad'); }
+  busy = false;
+  if (container.dataset.rendered === 'dm-book') draw();
+  return did;
+}
+
+/** How each kind saves some of its fields. */
+const SAVES = {
+  people: (id, patch) => amendPerson(id, (p) => changeRecord('npcs', p, (n) => ({ ...n, ...patch }))),
+  places: (id, patch) => amend((c) => { Object.assign(mustFind(c.regions, id), patch); }),
+  factions: (id, patch) => amend((c) => { Object.assign(mustFind(c.factions, id), patch); }),
+  lore: async (id, patch) => keepCampaign(await changeLore(campaign, id, patch)),
+};
+
+/** The Deck's chart of standings over the days is drawn from this line. */
+async function setStanding(id, value) {
+  await SAVES.factions(id, { standing: value });
+  const f = mustFind(campaign.factions, id);
+  await logAfter('faction_standing', { factionId: f.id, public: !!f.public, value, day: campaign.day },
+    { campaignId: campaign.id });
+}
+
+/* ------------------------------------------------------------------ */
+/* the entries                                                         */
+/* ------------------------------------------------------------------ */
+
+const sorter = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const words = (...parts) => parts.flat().filter((s) => typeof s === 'string' && s.trim());
+
+/** One shape for all four: { kind, id, name, about, hidden, text }. */
+function gather() {
+  const some = (list) => (Array.isArray(list) ? list : []).filter((x) => x?.id);
+  const made = {
+    people: peopleOf(everybody, campaign).map((p) => ({ id: p.id, name: p.name, about: p.where || '',
+      hidden: !isShown(p), text: words(p.where, p.want && `Wants: ${p.want}`, p.notes || []) })),
+    places: some(campaign?.regions).map((r) => ({ id: r.id, name: r.name, about: r.terrain || '', text: words(r.note, r.terrain) })),
+    factions: some(campaign?.factions).map((f) => ({ id: f.id, name: f.name, about: `standing ${f.standing || 0}`,
+      hidden: !f.public, text: words(f.agenda) })),
+    lore: loreOf(campaign).map((l) => ({ id: l.id, name: l.title, about: '', text: words(l.text) })),
+  };
+  for (const [kind, list] of Object.entries(made)) {
+    for (const e of list) { e.kind = kind; e.name = String(e.name || '').trim() || 'No name'; }
+    list.sort((a, b) => sorter.compare(a.name, b.name));
+  }
+  return made;
+}
+
+const asked = () => view.find.toLowerCase().split(/\s+/).filter(Boolean);
+/** Every word typed has to be somewhere in the entry, in any order. */
+function matches(e, terms) {
+  if (!terms.length) return true;
+  e.hay ??= `${e.name}\n${e.text.join('\n')}`.toLowerCase();
+  return terms.every((w) => e.hay.includes(w));
+}
+
+/** The words around the first hit that the name does not already show. */
+function excerpt(e, terms) {
+  const hit = terms.find((w) => !e.name.toLowerCase().includes(w));
+  if (!hit) return e.about || (e.text[0] || '').slice(0, 90);
+  const part = e.text.find((t) => t.toLowerCase().includes(hit)) || '';
+  const at = Math.max(0, part.toLowerCase().indexOf(hit) - 30);
+  return `${at ? '...' : ''}${part.slice(at, at + 110).replace(/\s+/g, ' ')}`;
+}
+
+const isOpen = (e) => view.open?.kind === e.kind && view.open?.id === e.id;
+
+/* ------------------------------------------------------------------ */
+/* the page                                                            */
+/* ------------------------------------------------------------------ */
+
+function draw() {
+  const top = container.querySelector('.book-rows')?.scrollTop || 0;
+  keeping(container, () => {
+    book = gather();
+    if (view.open && !book[view.open.kind]?.some(isOpen)) view.open = null;
+    container.replaceChildren(el('div', { class: `book${view.open ? ' is-open' : ''}` }, listPanel(), pane()));
+    container.querySelectorAll('.book-pane textarea').forEach(grow);
+  });
+  const rows = container.querySelector('.book-rows');
+  if (rows) rows.scrollTop = top;
+}
+
+function listPanel() {
+  const panel = el('div', { class: 'panel rivets book-list' });
+  const visible = peopleOf(everybody, campaign).filter(isShown).length;
+  const all = book.people.length;
+  panel.append(el('div', { class: 'book-head' }, el('span', { class: 'lvl' }, campaign?.name || 'No campaign yet'),
+    all ? el('span', { class: 'chip book-count' }, `Players can see ${visible} of ${all} ${all === 1 ? 'person' : 'people'}`) : null));
+  if (!campaign) {
+    panel.append(el('p', { class: 'fine' }, 'Places, factions and lore belong to a campaign. Begin one on the Deck.'),
+      el('div', { class: 'btnrow' }, el('button', { class: 'act', onClick: () => go('dm-deck') }, 'Go to the Deck')));
+  }
+  const notice = oldPeople();
+  if (notice) panel.append(notice);
+
+  const found = el('div', { class: 'book-found' });
+  const paint = () => found.replaceChildren(...foundParts());
+  panel.append(el('input', {
+    type: 'search', value: view.find, 'data-keep': 'book-search', class: 'desk-search',
+    placeholder: 'Search names and text', 'aria-label': 'Search the World book',
+    onInput: (e) => {
+      if (view.find === e.target.value) return;
+      view.find = e.target.value;
+      shown = PAGE;
+      paint();
+    },
+  }), adder(), found);
+  paint();
+  return panel;
+}
+
+function pickKind(kind) {
+  view.kind = kind;
+  shown = PAGE;
+  draw();
+  const rows = container.querySelector('.book-rows');
+  if (rows) rows.scrollTop = 0;
+}
+
+function foundParts() {
+  const terms = asked();
+  const hits = Object.fromEntries(Object.keys(KINDS).map((k) => [k, book[k].filter((e) => matches(e, terms))]));
+  const total = Object.values(hits).reduce((n, l) => n + l.length, 0);
+  const bar = el('div', { class: 'btnrow book-kinds' });
+  for (const [kind, label, n] of [['all', 'All', total], ...Object.entries(KINDS).map(([k, v]) => [k, v.label, hits[k].length])]) {
+    bar.append(el('button', { class: 'act ghost small', 'aria-pressed': String(view.kind === kind),
+      'data-keep': `book:kind:${kind}`, onClick: () => pickKind(kind) }, `${label} ${n}`));
+  }
+  const rows = el('div', { class: 'book-rows' });
+  const none = terms.length ? `Nothing matches "${view.find.trim()}".` : 'Nothing written down yet.';
+  if (view.kind === 'all') {
+    for (const [kind, list] of Object.entries(hits)) {
+      if (!list.length) continue;
+      rows.append(el('h4', { class: 'eyebrow' }, KINDS[kind].label), ...list.slice(0, FEW).map((e) => row(e, terms)));
+      if (list.length > FEW) {
+        rows.append(el('button', { class: 'act ghost small book-more', onClick: () => pickKind(kind) },
+          `Show all ${list.length} in ${KINDS[kind].label}`));
+      }
+    }
+  } else {
+    const list = hits[view.kind];
+    rows.append(...list.slice(0, shown).map((e) => row(e, terms)));
+    if (list.length > shown) {
+      rows.append(el('button', { class: 'act ghost small book-more', onClick: (ev) => {
+        const more = list.slice(shown, shown + PAGE).map((e) => row(e, terms));
+        shown += PAGE;
+        if (list.length > shown) ev.target.before(...more); else ev.target.replaceWith(...more);
+        more[0]?.focus({ preventScroll: true });
+      } }, 'Show more'));
+    }
+  }
+  if (!rows.children.length) rows.append(el('p', { class: 'empty', role: 'status' }, none));
+  return [bar, rows];
+}
+
+function row(e, terms) {
+  const about = excerpt(e, terms);
+  return el('button', {
+    type: 'button', class: 'book-row', 'data-ref': `${e.kind}:${e.id}`, 'aria-current': isOpen(e) ? 'true' : null,
+    onClick: () => openEntry(e),
+  }, el('strong', {}, e.name), e.hidden ? el('span', { class: 'book-hidden' }, 'Hidden') : null,
+  about ? el('span', { class: 'book-about' }, about) : null);
+}
+
+function openEntry(e) {
+  if (!view.open) listAt = window.scrollY;
+  view.open = { kind: e.kind, id: e.id };
+  draw();
+  showEntry();
+}
+
+/** The entry's name takes the focus, and on a phone comes into sight. */
+function showEntry() {
+  const head = container.querySelector('.book-pane h3');
+  if (!head) return;
+  head.focus({ preventScroll: true });
+  const { top, bottom } = head.getBoundingClientRect();
+  const under = document.querySelector('#chrome')?.getBoundingClientRect().bottom || 0;
+  if (top < under || bottom > window.innerHeight) window.scrollBy(0, top - under - 70);
+}
+
+function closeEntry() {
+  const was = view.open;
+  view.open = null;
+  draw();
+  window.scrollTo(0, listAt);
+  container.querySelector(`[data-ref="${CSS.escape(`${was.kind}:${was.id}`)}"]`)?.focus({ preventScroll: true });
+}
+
+/** After a save: the same row and heading, with what they say now. */
+function sayAgain({ kind, id }) {
+  book = gather();
+  const e = book[kind].find((x) => x.id === id);
+  const line = container.querySelector(`[data-ref="${CSS.escape(`${kind}:${id}`)}"]`);
+  if (!e) return;
+  line?.replaceChildren(...row(e, asked()).childNodes);
+  const head = container.querySelector('.book-pane h3');
+  if (head && isOpen(e)) head.textContent = e.name;
+}
+
+/* ---- people who were saved before anybody could be hidden ---- */
+
+function oldPeople() {
+  const old = peopleOf(everybody, campaign).filter((p) => p.shown === undefined);
+  if (!campaign || !old.length || campaign.oldPeopleSeen) return null;
+  return el('div', { class: 'strip book-notice', role: 'note' },
+    el('span', { class: 'grow' }, old.length === 1 ? `Players can see ${old[0].name}, saved earlier.`
+      : `Players can see ${old.length} people saved earlier.`),
+    el('div', { class: 'btnrow' },
+      el('button', { class: 'act small', disabled: busy, onClick: () => press(() => hideAll(old)) }, 'Hide them all'),
+      el('button', { class: 'act ghost small', disabled: busy,
+        onClick: () => press(() => amend((c) => { c.oldPeopleSeen = true; })) }, 'Leave as they are')));
+}
+
+async function hideAll(old) {
+  let failed = 0;
+  let why = null;
+  // A few at a time: one computer is answering, and there may be hundreds.
+  for (let i = 0; i < old.length; i += 6) {
+    // eslint-disable-next-line no-await-in-loop
+    await Promise.all(old.slice(i, i + 6).map((p) => amendPerson(p.id, (now) => setShown(now, false))
+      .catch((err) => { failed += 1; why = err; })));
+  }
+  if (failed) throw new Error(`${failed} of ${old.length} are not hidden yet. ${why.message}`);
+  toast(old.length === 1 ? 'Hidden from players' : `${old.length} people are hidden from players`, 'ok');
+}
+
+/* ------------------------------------------------------------------ */
+/* adding and removing                                                 */
+/* ------------------------------------------------------------------ */
+
+function adder() {
+  const first = view.kind === 'all' ? 'people' : view.kind;
+  const kinds = Object.entries(KINDS).filter(([k]) => campaign || k === 'people');
+  // Keyed by the list it stands over, so that picking Lore offers lore.
+  const kind = el('select', { 'aria-label': 'What to add', 'data-keep': `book:add-kind:${view.kind}` },
+    kinds.map(([k, v]) => el('option', { value: k, selected: k === first }, v.add)));
+  const name = el('input', { type: 'text', maxlength: '120', placeholder: 'Name', 'aria-label': 'Name of the new entry',
+    'data-keep': 'book:add-name',
+    onKeydown: (e) => { if (e.key === 'Enter') add(); } });
+  const add = async () => {
+    const said = name.value.trim();
+    if (!said) { toast('Give it a name first', 'warn'); return; }
+    name.value = '';
+    let id = null;
+    const which = kind.value;
+    if (await press(async () => { id = await ADDS[which](said); })) {
+      view.find = '';
+      const box = container.querySelector('[data-keep="book-search"]');
+      if (box) box.value = '';
+      openEntry({ kind: which, id });
+    } else {
+      const again = container.querySelector('[data-keep="book:add-name"]');
+      if (again && !again.value) again.value = said;
+    }
+  };
+  return el('details', { class: 'desk-fold', 'data-keep': 'book:add', 'data-opened': 'false' },
+    el('summary', {}, 'Add to the book'),
+    el('div', { class: 'desk-add' }, kind, name, el('button', { class: 'act', onClick: add }, 'Add')));
+}
+
+const ADDS = {
+  async people(name) {
+    const plain = (s) => String(s || '').trim().toLowerCase();
+    const had = peopleOf(everybody, campaign).find((p) => plain(p.name) === plain(name));
+    if (had) { toast(`${had.name} is already here`, 'warn'); return had.id; }
+    // Hidden until shown.
+    const saved = await writePerson({ name, shown: false, ...(campaign ? { campaignId: campaign.id } : {}) });
+    everybody = [...everybody.filter((p) => p.id !== saved.id), saved];
+    return saved.id;
+  },
+  async places(name) {
+    const region = newRegion(name);
+    await amend((c) => {
+      c.regions = [...(c.regions || []), region];
+      if (!c.currentRegionId) c.currentRegionId = region.id;
+    });
+    return region.id;
+  },
+  async factions(name) {
+    const made = newFaction(name);
+    await amend((c) => {
+      c.factions = [...(c.factions || []), { ...made, colour: newFaction(name, (c.factions || []).length).colour }];
+    });
+    return made.id;
+  },
+  async lore(name) {
+    const { campaign: saved, id } = await addLore(campaign, { title: name });
+    keepCampaign(saved);
+    return id;
+  },
+};
+
+const inWords = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+
+/** What a removal takes with it, in words. */
+function goesWith(kind, rec) {
+  if (kind === 'people') {
+    const n = (rec.notes || []).length;
+    return `This removes ${inWords(['where they are', 'what they want', 'their standing',
+      ...(n ? [`${n} ${n === 1 ? 'note' : 'notes'}`] : []), ...(rec.portrait ? ['their picture'] : [])])}. The Story keeps what was played.`;
+  }
+  if (kind === 'places') {
+    const next = (campaign.regions || []).find((r) => r.id !== rec.id);
+    const here = campaign.currentRegionId === rec.id;
+    return `This removes its note, its weather and its prices.${here
+      ? ` The party is here now${next ? ` and will be in ${next.name}` : ''}.` : ''}`;
+  }
+  if (kind === 'factions') return 'This removes its agenda and its standing.';
+  return 'This removes all of its text.';
+}
+
+async function remove(kind, rec, name) {
+  if (!window.confirm(`Remove ${name}?\n\n${goesWith(kind, rec)}`)) return;
+  await press(async () => {
+    if (kind === 'people') {
+      await db.del('npcs', rec.id);
+      removed.add(rec.id);
+      everybody = everybody.filter((p) => p.id !== rec.id);
+    } else if (kind === 'lore') keepCampaign(await removeLore(campaign, rec.id));
+    else if (kind === 'factions') await amend((c) => { c.factions = c.factions.filter((f) => f.id !== rec.id); });
+    else {
+      await amend((c) => {
+        c.regions = c.regions.filter((r) => r.id !== rec.id);
+        if (c.currentRegionId === rec.id) c.currentRegionId = c.regions[0]?.id || null;
+      });
+    }
+    for (const key of [...drafts.keys()]) if (key.startsWith(`${kind}:${rec.id}:`)) drafts.delete(key);
+    toast(`${name} is removed`, 'ok');
+  });
+  if (!view.open) window.scrollTo(0, listAt);
+}
+
+/* ------------------------------------------------------------------ */
+/* the reading pane                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Tall enough for all of its words, so that a long text is simply read. */
+function grow(area) {
+  if (CSS.supports('field-sizing', 'content') || !area.isConnected) return;
+  const at = window.scrollY;
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight + 2}px`;
+  window.scrollTo(0, at);
+}
+
+const readers = (open, who = 'Players can see this') => el('span', { class: `book-readers${open ? ' is-seen' : ''}` },
+  open ? who : 'Only you can see this');
+
+/**
+ * One text of an entry. It saves when it is left. What could not be saved
+ * stays in `drafts`, so it is still here after another entry was read, and
+ * says that it waits.
+ */
+function textField({ key: first, rekey = null, label, value, open, save, long = false, needed = false, placeholder = '' }) {
+  let saved = String(value ?? '');
+  let key = first;
+  let id = `f-${key}`;
+  const input = el(long ? 'textarea' : 'input', { id, 'data-keep': key, placeholder,
+    ...(long ? {} : { type: 'text', value: saved, maxlength: '200' }) }, ...(long ? [saved] : []));
+  const waits = el('p', { class: 'book-waits', role: 'status', hidden: !drafts.has(key) },
+    'Not saved yet. ', el('button', { type: 'button', class: 'act ghost small', onClick: () => send(input.value) }, 'Save again'));
+  if (drafts.has(key)) input.value = drafts.get(key);
+
+  let sending = false;
+  async function send(text) {
+    if (sending) { drafts.set(key, text); return; }
+    if (needed && !text.trim()) {
+      input.value = saved; input.defaultValue = saved;
+      drafts.delete(key); waits.hidden = true;
+      toast('It needs a name', 'warn');
+      return;
+    }
+    const was = saved;
+    sending = true;
+    drafts.set(key, text);
+    let next = null;
+    try {
+      await save(needed ? text.trim() : text, was);
+      saved = text;
+      if (drafts.get(key) === text) drafts.delete(key); else next = drafts.get(key);
+    } catch (err) { toast(err.message || String(err), 'bad'); }
+    sending = false;
+    // The page may have been drawn again while this was on its way.
+    const now = document.getElementById(id);
+    if (now) {
+      const kept = saved === text;
+      now.closest('.book-field').querySelector('.book-waits').hidden = kept;
+      if (!kept) now.defaultValue = was;                // leaving it again tries again
+      if (kept && rekey) {
+        key = rekey(text);
+        id = `f-${key}`;
+        now.id = id;
+        now.dataset.keep = key;
+        now.closest('.book-field').querySelector('label').htmlFor = id;
+      }
+      if (kept && now !== input) draw();
+    }
+    if (next !== null) await send(next);
+  }
+  whenTyped(input, send);
+  input.addEventListener('input', () => {
+    if (long) grow(input);
+    if (drafts.has(key) && !sending) drafts.set(key, input.value);
+  });
+  const box = el('div', { class: 'book-field' },
+    el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open)), input, waits);
+  box.savedText = () => saved;
+  return box;
+}
+
+/** Two buttons, one of them pressed: how it is now, and the other way. */
+function shownSwitch({ open, yes, set }) {
+  const one = (on, label) => el('button', { class: 'act ghost small', 'aria-pressed': String(open === on),
+    'data-keep': `book:shown:${on}`, onClick: () => { if (open !== on) press(() => set(on)); } }, label);
+  return el('div', { class: 'btnrow book-shown', role: 'group', 'aria-label': 'Who can see this' },
+    one(false, 'Hidden from players'), one(true, yes));
+}
+
+function standingField({ key, value, most, open, save }) {
+  const input = el('input', { type: 'number', id: `f-${key}`, min: String(-most), max: String(most), step: '1',
+    value: String(value), class: 'is-short', 'data-keep': key });
+  if (drafts.has(key)) input.value = drafts.get(key);
+  whenTyped(input, async (typed) => {
+    const n = Math.max(-most, Math.min(most, Math.round(Number(typed))));
+    if (typed.trim() === '' || !Number.isFinite(n)) { input.value = input.defaultValue = String(value); return; }
+    try {
+      await save(n);
+      drafts.delete(key);
+      const now = document.getElementById(input.id);
+      if (now && (now !== input || now.value === typed)) now.value = now.defaultValue = String(n);
+      if (view.open) sayAgain(view.open);
+    } catch (err) {
+      drafts.set(key, typed);
+      const now = document.getElementById(input.id);
+      if (now) now.defaultValue = String(value);
+      toast(err.message || String(err), 'bad');
+    }
+  });
+  return el('div', { class: 'book-field' },
+    el('div', { class: 'book-label' }, el('label', { for: input.id }, `Standing, from ${-most} to ${most}`), readers(open)), input);
+}
+
+function pane() {
+  const panel = el('div', { class: 'panel rivets book-pane' });
+  if (!view.open) {
+    panel.append(el('p', { class: 'empty' }, 'Pick an entry to read it here.'));
+    return panel;
+  }
+  const { kind, id } = view.open;
+  const rec = { people: everybody, places: campaign?.regions, factions: campaign?.factions, lore: loreOf(campaign) }[kind]
+    .find((x) => x?.id === id);
+  const { name } = book[kind].find((e) => e.id === id);
+  const say = () => sayAgain({ kind, id });
+  const text = (field, label, open, more = {}) => textField({ key: `${kind}:${id}:${field}`, label, value: rec[field], open,
+    save: async (words_) => { await SAVES[kind](id, { [field]: words_ }); say(); }, ...more });
+
+  panel.append(el('button', { class: 'act ghost small book-back', onClick: closeEntry }, 'Back to the list'),
+    el('span', { class: 'lvl' }, KINDS[kind].one.replace(/^./, (c) => c.toUpperCase())),
+    el('h3', { tabindex: '-1' }, name), ...PAGES[kind](rec, text, say));
+  panel.append(el('div', { class: 'btnrow book-end' }, el('button', { class: 'act ghost small',
+    onClick: () => remove(kind, rec, book[kind].find(isOpen)?.name || name) }, `Remove this ${KINDS[kind].one}`)));
+  return panel;
+}
+
+const PAGES = {
+  people(p, text, say) {
+    const open = isShown(p);
+    return [
+      shownSwitch({ open, yes: 'Players can see this person',
+        set: (on) => amendPerson(p.id, (now) => setShown(now, on)) }),
+      face(p, open),
+      text('name', 'Name', open, { needed: true }),
+      text('where', 'Where', open, { placeholder: 'Where they can be found' }),
+      text('want', 'Wants', open, { long: true, placeholder: 'What they want' }),
+      standingField({ key: `people:${p.id}:disposition`, value: Number(p.disposition) || 0, most: 10, open,
+        save: (n) => SAVES.people(p.id, { disposition: n }) }),
+      notes(p, say),
+    ];
+  },
+  places(r, text) {
+    const here = campaign.currentRegionId === r.id;
+    const pick = el('select', { id: `f-places:${r.id}:terrain` }, (terrains.includes(r.terrain) ? terrains : [r.terrain, ...terrains])
+      .map((t) => el('option', { value: t, selected: t === r.terrain }, t)));
+    pick.addEventListener('change', () => press(() => SAVES.places(r.id, { terrain: pick.value })));
+    return [
+      here ? el('p', {}, el('span', { class: 'chip accent' }, 'The party is here')) : null,
+      text('name', 'Name', true, { needed: true }),
+      el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
+        el('label', { for: pick.id }, 'Terrain, which decides the weather'), readers(true)), pick),
+      text('note', 'Note', false, { long: true, placeholder: 'What you know about it' }),
+    ].filter(Boolean);
+  },
+  factions(f, text) {
+    const open = Boolean(f.public);
+    return [
+      shownSwitch({ open, yes: 'Players can see this faction', set: (on) => SAVES.factions(f.id, { public: on }) }),
+      text('name', 'Name', open, { needed: true }),
+      standingField({ key: `factions:${f.id}:standing`, value: Number(f.standing) || 0, most: 10, open,
+        save: (n) => setStanding(f.id, n) }),
+      text('agenda', 'Agenda', false, { long: true, placeholder: 'What they are really doing' }),
+    ];
+  },
+  lore: (l, text) => [
+    text('title', 'Title', false, { needed: true }),
+    text('text', 'Text', false, { long: true, placeholder: 'What is true, and what is only said' }),
+  ],
+};
+
+/* ---- a person's picture ---- */
+
+let drawing = null;
+
+function face(p, open) {
+  const has = /^data:image\//.test(p.portrait || '');
+  return el('div', { class: 'book-face' },
+    has ? el('img', { src: p.portrait, alt: `Portrait of ${p.name}`, width: '128', height: '128' }) : null,
+    el('div', {}, has ? readers(open, 'Players can see this picture') : null,
+      el('div', { class: 'btnrow' },
+        el('button', { class: 'act ghost small', disabled: drawing === p.id, onClick: () => portray(p) },
+          drawing === p.id ? 'Drawing...' : has ? 'Draw again' : 'Draw a portrait'),
+        has ? el('button', { class: 'act ghost small', onClick: () => {
+          if (window.confirm(`Remove the picture of ${p.name}?`)) press(() => SAVES.people(p.id, { portrait: null }));
+        } }, 'Remove the picture') : null)));
+}
+
+async function portray(p) {
+  if (drawing) return;
+  drawing = p.id;
+  draw();
+  const r = await drawPortrait(p.name, [p.where && `Seen at ${p.where}`]);
+  try {
+    if (!r.ok) throw new Error(r.reason || 'No picture came back');
+    await SAVES.people(p.id, { portrait: r.portrait });
+  } catch (err) { toast(err.message || String(err), 'bad'); }
+  drawing = null;
+  if (container.dataset.rendered === 'dm-book') draw();
+}
+
+/* ---- a person's notes ---- */
+
+function notes(p, say) {
+  const box = el('div', { class: 'book-notes' });
+  const taken = new Map();
+  const note = (text, i) => {
+    // By its words, not its place, so that a note removed elsewhere does not
+    // move what is being typed into its neighbour.
+    const n = (taken.get(text) || 0) + 1;
+    taken.set(text, n);
+    const keyOf = (t) => `people:${p.id}:note:${t.length}-${t.slice(0, 40)}-${n}`;
+    const made = textField({ key: keyOf(text), rekey: keyOf, label: 'Note', value: text, open: false, long: true,
+      save: async (now, was) => { await amendPerson(p.id, (x) => changeNote(x, i, was, now)); say(); } });
+    made.append(el('button', { class: 'act ghost small', 'aria-label': `Remove the note ${text.slice(0, 40)}`,
+      onClick: () => {
+        if (!window.confirm('Remove this note?')) return;
+        const was = made.savedText();
+        drafts.delete(keyOf(was));
+        press(() => amendPerson(p.id, (x) => changeNote(x, i, was, '')));
+      } }, 'Remove note'));
+    return made;
+  };
+  const written = (p.notes || []).filter((t) => typeof t === 'string' && t);
+  written.forEach((t) => box.append(note(t, p.notes.indexOf(t))));
+
+  const key = `people:${p.id}:new-note`;
+  const fresh = el('textarea', { id: `f-${key}`, 'data-keep': key, placeholder: 'What happened, or what you must not forget' });
+  if (drafts.has(key)) fresh.value = drafts.get(key);
+  const add = async () => {
+    const text = fresh.value.trim();
+    if (!text) return;
+    // Emptied at once: leaving the field and pressing the button is one note.
+    fresh.value = ''; fresh.defaultValue = '';
+    try {
+      await amendPerson(p.id, (x) => addNote(x, text));
+      drafts.delete(key);
+      const at = document.getElementById(`f-${key}`);
+      if (at) {
+        const next = note(text, (everybody.find((x) => x.id === p.id)?.notes || []).lastIndexOf(text));
+        at.closest('.book-field').before(next);
+        grow(next.querySelector('textarea'));
+      }
+      say();
+    } catch (err) {
+      drafts.set(key, text);
+      const at = document.getElementById(`f-${key}`);
+      if (at && !at.value) at.value = text;
+      toast(err.message || String(err), 'bad');
+    }
+  };
+  whenTyped(fresh, add);
+  fresh.addEventListener('input', () => { grow(fresh); if (drafts.has(key)) drafts.set(key, fresh.value); });
+  box.append(el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
+    el('label', { for: `f-${key}` }, 'New note'), readers(false)), fresh,
+  el('button', { class: 'act ghost small', onClick: add }, 'Add note')));
+  return box;
+}

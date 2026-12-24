@@ -1,7 +1,7 @@
 /**
  * Shared spine of the DM shell.
  *
- * The five DM modes (Stage, Deck, World, Story, Setup) are top-level modes
+ * The six DM modes (Stage, Deck, World, World book, Story, Setup) are top-level modes
  * now - the DM's whole app, not tabs inside one. What they still share lives
  * here: the compendium data loaded once, the sources() bundle for derive(),
  * and the ctx factory the old lens system passed around - kept with the same
@@ -11,7 +11,7 @@
 
 import { derive } from '../../core/derive.js';
 import { colourOf } from '../../core/session.js';
-import { getState } from '../../core/store.js';
+import { el, getState } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';
 
@@ -71,3 +71,27 @@ export function makeCtx({ redraw }) {
     goToLens: (id) => go(`dm-${id}`),
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* the way to the World book                                           */
+/* ------------------------------------------------------------------ */
+
+let wanted = null;
+
+/** Open one entry. `kind` is people, places, factions or lore. */
+export function openInBook(kind, id) {
+  wanted = { kind, id };
+  go('dm-book');
+}
+
+/** For the World book: what it was opened for, once. */
+export function wantedInBook() {
+  const was = wanted;
+  wanted = null;
+  return was;
+}
+
+/** Words that open an entry. */
+export const bookLink = (kind, id, words, title = 'Open in the World book') => el('button', {
+  type: 'button', class: 'book-link', title, onClick: () => openInBook(kind, id),
+}, words);

@@ -93,6 +93,8 @@ const SHELL = [
   './modes/dm/shared.js',
   './modes/dm/stage-mode.js',
   './modes/dm/world-mode.js',
+  './modes/dm/book.js',
+  './modes/dm/book-data.js',
   './modes/dm/story-mode.js',
   './modes/dm/setup-mode.js',
   './modes/dm/dm.css',

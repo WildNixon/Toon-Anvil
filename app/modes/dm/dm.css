@@ -1,7 +1,7 @@
 /* ------------------------------------------------------------------ */
 /* the DM's desk                                                       */
 /* ------------------------------------------------------------------ */
-/* What only the five DM screens draw, and the two things they share with a
+/* What only the six DM screens draw, and the two things they share with a
    player's phone: the order of the fight and the party's table. Colours are
    the tokens of ui/design.css; nothing here names one of its own. */
 
@@ -325,3 +325,51 @@
 }
 :where([data-seat='dm']) .check-row .act { white-space: nowrap; }
 @media (max-width: 720px) { :where([data-seat='dm']) .check-row .btnrow { justify-content: flex-start; } }
+
+/* ---------- the World book ---------- */
+
+:where([data-seat='dm']) .book { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 0 14px; align-items: start; }
+:where([data-seat='dm']) .book > * { min-width: 0; }
+:where([data-seat='dm']) .book-head { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; margin-bottom: 10px; }
+:where([data-seat='dm']) .book-count { font-size: 13px; }
+:where([data-seat='dm']) .book-notice { flex-wrap: wrap; }
+:where([data-seat='dm']) .book-kinds { margin: 8px 0; gap: 6px; }
+:where([data-seat='dm']) .book-rows { max-height: 68vh; overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding: 3px 6px; }
+:where([data-seat='dm']) .book-rows .eyebrow { margin: 12px 0 2px; }
+:where([data-seat='dm']) .book-rows .eyebrow:first-child { margin-top: 0; }
+:where([data-seat='dm']) .book-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; width: 100%; padding: 7px 8px;
+  border: 0; border-bottom: 1px solid var(--etch); border-left: 4px solid transparent; background: none;
+  color: var(--ink); font: 400 15px/1.35 var(--ui); text-align: left; cursor: pointer;
+}
+:where([data-seat='dm']) .book-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+:where([data-seat='dm']) .book-row[aria-current] { border-left-color: var(--accent); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+:where([data-seat='dm']) .book-row strong { overflow-wrap: anywhere; flex: 1 1 0; min-width: 120px; }
+:where([data-seat='dm']) .book-hidden { color: var(--muted); font-size: 13px; font-weight: 500; }
+:where([data-seat='dm']) .book-about { flex-basis: 100%; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+:where([data-seat='dm']) .book-more { margin: 8px 0; }
+:root[data-seat='dm'] .book-pane h3 { font-size: 24px; margin: 2px 0 12px; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .book-pane h3:focus { outline: none; }
+:where([data-seat='dm']) .book-back { display: none; margin-bottom: 10px; }
+:where([data-seat='dm']) .book-field { margin-top: 16px; max-width: 74ch; }
+:where([data-seat='dm']) .book-field > textarea { display: block; min-height: 62px; line-height: 1.5; field-sizing: content; }
+:where([data-seat='dm']) .book-field > textarea + .act, :where([data-seat='dm']) .book-field > .book-waits + .act { margin-top: 6px; }
+:where([data-seat='dm']) .book-label { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; margin-bottom: 4px; }
+:where([data-seat='dm']) .book-label label { font: 600 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .book-readers { color: var(--muted); font: 400 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .book-readers.is-seen { color: var(--accent-text); font-weight: 600; }
+:where([data-seat='dm']) .book-waits { margin: 6px 0 0; color: var(--bad); font: 500 14px/1.4 var(--ui); }
+:where([data-seat='dm']) .book-waits[hidden] { display: none; }
+:where([data-seat='dm']) .book-face { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-top: 14px; }
+:where([data-seat='dm']) .book-face img { display: block; border-radius: 4px; }
+:where([data-seat='dm']) .book-end { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .book-link { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .book-link:hover { text-decoration-color: currentColor; }
+@media (max-width: 820px) {
+  :where([data-seat='dm']) .book { grid-template-columns: minmax(0, 1fr); }
+  :where([data-seat='dm']) .book:not(.is-open) .book-pane, :where([data-seat='dm']) .book.is-open .book-list { display: none; }
+  :where([data-seat='dm']) .book-back { display: inline-block; }
+  :where([data-seat='dm']) .book-rows { max-height: none; overflow: visible; }
+  :where([data-seat='dm']) .book-row { min-height: 44px; align-content: center; }
+  :where([data-seat='dm']) .file-row .book-link, :where([data-seat='dm']) .desk-row .book-link { min-height: 44px; }
+}

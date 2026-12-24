@@ -2665,6 +2665,73 @@ export const FLOWS = [
   },
 
   {
+    id: 'world_book',
+    title: 'What is filed from a book is read, found and changed in the World book',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'deck', 'worldbook');
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      c.ok(await goToMode(doc, 'Deck', 'campaign'), 'the Deck opens');
+      const founding = !/Gym Realm/.test(mainText(doc))
+        && doc.querySelector('main input[aria-label="Campaign name"]');
+      if (founding) {
+        setField(founding, 'Gym Realm');
+        button(doc, 'Found the campaign')?.click();
+        await waitUntilSettled(doc);
+      }
+      const page = `${'The weir was built twice. '.repeat(40)}GYMEND`;
+      setField(doc.querySelector('main textarea[aria-label="Setting text"]'),
+        `# Gym Weir\n\n${page}\n\n# Gym Annals\n\n${page}\n`);
+      button(doc, 'Split the text')?.click();
+      const rowOf = (name) => [...doc.querySelectorAll('main .file-row')]
+        .find((r) => r.querySelector('strong')?.textContent === name);
+      c.ok(!!await waitFor(() => rowOf('Gym Annals') || null, { timeout: 6000 }), 'the text is split');
+      button(doc, 'region', { within: rowOf('Gym Weir') })?.click();
+      await waitFor(() => (/filed as region/.test(rowOf('Gym Weir')?.textContent) ? true : null), { timeout: 6000 });
+      button(doc, 'lore', { within: rowOf('Gym Annals') })?.click();
+      await waitFor(() => (/filed as lore/.test(rowOf('Gym Annals')?.textContent) ? true : null), { timeout: 6000 });
+      const heading = (name) => waitFor(() => (doc.querySelector('.book-pane h3')?.textContent === name
+        ? true : null), { timeout: 8000 });
+      button(doc, 'Open in the World book', { within: rowOf('Gym Weir') })?.click();
+      c.ok(await heading('Gym Weir'), 'the filed row opens its entry');
+      const area = () => doc.querySelector('.book-pane textarea');
+      c.eq(area()?.value, page, 'with every letter of the page');
+
+      const search = () => doc.querySelector('main input[aria-label="Search the World book"]');
+      const rows = () => [...doc.querySelectorAll('.book-row strong')].map((n) => n.textContent);
+      setField(search(), 'annals gymend');
+      c.eq(rows().join(), 'Gym Annals', 'a search reads names and text together');
+      doc.querySelector('.book-row')?.click();
+      c.ok(await heading('Gym Annals'), 'and what it finds opens');
+      setField(area(), 'Only GYMLAST is left');
+      await waitUntilSettled(doc);
+      setField(search(), 'gymlast');
+      c.eq(rows().join(), 'Gym Annals', 'a changed text is found by its new words at once');
+      c.ok(await goToMode(doc, 'Story'), 'leave the book');
+      c.ok(await goToMode(doc, 'World book', 'Gym Annals'), 'and return');
+      c.eq(area()?.value, 'Only GYMLAST is left', 'to the text as it was changed');
+
+      const asked = [];
+      const realConfirm = win.confirm;
+      win.confirm = (m) => { asked.push(String(m)); return true; };
+      try {
+        button(doc, 'Remove this lore entry')?.click();
+        await waitUntilSettled(doc);
+        setField(search(), 'gym weir');
+        doc.querySelector('.book-row')?.click();
+        await heading('Gym Weir');
+        button(doc, 'Remove this place')?.click();
+        await waitUntilSettled(doc);
+      } finally { win.confirm = realConfirm; }
+      c.ok(/Gym Annals/.test(asked[0]) && /Gym Weir/.test(asked[1]), 'removing asks, by name');
+      setField(search(), 'gym weir');
+      c.eq(rows().length, 0, 'and then it is gone');
+      setField(search(), '');
+      c.ok(await goToMode(doc, 'Deck', 'campaign'), 'back on the Deck');
+      button(doc, 'Done - clear the bench')?.click();
+    },
+  },
+
+  {
     id: 'campaign_from_book',
     title: 'A campaign begins from a book, and the book opens itself',
     async run(c, { doc }) {
@@ -3422,9 +3489,9 @@ export async function runRoleGate(CheckClass) {
     const dmNav = await waitFor(() => (labels().includes('Stage') ? true : null),
       { timeout: 5000 });
     check.ok(!!dmNav, "taking the DM's seat swaps in the whole DM shell");
-    check.ok(['Deck', 'World', 'Story', 'Setup']
+    check.ok(['Deck', 'World', 'World book', 'Story', 'Setup']
       .every((l) => labels().includes(l)),
-    'all five captain screens are there', labels().join(', '));
+    'all six captain screens are there', labels().join(', '));
     check.ok(!labels().includes('Play') && !labels().includes('Build'),
       "and the player's screens are gone - it is a different app");
     check.eq(doc.querySelector('#seat')?.textContent, 'Dungeon Master',
