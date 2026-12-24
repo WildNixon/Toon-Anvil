@@ -53,6 +53,8 @@ Reload any page that is still open from 3.6.0.
 - Rage and other stances that last minutes end with a rest, and so does a spell
   of an hour or less.
 - Survivor counts 18 to 20 on a death save, and bonuses to all saves count there.
+- A change refused by the server says so on Windows too, where it could look like a
+  lost connection.
 
 ### Removed
 - **The Chrome side panel.** Heroes that were kept only in it have to be exported
