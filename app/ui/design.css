@@ -983,6 +983,15 @@ button.chip { cursor: pointer; }
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
   padding: 8px 0;
 }
+.map-editor[hidden] { display: none; }
+.map-editor p { flex-basis: 100%; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.map-editor strong { overflow-wrap: anywhere; }
+.map-card-kind, .map-card-note { color: var(--muted); }
+.map-card-link { border-left: 3px solid var(--accent); padding-left: 8px; }
+.map-card-link span { display: block; }
+.map-fields { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+.map-fields label { flex: 1 1 220px; display: grid; gap: 4px; }
+.map-fields textarea, .map-fields select { width: 100%; }
 
 /* ---------- welcome: the first-run seat choice, and the join gate ---------- */
 

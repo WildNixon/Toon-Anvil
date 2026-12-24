@@ -900,20 +900,63 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
     return {k: v for k, v in record.items() if k != "notes"}
 
 
+def _opens_for_players(pin: dict, cache: dict) -> bool:
+    """May a player read the person, region or faction this pin opens?
+
+    FAILS CLOSED, like _campaign_subject_is_public: an id carries a name
+    ("npc-baron-vex"), so a link nobody can judge is one nobody is sent.
+    `cache` is one dict for each map answered.
+    """
+    kind, rid = pin.get("linkKind"), pin.get("linkId")
+    if not isinstance(rid, str) or not _LINK_ID.match(rid) or ".." in rid:
+        return False
+    if kind == "npc":
+        if rid not in cache:
+            try:
+                rec = read_record(ROOT / "data" / "npcs" / f"{rid}.json")
+            except (OSError, Damaged):
+                rec = None
+            cache[rid] = isinstance(rec, dict) and rec.get("shown", True) is True
+        return cache[rid]
+    if kind not in ("region", "faction"):
+        return False
+    if "campaigns" not in cache:
+        cache["campaigns"] = []
+        for path in (ROOT / "data" / "campaigns").glob("*.json"):
+            try:
+                cache["campaigns"].append(read_record(path))
+            except (OSError, Damaged):
+                continue
+    found = [x for c in cache["campaigns"] if isinstance(c, dict)
+             for x in c.get(f"{kind}s") or [] if isinstance(x, dict) and x.get("id") == rid]
+    return bool(found) and (kind == "region" or all(x.get("public") for x in found))
+
+
+_LINK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+
+
 def redact_map(record: dict, profile: dict | None) -> dict:
     """Players see only revealed pins, and never a pin's DM note.
 
     The map image itself is shared - a table looks at the same map. What the
     DM has not revealed simply is not in the payload, so there is nothing
-    for a curious network tab to find.
+    for a curious network tab to find. `tell` is what the DM wrote for them
+    to read. What a pin opens is named only when they can read that too.
+
+    Serve.py asks this one who may have the picture as well: whoever is given
+    no `image` here is refused it there.
     """
     if not isinstance(record, dict):
         return record
     if profile is None or profile.get("role") == "dm":
         return record
     out = dict(record)
+    if profile.get("role") == "unseated":
+        out.pop("image", None)                 # a table's map is for the table
+    cache: dict = {}
     out["pins"] = [
-        {k: v for k, v in p.items() if k != "note"}
+        {k: v for k, v in p.items() if k != "note"
+         and (k not in ("linkId", "linkKind") or _opens_for_players(p, cache))}
         for p in (record.get("pins") or [])
         if isinstance(p, dict) and p.get("revealed")
     ]

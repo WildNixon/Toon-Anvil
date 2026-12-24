@@ -287,6 +287,7 @@ function boardPanel() {
     mapView(host, {
       record: rec,
       viewKey: `stage:${campaign.mapId}`,
+      campaign,
       editable: false,
       tokens,
       tokensEditable: true,

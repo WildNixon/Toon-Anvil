@@ -116,12 +116,15 @@ async function refresh() {
   // Asked for before our own last change and answered after it: nobody will
   // tell this screen again, because the change was its own.
   if (mine && campaign?.id === mine.id && String(mine.updatedAt || '') > String(campaign.updatedAt || '')) campaign = mine;
-  mapRecord = campaign?.mapId
+  try {
+    const read = campaign?.mapId ? await db.get('maps', campaign.mapId) : null;
+    // The same for the map: this may be from before the pin just moved.
+    const known = mapRecord?.id === read?.id && mapSaved.get(mapRecord)?.updatedAt;
+    if (!known || !(known > String(read.updatedAt || ''))) holdMap(read);
+  } catch {
     // Unreadable is not absent: keep the map already on screen.
-    ? await db.get('maps', campaign.mapId)
-      .catch(() => (mapRecord?.id === campaign.mapId ? mapRecord : null))
-    : null;
-  mapSaved = structuredClone(mapRecord);
+    if (mapRecord?.id !== campaign.mapId) mapRecord = null;
+  }
   // Read before the draw, so every chart comes with its numbers and nothing
   // on the page moves when they arrive.
   events = await wholeLog().catch(() => events);
@@ -514,28 +517,36 @@ function dialsPanel() {
 /* the map                                                             */
 /* ------------------------------------------------------------------ */
 
-let mapSaved = null;        // the map as the server last had it
+// Each map read here, and how the server last had it. By the record and not in
+// one place, because a pin can be moved after a newer copy was read and before
+// the screen is drawn from it.
+const mapSaved = new WeakMap();
 let mapSaves = 0;
+
+function holdMap(rec) {
+  mapRecord = rec || null;
+  if (rec) mapSaved.set(rec, structuredClone(rec));
+}
 
 /**
  * Save what was done to the pins here, and only that: another screen of the
- * DM's may have moved, added or removed one in the same moment.
+ * DM's may have moved, added or removed one in the same moment. False when it
+ * was not saved.
  */
-async function saveMap() {
-  const map = mapRecord;
-  if (!map) return;
-  const was = new Map((mapSaved?.pins || []).map((p) => [p.id, p]));
+async function saveMap(map) {
+  const base = mapSaved.get(map) || map;
+  const was = new Map((mapSaved.get(map)?.pins || []).map((p) => [p.id, p]));
   const now = structuredClone(map.pins || []);
   const gone = new Set([...was.keys()].filter((id) => !now.some((p) => p.id === id)));
   const touched = now.map((p) => {
     const old = was.get(p.id);
     return { pin: p, fresh: !old, keys: Object.keys(p).filter((k) => JSON.stringify(p[k]) !== JSON.stringify(old?.[k])) };
   }).filter((t) => t.fresh || t.keys.length);
-  if (!gone.size && !touched.length) return;
+  if (!gone.size && !touched.length) return true;
   mapSaves += 1;
   let saved = null;
   try {
-    saved = await changeRecord('maps', mapSaved || map, (m) => {
+    saved = await changeRecord('maps', base, (m) => {
       m.pins = (m.pins || []).filter((p) => !gone.has(p.id));
       for (const { pin, fresh, keys } of touched) {
         const there = m.pins.find((p) => p.id === pin.id);
@@ -546,11 +557,18 @@ async function saveMap() {
     });
   } catch (err) { toast(err.message || String(err), 'bad'); }
   mapSaves -= 1;
-  if (!saved || mapRecord !== map) return;
-  mapSaved = structuredClone(saved);
+  if (!saved) return false;
+  const held = mapRecord;
+  if (held?.id !== map.id || String(held.updatedAt || '') > String(saved.updatedAt || '')) return true;
+  mapSaved.set(held, structuredClone(saved));
   // Kept as the same objects: the pin's own editor is holding one of them.
-  if (mapSaves) return;
-  map.pins = (saved.pins || []).map((p) => Object.assign((map.pins || []).find((x) => x.id === p.id) || {}, p));
+  if (mapSaves) return true;
+  held.pins = (saved.pins || []).map((p) => Object.assign((held.pins || []).find((x) => x.id === p.id) || {}, p));
+  if (held !== map) {
+    await mapIdle();
+    if (container.dataset.rendered === 'dm-deck') draw();
+  }
+  return true;
 }
 
 function mapPanel() {
@@ -631,7 +649,8 @@ function mapPanel() {
     viewKey: `deck:${mapRecord.id}`,
     editable: true,
     regions: campaign.regions,
-    onChange: () => saveMap(),
+    campaign,
+    onChange: saveMap,
     onPartyMoved: async (regionId) => {
       if (campaign.currentRegionId !== regionId) await moveParty(regionId);
     },
@@ -663,8 +682,9 @@ async function adoptImage(src, name) {
       await db.put('maps', map);
       await amend((c) => { c.mapId = map.id; });
     } catch (err) { toast(err.message || String(err), 'bad'); return; }
-    mapRecord = map;
-    mapSaved = structuredClone(map);
+    // As the server gives it back, without the picture: kept as it was sent,
+    // every pin moved from now on would carry the picture up again.
+    holdMap(await db.get('maps', map.id).catch(() => null) || map);
     toast('The map is on the table', 'ok');
     draw();
   };

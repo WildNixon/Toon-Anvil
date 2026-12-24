@@ -32,6 +32,7 @@ import { db, dataFile, listTogether } from '../../core/db.js';
 // other did not.
 let campaign = null;      // the REDACTED campaign - the server stripped it
 let mapRecord = null;     // likewise: revealed pins only, no notes
+let mapLost = false;      // it could not be read, so the next news asks again
 let dmTables = null;
 let record = null;        // the redacted encounter, kept for the turn nudge
 let wasMyTurn = false;
@@ -64,7 +65,11 @@ export function refreshFeeds(root) {
 
 /** The kinds a screen showing this must re-read on. */
 export const LIVE_KINDS = ['encounters', 'table', 'characters', 'campaigns',
-  'maps', 'events'];
+  'maps', 'npcs', 'events'];
+
+// What a map answer is made of. A blow in the fight is none of it. A person is:
+// a pin that opens one says so only while the DM shows them.
+const MAP_NEWS = ['maps', 'campaigns', 'npcs', 'table'];
 
 /** `news` is the delivery that asked, so only what it names is read again. */
 export async function refreshLive(news = null) {
@@ -94,10 +99,17 @@ export async function refreshLive(news = null) {
   const lost = (err) => { if (!err?.refused) askAgain(); };
   try { campaign = await activeCampaign(); } catch (err) { lost(err); }
   if (!dmTables) dmTables = await dataFile('dm-tables.json', null);
-  mapRecord = campaign?.mapId
-    ? await db.get('maps', campaign.mapId)
-      .catch((err) => { lost(err); return mapRecord?.id === campaign.mapId ? mapRecord : null; })
-    : null;
+  if (!campaign?.mapId) { mapRecord = null; return; }
+  if (news && !news.gap && news.changes?.length && !mapLost && mapRecord?.id === campaign.mapId
+    && !news.changes.some((c) => MAP_NEWS.includes(c.kind))) return;
+  try {
+    mapRecord = await db.get('maps', campaign.mapId);
+    mapLost = false;
+  } catch (err) {
+    lost(err);
+    mapLost = true;
+    if (mapRecord?.id !== campaign.mapId) mapRecord = null;
+  }
 }
 
 export const liveCampaign = () => campaign;

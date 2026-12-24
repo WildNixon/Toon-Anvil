@@ -16,6 +16,7 @@ Stdlib only. No dependencies, no build step.
 from __future__ import annotations
 
 import argparse
+import base64
 import errno
 import functools
 import hashlib
@@ -35,7 +36,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs, unquote
+from urllib.parse import parse_qs, quote, unquote, unquote_to_bytes, urlparse
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
@@ -807,6 +808,53 @@ def _active(path: Path) -> bool:
         return False
 
 
+# --------------------------------------------------------------------------
+# a map and its picture
+# --------------------------------------------------------------------------
+#
+# On disk, in a backup and in GET /api/maps a map is whole: `image` is the
+# picture as a data: address, the shape 3.0.0 wrote. GET /api/maps/<id> leaves
+# that out and says where it is, because the record is read again each time a
+# pin moves and the picture is a thousand times the size of the rest.
+#
+# What a browser may be told a picture is. Anything else, an SVG above all, can
+# hold a script, and opened from this address it would run as the app. Those go
+# out as nameless bytes, and the app shows them only inside an <img>.
+PICTURE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
+                 "image/bmp"}
+_DATA_URL = re.compile(r"data:([a-z]+/[a-z0-9.+-]+)((?:;[a-z0-9-]+=[^;,]*)*)(;base64)?,",
+                       re.IGNORECASE)
+
+
+def picture_of(rec) -> tuple[str, bytes] | None:
+    """(type, bytes) of the picture held in a map, or None when it holds none
+    this can read: a map may also name a picture on the web."""
+    image = rec.get("image") if isinstance(rec, dict) else None
+    head = _DATA_URL.match(image) if isinstance(image, str) else None
+    if not head:
+        return None
+    try:
+        body = unquote_to_bytes(image[head.end():])
+        return head[1].lower(), base64.b64decode(body, validate=True) if head[3] else body
+    except ValueError:
+        return None
+
+
+def picture_version(rec: dict) -> str:
+    return hashlib.sha256(rec["image"].encode("utf-8", "surrogatepass")).hexdigest()[:24]
+
+
+def light_map(rec, rid: str):
+    """The map with the address of its picture in place of the picture."""
+    held = picture_of(rec)
+    if held is None:
+        return rec
+    v = picture_version(rec)
+    return {**{k: x for k, x in rec.items() if k != "image"},
+            "picture": {"v": v, "type": held[0],
+                        "url": f"/api/maps/{quote(rid)}/picture?v={v}"}}
+
+
 def safe_id(raw: str) -> str | None:
     """Reject anything that could escape the data directory."""
     if not isinstance(raw, str) or not ID_RE.fullmatch(raw):
@@ -1324,6 +1372,8 @@ class Handler(SimpleHTTPRequestHandler):
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
         payload["id"] = rid       # the address decides, so no hero poses as another
+        if parts[1] == "maps":
+            payload.pop("picture", None)      # ours, made anew for each answer
         path = kind_dir(parts[1]) / f"{rid}.json"
         changed = parse_qs(parsed.query).get("changed")
         # What the sender believed those fields held before. Never stored.
@@ -1353,6 +1403,9 @@ class Handler(SimpleHTTPRequestHandler):
                         stored.pop(key, None)
                 stored["id"] = rid
                 payload = stored
+            if parts[1] == "maps" and "image" not in payload and stored and "image" in stored:
+                # Read without its picture and saved again whole: it keeps it.
+                payload["image"] = stored["image"]
 
             allowed, refusal = self._guard_write(parts[1], rid, payload)
             if damaged and (allowed or not refusal[0].get("needsJoin", refusal is self.CLOSED)):
@@ -1368,7 +1421,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # hit points, so writing the second would undo the first. The
                 # sender gets the hero as they are now and works it out again.
                 return self._send_json(
-                    {"error": "somebody changed that a moment ago", "record": held}, 409)
+                    {"error": "somebody changed that a moment ago",
+                     "record": light_map(held, rid) if parts[1] == "maps" else held}, 409)
             if changed and isinstance(was, dict) and not path.exists():
                 return self._send_json({"error": "that is not saved here any more"}, 404)
 
@@ -1399,7 +1453,7 @@ class Handler(SimpleHTTPRequestHandler):
                 bump("table", rid, None)
         out = {"ok": True, "id": rid, "rev": rev, "updatedAt": payload["updatedAt"]}
         if changed:
-            out["record"] = payload
+            out["record"] = light_map(payload, rid) if parts[1] == "maps" else payload
         return self._send_json(out)
 
     @saves
@@ -2202,6 +2256,55 @@ class Handler(SimpleHTTPRequestHandler):
                 _streams -= 1
         return None
 
+    def _picture(self, raw: str, v: str) -> None:
+        """A map's picture, for whoever redact_map leaves it to and nobody else.
+
+        The address names the version, so a browser keeps it for good and a
+        new picture has a new address. The seat is in a header as always,
+        never in the address, where a log would keep it.
+        """
+        rid = safe_id(raw)
+        if not rid:
+            return self._send_json({"error": "bad id"}, 400)
+        try:
+            rec = read_record(kind_dir("maps") / f"{rid}.json")
+            mod = self._table()
+            seen = mod.redact_map(rec, self._viewer()) if mod else rec
+        except FileNotFoundError:
+            return self._send_json({"error": "not found"}, 404)
+        except FileBusy:
+            return self._send_json({"error": "the file is in use, ask again"}, 503)
+        except Exception:                                  # noqa: BLE001
+            return self._send_json({"error": "unreadable record"}, 500)
+        held = picture_of(seen)
+        if held is None:
+            if picture_of(rec) is not None:
+                return self._send_json({"error": "join the table to see the map"}, 403)
+            return self._send_json({"error": "not found"}, 404)
+        ctype, body = held
+        now = picture_version(seen)
+        same = any(t.strip() == f'"{now}"'
+                   for t in (self.headers.get("If-None-Match") or "").split(","))
+        self.send_response(304 if same else 200)
+        self.send_header("ETag", f'"{now}"')
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable"
+                         if v == now else "private, no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+        self._cors()
+        if same:
+            self.end_headers()
+            return None
+        if ctype in PICTURE_TYPES:
+            self.send_header("Content-Type", ctype)
+        else:
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", "attachment")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return None
+
     def _api_get(self, parsed) -> None:
         # Percent-decode each segment. urlparse does not, so a document named
         # "Monster Manual" arrived as "Monster%20Manual" and was rejected by
@@ -2743,6 +2846,9 @@ class Handler(SimpleHTTPRequestHandler):
             # a hundred-thousand-line log to fill a quota.
             return self._send_json(told(out) if mod else out)
 
+        if len(parts) == 4 and parts[:2] == ["api", "maps"] and parts[3] == "picture":
+            return self._picture(parts[2], (query.get("v") or [""])[0])
+
         if len(parts) >= 2 and parts[0] == "api" and parts[1] in KINDS:
             d, mod = kind_dir(parts[1]), self._table()
             me = self._viewer()
@@ -2793,7 +2899,8 @@ class Handler(SimpleHTTPRequestHandler):
             if not rid:
                 return self._send_json({"error": "bad id"}, 400)
             try:
-                return self._send_json(shown(d / f"{rid}.json"))
+                rec = shown(d / f"{rid}.json")
+                return self._send_json(light_map(rec, rid) if parts[1] == "maps" else rec)
             except FileNotFoundError:
                 return self._send_json({"error": "not found"}, 404)
             except Damaged:
