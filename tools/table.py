@@ -337,10 +337,42 @@ def whoami(token: str | None) -> dict | None:
     return data["profiles"].get(entry["profileId"])
 
 
-def status(token: str | None = None) -> dict:
-    """Safe to hand to a browser: never includes the code or any token."""
+def seat_of(who) -> dict | None:
+    """The seat somebody has, for the DM who looks at the game as they do.
+
+    `who` is a player's seat, or a hero: then it is the seat that plays the
+    hero. A hero nobody plays yet gets the seat its player would have, and so
+    does every hero while no table is open. Never the DM's own seat.
+    """
+    if not isinstance(who, str):
+        return None
     data = read()
-    me = whoami(token)
+    seats = data["profiles"] if data.get("open") else {}
+    players = [p for p in seats.values() if p.get("role") == "player"]
+    for p in players:
+        if p["id"] == who or who in (p.get("characterIds") or []):
+            return p
+    if who in seats:
+        return None
+    hero = _read_by_id("characters", who)
+    if hero is None:
+        return None
+    return next((p for p in players if p["id"] == hero.get("ownerId")), None) or {
+        "id": f"as-{who}", "name": str(hero.get("name") or "A player"), "role": "player",
+        "colour": None, "characterIds": [who]}
+
+
+def status(token: str | None = None, seat: dict | None = None) -> dict:
+    """Safe to hand to a browser: never includes the code or any token.
+
+    `seat` is one from seat_of(), in place of the token's. One that nobody has
+    yet is at the table, and with no table open it sees one that is."""
+    data = read()
+    me = seat or whoami(token)
+    if seat and seat["id"] not in data["profiles"]:
+        data["profiles"] = {**data["profiles"], seat["id"]: seat}
+        if not data.get("open"):
+            data.update(open=True, started=True)
     grants = data.get("grants", {}) or {}
     if me and me.get("role") == "dm":
         visible_grants = dict(grants)
@@ -925,7 +957,9 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
     """The page as this player's heroes may read it, or None: there is none.
 
     FAILS CLOSED, unlike redact_npc: only `shown: true` on a kind known here
-    shows a page, and only to a seat. A part is for the party, or for the heroes
+    shows a page, and only to a seat. `shown` may also be a list of heroes: for
+    anybody else there is no such page, so that what was told to one hero is
+    not a new name on every phone. It comes back as true, and not as the list. A part is for the party, or for the heroes
     it names; one that is not for the reader is absent and nothing says so. The
     hero decides and not the seat, as in may_read_line. `who` comes back as
     "party" or the reader's own heroes, never who else can read it.
@@ -933,11 +967,14 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
     if profile is None or profile.get("role") == "dm":
         return record
     if not isinstance(record, dict) or profile.get("role") != "player" \
-            or record.get("shown") is not True or record.get("kind") not in PAGE_KINDS:
+            or record.get("kind") not in PAGE_KINDS:
+        return None
+    mine = [h for h in profile.get("characterIds") or [] if isinstance(h, str)]
+    shown = record.get("shown")
+    if shown is not True and not (isinstance(shown, list) and any(h in shown for h in mine)):
         return None
     out = {k: record[k] for k, t in PAGE_FIELDS.items()
            if isinstance(record.get(k), t) and not isinstance(record[k], bool)}
-    mine = [h for h in profile.get("characterIds") or [] if isinstance(h, str)]
     parts = record.get("parts")
     out.update(shown=True, parts=[])
     for part in parts if isinstance(parts, list) else []:
@@ -1177,7 +1214,7 @@ _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 # a different spelling.
 WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
-    "campaign_founded", "section_filed", "price_changed",
+    "campaign_founded", "section_filed", "price_changed", "note_shown",
 }
 
 
@@ -1344,6 +1381,11 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
         others = {cid for p in (read().get("profiles") or {}).values() if p["id"] != profile["id"]
                   for cid in p.get("characterIds") or []}
     for ev in events:
+        if ev.get("type") == NOTE_SHOWN:
+            who = ev.get("for")
+            if who != "party" and not (isinstance(who, list) and who and all(isinstance(h, str) for h in who)):
+                return "that does not say who was told"
+            continue
         if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
             return "that hero has another player, and only they write their lines"
         if ev.get("type") == READERS_CHANGED:
@@ -1362,6 +1404,55 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
         if profile is not None and ev.get("characterId") not in (profile.get("characterIds") or []):
             return "only the player of that hero decides who reads the line"
     return None
+
+
+# --------------------------------------------------------------------------
+# what the DM told somebody
+# --------------------------------------------------------------------------
+#
+# "note_shown" is the line that says so. `for` is "party" or the heroes told,
+# and the payload names the page and the part. It is worth what the page says
+# now: while they can read the part, the line stands. Taken back, hidden again
+# or removed, there is no such line, on the DM's screens either.
+NOTE_SHOWN = "note_shown"
+
+
+def note_for(ev: dict, profile: dict | None):
+    """Whom the line tells, as this reader may know it: "party", their own
+    heroes and nobody else's, or None when it is not for them."""
+    who = ev.get("for")
+    if who == "party":
+        return who
+    if not isinstance(who, list):
+        return None
+    if profile is None or profile.get("role") == "dm":
+        return who or None
+    return [h for h in profile.get("characterIds") or [] if h in who] or None
+
+
+def notes_standing(lines: list, profile: dict | None, page_of) -> tuple[set, list]:
+    """(the lines this reader has, the ones addressed to them that they have
+    not), as line_key says them. Told twice, a part has its newest line.
+    `page_of(id)` is the page as it is saved now, or None."""
+    all_of_it = profile is None or profile.get("role") == "dm"
+    stands, fallen = {}, []
+    for ev in lines:
+        who, p = note_for(ev, profile), ev.get("payload")
+        if who is None or not isinstance(p, dict):
+            continue
+        # The DM has the line while anybody it told can still read the part.
+        reader = {"role": "player", "characterIds": who if isinstance(who, list) else []} \
+            if all_of_it else profile
+        page = redact_page(page_of(p.get("pageId")), reader)
+        key = line_key(ev, ev)
+        if not any(x["id"] == p.get("partId") for x in (page or {}).get("parts") or []):
+            fallen.append(key)
+            continue
+        part = (p.get("pageId"), p.get("partId"), json.dumps(who) if all_of_it else "")
+        if part in stands:
+            fallen.append(stands[part])
+        stands[part] = key
+    return set(stands.values()), fallen
 
 
 def redact_events(events: list, profile: dict | None) -> list:
@@ -1397,6 +1488,14 @@ def redact_events(events: list, profile: dict | None) -> list:
         kind = ev.get("type")
 
         if kind in _WORLD_ONLY:
+            continue
+        if kind == NOTE_SHOWN:
+            # serve.py has asked notes_standing. What is left to hide is who
+            # else was told.
+            who = note_for(ev, profile)
+            if who:
+                keep = {k: v for k, v in (ev.get("payload") or {}).items() if k in ("pageId", "partId", "name")}
+                out.append(dict(ev, payload=keep, **{"for": who}))
             continue
         if kind in _WORLD_GATED:
             if not _campaign_subject_is_public(
