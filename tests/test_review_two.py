@@ -349,7 +349,7 @@ class InTheBrowser(Screens):
         ids = got.pop("ids")
         self.assertEqual(got, {"bo": None, "ann": "Letter", "all": ["ann"], "two": ["ann"], "one": "as it was", "none": "as it was"})
         for i in ids:
-            self.assertRegex(i, r"\Ae-[0-9a-z]{12}\Z", "a number would say how many lines were written between two")
+            self.assertRegex(i, r"\Ae-[0-9]{16}\Z", "a number would say how many lines were written between two")
         self.assertNotEqual(*ids)
 
     def test_a_player_has_the_maps_in_the_dms_order(self):

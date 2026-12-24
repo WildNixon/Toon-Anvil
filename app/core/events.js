@@ -149,7 +149,8 @@ let idPrefix = null;
 
 function uid() {
   if (idPrefix === null) {
-    return `e-${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => (b % 36).toString(36)).join('')}`;
+    // Digits: no letters that could spell something a test looks for.
+    return `e-${[...crypto.getRandomValues(new Uint8Array(16))].map((b) => b % 10).join('')}`;
   }
   seq += 1;
   return `${idPrefix}${seq.toString(36)}`;
