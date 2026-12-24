@@ -20,6 +20,7 @@ import { addMonsters, bringToFight, budgetGauge } from './runner.js';
 import { derive } from '../../core/derive.js';
 import { lootPanel, improvPanel } from './panels.js';
 import { readShops, shopsPanel } from './shops.js';
+import { wantedInWorld } from './shared.js';
 
 let sub = 'bestiary';
 // partyLevels null: nobody has typed any, so it is the party's own.
@@ -32,11 +33,24 @@ const improv = { seed: 1, level: 3, terrain: 'forest', result: null };
 
 let box = null;
 let ctx = null;
+let picked = null;       // the one that was asked for: two may have one name
 
 export function render(root, context) {
   box = root;
   ctx = context;
+  const want = wantedInWorld();
+  if (want) {
+    sub = want.tab;
+    searches[sub] = want.name;
+    picked = want.id;
+  }
   draw();
+  if (want) {
+    const at = box.querySelector('.statblock h3, .rule-row[open] summary');
+    at?.setAttribute('tabindex', '-1');
+    at?.focus({ preventScroll: true });
+    at?.scrollIntoView({ block: 'nearest' });
+  }
   if (sub === 'shops') readShops().then(() => { if (sub === 'shops') draw(); }, () => {});
 }
 
@@ -330,7 +344,8 @@ function bestiaryPanel() {
       return;
     }
 
-    const m = ctx.monsters.find((x) => x.name.toLowerCase() === q)
+    const m = ctx.monsters.find((x) => x.id === picked && x.name.toLowerCase() === q)
+      || ctx.monsters.find((x) => x.name.toLowerCase() === q)
       || ctx.monsters.find((x) => x.name.toLowerCase().includes(q));
     if (!m) {
       const kind = ctx.monsters.filter((x) => (x.type || '').toLowerCase().includes(q));
@@ -353,7 +368,7 @@ function bestiaryPanel() {
   return panel;
 }
 
-function statBlock(m) {
+export function statBlock(m) {
   const card = el('div', { class: 'statblock' });
   const heading = el('div', { class: 'statblock-name' });
   heading.append(el('h3', {}, m.name));
@@ -437,12 +452,13 @@ function referencePanel() {
     const q = searches.reference.trim().toLowerCase();
     const list = q.length >= 2
       ? ctx.glossary.filter((g) => g.name.toLowerCase().includes(q))
+        .sort((a, b) => (b.name.toLowerCase() === q) - (a.name.toLowerCase() === q))
       : ctx.glossary.filter((g) => g.tag === 'Condition');
     out.append(el('p', { class: 'muted fine', role: 'status' }, q.length >= 2
       ? (list.length ? `${list.length} found.` : 'Nothing in the rules by that name.') : `The conditions. Type to search all ${ctx.glossary.length} entries.`));
     if (!list.length) return;
     for (const g of list.slice(0, 30)) {
-      const d = el('details', { class: 'rule-row' });
+      const d = el('details', { class: 'rule-row', open: g.id === picked && g.name.toLowerCase() === q });
       const s = el('summary', {});
       s.append(el('strong', {}, g.name));
       if (g.tag) s.append(el('span', { class: 'chip' }, g.tag));

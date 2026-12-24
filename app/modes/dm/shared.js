@@ -13,7 +13,7 @@ import { derive } from '../../core/derive.js';
 import { colourOf } from '../../core/session.js';
 import { el, getState } from '../../core/store.js';
 import { compendium, compendiumWithCustom, dataFile } from '../../core/db.js';
-import { go } from '../../app.js';
+import { go, goTo } from '../../app.js';
 
 let monsters = [];
 let glossary = [];
@@ -73,23 +73,33 @@ export function makeCtx({ redraw }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* the way to the World book                                           */
+/* the way to one thing on another screen                              */
 /* ------------------------------------------------------------------ */
 
-let wanted = null;
+const wanted = new Map();      // screen -> what it was opened for
 
-/** Open one entry. `kind` is people, places, factions or pages. */
-export function openInBook(kind, id) {
-  wanted = { kind, id };
-  go('dm-book');
+function openAt(screen, what) {
+  wanted.set(screen, what);
+  goTo(screen);
 }
-
-/** For the World book: what it was opened for, once. */
-export function wantedInBook() {
-  const was = wanted;
-  wanted = null;
+/** What the screen was opened for, once. */
+function takeWanted(screen) {
+  const was = wanted.get(screen) || null;
+  wanted.delete(screen);
   return was;
 }
+
+/** Open one entry. `kind` is people, places, factions or pages. */
+export const openInBook = (kind, id) => openAt('dm-book', { kind, id });
+export const wantedInBook = () => takeWanted('dm-book');
+
+/** Open World at one monster ('bestiary') or one rule ('reference'). */
+export const openInWorld = (tab, { id, name }) => openAt('dm-world', { tab, id, name });
+export const wantedInWorld = () => takeWanted('dm-world');
+
+/** Open the Story at one event, with what was written around it. */
+export const openInStory = ({ id, ts, characterId }) => openAt('dm-story', { id, ts, characterId });
+export const wantedInStory = () => takeWanted('dm-story');
 
 /** Words that open an entry. */
 export const bookLink = (kind, id, words, title = 'Open in the World book') => el('button', {

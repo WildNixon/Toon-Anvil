@@ -21,7 +21,7 @@ import { activeCampaign } from '../../core/campaign.js';
 import { db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
-import { bookLink, chartHeroes } from './shared.js';
+import { bookLink, chartHeroes, wantedInStory } from './shared.js';
 import { peopleQuestion } from './panels.js';
 
 let box = null;
@@ -29,12 +29,24 @@ let campaign = null;
 // Read once: this screen redraws on every roll, and portraits are heavy.
 let people = null;
 const filter = { cat: null, notableOnly: false, everything: false, find: '' };
+let around = null;       // one event, shown with what was written before and after it
+const BESIDE = 12;
 const PAGE = 200;
 let shown = PAGE;
 
 export async function render(root) {
   box = root;
+  around = null;
+  const want = wantedInStory();
+  if (want) {
+    Object.assign(filter, { cat: null, notableOnly: false, everything: false, find: '' });
+    around = want;
+  }
   await draw();
+  if (!want || box !== root) return;
+  const row = root.querySelector('.feed-row.is-found');
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: 'center' });
 }
 
 async function draw() {
@@ -217,17 +229,17 @@ function feedPanel(events) {
   const chips = el('div', { class: 'btnrow feed-filters' });
   chips.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(filter.cat === null),
-    onClick: () => { filter.cat = null; draw(); },
+    onClick: () => { around = null; filter.cat = null; draw(); },
   }, 'All'));
   for (const [cat, label] of Object.entries(CATEGORIES)) {
     chips.append(el('button', {
       class: 'act ghost small', 'aria-pressed': String(filter.cat === cat),
-      onClick: () => { filter.cat = cat; draw(); },
+      onClick: () => { around = null; filter.cat = cat; draw(); },
     }, label));
   }
   chips.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(filter.notableOnly),
-    onClick: () => { filter.notableOnly = !filter.notableOnly; draw(); },
+    onClick: () => { around = null; filter.notableOnly = !filter.notableOnly; draw(); },
   }, 'Notable only'));
   panel.append(chips);
 
@@ -236,7 +248,7 @@ function feedPanel(events) {
     placeholder: 'Search what happened: a name, a place, a word',
     'aria-label': 'Search the feed', class: 'desk-search',
     onInput: (e) => {
-      if (filter.find !== e.target.value) shown = PAGE;
+      if (filter.find !== e.target.value) { shown = PAGE; around = null; }
       filter.find = e.target.value;
       fill();
     },
@@ -278,7 +290,9 @@ function timeOf(ev) {
 
 function feedRows(events, who, night, again) {
   const words = filter.find.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = events.filter((ev) => (!filter.cat || ev.cat === filter.cat)
+  const isIt = (ev) => around && ev.id === around.id && ev.ts === around.ts && (ev.characterId || null) === (around.characterId || null);
+  const at = around ? events.findIndex(isIt) : -1;
+  const found = at >= 0 ? events.slice(Math.max(0, at - BESIDE), at + BESIDE + 1) : events.filter((ev) => (!filter.cat || ev.cat === filter.cat)
     && (!filter.notableOnly || EVENT_TYPES[ev.type]?.notable)
     && matches(ev, who, words));
   if (!found.length) {
@@ -288,7 +302,10 @@ function feedRows(events, who, night, again) {
   }
   const list = found.slice(-shown).reverse();
   const out = [];
-  if (words.length || found.length > list.length) {
+  if (at >= 0) {
+    out.push(el('div', { class: 'btnrow' }, el('p', { class: 'muted fine', role: 'status' }, 'What was written around it.'),
+      el('button', { class: 'act ghost small', onClick: () => { around = null; again(); } }, 'Show the whole feed')));
+  } else if (words.length || found.length > list.length) {
     out.push(el('p', { class: 'muted fine', role: 'status' },
       found.length > list.length
         ? `The newest ${list.length} of ${found.length}${words.length ? ' found' : ''}.`
@@ -302,7 +319,8 @@ function feedRows(events, who, night, again) {
       heading = here;
       out.push(el('h4', { class: 'eyebrow feed-day' }, here));
     }
-    const row = el('div', { class: `feed-row${EVENT_TYPES[ev.type]?.notable ? ' is-notable' : ''}` });
+    const row = el('div', { class: `feed-row${EVENT_TYPES[ev.type]?.notable ? ' is-notable' : ''}${isIt(ev) ? ' is-found' : ''}`,
+      tabindex: isIt(ev) ? '-1' : null });
     row.append(el('span', { class: 'mono muted feed-time' }, timeOf(ev)));
     row.append(el('span', { class: 'feed-who' }, nameOf(ev, who) || '—'));
     row.append(el('span', { class: 'feed-what' }, linkedLine(ev),

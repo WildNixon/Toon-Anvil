@@ -541,6 +541,13 @@ export function go(mode) {
   location.hash = `#${mode}`;
 }
 
+/** The same for one thing on that screen, which may be the screen already open. */
+export function goTo(mode) {
+  if (getState().mode !== mode) { go(mode); return; }
+  paintedMode = null;      // arriving, so what is typed there is not put back
+  renderMode();
+}
+
 /**
  * Rebuild everything above <main> after something changed which modes exist -
  * a seat flip in Settings, joining a table. If the mode on screen just
@@ -1377,6 +1384,40 @@ window.addEventListener('beforeunload', (e) => {
   if (!drafts.size && !forms.some((f) => [...f].some(([k, v]) => v.value && k !== 'chronicle:readers'))) return;
   e.preventDefault();
   e.returnValue = '';
+});
+
+/* ------------------------------------------------------------------ */
+/* find anything                                                       */
+/* ------------------------------------------------------------------ */
+
+// Fetched the first time somebody asks, and then opened in the same breath: a
+// phone shows its keyboard only for a box that opens inside the tap.
+let find = null;
+
+async function openFind() {
+  if (!getState().ready || document.querySelector('[aria-modal="true"]')) return;
+  if (find) { find.open(); return; }
+  try {
+    const mod = await again(() => import('./ui/find.js'), [300, 900]);
+    await mod.ready();
+    find = mod;
+  } catch {
+    toast('Find did not open. Check the connection, then try again.', 'bad');
+    return;
+  }
+  if (!document.querySelector('[aria-modal="true"]')) find.open();
+}
+
+const typingIn = (n) => Boolean(n?.isContentEditable
+  || n?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=range])'));
+
+$('#find')?.addEventListener('click', openFind);
+window.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.altKey || e.repeat) return;
+  const combo = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k';
+  if (!combo && (e.key !== '/' || e.ctrlKey || e.metaKey || typingIn(e.target))) return;
+  e.preventDefault();
+  openFind();
 });
 
 // Surface real failures instead of a blank page.

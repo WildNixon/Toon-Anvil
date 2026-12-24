@@ -650,6 +650,16 @@ nav.modes button[aria-current='true'] {
 .seat-plaque[aria-disabled='true'] { cursor: default; border-style: dashed; }
 .seat-plaque:not([aria-disabled='true']):hover { background: var(--chrome-hover); }
 
+.find-open {
+  display: inline-flex; align-items: center; gap: 7px; flex: none;
+  font-family: var(--ui); font-size: 15px; font-weight: 700; line-height: 1.2;
+  border: 1px solid var(--chrome-line); border-radius: var(--btn-radius);
+  padding: 7px 12px; cursor: pointer;
+  background: var(--chrome-well); color: var(--chrome-ink);
+}
+.find-open:hover { background: var(--chrome-hover); }
+.find-open svg { width: 16px; height: 16px; }
+
 .gearbtn { margin-left: auto; }
 .gearbtn svg { display: block; width: 18px; height: 18px; }
 
@@ -1343,7 +1353,7 @@ button.chip { cursor: pointer; }
 
   /* Fingers, not cursors, in both seats. Text stays exactly what it was -
      the − and + are load-bearing strings. */
-  button.act, button.act.small, .tabs .tab, nav.modes button, .seat-plaque,
+  button.act, button.act.small, .tabs .tab, nav.modes button, .seat-plaque, .find-open,
   button.chip, button.rb-ac, .rail-fold > summary, button.switch,
   :root[data-seat='dm'] :is(button.act, button.act.small) { min-height: 44px; }
   .rail-fold > summary { display: flex; align-items: center; gap: 6px; }
@@ -1357,6 +1367,9 @@ button.chip { cursor: pointer; }
   button.clock-seg { width: 28px; height: 28px; }
   button.clock-seg::after { content: ''; position: absolute; inset: -10px -3px; }
 }
+
+/* The name of the app gives its place to Find, or the screens have none left. */
+@media (max-width: 480px) { .topbar .brand { display: none; } }
 
 @media (max-width: 400px) {
   /* Chrome slims so play keeps the pixels on a 375px phone. #who stays -

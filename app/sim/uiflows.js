@@ -2785,6 +2785,44 @@ export const FLOWS = [
   },
 
   {
+    id: 'find_anything',
+    title: 'Find reads a rule over the Stage, adds a monster to the fight, and leaves for the bestiary',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'worldbook', 'runner');
+      c.ok(await ensureSeat(doc, 'dm'), "the DM's shell is on");
+      c.ok(await goToMode(doc, 'Stage'), 'the Stage opens');
+      const press = (key, more = {}) => (doc.activeElement || doc.body).dispatchEvent(
+        new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+      const box = () => doc.querySelector('.find input');
+      const first = (name) => waitFor(() => (doc.querySelector('.find-row .find-name')?.textContent === name ? true : null), { timeout: 8000 });
+      press('k', { ctrlKey: true });
+      c.ok(!!await waitFor(box, { timeout: 8000 }), 'one key opens it');
+      setField(box(), 'grappled');
+      c.ok(await first('Grappled'), 'a rule is found');
+      c.ok(/Speed is 0/i.test(doc.querySelector('.find-read')?.textContent), 'and read there');
+      const foes = () => (mainText(doc).match(/Owlbear/g) || []).length;
+      const before = foes();
+      setField(box(), 'owlbaer');
+      c.ok(await first('Owlbear'), 'a slip still finds the monster');
+      button(doc, 'Add to the fight', { within: doc.querySelector('.find') })?.click();
+      c.ok(!!await waitFor(() => foes() > before, { timeout: 8000 }), 'it joins the fight underneath');
+      c.ok(!!box() && /Stage/.test(doc.title), 'without leaving either');
+      box().focus();
+      press('Escape');
+      c.ok(!box(), 'Escape shuts it');
+      doc.querySelector('main button[aria-label^="Take Owlbear"]')?.click();
+      doc.querySelector('#find').click();
+      await waitFor(box);
+      setField(box(), 'owlbear');
+      await first('Owlbear');
+      button(doc, 'Open in the bestiary')?.click();
+      c.ok(!!await waitFor(() => doc.querySelector('main .statblock h3')?.textContent === 'Owlbear', { timeout: 8000 }),
+        'and Open goes to its stat block');
+      setField(doc.querySelector('main input[aria-label="Search the bestiary"]'), '');
+    },
+  },
+
+  {
     id: 'campaign_from_book',
     title: 'A campaign begins from a book, and the book opens itself',
     async run(c, { doc }) {

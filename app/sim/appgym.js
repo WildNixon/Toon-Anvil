@@ -6718,6 +6718,35 @@ export const SUITES = [
           await db.del('campaigns', id);
         },
       },
+      {
+        id: 'find_puts_the_best_first',
+        title: 'Find puts a name before a text, forgives a slip, and loses nothing to a capital or an accent',
+        run: async (c) => {
+          c.feature('campaign', 'worldbook');
+          const { makeFinder, near, fold, around } = await import('../ui/find-index.js');
+          const f = makeFinder(['people', 'pages', 'events']);
+          const put = (group, ...list) => f.set(group, list.map(([name, text = '', small = false], i) => ({ group, id: `${group}${i}`, name, text, small })),
+            { sentences: group === 'events' });
+          put('people', ['Old Barnaby'], ['Barnaby'], ['Sim\u00f3n Vex', 'Keeps the bell'], ['Tobarna']);
+          put('pages', ['The Bell', 'Cast by Barnaby'], ['Tides', 'Barnacles']);
+          put('events', ['Rolled for Barnaby', '', true], ['Met Barnaby']);
+          const names = (q, more) => f.search(q, more).groups.flatMap((g) => g.hits.map((e) => e.name));
+          c.eq(names('barna').join('|'), 'Barnaby|Old Barnaby|Tobarna|Met Barnaby|Rolled for Barnaby|The Bell|Tides',
+            'starts, a later word, the middle of one, then texts');
+          c.eq(names('SIMON vex').join(), 'Sim\u00f3n Vex', 'capitals and accents do not matter');
+          c.eq(names('vex bell').join(), 'Sim\u00f3n Vex', 'words may be some in the name and some in the text');
+          c.eq(names('branaby').join('|'), 'Old Barnaby|Barnaby', 'two letters swapped are forgiven, in names only');
+          c.eq(names('bra').length + names('zzzz').length + names('  ').length, 0, 'three letters are too few to guess from');
+          c.ok(near('gobln', 'goblin', 1) && near('golbin', 'goblin', 1) && !near('gob', 'goblin', 1), 'one slip is one letter');
+          c.eq(fold('\u2019\u00c9'), "'e", 'one kind of apostrophe');
+          c.eq(around('One two three four', 'THREE', 6).join('|'), '...two |three| four', 'the words around a hit start with a whole one');
+          put('people', ...Array.from({ length: 30 }, (_, i) => [`Guard ${i}`]));
+          put('pages', ['Guard duty']);
+          const cut = f.search('guard');
+          c.eq([cut.total, cut.groups[0].total, cut.groups[0].hits.length], [31, 30, 5], 'a long group is cut and counted whole');
+          c.eq(f.search('guard', { all: 'people' }).groups[0].hits.length, 30, 'and shown whole when asked');
+        },
+      },
     ],
   },
 
