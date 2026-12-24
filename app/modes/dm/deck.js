@@ -165,9 +165,10 @@ function paint() {
   else if (campaign.sourceSlug && !(campaign.regions || []).length) {
     container.append(bookNudge());
   }
-  container.append(el('div', { class: 'desk-pair' },
-    el('div', {}, clocksPanel(), regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
-  container.append(questBoard({ campaign, events: () => events, onCampaign: adopt }));
+  // What moves during play stands above what is prepared between two nights.
+  container.append(el('div', { class: 'desk-pair' }, el('div', {}, clocksPanel()),
+    el('div', {}, questBoard({ campaign, events: () => events, onCampaign: adopt }))));
+  container.append(el('div', { class: 'desk-pair' }, el('div', {}, regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
   container.append(el('div', { 'data-board': '' }, theBoard()));
   container.append(mapPanel());
   container.append(el('div', { class: 'desk-pair' }, ...(ingest ? [] : [ingestPanel()]), campaignPanel()));
@@ -481,8 +482,6 @@ function dialsPanel() {
       () => ingestFromShelf(campaign.sourceSlug, campaign.sourceName)));
   }
   panel.append(dials);
-  const look = lookButton();
-  if (look) panel.append(el('div', { class: 'btnrow' }, look));
 
   if (sky?.event) {
     panel.append(el('p', { class: 'today-event' }, `Today: ${sky.event}`));
@@ -531,6 +530,8 @@ function dialsPanel() {
       await turnDay(jump, d);
     },
   }, 'Go to that day'));
+  const look = lookButton();
+  if (look) row.append(look);
   panel.append(row);
   return panel;
 }

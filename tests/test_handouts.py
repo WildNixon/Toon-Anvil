@@ -85,6 +85,16 @@ class WhoseThePictureIs(Seated):
                 self.assertNotIn(word, self.get(p, token=self.bo).raw, p)
         self.assertIn(b"pg-h", self.get("/api/changes?since=0", token=self.ann).raw)
 
+    def test_a_link_to_a_handout_reads_its_name_only_for_whom_it_is(self):
+        for who, sees in (({"pictureWho": ["ann"]}, b"Letter"), ({"pictureWho": ["bo"]}, b"..."),
+                          ({"parts": [{"id": "a", "text": "x", "who": ["ann"]}]}, b"Letter"), ({}, b"...")):
+            self.sandbox.write_record("pages", "pg-t", {"id": "pg-t", "kind": "handout", "name": "Letter", "shown": True,
+                                                        "picture": data_url(png(4, 4)), "pictureWho": "dm", "parts": [], **who})
+            self.sandbox.write_record("pages", "pg-l", {"id": "pg-l", "kind": "lore", "name": "L", "shown": True,
+                                                        "parts": [{"id": "p", "text": "See [Letter](pages/pg-t).", "who": "party"}]})
+            raw = self.get("/api/pages/pg-l", token=self.ann).body["parts"][0]["text"].encode()
+            self.assertIn(b"See " + sees + b".", raw.replace(b"[", b"").replace(b"](pages/pg-t)", b""), who)
+
     def test_when_it_was_given_is_told_to_whom_it_was_given(self):
         self.file(pictureWho="party")
         self.assertNotIn("given", self.get(AT, token=self.ann).body)
@@ -302,6 +312,76 @@ class AtTheTable(Screens):
         self.give(desk, "Bo Reed", also=[])
         self.up(bo)
         self.came(lambda: self.disk("pages", "pg-h")["pictureWho"], ["kim", "bo"])
+
+    def test_one_line_one_notice_and_one_undo(self):
+        self.write(shown=False, pictureWho="party", tonight=True)
+        kim, bo = self.open("table", token=self.kim), self.open("chronicle", token=self.bo)
+        desk = self.desk("dm-stage")
+        desk.click("[aria-label='Show it now: The letter']")
+        desk.click("[data-ready] [aria-label='Only to Kim Ironhand']")
+        self.up(kim)
+        self.shows(desk, "Shown now to Kim Ironhand.", "[data-ready]")
+        self.came(lambda: [(e["for"], e["payload"]["what"]) for e in self.story("note_shown")], [(["kim"], ["picture"])])
+        self.heard_all(bo)
+        self.assertEqual(kim.evaluate("() => window.said"), [], "it is open, and nothing says so as well")
+        self.assertEqual((bo.evaluate("() => window.said"), "The letter" in bo.content()), ([], False))
+        self.press(desk, "Undo")
+        self.up(kim, False)
+        self.came(lambda: [self.disk("pages", "pg-h")[k] for k in ("shown", "pictureWho", "tonight")], [False, "party", True])
+        # To everybody. The Chronicle that stands open gets the handout and the line by itself.
+        desk.click("[aria-label='Show it now: The letter']")
+        self.press(desk, "To everybody", "[data-ready]")
+        self.up(bo)
+        bo.keyboard.press("Escape")
+        self.shows(bo, "From the DM: The letter", "main")
+        self.assertFalse(self.disk("pages", "pg-h")["tonight"])
+
+    def test_the_line_in_the_story_fails_and_the_way_back_is_there(self):
+        self.write(shown=False)
+        desk = self.desk()
+        self.entry(desk)
+        desk.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
+        self.give(desk)
+        self.told(desk, "the line in the Story was not written")
+        self.assertTrue(self.disk("pages", "pg-h")["shown"])
+        self.press(desk, "Undo")
+        self.came(lambda: self.disk("pages", "pg-h")["shown"], False)
+
+    def test_a_quest_for_one_hero(self):
+        self.keep("pages", {"id": "pg-q", "campaignId": "c", "kind": "quest", "name": "Lost keeper", "state": "open", "shown": False,
+                            "parts": [{"id": "pt-q", "text": "DMONLY", "who": "dm"}], "steps": [], "told": []})
+        kim, bo = self.open("table", token=self.kim), self.open("table", token=self.bo)
+        desk = self.desk()
+        self.press(desk, "Pages 1")
+        desk.click(".book-list button:has-text('Lost keeper')")
+        desk.click("[aria-label='Show to some heroes: Lost keeper']")
+        desk.get_by_label("Kim Ironhand", exact=True).check()
+        self.press(desk, "Show to Kim Ironhand")
+        self.told(kim, "The DM has something for you")
+        self.shows(kim, "Lost keeper", ".party-quests")
+        self.shows(desk, "Kim Ironhand can see this now.", ".book-pane")
+        self.heard_all(bo)
+        self.assertEqual((bo.evaluate("() => window.said"), "Lost keeper" in bo.content()), ([], False))
+        self.came(lambda: [(e["for"], e["payload"]["what"]) for e in self.story("note_shown")], [(["kim"], ["page"])])
+        self.press(desk, "Undo")
+        self.until(kim, "() => !document.querySelector('.party-quests')")
+        self.assertEqual(self.get("/api/events?limit=0&type=note_shown", token=self.kim).body, [])
+
+    def test_a_page_put_back_has_its_picture(self):
+        self.write(picture=data_url(png(40, 30)))
+        desk = self.desk()
+        self.entry(desk)
+        self.until(desk, "() => document.querySelector('.handout-thumb img')?.naturalWidth === 40")
+        was = self.disk("pages", "pg-h")["picture"]
+        self.cut(desk)
+        desk.get_by_label("Part 1", exact=True).fill("Come with a friend.")
+        desk.keyboard.press("Tab")
+        self.told(desk, "ot saved")
+        self.request("DELETE", "/api/pages/pg-h", token=self.dm)
+        self.mend(desk)
+        desk.click("button:has-text('Add it again')")
+        self.until(desk, "() => Boolean(document.querySelector('.handout-thumb'))")
+        self.assertEqual((self.disk("pages", "pg-h")["picture"], self.disk("pages", "pg-h")["parts"][0]["text"]), (was, "Come with a friend."))
 
     def test_somebody_typing_or_rolling_gets_a_quiet_line(self):
         self.write()

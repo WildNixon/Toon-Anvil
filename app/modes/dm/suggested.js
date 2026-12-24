@@ -15,6 +15,8 @@ import { answer, readSuggestions } from '../../core/suggestions.js';
 import { askSheet } from '../../ui/kit.js';
 import { keepText, noteOnce } from './book-data.js';
 
+const FEW = 2;               // so that a talkative player does not fill the Deck
+
 let waiting = [];
 const done = new Set();      // answered here, for a list that was asked for before
 const keyOf = (s) => `${s.characterId}\n${s.id}\n${s.ts}`;
@@ -68,12 +70,15 @@ export function suggestedPanel({ campaign, redraw }) {
     toast(said, 'ok');
     redraw();
   } }, label);
+  const line = (s) => el('li', {},
+    el('p', {}, el('strong', {}, `${heroName(s.characterId)}: `), s.text),
+    el('div', { class: 'btnrow' },
+      campaign ? act(s, 'Keep as a page', 'kept', 'Kept as a hidden page in the World book', () => asPage(s, campaign)) : null,
+      campaign ? act(s, 'Add to a person', 'kept', 'Added to their notes', () => asNote(s, campaign)) : null,
+      act(s, 'Dismiss', 'read', 'Dismissed. They see that you read it.', () => true)));
   return el('section', { class: 'panel rivets dm-suggested', 'aria-label': 'Suggested by players' },
     el('h3', {}, mine.length === 1 ? '1 suggestion from a player' : `${mine.length} suggestions from players`),
-    el('ul', {}, mine.map((s) => el('li', {},
-      el('p', {}, el('strong', {}, `${heroName(s.characterId)}: `), s.text),
-      el('div', { class: 'btnrow' },
-        campaign ? act(s, 'Keep as a page', 'kept', 'Kept as a hidden page in the World book', () => asPage(s, campaign)) : null,
-        campaign ? act(s, 'Add to a person', 'kept', 'Added to their notes', () => asNote(s, campaign)) : null,
-        act(s, 'Dismiss', 'read', 'Dismissed. They see that you read it.', () => true))))));
+    el('ul', {}, mine.slice(0, FEW).map(line)),
+    mine.length > FEW ? el('details', { class: 'desk-fold', 'data-keep': 'fold:dm-suggested', 'data-opened': 'false' },
+      el('summary', {}, `${mine.length - FEW} more`), el('ul', {}, mine.slice(FEW).map(line))) : null);
 }
