@@ -42,6 +42,32 @@ export async function render(root) {
 
 const enc = () => getState().encounter;
 
+let fx = null;      // ui/components/effects.js, for the first who needs it
+const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
+const effectsOf = (c) => (c.hero ? c.hero.effects : enc()?.effects?.[c.id]) || [];
+/** This fight as the clock and the door know one. */
+const asFight = (e) => ({ fightId: e?.id, started: Boolean(e?.started), round: e?.round || 0, turn: e?.turn || 0,
+  combatants: e?.combatants || [], effects: e?.effects });
+const ownRows = () => ({ fight: asFight(enc()), keep(effects) { if (enc()) setState({ encounter: { ...enc(), effects } }); } });
+
+/** With no table open this screen is the clock of its own fight. */
+function runClock() {
+  const some = Object.keys(enc()?.effects || {}).length || (getState().characters || []).some((c) => c.effects?.length);
+  if (!some) return;
+  if (!fx) needEffects().then(() => draw(), () => {});
+  import('../../core/hand.js').then(async (m) => {
+    const before = JSON.stringify(enc()?.effects);
+    const { fight, keep } = ownRows();
+    if ((await m.tick('combat', fight, keep) || JSON.stringify(enc()?.effects) !== before)
+      && container?.dataset.rendered === 'combat') draw();
+  }).catch((err) => toast(String(err.message || err), 'bad'));
+}
+
+async function giveEffect(to = []) {
+  try { await (await needEffects()).dmGive({ to, rows: ownRows() }); } catch (err) { toast(String(err.message || err), 'bad'); }
+  draw();
+}
+
 /** The hero a row stands for, as saved, or null for everybody else. */
 function heroOf(c) {
   const { characters, character } = getState();
@@ -52,7 +78,13 @@ function heroOf(c) {
 /** A row as it is right now: a hero's numbers come from their record. */
 function now(c) {
   const hero = heroOf(c);
-  if (!hero) return c;
+  if (!hero) {
+    if (!fx) return c;
+    fx.rowHp(c, enc()?.effects?.[c.id]);
+    const { ac, conditions, resistances } = fx.counted(c, enc()?.effects?.[c.id]);
+    const own = (name) => (c.conditions || []).find((x) => (x.name || x) === name);
+    return { ...c, ac, resistances, conditions: conditions.map((name) => own(name) || { name, rounds: null }) };
+  }
   const d = derive(hero, sources());
   const left = (name) => (c.conditions || []).find((x) => x.name === name)?.rounds;
   return { ...c, hero, derived: d, name: d.name || c.name, ac: d.ac,
@@ -130,6 +162,7 @@ function draw() {
   container.append(addPanel());
   const { derived } = getState();
   if (derived) container.append(quickPanel(derived));
+  runClock();
 }
 
 /* ------------------------------------------------------------------ */
@@ -173,7 +206,7 @@ async function startEncounter() {
     if (c.initiative === null || c.initiative === undefined) {
       const d = now(c).derived;
       const r = d20(d ? { mod: d.initiative, advantage: d.initiativeAdvantage,
-        disadvantage: d.initiativeDisadvantage } : { mod: c.initiativeMod || 0 });
+        disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice } : { mod: c.initiativeMod || 0 });
       c.initiative = r.total;
     }
   }
@@ -271,6 +304,7 @@ function trackerPanel() {
           `Death saves: ${c.derived.deathSaves.successes} made, ${c.derived.deathSaves.failures} failed`) : null,
         (c.conditions || []).map((cond) => el('span', { class: 'chip bad' },
           cond.rounds ? `${cond.name} ${cond.rounds}r` : cond.name || cond))) : null,
+      fx && effectsOf(c).length ? el('div', { class: 'fighter-marks' }, fx.chips(effectsOf(c), asFight(e))) : null,
       heldNote(c)),
     el('div', { class: 'fighter-hands' }, amount, kind,
       el('button', {
@@ -299,7 +333,8 @@ async function damageCombatant(index, delta, damageType = null) {
   const e = { ...enc() };
   const res = applyDamage(c, delta, { name: c.name, damageType, resistances: c.resistances,
     immunities: c.immunities, vulnerabilities: c.vulnerabilities });
-  e.combatants[index] = { ...c, hp: res.hp, temp: res.temp,
+  // The row as it is, not as its effects make it look.
+  e.combatants[index] = { ...e.combatants[index], hp: res.hp, temp: res.temp,
     // At 0 HP concentration simply ends - no save to ask for.
     ...(res.downed ? fromHolder({})
       : res.concentrationDc ? fromHolder(oweSave(asHolder(c), res.concentrationDc)) : {}) };
@@ -363,6 +398,8 @@ async function editCombatant(index) {
   const choice = await actionSheet({
     title: seen.name,
     actions: [
+      { id: 'effect', label: 'Give an effect' },
+      ...(fx ? effectsOf(seen).filter((x) => !x.over).map((x) => ({ id: `off:${x.id}`, label: `Take off ${x.name}` })) : []),
       { id: 'condition', label: 'Add condition' },
       { id: 'clear', label: 'Clear conditions' },
       { id: 'conc', label: 'Set concentration' },
@@ -373,6 +410,12 @@ async function editCombatant(index) {
     ],
   });
   if (!choice) return;
+  if (choice === 'effect') { await giveEffect([seen.hero ? { hero: c.characterId } : { row: c.id }]); return; }
+  if (choice.startsWith('off:')) {
+    await fx.takeOff(seen.hero ? { hero: c.characterId } : { row: c.id }, choice.slice(4), ownRows());
+    draw();
+    return;
+  }
   if (choice === 'condition') {
     const name = await actionSheet({
       title: 'Condition',

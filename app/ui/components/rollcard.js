@@ -54,6 +54,7 @@ export function cardModel({ label, roll, extra = null, why = null }) {
     total: roll.total,
     faces,
     mod: roll.mod || 0,
+    added: roll.added || [],
     advantage: !!roll.advantage,
     disadvantage: !!roll.disadvantage,
     crit: !!roll.isCrit,
@@ -102,6 +103,10 @@ export function pushRollCard(model, doc = document) {
   }
   detail.append(dice);
   if (model.mod) detail.append(el('span', { class: 'rc-mod' }, sign(model.mod)));
+  // The die somebody else added, by its name.
+  for (const x of model.added || []) {
+    detail.append(el('span', { class: 'rc-added' }, el('span', { class: 'face used' }, `${x.n < 0 ? '-' : '+'}${Math.abs(x.n)}`), ` ${x.from}`));
+  }
   row.append(detail);
   card.append(row);
 

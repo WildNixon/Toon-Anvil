@@ -497,6 +497,9 @@ class ServerAdapter {
     return true;
   }
 
+  /** Lay an effect on somebody, take it off or use it up. The server decides, and asked twice with one `act` it does it once. */
+  give(ask) { return again(() => this.#json('/api/give', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]); }
+
   async appendEvents(events) {
     const body = JSON.stringify(events);
     // keepalive: closing the page must not take a line of the Story with it.
@@ -824,13 +827,20 @@ export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
 
 const lines = new Map();   // one for each record being changed right now
 
+/** A concentration that ended or a new day may end what others have from it. */
+const moves = (kind, was, now) => (kind === 'characters' ? was.concentrationId !== now.concentrationId
+  : kind === 'campaigns' && was.day !== now.day);
+
 async function changeNow(kind, base, fn, wait) {
   let from = base;
   for (let tries = 1; ; tries += 1) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await db.put(kind, next, from, { check: true, wait });
+      const saved = await db.put(kind, next, from, { check: true, wait });
+      // With a server it settles this by itself.
+      if (db.mode !== 'server' && moves(kind, from, saved)) import('./hand.js').then((m) => m.settleHere(kind, saved)).catch(() => {});
+      return saved;
     } catch (err) {
       // Refused is an answer. Silence is not: on bad wifi the save can land
       // and only the reply be lost, and a phone that then kept the old number

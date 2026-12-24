@@ -34,7 +34,7 @@ import { el, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, dropStances, endConcentration, oweSave, savesDue,
+  conditionEnds, dropStances, endConcentration, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
@@ -70,6 +70,8 @@ export const state = {
   // Who left it before it ended: the dead goblin a DM tidied away still
   // counts towards how hard it was and how it went.
   gone: [],
+  // What lies on whoever has no sheet, by row. At a table the server writes it.
+  effects: null,
 };
 
 /** The one shared encounter. A table runs one fight at a time. */
@@ -85,6 +87,7 @@ export function reset() {
   state.started = false;
   state.fightId = null;
   state.gone = [];
+  state.effects = null;
   lastBands.clear();
   openRows.clear();
   typingHp = null;
@@ -158,6 +161,7 @@ export function snapshot() {
     showMonsterHp: Boolean(state.showMonsterHp),
     fightId: state.fightId,
     gone: state.gone,
+    ...(state.effects ? { effects: state.effects } : {}),
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
 }
@@ -172,6 +176,7 @@ export function adopt(record) {
   state.showMonsterHp = Boolean(record.showMonsterHp);
   state.fightId = record.fightId || null;
   state.gone = Array.isArray(record.gone) ? record.gone : [];
+  state.effects = record.effects || null;
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
   for (const c of state.combatants) {
@@ -192,7 +197,7 @@ export function setConcentration(id, what) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return;
   const spell = (what || '').trim() || null;
-  if (spell !== c.concentrating) Object.assign(c, fromHolder({ concentration: spell }));
+  if (spell !== c.concentrating) Object.assign(c, fromHolder(spell ? startConcentration({}, spell).hero : {}));
 }
 
 /** Flip a non-PC combatant between fighting for and against the party. */
@@ -283,7 +288,7 @@ function setTrouble(next, { quiet = false } = {}) {
 
 /** What a hero's record decides, in a row. See heroNumbers(). */
 const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
-  'conditions', 'concentrating', 'concentrationSaves', 'concentrationLast', 'resistances', 'immunities', 'exhaustion',
+  'conditions', 'concentrating', 'concentrationId', 'initDice', 'concentrationSaves', 'concentrationLast', 'resistances', 'immunities', 'exhaustion',
   'initMod', 'initAdvantage', 'initDisadvantage', 'vulnerabilities']);
 
 /**
@@ -293,7 +298,8 @@ const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
  */
 function fightKey(snap) {
   return JSON.stringify(snap, function part(k, v) {
-    return HERO_FIELDS.has(k) && isLinked(this) ? undefined : v;
+    // The effects are the server's, so they are never news from here.
+    return (HERO_FIELDS.has(k) && isLinked(this)) || (k === 'effects' && this.fightId !== undefined) ? undefined : v;
   });
 }
 
@@ -337,6 +343,7 @@ function retryLater(fn) {
  * `moved`: the other window's fight is the one on this screen now.
  */
 export async function publish({ quiet = false } = {}) {
+  if (!isShared()) runClock();
   if (!isShared() || !session.isDm()) {
     // The table closed under a failing send: there is nobody left to tell.
     clearTimeout(retryTimer);
@@ -397,6 +404,7 @@ async function send() {
       const sent = structuredClone(snapshot());
       // eslint-disable-next-line no-await-in-loop
       base = await put(sent);
+      state.effects = base?.effects || null;
       settled = sent;
     } while (sendAgain && unsent());
     clearTimeout(retryTimer);
@@ -584,7 +592,7 @@ function admit(combatant) {
 /** Initiative for one of them, with the advantage or disadvantage they have. */
 const rollFor = (c, rng) => d20({
   mod: c.initMod, advantage: Boolean(c.initAdvantage),
-  disadvantage: Boolean(c.initDisadvantage), rng,
+  disadvantage: Boolean(c.initDisadvantage), rng, dice: c.initDice || [],
 }).total;
 
 /* ---------- initiative the players rolled themselves ---------- */
@@ -665,6 +673,7 @@ function heroNumbers(character, d) {
     initMod: d.initiative,
     initAdvantage: Boolean(d.initiativeAdvantage),
     initDisadvantage: Boolean(d.initiativeDisadvantage),
+    initDice: d.initiativeDice,
   };
 }
 
@@ -950,7 +959,7 @@ export function applyTo(id, delta, damageType = null) {
       concentrating: c.concentrating },
     delta,
     { name: c.name, damageType,
-      resistances: c.resistances, immunities: c.immunities,
+      resistances: fx ? fx.counted(c, state.effects?.[id]).resistances : c.resistances, immunities: c.immunities,
       vulnerabilities: c.vulnerabilities },
   );
   c.hp = res.hp;
@@ -1085,6 +1094,43 @@ function heldNote(c, characters, redraw, notSaved) {
     { hidesOnly: Boolean(hero), change: (work) => changeHeld(c.id, work) }, redraw, notSaved);
 }
 
+/* ---------- effects ---------- */
+
+let fx = null;      // ui/components/effects.js, for the first who needs it
+let redrawFight = () => {};
+const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
+
+/** The fight for the door, when it is only on this screen. */
+const ownRows = () => (isShared() ? null : { fight: snapshot(), keep(effects) { state.effects = effects; } });
+const anyEffects = () => Object.keys(state.effects || {}).length > 0
+  || (getState().characters || []).some((c) => c.effects?.length);
+
+/** With no table open this screen is the clock of its own fight. */
+function runClock() {
+  if (!anyEffects()) return;
+  import('../../core/hand.js').then(async (m) => {
+    const before = JSON.stringify(state.effects);
+    if (await m.tick('stage', ownRows().fight, ownRows().keep) || JSON.stringify(state.effects) !== before) redrawFight();
+  }).catch((err) => toast(String(err.message || err), 'bad'));
+}
+
+/** Lay something on somebody: the list or the DM's own. */
+async function giveEffect(to = []) {
+  try {
+    const m = await needEffects();
+    // The door looks at the fight as it was sent, so what is new here goes first.
+    if (isShared()) await publish();
+    const given = await m.dmGive({ to, live: isShared() ? snapshot() : null, rows: ownRows(), async prepare(by, spell) {
+      const c = state.combatants.find((x) => x.id === by);
+      if (!c || isLinked(c) || c.concentrating === spell) return;
+      setConcentration(by, spell);
+      await publish();
+    } });
+    if (given && isShared()) await hearFight();
+  } catch (err) { toast(String(err.message || err), 'bad'); }
+  redrawFight();
+}
+
 /** A short line per combatant, for pasting into notes or the chronicle. */
 export function summary() {
   return state.combatants
@@ -1194,6 +1240,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   panel.append(el('span', { class: 'lvl' },
     readOnly ? 'The fight' : 'Encounter'));
   followHeroes(characters, sources);
+  redrawFight = redraw;
+  if (!fx && anyEffects()) needEffects().then(redraw, () => {});
+  if (fx && !readOnly) for (const c of state.combatants) if (!isLinked(c)) fx.rowHp(c, state.effects?.[c.id]);
   // Once per render, before any row: which row just became active, and
   // whether the round has turned.
   noteTurn();
@@ -1278,6 +1327,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
         redraw();
       },
     }, state.showMonsterHp ? 'Enemy HP: shown' : 'Enemy HP: hidden'));
+  }
+  if (characters.length || !empty) {
+    controls.append(el('button', { class: 'act ghost small', 'data-keep': 'fight:give', onClick: () => giveEffect() }, 'Give an effect'));
   }
   if (!empty) {
     controls.append(el('button', {
@@ -1552,14 +1604,19 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       title: 'What players see while enemy hit points are hidden' },
     `players see: ${BAND_LABEL[b] || b}`));
   }
+  // A hero's numbers have it in them already. A row without a sheet is counted here.
+  const hero = heroOf(c, characters);
+  const laid = (hero ? hero.effects : state.effects?.[c.id]) || [];
+  const now = fx && !hero ? fx.counted(c, laid) : c;
   const has = c.exhaustion
-    ? [...c.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : c.conditions || [];
+    ? [...now.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : now.conditions || [];
   if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`));
-  const against = againstWords(c.conditions);
+  const against = againstWords(now.conditions);
   if (against) who.append(el('div', { class: 'muted c-against' }, el('small', {}, against)));
+  if (fx && laid.length) who.append(el('div', { class: 'c-given' }, fx.chips(laid, snapshot())));
   row.append(who);
 
-  const ac = el('span', { class: 'c-ac mono' }, `AC ${c.ac}`);
+  const ac = el('span', { class: 'c-ac mono' }, `AC ${now.ac}`);
   if (readOnly) {
     // HP, coloured by band, with temp shown separately so it is not mistaken
     // for real. Hidden, a band is the whole answer: no number was sent.
@@ -1722,13 +1779,16 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   }, '×'));
   more.append(conds);
   if (note && !asks) more.append(note);
+  if (fx && laid.length) more.append(fx.rowPanel(c, snapshot(), { rows: ownRows(), act: true, redraw: () => (isShared() ? hearFight().then(redraw) : redraw()) }) || '');
+  more.append(el('button', { class: 'act ghost small', 'data-keep': `give:${c.id}`, 'aria-label': `Give ${c.name} an effect`,
+    onClick: () => giveEffect([linked ? { hero: c.characterId } : { row: c.id }]) }, 'Give an effect'));
   if (linked) more.append(exhaustionRow(c, redraw, notSaved));
   row.append(more);
 
   // What this creature actually shrugs off. Without it the picker is a
   // guess: the defences live in the statblock, which is not on this screen.
   const defences = [];
-  if (c.resistances?.length) defences.push(`resists ${c.resistances.join(', ')}`);
+  if (now.resistances?.length) defences.push(`resists ${now.resistances.join(', ')}`);
   if (c.immunities?.length) defences.push(`immune to ${c.immunities.join(', ')}`);
   if (c.vulnerabilities?.length) defences.push(`vulnerable to ${c.vulnerabilities.join(', ')}`);
   if (defences.length) who.append(el('div', { class: 'muted c-defs' }, defences.join(' · ')));
