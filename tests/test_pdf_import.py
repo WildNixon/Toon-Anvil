@@ -5,6 +5,8 @@ import base64
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -15,6 +17,7 @@ from urllib.parse import quote
 from tests._harness import LiveServer, serve
 from tests.test_v36_homebrew import Bench, setUpModule, tearDownModule  # noqa: F401
 import extras
+import pdf_guard
 import shelf
 import split_pdf
 
@@ -32,6 +35,12 @@ def own_library(sandbox):
         (sandbox.dir / sub).mkdir()
         sandbox._rebind(serve, name, sandbox.dir / sub)
     sandbox._rebind(serve, "MANIFEST", sandbox.dir / "_manifest.json")
+
+
+def inbox_done():
+    """What still reads must not find the shelf put back."""
+    if serve._inbox_reader:
+        serve._inbox_reader.join()
 
 
 def wrong_with(got: list[dict], want: list[dict]) -> list[str]:
@@ -118,16 +127,22 @@ class Shapes(unittest.TestCase):
         print(f"\nPDFs wholly right: {right} of {len(pdfs.CASES)}")
 
 
-@unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
-class Upload(LiveServer):
-    """From the drop to the records, as the page asks for them."""
-
+class Shelf(LiveServer):
     def setUp(self):
         super().setUp()
         own_library(self.sandbox)
 
     def drop(self, data, name="book.pdf"):
         return self.post("/api/shelf", raw=data, headers={"Content-Type": "application/pdf", "X-Filename": quote(name), "X-Filename-Encoded": "1"})
+
+    def tearDown(self):
+        inbox_done()
+        super().tearDown()
+
+
+@unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
+class Upload(Shelf):
+    """From the drop to the records, as the page asks for them."""
 
     def test_the_answer_is_enough_to_open_the_review(self):
         data, want = pdfs.CASES["machine_read"]()
@@ -193,6 +208,8 @@ class Upload(LiveServer):
         age()
         self.assertEqual(self.drop(data).body["subclasses"], got["subclasses"])
         age()
+        self.get("/api/library")
+        inbox_done()
         self.assertEqual(self.get("/api/library").body["documents"][0]["subclasses"], got["subclasses"])
         # Too thick for the list: that says so, and opening it is what reads it again.
         age()
@@ -228,13 +245,17 @@ class Upload(LiveServer):
         pdf.write_bytes(pdfs.CASES["word_like"]()[0])
         with mock.patch.object(shelf, "split", side_effect=ValueError("no")):
             self.get("/api/library")
+            inbox_done()
         with mock.patch.object(shelf, "split") as again:
             self.get("/api/library")
+            inbox_done()
         again.assert_not_called()                          # this splitter has tried
         man = json.loads(serve.MANIFEST.read_text(encoding="utf-8"))
         for e in man["processed"].values():
             self.assertEqual((e.pop("tried"), e["why"]), (split_pdf.VERSION, "broken"))
         serve.MANIFEST.write_text(json.dumps(man), encoding="utf-8")
+        self.get("/api/library")
+        inbox_done()
         docs = self.get("/api/library").body["documents"]
         self.assertEqual([s["name"] for d in docs for s in d["subclasses"]], ["Path of the Avalanche"])
 
@@ -245,6 +266,146 @@ class Upload(LiveServer):
         with mock.patch.object(split_pdf, "extract_pages", side_effect=ValueError("no")), self.assertRaises(ValueError):
             split_pdf.split(next(serve.SHELF.rglob("*.pdf")), folder)
         self.assertEqual({p.name: p.read_bytes() for p in folder.glob("*.json")}, before)
+
+
+@unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")
+class Heavy(Shelf):
+    """A PDF that asks for more than a book may have is stopped, in words, once."""
+
+    def limits(self, **more):
+        self.enterContext(mock.patch.multiple(pdf_guard, **more))
+
+    def counted(self):
+        """How many times a reader was started."""
+        return self.enterContext(mock.patch.object(pdf_guard, "_start", side_effect=pdf_guard._start))
+
+    def until(self, what, seconds=30):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            got = what()
+            if got:
+                return got
+            time.sleep(0.05)
+        self.fail("it did not come")
+
+    def test_one_that_never_ends_is_stopped_and_read_once_only(self):
+        self.limits(SILENCE=2.0)
+        start = time.monotonic()
+        got = self.drop(pdfs.endless()).body
+        self.assertLess(time.monotonic() - start, 15)
+        self.assertEqual((got["why"], got["subclasses"], got["document"]), ("heavy", [], None))
+        self.assertTrue(got["say"].startswith("This PDF is too heavy to read."))
+        self.assertEqual(pdf_guard.reading(), [])
+        readers = self.counted()
+        self.get("/api/library")
+        inbox_done()
+        readers.assert_not_called()
+        row = self.get("/api/shelf").body["categories"]["unsorted"][0]
+        self.assertEqual((row["why"], row["say"]), ("heavy", got["say"]))
+        # A person can have it tried again.
+        self.assertEqual(self.post("/api/shelf/retry", {"hash": got["hash"]}).body["why"], "heavy")
+        self.assertEqual(readers.call_count, 1)
+        self.assertEqual(self.post("/api/shelf/retry", {"hash": "nothing"}).status, 404)
+
+    def test_the_whole_time_is_limited_too(self):
+        self.limits(START=2.0, PER_PAGE=0.0)
+        self.assertEqual(self.drop(pdfs.endless()).body["why"], "heavy")
+
+    def test_one_that_swells_is_stopped_by_its_memory(self):
+        self.limits(MEGABYTES=150)
+        for system in {"linux", "darwin"} if sys.platform == "linux" else {sys.platform}:
+            with self.subTest(system), mock.patch.object(pdf_guard.sys, "platform", system):
+                data = pdfs.swollen(400 if system == "linux" else 401)
+                self.assertEqual(self.drop(data).body["why"], "heavy")
+
+    def test_memory_can_be_asked_of_a_process(self):
+        with subprocess.Popen([sys.executable, "-c", "x = b'1' * 90_000_000; print(1, flush=True); input()"],
+                                                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            proc.stdout.readline()
+            for system in {"linux", "darwin"} if sys.platform == "linux" else {sys.platform}:
+                with mock.patch.object(pdf_guard.sys, "platform", system):
+                    self.assertTrue(90_000_000 < pdf_guard.held(proc) < 200_000_000, system)
+            proc.communicate(b"\n")
+
+    def test_the_library_answers_while_the_inbox_is_read(self):
+        self.limits(SILENCE=4.0)
+        readers = self.counted()
+        (serve.INBOX / "laughs.pdf").write_bytes(pdfs.endless())
+        for _ in range(3):
+            start = time.monotonic()
+            got = self.get("/api/library").body
+            self.assertLess(time.monotonic() - start, 3)
+        self.assertEqual([(r["name"], r["hash"]) for r in got["reading"]], [("laughs.pdf", got["inbox"][0]["hash"])])
+        inbox_done()
+        got = self.get("/api/library").body
+        self.assertEqual((got["reading"], got["justSplit"], got["inbox"][0]["why"]), ([], ["laughs.pdf"], "heavy"))
+        self.assertIn("too heavy", self.get("/library/inbox/laughs.pdf").body["error"])
+        self.assertEqual(readers.call_count, 1)
+
+    def test_the_bare_text_is_limited_too(self):
+        # The bare text comes from another reader, which leaves out drawings in drawings.
+        self.limits(START=0.0, PER_PAGE=0.0)
+        (serve.INBOX / "thick.pdf").write_bytes(pdfs.big_book(20)[0])
+        readers = self.counted()
+        for _ in range(2):
+            self.assertIn("too heavy", self.get("/library/inbox/thick.pdf").body["error"])
+        self.assertEqual(readers.call_count, 1)
+        self.limits(START=60.0)
+        serve._no_text.clear()
+        self.assertIn("Road", self.get("/library/inbox/thick.pdf").body["text"])
+
+    def test_a_person_can_stop_it(self):
+        (serve.INBOX / "laughs.pdf").write_bytes(pdfs.endless())
+        self.get("/api/library")
+        r = self.until(lambda: self.get("/api/shelf/reading").body["reading"])[0]
+        self.assertEqual(self.post("/api/shelf/retry", {"hash": r["hash"]}).status, 409)
+        self.assertTrue(self.post("/api/shelf/stop", {"hash": r["hash"]}).body["stopped"])
+        inbox_done()
+        self.assertEqual(self.get("/api/library").body["inbox"][0]["why"], "stopped")
+        self.assertFalse(self.post("/api/shelf/stop", {"hash": r["hash"]}).body["stopped"])
+
+    def test_one_file_from_two_sides_is_read_once(self):
+        data = pdfs.CASES["word_like"]()[0]
+        (serve.INBOX / "book.pdf").write_bytes(data)
+        readers = self.counted()
+        with mock.patch.object(serve, "INBOX_WAIT", 0):
+            self.get("/api/library")
+        got = self.drop(data).body
+        self.assertEqual([s["name"] for s in got["subclasses"]], ["Path of the Avalanche"])
+        inbox_done()
+        self.assertEqual([c.args[0][0] for c in readers.call_args_list].count("book"), 1)
+
+    def test_an_old_book_that_got_too_heavy_is_not_tried_at_each_visit(self):
+        got = self.drop(pdfs.CASES["word_like"]()[0]).body
+        report = serve.EXTRACTED / got["document"] / "_report.json"
+        old = json.loads(report.read_text(encoding="utf-8"))
+        report.write_text(json.dumps({**old, "splitter": 1}), encoding="utf-8")
+        with mock.patch.object(shelf, "split", side_effect=pdf_guard.Heavy("time")) as again:
+            for _ in range(3):
+                self.assertEqual(self.get(quote(got["subclasses"][0]["url"])).status, 200)
+                self.get("/api/library")
+                inbox_done()
+        self.assertEqual(again.call_count, 1)
+
+    def test_a_thick_honest_book_comes_in(self):
+        # A start that is too short for all of it. Each page done buys more time.
+        self.limits(START=4.0, PER_PAGE=2.0, SILENCE=20.0)
+        data, want = pdfs.big_book()
+        src = self.sandbox.dir / "atlas.pdf"
+        src.write_bytes(data)
+        got = shelf.found_in(shelf.shelve_file(src, origin="cli", paths=serve._shelf_paths()))
+        self.assertEqual([s["name"] for s in got["subclasses"]], [w["name"] for w in want])
+
+
+class Names(unittest.TestCase):
+    def test_a_name_that_windows_can_make(self):
+        for raw in ("CON.pdf", "nul.pdf", "Com1.x.pdf", "LPT9 .pdf", "a:b.pdf", "a?.pdf", "end..pdf", "end .pdf", "aux", "\u9f8d.pdf", "x" * 300 + ".pdf"):
+            for made in (shelf.clean_name(raw), split_pdf.slug_for(raw), split_pdf.portable(raw)):
+                with self.subTest(raw=raw, made=made):
+                    self.assertTrue(made)
+                    self.assertNotRegex(made, r'(?i)^(con|prn|aux|nul|com\d|lpt\d) *(\.|$)|[<>:"/\\|?*]|[ .]$')
+        self.assertEqual(shelf.clean_name("Connor's Aux Nulls.pdf"), "Connors Aux Nulls.pdf")
+        self.assertEqual(split_pdf.slug_for("Console.pdf"), "Console")
 
 
 @unittest.skipIf(extras.missing(extras.READ_PDF + extras.WRITE_PDF), "the PDF packages are not installed")

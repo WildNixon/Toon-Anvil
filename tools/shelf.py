@@ -43,7 +43,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from split_pdf import KIND_WORDS, VERSION, slug_for, split  # noqa: E402
+import pdf_guard  # noqa: E402
+from split_pdf import KIND_WORDS, VERSION, portable, slug_for  # noqa: E402
 from table import Damaged, read_record, set_aside, write_whole  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,7 +91,7 @@ def clean_name(raw: str) -> str:
     plain = unicodedata.normalize("NFKD", (stem if dot else str(raw)).replace("'", "").replace("\u2019", ""))
     plain = re.sub(r"[^A-Za-z0-9 ._()-]+", " ", plain.encode("ascii", "ignore").decode())
     plain = re.sub(r"\s+", " ", re.sub(r"\.{2,}", ".", plain)).strip(" ._()-")[:120].strip()
-    return f"{plain or slug_for(str(raw))}.pdf"
+    return portable(f"{plain or slug_for(str(raw))}.pdf")
 
 
 def read_manifest(paths: dict | None = None) -> dict:
@@ -244,7 +245,7 @@ def detect_book(filename: str, pages) -> tuple[str, float, list[str]]:
 
 
 def sniff_pdf(path: Path, first: int = 6,
-              marks=(0.25, 0.5, 0.75)) -> list[tuple[int, str]]:
+              marks=(0.25, 0.5, 0.75), tick=lambda at: None) -> list[tuple[int, str]]:
     """Sampled page text for the detector: the front matter plus a few spread
     pages, so a bestiary without a helpful filename still shows its density.
     pypdf, not pdfplumber - this is a sniff, not the extraction."""
@@ -257,8 +258,11 @@ def sniff_pdf(path: Path, first: int = 6,
                   *(min(total - 1, int(total * m)) for m in marks)})
     pages = []
     for i in idx:
+        tick(i)
         try:
             text = reader.pages[i].extract_text() or ""
+        except MemoryError:
+            raise
         except Exception:                                  # noqa: BLE001
             text = ""
         pages.append((i + 1, text))
@@ -290,9 +294,18 @@ def report_of(folder) -> dict:
         return {}
 
 
+def kind_of(exc: Exception) -> str:
+    return getattr(exc, "kind", type(exc).__name__)
+
+
 def why_unread(exc: Exception) -> tuple[str, str]:
     """(sentence, why) for a PDF that could not be opened."""
-    name = f"{type(exc).__name__} {exc!r}"
+    if isinstance(exc, pdf_guard.Heavy):
+        return ("This PDF is too heavy to read. It asked for more time or memory than a whole book needs, so the reading was "
+                "stopped. Open it in your PDF reader, print it to a new PDF, and drop that one."), "heavy"
+    if isinstance(exc, pdf_guard.Stopped):
+        return "You stopped the reading of this PDF. Drop it again to read it.", "stopped"
+    name = f"{kind_of(exc)} {exc!r}"
     if "Password" in name:
         return ("This PDF is locked with a password. Open it in your PDF reader, print it to a new PDF, "
                 "and drop that one."), "locked"
@@ -329,8 +342,18 @@ def is_stale(entry: dict) -> bool:
 
 
 # One book is read once at a time, however many screens ask for it.
-_reading: dict[str, threading.Lock] = {}
+_reading: dict[str, threading.RLock] = {}
 _reading_lock = threading.Lock()
+
+
+def one_at_a_time(digest: str):
+    with _reading_lock:
+        return _reading.setdefault(digest, threading.RLock())
+
+
+def refused(entry: dict | None) -> bool:
+    """Tried by this reader, and it failed. Only a person tries it again."""
+    return bool(entry) and entry.get("tried", 0) >= VERSION
 
 
 def _source_of(entry: dict, digest: str, inbox: Path | None) -> Path | None:
@@ -344,16 +367,15 @@ def _source_of(entry: dict, digest: str, inbox: Path | None) -> Path | None:
         return None
 
 
-def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None) -> dict | None:
+def refresh(digest: str, paths: dict | None = None, inbox: Path | None = None, asked: bool = False) -> dict | None:
     """Read a known book again if an older splitter read it. Its entry, new or not.
-    A book whose PDF is gone keeps what it had."""
+    A book whose PDF is gone keeps what it had. `asked`: by a person, so one
+    that was refused is tried again."""
     paths = paths or default_paths()
-    with _reading_lock:
-        lock = _reading.setdefault(digest, threading.Lock())
-    with lock:
+    with one_at_a_time(digest):
         with MANIFEST_LOCK:
             entry = read_manifest(paths).get("processed", {}).get(digest)
-        if not entry or not is_stale(entry):
+        if not entry or not is_stale(entry) or (refused(entry) and not asked):
             return entry
         from extras import READ_PDF, missing               # noqa: PLC0415
         source = _source_of(entry, digest, inbox)
@@ -381,16 +403,16 @@ def refresh_folder(name: str, paths: dict | None = None, inbox: Path | None = No
             return
 
 
-def refresh_small(paths: dict | None = None, inbox: Path | None = None, pages: int = 12, seconds: float = 4.0) -> None:
-    """Read the thin old books again while a list is made. A thick one waits
-    until it is opened, or the list would take minutes."""
+def refresh_small(paths: dict | None = None, inbox: Path | None = None, pages: int = 12, seconds: float = 60.0) -> None:
+    """Read the thin old books again after a list was made. A thick one waits
+    until it is opened: a whole shelf would keep the computer busy for long."""
     start = time.monotonic()
     for digest, e in read_manifest(paths).get("processed", {}).items():
         if time.monotonic() - start > seconds:
             return
-        failed = e.get("error") and e.get("tried", 0) < VERSION          # a newer splitter may manage it
+        failed = e.get("error")                            # a newer splitter may manage it
         small = e.get("outputDir") and (e.get("pages") or report_of(e["outputDir"]).get("pages") or 0) <= pages
-        if (failed or small) and is_stale(e):
+        if (failed or small) and is_stale(e) and not refused(e):
             refresh(digest, paths, inbox)
 
 
@@ -408,6 +430,16 @@ def _folder_for(name: str, digest: str, entry: dict, paths: dict) -> Path:
     return folder
 
 
+def split(pdf: Path, folder: Path, digest: str) -> dict:
+    """split_pdf.split, in a process of its own that is stopped at a limit."""
+    try:
+        return pdf_guard.run("book", {"path": str(pdf), "folder": str(folder), "digest": digest}, digest, pdf.name)
+    except Exception:
+        for left in folder.glob(".new-*"):                 # it was ended while it wrote
+            shutil.rmtree(left, ignore_errors=True)
+        raise
+
+
 def read_book(pdf: Path, digest: str, entry: dict, paths: dict) -> dict:
     """The entry with what a reading of the PDF gave, or with why it failed."""
     new = {k: v for k, v in entry.items() if k not in ("error", "say", "why", "tried")}
@@ -417,9 +449,13 @@ def read_book(pdf: Path, digest: str, entry: dict, paths: dict) -> dict:
     except ImportError:
         raise                              # no PDF packages: not this file's fault
     except Exception as exc:                               # noqa: BLE001
-        say, why = why_unread(exc)
-        new.update(tried=VERSION, error=f"{type(exc).__name__}: {exc}".rstrip(": "), say=say, why=why)
+        new = failed_entry(new, exc)
     return new
+
+
+def failed_entry(entry: dict, exc: Exception) -> dict:
+    say, why = why_unread(exc)
+    return {**entry, "tried": VERSION, "error": f"{kind_of(exc)}: {exc}".rstrip(": "), "say": say, "why": why}
 
 
 def shelve_file(src: Path, category: str | None = None, *,
@@ -435,18 +471,21 @@ def shelve_file(src: Path, category: str | None = None, *,
     A failed split still shelves the file and records the error - same
     posture as the inbox autosplit: record, don't crash.
     """
-    paths = paths or default_paths()
     src = Path(src)
     if category is not None and category not in CATEGORIES:
         raise ValueError(f"unknown category '{category}'")
-
     digest = file_hash(src)
+    with one_at_a_time(digest):
+        return _shelve(src, digest, category, origin, name, paths or default_paths())
+
+
+def _shelve(src: Path, digest: str, category: str | None, origin: str, name: str | None, paths: dict) -> dict:
     with MANIFEST_LOCK:
         entry = read_manifest(paths).get("processed", {}).get(digest)
 
     shelf_path = Path(entry["shelfPath"]) if entry and entry.get("shelfPath") else None
     if entry and entry.get("category") and shelf_path and shelf_path.exists():
-        return {**(refresh(digest, paths) or entry), "alreadyKnown": True}
+        return {**(refresh(digest, paths, asked=True) or entry), "alreadyKnown": True}
 
     # Before anything moves. Filing a book nobody can read would leave it on
     # the shelf unsplit, and its hash would then count as done for good.
@@ -457,15 +496,20 @@ def shelve_file(src: Path, category: str | None = None, *,
     # name the file arrived under - the upload route stages bytes as
     # ".incoming/<hash>-<name>", and letting that leak into the shelf once
     # gave a book a hash-prefixed title and a hash-prefixed slug.
-    true_name = name or src.name
+    true_name = portable(name or src.name)
 
     # What is it?
+    halted = None
     if category is None:
         try:
-            category, confidence, evidence = detect_book(true_name, sniff_pdf(src))
+            pages = pdf_guard.run("sniff", {"path": str(src)}, digest, true_name)
+            category, confidence, evidence = detect_book(true_name, pages)
+        except (pdf_guard.Heavy, pdf_guard.Stopped) as exc:
+            halted = exc                                   # and no second reading of it
+            category, confidence, evidence = "unsorted", 0.0, ["the reading was stopped"]
         except Exception as exc:                           # noqa: BLE001
             category, confidence = "unsorted", 0.0
-            evidence = [f"unreadable: {type(exc).__name__}: {exc}"]
+            evidence = [f"unreadable: {kind_of(exc)}: {exc}"]
     else:
         confidence, evidence = 1.0, ["filed by hand"]
 
@@ -479,7 +523,9 @@ def shelve_file(src: Path, category: str | None = None, *,
 
     # Extract it - unless a previous run already did.
     new_entry = dict(entry or {})
-    if is_stale(new_entry):
+    if halted:
+        new_entry = failed_entry(new_entry, halted)
+    elif is_stale(new_entry):
         new_entry = read_book(dest, digest, new_entry, paths)
 
     new_entry.update({
@@ -662,7 +708,7 @@ def main(argv: list[str]) -> int:
     # default / --dry: classify only, touch nothing
     for f in files:
         try:
-            pages = sniff_pdf(f)
+            pages = pdf_guard.run("sniff", {"path": str(f)}, str(f), f.name)
             cat, conf, ev = detect_book(f.name, pages)
         except Exception as exc:                           # noqa: BLE001
             cat, conf, ev = "unsorted", 0.0, [f"unreadable: {exc}"]

@@ -182,54 +182,100 @@ def write_manifest(man: dict) -> None:
     shelf_mod.write_manifest(man, {"manifest": MANIFEST})
 
 
-def autosplit_inbox() -> list[dict]:
+_hashes: dict[tuple, str] = {}
+
+
+def inbox_hash(path: Path) -> str | None:
+    """The hash of a file in the inbox, worked out once for each version of it."""
+    try:
+        st = path.stat()
+        key = (str(path), st.st_size, st.st_mtime_ns)
+        if key not in _hashes:
+            _hashes[key] = file_hash(path)
+        return _hashes[key]
+    except OSError:
+        return None
+
+
+def autosplit_inbox() -> list[str]:
     """Split any PDF in the inbox that we have not already processed.
 
     Keyed by file HASH rather than name, so re-dropping the same document is a
     no-op and renaming it is not. Output goes to library/extracted/<document>/,
-    never back into the inbox.
+    never back into the inbox. One that was refused is known too, and only a
+    person has it tried again.
     """
-    if not INBOX.exists():
+    tools_on_path()
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    from extras import READ_PDF, missing                       # noqa: PLC0415
+    # Without the packages nothing is recorded, so the files are split on the
+    # first visit after they are installed.
+    if missing(READ_PDF):
         return []
-    done = read_manifest().get("processed", {})
-    results = []
-    fresh = {}
-
-    for path in sorted(INBOX.iterdir()):
+    names = []
+    for path in sorted(INBOX.iterdir()) if INBOX.exists() else []:
         if not path.is_file() or path.suffix.lower() != ".pdf":
             continue
-        try:
-            digest = file_hash(path)
-        except OSError:
+        digest = inbox_hash(path)
+        if not digest or digest in read_manifest().get("processed", {}):
             continue
-        if digest in done or digest in fresh:
-            continue
-        try:
-            tools_on_path()
-            import shelf as shelf_mod                          # noqa: PLC0415
-            fresh[digest] = shelf_mod.read_book(path, digest, {"file": path.name, "at": now_iso()}, _shelf_paths())
-            results.append(fresh[digest])
-        except ImportError:
-            # No PDF packages. Not recorded as done, so the file is split on
-            # the first visit after they are installed.
-            break
-
-    # Write only when something actually changed - this used to rewrite the
-    # manifest on EVERY /api/library call, which would clobber entries a CLI
-    # organise wrote in between our read and our write. And take the shelf's
-    # lock: every manifest writer shares the one lock or none of them count.
-    if fresh:
-        tools_on_path()
-        from shelf import MANIFEST_LOCK                        # noqa: PLC0415
-        with MANIFEST_LOCK:
-            man = read_manifest()
-            man.setdefault("processed", {}).update(fresh)
-            write_manifest(man)
-    if done:
-        tools_on_path()
-        import shelf as shelf_mod                              # noqa: PLC0415
+        with shelf_mod.one_at_a_time(digest):
+            if digest in read_manifest().get("processed", {}):
+                continue                                       # dropped on the page meanwhile
+            try:
+                new = shelf_mod.read_book(path, digest, {"file": path.name, "at": now_iso()}, _shelf_paths())
+            except ImportError:
+                break
+            # Every manifest writer takes the one lock, and only after a change.
+            with shelf_mod.MANIFEST_LOCK:
+                man = read_manifest()
+                man.setdefault("processed", {})[digest] = new
+                write_manifest(man)
+        names.append(path.name)
+        _split_now.append(path.name)
+    if read_manifest().get("processed"):
         shelf_mod.refresh_small(_shelf_paths(), INBOX)
-    return results
+    return names
+
+
+# The reading of the inbox goes on beside the page that asked for the list.
+_split_now: list[str] = []
+_inbox_reader: threading.Thread | None = None
+_inbox_lock = threading.Lock()
+INBOX_WAIT = 1.5        # a small file is done by then, and is in the first answer
+
+
+def read_inbox() -> list[str]:
+    """Start reading what is new in the inbox, if nobody does. The names of the
+    files that were finished since the last call."""
+    global _inbox_reader
+    started = None
+    with _inbox_lock:
+        if not (_inbox_reader and _inbox_reader.is_alive()):
+            _inbox_reader = started = threading.Thread(target=autosplit_inbox, daemon=True)
+            started.start()
+    if started:
+        started.join(INBOX_WAIT)
+    names = _split_now[:]
+    del _split_now[:len(names)]
+    return names
+
+
+def book_answer(entry: dict, digest: str) -> dict:
+    """What the page is told after a book was read."""
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    return {
+        "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
+        "name": entry.get("file"), "hash": entry.get("hash", digest),
+        "category": entry.get("category"),
+        "confidence": entry.get("confidence"),
+        "evidence": entry.get("evidence", []),
+        "slug": shelf_mod.folder_name(entry),
+        "written": entry.get("written", {}),
+        "pages": entry.get("pages"),
+        "error": entry.get("error"),
+        **shelf_mod.found_in(entry),
+    }
 
 
 def _shelf_paths() -> dict:
@@ -559,6 +605,10 @@ def safe_name(raw: str) -> bool:
     return bool(NAME_RE.fullmatch(raw))
 
 
+# Files whose bare text was refused too, so that asking again costs nothing.
+_no_text: dict[str, str] = {}
+
+
 def extract_pdf_text(path) -> tuple[str, str | None]:
     """Pull text out of a PDF.
 
@@ -567,21 +617,28 @@ def extract_pdf_text(path) -> tuple[str, str | None]:
     recovers glyphs in layout order, which interleaves columns. We return what
     we get and flag it rather than pretending it is clean.
     """
+    tools_on_path()
+    import pdf_guard                                           # noqa: PLC0415
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    from extras import READ_PDF, require                       # noqa: PLC0415
     try:
-        tools_on_path()
-        from extras import READ_PDF, require
         require(READ_PDF[:1], "Reading PDFs")
-        from pypdf import PdfReader
+        digest = file_hash(path)
+        with shelf_mod.one_at_a_time(digest):
+            entry = read_manifest().get("processed", {}).get(digest) or {}
+            say = entry.get("say") if entry.get("why") in ("heavy", "stopped") else _no_text.get(digest)
+            if say:
+                return "", say
+            return pdf_guard.run("text", {"path": str(path)}, digest, path.name), None
     except ImportError as exc:
         return "", str(exc)
-    try:
-        reader = PdfReader(str(path))
-        pages = []
-        for page in reader.pages:
-            pages.append(page.extract_text() or "")
-        return "\n\n".join(pages), None
+    except pdf_guard.Heavy as exc:
+        _no_text[digest] = shelf_mod.why_unread(exc)[0]
+        return "", _no_text[digest]
+    except pdf_guard.Stopped as exc:
+        return "", shelf_mod.why_unread(exc)[0]
     except Exception as exc:                      # noqa: BLE001 - report, don't crash
-        return "", f"{type(exc).__name__}: {exc}"
+        return "", f"{getattr(exc, 'kind', type(exc).__name__)}: {exc}"
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
@@ -1922,18 +1979,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # alreadyKnown returns early without moving; drop the temp.
                 if tmp.exists():
                     patiently(tmp.unlink)
-                return self._send_json({
-                    "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
-                    "name": entry.get("file"), "hash": entry.get("hash", digest),
-                    "category": entry.get("category"),
-                    "confidence": entry.get("confidence"),
-                    "evidence": entry.get("evidence", []),
-                    "slug": shelf_mod.folder_name(entry),
-                    "written": entry.get("written", {}),
-                    "pages": entry.get("pages"),
-                    "error": entry.get("error"),
-                    **shelf_mod.found_in(entry),
-                })
+                return self._send_json(book_answer(entry, digest))
             except ImportError as exc:
                 tmp.unlink(missing_ok=True)
                 import extras                                  # noqa: PLC0415
@@ -1986,6 +2032,28 @@ class Handler(SimpleHTTPRequestHandler):
                 write_manifest(man)
             return self._send_json({"ok": True, "hash": digest,
                                     "category": category})
+
+        if parsed.path in ("/api/shelf/stop", "/api/shelf/retry"):
+            # {hash}: end the reading of a book, or read a refused one again.
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            import shelf as shelf_mod                          # noqa: PLC0415
+            digest = str(payload.get("hash") or "")
+            if parsed.path.endswith("stop"):
+                return self._send_json({"ok": True, "stopped": pdf_guard.stop(digest)})
+            if any(r["hash"] == digest for r in pdf_guard.reading()):
+                return self._send_json({"busy": True, "error": "that book is being read already"}, 409)
+            _no_text.pop(digest, None)
+            entry = shelf_mod.refresh(digest, _shelf_paths(), INBOX, asked=True)
+            if not entry:
+                return self._send_json({"error": "no such book in the library"}, 404)
+            return self._send_json(book_answer(entry, digest))
 
         if parsed.path == "/api/shelf/remove":
             # Undo an accidental drop. ONLY for uploads: an uploaded file's
@@ -2822,11 +2890,21 @@ class Handler(SimpleHTTPRequestHandler):
                     "present": bool(sp and Path(sp).exists()),
                     "extractedOk": bool(e.get("outputDir")) and not e.get("error"),
                     "error": e.get("error"),
+                    "say": e.get("say"), "why": e.get("why"),
                     "at": e.get("at"),
                 })
             for rows in cats.values():
                 rows.sort(key=lambda r: (r.get("name") or "").lower())
             return self._send_json({"shelfDir": str(SHELF), "categories": cats})
+
+        if parts == ["api", "shelf", "reading"]:
+            # What is being read now: hash, name, pages done, seconds.
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            return self._send_json({"reading": pdf_guard.reading()})
 
         if len(parts) == 4 and parts[:3] == ["api", "shelf", "sections"]:
             # A shelved book in reading order, ready for the Deck's review
@@ -2847,8 +2925,11 @@ class Handler(SimpleHTTPRequestHandler):
             # One structured view of everything the app can see, grouped by
             # where it came from. The old flat list mixed 118 generated files
             # in with the corpus and whatever the user had dropped.
-            split_reports = autosplit_inbox()
+            just_split = read_inbox()
 
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            known = read_manifest().get("processed", {})
             inbox_files = []
             if INBOX.exists():
                 for p in sorted(INBOX.iterdir()):
@@ -2864,6 +2945,10 @@ class Handler(SimpleHTTPRequestHandler):
                         "kind": p.suffix.lower().lstrip("."),
                         "url": f"/library/inbox/{p.name}",
                     })
+                    if p.suffix.lower() == ".pdf":
+                        digest = inbox_hash(p)
+                        e = known.get(digest) or {}
+                        inbox_files[-1].update(hash=digest, say=e.get("say"), why=e.get("why"))
 
             # Which shelf category (if any) each extraction belongs to, so the
             # workshop can badge a document without a second request.
@@ -2956,7 +3041,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "inbox": inbox_files,
                 "documents": documents,
                 "corpus": corpus_files,
-                "justSplit": [r.get("file") for r in split_reports if r.get("file")],
+                "justSplit": just_split,
+                "reading": pdf_guard.reading(),
                 # Kept so older callers keep working during the transition.
                 "files": (
                     [{**f, "origin": "inbox"} for f in inbox_files]
