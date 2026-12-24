@@ -1,0 +1,149 @@
+/**
+ * WHAT A CLOCK DOES, on the Deck: said under the clock before it strikes,
+ * changed there, and taken back there. How it is done once is at the top of
+ * core/strikes.js.
+ */
+
+import { el, toast } from '../../core/store.js';
+import { calendarOf, dayWords, readWhen } from '../../core/calendar.js';
+import { finishStrikes, strikesOf, undoStrike, canUndo, tellStrike, isFull } from '../../core/strikes.js';
+import { STATES } from '../../core/quests.js';
+import { questsOf } from './quests.js';
+import { once, readEvents, repaintDays } from './timeline.js';
+
+const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
+const held = (n) => Math.max(-10, Math.min(10, n));
+const factionOf = (campaign, id) => (campaign.factions || []).find((f) => f.id === id);
+const questOf = (campaign, id) => questsOf(campaign).find((q) => q.id === id);
+
+/** What one of them will do, with the numbers as they are now. */
+function says(s, campaign) {
+  if (s.kind === 'standing') {
+    const f = factionOf(campaign, s.factionId);
+    if (!f) return 'A faction that was removed: nothing happens';
+    const now = Number(f.standing) || 0;
+    return `${f.name}: standing ${signed(s.by)}, from ${now} to ${held(now + s.by)}`;
+  }
+  if (s.kind === 'quest') {
+    const q = questOf(campaign, s.questId);
+    return q ? `${q.name}: ${(STATES[s.state] || '').toLowerCase()}` : 'A quest that was removed: nothing happens';
+  }
+  return `Reminds you${s.after ? ` ${s.after} day${s.after === 1 ? '' : 's'} later` : ''}: ${s.text}`;
+}
+
+const did = (fired, campaign) => [
+  ...(fired.standing || []).filter((s) => s.by).map((s) => `${factionOf(campaign, s.factionId)?.name || 'A faction'}: standing ${signed(s.by)}`),
+  ...(fired.did || []).map((d) => (d.kind === 'quest' ? `${questOf(campaign, d.questId)?.name || 'A quest'}: ${(STATES[d.state] || '').toLowerCase()}`
+    : 'a reminder was written'))].join('. ');
+
+/** The Story's line about a strike, for the DM alone. */
+export function effectLine(ev, campaign) {
+  const p = ev.payload || {};
+  const clock = (campaign?.clocks || []).find((c) => c.id === p.clockId)?.label || 'A clock that was removed';
+  const what = [...(p.standing || []).map((s) => `${factionOf(campaign, s.factionId)?.name || 'a faction'} ${signed(s.by)}, now ${s.value}`),
+    ...(p.quests || []).map((q) => `${questOf(campaign, q.questId)?.name || 'a quest'}: ${(STATES[q.state] || '').toLowerCase()}`),
+    p.reminders ? 'a reminder' : ''].filter(Boolean).join('; ');
+  return `${clock}${p.undone ? ' was taken back' : ' did its work'}${what ? `: ${what}` : ''}`;
+}
+
+let finishing = null;
+/** Do what strikes have left to do, whichever screen they struck on. */
+export function finishThem(campaign, keep) {
+  finishing = finishing || finishStrikes(campaign).then(async (saved) => {
+    if (!saved) return;
+    keep(saved);
+    await readEvents(true);
+  }).catch(() => { /* the next news, or the next visit, tries again */ }).finally(() => { finishing = null; repaintDays(); });
+  return finishing;
+}
+
+/** After a save in which clocks struck: the Story, and the rest of the work. */
+export async function strikesSaved(campaign, struck, keep) {
+  for (const { clock, fired } of struck) {
+    // eslint-disable-next-line no-await-in-loop
+    if (fired) await tellStrike(campaign, clock, fired);
+  }
+  await finishThem(campaign, keep);
+}
+
+/**
+ * The part under a clock. `desk` is { campaign, change(patch), keep(saved),
+ * redraw } and `change` saves some fields of this clock.
+ */
+export function strikePart(clock, { campaign, change, keep, redraw }) {
+  const plan = strikesOf(clock);
+  const cal = calendarOf(campaign);
+  const due = Number.isInteger(clock.dueDay) ? clock.dueDay : null;
+  const put = (strikes) => change({ strikes });
+  const out = [];
+  if (canUndo(clock) && did(clock.fired, campaign)) {
+    out.push(el('div', { class: 'strike-did' }, el('p', { class: 'fine' }, el('strong', {}, 'It struck. '), `${did(clock.fired, campaign)}.`),
+      el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Take back what ${clock.label} did`, 'data-keep': `strike:undo:${clock.id}`,
+        onClick: () => once(`undo:${clock.id}`, async () => {
+          const saved = await undoStrike(campaign, clock.id, clock.fired.id);
+          if (!saved) { toast('Another screen has taken it back already', 'warn'); return; }
+          keep(saved);
+          await readEvents(true);
+          await redraw();
+        }, '') }, 'Take it back')));
+  }
+  // Struck, and neither taken back nor emptied since: it does not strike twice.
+  const spent = clock.fired && !clock.fired.again && !clock.fired.undone;
+  if (spent && plan.length && !isFull(clock)) {
+    out.push(el('p', { class: 'fine strike-plan' }, 'It has done its work. Empty it to let it strike again.'));
+  } else if ((plan.length || due !== null) && !isFull(clock)) {
+    out.push(el('p', { class: 'fine strike-plan' }, el('strong', {}, due === null ? 'When it strikes: ' : `Strikes on ${dayWords(cal, due)}: `),
+      plan.length ? `${plan.map((s) => says(s, campaign)).join('. ')}.` : 'you are told.'));
+  }
+
+  /* ---- changing it ---- */
+  const rows = plan.map((s) => el('div', { class: 'strike-row' }, el('span', { class: 'grow' }, says(s, campaign)),
+    el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Remove: ${says(s, campaign)}`, onClick: () => put(plan.filter((x) => x !== s)) }, '×')));
+  const factions = campaign.factions || [];
+  const quests = questsOf(campaign);
+  const kinds = [factions.length && ['standing', 'A standing changes'], quests.length && ['quest', 'A quest changes'], ['reminder', 'It reminds me']].filter(Boolean);
+  const keyed = (name) => ({ 'data-keep': `strike:${clock.id}:${name}` });
+  const select = (name, label, options) => el('select', { 'aria-label': label, ...keyed(name) }, options.map(([v, words]) => el('option', { value: v }, words)));
+  const kind = select('kind', `What ${clock.label} does`, kinds);
+  const faction = select('faction', 'Which faction', factions.map((f) => [f.id, f.name]));
+  const by = el('input', { type: 'number', min: '-20', max: '20', step: '1', class: 'is-short', value: '-1', 'aria-label': 'By how much', ...keyed('by') });
+  const quest = select('quest', 'Which quest', quests.map((q) => [q.id, q.name || 'No name']));
+  const state = select('state', 'What it becomes', Object.entries(STATES));
+  const text = el('input', { type: 'text', maxlength: '300', placeholder: 'The tax collector comes', 'aria-label': 'What to remind you of', ...keyed('text') });
+  const after = el('input', { type: 'number', min: '0', max: '999', step: '1', class: 'is-short', value: '0', 'aria-label': 'How many days later', ...keyed('after') });
+  const parts = { standing: [faction, by], quest: [quest, state], reminder: [text, after, el('span', { class: 'fine' }, 'days later')] };
+  const boxes = Object.entries(parts).map(([k, fields]) => el('div', { class: 'strike-fields', 'data-kind': k }, fields));
+  const show = () => boxes.forEach((b) => { b.hidden = b.dataset.kind !== kind.value; });
+  kind.addEventListener('change', show);
+  const add = () => {
+    const id = `sk-${Math.random().toString(36).slice(2, 10)}`;
+    const n = Math.max(-20, Math.min(20, Math.round(Number(by.value))));
+    if (kind.value === 'standing') {
+      if (!n) { toast('Say by how much, up or down', 'warn'); return; }
+      put([...plan, { id, kind: 'standing', factionId: faction.value, by: n }]);
+    } else if (kind.value === 'quest') put([...plan, { id, kind: 'quest', questId: quest.value, state: state.value }]);
+    else {
+      const said = text.value.trim();
+      if (!said) { toast('Write what to remind you of', 'warn'); return; }
+      text.value = '';
+      put([...plan, { id, kind: 'reminder', text: said, after: Math.max(0, Math.min(999, Math.round(Number(after.value)) || 0)) }]);
+    }
+  };
+  const on = el('input', { type: 'text', maxlength: '60', placeholder: 'No day of its own', value: due === null ? '' : dayWords(cal, due),
+    'aria-label': `The day ${clock.label} strikes`, ...keyed('due'),
+    onChange: (e) => {
+      const typed = e.target.value.trim();
+      const at = readWhen(cal, typed, Number(campaign.day) || 1);
+      if (typed && !Number.isInteger(at?.day)) { toast('Write a day, such as day 20 or in 3 days', 'warn'); return; }
+      if (typed && at.day <= campaign.day) { toast('That day has come already', 'warn'); return; }
+      change({ dueDay: typed ? at.day : null });
+    } });
+  out.push(el('details', { class: 'desk-fold strike-edit', 'data-keep': `strike:${clock.id}:edit`, 'data-opened': 'false' },
+    el('summary', {}, plan.length || due !== null ? 'Change what it does' : 'When it strikes...'),
+    rows, el('div', { class: 'strike-add' }, kind, boxes, el('button', { class: 'act ghost small', type: 'button', onClick: add }, 'Add')),
+    el('label', { class: 'strike-due' }, el('span', {}, 'Strikes by itself on'), on)));
+  show();
+  // What was picked before a redraw is put back after this returns.
+  queueMicrotask(show);
+  return el('div', { class: 'strike-part' }, out);
+}

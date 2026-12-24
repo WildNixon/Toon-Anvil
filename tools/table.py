@@ -938,6 +938,39 @@ def player_board(record: dict) -> list:
     return out[:_BOARD_MOST]
 
 
+# What a player is sent of a clock they may see. What it does when it strikes,
+# what it did and the day it waits for are the DM's.
+CLOCK_FIELDS = ("id", "label", "size", "filled", "public", "advanceOnDay")
+
+
+def player_calendar(cal) -> dict | None:
+    """The names of the days, as everybody in the world knows them, field by
+    field. A festival is sent only when the DM shows it. The record is described
+    at the top of app/core/calendar.js."""
+    if not isinstance(cal, dict):
+        return None
+
+    def rows(key: str, fields: dict) -> list:
+        found = cal.get(key)
+        return [{k: r[k] for k, t in fields.items() if isinstance(r.get(k), t) and not isinstance(r[k], bool)}
+                for r in (found if isinstance(found, list) else [])
+                if isinstance(r, dict) and (key != "festivals" or r.get("shown") is True)]
+
+    number = (int, float)
+    start = cal.get("start") if isinstance(cal.get("start"), dict) else {}
+    weekdays = cal.get("weekdays")
+    out = {"months": rows("months", {"name": str, "days": number}),
+           "weekdays": [w for w in (weekdays if isinstance(weekdays, list) else []) if isinstance(w, str)],
+           "moons": rows("moons", {"name": str, "cycle": number, "full": number}),
+           "festivals": [{**f, "shown": True} for f in rows("festivals", {"name": str, "month": int, "date": int})],
+           "start": {k: start[k] for k in ("year", "month", "date") if isinstance(start.get(k), int)}}
+    if isinstance(cal.get("weekday"), int):
+        out["weekday"] = cal["weekday"]
+    if isinstance(cal.get("era"), str):
+        out["era"] = cal["era"]
+    return out
+
+
 @reads_links
 def redact_campaign(record: dict, profile: dict | None) -> dict:
     """Strip the campaign's secrets for players.
@@ -972,9 +1005,13 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # A secret clock is ABSENT, not merely undrawn - its label alone
     # ("the ritual completes") is the spoiler.
     out["clocks"] = [
-        c for c in (record.get("clocks") or [])
+        {k: c[k] for k in CLOCK_FIELDS if k in c} for c in (record.get("clocks") or [])
         if isinstance(c, dict) and c.get("public")
     ]
+    if "calendar" in record:
+        out["calendar"] = player_calendar(record["calendar"])
+    # Up to which day the DM has read the reminders: it says there are some.
+    out.pop("heard", None)
     # Saved voices are DM prep - which monster sounds like what - and live
     # here for the same reason prepared encounters do: the campaign is
     # read-open to seated players, so a field that stays must be stripped.
@@ -1011,9 +1048,11 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
 # what each field means are at the top of app/core/pages.js. These are the only
 # fields a player is ever sent, each only when it is of its type. `source` is
 # the DM's: it names the book.
-PAGE_KINDS = ("lore", "place", "quest", "handout")
+PAGE_KINDS = ("lore", "place", "quest", "handout", "event")
 PAGE_FIELDS = {"id": str, "campaignId": str, "kind": str, "name": str, "picture": str,
                "regionId": str, "order": (int, float), "createdAt": str}
+# When an event of the timeline is (app/core/timeline.js). An event's alone.
+EVENT_FIELDS = {"day": int, "year": int, "when": str}
 # The fields only a quest has. What is written in `told` the players are sent;
 # a step says it for itself.
 QUEST_STATES = {"rumour": "a rumour", "open": "open", "done": "done", "failed": "failed"}
@@ -1051,6 +1090,9 @@ def redact_page(record: dict, profile: dict | None) -> dict | None:
             out["parts"].append({"id": str(part.get("id") or ""), "text": part["text"], "who": who})
     if record["kind"] == "quest":
         _add_quest(out, record, profile, mine)
+    if record["kind"] == "event":
+        out.update((k, record[k]) for k, t in EVENT_FIELDS.items()
+                   if isinstance(record.get(k), t) and not isinstance(record[k], bool))
     return out
 
 
@@ -1348,7 +1390,8 @@ def hidden_map(rid, profile: dict | None) -> bool:
 # rest of the log is the players' own play - their rolls, their purchases,
 # their promises - and redacting that would take the Chronicle away from the
 # people whose story it is.
-_WORLD_ONLY = {"section_filed"}
+# Why a standing moved is the DM's to tell: the clock may be a secret one.
+_WORLD_ONLY = {"section_filed", "clock_effect"}
 _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 
 # What the DM alone may author. Named HERE rather than read from the event's
@@ -1358,6 +1401,7 @@ _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
     "campaign_founded", "section_filed", "price_changed", "quest_state",
+    "clock_effect",
 }
 
 

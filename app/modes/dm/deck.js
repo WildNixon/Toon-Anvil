@@ -17,7 +17,7 @@ import { logAfter, wholeLog } from '../../core/events.js';
 import {
   listCampaigns, activeCampaign, changeCampaign, setActive, writePerson,
   newRegion, newFaction, currentRegion,
-  newClock, tickClock, advanceDayClocks,
+  newClock,
   listMaps, mapIsShown, changeMap, addMap, putOnTable, orderMaps, pinsInto, removeMap,
 } from '../../core/campaign.js';
 import {
@@ -42,6 +42,10 @@ import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
 import { questBoard, readQuests, repaintQuests } from './quests.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
+import { fillClock, turnDay as passDay } from '../../core/strikes.js';
+import { calendarPanel, deckDay, dueStrip } from './calendar.js';
+import { readEvents, repaintDays } from './timeline.js';
+import { finishThem, strikePart, strikesSaved } from './strikes.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
@@ -93,7 +97,7 @@ export async function render(root) {
   } catch { highlightSlug = null; }
   const want = wantedOnDeck();
   if (want) viewing = want.map;
-  await Promise.all([refresh(), readQuests(true)]);
+  await Promise.all([refresh(), readQuests(true), readEvents(true)]);
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
   draw();
   if (want && mapRecord?.id === want.map) showMap(want.pin);
@@ -132,6 +136,8 @@ async function refresh() {
   // on the page moves when they arrive.
   events = await wholeLog().catch(() => events);
   encounter = fight.combatants.length ? fight : await pull().catch(() => null);
+  // Struck on another screen, which was closed before it had done the rest.
+  if (campaign) finishThem(campaign, adopt);
 }
 
 function draw() { keeping(container, paint); }
@@ -144,6 +150,8 @@ function paint() {
   }
   const lost = lostWords({ campaign, map: mapRecord, maps, redraw: draw });
   if (lost) container.append(lost);
+  const desk = () => ({ campaign, log: events, keep: (saved) => { adopt(saved); draw(); }, goTo: (day) => turnDay(null, day) });
+  container.append(dueStrip(desk));
   container.append(dialsPanel());
   // A review in progress is THE current work - it jumps to the top rather
   // than living six panels down where nobody found it. A fresh book-founded
@@ -154,6 +162,7 @@ function paint() {
   }
   container.append(el('div', { class: 'desk-pair' },
     el('div', {}, clocksPanel(), regionsPanel()), el('div', {}, factionsPanel(), coinPanel())));
+  container.append(calendarPanel(desk));
   container.append(questBoard({ campaign, events: () => events, onCampaign: adopt }));
   container.append(el('div', { 'data-board': '' }, theBoard()));
   container.append(mapPanel());
@@ -239,14 +248,10 @@ async function setPrice(id, value) {
 }
 
 async function setClock(id, filled) {
-  let c = null;
-  if (!await amend((now) => {
-    c = (now.clocks || []).find((x) => x.id === id);
-    if (!c) return false;
-    now.clocks = now.clocks.map((x) => (x.id === id ? tickClock(x, filled - x.filled) : x));
-    return true;
-  })) return false;
-  const strikes = filled >= c.size && c.filled < c.size;
+  let did = null;
+  await amend((now) => { did = fillClock(now, id, filled); });
+  if (!did) return false;
+  const { clock: c, struck: strikes } = did;
   sfx.play('clock-tick');
   if (strikes) {
     // The id, not the label. The event log is read by every seat, and "the
@@ -256,6 +261,7 @@ async function setClock(id, filled) {
     sfx.play('clock-strike');
     await logAfter('clock_advanced', { clockId: c.id, public: !!c.public, filled, size: c.size, struck: true },
       { campaignId: campaign.id });
+    await strikesSaved(campaign, [did], adopt);
   }
   return moved();
 }
@@ -272,28 +278,25 @@ async function turnDay(field = null, to = null) {
   let struck = [];
   let day = 0;
   if (!await amendAndDraw((c) => {
-    c.day = day = to ?? c.day + 1;
-    struck = [];
-    if (to !== null) return;
     // The day carries the clocks with it: pressure that only moves when
     // somebody remembers is not pressure.
-    const ticked = advanceDayClocks(c.clocks || []);
-    c.clocks = ticked.clocks;
-    struck = ticked.struck;
+    struck = passDay(c, to);
+    day = c.day;
   }, field)) return;
   const here = { campaignId: campaign.id };
   // One moment per clock that struck: advanceDayClocks hands back only the
   // ones that came to full on THIS tick.
-  for (const s of struck) showMoment(strikeMoment(s.label));
+  for (const s of struck) showMoment(strikeMoment(s.clock.label));
   if (struck.length) sfx.play('clock-strike');
-  toast(struck.length ? `Day ${day}: ${struck.map((s) => s.label).join(', ')}` : `Day ${day} dawns`,
+  toast(struck.length ? `${deckDay(campaign, day)}: ${struck.map((s) => s.clock.label).join(', ')}` : `${deckDay(campaign, day)} dawns`,
     struck.length ? 'warn' : 'ok');
   await logAfter('day_advanced', to === null ? { day } : { day, jumped: true }, here);
-  for (const s of struck) {
+  for (const { clock: s } of struck) {
     // eslint-disable-next-line no-await-in-loop
     await logAfter('clock_advanced', { clockId: s.id, public: !!s.public,
       filled: s.filled, size: s.size, struck: true, day }, here);
   }
+  await strikesSaved(campaign, struck, adopt);
   await moved();
 }
 
@@ -337,6 +340,7 @@ function redrawCharts() {
   swap('[data-chart-of=coin]', coinChart);
   swap('[data-chart-of=standings]', standingsOverTime);
   repaintQuests();
+  repaintDays();
 }
 
 function showBoard() {
@@ -392,6 +396,7 @@ function clocksPanel() {
           if (window.confirm(`Remove the clock ${c.label}?`)) save((list) => list.filter((x) => x.id !== c.id));
         },
       }, '×')));
+    row.append(strikePart(c, { campaign, keep: adopt, redraw: moved, change: (patch) => change(c, patch) }));
     rows.append(row);
   }
   if (clocks.length) panel.append(rows);
@@ -452,7 +457,7 @@ function dialsPanel() {
   const players = (status.profiles || []).filter((p) => p.role === 'player');
 
   const dials = el('div', { class: 'grid stats today' });
-  dials.append(statTile('Day', campaign.day, 'of the campaign'));
+  dials.append(statTile('Day', campaign.day, campaign.calendar ? deckDay(campaign, campaign.day) : 'of the campaign'));
   dials.append(statTile('The sky', sky ? sky.summary : '—',
     region ? region.name : 'add a region below'));
   dials.append(statTile('The party', region ? region.name : '—',

@@ -6,7 +6,7 @@
  *     id,          random ("pg-..."): never made out of the name, because ids
  *                  travel in links and in notices of change
  *     campaignId,
- *     kind,        'lore' | 'place' | 'quest' | 'handout'
+ *     kind,        'lore' | 'place' | 'quest' | 'handout' | 'event'
  *     name,
  *     shown,       only `true` shows it. Anything else, and for a player it
  *                  does not exist
@@ -37,6 +37,9 @@
  *                  openThreads() in events.js gives them, and whose a secret
  *                  is. One with a `stepId` is only that step of it
  *
+ * An EVENT of the timeline has `day`, `year` or `when`: core/timeline.js. A
+ * quest that a clock moved has `byClock`: core/strikes.js.
+ *
  * WHO READS IT is decided by the server, in redact_page in tools/table.py. A
  * player is sent the fields named in PAGE_FIELDS there and nothing else, the
  * parts that are for the party or for a hero of theirs, and no sign of the
@@ -56,7 +59,7 @@
 import { changeRecord, db } from './db.js';
 import { castOf, changeCampaign } from './campaign.js';
 
-export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout'];
+export const PAGE_KINDS = ['lore', 'place', 'quest', 'handout', 'event'];
 
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';   // 32, so each is as likely
 const random = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => LETTERS[b % 32]).join('');

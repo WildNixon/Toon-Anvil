@@ -5478,6 +5478,89 @@ export const SUITES = [
             'and it is notable - the Chronicle wants the moment');
         },
       },
+      {
+        id: 'a_strike_happens_once_and_can_be_taken_back',
+        title: 'A clock that strikes moves the standing it names, once',
+        async run(c) {
+          c.feature('clocks', 'world');
+          const { fillClock, turnDay, canUndo } = await import('../core/strikes.js');
+          const at = (more) => ({ id: 'c', day: 5, factions: [{ id: 'f', name: 'The Veil', standing: 9 }],
+            clocks: [{ id: 'k', label: 'Siege', size: 2, filled: 0, strikes: [
+              { id: 'a', kind: 'standing', factionId: 'f', by: 4 }, { id: 'b', kind: 'reminder', text: 'Run', after: 1 }], ...more }] });
+          const camp = at();
+          c.eq(fillClock(camp, 'k', 1).fired, null, 'part of the way does nothing');
+          const { fired } = fillClock(camp, 'k', 2);
+          c.eq([camp.factions[0].standing, fired.standing[0].by], [10, 1], 'the standing stops at 10, and what it moved is kept');
+          c.eq(fired.todo.map((t) => t.kind), ['reminder'], 'the rest is written down to be done');
+          c.ok(!canUndo(camp.clocks[0]), 'and is done before it can be taken back');
+          c.eq(fillClock(camp, 'k', 2).fired, null, 'full already: nothing');
+          fillClock(camp, 'k', 1);
+          c.eq([fillClock(camp, 'k', 2).fired, camp.factions[0].standing], [null, 10], 'one part back and on again does not strike twice');
+          fillClock(camp, 'k', 0);
+          c.eq(fillClock(camp, 'k', 2).fired?.id, 'k:2', 'emptied and filled anew it does');
+          c.eq(fillClock(camp, 'gone', 2), null, 'a clock that is gone is said to be');
+
+          const daily = at({ advanceOnDay: true });
+          c.eq(turnDay(daily).length + turnDay(daily).length, 1, 'a daily clock strikes on its last day');
+          const jumped = at({ advanceOnDay: true });
+          c.eq([turnDay(jumped, 40).length, jumped.day, jumped.clocks[0].filled], [0, 40, 0], 'setting the date ticks nothing');
+          const due = at({ dueDay: 7 });
+          c.eq([turnDay(due).length, turnDay(due, 30).length, turnDay(due, 2).length, turnDay(due, 30).length], [0, 1, 0, 0], 'a day of its own is met when passed, once');
+          const plain = { day: 5 };
+          c.eq([turnDay(plain), plain.day], [[], 6], 'an older campaign with no clocks turns too');
+        },
+      },
+      {
+        id: 'a_calendar_names_days_and_moves_none',
+        title: 'Every day has one name, and every name leads back to its day',
+        async run(c) {
+          c.feature('world');
+          const { READY, PARTS, newCalendar, calendarOf, dateOf, dayOf, dayWords, readWhen, nameDay, monthOf } = await import('../core/calendar.js');
+          c.eq(dayWords(calendarOf({ day: 12 }), 12), 'Day 12', 'an older campaign says the number');
+          c.eq(newCalendar('plain'), null, 'numbered days are no calendar');
+          for (const which of Object.keys(READY).filter((w) => w !== 'plain')) {
+            const cal = calendarOf({ calendar: newCalendar(which) });
+            let wrong = 0;
+            for (let d = -900; d <= 900; d += 1) {
+              const m = monthOf(cal, d);
+              if (dayOf(cal, dateOf(cal, d)) !== d || readWhen(cal, dayWords(cal, d), 1).day !== d || d < m.first || d > m.last) wrong += 1;
+            }
+            c.eq(wrong, 0, `${which}: 1801 days there and back`);
+            c.ok(cal.festivals.every((f) => f.shown === false), `${which}: its festivals start hidden`);
+            for (const [name, part] of Object.entries(PARTS)) {
+              c.eq(part.write({ ...cal, ...part.read(part.write(cal), cal) }), part.write(cal), `${which}: ${name} read back as written`);
+            }
+            const named = { ...cal, ...nameDay(cal, 12, { year: 40, month: 1, date: 3 }) };
+            const { year, month, date } = dateOf(named, 12);
+            c.eq([year, month, date], [40, 1, 3], `${which}: today is what the DM says it is`);
+          }
+          c.eq([readWhen(null, 'in 3 days', 5), readWhen(null, 'year 12', 5), readWhen(null, 'long ago', 5), readWhen(null, ' ', 5)],
+            [{ day: 8 }, { year: 12 }, { when: 'long ago' }, null], 'when, as people type it');
+          c.eq(calendarOf({ calendar: { months: [{ name: 'X', days: 0 }, 'y'], moons: 7 } }), null, 'a damaged one is none');
+        },
+      },
+      {
+        id: 'reminders_are_due_once_and_none_is_missed',
+        title: 'What stands on a day is said when the day comes or is passed',
+        async run(c) {
+          c.feature('world');
+          const { dueOf, hear, daysPass, timelineOf } = await import('../core/timeline.js');
+          const ev = (id, more) => ({ id, kind: 'event', campaignId: 'c', name: '', parts: [{ text: id }], createdAt: '2026-01-01', ...more });
+          const pages = [ev('late', { day: 9 }), ev('soon', { day: 7 }), ev('old', { day: 2 }), ev('loose', { when: 'long ago' }), ev('year', { year: 3 })];
+          const camp = { id: 'c', day: 5 };
+          const due = () => dueOf(camp, pages).map((p) => p.id);
+          c.eq(due(), [], 'nothing old is said when it is first opened');
+          const go = (to) => { daysPass(camp, to); camp.day = to; };
+          go(10);
+          c.eq(due(), ['soon', 'late'], 'five days at once: both, in order');
+          hear(camp);
+          c.eq(due(), [], 'read is read');
+          go(6); go(8);
+          c.eq(due(), ['soon'], 'back in time, and that day comes again');
+          c.eq(timelineOf({ campaign: camp, pages }).map((x) => [x.id, x.side]),
+            [['loose', 'history'], ['year', 'history'], ['old', 'played'], ['soon', 'played'], ['late', 'coming']], 'and all of it in order');
+        },
+      },
     ],
   },
   {

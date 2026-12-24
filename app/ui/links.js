@@ -86,6 +86,14 @@ function follow(node, fn) {
   });
 }
 
+/** `node` with a text and its links in it, by the names they have now. */
+export function linkedIn(node, text) {
+  const paint = () => node.replaceChildren(...linked(text));
+  paint();
+  if (node.querySelector('.ref') || String(text).match(LINK)) follow(node, paint);
+  return node;
+}
+
 /** This screen saved one of these kinds (campaigns, npcs, pages, maps). */
 export const saved = (...kinds) => finds?.again(...kinds);
 

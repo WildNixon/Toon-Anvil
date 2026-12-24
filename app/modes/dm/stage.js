@@ -13,6 +13,7 @@
  * Buttons and selects only.
  */
 
+import { dueStrip } from './calendar.js';
 import { getState, el, toast, keeping } from '../../core/store.js';
 import { db, dataFile } from '../../core/db.js';
 import { go } from '../../app.js';
@@ -56,6 +57,7 @@ let ctx = null;
 let campaign = null;
 let npcs = [];
 let onCampaign = null;
+let onSaved = null;
 let leversOpen = false;   // forge, grants and seats, on this screen
 
 export function render(root, context, activeCamp = null, extra = {}) {
@@ -64,6 +66,7 @@ export function render(root, context, activeCamp = null, extra = {}) {
   campaign = activeCamp;
   npcs = extra.npcs || [];
   onCampaign = extra.onCampaign || null;
+  onSaved = extra.onSaved || null;
   draw();
 }
 
@@ -116,6 +119,7 @@ function paint() {
   followHeroes(getState().characters || [], ctx.sources());
 
   box.append(sendNotice());
+  if (campaign && onSaved) box.append(dueStrip(() => ({ campaign, keep: onSaved })));
   box.append(el('div', { class: 'stage-bar' }, tableStrip(), chartsButton()));
 
   // Every mutation in the runner ends in a redraw, so publishing here covers

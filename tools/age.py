@@ -59,7 +59,7 @@ PIN_KINDS = ["location", "npc", "faction", "quest", "party"]
 EVERY = {
     "faction": 6, "clock": 8, "region": 10, "pin": 5, "page": 4,
 }
-PAGE_KINDS = ["lore", "lore", "place", "quest", "handout"]
+PAGE_KINDS = ["lore", "lore", "place", "quest", "handout", "event"]
 EVENTS_PER_DAY = 25
 
 
@@ -292,9 +292,11 @@ def grow(base, token, ids, to_day, *, source="synthetic", quiet=True):
         if day % EVERY["page"] == 0:
             title, text = take()
             pid = f"pg-{seed}-{day}"
+            kind = rng.choice(PAGE_KINDS)
             _req(base, f"/api/pages/{pid}", "PUT", {
                 "id": pid, "campaignId": ids["main"], "name": title,
-                "kind": rng.choice(PAGE_KINDS), "shown": rng.random() < 0.3,
+                **({"day": day + rng.randint(-20, 20)} if kind == "event" else {}),
+                "kind": kind, "shown": rng.random() < 0.3,
                 "source": ids.get("source", "synthetic"),
                 "parts": [{"id": "pt-a", "text": text, "who": "party"},
                           {"id": "pt-b", "text": f"SECRETPART-{seed}-{day}", "who": "dm"}],
