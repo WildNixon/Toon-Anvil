@@ -41,14 +41,14 @@ export function derive(character, sources = {}) {
   const features = collectFeatures(ch, sources);
   const kits = toolGrants(ch, sources, features);
   const picks = resolveChoices(features, ch, sources, kits);
+  const tools = (more = () => []) => toolsHeld([...features, ...kits]
+    .flatMap((f) => [...(f.effects || []), ...more(f)]), sources.equipment);
   // Feats and the background's gifts, with whatever they still ask.
   const feats = heroFeats(ch, sources, totalLevel,
-    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...toolsHeld(
-      [...features, ...kits].flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)]), sources.equipment)
+    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...tools(picks.effectsOf)
       .map((t) => t.name.toLowerCase())]);
   features.push(...feats.features);
-  picks.settleOptions(feats.holds, feats.skills, new Set(toolsHeld(
-    [...features, ...kits].flatMap((f) => f.effects || []), sources.equipment).map((t) => slug(t.name))));
+  picks.settleOptions(feats.holds, feats.skills, new Set(tools().map((t) => slug(t.name))));
 
   /* What is worn, which decides what may be used at all. */
   const shieldWorn = (ch.inventory || []).some((i) => i.equipped && isShield(i));
@@ -484,7 +484,7 @@ export function derive(character, sources = {}) {
     saves,
     skills,
     passivePerception,
-    // [{ name, from: ['Rogue', 'Background (Criminal)'] }]
+    // [{ name, from: [who gave it] }]
     tools: toolsHeld(effects, sources.equipment),
 
     attacks,
@@ -549,7 +549,7 @@ export function derive(character, sources = {}) {
 
 /**
  * Everything the rules ask this hero to pick, one entry per pick. `quiet` are
- * features that ask too, but are not on the hero's list of them.
+ * features that ask too and are not listed.
  *
  * "Choose three" is three entries, not one entry holding a list. That way
  * each can be filled once and then kept (the server freezes a made choice,

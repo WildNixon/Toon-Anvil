@@ -97,6 +97,15 @@ class Words(Screens):
         self.assertEqual((said(page), page.evaluate(here)), ("", at))
         self.assertEqual(page.crashed, [])
 
+    def test_without_the_little_file_the_words_are_still_named(self):
+        self.fighter(SWORD)
+        page = self.page(last="kim")
+        lost = self.drop(page, r"/modes/sheet/words\.js")
+        page.goto(f"{self.base}/#sheet")
+        self.shows(page, "Sap (not practised), Versatile (1d10)", "main .attack")
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(page.locator("button.weapon-word").count(), 0)
+
     def test_a_class_without_masteries_is_told_so(self):
         self.keep("characters", one("wizard", inventory=[DAGGER]))
         page = self.open("sheet")

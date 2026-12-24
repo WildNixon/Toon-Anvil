@@ -35,16 +35,24 @@ export function weaponWords(item, equipment = getState().compendium?.equipment) 
   return out;
 }
 
+function howToPractise(choices) {
+  const picks = choices.filter((c) => /^weapon-mastery/.test(c.group || ''));
+  if (!picks.length) return 'Weapon mastery comes with some classes, and yours is not one of them.';
+  return picks.some((c) => !c.value) ? 'You can still choose a weapon for it, under "Still to choose".'
+    : 'After a long rest you can practise another weapon, on the Features tab.';
+}
+
 /**
  * The words of one weapon, or null when it has none. `key` tells it from every
- * other on the screen. `practised` is true or false where a hero holds it, and
- * `how` is what to do about a mastery that is not.
+ * other on the screen. `choices` are those of the hero who holds it: then a
+ * mastery they have not practised says so, and what they can do about it.
  */
-export function wordRow(key, item, { practised = null, how = '' } = {}) {
+export function wordRow(key, item, choices = null) {
   const words = weaponWords(item);
   if (!words.length) return null;
+  const idle = choices && !item.masteryReady;
   const id = `ww-${key.replace(/\W+/g, '-')}`;
-  const said = (w) => `${w.label}${w.mastery && practised === false ? ' (not practised)' : ''}`;
+  const said = (w) => `${w.label}${w.mastery && idle ? ' (not practised)' : ''}`;
   const row = selfPainting(MARK, () => {
     const on = words.find((w) => open === `${key}|${w.label}`);
     return [
@@ -62,8 +70,8 @@ export function wordRow(key, item, { practised = null, how = '' } = {}) {
       }, said(w)) : el('span', { class: 'weapon-word' }, said(w))))),
       el('div', { class: 'weapon-said', id, hidden: !on }, on && el('strong', {}, on.label),
         (on?.texts || []).map((t) => el('p', {}, t)),
-        on?.mastery && practised === false
-          && el('p', { class: 'is-not-yet' }, `You have not practised this mastery, so it does nothing for you. ${how}`.trim())),
+        on?.mastery && idle
+          && el('p', {}, `You have not practised this mastery, so it does nothing for you. ${howToPractise(choices)}`)),
     ];
   });
   row.addEventListener('keydown', (e) => {
