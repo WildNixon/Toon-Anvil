@@ -390,7 +390,7 @@ export function derive(character, sources = {}) {
     saveDcs.push({ ...numbersFor(id, name, ability), spells: Boolean(casts) });
   }
   // The first caster's, for a screen that has room for one.
-  const casting = saveDcs.find((x) => x.spells)
+  let casting = saveDcs.find((x) => x.spells)
     || (ch.spellcastingAbility ? numbersFor(null, null, ch.spellcastingAbility) : null);
 
   const slots = spellSlotsFor(ch.classes || []);
@@ -415,11 +415,25 @@ export function derive(character, sources = {}) {
           const had = alwaysPrepared.find((s) => s.name === n);
           if (had) Object.assign(had, free);
           else alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl), ...free,
+            ...(e._from?.castWith ? { ability: e._from.castWith } : {}),
             ...(e._from?.className ? { className: e._from.className } : {}) });
         }
       }
     }
   }
+
+  // A feat or a species gives a spell its own ability, whatever the class casts
+  // with, and gives a fighter a spell list. A species lets the hero choose
+  // between three and the app does not ask, so the best of them stands.
+  const bestMind = ['int', 'wis', 'cha'].sort((a, b) => mods[b] - mods[a])[0];
+  const giftAbility = (s) => s.ability || saveDcs.find((x) => x.name === s.className)?.ability || bestMind;
+  const gifts = [];
+  for (const s of alwaysPrepared) {
+    if (!s.ability && casting) continue;             // cast as the class does
+    s.ability = giftAbility(s);
+    if (!gifts.some((x) => x.ability === s.ability)) gifts.push({ ...numbersFor(null, null, s.ability), from: s.from });
+  }
+  casting ||= gifts[0] || null;
 
   /* ---- 8. resources -------------------------------------------------- */
   const resources = [];
@@ -531,6 +545,7 @@ export function derive(character, sources = {}) {
       saveDc: casting.saveDc,
       attackBonus: casting.attackBonus,
       leans: casting.leans,
+      gifts,
       slots,
       slotState: ch.slotState || {},
       pact,

@@ -312,7 +312,16 @@ function spellsPanel(ch, compendium) {
   // What a subclass, a lineage or a Book of Shadows brings is on top.
   const granted = new Set((getState().derived?.grantedSpells || []).map((s) => s.name));
   const problems = spellbookProblems(ch, compendium.classes || [], spells, [...granted]);
-  if (!problems.caster) return null;   // martials: zero DOM change
+  if (!problems.caster) {
+    if (!granted.size) return null;    // nobody who casts nothing sees a spellbook
+    // A feat or a species brought these. There is nothing to pick here.
+    const given = el('div', { class: 'panel rivets' }, el('h3', {}, 'Spellbook'),
+      el('p', {}, [...granted].sort().join(', ')),
+      el('p', { class: 'fine' }, `From ${[...new Set(getState().derived.grantedSpells.map((s) => s.from))].join(' and ')}. `
+        + 'Cast them on Play, under Spells. Those of a feat are picked above, under Feats.'));
+    given.dataset.choice = 'spells';
+    return given;
+  }
   if (spellPool === null) {
     spellPool = compendium.spells || [];
     compendiumWithCustom('spells').then((p) => { spellPool = p; draw(); });

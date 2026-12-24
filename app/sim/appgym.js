@@ -2997,6 +2997,30 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_feat_makes_a_caster',
+        title: 'A feat that brings spells brings a spell list',
+        why: 'A fighter with Magic Initiate saw three names, and could cast none of them.',
+        async run(c, { sources }) {
+          c.feature('characters', 'feats', 'spells');
+          const picks = { 'feat:background': 'magic-initiate', 'feat:background:list': 'list-wizard',
+            'feat:background:ability': 'int', 'feat:background:cantrip-1': 'Fire Bolt',
+            'feat:background:cantrip-2': 'Light', 'feat:background:spell': 'Magic Missile' };
+          const at = (id, level, more = {}) => derive(makeChar({ classes: [{ class: id, level }], background: 'sage',
+            abilities: { str: 16, dex: 12, con: 14, int: 14, wis: 10, cha: 18 }, choices: picks, ...more }), sources);
+          const bolt = { id: 'fire-bolt', name: 'Fire Bolt', level: 0, classes: ['Sorcerer', 'Wizard'] };
+          const f = at('fighter', 1);
+          c.eq(f.spellcasting?.alwaysPrepared.map((s) => s.name), ['Fire Bolt', 'Light', 'Magic Missile'], 'a fighter has the three');
+          c.eq([f.spellcasting.ability, f.spellcasting.saveDc], ['int', 8 + f.proficiencyBonus + f.mods.int], 'by the ability picked, and not the best');
+          c.eq([f.spellcasting.slots.some(Boolean), f.spellcasting.pact], [false, null], 'and no slots');
+          c.eq(f.resources.find((r) => /Magic Missile/.test(r.name))?.current, 1, 'one casting a day');
+          c.eq(derive(makeChar({ classes: [{ class: 'fighter', level: 1 }], choices: {} }), sources).spellcasting, null, 'a fighter without it has none');
+          const s = at('sorcerer', 1);
+          c.eq([s.spellcasting.ability, heroacts.castingFor(s, bolt).ability], ['cha', 'int'], 'a sorcerer casts the spells of the feat by its own ability');
+          c.eq(heroacts.castingFor(at('sorcerer', 1, { spells: { known: ['fire-bolt'], prepared: [] } }), bolt).ability, 'cha',
+            'unless they learned it too');
+        },
+      },
+      {
         id: 'homebrew_advantage_keeps_its_limits',
         title: 'Advantage that homebrew gives sometimes is not given always',
         why: 'The import cut "Stealth checks in dim light" to "Stealth", and the sheet rolls by those words.',

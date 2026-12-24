@@ -248,9 +248,11 @@ function paint() {
     if (undecided) main.append(undecided);
     if (!roomy) main.append(tonightFold(derived));
   } else if (tab === 'spells') {
+    // A feat that brings spells brings none until they are picked.
+    const asked = choicesPanel({ choices: derived.choices.filter((c) => SPELL_PICK.test(c.key)) });
+    if (asked) main.append(asked);
     if (derived.spellcasting) main.append(spellPanel(derived));
-    else if (derived.grantedSpells.length) main.append(grantedPanel(derived));
-    else {
+    else if (!asked) {
       main.append(el('div', { class: 'empty' },
         'No spells here: this hero gets by without them.'));
     }
@@ -1238,18 +1240,8 @@ function attackWhy(atk, d) {
   return sum === atk.attackBonus ? breakdown(parts) : '';
 }
 
-/* ------------------------------------------------------------------ */
-
-/** Spells a lineage gives somebody whose class casts none. */
-function grantedPanel(d) {
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('h3', {}, 'Spells'));
-  panel.append(el('div', { class: 'btnrow' }, ...d.grantedSpells.map((s) => el('span', {
-    class: 'chip accent', title: `from ${s.from}` }, s.name))));
-  panel.append(el('p', { class: 'fine' },
-    'From who they are, not from a class. The Features tab says how often.'));
-  return panel;
-}
+/** The picks Magic Initiate asks for: its list, its ability, its three spells. */
+const SPELL_PICK = /:(list|ability|cantrip-\d|spell)$/;
 
 /** One pick, drawn as a list to choose from with its rules text below. */
 function choiceField(c, d, onPick) {
@@ -1538,14 +1530,17 @@ function spellPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Spellcasting'));
   const casters = d.saveDcs.filter((x) => x.spells);
-  for (const x of casters.length ? casters : [{ ...sc, name: '' }]) {
-    if (casters.length > 1) panel.append(el('div', { class: 'eyebrow' }, x.name));
+  // What a feat gives goes by its own ability, beside the class's or alone.
+  const blocks = [...casters, ...(sc.gifts || []).filter((g) => !casters.some((x) => x.ability === g.ability))
+    .map((g) => ({ ...g, name: g.from }))];
+  for (const x of blocks.length ? blocks : [{ ...sc, name: '' }]) {
+    if (blocks.length > 1) panel.append(el('div', { class: 'eyebrow' }, x.name));
     panel.append(el('div', { class: 'spell-facts' },
       figure('Save DC', x.saveDc), figure('To hit', sign(x.attackBonus)),
       figure('Cast with', x.ability.toUpperCase())));
   }
   // With two DCs on the page, each spell says which one is its own.
-  const dcChip = (s) => (casters.length > 1
+  const dcChip = (s) => (blocks.length > 1
     ? el('span', { class: 'chip' }, `DC ${acts.castingFor(d, s).saveDc}`) : null);
   if (sc.slots.some(Boolean) || sc.pact) panel.append(slotHead(sc), slotStones(sc, 'spell-slots'));
 
@@ -1589,14 +1584,14 @@ function spellPanel(d) {
   const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
   section('Cantrips', named(sc.known), granted);
   section('Prepared', named(sc.prepared), granted);
-  if (!sc.known.length && !sc.prepared.length) {
+  if (casters.length && !sc.known.length && !sc.prepared.length) {
     panel.append(el('p', { class: 'muted' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
   }
 
   // Prepared by a feature rather than picked. Castable like any other: they
   // were a row of names nobody could cast from.
-  section('Always prepared', [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
+  section(casters.length ? 'Always prepared' : `From ${[...new Set(sc.alwaysPrepared.map((s) => s.from))].join(' and ')}`, [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
   if (lost.length && allSpells?.partial) {
     panel.append(el('p', { class: 'muted' }, 'Your homebrew spells could not be read just now, so '
       + `${lost.length === 1 ? 'one is' : `${lost.length} are`} missing from this list. They are still in your book.`),

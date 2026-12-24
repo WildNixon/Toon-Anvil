@@ -176,10 +176,19 @@ export function takeDeathSave(hero, res) {
  * The class that granted it, or the one whose list it is on. On the lists of
  * two, the better number: a spell in the book does not say which class
  * prepared it, and a player would prepare it with the better one.
+ *
+ * A spell from a feat goes by the ability picked for it, unless the hero also
+ * has it in their own book.
  */
 export function castingFor(d, spell) {
   const casters = (d.saveDcs || []).filter((x) => x.spells);
-  const from = (d.grantedSpells || []).find((s) => s.name === spell.name)?.className;
+  const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
+  const from = granted?.className;
+  const sc = d.spellcasting;
+  if (granted?.ability && ![...(sc?.known || []), ...(sc?.prepared || [])].includes(spell.id)) {
+    const gift = sc?.gifts?.find((x) => x.ability === granted.ability);
+    if (gift) return gift;
+  }
   const mine = casters.filter((x) => x.name === from);
   const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name));
   return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;
