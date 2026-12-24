@@ -88,7 +88,8 @@ class Mill(Screens):
         page.crashed = []
         page.on("pageerror", lambda e: page.crashed.append(str(e)))
         page.route("**/api/shelf", lambda r: r.fulfill(json=self.shelf) if r.request.method == "GET"
-                   else r.fulfill(json={**self.shelf["categories"]["adventures"][0], "ok": True}))
+                   else r.fulfill(json={**self.shelf["categories"]["adventures"][0], "ok": True, "subclasses": [], "kinds": [],
+                                        "adventure": self.library["documents"][0]["adventure"]}))
         page.route("**/api/library", lambda r: r.fulfill(json=self.library))
         page.goto(f"{self.base}/#{mode}")
         page.wait_for_selector(f"main [data-rendered='{mode}'] button:visible")
