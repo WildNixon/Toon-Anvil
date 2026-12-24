@@ -83,6 +83,10 @@ kind is open to every player unless somebody remembers to close it.
 
 ## Wave 2: a world you can use mid-game
 
+**Built, 2026-12-24, as 3.5.0.** Every item is done with a test. Two people who built
+none of it reviewed it, one for secrets and one for lost work and old data, and
+what they found is fixed.
+
 | # | What | Borrowed from | Done when | Size |
 |---|---|---|---|---|
 | B1 | One kind of page for lore, places, quests and handouts, hidden until shown | All four | Lore moves out of the campaign record with nothing lost, and an older backup still restores | L |
@@ -99,6 +103,11 @@ kind is open to every player unless somebody remembers to close it.
 time they join, so a secret tied to a seat would be lost.
 
 ## Wave 3: before and after the night
+
+**Built, 2026-12-24, as 3.5.0.** Every item is done with a test and reviewed like wave 2.
+One gap in C1: heroes have no field for their goals, so the DM writes them on the
+sheet. Not tried yet: real phones, the calendar file in a calendar app, and the
+notes in Obsidian itself.
 
 | # | What | Borrowed from | Done when | Size |
 |---|---|---|---|---|

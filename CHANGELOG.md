@@ -15,6 +15,8 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-24
+
 The DM's world is one book now. Pages, links, quests, a calendar, handouts and a
 prep sheet all sit together, and the DM decides line by line who reads what.
 Reload any phone or tablet that had the app open.
@@ -59,7 +61,14 @@ Go back only with a backup made before the update.
   for Obsidian or any editor, and back. What comes in is hidden from players.
 
 ### Fixed
-- A choice made on the DM's screens while the last was being saved was lost.
+- A press made while the last was being saved was lost: a choice on the DM's
+  screens, a second item in the shop, a second weapon.
+- After a change of seat on a hero's screen, the Stage took no more news.
+- A monster could be lost when it was added while the Stage read the fight.
+- A player could tell from refused saves, counts, order numbers and event ids
+  that something hidden was there.
+- A player could hold up everybody's saving with one oddly built text. A
+  player's save is now 1 MB at most.
 
 ## [3.0.1] - 2026-12-24
 
@@ -548,7 +557,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...HEAD
+[3.5.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...v3.5.0
 [3.0.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.1...v3.0.0
 [2.3.1]: https://github.com/WildNixon/Toon-Anvil/compare/v2.3.0...v2.3.1
