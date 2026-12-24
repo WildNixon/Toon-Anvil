@@ -15,6 +15,33 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **The World book**, a new DM screen. Every person, place, faction and piece of
+  lore can be found, read, changed and removed, and each text says whether
+  players can see it. Filed lore, region notes and people's notes used to be
+  saved where no screen could show them.
+- **People can be hidden or shown.** Anybody the DM files or makes up starts
+  hidden. People saved by 3.0.0 stay as they were, and the World book says which
+  of them players can see.
+- **A player chooses who reads a secret or a journal line:** only them, them and
+  the DM, or the party. New lines start with them and the DM. "Only me" is
+  private, not locked, because the file is on the DM's computer.
+- **Map pins hold a note, a line for players, and something to open:** a person,
+  a region or a faction. A player who taps a pin sees what has been shown.
+- **Each campaign has its own people.** Older ones are asked about once.
+
+### Changed
+- **The map picture is sent once.** It used to go to every phone again with
+  every blow: six blows with a 3 MB map sent 18.6 MB, and now send under 0.01.
+- Text filed from a book is kept whole up to 20,000 letters, not cut at 500, and
+  the app says so when it does cut.
+
+### Fixed
+- Players could read a person the DM had just filed, and each other's secrets.
+- "Add to People" put a person where the DM could not see them.
+- Filed Markdown text began with the last two letters of its heading.
+- A pin's note could be lost if the Deck redrew as it was being saved.
+
 ## [3.0.0] - 2026-12-24
 
 The one that is ready for a table. Heroes follow the 2024 rules from level 1 to

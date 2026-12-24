@@ -10,7 +10,7 @@ The art is ours. It takes its feeling from tabletop fantasy: heraldry, spellbook
 |---|---|---|
 | Shell, ribbon, screen heading (`app.js`, `ui/ribbon.js`) | the seat, then the active hero's class | `data-seat`, `data-class` on `<html>` |
 | Play, Build, Combat, Roleplay, Market, Chronicle, Party | the class | `ui/class-themes.css` |
-| Stage, Deck, World, Story, Setup | the desk | `data-seat='dm'` in `ui/design.css` |
+| Stage, Deck, World, World book, Story, Setup | the desk | `data-seat='dm'` in `ui/design.css` |
 | Lobby, Settings, welcome, join gate | whichever seat is open; plain house style with no hero | the same two attributes |
 | Charts (`ui/charts/`) | the tokens of the page they sit on | CSS variables, never a colour in code |
 
