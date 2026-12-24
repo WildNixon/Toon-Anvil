@@ -34,7 +34,7 @@ import { el, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, endConcentration, oweSave, savesDue,
+  conditionEnds, dropStances, endConcentration, oweSave, savesDue,
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { d20 } from '../../core/dice.js';
@@ -723,7 +723,7 @@ export function strikeHero(hero, sources, delta, damageType = null) {
   let next = { ...hero, hp: { ...hero.hp, current: res.hp, temp: res.temp } };
   if (res.hp === 0) {
     // At nothing, concentration ends. There is no save to ask for.
-    const ended = endConcentration(next, 'down');
+    const ended = endConcentration(dropStances(next, true), 'down');
     next = ended.hero;
     res.events.push(...ended.events);
     res.concentrationDc = null;

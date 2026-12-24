@@ -3192,7 +3192,7 @@ export const FLOWS = [
 
       const verdict = await waitFor(() => {
         const t = mainText(doc);
-        return (/Filed under Settings/.test(t)
+        return (/filed under Settings/i.test(t)
           || /Already on the shelf, under Settings/.test(t)) ? t : null;
       }, { timeout: 15000 });
       c.ok(!!verdict, 'the verdict row names the category');

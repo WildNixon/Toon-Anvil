@@ -261,9 +261,22 @@ export function startConcentration(who, spell, why = 'cast') {
   return { events, hero: { ...hero, concentration: spell, concentrationLast: null } };
 }
 
-/** What a condition just gained does to it. Exhaustion 6 is death. */
+/** The stances that are over once somebody can take no action, and how they stand then. */
+const NEEDS_YOU_AWAKE = { rage: 'calm', 'superior-defense': 'off', 'draconic-flight': 'off' };
+
+/** Whoever drops, or can take no action, is no longer raging. From level 15 a barbarian is until Unconscious. */
+export function dropStances(who, unconscious) {
+  const persists = !unconscious && (who.classes || []).some((c) => String(c.class).toLowerCase() === 'barbarian' && c.level >= 15);
+  const over = Object.entries(NEEDS_YOU_AWAKE).filter(([key, rest]) => who.toggles?.[key] && who.toggles[key] !== rest
+    && !(key === 'rage' && persists));
+  return over.length ? { ...who, toggles: { ...who.toggles, ...Object.fromEntries(over) } } : who;
+}
+
+/** What a condition just gained does to concentration and stances. Exhaustion 6 is death. */
 export function conditionEnds(who, condition) {
-  if (/^(Incapacitated|Paralyzed|Petrified|Stunned|Unconscious)$/.test(condition)) return endConcentration(who, 'condition', { condition });
+  if (/^(Incapacitated|Paralyzed|Petrified|Stunned|Unconscious)$/.test(condition)) {
+    return endConcentration(dropStances(who, condition === 'Unconscious'), 'condition', { condition });
+  }
   return isExhaustion(condition) && who.exhaustion >= 6 ? endConcentration(who, 'dead') : { hero: who, events: [] };
 }
 

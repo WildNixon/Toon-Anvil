@@ -839,7 +839,7 @@ function abilitiesPanel(d) {
           { n: d.d20Penalty, what: 'exhausted' },
         ]), tiltWords(d.checks[ab].tilt));
       },
-    }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, 'check'),
+    }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, leaning(d.checks[ab]) || 'check'),
     el('span', { class: 'v' }, sign(mod))),
     el('button', {
       type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
@@ -857,7 +857,7 @@ function abilitiesPanel(d) {
         tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, tiltWords(save.tilt));
       },
     }, el('span', { class: 'sub' }, save.fails ? 'save fails'
-      : leaning(save) ? leaning(save) : save.proficient ? 'save, prof' : 'save'),
+      : [save.proficient ? 'save, prof' : 'save', leaning(save)].filter(Boolean).join(', ')),
     el('span', { class: 'v' }, sign(save.mod))));
   }
   side.append(rows);

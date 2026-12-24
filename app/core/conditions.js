@@ -23,7 +23,7 @@ const RULES = {
   Prone: { attacks: true, near: 'advantage', far: 'disadvantage', note: 'You crawl, or spend half your speed to stand up.' },
   Restrained: { attacks: true, dexSave: true, stop: true, near: 'advantage', far: 'advantage' },
   Stunned: { ...OUT },
-  Unconscious: { ...OUT, attacks: true, stop: true, crit: true, prone: true },
+  Unconscious: { ...OUT, attacks: true, stop: true, crit: true, prone: true, note: 'You are Prone too, and still are when it ends.' },
 };
 
 /** How attacks against them go: {near, far} (within 5 feet, and beyond), and whether a near hit is critical. */

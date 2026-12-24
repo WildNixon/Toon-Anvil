@@ -3043,6 +3043,22 @@ export const SUITES = [
         },
       },
       {
+        id: 'rage_ends_with_whoever_rages',
+        title: 'Nobody rages who can take no action',
+        why: 'A barbarian at 0 hit points kept the resistances of Rage.',
+        async run(c, { sources, engine }) {
+          c.feature('combat', 'conditions', 'rage');
+          const { strikeHero } = await import('../modes/dm/runner.js');
+          const at = (level, more = {}) => makeChar({ classes: [{ class: 'barbarian', level }], toggles: { rage: 'raging', land: 'arid' }, ...more });
+          const after = (name, level = 5) => engine.conditionEnds(at(level), name).hero.toggles;
+          c.eq(['Stunned', 'Unconscious', 'Poisoned', 'Prone'].map((x) => after(x).rage), ['calm', 'calm', 'raging', 'raging'], 'what ends it');
+          c.eq([after('Stunned', 15).rage, after('Unconscious', 15).rage], ['raging', 'calm'], 'Persistent Rage lasts until Unconscious');
+          c.eq(after('Stunned').land, 'arid', 'a choice that is no stance stays');
+          const hit = (n) => strikeHero(at(5, { hp: { current: 9 } }), sources, -n).hero;
+          c.eq([hit(3).toggles.rage, hit(200).toggles.rage], ['raging', 'calm'], 'and dropping to 0 ends it');
+        },
+      },
+      {
         id: 'homebrew_advantage_keeps_its_limits',
         title: 'Advantage that homebrew gives sometimes is not given always',
         why: 'The import cut "Stealth checks in dim light" to "Stealth", and the sheet rolls by those words.',

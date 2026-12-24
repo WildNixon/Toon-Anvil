@@ -42,7 +42,9 @@ Reload any page that is still open from 3.6.0.
 ### Fixed
 - A fighter with Magic Initiate, or a hero whose species gives spells, has a spell
   list and can cast from it. The feat's spells use the ability picked for them.
-- The two skills of a background count without being ticked by hand.
+- The two skills of a background count without being ticked by hand. Heroes who
+  never ticked them go up in those skills.
+- Rage ends at 0 hit points, and when its barbarian can take no action.
 - Rage and other stances that last minutes end with a rest, and so does a spell
   of an hour or less.
 - Survivor counts 18 to 20 on a death save, and bonuses to all saves count there.
