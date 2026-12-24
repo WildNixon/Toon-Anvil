@@ -195,6 +195,12 @@
 .time-list .is-loud .mark-disc { background: var(--etch); color: var(--ink); }
 .time-who { font-family: var(--ui); margin-right: 8px; display: inline-block; max-width: 12em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
 details.time-what > summary { cursor: pointer; }
+/* who reads a secret or a journal line */
+select.readers-pick { display: block; width: auto; max-width: 100%; margin-top: 4px; font-weight: 400; }
+.journal-readers { display: grid; gap: 4px; margin-top: 10px; max-width: 320px; }
+.readers-note { display: block; font-family: var(--ui); font-size: 14px; color: var(--muted); }
+.readers-note:empty { display: none; }
+.shared-before { font-size: 15px; }
 details.time-what ul { margin: 6px 0; padding-left: 18px; font-family: var(--ui); font-size: 15px; }
 
 /* ---------- Roleplay ---------- */

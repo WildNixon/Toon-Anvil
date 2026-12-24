@@ -64,16 +64,51 @@ export async function saveCampaign(c) {
  */
 export const changeCampaign = (c, change) => changeRecord('campaigns', c, (now) => change(now) ?? now);
 
+/* ------------------------------------------------------------------ */
+/* people                                                              */
+/* ------------------------------------------------------------------ */
+//
+// `shown: false` is a person the players have not met: the server leaves them
+// out of what a player asks for. Without it they are visible, as everybody
+// saved by 3.0.0 was.
+//
+// `campaignId` is whose cast they are in. Not there at all: saved before
+// casts, and the DM has not been asked yet. null: asked, and left in none.
+// Both are in every campaign.
+
+const inNone = (n) => !n.campaignId
+  || (lastList.length > 0 && !lastList.some((c) => c.id === n.campaignId));   // its campaign is gone
+
+/** The people of one campaign, and those who belong to none. */
+export const castOf = (people, campaign) => (campaign
+  ? people.filter((n) => n.campaignId === campaign.id || inNone(n)) : people);
+
+/** People saved before casts, about whom the DM has not been asked. */
+export const unplaced = (people) => people.filter((n) => n.campaignId === undefined && !n._error);
+
+/** The answer for them: a campaign, or null to leave them in every one. */
+export const place = (people, campaignId) => Promise.all(people.map((p) => changeRecord('npcs', p,
+  (n) => ({ ...n, campaignId: n.campaignId === undefined ? campaignId : n.campaignId }))));
+
+/** Show somebody to the players, or hide them. Gives back the person as saved. */
+export const setShown = (person, shown) => changeRecord('npcs', person, (n) => ({ ...n, shown: Boolean(shown) }));
+
 /**
- * Write somebody down among the people. Somebody already known keeps what is
- * known of them: only what was empty is filled in, and a note is added to the
- * notes. `more` goes on top of either, for what the person asked for by name.
+ * Write somebody down among the people of the campaign being played. Somebody
+ * already known keeps what is known of them: only what was empty is filled in,
+ * and a note is added to the notes. `more` goes on top of either, for what the
+ * person asked for by name.
+ *
+ * Somebody new is hidden from the players. `met` says the party has met them,
+ * which shows them, new or not.
  */
-export async function writePerson({ name, note = null, ...known }, more = {}) {
-  const everybody = await db.list('npcs');
+export async function writePerson({ name, note = null, ...known }, more = {}, { met = false } = {}) {
+  const [everybody, campaign] = await Promise.all([db.list('npcs'), pickActive()]);
   const plain = (s) => String(s || '').trim().toLowerCase();
   const id = `npc-${plain(name).replace(/\W+/g, '-').slice(0, 60)}`;
-  const had = everybody.find((n) => plain(n.name) === plain(name));
+  const same = castOf(everybody, campaign).filter((n) => plain(n.name) === plain(name));
+  const had = same.find((n) => campaign && n.campaignId === campaign.id) || same[0];
+  if (met && had?.shown === false) more = { ...more, shown: true };
   if (had) {
     return changeRecord('npcs', had, (n) => {
       for (const [k, v] of Object.entries(known)) if (v && !n[k]) n[k] = v;
@@ -85,7 +120,7 @@ export async function writePerson({ name, note = null, ...known }, more = {}) {
     // Two names can come to one id: every Cyrillic one comes to "npc--".
     id: everybody.some((n) => n.id === id) ? `${id}-${Date.now().toString(36)}` : id,
     name, disposition: 0, firstMet: new Date().toISOString(), notes: note ? [note] : [],
-    ...known, ...more,
+    shown: met, campaignId: campaign?.id || null, ...known, ...more,
   });
 }
 

@@ -1593,6 +1593,30 @@ export const FLOWS = [
   },
 
   {
+    id: 'a_private_line_stays_off_the_dms_screen',
+    title: 'A line marked "Only me" is in the Chronicle and not in the DM\'s Story',
+    async run(c, { doc }) {
+      c.feature('ui', 'chronicle', 'story');
+      const WORDS = 'The gym diary, page one.';
+      c.ok(await ensureSeat(doc, 'player'), 'the player shell is on');
+      c.ok(await goToMode(doc, 'Chronicle', 'recorded events'), 'the Chronicle opens');
+      const readers = () => doc.querySelector('main .journal-readers select');
+      c.eq(readers()?.value, 'dm', 'a new line starts with you and the DM');
+      setField(readers(), 'me');
+      c.ok(!!await waitFor(() => /Private, not locked/.test(mainText(doc))), '"Only me" says it is not locked');
+      setField(doc.querySelector('main textarea[aria-label="Journal entry"]'), WORDS);
+      button(doc, 'Add entry')?.click();
+      c.ok(!!await waitFor(() => mainText(doc).includes(WORDS)), 'its writer can read it');
+
+      c.ok(await ensureSeat(doc, 'dm'), 'the DM shell is on');
+      c.ok(await goToMode(doc, 'Story', 'on the record'), 'the Story opens');
+      c.ok(!!await waitFor(() => /private lines? (is|are) not shown/.test(mainText(doc))), 'it says something is left out');
+      c.ok(!mainText(doc).includes(WORDS), 'and not what');
+      c.ok(await ensureSeat(doc, 'player'), 'back in the player\'s seat');
+    },
+  },
+
+  {
     id: 'chronicle_export',
     title: 'The chronicle exports something real',
     async run(c, { doc, win }) {

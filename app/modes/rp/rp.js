@@ -8,17 +8,19 @@
 
 import { getState, el, keeping, toast } from '../../core/store.js';
 import { changeRecord, db, notSaved } from '../../core/db.js';
-import { log, logOf, openThreads, EVENT_TYPES } from '../../core/events.js';
+import { log, logOf, openThreads, EVENT_TYPES, READERS } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
-import { writePerson } from '../../core/campaign.js';
+import { activeCampaign, castOf, writePerson } from '../../core/campaign.js';
 import { drawPortrait } from '../../core/portraits.js';
 import { mark } from '../chronicle/marks.js';
+import { readersField } from '../chronicle/readers.js';
 
 export const title = 'Roleplay';
 
 let container = null;
 let npcs = [];
+let campaign = null;
 let events = [];
 let unsubscribe = null;
 
@@ -34,7 +36,7 @@ export async function render(root) {
     if (left()) { unsubscribe?.(); unsubscribe = null; return; }
     const known = await db.list('npcs').catch(() => null);
     if (!known || left()) return;
-    npcs = known;
+    npcs = met(known);
     container.querySelector('[data-people]')?.replaceWith(npcPanel());
   });
 }
@@ -42,10 +44,21 @@ export async function render(root) {
 // All this screen draws. The dice of two years stay on the server.
 const BEATS = Object.keys(EVENT_TYPES).filter((t) => EVENT_TYPES[t].cat === 'rp');
 
+/**
+ * This campaign's people, without those the party has not met. At a table the
+ * server has left those out already; on the DM's own computer nobody has.
+ */
+const met = (people) => castOf(people, campaign).filter((n) => n.shown !== false);
+
+/** Whose lines marked "only me" this screen may ask for: the hero in hand. */
+const own = () => (session.isDm() ? null : getState().characterId || null);
+
 async function reload() {
   const { characterId } = getState();
-  const [people, all] = await Promise.all([db.list('npcs'), logOf(BEATS)]);
-  npcs = people;
+  const [people, all, now] = await Promise.all([db.list('npcs'), logOf(BEATS, { own: own() }),
+    activeCampaign().catch(() => campaign)]);
+  campaign = now;
+  npcs = met(people);
   events = characterId ? all.filter((e) => e.characterId === characterId) : all;
   draw();
 }
@@ -140,9 +153,13 @@ function formPanel(spec) {
   for (const f of spec.fields) {
     const wrap = el('label', {});
     wrap.append(el('span', { class: 'eyebrow' },
-      f.label + (f.required ? '' : ' (optional)')));
+      f.label + (f.required || f.type === 'readers' ? '' : ' (optional)')));
     let input;
-    if (f.type === 'select') {
+    if (f.type === 'readers') {
+      const { select, note } = readersField({ keep: `beat:${spec.title}:${f.key}`, value: f.value });
+      input = select;
+      wrap.append(select, note);
+    } else if (f.type === 'select') {
       input = el('select', {});
       for (const o of f.options) {
         input.append(el('option', { value: o.value, selected: o.value === f.value }, o.label));
@@ -157,7 +174,7 @@ function formPanel(spec) {
       }
     }
     input.dataset.keep = `beat:${spec.title}:${f.key}`;
-    wrap.append(input);
+    if (!input.parentNode) wrap.append(input);
     form.append(wrap);
     inputs.push({ f, input });
   }
@@ -232,7 +249,7 @@ function metSomeone() {
       // only filled in: their standing, notes and portrait stay.
       await log('npc_met', { name, where, want, threadKey: name });
       let said = [`Met ${name}`, 'ok'];
-      await writePerson({ name, where, want }).catch((err) => { said = ledger(err, name) || said; });
+      await writePerson({ name, where, want }, {}, { met: true }).catch((err) => { said = ledger(err, name) || said; });
       return said;
     },
   });
@@ -302,9 +319,10 @@ function learnedSecret() {
       { key: 'what', label: 'What did you learn?', required: true,
         placeholder: 'The harbourmaster is being blackmailed' },
       { key: 'from', label: 'From whom?', placeholder: 'A drunk pilot' },
+      { key: 'for', label: 'Who can read it?', type: 'readers' },
     ],
-    async onSubmit({ what, from }) {
-      await log('secret_learned', { what, from, threadKey: what });
+    async onSubmit({ what, from, for: readers }) {
+      await log('secret_learned', { what, from, threadKey: what }, { for: readers });
       return ['Secret recorded', 'ok'];
     },
   });
@@ -329,7 +347,8 @@ function usedSecret(key = null) {
       if (!chosen) return;
       const what = chosen.payload?.what || chosen.key;
       await log('secret_used', { what, how, threadKey: chosen.key },
-        { summary: `Used a secret: ${what}${how ? ` - ${how}` : ''}` });
+        // It says the secret again, so whoever may read that may read this.
+        { summary: `Used a secret: ${what}${how ? ` - ${how}` : ''}`, for: chosen.for });
       return ['Secret closed', 'ok'];
     },
   });
@@ -419,12 +438,13 @@ function visited() {
  * somebody they met is only on the record, and so is what they think of them.
  */
 function people() {
+  const here = (ev) => !campaign || !ev.campaignId || ev.campaignId === campaign.id;
   const told = new Map();
   // As writePerson() reads them: "old tom" is Old Tom.
   const key = (s) => String(s || '').trim().toLowerCase();
   for (const ev of events) {
     const name = ev.payload?.name || ev.payload?.npc;
-    if (!name || ev.cat !== 'rp' || ev.type === 'location_visited') continue;
+    if (!name || ev.cat !== 'rp' || ev.type === 'location_visited' || !here(ev)) continue;
     const was = told.get(key(name)) || {};
     told.set(key(name), {
       name: was.name || name,
@@ -601,8 +621,9 @@ function threadPanel() {
     if (open.length) {
       col.append(el('ul', {}, open.map((t) => {
         const [what, more] = wordsOf(kind, t.payload, t.summary);
+        const readers = kind === 'secret' && READERS.find(([id]) => id === (t.for || 'party'))[1];
         return el('li', {}, el('div', {}, el('strong', {}, what),
-          el('small', {}, [more, day(t.since)].filter(Boolean).join(' · '))),
+          el('small', {}, [more, day(t.since), readers].filter(Boolean).join(' · '))),
         el('button', { class: 'act ghost small', onClick: () => close(t.key) }, act));
       })));
     } else col.append(el('p', { class: 'muted' }, none));

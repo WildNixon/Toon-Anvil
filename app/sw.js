@@ -117,6 +117,7 @@ const SHELL = [
   './modes/table/shared.css',
   './modes/chronicle/recap.js',
   './modes/chronicle/marks.js',
+  './modes/chronicle/readers.js',
   './core/providers.js',
   // The runtime modules that had grown up unlisted - found by diffing every
   // app/**/*.js import against this shell, the same way chart.js and

@@ -1805,6 +1805,176 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_line_says_who_reads_it',
+        title: 'A line only its writer reads is on no DM screen, and in every backup',
+        async run(c, { events }) {
+          c.feature('events', 'chronicle', 'backup');
+          const { MemoryAdapter, readable } = await import('../core/db.js');
+          const { makeBackup, planRestore, privateLines, readFile, restore } = await import('../core/transfer.js');
+          const line = (n, more) => ({ id: 'e1', ts: `2026-01-0${n}T20:00:00Z`, type: 'secret_learned', v: 2,
+            characterId: 'ann', campaignId: 'x', payload: { what: `s${n}` }, ...more });
+          const log = [line(1, { for: 'me' }), line(2, { for: 'dm' }), line(3, { for: 'party' }), line(4),
+            line(5, { for: 'me', characterId: 'bo' }), line(6, { for: 'nonsense' }),
+            { id: 'e2', ts: '2026-01-07T20:00:00Z', type: 'readers_changed', characterId: 'ann',
+              payload: { id: 'e1', ts: '2026-01-03T20:00:00Z', for: 'me' } },
+            { id: 'e3', ts: '2026-01-08T20:00:00Z', type: 'readers_changed', characterId: 'bo',
+              payload: { id: 'e1', ts: '2026-01-01T20:00:00Z', for: 'party' } }];
+          const days = (list) => list.map((e) => Number(e.ts.slice(9, 10)));
+          c.eq(days(readable(log).events), [2, 4], 'a DM\'s screen has what the DM may read');
+          c.eq(readable(log).held, { x: 4 }, 'and is told how many it has not');
+          c.eq(days(readable(log, 'ann').events), [1, 2, 3, 4, 6], 'the hero in hand has their own as well');
+          c.eq(readable(log, 'ann').events[2].for, 'me', 'with the last word on who reads it');
+          c.eq(readable(log, '*').events, log, 'and a backup has every line as it was written');
+
+          const a = new MemoryAdapter();
+          await a.appendEvents(log);
+          const file = readFile(JSON.stringify(await makeBackup(a)));
+          c.eq(file.events, log, 'the backup file holds them');
+          c.eq(privateLines(file.events), 4, 'and they can be counted');
+          const b = new MemoryAdapter();
+          c.eq((await restore(b, await planRestore(b, file))).events, log.length, 'all of them come back');
+          c.eq((await restore(b, await planRestore(b, file))).events, 0, 'once');
+          c.eq(days((await b.eventsAfter('', { type: 'secret_learned', own: 'bo' })).events), [2, 4, 5], 'each hero has their own');
+          c.eq(events.READERS[0][0], 'dm', 'a new line starts with its writer and the DM');
+        },
+      },
+      {
+        id: 'who_reads_it_is_chosen_and_changed',
+        title: 'Roleplay and the Chronicle ask who reads a line, and it can be changed',
+        async run(c, { events, db }) {
+          c.feature('chronicle', 'rp', 'events');
+          const [rp, chronicle, store, session] = await Promise.all([import('../modes/rp/rp.js'),
+            import('../modes/chronicle/chronicle.js'), import('../core/store.js'), import('../core/session.js')]);
+          const root = document.createElement('div');
+          document.body.append(root);
+          const wait = () => new Promise((r) => { setTimeout(r, 40); });
+          const press = async (label) => {
+            [...root.querySelectorAll('button')].find((b) => b.textContent === label).click();
+            await wait();
+          };
+          const was = store.getState().characterId;
+          const role = session.localRole();
+          const ctx = events.getContext();
+          const own = { own: 'gym-ann' };
+          const line = async (type, who = {}) => (await events.query({ type, characterId: 'gym-ann', ...who })).at(-1);
+          try {
+            session.setLocalRole('player');
+            store.setState({ characterId: 'gym-ann' });
+            events.setContext({ characterId: 'gym-ann' });
+            root.dataset.rendered = 'rp';
+            await rp.render(root);
+            await press('Learned a secret');
+            const pick = () => root.querySelector('form select');
+            c.eq(pick().value, 'dm', 'it starts with you and the DM');
+            pick().value = 'me';
+            pick().dispatchEvent(new Event('input', { bubbles: true }));
+            c.ok(/Private, not locked: the file is on the DM's computer\./.test(root.querySelector('form').textContent),
+              'and "only me" says what it is not');
+            root.querySelector('form input').value = 'Gym: Bo is a spy';
+            await press('Record the secret');
+            c.eq((await line('secret_learned', own))?.for, 'me', 'the choice is kept');
+            c.ok(!await line('secret_learned'), 'and the line is on no other screen');
+            c.ok(/Bo is a spy/.test(root.textContent) && /Only me/.test(root.textContent), 'the writer reads it, marked');
+            await press('Used a secret');
+            await press('Close it');
+            c.eq((await line('secret_used', own))?.for, 'me', 'using it does not give it away');
+
+            root.dataset.rendered = 'chronicle';
+            await chronicle.render(root);
+            const picks = () => [...root.querySelectorAll('.readers-pick')];
+            const mine = picks().find((p) => /Learned: Gym: Bo is a spy/.test(p.getAttribute('aria-label')));
+            c.eq(mine?.value, 'me', 'the Chronicle shows who reads it');
+            mine.value = 'party';
+            mine.dispatchEvent(new Event('change'));
+            await wait(); await wait();
+            c.eq((await line('secret_learned'))?.for, 'party', 'and it can be shared later');
+            c.eq((await line('secret_used'))?.for, 'party', 'with the line that says it again');
+
+            const box = () => root.querySelector('textarea');
+            const choice = () => root.querySelector('.journal-readers select');
+            c.eq(choice().value, 'dm', 'a journal line starts the same');
+            box().value = 'Gym: I miss home';
+            choice().value = 'me';
+            await press('Add entry');
+            c.eq((await line('journal', own))?.for, 'me', 'and keeps its choice');
+            c.eq(choice().value, 'dm', 'the next one starts again');
+
+            let file = '';
+            const real = URL.createObjectURL;
+            URL.createObjectURL = (blob) => { blob.text().then((t) => { file = t; }); return 'blob:gym'; };
+            try { await press('Raw JSON'); await wait(); } finally { URL.createObjectURL = real; }
+            c.ok(file.includes('Bo is a spy') && !file.includes('I miss home'), 'what goes to the DM leaves out "only me"');
+
+            // What a DM's screen reads. The Story itself is a journey in uiflows.js.
+            const had = await events.wholeLog();
+            c.ok(!had.some((e) => /I miss home/.test(e.summary)), 'a DM\'s screen does not get it');
+            c.ok(events.heldBack() >= 1, 'and is told that something was left out');
+          } finally {
+            root.remove();
+            store.setState({ characterId: was });
+            events.setContext(ctx);
+            session.setLocalRole(role);
+          }
+        },
+      },
+      {
+        id: 'a_cast_for_each_campaign',
+        title: 'People start hidden, belong to a campaign, and older ones are asked about once',
+        async run(c, { db }) {
+          c.feature('campaign', 'rp');
+          const campaign = await import('../core/campaign.js');
+          const { peopleQuestion } = await import('../modes/dm/panels.js');
+          const all = await db.list('campaigns');
+          const playing = all.find((x) => x.active)?.id;
+          const ids = [];
+          const person = async (...args) => { const p = await campaign.writePerson(...args); ids.push(p.id); return p; };
+          try {
+            for (const id of ['gym-cast-a', 'gym-cast-b']) {
+              // eslint-disable-next-line no-await-in-loop
+              await db.put('campaigns', { ...campaign.newCampaign('Gym cast'), id });
+            }
+            await campaign.setActive('gym-cast-a');
+            const tom = await person({ name: 'Gym Tom', want: 'Ale' });
+            c.eq([tom.shown, tom.campaignId], [false, 'gym-cast-a'], 'a new person is hidden, in the campaign being played');
+            const met = await person({ name: 'gym tom', where: 'The inn' }, {}, { met: true });
+            c.eq([met.id, met.shown, met.want, met.where], [tom.id, true, 'Ale', 'The inn'], 'meeting them shows them');
+            c.eq((await person({ name: 'Gym Tom', note: 'More' })).shown, true, 'and filing more does not hide them again');
+            c.eq((await campaign.setShown(met, false)).shown, false, 'the DM can');
+
+            await campaign.setActive('gym-cast-b');
+            const other = await person({ name: 'Gym Tom' });
+            c.ok(other.id !== tom.id, 'two campaigns each have a Tom');
+            await db.put('npcs', { id: 'gym-old', name: 'Gym Old', disposition: 0 });
+            ids.push('gym-old');
+            const cast = async (id) => campaign.castOf(await db.list('npcs'), { id }).map((n) => n.id).filter((n) => ids.includes(n)).sort();
+            c.eq(await cast('gym-cast-a'), [tom.id, 'gym-old'].sort(), 'each has its own people, and the older ones');
+            c.eq(await cast('gym-cast-b'), [other.id, 'gym-old'].sort(), 'in both');
+            c.eq((await person({ name: 'Gym Old', where: 'Here' })).id, 'gym-old', 'an older one is known by name');
+
+            const ask = async () => peopleQuestion({ campaign: { id: 'gym-cast-b', name: 'B' }, after: () => {},
+              people: (await db.list('npcs')).filter((n) => ids.includes(n.id)) });
+            const wait = () => new Promise((r) => { setTimeout(r, 40); });
+            (await ask()).querySelectorAll('button')[1].click();
+            await wait();
+            c.ok(!await ask(), 'left in every campaign, it is not asked again');
+            c.ok((await cast('gym-cast-a')).includes('gym-old'), 'and they are still in both');
+            await db.put('npcs', { id: 'gym-old', name: 'Gym Old', disposition: 0 });
+            (await ask()).querySelector('button').click();
+            await wait();
+            c.ok(!await ask(), 'answered, it is not asked again');
+            c.ok(!(await cast('gym-cast-a')).includes('gym-old'), 'and they are in the one it was');
+            await db.del('campaigns', 'gym-cast-b');
+            await campaign.listCampaigns();
+            c.ok((await cast('gym-cast-a')).includes('gym-old'), 'people of a campaign that is gone are not lost');
+          } finally {
+            for (const id of new Set(ids)) await db.del('npcs', id).catch(() => {});   // eslint-disable-line no-await-in-loop
+            await db.del('campaigns', 'gym-cast-a').catch(() => {});
+            await db.del('campaigns', 'gym-cast-b').catch(() => {});
+            if (playing) await campaign.setActive(playing); else await campaign.listCampaigns();
+          }
+        },
+      },
+      {
         id: 'summarise',
         title: 'The summary counts what actually happened',
         async run(c, { events }) {
