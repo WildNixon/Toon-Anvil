@@ -24,6 +24,7 @@ import { isActive, resolveFormula } from './formula.js';
 import {
   applyIncreases, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
+import { wornEffects } from './items.js';
 
 /**
  * @param {object} character
@@ -38,7 +39,9 @@ export function derive(character, sources = {}) {
   const pb = proficiencyBonus(totalLevel);
 
   /* ---- 1. gather every contributing feature ------------------------ */
-  const features = collectFeatures(ch, sources);
+  // What is worn gives its rules as a feature does. Each named thing once.
+  const itemEffects = wornEffects(ch);
+  const features = collectFeatures(ch, sources, itemEffects);
   const kits = toolGrants(ch, sources, features);
   const picks = resolveChoices(features, ch, sources, kits);
   const tools = (more = () => []) => toolsHeld([...features, ...kits]
@@ -91,6 +94,12 @@ export function derive(character, sources = {}) {
   }
   const grown = capstones(ch, byType('ability_increase'), scores);
   applyIncreases(scores, grown.effects);
+  // "Your Strength is 19 while you wear these": the score becomes that number
+  // when it was lower, and a higher one is left alone. After every increase,
+  // and before any modifier is read, so it reaches saves, skills, AC and attacks.
+  for (const e of byType('ability_set')) {
+    if (ABILITIES.includes(e.ability)) scores[e.ability] = Math.max(scores[e.ability], Number(e.value) || 0);
+  }
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])]));
   for (const f of features) if (f.castWith) f.text += castingNote(f.castWith, mods, pb);
 
@@ -159,7 +168,9 @@ export function derive(character, sources = {}) {
   }
   const best = acOptions.reduce((a, b) => (b.value > a.value ? b : a));
   const ac = best.value + (shieldCounts && best.shield ? 2 + shieldBonus : 0)
-    + (armorWorn ? totalOf(byType('ac_bonus')) : 0)
+    // A bonus to armour (Defense) needs armour on. One that says it does not
+    // (a cloak, a ring) counts either way, unless what is worn rules it out.
+    + totalOf(byType('ac_bonus').filter((e) => (armorWorn || e.needsArmor === false) && !burdened[e.unless]))
     + Number(ch.acBonus || 0);
 
   /* ---- 4. hit points, speed, senses -------------------------------- */
@@ -541,6 +552,7 @@ export function derive(character, sources = {}) {
     encumbrance: encumbrance(scores.str, carried, carriesAs),
     attuned: attuned.length,
     attunementLimit: Math.max(ATTUNEMENT_LIMIT, ...byType('attunement').map((e) => e.value)),
+    itemEffects,
 
     // Anything the ingest could not map still reaches the sheet as prose.
     unmappedFeatures: features.filter(
@@ -906,7 +918,7 @@ function biggerDie(a, b) {
 /* sources                                                             */
 /* ------------------------------------------------------------------ */
 
-function collectFeatures(ch, sources) {
+function collectFeatures(ch, sources, worn = []) {
   const out = [];
   const overlay = sources.srdEffects || {};
   const push = (f, origin, level, extra = {}) => {
@@ -974,6 +986,9 @@ function collectFeatures(ch, sources) {
 
   // Feats, the hero's old `feats` list included, come from heroFeats().
   for (const f of ch.customFeatures || []) push(f, 'Custom', f.level);
+  for (const w of worn) {
+    if (w.counted) out.push({ id: `item:${w.key}`, name: w.name, origin: 'Item', level: 1, effects: w.effects, text: '' });
+  }
 
   // A Fighting Style works the same however it was come by, and once.
   const styles = new Set();

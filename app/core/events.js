@@ -70,6 +70,7 @@ export const EVENT_TYPES = {
   item_gained:        { cat: 'shop', label: 'Gained an item' },
   item_lost:          { cat: 'shop', label: 'Lost an item' },
   attuned:            { cat: 'shop', label: 'Attuned to an item' },
+  item_used:          { cat: 'shop', label: 'Used an item' },
 
   // --- roleplay  (the thread-bearing types)
   npc_met:            { cat: 'rp', label: 'Met someone', thread: 'npc', notable: true },
@@ -297,6 +298,8 @@ export function describe(type, p = {}) {
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;
     case 'attuned':     return `Attuned to ${p.item || 'an item'}`;
+    case 'item_used':   return `Used ${p.item || 'an item'}${p.usedUp ? ', and it is gone'
+      : Number.isFinite(p.charges) ? `, ${p.charges} charge${p.charges === 1 ? '' : 's'}` : ''}`;
     case 'gold_change': return `${p.delta < 0 ? 'Lost' : 'Gained'} ${Math.abs(p.delta || 0) / 100} GP`;
     case 'homebrew_trigger': return `${p.feature} triggered${p.result ? ` - ${p.result}` : ''}`;
     case 'turn_done':   return `${p.who || 'Someone'} is done${p.round ? ` (round ${p.round})` : ''}`;

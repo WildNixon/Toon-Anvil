@@ -1,0 +1,93 @@
+{
+  "_about": [
+    "What the SRD's passive magic items DO while they are worn, beside the compendium's text of them.",
+    "Hand-written from each item's own text in compendium/magic-items.json, like feat-effects.json: srd_convert.py overwrites compendium/ and must not know this file.",
+    "The key is the item's id there, which is slug(name). core/items.js reads this; an item counts when it is equipped and, where it asks, attuned to. Two of one item count once.",
+    "'effects' use the vocabulary derive.js reads. ac_bonus with needsArmor false counts with no armour on; 'unless' drops it in what the text rules out. ability_set makes a score that number when it was lower.",
+    "The +N of a weapon, armour or shield is not here: it is on the pack entry (bonus) and derive.js adds it.",
+    "Left out, because the engine has no rule for it yet: a bonus to ability checks (Stone of Good Luck), to spell attacks and the spell save DC (Staff of Power, Robe of the Archmagi), and what the Belt of Dwarvenkind gives only to one who is no dwarf."
+  ],
+  "items": {
+    "cloak-of-protection": [
+      {"type": "ac_bonus", "value": 1, "needsArmor": false},
+      {"type": "save_bonus", "value": 1}
+    ],
+    "ring-of-protection": [
+      {"type": "ac_bonus", "value": 1, "needsArmor": false},
+      {"type": "save_bonus", "value": 1}
+    ],
+    "ioun-stone-protection": [
+      {"type": "ac_bonus", "value": 1, "needsArmor": false}
+    ],
+    "scarab-of-protection": [
+      {"type": "ac_bonus", "value": 1, "needsArmor": false},
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells"}
+    ],
+    "bracers-of-defense": [
+      {"type": "ac_bonus", "value": 2, "needsArmor": false, "unless": "armor or shield"}
+    ],
+    "staff-of-power": [
+      {"type": "ac_bonus", "value": 2, "needsArmor": false},
+      {"type": "save_bonus", "value": 2}
+    ],
+    "robe-of-stars": [
+      {"type": "save_bonus", "value": 1}
+    ],
+    "luck-blade": [
+      {"type": "save_bonus", "value": 1}
+    ],
+    "stone-of-good-luck-luckstone": [
+      {"type": "save_bonus", "value": 1}
+    ],
+    "robe-of-the-archmagi": [
+      {"type": "ac_formula", "base": 15, "ability": "dex", "allowShield": true, "requiresNoArmor": true},
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells and other magical effects"}
+    ],
+    "gauntlets-of-ogre-power": [
+      {"type": "ability_set", "ability": "str", "value": 19}
+    ],
+    "amulet-of-health": [
+      {"type": "ability_set", "ability": "con", "value": 19}
+    ],
+    "headband-of-intellect": [
+      {"type": "ability_set", "ability": "int", "value": 19}
+    ],
+    "belt-of-giant-strength-hill": [
+      {"type": "ability_set", "ability": "str", "value": 21}
+    ],
+    "belt-of-giant-strength-frost-or-stone": [
+      {"type": "ability_set", "ability": "str", "value": 23}
+    ],
+    "belt-of-giant-strength-fire": [
+      {"type": "ability_set", "ability": "str", "value": 25}
+    ],
+    "belt-of-giant-strength-cloud": [
+      {"type": "ability_set", "ability": "str", "value": 27}
+    ],
+    "belt-of-giant-strength-storm": [
+      {"type": "ability_set", "ability": "str", "value": 29}
+    ],
+    "ioun-stone-strength": [
+      {"type": "ability_increase", "add": {"str": 2}, "max": 20}
+    ],
+    "ioun-stone-agility": [
+      {"type": "ability_increase", "add": {"dex": 2}, "max": 20}
+    ],
+    "ioun-stone-fortitude": [
+      {"type": "ability_increase", "add": {"con": 2}, "max": 20}
+    ],
+    "ioun-stone-intellect": [
+      {"type": "ability_increase", "add": {"int": 2}, "max": 20}
+    ],
+    "ioun-stone-insight": [
+      {"type": "ability_increase", "add": {"wis": 2}, "max": 20}
+    ],
+    "ioun-stone-leadership": [
+      {"type": "ability_increase", "add": {"cha": 2}, "max": 20}
+    ],
+    "belt-of-dwarvenkind": [
+      {"type": "ability_increase", "add": {"con": 2}, "max": 20},
+      {"type": "advantage_rule", "mode": "advantage", "on": "Charisma (Persuasion) checks to deal with dwarves and duergar"}
+    ]
+  }
+}

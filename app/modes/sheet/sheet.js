@@ -8,7 +8,7 @@
 import { cap, getState, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
-import { askMade, byName, smithy, unmade } from '../shop/magic.js';
+import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
@@ -24,6 +24,7 @@ import {
 import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
+import { canAttune, countedWords } from '../../core/items.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
@@ -1736,6 +1737,8 @@ async function sayWhich(it) {
 function inventoryPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Inventory'));
+  // Which worn things are in the numbers above, said beside each name.
+  const counts = countedWords({ inventory: d.inventory }, d.itemEffects);
   const full = d.capacity > 0 ? Math.min(1, d.carried / d.capacity) : 0;
   const load = el('span', { class: `load${full > 0.66 ? ' is-heavy' : ''}`, 'aria-hidden': 'true' }, el('span', {}));
   load.firstChild.style.width = `${(full * 100).toFixed(0)}%`;
@@ -1757,7 +1760,8 @@ function inventoryPanel(d) {
     panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
-        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null),
+        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null,
+        counts[it.id] ? el('small', { class: 'item-counted' }, counts[it.id]) : null),
       could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
         could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
       el('label', { class: 'item-on' }, el('input', {
@@ -1879,13 +1883,17 @@ function tonightFold(d, open = false) {
 
 async function attune(it) {
   const had = Boolean(it.attuned);
+  // The books say who may attune to a thing ("by a Paladin"). Ending one asks nobody.
+  const read = had ? null : books || await readBooks();
+  const note = read ? entriesNamed(it.magic || it.name, read.items)[0]?.attunementNote || '' : '';
   let moved = false;
   const saved = await saveWorked((c, d) => {
     const item = c.inventory.find((x) => x.id === it.id);
     moved = Boolean(item) && Boolean(item.attuned) === had;
     if (!moved) return;
-    if (!had && d.attuned >= d.attunementLimit) {
-      throw new Error(`Attuned to ${d.attuned} things already. End one first.`);
+    if (!had) {
+      const may = canAttune(c, item, d, note);
+      if (!may.ok) throw new Error(may.says);
     }
     item.attuned = !had;
   });
