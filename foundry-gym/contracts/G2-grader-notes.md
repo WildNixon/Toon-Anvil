@@ -1,0 +1,114 @@
+# G2 grader's notes on the contract
+
+Written 2026-12-25 by EMP-04 (the lane's independent grader), from `foundry-gym/contracts/G2-artifacts.md` at sha256
+`d11b659f6588d6d0e92ae3dc0127f032b18c2c92841124258bfd1aa97928a510`, before any 3.9 code and before any counted data
+(`foundry-gym/series/G2.json` did not exist). I did not open the design note, the app's code, `tools/` or `tests/`.
+This file holds forms and questions only; no outcome of a run goes here.
+
+The contract let me write a truth for every file, and its worked numbers all come out of the lane's own rules. Each
+question below has the answer I graded by. A line marked **ungraded** is left out of n and counted, and a run with one
+such line cannot say PASS (it says MARGINAL): keep such lines out, or answer by a dated amendment, which I pin again.
+
+## One thing the builder must change
+
+- **Q0. `haggle.jsonl`: `"ways"` can never be the answer, and the contract asks for it at least twice.** Rule 5 takes
+  the first that holds, and `"caught"` (deception is in `shut`) stands before `"ways"` (all three are in `shut`). When
+  all three are shut, deception is one of them, so `"caught"` always comes first. A command that counts "each refusal
+  at least twice" by the rules would find none of `"ways"` and could never exit 0.
+  **Graded by:** rule 5 as written, in its order. With all three shut `why` is `"caught"`, and `"ways"` is a wrong
+  answer. The lane asks instead for at least 2 refused lines where all three ways were lost today.
+  **What the amendment should say:** either strike `"ways"` from the least numbers (and from rule 5, where it does
+  nothing), or put it before `"caught"`. The second changes the truth and needs a new pin and a lane change.
+
+## Questions where the contract is open
+
+- **Q1. `demand.jsonl`: a purchase whose `day` is no whole number.** `shelf_days.jsonl` says how such a day is read;
+  `demand.jsonl` does not. **Ungraded**, except with `campaign` null, where the age plays no part and `day` may be null.
+- **Q2. `ripples.jsonl`: a `stand` or `both` with a value past 10 or below -10, one faction set twice in one `both`, or
+  a change to a faction that is not there.** The contract does not say if the value is held first. **Ungraded.** An
+  `answer` that names a faction that is not there is graded: there is no entry, so `done` is false.
+- **Q3. `steps.jsonl`: a `value` that is text and reads as a number (`"3"`).** "Text that is no number" is 0; this is
+  not that. **Ungraded.**
+- **Q4. `regard.jsonl`: `player.custom` when the shop follows no faction.** The contract does not grade it, so the lane
+  does not. It is a gap: the record may hold how much coin the party had spent when the DM last spoke, and nothing here
+  shows whether a player is sent that. I would like a rule, such as "a player is sent `on` and nothing else".
+- **Q5. `demand.jsonl` with `campaign` null and a purchase that has a `day`.** The record's `day` is not held to it, as
+  the contract says a record has a `day` when there is a campaign.
+- **Q6. `price_again.jsonl`: `changed`, `unknown`, `offered_after` and `twice_same` of a shop that is not offered.** The
+  contract says null for the first two. **Graded by:** null for all four.
+- **Q7. `log`: what a case does not say.** The lane holds each record to what its case says and to the form for the
+  rest. In `shelf_days.jsonl` the case gives no price paid and no region; in `regard.jsonl` no thing, day or region; in
+  `demand.jsonl` no price and no row for a purchase before; in `ripples.jsonl` the contract names no `characterId`. In
+  `regard.jsonl` `good` must still be that of the record's own `item`. A field the contract says is taken off, or not
+  there, may be null.
+
+## The contract beside the SRD
+
+I read `app/data/compendium/glossary.json` ("Influence", "Hostile [Attitude]", "Friendly [Attitude]"). None of these
+makes the contract's rule wrong at a table where the DM decides; each is graded by the contract.
+
+- **S1. The DC.** The SRD's default for an Influence check is 15 **or the creature's Intelligence score, whichever is
+  higher**. The contract says 15. A shopkeeper has no Intelligence score here, so 15 stands; the words "the SRD's
+  default" in rule 1 are half of it.
+- **S2. How long a failure shuts a way.** The SRD says 24 hours, "or a duration set by the GM", before urging in the same way
+  again. The contract says: for the campaign's day. With no days counted the way stays shut for good. Both fit "a duration set by the GM".
+- **S3. Hostile.** The SRD gives Disadvantage on a check to influence a Hostile creature; the contract refuses the
+  try, and an Unfriendly keeper's too. The SRD lets the GM call a creature unwilling, and then there is no check.
+- **S4. Half for what is used up.** The SRD halves a magic item's price by rarity for a consumable other than a Spell
+  Scroll (from my own knowledge of its table; the app's data does not hold it). The contract halves potions and
+  ammunition only, so a dust or a bead is priced as a lasting thing. The data has no mark for "used up".
+- **S5. Selling.** The SRD gives half the price. With a `regionMod` of 2 the contract gives the whole price
+  back. That never makes coin, which is what MKT-02 asks.
+
+## How the least numbers are read
+
+All counted from the case and the lane's own truth, never from an answer of the app, so that a fault of the app reads
+FAIL and not MEASURING. Where the contract's words allow two readings I took the one that exercises the rule:
+
+- **`shelf_days`:** "the truth rises between two looks": some row's `left` is higher at a later day than at an earlier
+  one, in any order of asking. "Look back": a look at an earlier day than the dated look before it in the list. "A cart passed by": a cart
+  came while the row was short, up to the latest dated look. "Never comes back" counts rows that were sold and that a cart
+  passed by, and wants a legendary, an artifact and one of no rarity.
+- **`price_again`:** "for each way of lacking one of the three fields": for each of the three, at least one offered
+  shop that lacks **that one alone**. "2 of them for `priced`": `priced` is held and one of the three is lacking, so that `priced` decides.
+- **`demand`:** a purchase shows "another region", "another thing", "old", "a later day" or "ten days or more" only
+  when **that is the one reason** it does not count.
+- **`regard`:** "3 Hostile and 2 Revered", "`custom` off" and "follow a faction" count when the mark is spent, else
+  they show nothing. "Two heroes": neither reaches the mark alone. "`reserve`": the raise to Friendly holds at the end.
+- **`haggle`:** "failed yesterday": the day before `day`, by this hero, the way asked, and the try is accepted. "The
+  second die decides": the first alone would have gone the other way. "Another hero's failure today" is any way.
+- **`ripples`:** "small changes that only add up": more than one change in the entry and none of them enough alone.
+  "Would have moved it": the third is neither of the two in the suggestion. "Held at 10 or -10": the hold makes `by` less than `x`, or 0.
+
+**Added by this prereg**, to be met by the builder's cases:
+
+| Line | At least |
+|---|---|
+| `shelf_days`: two rows of one shelf sold from | 4 |
+| `price_again`: a thing sold by the bundle (arrows, bolts, bullets, needles) | 2 |
+| `demand`: a counted purchase whose name is spelled another way and gives the same `good` | 2 |
+| `haggle`: refused, with all three ways lost today (Q0) | 2 |
+| units the null gets wrong: `shelf_days` 20, `price_again` 14, `demand` 16, `round_trip` 12, `regard` 14, `haggle` 24, `ripples` 20, `steps` 26 | |
+
+## What the lane does that the contract does not say
+
+- **F1. The breaks are run inside every run.** The command is run six times: once, then once per word of `G2_BREAK`
+  into `control-break-<word>/`, a folder that exists and is empty. Each broken run must hold the same cases, and every
+  unit the contract's table says the word spoils, and that was right in the run, must be wrong there. Read as: `restock`,
+  looks whose `left` is not the first look's, and offered shops with a price that changes; `demand`, a price that moves,
+  every round trip, every raise; `haggle`, refusals for `tries`, `caught` and `failed`, and accepted tries that are not
+  Persuasion; `ripples`, a suggestion at any step; `steps`, every value whose `n` is not 0. Else the run is VOID.
+- **F2. The files a break does not touch must be the run's, line for line.** The contract promises it. It also shows
+  that the command answers one case one way. Else the run is VOID.
+- **F3. A counted run with `G2_BREAK` set is VOID.** For a broken dev run by hand, set it and run `dev`: the lane grades it as it is
+  and skips the controls.
+- **F4. The books are pinned.** `equipment.json` (sha256 `9a9853bc…b699`) and `magic-items.json` (sha256
+  `228862c1…4ee7`), the same texts G1 pins. If 3.9 changes either, the run is VOID until I read and pin the change.
+- **F5. Cases are held to the contract's promises.** A case that breaks one (a `set` while the shop follows a faction, a
+  row of a book item with no price, a `regionMod` outside 0.5 to 2, a sale of a row that is not there) is a wrong unit.
+
+## What the lane cannot see
+
+The prereg's `what_the_lane_cannot_see` has the list. Two matter most: MKT-05 says "wherever it is shown" and the rows
+hold four places and the words themselves, so a screen that still shows a bare number is the browser tests' to catch;
+and a screen that does not save what these functions answer would not show here.

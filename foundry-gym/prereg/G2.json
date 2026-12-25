@@ -1,0 +1,320 @@
+{
+  "status": "registered",
+  "prereg_id": "G2-v1-a-market-that-moves",
+  "lane": "G2",
+  "title": "3.9: a market that moves",
+  "written_at": "2026-12-25T01:44+00:00",
+  "written_by": "EMP-04 (g2-grader): the lane's independent grader. Not the builder (TMP-11), not the manager who directed the build (MGR-1). Wrote this from the contract alone; did not open the design note, app/core, app/modes, app/homebrew, tools/ or tests/.",
+  "written_before": "foundry-gym/series/G2.json, foundry-gym/grades and tools/g2_collect.mjs did not exist at commit 396170d3df8c8bf355bb242114efc3f5517e6624, the commit this branch was cut from. No 3.9 code existed, so no run, counted or dev, could have produced an artifact.",
+  "supersedes": null,
+  "question": "Does Toon Anvil 3.9, as it ships in the checkout, do what each of MKT-01 to MKT-05 asks, on every fixed case the contract's command writes: a shelf fills again by the days and the settlement's size with no record rewritten, and an older shop is priced again with one tap; what is bought up gets dearer in that region and eases back, a purchase sold back never makes coin, and good custom raises a regard one step at most unless the DM says no; haggling goes by three ways against the DM's number; a change of standing suggests changes one hop away that the DM accepts or not; a standing says Hostile to Revered?",
+  "thing_under_test": "the eight .jsonl files `node tools/g2_collect.mjs` leaves in the run folder, at the commit the counted run names",
+  "truth": "worked out by the lane's own code (foundry-gym/lanes/g2_market.py) from the case each line carries, by the contract's stated rules; never from a number the app gave, and a field named `expected` is never read. What a thing costs comes from app/data/compendium/equipment.json and magic-items.json (pinned by sha256 in the lane).",
+  "null": "the app as it was before 3.9, answered for the same line and judged by the same function: sales counted and no cart ever; no shop offered new prices; the price with no demand; no regard raised by custom; every try at haggling taken as Persuasion and no way shut; no change suggested and every answer to nothing; a standing shown as a bare number. A unit the null answers right exercises nothing.",
+  "unit_of_inference": "one distinct line of one run (the contract's 'same unit' fields, per file). A line seen twice counts once and is right only when every copy is. The cases are a fixed list, not a sample: runs are never pooled.",
+  "statistic": "per requirement: the number of graded units judged wrong (a unit is right when every answer the contract names for its line is right, its Story records included). headline = percent of all graded units right. null = percent of the same units the null answers right.",
+  "estimator": "a census of the command's fixed cases; no interval and no bootstrap, because nothing is drawn. A PASS says these cases hold, and nothing about a case that is not among them.",
+  "requirement_files": {
+    "MKT-01": [
+      "shelf_days.jsonl",
+      "price_again.jsonl"
+    ],
+    "MKT-02": [
+      "demand.jsonl",
+      "round_trip.jsonl",
+      "regard.jsonl"
+    ],
+    "MKT-03": [
+      "haggle.jsonl"
+    ],
+    "MKT-04": [
+      "ripples.jsonl"
+    ],
+    "MKT-05": [
+      "steps.jsonl"
+    ]
+  },
+  "min_n": {
+    "units": 278,
+    "per_file": {
+      "shelf_days.jsonl": 40,
+      "price_again.jsonl": 20,
+      "demand.jsonl": 40,
+      "round_trip.jsonl": 24,
+      "regard.jsonl": 32,
+      "haggle.jsonl": 60,
+      "ripples.jsonl": 36,
+      "steps.jsonl": 26
+    },
+    "coverage": {
+      "shelf_days: size hamlet": 8,
+      "shelf_days: size village": 8,
+      "shelf_days: size town": 8,
+      "shelf_days: size city": 8,
+      "shelf_days: a count rises between two looks": 20,
+      "shelf_days: a look back to an earlier day": 8,
+      "shelf_days: a look back where a count falls": 6,
+      "shelf_days: a look with no day": 6,
+      "shelf_days: a sale of a day after a look": 6,
+      "shelf_days: more sales of a row than its count": 6,
+      "shelf_days: a sale with an odd day": 4,
+      "shelf_days: odd days of a sale (kinds)": 4,
+      "shelf_days: an old sale": 8,
+      "shelf_days: a magic row left to chance, passed by a cart": 12,
+      "shelf_days: a magic row left to chance, brought back": 6,
+      "shelf_days: a sold row that never comes back": 4,
+      "shelf_days: rows that never come back (kinds)": 3,
+      "shelf_days: a look past day 5000": 2,
+      "shelf_days: two rows sold from": 4,
+      "price_again: offered": 14,
+      "price_again: the one field lacking (kinds)": 3,
+      "price_again: not offered": 6,
+      "price_again: not offered because it was priced": 2,
+      "price_again: shop types offered (kinds)": 4,
+      "price_again: a row no book has": 4,
+      "price_again: a thing found by name or by replaces": 4,
+      "price_again: a potion or ammunition": 4,
+      "price_again: a Spell Scroll": 2,
+      "price_again: a thing sold by the bundle": 2,
+      "demand: dearer by the rules": 24,
+      "demand: dearer, and the price moves": 16,
+      "demand: at the most": 4,
+      "demand: a counted purchase one to nine days old": 6,
+      "demand: a purchase ten days old or more": 4,
+      "demand: a purchase in another region": 4,
+      "demand: a purchase of another thing": 4,
+      "demand: a counted purchase at another shop": 4,
+      "demand: an old purchase": 4,
+      "demand: a purchase of a later day": 4,
+      "demand: a campaign with no region": 3,
+      "demand: no campaign": 2,
+      "demand: steps of regard (kinds)": 4,
+      "demand: an attitude that is not 0": 8,
+      "demand: a counted purchase spelled another way": 2,
+      "round_trip: sold at 2": 8,
+      "round_trip: bought at 0.5, sold at 2": 4,
+      "round_trip: five or more bought": 8,
+      "round_trip: attitude 20 and Revered": 6,
+      "round_trip: a price under 10 copper": 6,
+      "regard: a raise by the rules": 14,
+      "regard: steps raised from (kinds)": 3,
+      "regard: sizes with a raise (kinds)": 4,
+      "regard: one copper short of the mark": 3,
+      "regard: on the mark exactly": 3,
+      "regard: three times the mark spent": 4,
+      "regard: a set after a raise": 5,
+      "regard: custom off with the mark spent": 4,
+      "regard: custom off, then on again": 2,
+      "regard: following a faction with the mark spent": 4,
+      "regard: following with the mark spent, then let go": 2,
+      "regard: Hostile with the mark spent": 3,
+      "regard: Revered with the mark spent": 2,
+      "regard: old purchases that would have been enough": 4,
+      "regard: made 3.8": 6,
+      "regard: raised to Friendly at the end, a row in reserve": 6,
+      "regard: two heroes reach the mark only together": 4,
+      "haggle: accepted by persuasion": 12,
+      "haggle: accepted by intimidation": 12,
+      "haggle: accepted by deception": 12,
+      "haggle: won by persuasion": 5,
+      "haggle: won by intimidation": 5,
+      "haggle: won by deception": 5,
+      "haggle: lost by persuasion": 5,
+      "haggle: lost by intimidation": 5,
+      "haggle: lost by deception": 5,
+      "haggle: refused off": 2,
+      "haggle: refused regard": 2,
+      "haggle: refused floor": 2,
+      "haggle: refused caught": 2,
+      "haggle: refused tries": 2,
+      "haggle: refused, all three ways lost today": 2,
+      "haggle: refused failed": 2,
+      "haggle: refused way": 2,
+      "haggle: accepted at a dc the DM set": 8,
+      "haggle: accepted where 15 would go the other way": 4,
+      "haggle: accepted with Advantage": 6,
+      "haggle: the second die decides": 3,
+      "haggle: accepted, the same way failed the day before": 4,
+      "haggle: another hero's failure today": 3,
+      "haggle: a past try with no way": 3,
+      "haggle: no days are counted": 3,
+      "haggle: lost at an attitude of -10 or lower": 3,
+      "haggle: limits out of bounds": 3,
+      "ripples: a suggestion by the rules": 20,
+      "ripples: a suggestion below 0": 8,
+      "ripples: a suggestion for a pull below 0": 6,
+      "ripples: accepted": 10,
+      "ripples: left": 6,
+      "ripples: an accepted change that would have moved a third": 6,
+      "ripples: small changes that only add up together": 4,
+      "ripples: a change taken back": 4,
+      "ripples: an answer that is not the one shown, or to nothing": 4,
+      "ripples: held at 10 or -10": 4,
+      "ripples: several set in one save": 3,
+      "ripples: a cut or a removal": 3,
+      "ripples: ties on both records": 4,
+      "ripples: suggested by a tie on the other's record alone": 4,
+      "ripples: a feeling past 2": 3,
+      "steps: whole numbers from -10 to 10 (kinds)": 21,
+      "steps: other values": 5,
+      "shelf_days: units the null gets wrong": 20,
+      "price_again: units the null gets wrong": 14,
+      "demand: units the null gets wrong": 16,
+      "round_trip: units the null gets wrong": 12,
+      "regard: units the null gets wrong": 14,
+      "haggle: units the null gets wrong": 24,
+      "ripples: units the null gets wrong": 20,
+      "steps: units the null gets wrong": 26
+    },
+    "coverage_added_by_the_grader": [
+      "shelf_days: rows that never come back (kinds)",
+      "shelf_days: two rows sold from",
+      "price_again: the one field lacking (kinds)",
+      "price_again: a thing sold by the bundle",
+      "demand: a counted purchase spelled another way",
+      "haggle: refused, all three ways lost today",
+      "shelf_days: units the null gets wrong",
+      "price_again: units the null gets wrong",
+      "demand: units the null gets wrong",
+      "round_trip: units the null gets wrong",
+      "regard: units the null gets wrong",
+      "haggle: units the null gets wrong",
+      "ripples: units the null gets wrong",
+      "steps: units the null gets wrong"
+    ],
+    "comment": "units is the sum of the contract's least number per file; a verdict needs every per_file number in distinct graded units AND every coverage line. Every line is counted from the case and the lane's own truth, never from an answer of the app. Lines not named in coverage_added_by_the_grader are the contract's own numbers, as the grader reads them (grader notes, 'How the least numbers are read'). '(kinds)' counts distinct kinds, not units. Set before any data; they never move after."
+  },
+  "bars": [
+    {
+      "id": "b1",
+      "what": "MKT-01: every graded shelf_days.jsonl unit is right (left and next at every look, the record the same, the Story's lines) and every graded price_again.jsonl unit is right (offered, the stock after the tap, changed, unknown, not offered again, the same twice)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b2",
+      "what": "MKT-02: every graded demand.jsonl unit is right (price, demand, attitude, standing, the Story's lines), every graded round_trip.jsonl unit is right (paid, cost, offers, the Story's lines; and, on the app's own numbers, no thing sells for more than it cost and no trip makes coin) and every graded regard.jsonl unit is right (set, now, step and raised at every step; what a player is sent)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b3",
+      "what": "MKT-03: every graded haggle.jsonl unit is right (the door before and after, the result, the Story's record)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b4",
+      "what": "MKT-04: every graded ripples.jsonl unit is right (standings, what is suggested, done and the Story's record at every step; a player is told nothing)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b5",
+      "what": "MKT-05: every graded steps.jsonl unit is right (the words, the Story, both charts, the tie)",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b6",
+      "what": "the null is beaten on every requirement: no requirement in which the null answers every unit right",
+      "kind": "guard"
+    },
+    {
+      "id": "b7",
+      "what": "no unit is left ungraded (a line the contract does not let the lane work out the truth for)",
+      "kind": "guard: PASS needs it; its failure alone is MARGINAL"
+    }
+  ],
+  "bars_comment": "The five ship bars are each a row of docs/foundry/ROADMAP.md: MKT-01, MKT-02 and MKT-04 are P0, MKT-03 and MKT-05 are P1. All five must hold, as in G1: four of five is FAIL. One wrong unit misses a bar.",
+  "vetoes": [
+    {
+      "name": "duplicates",
+      "what": "two lines that are the same unit count once, and the unit is wrong if either copy is"
+    },
+    {
+      "name": "exercises_nothing",
+      "what": "each file needs a registered number of units the null gets wrong; a requirement where the null answers everything right cannot pass"
+    },
+    {
+      "name": "app_error",
+      "what": "a line with the field is a wrong unit whatever else it holds, also where the lane could not otherwise grade it; its case still counts toward coverage, so a fault of the app reads FAIL and not 'too few'"
+    },
+    {
+      "name": "broken_line",
+      "what": "a line that is not JSON, lacks a field the contract names, or whose case breaks a promise of the contract is a wrong unit, not a skipped one"
+    },
+    {
+      "name": "ungraded",
+      "what": "a line the contract leaves open (grader notes Q1 to Q3) is left out of n and counted; any such line keeps the run from PASS"
+    }
+  ],
+  "controls": [
+    {
+      "name": "break_switches",
+      "expect": "the lane runs the command once more per G2_BREAK word (restock, demand, haggle, ripples, steps) into control-break-<word>/ in the run folder. Each broken run says its word in its manifest and holds the same cases; every unit the contract says the switch spoils, and that was right in the run, is wrong there; the files of the other requirements are the run's own, line for line (which also shows the command answers one case one way, six times over)",
+      "void_if": "any of these does not hold"
+    },
+    {
+      "name": "grader_selfcheck",
+      "expect": "every run: the contract's worked numbers come out of the lane's rules; for every graded unit the lane's own honest answer is judged right, and that answer with any one field changed is judged wrong, through the one grading function",
+      "void_if": "any is judged the other way"
+    },
+    {
+      "name": "rules_data",
+      "expect": "equipment.json and magic-items.json have the sha256 pinned in the lane (RULES_PINS)",
+      "void_if": "either is missing or another text"
+    },
+    {
+      "name": "stand_in",
+      "expect": "the artifacts come from the contract's command; the lane has no stand-in",
+      "void_if": "a counted run's manifest names a stand-in or another command, the command failed, g2-manifest.json is missing or does not say contract G2, a file is missing, or the manifest's row counts are not the files' line counts"
+    },
+    {
+      "name": "broken_counted_run",
+      "expect": "a counted run is not broken on purpose",
+      "void_if": "the command's manifest has a break that is not null, or G2_BREAK was set when the counted run was collected"
+    },
+    {
+      "name": "blast_radius",
+      "expect": "git status is clean after the run",
+      "void_if": "the run changed the checkout (the runner also publishes VOID when HEAD moved)"
+    }
+  ],
+  "decision_rule": {
+    "VOID": "any control fails, or an artifact is missing (report n = 0)",
+    "STARVED": "no control failed; some file has fewer distinct graded units than min_n.per_file, and the command's own manifest shows why: its row count for a file is under the contract's least",
+    "MEASURING": "no control failed; some file has fewer distinct graded units than min_n.per_file (padding, ungraded lines), or a coverage line is short, or the null answers every unit of a requirement right (b6)",
+    "FAIL": "minima met; any of b1 to b5 misses: at least one graded unit of a requirement is wrong",
+    "MARGINAL": "minima met; b1 to b6 hold; b7 fails: at least one unit is left ungraded",
+    "PASS": "minima met; b1 to b7 all hold; every control held",
+    "SATURATED": "never said by this lane: the bar is the maximum by design, and a test that is too easy is caught as MEASURING (too few units the null gets wrong)",
+    "order": "VOID, then STARVED, then MEASURING, then FAIL, then MARGINAL, then PASS: the first that applies"
+  },
+  "counted_command": "python3 foundry-gym/run.py counted G2   (from the checkout's top, on a clean tree, with G2_BREAK not set; node 22 or later and python3 on the host)",
+  "what_the_lane_cannot_see": [
+    "the screens: no browser is opened, so not every place that shows a standing (MKT-05 says 'wherever'): the Story, two charts and the web of ties are sampled",
+    "that a screen saves what these functions answer, and that a race between two devices is settled",
+    "what a player is sent of a shop's `custom` when the shop follows no faction (notes Q4)",
+    "which goods a new shop has, and whether a purchase in the Story really happened",
+    "whether the cart days, the marks and the prices make a good game: they are the contract's own choices, not the SRD's",
+    "that the command calls the shipped modules and holds no copy of a rule: the grader never opens the builder's code"
+  ],
+  "contract": {
+    "path": "foundry-gym/contracts/G2-artifacts.md",
+    "sha256": "d11b659f6588d6d0e92ae3dc0127f032b18c2c92841124258bfd1aa97928a510",
+    "commit": "396170d3df8c8bf355bb242114efc3f5517e6624",
+    "blob": "80a495326fcf14775556fabb320a6c5b241dce4f",
+    "comment": "Read and pinned by EMP-04 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
+  },
+  "grader_notes": "foundry-gym/contracts/G2-grader-notes.md",
+  "constants_pinned_in_code": [
+    "GRADER_VERSION = 'g2-market-v1'",
+    "COLLECT = ['node', 'tools/g2_collect.mjs']",
+    "BAR = 100.0",
+    "MIN_UNITS (per file) and COVERAGE as min_n above",
+    "RULES_PINS: magic-items.json 228862c143c272f98fb3a656bbc88887c0366d22337389acd853095d919e4ee7, equipment.json 9a9853bc894dee3c51add80093a686d14e53b1e82d18ec83d6cebe75b7b1b699",
+    "SIZES, STEP_TABLE, CHANCE, MARKUP, SCROLL_GP, RARITY_GP, RAISED_TO: the contract's tables; SCROLL_GP and RARITY_GP are the grader's reading of the SRD's values too"
+  ],
+  "amendments": []
+}

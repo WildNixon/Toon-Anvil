@@ -18,3 +18,6 @@ paths = ["foundry-gym/gym_kit.py", "foundry-gym/run.py"]
 
 [lanes.G1]
 paths = ["foundry-gym/lanes/g1_items.py", "foundry-gym/prereg/G1.json", "foundry-gym/contracts/G1-artifacts.md", "app/", "tools/g1_collect.mjs", "tools/g1_collect.py", "tools/table.py", "VERSION"]
+
+[lanes.G2]
+paths = ["foundry-gym/lanes/g2_market.py", "foundry-gym/prereg/G2.json", "foundry-gym/contracts/G2-artifacts.md", "app/", "tools/g2_collect.mjs", "tools/g2_collect.py", "tools/table.py", "VERSION"]
