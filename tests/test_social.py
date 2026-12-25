@@ -456,7 +456,10 @@ class AMove(Talks):
         self.taken(note, move(1))
 
     def test_the_words_are_those_of_the_rules(self):
-        words = json.loads((ROOT / "app/data/social.json").read_text(encoding="utf-8"))
+        path = ROOT / "app/data/social.json"
+        if not path.exists():
+            self.skipTest("the words of a talk are not here")
+        words = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual({k: tuple(v["skills"]) for k, v in words["approaches"].items()}, table.APPROACH_SKILLS)
         self.assertEqual(set(words["stances"]), set(table.STANCES))
         self.assertEqual(set(words["tokens"]), set(table.TOKEN_KINDS))

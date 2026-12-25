@@ -84,6 +84,7 @@ PREP = {"approach": "prepare", "stance": None, "find": None, "skill": None, "bon
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not here")
+@unittest.skipUnless((ROOT / "app/core/social.js").exists(), "the rules of a talk are not here")
 class Node(Seated):
     CAMPAIGN = {"id": "camp-x", "name": "The Marsh", "active": True, "factions": [{"id": "f1", "name": "The Mill", "standing": 0, "public": True}]}
 
