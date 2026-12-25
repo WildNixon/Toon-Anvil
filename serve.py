@@ -1029,6 +1029,7 @@ def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
     If it cannot be kept, nothing is replaced."""
     path = kind_dir(kind) / f"{rid}.json"
     with _write_lock:
+        together.mend(DATA)
         name = f"{rid}~{clock}" if clock else rid
         rec = read_record(DATA / "copies" / day / kind / f"{name}.json")
         now = None
@@ -1603,6 +1604,7 @@ class Handler(SimpleHTTPRequestHandler):
         """
         path = kind_dir("characters") / f"{cid}.json"
         with _write_lock:
+            together.mend(DATA)
             try:
                 hero = read_record(path)
             except (Damaged, OSError):
@@ -2164,6 +2166,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
+            together.mend(DATA)                    # before it is read: it may write this very hero
             stored, damaged = None, False
             try:
                 stored = read_record(path)
@@ -2182,7 +2185,6 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json(*self.TOO_LONG)
                 if isinstance(was, dict):
                     was = {k: stored[k] if k in stored and v == seen[k] else v for k, v in was.items()}
-            together.mend(DATA)
             before = copy.deepcopy(stored) if parts[1] in SETTLES else None
             picture = (stored or {}).get(PICTURE_FIELD.get(parts[1]))
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
@@ -2636,11 +2638,12 @@ class Handler(SimpleHTTPRequestHandler):
                 who = mod.whoami(self._token())
                 if not self._is_local() and (not who or who.get("role") != "dm"):
                     return self._send_json({"error": "only the DM can close the table"}, 403)
-                out = mod.close_table()
                 # Its fight goes with it, or the next table's phones open on
                 # round 4 of a battle they were never in.
                 fight = kind_dir("encounters") / "current.json"
                 with _write_lock:
+                    together.mend(DATA)
+                    out = mod.close_table()
                     if fight.exists():
                         was = fight_kept()
                         patiently(fight.unlink)
@@ -3084,6 +3087,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(*refusal)
 
         with _write_lock:
+            together.mend(DATA)
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
             try:
@@ -4013,11 +4017,10 @@ def _idle_watch(srv, seconds: float) -> None:
 
 def finish_acts() -> None:
     """What was under way when the server was stopped last time."""
-    late = {ev.get("id") for ev in read_events(lambda _: True, 200)}
-    try:
-        together.finish_all(DATA, append_events, late.__contains__)
-    except OSError as err:
-        sys.stderr.write(f"  an unfinished change waits: {err}\n")
+    # All of the log and not its end: an act that has to wait is ended later,
+    # and by then the Story has gone on.
+    if together.finish_all(DATA, append_events, lambda i: bool(read_events(lambda ev: ev.get("id") == i, 1))):
+        sys.stderr.write("  an unfinished change waits: a file is in use, or the disk is full\n")
 
 
 def main() -> int:
