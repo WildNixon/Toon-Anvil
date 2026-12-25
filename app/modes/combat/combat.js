@@ -246,14 +246,23 @@ async function startEncounter() {
   }
 }
 
-/** A die was added to somebody's initiative: they stand elsewhere, and whoever acts now still does. */
+/**
+ * A die was added to somebody's initiative: they stand elsewhere. Once somebody
+ * has acted they stay on their side of whoever acts now, or the round would
+ * pass them over, or give others a second turn.
+ */
 function moveUp(id, total) {
   const e = { ...enc() };
   if (!e.combatants?.some((c) => c.id === id)) return true;
-  const active = e.combatants[e.turn];
-  const nobodyYet = e.round === 1 && e.turn === 0;
-  e.combatants = e.combatants.map((c) => (c.id === id ? { ...c, initiative: total } : c)).sort((a, b) => b.initiative - a.initiative);
-  e.turn = nobodyYet ? 0 : e.combatants.findIndex((c) => c.id === active.id);
+  const { turn } = e;
+  const from = e.combatants.findIndex((c) => c.id === id);
+  const others = e.combatants.filter((c) => c.id !== id);
+  let [at, last] = [0, others.length];
+  if (e.round > 1 || turn > 0) {
+    if (from < turn) last = turn - 1; else if (from > turn) at = turn + 1; else at = last = turn;
+  }
+  while (at < last && others[at].initiative >= total) at += 1;
+  e.combatants = [...others.slice(0, at), { ...e.combatants[from], initiative: total }, ...others.slice(at)];
   setState({ encounter: e });
   return true;
 }

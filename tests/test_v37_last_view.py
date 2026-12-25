@@ -174,5 +174,50 @@ class Dice(fix.Table):
         self.until(bob, "() => !document.querySelector('#rollcards .rc-offers button')")
 
 
+class Solo(fix.Table):
+    fight, go = fix.SoloFight.fight, fix.SoloFight.go
+
+    def order(self, page):
+        return page.evaluate("""async () => { const e = (await import('/core/store.js')).getState().encounter;
+          return [e.round, e.combatants[e.turn].name, e.combatants.map((c) => c.name)]; }""")
+
+    def started(self, turns, orcs):
+        """Orcs before Kim, `turns` presses of Next, and then the die on Kim's card, an 8."""
+        page = self.fight(effects=[DIE])
+        page.evaluate("""async (orcs) => { const s = await import('/core/store.js'); const e = s.getState().encounter;
+          const k = e.combatants.find((c) => c.characterId);
+          const o = (n) => ({ id: n, name: n, side: 'enemy', ac: 1, hp: 5, hpMax: 5, temp: 0, initiative: null, initiativeMod: 6, conditions: [] });
+          s.setState({ encounter: { ...e, combatants: [...orcs.map(o), { ...k, initiative: null }], started: false, round: 0, turn: 0 } }); }""", orcs)
+        page.evaluate("() => document.querySelector('#rollcards').replaceChildren()")
+        self.go(page, "sheet")
+        self.go(page, "combat")
+        self.falls(page, 0.35)
+        self.press(page, "Roll initiative & start")
+        page.wait_for_selector("#rollcards button")
+        for _ in range(turns):
+            self.press(page, "Next turn")
+        self.falls(page, 0.97)
+        page.click("#rollcards .rc-offers button")
+        self.came(lambda: self.has("kim"), [])
+        page.wait_for_timeout(400)
+        return page
+
+    def turns(self, page, n):
+        out = [self.order(page)[:2]]
+        for _ in range(n):
+            self.press(page, "Next turn")
+            out.append(self.order(page)[:2])
+        return out
+
+    def test_a_die_costs_nobody_the_first_turn(self):
+        page = self.started(1, ["A", "B", "C"])
+        self.assertEqual(self.order(page), [1, "B", ["A", "B", "Kim", "C"]])
+        self.assertEqual(self.turns(page, 3), [[1, "B"], [1, "Kim"], [1, "C"], [2, "A"]])
+
+    def test_nor_gives_anybody_a_second_one(self):
+        page = self.started(2, ["A", "B"])
+        self.assertEqual(self.turns(page, 1), [[1, "Kim"], [2, "A"]])
+
+
 if __name__ == "__main__":
     unittest.main()
