@@ -222,6 +222,27 @@ class Whole(trades.Table):
         self.assertEqual([i for i in self.disk("characters", "cid")["inventory"] if i["name"] == WAND["name"]],
                          [{**WAND, "equipped": False, "attuned": False}])
 
+    def test_a_made_thing_and_a_veiled_one_through_every_hand(self):
+        """Each field of a made thing comes along. A veiled one stays its look and keeps its token."""
+        made = {"id": "made", "name": "Longsword of the Tides", "kind": "magic", "qty": 1, "base": "Longsword", "rarity": "rare", "bonus": 1, "magical": True,
+                "magic": "Flame Tongue", "attunement": True, "effects": [{"type": "save_bonus", "value": 1}], "text": "Salt water runs off it.",
+                "strength": "Str 13", "stealth": "Disadvantage", "costCp": 420000, "listCp": 420000, "made": {"seed": 7, "parts": ["tides"]}}
+        look = {"id": "look", "name": "A grey ring", "kind": "gear", "qty": 1, "equipped": True, "costCp": 0, "text": "Cold.", "note": "from the well",
+                "strength": "Str 13", "stealth": "Disadvantage", "veil": "u-0123456789abcdef"}
+        ann = self.disk("characters", "ann")
+        self.sandbox.write_record("characters", "ann", {**ann, "inventory": [made, look]})
+        self.before = self.sum()
+        self.swapped(give=trades.sold(["made", "look"]))
+        self.way("free")
+        self.offer("bob", trading.CHEST, trades.sold(["made", "look"]))
+        self.assertEqual({i["name"] for i in self.disk("chests", "camp")["inventory"]}, {made["name"], look["name"]})
+        self.offer("cid", trading.CHEST, {}, trades.sold(["made", "look"]))
+        got = {i["name"]: i for i in self.disk("characters", "cid")["inventory"]}
+        bare = lambda i: {k: v for k, v in i.items() if k not in ("equipped", "attuned")}      # noqa: E731
+        self.assertEqual(bare(got[made["name"]]), made)
+        self.assertEqual(bare(got[look["name"]]), {k: v for k, v in look.items() if k != "equipped"})
+        self.assertLessEqual(set(got[look["name"]]), set(table.VEIL_KEYS))
+
     @unittest.skipUnless(NODE, "node is not installed")
     def test_a_hoard_goes_into_the_chest_whole_and_sells_for_the_same(self):
         self.keeps = False

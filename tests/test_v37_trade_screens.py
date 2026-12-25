@@ -124,6 +124,63 @@ class AtTheTable(Trading):
         self.assertEqual(self.bag("ann"), ({"Arrow": 15, "Travelling anvil": 1, "Hooded <b>lamp</b>": 1}, 1540))
         self.assertEqual(self.bag("bob"), ({"Moonblade": 1, "Arrow": 5}, 200))
 
+    def test_a_thing_nobody_has_named_yet(self):
+        """On every screen it passes: its holder's sheet, the trade as it is made and as it is asked, and the DM's desk."""
+        look = {"id": "look", "name": "A grey ring", "kind": "gear", "qty": 1, "equipped": False, "costCp": 0, "text": "Cold to the touch.", "veil": "u-0123456789abcdef"}
+        self.keep("characters", {**ANN, "inventory": [*ANN["inventory"], look]})
+        ann, bob = self.phone("ann"), self.phone("bob", "rp")
+        said = "Nobody has said what this is"
+        for wide in (360, 390):
+            ann.set_viewport_size({"width": wide, "height": 800})
+            self.assertEqual(ann.locator(".item-unsaid").count(), 1, "under that one thing and no other")
+            row = ann.locator(".item").filter(has=ann.locator(".item-unsaid"))
+            row.locator("summary").first.evaluate("(n) => { n.parentElement.open = true; }")
+            row.scroll_into_view_if_needed()
+            self.assertEqual(row.locator("button:has-text('Attun')").count(), 0, "nothing on it says that there is more to know")
+            self.fits(ann)
+            self.picture(ann, "v1-sheet")
+        self.press(ann, "Trade or give")
+        ann.select_option(".trade-whos select", "bob")
+        ann.wait_for_selector(".trade-cols section:nth-of-type(2)")
+        self.assertEqual(ann.locator(".trade-thing:has-text('A grey ring')").filter(has_text=said).count(), 1)
+        self.assertEqual(ann.locator(".trade-thing").filter(has_text=said).count(), 1, "and on no other")
+        ann.click(".trade-thing label:has-text('A grey ring')")
+        for wide in (360, 390):
+            ann.set_viewport_size({"width": wide, "height": 800})
+            self.fits(ann)
+            self.picture(ann, "v2-offer")
+        ann.click("button:text-is('Offer this gift')")
+        self.shows(bob, "Ann Vell offers you a trade.", ".trade-word")
+        self.press(bob, "Look")
+        self.shows(bob, "You get: A grey ring", ".trade-one")
+        self.shows(bob, said, ".trade-one")
+        for wide in (360, 390):
+            bob.set_viewport_size({"width": wide, "height": 800})
+            self.fits(bob)
+            self.picture(bob, "v3-asked")
+        self.press(bob, "Yes, trade")
+        dm = self.desk("dm-stage")
+        self.shows(dm, "want to trade", ".trade-word")
+        self.press(dm, "Look")
+        self.shows(dm, said, ".trade-one")
+        self.press(dm, "Approve")
+        self.until(ann, "() => ![...document.querySelectorAll('.item-name')].some((n) => n.innerText.includes('grey ring'))")
+        self.assertEqual([i.get("veil") for i in self.disk("characters", "bob")["inventory"]], [None, look["veil"]])
+        bob = self.phone("bob")
+        self.shows(bob, said, "main")
+        # The DM sees at a glance which of the things in the packs waits for their word.
+        dm.reload()
+        dm.click("summary:text-is('What they carry')")
+        self.shows(dm, "A grey ring veiled", ".party-packs")
+        self.assertEqual(dm.locator(".party-pack li").filter(has_text="veiled").count(), 1)
+        for wide in (360, 390):
+            dm.set_viewport_size({"width": wide, "height": 800})
+            dm.locator(".party-pack li").filter(has_text="veiled").scroll_into_view_if_needed()
+            self.fits(dm)
+            self.picture(dm, "v4-packs")
+        for page in (ann, bob, dm):
+            self.assertNotIn("u-0123", page.inner_text("body"))
+
     def test_the_dm_refuses_with_words_and_changes_one(self):
         ann, dm = self.phone("ann"), self.desk()
         make = {"do": "offer", "from": "bob", "to": "ann", "give": {"coins": {"gp": 1}}, "want": {"items": [{"id": "anvil", "qty": 1}]}}

@@ -116,6 +116,84 @@ class Table(LiveServer):
         return [e for e in rows if e["type"] == "traded"]
 
 
+RING = {"id": "r1", "name": "A grey ring", "kind": "gear", "qty": 3, "equipped": False, "costCp": 0, "text": "Cold.", "veil": "u-0000000000000001"}
+OTHER = {**RING, "id": "r2", "qty": 1, "veil": "u-0000000000000002"}
+TIDES = {"name": "Ring of Tides", "kind": "magic", "rarity": "rare", "costCp": 500000, "effects": [{"type": "ac_bonus", "value": 1}]}
+
+
+def as_told(it):
+    """As the DM's word leaves it in the pack: sayWhatItIs() in app/core/veil.js."""
+    return {**TIDES, "id": it["id"], "qty": it["qty"], "equipped": False}
+
+
+class NobodyHasSaid(Table):
+    """A thing in a trade that is known by its look alone."""
+
+    def setUp(self):
+        with mock.patch.dict(HEROES["ann"], inventory=[RING, OTHER]):
+            super().setUp()
+
+    def pack(self, hid, kind="characters"):
+        return self.disk(kind, hid)["inventory"]
+
+    def tell(self, hid, token=RING["veil"], kind="characters"):
+        rec = self.disk(kind, hid)
+        self.keeps = False
+        self.sandbox.write_record(kind, hid, {**rec, "inventory": [as_told(i) if i.get("veil") == token else i for i in rec["inventory"]]})
+
+    def test_two_alike_and_a_part_of_a_stack_keep_their_own_tokens(self):
+        t = self.offer("ann", "bob", sold([("r1", 2), "r2"]), sold(["lamp"]))
+        self.assertEqual([i.get("veiled") for s in self.disk("trades", t["id"])["sides"] for i in s["items"]], [True, True, None], "each side reads that nobody has said")
+        for who in ("ann", "bob"):
+            seen = next(x for x in self.request("GET", "/api/trades", token=self.seats[who]).body if x["id"] == t["id"])
+            self.assertEqual([i.get("veiled") for s in seen["sides"] for i in s["items"]], [True, True, None], who)
+        t = self.ask("yes", "bob", trade=t["id"], rev=t["rev"])
+        t = self.ask("approve", "dm", trade=t["id"], rev=t["rev"])
+        self.assertEqual(sorted((i["veil"], i["qty"]) for i in self.pack("bob") if "veil" in i), [(RING["veil"], 2), (OTHER["veil"], 1)])
+        self.assertEqual([(i["veil"], i["qty"]) for i in self.pack("ann") if "veil" in i], [(RING["veil"], 1)])
+        for who in ("ann", "bob", "cid", None):
+            raw = self.request("GET", "/api/trades", token=self.seats.get(who)).raw
+            self.assertNotIn(b"u-00", raw, "two that look alike cannot be told apart by it")
+        self.assertNotIn("u-00", json.dumps(self.lines()) + json.dumps(self.disk("trades", t["id"])["sides"]))
+
+    def test_told_while_the_offer_is_open(self):
+        t = self.offer("ann", "bob", sold([("r1", 1)]))
+        t = self.ask("yes", "bob", trade=t["id"], rev=t["rev"])
+        self.tell("ann")
+        no = self.ask("approve", "dm", 409, trade=t["id"], rev=t["rev"])
+        self.assertIn("not as it was", no["error"])
+        kept = self.disk("trades", t["id"])
+        self.assertEqual((kept["state"], [s["yes"] for s in kept["sides"]]), ("open", [False, False]), "asked again, with what it is")
+        self.assertEqual([i["name"] for i in self.pack("bob")], ["Lamp", "Red arrow"])
+
+    def test_told_and_then_taken_back(self):
+        """Its name is another one by now. It is found by the id."""
+        t = self.swapped(give=sold([("r1", 3)]))
+        self.assertEqual(self.disk("trades", t["id"])["moved"][0][0].get("veil"), True)
+        self.tell("bob")
+        self.assertIn("Ring of Tides", self.has("bob")[0])
+        t = self.ask("back", "dm", trade=t["id"])
+        self.assertEqual((t["state"], t.get("missing") or []), ("back", []))
+        self.assertEqual([(i["name"], i["qty"], i.get("veil")) for i in self.pack("ann")], [("A grey ring", 1, OTHER["veil"]), ("Ring of Tides", 3, None)])
+        self.assertEqual(self.has("bob")[0], {"Lamp": 1, "Red arrow": 3})
+
+    def test_a_thing_with_a_name_is_still_found_by_its_name(self):
+        """Only a look may have been called something else since."""
+        t = self.swapped("bob", "ann", give=sold(["lamp"]))
+        ann = self.disk("characters", "ann")
+        self.keeps = False
+        self.sandbox.write_record("characters", "ann", {**ann, "inventory": [{**i, "name": "Orb"} if i["name"] == "Lamp" else i for i in ann["inventory"]]})
+        self.assertEqual(self.ask("back", "dm", 409, trade=t["id"])["missing"], ["Lamp"])
+
+    def test_a_player_reads_what_there_is_to_read(self):
+        """In the names of the fields that a trade and a chest may show."""
+        self.way("free")
+        self.offer("ann", trading.CHEST, sold([("r1", 3)]))
+        got = self.request("GET", "/api/chests", token=self.seats["cid"]).body[0]["inventory"][0]
+        self.assertEqual(got.get("veil"), RING["veil"], "the chest is a pack like a hero's, and says that nobody has said")
+        self.assertEqual({got["name"], got["text"]}, {"A grey ring", "Cold."})
+
+
 class ATrade(Table):
     def test_from_the_offer_to_both_packs(self):
         t = self.offer("ann", "bob", sold(["sw", ("arr", 5)], gp=2), sold(["lamp"], sp=7))
@@ -490,11 +568,7 @@ class Alone(Table):
 
     def test_the_same_where_there_is_no_server(self):
         """app/core/trade.js, on a device's own storage, against the server: the same bags, lines and log."""
-        if not shutil.which("node"):
-            self.skipTest("node is not installed")
-        self.send("/api/table/close", {}, self.dm)
-        self.keeps = False                                # the last ones put loot in
-        steps = [
+        self.same([
             ["offer", {"from": "ann", "to": "bob", "give": sold(["sw", ("arr", 5)], gp=2), "want": sold(["lamp"], sp=7)}],
             ["back", {"trade": 0}],
             ["offer", {"from": "ann", "to": "eve", "give": sold(gp=15)}],
@@ -509,9 +583,41 @@ class Alone(Table):
             ["offer", {"from": "bob", "to": "ann", "give": {}, "want": {}}],
             ["offer", {"from": "bob", "to": "ann", "give": sold(gp=1.5)}],
             ["loot", {"items": [{"name": "Wand", "costCp": 9}], "coins": {"gp": 3}, "campaign": "camp"}],
-        ]
+        ])
+
+    def test_the_same_with_a_thing_nobody_has_named(self):
+        """Two looks alike, a part of a stack, and the DM's word between a trade and its taking back."""
+        pack = {**HEROES, "ann": {**HEROES["ann"], "inventory": [RING, OTHER]}}
+        with mock.patch.dict(HEROES, pack):
+            for hid in HEROES:
+                self.sandbox.write_record("characters", hid, hero(hid))
+            theirs = self.same([
+                ["offer", {"from": "ann", "to": "bob", "give": sold([("r1", 2), "r2"]), "want": sold(["lamp"])}],
+                ["tell", {"hero": "bob", "token": OTHER["veil"]}],
+                ["back", {"trade": 0}],                   # one of them has another name now
+                ["offer", {"from": "ann", "to": trading.CHEST, "give": sold([("r1", 1)])}],
+                ["offer", {"from": "bob", "to": "ann", "give": sold([("arr", 1)], sp=7)}],
+                ["tell", {"hero": "ann", "name": "Red arrow"}],
+                ["back", {"trade": 4}],                   # and an arrow with another name is not found
+            ])
+        ann = next(h for h in theirs["heroes"] if h["id"] == "ann")
+        self.assertEqual(sorted(i["name"] for i in ann["inventory"]), ["A grey ring", "Ring of Tides", "Ring of Tides"])
+        self.assertEqual([s[2] for s in theirs["said"]], [[], [], [], [], [], [], ["Red arrow"]])
+
+    def same(self, steps):
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        self.send("/api/table/close", {}, self.dm)
+        self.keeps = False                                # the last ones put loot in
         ids, ours = [], []
         for n, (do, body) in enumerate(steps):
+            if do == "tell":
+                rec = self.disk("characters", body["hero"])
+                here = [as_told(i) if (i.get("veil") == body["token"] if "token" in body else i["name"] == body["name"]) else i for i in rec["inventory"]]
+                self.sandbox.write_record("characters", body["hero"], {**rec, "inventory": here})
+                ids.append(None)
+                ours.append([True, None, []])
+                continue
             body = {**body, **({"trade": ids[body["trade"]]} if "trade" in body else {})}
             status, out = self.call("POST", "/api/trade", {"act": f"act-same-{n}", "do": do, **body})
             ids.append(out.get("id"))
@@ -519,7 +625,7 @@ class Alone(Table):
         js = """
           import { readFileSync } from 'node:fs';
           const at = process.argv[1];
-          const { heroes, camp, steps } = JSON.parse(readFileSync(0, 'utf8'));
+          const { heroes, camp, steps, tides } = JSON.parse(readFileSync(0, 'utf8'));
           globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
           const { MemoryAdapter, initDb, db } = await import(`${at}/core/db.js`);
           await initDb({ inject: new MemoryAdapter() });
@@ -528,6 +634,12 @@ class Alone(Table):
           const { trade } = await import(`${at}/core/trade.js`);
           const ids = []; const said = [];
           for (const [what, body] of steps) {
+            if (what === 'tell') {
+              const h = await db.get('characters', body.hero);
+              await db.put('characters', { ...h, inventory: h.inventory.map((i) => ((body.token ? i.veil === body.token : i.name === body.name)
+                ? { ...tides, id: i.id, qty: i.qty, equipped: false } : i)) });
+              ids.push(null); said.push([true, null, []]); continue;
+            }
             const out = await trade(what, 'trade' in body ? { ...body, trade: ids[body.trade] } : body).catch((e) => ({ error: e.message }));
             ids.push(out.id); said.push([!out.error, out.state || null, out.missing || []]);
           }
@@ -547,12 +659,13 @@ class Alone(Table):
             })() }));
         """
         done = subprocess.run(["node", "--input-type=module", "-e", js, (serve.ROOT / "app").as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=60,
-                              input=json.dumps({"heroes": [hero(h) for h in HEROES], "steps": steps,
+                              input=json.dumps({"heroes": [hero(h) for h in HEROES], "steps": steps, "tides": TIDES,
                                                 "camp": {"id": "camp", "name": "Camp", "day": 4, "active": True}}))
         self.assertEqual(done.returncode, 0, done.stderr)
         theirs = json.loads(done.stdout)
         self.assertEqual(theirs["said"], ours)
-        self.assertIn("15", theirs["coin"], "the coin chart counts what came in a trade")
+        if steps[2][1].get("to") == "eve":
+            self.assertIn("15", theirs["coin"], "the coin chart counts what came in a trade")
         self.assertTrue(theirs["moved"])
 
         def bare(x):
@@ -570,10 +683,11 @@ class Alone(Table):
                          [[e["characterId"], e["summary"], e["payload"]] for e in self.lines()])
 
         def told(t):
-            return bare([t["kind"], t["state"], [[s["hero"], s["name"], s["worth"], s["coins"], [[i["name"], i["qty"], i["worth"]] for i in s["items"]]]
+            return bare([t["kind"], t["state"], [[s["hero"], s["name"], s["worth"], s["coins"], [[i["name"], i["qty"], i["worth"], i.get("veiled")] for i in s["items"]]]
                                                  for s in t["sides"]], t["log"][-1]["what"], t["log"][-1].get("note"), t["log"][-1]["day"]])
         mine = [self.disk("trades", i) for i in ids if i and self.disk("trades", i)]
         self.assertEqual(sorted(map(json.dumps, map(told, theirs["trades"]))), sorted({json.dumps(told(t)) for t in mine}))
+        return theirs
 
 
 if __name__ == "__main__":

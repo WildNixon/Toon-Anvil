@@ -222,6 +222,17 @@ class Materials(unittest.TestCase):
           ]);""")
         self.assertEqual(got, [[2, 1, 30000], [0, 1, None], None, None, [0, 4, 3000], None, None, [0, 1, 5000000], [0, 1, 100000], [1, 1, 50000], None, [0, 1, 10000]])
 
+    def test_a_thing_nobody_has_named_yet_is_not_used_up(self):
+        """A look called "Pearl" may be shown. Used up, it would be gone and the DM's record would say that somebody has it."""
+        got = rules("""
+          const veil = { veil: 'u-0123456789abcdef' };
+          const find = (id, name, more) => { const f = mat.findMaterial([{ id: 'x', name, kind: 'gem', qty: 1, valueGp: 5000, ...more }], mat.materialsFor(spell(id))[0]); return Boolean(f); };
+          const h = (more) => hero('cleric', 9, { inventory: [{ id: 'd', name: 'Diamond', kind: 'gem', qty: 1, valueGp: 5000, ...more }] });
+          const paid = agree(h(veil), 'revivify');
+          say([['identify', 'Pearl'], ['revivify', 'Diamond'], ['stoneskin', 'Diamond Dust']].map(([id, name]) => [find(id, name, {}), find(id, name, veil)]).concat([
+            [keys(cast(h({}), 'revivify')), keys(cast(h(veil), 'revivify'))], [paid.ok, paid.used, paid.hero.inventory.length]]));""")
+        self.assertEqual(got, [[True, True], [True, False], [True, False], [["material:uses:d"], ["material:missing:0"]], [True, [], 1]])
+
     def test_what_a_name_says_it_is_worth(self):
         got = rules("""say([{ name: 'Diamond worth 300 GP' }, { name: 'Ink, 2.5 gp' }, { name: 'Ruby (1,500GP), once 9 GP' }, { name: 'Rope of 30 gpf' },
           { name: 'Agate, 5 GP', costCp: 70 }, { name: 'Agate', valueGp: 2, costCp: 70 }, { name: 'Dust, 0.001 GP' }, { name: 'Coal', valueGp: 0 }].map(mat.worthOf));""")

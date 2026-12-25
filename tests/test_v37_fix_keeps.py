@@ -49,6 +49,9 @@ class Rules(unittest.TestCase):
             "effect on a hero": ({"characters": [{**hero, "effects": [{"id": "e", "key": "bless"}]}]}, 3),
             "effect in a fight": ({"encounters": [{"id": "current", "effects": {"r1": [{"id": "e"}]}}]}, 3),
             "secret monster": ({"custom-monsters": [{"id": "m", "dmOnly": True}]}, 3), "secret item": ({"custom-items": [{"id": "m", "dmOnly": True}]}, 3),
+            # 3.10 has no such kind, and would leave it out without a word.
+            "drawer": ({"drawer": [{"id": "mk-1", "state": "waiting", "thing": {"name": "Ring of Tides"}}]}, 4),
+            "drawer and a chest": ({"drawer": [{"id": "mk-1"}], "chests": [{"id": "party"}], "pages": [{"id": "pg-1"}]}, 4),
         }
         got = self.node("""
           const out = {};
@@ -63,9 +66,10 @@ class Rules(unittest.TestCase):
           console.log(JSON.stringify(out));
         """, {name: records for name, (records, _) in cases.items()})
         self.assertEqual({name: row[0] for name, row in got.items()}, {name: want for name, (_, want) in cases.items()})
-        self.assertEqual({name: row[1:3] for name, row in got.items()}, {name: [3, "toon-anvil-backup"] if want == 3 else [0, "toon-anvil-sandbox"]
+        self.assertEqual({name: row[1:3] for name, row in got.items()}, {name: [want, "toon-anvil-backup"] if want > 2 else [0, "toon-anvil-sandbox"]
                                                                           for name, (_, want) in cases.items()})
         self.assertEqual([len(got["chest"][3][k]) for k in ("pages", "chests")], [1, 1], "and this app reads it back")
+        self.assertEqual([r["thing"] for r in got["drawer"][3]["drawer"]], [{"name": "Ring of Tides"}])
 
     KEEP = """
       const [real, box] = [new MemoryAdapter(), new MemoryAdapter()];
@@ -113,6 +117,24 @@ class Rules(unittest.TestCase):
             (await real.get('pages', 'pg-1')).parts[0].who, (await real.get('npcs', 'npc-1')).facts[0].who]));
         """)
         self.assertEqual(got, [{"things": {"Rope": 1, "Oil": 1, "Crown": 1, "Acid": 3}, "coins": {"gp": 905}}, ["party"], [6, 0], "party", "party"])
+
+    def test_what_lies_in_the_drawer_goes_along_and_is_called_by_no_new_name(self):
+        """Its name is the thing's. "Something (copy)" would be a thing nobody made."""
+        got = self.node(self.KEEP + """
+          const rec = { id: 'mk-1', campaignId: 'cbox', state: 'veiled', thing: { name: 'Ring of Tides' }, cover: { name: 'A ring' }, veil: 'u-1' };
+          await box.put('drawer', { ...rec });
+          const first = await save(); const second = await save();
+          const same = await bare(real, 'drawer');
+          // The same id with another thing in it here, and the campaign's id taken as well.
+          const other = new MemoryAdapter();
+          await other.put('drawer', { id: 'mk-1', campaignId: 'mine', state: 'waiting', thing: { name: 'Rope of Climbing' } });
+          await other.put('campaigns', { id: 'cbox', name: 'Another' });
+          await t.keepIn(other, await t.contentsOf(box, kinds), new Map());
+          const moved = (await other.list('campaigns')).find((c) => c.id !== 'cbox').id;
+          console.log(JSON.stringify([same, rec, second.records, (await bare(other, 'drawer')).map((r) => [r.id === 'mk-1', r.campaignId === moved, r.name ?? null, r.thing.name, r.veil ?? null])]));
+        """)
+        self.assertEqual((got[0], got[2]), ([got[1]], 0))
+        self.assertEqual(sorted(got[3]), [[False, True, None, "Ring of Tides", "u-1"], [True, False, None, "Rope of Climbing", None]])
 
     def test_a_chest_goes_with_a_campaign_that_had_to_move(self):
         got = self.node(self.KEEP + """

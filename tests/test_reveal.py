@@ -209,6 +209,8 @@ class SeeItAs(Table):
             self.fill("trades", {"id": tid, "state": "open", "sides": [{"hero": h, "name": h, "items": [], "coins": {}} for h in (a, b)],
                                  "log": [{"what": SECRET}]})
         self.fill("chests", {"id": "camp-x", "inventory": [], "currency": {"gp": 3}})
+        self.fill("drawer", {"id": "mk-1", "campaignId": "camp-x", "state": "veiled", "to": "ann", "shopId": None, "veil": SECRET, "day": 1,
+                             "thing": {"name": SECRET, "kind": "magic", "text": SECRET}, "cover": {"name": SECRET, "text": SECRET}})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]
