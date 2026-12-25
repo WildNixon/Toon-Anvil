@@ -18,6 +18,10 @@
     display: block; height: 100%; width: 0; background: var(--accent);
     transition: width .2s;
   }
+  /* Social scenes: six deals, each with its bar and its number. */
+  #talks .deals { display: grid; grid-template-columns: max-content minmax(40px, 1fr) max-content; gap: 6px 10px; align-items: center; margin: 10px 0; }
+  #talks .deals .bar span { transition: none; }
+  #talks select, #talks input, #talks button { min-height: 44px; }
 </style>
 </head>
 <body>
@@ -74,6 +78,32 @@
       </div>
       <div class="bar" style="margin-top:14px"><span id="vecFill"></span></div>
       <div class="mono muted" id="vecStatus" style="margin-top:6px">idle</div>
+    </div>
+
+    <div class="panel rivets" id="talks">
+      <span class="lvl">Social scenes</span>
+      <h3>Play a talk many times</h3>
+      <p class="muted">
+        Every turn is played by the rules the Stage uses. A win is a yes: the
+        party stops when Interest is 4. The same seed gives the same talks.
+      </p>
+      <div class="grid three">
+        <div><label class="field" for="talkParty">Who plays</label><select id="talkParty"></select></div>
+        <div><label class="field" for="talkPolicy">How they play</label><select id="talkPolicy"></select></div>
+        <div><label class="field" for="talkWho">Whom they face</label><select id="talkWho"></select></div>
+        <div><label class="field" for="talkOff">Taken out</label><select id="talkOff"></select></div>
+        <div><label class="field" for="talkCount">How many talks</label>
+          <input id="talkCount" type="number" value="10000" min="1" max="100000"></div>
+        <div><label class="field" for="talkSeed">Seed</label><input id="talkSeed" type="text" value="talk"></div>
+      </div>
+      <div class="btnrow" style="margin-top:14px">
+        <button class="act" id="talkPlay">Play</button>
+        <button class="act ghost" id="talkAll">Every case</button>
+        <button class="act ghost" id="talkStop" disabled>Stop</button>
+      </div>
+      <div class="bar" style="margin-top:14px"><span id="talkFill"></span></div>
+      <div class="mono muted" id="talkStatus" role="status" style="margin-top:6px">idle</div>
+      <div id="talkResult"></div>
     </div>
 
     <div class="panel rivets">
@@ -303,6 +333,111 @@ $('#run').addEventListener('click', () => go({
 }));
 $('#quick').addEventListener('click', () => go({
   seeds: 2, maxLevel: 5, withAblations: false,
+}));
+</script>
+
+<script type="module">
+/* Social scenes. All that is asked is in ./social.js, and the rules are core/social.js. */
+import { CASES, EXTRAS, PARTIES, POLICIES, exactOf, runCase, share } from './social.js';
+import { dataFile } from '../core/db.js';
+
+const $ = (s) => document.querySelector(s);
+const make = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
+const rest = () => new Promise((go) => { setTimeout(go, 0); });
+const SLICE = 500;
+let stopped = false;
+
+const rules = await dataFile('social.json', null).catch(() => null);
+if (!rules) {
+  $('#talkStatus').textContent = 'The words for talks could not be read. Load the page again.';
+  for (const id of ['#talkPlay', '#talkAll']) $(id).disabled = true;
+} else {
+  const fill = (id, rows) => $(id).append(...rows.map(([value, text]) => { const o = make('option', text); o.value = value; return o; }));
+  fill('#talkParty', Object.entries(PARTIES).map(([id, p]) => [id, p.name]));
+  fill('#talkPolicy', [...Object.entries(POLICIES).map(([id, p]) => [id, p.name]), ['token', 'Plain, with a token that fits']]);
+  fill('#talkWho', [['', 'The band\'s own'], ...Object.entries(rules.archetypes).map(([id, a]) => [id, a.name])]);
+  fill('#talkOff', [['', 'Nothing'], ...EXTRAS.map((id) => [id, id[0].toUpperCase() + id.slice(1)])]);
+}
+
+/** One case, a slice at a time, so that the page can be stopped. */
+async function play(how, n, step) {
+  const sum = { n: 0, ends: '', wins: 0, rolls: 0 };
+  while (sum.n < n && !stopped) {
+    const got = runCase({ ...how, rules, from: sum.n, n: Math.min(SLICE, n - sum.n) });
+    for (const k of Object.keys(sum)) sum[k] += got[k];
+    step(sum.n);
+    await rest();
+  }
+  return sum;
+}
+
+const count = () => Math.min(100000, Math.max(1, Math.floor(+$('#talkCount').value) || 1));
+const inWords = ({ pct, low, high }) => `${pct.toFixed(1)} (${low.toFixed(1)} to ${high.toFixed(1)})`;
+
+function table(head, rows) {
+  const t = make('table');
+  const line = (cells, tag) => { const tr = make('tr'); tr.append(...cells.map((c) => make(tag, c))); return tr; };
+  t.append(line(head, 'th'), ...rows.map((r) => line(r, 'td')));
+  const wrap = make('div', undefined, 'scroll-x');
+  wrap.append(t);
+  return wrap;
+}
+
+/** Wins, rolls and the six deals of one case. */
+function showOne(how, sum, exact) {
+  const box = $('#talkResult');
+  const wins = share(sum.wins, sum.n);
+  const deals = make('div', undefined, 'deals');
+  rules.deals.forEach((deal, i) => {
+    const part = share([...sum.ends].filter((d) => +d === i).length, sum.n);
+    const bar = make('div', undefined, 'bar');
+    const span = make('span');
+    span.style.width = `${part.pct}%`;
+    bar.append(span);
+    deals.append(make('span', deal.name), bar, make('span', `${part.pct.toFixed(1)}%`, 'mono'));
+  });
+  box.replaceChildren(make('p', `Wins in 100: ${inWords(wins)}. Rolls in a talk: ${(sum.rolls / sum.n).toFixed(1)}.`),
+    ...(exact === null ? [] : [make('p', `Worked out exactly: ${exact.toFixed(1)}.`, 'muted')]), make('div', 'How the talks ended', 'eyebrow'), deals);
+}
+
+async function run(work) {
+  stopped = false;
+  for (const id of ['#talkPlay', '#talkAll']) $(id).disabled = true;
+  $('#talkStop').disabled = false;
+  try {
+    await work();
+    $('#talkStatus').textContent = stopped ? 'stopped' : 'done';
+  } catch (err) {
+    $('#talkStatus').textContent = `failed: ${err.message}`;
+  } finally {
+    for (const id of ['#talkPlay', '#talkAll']) $(id).disabled = false;
+    $('#talkStop').disabled = true;
+  }
+}
+const tell = (done, all) => {
+  $('#talkFill').style.width = `${(done / all) * 100}%`;
+  $('#talkStatus').textContent = `${done} of ${all}`;
+};
+
+$('#talkStop').addEventListener('click', () => { stopped = true; });
+$('#talkPlay').addEventListener('click', () => run(async () => {
+  const n = count();
+  const token = $('#talkPolicy').value === 'token';
+  const how = { party: $('#talkParty').value, policy: token ? 'plain' : $('#talkPolicy').value, token,
+    archetype: $('#talkWho').value || null, off: $('#talkOff').value ? [$('#talkOff').value] : [], seed: $('#talkSeed').value };
+  const sum = await play(how, n, (done) => tell(done, n));
+  if (sum.n) showOne(how, sum, how.archetype || how.off.length ? null : exactOf(how.party, how.policy, how.token));
+}));
+$('#talkAll').addEventListener('click', () => run(async () => {
+  const n = count();
+  const rows = [];
+  for (const [i, c] of CASES.entries()) {
+    const sum = await play({ ...c, seed: `${$('#talkSeed').value}:${c.party}:${c.policy}:${c.token}` }, n, (done) => tell(i * n + done, CASES.length * n));
+    if (stopped) break;
+    rows.push([PARTIES[c.party].name, c.token ? 'Plain, with a token' : POLICIES[c.policy].name, inWords(share(sum.wins, sum.n)),
+      exactOf(c.party, c.policy, c.token).toFixed(1), (sum.rolls / sum.n).toFixed(1)]);
+    $('#talkResult').replaceChildren(table(['Who', 'How', 'Wins in 100', 'Worked out', 'Rolls'], rows));
+  }
 }));
 </script>
 </body>
