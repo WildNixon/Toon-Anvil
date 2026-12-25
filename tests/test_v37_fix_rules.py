@@ -471,7 +471,7 @@ class TheSheet(unittest.TestCase):
         self.assertEqual(out[0], out[1])
 
     def test_a_foe_has_immunities_too(self):
-        out = self.node("""const { counted } = await import(`${at}/app/ui/components/effects.js`);
+        out = self.node("""const { counted } = await import(`${at}/app/core/laid.js`);
           const gob = { ac: 15, conditions: [], immunities: ['poison'] };
           return [counted(gob, lay('silence')).immunities, counted(gob, lay(['calm-emotions', { choice: 'steady' }], 'fear')).conditions];""")
         self.assertEqual(out[0], ["poison", "thunder"])

@@ -254,7 +254,7 @@ class AtTheTable(Effects):
         self.cast(ann)
         ann.click(".action-sheet button:has-text('Level 3')")
         ann.wait_for_selector(".action-sheet .give-one")
-        ann.click(".action-sheet button:text-is('Cancel')")          # to nobody yet
+        ann.click(".action-sheet button:text-is('Cast it for nobody here')")
         ann.click("main .tabs button:text-is('Overview')")
         ann.click(f"{PANEL} button:text-is('Give it')")
         self.pick(ann, "Bob")

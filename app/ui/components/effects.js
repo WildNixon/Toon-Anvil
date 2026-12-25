@@ -12,6 +12,7 @@ import { CONDITIONS } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
 import * as g from '../../core/giving.js';
 import { bringing } from '../../core/given.js';
+import { counted } from '../../core/laid.js';
 import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../../core/hand.js';
 import { given, giveBack, heldNow, owe, priceOf } from '../../core/owed.js';
 import { db } from '../../core/db.js';
@@ -200,7 +201,7 @@ export async function gift(what, giver, live = null, rows = null) {
 }
 /** Before a price is paid: what it takes, and what they hold until then. Then `owe` writes it down. */
 export const before = (hero, how, paid, d) => ({ took: priceOf(how, paid, d), was: heldNow(hero) });
-export { combatRows, owe };
+export { combatRows, counted, owe };
 export const release = (one) => { if (one) inHand.delete(one.act); };
 
 /**
@@ -573,21 +574,6 @@ export function rowPanel(c, fight, { rows = null, act = false, redraw } = {}) {
 /** "Bless 7 rounds left", for a row that has no room for more. */
 export const chips = (effects, fight) => g.counting(effects).map((e) => el('span', { class: `chip${e.harm ? ' bad' : ' ok'}`, title: does(e) },
   `${e.name}, ${timeLeft(e, fight)}`));
-
-/** What a creature without a sheet has from its effects: {ac, conditions, resistances, immunities}. */
-export function counted(c, effects) {
-  const rules = g.rulesNow(effects);
-  const of = (t) => rules.filter((r) => r.type === t);
-  return {
-    ac: Math.max((c.ac || 0) + of('ac_bonus').reduce((n, r) => n + r.value, 0), ...of('ac_floor').map((r) => r.value)),
-    conditions: [...new Set([...(c.conditions || []).map((x) => x.name || x), ...g.conditionsNow(effects)])],
-    resistances: [...new Set([...(c.resistances || []), ...of('resistance').flatMap((r) => r.types)])],
-    immunities: [...new Set([...(c.immunities || []), ...of('immunity').flatMap((r) => r.types)])],
-    more: of('hp_max').reduce((n, r) => n + r.value, 0),
-    temp: g.counting(effects).filter((e) => e.rules?.some((r) => r.type === 'temp_hp'))
-      .map((e) => [e.id, e.rules.find((r) => r.type === 'temp_hp').value]),
-  };
-}
 
 /** Hit points on a row follow its effects: Aid comes and goes, and hurts nobody. True when they moved. */
 export function rowHp(c, effects) {

@@ -4,7 +4,7 @@
  */
 
 import { conditionRules } from './conditions.js';
-import { asFeatures } from './given.js';
+import { asFeatures, conditionsNow, counting, rulesNow } from './given.js';
 import { readRolls } from './tilts.js';
 
 /**
@@ -27,4 +27,19 @@ export function laidOn(mod, { effects, conditions = [] } = {}, ...keys) {
       || (keys.includes('check') && said.checks.length > 0) || (first && said.idle.length > 0)
       || (keys.includes('save:dex') && said.dexSave.length > 0),
     dice: about('roll_die').filter((r) => !r.one).map((r) => ({ from: r.from, dice: r.dice, less: Boolean(r.less) })) };
+}
+
+/** What a creature without a sheet has from its effects: {ac, conditions, resistances, immunities}. */
+export function counted(c, effects) {
+  const rules = rulesNow(effects);
+  const of = (t) => rules.filter((r) => r.type === t);
+  return {
+    ac: Math.max((c.ac || 0) + of('ac_bonus').reduce((n, r) => n + r.value, 0), ...of('ac_floor').map((r) => r.value)),
+    conditions: [...new Set([...(c.conditions || []).map((x) => x.name || x), ...conditionsNow(effects)])],
+    resistances: [...new Set([...(c.resistances || []), ...of('resistance').flatMap((r) => r.types)])],
+    immunities: [...new Set([...(c.immunities || []), ...of('immunity').flatMap((r) => r.types)])],
+    more: of('hp_max').reduce((n, r) => n + r.value, 0),
+    temp: counting(effects).filter((e) => e.rules?.some((r) => r.type === 'temp_hp'))
+      .map((e) => [e.id, e.rules.find((r) => r.type === 'temp_hp').value]),
+  };
 }
