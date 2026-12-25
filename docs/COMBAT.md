@@ -131,3 +131,41 @@ finding may become here:
   was. Further back moves the marker only, as before.
 - **Dead foes are passed over.** A foe at 0 hit points gets no turn. A hero
   at 0 does: that is when death saves are made.
+
+## A cast asks through the same save (3.10)
+
+A spell that asks for a save uses the one the DM already has. The player's
+phone writes the cast in the Story with what it asks for: which save, the DC,
+the damage by kind. It names no foe and changes nothing in the fight.
+
+- **On the DM's screen** one line waits above the order for each such cast:
+  "Mira cast Hold Person: WIS save DC 15, 2 targets". **Ask for the save**
+  opens the usual form, filled in, and everything can be typed over.
+  **Nothing to ask** puts it away. One save is asked at a time. A save that
+  is dropped before anything landed waits again.
+- **With no fight running** nobody is asked, and a fight begun later does not
+  pick the cast up. The DM can call for a save by hand.
+- **A Ritual** is said above the fight, "10 minutes pass", until the DM puts it
+  away. No clock moves by it.
+
+**What the app settles, for every save**, also one called by hand: Evasion; each
+kind of damage by itself, halved and then resisted; Petrified; a golem that
+regains hit points from its own kind; Undead Fortitude; Bloodied Frenzy; and
+Aura of Authority, where the DM says who stands within 10 feet. **For a spell
+only:** Magic Resistance, and the few spells whose own words favour or doom some
+kind of creature.
+
+**What it leaves to the DM and names on the foe's line**, "Yours to settle":
+Legendary Resistance, Greater Magic Resistance, Misty Escape, a troll at 0 hit
+points, an aura nobody was put in, and Magic Resistance in a save called by hand.
+For Enthrall, Animal Messenger, Geas and Scrying the card shows the spell's own
+words, and nothing is rolled until the DM presses.
+
+**What the server sees to.** A player never writes the fight. An `ask` is
+rebuilt from what is known, and one without a real save and DC is taken off. It
+is refused (403) for a hero another player holds, for no hero at all, and with
+a DC that hero could not have. That last is a range: the sheet's own number is
+worked out in the browser, so the DM's line also says when the caster's sheet
+has another DC. The other players hear of the cast without its save DC, and no
+phone is sent who among the foes was asked, how they rolled or why, which casts
+are settled, or the damage waiting.
