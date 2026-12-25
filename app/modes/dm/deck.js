@@ -46,11 +46,14 @@ import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
+import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
-import { deckDay, dueStrip, readEvents, repaintDays } from './days.js';
+import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
 import { finishThem, strikePart, strikesSaved } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
 import { lookButton } from './look.js';
+import { answering, ripplesOf } from '../../core/ripples.js';
+import { standingStep, standingWords } from '../../core/regard.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
@@ -252,6 +255,20 @@ async function setStanding(id, value) {
   return moved();
 }
 
+/**
+ * The DM's answer to one line of rippleLines(). The change goes to
+ * changeCampaign() as it is: inside amend()'s it would ripple once more.
+ */
+async function answerRipple(line, yes) {
+  const { change, done } = answering(line.id, line.by, yes);
+  try { adopt(await changeCampaign(campaign, change)); } catch (err) { toast(err.message || String(err), 'bad'); return moved(); }
+  const did = done();
+  const f = did && faction(campaign, did.factionId);
+  if (!did) toast('That has changed since', 'warn');
+  else if (yes && f) await logStanding(campaign, f, did.value);
+  return moved();
+}
+
 async function setPrice(id, value) {
   let region = null;
   if (!await amend((c) => {
@@ -333,7 +350,8 @@ async function moveParty(regionId) {
 }
 
 const EDITS = {
-  standing: { min: -10, max: 10, step: 1, label: (r) => `${r.label} standing`, onCommit: (r, v) => setStanding(r.id, v) },
+  standing: { min: -10, max: 10, step: 1, label: (r) => `${r.label} standing`, onCommit: (r, v) => setStanding(r.id, v),
+    valueText: (_, v) => standingWords(v), note: standingStep },
   clock: { min: 0, step: 1, label: (r) => `${r.label} filled`, onCommit: (r, v) => setClock(r.id, v) },
   price: { min: 0.5, max: 2, step: 0.05, label: (r) => `${r.label} price dial`, onCommit: (r, v) => setPrice(r.id, v),
     valueText: (r, v) => `${v} times the usual price` },
@@ -882,6 +900,7 @@ function factionsPanel() {
       'Add who holds power, and how they feel about the party. Players see a '
       + 'faction when you make it public. What it is up to stays with you.'));
   } else {
+    panel.append(rippleLines());
     panel.append(chart('standings', 'diverging', 'deck-standings', { edit: EDITS.standing }));
     const rows = el('div', { class: 'desk-list' });
     for (const f of campaign.factions) rows.append(factionRow(f));
@@ -908,6 +927,34 @@ function factionsPanel() {
   return panel;
 }
 
+/** The words the ties between two factions were given: "friend of, owes". */
+function tieWords(a, b) {
+  const of = (x, y) => tiesOf(faction(campaign, x)).filter((t) => t.to.kind === 'factions' && t.to.id === y);
+  return [...new Set([...of(a, b), ...of(b, a)].map((t) => String(t.words || '').trim()).filter(Boolean))].join(', ');
+}
+
+/** What the last changes would do to those tied to them. Nothing moves until the DM says so. */
+function rippleLines() {
+  const lines = ripplesOf(campaign);
+  const box = el('div', { class: 'ripples', hidden: !lines.length });
+  const sayOf = (line) => {
+    const [from, to] = [faction(campaign, line.from), faction(campaign, line.to)];
+    const words = tieWords(line.from, line.to);
+    return [`${from.name} went ${line.moved > 0 ? 'up' : 'down'} ${Math.abs(line.moved)}. ${to.name} is tied to it${words ? ` (${words})` : ''}: `,
+      el('strong', {}, `${standingWords(to.standing)} to ${standingWords(line.value)}`), '?'];
+  };
+  for (const line of lines) {
+    const name = faction(campaign, line.to).name;
+    const button = (yes, label, spoken) => el('button', { class: `act small${yes ? '' : ' ghost'}`, type: 'button',
+      'aria-label': `${label}: ${spoken}`, 'data-keep': `ripple:${line.id}:${yes}`,
+      onClick: () => once(`ripple:${line.id}`, () => answerRipple(line, yes), '') }, label);
+    box.append(el('div', { class: 'desk-row ripple-row', 'data-ripple': line.id }, el('span', { class: 'grow' }, sayOf(line)),
+      el('div', { class: 'btnrow' }, button(true, 'Do it', `${name} to ${standingWords(line.value)}`),
+        button(false, 'Leave it', `${name} stays as it is`))));
+  }
+  return box;
+}
+
 const standingsOverTime = () => chart('standings', 'lines', 'deck-standings-days', { title: 'Standing over the days' });
 
 /** Who knows of them, what they are after, and their name. */
@@ -915,7 +962,8 @@ function factionRow(f) {
   const row = el('div', { class: 'desk-row faction-row' });
   const dot = el('span', { class: 'faction-dot', 'aria-hidden': 'true' });
   dot.style.background = f.colour;
-  row.append(dot, el('strong', { class: 'grow' }, bookLink('factions', f.id, f.name)));
+  row.append(dot, el('strong', { class: 'grow' }, bookLink('factions', f.id, f.name),
+    el('small', { class: 'faction-step' }, standingWords(f.standing))));
   row.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(!!f.public), 'data-keep': `faction:public:${f.id}`,
     title: 'Whether players see this faction and its standing at all',

@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.8.0';
+const VERSION = 'toon-anvil-v3.9.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx)/');
@@ -97,6 +97,8 @@ const SHELL = [
   './core/timeline.js',
   './core/strikes.js',
   './core/reveal.js',
+  './core/regard.js',
+  './core/ripples.js',
   './core/suggestions.js',
   './core/weather.js',
   './core/shelf.js',
@@ -124,6 +126,7 @@ const SHELL = [
   './modes/shop/describe.js',
   './modes/shop/pricing.js',
   './modes/shop/stock.js',
+  './modes/shop/market.js',
   './modes/shop/magic.js',
   './modes/dm/shops.js',
   './modes/dm/soundboard.js',
@@ -168,6 +171,7 @@ const SHELL = [
   './ui/joingate.js',
   './ui/noserver.js',
   './core/combatant.js',
+  './core/fight.js',
   // The balance measure of the Homebrew screen fights with it.
   './sim/encounter.js',
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
@@ -181,6 +185,7 @@ const SHELL = [
   './sim/engine.js',
   './sim/corpus.js',
   './modes/dm/runner.js',
+  './modes/dm/fightdesk.js',
   './modes/dm/party.js',
   './modes/dm/loot.js',
   './modes/dm/panels.js',
@@ -221,6 +226,7 @@ const SHELL = [
   './ui/vendor/qrcodegen.js',
   './ui/components/dicerail.js',
   './ui/components/liveside.js',
+  './ui/components/fightside.js',
   './ui/components/rollcard.js',
   './modes/dm/founding.js',
   './modes/lobby/lobby.js',

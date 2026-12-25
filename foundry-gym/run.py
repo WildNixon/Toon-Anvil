@@ -68,6 +68,9 @@ import gym_kit  # noqa: E402
 # Lane name -> its file under lanes/, without ".py". Keep one lane per line: other tools read the names here as text.
 LANES = {
     "G1": "g1_items",
+    "G2": "g2_market",
+    "G3": "g3_casts",
+    "G4": "g4_forge",
 }
 
 RUN_ID = re.compile(r"20\d{6}-\d{6}-[0-9a-f]{4}")

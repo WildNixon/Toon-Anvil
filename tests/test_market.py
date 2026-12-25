@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import tests.test_link as link
+from tests._harness import LiveServer
 from tests.test_link import Browser, hero
 from tools import table
 
@@ -51,7 +52,17 @@ class WhatAPlayerIsSent(unittest.TestCase):
         seen = table.redact_shop({**SHOP, "factionId": "fac-salt-guild-abc", "standing": 5}, PLAYER)
         self.assertNotIn("factionId", seen)
         self.assertNotIn("salt", json.dumps(seen).lower())
-        self.assertEqual(seen["standing"], 5)
+        self.assertEqual((seen["standing"], seen["regard"]), (5, 5))
+
+    def test_how_good_custom_is_counted_is_never_sent(self):
+        # What a player is told is the regard in effect, and not when the DM last spoke or what they took off.
+        for more in ({}, {"factionId": "fac-salt-guild-abc"}, {"regard": 9}):
+            seen = table.redact_shop({**SHOP, **more, "standing": 1, "custom": {"on": False, "from": 41200}}, PLAYER)
+            with self.subTest(more):
+                self.assertNotIn("custom", seen)
+                self.assertNotIn("41200", json.dumps(seen))
+                self.assertEqual(seen["regard"], 1)
+        self.assertEqual(len(table.redact_shop({**SHOP, "regard": 9}, PLAYER)["stock"]), 2)
 
     def test_a_regard_that_is_no_number_is_neutral(self):
         for odd in ("friendly", None, [], {"a": 1}, "nan", "inf", "5", True, float("inf"), float("nan")):
@@ -61,7 +72,7 @@ class WhatAPlayerIsSent(unittest.TestCase):
         self.assertEqual(len(self.names({**SHOP, "standing": -(10 ** 400)})), 2)
         self.assertEqual([len(self.names({**SHOP, "standing": n})) for n in (1.4, 1.5, 2.5)], [2, 3, 3])
         self.assertEqual(table.redact_shop("not a shop", PLAYER), "not a shop")
-        self.assertEqual(table.redact_shop({"id": "x", "stock": "none"}, PLAYER), {"id": "x", "stock": "none"})
+        self.assertEqual(table.redact_shop({"id": "x", "stock": "none"}, PLAYER), {"id": "x", "stock": "none", "regard": 0})
 
     def test_the_rule_is_the_one_every_other_route_uses(self):
         self.assertIs(table.PLAYER_SEES["shops"], table.redact_shop)
@@ -72,6 +83,125 @@ class WhatAPlayerIsSent(unittest.TestCase):
         friendly = re.search(r"id: 'friendly'.*?reserve: (\w+)", src, re.S)
         self.assertEqual(int(neutral.group(1)) + 1, table.SHOP_FRIENDLY_FROM)
         self.assertEqual(friendly.group(1), "true")
+
+
+class ForgedAtTheCounter(LiveServer):
+    """What a seated player may write of a shop: their own buying, of what
+    they are shown, and haggling no further than the DM lets it go."""
+
+    def setUp(self):
+        super().setUp()
+        self.shop = {**SHOP, "haggle": {"on": True, "tries": 3, "most": 10}}
+        self.sandbox.write_record("shops", "s1", self.shop)
+        for hid, name in (("kim", "Kim Ironhand"), ("bo", "Bo Reed")):
+            self.sandbox.write_record("characters", hid, hero(hid, name))
+
+    def host(self):
+        out = self.post("/api/table/open", {"name": "DM"}).body
+        self.dm, self.code = out["token"], out["code"]
+        self.post("/api/table/start", {}, token=self.dm)
+        self.kim, self.bo = (self.seat(n, h) for n, h in (("Kim", "kim"), ("Bo", "bo")))
+
+    def seat(self, name, claim):
+        token = self.post("/api/table/join", {"code": self.code, "name": name}).body["token"]
+        self.assertEqual(self.post("/api/table/claim", {"characterId": claim}, token=token).status, 200)
+        return token
+
+    def haggle(self, attitude, who="kim", token=None, shop="s1"):
+        return self.post("/api/events", {"type": "haggle", "characterId": who, "payload": {
+            "shopId": shop, "attitude": attitude, "day": 12}}, token=token)
+
+    def buy(self, key, who="kim", token=None, shop="s1"):
+        return self.post("/api/events", {"type": "purchase", "characterId": who, "payload": {
+            "shopId": shop, "stockKey": key}}, token=token)
+
+    def written(self):
+        path = self.sandbox.data / "events.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        return [(e["type"], e.get("characterId")) for e in map(json.loads, lines)
+                if e["type"] in ("haggle", "purchase")]
+
+    def refused(self, res, why):
+        self.assertEqual(res.status, 403, res.body)
+        self.assertIn(why, res.body["error"])
+
+    def test_a_price_nobody_won_is_not_written(self):
+        self.host()
+        for attitude in (99, 11, 10.5, -16, -99, "10", True, None, [5]):
+            with self.subTest(attitude=attitude):
+                self.refused(self.haggle(attitude, token=self.kim), "further than the keeper")
+        for attitude in (10, 9, 0, -5, -15):
+            with self.subTest(attitude=attitude):
+                self.assertEqual(self.haggle(attitude, token=self.kim).status, 200)
+        self.assertEqual(self.written(), [("haggle", "kim")] * 5)
+
+    def test_nobody_haggles_or_buys_for_another_players_hero(self):
+        self.host()
+        self.refused(self.haggle(-15, who="bo", token=self.kim), "only the player of that hero")
+        self.refused(self.buy("k1", who="bo", token=self.kim), "only the player of that hero")
+        for nobody in (None, "", "nobody", ["kim"]):
+            self.refused(self.haggle(5, who=nobody, token=self.kim), "only the player of that hero")
+        self.assertEqual(self.haggle(-5, who="bo", token=self.bo).status, 200)
+        self.assertEqual(self.written(), [("haggle", "bo")])
+
+    def test_what_is_kept_for_friends_is_not_sold_to_a_stranger(self):
+        self.host()
+        self.refused(self.buy("k3", token=self.kim), "not on the shelf")
+        for key in ("k9", "", None, 3, ["k1"]):
+            self.refused(self.buy(key, token=self.kim), "not on the shelf")
+        self.assertEqual(self.buy("k1", token=self.kim).status, 200)
+        # One good line does not carry a made-up one in with it.
+        both = [{"type": "purchase", "characterId": "kim", "payload": {"shopId": "s1", "stockKey": k}}
+                for k in ("k2", "k3")]
+        self.refused(self.post("/api/events", both, token=self.kim), "not on the shelf")
+        self.assertEqual(self.written(), [("purchase", "kim")])
+        self.sandbox.write_record("shops", "s1", {**self.shop, "standing": 2})
+        self.assertEqual(self.buy("k3", token=self.kim).status, 200)
+
+    def test_a_shop_that_does_not_haggle_hears_no_offer(self):
+        self.host()
+        for shut in ({"haggle": {"on": False, "most": 20}}, {"standing": -2}, {"standing": -9}):
+            self.sandbox.write_record("shops", "s1", {**self.shop, **shut})
+            with self.subTest(shut):
+                self.refused(self.haggle(5, token=self.kim), "does not haggle")
+        self.sandbox.write_record("shops", "s1", {**self.shop, "standing": -1})
+        self.assertEqual(self.haggle(5, token=self.kim).status, 200)
+
+    def test_the_limit_is_the_one_the_app_reads(self):
+        self.host()
+        for said, most in ((None, 20), ({}, 20), ({"most": 0}, 0), ({"most": 99}, 30), ({"most": 4.5}, 5),
+                           ({"most": -3}, 0), ("often", 20)):
+            self.sandbox.write_record("shops", "s1", {**SHOP, "haggle": said})
+            with self.subTest(said):
+                self.assertEqual(self.haggle(most, token=self.kim).status, 200)
+                self.refused(self.haggle(most + 1, token=self.kim), "further than the keeper")
+        src = (ROOT / "app/modes/shop/pricing.js").read_text(encoding="utf-8")
+        ask = lambda pattern: int(re.search(pattern, src, re.S).group(1))          # noqa: E731
+        self.assertEqual(ask(r"HAGGLE_LOWEST = (-?\d+)"), table.HAGGLE_LOWEST)
+        self.assertEqual(ask(r"HAGGLE_MOST = (\d+)"), table.HAGGLE_MOST)
+        self.assertEqual(ask(r"HAGGLE = \{[^}]*most: (\d+)"), table.HAGGLE_USUAL)
+        self.assertEqual(ask(r"id: 'unfriendly'.*?upTo: (-?\d+)") + 1, table.SHOP_HAGGLES_FROM)
+        self.assertRegex(src, r"id: 'unfriendly'[^}]*haggles: false")
+        self.assertRegex(src, r"id: 'neutral'[^}]*haggles: true")
+
+    def test_the_dm_and_a_stall_nobody_kept_are_left_alone(self):
+        self.host()
+        self.assertEqual(self.haggle(99, token=self.dm).status, 200)
+        self.assertEqual(self.buy("k3", who="bo", token=self.dm).status, 200)
+        # A stall a player drew and did not keep is theirs: nobody else has it.
+        self.assertEqual(self.buy("0-rope", token=self.kim, shop="shop-mine").status, 200)
+        self.assertEqual(self.haggle(20, token=self.kim, shop="shop-mine").status, 200)
+        self.refused(self.haggle(20, who="bo", token=self.kim, shop="shop-mine"), "only the player of that hero")
+        self.assertEqual(self.post("/api/events", {"type": "purchase", "payload": {}}).status, 401)
+
+    def test_with_no_table_open_nothing_is_asked(self):
+        self.assertEqual(self.haggle(99).status, 200)
+        self.assertEqual(self.haggle(-99, who="bo").status, 200)
+        self.assertEqual(self.buy("k3").status, 200)
+        self.assertEqual(self.buy("k9", who=None).status, 200)
+        self.assertEqual(len(self.written()), 4)
+        for reader in (None, DM):
+            self.assertIsNone(table.refuse_counter([{"type": "haggle", "payload": {"shopId": "s1", "attitude": 99}}], reader))
 
 
 def setUpModule():
@@ -147,7 +277,7 @@ class AtTheCounter(Screens):
     def test_haggling_ends_where_the_dm_said(self):
         page = self.counter({**SHOP, "haggle": {"on": True, "tries": 1, "most": 5}})
         self.shows(page, "1 try left today", ".haggle")
-        self.press(page, "Haggle")
+        page.click(".haggle button[data-way='persuasion']")
         self.came(lambda: len(self.story("haggle")), 1)
         said = self.story("haggle")[0]["payload"]
         self.assertLessEqual(said["attitude"], 5)
@@ -192,6 +322,25 @@ class AtTheCounter(Screens):
         self.shows(page, "Cloak of Protection", ".goods")
 
 
+class AtAnOpenTable(Screens):
+    def test_a_seated_player_still_buys_and_haggles(self):
+        self.keep("shops", {**SHOP, "standing": 3, "haggle": {"on": True, "tries": 2, "most": 10}})
+        self.host()
+        page = self.page(token=self.seat("Kim", claim="kim"), last="kim")
+        page.goto(f"{self.base}/#shop")
+        page.wait_for_selector("main [data-rendered='shop'] button:visible")
+        self.press(page, "Wick's")
+        page.wait_for_selector(".stall")
+        self.shows(page, "Cloak of Protection", ".goods")
+        page.click("button[aria-label='Buy Rope for 9 SP, 5 CP']")
+        self.came(lambda: [e["payload"]["stockKey"] for e in self.story("purchase")], ["k1"])
+        page.click(".haggle button[data-way='persuasion']")
+        self.came(lambda: len(self.story("haggle")), 1)
+        said = self.story("haggle")[0]
+        self.assertEqual(said["characterId"], "kim")
+        self.assertTrue(-15 <= said["payload"]["attitude"] <= 10)
+
+
 class InThePack(Screens):
     def test_a_thing_in_the_pack_says_what_it_is_and_keeps_a_note(self):
         page = self.open("sheet")
@@ -234,11 +383,11 @@ class OnTheDesk(Screens):
         # Past the most there is, it is kept at the most, and the box says so.
         page.fill(f"{fold} input[aria-label='Most off, in percent']", "50")
         page.press(f"{fold} input[aria-label='Most off, in percent']", "Tab")
-        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 30})
+        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 30, "dc": 15})
         self.until(page, "(s) => document.querySelector(s)?.value === '30'", f"{fold} input[aria-label='Most off, in percent']")
         page.fill(f"{fold} input[aria-label='Most off, in percent']", "10")
         page.press(f"{fold} input[aria-label='Most off, in percent']", "Tab")
-        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 10})
+        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 10, "dc": 15})
         page.fill(f"{fold} input[aria-label='Regard for the party']", "-7")
         page.press(f"{fold} input[aria-label='Regard for the party']", "Tab")
         self.came(lambda: self.disk("shops", "s1")["standing"], -7)
@@ -370,8 +519,8 @@ class ADraftShelf(Screens):
         self.press(page, "Add to the shelf")
         self.until(page, "(n) => document.querySelectorAll('.shelf-draft tr[data-row]').length === n", len(before))
         added = self.rows(page)[-1]
-        self.assertEqual((added["name"], added["qty"], added["reserve"], added["key"]),
-                         ("Cloak of Protection", 1, False, "a1-cloak-of-protection"))
+        self.assertEqual((added["name"], added["qty"], added["reserve"], bool(re.fullmatch(r"[0-9a-z]{1,8}-cloak-of-protection", added["key"]))),
+                         ("Cloak of Protection", 1, False, True))
         self.assertEqual(page.input_value("input[aria-label='Add a thing by name']"), "")
         self.type_in(page, added["key"], "Price of", "380")
 

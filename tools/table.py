@@ -765,6 +765,27 @@ def hp_band(hp: float, hp_max: float) -> str:
     return "unhurt"
 
 
+def _player_call(call: dict, heroes: set) -> dict:
+    """A save the DM asked for, as a player may know it.
+
+    Which heroes are asked, and what they answered: that is said at the table.
+    What the foes rolled is not, nor how much it hurts. The DC is the DM's
+    until they choose to say it, and until then neither is who made it: a
+    total beside "made it" is the DC, give or take.
+    """
+    said = bool(call.get("showDc"))
+    out = {k: call.get(k) for k in ("id", "ability", "label") if call.get(k) is not None}
+    out["showDc"] = said
+    if said:
+        out["dc"] = call.get("dc")
+    out["targets"] = [t for t in call.get("targets") or [] if t in heroes]
+    keep = ("total", "nat", "by", "pass") if said else ("total", "nat", "by")
+    answers = call.get("answers") if isinstance(call.get("answers"), dict) else {}
+    out["answers"] = {cid: {k: a[k] for k in keep if k in a}
+                      for cid, a in answers.items() if cid in heroes and isinstance(a, dict)}
+    return out
+
+
 @reads_links
 def redact_encounter(record: dict, profile: dict | None) -> dict:
     """Strip monster hit points unless the DM chose to show them.
@@ -787,13 +808,28 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         # A hero's defences are on the hero's own sheet. A foe's are for the
         # players to find out, and so are the saves it owes: the DC of one is
         # half of what it was hit for.
+        # What a foe has left to do with - legendary actions, a breath that is
+        # or is not back, its reaction - is the DM's to know as well.
         return ("xp",) if c.get("kind") == "pc" else (
             "xp", "resistances", "immunities", "vulnerabilities",
-            "conSave", "concentrationSaves", "concentrationLast")
+            "conSave", "concentrationSaves", "concentrationLast",
+            "legendary", "recharge", "reacted")
 
     # What the fight is worth is how hard the DM made it - never a player's,
-    # whatever is decided about hit points.
-    record = {k: v for k, v in record.items() if k != "gone"}
+    # whatever is decided about hit points. Nor is what the DM was told at the
+    # start of a turn: a recharge is rolled there.
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes")}
+    heroes = {c.get("id") for c in record.get("combatants") or []
+              if isinstance(c, dict) and c.get("kind") == "pc"}
+    if isinstance(record.get("call"), dict):
+        record["call"] = _player_call(record["call"], heroes)
+    elif "call" in record:
+        record.pop("call")
+    # An effect on a hero is said aloud. One on a foe may be the DM's secret;
+    # its conditions are in its line already.
+    if "timers" in record:
+        record["timers"] = [t for t in record.get("timers") or []
+                            if isinstance(t, dict) and t.get("on") in heroes]
     def place(c):
         # Where a token stands on a map the players cannot see is not theirs.
         return ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
@@ -1165,6 +1201,9 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     out.pop("timbres", None)
     # Threads the DM will not make quests of. A thread's key is its words.
     out.pop("questsLeft", None)
+    # What a change of standing suggests for the factions tied to it. It names
+    # factions, and ties between them, that nobody has met.
+    out.pop("ripples", None)
     # The board is the DM's until an entry says it is shown.
     if "board" in record:
         out["board"] = player_board(record)
@@ -1594,6 +1633,112 @@ def redact_prep(record: dict, profile: dict | None) -> dict | None:
 # The same number as `friendly` in REPUTE, app/modes/shop/pricing.js;
 # tests/test_market.py holds the two together.
 SHOP_FRIENDLY_FROM = 2
+# Below this the keeper will not hear an offer; pricing.js has the same steps.
+SHOP_HAGGLES_FROM = -1
+# As haggled() and haggleRules() in pricing.js have them: a loss never leaves
+# a hero more than fifteen dearer, and no DM allows more than thirty off.
+HAGGLE_LOWEST, HAGGLE_USUAL, HAGGLE_MOST = -15, 20, 30
+# `ways` of haggling, as WAYS in app/modes/shop/market.js has them, and the
+# bounds a DM's DC is held to.
+HAGGLE_WAYS = ("persuasion", "intimidation", "deception")
+HAGGLE_DC = (5, 30)
+# What the party spends in a shop, in copper, before good custom raises its
+# regard: `custom` of TRADE in app/modes/shop/market.js. A size nobody knows is
+# a town. tests/test_counter.py holds the two together.
+SHOP_MARK = {"hamlet": 2500, "village": 10000, "town": 50000, "city": 200000}
+# The most a counter could ask is under this many times the price on the shelf:
+# the dearest region (2), an unfriendly keeper (1.1), haggling lost (1.15) and
+# everybody buying it (1.5).
+SHOP_DEAREST = 4
+
+
+def shop_standing(record: dict) -> int:
+    """The regard the DM set, -10 to 10, as the app reads it.
+
+    A number and nothing else: no "3", no true, no infinity out of a file
+    somebody mended by hand. Those are neutral.
+    """
+    said = record.get("standing")
+    if type(said) is int:
+        return max(-10, min(10, said))
+    if type(said) is float and math.isfinite(said):
+        return math.floor(max(-10.0, min(10.0, said)) + 0.5)       # as Math.round does
+    return 0
+
+
+def _is_number(said) -> bool:
+    """A number as the app has them: not "3", not true, and not one too long for it."""
+    try:
+        return type(said) in (int, float) and math.isfinite(said)
+    except OverflowError:
+        return False
+
+
+def _copper(said) -> float:
+    """A sum of money out of a line or a record: a number, or 0."""
+    return said if _is_number(said) else 0
+
+
+def shop_regard(record: dict, spent: float) -> int:
+    """The regard in effect, for prices and for haggling: good custom raises
+    the one the DM set by a step, and by no more. regardNow() in
+    app/modes/shop/market.js does the same sum for the DM's desk.
+
+    `spent` is all the copper that ever went over this counter. What is kept
+    for friends does not go by this but by shop_standing: a line in the Story
+    may be made up, so none of them may open a secret.
+    """
+    now = shop_standing(record)
+    custom = record.get("custom")
+    custom = custom if isinstance(custom, dict) else {}
+    if custom.get("on") is False or record.get("factionId"):
+        return now
+    size = record.get("size")
+    mark = SHOP_MARK.get(size if isinstance(size, str) else "", SHOP_MARK["town"])
+    if spent - _copper(custom.get("from")) < mark:
+        return now
+    # Hostile sells nothing, and above revered there is nothing.
+    for upto, raised in ((-6, now), (-2, -1), (1, SHOP_FRIENDLY_FROM), (5, 6)):
+        if now <= upto:
+            return raised
+    return now
+
+
+def shop_spent(shop_id) -> float:
+    """The copper spent in a shop since good custom is counted. Nothing until
+    somebody who has read the Story says otherwise: serve.py puts its own here."""
+    return 0
+
+
+def spent_by(ev: dict) -> tuple | None:
+    """(shop, copper) when this line counts as good custom, or None. A purchase
+    from before 3.9 has no `good`, and counts for none."""
+    said = ev.get("payload")
+    if ev.get("type") != "purchase" or not isinstance(said, dict) \
+            or not isinstance(said.get("good"), str) or not isinstance(said.get("shopId"), str):
+        return None
+    return said["shopId"], _copper(said.get("priceCp"))
+
+
+def haggle_limits(record: dict) -> tuple[bool, int]:
+    """Whether a shop haggles at all, and the most it takes off.
+
+    Where the DM's number is one the app would have to guess at, this is the
+    widest a shop can be: the app holds the price to its own reading anyway,
+    and nothing a player's own screen writes is refused by mistake.
+    """
+    rules = record.get("haggle")
+    rules = rules if isinstance(rules, dict) else {}
+    most = rules.get("most")
+    if most is None or most == "":
+        most = HAGGLE_USUAL
+    elif type(most) is int:
+        most = max(0, min(HAGGLE_MOST, most))
+    elif type(most) is float and math.isfinite(most):
+        most = math.floor(max(0.0, min(float(HAGGLE_MOST), most)) + 0.5)
+    else:
+        most = HAGGLE_MOST
+    return rules.get("on") is not False, most
 
 
 @reads_links
@@ -1605,21 +1750,15 @@ def redact_shop(record: dict, profile: dict | None) -> dict:
     a list that is not drawn is still a name somebody can read. And never the
     faction the shop follows. An id is made out of a name, and the faction may
     be one the players have not heard of; the regard is on the shop itself,
-    which is all a price needs.
+    which is all a price needs. Nor `custom`: it holds what the party had spent
+    when the DM last spoke, and whether the DM lets that count. `regard`, the
+    one in effect, is sent in its place, for every shop.
     """
     if not isinstance(record, dict) or profile is None or profile.get("role") == "dm":
         return record
-    out = {k: v for k, v in record.items() if k != "factionId"}
-    # A number as the app reads one, and nothing else: no "3", no true, no
-    # infinity out of a file somebody mended by hand.
-    said = record.get("standing")
-    if type(said) is int:
-        regard = max(-10, min(10, said))
-    elif type(said) is float and math.isfinite(said):
-        regard = math.floor(max(-10.0, min(10.0, said)) + 0.5)      # as Math.round does
-    else:
-        regard = 0
-    if regard < SHOP_FRIENDLY_FROM and isinstance(record.get("stock"), list):
+    out = {k: v for k, v in record.items() if k not in ("factionId", "custom")}
+    out["regard"] = shop_regard(record, shop_spent(record.get("id")))
+    if shop_standing(record) < SHOP_FRIENDLY_FROM and isinstance(record.get("stock"), list):
         out["stock"] = [i for i in record["stock"] if not (isinstance(i, dict) and i.get("reserve"))]
     return out
 
@@ -1856,6 +1995,36 @@ def may_read_line(ev: dict, profile: dict | None, changed: dict, own: str = "") 
     return isinstance(hero, str) and hero in (profile.get("characterIds") or [])
 
 
+# What a player says into the fight: the total of a save the DM asked for, and
+# "I react". The DM's screen acts on both, so each is for the hero of the
+# player who sends it and for nobody else's, and is small.
+FIGHT_WORDS = ("save_rolled", "reaction_called")
+FIGHT_WORD_LONG = 60
+
+
+def _refuse_fight_word(ev: dict, profile: dict) -> str | None:
+    """Why a player may not write this line into the fight, or None."""
+    if ev.get("characterId") not in (profile.get("characterIds") or []):
+        return "only the player of that hero answers for them"
+    said = ev.get("payload")
+    if not isinstance(said, dict):
+        return "that does not say what was rolled"
+    if ev["type"] == "save_rolled":
+        total, nat = said.get("total"), said.get("nat")
+        if not isinstance(said.get("call"), str) or isinstance(total, bool) \
+                or not isinstance(total, int) or not -20 <= total <= 99:
+            return "a save is a whole number, for the save that was asked"
+        if nat is not None and (isinstance(nat, bool) or not isinstance(nat, int) or not 1 <= nat <= 20):
+            return "a d20 shows 1 to 20"
+        if said.get("by") not in ("player", "hand"):
+            return "a save is rolled here or typed from real dice"
+    for key in ("who", "what"):
+        word = said.get(key)
+        if word is not None and (not isinstance(word, str) or len(word) > FIGHT_WORD_LONG):
+            return "that is too long to call across a table"
+    return None
+
+
 def refuse_readers(events: list, profile: dict | None) -> str | None:
     """Why these new events may not be written like this, or None.
 
@@ -1882,6 +2051,10 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             continue
         if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
             return "that hero has another player, and only they write their lines"
+        if ev.get("type") in FIGHT_WORDS and profile is not None and profile.get("role") != "dm":
+            why = _refuse_fight_word(ev, profile)
+            if why:
+                return why
         if ev.get("type") == READERS_CHANGED:
             line = ev.get("payload")
             if not isinstance(line, dict) or line.get("for") not in READERS \
@@ -1897,6 +2070,100 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             return "choose your hero first, so that the line has a writer"
         if profile is not None and ev.get("characterId") not in (profile.get("characterIds") or []):
             return "only the player of that hero decides who reads the line"
+    return None
+
+
+COUNTER = ("purchase", "haggle")
+
+
+def _is_whole(said) -> bool:
+    return _is_number(said) and said == math.floor(said)
+
+
+def _refuse_purchase(said: dict, shelf) -> str | None:
+    """Why this is no purchase off that shelf, or None.
+
+    The coin counts: it raises the shop's regard. So a price is one that a
+    counter could have asked. The very price is not held to, because the DM may
+    have moved it while the coin was on the table. An old line may say none.
+    """
+    rows = [i for i in shelf if isinstance(i, dict)] if isinstance(shelf, list) else []
+    row = next((i for i in rows if isinstance(said.get("stockKey"), str) and i.get("key") == said["stockKey"]), None)
+    if row is None:
+        return "that is not on the shelf of this shop"
+    if "priceCp" in said:
+        paid = said["priceCp"]
+        # Nothing is sold for less than a copper, whatever the shelf says.
+        if not _is_whole(paid) or not 0 <= paid <= max(1, SHOP_DEAREST * _copper(row.get("priceCp"))):
+            return "that is not a price this shop could ask"
+    return None
+
+
+def _refuse_haggle(said: dict, record: dict, regard: int) -> str | None:
+    """Why this is no haggling with that keeper, or None.
+
+    A line without a `way` is from a phone that still runs an older app, and
+    was Persuasion. What it does say has to agree with itself: a way that
+    failed is shut for the day, so a loss is not called a win.
+    """
+    on, most = haggle_limits(record)
+    if not on or regard < SHOP_HAGGLES_FROM:
+        return "the keeper of this shop does not haggle"
+    won = said.get("attitude")
+    if not _is_number(won) or not HAGGLE_LOWEST <= won <= most:
+        return "that is further than the keeper of this shop goes"
+    if "way" not in said:
+        return None
+    if said["way"] not in HAGGLE_WAYS:
+        return "nobody haggles in that way"
+    dc, roll, success = said.get("dc"), said.get("roll"), said.get("success")
+    if not _is_whole(dc) or not HAGGLE_DC[0] <= dc <= HAGGLE_DC[1] or not _is_whole(roll) \
+            or success is not (roll >= dc):
+        return "that does not say how the haggling went"
+    return None
+
+
+def refuse_counter(events: list, profile: dict | None) -> str | None:
+    """Why a player may not write these purchases or this haggling, or None.
+
+    A shelf and a price are worked out from these lines (standing() in
+    stock.js), so one that is made up is a thing sold that nobody bought, or a
+    price nobody won. A hero buys and haggles for themselves only; what is
+    bought is on the shelf this player is shown, at a price it could have; and
+    haggling ends where the DM and the regard in effect say. The die itself was
+    rolled on the player's own screen, and nobody here saw it.
+
+    A shop that is not kept is one player's own stall and no business of
+    anybody else's. With NO TABLE OPEN there is no profile and nothing is
+    asked; the DM writes what they like.
+    """
+    if profile is None or profile.get("role") == "dm":
+        return None
+    mine = profile.get("characterIds") or []
+    shops: dict = {}
+    spent: dict = {}                    # with what these very lines spend, in their order
+    for ev in events:
+        if ev.get("type") not in COUNTER:
+            continue
+        if not isinstance(ev.get("characterId"), str) or ev["characterId"] not in mine:
+            return "only the player of that hero buys and haggles for them"
+        said = ev.get("payload")
+        sid = said.get("shopId") if isinstance(said, dict) else None
+        if not isinstance(sid, str):
+            continue                    # no shop's shelf or price is worked out from it
+        if sid not in shops:
+            shops[sid] = _read_by_id("shops", sid)
+            spent[sid] = shop_spent(sid)
+        shop = shops[sid]
+        if not isinstance(shop, dict):
+            continue
+        if ev["type"] == "purchase":
+            why = _refuse_purchase(said, redact_shop(shop, profile).get("stock"))
+            spent[sid] += (spent_by(ev) or (sid, 0))[1]
+        else:
+            why = _refuse_haggle(said, shop, shop_regard(shop, spent[sid]))
+        if why:
+            return why
     return None
 
 

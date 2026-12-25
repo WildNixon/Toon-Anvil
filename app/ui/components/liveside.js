@@ -25,7 +25,9 @@ import { diceRail } from './dicerail.js';
 import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { weatherFor } from '../../core/weather.js';
+import { standingTone, standingWords } from '../../core/regard.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
+import * as fightside from './fightside.js';
 
 // One copy of the world, shared by every screen showing it. Two modules
 // each holding their own would drift the moment one refreshed and the
@@ -114,12 +116,20 @@ export async function refreshLive(news = null) {
   }
 }
 
+// A save applied to six is six changes in a second, and each is read. An
+// answer that was asked for earlier and came back later is the older fight:
+// the last read asked for is the one that is kept.
+let fightReads = 0;
+
 async function readFight() {
   const coming = session.isOpen() ? getRunner() : null;
   coming?.catch(() => {});       // it is only missed when there is a fight
+  fightReads += 1;
+  const mine = fightReads;
   try {
     const now = await session.sharedFight();
     const { adopt } = now ? await coming : runner || {};
+    if (mine !== fightReads) return;
     record = now;
     // A cleared encounter comes back as null. Adopting an empty snapshot
     // rather than leaving the last one on screen is the honest answer: the
@@ -127,6 +137,7 @@ async function readFight() {
     adopt?.(record || { combatants: [], round: 0, turn: 0, started: false });
     staleSince = null;
   } catch {
+    if (mine !== fightReads) return;
     // Not read is not ended. One dropped request used to make the whole
     // fight vanish from a phone; the last one stays, and says how old it is.
     staleSince = staleSince || new Date();
@@ -191,6 +202,21 @@ export function turnBanner() {
   return el('div', { class: 'your-turn', role: 'status' }, 'Your turn!');
 }
 
+/**
+ * Does the fight want this player's hands now: their turn, or a save the DM
+ * asked of them? A narrow screen puts the fight above the hero for both.
+ */
+export const fightWantsYou = () => isMyTurn() || fightside.isAsked(record);
+
+/**
+ * What the fight says to this seat, for a screen with no rail: a save that
+ * is asked, and that they are next. Empty when it says nothing.
+ */
+export function fightAsks(redraw) {
+  if (!session.isOpen() || session.isDm() || !fightIsOn()) return [];
+  return [...fightside.savePanels(record, redraw), fightside.onDeck(record)].filter(Boolean);
+}
+
 export function fightPanel(redraw) {
   if (!runner) return el('div', { class: 'panel rivets' }, el('p', { class: 'muted' }, 'The fight is on its way.'));
   const panel = runner.runnerPanel({
@@ -224,9 +250,9 @@ export function worldStrip() {
   const factions = () => {
     for (const f of campaign.factions || []) {
       strip.append(el('span', {
-        class: `chip ${f.standing > 2 ? 'ok' : f.standing < -2 ? 'bad' : ''}`,
+        class: `chip ${standingTone(f.standing)}`,
         title: 'How they currently regard the party',
-      }, `${f.name} ${f.standing >= 0 ? '+' : ''}${f.standing}`));
+      }, `${f.name}: ${standingWords(f.standing)}`));
     }
   };
   if (!region) {
@@ -302,13 +328,22 @@ export function railPanels(redraw, { act = null } = {}) {
   if (atTable) {
     const banner = turnBanner();
     if (banner) out.push(banner);
+    // A save the DM asked for comes before everything: the whole table is
+    // waiting on it. Then, a turn early, that you are next.
+    if (fightIsOn()) out.push(...fightAsks(redraw));
     // The act bar goes directly under the banner and ABOVE the initiative
     // order: the banner says it is your turn, so the next thing on the
     // screen should be how to take it. Not folded - a turn you have to open
     // a disclosure to take is the friction this was built to remove.
     if (act && isMyTurn() && fightIsOn()) {
+      const left = fightside.leftPanel(record, redraw);
+      if (left) out.push(left);
       const bar = act();
       if (bar) out.push(bar);
+    } else if (fightIsOn()) {
+      // Between turns: the one thing a player may want to do is react.
+      const react = fightside.betweenTurns(record, redraw);
+      if (react) out.push(react);
     }
     const world = worldStrip();
     if (world) out.push(fold('The world', world, false));

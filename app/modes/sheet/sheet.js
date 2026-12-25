@@ -39,7 +39,7 @@ import { useRow } from './use.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
-  LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord,
+  LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord, fightWantsYou,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Play';
@@ -107,22 +107,14 @@ export async function render(root) {
   // The sheet is up already, and the hero in hand may be newer than it. The
   // side panels are read below, and a mark or a wound does not wait for them.
   if (drawn?.isConnected) { draw(); drawn = root; }
-  // The rail needs the table before it can draw it. Solo play skips the
-  // fetch entirely - there is nothing to ask the server about.
-  if (session.isOpen() && !session.isDm()) {
-    await refreshLive().catch(() => { /* the rail simply stays empty */ });
-    // A newer render took over while this one read. Carrying on marked the
-    // wrong root as drawn, and the side panels then never moved again.
-    if (container !== root) return;
-  }
-  await readOwnSpells();
-  if (container !== root) return;
-  draw();
-  drawn = root;
 
   // Redraw when the DM moves the fight on. Drop the previous listener
   // first: this mode is re-rendered on every mode switch, and stacking
   // them paints this screen over whatever replaced it.
+  //
+  // Before the first read, not after the drawing. The last listener may have
+  // let go already, and what changed while this one read was then told to
+  // nobody: a save that was asked never came, and one that was settled stayed.
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(LIVE_KINDS, async (news) => {
     if (container?.dataset.rendered !== 'sheet') {
@@ -137,6 +129,19 @@ export async function render(root) {
     // in that moment took 5 damage instead of the number typed.
     if (container === drawn) (redrawRail || draw)();
   });
+
+  // The rail needs the table before it can draw it. Solo play skips the
+  // fetch entirely - there is nothing to ask the server about.
+  if (session.isOpen() && !session.isDm()) {
+    await refreshLive().catch(() => { /* the rail simply stays empty */ });
+    // A newer render took over while this one read. Carrying on marked the
+    // wrong root as drawn, and the side panels then never moved again.
+    if (container !== root) return;
+  }
+  await readOwnSpells();
+  if (container !== root) return;
+  draw();
+  drawn = root;
 }
 
 /** The rules' spells with this table's own behind them, once a hero needs one. */
@@ -291,7 +296,8 @@ function paint() {
     if (roomy) rail.append(tonightFold(getState().derived, true));
     // On a narrow screen the rail paints above the character while the turn
     // is yours - see .cockpit.turn-first. Still after it in the document.
-    cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && isMyTurn());
+    // So does a save the DM asks for: the whole table is waiting on that too.
+    cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && fightWantsYou());
   };
   fillRail();
   redrawRail = () => keeping(rail, fillRail);

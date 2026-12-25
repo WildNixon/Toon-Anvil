@@ -26,14 +26,14 @@
  */
 
 import { db } from './db.js';
-import { advanceDayClocks, changeCampaign, tickClock } from './campaign.js';
+import { advanceDayClocks, changeCampaign, logStanding, tickClock } from './campaign.js';
 import { logAfter } from './events.js';
 import { changePage, isShownPage, longHash, newPage, newPart, removePage } from './pages.js';
 import { STATES, stateOf } from './quests.js';
 import { daysPass } from './timeline.js';
+import { clampRepute } from '../modes/shop/pricing.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
-const held = (n) => Math.max(-10, Math.min(10, n));
 
 export const strikesOf = (clock) => list(clock?.strikes).filter((s) => s && typeof s === 'object');
 export const isFull = (clock) => Number(clock.filled) >= Number(clock.size);
@@ -58,8 +58,8 @@ function strike(c, id, from) {
     if (s.kind !== 'standing') { fired.todo.push(s); continue; }
     const f = list(c.factions).find((x) => x.id === s.factionId);
     if (!f) continue;
-    const was = Number(f.standing) || 0;
-    f.standing = held(was + (Number(s.by) || 0));
+    const was = clampRepute(f.standing);
+    f.standing = clampRepute(was + (Number(s.by) || 0));
     fired.standing.push({ factionId: f.id, by: f.standing - was, value: f.standing });
   }
   clock.fired = fired;
@@ -112,16 +112,15 @@ export function turnDay(c, to = null) {
 
 const here = (campaign) => ({ campaignId: campaign.id, characterId: null });
 
-const logStanding = (campaign, { factionId, value }) => {
-  const f = list(campaign.factions).find((x) => x.id === factionId);
-  return logAfter('faction_standing', { factionId, public: Boolean(f?.public), value, day: campaign.day }, here(campaign));
-};
+/** A faction removed since is known by its id alone, as somebody the players do not know. */
+const logMoved = (campaign, { factionId, value }) => logStanding(campaign,
+  list(campaign.factions).find((x) => x.id === factionId) || { id: factionId }, value);
 
 /** The Story of one strike, from the screen whose save it was. */
 export async function tellStrike(campaign, clock, fired) {
   for (const s of fired.standing) {
     // eslint-disable-next-line no-await-in-loop
-    if (s.by) await logStanding(campaign, s);
+    if (s.by) await logMoved(campaign, s);
   }
   const own = fired.todo.filter((t) => !t.of);
   await logAfter('clock_effect', { clockId: clock.id, standing: fired.standing, day: campaign.day,
@@ -211,7 +210,7 @@ export async function undoStrike(campaign, clockId, firedId) {
     for (const s of list(undone.standing)) {
       const f = list(c.factions).find((x) => x.id === s.factionId);
       if (!f || !s.by) continue;
-      f.standing = held((Number(f.standing) || 0) - s.by);
+      f.standing = clampRepute(clampRepute(f.standing) - s.by);
       moved.push({ factionId: f.id, by: -s.by, value: f.standing });
     }
     clock.filled = undone.from;
@@ -227,7 +226,7 @@ export async function undoStrike(campaign, clockId, firedId) {
   }
   for (const s of moved) {
     // eslint-disable-next-line no-await-in-loop
-    await logStanding(saved, s);
+    await logMoved(saved, s);
   }
   await logAfter('clock_effect', { clockId, standing: moved, quests: [], reminders: 0, day: saved.day, undone: true }, here(saved));
   return { saved, stays };

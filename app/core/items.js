@@ -11,6 +11,7 @@
 
 import { ABILITIES, slug } from './rules2024.js';
 import { dataFile } from './db.js';
+import { readRolls } from './tilts.js';
 
 /**
  * The rules half of the items. Lost for good is empty, not an error: items
@@ -60,8 +61,13 @@ export function wornEffects(character) {
 const isShield = (it) => /\bshield(?=$|,|\s*[+(]|\s+(of|with)\b)/i.test(it.base || it.name || '')
   && !/\b(amulet|brooch|potion|ring|scroll|spell|wand)\b/i.test(it.base || it.name || '');
 
-/** Why a worn thing adds nothing just now, or '' when some rule of it does. */
+/**
+ * Why a worn thing adds nothing just now, or '' when some rule of it does.
+ * One whose only rules are for rolls the app cannot tell ("saves against
+ * spells") is no number and no roll of its own: the player says when.
+ */
 function addsNothing(effects, pack) {
+  if (effects.every((e) => e.type === 'advantage_rule' && !readRolls(e.on))) return 'You say when it counts';
   const shield = pack.some((it) => it?.equipped && isShield(it));
   const armour = pack.some((it) => it?.equipped && it.kind === 'armor' && !isShield(it));
   const says = effects.map((e) => {
@@ -78,7 +84,8 @@ function addsNothing(effects, pack) {
 /**
  * What each pack row says beside its name, by pack id: 'counted', 'Counted
  * once' for a second one of the same name, 'Attune to count it', or why it
- * adds nothing while it is worn (bracers under armour). A thing with no rule,
+ * adds nothing by itself while it is worn (bracers under armour, a mantle
+ * against spells). A thing with no rule,
  * or one that is not equipped, says nothing.
  */
 export function countedWords(character, worn = wornEffects(character)) {

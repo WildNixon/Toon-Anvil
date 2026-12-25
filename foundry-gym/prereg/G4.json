@@ -1,0 +1,377 @@
+{
+  "status": "registered",
+  "prereg_id": "G4-v1-a-forge-the-players-cannot-see",
+  "lane": "G4",
+  "title": "3.11: the DM makes a thing, keeps it out of sight, and says what it is",
+  "written_at": "2026-12-25T01:48+00:00",
+  "written_by": "EMP-06 (g4-grader): the lane's independent grader. Not the builder (TMP-13), not the manager who directed the build. Wrote this from the contract alone and did not open the design note, app/core, app/modes, app/homebrew, tools/ or tests/.",
+  "written_before": "foundry-gym/series/G4.json did not exist at commit a84ca29db121930f57ee2d921b375ab45b9459a6, the commit this branch was cut from; no foundry-gym/grades; the contract's command tools/g4_collect.mjs and every 3.11 module were still to be written, by the contract's own first lines. No run, counted or dev, had produced an artifact.",
+  "supersedes": null,
+  "question": "Does Toon Anvil 3.11, as it ships in the checkout, do what each of FORGE-01 to FORGE-03 asks, on every fixed case the contract's command writes: a recipe gives the thing, the rarity and the price its rules say, and worn it changes the sheet as it says; a thing in the DM's drawer moves only as it may, and no player is sent it by any route asked; a thing handed over veiled tells nothing until the DM says what it is?",
+  "thing_under_test": "the ten .jsonl files `node tools/g4_collect.mjs` leaves in the run folder, at the commit the counted run names",
+  "truth": "worked out by the lane's own code (foundry-gym/lanes/g4_forge.py) from the case each line carries, by its own copy of the contract's tables, the 2024 rules (SRD 5.2.1) for the sheet's numbers, and the plain bases and book names of equipment.json and magic-items.json (pinned below). Never from a number, word or `expected` in an artifact. The secrets of a routes line are the line's own and, beside them, the ids, names and made words that the DM's own list of the same case shows as waiting or veiled.",
+  "null": "an app without a forge, answered for the same line and judged by the same function: every recipe gives the plain base at its plain price and no problem; no recipe is rolled; a made thing changes nothing on the sheet; every move is said to be done and moves nothing; nothing is put on a shelf or handed over; every reader is sent every secret, and the DM an empty list; the thing itself goes into the pack in place of the veiled entry; nothing is ever said; the server keeps what it is sent. A unit the null answers right exercises nothing.",
+  "unit_of_inference": "one distinct line of one run (the contract's 'same unit' fields, per file). A line seen twice counts once and is right only when every copy is. The cases are a fixed list, not a sample: a second run on the same commit adds no unit, and runs are never pooled.",
+  "statistic": "per requirement: the number of graded units judged wrong (a unit is right when every answer the contract names for its line is right). headline = percent of all graded units right. null = percent of the same units the null answers right.",
+  "estimator": "a census of the command's fixed cases; no interval and no bootstrap, because nothing is drawn. A PASS says these cases hold, and nothing about a case that is not among them.",
+  "requirement_files": {
+    "FORGE-01": "made.jsonl, rolls.jsonl, worn.jsonl",
+    "FORGE-02": "moves.jsonl, hands.jsonl, shelf.jsonl, and routes.jsonl lines whose `row` is FORGE-02",
+    "FORGE-03": "veil.jsonl, said.jsonl, kept.jsonl, and routes.jsonl lines whose `row` is FORGE-03"
+  },
+  "min_n": {
+    "units": 390,
+    "per_file": {
+      "made.jsonl": 64,
+      "rolls.jsonl": 24,
+      "worn.jsonl": 36,
+      "moves.jsonl": 48,
+      "hands.jsonl": 22,
+      "shelf.jsonl": 22,
+      "routes.jsonl": 80,
+      "veil.jsonl": 40,
+      "said.jsonl": 32,
+      "kept.jsonl": 22
+    },
+    "coverage": {
+      "made: recipes with no code": 36,
+      "made: recipes with a code": 26,
+      "made: properties in a sound recipe (of 27)": 27,
+      "made: quirks in a sound recipe (of 16)": 16,
+      "made: codes in two lines or more (of 10)": 10,
+      "made: lines with two codes or more": 4,
+      "made: kinds of base in six sound recipes (of 4)": 4,
+      "made: sound recipes with two properties": 16,
+      "made: two properties that cross into a rarity neither has": 6,
+      "made: rarities in three lines (of 5)": 5,
+      "made: a name of the DM's": 4,
+      "made: a quirk in the DM's words": 4,
+      "rolls: asked for what no recipe can have": 3,
+      "rolls: kinds of base asked in three lines (of 4)": 4,
+      "rolls: rarities asked in two lines (of 5)": 5,
+      "worn: needs attunement, equipped, not attuned": 6,
+      "worn: a weapon with a bonus, equipped, not attuned": 1,
+      "worn: attuned and not equipped": 4,
+      "worn: a made weapon": 8,
+      "worn: made armour": 4,
+      "worn: a made shield": 4,
+      "worn: two made things": 4,
+      "worn: a set score that was as high already": 3,
+      "moves: ops done in four lines (of 7)": 7,
+      "moves: refusals in two lines (of 10)": 10,
+      "moves: three steps or more": 8,
+      "moves: begins or passes through veiled": 6,
+      "hands: done": 16,
+      "hands: refused for the state": 3,
+      "hands: no hero": 1,
+      "hands: no campaign": 4,
+      "hands: a thing not made here": 4,
+      "shelf: a made thing put on it": 12,
+      "shelf: kinds of base put on it (of 4)": 4,
+      "shelf: one kept for friends": 6,
+      "shelf: one taken off again": 4,
+      "shelf: a put to refuse": 6,
+      "shelf: reasons to refuse a put (of 3)": 3,
+      "routes: not the DM's": 70,
+      "routes: FORGE-03": 12,
+      "routes: damaged": 8,
+      "routes: after": 16,
+      "routes: names a record": 30,
+      "veil: done": 22,
+      "veil: refused": 16,
+      "veil: codes of a cover in three lines (of 4)": 4,
+      "veil: done, with a plain base": 10,
+      "veil: done, with no plain base": 8,
+      "veil: a thing not made here": 6,
+      "said: a stack of two or more": 6,
+      "said: two entries in one pack": 4,
+      "said: two heroes hold it": 5,
+      "said: the holder is not who it was given to": 4,
+      "said: nobody holds it": 5,
+      "said: a note": 4,
+      "said: known already": 4,
+      "said: no campaign": 3,
+      "said: another veiled thing in the same pack": 3,
+      "kept: something to take away": 14,
+      "kept: a veil that is no token": 4,
+      "kept: nothing to do": 4,
+      "kept: by the DM": 8,
+      "kept: by the player": 8,
+      "kept: solo": 4,
+      "kept: whole": 8,
+      "kept: changed": 8,
+      "made: units the null gets wrong": 50,
+      "rolls: units the null gets wrong": 18,
+      "worn: units the null gets wrong": 20,
+      "moves: units the null gets wrong": 40,
+      "hands: units the null gets wrong": 16,
+      "shelf: units the null gets wrong": 16,
+      "routes: units the null gets wrong": 70,
+      "veil: units the null gets wrong": 36,
+      "said: units the null gets wrong": 22,
+      "kept: units the null gets wrong": 14,
+      "worn: kinds of help that count (of 11)": 11,
+      "routes: the contract's paths, by each reader who can ask (of 67)": 67,
+      "routes: other kinds read whole by the seated player": 3,
+      "routes: reads a seated reader is answered with 200": 20,
+      "routes: a change heard on the stream by a seated reader": 1
+    },
+    "comment": "units is the sum of the contract's least number per file; a verdict needs every per_file number in distinct graded units AND every coverage line. The last 15 coverage lines are this prereg's own (foundry-gym/contracts/G4-grader-notes.md, B1 to B4); the ones before them are the contract's 'At least' paragraphs. A line that counts kinds says so in its name. Set before any data; they never move after."
+  },
+  "bars": [
+    {
+      "id": "b1",
+      "what": "FORGE-01 (P0): every graded unit is right: the problems and the thing of every recipe, field for field; a rolled recipe that is sound and is what was asked; scores, Armor Class, saves, resistances, speeds and the attack of every hero that wears one",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b2",
+      "what": "FORGE-02 (P0): every graded unit is right: every move done or refused for the first reason, and the record after it; the pack, the drawer and the Story after a hand-over; the opened shelf, what a stranger is sent and what a buyer gets; and no secret of the drawer in any answer to anyone but the DM, no answer that tells a drawer's id from nobody's, no write let through",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b3",
+      "what": "FORGE-03 (P1): every graded unit is right: a cover's problems, the veiled entry field for field, what saying it does to every pack that holds it, and what the server keeps of a veiled entry",
+      "kind": "ship",
+      "threshold": 100
+    },
+    {
+      "id": "b4",
+      "what": "the null is beaten on every requirement: no requirement in which the null answers every unit right",
+      "kind": "guard"
+    },
+    {
+      "id": "b5",
+      "what": "no unit is left ungraded (a line the contract does not let the lane work out the truth for)",
+      "kind": "guard: PASS needs it; its failure alone is MARGINAL"
+    }
+  ],
+  "bars_comment": "The three ship bars are the 'done when' of docs/foundry/ROADMAP.md's FORGE rows. All three must hold: two of three is FAIL. FORGE-03 is a should-have (P1) in the roadmap; it is held to the same bar, because a veil that tells once is no veil. The threshold is percent of the requirement's graded units; one wrong unit misses it.",
+  "vetoes": [
+    {
+      "name": "app_error",
+      "what": "a line with `app_error` is a wrong unit whatever else it holds. Where such lines alone make a coverage line short, the word is FAIL and not MEASURING; this can never give a PASS"
+    },
+    {
+      "name": "duplicates",
+      "what": "two lines that are the same unit count once, and the unit is wrong if either copy is"
+    },
+    {
+      "name": "exercises_nothing",
+      "what": "a unit the null answers right does not count toward the 'units the null gets wrong' minima; a requirement where the null answers everything right cannot pass"
+    },
+    {
+      "name": "nobody_is_sent_anything",
+      "what": "a server that sends nobody anything fails the DM's lines, and a run whose seated readers are not answered 200 is MEASURING at best"
+    },
+    {
+      "name": "broken_line",
+      "what": "a line that is not JSON, lacks a field the contract names, or breaks a promise of the contract about its case (notes F4) is a wrong unit, not a skipped one"
+    },
+    {
+      "name": "ungraded",
+      "what": "a line the contract leaves open (notes Q3 to Q5) is left out of n and counted; any such line keeps the run from PASS"
+    }
+  ],
+  "controls": [
+    {
+      "name": "break_switches",
+      "expect": "the lane runs the command once more per G4_BREAK word (made, drawer, veil) into control-break-<word>/ in the run folder; each broken run says its word in its manifest, holds the same cases as the run in the files of its requirement, and has at least one wrong unit of its requirement (FORGE-01, FORGE-02, FORGE-03 in that order) in EACH file the contract says the word breaks: made in made and worn; drawer in moves, hands, shelf and routes; veil in veil, said and kept",
+      "void_if": "a broken run is missing or not readable, holds other cases, or one of those files is still judged all right: the lane cannot see that break"
+    },
+    {
+      "name": "grader_selfcheck",
+      "expect": "every run, on the contract's worked example typed by hand and on every graded unit of the run: the lane's own honest answer is judged right and a corrupted answer is judged wrong, through the one grading function",
+      "void_if": "either is judged the other way for any unit"
+    },
+    {
+      "name": "rules_data",
+      "expect": "app/data/compendium/equipment.json and magic-items.json have the sha256 pinned in the lane (rules_pins)",
+      "void_if": "either is missing or another text"
+    },
+    {
+      "name": "stand_in",
+      "expect": "the artifacts come from the contract's command; the lane has no stand-in",
+      "void_if": "a counted run's manifest names a stand-in or another command, the command failed, the command's own manifest is missing or does not say contract G4, a file is missing, or the manifest's row counts are not the files' line counts"
+    },
+    {
+      "name": "broken_counted_run",
+      "expect": "a counted run is not broken on purpose",
+      "void_if": "the command's manifest has a break that is not null, or G4_BREAK was set when the counted run was collected"
+    },
+    {
+      "name": "blast_radius",
+      "expect": "git status is clean after the run",
+      "void_if": "the run changed the checkout (the runner also publishes VOID when HEAD moved)"
+    }
+  ],
+  "decision_rule": {
+    "VOID": "any control fails, or an artifact is missing (report n = 0)",
+    "STARVED": "no control failed; some file has fewer distinct graded units than min_n.per_file, and the command's own manifest shows why: its row count for a file is under the contract's least",
+    "MEASURING": "no control failed; some file has fewer distinct graded units than min_n.per_file (padding, broken or ungraded lines), or a coverage line is short, or the null answers every unit of a requirement right (b4)",
+    "FAIL": "minima met; any of b1 to b3 misses: at least one graded unit of a requirement is wrong",
+    "MARGINAL": "minima met; b1 to b4 hold; b5 fails: at least one unit is left ungraded",
+    "PASS": "minima met; b1 to b5 all hold; every control held",
+    "SATURATED": "never said by this lane: the bar is the maximum by design, and a test that is too easy is caught as MEASURING (too few units the null gets wrong)",
+    "order": "VOID, then STARVED, then MEASURING, then FAIL, then MARGINAL, then PASS: the first that applies"
+  },
+  "counted_command": "python3 foundry-gym/run.py counted G4   (from the checkout's top, on a clean tree, with G4_BREAK not set; node 22 or later and python3 on the host)",
+  "what_the_lane_cannot_see": [
+    "the screens, and that they call these functions in the right order (the contract's own first exclusion)",
+    "a path of the server the command does not ask, and the headers of an answer",
+    "a word of text the command leaves out of `secrets` for a thing that was not made here (for a made one the lane looks for its whole text, where the DM's list shows it)",
+    "that different seeds roll different things: an app that rolls one recipe for each ask would pass",
+    "properties that only change words on the sheet or Initiative, beyond their place in item.effects",
+    "Stealth and the Strength asked by armour made here: the contract's thing drops both (notes Q1)",
+    "two devices at one moment, the price a shop asks, and a hero's file edited on the disk",
+    "that the command calls the shipped modules and holds no copy of a rule: the grader never opens the builder's code"
+  ],
+  "contract": {
+    "path": "foundry-gym/contracts/G4-artifacts.md",
+    "sha256": "bb9ee0e68278a2279a88575afcc2e2ecfd7983a1c81752f9e68abc388182617b",
+    "commit": "a84ca29db121930f57ee2d921b375ab45b9459a6",
+    "blob": "cacb411dc42d3ac7713d1c4a9673b0231e4fd370",
+    "comment": "Read and pinned by EMP-06 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
+  },
+  "grader_notes": "foundry-gym/contracts/G4-grader-notes.md",
+  "rules_pins": {
+    "equipment.json": "9a9853bc894dee3c51add80093a686d14e53b1e82d18ec83d6cebe75b7b1b699",
+    "magic-items.json": "228862c143c272f98fb3a656bbc88887c0366d22337389acd853095d919e4ee7"
+  },
+  "constants_pinned_in_code": [
+    "GRADER_VERSION = 'g4-forge-v1'",
+    "COLLECT = ['node', 'tools/g4_collect.mjs']",
+    "BAR = 100.0",
+    "MIN_UNITS (per file) and COVERAGE as min_n above; RULES_PINS as rules_pins above (the lane's selftest fails when they differ)",
+    "PROPS (27), QUIRKS (16), WORN (8), VALUE_CP: the contract's tables, typed again by the grader"
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "at": "2026-12-25T02:25+00:00",
+      "by": "EMP-09 (g4-grader-2): the lane's independent grader, second round. Not the builders who wrote the contract (TMP-13) and its amendment (TMP-15). Read the contract, the grader's own files, docs/foundry/ROADMAP.md's rows and the rules data; did not open the design note, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G4.json and foundry-gym/grades did not exist at commit 9233a364e880f572d692d1772c3d6061f19f7f2a, the commit this branch was cut from. No 3.11 code and no collector had been written, so no run, counted or dev, had produced an artifact.",
+      "why": "The contract gained its Amendment 1 (2026-12-25T02:19+00:00), which answers the grader's questions Q1 to Q8. This pins it and brings the lane into line where it is right.",
+      "contract_sha256_before": "948cc09dc9b4b2c3fc77c747606aa37e5a96338ee2b882716c0b89bec401a54b",
+      "contract_sha256": "879917694758c3ce95130b3d5d1d33ded17f4a4402e9a568c964cfe4a78f71d2",
+      "contract_commit": "9233a364e880f572d692d1772c3d6061f19f7f2a",
+      "contract_blob": "000fe7595f74f554a7cf14f1284e9b4683851768",
+      "grader_version": "g4-forge-v2 (was g4-forge-v1; no series point under v1)",
+      "bars_moved": "none lowered. The threshold, the vetoes, the controls and the decision rule stand. Three least numbers rise and seven coverage lines are added. The lane's selftest reads min_n above together with this amendment, and fails if an amendment lowers a number.",
+      "min_n_raised": {
+        "units": 402,
+        "per_file": {
+          "rolls.jsonl": 36
+        },
+        "coverage": {
+          "rolls: units the null gets wrong": 30
+        }
+      },
+      "coverage_added": {
+        "made: armour with Disadvantage on Stealth": 4,
+        "made: armour with that and a Strength it asks": 2,
+        "made: armour or a shield with neither": 2,
+        "rolls: the listed seeds (of 12)": 12,
+        "shelf: a made thing in the opened shop": 8,
+        "shelf: a made weapon, armour or shield in the opened shop": 3,
+        "shelf: a made thing of rarity Common in the opened shop": 3
+      },
+      "answers": {
+        "Q1": "taken for the thing: by the SRD magic armour keeps the Strength it asks and its Disadvantage on Stealth (Mithral Armor has to say that it does not). A made armour without them was right before and is wrong now. Not taken for the veiled entry: see refused, R1.",
+        "Q2": "taken; the lane already graded so.",
+        "Q3": "taken: every form that was left ungraded has a truth now. A name that is neither text nor null has the code `name`; a quirk with a null id is taken by its words; a campaign's day that is no whole number gives null in the record and no `day` in the Story; a record with no cover gives `was` null.",
+        "Q4": "taken, and stricter: a request of the DM's other than the three lists and the one record was left ungraded, and is a wrong unit now, because the contract promises none.",
+        "Q5": "taken, and stricter: two shields worn, or more than three made things with `attuned` true, was left ungraded, and is a wrong unit now. The SRD allows neither.",
+        "Q6": "taken: a secret that stands in the path or in `sent` is not looked for in that line. This is the one place where an answer that was wrong before can be right now, and it is the contract's own answer to a question the grader asked. It is fenced: a `sent` that holds a name, a word of the thing or another record's id is a wrong unit, so is a line of which no secret of its own is left to look for, and the twin must still be alike.",
+        "Q7": "taken; the lane already graded so.",
+        "Q8": "taken: 12 listed seeds, 8 different recipes at least, else each repeat is a wrong unit. A `type` on any property but proof does not make two recipes different, since the contract ignores it there."
+      },
+      "later": "taken: a made thing is 0 on day 365. No rule of the SRD speaks of it; it is the contract's own. For a thing not made here the number is not graded, only that `later` has one for each drawn row.",
+      "own": {
+        "F7": "a PUT or a POST of routes.jsonl with `sent` null is a wrong unit: a server may refuse it for having no body, and such a refusal shows nothing. The contract promises 'PUT of it whole' and does not say this outright."
+      },
+      "refused": {
+        "R1": "the veiled entry of armour leaves out `strength` and `stealth`. By the SRD armour hinders Stealth and asks its Strength whether or not its wearer knows what else it does, and the entry says `base`, `ac` and `weight` all the same, so the two would tell nothing. 'It names its base, which every player's book has' was as true of the made armour that Q1 mends. Refused as a reading of the rules. Graded by the contract's table all the same (the entry holds no such field, and kept.jsonl's list of keys takes them away), because the record's form is the contract's to give and a guess at another would be a second contract. So a PASS does not say that veiled armour follows the rules, and the honest grade says so each time. The contract's owner should add both fields to the veiled entry and to the list of kept keys, or show that the sheet finds them by `base`; the grader then pins that."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "that different seeds roll different things, for the twelve listed seeds",
+          "Stealth and the Strength asked by armour made here: the record is graded",
+          "a made thing that comes back to a shelf"
+        ],
+        "also": [
+          "whether the sheet minds the `strength` and `stealth` it is given: worn.jsonl has no hero without the Strength, and no Stealth check",
+          "veiled armour's Stealth and Strength (R1)",
+          "whether a thing that was not made here comes back to a shelf as 3.9's rule says",
+          "a second thing's name or word that the asker wrote in the path itself (Q6): it is not looked for in that line"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "at": "2026-12-25T04:12+00:00",
+      "by": "EMP-13 (g4-grader-3): the lane's independent grader, third round. Not the builders who wrote the contract or its amendments. Read the contract, the grader's own files, the gym's runner and the rules data; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G4.json did not exist at commit 9db9dc2b8aed677c17d154d99d215d450c25842c, the commit this branch was cut from. By the contract's own Amendment 2 no 3.11 code and no collector had been written, so no run, counted or dev, had produced an artifact.",
+      "why": "The contract gained its Amendment 2 (2026-12-25T03:36+00:00). It takes the grader's R1 and F7, and adds the form of a shelf's keys, what the server's counter answers, things that were not made here on a shelf, and more least numbers. This pins it and brings the lane into line where it is right.",
+      "contract_sha256_before": "879917694758c3ce95130b3d5d1d33ded17f4a4402e9a568c964cfe4a78f71d2",
+      "contract_sha256": "bb9ee0e68278a2279a88575afcc2e2ecfd7983a1c81752f9e68abc388182617b",
+      "contract_commit": "548386754998be2684c13c3bbc94337f1f8d787c",
+      "contract_blob": "36f3c1431a62dbf52d9eb12a2c6ce1f8b0fc4abd",
+      "grader_version": "g4-forge-v3 (was g4-forge-v2; no series point under v1 or v2)",
+      "bars_moved": "none lowered. The threshold, the vetoes, the controls and the decision rule stand. Two files' least numbers and one coverage line rise, and fourteen coverage lines are added. The lane's selftest fails if an amendment lowers a number.",
+      "min_n_raised": {
+        "units": 408,
+        "per_file": {
+          "veil.jsonl": 44,
+          "kept.jsonl": 24
+        },
+        "coverage": {
+          "veil: units the null gets wrong": 40
+        }
+      },
+      "coverage_added": {
+        "veil: done, plain armour that hinders Stealth": 4,
+        "veil: done, plain armour with that and a Strength it asks": 2,
+        "veil: done, plain armour or a shield with neither": 2,
+        "veil: done, a plain shield": 1,
+        "veil: done, a thing without the Stealth its base has": 1,
+        "kept: a veiled entry sent with its Strength and its Stealth": 3,
+        "routes: the contract's writes, by each reader who can ask (of 15)": 15,
+        "shelf: a made thing kept for friends": 4,
+        "shelf: a made thing taken off again": 4,
+        "shelf: a put of a veiled record": 2,
+        "shelf: a thing not made here in the opened shop": 4,
+        "shelf: a DM's own thing with words and rules in the opened shop": 2,
+        "shelf: a book's thing on a plain one in the opened shop": 2,
+        "shelf: a book's thing with a bonus in the opened shop": 1
+      },
+      "answers": {
+        "R1": "taken, and closed: the veiled entry of armour has the `strength` and the `stealth` of its plain base, and kept.jsonl lets eighteen keys stay. By the SRD armour asks its Strength and hinders Stealth whatever its wearer knows. `--` in the book is an absent field. A veiled entry without them was right before and is wrong now.",
+        "R1, a thing that asks less than its base (Mithral)": "taken: veiled, it shows its base's. By the SRD such armour does not hinder Stealth, so the sheet withholds that help until the DM says it, as it withholds a bonus. The entry may not tell, and the DM can still say the check is not hindered.",
+        "F7": "taken, and stricter: each PUT and POST is held to the contract's one body for it, field for field; a GET or a DELETE with a body, a write the contract does not list, and a POST whose `names` is not the id in its body are wrong units. The words `Changed by hand` in the DM's own list or record show that a write got through, and are wrong there; they may stand in no `secrets`.",
+        "keys": "taken: a key out of the drawer is 1 to 8 of a-z and 0-9 and then `-thing`, else wrong. Also wrong: one whose random part is the slug of the thing's name, or has four or more characters and stands in that slug (its dashes left out) or in the 16 characters of the record's id. The same holds for the key of a row that was taken off, which must differ from every other.",
+        "counter": "taken: `ok` is true for the hero's own purchase of a row that stands and is not kept for friends, and false for all else. In what order the rows taken off come is not said, so they are held to no place.",
+        "things not made here": "taken: every field of the thing is in `bought`. A case with `custom`, or with a book's name (`magic`) on a weapon or armour and no `base`, `bonus` or `magical`, breaks a promise and is a wrong unit.",
+        "nothing veiled on a shelf": "taken: a put of a veiled record is refused, and no opened row and no bought entry has the field `veil`, null included."
+      },
+      "refused": {
+        "R2": "'never ... its place', of a shelf's key: not graded. The same paragraph lets the command deal the random part as a count (1-thing, 2-thing), and a count is the row's place wherever no put was refused. Held to the letter it would call the command's own allowed form wrong. A key in that form says nothing of what is kept back beyond the order the shelf shows. The lane says each time that it does not see this."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "veiled armour's Stealth and Strength (R1): the record is graded"
+        ],
+        "also": [
+          "whether the body that is refused to a player would have been taken from the DM, and whether a copy of the day asked for is there",
+          "what body the request for nobody's id (`twin`) was sent with: a line has only its status and its answer",
+          "whether a shelf's key is its row's place (R2)",
+          "what the buyer in `counter` has in the purse, and why the server refused"
+        ]
+      }
+    }
+  ]
+}
