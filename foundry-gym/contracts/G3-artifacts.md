@@ -632,3 +632,55 @@ Magic action on each turn of that casting, and you must maintain Concentration w
 on a turn you can expend only one spell slot to cast a spell. It is given from memory, and the reviewer of 3.10 checks it against the document.
 
 **Taken as the grader has them:** Q13 (an undo empties the list, though one slot of that turn may still be spent), Q15 (each kind of damage is halved by itself; the SRD's words allow half the sum too, and this is the app's choice), Q16, Q17, Q18, Q19 and Q20; F1 to F6; B1 to B6. They are promises of the command's cases now.
+
+### Amendment 2: 2026-12-25T03:36+00:00, a temp (replan), builder's side, before any 3.10 code
+
+No counted data exists: `foundry-gym/series/G3.json` is not there. No line of 3.10 code was written, and no collector. Three things were merged after
+Amendment 1: a fight that keeps the turn and asks for saves itself (`docs/COMBAT.md`), the server's check of the counter, and 3.6.1. This
+amendment brings the contract into line with them and answers Q21 and Q22. Where it and the text above differ, this one holds. No unit goes away and no least number goes down.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.10-design.md`, which the lane does not read. In the lane and its prereg: Q21 and Q22 are graded now; `settled.jsonl` has two more
+inputs and another rule for two names in `leaves`; `server.jsonl` has a `call` in `read` and a new `about`, `answer`; and there are new least numbers.
+
+**A cast asks through the fight's own call.** The fight has one way to ask for a save (`app/core/fight.js`), and a spell uses it. For `settled.jsonl` the command calls, in this order, the shipped `openAsks()`,
+`callFrom()`, `newCall()`, `rollCall()`, `decideCall()` for a foe with `said`, `settleCall()` and `leftToDm()`. `settleCall()` is the name of what the text above calls `settleAsk()`. The answers a line holds, and
+their truth, are as above. The break `ask` works as it did: each ticked foe is handed over as having made its save.
+
+**When no fight is running.** The cast is paid, rolled and written as in a fight, and its record has the same `ask`. Nobody is asked, and a fight begun later does not pick it up. A new input of a line of `settled.jsonl`,
+`record_fight` (text): `"this"`, `"other"`, or `"none"`: the record has no `fightId`, since no fight was running when it was written. `same_fight` is true for `"this"` and false for the other two. `open` is as it was.
+
+**Q21. Aura of Authority** (`hobgoblin-captain`). A new input of a foe in `settled.jsonl`: `in_aura` (bool): the DM says that it stands within 10 feet of a captain. The app has no distances, so it never says so by itself. All the
+foes of a line are on one side. A captain is **able** when its `conditions` hold none of Incapacitated, Paralyzed, Petrified, Stunned, Unconscious. **Advantage** also when
+
+- the foe is itself a captain that is able; or
+- `in_aura` is true and **another** foe of the line is a captain that is able, whether either is ticked or not. This holds for a foe with no monster too.
+
+**Q22. Bloodied Frenzy** (`berserker`). **Advantage** also when the foe has a trait of that name and `hp * 2 <= hp_max`, with `hp` as it is before this spell.
+
+Both meet Disadvantage as every other Advantage does: with both, `mode` is `"normal"`. Two reasons for Advantage are one. They count for every foe of an open line, ticked or not. No line has a foe with Undead Fortitude that has either.
+
+**`leaves`, rule 6, is changed for these two names and no other.** `Bloodied Frenzy` is never in it: it is settled. `Aura of Authority` is in it, once and as the **last** entry, for each foe that has no Advantage by Q21 while another foe of the line is a captain that is able: the DM
+is told that this one may stand near. So a captain that is able does not have it for itself.
+
+*Worked.* Hold Person, DC 15. A captain of 58 with no condition: `"advantage"`, `leaves` empty; Stunned: `"normal"`. An ogre beside an able captain, `in_aura` false: `"normal"`, `leaves` `["Aura of Authority"]`; true: `"advantage"`, `leaves` empty. A berserker with `hp_max` 67: at 33 `"advantage"`, at 34 `"normal"`.
+
+**`server.jsonl`: the open call.**
+
+- **`read`** has one more field in `given`: `call`, null, or `{ "show_dc": bool, "heroes": number, "foes": number }`. When it is not null the fight holds a call opened from a cast with two kinds of damage, `heroes` heroes (1 or more) and `foes` foes
+  (1 or more) in it, one foe at least in `inAura`, and everybody has answered. `answer` has `call` too, null when `given.call` is; else `{ "hidden", "heroes", "foes" }`: `hidden`, which of `dc`, `pass` (in any answer), `parts`, `from`, `inAura`, `damage`, `type`,
+  `half` are fields of the call as sent, in that order; `heroes` and `foes`, how many of each are named in its `targets` or `answers`. The truth: for `"dm"` and `"solo"` all eight, and both numbers as given. For `"player"` `heroes` as given and `foes` 0, with
+  `hidden` `["dc", "pass"]` when `show_dc` is true, and empty when it is false. `asked` and `secret` are as they were.
+- **`answer`**, a new `about`: may this profile write a `save_rolled` record for a hero whom a call opened from a cast asked? `given`: `{ "hero": "ann", "bo" or "free", "total": number }`, `total` a whole number from 1 to 30 that bears on nothing.
+  `answer`: bool. The truth: for `"player"` true for `ann` and false for `bo` and `free`; for the others true. (A cast for `free` is allowed and an answer for `free` is not: that is the fight's rule as it ships.)
+
+**Q14 again.** `glossary.json` was searched once more for "one spell slot a turn", with the merged data, and so were the spells, the classes and the magic items. It is in none of them. The rule and `turns.jsonl` stand as they are. The turn key of `turns.jsonl` is the fight's own mark, now asked of
+`turnKeyOf()` in `app/core/fight.js`.
+
+**A hero caught in a cast** answers on the phone, through the same call. `settled.jsonl` still has no hero: that a hero is asked, answers, and is hurt once through the sheet's own defences is held by the project's server and browser tests, and is not promised here. Nor is that the two
+traits bend a foe's **attack** rolls too.
+
+**Least**, over and above every number above:
+
+- `settled.jsonl` has at least **52** lines. Among open ones: 2 with a captain that is able, 2 with one that is not (one by `Incapacitated`, one by another of the five); 2 with `in_aura` true beside an able captain, one of them a foe with no monster, and 1 beside one that is not able; 2 with
+  `in_aura` false beside an able captain; 2 with a berserker at half or under, one at the highest `hp` that still counts, and 2 with one above half, one at the lowest `hp` that does not; 1 of either trait with Restrained against `"dex"`. Of the lines not `open`, 2 with `record_fight` `"none"` and 2 with `"other"`.
+- `server.jsonl` has at least **62** lines: 6 more `read` with a `call`, 4 of them the player's, 2 with each `show_dc`, and 1 each for `dm` and `solo`; and 6 `answer`, 2 of the player's for `ann`, 1 for `bo`, 1 for `free`, 1 of `dm` and 1 of `solo`.
