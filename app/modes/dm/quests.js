@@ -232,7 +232,7 @@ function adder(campaign) {
 
 /* ---- what the players wrote down ---- */
 
-const KIND = { quest: 'Quest', promise: 'Promise', secret: 'Secret' };
+const KIND = { quest: 'Quest', promise: 'Promise', secret: 'Secret', rumour: 'Rumour' };
 
 /** Open threads that are no quest yet and that the DM has not left. */
 export function offered(events, campaign) {

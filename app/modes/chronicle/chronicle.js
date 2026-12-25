@@ -229,7 +229,7 @@ function deedsPanel() {
 
 /* ------------------------------------------------------------------ */
 
-const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', npc: 'npc_met' };
+const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', rumour: 'dialogue_beat', npc: 'npc_met' };
 
 function threadsPanel() {
   const threads = openThreads(events, quests);

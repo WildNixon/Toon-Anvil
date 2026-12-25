@@ -23,7 +23,7 @@
  */
 export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
-  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'profiles'];
+  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'scenes', 'profiles'];
 
 /** Which compendium each custom store extends. */
 export const CUSTOM_KINDS = {
@@ -33,7 +33,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 5;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer
+const DB_VERSION = 6;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer, 6: talks
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
@@ -132,9 +132,9 @@ export function pickEvents(all, { characterId, campaignId, type, since, limit = 
  */
 export const HAS_READERS = ['secret_learned', 'secret_used', 'journal'];
 export const READERS_CHANGED = 'readers_changed';
-// What a player suggests to the DM, and what became of it. In no list that did
-// not ask for them by type: they are in nobody's story and no total.
-export const SUGGESTED = ['suggestion', 'suggestion_answered'];
+// What a player suggests to the DM, and what became of it, and a move in a talk.
+// In no list that did not ask for them by type: they are in nobody's story and no total.
+export const SUGGESTED = ['suggestion', 'suggestion_answered', 'social_move'];
 const lineKey = (ev, line) => JSON.stringify([ev.characterId, line.id, line.ts]);
 
 /**
