@@ -234,8 +234,44 @@ class AtTheTable(Trading):
         self.request("POST", "/api/trade", {"act": "act-00000001", "do": "offer", "from": "bob", "to": "ann", "give": {"coins": {"gp": 1}}}, token=self.dm)
         self.shows(self.phone("ann", "chronicle"), "Got 1 GP from Bob Tarn", "main")
 
+    def test_the_tables_own_chest_and_whose_step_it_was(self):
+        """A hero that still names another campaign is shown this table's chest, not that one's."""
+        self.keep("campaigns", {"id": "other", "name": "Other"})
+        self.keep("chests", {"id": "other", "campaignId": "other", "inventory": [{"id": "orb", "name": "Orb", "qty": 1}], "currency": {}})
+        self.keep("chests", {"id": "c", "campaignId": "c", "inventory": [{"id": "rope", "name": "Rope", "qty": 1}], "currency": {}})
+        self.keep("characters", {**BOB, "campaignId": "other"})
+        dm = self.desk()
+        self.press(dm, "Take from the chest")
+        dm.select_option(".trade-whos select[aria-label='To']", "bob")
+        self.shows(dm, "Rope", ".trade-cols")
+        self.assertNotIn("Orb", dm.inner_text(".trade-cols"))
+        dm.keyboard.press("Escape")
+        self.keep("characters", BOB)
+        self.ask("offer", "ann", **{"from": "ann", "to": "bob", "give": {"coins": {"gp": 1}}})
+        self.ask("no", "bob", trade="tr-act-chest-1")
+        dm = self.desk()
+        dm.click(".trade-log summary")
+        self.shows(dm, "Turned down by Pbob (Bob Tarn)", ".trade-log")
+        dm.click(".trade-log summary:text-is('Step by step')")
+        self.shows(dm, "Pann (Ann Vell) offered", ".trade-log")
+
+    def ask(self, do, who, **body):
+        self.asked = getattr(self, "asked", 0) + 1
+        out = self.request("POST", "/api/trade", {"act": f"act-chest-{self.asked}", "do": do, **body}, token=self.seats[who])
+        self.assertEqual(out.status, 200, out.raw)
+
 
 class Alone(Screens):
+    def test_a_backup_puts_back_what_lay_on_a_fight(self):
+        lain = {"c1": [{"id": "x1", "key": "own:bless", "name": "Bless", "says": "", "from": {"name": "the DM", "dm": True}, "time": {}, "rules": []}]}
+        fight = {"id": "current", "started": True, "fightId": "f1", "round": 2, "turn": 0, "effects": lain,
+                 "combatants": [{"id": "c1", "kind": "monster", "name": "Goblin", "hp": 7, "hpMax": 7}]}
+        page = self.page()
+        page.goto(f"{self.base}/#home")
+        page.evaluate("""async (fight) => { const { db } = await import('/core/db.js'); const t = await import('/core/transfer.js');
+          await t.restore(db, await t.planRestore(db, { events: [], records: { encounters: [fight] } })); }""", fight)
+        self.assertEqual(self.disk("encounters", "current")["effects"], lain)
+
     def test_two_heroes_of_one_person(self):
         """On the server's computer with no table, and in the browser's own storage."""
         for local in (False, True):
