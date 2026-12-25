@@ -210,7 +210,7 @@ class Log(LiveServer):
         self.assertEqual(says(dragon="red"), 403)                 # nor taken back
         self.assertEqual(self.put("/api/characters/k", hero, token=kim).status, 403)
         self.assertEqual(self.put("/api/characters/k", dict(hero, choices=["x"]),
-                                  token=kim).status, 403)
+                                  token=kim).status, 400)         # no answers at all: tools/shape.py
         self.post("/api/table/forge", {"open": True}, token=dm["token"])
         self.assertEqual(says(dragon="gold"), 200)
 

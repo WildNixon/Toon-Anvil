@@ -26,6 +26,7 @@
 /tools/giving.py     -export-ignore
 /tools/make_pdf.py   -export-ignore
 /tools/setup_app.py  -export-ignore
+/tools/shape.py      -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/spend.py      -export-ignore
 /tools/pdf_book.py   -export-ignore
