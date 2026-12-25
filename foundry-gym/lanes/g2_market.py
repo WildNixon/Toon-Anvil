@@ -1,5 +1,5 @@
 """G2: 3.9, a market that moves. Prereg: foundry-gym/prereg/G2.json.
-Contract: foundry-gym/contracts/G2-artifacts.md (pinned in the prereg by sha256), with its Amendment 1.
+Contract: foundry-gym/contracts/G2-artifacts.md (pinned in the prereg by sha256), with its Amendments 1 and 2.
 
 Written by the lane's independent grader from the contract alone, before any 3.9 code existed. It imports nothing
 from the project. It reads the run folder, and the SRD rules data under app/data/compendium (pinned below by sha256)
@@ -47,7 +47,7 @@ GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LANE = "G2"
 TITLE = "3.9: a market that moves"
-GRADER_VERSION = "g2-market-v2"  # v2: the contract's Amendment 1, followed by the prereg's amendment A1
+GRADER_VERSION = "g2-market-v3"  # v3: the contract's Amendment 2 (prereg amendment A2); v2: its Amendment 1 (A1)
 
 COLLECT = ["node", "tools/g2_collect.mjs"]
 COLLECT_TIMEOUT_S = 600
@@ -94,6 +94,8 @@ COVERAGE = {
     "price_again: a row no book has": 4,
     "price_again: a thing found by name or by replaces": 4,
     "price_again: a potion or ammunition": 4,
+    "price_again: one of the thirteen things that are used up": 3,
+    "price_again: rarities of the thirteen (kinds)": 2,
     "price_again: a Spell Scroll": 2,
     "price_again: a thing sold by the bundle": 2,
     "demand: dearer by the rules": 24,
@@ -196,11 +198,13 @@ WAYS = ("persuasion", "intimidation", "deception")
 RAISED_TO = {"Unfriendly": -1, "Neutral": 2, "Friendly": 6}
 KEPT_BACK = {"factionId", "custom"}  # fields of a shop's record that no player is sent (Amendment 1, Q4)
 SHOP_FIELDS = {"id", "size", "standing", "stock"}  # fields of every shop's record: the case names them
-# Things the book's own text says are used up, which are no potion, ammunition or scroll. The SRD halves the price of
-# a consumable; the contract prices these whole (S4). The lane does not call that right: such a line is not graded.
+# The contract's thirteen things that are used up and are no potion, ammunition or scroll (Amendment 2): half price.
 USED_UP = {"bead-of-force", "bead-of-nourishment", "dust-of-disappearance", "dust-of-dryness", "dust-of-sneezing-and-choking",
            "feather-token-anchor", "feather-token-bird", "feather-token-fan", "feather-token-swan-boat", "feather-token-tree",
            "feather-token-whip", "sovereign-glue", "universal-solvent"}
+# Things the book's own text says are gone, or lose their magic, by being used, with no charges, and which the contract
+# still prices whole. The SRD halves what is used up, so the lane does not call that right: such a line is not graded (S6).
+USED_UP_UNLISTED = {"elemental-gem", "manual-of-golems", "candle-of-invocation", "necklace-of-fireballs", "bag-of-beans", "deck-of-illusions"}
 
 
 class BadInput(Exception):
@@ -315,13 +319,18 @@ def load_rules(root=None):
     entries += [("magic", e) for e in docs["magic-items.json"]]
     for book, e in entries:
         entry = {"id": e["id"], "name": e["name"], "cost": book_price(book, e), "bundle": bool(e.get("bundle")),
-                 "half": book == "magic" and (e.get("kind") == "Potion" or "Ammunition" in str(e.get("qualifier"))),
+                 "half": book == "magic" and potion_or_ammunition(e), "rarity": str(e.get("rarity")).strip().lower(),
+                 "used_up": e["id"] in USED_UP,
                  "scroll": e["name"].startswith("Spell Scroll")}
         ids.setdefault(e["id"], entry)
         names.setdefault(e["name"].strip().lower(), entry)
         if e.get("replaces"):
             replaces.setdefault(e["replaces"], entry)
     return {"ids": ids, "replaces": replaces, "names": names}, []
+
+
+def potion_or_ammunition(e):
+    return str(e.get("kind")).startswith("Potion") or "Ammunition" in str(e.get("qualifier"))
 
 
 def book_price(book, e):
@@ -337,7 +346,7 @@ def book_price(book, e):
     gp = RARITY_GP.get(str(e.get("rarity")).strip().lower())
     if gp is None:
         return None
-    return gp * 100 // (2 if e.get("kind") == "Potion" or "Ammunition" in str(e.get("qualifier")) else 1)
+    return gp * 100 // (2 if potion_or_ammunition(e) or e["id"] in USED_UP else 1)
 
 
 # ------------------------------------------------------- what an answer must look like, and the one comparison
@@ -676,12 +685,12 @@ def price_truth(case, R):
     dup_free([r["key"] for r in shop["stock"]], "the keys of the shelf")
     after, changed, unknown = [], 0, 0
     for r in shop["stock"]:
-        need(isinstance(r["key"], str) and re.match(r"a?[0-9]+-.", r["key"]), "a key that is not digits, `-` and an id")
+        need(isinstance(r["key"], str) and re.match(r"(a?[0-9]+|[^-]{1,8})-.", r["key"]), "a key that is not a few characters, `-` and an id")
         need(r.get("made") is not True, "a thing the DM made: no line of this lane has one (G4 grades it)")
         new = {f: r[f] for f in ROW_FIELDS}
         entry, _ = find_entry(r, R)
-        if entry is not None and entry["id"] in USED_UP:
-            raise Ungradable("%s is used up and the contract prices it whole; the SRD halves it (S4)" % entry["id"])
+        if entry is not None and entry["id"] in USED_UP_UNLISTED:
+            raise Ungradable("%s is used up by its own text and the contract prices it whole (S6)" % entry["id"])
         if entry is None:
             unknown += 1
         else:
@@ -714,9 +723,12 @@ def price_tags(case, want, R):
             continue
         if how != "id":
             tags.add("a thing found by name or by replaces")
-        for field, tag in (("half", "a potion or ammunition"), ("scroll", "a Spell Scroll"), ("bundle", "a thing sold by the bundle")):
+        for field, tag in (("half", "a potion or ammunition"), ("scroll", "a Spell Scroll"),
+                           ("used_up", "one of the thirteen things that are used up"), ("bundle", "a thing sold by the bundle")):
             if entry[field]:
                 tags.add(tag)
+        if entry["used_up"]:
+            tags.add(("rarities of the thirteen (kinds)", entry["rarity"]))
     return tags
 
 
@@ -1766,10 +1778,14 @@ def _fx_price():
              ("Spell Scroll (Level 3)", "spell-scroll-level-3", "magic"), ("Ammunition", "ammunition-1-2-or-3", "magic"),
              ("  ROPE ", "coil", "gear"), ("Moon Jam", "moon-jam", "gear"), ("Chain Mail", "chain-mail", "armor")]
     has_all = ["factionId", "haggle", "standing"]
-    hass = [has_all[:2], has_all[1:], [has_all[0], has_all[2]], []] * 4 + [has_all] * 4 + [has_all + ["priced"], ["priced"], ["haggle", "priced"]]
+    hass = [has_all[:2], has_all[1:], [has_all[0], has_all[2]], []] * 5 + [has_all] * 4 + [has_all + ["priced"], ["priced"], ["haggle", "priced"]]
+    used = [("Dust of Dryness", "k3f9x2qz-dust-of-dryness"), ("Bead of Force", "8-bead-of-force"), (" sovereign glue ", "8-old-jar"),
+            ("Feather Token", "8-feather-token-anchor")]
     for i, has in enumerate(hass):
         stock = [{"key": "%s%d-%s" % ("a" if j == 7 else "", j, tail), "name": name, "kind": kind, "priceCp": 7 + i + j, "costCp": 5, "qty": 1 + j,
                   "reserve": j == 2} for j, (name, tail, kind) in enumerate(lines)]
+        if i < 20 and i % 4 == 1:
+            stock.append({"key": used[i // 4 % 4][1], "name": used[i // 4 % 4][0], "kind": "magic", "priceCp": 9, "costCp": 5, "qty": 1, "reserve": False})
         out.append({"id": "P%d" % i, "shop": {"type": list(MARKUP)[(i // 4 + i) % 4], "size": "town", "has": list(has), "stock": stock}})
     return out
 
@@ -1982,7 +1998,7 @@ def _run(files, breaks, mode="dev", broken=None, clean=True, stand_in=False, exi
 
 
 def _by_hand(R):
-    """The answers of Amendment 1 on small cases worked out by hand from its text, not by this file's rules: (what, what the
+    """The answers of Amendments 1 and 2 on small cases worked out by hand from its text, not by this file's rules: (what, what the
     rules give, what the text gives)."""
     shop = {"id": "shop-a1", "size": "town"}  # carts on days 2, 6, 10
     rope = {"key": "0-rope", "kind": "gear", "rarity": None, "qty": 6}
@@ -2004,11 +2020,14 @@ def _by_hand(R):
     buy = {"do": "buy", "paid": 50000, "old": False, "hero": "h"}
     lost = [{"hero": "h", "way": w, "success": False, "attitude": -5, "day": 1} for w in WAYS]
     refused = lambda past, **h: door({"shop": {"standing": 0, "haggle": h}, "ask": {"hero": "h"}, "day": 1}, past)["why"]  # noqa: E731
-    stock = {"type": "arcane", "size": "town", "has": [], "stock": [{"key": "0-dust-of-dryness", "name": "Dust of Dryness", "kind": "magic", "priceCp": 1, "costCp": 1, "qty": 1, "reserve": False}]}
-    try:
-        used_up = price_truth({"shop": stock}, R) and "graded"
-    except Ungradable:
-        used_up = "not graded"
+
+    def priced(*ids, type="general"):
+        """What the tap asks for each, in gold. The names say nothing, so the ids alone find them."""
+        rows = [{"key": "x%d-%s" % (n, i), "name": "?", "kind": "magic", "priceCp": 1, "costCp": 1, "qty": 1, "reserve": False} for n, i in enumerate(ids)]
+        try:
+            return [r["priceCp"] / 100 for r in price_truth({"shop": {"type": type, "size": "town", "has": [], "stock": rows}}, R)["after"]]
+        except Ungradable:
+            return "not graded"
     return [
         ("Q0: all three ways lost is `caught`, with tries left and with none", [refused(lost), refused(lost, tries=9)], ["caught"] * 2),
         ("Q1: five sales, of days 1, null, 2.5, text, true and -3: two count on a dated look, all with no day", [left_on(shop, rope, sold, d) for d in (1, 2, None)], [4, 6, 0]),
@@ -2022,7 +2041,14 @@ def _by_hand(R):
         ("Q4: a raise, as a player is sent it", custom(buy), [2, "Friendly", 2, ["0-a"], True, ["id", "size", "standing", "stock"]]),
         ("Q4: switched off, as a player is sent it", custom(buy, {"do": "custom", "on": False}), [0, "Neutral", 0, ["0-a"], True, ["custom", "id", "size", "standing", "stock"]]),
         ("Q4: following, as a player is sent it", custom({"do": "follow", "faction": {"standing": 7}}), [7, "Revered", 7, ["0-a", "1-b"], True, ["factionId", "id", "size", "standing", "stock"]]),
-        ("S4: a dust that is used up is not graded", used_up, "not graded"),
+        ("S4: the uncommon of the thirteen are 200 GP", priced("dust-of-disappearance", "dust-of-dryness", "dust-of-sneezing-and-choking",
+                                                               "feather-token-anchor", "feather-token-fan", "feather-token-tree"), [200] * 6),
+        ("S4: the rare 2,000, the legendary 100,000, the common 50", priced("bead-of-force", "feather-token-bird", "feather-token-swan-boat", "feather-token-whip",
+                                                                            "sovereign-glue", "universal-solvent", "bead-of-nourishment"), [2000] * 4 + [100000] * 2 + [50]),
+        ("S4: a bead of force at a dealer in magic is 2,300 GP", priced("bead-of-force", type="arcane"), [2300]),
+        ("S4: scrolls are not halved; a potion and ammunition are, as before", priced("spell-scroll-level-3", "spell-scroll-cantrip", "potion-of-climbing", "ammunition-2"), [300, 30, 50, 2000]),
+        ("S4: a thing that is not used up is whole", priced("bag-of-holding", "gem-of-brightness", "ring-of-three-wishes"), [400, 400, 200000]),
+        ("S6: what the contract's list leaves out is not graded", [priced(i) for i in sorted(USED_UP_UNLISTED)], ["not graded"] * 6),
     ]
 
 
@@ -2068,9 +2094,12 @@ def selftest():
     gone_twice = copy.deepcopy(good["ripples.jsonl"][0])
     gone_twice["steps"].append({"do": "remove", "faction": "dove", "standings": {}, "suggested": [], "done": None, "event": None})
     planted("MARGINAL", swap("ripples.jsonl", lambda rows: rows + [gone_twice]), "every graded unit right, and one the contract does not let the lane grade", reqs=[], says="Q8")
-    dust = copy.deepcopy(good["price_again.jsonl"][0])
-    dust["shop"]["stock"].append(dict(dust["shop"]["stock"][0], key="9-dust-of-dryness", name="Dust of Dryness", kind="magic"))
-    planted("MARGINAL", swap("price_again.jsonl", lambda rows: rows + [dust]), "a thing that is used up, priced whole", reqs=[], says="S4")
+    gem = copy.deepcopy(good["price_again.jsonl"][0])
+    gem["shop"]["stock"].append(dict(gem["shop"]["stock"][0], key="9-elemental-gem", name="Elemental Gem", kind="magic"))
+    planted("MARGINAL", swap("price_again.jsonl", lambda rows: rows + [gem]), "a thing that is used up and is not on the contract's list", reqs=[], says="S6")
+    badkey = copy.deepcopy(good["price_again.jsonl"][0])
+    badkey["shop"]["stock"][0]["key"] = badkey["after"][0]["key"] = "ninechars-dagger"
+    planted("FAIL", swap("price_again.jsonl", lambda rows: rows + [badkey]), "a key of nine characters before the dash", reqs=["MKT-01"])
     planted("FAIL", swap("ripples.jsonl", lambda rows: rows + [dict(gone_twice, app_error="planted")]), "app_error on a line the lane could not grade otherwise", reqs=["MKT-04"])
     planted("FAIL", swap("haggle.jsonl", lambda rows: [dict(r, app_error="planted") if i == 0 else r for i, r in enumerate(rows)]),
             "app_error on a line whose answers read right", reqs=["MKT-03"])
@@ -2088,7 +2117,10 @@ def selftest():
     planted("MEASURING", swap("regard.jsonl", lambda rows: [r for r in rows if r["shop"]["standing"] > -6]), "coverage: no Hostile shop",
             says="Hostile with the mark spent: 0 of 3")
     planted("MEASURING", swap("steps.jsonl", lambda rows: [r for r in rows if r["value"] != 7]), "coverage: one whole number has no line")
-    for name, line, drop in (("steps.jsonl", "steps: a text that reads as a number: 0 of 1", lambda r: r["value"] == "3"),
+    thirteen = lambda r, *but: any(k["key"].endswith(tuple(USED_UP | {"old-jar"})) and not k["key"].endswith(but) for k in r["shop"]["stock"])  # noqa: E731
+    for name, line, drop in (("price_again.jsonl", "price_again: one of the thirteen things that are used up: 0 of 3", thirteen),
+                             ("price_again.jsonl", "price_again: rarities of the thirteen (kinds): 1 of 2", lambda r: thirteen(r, "dryness", "anchor")),
+                             ("steps.jsonl", "steps: a text that reads as a number: 0 of 1", lambda r: r["value"] == "3"),
                              ("demand.jsonl", "demand: a purchase whose day is no whole number: 0 of 2", lambda r: r["campaign"] and any(not is_int(b["day"]) for b in r["bought"])),
                              ("ripples.jsonl", "ripples: a value past 10 or below -10: 0 of 2", lambda r: any(abs(s.get("value", 0)) > 10 for s in r["steps"])),
                              ("ripples.jsonl", "ripples: one faction set twice in one save: 0 of 1", lambda r: any(len(s.get("sets", [])) > 2 for s in r["steps"])),
@@ -2190,6 +2222,23 @@ def selftest():
     one("price_again.jsonl", offered, put("after", 6, "priceCp", 1), "a thing no book has gets a price")
     one("price_again.jsonl", offered, put("after", 2, "reserve", False), "the tap brings out what is kept back")
     one("price_again.jsonl", lambda r: "priced" in r["shop"]["has"], put("offered", True), "a shop priced already is offered again")
+
+    def priced_as(ids, times):
+        """The app asks `times` the right price for these things."""
+        def how(case_, want):
+            if not want["offered"]:
+                return want
+            after = copy.deepcopy(want["after"])
+            for row in after:
+                entry, _ = find_entry(row, R)
+                if entry and entry["id"] in ids:
+                    row["costCp"] = entry["cost"] * times
+                    row["priceCp"] = tidy(row["costCp"] * MARKUP[case_["shop"]["type"]])
+            return dict(want, after=after)
+        return how
+    ruled("price_again.jsonl", priced_as(USED_UP, 2), "a thing that is used up is priced whole (S4)")
+    ruled("price_again.jsonl", priced_as({"sovereign-glue"}, 2), "one of the thirteen alone is priced whole (S4)")
+    ruled("price_again.jsonl", priced_as({"spell-scroll-level-3"}, 0.5), "a Spell Scroll is halved with what is used up (S4)")
     dear = lambda r: r["answer"]["demand"] > 1  # noqa: E731
     one("demand.jsonl", dear, put("answer", "priceCp", lambda v: v + 1), "a price one copper out")
     one("demand.jsonl", dear, put("answer", "demand", 1), "the price is right and the factor is not told")

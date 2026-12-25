@@ -156,3 +156,40 @@ selling is there half of what a thing costs, where the contract has half of what
 the record keeps one of these under another name, the builder says so by an amendment before the run.
 
 **What the lane still cannot see of Q4:** what is inside a field that is sent. The coin counted, put inside `haggle`, would not show here.
+
+## After Amendment 2
+
+Written 2026-12-25T03:25+00:00 by EMP-10 (g2-grader-3), from the contract at sha256
+`910a862694b0cb210be89e47b93107984af5e89f204dd8109569bc2277dc0c94`, before any 3.9 code and before any counted data.
+Where this part and the text above differ, this one holds. The prereg's amendment A2 has the pin and the list of changes.
+
+**Followed, and graded now: S4.** The thirteen things are priced at half. I read the book's own text of each: all thirteen are used up, and
+halving them is right by the SRD. In gold: a common one 50, an uncommon 200, a rare 2,000, a legendary 100,000, before the shop's
+`markup`. A Spell Scroll is not halved. The list "Keep them out of the cases" above is struck: the cases need at least 3 of them.
+
+**Refused: S6, six more things that are used up and are still priced whole.** By the same reading of the same book:
+
+| Id | What its text says | How sure |
+|---|---|---|
+| `elemental-gem` | broken to use it, and then it "ceases to be magical" | sure: one use, like a feather token |
+| `manual-of-golems` | when the golem is made "the book is consumed" | sure: one use |
+| `candle-of-invocation` | after burning 4 hours "the candle is destroyed"; one _Gate_ destroys it too | nearly: used in parts, like the glue |
+| `necklace-of-fireballs` | its beads are thrown and burst | open: a thing that holds the ones used up |
+| `bag-of-beans` | no longer magical when no bean is left | open: the same |
+| `deck-of-illusions` | a thrown card is spent when its illusion ends | open: the same |
+
+A `price_again` line with one of these is **ungraded**, and a run with one cannot say PASS: keep them out of the cases. To have them graded, a
+dated amendment says of each if it is half or whole, and why. I would halve the first three. A thing with charges that end (Gem of Brightness, Ring of
+Three Wishes, Scarab of Protection, the talismans) I take for whole.
+
+**Q9. "No rule reads a key but to tell rows apart."** Two rules do: `price_again` looks up the id after the first dash, and in `shelf_days` the
+chance of a magic row is drawn from the whole key. **Graded by:** both rules as they stand. A key may now also be up to 8 characters
+with no dash in them, then `-` and the id. The command draws its keys as a count, so a line's truth is the same in every run.
+
+**How the new least numbers are read.** Offered shops only: at least 3 lines with one of the thirteen, however it is found in the book, and
+two different rarities among them. One of the thirteen does not count as "a potion or ammunition".
+
+**What the lane still cannot see.** What a new shelf made by the app asks (only `price_again` asks the book's price), that `makeShop` and
+`editShelf` draw a key at random, and what `refuse_counter` turns away. For that last one, by the contract's own rules the
+dearest price a counter can ask is four times the shelf's price exactly (a row of 2 copper asks 8, at a region of 2, an attitude of -15, an Unfriendly keeper
+and the most demand). "More than four times" lets it through; "four times or more" would not.
