@@ -118,6 +118,9 @@ def set_out(port: int, plan: dict, before: list) -> dict:
     for who, rec in plan["heroes"].items():
         out[who] = must(port, "POST", "/api/table/join", {"code": dm["code"], "name": f"Seat {who}"})["token"]
         must(port, "POST", "/api/table/claim", {"characterId": rec["id"]}, out[who])
+    # The evening has its name already. One of the server's own making is another in every run.
+    held = json.loads(table.TABLE.read_text(encoding="utf-8"))
+    table.TABLE.write_text(json.dumps({**held, "sessionId": "s-g5"}), encoding="utf-8")
     return out
 
 

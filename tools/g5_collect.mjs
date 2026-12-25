@@ -1260,7 +1260,8 @@ function serverRows() {
     routes: plan.map(({ before, writes, damage, asks }) => ({ before, writes, damage, asks: asks.map(({ reader, path: p, twin }) => ({ reader, path: p, twin })) })),
     posts: { before: posts.before, asks: posts.asks.map(({ reader, method, path: p, body, twin }) => ({ reader, method, path: p, body, twin })) } });
   const run = spawnSync('python3', [path.join(ROOT, 'tools/g5_collect.py')], { input: asked, encoding: 'utf8', maxBuffer: 1 << 29, cwd: ROOT, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
-  if (run.error) fail(`python3 could not be started: ${run.error.message}`);
+  // A server that cannot even be loaded ends before it has read its orders: that is an error of the app.
+  if (run.error?.code === 'ENOENT') fail(`python3 could not be started: ${run.error.message}`);
   let got = null;
   let why = '';
   try { got = JSON.parse(run.stdout); } catch { why = `the server's part ended early: ${String(run.stderr).trim().split('\n').at(-1)}`; }
