@@ -1137,7 +1137,7 @@ function showQuestion(key) {
   if (!at) return;
   // The control itself, to the middle: the bars stick to the top of the page
   // and would cover a heading scrolled up there.
-  const control = at.querySelector('select, input, button') || at;
+  const control = at.querySelector(':is(select, input, button):enabled') || at;
   control.scrollIntoView({ block: 'center' });
   control.focus({ preventScroll: true });
 }
