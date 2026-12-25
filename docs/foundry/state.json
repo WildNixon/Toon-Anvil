@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-25T03:18:32+00:00",
+ "updated": "2026-12-25T04:29:45+00:00",
  "now": {
   "headline": "3.8.0 is done: G1 PASS. 3.9 is next.",
   "position": "3.9 on claude/m2-base, with pull requests 1 and 3 merged in",
@@ -376,6 +376,20 @@
   "points": []
  },
  "decisions": [
+  {
+   "id": "D7",
+   "asked": "2026-12-25T04:29+00:00",
+   "by": "roadmap",
+   "question": "The social update: its version, whether players see Interest, which rules, and Composure",
+   "options": [],
+   "recommend": "",
+   "needed_before": "",
+   "status": "answered",
+   "answer": "Decided: \"go with those four, keep going through 3.12\". It ships as 3.12; players see Interest only where the DM ticks it for that scene; the 2024 rules; Composure stays out",
+   "answered": "2026-12-25T04:29+00:00",
+   "brief": "",
+   "from": "roadmap"
+  },
   {
    "id": "D6",
    "asked": "2026-12-24T23:21+00:00",

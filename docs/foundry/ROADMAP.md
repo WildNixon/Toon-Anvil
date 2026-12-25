@@ -91,8 +91,10 @@ order, is D2.
 | D4 | Should buying change a shop's regard by itself (MKT-02) | **Decided:** "Yes, a little, DM can override": good custom raises a shop's regard by a step at most, and the DM can set it or switch this off for a shop | the user | — |
 | D5 | Regard for the party, or for each hero (MKT-04) | **Decided:** "The party, as now" | the user | — |
 | D6 | A "price it again" button for shops opened before 3.7 (MKT-01) | **Decided:** "Yes, add the button" | the user | — |
+| D7 | The social update: its version, whether players see Interest, which rules, and Composure | **Decided:** "go with those four, keep going through 3.12". It ships as 3.12; players see Interest only where the DM ticks it for that scene; the 2024 rules; Composure stays out | the user | — |
 
 ## Change log
 
 - 2026-12-24: first draft, from `docs/ACTION-PLAN-3.7.md` section 4.
 - 2026-12-24: D1 and D3 to D6 answered by the user, each picked from a list in the founding session; the words quoted are the user's. MKT-01 and MKT-02 gained what D6 and D4 ask for. My reading, not the user's words: "a little" in D4 is one step of the five at most.
+- 2026-12-25: D7, on the user's words. 3.12 follows 3.11; its milestone and rows are written when its plan is.
