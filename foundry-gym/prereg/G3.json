@@ -296,7 +296,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G3-artifacts.md",
-    "sha256": "76cb4199114c9a07b42e8d62bb88d1fccd65af3cb21a18b2dfdaf7048386a96c",
+    "sha256": "0562e2cf3795e2bce1d827a6f25b655ae2efcea3eaaecf9864c6cea70c709249",
     "commit": "51e99ad33b82bc66a45c6a7427ea2c40639b2b37",
     "blob": "1af223790e80e774591db0f7f18b9790cc6961d0",
     "comment": "Read and pinned by EMP-05 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -388,6 +388,103 @@
           "that the DM does what `leaves` names",
           "that the app's choice to land and to heal at one time is the only one the rules allow: the SRD does not say",
           "which casting an undo takes back (Q13)"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "at": "2026-12-25T04:14+00:00",
+      "by": "EMP-12 (g3-grader-3): the lane's independent grader, third round. Not a builder, not the writer of the contract's amendment, not the manager. Read the contract, the grader's own files, docs/COMBAT.md, docs/foundry/ROADMAP.md and app/data/compendium; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "there was no foundry-gym/series/G3.json, no G3 file in foundry-gym/grades and no tools/g3_collect.mjs at commit 9db9dc2b8aed677c17d154d99d215d450c25842c, the commit this branch was cut from. No run of this lane, counted or dev, has been made.",
+      "why": "The contract gained its Amendment 2 (2026-12-25T03:36+00:00): the save of a cast goes through the fight's own call. It answers the grader's Q21 and Q22, adds inputs, the answer `passes`, three spells and higher least numbers. This pins it and brings the lane into line where it is right by the SRD.",
+      "contract_sha256_before": "76cb4199114c9a07b42e8d62bb88d1fccd65af3cb21a18b2dfdaf7048386a96c",
+      "contract_sha256": "0562e2cf3795e2bce1d827a6f25b655ae2efcea3eaaecf9864c6cea70c709249",
+      "contract_commit": "9db9dc2b8aed677c17d154d99d215d450c25842c",
+      "contract_blob": "dbeef2e6b57c8890901006b62c3632abb652c386",
+      "grader_version": "g3-casts-v3 (was g3-casts-v2; no series point under any)",
+      "bars_moved": "none lowered. The threshold, b1 to b9, every coverage number, the controls and the decision rule stand. The least numbers of two files go up and coverage lines are added. A foe that shows a rule of Amendment 2 does not count toward the older lines on Magic Resistance, a condition, Restrained, both, no damage, no monster, the DM's word, two or more ticked and not ticked; a `read` with a call does not count toward the older `read` lines. So no old line became easier.",
+      "min_units_raised": {
+        "settled.jsonl": "60 (was 40)",
+        "server.jsonl": "62 (was 50)",
+        "units": "501 (was 469)"
+      },
+      "coverage_added": {
+        "from_the_contract": {
+          "settled: Flesh to Stone and a Construct": 2,
+          "settled: Flesh to Stone and a Construct with Magic Resistance": 1,
+          "settled: Flesh to Stone and a foe that is no Construct": 1,
+          "settled: Sleep and a foe immune to Exhaustion": 2,
+          "settled: Sleep and such a foe with no `;` in its immunities": 1,
+          "settled: Sleep and a foe that is not immune": 1,
+          "settled: Ensnaring Strike and a Large or larger foe": 2,
+          "settled: Ensnaring Strike and a smaller foe": 1,
+          "settled: one of the three spells and a foe with no monster": 2,
+          "settled: said to have failed, though it passes": 1,
+          "settled: a captain that is able": 2,
+          "settled: a captain that is Incapacitated": 1,
+          "settled: a captain kept from it by another condition": 1,
+          "settled: in the aura of an able captain": 2,
+          "settled: in the aura, a foe with no monster": 1,
+          "settled: in the aura of one that is not able": 1,
+          "settled: beside an able captain, not said to be in the aura": 2,
+          "settled: a berserker at half or under": 2,
+          "settled: a berserker at the highest that still counts": 1,
+          "settled: a berserker above half": 2,
+          "settled: a berserker at the lowest that does not count": 1,
+          "settled: the aura or the frenzy, against Restrained": 1,
+          "settled: the record was written with no fight": 2,
+          "settled: the record is of another fight": 2,
+          "server: read, a call": 6,
+          "server: read, a call, the player, the DC shown": 2,
+          "server: read, a call, the player, the DC not shown": 2,
+          "server: read, a call, the DM": 1,
+          "server: read, a call, solo": 1,
+          "server: answer": 6,
+          "server: answer, the player for ann": 2,
+          "server: answer, the player for bo": 1,
+          "server: answer, the player for free": 1,
+          "server: answer, the DM": 1,
+          "server: answer, solo": 1
+        },
+        "this_prereg's_own (notes, B8)": {
+          "settled: two reasons for Advantage, one for Disadvantage": 1,
+          "settled: the aura of a captain that is not ticked": 1,
+          "settled: Aura of Authority left to the DM after another name": 1
+        }
+      },
+      "inputs_and_answers_added": {
+        "settled.jsonl": "inputs `record_fight` of the line and `in_aura` of a foe, both part of the same unit; answer `passes` of a foe",
+        "server.jsonl": "`call` in what a `read` is given and in its answer; the new `about`, `answer`"
+      },
+      "answers": {
+        "Q21": "taken: a captain that is able has Advantage by its own trait ('the hobgoblin and its allies'); another foe has it when the DM puts it in the aura (`in_aura`) and another foe of the line is an able captain; else the card names the aura, last. A line with a captain is graded now.",
+        "Q22": "taken: Bloodied is 'half its Hit Points or fewer', so hp x 2 <= hp_max, before the spell. Graded now.",
+        "flesh-to-stone": "taken: 'Constructs automatically succeed on the save.'",
+        "sleep": "taken: 'Creatures that ... have Immunity to the Exhaustion condition automatically succeed'. No monster of the pinned data is an elf or is said not to sleep, so the rule leaves none out.",
+        "ensnaring-strike": "taken: 'A Large or larger creature has Advantage on this save.' Size is one of Large, Huge, Gargantuan.",
+        "two reasons for Advantage": "taken: 'A roll can't be affected by more than one Advantage', and one Disadvantage cancels them.",
+        "the DM's word before `passes`": "taken: the DM's word goes before every rule, as it does before `fails`.",
+        "a cast with no fight": "taken: `record_fight` 'none' is not open.",
+        "the open call": "taken: it agrees with docs/COMBAT.md (a phone is sent the DC only when the DM shows it, and nothing of the foes).",
+        "Q14": "the sentence 'one spell slot a turn' is still in no data file. This grader did not read the SRD document either.",
+        "worked": "each worked number of the amendment is held in the selftest, and each agrees."
+      },
+      "refused": {
+        "Q23": "'Else it is false' for `passes`, and `mode` by the listed rules only, for four spells the contract does not name and does not shut out of settled.jsonl. Enthrall: 'Any creature you or your companions are fighting automatically succeeds on this save.' Animal Messenger: a target whose Challenge Rating is not 0 'automatically succeeds'. Geas: it succeeds 'if it can't understand your command'. Scrying: the save has a modifier.",
+        "what_the_lane_does": "an open line of settled.jsonl with an ask of one of the four is left ungraded, so the run is at most MARGINAL. No least number needs one. The way out: keep them out of the cases, or name them in an amendment."
+      },
+      "lines_of_the_contract_read_by_choice": "foundry-gym/contracts/G3-grader-notes.md, third round, R1 to R6",
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "the cases of notes Q21 and Q22: now judged"
+        ],
+        "also": [
+          "the cases of notes Q23",
+          "that a foe the DM puts in an aura stands there, and that all the foes of a line are on one side",
+          "that a hero caught in a cast is asked, answers and is hurt once (the contract leaves it to the project's tests)",
+          "that the two traits bend attack rolls too",
+          "that the calls named in the contract are made, and in that order: only their answers are seen"
         ]
       }
     }

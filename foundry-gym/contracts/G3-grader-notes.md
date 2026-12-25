@@ -163,3 +163,45 @@ gives 101. No price in the books has a tenth of a copper; keep such names out of
 
 **Still not seen by the lane:** Q21 and Q22; whether the DM does what `leaves` names; and the sentence "one spell slot a turn", which
 no data file holds: I know it as the contract gives it, and did not read the document.
+
+## Third round: the contract's Amendment 2
+
+Written 2026-12-25T04:14+00:00 by EMP-12 (the lane's independent grader, third round), from the contract at sha256
+`0562e2cf3795e2bce1d827a6f25b655ae2efcea3eaaecf9864c6cea70c709249`, before any 3.10 code and before any run. Where this
+section and the text above differ, this one holds. I read each rule against `spells.json`, `glossary.json` and the traits, sizes and
+immunities in `monsters.json`.
+
+**Taken, and graded now:** Q21, Q22, `passes`, the three spells, `record_fight`, the open call and `answer`. A line with a
+captain or a berserker is no longer left ungraded.
+
+**Not taken: Q23. Four spells whose words bend the save, and which the contract does not name.** It says `passes` is false for every
+other spell, and it does not say which spells an ask of `settled.jsonl` may be of. By the SRD that is wrong for these:
+
+- **Enthrall**: "Any creature you or your companions are fighting automatically succeeds on this save."
+- **Animal Messenger**: a target whose Challenge Rating is not 0 "automatically succeeds".
+- **Geas**: "The target automatically succeeds if it can't understand your command."
+- **Scrying**: the save has a modifier for what the caster knows and holds.
+
+An open line with an ask of one of them is left ungraded, so the run can say MARGINAL at most. No least number needs one. The way
+out is to keep them out of the cases, or to name them in an amendment.
+
+**How I read six places.** The builder can say otherwise by an amendment before the run.
+
+- **R1.** "Over and above every number above": a foe that shows one of the new rules (an ask of the three spells, Advantage by the aura or the
+  frenzy) does not count toward the older lines: Magic Resistance, a condition that fails the save, Restrained, both, no damage, a foe with
+  no monster, the DM's word, two or more ticked, not ticked. A `read` with a call does not count toward the 6 older `read`.
+- **R2.** "For ticked foes with no `said`: ... 2 of these three spells with a foe with no monster" cannot be: a ticked foe with no monster
+  always has `said`. I count any such foe in an open line, ticked or not.
+- **R3.** `record_fight` is an input, so it is part of the same unit, though the table does not name it.
+- **R4.** The 2 lines with `record_fight` `"none"` and the 2 with `"other"` must be shut by that alone (begun, and not answered). A
+  line shut by two causes shows neither.
+- **R5.** "No line has a foe with Undead Fortitude that has either": a zombie that has Advantage by the aura is a wrong unit. A zombie beside a
+  captain with `in_aura` false is graded as any other foe.
+- **R6.** A line shows a reason for Advantage only when it is the foe's only one: Charm Person on a captain, or Ensnaring Strike on a
+  Large foe with Magic Resistance, is graded and does not count. Numbers count lines, not foes: two golems in one line are 1.
+
+**B8. Least numbers this prereg adds**, one line of each: a foe with two reasons for Advantage and one for Disadvantage (`"normal"`); a foe in the
+aura of a captain that is not ticked; "Aura of Authority" in `leaves` after another name, so that "last" is seen.
+
+**A promise that is broken is a wrong unit**, as in F5: an ask of the three spells with another save or with damage; `same_fight` that does not
+agree with `record_fight`; no `in_aura`; a zombie as in R5.
