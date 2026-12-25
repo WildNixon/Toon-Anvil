@@ -110,7 +110,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G1-artifacts.md",
-    "sha256": "8f703f8c2411f25156b5df9c227dd0224b81504c7bb3bc46788e1e562c0784ad",
+    "sha256": "20d339d394fad23b322a268f29995f2bfa87a25f835cbdd4b263c18bc33601c0",
     "commit": "4a5c0177699f63bd23f39d45d1c7cf074fb2b7df",
     "blob": "f37ecee70bbb8616839336f31eeb4bd11ab5a48e",
     "comment": "Read and pinned by EMP-01 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -125,5 +125,50 @@
     "RULES_PINS: magic-items.json 228862c143c272f98fb3a656bbc88887c0366d22337389acd853095d919e4ee7, equipment.json 9a9853bc894dee3c51add80093a686d14e53b1e82d18ec83d6cebe75b7b1b699",
     "EFFECTS (the 25 items), CHARGES (44 things), HEALS (4 potions), ARMOR, CLASS_SAVES, SPELLCASTERS: the grader's reading of the SRD text"
   ],
-  "amendments": []
+  "amendments": [
+    {
+      "id": "A1",
+      "at": "2026-12-25T00:24+00:00",
+      "by": "EMP-02 (g1-grader-2): the lane's independent grader, second round. Not the builder (TMP-01), not the fixer who wrote the contract's amendment (TMP-04). Read the contract, the grader's own files and the rules data; did not open the builder's code, the tests or the design note.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G1.json held no point and foundry-gym/grades did not exist. No dev run had been collected or graded by this grader either; the row counts the contract's amendment states were read.",
+      "why": "The contract gained its Amendment 1 (2026-12-25T00:19+00:00), which answers the grader's questions Q1 to Q14. This pins it and brings the lane into line.",
+      "contract_sha256_before": "8f703f8c2411f25156b5df9c227dd0224b81504c7bb3bc46788e1e562c0784ad",
+      "contract_sha256": "20d339d394fad23b322a268f29995f2bfa87a25f835cbdd4b263c18bc33601c0",
+      "contract_commit": "ca6607ed65c819c982e14a4d14b14a8290ea6e0e",
+      "contract_blob": "ebcef369fbd98d09b7d1ab43d63c23dc98d3ddd4",
+      "grader_version": "g1-items-v2 (was g1-items-v1; no series point under v1)",
+      "bars_moved": "none lowered. The threshold, every min_n number, the controls and the decision rule stand. Two coverage lines are added.",
+      "coverage_added": {
+        "effects: a score both set and raised, where the order of the two matters": 3,
+        "effects: a needsArmor rule counted with a shield and no body armour": 2
+      },
+      "answers": {
+        "Q1": "taken: 19. The text says the score IS 19, and compares with the score without that item, which includes another item's rise. Rises first, then the set. The lane had left such a line ungraded.",
+        "Q2": "taken: a shield alone is not armour for needsArmor. The books part armour and Shield (Bracers of Defense: 'no armor and using no Shield').",
+        "Q3": "taken, one meaning: counted holds every item worn as it asks that has a rule, also when the rule moves nothing; 'no effect' only for an item with no rule. This is a name the contract gives, not a rule of the SRD. The lane had accepted either; now stricter.",
+        "Q4": "taken: attuned entries. The lane had accepted two numbers; now stricter. By the 2024 rules nobody is attuned to two copies of one item, so such a row is a state the book does not allow; only its numbers are judged.",
+        "Q5": "taken: 2.0 is 2; ac_bonus with no needsArmor is kept and means true; an ask with no rule is kept; a needsArmor neither true nor false is refused.",
+        "Q6": "taken as far as it goes: by the 2024 rules a second copy is refused, so the lane never judges 'accepted' right; a line that asks stays ungraded (MARGINAL at best) until the contract has a reason word. The builder says the app accepts it. That is a rule defect no line shows, not something this lane passes.",
+        "Q7": "taken: most is held to the text. The contract's list was read first; this grader then checked each number against the item's own text, and every one agrees.",
+        "Q8": "taken as a smaller set of rows (43), refused as a reading of the text: six stars, one spent per use, 1d6 back daily at dusk is a count that comes back. The lane's truth keeps robe-of-stars (6, 1d6, dusk), and would judge a line of it.",
+        "Q9": "no change to the lane.",
+        "Q10": "no change to the lane.",
+        "Q11": "taken: a half is rounded up. The lane had accepted either neighbour; now stricter.",
+        "Q12": "no change to the lane.",
+        "Q13": "no change to the lane.",
+        "Q14": "no change to the lane."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": "whether `most` is what the item's text says (Q7: now judged)",
+        "also": [
+          "a second copy of a thing the hero is attuned to (Q6)",
+          "a Robe of Stars' stars (Q8)",
+          "that a use of 2 charges or more is accepted when it may be: the script asks only for 1, or for too many",
+          "attune.jsonl's attuned_after and the `event` of potions.jsonl and give.jsonl are put together by the command from the app's answer: that a screen writes them is not shown",
+          "giveNamed(): the contract says no screen calls it, so the units given by name show a function no button reaches"
+        ]
+      }
+    }
+  ]
 }

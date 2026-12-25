@@ -111,3 +111,18 @@ the hero's class is trained in the armour of a line; whether `most` is the text'
 beyond its range; how a shelf is stocked from `shop` (only the default on `before`); prices a player pays; a shop
 that is already open; the server's refusal of a write; and that the command calls the shipped modules and holds
 no copy of a rule: the lane never opens the builder's code, so that last one is a reviewer's to check.
+
+## The answers, read (2026-12-25T00:24+00:00, EMP-02, the grader's second round)
+
+The contract's Amendment 1 answers Q1 to Q14. No counted data existed. Prereg amendment A1 pins it and says, for
+each answer, what the lane now does. "Ungraded today" and "accepts either" above are from before it. In short:
+
+- **Taken into the lane:** Q1 (rises first, then the set), Q2 (a shield alone is not armour), Q3 (one meaning of
+  `counted`), Q4 (attuned entries), Q5, Q7 (`most` is held to the text), Q11 (a half is rounded up).
+- **As the lane already had it:** Q9, Q10, Q12, Q13, Q14.
+- **Taken as scope, not as a rule:** Q6 and Q8. The 2024 rules refuse a second copy of a thing the hero is attuned
+  to, and a Robe of Stars has a count that comes back at dusk. The lane keeps both truths: a second copy is never
+  judged right as `"accepted"` (it is left ungraded until `reason` has a word for it), and a Robe of Stars line
+  would be judged at 6, `1d6`, `dusk`. The rows have neither, so a PASS says nothing about them.
+- **B6, B7, added:** at least 3 units with a score both set and raised where the order matters, and at least 2
+  with a `needsArmor` rule on a hero with a shield and no body armour.

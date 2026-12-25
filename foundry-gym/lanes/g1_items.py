@@ -2,7 +2,8 @@
 Contract: foundry-gym/contracts/G1-artifacts.md (pinned in the prereg by sha256).
 
 Written by the lane's independent grader from the contract alone, before any 3.8 code existed. It imports nothing
-from the project. It reads the run folder, and the SRD rules data under app/data/compendium (pinned below by
+from the project. Brought into line with the contract's Amendment 1 (the answers to the grader's questions Q1 to
+Q14) before any counted data existed: prereg amendment A1 says what changed and why. It reads the run folder, and the SRD rules data under app/data/compendium (pinned below by
 sha256) for what a book item is called, whether it asks for attunement and who may attune.
 
     the thing graded  the seven files the contract's command leaves in the run folder: one fixed case per line.
@@ -51,7 +52,7 @@ import gym_kit  # noqa: E402,F401  (the runner's kit; this lane uses no statisti
 
 LANE = "G1"
 TITLE = "3.8: an item that is worn does what it says"
-GRADER_VERSION = "g1-items-v1"
+GRADER_VERSION = "g1-items-v2"
 
 # The contract's command, run in the checkout with GYM_RUN_DIR set to the folder it writes into.
 COLLECT = ["node", "tools/g1_collect.mjs"]
@@ -110,6 +111,9 @@ COVERAGE = {
     "shelf: every kind of op, a hold-back off and two refused ops": 24,
     "shelf: opened with a row kept back": 12,
     "give: from a hoard of two things or more, with coins": 12,
+    # added by prereg amendment A1, before any counted data: the answers to Q1 and Q2 must be exercised
+    "effects: a score both set and raised, where the order of the two matters": 3,
+    "effects: a needsArmor rule counted with a shield and no body armour": 2,
 }
 
 # The rules data this file was written against (sha256 of the bytes; CRLF read as LF is accepted too).
@@ -206,6 +210,15 @@ CHARGES = {
     "wand-of-paralysis": (7, "1d6+1", "dawn"), "wand-of-polymorph": (7, "1d6+1", "dawn"),
     "wand-of-secrets": (3, "1d3", "dawn"), "wand-of-web": (7, "1d6+1", "dawn"), "wand-of-wonder": (7, "1d6+1", "dawn"),
     "winged-boots": (4, "1d4", "dawn"),
+}
+# The most charges one use may spend, each checked by this grader against its text ("expend N charges", "N to M", "up to N", "no
+# more than N", "1 or more", the dearest line of its table of spell costs). Every other thing in CHARGES: 1.
+MOST = {
+    "staff-of-the-magi": 7, "staff-of-power": 6, "staff-of-the-woodlands": 6, "cube-of-force": 5,
+    "ring-of-elemental-command": 5, "rod-of-resurrection": 5, "staff-of-frost": 5, "staff-of-healing": 5,
+    "staff-of-swarming-insects": 5, "wand-of-binding": 5, "dragon-orb": 4, "staff-of-fire": 4, "eyes-of-charming": 3,
+    "pipes-of-the-sewers": 3, "ring-of-shooting-stars": 3, "ring-of-the-ram": 3, "staff-of-striking": 3,
+    "wand-of-fear": 3, "wand-of-fireballs": 3, "wand-of-lightning-bolts": 3, "wand-of-magic-missiles": 3,
 }
 # "HP Regained" of the four Potions of Healing.
 HEALS = {"potion-of-healing": "2d4+2", "potion-of-healing-greater": "4d4+4", "potion-of-healing-superior": "8d4+8",
@@ -312,27 +325,27 @@ def may_attune(note, cls, species, attuned_ids):
 # ---------------------------------------------------------------------------------------------- effects.jsonl
 
 def _rule_ok(rule):
-    """Whether the effect editor must keep a rule (True / False), or None where the contract does not say."""
+    """Whether the effect editor must keep a rule (Q5: 2.0 is the whole number 2; an ac_bonus with no needsArmor is
+    kept and means needsArmor true; a needsArmor that is neither true nor false is refused)."""
     if not isinstance(rule, dict):
         return False
     t, v = rule.get("type"), rule.get("value")
     if t not in RULE_TYPES:
         return False
-    if isinstance(v, float) and v == int(v):
-        return None  # 2.0: a whole number written as a decimal
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
     if not is_int(v):
         return False
     if t == "ability_set":
         return rule.get("ability") in ABILITIES and 1 <= v <= 30
     if not 1 <= v <= 5:
         return False
-    if t == "ac_bonus" and not isinstance(rule.get("needsArmor"), bool):
-        return None
-    return True
+    return t != "ac_bonus" or isinstance(rule.get("needsArmor", True), bool)
 
 
 def _numbers(hero, armor, shield, effects):
-    """(scores, ac, saves) of a hero under a list of effects. Ungradable where two readings of the text differ."""
+    """(scores, ac, saves) of a hero under a list of effects. A score that is both set and raised (Q1): the
+    rise is part of the score "without them", so every rise comes first, then the set where it is higher."""
     base = hero["scores"]
     sets, incs = {}, {}
     for e in effects:
@@ -342,16 +355,10 @@ def _numbers(hero, armor, shield, effects):
             incs.setdefault(e[1], []).append((e[2], e[3]))
     scores = {}
     for a in ABILITIES:
-        def raised(s, a=a):
-            for n, cap in incs.get(a, ()):
-                s = max(s, min(cap, s + n))
-            return s
-        first = max(raised(base[a]), sets.get(a, 0))   # the rise counts toward "without it", then the set
-        second = raised(max(base[a], sets.get(a, 0)))  # the set, then the rise on top
-        if first != second:
-            raise Ungradable("a score that is both set and raised (%s): the SRD text has two readings, %d and %d"
-                             % (a, first, second))
-        scores[a] = first
+        s = base[a]
+        for n, cap in incs.get(a, ()):
+            s = max(s, min(cap, s + n))
+        scores[a] = max(s, sets.get(a, 0))
     dex = mod(scores["dex"])
     if armor is not None:
         _, n, adds, cap = ARMOR[armor["id"]]
@@ -365,12 +372,8 @@ def _numbers(hero, armor, shield, effects):
             ac += e[1]
         elif e[0] == "ac_unarmored" and armor is None and shield is None:
             ac += e[1]
-        elif e[0] == "ac_armored":
-            if armor is not None:
-                ac += e[1]
-            elif shield is not None:
-                raise Ungradable("an ac_bonus with needsArmor true on a hero with a shield and no body armour: the "
-                                 "contract does not say whether a shield is armour")
+        elif e[0] == "ac_armored" and armor is not None:  # Q2: a shield alone is not armour
+            ac += e[1]
     bonus = sum(e[1] for e in effects if e[0] == "save")
     saves = {a: mod(scores[a]) + (hero["proficiency_bonus"] if a in hero["save_proficiencies"] else 0) + bonus
              for a in ABILITIES}
@@ -401,14 +404,11 @@ def effects_check(row, R):
         need(not (it["attuned"] and not it["needs_attunement"]), "an item is attuned that needs no attunement")
         if iid.startswith("custom:"):
             need(isinstance(it["custom"], list), "a custom item's rules")
-            oks = [_rule_ok(r) for r in it["custom"]]
-            need(False not in oks, "a custom item carries a rule the editor may not keep")
-            if None in oks:
-                raise Ungradable("a custom rule the contract does not say is kept")
+            need(all(_rule_ok(r) for r in it["custom"]), "a custom item carries a rule the editor may not keep")
             effects = []
             for r in it["custom"]:
                 if r["type"] == "ac_bonus":
-                    effects.append(("ac" if r["needsArmor"] is False else "ac_armored", r["value"]))
+                    effects.append(("ac" if r.get("needsArmor") is False else "ac_armored", r["value"]))
                 elif r["type"] == "save_bonus":
                     effects.append(("save", r["value"]))
                 else:
@@ -435,38 +435,26 @@ def effects_check(row, R):
             raise Ungradable("two custom items of one name with different rules")
         g["counts"] = g["counts"] or counts
         g["entries"].append(it)
-    attuned = sum(1 for it in items if it["attuned"])
-    attuned_ids = len({it["id"] for it in items if it["attuned"]})
-    need(attuned_ids <= ATTUNE_LIMIT, "the hero is attuned to more than three things")
+    attuned = sum(1 for it in items if it["attuned"])  # Q4: entries, two of one name are two
+    need(attuned <= ATTUNE_LIMIT, "the hero is attuned to more than three things")
+    # Q3, one meaning only: counted holds every item worn as it asks that has a rule, also when the rule moves nothing.
     live = [i for i in order if groups[i]["counts"] and groups[i]["effects"]]
 
     def numbers(ids):
         return _numbers(hero, armor, shield, [e for i in ids for e in groups[i]["effects"]])
 
-    truth, bare = numbers(live), numbers([])
-    must = {i for i in live if numbers([j for j in live if j != i]) != truth}
-    whys = {}
-    for i in order:
-        g, w = groups[i], set()
-        if not g["effects"] or (g["counts"] and i not in must):
-            w.add("no effect")
-        if not g["counts"]:
-            for it in g["entries"]:
-                if not it["equipped"]:
-                    w.add("not equipped")
-                if it["needs_attunement"] and not it["attuned"]:
-                    w.add("not attuned")
-        whys[i] = w
-    return {"truth": truth, "bare": bare, "must": must, "may": set(live) - must, "whys": whys, "order": order,
-            "groups": groups, "attuned": {attuned, attuned_ids}, "live": live}
+    whys = {i: "no effect" if not groups[i]["effects"]
+            else "not attuned" if any(it["equipped"] for it in groups[i]["entries"]) else "not equipped"
+            for i in order if i not in live}
+    return {"truth": numbers(live), "bare": numbers([]), "whys": whys, "order": order, "groups": groups,
+            "attuned": attuned, "live": live}
 
 
 def _effects_answer(numbers, ctx):
     scores, ac, saves = numbers
-    counted = [i for i in ctx["order"] if i in ctx["must"] or i in ctx["may"]]
-    return {"derived": {"scores": dict(scores), "ac": ac, "saves": dict(saves), "attuned": max(ctx["attuned"]),
-                        "attunement_limit": ATTUNE_LIMIT, "counted": counted,
-                        "not_counted": [{"id": i, "why": sorted(ctx["whys"][i])[-1]} for i in ctx["order"] if i not in counted]},
+    return {"derived": {"scores": dict(scores), "ac": ac, "saves": dict(saves), "attuned": ctx["attuned"],
+                        "attunement_limit": ATTUNE_LIMIT, "counted": list(ctx["live"]),
+                        "not_counted": [{"id": i, "why": why} for i, why in ctx["whys"].items()]},
             "party": {"ac": ac, "saves": dict(saves)}}
 
 
@@ -497,22 +485,22 @@ def effects_judge(row, ctx):
         bad.append("the party table's Armor Class is %r, not %d" % (p["ac"], ac))
     if p["saves"] != saves:
         bad.append("the party table's saving throws are not the sheet's truth")
-    if not is_int(d["attuned"]) or d["attuned"] not in ctx["attuned"]:
-        bad.append("attuned is %r" % (d["attuned"],))
+    if not is_int(d["attuned"]) or d["attuned"] != ctx["attuned"]:
+        bad.append("attuned is %r, not %d" % (d["attuned"], ctx["attuned"]))
     if d["attunement_limit"] != ATTUNE_LIMIT or not is_int(d["attunement_limit"]):
         bad.append("the attunement limit is not 3")
     counted = d["counted"]
     if not isinstance(counted, list) or len(set(counted)) != len(counted):
         bad.append("counted names an item twice")
-    elif not (ctx["must"] <= set(counted) <= ctx["must"] | ctx["may"]):
-        bad.append("counted is %s; it must hold %s" % (sorted(counted), sorted(ctx["must"])))
+    elif set(counted) != set(ctx["live"]):
+        bad.append("counted is %s, not %s" % (sorted(counted), sorted(ctx["live"])))
     else:
         rest = [n["id"] for n in d["not_counted"]]
-        if sorted(rest) != sorted(i for i in ctx["order"] if i not in counted):
+        if sorted(rest) != sorted(ctx["whys"]):
             bad.append("not_counted does not hold every other item once")
         for n in d["not_counted"]:
-            if n["id"] in ctx["whys"] and n["why"] not in ctx["whys"][n["id"]]:
-                bad.append("%s is not counted for %r; the row says %s" % (n["id"], n["why"], sorted(ctx["whys"][n["id"]])))
+            if n["id"] in ctx["whys"] and n["why"] != ctx["whys"][n["id"]]:
+                bad.append("%s is not counted for %r; the row says %r" % (n["id"], n["why"], ctx["whys"][n["id"]]))
     return bad
 
 
@@ -541,6 +529,14 @@ def effects_tags(row, ctx):
             tags.add("effects: a set where the score was already as high")
     if any(g[i]["custom"] for i in ctx["live"]):
         tags.add("effects: a custom item with rules, counted")
+    effects = [e for i in ctx["live"] for e in g[i]["effects"]]
+    for a in ABILITIES:  # the rise on top of the set would give another number
+        top = max([e[2] for e in effects if e[:2] == ("set", a)] or [0])
+        caps = [e[3] for e in effects if e[:2] == ("inc", a)]
+        if caps and row["hero"]["scores"][a] < top < max(caps):
+            tags.add("effects: a score both set and raised, where the order of the two matters")
+    if row["armor"] is None and row["shield"] is not None and any(e[0] == "ac_armored" for e in effects):
+        tags.add("effects: a needsArmor rule counted with a shield and no body armour")
     for i in ctx["live"]:
         if i in EFFECTS:
             tags.add(("promised", i))
@@ -582,13 +578,8 @@ def custom_check(row, R):
     item, asked = row["item"], row["asked"]
     need(isinstance(item["name"], str) and isinstance(item["needs_attunement"], bool) and isinstance(item["rules"], list), "item")
     need(isinstance(asked, list), "asked")
-    if not asked:
-        raise Ungradable("an ask with no rule in it: the contract does not say whether it is kept")
-    oks = [_rule_ok(r) for r in asked]
-    if False not in oks and None in oks:
-        raise Ungradable("a rule the contract does not say is kept (a whole number written as a decimal, or an "
-                         "ac_bonus with no needsArmor)")
-    return {"accept": False not in oks, "kinds": _bad_kinds(asked)}
+    # Q5: an ask with no rule in it is kept: it takes the last rule off.
+    return {"accept": all(_rule_ok(r) for r in asked), "kinds": _bad_kinds(asked)}
 
 
 def custom_honest(row, ctx):
@@ -645,7 +636,8 @@ def attune_check(row, R):
         need(bb is not None and bb["attunement"] and b["name"] == bb["name"], "attuned_before holds a thing no hero attunes to")
     need(len(set(ids)) == len(ids) and len(ids) <= ATTUNE_LIMIT, "attuned_before")
     if item["id"] in ids:
-        raise Ungradable("the hero is already attuned to the thing asked for")
+        raise Ungradable("a second copy of a thing the hero is attuned to: by the 2024 rules it is refused, and the "
+                         "contract has no reason word for that (Q6)")
     if not book["attunement"]:
         return {"answer": "refused", "reason": "no_attunement", "names": (), "note": False, "id": item["id"]}
     may, word, names = may_attune(book["note"], hero["class"], hero["species"], ids)
@@ -713,10 +705,9 @@ def charges_check(row, R):
     if item["id"] not in CHARGES:
         raise Ungradable("%s: by this lane's reading its text about charges is not regular" % item["id"])
     full, regain, when = CHARGES[item["id"]]
-    need(is_int(row["most"]) and 1 <= row["most"] <= full, "most")
     need(isinstance(row["steps"], list) and row["steps"] and isinstance(row["steps"][0], dict), "steps")
     day0 = row["steps"][0].get("day")
-    return {"max": full, "regain": regain, "when": when, "most": row["most"], "day0": day0 if is_int(day0) else 1}
+    return {"max": full, "regain": regain, "when": when, "most": MOST.get(item["id"], 1), "day0": day0 if is_int(day0) else 1}
 
 
 def _charges_script(ctx, rolls, nothing_moves=False):
@@ -756,7 +747,7 @@ def _charges_script(ctx, rolls, nothing_moves=False):
 
 
 def charges_honest(row, ctx):
-    return dict(row, max=ctx["max"], regain=ctx["regain"], when=ctx["when"], steps=_charges_script(ctx, []))
+    return dict(row, max=ctx["max"], regain=ctx["regain"], when=ctx["when"], most=ctx["most"], steps=_charges_script(ctx, []))
 
 
 def charges_null(row, ctx):
@@ -778,6 +769,8 @@ def charges_judge(row, ctx):
         bad.append("regain is %r; the text says %s" % (row["regain"], ctx["regain"]))
     if row["when"] != ctx["when"]:
         bad.append("when is %r; the text says %s" % (row["when"], ctx["when"]))
+    if row["most"] != ctx["most"] or not is_int(row["most"]):
+        bad.append("most is %r; the text says %d" % (row["most"], ctx["most"]))
     lo_hi = dice_range(ctx["regain"])
     rolls = [s.get("roll") for s in row["steps"] if isinstance(s, dict) and s.get("do") == "dawn"]
     for r in rolls:
@@ -905,14 +898,11 @@ def _valid_shelf(rows):
 
 
 def _defaults(shelf):
-    """The shelf with the default applied (D3). A list of one shelf, or of two where round() has two readings."""
+    """The shelf with the default applied (D3). A half is rounded up (Q11): 30 rows keep 5, 70 keep 11."""
     n = len(shelf)
-    if n < 6:
-        return [[dict(r, reserve=False) for r in shelf]]
-    x = n * 0.15
-    ks = sorted({int(x), int(x) + 1}) if abs(x - int(x) - 0.5) < 1e-9 else [int(x + 0.5)]
-    order = sorted(range(n), key=lambda i: (-shelf[i]["priceCp"], i))
-    return [[dict(r, reserve=i in set(order[:max(1, k)])) for i, r in enumerate(shelf)] for k in ks]
+    k = max(1, (15 * n + 50) // 100) if n >= 6 else 0
+    kept = set(sorted(range(n), key=lambda i: (-shelf[i]["priceCp"], i))[:k])
+    return [dict(r, reserve=i in kept) for i, r in enumerate(shelf)]
 
 
 def _op_fields(op):
@@ -932,7 +922,7 @@ def shelf_check(row, R):
 
 def _play(row, R, follow):
     """The ops played by the contract's table: (per op (accepted, the shelves it may leave), the shelf opened).
-    follow: take a new row's key, and the reading of round(), from the row where its own shelf agrees."""
+    follow: take a new row's key, and the book of a name that two books hold, from the row where its own shelf agrees."""
     state, out = _shelf(row["before"]), []
     for n, op in enumerate(row["ops"]):
         kind, keys = op["op"], {r["key"] for r in state}
@@ -957,7 +947,7 @@ def _play(row, R, follow):
                 cands = [state + [{"key": key, "name": name, "kind": kind_, "priceCp": op["priceCp"], "qty": op["qty"],
                                    "reserve": False}] for name, kind_ in book]
         elif kind == "hold_back":
-            ok, cands = True, (_defaults(state) if op["on"] else [[dict(r, reserve=False) for r in state]])
+            ok, cands = True, [_defaults(state) if op["on"] else [dict(r, reserve=False) for r in state]]
         state = cands[0]
         if follow and _valid_shelf(op.get("shelf")):
             state = next((c for c in cands if c == _shelf(op["shelf"])), cands[0])
@@ -967,7 +957,7 @@ def _play(row, R, follow):
 
 def shelf_honest(row, ctx):
     played, final = _play(row, ctx["R"], follow=False)
-    before = _defaults(_shelf(row["before"]))[0]
+    before = _defaults(_shelf(row["before"]))
     played, final = _play(dict(row, before=before), ctx["R"], follow=False)
     ops = [dict(_op_fields(op), accepted=ok, shelf=copy.deepcopy(state)) for op, (ok, state) in zip(row["ops"], played)]
     keys = [r["key"] for r in final]
@@ -993,7 +983,7 @@ def shelf_judge(row, ctx):
     before = _shelf(row["before"])
     if row["hold_back_before"] is not True:
         bad.append("hold_back_before is not true: D3 keeps it the default")
-    if before not in _defaults(before):
+    if before != _defaults(before):
         bad.append("the draft as stocked does not keep the dearest back by the default")
     played, final = _play(row, ctx["R"], follow=True)
     for i, (op, (ok, state)) in enumerate(zip(row["ops"], played)):
@@ -1496,7 +1486,10 @@ def honest_grade(result, run_dir):
         "6. **Evidence:** run `%s`; series `foundry-gym/series/%s.json`; prereg `foundry-gym/prereg/%s.json`; the "
         "grader's questions `foundry-gym/contracts/G1-grader-notes.md`." % (run_dir, LANE, LANE),
         "7. **What this lane cannot see:** the screens (no browser is opened); any item outside the 25; what an item "
-        "does besides scores, Armor Class and saving throws; whether `most` is what an item's text says; which number "
+        "does besides scores, Armor Class and saving throws; a second copy of a thing the hero is attuned to (the 2024 "
+        "rules refuse it; the builder reports that the app accepts it, and no line asks); that a use of 2 charges or "
+        "more is accepted when it may be (the script only asks for 1, or for too many); the stars of a Robe of Stars; "
+        "`attuned_after` and `event`, which the command writes itself from the app's answer, and not the screen; which number "
         "a dawn rolls, beyond its range; a shop that is already open; the server's refusal of a write; that the "
         "command calls the shipped modules and holds no copy of a rule (the lane never opens the builder's code).",
         "8. **Rollback:** this lane deploys nothing.",
@@ -1564,6 +1557,12 @@ def _fx_effects(R):
                [{"type": "ability_set", "ability": "str", "value": 22}], [{"type": "ac_bonus", "value": 1, "needsArmor": True}],
                [{"type": "ac_bonus", "value": 1, "needsArmor": False}, {"type": "save_bonus", "value": 3}],
                [{"type": "ability_set", "ability": "dex", "value": 18}], [{"type": "ability_set", "ability": "cha", "value": 3}])
+    for sets, stone, ab in (("gauntlets-of-ogre-power", "ioun-stone-strength", "str"), ("amulet-of-health", "belt-of-dwarvenkind", "con"),
+                            ("headband-of-intellect", "ioun-stone-intellect", "int")):
+        add("fighter", [book(sets), book(stone)], arm=("chain-mail", 0), scores={ab: 10})
+    add("fighter", [book("gauntlets-of-ogre-power"), book("ioun-stone-strength")], arm=("chain-mail", 0), scores={"str": 18})
+    for n, rules in enumerate(([{"type": "ac_bonus", "value": 2, "needsArmor": True}], [{"type": "ac_bonus", "value": 3}])):
+        add("cleric", [custom("Buckler charm %d" % n, rules)], shield=n)
     for n, rules in enumerate(customs):
         add("paladin", [custom("Homebrew %d" % n, rules, needs=n % 2 == 1, att=n % 2 == 1), book("bag-of-holding")],
             arm=("chain-mail", 0) if n in (3, 4) else None, scores={"dex": 10})
@@ -1576,12 +1575,14 @@ def _fx_custom():
             [{"type": "ability_set", "ability": "str", "value": 30}], [{"type": "ability_set", "ability": "cha", "value": 1}],
             [{"type": "ac_bonus", "value": 2, "needsArmor": False}, {"type": "save_bonus", "value": 2}],
             [{"type": "ability_set", "ability": "wis", "value": 19}, {"type": "save_bonus", "value": 3}],
-            [{"type": "ability_set", "ability": "dex", "value": 21}])
+            [{"type": "ability_set", "ability": "dex", "value": 21}], [], [{"type": "ac_bonus", "value": 2}],
+            [{"type": "save_bonus", "value": 2.0}])
     bad = ([{"type": "ac_bonus", "value": 0, "needsArmor": True}], [{"type": "save_bonus", "value": 40}],
            [{"type": "save_bonus", "value": 2.5}], [{"type": "ac_bonus", "value": "two", "needsArmor": False}],
            [{"type": "ability_set", "ability": "luck", "value": 19}], [{"type": "speed_bonus", "value": 2}],
            [{"type": "ability_set", "ability": "str", "value": 40}], [{"type": "save_bonus", "value": 1}, {"type": "ac_bonus", "value": 6, "needsArmor": True}],
-           [{"type": "ability_set", "ability": "con", "value": 0}], [{"type": "save_bonus", "value": -1}])
+           [{"type": "ability_set", "ability": "con", "value": 0}], [{"type": "save_bonus", "value": -1}],
+           [{"type": "ac_bonus", "value": 1, "needsArmor": "yes"}])
     return [{"id": "C%03d" % (n + 1), "item": {"name": "Thing %d" % n, "needs_attunement": n % 2 == 0,
                                                "rules": [{"type": "save_bonus", "value": 1}] if n % 3 == 0 else []},
              "asked": asked} for n, asked in enumerate(good + bad)]
@@ -1617,8 +1618,7 @@ def _fx_attune(R):
 
 
 def _fx_charges(R):
-    return [{"id": "W%03d" % (n + 1), "item": {"id": iid, "name": R["items"][iid]["name"]}, "most": 1 + n % min(3, CHARGES[iid][0]),
-             "steps": [{"day": 4 + n}]} for n, iid in enumerate(sorted(CHARGES)[:30])]
+    return [{"id": "W%03d" % (n + 1), "item": {"id": iid, "name": R["items"][iid]["name"]}, "steps": [{"day": 4 + n}]} for n, iid in enumerate(sorted(CHARGES)[:30])]
 
 
 def _fx_potions(R):
@@ -1645,10 +1645,10 @@ def _fx_shelf(R):
              ("Acid", "gear", 2500), ("Bag of Holding", "magic", 40000), ("Chain Mail", "armor", 7500), ("Cloak of Protection", "magic", 60000),
              ("Leather Armor", "armor", 1000), ("Rope of Climbing", "magic", 30000), ("Potion of Healing", "magic", 5000), ("Scale Mail", "armor", 5000)]
     for n in range(26):
-        size = 4 + n % 2 if n % 6 == 0 else 6 + n % 7
+        size = 4 + n % 2 if n % 6 == 0 else 30 if n == 7 else 6 + n % 7
         shelf = [{"key": "k%d-%d" % (n, i), "name": goods[(n + i) % 12][0], "kind": goods[(n + i) % 12][1],
                   "priceCp": goods[(n + i) % 12][2] + 3 * i, "qty": 1 + (n + i) % 5, "reserve": False} for i in range(size)]
-        shelf = _defaults(shelf)[0]
+        shelf = _defaults(shelf)
         k = [r["key"] for r in shelf]
         ops = [{"op": "price", "key": k[0], "priceCp": 77 + n}, {"op": "price", "key": k[1], "priceCp": 0},
                {"op": "count", "key": k[1], "qty": 9}, {"op": "count", "key": k[2], "qty": 100},
@@ -1789,15 +1789,13 @@ def selftest():
         # the contract's effects break takes every item off, a DM's own too: it is seen under ITEM-01 and ITEM-02
         case("FAIL", _run(breaks[word], breaks), "five of six: the %s break as the run itself" % word,
              reqs=["ITEM-01", "ITEM-02"] if word == "effects" else [req])
-    ambiguous = copy.deepcopy(good["effects.jsonl"][10])
-    ambiguous["hero"]["class"], ambiguous["hero"]["save_proficiencies"] = "fighter", ["str", "con"]
-    ambiguous["items"] = [dict(i, id=iid, name=R["items"][iid]["name"], equipped=True, needs_attunement=True, attuned=True, custom=None)
-                          for i, iid in zip([{}, {}], ("gauntlets-of-ogre-power", "ioun-stone-strength"))]
-    ambiguous["hero"]["scores"]["str"], ambiguous["armor"], ambiguous["shield"] = 10, None, None
+    second = copy.deepcopy(next(r for r in good["attune.jsonl"] if r["answer"] == "accepted" and not r["attuned_before"]))
+    second["attuned_before"] = [{"id": second["item"]["id"], "name": second["item"]["name"]}]
+
     def planted(want, files, what, **kw):
         return case(want, _run(files, brk(files), **kw), what)
 
-    f = swap("effects.jsonl", lambda rows: rows + [ambiguous])
+    f = swap("attune.jsonl", lambda rows: rows + [second])
     case("MARGINAL", _run(f, brk(f)),
          "every graded unit right, one unit the contract does not let the lane grade", reqs=[])
     planted("STARVED", swap("effects.jsonl", lambda rows: rows[:40]), "the command wrote 40 effects lines against a least of 64")
@@ -1864,6 +1862,18 @@ def selftest():
     cust = find(E, lambda r: effects_requirement(r) == "ITEM-02" and r["derived"]["counted"])
     one("effects.jsonl", cust, lambda r: dict(r, derived=dict(r["derived"], counted=[], not_counted=[{"id": i["id"], "why": "no effect"} for i in r["items"]])),
         "a custom item's rule is said not to count", "ITEM-02")
+    order = find(E, lambda r: r["derived"]["counted"] == ["gauntlets-of-ogre-power", "ioun-stone-strength"] and r["hero"]["scores"]["str"] == 10)
+    one("effects.jsonl", order, lambda r: dict(r, derived=dict(r["derived"], scores=dict(r["derived"]["scores"], str=20))),
+        "Q1: the stone's rise lands on top of the gauntlets' 19", "ITEM-01")
+    moot = find(E, lambda r: r["derived"]["counted"] == ["gauntlets-of-ogre-power"] and r["hero"]["scores"]["str"] == 20)
+    one("effects.jsonl", moot, lambda r: dict(r, derived=dict(r["derived"], counted=[], not_counted=[{"id": "gauntlets-of-ogre-power", "why": "no effect"}])),
+        "Q3: an item worn with a rule that moves nothing is not in counted", "ITEM-01")
+    one("effects.jsonl", dup, lambda r: dict(r, derived=dict(r["derived"], attuned=1)), "Q4: two attuned cloaks take one place", "ITEM-01")
+    buckler = find(E, lambda r: r["armor"] is None and any(i["id"] == "custom:Buckler charm 1" for i in r["items"]))
+    one("effects.jsonl", buckler, lambda r: dict(r, derived=dict(r["derived"], ac=r["derived"]["ac"] + 3), party=dict(r["party"], ac=r["party"]["ac"] + 3)),
+        "Q2: a shield alone is taken for armour", "ITEM-02")
+    empty = find(good["custom.jsonl"], lambda r: r["asked"] == [] )
+    one("custom.jsonl", empty, lambda r: dict(r, accepted=False, problems=["no rule"], kept=r["item"]["rules"]), "Q5: an ask with no rule is refused", "ITEM-02")
     one("custom.jsonl", 0, lambda r: dict(r, kept=[]), "accepted, and nothing kept", "ITEM-02")
     A = good["attune.jsonl"]
     full = find(A, lambda r: r["item"]["id"] == "holy-avenger" and len(r["attuned_before"]) == 3)
@@ -1885,6 +1895,7 @@ def selftest():
     one("charges.jsonl", 0, steps(past_empty), "a use past empty is accepted", "ITEM-04")
     one("charges.jsonl", 1, steps(lambda s: s[:-1] + [dict(s[-1], left=s[-1]["left"] + 50)]), "more charges than the thing holds", "ITEM-04")
     one("charges.jsonl", 2, lambda r: dict(r, max=r["max"] + 1), "max is not the text's", "ITEM-04")
+    one("charges.jsonl", 3, lambda r: dict(r, most=r["most"] + 1), "Q7: most is not the text's", "ITEM-04")
     one("potions.jsonl", 1, lambda r: dict(r, hp_after=dict(r["hp_after"], current=r["hp_before"]["max"] + 3)), "hit points over the maximum", "ITEM-04")
     one("potions.jsonl", 0, lambda r: dict(r, pack_after=[dict(e, qty=0) if e["name"] == r["potion"]["name"] else e for e in r["pack_before"]]),
         "the last potion stays in the pack with a count of 0", "ITEM-04")
@@ -1894,6 +1905,9 @@ def selftest():
     one("shelf.jsonl", 3, lambda r: dict(r, ops=[dict(o, accepted=True) if o["op"] == "price" and o["priceCp"] == 0 else o for o in r["ops"]]),
         "a price of 0 is accepted", "ITEM-05")
     one("shelf.jsonl", 4, lambda r: dict(r, before=[dict(x, reserve=False) for x in r["before"]]), "a stocked shelf of six or more keeps nothing back", "ITEM-05")
+    half = find(S, lambda r: len(r["before"]) == 30)
+    one("shelf.jsonl", half, lambda r: dict(r, before=[dict(x, reserve=x["reserve"] and i != max(
+        n for n, y in enumerate(r["before"]) if y["reserve"])) for i, x in enumerate(r["before"])]), "Q11: 30 rows keep 4 back, not 5", "ITEM-05")
     one("give.jsonl", 0, lambda r: dict(r, heroes_after=[dict(h, purse=dict(h["purse"], gp=h["purse"]["gp"] + 5)) for h in r["heroes_after"]]),
         "coins move with the one thing", "ITEM-06")
     one("give.jsonl", 1, lambda r: dict(r, hoard_after=copy.deepcopy(r["hoard_before"])), "the thing stays in the hoard too", "ITEM-06")
