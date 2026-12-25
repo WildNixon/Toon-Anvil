@@ -3645,8 +3645,12 @@ export const FLOWS = [
         let parsed = null;
         try { parsed = JSON.parse(captured); } catch { /* leave null */ }
         c.ok(!!parsed, 'the bundle is valid JSON');
-        c.eq(parsed?.kind, 'toon-anvil-sandbox', 'the bundle identifies itself');
-        c.ok((parsed?.characters || []).length > 0,
+        // With a thing in the drawer, left there by a_veiled_gift, it goes out as a
+        // backup with a number: an older app would drop the drawer without a word.
+        const made = parsed?.records || parsed || {};
+        c.eq([parsed?.kind || parsed?.format, parsed?.version],
+          made.drawer?.length ? ['toon-anvil-backup', 4] : ['toon-anvil-sandbox', undefined], 'the bundle identifies itself');
+        c.ok((made.characters || []).length > 0,
           'the bundle carries the characters made here');
       }
     },

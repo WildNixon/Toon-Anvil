@@ -11792,7 +11792,9 @@ export const SUITES = [
           const { findMaterial, loadMaterials, materialsFor } = await import('../core/materials.js');
           await loadMaterials();
           const has = (id, name, more) => Boolean(findMaterial([{ id: 'x', name, kind: 'gem', qty: 1, valueGp: 5000, ...more }], materialsFor({ id })[0]));
-          c.eq([has('revivify', 'Diamond', {}), has('revivify', 'Diamond', { veil: 'u-1' }), has('identify', 'Pearl', { veil: 'u-1' })], [true, false, true], 'used up, and only shown');
+          c.ok(has('revivify', 'Diamond', {}), 'a plain diamond pays for Revivify');
+          c.ok(!has('revivify', 'Diamond', { veil: 'u-1' }), 'a look of one is not used up');
+          c.ok(has('identify', 'Pearl', { veil: 'u-1' }), 'and a look of a pearl may be shown');
         },
       },
       {
