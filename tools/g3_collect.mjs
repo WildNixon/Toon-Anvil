@@ -269,8 +269,8 @@ function ritualCases() {
   add('wizard', 17, 'find-familiar', X);
   add('bard', 13, 'speak-with-animals', X);
   add('sorcerer', 5, 'water-walk');
-  // Not prepared.
-  for (const [cls, level, spell, left] of [['cleric', 5, 'detect-magic'], ['druid', 3, 'speak-with-animals', X], ['bard', 5, 'silence'],
+  // Not prepared. (Every druid has Speak with Animals, so that is no such case.)
+  for (const [cls, level, spell, left] of [['cleric', 5, 'detect-magic'], ['druid', 3, 'locate-animals-or-plants', X], ['bard', 5, 'silence'],
     ['sorcerer', 7, 'water-walk'], ['cleric', 9, 'commune', X], ['warlock', 1, 'comprehend-languages'], ['paladin', 6, 'gentle-repose']]) add(cls, level, spell, left, false);
   // No Ritual at all.
   for (const [cls, level, spell, left, prepared] of [['wizard', 5, 'fireball'], ['cleric', 1, 'cure-wounds', X], ['sorcerer', 6, 'fly'], ['bard', 4, 'hold-person', X],
@@ -767,10 +767,8 @@ const OUT = { ticked: false };
 
 function settledCases() {
   const out = [];
-  let shift = 0;
-  const add = (from, foes, asks, { fight = 'this', started: begun = true, answered: done = false, deal = 0 } = {}) => {
-    shift += 1;
-    out.push({ asks, from, deal: shift * 7 + deal,
+  const add = (from, foes, asks, { fight = 'this', started: begun = true, answered: done = false } = {}) => {
+    out.push({ asks, from,
       row: { started: begun, same_fight: fight === 'this', record_fight: fight, answered: done,
         foes: foes.map((f, i) => ({ row: `foe-${i + 1}`, name: `${f.monster ? beast(f.monster).name : 'Stranger'} ${i + 1}`, ...f })) } });
   };
@@ -796,6 +794,7 @@ function settledCases() {
   add(FLAME, [foe('pseudodragon')], ['Magic Resistance']);
   add(DUST, [foe('archmage')], ['Magic Resistance']);
   add(SPARKS, [foe('satyr'), foe('dryad')], ['Magic Resistance', 'many']);
+  add(CONE, [foe('night-hag')], ['Magic Resistance']);
   // Held fast: the save fails with no die.
   add(FIREBALL, [foe('guard-captain', { is: ['Paralyzed'] })], ['fails by a condition']);
   add(BOLT, [foe('ogre', { is: ['Stunned', 'Prone'] })], ['fails by a condition']);
@@ -813,6 +812,7 @@ function settledCases() {
   add(CONE, [foe('bugbear-stalker', { is: ['Restrained'] })], ['no save of it bent']);
   add(FIREBALL, [foe('satyr', { is: ['Restrained'] })], ['both']);
   add(BOLT, [foe('dryad', { is: ['Restrained'] })], ['both']);
+  add(SPARKS, [foe('pseudodragon', { is: ['Restrained'] })], ['both']);
   // Immune, resistant, vulnerable.
   add(FIREBALL, [foe('azer-sentinel')], ['immune']);
   add(FIREBALL, [foe('fire-elemental')], ['immune']);
@@ -867,7 +867,7 @@ function settledCases() {
   add(FIREBALL, [foe('assassin', { is: ['Stunned'] })], ['Evasion kept away']);
   // Hit points regained.
   add(FIREBALL, [foe('iron-golem', { hp: 100 })], ['regains', 'regains, under its most']);
-  add(BOLT, [foe('flesh-golem', { hp: 90 })], ['regains', 'regains, under its most']);
+  add(BOLT, [foe('flesh-golem', { hp: 40 })], ['regains', 'regains, under its most']);
   add(BOLT, [foe('shambling-mound', { hp: 108 })], ['regains', 'regains, to its most']);
   // Undead Fortitude.
   add(FIREBALL, [foe('zombie')], ['stays', 'stays, falls']);
@@ -920,9 +920,10 @@ function settledCases() {
   return out;
 }
 
-/** d20 faces from one fixed sequence, begun at another place for each line. */
-function dealt(from) {
-  let at = Math.imul(from + 1, 2654435761) >>> 0;
+/** d20 faces from a fixed sequence, begun where the case's own words say, so that a new case moves no other's dice. */
+function dealt(words) {
+  let at = SEED;
+  for (const c of words) at = Math.imul(at ^ c.codePointAt(0), 16777619) >>> 0;
   const next = () => { at = (Math.imul(at ^ (at >>> 15), 2246822519) + 1013904223) >>> 0; return (at ^ (at >>> 13)) >>> 0; };
   return { die: (sides) => 1 + (next() % sides) };
 }
@@ -930,11 +931,14 @@ function dealt(from) {
 /** What the card says of a kind nobody told the app, as one word. The names of traits are as they are. */
 const oneWord = (words, f) => (f.monster ? words : /\b(Construct|Plant|Exhaustion|Large)\b/.exec(words)?.[1] ?? words);
 
+/** Where the sequence begins. With this one the lines show what the contract asks of the dice, such as a zombie that stays up. */
+const SEED = 2;
+
 function settledRows() {
   const cases = settledCases();
   built['settled.jsonl'] = cases;
   const none = nothing('mod', 'mode', 'fails', 'passes', 'faces', 'total', 'saved', 'landed', 'healed', 'stays', 'hp_after', 'leaves');
-  files['settled.jsonl'] = cases.map(({ row: { foes, ...c }, from, deal }, n) => {
+  files['settled.jsonl'] = cases.map(({ row: { foes, ...c }, from }, n) => {
     const asked = answered({ ask: null }, () => ({ ask: lineOf(from).payload.ask }));
     const head = { id: num('S', n), ask: plainAsk(asked.ask), ...c };
     return { ...head, ...answered({ foes: foes.map((f) => ({ ...f, ...none })), ...nothing('open', 'open_after', 'events') }, () => {
@@ -959,7 +963,7 @@ function settledRows() {
       const modOf = (row) => fightJs.saveMod(row.stat, call.ability);
       const edges = rows.map(edgeOf);
       const leaves = rows.map((row, i) => fightJs.leftToDm(row, call, around).map((words) => oneWord(words, foes[i])));
-      const rng = dealt(deal);
+      const rng = dealt(JSON.stringify([from, c, foes]));
       fightJs.rollCall(call, rows, modOf, rng, edgeOf);
       const done = fightJs.settleCall(call, rows, { statOf, rng });
       const landed = fightJs.landCall({ ...fight, call }, done);
