@@ -633,5 +633,68 @@ class TheDesk(Table):
             shoot(dm, f"small-{step}-full")
 
 
+class FromTheSheet(Table):
+    """The whole way, nothing posted by hand: a phone casts, the desk asks, the foes roll, it lands."""
+
+    def tap(self, page, spell, button="Cast"):
+        page.locator("main .spell", has=page.locator(f"summary strong:text-is('{spell}')")).locator(f"button:text-is('{button}')").click()
+
+    def test_a_wizard_casts_and_the_foes_take_it(self):
+        self.keep("characters", wizard(spells={"known": [], "prepared": ["fireball", "hold-person", "detect-magic"]}))
+        dm = self.desk()
+        dm.evaluate(FALLS, MID)                                  # every foe rolls an 11
+        self.fight(dm, ("Ogre", 1), ("Zombie", 1), ("Stone Golem", 1))
+        kim = self.open("sheet", token=self.kim)
+        kim.set_viewport_size({"width": 390, "height": 844})
+        kim.evaluate(FALLS, MID)                                 # each d6 a 4: 32 fire
+        kim.click("main .tabs button:text-is('Spells')")
+        self.tap(kim, "Fireball")
+        self.shows(kim, "The DM is asked: DEX save DC 14")
+        shoot(kim, "whole-phone-cast")
+        self.shows(dm, "Kim Ironhand cast Fireball: DEX save DC 14", ".cast-call")
+        self.assertNotIn("sheet says", dm.inner_text(".cast-call"))
+        shoot(dm, "whole-desk-waits")
+        self.press(dm, "Ask for the save")
+        self.assertEqual((dm.input_value("[data-keep='call:dc']"), dm.input_value("[data-keep='call:damage']"),
+                          dm.input_value("[data-keep='call:type']")), ("14", "32", "fire"))
+        dm.click(".call-picks button:text-is('Every foe')")
+        shoot(dm, "whole-desk-form")
+        dm.click(".call-form button:text-is('Ask 3')")
+        self.shows(dm, "Advantage, Magic Resistance", ".call-open")
+        shoot(dm, "whole-desk-rolled")
+        shoot(kim, "whole-phone-asked")
+        dm.click(".call-open button:text-matches('^Apply to 3')")
+        self.came(lambda: len(self.shared().get("asked") or []), 1)
+        # 11 - 1, 11 - 2 and 11 - 1 all miss 14; the zombie's 11 + 3 does not hold it against 37.
+        self.assertEqual({c["name"]: c["hpMax"] - c["hp"] for c in self.shared()["combatants"] if c["kind"] != "pc"},
+                         {"Ogre": 32, "Zombie": 15, "Stone Golem": 32})
+        self.came(lambda: sorted((e["characterId"], e["payload"]["target"], e["payload"]["amount"]) for e in self.story("damage_dealt")),
+                  [("kim", "Ogre", 32), ("kim", "Stone Golem", 32), ("kim", "Zombie", 32)])
+        self.came(lambda: [e["payload"]["name"] for e in self.story("kill")], ["Zombie"])
+        shoot(dm, "whole-desk-landed")
+        shoot(kim, "whole-phone-landed")
+        # A second slot on this very turn is asked about, by the desk's own mark. The
+        # ids of the Story are dealt by the same dice, so those have to fall another way.
+        kim.evaluate(FALLS, LOW)
+        self.tap(kim, "Hold Person")
+        kim.click(".action-sheet button:has-text('Level 3')")
+        kim.wait_for_selector(".action-sheet .cast-asks")
+        self.assertEqual(kim.locator(".cast-asks li").all_inner_texts(),
+                         ["You cast Fireball with a slot this turn. The 2024 rule is one spell slot a turn."])
+        shoot(kim, "whole-phone-second")
+        self.press(kim, "Cast anyway", ".action-sheet")
+        self.shows(dm, "Kim Ironhand cast Hold Person: WIS save DC 14, 2 targets", ".cast-call")
+        self.press(dm, "Ask for the save")                       # two foes stand, so both are ticked
+        self.assertEqual(dm.locator(".call-form [aria-label='Who makes the save'] [aria-pressed='true']").count(), 2)
+        shoot(dm, "whole-desk-second")
+        # A Ritual on the phone is a note on the desk.
+        kim.evaluate(FALLS, HIGH)
+        kim.locator("main .spell", has=kim.locator("summary strong:text-is('Detect Magic')")).locator(".cast-ritual").click()
+        self.press(kim, "Cast it, and let Hold Person go", ".action-sheet")
+        self.shows(dm, "Kim Ironhand casts Detect Magic as a Ritual. 10 minutes pass.", ".ritual-note")
+        shoot(dm, "whole-desk-ritual")
+        self.assertEqual((dm.crashed, kim.crashed), ([], []))
+
+
 if __name__ == "__main__":
     unittest.main()
