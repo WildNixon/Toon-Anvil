@@ -12,7 +12,7 @@
 
 import { getState, setState, el, toast } from '../../core/store.js';
 import { changeRecord, db } from '../../core/db.js';
-import { rollHoard, applyToCharacter } from './loot.js';
+import { rollHoard, applyToCharacter, giveOne } from './loot.js';
 import * as gen from './generators.js';
 import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
@@ -120,10 +120,30 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         .join(' · ')));
   }
 
-  for (const [heading, list] of [['Gems & art', h.valuables], ['Magic items', h.items]]) {
+  // One thing, to one hero. It goes into the pack of the hero as they are NOW,
+  // leaves the hoard, and is one line in the Story; the coins stay to be shared.
+  const handOne = async (from, index, heroId) => {
+    const now = await db.get('characters', heroId);
+    if (!now) { toast('That hero is gone', 'bad'); return; }
+    const { given, hoard } = giveOne(h, from, index, now);
+    if (!given) return;
+    const into = (c) => giveOne(h, from, index, c).character;
+    if (getState().characterId === heroId) await saveCharacter(into);
+    else await changeRecord('characters', now, into);
+    loot.result = hoard;
+    setState({ characters: await db.list('characters') });
+    const camp = await activeCampaign().catch(() => null);
+    await log('item_gained', stampDay({ items: [given.name], given: true }, camp),
+      { characterId: heroId, campaignId: camp?.id });
+    toast(`${given.name} to ${now.name || 'Unnamed'}`, 'ok');
+    redraw();
+  };
+  const heroes = getState().characters || [];
+
+  for (const [heading, list, from] of [['Gems & art', h.valuables, 'valuables'], ['Magic items', h.items, 'items']]) {
     if (!list.length) continue;
     panel.append(el('h3', { style: 'margin-top:14px;font-size:16px' }, heading));
-    for (const v of list) {
+    for (const [index, v] of list.entries()) {
       const line = el('div', {
         style: 'display:flex;gap:8px;align-items:center;padding:4px 0;'
           + 'border-bottom:1px solid var(--etch)',
@@ -132,6 +152,13 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         v.name + (v.rarity ? ` — ${v.rarity}` : '')));
       if (v.gp) line.append(el('span', { class: 'mono' }, `${v.gp} gp`));
       line.append(sourceChip(v.source));
+      if (heroes.length) {
+        line.append(el('select', {
+          'aria-label': `Give ${v.name} to one hero`, 'data-give': `${from}:${index}`, style: 'min-height:44px',
+          onChange: (e) => { if (e.target.value) handOne(from, index, e.target.value); },
+        }, el('option', { value: '' }, 'Give to ...'),
+        ...heroes.map((ch) => el('option', { value: ch.id }, ch.name || 'Unnamed'))));
+      }
       panel.append(line);
     }
   }
