@@ -67,6 +67,7 @@ class OnePressOneBlow(Fight):
         # Slow enough for the second press to fall while the first is saved.
         dm.route("**/api/characters/*", lambda r: (dm.wait_for_timeout(200), r.continue_()))
         dm.dblclick(APPLY)
+        self.came(lambda: (self.hp("kim") < 28, self.hp("ann") < 28), (True, True))
         self.came(lambda: self.shared().get("call"), None)
         dm.wait_for_timeout(600)
         self.assertEqual((self.hp("kim"), self.hp("ann")), (18, 18))
@@ -146,6 +147,7 @@ class TheTurn(Fight):
         for _ in range(6):                    # the turn that was taken back, and her next
             self.press(dm, "Next turn")
         self.came(lambda: self.on("kim"), [])
+        self.came(lambda: len(self.story("condition_cleared")), 1)   # or it falls into the next test
 
     def test_next_and_back_at_once_keep_the_end(self):
         dm = self.dm_page
@@ -154,8 +156,10 @@ class TheTurn(Fight):
         self.came(lambda: self.on("ann"), ["Stunned"])
         dm.evaluate("""() => { const b = (t) => [...document.querySelectorAll('button')].find((x) => x.textContent === t);
           b('Next turn').click(); b('Back').click(); }""")
-        self.came(lambda: (self.on("ann"), [t["name"] for t in self.shared()["timers"]]), (["Stunned"], ["Stunned"]))
-        dm.wait_for_timeout(500)
+        # Both presses reach her sheet, one after the other: off, and on again.
+        lines = lambda: [e["type"] for e in self.story() if e["type"].startswith("condition_")]  # noqa: E731
+        self.came(lines, ["condition_gained", "condition_cleared", "condition_gained"])
+        self.came(lambda: [t["name"] for t in self.shared()["timers"]], ["Stunned"])
         self.assertEqual(self.on("ann"), ["Stunned"])
         self.press(dm, "Next turn")
         self.came(lambda: self.on("ann"), [])

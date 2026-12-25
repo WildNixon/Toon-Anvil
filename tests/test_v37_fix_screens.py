@@ -299,7 +299,8 @@ class Giving(Table):
                 ann.wait_for_timeout(300)
         self.until(ann, "() => [...document.querySelectorAll('.give-at')].some((b) => b.disabled)")
         self.shows(ann, "No Bardic Inspiration left", "details.feature[open]")
-        self.assertEqual(len(self.story("effect_given")), 2)
+        # The hero is written first and the Story's line after, so it may be on its way.
+        self.came(lambda: len(self.story("effect_given")), 2)
 
     def test_with_no_foe_it_says_when(self):                                           # joins-12
         self.host()
