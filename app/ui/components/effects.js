@@ -168,7 +168,9 @@ export async function offer({ spell, feature, level }, giver, live = null, rows 
     const picked = all.length === 1 ? [all[0].to] : [];
     if (spec.choices) ask.choice = spec.choices[0].key;
     const own = g.byLevel(spec, giver);
-    if (spec.amount && own === null) [ask.amount] = spec.amount;
+    // The aura of a paladin gives their Charisma modifier, "minimum bonus of +1".
+    const aura = spec.byAbility ? Math.max(1, getState().derived?.mods?.[spec.byAbility] || 0) : null;
+    if (spec.amount && own === null) ask.amount = aura ?? spec.amount[0];
     const said = await askSheet(spec.name, (done) => {
       const go = el('button', { type: 'button', class: 'act sheet-act', disabled: !picked.length, onClick: () => done(true) }, 'Give it');
       const says = el('p', { class: 'fine' });
@@ -176,7 +178,7 @@ export async function offer({ spell, feature, level }, giver, live = null, rows 
       tell();
       return [says,
         spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; tell(); })) : null,
-        ask.amount ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
+        ask.amount && !aura ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
         whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go].filter(Boolean);
     });
     if (!said) return false;
@@ -354,7 +356,7 @@ export function heroPanel(hero, live, redraw) {
       .concat(Object.entries(fight?.effects || {}).filter(([, es]) => es.some((e) => !e.over && e.hold?.id === mine))
         .map(([id]) => fight.combatants.find((c) => c.id === id)?.name).filter(Boolean));
     panel.append(el('div', { class: 'given-mine' }, el('p', {}, on.length ? `Your ${hero.concentration} is on ${inWords(on)}.` : `Nobody has your ${hero.concentration} yet.`),
-      on.length ? null : el('button', { type: 'button', class: 'act small', onClick: () => offer({ spell: holds[1].spell }, hero, live).then(redraw) }, 'Give it')));
+      on.length ? null : el('button', { type: 'button', class: 'act small', onClick: () => offer({ spell: holds[1].spell, level: hero.concentrationClock?.level }, hero, live).then(redraw) }, 'Give it')));
   }
   return panel;
 }
@@ -423,14 +425,15 @@ export function rowPanel(c, fight, { rows = null, act = false, redraw } = {}) {
 export const chips = (effects, fight) => g.counting(effects).map((e) => el('span', { class: `chip${e.harm ? ' bad' : ' ok'}`, title: does(e) },
   `${e.name}, ${timeLeft(e, fight)}`));
 
-/** What a creature without a sheet has from its effects: {ac, conditions, resistances}. */
+/** What a creature without a sheet has from its effects: {ac, conditions, resistances, immunities}. */
 export function counted(c, effects) {
-  const rules = g.counting(effects).flatMap((e) => e.rules || []);
+  const rules = g.rulesNow(effects);
   const of = (t) => rules.filter((r) => r.type === t);
   return {
     ac: Math.max((c.ac || 0) + of('ac_bonus').reduce((n, r) => n + r.value, 0), ...of('ac_floor').map((r) => r.value)),
-    conditions: [...new Set([...(c.conditions || []).map((x) => x.name || x), ...of('condition').map((r) => r.condition)])],
+    conditions: [...new Set([...(c.conditions || []).map((x) => x.name || x), ...g.conditionsNow(effects)])],
     resistances: [...new Set([...(c.resistances || []), ...of('resistance').flatMap((r) => r.types)])],
+    immunities: [...new Set([...(c.immunities || []), ...of('immunity').flatMap((r) => r.types)])],
     more: of('hp_max').reduce((n, r) => n + r.value, 0),
     temp: g.counting(effects).filter((e) => e.rules?.some((r) => r.type === 'temp_hp'))
       .map((e) => [e.id, e.rules.find((r) => r.type === 'temp_hp').value]),

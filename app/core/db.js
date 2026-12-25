@@ -389,6 +389,7 @@ class ServerAdapter {
       headers: {
         'Content-Type': 'application/json',
         'X-Toon-Client': CLIENT_ID,
+        'X-Toon-App': '3.7',       // it knows what others lay on a hero: hp_from_old_page() in giving.py
         ...authHeaders(),
       },
       ...(wait ? { signal: endsAfter(wait) } : {}),
@@ -463,6 +464,7 @@ class ServerAdapter {
   async put(kind, record, base = null, { check = false, wait = 0, restore = false } = {}) {
     const keys = base ? changedKeys(base, record) : [];
     if (check && !keys.length) return base;
+    // Out of a backup it is put back as it was: nothing ends or begins by it.
     const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
     const body = check
       ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
@@ -843,7 +845,8 @@ export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
 const lines = new Map();   // one for each record being changed right now
 
 /** A concentration that ended or a new day may end what others have from it. */
-const moves = (kind, was, now) => (kind === 'characters' ? was.concentrationId !== now.concentrationId
+const moves = (kind, was, now) => (kind === 'characters'
+  ? was.concentrationId !== now.concentrationId || was.concentration !== now.concentration
   : kind === 'campaigns' && was.day !== now.day);
 
 async function changeNow(kind, base, fn, wait) {

@@ -10,7 +10,6 @@
 import { changeRecord, db } from './db.js';
 import { getState, inTurn, setState } from './store.js';
 import { logAfter } from './events.js';
-import { conditionEnds } from './engine.js';
 import * as session from './session.js';
 import * as g from './giving.js';
 
@@ -77,10 +76,14 @@ async function settleLocal(fight, was, day = null, timed = true) {
 export const settleHere = (kind, now) => oneByOne(() => settleLocal(shownFight(), null,
   kind === 'campaigns' && Number.isInteger(now.day) ? { campaign: now.id, day: now.day } : null, Boolean(shown)));
 
+/** A foe who can take no action by what is on them lets go of their spell too. */
+const keepRows = ({ fight, keep }, effects) => keep(effects, g.stopRows({ ...fight, effects }));
+
 let last = '';
 /**
  * The clock of a fight that is only on this screen, asked after every redraw.
- * `keep` takes the effects on its rows. True when a hero changed.
+ * `keep` takes the effects on its rows, and {row id: what else changes on it}.
+ * True when a hero changed.
  */
 export function tick(by, fight, keep) {
   if (table() || (!g.running(fight) && shown?.by !== by)) return false;
@@ -95,8 +98,8 @@ export function tick(by, fight, keep) {
     shown = g.running(now) ? { by, fight: now } : null;
     const heroes = (id) => characters.find((c) => c.id === id);
     await g.catalogue();
-    if (fight.effects) keep(g.settleRows(fight.effects, now, heroes, was));
-    if (!characters.some((c) => c.effects?.length)) return false;
+    if (fight.effects) keepRows({ fight, keep }, g.settleRows(fight.effects, now, heroes, was));
+    if (!characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId)) return false;
     if (db.mode !== 'server') return settleLocal(now, was);
     const { changed } = await db.give({ do: 'clock', fight: now, was });
     if (changed?.length) await readAndSay();
@@ -108,23 +111,40 @@ export function tick(by, fight, keep) {
 async function giveLocal(ask, fight) {
   const ids = ask.to.map((t) => t.hero);
   const giver = ask.by ? await db.get('characters', ask.by) : null;
-  const { entry } = await g.entryFor(ask, giver, (fight?.combatants || []).find((c) => c.id === ask.by));
+  const { entry, spec } = await g.entryFor(ask, giver, (fight?.combatants || []).find((c) => c.id === ask.by));
   const names = [];
-  const camp = giver?.campaignId && await db.get('campaigns', giver.campaignId).catch(() => null);
-  if (Number.isInteger(camp?.day)) entry.day = camp.day;
+  const dayOf = async (hero) => {
+    const camp = hero?.campaignId || giver?.campaignId;
+    const day = camp && (await db.get('campaigns', camp).catch(() => null))?.day;
+    return Number.isInteger(day) ? { day } : {};
+  };
+  const gone = g.endsOthers(entry, spec, ids.map((id) => `hero:${id}`));
+  for (const other of gone ? await db.list('characters') : []) {
+    let off = [];
+    // eslint-disable-next-line no-await-in-loop
+    if (other.effects?.some((e) => gone(`hero:${other.id}`, e))) await changeRecord('characters', other, (c) => {
+      const out = g.without(c, (e) => gone(`hero:${c.id}`, e));
+      off = out.off;
+      return out.hero;
+    });
+    // eslint-disable-next-line no-await-in-loop
+    await tell(off.map((e) => ({ type: 'effect_ended', characterId: other.id, payload: { name: e.name, from: e.from?.name, why: 'again' } })));
+  }
   for (const [i, id] of ids.entries()) {
-    const one = { ...entry, id: `${ask.act}-${i}` };
     let lost = [];
     // eslint-disable-next-line no-await-in-loop
-    const now = await changeRecord('characters', await db.get('characters', id), (c) => {
-      const laid = g.layOnHero(c, one, fight);
-      const out = g.knocksOut(one) ? conditionEnds(laid, g.knocksOut(one)) : { hero: laid, events: [] };
-      lost = out.events;
+    const hero = await db.get('characters', id);
+    // eslint-disable-next-line no-await-in-loop
+    const one = { ...await dayOf(hero), ...entry, id: `${ask.act}-${i}` };
+    // eslint-disable-next-line no-await-in-loop
+    const now = await changeRecord('characters', hero, (c) => {
+      const out = g.stopped(g.layOnHero(c, one, fight));
+      lost = out.lines;
       return out.hero;
     });
     names.push(now.name || 'somebody');
     // eslint-disable-next-line no-await-in-loop
-    await tell([...lost.map((e) => ({ ...e, characterId: id })), ...(id === ask.by ? []
+    await tell([...lost, ...(id === ask.by ? []
       : [{ type: 'effect_gained', characterId: id, payload: { name: one.name, from: one.from.name } }])]);
   }
   if (giver) await tell([{ type: 'effect_given', characterId: ask.by, payload: { name: entry.name, to: names } }]);
@@ -147,17 +167,21 @@ export async function hand(ask, rows = null) {
   if (ask.do !== 'give') {
     const { hero, row } = ask.on;
     if (row) {
-      rows.keep({ ...effects, [row]: (effects[row] || []).filter((e) => e.id !== ask.effect) });
+      keepRows(rows, { ...effects, [row]: g.rowWithout(effects[row], ask.effect, fight, row) });
       return { ok: true };
     }
     if (db.mode === 'server') await db.give({ ...ask, fight });
     else {
       let off = [];
+      let lost = [];
       await changeRecord('characters', await db.get('characters', hero), (c) => {
-        const out = g.without(c, (e) => e.id === ask.effect);
+        const out = g.without(c, (e) => e.id === ask.effect, ask.do === 'use' ? null : fight);
+        const end = g.stopped(out.hero);
         off = out.off;
-        return out.hero;
+        lost = end.lines;
+        return end.hero;
       });
+      await tell(lost);
       await tell(off.map((e) => ({ type: 'effect_ended', characterId: hero,
         payload: { name: e.name, from: e.from?.name, why: ask.do === 'use' ? 'used' : 'hand' } })));
     }
@@ -177,8 +201,8 @@ export async function hand(ask, rows = null) {
   }
   if (feet.length) {
     const giver = getState().characters.find((c) => c.id === ask.by) || null;
-    const { entry } = await g.entryFor(ask, giver, fight.combatants.find((c) => c.id === ask.by));
-    rows.keep(g.layOnRows({ ...fight, effects }, feet, entry));
+    const { entry, spec } = await g.entryFor(ask, giver, fight.combatants.find((c) => c.id === ask.by));
+    keepRows(rows, g.layOnRows({ ...fight, effects }, feet, entry, spec));
   }
   await readHeroes();
   return { ok: true };

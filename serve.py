@@ -482,6 +482,13 @@ def _hero_kept(rid: str) -> dict | None:
     try:
         return read_record(kind_dir("characters") / f"{rid}.json") if safe_id(rid) else None
     except (Damaged, OSError):
+        return giving.UNREAD
+
+
+def _brew_kept(rid: str) -> dict | None:
+    try:
+        return read_record(kind_dir("homebrew") / f"{rid}.json") if safe_id(rid) else None
+    except (Damaged, OSError):
         return None
 
 
@@ -578,28 +585,38 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
         bump("events", None, None, told if some else None)
 
 
+# The fight on the one screen that plays with no table, as it last said. Only
+# to know whether there is one: that screen asks for its own clock.
+_solo = {"fight": None}
+
+
+def heroes_seen() -> dict:
+    """heroes_kept(), and giving.UNREAD for one that is there and cannot be read:
+    what it gave is not over because of a damaged file."""
+    out = heroes_kept()
+    for path in kind_dir("characters").glob("*.json"):
+        out.setdefault(path.stem, giving.UNREAD)
+    return out
+
+
 def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None = None,
-                   day: tuple | None = None, timed: bool = True) -> list:
+                   day: tuple | None = None, timed: bool = True, ours: bool = False) -> set:
     """What the fight's clock, a giver's concentration or a new day ended or
-    brought back, on every hero. Called under _write_lock after that change is
-    saved. It only compares, so one that fails is made good by the next.
-    Returns the names of the heroes that changed."""
-    heroes = heroes_kept()
-    records, lines = {}, []
-    for rid, hero in heroes.items():
-        if day and hero.get("campaignId") not in (None, day[0]):
-            continue
-        now, told = giving.settle_hero({**hero, "id": rid}, fight, heroes.get, was, day and day[1], timed)
-        if now:
-            records[("characters", rid)] = now
-            lines += told
+    brought back, on every hero, and on the rows of the table's own fight
+    (`ours`). Called under _write_lock after that change is saved. It only
+    compares, so one that fails is made good by the next.
+    Returns what changed, as {(kind, id)}."""
+    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, giving.running(_solo["fight"]))
+    records = {("characters", hid): hero for hid, hero in changed.items()}
+    if ours and fight and now != fight:
+        records[("encounters", "current")] = now
     if records:
         try:
             change_together(mod, who, f"settle-{secrets.token_hex(8)}", records, lines, {"ok": True})
         except OSError as err:
             sys.stderr.write(f"  effects not settled: {err}\n")
-            return []
-    return [rid for _, rid in records]
+            return set()
+    return set(records)
 
 
 _gave: dict = {}                  # seat -> when it gave something, lately
@@ -1629,36 +1646,28 @@ class Handler(SimpleHTTPRequestHandler):
         who = mod.whoami(self._token()) if mod else None
         return cid in ((who or {}).get("characterIds") or [])
 
-    def _settle_after(self, kind: str, rid: str, before: dict | None, now: dict | None, who) -> list:
+    def _settle_after(self, kind: str, rid: str, before: dict | None, now: dict | None, who) -> set:
         """A save that moves the fight, a concentration or the day may end
         effects on others. Under _write_lock, once it is written."""
         def held(rec):
             return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")]
 
         mod = self._table()
+        table = bool(mod and mod.read().get("open"))
         if kind == "encounters" and rid == "current":
             def clock(rec):
                 return [(rec or {}).get(k) for k in ("started", "fightId", "round", "turn")] + [
                     [(c.get("id"), c.get("characterId"), *held({**c, "concentration": c.get("concentrating")}))
                      for c in (rec or {}).get("combatants") or [] if isinstance(c, dict)]]
-            return settle_effects(mod, who, now, before) if clock(now) != clock(before) else []
-        if kind == "characters" and held(before) != held(now):
+            return settle_effects(mod, who, now, before, ours=True) if clock(now) != clock(before) else set()
+        if kind == "characters" and before is not None and held(before) != held(now):
+            # A hero who was not here yet had given nothing that could end now.
             # With no table open the fight is on one screen, which asks by itself.
-            fight = fight_kept() if mod and mod.read().get("open") else None
-            done = settle_effects(mod, who, fight, timed=bool(mod and mod.read().get("open")))
-            rows = giving.settle_rows((fight or {}).get("effects"), fight, _hero_kept)
-            if fight and rows != (fight.get("effects") or {}):
-                try:
-                    change_together(mod, who, f"settle-{secrets.token_hex(8)}",
-                                    {("encounters", "current"): {**fight, "effects": rows}}, [], {})
-                except OSError as err:
-                    sys.stderr.write(f"  effects not settled: {err}\n")
-            return done
+            return settle_effects(mod, who, fight_kept() if table else None, timed=table, ours=True)
         if kind == "campaigns" and isinstance((now or {}).get("day"), int) \
                 and (before or {}).get("day") != now["day"]:
-            table = bool(mod and mod.read().get("open"))
-            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, now["day"]), timed=table)
-        return []
+            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, now["day"]), timed=table, ours=True)
+        return set()
 
     def _give(self, payload: dict):
         """The one door through which somebody changes another's hero: to lay an
@@ -1678,9 +1687,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "the DM's fight is the clock here"}, 403)
             with _write_lock:
                 together.mend(DATA)
-                changed = settle_effects(mod, None, self._own_fight(payload.get("fight")),
-                                         self._own_fight(payload.get("was")))
-            return self._send_json({"ok": True, "changed": changed})
+                _solo["fight"] = self._own_fight(payload.get("fight"))
+                changed = settle_effects(mod, None, _solo["fight"], self._own_fight(payload.get("was")))
+            return self._send_json({"ok": True, "changed": sorted(hid for _, hid in changed)})
         if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") \
                 or do not in ("give", "end", "use"):
             return self._send_json({"error": "bad request"}, 400)
@@ -1694,7 +1703,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise together.Refused("That is a lot in one minute. Wait a moment.", 429)
                 fight = fight_kept() if seated else self._own_fight(payload.get("fight"))
                 work = self._lay if do == "give" else self._lift
-                records, lines, answer = work(payload, mod, who, dm, fight, heroes_kept(), ident)
+                records, lines, answer = work(payload, mod, who, dm, fight, heroes_seen(), ident)
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:
             return self._send_json({"error": no.words, **no.more}, no.status)
@@ -1750,18 +1759,27 @@ class Handler(SimpleHTTPRequestHandler):
         Refused = together.Refused                             # noqa: N806
         table = mod.read() if who else {}
         claimed = {c for p in (table.get("profiles") or {}).values() for c in p.get("characterIds") or []}
-        rows = {c.get("id"): c for c in (fight or {}).get("combatants") or [] if isinstance(c, dict)}
+        rows, was = {c["id"]: c for c in (fight or {}).get("combatants") or []
+                     if isinstance(c, dict) and isinstance(c.get("id"), str)}, fight
+        unread, heroes = heroes, {h: rec for h, rec in heroes.items() if rec is not giving.UNREAD}
         by = ask.get("by")
         giver = heroes.get(by) if isinstance(by, str) else None
-        entry, spec = giving.build(ask, dm, giver)
+        if giver and not dm and by not in (who.get("characterIds") or []):
+            raise Refused("You can only give from your own hero.", 403)
+        spell = giving.catalogue().get(ask["key"]) if isinstance(ask.get("key"), str) else None
+        clock = giving.casting(giver, spell) if giver and spell else {}
+        if clock.get("over") or clock.get("ends") and giving.running(fight) \
+                and fight["fightId"] == clock["ends"]["fight"] and giving.past(fight, clock["ends"]):
+            raise Refused(f"The time of {spell['name']} has run out. Cast it again to give it.")
+        if clock.get("level"):
+            ask = {**ask, "level": clock["level"]}    # a casting has the slot it was cast with
+        entry, spec = giving.build(ask, dm, giver, _brew_kept)
         source = {"name": "the DM", "dm": True}
         if by is not None and not giver and dm and by in rows:
             source = {"name": str(rows[by].get("name") or "somebody")[:60], "row": by}
         elif by is not None and not giver:
             raise Refused("That hero is not here.", 404)
         elif giver:
-            if not dm and by not in (who.get("characterIds") or []):
-                raise Refused("You can only give from your own hero.", 403)
             source = {"name": str(giver.get("name") or "somebody")[:60], "hero": by}
         elif not dm:
             raise Refused("Say which hero gives it.", 400)
@@ -1803,86 +1821,100 @@ class Handler(SimpleHTTPRequestHandler):
             holder = giver or {**rows[by], "concentration": rows[by].get("concentrating")}
             if holder.get("concentration") == spec["name"]:
                 entry["hold"] = {"by": f"hero:{by}" if giver else by,
-                                 "id": holder.get("concentrationId") or spec["name"]}
+                                 "id": holder.get("concentrationId") or spec["name"], "spell": spec["name"]}
             elif not dm:
                 raise Refused(f"You are not concentrating on {spec['name']} any more.")
         most = giving.most_targets(spec, entry.get("level"))
         lain = (fight or {}).get("effects") or {}
         if not dm:
-            had = {f"hero:{h}" for h, rec in heroes.items() for e in rec.get("effects") or []
-                   if entry.get("hold") and e.get("hold") == entry["hold"]} | {
-                r for r, es in lain.items() for e in es if entry.get("hold") and e.get("hold") == entry["hold"]}
+            def ours(effects):
+                return any(entry.get("hold") and not e.get("over") and e.get("hold") == entry["hold"] for e in giving.sound(effects))
+            had = {f"hero:{h}" for h, rec in heroes.items() if ours(rec.get("effects"))} | {r for r, es in lain.items() if ours(es)}
             if len(had | {f"hero:{h}" for h in heads} | set(feet)) > most:
                 raise Refused(f"{entry['name']} is for {most} at most.", 400)
 
-        table_day = None
-        if table.get("campaignId") or (giver or {}).get("campaignId"):
-            try:
-                table_day = read_record(kind_dir("campaigns")
-                                        / f"{table.get('campaignId') or giver['campaignId']}.json").get("day")
-            except (Damaged, OSError):
-                pass
-        if isinstance(table_day, int):
-            entry["day"] = table_day
+        # A clock of its own day by day: the campaign of who gets it, else the table's or the giver's.
+        def day_of(hero):
+            for camp in (hero.get("campaignId"), table.get("campaignId"), (giver or {}).get("campaignId")):
+                if camp:
+                    day = day_kept(camp)
+                    return {"day": day} if isinstance(day, int) and not isinstance(day, bool) else {}
+            return {}
 
-        records, lines = {}, []
+        now, lines = dict(unread), []
+        if giver and entry.get("hold"):
+            clock = clock or giving.new_clock({**giver, "concentrationId": entry["hold"]["id"]}, entry.get("level"))
+            if clock:
+                clock = giving.started(clock, fight, entry.get("level"), day_of(giver))
+                now[by] = {**giver, "concentrationClock": clock}
+                if "time" not in ask:
+                    # Whoever gets it later has it as long as the first.
+                    entry.update({k: clock[k] for k in ("time", "ends", "left", "day") if k in clock})
+        elif entry.get("hold") and "time" not in ask:
+            for e in [e for es in [*(rec.get("effects") for rec in heroes.values()), *lain.values()] for e in giving.sound(es)]:
+                if e.get("hold") == entry["hold"] and not e.get("over"):
+                    entry.update({k: e[k] for k in ("time", "ends", "left", "day") if k in e})
+                    break
+        targets = {f"hero:{h}" for h in heads} | set(feet)
+        gone = giving.ends_others(entry, spec, targets)
+        if gone:
+            for hid, hero in heroes.items():
+                less, off = giving.without({**now[hid], "id": hid}, lambda e, h=hid: gone(f"hero:{h}", e))
+                if off:
+                    now[hid] = less
+                    lines += [giving.line("effect_ended", less, e, why="again") for e in off]
+            lain = {r: [e for e in giving.sound(es) if not gone(r, e)] for r, es in lain.items()}
         for i, hid in enumerate(heads):
-            one = {**entry, "id": f"{ident}-{i}"}
-            hero = giving.lay_on_hero({**heroes[hid], "id": hid}, one, fight)
-            broke = giving.loses_hold(hero, one, ident)
-            if broke:
-                lines.append({"type": "concentration_broken", "characterId": hid, "payload": {
-                    "spell": hero["concentration"], "why": "condition",
-                    "condition": broke["concentrationLast"]["condition"]}})
-            records[("characters", hid)] = broke or hero
+            one = {**day_of(heroes[hid]), **entry, "id": f"{ident}-{i}"}
+            now[hid] = giving.lay_on_hero({**now[hid], "id": hid}, one, fight)
             if hid != by:
                 lines.append(giving.line("effect_gained", {"id": hid}, one))
-        if feet:
+        if feet or gone:
             lain = dict(lain)
             for i, rid in enumerate(feet):
-                one = copy.deepcopy({**entry, "id": f"{ident}-r{i}"})
-                ends = giving.anchor(one, fight, rid) if giving.running(fight) else None
-                lain[rid] = giving.lay(lain.get(rid), {**one, **({"ends": ends} if ends else {})})
-            records[("encounters", "current")] = {**fight, "effects": lain}
+                lain[rid] = giving.lay_on_row(lain.get(rid), {**day_of({}), **entry, "id": f"{ident}-r{i}"}, fight, rid)
+            fight = giving.stop_rows({**fight, "effects": lain}) if fight and who else fight
         names = [str(heroes[h].get("name") or "somebody") for h in heads] \
             + [str(rows[r].get("name") or "somebody") for r in feet]
         if giver:
             lines.insert(0, {"type": "effect_given", "characterId": by,
                              "payload": {"name": entry["name"], "to": names}})
-        # Somebody who lost their hold by this drops what they gave others.
-        for (kind, hid), rec in list(records.items()):
-            if kind == "characters":
-                heroes[hid] = rec
-        for hid, rec in heroes.items():
-            now, told = giving.settle_hero({**rec, "id": hid}, fight, heroes.get)
-            if now:
-                records[("characters", hid)] = now
-                lines += told
-        return records, lines, {"ok": True, "name": entry["name"], "to": names}
+        return *self._all_settled(unread, now, lines, was, fight, who), {"ok": True, "name": entry["name"], "to": names}
+
+    @staticmethod
+    def _all_settled(heroes, now, lines, was, fight, who) -> tuple:
+        """(records, lines): what an act changed, and what follows from it for
+        everybody. Who lost their hold by it drops what they gave others."""
+        changed, after, more = giving.settle_all(now, fight, timed=bool(who or fight),
+                                                 playing=giving.running(_solo["fight"]))
+        records = {("characters", h): rec for h, rec in {**now, **changed}.items() if rec is not heroes.get(h)}
+        if who and after is not was:
+            records[("encounters", "current")] = after
+        return records, lines + more
 
     def _lift(self, ask, _mod, who, dm, fight, heroes, _ident):
         Refused = together.Refused                             # noqa: N806
         on, eid = ask.get("on") or {}, ask.get("effect")
         hid = on.get("hero") if isinstance(on, dict) else None
         rid = on.get("row") if isinstance(on, dict) else None
-        if isinstance(hid, str) and hid in heroes:
+        if isinstance(hid, str) and heroes.get(hid, giving.UNREAD) is not giving.UNREAD:
             if not dm and hid not in (who.get("characterIds") or []):
                 raise Refused("Only its player or the DM can take that off.", 403)
             hero = {**heroes[hid], "id": hid}
-            left, one = giving.take_off(hero.get("effects"), eid)
-            now = {**hero, "effects": left}
-            e = {**one, "over": {"why": "hand"}}
-            giving.keep_hp(now, giving.hp_given(hero.get("effects")), [e], [])
-            why = "used" if ask.get("do") == "use" else "hand"
-            return {("characters", hid): now}, [giving.line("effect_ended", hero, one, why=why)], \
-                {"ok": True, "name": one["name"]}
+            _, one = giving.take_off(hero.get("effects"), eid)
+            used = ask.get("do") == "use"
+            now, _ = giving.without(hero, lambda e: e["id"] == eid, None if used else fight)
+            records, lines = self._all_settled(heroes, {**heroes, hid: now}, [giving.line(
+                "effect_ended", hero, one, why="used" if used else "hand")], fight, fight, who)
+            return records, lines, {"ok": True, "name": one["name"]}
         lain = (fight or {}).get("effects") or {}
         if isinstance(rid, str) and rid in lain and who:
             if not dm:
                 raise Refused("Only the DM can take that off.", 403)
-            left, one = giving.take_off(lain[rid], eid)
-            return {("encounters", "current"): {**fight, "effects": {**lain, rid: left}}}, [], \
-                {"ok": True, "name": one["name"]}
+            _, one = giving.take_off(lain[rid], eid)
+            left = giving.row_without(lain[rid], eid, fight, rid)
+            now = giving.stop_rows({**fight, "effects": {**lain, rid: left}})
+            return *self._all_settled(heroes, dict(heroes), [], fight, now, who), {"ok": True, "name": one["name"]}
         raise Refused("That has ended already.")
 
     SAME = object()
@@ -2262,6 +2294,11 @@ class Handler(SimpleHTTPRequestHandler):
                     rows = giving.settle_rows((before or {}).get("effects"), payload, _hero_kept, before)
                 if rows:
                     payload["effects"] = rows
+                    payload = giving.stop_rows(payload)
+            if parts[1] == "characters" and player:
+                giving.clock_from_page(payload, before)
+            if parts[1] == "characters" and before and "X-Toon-App" not in self.headers and "restore" not in query:
+                giving.hp_from_old_page(payload, before)
             payload["updatedAt"] = write_stamp()
             text = json.dumps(payload, ensure_ascii=False, indent=1)
             if player and (len(text) > max(PLAYERS_MOST, path.stat().st_size if path.exists() else 0)
@@ -2275,7 +2312,8 @@ class Handler(SimpleHTTPRequestHandler):
                 keep_replaced(parts[1], rid, path)
             write_whole(path, text)       # atomic: never leave a half-written character
             keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
-            settled = self._settle_after(parts[1], rid, before, payload, me)
+            # A backup put back is as it was, and nobody's turn or spell ends by it.
+            settled = set() if "restore" in query and not player else self._settle_after(parts[1], rid, before, payload, me)
         if parts[1] == "pages" and changed and "given" in changed[0].split(","):
             mod = self._table()
             # Undo puts the last showing back, and that was not now: whoever has
@@ -2308,7 +2346,7 @@ class Handler(SimpleHTTPRequestHandler):
             if mod and mod.restyle_profile(rid, self._reads(payload, self.UNSEATED)).get("ok"):
                 bump("table", rid, None)
         out = {"ok": True, "id": rid, "rev": rev, "updatedAt": payload["updatedAt"]}
-        if rid in settled and parts[1] == "characters":
+        if (parts[1], rid) in settled:
             payload = read_record(path)
             out["updatedAt"] = payload["updatedAt"]
         if changed:

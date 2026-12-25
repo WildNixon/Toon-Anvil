@@ -256,10 +256,12 @@ export function endConcentration(who, why, more) {
   };
 }
 
-/** Ends the one before it, also when it is the same. */
-export function startConcentration(who, spell, why = 'cast') {
+/** Ends the one before it, also when it is the same. `level` is the slot, for whoever is given it later. */
+export function startConcentration(who, spell, why = 'cast', level = null) {
   const { hero, events } = endConcentration(who, why, { to: spell });
-  return { events, hero: { ...hero, concentration: spell, concentrationId: newId(), concentrationLast: null } };
+  const id = newId();
+  return { events, hero: { ...hero, concentration: spell, concentrationId: id, concentrationLast: null,
+    ...(level ? { concentrationClock: { id, name: spell, level } } : {}) } };
 }
 
 /** The stances that are over once somebody can take no action, and how they stand then. */
@@ -267,7 +269,7 @@ const NEEDS_YOU_AWAKE = { rage: 'calm', 'superior-defense': 'off', 'draconic-fli
 
 /** Whoever drops, or can take no action, is no longer raging. From level 15 a barbarian is until Unconscious. */
 export function dropStances(who, unconscious) {
-  const persists = !unconscious && (who.classes || []).some((c) => String(c.class).toLowerCase() === 'barbarian' && c.level >= 15);
+  const persists = !unconscious && (who.classes || []).some((c) => String(c?.class).toLowerCase() === 'barbarian' && c.level >= 15);
   const over = Object.entries(NEEDS_YOU_AWAKE).filter(([key, rest]) => who.toggles?.[key] && who.toggles[key] !== rest
     && !(key === 'rage' && persists));
   return over.length ? { ...who, toggles: { ...who.toggles, ...Object.fromEntries(over) } } : who;
@@ -593,7 +595,7 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
       ...(derived.shortRestEasesExhaustion && derived.exhaustion
         ? easeExhaustion(character, derived) : {}),
       ...passed.patch,
-      ...(ended?.events.length ? { concentration: null, concentrationSaves: null, concentrationLast: null } : {}),
+      ...(ended?.events.length ? { concentration: null, concentrationId: null, concentrationSaves: null, concentrationLast: null } : {}),
     },
     healed,
     rolled,

@@ -1733,7 +1733,7 @@ async function castSpell(spell, how = {}) {
     Object.assign(c, paid.patch);
     ended = [];
     if (spell.concentration) {
-      const held = startConcentration(c, spell.name);
+      const held = startConcentration(c, spell.name, 'cast', lvl);
       ended = held.events;
       Object.assign(c, held.hero);
     }

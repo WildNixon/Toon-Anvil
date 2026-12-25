@@ -106,7 +106,8 @@ export function focusNote({ key, name, held, save, up, act, named = false }) {
     if (!last || read.has(last.id)) return null;
     box.append(el('p', {}, `${describe('concentration_broken', { ...last, spell: last.on })}.`),
       el('div', { class: 'btnrow' },
-        up ? press('back', last.id, named ? 'They still have it' : 'I still have it') : null,
+        // A spell whose minute is over is cast again, not kept.
+        up && last.why !== 'time' ? press('back', last.id, named ? 'They still have it' : 'I still have it') : null,
         press('ok', last.id, 'OK')));
     return box;
   }

@@ -87,7 +87,7 @@ export function derive(character, sources = {}) {
   const ctx0 = { level: totalLevel, proficiencyBonus: pb, abilities: ch.abilities, toggles: stands };
   // What others laid on them counts like the rest, and is no feature of theirs.
   const given = asFeatures(ch.effects);
-  const effects = [...features, ...kits, ...given]
+  let effects = [...features, ...kits, ...given]
     .flatMap((f) => [...(f.effects || []), ...picks.effectsOf(f)].map((e) => ({ ...e, _from: f })))
     .filter((e) => isActive(e, ctx0));
 
@@ -134,6 +134,12 @@ export function derive(character, sources = {}) {
     return Math.max(Number(e.min ?? -Infinity), Number(n) || 0);
   };
   const totalOf = (list) => list.reduce((n, e) => n + amount(e), 0);
+  // The same feature of their own and from somebody else: "a creature can
+  // benefit from only one Aura of Protection at a time". The higher counts.
+  for (const e of effects.filter((x) => x._from.given && x.type === 'save_bonus')) {
+    const own = effects.filter((x) => !x._from.given && x.type === e.type && x._from.name === e._from.name);
+    if (own.length) effects = effects.filter(totalOf(own) >= amount(e) ? (x) => x !== e : (x) => !own.includes(x));
+  }
   const laid = (t) => byType(t).filter((e) => e._from.given);
 
   /* ---- 3. armour class --------------------------------------------- */
@@ -183,9 +189,17 @@ export function derive(character, sources = {}) {
   const grants = byType('speed_grant');
   for (const e of grants.filter((x) => x.mode === 'walk')) speeds.walk = Number(e.value) || 0;
   for (const e of byType('speed_bonus')) if (!burdened[e.unless]) speeds.walk += amount(e);
+  // "If an effect increases or decreases your Speed for a time, any special
+  // speed you have increases or decreases by an equal amount."
+  const forATime = totalOf(laid('speed_bonus'));
   for (const e of grants.filter((x) => x.mode !== 'walk')) {
-    const v = e.value === 'equal' ? speeds.walk : Number(e.value) || 0;
+    const v = e.value === 'equal' ? speeds.walk : (Number(e.value) || 0) + forATime;
     speeds[e.mode] = Math.max(speeds[e.mode] || 0, v);
+  }
+  // A cloud's "only method of movement" is this one, whatever else they have.
+  for (const e of grants.filter((x) => x.only)) {
+    for (const mode of Object.keys(speeds)) speeds[mode] = 0;
+    speeds[e.mode] = (Number(e.value) || 0) + forATime;
   }
   const slowed = [
     { n: exhaustionSlows(exhaustion), why: 'exhaustion' },
@@ -195,7 +209,7 @@ export function derive(character, sources = {}) {
   for (const mode of Object.keys(speeds)) {
     speeds[mode] = condition.stop.length ? 0
       : Math.max(0, Math.floor((speeds[mode] - slowed.reduce((n, x) => n + x.n, 0))
-        * byType('speed_times').reduce((n, e) => n * e.value, 1)));
+        * byType('speed_times').reduce((n, e) => n * (Number(e.value) || 0), 1)));
   }
 
   /* ---- 5. saves and skills ----------------------------------------- */
