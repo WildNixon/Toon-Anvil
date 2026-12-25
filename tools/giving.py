@@ -328,9 +328,10 @@ def _minutes(e) -> float:
     return FOREVER
 
 
-def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=False) -> tuple:
+def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=None) -> tuple:
     """(hero as they are now or None when nothing moved, lines for the Story).
-    `playing`: a fight is on, on a screen nobody here can see."""
+    `playing`: the fight on the one screen that plays with no table, as it last
+    said, for when this is not the clock."""
     if not hero.get("effects") and not hero.get("concentration") and not hero.get("concentrationClock"):
         return None, []
     ident = hero.get("id")
@@ -338,7 +339,7 @@ def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=Fal
     now, told = _spell_time(dict(hero), fight, was, day, timed)
     if isinstance(hero.get("effects"), list) and hero["effects"]:
         effects, ended, back = settle(hero["effects"], bearer, fight, lambda i: now if i == ident else heroes(i), was, day, timed)
-        now["effects"] = _aftermath(effects, ended, back, fight, bearer, playing and not timed)
+        now["effects"] = _aftermath(effects, ended, back, playing if playing and not timed else fight, bearer)
         keep_hp(now, hp_given(hero["effects"]), ended, back)
         told = [line("effect_ended", hero, e, why=e["over"]["why"]) for e in ended] \
             + [line("effect_back", hero, e) for e in back] + told
@@ -468,7 +469,7 @@ def stop_rows(fight) -> dict:
     return {**fight, "combatants": rows} if lain and rows != _rows(fight) else fight
 
 
-def settle_all(heroes, fight, was=None, day=None, timed=True, playing=False) -> tuple:
+def settle_all(heroes, fight, was=None, day=None, timed=True, playing=None) -> tuple:
     """Everybody, until nothing moves: who is stunned lets go of a spell, and
     then it ends for others. ({id: hero} of those that changed, the fight,
     lines). `day` is (campaign, its day)."""
@@ -498,19 +499,19 @@ def settle_all(heroes, fight, was=None, day=None, timed=True, playing=False) -> 
     return changed, fight, lines
 
 
-def _aftermath(effects, ended, back, fight, bearer, playing=False) -> list:
+def _aftermath(effects, ended, back, fight, bearer) -> list:
     """What the end of one brings: after Haste comes a turn of nothing. It is a
-    turn of a fight: with none, the six seconds are over before anybody asks."""
+    turn of a fight that they are in: with none, the six seconds are over before
+    anybody asks."""
     gone = {f"{e['id']}-after" for e in back}
     out = [e for e in effects if e.get("id") not in gone]
     here = running(fight) and _row_at(fight, bearer) is not None
     for e in ended:
         spec = catalogue().get(e.get("after") or "")
-        if spec and (here or playing) and not any(x.get("id") == f"{e['id']}-after" for x in out):
+        if spec and here and not any(x.get("id") == f"{e['id']}-after" for x in out):
             new = {**_from_spec(e["after"], spec, {}), "id": f"{e['id']}-after",
                    "from": e.get("from") or {}, "at": e.get("at")}
-            if here:
-                new["ends"] = anchor(new, fight, bearer)
+            new["ends"] = anchor(new, fight, bearer)
             out.append(new)
     return out
 

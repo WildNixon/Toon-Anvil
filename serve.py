@@ -586,7 +586,7 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
 
 
 # The fight on the one screen that plays with no table, as it last said. Only
-# to know whether there is one: that screen asks for its own clock.
+# for whose turn it is: that screen asks for its own clock.
 _solo = {"fight": None}
 
 
@@ -606,7 +606,7 @@ def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None =
     (`ours`). Called under _write_lock after that change is saved. It only
     compares, so one that fails is made good by the next.
     Returns what changed, as {(kind, id)}."""
-    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, giving.running(_solo["fight"]))
+    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, _solo["fight"])
     records = {("characters", hid): hero for hid, hero in changed.items()}
     if ours and fight and now != fight:
         records[("encounters", "current")] = now
@@ -1885,8 +1885,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _all_settled(heroes, now, lines, was, fight, who) -> tuple:
         """(records, lines): what an act changed, and what follows from it for
         everybody. Who lost their hold by it drops what they gave others."""
-        changed, after, more = giving.settle_all(now, fight, timed=bool(who or fight),
-                                                 playing=giving.running(_solo["fight"]))
+        changed, after, more = giving.settle_all(now, fight, timed=bool(who or fight), playing=_solo["fight"])
         records = {("characters", h): rec for h, rec in {**now, **changed}.items() if rec is not heroes.get(h)}
         if who and after is not was:
             records[("encounters", "current")] = after

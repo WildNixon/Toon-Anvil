@@ -32,6 +32,41 @@ class Last(rules.Rules):
         return self.change(hid, concentration=last["on"], concentrationId=last["held"], concentrationLast=None, **more)
 
 
+class AloneAtThisComputer(Last):
+    def setUp(self):
+        super().setUp()
+        self.send("/api/table/close", {}, self.dm)
+        self.change("eve", self.dm, classes=WIZARD, concentration="Haste", concentrationId="h-1")
+        self.dm_gives("eve", "haste", "bob")
+
+    def clock(self, fight, was=None):
+        self.send("/api/give", {"do": "clock", "fight": fight, "was": was})
+
+    def solo(self, *who, round_=1, turn=0, name="solo-1"):
+        return {"fightId": name, "started": True, "round": round_, "turn": turn, "combatants": [fighter(i, h) for i, h in enumerate(who, 2)]}
+
+    def lets_go(self):
+        self.change("eve", self.dm, concentration=None, concentrationId=None, concentrationLast={**rules.LAST, "on": "Haste", "held": "h-1"})
+
+    def test_who_is_not_in_that_fight_is_not_worn_out(self):
+        self.clock(self.solo("ann"))
+        self.lets_go()
+        self.assertEqual(self.on("bob"), [])
+
+    def test_who_is_in_it_is_until_the_end_of_their_turn(self):
+        self.clock(self.solo("ann", "bob"))
+        self.lets_go()
+        self.assertEqual((self.on("bob"), self.only("bob", "Worn out by Haste")["ends"]["round"]), (["Worn out by Haste"], 1))
+        self.clock(self.solo("ann", "bob", round_=2), self.solo("ann", "bob"))
+        self.assertEqual(self.on("bob"), [])
+
+    def test_a_screen_that_was_closed_costs_no_turn_of_the_next_fight(self):
+        self.clock(self.solo("ann", "bob"))
+        self.lets_go()
+        self.clock(self.solo("bob", name="solo-2"))
+        self.assertEqual(self.on("bob"), [])
+
+
 class OddTimes(Last):
     def test_an_odd_effect_stops_no_gift(self):
         self.fight(1, 1)
