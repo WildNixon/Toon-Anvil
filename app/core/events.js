@@ -14,7 +14,7 @@
  * Events are immutable. Corrections are new events, never edits.
  */
 
-import { db, HAS_READERS, READERS_CHANGED } from './db.js';
+import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
 import { inWords, toast } from './store.js';
 
@@ -410,7 +410,8 @@ export function heldBack(campaignId = null) {
  * read the whole log, this is chosen from that and there is one copy.
  */
 export async function logOf(types, { own = null } = {}) {
-  if (books.get(`|${own || ''}`)?.read) {
+  // What is said to the DM beside the Story is not in the whole log: it is asked for by its type.
+  if (books.get(`|${own || ''}`)?.read && !types.some((t) => SUGGESTED.includes(t))) {
     return (await wholeLog({ own })).filter((e) => types.includes(e.type));
   }
   return readBook(types.join(','), own);

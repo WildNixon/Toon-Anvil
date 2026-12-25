@@ -411,9 +411,12 @@ function soundPart(value, kind) {
 }
 
 /** A hero as they came off the wire, made fit to be opened. Changed in place. */
-export function soundHero(hero) {
-  if (!isRecord(hero)) return hero;
-  const left = [hero];
+export const soundHero = (hero) => soundAs(hero, SOUND);
+
+/** The same for any record, by a list of kinds like SOUND: a talk has one in scenes.js. */
+export function soundAs(record, kinds) {
+  if (!isRecord(record)) return record;
+  const left = [record];
   while (left.length) {
     const here = left.pop();
     for (const k of Object.keys(here)) {
@@ -421,7 +424,7 @@ export function soundHero(hero) {
       else if (here[k] && typeof here[k] === 'object') left.push(here[k]);
     }
   }
-  return soundPart(hero, SOUND);
+  return soundPart(record, kinds);
 }
 
 class ServerAdapter {
