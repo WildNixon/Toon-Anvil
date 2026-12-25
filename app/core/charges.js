@@ -21,6 +21,7 @@ import { dataFile } from './db.js';
 import { roll } from './dice.js';
 import { defaultRng, seededRng } from './rng.js';
 import { slug } from './rules2024.js';
+import { isVeiled } from './veil.js';
 
 /** The file, or nothing: a lost file leaves a wand with no count and the sheet still opens. */
 export const CHARGE_RULES = await dataFile('compendium/item-charges.json', {});
@@ -28,11 +29,13 @@ export const CHARGE_RULES = await dataFile('compendium/item-charges.json', {});
 /** The key of an item, as core/items.js has it. */
 const itemKey = (item) => slug(item?.magic || item?.name);
 
+// A veiled thing is not the book's thing of that name, and is not looked up: a
+// button would say more than its look does.
 /** What the book says of this thing's charges, or null: it has none we can count. */
-export const chargeSpec = (item) => CHARGE_RULES.charges?.[itemKey(item)] || null;
+export const chargeSpec = (item) => (isVeiled(item) ? null : CHARGE_RULES.charges?.[itemKey(item)] || null);
 
 /** `{ heal, harm }` for a thing that one use uses up, or null: its dice, or the words of what it does to the drinker. */
-export const consumable = (item) => CHARGE_RULES.consumables?.[itemKey(item)] || null;
+export const consumable = (item) => (isVeiled(item) ? null : CHARGE_RULES.consumables?.[itemKey(item)] || null);
 
 /** The day a hero is on: the campaign's, or with no campaign the long rests they have had. */
 export const dayOf = (campaign, character) => (campaign ? Number(campaign.day) || 1

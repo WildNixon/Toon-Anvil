@@ -53,6 +53,8 @@ except OSError:
     VERSION = "0.0.0+unknown"
 
 KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps", "trades", "chests",
+         # What the DM made or keeps out of sight: app/modes/dm/drawer.js.
+         "drawer",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -577,6 +579,8 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
     """
     files, now = {}, write_stamp()
     for (kind, rid), rec in records.items():
+        if kind in table.PACKS:
+            rec = table.plain_veils(rec)
         files[f"{kind}/{rid}"] = {**rec, "id": rid, "updatedAt": now}
         keep_yesterday(kind, rid, kind_dir(kind) / f"{rid}.json")
     told = [{"id": f"{ident}-{i}", "ts": now_iso(), "actor": "table", **ln} for i, ln in enumerate(lines)]
@@ -1027,6 +1031,8 @@ def copy_all() -> None:
 
 def _plain_name(rec: dict | None) -> str | None:
     name = rec.get("name") if rec else None
+    if rec and name is None and isinstance(rec.get("thing"), dict):
+        name = rec["thing"].get("name")         # in the drawer it is the thing that has one
     return name if isinstance(name, str) and name else None
 
 
@@ -2356,6 +2362,9 @@ class Handler(SimpleHTTPRequestHandler):
                 giving.owed_from_page(payload, before)
             if parts[1] == "characters" and before and "X-Toon-App" not in self.headers and "restore" not in query:
                 giving.hp_from_old_page(payload, before)
+            if parts[1] in table.PACKS:
+                # Whoever writes it: every player reads every pack.
+                payload = table.plain_veils(payload)
             payload["updatedAt"] = write_stamp()
             text = json.dumps(payload, ensure_ascii=False, indent=1)
             if player and (len(text) > max(PLAYERS_MOST, path.stat().st_size if path.exists() else 0)

@@ -661,7 +661,7 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
 SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
-                "trades", "chests", "custom-monsters", "custom-items", "custom-spells"}
+                "trades", "chests", "drawer", "custom-monsters", "custom-items", "custom-spells"}
 
 # Words that no hero has for an id. In a trade the chest and the DM go by
 # ":chest" and ":dm" (trading.py), which cannot be an id at all; these two are
@@ -1715,6 +1715,42 @@ def redact_prep(record: dict, profile: dict | None) -> dict | None:
     return record if profile is None or profile.get("role") == "dm" else None
 
 
+def redact_drawer(record: dict, profile: dict | None) -> dict | None:
+    """What lies in the DM's drawer (app/modes/dm/drawer.js) is the DM's, and
+    the only place that says what a veiled thing is. FAILS CLOSED, as above."""
+    return record if profile is None or profile.get("role") == "dm" else None
+
+
+# The kinds with things in them that every player may read.
+PACKS = {"characters", "chests"}
+# All that may be known of a thing until the DM says what it is. VEIL_KEYS in
+# app/core/veil.js is the same list, and says what the token `veil` is.
+VEIL_KEYS = ("id", "name", "kind", "qty", "category", "weight", "damage", "properties", "mastery", "ac",
+             "strength", "stealth", "base", "equipped", "costCp", "text", "note", "veil")
+
+
+def plain_veils(record: dict) -> dict:
+    """The hero or the chest as it may be written: a veiled thing keeps what it
+    looks like and its token, and nothing else, whoever sent it.
+
+    The second lock and not the first: the desk builds such a thing out of its
+    look and never sends more. What makes no sense here is left as it is.
+    """
+    pack = record.get("inventory") if isinstance(record, dict) else None
+    if not isinstance(pack, list):
+        return record
+
+    def plain(it):
+        if not isinstance(it, dict) or "veil" not in it:
+            return it
+        if not isinstance(it["veil"], str) or not it["veil"]:
+            return {k: v for k, v in it.items() if k != "veil"}
+        return {k: v for k, v in it.items()
+                if k in VEIL_KEYS and (v is None or isinstance(v, (str, int, float)))}
+
+    return {**record, "inventory": [plain(it) for it in pack]}
+
+
 # From this regard up a shop shows friends what it keeps under the counter.
 # The same number as `friendly` in REPUTE, app/modes/shop/pricing.js;
 # tests/test_market.py holds the two together.
@@ -1896,6 +1932,7 @@ PLAYER_SEES = {
     "npcs": redact_npc,
     "pages": redact_page,
     "preps": redact_prep,
+    "drawer": redact_drawer,
     "trades": redact_trade,
     "chests": redact_chest,
     "maps": redact_map,
@@ -1909,9 +1946,9 @@ PLAYER_SEES = {
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "custom-monsters", "custom-items"}
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "custom-monsters", "custom-items"}
 # Kinds no player hears of at all, not even that one was saved.
-DMS_OWN = {"preps"}
+DMS_OWN = {"preps", "drawer"}
 
 
 def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
@@ -1947,7 +1984,7 @@ _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
     "campaign_founded", "section_filed", "price_changed", "quest_state",
-    "clock_effect", "note_shown", "traded",
+    "clock_effect", "note_shown", "traded", "item_known",
 }
 
 

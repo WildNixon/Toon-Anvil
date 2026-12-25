@@ -12,6 +12,7 @@
 import { ABILITIES, slug } from './rules2024.js';
 import { dataFile } from './db.js';
 import { readRolls } from './tilts.js';
+import { isVeiled } from './veil.js';
 
 /**
  * The rules half of the items. Lost for good is empty, not an error: items
@@ -24,8 +25,8 @@ export const itemKey = (item) => slug(item?.magic || item?.name || '');
 
 const ASKS = new Set(ITEM_RULES.attunement || []);
 
-/** Must it be attuned to? As the entry says, or as the book does where the entry is only a name. */
-export const needsAttunement = (item) => Boolean(item?.attunement ?? ASKS.has(itemKey(item)));
+/** Must it be attuned to? As the entry says, or as the book does where the entry is only a name. Nobody is told so of a veiled thing. */
+export const needsAttunement = (item) => !isVeiled(item) && Boolean(item?.attunement ?? ASKS.has(itemKey(item)));
 
 /** Is it in use the way its rules ask: equipped, and attuned to where it needs that? */
 const inUse = (it) => Boolean(it.equipped && (!needsAttunement(it) || it.attuned));
@@ -36,16 +37,20 @@ const inUse = (it) => Boolean(it.equipped && (!needsAttunement(it) || it.attuned
  * One entry per key, so two of one named item count once however many are
  * worn. `counted` is true when one of them is equipped, attuned to if it asks
  * for that, and has a rule to give. `why` says which of those was missing.
+ * A veiled one is a row of its own and gives nothing: its name is only a look,
+ * and no book is asked about it.
  */
 export function wornEffects(character) {
   const byKey = new Map();
   for (const it of character?.inventory || []) {
     if (!it?.name) continue;
     const key = itemKey(it);
-    if (!byKey.has(key)) byKey.set(key, { key, name: it.name, entries: [] });
-    byKey.get(key).entries.push(it);
+    const row = isVeiled(it) ? `veiled ${key}` : key;
+    if (!byKey.has(row)) byKey.set(row, { key, name: it.name, entries: [], veiled: isVeiled(it) });
+    byKey.get(row).entries.push(it);
   }
-  return [...byKey.values()].map(({ key, name, entries }) => {
+  return [...byKey.values()].map(({ key, name, entries, veiled }) => {
+    if (veiled) return { key, name, from: entries.map((it) => it.id), counted: false, why: 'no effect', effects: [] };
     // Two copies can hold different rules. The one that is worn gives its own.
     const on = entries.filter(inUse);
     const own = (on.length ? on : entries).find((it) => Array.isArray(it.effects) && it.effects.length);
@@ -92,7 +97,7 @@ export function countedWords(character, worn = wornEffects(character)) {
   const out = {};
   const said = new Set();
   for (const it of character?.inventory || []) {
-    const row = it?.name && worn.find((w) => w.key === itemKey(it));
+    const row = it?.name && !isVeiled(it) && worn.find((w) => w.key === itemKey(it) && w.from.includes(it.id));
     if (!row || !row.effects.length || !it.equipped) continue;
     if (!inUse(it)) out[it.id] = row.counted ? 'Counted once' : 'Attune to count it';
     else {

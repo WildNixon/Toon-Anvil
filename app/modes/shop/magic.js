@@ -9,6 +9,7 @@
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
 import { slug } from '../../core/rules2024.js';
+import { isVeiled } from '../../core/veil.js';
 import { actionSheet } from '../../ui/kit.js';
 import { carry, magicPrice } from './stock.js';
 
@@ -90,8 +91,9 @@ export function entriesNamed(name, items) {
   return hit ? [hit] : items.filter((m) => m.replaces && m.replaces === id);
 }
 
-/** What a thing in a pack could be put to use as, or null. */
+/** What a thing in a pack could be put to use as, or null. Never asked of a veiled one: its name is only a look. */
 export function unmade(item, { equipment, items }) {
+  if (isVeiled(item)) return null;
   if (item.base || item.kind === 'weapon' || item.kind === 'armor') return null;
   const entries = entriesNamed(item.name, items);
   const made = entries[0] && madeOn(entries[0], equipment);

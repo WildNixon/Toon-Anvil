@@ -44,7 +44,7 @@ const OF = {
   magic_converted: 'gem',
   effect_given: 'spark', effect_gained: 'spark', effect_ended: 'haze', effect_back: 'spark',
   homebrew_trigger: 'spark', turn_done: 'glass', save_rolled: 'die', reaction_called: 'burst',
-  purchase: 'coin', sale: 'coin', haggle: 'speech', gold_change: 'coin', item_gained: 'bag', item_lost: 'bag',
+  purchase: 'coin', sale: 'coin', haggle: 'speech', gold_change: 'coin', item_gained: 'bag', item_known: 'bag', item_lost: 'bag',
   attuned: 'gem',
   npc_met: 'person', npc_relationship: 'person', dialogue_beat: 'speech', choice_made: 'fork',
   promise_made: 'ribbon', promise_kept: 'ribbon', promise_broken: 'torn', secret_learned: 'eye',

@@ -15,7 +15,9 @@ import { isObject } from './store.js';
 export const BACKUP_FORMAT = 'toon-anvil-backup';
 // An older app must refuse a file it would leave something out of, and only that one. 3.0.1 reads
 // up to 1, and pages and prep sheets make it 2. 3.6.1 reads up to 2, and what newer() finds makes it 3.
-export const BACKUP_VERSION = 3;
+// 3.10 reads up to 3 and passes over a kind it does not know, so it would lose what veiled things
+// are: anything in the drawer makes it 4.
+export const BACKUP_VERSION = 4;
 const SANDBOX = 'toon-anvil-sandbox';
 
 /** Seats belong to a table, not to the work: tokens and joins stay behind. */
@@ -29,6 +31,7 @@ const NOUNS = {
   'custom-monsters': ['custom monster', 'custom monsters'],
   'custom-items': ['custom item', 'custom items'],
   'custom-spells': ['custom spell', 'custom spells'],
+  drawer: ['thing in the drawer', 'things in the drawer'],
   trades: ['trade', 'trades'], chests: ['party chest', 'party chests'],
   events: ['Story entry', 'Story entries'],
 };
@@ -221,13 +224,13 @@ const whole = (db, kind) => (db.listWhole ? db.listWhole(kind) : db.list(kind));
 
 const some = (x) => Boolean(x && typeof x === 'object' && Object.values(x).some((v) => (Array.isArray(v) ? v.length : v)));
 
-/** What 3.6.1 has no place for: trades, chests, effects, and what only the DM may look up. */
-const newer = (records) => Boolean(records.trades?.length || records.chests?.length)
+/** What 3.6.1 has no place for: the drawer, trades, chests, effects, and what only the DM may look up. */
+const newer = (records) => Boolean(records.drawer?.length || records.trades?.length || records.chests?.length)
   || ['characters', 'encounters'].some((kind) => records[kind]?.some((r) => some(r.effects)))
   || Object.values(records).some((rows) => rows.some((r) => r.dmOnly));
 
 /** The oldest number that is true of these records. */
-const versionFor = (records) => (newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
+const versionFor = (records) => (records.drawer?.length ? 4 : newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
 
 /** A sandbox as a file. It has no number, so one with something newer in it goes out as a backup, which has. */
 export const sandboxFile = ({ records, events }) => (newer(records)
@@ -412,7 +415,8 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
   const final = ({ kind, row, key }, to) => {
     const id = at.get(key);
     const out = { ...repoint(row, to), id };
-    if (id !== row.id && kind !== 'chests') out.name = `${row.name || 'Untitled'} (copy)`;
+    // What lies in the drawer has no name of its own: the thing in it has.
+    if (id !== row.id && kind !== 'chests' && kind !== 'drawer') out.name = `${row.name || 'Untitled'} (copy)`;
     // One campaign is being played at a time, and it is the one already there.
     if (kind === 'campaigns' && out.active && [...have[kind].values()].some((c) => c.active && c.id !== id)) out.active = false;
     return out;

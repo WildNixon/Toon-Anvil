@@ -10,6 +10,7 @@
  */
 
 import { compendium } from './db.js';
+import { isVeiled } from './veil.js';
 
 let book = null;
 
@@ -52,6 +53,8 @@ export function worthOf(entry) {
 function fits(entry, part) {
   // It may be the very thing that is only shown, such as a Crystal Ball.
   if (part.used && isMagic(entry)) return false;
+  // What nobody has said the name of may be a wonder: no spell eats it.
+  if (part.used && isVeiled(entry)) return false;
   const words = wordsOf(entry.name);
   const has = (name) => {
     const asked = wordsOf(name);

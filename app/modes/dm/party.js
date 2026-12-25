@@ -18,6 +18,7 @@ import { el, sign } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { countedWords } from '../../core/items.js';
 import { ABILITIES, ABILITY_NAMES, fromCopper, toCopper } from '../../core/rules2024.js';
+import { isVeiled } from '../../core/veil.js';
 import { aboutItem } from '../shop/describe.js';
 import { smithy } from '../shop/magic.js';
 import { colourOf } from '../../core/session.js';
@@ -174,7 +175,7 @@ function packsFold(characters) {
       if (!pack.length) { body.append(el('p', { class: 'muted' }, 'Nothing carried.')); continue; }
       body.append(el('ul', { class: 'party-pack' }, pack.map((it, n) => el('li', {},
         el('strong', {}, it.name), (it.qty || 1) > 1 ? ` ×${it.qty}` : '',
-        [it.equipped ? 'in use' : null, it.attuned ? 'attuned' : null, counts[it.id], it.rarity].filter(Boolean)
+        [it.equipped ? 'in use' : null, it.attuned ? 'attuned' : null, counts[it.id], it.rarity, isVeiled(it) ? 'veiled' : null].filter(Boolean)
           .map((w) => el('small', {}, ` ${w}`)),
         aboutItem(`party-pack:${c.id}:${it.id || n}`, it, books)))));
     }

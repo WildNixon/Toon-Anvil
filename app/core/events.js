@@ -82,6 +82,7 @@ export const EVENT_TYPES = {
   // Both heroes get one, from whoever did the trade: tools/trading.py.
   traded:             { cat: 'shop', label: 'Traded' },
   item_gained:        { cat: 'shop', label: 'Gained an item' },
+  item_known:         { cat: 'shop', label: 'Learned what a thing is' },
   item_lost:          { cat: 'shop', label: 'Lost an item' },
   attuned:            { cat: 'shop', label: 'Attuned to an item' },
   item_used:          { cat: 'shop', label: 'Used an item' },
@@ -331,6 +332,7 @@ export function describe(type, p = {}) {
       return gave ? `Gave ${gave} to ${who}` : `Got ${got} from ${who}`;
     }
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
+    case 'item_known':  return `${p.was || 'Something'} is ${p.item || 'a thing with a name now'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;
     case 'attuned':     return `Attuned to ${p.item || 'an item'}`;
     case 'item_used':   return `Used ${p.item || 'an item'}${p.usedUp ? ', and it is gone'

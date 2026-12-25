@@ -21,6 +21,7 @@ import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
 import { standingWords } from '../core/regard.js';
+import { isVeiled } from '../core/veil.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -238,7 +239,8 @@ function makeHeld(seat) {
     put('spells', spells.filter((s) => has.has(s.id) || given.has(s.name)).map(spellEntry));
     const book = new Map(magic.map((m) => [m.name, m]));
     put('items', (mine ? hero.inventory || [] : []).filter((i) => i?.name).map((i, n) => {
-      const known = book.get(i.name);
+      // A veiled thing is not the book's thing of that name.
+      const known = isVeiled(i) ? null : book.get(i.name);
       return { ...itemEntry({ ...known, ...i, id: `${i.id || 'item'}-${n}`, text: i.text || known?.text || '' }), about: 'In your pack' };
     }));
   });

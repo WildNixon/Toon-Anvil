@@ -26,6 +26,7 @@ import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
+import { isVeiled, UNSAID } from '../../core/veil.js';
 import { skillLines } from '../../core/feats.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -1852,7 +1853,8 @@ function inventoryPanel(d) {
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
         it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null,
-        counts[it.id] ? el('small', { class: 'item-counted' }, counts[it.id]) : null),
+        counts[it.id] ? el('small', { class: 'item-counted' }, counts[it.id]) : null,
+        isVeiled(it) ? el('small', { class: 'item-unsaid' }, `${UNSAID}.`) : null),
       could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
         could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
       el('label', { class: 'item-on' }, el('input', {
