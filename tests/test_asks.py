@@ -7,6 +7,7 @@ are posted as a phone posts them: what the sheet sends is tested with the sheet.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 import unittest
@@ -805,6 +806,26 @@ class TheDesk(Table):
         self.until(dm, "() => document.querySelectorAll('.cast-call').length === 2")
         self.shows(dm, "Kim Ironhand's sheet says DC 14 now.")
         self.assertEqual(dm.locator(".cast-call:has-text('sheet says')").count(), 1)
+
+    def test_an_older_read_that_comes_late_takes_no_cast_away(self):
+        dm = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        held = []
+        # The read of the first cast asks for the journal too, and that answer is slow.
+        dm.route(re.compile(r"/api/events\?.*journal"), lambda r: r.fallback() if held else held.append(r))
+        self.cast("Hold Person", HOLD)
+        for _ in range(200):
+            if held:
+                break
+            dm.wait_for_timeout(50)
+        self.assertTrue(held)
+        self.cast("Fireball", BALL)
+        self.until(dm, "() => document.querySelectorAll('.cast-call').length === 2")
+        held[0].continue_()
+        dm.wait_for_timeout(800)
+        # Anything that draws the Stage again shows what it knows now.
+        self.assertEqual(dm.evaluate("async () => (await import('/modes/dm/runner.js')).castsWaiting().map((x) => x.spell).sort()"),
+                         ["Fireball", "Hold Person"])
 
     def test_a_ritual_is_said_until_it_is_put_away(self):
         self.cast("Alarm", None, ritual=True, minutes=10)          # before the DM's page was opened: the Story's

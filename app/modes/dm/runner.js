@@ -1518,9 +1518,27 @@ export function takeCasts(events) {
   return key() !== was;
 }
 
+/**
+ * Reads of the same thing overlap: each wake begins its own, and none waits for
+ * the last. Called when one begins, it gives what says, at the end,
+ * whether to take the answer in: not when a later one was taken in already.
+ */
+function turns() {
+  let begun = 0;
+  let taken = 0;
+  return () => {
+    begun += 1;
+    const mine = begun;
+    return () => { if (mine < taken) return false; taken = mine; return true; };
+  };
+}
+const castTurn = turns();
+const wordTurn = turns();
+
 /** Read them, for the DM or with no table, fight or no fight. */
 export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
+  const newest = castTurn();
   const casts = await query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null);
   if (!casts) return false;
   // Was one of those that wait taken back? The journal is read from the oldest
@@ -1528,7 +1546,7 @@ export async function hearCasts() {
   const waits = new Set(rules3.openAsks(casts, { ...state, call: null }).map((x) => x.id));
   const [since] = casts.filter((ev) => waits.has(ev.id)).map((ev) => ev.ts).sort();
   const back = since ? await query({ type: 'journal', since }).catch(() => null) : [];
-  return Boolean(back) && takeCasts([...casts, ...back]);
+  return Boolean(back) && newest() && takeCasts([...casts, ...back]);
 }
 
 /* ---------- what the players say into the fight ---------- */
@@ -1577,8 +1595,9 @@ export function takeWords(events, now = Date.now()) {
 /** Read them, while there is a fight to say them into. */
 export async function hearWords() {
   if (!isShared() || !session.isDm() || !state.started) return false;
+  const newest = wordTurn();
   const events = await query({ type: ['save_rolled', 'reaction_called'], limit: 60 }).catch(() => null);
-  return Boolean(events) && takeWords(events);
+  return Boolean(events) && newest() && takeWords(events);
 }
 
 /** Everything the DM's fight hears from the phones. True when a row changed. */

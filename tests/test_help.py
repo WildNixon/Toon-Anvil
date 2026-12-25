@@ -279,7 +279,7 @@ class TwoPhones(Screens):
         held[0].continue_()
         self.shows(kim, "Stealth", CARDS)
         self.came(lambda: [e["characterId"] for e in self.story("roll")], ["kim"])
-        self.assertEqual([e["characterId"] for e in self.story("journal")], ["kim"])
+        self.came(lambda: [e["characterId"] for e in self.story("journal")], ["kim"])
         self.assertEqual(kim.locator(f"{CARDS} button:visible").count(), 0)
 
     def test_no_answer_rolls_nothing_and_one_that_had_ended_gives_nothing(self):
