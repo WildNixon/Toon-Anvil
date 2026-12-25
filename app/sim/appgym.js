@@ -12361,7 +12361,9 @@ export const SUITES = [
               if (social.rankReplies(scene, 'npc-a', seed, rules)[0]?.move !== first?.move) other += 1;
             }
           }
-          c.eq([asked, bad.slice(0, 3), other], [3240, [], 0], 'an answer, a line without a number, and the same twice');
+          c.eq(asked, 3240, 'every kind of person, every feeling, every place of the clocks');
+          c.eq(bad.slice(0, 3), [], 'each has an answer and a line without a number');
+          c.eq(other, 0, 'and asked again it is the same one');
         },
       },
       {
@@ -12374,6 +12376,10 @@ export const SUITES = [
           const { wins, n } = runCase({ n: 2000, seed: 'gym', party: 'strong-1', policy: 'plain', rules });
           const pct = (100 * wins) / n;
           c.ok(n === 2000 && pct >= 40 && pct <= 51, '40 to 51 in 100 for a good talker at level 1', `${pct}`);
+          const token = runCase({ n: 1000, seed: 'gym', party: 'strong-1', policy: 'plain', token: true, rules });
+          c.ok(token.wins / 10 >= pct + 10, 'one thing to play that fits is worth ten more in 100', `${token.wins / 10}`);
+          const press = runCase({ n: 1000, seed: 'gym', party: 'strong-1', policy: 'press', rules });
+          c.ok(press.wins / 10 <= pct - 5, 'and pressing on every turn wins less often', `${press.wins / 10}`);
           c.metric('talks_won', pct, { unit: '%' });
         },
       },
