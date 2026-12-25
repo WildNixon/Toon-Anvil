@@ -16,12 +16,13 @@ The questions go to the server's own code: its guard on a write (serve.py) and
 may_write, redact_encounter, refuse_readers and plain_ask (tools/table.py). The
 seats are three made up here: the DM, a player who holds `ann`, and another who
 holds `bo`. "solo" is an app with no table open. No rule is held here, nothing
-is written but standard output, and no folder of the table's is read.
+is written but standard output, and no folder of the table's is read or made.
 """
 from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,7 +37,6 @@ SEATS = {
     "player": {"id": "p-one", "role": "player", "characterIds": ["ann"]},
     "other": {"id": "p-two", "role": "player", "characterIds": ["bo"]},
 }
-NOWHERE = HERE / "no-such-folder"
 
 
 class Asked(serve.Handler):
@@ -85,16 +85,18 @@ DO = {"write": write, "read": read, "cast": line, "answer": line, "clean": clean
 
 
 def main() -> int:
-    for mod in (serve, table):
-        for name in ("DATA", "ROOT", "TABLE", "EVENT_LOG"):
-            if hasattr(mod, name):
-                setattr(mod, name, NOWHERE)
     out = []
-    for q in json.load(sys.stdin):
-        try:
-            out.append({"answer": DO[q["about"]](q)})
-        except Exception as err:  # noqa: BLE001 - whatever it is, the row says it
-            out.append({"error": f"{q['about']} threw: {type(err).__name__}: {err}"})
+    # The server's code looks for heroes on disk. It finds an empty folder that is gone afterwards.
+    with tempfile.TemporaryDirectory(prefix="g3-collect-") as empty:
+        for mod in (serve, table):
+            for name in ("DATA", "ROOT", "TABLE", "EVENT_LOG"):
+                if hasattr(mod, name):
+                    setattr(mod, name, Path(empty))
+        for q in json.load(sys.stdin):
+            try:
+                out.append({"answer": DO[q["about"]](q)})
+            except Exception as err:  # noqa: BLE001 - whatever it is, the row says it
+                out.append({"error": f"{q.get('about')} threw: {type(err).__name__}: {err}"})
     json.dump(out, sys.stdout)
     return 0
 
