@@ -239,6 +239,14 @@ class Times(last.Last):
         self.assertEqual(self.ends("bob", "Bless"), 41)
 
 
+class ASilentScreen(last.AloneAtThisComputer):
+    def test_a_fight_nobody_plays_any_more_wears_nobody_out(self):
+        self.clock(self.solo("ann", "bob"))
+        with mock.patch.object(serve.time, "monotonic", return_value=time.monotonic() + 660):
+            self.lets_go()
+        self.assertEqual(self.on("bob"), [])
+
+
 class BothTheSame(unittest.TestCase):
     """The same numbers from giving.py and giving.js for what is new."""
     node, SETUP = rules.TheSheet.node, last.WithoutAServer.SETUP
