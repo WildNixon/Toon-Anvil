@@ -368,9 +368,13 @@ export function suggestForFeature(feature, brew = {}) {
 
   const advM = /Advantage on\s+([^.]{3,80})/i.exec(text);
   if (advM) {
+    // The sheet rolls by these words, so what limits them has to come along:
+    // "While raging, ..." and "... made in dim light" are not always.
+    const before = text.slice(0, advM.index).split(/[.!?:]\s|\n/).pop();
+    const limit = /\b(?:if|when|whenever|while|until|unless|once|after|during|as long as|for the|for \d|on a|as an?|the (?:first|next))\b.*/i.exec(before);
     add({
-      type: 'advantage_rule', mode: 'advantage',
-      on: advM[1].replace(/\s+checks?.*$/i, '').trim(), when: '',
+      type: 'advantage_rule', mode: 'advantage', on: advM[1].trim(),
+      when: limit ? `(${limit[0].replace(/,?\s*(?:and )?(?:you|they|it)?\s*(?:can |also |have |has |gain |make |with |,)*$/i, '').trim()})` : '',
     }, 0.6, advM[0]);
   }
 

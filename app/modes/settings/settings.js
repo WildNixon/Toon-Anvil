@@ -12,7 +12,7 @@
 
 import { el, inWords, toast, getState } from '../../core/store.js';
 import {
-  choosesServer, compendium, db, getDataSource, serverBase, setDataSource, setServerBase,
+  compendium, db, getDataSource, serverBase, setDataSource,
 } from '../../core/db.js';
 import { saveRecord } from '../../core/export.js';
 import {
@@ -152,7 +152,8 @@ function storagePanel() {
     }, label));
   }
   panel.append(row);
-  panel.append(serverRow());
+  panel.append(el('p', { class: 'muted', style: 'font-size:13px;margin:10px 0 0' },
+    `The server is the one this page came from: ${serverBase()}`));
 
   if (!ephemeral) {
     panel.append(el('button', {
@@ -160,31 +161,6 @@ function storagePanel() {
     }, 'Open a sandbox session'));
   }
   return panel;
-}
-
-/** Which server this app talks to. Only the side panel has a choice. */
-function serverRow() {
-  if (!choosesServer()) {
-    return el('p', { class: 'muted', style: 'font-size:13px;margin:10px 0 0' },
-      `The server is the one this page came from: ${serverBase()}`);
-  }
-  const box = el('div', { style: 'margin-top:12px' });
-  const input = el('input', {
-    type: 'text', value: serverBase(), 'aria-label': 'Server address',
-    style: 'flex:1;min-width:180px',
-  });
-  const use = async (text) => {
-    try {
-      const base = await setServerBase(text);
-      toast(`Using ${base} - reload for it to take effect`, 'ok');
-      draw();
-    } catch (err) { toast(err.message, 'bad'); }
-  };
-  box.append(el('div', { class: 'btnrow', style: 'align-items:center' },
-    el('span', { class: 'eyebrow' }, 'Server address'), input,
-    el('button', { class: 'act ghost small', onClick: () => use(input.value) }, 'Use this address'),
-    el('button', { class: 'act ghost small', onClick: () => use('') }, 'This computer')));
-  return box;
 }
 
 /* ------------------------------------------------------------------ */

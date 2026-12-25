@@ -57,7 +57,6 @@ soak/
 # srd_raw is the input to tools/srd_convert.py. The BUILT compendium in
 # app/data/compendium IS committed, so a clone works with no network.
 srd_raw/
-extension/app/
 
 # --- API keys: YOURS, never ours, never committed --------------------------
 # No key ships with this project. secrets.json is where you put your own, and

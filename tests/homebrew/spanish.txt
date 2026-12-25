@@ -1,0 +1,14 @@
+Circulo de la Lluvia
+Subclase de druida
+
+Manos mojadas
+A partir del nivel 2, puedes crear agua a voluntad.
+
+Charco
+En el nivel 6, puedes teletransportarte de un charco a otro.
+
+Tormenta interior
+Al nivel 10, obtienes resistencia al relámpago.
+
+Diluvio
+A nivel 14, puedes lanzar tormenta de hielo una vez por descanso largo.

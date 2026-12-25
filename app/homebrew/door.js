@@ -1,0 +1,326 @@
+/**
+ * The door for homebrew: a box to drop on, a button for files, one for a
+ * folder, a field to paste in, and the way without any file at all.
+ *
+ * What came of each file stays on the screen in words, with what to do next,
+ * until it is put away: a toast is gone in four seconds.
+ */
+
+import { el, inWords, toast } from '../core/store.js';
+import { authHeaders, serverBase } from '../core/db.js';
+import { CATEGORY_LABELS, uploadPdf, verdictLine } from '../core/shelf.js';
+import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
+import { contentRow, DEAD_WORDS } from './correct.js';
+import { cap } from '../core/store.js';
+
+const MOST = 200;        // files of one drop
+let reports = [];        // { id, name, busy, results, why, note, pdf, book }, newest first
+let paste = null;        // { text, html }: the open field; html is what the clipboard had beside the words
+let left = null;         // files that are not read here, in one sentence
+let nextId = 1;
+
+/** `app` is what the bench gives: { draw, stageAll(brews), stateOf(brew), openBook(doc), openDeck(slug), blank(), saved() }. */
+let app = null;
+export function useDoor(hooks) { app = hooks; }
+
+const howMany = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/* ------------------------------------------------------------------ */
+/* in                                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Files, or things with a name and text(). Every one of them gets an answer. */
+export async function bring(files, { folder = false, open = true } = {}) {
+  const known = files.filter((f) => READS.test(f.name));
+  const other = files.filter((f) => !READS.test(f.name));
+  const now = known.slice(0, MOST);
+  left = sayLeft(other, folder, known.length - now.length);
+  const rows = now.map((file) => ({ id: nextId++, name: file.name, busy: true, file }));
+  // The same file again takes the place of its old answer.
+  reports = [...rows, ...reports.filter((r) => r.busy || !rows.some((n) => n.name === r.name))];
+  app.draw();
+  const brews = [];
+  for (const row of rows) {
+    if (/\.pdf$/i.test(row.name) && row.file.arrayBuffer) {
+      // eslint-disable-next-line no-await-in-loop
+      await bringPdf(row);
+    } else {
+      // eslint-disable-next-line no-await-in-loop
+      await readInto(row, async () => (row.file.arrayBuffer ? row.file.arrayBuffer() : row.file.text()));
+      brews.push(...(row.results || []).filter((r) => r.brew).map((r) => r.brew));
+    }
+    delete row.file;
+    app.draw();
+  }
+  if (brews.length && open) app.stageAll(brews);
+  return rows;
+}
+
+async function readInto(row, get) {
+  try {
+    Object.assign(row, await readBrought(row.name, await get()), { busy: false });
+  } catch (err) {
+    console.error('[homebrew] not read', row.name, err);
+    Object.assign(row, { busy: false, results: [], why: `It could not be read: ${err.message}` });
+  }
+  return row;
+}
+
+function sayLeft(other, folder, tooMany) {
+  const said = [];
+  if (other.length && folder) said.push(`${howMany(other.length, 'other file', 'other files')} of the folder ${other.length === 1 ? 'was' : 'were'} left alone.`);
+  else if (other.length) {
+    said.push(`${inWords(other.slice(0, 4).map((f) => f.name))}${other.length > 4 ? ` and ${other.length - 4} more` : ''} cannot be read here. HTML, Markdown, text, JSON and PDF can.`);
+    const hint = other.map((f) => insteadOf(f.name)).find(Boolean);
+    if (hint) said.push(`${hint}.`);
+  }
+  if (tooMany > 0) said.push(`Only the first ${MOST} files were read. Bring the other ${tooMany} in a second go.`);
+  return said.join(' ') || null;
+}
+
+/** What the server found in a PDF. It says it itself; an older one is asked for its list. */
+async function bringPdf(row) {
+  const res = await uploadPdf(row.file);
+  row.busy = false;
+  row.results = [];
+  row.pdf = res;
+  if (res.status !== 200) { row.why = verdictLine(res); row.fix = res.fix; return; }
+  const doc = res.document || res.slug;
+  if (!Array.isArray(res.subclasses)) {
+    try {
+      const list = await (await fetch(`${serverBase()}/api/library`, { headers: authHeaders() })).json();
+      const book = (list.documents || []).find((d) => d.document === doc);
+      res.subclasses = (book?.subclasses || []).map((s, index) => ({ ...s, index, url: `/library/extracted/${doc}/subclasses.json` }));
+      res.kinds = Object.entries(book?.other || {}).map(([kind, rows]) => ({ kind, count: rows.length })).filter((k) => k.count);
+    } catch { res.subclasses = []; }
+  }
+  row.book = doc;
+  row.say = res.say || verdictLine(res);
+  app.saved();
+}
+
+/** One subclass of a book, on the bench. */
+async function openFromBook(row, s) {
+  if (row.opening) return;
+  row.opening = s.id || s.index;
+  app.draw();
+  try {
+    const res = await fetch(`${serverBase()}${s.url}`, { headers: authHeaders() });
+    const list = await res.json().catch(() => null);
+    if (!res.ok || !Array.isArray(list)) throw new Error(list?.error || `the server answered ${res.status}`);
+    const rec = (!s.id || list[s.index]?.id === s.id ? list[s.index] : null) || list.find((x) => x.id === s.id);
+    if (!rec) throw new Error('it is no longer in that book. Drop the PDF again');
+    app.stageAll([fromBook(rec, { file: row.name, scanned: row.pdf?.scanned })]);
+  } catch (err) {
+    toast(`${s.name} could not be opened: ${err.message}`, 'bad');
+  }
+  row.opening = null;
+  app.draw();
+}
+
+/** A record the splitter wrote, with its text as the sheet shows it. */
+export function fromBook(rec, { file = null, scanned = 0 } = {}) {
+  const words = (t) => String(t || '').replace(/^\s*\|[\s|:-]+\|\s*$\n?/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_, r) => r.split('|').map((c) => c.trim()).join(' | ')).replace(/^- /gm, '\u2022 ');
+  return { ...rec, sourceFile: rec.sourceFile || file, kind: 'subclass', _classSure: rec.classSource ? rec.classSource === 'said' : Boolean(rec.class),
+    ...(scanned ? { _scanned: true } : {}),
+    features: (rec.features || []).map(({ levelGuessed, ...f }) => ({ ...f, text: words(f.text), ...(levelGuessed ? { _guess: true } : {}) })) };
+}
+
+/* ------------------------------------------------------------------ */
+/* the panel                                                           */
+/* ------------------------------------------------------------------ */
+
+/** A folder as it is dropped: its files, without what hides and what a saved page keeps beside it. */
+async function filesIn(entries) {
+  const out = [];
+  const walk = async (entry, deep) => {
+    if (out.length > 4000 || deep > 8 || entry.name.startsWith('.')) return;
+    if (entry.isFile) { out.push(await new Promise((ok, no) => { entry.file(ok, no); })); return; }
+    if (/[_-](files|Dateien|fichiers|archivos)$/i.test(entry.name)) return;
+    const reader = entry.createReader();
+    for (;;) {
+      // eslint-disable-next-line no-await-in-loop
+      const some = await new Promise((ok, no) => { reader.readEntries(ok, no); });
+      if (!some.length) return;
+      // eslint-disable-next-line no-await-in-loop
+      for (const e of some) await walk(e, deep + 1);
+    }
+  };
+  for (const e of entries) {
+    // eslint-disable-next-line no-await-in-loop
+    await walk(e, 0).catch(() => {});
+  }
+  return out;
+}
+
+const chosen = (files) => [...files].filter((f) => !/(^|\/)(\.|[^/]+[_-]files\/)/.test(f.webkitRelativePath || ''));
+
+function choose(folder) {
+  const input = el('input', { type: 'file', multiple: true, ...(folder ? {} : { accept: ACCEPT }) });
+  if (folder) input.webkitdirectory = true;
+  input.addEventListener('change', () => {
+    input.remove();
+    if (input.files.length) bring(folder ? chosen(input.files) : [...input.files], { folder });
+  });
+  // Some browsers forget a field that is on no page before the files are chosen.
+  input.hidden = true;
+  document.body.append(input);
+  input.addEventListener('cancel', () => input.remove());
+  input.click();
+}
+
+export function doorPanel(extra = []) {
+  const panel = el('div', { class: 'panel rivets accent hb-door' }, el('span', { class: 'lvl accent' }, 'Import'), el('h3', {}, 'Ingest a homebrew page'),
+    el('p', { class: 'muted' }, 'Bring a subclass, a monster, an item or a spell from anywhere: a saved web page, a Homebrewery or GM Binder file, notes in Markdown or text, JSON, or a PDF. '
+      + 'You then see what was found, put right what is wrong, and save it.'));
+  const drop = el('div', { class: 'empty hb-drop', role: 'button', tabindex: '0', 'aria-label': 'Drop homebrew pages or PDF books', onClick: () => choose(false),
+    onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(false); } } },
+  el('strong', {}, 'Drop files or a folder here, or press to choose files'),
+  el('small', {}, 'HTML, Markdown, text, JSON and PDF. As many as you like.'));
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
+  drop.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    drop.classList.remove('is-over');
+    const files = [...e.dataTransfer.files];
+    const entries = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+    if (entries.some((x) => x.isDirectory)) {
+      const found = await filesIn(entries);
+      if (found.length) bring(found, { folder: true }); else toast('There is no file in that folder', 'warn');
+    } else if (files.length) bring(files);
+    else {
+      // Words dragged out of another window.
+      const html = e.dataTransfer.getData('text/html');
+      const text = e.dataTransfer.getData('text/plain');
+      if (html || text) readPasted(html || text);
+    }
+  });
+  panel.append(drop, el('div', { class: 'btnrow' },
+    el('button', { type: 'button', class: 'act ghost', 'aria-expanded': String(Boolean(paste)), onClick: () => openPaste(!paste) }, 'Paste text'),
+    'webkitdirectory' in HTMLInputElement.prototype ? el('button', { type: 'button', class: 'act ghost', onClick: () => choose(true) }, 'Choose a folder') : null,
+    el('button', { type: 'button', class: 'act ghost', onClick: () => app.blank() }, 'Start from nothing'), ...extra));
+  if (paste) panel.append(pasteBox());
+  if (left) panel.append(el('div', { class: 'note warn hb-report', role: 'status' }, left));
+  if (reports.length) panel.append(el('div', { class: 'hb-reports', role: 'status', 'aria-live': 'polite' }, reports.map(reportRow)));
+  return panel;
+}
+
+function openPaste(on = true) {
+  paste = on ? paste || { text: '', html: null } : null;
+  app.draw();
+  if (on) document.querySelector('.hb-paste textarea')?.focus();
+}
+
+function pasteBox() {
+  const box = el('textarea', { rows: '8', id: 'hb-paste', 'data-keep': 'hb-paste', spellcheck: 'false', onInput: (e) => {
+    paste.text = e.target.value;
+    // Changed after the paste: then the words count, and not the page they came from.
+    if (paste.html && paste.text !== paste.of) paste.html = null;
+  } });
+  box.value = paste.text;
+  box.addEventListener('paste', (e) => {
+    const html = e.clipboardData?.getData('text/html');
+    if (!html || box.value.trim()) return;
+    setTimeout(() => { if (paste) Object.assign(paste, { html, of: box.value, text: box.value }); });
+  });
+  return el('div', { class: 'hb-paste' }, el('label', { for: 'hb-paste' }, 'Copy the whole text of the subclass, monster, item or spell and paste it here. Headings and tables come along when you copy from a web page. HTML and Markdown work too.'), box,
+    el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => {
+      if (!paste.text.trim() && !paste.html) { toast('There is no text in the box yet', 'warn'); box.focus(); return; }
+      readPasted(paste.html || paste.text);
+    } }, 'Read it'), el('button', { type: 'button', class: 'act ghost', onClick: () => openPaste(false) }, 'Close')));
+}
+
+let pasting = false;
+async function readPasted(content) {
+  if (pasting) return;
+  pasting = true;
+  const row = { id: nextId++, name: '', busy: true };
+  await readInto(row, async () => content);
+  pasting = false;
+  reports = [row, ...reports.filter((r) => r.name)];
+  if (row.results.length) paste = null;      // read: the words are on the bench now
+  app.draw();
+  const brews = row.results.filter((r) => r.brew).map((r) => r.brew);
+  if (brews.length) app.stageAll(brews);
+}
+
+/* ------------------------------------------------------------------ */
+/* what came of it                                                     */
+/* ------------------------------------------------------------------ */
+
+const small = (label, onClick, extra = {}) => el('button', { type: 'button', class: 'act small', onClick, ...extra }, label);
+
+function reportRow(r) {
+  const name = r.name || 'What you pasted';
+  const box = el('div', { class: 'hb-report', 'data-report': String(r.id) },
+    el('div', { class: 'hb-report-head' }, el('strong', {}, name),
+      r.busy ? null : el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Put away the answer about ${name}`, onClick: () => { reports = reports.filter((x) => x !== r); app.draw(); } }, 'Put away')));
+  if (r.busy) {
+    box.append(el('p', { class: 'muted' }, /\.pdf$/i.test(r.name) ? 'Reading. A big book takes a minute or two.' : 'Reading.'));
+    return box;
+  }
+  if (r.note) box.append(el('p', { class: 'is-warn' }, r.note));
+  if (r.book) { box.append(...bookRows(r)); return box; }
+  if (r.why) {
+    box.append(el('p', {}, r.pdf ? r.why : `Nothing was found. ${r.why}`));
+    if (r.fix?.length) box.append(el('ul', { class: 'mono' }, r.fix.map((line) => el('li', {}, line))));
+    if (!r.pdf) box.append(byHand());
+    return box;
+  }
+  const brews = r.results.filter((x) => x.brew);
+  const rest = r.results.filter((x) => !x.brew);
+  for (const { brew } of brews) {
+    const state = app.stateOf(brew);
+    box.append(el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, 'Subclass'),
+      el('span', { class: 'hb-info' }, `${brew.name}: ${brew.class || 'class not known'}, ${howMany(brew.features.length, 'feature', 'features')}. ${{ open: 'It is open below.', saved: 'It is in your library.' }[state] || 'It is not saved.'}`),
+      state === 'open' ? small('Go to it', () => app.stageAll([brew]), { 'aria-label': `Go to ${brew.name}` })
+        : state === 'saved' ? null : small('Open the review', () => app.stageAll([brew]), { 'aria-label': `Open the review of ${brew.name}` })));
+  }
+  const swap = (x, results) => { r.results = r.results.flatMap((y) => (y === x ? results : [y])); };
+  for (const x of rest) {
+    box.append(DEAD_WORDS[x.kind] ? el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, cap(DEAD_WORDS[x.kind].called)),
+      el('span', { class: 'hb-info' }, `${x.name || 'It'} ${DEAD_WORDS[x.kind].say}`),
+      x._part ? small('It is a subclass', () => app.readAs(x._part, 'subclass', (results) => { swap(x, results); app.stageAll(results.filter((y) => y.brew).map((y) => y.brew)); }), { class: 'act ghost small', 'aria-label': `Read ${x.name || name} as a subclass` }) : null)
+      : contentRow(x, { draw: app.draw, saved: app.saved }));
+  }
+  return box;
+}
+
+function byHand() {
+  return el('div', { class: 'btnrow' }, small('Paste the text', () => openPaste()), small('Write it by hand', () => app.blank(), { class: 'act ghost small' }));
+}
+
+const KINDS = { subclasses: ['subclass', 'subclasses'], monster: ['monster', 'monsters'], magic_item: ['magic item', 'magic items'], spell: ['spell', 'spells'], feat: ['feat', 'feats'], species: ['species', 'species'],
+  background: ['background', 'backgrounds'], equipment: ['piece of gear', 'pieces of gear'], class: ['class', 'classes'], mechanic: ['rule', 'rules'], unclassified: ['other part', 'other parts'], sections: ['section', 'sections'] };
+/** { magic_item: 1, monster: 3 } -> "1 magic item and 3 monsters" */
+export const kindWords = (counts) => inWords(Object.entries(counts || {}).filter(([, n]) => n > 0).map(([k, n]) => howMany(n, ...(KINDS[k] || [k.replace(/_/g, ' '), k.replace(/_/g, ' ')]))));
+
+function bookRows(r) {
+  const { pdf } = r;
+  const out = [el('p', {}, r.say)];
+  if (pdf.scanned) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only a picture of the text, so some words may be missing or wrong.`));
+  const subs = pdf.subclasses || [];
+  for (const s of subs.slice(0, r.all ? 500 : 12)) {
+    const n = Array.isArray(s.features) ? s.features.length : s.features;
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, 'Subclass'),
+      el('span', { class: 'hb-info' }, `${s.name}: ${s.class || 'class not known'}, ${howMany(n, 'feature', 'features')}${s.levels?.length ? ` at level ${inWords([...new Set(s.levels)].map(String))}` : ''}.`),
+      small(r.opening === (s.id || s.index) ? 'Opening...' : 'Open the review', () => openFromBook(r, s), { 'aria-label': `Open the review of ${s.name}`, disabled: Boolean(r.opening) })));
+  }
+  if (subs.length > 12 && !r.all) out.push(small(`Show all ${subs.length}`, () => { r.all = true; app.draw(); }, { class: 'act ghost small' }));
+  const kinds = (pdf.kinds || []).filter((k) => k.count);
+  if (kinds.length) {
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Also in it: ${kindWords(Object.fromEntries(kinds.map((k) => [k.kind, k.count])))}.`),
+      small('Show them in the library', () => app.openBook(r.book), { class: 'act ghost small' })));
+  }
+  if (!subs.length && !kinds.length) out.push(byHand());
+  // PLACE FOR "Open this adventure": when pdf.adventure is not null, a button here that calls
+  // openAdventure(pdf.document || pdf.slug, pdf.name) of app/modes/dm/shared.js, once that is in.
+  if (pdf.adventure || pdf.category === 'adventures') {
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its own screen comes in a later version, and until then its parts are on the Deck under "On the shelf".'),
+      small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));
+  } else if (pdf.category === 'settings') {
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Filed under ${CATEGORY_LABELS[pdf.category]}.`),
+      small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));
+  }
+  return out;
+}

@@ -27,7 +27,9 @@ async function jfetch(path, opts = {}) {
  *  minute or two, so callers show a busy toast before awaiting this. */
 export async function uploadPdf(file, category = null) {
   const bytes = await file.arrayBuffer();
-  const headers = { 'Content-Type': 'application/pdf', 'X-Filename': file.name, ...authHeaders() };
+  // A header cannot carry a name with letters beyond Latin ones as it is.
+  const headers = { 'Content-Type': 'application/pdf', 'X-Filename': encodeURIComponent(file.name),
+    'X-Filename-Encoded': '1', ...authHeaders() };
   const q = category ? `?category=${encodeURIComponent(category)}` : '';
   let res;
   try {
@@ -52,18 +54,22 @@ export const refileBook = (hash, category) => jfetch('/api/shelf/refile',
 export const removeBook = (hash) => jfetch('/api/shelf/remove',
   { method: 'POST', body: JSON.stringify({ hash }) });
 
+/** What is being read now: { reading: [{ hash, name, page, seconds }] }. */
+export const nowReading = () => jfetch('/api/shelf/reading');
+
+export const stopReading = (hash) => jfetch('/api/shelf/stop',
+  { method: 'POST', body: JSON.stringify({ hash }) });
+
+/** Read a refused book again. Answers as uploadPdf does. */
+export const readAgain = (hash) => jfetch('/api/shelf/retry',
+  { method: 'POST', body: JSON.stringify({ hash }) });
+
 export const CATEGORIES = ['settings', 'adventures', 'options', 'bestiaries',
   'unsorted'];
 
 export const CATEGORY_LABELS = {
   settings: 'Settings', adventures: 'Adventures', options: 'Player options',
   bestiaries: 'Bestiaries', unsorted: 'Unsorted',
-};
-
-const KIND_LABELS = {
-  monster: 'monsters', spell: 'spells', magic_item: 'items', feat: 'feats',
-  species: 'species', equipment: 'equipment', mechanic: 'mechanics',
-  subclasses: 'subclasses', unclassified: 'sections',
 };
 
 /** One honest sentence about what just happened to the file. */
@@ -79,11 +85,5 @@ export function verdictLine(res) {
     return res.error || 'The shelf refused that file.';
   }
   const label = CATEGORY_LABELS[res.category] || res.category || '?';
-  if (res.alreadyKnown) return `Already on the shelf, under ${label}.`;
-  const counts = Object.entries(res.written || {})
-    .filter(([, n]) => n > 0)
-    .map(([k, n]) => `${n} ${KIND_LABELS[k] || k}`);
-  const detail = counts.length ? ` - ${counts.slice(0, 3).join(', ')}` : '';
-  const note = res.error ? ' (text extraction failed - refile or retry)' : '';
-  return `Filed under ${label}${detail}${note}.`;
+  return `${res.alreadyKnown ? 'Already on the shelf,' : 'Filed'} under ${label}. ${res.say || ''}`.trim();
 }

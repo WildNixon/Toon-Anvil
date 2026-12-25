@@ -117,7 +117,7 @@ export const EFFECT_TYPES = {
   },
   advantage_rule: {
     label: 'Advantage or disadvantage',
-    hint: 'A line on the sheet that says when to roll with it. For "Initiative" the sheet rolls it so by itself',
+    hint: 'Such as "Stealth checks" or "Dexterity saves": the sheet rolls those so by itself. Anything with a condition stays a reminder',
     fields: { mode: 'rollMode', on: 'string' },
     example: { mode: 'advantage', on: 'Deception checks to appear harmless' },
   },

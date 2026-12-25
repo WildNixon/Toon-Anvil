@@ -47,6 +47,7 @@ class Bench(Screens):
     def bench(self, **kw):
         page = self.open("dm-setup", role="dm", **kw)
         self.shows(page, "Ingest a homebrew page")
+        page.wait_for_selector(".hb-drop")       # the workshop comes a moment after its heading
         return page
 
     def quick(self, page):

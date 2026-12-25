@@ -1,0 +1,9 @@
+Way of the Moth (Monk)
+3rd level: Dust Wings
+You can jump 10 feet.
+6th level: Lamp Hunger
+You see light through walls.
+11th level: Cocoon
+You are immune to cold.
+17th level: Last Flight
+You fly.

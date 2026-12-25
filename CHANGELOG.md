@@ -104,6 +104,56 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
 ### Fixed
 - A hamlet's arcane dealer with too little to sell no longer fills the cart
   from every shelf in the world, a Ring of Three Wishes included.
+## [3.6.1] - 2026-12-24
+
+Your own homebrew comes in, and the sheet applies rules it only used to show.
+Reload any page that is still open from 3.6.0.
+
+### Added
+- **Homebrew import for ordinary files.** Drop files or a folder, paste text, or
+  start from nothing: web pages, Markdown, text, JSON and PDF. Everything found
+  can be put right before it is saved, and a guess is marked as one.
+- **PDFs are read by their layout.** Columns, footers, scanned pages and features
+  that run over a page come out in order. One that asks for too much time or
+  memory is stopped, and the page says so.
+- **Nothing is left out silently.** Text of a page that fits no feature is shown,
+  to be added or left out.
+- **A recap may go to a paid service**, if the DM turns that on in Settings. It is
+  off at the start, and each time Prep shows the exact words, the service, the
+  model and the price first.
+- **What is over after a rest?** Both rests ask which conditions have ended. A long
+  rest ends all but Petrified unless you say otherwise.
+- **Death saves with advantage or disadvantage**, on the sheet and in solo Combat.
+
+### Changed
+- **Conditions change the rolls**: attacks, checks, saves, initiative, speed and
+  resistances. The card names the condition. The DM's fight says how attacks
+  against somebody go.
+- **Rules that give advantage are rolled**, such as Danger Sense, Rage and
+  Remarkable Athlete. One with a condition the app cannot see stays a reminder.
+- Passive Perception goes up or down by 5 with advantage or disadvantage.
+
+### Fixed
+- A fighter with Magic Initiate, or a hero whose species gives spells, has a spell
+  list and can cast from it. The feat's spells use the ability picked for them.
+- The two skills of a background count without being ticked by hand. Heroes who
+  never ticked them go up in those skills.
+- Rage ends at 0 hit points, and when its barbarian can take no action.
+- Rage and other stances that last minutes end with a rest, and so does a spell
+  of an hour or less.
+- Survivor counts 18 to 20 on a death save, and bonuses to all saves count there.
+- A change refused by the server says so on Windows too, where it could look like a
+  lost connection.
+
+### Removed
+- **The Chrome side panel.** Heroes that were kept only in it have to be exported
+  from it before it is taken out of Chrome. No browser extension is trusted any
+  more.
+
+### Not yet
+- Species, backgrounds, feats and whole classes of your own are recognised, and
+  cannot be used in Build.
+- An adventure is read into its parts. Its own screen comes with 3.7.
 
 ## [3.6.0] - 2026-12-24
 
@@ -741,7 +791,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...HEAD
+[3.6.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...v3.5.0

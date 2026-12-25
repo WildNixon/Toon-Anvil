@@ -10,6 +10,7 @@
  * a copy, and the first hit in here undid whatever had happened on Play.
  */
 
+import { tiltWords } from '../../core/tilts.js';
 import { getState, setState, sources, el, sign, toast } from '../../core/store.js';
 import { changeRecord, compendium } from '../../core/db.js';
 import { log, logAfter } from '../../core/events.js';
@@ -357,13 +358,17 @@ async function editCombatant(index) {
   const seen = now(c);
   // Was a numbered window.prompt menu - untappable on a phone and
   // invisible to the UI tests. The action sheet is both.
+  const edge = seen.hero ? acts.deathEdge(seen.derived) : {};
+  const tilt = Boolean(edge.advantage) === Boolean(edge.disadvantage) ? '' : edge.advantage ? 'advantage' : 'disadvantage';
   const choice = await actionSheet({
     title: seen.name,
     actions: [
       { id: 'condition', label: 'Add condition' },
       { id: 'clear', label: 'Clear conditions' },
       { id: 'conc', label: 'Set concentration' },
-      { id: 'death', label: 'Death save' },
+      { id: 'death', label: `Death save${tilt ? `, with ${tilt}` : ''}` },
+      ...['advantage', 'disadvantage'].filter((m) => m !== tilt)
+        .map((m) => ({ id: `death:${m}`, label: `Death save: give it ${m}` })),
       { id: 'remove', label: 'Remove from encounter' },
     ],
   });
@@ -411,8 +416,9 @@ async function editCombatant(index) {
     });
     if (what === null) return;
     await changeHeld(c, byHand(what));
-  } else if (choice === 'death') {
-    const res = seen.hero ? acts.rollDeathSave(seen.derived) : deathSave();
+  } else if (choice.startsWith('death')) {
+    const mode = { [choice.split(':')[1]]: true };
+    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode) : deathSave(undefined, mode);
     if (seen.hero) {
       let counted = false;
       const saved = await changeHero(c, (hero) => {
@@ -527,6 +533,7 @@ function quickPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Your turn'));
   panel.append(el('h3', {}, d.name));
+  for (const { name, text } of d.condition.lines) panel.append(el('p', { class: 'fine' }, el('strong', {}, `${name}: `), text));
 
   panel.append(rollModeBar());
   const extras = extrasBar(d, draw);
@@ -595,7 +602,7 @@ async function rollAttack(a, d) {
   const res = await swing(a, d);
   if (!res) return;
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
-    + `${res.crit ? ' (CRIT)' : ''}`, res.crit ? 'ok' : 'info');
+    + `${res.crit ? ' (CRIT)' : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
   await tell(res);
   if (res.usedUp) draw();
 }

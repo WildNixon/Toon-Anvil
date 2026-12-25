@@ -121,7 +121,7 @@
 :where([data-seat='dm'], .order.is-read) .c-who .chip { font-size: 13px; padding: 1px 8px; }
 :where([data-seat='dm']) button.chip { cursor: pointer; }
 :where([data-seat='dm'], .order.is-read) .c-who .fine, :where([data-seat='dm'], .order.is-read) .c-conds, :where([data-seat='dm'], .order.is-read) .c-defs { font-size: 13px; margin: 0; }
-:where([data-seat='dm'], .order.is-read) .c-conds, :where([data-seat='dm'], .order.is-read) .c-defs { flex-basis: 100%; }
+:where([data-seat='dm'], .order.is-read) .c-conds, :where([data-seat='dm'], .order.is-read) .c-against, :where([data-seat='dm'], .order.is-read) .c-defs { flex-basis: 100%; }
 :where([data-seat='dm'], .order.is-read) .c-ac { font-size: 14px; white-space: nowrap; }
 :where([data-seat='dm'], .order.is-read) .c-hp { display: flex; align-items: center; gap: 8px; min-width: 0; position: relative; flex-wrap: wrap; }
 :where([data-seat='dm'], .order.is-read) .c-hp .hp-track { flex: 1 1 56px; height: 14px; }

@@ -49,9 +49,9 @@ export function momentFor(ev) {
       return { kind: 'downed', sting: 'downed', ms: 2600,
         title: 'Down.', line: 'Zero hit points. Death saves from here.' };
     case 'death_save':
-      return Number(p.roll) === 20
+      return p.result === 'revive' || Number(p.roll) === 20
         ? { kind: 'revive', sting: 'revive', ms: 2500,
-          title: 'Back on your feet', line: 'A natural twenty. One hit point, and the slate wiped.' }
+          title: 'Back on your feet', line: `${Number(p.roll) === 20 ? 'A natural twenty' : `A natural ${p.roll}, as good as a twenty`}. One hit point, and the slate wiped.` }
         : { kind: 'death-tick', sting: 'death-tick' };
     case 'spell_cast':
       return { kind: 'cast', sting: 'spell-cast' };

@@ -53,16 +53,15 @@ class OtherWebsites(LiveServer):
             with self.subTest(origin):
                 headers = {"Host": host, **({"Origin": origin} if origin else {})}
                 self.assertEqual(self.get("/api/table", headers=headers).status, 200)
+
+    def test_a_browser_extension_is_another_website(self):
+        """The app once had one of its own, and with it any other was let in as the DM's computer."""
         ext = {"Origin": "chrome-extension://abcdef"}
-        res = self.get("/api/health", headers=ext)
-        self.assertEqual((res.status, res.headers.get("Access-Control-Allow-Origin")),
-                         (200, ext["Origin"]))
-        # Every header the app adds has to be on the list, or the browser
-        # refuses the call before it is made.
-        asked = self.request("OPTIONS", "/api/health", None, headers=ext)
-        allowed = asked.headers["Access-Control-Allow-Headers"].lower()
-        for name in ("X-Toon-Token", "X-Toon-Client", "X-Filename"):
-            self.assertIn(name.lower(), allowed)
+        res = self.get("/api/table", headers=ext)
+        self.assertEqual((res.status, res.headers.get("Access-Control-Allow-Origin")), (403, None))
+        self.assertEqual(self.post("/api/table/open", {}, headers=ext).status, 403)
+        asked = self.request("OPTIONS", "/api/table", None, headers=ext)
+        self.assertIsNone(asked.headers.get("Access-Control-Allow-Origin"))
 
 
 class Hidden(LiveServer):

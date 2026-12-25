@@ -283,7 +283,7 @@ function extractRollTables(body) {
 }
 
 /** Accept only a run that is exactly 1..N in order - that is what makes it a die. */
-function sequentialEntries(candidate) {
+export function sequentialEntries(candidate) {
   if (candidate.length < 4) return null;
   const entries = [];
   for (const [i, row] of candidate.entries()) {
