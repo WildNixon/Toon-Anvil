@@ -371,12 +371,13 @@ class Desk:
         self._keep(trade)
         return {"ok": True, "id": trade["id"], "state": trade["state"], "rev": trade["rev"], **more}
 
-    def _open(self, ask, *states):
+    def _open(self, ask, *states, ends=False):
         trade = self.trades(str(ask.get("trade")))
         if not trade or not (self.me["dm"] or any(s["hero"] in self.me["heroes"] for s in trade["sides"])):
             raise Refused("That trade is not here any more.", 404)
         trade = copy.deepcopy(trade)
-        if not self.me["dm"] and trade.get("campaignId") != self.campaign and any(s["hero"] == CHEST for s in trade["sides"]):
+        # Nothing moves by ending it, so that they always may.
+        if not ends and not self.me["dm"] and trade.get("campaignId") != self.campaign and any(s["hero"] == CHEST for s in trade["sides"]):
             raise Refused("That is the chest of another campaign.", 403)
         if trade["state"] not in states:
             raise Refused({"done": "That trade is done already.", "off": "That trade was called off.",
@@ -524,7 +525,7 @@ class Desk:
 
     def _no(self, ask, _ident):
         """Also while trading is off: what is open can always be ended."""
-        trade = self._open(ask, *OPEN)
+        trade = self._open(ask, *OPEN, ends=True)
         off = self.me["solo"] or trade["by"] in self.me["heroes"]
         if self.me["dm"] and not off:
             return self._refuse(ask, _ident)
@@ -570,10 +571,11 @@ class Desk:
         return self._answer(trade, missing=missing)
 
     def _loot(self, ask, ident):
-        """The DM puts something new into the chest."""
+        """The DM puts something new into the chest. At a table that is the table's,
+        whatever campaign the page names: nobody there can open another."""
         self._only_dm()
         items, coins = ask.get("items", []), ask.get("coins", {})
-        cid = ask.get("campaign") or self.campaign
+        cid = self.me["solo"] and ask.get("campaign") or self.campaign
         if not isinstance(items, list) or len(items) > MOST_THINGS or not isinstance(coins, dict) \
                 or not (cid is None or isinstance(cid, str)) \
                 or any(not isinstance(i, dict) or not isinstance(i.get("name"), str) or not i["name"].strip()

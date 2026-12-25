@@ -108,6 +108,29 @@ class SpeciesSkills(Screens):
         self.until(page, "() => !/more skill|Skill from/.test(document.querySelector('#level-guide')?.innerText || '')")
         self.assertEqual(page.crashed, [])
 
+    def test_a_homebrew_subclass_asks_as_well(self):
+        """Four ticks, two of them for the subclass: asked for, and never called too many."""
+        words = "You gain proficiency in two skills of your choice."
+        self.keep("homebrew", {"id": "hb", "kind": "subclass", "class": "fighter", "name": "Scholar", "features": [
+            {"level": 3, "name": "Learned", "text": words, "effects": [{"type": "proficiency", "kind": "skill", "values": [], "choose": 2}]}]})
+        page = self.build(species="orc", skills=["perception", "insight", "arcana", "history"],
+                          classes=[{"class": "fighter", "level": 3, "subclass": "hb"}])
+        first, second = ("[data-choice='brew:hb:learned-%d'] select" % n for n in (1, 2))
+        page.wait_for_selector(second)
+        self.assertNotIn("too many", self.guide(page))
+        self.assertIn("Arcana (already ticked)", self.ticked(page, first))
+        self.shoot(page, "homebrew", first)
+        page.select_option(first, "arcana")
+        self.came(lambda: self.kim().get("choices"), {"brew:hb:learned-1": "arcana"})
+        page.select_option(second, "history")
+        self.came(lambda: self.kim().get("choices"), {"brew:hb:learned-1": "arcana", "brew:hb:learned-2": "history"})
+        self.until(page, "() => !/skill/i.test(document.querySelector('#level-guide')?.innerText || '')")
+        box = page.locator(".skill-pick", has_text="Arcana")
+        self.assertTrue("from Learned" in box.inner_text() and box.locator("input").is_disabled())
+        page.click("nav button:text-is('Play')")
+        page.wait_for_selector("button.skill.is-prof:has-text('Arcana'):has-text('from Learned')")
+        self.assertEqual(page.crashed, [])
+
     def test_nothing_left_to_name_says_why(self):
         more = {"species": "elf", "background": "acolyte", "feats": ["skilled"], "skills": ["stealth"],
                 "choices": {"feat:listed-1:pick-1": "Perception", "feat:listed-1:pick-2": "Survival"}}

@@ -3277,6 +3277,64 @@ export const SUITES = [
         },
       },
       {
+        id: 'a_homebrew_subclass_asks_for_its_skills',
+        title: 'Skills of your choice from a homebrew subclass are questions of their own',
+        why: 'They could only be ticked among the class skills, and then Build said "2 class skills too many" for good.',
+        async run(c, { sources }) {
+          c.feature('characters', 'homebrew', 'skills');
+          const { suggestForFeature } = await import('../homebrew/mapping.js');
+          const words = 'You gain proficiency in two skills of your choice.';
+          const read = suggestForFeature({ name: 'Learned', level: 3, text: words }).filter((s) => s.confidence >= 0.7).map((s) => s.effect);
+          const of = (effects, text = words, more = []) => ({ ...sources, spells: [], homebrew: [{ id: 'hb', kind: 'subclass', class: 'fighter', name: 'Scholar',
+            features: [{ level: 3, name: 'Learned', text, effects }, ...more] }] });
+          const hero = (skills, choices = {}, more = {}) => makeChar({ classes: [{ class: 'fighter', level: 3, subclass: 'hb' }],
+            species: 'orc', background: 'soldier', skills, choices, ...more });
+          const said = (ch, src) => levelup.openQuestions(ch, derive(ch, src), src).map((q) => q.text).filter((t) => /skill|twice/i.test(t));
+          const ask = (ch, src) => derive(ch, src).choices.filter((x) => /^brew:/.test(x.key));
+          const src = of(read);
+
+          const two = hero(['perception', 'insight']);
+          c.eq(said(two, src), ['Skill from Learned 1', 'Skill from Learned 2'], 'with the two of the class, the other two are asked for');
+          const [one] = ask(two, src);
+          c.eq([one.options.length, one.options.some((o) => o.key === 'athletics')], [16, false], 'any that the background does not give');
+          let ch = setChoice(structuredClone(two), one, 'arcana');
+          ch = setChoice(ch, ask(ch, src)[1], 'history');
+          const d = derive(ch, src);
+          c.eq([said(ch, src), ch.skills, d.skills.arcana.from, d.skills.history.proficient], [[], two.skills, 'Learned', true], 'answered, all is there');
+          c.ok(!ask(ch, src)[0].options.some((o) => o.key === 'history'), 'and neither is offered twice');
+
+          const old = hero(['perception', 'insight', 'arcana', 'history']);
+          c.eq(said(old, src), ['Skill from Learned 1', 'Skill from Learned 2'], 'who ticked all four is asked, and not told that they are too many');
+          let named = setChoice(structuredClone(old), ask(old, src)[0], 'arcana');
+          c.eq(said(named, src), ['Skill from Learned 2'], 'naming one of the ticks frees it');
+          named = setChoice(named, ask(named, src)[1], 'history');
+          c.eq([said(named, src), named.skills], [[], old.skills], 'and both named, nothing is left to say');
+          const other = setChoice(structuredClone(named), ask(named, src)[1], 'nature');
+          c.eq([said(other, src), other.skills], [[], ['perception', 'insight', 'arcana']], 'another answer gives the old one up');
+          c.eq(said({ ...old, skills: [...old.skills, 'nature'] }, src).at(-1), '1 class skill too many', 'a fifth is one too many');
+
+          c.eq(ask(two, of([{ type: 'proficiency', kind: 'skill', values: ['Arcana', 'Nature'], choose: 1 }]))[0].options.map((o) => o.key),
+            ['arcana', 'nature'], 'one of a list');
+          c.eq(new Set(ask(two, of(read, words, [{ level: 3, name: 'Learned', text: words, effects: read }])).map((x) => x.key)).size, 4,
+            'two features of one name ask by themselves');
+          const own = hero(['perception', 'insight'], {}, { classes: [{ class: 'fighter', level: 1, subclass: null }],
+            customFeatures: [{ name: 'Boon', text: words, effects: read }] });
+          c.eq(said(own, src), ['Skill from Boon 1', 'Skill from Boon 2'], 'and so does a feature of their own');
+
+          const only = (text, effects = [{ type: 'narrative_only' }]) => said(old, of(effects, text));
+          c.eq(only(words), [], 'kept as words only, nobody can say how many are too many');
+          c.eq(only('You gain proficiency in Arcana. If you already have it, choose another skill.', [{ type: 'proficiency', kind: 'skill', values: ['Arcana'] }]),
+            [], 'nor where another may stand in');
+          c.eq(only('You gain proficiency in the Arcana skill and one other skill of your choice.', [{ type: 'proficiency', kind: 'skill', values: ['Arcana'] }]),
+            [], 'nor where the words give more than was read');
+          c.eq(only('You add your proficiency bonus to the damage.'), ['2 class skills too many'], 'other words change nothing');
+
+          const gift = of([{ type: 'proficiency', kind: 'skill', values: ['History'] }], 'You gain proficiency in History.');
+          c.eq([said(hero(['perception', 'history']), gift), said(hero(['perception', 'insight']), gift)], [['1 more skill'], []],
+            'a class tick that the subclass gives as well is said to be owed');
+        },
+      },
+      {
         id: 'a_feat_makes_a_caster',
         title: 'A feat that brings spells brings a spell list',
         why: 'A fighter with Magic Initiate saw three names, and could cast none of them.',

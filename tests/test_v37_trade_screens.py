@@ -268,6 +268,7 @@ class Alone(Screens):
                  "combatants": [{"id": "c1", "kind": "monster", "name": "Goblin", "hp": 7, "hpMax": 7}]}
         page = self.page()
         page.goto(f"{self.base}/#home")
+        page.wait_for_selector("main [data-rendered] button:visible")      # drawn, so its store is open
         page.evaluate("""async (fight) => { const { db } = await import('/core/db.js'); const t = await import('/core/transfer.js');
           await t.restore(db, await t.planRestore(db, { events: [], records: { encounters: [fight] } })); }""", fight)
         self.assertEqual(self.disk("encounters", "current")["effects"], lain)

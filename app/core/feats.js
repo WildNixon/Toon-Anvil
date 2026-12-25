@@ -156,24 +156,47 @@ export function skillsDue(ch, classes) {
  * What is wrong with the skills, as { key, text }: a pick that is held twice,
  * and class skills short or too many. Only said, for nothing is taken away.
  * A tick that the background, the species or a feat gives as well is not a
- * class skill: by the rules another is picked in its place. The species' own
- * skill is a question by itself.
+ * class skill: by the rules another is picked in its place, and so it is said
+ * for a homebrew subclass. What the species or homebrew lets them choose is a
+ * question by itself.
  */
 export function skillLines(ch, derived, classes) {
   const given = new Set([
-    ...(derived?.choices || []).filter((c) => /^species:/.test(c.key)).map((c) => c.value),
-    ...(derived?.features || []).filter((f) => /^feat:/.test(f.id) || /^(Species|Background)\b/.test(f.origin))
-      .flatMap((f) => (f.effects || []).filter((e) => e.type === 'proficiency' && e.kind === 'skill'))
+    ...(derived?.choices || []).filter((c) => c.ticks).map((c) => c.value),
+    ...(derived?.features || []).flatMap((f) => (f.effects || []).filter((e) => e.type === 'proficiency' && e.kind === 'skill'))
       .flatMap((e) => (e.values || []).map((s) => s.toLowerCase()))]);
   const own = new Set((ch.skills || []).map((s) => s.toLowerCase()).filter((s) => s in SKILLS && !given.has(s)));
   const { n } = skillsDue(ch, classes);
-  const off = Math.abs(n - own.size);
+  // A tick may be the answer that homebrew still waits for, and nobody can
+  // count what it says in words only.
+  const open = (derived?.choices || []).filter((c) => c.ticks && !c.value && /^brew:/.test(c.key)).length;
+  const off = own.size < n ? n - own.size : (derived?.features || []).some(saysMore) ? 0 : Math.max(0, own.size - n - open);
   const word = off === 1 ? 'skill' : 'skills';
   return [
     ...(derived?.choices || []).filter((c) => c.twice).map((c) => ({ key: c.key, text: `${c.twice} is taken twice (${c.name})` })),
     ...(n && off ? [{ key: 'skills', text: own.size < n ? `${off} more ${word}` : `${off} class ${word} too many` }] : []),
   ];
 }
+
+const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.type === 'choice' && e.from === 'skills');
+const askSkills = (key, name, n, only, more = {}) => ({ type: 'choice', from: 'skills', key, name, count: [[1, n]], pool: 'skill', ticked: true,
+  ...more, ...(only.length ? { only } : {}) });
+
+/** The effects of a homebrew feature: "two skills", and not which, is a question. `key` is the feature's own. */
+export function brewSkills(key, name, effects) {
+  return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? askSkills(`brew:${key}${i ? `:${i + 1}` : ''}`, `Skill from ${name}`,
+    Math.min(Math.ceil(e.choose), Object.keys(SKILLS).length), (e.values || []).map((v) => v.toLowerCase()).filter((v) => v in SKILLS)) : e));
+}
+
+/** Homebrew whose words give more skills, or may, than its rules do. */
+function saysMore(f) {
+  const text = f.text || '';
+  if (!isBrew(f) || !/proficien(?!cy bonus)/i.test(text) || !(/\bskills?\b/i.test(text) || skillsIn(text).length)) return false;
+  const count = (effects) => effects.filter(isSkill).reduce((n, e) => n + (e.count?.[0][1] ?? (e.values || []).length), 0);
+  const ruled = count(f.effects || []);
+  return !ruled || /\balready\b/i.test(text) || count(skillTrait({ name: '' }, f, [])) > ruled;
+}
+const isBrew = (f) => f.bundled === false || f.origin === 'Custom';
 
 /**
  * The effects of a species trait, with the skill it gives or lets them choose.
@@ -182,9 +205,8 @@ export function skillLines(ch, derived, classes) {
  * says it already, or says how many and not which, goes before the words.
  */
 export function skillTrait(species, trait, effects) {
-  const ask = (n, only, i = 0, tools = false) => ({ type: 'choice', from: 'skills', key: `species:${slug(trait.name)}${i ? `:${i + 1}` : ''}`,
-    name: `Skill${tools ? ' or tool' : ''} from ${species.name}`, count: [[1, n]], pool: 'skill', ticked: true, ...(tools ? { tools } : {}), ...(only.length ? { only } : {}) });
-  const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.type === 'choice' && e.from === 'skills');
+  const ask = (n, only, i = 0, tools = false) => askSkills(`species:${slug(trait.name)}${i ? `:${i + 1}` : ''}`,
+    `Skill${tools ? ' or tool' : ''} from ${species.name}`, n, only, tools ? { tools } : {});
   if (effects.some(isSkill)) {
     return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? ask(e.choose, (e.values || []).map((v) => v.toLowerCase()), i) : e));
   }

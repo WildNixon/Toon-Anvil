@@ -1165,14 +1165,15 @@ function skillsPanel(ch, compendium) {
 
   const chosen = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const { derived } = getState();
+  const named = new Set((derived?.choices || []).filter((c) => c.ticks).map((c) => c.value));
 
   const grid = el('div', { class: 'skill-picks' });
   for (const [skill, ab] of Object.entries(SKILLS)) {
     const prof = chosen.has(skill);
     const exp = Boolean(derived?.skills?.[skill]?.expertise);
-    // A skill that came with the species, the background or a feat is theirs without a tick here.
+    // A skill that came with the species, the background, a feat or homebrew is theirs without a tick here.
     const from = derived?.skills?.[skill]?.from;
-    const given = (!prof && derived?.skills?.[skill]?.proficient) || (species && from === species);
+    const given = (!prof && derived?.skills?.[skill]?.proficient) || (species && from === species) || named.has(skill);
     const mod = derived?.skills?.[skill]?.mod ?? abilityMod(ch.abilities?.[ab] ?? 10);
     const row = el('label', { class: `skill-pick${prof || given ? ' is-on' : ''}` });
     row.append(el('input', {
