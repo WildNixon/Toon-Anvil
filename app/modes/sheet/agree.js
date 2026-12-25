@@ -89,7 +89,7 @@ export async function askFirst(spell, how, mech) {
 /* A save can land and its answer be lost, and the look that follows it too.
  * The player is told that it was not saved, and presses again. So what the last
  * try would have left is kept, and a hero who stands just so has paid. Only
- * for a minute, and not once the player has changed the slots by hand: after
+ * for a minute from being told so, and not once the player has changed the slots by hand: after
  * that a hero can stand just so with nothing paid. */
 const PAID = ['slotState', 'pactUsed', 'resourceState', 'slotTurn', 'concentration', 'inventory', 'hasMaterials'];
 const paidParts = (hero) => JSON.stringify(PAID.map((k) => hero[k] ?? null));
@@ -132,10 +132,10 @@ export async function payCast(spell, how, mech, yes) {
       if (!out.ok) throw new Error(refusal(out.reason, spell, how));
       got = { ...out, was: d };
       const left = paidParts(out.hero);
-      sure = left === before ? null : { hero: c.id, spell: spell.name, left, got, at: Date.now() };
+      sure = left === before ? null : { hero: c.id, spell: spell.name, left, got };
       put(c, out.hero);
     });
-    if (!saved) { unsure = sure || unsure; return null; }
+    if (!saved) { if (sure) unsure = { ...sure, at: Date.now() }; return null; }
     if (got) {
       if (unsure?.got === got) toast(`${spell.name} was paid for the first time you pressed`, 'info');
       unsure = null;

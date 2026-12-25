@@ -1499,6 +1499,7 @@ async function spendResource(r, amount) {
     c.resourceState = state;
     return c;
   });
+  forgetTry();          // and again: a cast before it in the queue may only have failed now
   if (amount > 0) await log('resource_spent', { resource: r.name, amount });
   draw();
   return true;
@@ -1640,6 +1641,7 @@ async function spendSlot(level, pact) {
     if (error) throw new Error(error);
     Object.assign(c, spent);
   });
+  forgetTry();
   if (!saved) return false;
   await log('spell_cast', { level, slotUsed: true });
   draw();
@@ -1653,6 +1655,7 @@ async function spendSlot(level, pact) {
 async function slotBack(level) {
   forgetTry();
   await saveCharacter((c) => giveSlotBack(c, level));
+  forgetTry();
   draw();
 }
 

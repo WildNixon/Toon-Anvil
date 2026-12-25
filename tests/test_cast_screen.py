@@ -198,6 +198,28 @@ class SlowPhone(Casting):
         self.came(lambda: len(self.spells()), 2)
         self.assertEqual(self.kim()["slotState"], {"3": 2})
 
+    def test_the_minute_runs_from_being_told_and_not_from_the_press(self):
+        self.caster("wizard", 5, ["fireball"])
+        page = self.book()
+        lost = [True]
+
+        def silence(route):
+            if not lost[0]:
+                return route.fallback()
+            if route.request.method == "PUT":
+                route.fetch()
+                # The answer hangs for longer than the minute, and is lost.
+                page.evaluate("() => { const now = Date.now; Date.now = () => now() + 61000; }")
+            return route.abort()
+        page.route("**/api/characters/kim*", silence)
+        self.cast(page, "Fireball")
+        self.until(page, "() => window.said.some((t) => t.startsWith('Not saved'))")
+        self.assertEqual(self.kim()["slotState"], {"3": 1})
+        lost[0] = False
+        self.heard_all(page)
+        self.cast(page, "Fireball")
+        self.came(lambda: [p["level"] for p in self.spells()], [3])
+        self.assertEqual(self.kim()["slotState"], {"3": 1})
 
     def refused(self):
         """A Fireball that never reached the server, and a server that is back."""
@@ -216,6 +238,31 @@ class SlowPhone(Casting):
         page.locator("main .stone-line", has_text="Level 3").locator("button:not(.stone-back)").first.click()
         self.came(lambda: self.kim().get("slotState"), {"3": 1})
         page.wait_for_timeout(600)
+        self.cast(page, "Fireball")
+        self.came(lambda: [p.get("spell") for p in self.spells()], [None, "Fireball"])
+        self.assertEqual(self.kim()["slotState"], {"3": 2})
+
+    def test_a_slot_tapped_away_while_the_cast_hangs(self):
+        self.caster("wizard", 5, ["fireball"])
+        page = self.book()
+        held, down = [], [True]
+
+        def hang(route):
+            if not down[0]:
+                return route.fallback()
+            if route.request.method == "PUT" and not held:
+                held.append(route)
+                return None
+            return route.abort()
+        page.route("**/api/characters/kim*", hang)
+        self.cast(page, "Fireball")
+        self.came(lambda: page.wait_for_timeout(20) or len(held), 1)
+        page.locator("main .stone-line", has_text="Level 3").locator("button:not(.stone-back)").first.click()
+        page.wait_for_timeout(200)
+        down[0] = False
+        held[0].abort()                          # it never reached the server; the tap after it does
+        self.came(lambda: page.wait_for_timeout(20) or self.kim().get("slotState"), {"3": 1})
+        page.wait_for_timeout(800)
         self.cast(page, "Fireball")
         self.came(lambda: [p.get("spell") for p in self.spells()], [None, "Fireball"])
         self.assertEqual(self.kim()["slotState"], {"3": 2})
