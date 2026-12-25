@@ -3317,6 +3317,12 @@ export const SUITES = [
             ['arcana', 'nature'], 'one of a list');
           c.eq(new Set(ask(two, of(read, words, [{ level: 3, name: 'Learned', text: words, effects: read }])).map((x) => x.key)).size, 4,
             'two features of one name ask by themselves');
+          c.eq(new Set(ask(two, of(read, words, [{ level: 3, name: 'Learned!', text: words, effects: read }])).map((x) => x.key)).size, 4,
+            'and so do two whose names come to the same key');
+          const any = 'You gain proficiency in one skill or tool of your choice.';
+          const either = ask(two, of([{ type: 'proficiency', kind: 'skill', values: [], choose: 1 }], any))[0];
+          c.eq([either.name, either.options.some((o) => o.key === 'lute'), either.options.some((o) => o.key === 'arcana')],
+            ['Skill or tool from Learned', true, true], '"one skill or tool" offers both');
           const own = hero(['perception', 'insight'], {}, { classes: [{ class: 'fighter', level: 1, subclass: null }],
             customFeatures: [{ name: 'Boon', text: words, effects: read }] });
           c.eq(said(own, src), ['Skill from Boon 1', 'Skill from Boon 2'], 'and so does a feature of their own');

@@ -1081,14 +1081,13 @@ function collectFeatures(ch, sources) {
       if (sub) {
         for (const [i, f] of (sub.features || []).entries()) {
           if (f.level > entry.level) continue;
-          const nth = sub.features.slice(0, i + 1).filter((x) => x.name === f.name).length;
           // SRD SUBCLASS features need the overlay too. Applying it only to
           // class features left every SRD subclass mechanically inert - the
           // Open Hand monk had literally zero control, which made it useless
           // as a comparison baseline. Homebrew subclasses carry their own
           // effects from ingest, so this only fills in bundled content.
           push(
-            { ...f, effects: brewed ? brewSkills(`${sub.id}:${slug(f.name)}${nth > 1 ? `.${nth}` : ''}`, f.name, f.effects?.length ? f.effects : classEffects[f.name] || [])
+            { ...f, effects: brewed ? brewSkills(sub.id, sub.features, i, f.effects?.length ? f.effects : classEffects[f.name] || [])
               : (f.effects || []).length ? f.effects : (classEffects[f.name] || []) },
             `${sub.name} ${f.level}`, f.level,
             { classLevel: entry.level, className: cls.name, bundled: !brewed },
@@ -1099,7 +1098,7 @@ function collectFeatures(ch, sources) {
   }
 
   // Feats, the hero's old `feats` list included, come from heroFeats().
-  for (const f of ch.customFeatures || []) push({ ...f, effects: brewSkills(`own:${slug(f.name || '')}`, f.name, f.effects || []) }, 'Custom', f.level);
+  (ch.customFeatures || []).forEach((f, i, all) => push({ ...f, effects: brewSkills('own', all, i, f.effects || []) }, 'Custom', f.level));
 
   // A Fighting Style works the same however it was come by, and once.
   const styles = new Set();

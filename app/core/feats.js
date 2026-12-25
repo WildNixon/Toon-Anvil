@@ -182,10 +182,17 @@ const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.ty
 const askSkills = (key, name, n, only, more = {}) => ({ type: 'choice', from: 'skills', key, name, count: [[1, n]], pool: 'skill', ticked: true,
   ...more, ...(only.length ? { only } : {}) });
 
-/** The effects of a homebrew feature: "two skills", and not which, is a question. `key` is the feature's own. */
-export function brewSkills(key, name, effects) {
-  return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? askSkills(`brew:${key}${i ? `:${i + 1}` : ''}`, `Skill from ${name}`,
-    Math.min(Math.ceil(e.choose), Object.keys(SKILLS).length), (e.values || []).map((v) => v.toLowerCase()).filter((v) => v in SKILLS)) : e));
+/**
+ * The effects of the homebrew feature `f` = all[at]: "two skills", and not
+ * which, is a question. Names that come to the same key get a number.
+ */
+export function brewSkills(whose, all, at, effects) {
+  const f = all[at];
+  const nth = all.slice(0, at + 1).filter((x) => slug(x.name) === slug(f.name)).length;
+  const key = `brew:${whose}:${slug(f.name)}${nth > 1 ? `.${nth}` : ''}`;
+  const tools = /\bskills? or (?:one )?tools?\b/i.test(f.text || '');
+  return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? askSkills(`${key}${i ? `:${i + 1}` : ''}`, `Skill${tools ? ' or tool' : ''} from ${f.name}`,
+    Math.min(Math.ceil(e.choose), Object.keys(SKILLS).length), (e.values || []).map((v) => v.toLowerCase()).filter((v) => v in SKILLS), tools ? { tools } : {}) : e));
 }
 
 /** Homebrew whose words give more skills, or may, than its rules do. */
@@ -218,7 +225,7 @@ export function skillTrait(species, trait, effects) {
   // Only a reason may stand before it: "while raging" is not for good.
   for (const [, said] of text
     .matchAll(/(?:^|[.!:][*_]*\s+|\n)[*_]*(?:(?:(?:(?:Thanks|Owing|Due) to|Because of|In addition)[^.,]*, )?You (?:also )?(?:(?:gain|have) proficiency|are proficient)|(?:Your|This|These) [^.,]*?\b(?:gives?|grants?) you proficiency) (?:in|with) ([^.]+)/gi)) {
-    const many = new RegExp(`\\b(${NUMBER}) (?:(?:additional|extra|other|more|of the following) )*skills?\\b( or (?:one )?tool\\b)?`, 'i').exec(said);
+    const many = new RegExp(`\\b(${NUMBER}) (?:(?:additional|extra|other|more|of the following) )*skills?\\b( or (?:one )?tools?\\b)?`, 'i').exec(said);
     const given = skillsIn(many ? said.slice(0, many.index) : said);
     if (many) out.push(ask(COUNT[many[1].toLowerCase()] || Number(many[1]), skillsIn(said.slice(many.index)), out.length, Boolean(many[2])));
     if (!many && given.length > 1 && /\bor\b/i.test(said)) out.push(ask(1, given, out.length));
