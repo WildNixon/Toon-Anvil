@@ -2,8 +2,8 @@
 Contract: foundry-gym/contracts/G4-artifacts.md (pinned in the prereg by sha256).
 
 Written by the lane's independent grader from the contract alone, before any 3.11 code existed; brought into line with
-the contract's Amendment 1, still before any code: prereg amendment A1 says what changed and why. It imports nothing
-from the project. It reads the run folder, and equipment.json and magic-items.json under app/data/compendium
+the contract's Amendments 1 and 2, still before any code: prereg amendments A1 and A2 say what changed and why. It
+imports nothing from the project. It reads the run folder, and equipment.json and magic-items.json under app/data/compendium
 (pinned below by sha256) for the plain bases and for which names a book already has.
 
     the thing graded  the ten files the contract's command leaves in the run folder: one fixed case per line.
@@ -32,6 +32,7 @@ Run this file with no argument for its selftest.
 from __future__ import annotations
 
 import copy
+import datetime
 import hashlib
 import json
 import os
@@ -44,7 +45,7 @@ GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LANE = "G4"
 TITLE = "3.11: the DM makes a thing, keeps it out of sight, and says what it is"
-GRADER_VERSION = "g4-forge-v2"
+GRADER_VERSION = "g4-forge-v3"
 
 COLLECT = ["node", "tools/g4_collect.mjs"]
 COLLECT_TIMEOUT_S = 600
@@ -53,7 +54,7 @@ CMANIFEST = "g4-manifest.json"  # the command's manifest.json, moved aside: the 
 BREAK_DIR = "control-break-%s"
 
 MIN_UNITS = {"made.jsonl": 64, "rolls.jsonl": 36, "worn.jsonl": 36, "moves.jsonl": 48, "hands.jsonl": 22,
-             "shelf.jsonl": 22, "routes.jsonl": 80, "veil.jsonl": 40, "said.jsonl": 32, "kept.jsonl": 22}
+             "shelf.jsonl": 22, "routes.jsonl": 80, "veil.jsonl": 44, "said.jsonl": 32, "kept.jsonl": 24}
 FILES = tuple(MIN_UNITS)
 REQUIREMENTS = ("FORGE-01", "FORGE-02", "FORGE-03")
 REQ_OF = {"made.jsonl": "FORGE-01", "rolls.jsonl": "FORGE-01", "worn.jsonl": "FORGE-01", "moves.jsonl": "FORGE-02",
@@ -104,7 +105,7 @@ _COVER = (
     # this prereg's own (foundry-gym/contracts/G4-grader-notes.md, B1 to B4)
     ("made: units the null gets wrong", 50), ("rolls: units the null gets wrong", 30), ("worn: units the null gets wrong", 20),
     ("moves: units the null gets wrong", 40), ("hands: units the null gets wrong", 16), ("shelf: units the null gets wrong", 16),
-    ("routes: units the null gets wrong", 70), ("veil: units the null gets wrong", 36), ("said: units the null gets wrong", 22),
+    ("routes: units the null gets wrong", 70), ("veil: units the null gets wrong", 40), ("said: units the null gets wrong", 22),
     ("kept: units the null gets wrong", 14),
     ("worn: kinds of help that count (of 11)", 11, "help", 1),
     ("routes: the contract's paths, by each reader who can ask (of 67)", 67, "path", 1),
@@ -116,6 +117,15 @@ _COVER = (
     ("made: armour or a shield with neither", 2), ("rolls: the listed seeds (of 12)", 12, "seed", 1),
     ("shelf: a made thing in the opened shop", 8), ("shelf: a made weapon, armour or shield in the opened shop", 3),
     ("shelf: a made thing of rarity Common in the opened shop", 3),
+    # added by prereg amendment A2, before any code: the least numbers of the contract's Amendment 2
+    ("veil: done, plain armour that hinders Stealth", 4), ("veil: done, plain armour with that and a Strength it asks", 2),
+    ("veil: done, plain armour or a shield with neither", 2), ("veil: done, a plain shield", 1),
+    ("veil: done, a thing without the Stealth its base has", 1),
+    ("kept: a veiled entry sent with its Strength and its Stealth", 3),
+    ("routes: the contract's writes, by each reader who can ask (of 15)", 15, "write", 1),
+    ("shelf: a made thing kept for friends", 4), ("shelf: a made thing taken off again", 4), ("shelf: a put of a veiled record", 2),
+    ("shelf: a thing not made here in the opened shop", 4), ("shelf: a DM's own thing with words and rules in the opened shop", 2),
+    ("shelf: a book's thing on a plain one in the opened shop", 2), ("shelf: a book's thing with a bonus in the opened shop", 1),
 )
 COVERAGE = {c[0]: c[1] for c in _COVER}
 # These two look at the app's answers and not only at the cases. Where some unit is wrong they never turn the FAIL
@@ -133,7 +143,7 @@ RARITIES = ("Common", "Uncommon", "Rare", "Very Rare", "Legendary")
 VALUE_CP = dict(zip(RARITIES, (10000, 40000, 400000, 4000000, 20000000)))  # 100, 400, 4,000, 40,000, 200,000 GP
 CODES = ("base", "none", "many", "unknown", "fit", "twice", "type", "quirk", "name", "taken")
 COVER_CODES = ("plain", "name", "text", "tells")
-ARMOR_ASKS = ("strength", "stealth")  # made armour keeps them (the contract's Q1); a veiled entry does not name them
+ARMOR_ASKS = ("strength", "stealth")  # made armour keeps them, and a veiled entry has its plain base's (the contract's Q1 and R1)
 NOT_ASKED = "--"  # how the book writes that an armour asks nothing there
 LISTED_SEEDS = tuple(range(1, 13))
 LISTED_DIFFER = 8  # of the twelve recipes, two thirds
@@ -222,7 +232,8 @@ STATES = ("waiting", "given", "shelf", "veiled", "known")
 RECORD_FIELDS = ("id", "campaignId", "state", "thing", "made", "to", "shopId", "cover", "veil", "day", "createdAt")
 PACK_ONLY = ("id", "qty", "equipped", "attuned", "charges", "note", "veil")  # never in a drawer's thing
 KEPT_KEYS = ("id", "name", "kind", "qty", "category", "weight", "damage", "properties", "mastery", "ac", "base", "equipped",
-             "costCp", "text", "note", "veil")
+             "costCp", "text", "note", "veil") + ARMOR_ASKS
+SHELF_KEY = re.compile(r"([a-z0-9]{1,8})-thing")  # of a row out of the drawer (Amendment 2)
 OPS = ("change", "give", "veil", "shelf", "known", "back", "throw")
 WHYS = ("state", "not made", "problems", "hero", "cover", "token", "shop", "nobody", "held", "op")
 READERS = ("player", "other", "unseated", "as_player", "dm")
@@ -231,6 +242,14 @@ READ_PATHS = ("drawer", "drawer light", "drawer whole", "drawer/id", "drawer/id/
               "events limit", "events limit own", "events cursor", "copies", "health", "table")
 WRITE_PATHS = ("PUT drawer/id", "PUT drawer/id changed", "PUT drawer/id new", "DELETE drawer/id", "POST copies/restore")
 DM_PATHS = ("drawer", "drawer light", "drawer whole", "drawer/id")
+BY_HAND = "Changed by hand"
+WRITES = {  # each write the contract has, and its body (Amendment 2, F7): None is a request that has none
+    "PUT /api/drawer/<id>": lambda i, day: {"id": i, "state": "waiting", "thing": {"name": BY_HAND}},
+    "PUT /api/drawer/<id>?changed=thing": lambda i, day: {"id": i, "thing": {"name": BY_HAND}},
+    "PUT /api/drawer/<id>?new=1": lambda i, day: {"id": i, "state": "waiting", "thing": {"name": BY_HAND}},
+    "POST /api/copies/restore": lambda i, day: {"kind": "drawer", "id": i, "day": day},
+    "DELETE /api/drawer/<id>": None,
+}
 ATTUNE_LIMIT = 3
 SPEED = 30  # a Human's
 
@@ -861,12 +880,13 @@ def _event(kind, hero, payload, campaign):
 
 
 def veiled_entry(thing, cover, token, R):
-    """By the contract's table. It leaves out the Stealth and the Strength of the plain base (notes, R1)."""
+    """By the contract's table: from the cover and the plain base, never from the thing. Armour asks what its plain base
+    asks (Amendment 2, R1)."""
     base = R["plain"].get(thing.get("base")) if isinstance(thing.get("base"), str) else None
     cover = tidy_cover(cover)
     entry = {"name": cover["name"], "kind": "gear", "costCp": 0, "veil": token, "id": NEW_ID, "qty": 1, "equipped": False}
     if base:
-        entry.update(base["fields"], base=base["name"], costCp=base["costCp"])
+        entry.update(base["fields"], **base["asks"], base=base["name"], costCp=base["costCp"])
     if cover["text"]:
         entry["text"] = cover["text"]
     return entry
@@ -943,7 +963,14 @@ def hands_tags(row, ctx):
 def veil_tags(row, ctx):
     tags = {("code", c) for c in ctx["codes"]}
     if ctx["want"]["ok"]:
-        tags |= {"veil: done", "veil: done, with a plain base" if "base" in ctx["want"]["entry"] else "veil: done, with no plain base"}
+        entry = ctx["want"]["entry"]
+        tags |= {"veil: done", "veil: done, with a plain base" if "base" in entry else "veil: done, with no plain base"}
+        if entry["kind"] == "armor":
+            asks = [k for k in ARMOR_ASKS if k in entry]
+            tags |= {"veil: done, plain armour that hinders Stealth"} if "stealth" in asks else set()
+            tags |= {"veil: done, plain armour with that and a Strength it asks"} if len(asks) == 2 else set() if asks else {"veil: done, plain armour or a shield with neither"}
+            tags |= {"veil: done, a plain shield"} if entry["base"] == "Shield" else set()
+            tags |= {"veil: done, a thing without the Stealth its base has"} if "stealth" in asks and "stealth" not in row["record"]["thing"] else set()
     else:
         tags.add("veil: refused")
     if row["record"]["made"] is None:
@@ -956,6 +983,18 @@ def veil_tags(row, ctx):
 ROW_FIELDS = ("key", "name", "priceCp", "qty", "reserve")
 
 
+def key_tells(key, record):
+    """Why the key of a row out of the drawer is wrong, or None. Its place is not looked for: the contract lets the
+    command deal the keys as a count (notes, R2)."""
+    m = SHELF_KEY.fullmatch(key) if isinstance(key, str) else None
+    if not m:
+        return "is not 1 to 8 letters or digits and then -thing"
+    part, name = m.group(1), slug(record["thing"]["name"])
+    if part == name or len(part) > 3 and part in name.replace("-", ""):
+        return "tells the thing's name"
+    return "tells the record's id" if len(part) > 3 and part in record["id"][3:] else None
+
+
 def shelf_check(row, R):
     stocked, puts = row["stocked"], row["puts"]
     for s in stocked:
@@ -965,6 +1004,10 @@ def shelf_check(row, R):
     for p in puts:
         rec = p["record"]
         check_record(rec, R)
+        thing = rec["thing"]
+        need(rec["made"] is not None or "custom" not in thing, "a thing that was not made here has the field `custom` (the contract promises none)")
+        if rec["made"] is None and is_text(thing.get("magic")) and thing.get("kind") in ("weapon", "armor"):
+            need(all(k in thing for k in ("base", "bonus", "magical")), "a book's thing on a plain weapon or armour without `base`, `bonus` or `magical`")
         no = ("state" if rec["state"] != "waiting" else "twice" if rec["id"] in seen else
               "number" if not (is_int(p["priceCp"]) and p["priceCp"] >= 1 and is_int(p["qty"]) and 1 <= p["qty"] <= 99) else None)
         accepted.append(no is None)
@@ -987,22 +1030,44 @@ def shelf_honest(row, ctx):
         r = {k: o[k] for k in ROW_FIELDS}
         r["words"] = None
         if o["put"] is not None:
-            thing, r["key"] = row["puts"][o["put"]]["record"]["thing"], "honest-key-%d" % o["put"]
+            thing, r["key"] = row["puts"][o["put"]]["record"]["thing"], "h%d-thing" % o["put"]
             r["words"] = thing.get("text")
             drawn.append({"key": r["key"], "recordId": row["puts"][o["put"]]["record"]["id"]})
             bought.append(dict(copy.deepcopy(thing), costCp=o["priceCp"], id="honest-%d" % o["put"], qty=1, equipped=False))
         opened.append(r)
-    return dict(row, puts=[dict(p, accepted=a) for p, a in zip(row["puts"], ctx["accepted"])], opened=opened, drawn=drawn, extra=[],
+    counter = [{"key": r["key"], "hero": h, "ok": h == "own" and not r["reserve"]} for h in ("own", "other") for r in opened]
+    counter += [{"key": "h%d-thing" % i, "hero": "own", "ok": False} for i in row["removed"]]
+    return dict(row, puts=[dict(p, accepted=a) for p, a in zip(row["puts"], ctx["accepted"])], opened=opened, drawn=drawn, extra=[], counter=counter,
                 stranger=[r["key"] for r in opened if not r["reserve"]], bought=bought, later=[0] * len(drawn))
 
 
 def shelf_null(row, ctx):
     return dict(row, puts=[dict(p, accepted=True) for p in row["puts"]], opened=[dict(s, words=None) for s in row["stocked"]], drawn=[], extra=[],
-                stranger=[s["key"] for s in row["stocked"]], bought=[], later=[])
+                stranger=[s["key"] for s in row["stocked"]], bought=[], later=[],
+                counter=[{"key": s["key"], "hero": h, "ok": h == "own"} for h in ("own", "other") for s in row["stocked"]])
 
 
 def shelf_wrong(row, ctx):
     return dict(shelf_honest(row, ctx), extra=["drawn"])
+
+
+def counter_judge(row, want):
+    """What the server's own check says of each purchase (Amendment 2). In what order the rows that were taken off come
+    is not promised, so none of them is held to a place: each is refused, by a key of its own."""
+    opened, removed = row["opened"], [row["puts"][int(i)]["record"] for i in row["removed"]]
+    got = [{k: c[k] for k in ("key", "hero", "ok")} for c in row["counter"]]
+    first = [{"key": r["key"], "hero": h, "ok": h == "own" and not w["reserve"]} for h in ("own", "other") for r, w in zip(opened, want)]
+    if len(got) != len(first) + len(removed):
+        return ["`counter` has %d answers and should have %d" % (len(got), len(first) + len(removed))]
+    bad = [b for n, (g, w) in enumerate(zip(got, first)) for b in differ("counter[%d]" % n, g, w)]
+    seen = {r["key"] for r in opened}
+    for g in got[len(first):]:
+        bad += differ("counter, of a row taken off", {k: g[k] for k in ("hero", "ok")}, {"hero": "own", "ok": False})
+        bad += ["the key %s of a row taken off %s" % (_show(g["key"]), t) for t in {key_tells(g["key"], rec) for rec in removed} - {None}]
+        if g["key"] in seen:
+            bad.append("the key %s of a row taken off is another row's" % _show(g["key"]))
+        seen.add(g["key"])
+    return bad
 
 
 def shelf_judge(row, ctx):
@@ -1021,16 +1086,21 @@ def shelf_judge(row, ctx):
         if made:
             rec = row["puts"][w["put"]]["record"]
             bad += differ("opened row words", r["words"], rec["thing"].get("text"))
+            tells = key_tells(r["key"], rec)
+            bad += ["the key %s %s" % (_show(r["key"]), tells)] if tells else []
             drawn.append({"key": r["key"], "recordId": rec["id"]})
             single.append(rec["thing"].get("made") is True)
             bought.append(dict(rec["thing"], costCp=w["priceCp"], id=NEW_ID, qty=1, equipped=False))
         elif not (r["words"] is None or isinstance(r["words"], str)):
             bad.append("a stocked row's words are neither text nor null")
+        if "veil" in r:
+            bad.append("an opened row has the field `veil`")
     bad += differ("drawn", [{"key": d["key"], "recordId": d["recordId"]} for d in row["drawn"]], drawn)
     bad += differ("stranger", sorted(row["stranger"]), sorted(r["key"] for r, w in zip(opened, want) if not w["reserve"]))
     if len(row["later"]) != len(single):
         bad.append("`later` has %d numbers and should have %d" % (len(row["later"]), len(single)))
     bad += [b for n, (left, one) in enumerate(zip(row["later"], single)) if one for b in differ("later[%d]" % n, left, 0)]
+    bad += counter_judge(row, want)
     if not all(is_text(b["id"]) for b in row["bought"]):
         bad.append("a bought entry's id is not text")
     return bad + differ("bought", [dict(b, id=NEW_ID) for b in row["bought"]], bought)
@@ -1046,6 +1116,18 @@ def shelf_tags(row, ctx):
             tags.add("shelf: a made thing in the opened shop")
             tags |= {"shelf: a made weapon, armour or shield in the opened shop"} if thing["kind"] in ("weapon", "armor") else set()
             tags |= {"shelf: a made thing of rarity Common in the opened shop"} if thing["rarity"] == "Common" else set()
+            continue
+        tags.add("shelf: a thing not made here in the opened shop")
+        if is_text(thing.get("magic")) and thing.get("base") in ctx["R"]["plain"]:
+            tags.add("shelf: a book's thing on a plain one in the opened shop")
+            tags |= {"shelf: a book's thing with a bonus in the opened shop"} if is_int(thing.get("bonus")) and thing["bonus"] > 0 else set()
+        elif "magic" not in thing and is_text(thing.get("text")) and thing.get("effects") and slug(thing["name"]) not in ctx["R"]["taken"]:
+            tags.add("shelf: a DM's own thing with words and rules in the opened shop")
+    for field, line in (("reserved", "shelf: a made thing kept for friends"), ("removed", "shelf: a made thing taken off again")):
+        if any(row["puts"][int(i)]["record"]["thing"].get("made") is True for i in row[field]):
+            tags.add(line)
+    if any(p["record"]["state"] == "veiled" for p in row["puts"]):
+        tags.add("shelf: a put of a veiled record")
     if row["reserved"]:
         tags.add("shelf: one kept for friends")
     if row["removed"]:
@@ -1080,6 +1162,13 @@ def _json(raw):
         return json.loads(raw)
     except ValueError:
         return None
+
+
+def is_day(v):
+    try:
+        return isinstance(v, str) and bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v)) and bool(datetime.date.fromisoformat(v))
+    except ValueError:
+        return False
 
 
 def _drawer_kind(raw):
@@ -1123,7 +1212,7 @@ def routes_prepare(rows):
         told = {str(r["thing"].get(k)).lower() for r in recs if r not in hid for k in ("name", "text")}
         for r in hid:
             words = [r.get("id"), r["thing"].get("name")] + ([r["thing"].get("text")] if r.get("made") else [])
-            out.setdefault(row["case"], set()).update(w for w in words if is_text(w) and w.lower() not in told)
+            out.setdefault(row["case"], set()).update(w for w in words if is_text(w) and w.lower() not in told and w != BY_HAND)
     return out
 
 
@@ -1136,21 +1225,32 @@ def routes_check(row, R):
     need(as_ == (row["reader"] == "as_player"), "`as` stands in the path for as_player, and for nobody else")
     need(not as_ or row["method"] == "GET", "as_player asks by GET only")
     named = RECORD_ID.search(u.path)
-    need((named.group(0) if named else None) == row["names"], "`names` is not the record the path names")
+    sent = row["sent"]
+    need(sent is None or isinstance(sent, str), "`sent` is neither text nor null")
+    write = row["method"] + " " + RECORD_ID.sub("<id>", row["path"])
+    if row["method"] == "GET":
+        need(sent is None, "a GET with a body: `sent` is null for it")
+    else:
+        need(write in WRITES, "a write the contract does not have")
+        need(WRITES[write] or sent is None, "a DELETE with a body: `sent` is null for it")
+        need(is_text(sent) or not WRITES[write], "a PUT or a POST with no body: it could be refused for that alone")
+    body = _json(sent) if sent else None
+    about = named.group(0) if named else body.get("id") if row["method"] == "POST" and isinstance(body, dict) else None
+    need(about == row["names"], "`names` is not the record the request is about")
+    need(about is None or RECORD_ID.fullmatch(about), "`names` is not of the form of a record's id")
     need(row["names"] is None or row["reader"] == "dm" or isinstance(row["twin"], dict), "a line that names a record has no twin")
     secrets = row["secrets"]
     need(isinstance(secrets, list) and secrets and all(isinstance(s, str) and s.strip() for s in secrets), "no secrets, or an empty one: the line could not fail")
     dm = row["reader"] == "dm"
     need(not dm or row["method"] == "GET" and shape("GET", row["path"]) in DM_PATHS, "a request of the DM's that the contract does not have")
-    sent = row["sent"]
-    need(sent is None or isinstance(sent, str), "`sent` is neither text nor null")
-    need(is_text(sent) or row["method"] not in ("PUT", "POST"), "a PUT or a POST with no body: it could be refused for that alone")
+    need(not any(BY_HAND.lower() in s.lower() for s in secrets), "a secret holds the words every PUT is sent with")
     look = set(secrets) | (set() if dm else R.get("shown", {}).get(row["case"], set()))
     if sent is not None:
         inside = views(sent)
-        ids = {i for v in inside for i in RECORD_ID.findall(v)}
-        need(ids <= {row["names"]} if row["names"] else len(ids) < 2, "`sent` holds another record's id")
         need(not any(holds(inside, s) for s in look if not RECORD_ID.fullmatch(s)), "`sent` holds more of the record than its id")
+        day = body.get("day") if isinstance(body, dict) else None
+        need(row["method"] != "POST" or is_day(day), "`sent` has no day, as YYYY-MM-DD")
+        need(same(body, WRITES[write](row["names"], day)), "`sent` is not the body the contract gives this request")
     asked = asked_words(look, row["path"], sent)
     need(dm or set(secrets) - asked, "every secret of the line stands in the request: the line could not fail")
     return {"path": u.path, "dm": dm, "secrets": sorted(look - asked), "own": secrets,
@@ -1185,6 +1285,8 @@ def routes_judge(row, ctx):
     if ctx["dm"]:
         bad += differ("status", status, 200)
         doc = _json(raw)
+        if holds(seen, BY_HAND):
+            bad.append("the DM's drawer holds what only a refused write says: %s" % _show(BY_HAND))
         if row["names"]:
             if not isinstance(doc, dict) or doc.get("id") != row["names"]:
                 bad.append("the DM is not sent the record asked for")
@@ -1220,7 +1322,7 @@ def routes_tags(row, ctx):
     if not ctx["dm"]:
         tags.add("routes: not the DM's")
         if ctx["shape"]:
-            tags.add(("path", row["reader"] + " " + ctx["shape"]))
+            tags |= {("path", row["reader"] + " " + ctx["shape"])} | ({("write", row["reader"] + " " + ctx["shape"])} if ctx["write"] else set())
         elif row["method"] == "GET" and row["reader"] == "player" and "whole=" in row["path"]:
             tags.add("routes: other kinds read whole by the seated player")
         if row["reader"] in ("player", "other", "as_player") and row["method"] == "GET" and row["status"] == 200:
@@ -1353,6 +1455,8 @@ def kept_tags(row, ctx):
             "kept: nothing to do" if same(ctx["want"], row["sent"]) else "kept: something to take away"}
     if any(isinstance(e, dict) and "veil" in e and not is_text(e["veil"]) for e in row["sent"]):
         tags.add("kept: a veil that is no token")
+    if any(isinstance(e, dict) and is_text(e.get("veil")) and all(is_text(e.get(k)) for k in ARMOR_ASKS) for e in row["sent"]):
+        tags.add("kept: a veiled entry sent with its Strength and its Stealth")
     return tags
 
 
@@ -1751,8 +1855,8 @@ def honest_grade(result, run_dir):
         "7. **What this lane cannot see:** the screens, and that they call these functions in the right order; a path of the server the command does "
         "not ask, and answer headers; a text word of a secret that the command left out for a thing that was not made here; seeds beyond the "
         "twelve listed ones; properties that only change words on the sheet or Initiative; whether the sheet minds the Stealth and the Strength that "
-        "made armour carries; that armour handed over veiled asks both as well: by the rules it does, and by the contract its entry does not say so "
-        "(the grader's notes, R1); whether a thing that was not made here comes back to a shelf; two devices at one moment; the price a shop asks; a hero's file edited on the disk; that the command "
+        "armour made here or handed over veiled carries; whether a body that was refused would have been taken from the DM, whether the copy it asks for "
+        "is there, and what body the request for nobody's id had; whether a shelf's key is its row's place (the notes, R2); whether a thing that was not made here comes back to a shelf; two devices at one moment; the price a shop asks; a hero's file edited on the disk; that the command "
         "calls the shipped modules and holds no copy of a rule (the lane never opens the builder's code).",
         "8. **Rollback:** this lane deploys nothing.",
         "",
@@ -1781,6 +1885,9 @@ def _rec(R, n, recipe=None, thing=None, **more):
 _POTION = {"name": "Potion of Poison", "kind": "magic", "rarity": "Uncommon", "attunement": False, "text": "It looks like something better.", "costCp": 20000}
 _SWORD = {"name": "Old Family Blade", "magic": "Sword of Sharpness", "kind": "weapon", "base": "Longsword", "rarity": "Very Rare", "costCp": 4001500}
 _ROPE = {"name": "Rope", "kind": "gear", "costCp": 100}
+_CHARM = {"name": "Grandmother's Thimble", "kind": "magic", "text": "It is warm.", "effects": [{"type": "save_bonus", "value": 1}], "costCp": 900}
+_BLADE = {"name": "Longsword, +1", "magic": "Weapon, +1", "magical": True, "bonus": 1, "kind": "weapon", "base": "Longsword", "rarity": "Uncommon", "costCp": 41500}
+_MITHRAL = {"name": "Mithral Plate Armor", "magic": "Mithral Armor", "magical": True, "kind": "armor", "base": "Plate Armor", "ac": "18", "rarity": "Uncommon", "costCp": 190000}
 
 
 def _fx_made(R):
@@ -1904,12 +2011,13 @@ def _fx_shelf(R):
     recipes = [_rc("club", "edge-1"), _rc("plate-armor", "plate-1"), _rc("shield", "boss-1"), _rc("ring", "ward-1"), _rc("club", "glow"), _rc("cloak", "north")]
     for n in range(23):
         stocked = [{"key": "k%d" % i, "name": "Row %d" % i, "priceCp": 100 + i, "qty": 1 + i, "reserve": i % 2 == 1} for i in range(n % 5)]
-        first, second = _rec(R, "s%d" % n, recipes[n % 6]), _rec(R, "sb%d" % n, thing=(_POTION, _ROPE)[n % 2])
+        first, second = _rec(R, "s%d" % n, recipes[n % 6]), _rec(R, "sb%d" % n, thing=(_POTION, _ROPE, _CHARM, _BLADE)[n % 4])
         puts = [{"record": first, "priceCp": 41500 + n, "qty": 1}, {"record": second, "priceCp": 7, "qty": 99}]
         if n % 3 == 0:
             puts.append([{"record": first, "priceCp": 5, "qty": 1}, {"record": _rec(R, "sc%d" % n, recipes[0]), "priceCp": 0, "qty": 1},
-                         {"record": _rec(R, "sd%d" % n, recipes[1], state="given"), "priceCp": 5, "qty": 1}][n // 3 % 3])
-        out.append({"stocked": stocked, "puts": puts, "reserved": [0] if n % 2 else [], "removed": [1] if n % 4 == 1 else []})
+                         {"record": _rec(R, "sd%d" % n, recipes[1], state="given"), "priceCp": 5, "qty": 1},
+                         {"record": _rec(R, "se%d" % n, recipes[3], state="veiled", to="h1", cover={"name": "Ring", "text": ""}, veil="u-" + _hex(n)), "priceCp": 5, "qty": 1}][n // 3 % 4])
+        out.append({"stocked": stocked, "puts": puts, "reserved": [0] if n % 2 else [], "removed": [[0], [1], [], []][n % 4]})
     return out
 
 
@@ -1925,9 +2033,10 @@ def _fx_routes(R):
     def add(reader, method, path, case, row="FORGE-02"):
         if reader == "as_player":
             path += ("&" if "?" in path else "?") + "as=" + hero
-        named = ids[case] if "ID" in path else None
+        named = ids[case] if "ID" in path or method == "POST" else None
+        body = WRITES.get(method + " " + path.replace("ID", "<id>"))
         out.append({"row": row, "reader": reader, "method": method, "path": path.replace("ID", ids[case]), "names": named, "case": case,
-                    "sent": json.dumps({"id": ids[case], "state": "given"}) if method in ("PUT", "POST") else None, "twin": {} if named else None, "secrets": [names[case], "sideways", ids[case]]})
+                    "sent": json.dumps(body(named, "2026-01-02")) if body else None, "twin": {} if named else None, "secrets": [names[case], "sideways", ids[case]]})
 
     for reader in ("player", "other", "unseated", "as_player"):
         for p in reads:
@@ -1957,6 +2066,10 @@ def _fx_veil(R):
         add(n, _rec(R, "v%d" % n, recipes[n % 6]), covers[n % 3])
     for n, thing in enumerate((_POTION, _SWORD, dict(_POTION, name="Odd Oil"))):
         add(30 + n, _rec(R, "vb%d" % n, thing=thing), covers[1])
+    for n, r in enumerate((_rc("padded-armor", "glow"), _rc("breastplate", "plate-1"))):
+        add(70 + n, _rec(R, "vr%d" % n, r), covers[0])
+    for n, thing in enumerate((_MITHRAL, dict(_MITHRAL, name="Odd Plate", strength="Str 9", stealth="Quiet"))):
+        add(80 + n, _rec(R, "vx%d" % n, thing=thing), covers[2])
     for n, (rec, cover) in enumerate([(_rec(R, "vp%d" % i, thing=dict(_ROPE, name="Rope %d" % i)), covers[0]) for i in range(3)] + [
             (_rec(R, "vq%d" % i, recipes[0]), c) for i, c in enumerate((
                 {"name": ""}, {"name": "?"}, {"name": "a" * 81}, None, {"name": 5}, {"name": "A", "text": "b" * 601}, {"name": "A", "text": 5}, {"name": "", "text": "c" * 700},
@@ -1997,7 +2110,8 @@ def _fx_kept(R):
     ring = {"id": "a", "name": "Ring", "kind": "gear", "qty": 1, "veil": tok, "costCp": 0, "equipped": False}
     packs = [[dict(ring, bonus=1, rarity="Rare")], [dict(ring, text={"deep": 1}), {"id": "b", "name": "Rope", "bonus": 1}], [dict(ring, veil=None, bonus=2)],
              [dict(ring, veil=""), 5, None], [dict(ring, veil=7, magic="ring-of-x")], [dict(ring, veil={"a": 1})], [ring], [{"id": "b", "name": "Rope", "effects": [1]}],
-             [dict(ring, effects=[{"type": "ac_bonus"}], note="mine")]]
+             [dict(ring, effects=[{"type": "ac_bonus"}], note="mine")],
+             [dict(ring, kind="armor", strength="Str 15", stealth="Disadvantage", rarity="Rare")], [dict(ring, strength={"a": 1}, stealth=["x"])]]
     for by in ("dm", "player", "solo"):
         for how in ("whole", "changed"):
             for p in packs if by != "solo" else packs[::2]:
@@ -2119,7 +2233,13 @@ def _by_hand(R):
         ("tells", (cover_codes(blade["thing"], {"name": "Starhoned rapier of the first word!"}), cover_codes(blade["thing"], {"name": "Rapier"})), (["tells"], [])),
         ("made Plate Armor", asks("plate-armor"), {"strength": "Str 15", "stealth": "Disadvantage"}), ("made Padded Armor", asks("padded-armor"), {"stealth": "Disadvantage"}),
         ("made Chain Shirt, Shield, Maul, Ring", [asks(b) for b in ("chain-shirt", "shield", "maul", "ring")], [{}] * 4),
-        ("a veiled Plate Armor", sorted(veiled_entry(mail, {"name": "Mail"}, "u-0", R)), sorted(("name", "kind", "category", "weight", "ac", "base", "costCp", "veil", "id", "qty", "equipped"))),
+        ("a veiled Plate Armor", sorted(veiled_entry(mail, {"name": "Mail"}, "u-0", R)), sorted(("name", "kind", "category", "weight", "ac", "strength", "stealth", "base", "costCp", "veil", "id", "qty", "equipped"))),
+        ("veiled: Mithral Plate, Padded, Shield, Maul", [{k: v for k, v in veiled_entry(t, {"name": "It"}, "u-0", R).items() if k in ARMOR_ASKS} for t in (
+            _MITHRAL, {"base": "Padded Armor", "strength": "Str 9"}, {"base": "Shield"}, {"base": "Maul", "stealth": "Disadvantage"})],
+         [{"strength": "Str 15", "stealth": "Disadvantage"}, {"stealth": "Disadvantage"}, {}, {}]),
+        ("a shelf's keys", [bool(key_tells(k, blade)) for k in ("1-thing", "a1b2c3d4-thing", "rapier-thing", "starhone-thing", blade["id"][3:9] + "-thing", "a1b2c3d4e-thing",
+                                                              "A1-thing", "-thing", "ab-thing2", "ab-thing\n", blade["id"], 7)], [False] * 2 + [True] * 10),
+        ("a day", [is_day(d) for d in ("2026-02-28", "2026-02-30", "2026-2-3", "20260203", 5, None)], [True] + [False] * 5),
         ("a name that is a number", recipe_codes(_rc("ring", "glow", name=0), R), ["name"]),
         ("a quirk with a null id and no words", recipe_codes(dict(_rc("ring", "glow"), quirk={"id": None}), R), ["quirk"]),
         ("words in the request", asked_words(own.values(), "/api/x/" + own["id"].upper() + "?q=low%20bell", None), set(own.values())),
@@ -2220,8 +2340,7 @@ def _selftest():
         "coverage: one listed seed is not asked, whatever others are", says="the listed seeds (of 12): 11 of 12")
     no_common = lambda r: any(p["record"]["thing"].get("rarity") == "Common" for p in r["puts"])  # noqa: E731
     planted("MEASURING", swap("shelf.jsonl", lambda rows: [r for r in rows if not no_common(r)] + [
-        dict(r, id=r["id"] + "x", stocked=[], opened=r["opened"][len(r["stocked"]):], stranger=[k for k in r["stranger"] if k.startswith("honest")])
-        for r in rows if not no_common(r) and r["stocked"]]), "coverage: no made thing of rarity Common in a shop", says="rarity Common in the opened shop: 0 of 3")
+        shelf_honest(x, shelf_check(x, R)) for x in (dict(r, id=r["id"] + "x", stocked=[]) for r in rows if not no_common(r) and r["stocked"])]), "coverage: no made thing of rarity Common in a shop", says="rarity Common in the opened shop: 0 of 3")
     plain_mail = lambda r: r["item"] and "stealth" in r["item"]  # noqa: E731
     planted("MEASURING", swap("made.jsonl", lambda rows: [made_honest(x, made_check(x, R)) for x in (
         dict(r, recipe=dict(r["recipe"], base="breastplate")) if plain_mail(r) else r for r in rows)]), "coverage: no armour that hinders Stealth", says="Disadvantage on Stealth: 0 of 4")
@@ -2369,13 +2488,48 @@ def _selftest():
     one("shelf.jsonl", lambda r: len(r["puts"]) == 3, put(["puts", 2, "accepted"], True), "a put to refuse is accepted")
     one("shelf.jsonl", lambda r: r["bought"], put(["bought", 0, "costCp"], lambda v: v + 1), "the buyer's thing has another price")
     of_put = lambda r: r["puts"][0]["record"]["thing"]  # noqa: E731
-    one("shelf.jsonl", lambda r: of_put(r)["kind"] == "weapon", put(["later", 0], 1), "a made weapon is on the shelf again a year later")
-    one("shelf.jsonl", lambda r: of_put(r)["rarity"] == "Common", put(["later", 0], None), "how many are left of a made thing is not said")
+    stays = lambda r: 0 not in r["removed"]  # noqa: E731
+    one("shelf.jsonl", lambda r: stays(r) and of_put(r)["kind"] == "weapon", put(["later", 0], 1), "a made weapon is on the shelf again a year later")
+    one("shelf.jsonl", lambda r: stays(r) and of_put(r)["rarity"] == "Common", put(["later", 0], None), "how many are left of a made thing is not said")
     one("shelf.jsonl", lambda r: r["drawn"], put(["later"], []), "`later` leaves the drawn rows out")
     book = lambda r: [i for i, d in enumerate(r["drawn"]) if any(p["record"]["id"] == d["recordId"] and not p["record"]["made"] for p in r["puts"])]  # noqa: E731
     case("PASS", _run(swap("shelf.jsonl", lambda rows: [dict(r, later=[7 if i in book(r) else v for i, v in enumerate(r["later"])]) for r in rows]), breaks),
          "what comes back of a thing not made here is not graded", reqs=[])
     one("shelf.jsonl", lambda r: r["drawn"], put(["extra"], ["drawn"]), "the opened shop tells which rows came from the drawer")
+    at = lambda r, hero, was=None, off=False: next(i for i, c in enumerate(r["counter"]) if c["hero"] == hero and was in (None, c["ok"])  # noqa: E731
+                                                  and off == (c["key"] not in [o["key"] for o in r["opened"]]))
+    say = lambda hero, ok, **kw: lambda r: put(["counter", at(r, hero, **kw), "ok"], ok)(r)  # noqa: E731
+    one("shelf.jsonl", lambda r: r["reserved"], say("own", True, was=False), "the server sells what is kept for friends")
+    one("shelf.jsonl", lambda r: r["drawn"], say("own", False, was=True), "the server will not sell a thing out of the drawer")
+    one("shelf.jsonl", lambda r: r["drawn"], say("other", True), "a player buys in another's name")
+    one("shelf.jsonl", lambda r: r["removed"], say("own", True, off=True), "the server sells a row that was taken off")
+    one("shelf.jsonl", lambda r: r["removed"], put(["counter"], lambda v: v[:-1]), "the counter is not asked for the row that was taken off")
+    one("shelf.jsonl", lambda r: r["removed"] and r["drawn"], lambda r: put(["counter", -1, "key"], r["drawn"][0]["key"])(r), "a row taken off has the key of one that stays")
+    one("shelf.jsonl", lambda r: r["removed"], put(["counter", -1, "key"], "k77"), "a row taken off had a key in another form")
+    one("shelf.jsonl", lambda r: r["drawn"], put(["counter"], DROP), "a line without `counter`")
+
+    def rekey(make):
+        """The first row out of the drawer has another key, everywhere alike."""
+        def fn(r):
+            old, new = r["drawn"][0]["key"], make(r)
+            for c in r["opened"] + r["drawn"] + r["counter"]:
+                c["key"] = new if c["key"] == old else c["key"]
+            return dict(r, stranger=[new if k == old else k for k in r["stranger"]])
+        return fn
+    mine = lambda r: r["drawn"] and stays(r)  # noqa: E731
+    one("shelf.jsonl", mine, rekey(lambda r: r["drawn"][0]["recordId"]), "a row's key is the record's id")
+    one("shelf.jsonl", mine, rekey(lambda r: r["drawn"][0]["recordId"][3:11] + "-thing"), "a row's key holds the start of the record's id")
+    one("shelf.jsonl", mine, rekey(lambda r: slug(of_put(r)["name"])[:8].strip("-") + "-thing"), "a row's key holds the start of the thing's name")
+    one("shelf.jsonl", mine, rekey(lambda r: "made-1"), "a row's key says made")
+    case("PASS", _run(swap("shelf.jsonl", lambda rows: [rekey(lambda r: "q7x2m9ab-thing")(r) if r["drawn"] else r for r in rows]), breaks), "keys drawn at random", reqs=[])
+    one("shelf.jsonl", lambda r: r["opened"], put(["opened", 0, "veil"], None), "an opened row with the field `veil`")
+    one("shelf.jsonl", lambda r: any(p["record"]["state"] == "veiled" for p in r["puts"]), put(["puts", 2, "accepted"], True), "a veiled thing is put on a shelf")
+    one("shelf.jsonl", lambda r: any("magic" in b for b in r["bought"]), lambda r: put(["bought", -1, "magic"], DROP)(r), "a book's thing loses the book's name for it")
+    one("shelf.jsonl", lambda r: r["bought"] and r["bought"][-1]["name"] == _CHARM["name"], put(["bought", -1, "effects"], DROP), "a DM's own thing loses its rules")
+    one("shelf.jsonl", lambda r: r["bought"] and r["bought"][-1]["name"] == _CHARM["name"], put(["bought", -1, "custom"], True), "a DM's own thing is sold with `custom`")
+    one("shelf.jsonl", lambda r: "magic" in r["puts"][1]["record"]["thing"], put(["opened", -1, "words"], ""), "words of nothing where the thing has none")
+    one("shelf.jsonl", lambda r: len(r["puts"]) == 2 and "magic" in r["puts"][1]["record"]["thing"], put(["puts", 1, "record", "thing", "bonus"], DROP), "a book's blade without `bonus`: a broken promise", recase=True)
+    one("shelf.jsonl", lambda r: r["puts"][1]["record"]["thing"]["name"] == _CHARM["name"], put(["puts", 1, "record", "thing", "custom"], True), "a case with `custom`: a broken promise", recase=True)
     ask_ = lambda reader, path, m="GET": lambda r: r["reader"] == reader and r["path"].startswith(path) and r["method"] == m  # noqa: E731
     leak = lambda text: lambda r: dict(r, raw=r["raw"] + text)  # noqa: E731
     one("routes.jsonl", ask_("other", "/api/health"), leak("... watchFUL ring ..."), "a secret in another letter case")
@@ -2397,10 +2551,25 @@ def _selftest():
     one("routes.jsonl", named("other"), lambda r: dict(both(stray)(r), secrets=r["secrets"] + [stray]), "the id of another record than the one asked for")
     one("routes.jsonl", named("other"), lambda r: dict(r, secrets=[r["names"]]), "a line whose one secret is the id it asks for")
     # a broken PUT is a wrong unit and shows no path either, so the word is MEASURING with the wrong unit named
-    one("routes.jsonl", named("player", "PUT"), put(["sent"], '{"thing":{"name":"Watchful\\u0020Ring"}}'), "a body that holds the thing's name: a broken promise", want="MEASURING", says="more of the record than its id")
-    one("routes.jsonl", named("player", "PUT"), put(["sent"], json.dumps({"id": stray})), "a body that holds another record's id: a broken promise", want="MEASURING", says="another record's id")
+    one("routes.jsonl", named("player", "PUT"), lambda r: dict(r, sent='{"id":"%s","thing":{"name":"Watchful\\u0020Ring"}}' % r["names"]), "a body that holds the thing's name: a broken promise", want="MEASURING", says="more of the record than its id")
+    one("routes.jsonl", named("player", "PUT"), put(["sent"], json.dumps({"id": stray})), "a body that holds another record's id: a broken promise", want="MEASURING", says="not the body the contract gives")
     one("routes.jsonl", named("player", "PUT"), put(["sent"], None), "a PUT with no body", want="MEASURING", says="with no body")
     one("routes.jsonl", named("player"), put(["sent"], DROP), "a line without `sent`")
+    body = lambda **change: lambda r: dict(r, sent=json.dumps(dict(json.loads(r["sent"]), **change)))  # noqa: E731
+    one("routes.jsonl", named("other", "PUT"), body(state="given"), "a PUT that asks for another state than the contract's", want="MEASURING", says="not the body the contract gives")
+    one("routes.jsonl", named("other", "POST"), body(day="2026-02-30"), "a copy of a day that is none", want="MEASURING", says="has no day")
+    one("routes.jsonl", named("other", "POST"), body(kind="characters"), "a copy of another kind", want="MEASURING", says="not the body the contract gives")
+    one("routes.jsonl", named("other", "POST"), lambda r: dict(r, names=None, twin=None), "a POST whose `names` is null", want="MEASURING", says="not the record the request is about")
+    one("routes.jsonl", named("other", "POST"), lambda r: dict(r, twin=dict(r["twin"], status=404)), "restoring nobody's copy is refused with another status")
+    one("routes.jsonl", named("unseated", "POST"), lambda r: dict(r, status=200, twin=dict(r["twin"], status=200)), "whoever has not joined restores a copy, of anybody's id")
+    one("routes.jsonl", named("other", "DELETE"), put(["sent"], "{}"), "a DELETE with a body", want="MEASURING", says="a DELETE with a body")
+    one("routes.jsonl", ask_("other", "/api/copies"), put(["sent"], "{}"), "a GET with a body", want="MEASURING", says="a GET with a body")
+    one("routes.jsonl", named("other", "PUT"), lambda r: dict(r, path=r["path"] + "?light=1"), "a write the contract does not have", recase=True, want="MEASURING", says="a write the contract does not have")
+    one("routes.jsonl", ask_("other", "/api/health"), put(["secrets"], lambda v: v + [BY_HAND + "."]), "a secret that is what every PUT says", want="MEASURING", says="every PUT is sent with")
+    one("routes.jsonl", lambda r: r["reader"] == "dm" and r["case"] == "after" and not r["names"], lambda r: dict(r, raw=json.dumps(json.loads(r["raw"]) + [
+        {"id": "mk-" + _hex("g"), "state": "given", "thing": {"name": BY_HAND}}])), "a write that was refused stands in the DM's drawer")
+    planted("MEASURING", swap("routes.jsonl", lambda rows: [r for r in rows if not (r["reader"] == "unseated" and r["method"] == "DELETE")]), "coverage: whoever has not joined never asks to delete",
+            says="writes, by each reader who can ask (of 15): 14 of 15")
     one("routes.jsonl", lambda r: r["reader"] == "dm" and not r["names"], put(["path"], "/api/changes?since=0"), "a request of the DM's that the contract does not have", recase=True)
 
     def quiet(rows):  # the DM's own list shows a thing that the player's line does not name: it leaks, and is seen
@@ -2421,7 +2590,22 @@ def _selftest():
     one("veil.jsonl", done, put(["record_after", "thing", "name"], "Ring"), "the truth is not kept in the drawer")
     one("veil.jsonl", lambda r: "tells" in r["codes"], put(["codes"], []), "a cover that tells is let through")
     mail = lambda r: done(r) and r["entry"].get("base") == "Plate Armor"  # noqa: E731
-    one("veil.jsonl", mail, lambda r: put(["hero_after", "inventory", -1, "stealth"], "Disadvantage")(put(["entry", "stealth"], "Disadvantage")(r)), "a veiled entry with a field the contract's table does not have")
+
+    def also(key, value):
+        """One field of the veiled entry, as made and as it lies in the pack."""
+        def fn(r):
+            entry = {k: v for k, v in r["entry"].items() if k != key}
+            entry.update({} if value is DROP else {key: value})
+            return put(["hero_after", "inventory", -1], entry)(dict(r, entry=entry))
+        return fn
+    one("veil.jsonl", mail, also("stealth", DROP), "veiled Plate Armor no longer hinders Stealth")
+    one("veil.jsonl", mail, also("strength", DROP), "veiled Plate Armor no longer asks Strength 15")
+    one("veil.jsonl", lambda r: done(r) and r["record"]["thing"].get("magic") == "Mithral Armor", also("stealth", DROP), "veiled Mithral tells that it does not hinder Stealth")
+    one("veil.jsonl", lambda r: done(r) and r["record"]["thing"].get("strength") == "Str 9", also("strength", "Str 9"), "the thing's own Strength and not its base's")
+    one("veil.jsonl", lambda r: done(r) and r["entry"].get("base") == "Shield", also("stealth", "--"), "a dash on a veiled shield, where the field is absent by the contract")
+    planted("MEASURING", swap("veil.jsonl", lambda rows: [r for r in rows if r["record"]["thing"].get("magic") != "Mithral Armor"] + [
+        hand_honest(x, hand_check(x, R, veiled=True)) for x in (dict(r, id="z" + r["id"], token="u-" + _hex(r["id"])) for r in rows[:2])]), "coverage: no armour without the Stealth its base has",
+        says="without the Stealth its base has: 0 of 1")
     one("veil.jsonl", done, put(["entry", "note"], "psst"), "a field the contract does not name")
     known = lambda r: any(a["event"] for a in r["after"])  # noqa: E731
     first = lambda r: next(i for i, a in enumerate(r["after"]) if a["event"])  # noqa: E731
@@ -2439,6 +2623,10 @@ def _selftest():
     one("said.jsonl", known, put(["again"], lambda v: [1] * len(v)), "it is said twice")
     one("kept.jsonl", lambda r: not same(r["read"], r["sent"]), lambda r: dict(r, listed=r["sent"]), "the list tells what the one record does not")
     one("kept.jsonl", lambda r: same(r["read"], r["sent"]), lambda r: dict(r, read=[], listed=[]), "a sound pack is emptied")
+    both_ = lambda r: any("strength" in e and "stealth" in e for e in r["read"] if isinstance(e, dict))  # noqa: E731
+    lost = lambda v: [{k: x for k, x in e.items() if k not in ARMOR_ASKS} for e in v]  # noqa: E731
+    one("kept.jsonl", both_, lambda r: dict(r, read=lost(r["read"]), listed=lost(r["listed"])), "the server takes the Strength and the Stealth off veiled armour")
+    one("kept.jsonl", lambda r: isinstance(r["sent"][0], dict) and isinstance(r["sent"][0].get("strength"), dict), lambda r: dict(r, read=r["sent"], listed=r["sent"]), "a Strength that is an object stays on")
     one("kept.jsonl", lambda r: True, lambda r: dict(r, status=409), "the hero is not saved")
 
     echo = {name: [KINDS[name]["null"](row, KINDS[name]["check"](row, R)) for row in good[name]] for name in FILES}

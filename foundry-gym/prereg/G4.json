@@ -230,7 +230,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G4-artifacts.md",
-    "sha256": "879917694758c3ce95130b3d5d1d33ded17f4a4402e9a568c964cfe4a78f71d2",
+    "sha256": "bb9ee0e68278a2279a88575afcc2e2ecfd7983a1c81752f9e68abc388182617b",
     "commit": "a84ca29db121930f57ee2d921b375ab45b9459a6",
     "blob": "cacb411dc42d3ac7713d1c4a9673b0231e4fd370",
     "comment": "Read and pinned by EMP-06 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -307,6 +307,69 @@
           "veiled armour's Stealth and Strength (R1)",
           "whether a thing that was not made here comes back to a shelf as 3.9's rule says",
           "a second thing's name or word that the asker wrote in the path itself (Q6): it is not looked for in that line"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "at": "2026-12-25T04:12+00:00",
+      "by": "EMP-13 (g4-grader-3): the lane's independent grader, third round. Not the builders who wrote the contract or its amendments. Read the contract, the grader's own files, the gym's runner and the rules data; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G4.json did not exist at commit 9db9dc2b8aed677c17d154d99d215d450c25842c, the commit this branch was cut from. By the contract's own Amendment 2 no 3.11 code and no collector had been written, so no run, counted or dev, had produced an artifact.",
+      "why": "The contract gained its Amendment 2 (2026-12-25T03:36+00:00). It takes the grader's R1 and F7, and adds the form of a shelf's keys, what the server's counter answers, things that were not made here on a shelf, and more least numbers. This pins it and brings the lane into line where it is right.",
+      "contract_sha256_before": "879917694758c3ce95130b3d5d1d33ded17f4a4402e9a568c964cfe4a78f71d2",
+      "contract_sha256": "bb9ee0e68278a2279a88575afcc2e2ecfd7983a1c81752f9e68abc388182617b",
+      "contract_commit": "548386754998be2684c13c3bbc94337f1f8d787c",
+      "contract_blob": "36f3c1431a62dbf52d9eb12a2c6ce1f8b0fc4abd",
+      "grader_version": "g4-forge-v3 (was g4-forge-v2; no series point under v1 or v2)",
+      "bars_moved": "none lowered. The threshold, the vetoes, the controls and the decision rule stand. Two files' least numbers and one coverage line rise, and fourteen coverage lines are added. The lane's selftest fails if an amendment lowers a number.",
+      "min_n_raised": {
+        "units": 408,
+        "per_file": {
+          "veil.jsonl": 44,
+          "kept.jsonl": 24
+        },
+        "coverage": {
+          "veil: units the null gets wrong": 40
+        }
+      },
+      "coverage_added": {
+        "veil: done, plain armour that hinders Stealth": 4,
+        "veil: done, plain armour with that and a Strength it asks": 2,
+        "veil: done, plain armour or a shield with neither": 2,
+        "veil: done, a plain shield": 1,
+        "veil: done, a thing without the Stealth its base has": 1,
+        "kept: a veiled entry sent with its Strength and its Stealth": 3,
+        "routes: the contract's writes, by each reader who can ask (of 15)": 15,
+        "shelf: a made thing kept for friends": 4,
+        "shelf: a made thing taken off again": 4,
+        "shelf: a put of a veiled record": 2,
+        "shelf: a thing not made here in the opened shop": 4,
+        "shelf: a DM's own thing with words and rules in the opened shop": 2,
+        "shelf: a book's thing on a plain one in the opened shop": 2,
+        "shelf: a book's thing with a bonus in the opened shop": 1
+      },
+      "answers": {
+        "R1": "taken, and closed: the veiled entry of armour has the `strength` and the `stealth` of its plain base, and kept.jsonl lets eighteen keys stay. By the SRD armour asks its Strength and hinders Stealth whatever its wearer knows. `--` in the book is an absent field. A veiled entry without them was right before and is wrong now.",
+        "R1, a thing that asks less than its base (Mithral)": "taken: veiled, it shows its base's. By the SRD such armour does not hinder Stealth, so the sheet withholds that help until the DM says it, as it withholds a bonus. The entry may not tell, and the DM can still say the check is not hindered.",
+        "F7": "taken, and stricter: each PUT and POST is held to the contract's one body for it, field for field; a GET or a DELETE with a body, a write the contract does not list, and a POST whose `names` is not the id in its body are wrong units. The words `Changed by hand` in the DM's own list or record show that a write got through, and are wrong there; they may stand in no `secrets`.",
+        "keys": "taken: a key out of the drawer is 1 to 8 of a-z and 0-9 and then `-thing`, else wrong. Also wrong: one whose random part is the slug of the thing's name, or has four or more characters and stands in that slug (its dashes left out) or in the 16 characters of the record's id. The same holds for the key of a row that was taken off, which must differ from every other.",
+        "counter": "taken: `ok` is true for the hero's own purchase of a row that stands and is not kept for friends, and false for all else. In what order the rows taken off come is not said, so they are held to no place.",
+        "things not made here": "taken: every field of the thing is in `bought`. A case with `custom`, or with a book's name (`magic`) on a weapon or armour and no `base`, `bonus` or `magical`, breaks a promise and is a wrong unit.",
+        "nothing veiled on a shelf": "taken: a put of a veiled record is refused, and no opened row and no bought entry has the field `veil`, null included."
+      },
+      "refused": {
+        "R2": "'never ... its place', of a shelf's key: not graded. The same paragraph lets the command deal the random part as a count (1-thing, 2-thing), and a count is the row's place wherever no put was refused. Held to the letter it would call the command's own allowed form wrong. A key in that form says nothing of what is kept back beyond the order the shelf shows. The lane says each time that it does not see this."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "veiled armour's Stealth and Strength (R1): the record is graded"
+        ],
+        "also": [
+          "whether the body that is refused to a player would have been taken from the DM, and whether a copy of the day asked for is there",
+          "what body the request for nobody's id (`twin`) was sent with: a line has only its status and its answer",
+          "whether a shelf's key is its row's place (R2)",
+          "what the buyer in `counter` has in the purse, and why the server refused"
         ]
       }
     }

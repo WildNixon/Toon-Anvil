@@ -91,3 +91,31 @@ the reasons are in the prereg's amendment A1.
   contract's table,** so the entry has neither field; this is not the lane saying the rule is right. **Open, for the contract's owner:** add
   `strength` and `stealth` to the veiled entry of armour and to the keys `kept.jsonl` lets stay, or say where the sheet finds them. Until then a
   PASS says nothing about it, and the honest grade says that.
+
+## After the contract's Amendment 2
+
+Written 2026-12-25T04:12+00:00 by EMP-13 (the lane's grader, third round), before any 3.11 code and before any data, from the contract at sha256
+`bb9ee0e68278a2279a88575afcc2e2ecfd7983a1c81752f9e68abc388182617b`. What follows holds where it differs from the text above. The numbers and the
+reasons are in the prereg's amendment A2.
+
+- **R1 is closed.** Armour handed over veiled has the `strength` and the `stealth` of its plain base, never the thing's own.
+- **F7 is the contract's now, and stricter.** Each `PUT` and `POST` has the one body the contract gives it, field for field. `GET` and `DELETE` have
+  none. A write that is not in the contract's list is a wrong unit. `Changed by hand` in what the DM is sent means that a write got through: wrong.
+- **Keys.** The random part of a key may not be the thing's name, nor (with four characters or more) a piece of that name or of the record's id. A
+  row that was taken off is held to the same, by its key in `counter`.
+- **`counter`.** The answers for the rows of `opened` are held to their order. Those for the rows taken off are not: the contract does not say theirs.
+- **"One `removed`"** in the least numbers of `shelf.jsonl` is read as "a made thing that is removed".
+- **A DM's own thing** is told from a book's by having no `magic` and a name that no book has.
+
+### Refused
+
+- **R2. A key that is "never its place".** Not graded: the same paragraph lets the command deal the keys as a count, and a count is the place wherever
+  no put was refused. **Open, for the contract's owner:** drop the word, or say that a count is not a place.
+
+### Questions, with the answer I graded by
+
+- **Q9. The `twin` of a write** has no field for its body, so that it was sent the same body cannot be checked. A `sent` in `twin` would show it.
+- **Q10. The purse, and a stocked row with nothing left.** The contract gives `ok` by the hero, the row and `reserve` alone. **Graded: so**, also for a stocked row with `qty` 0 or `priceCp` 0. Keep both out
+  of the cases, and give the buyer enough money.
+- **Q11. A thing whose `text` is `""`.** "Null when it has none" can mean it. **Graded: `words` is `thing.text`**, so `""`. Keep it out of the cases.
+- **Q12. Two copies in one case.** `sent` is no part of "same unit", so two `POST` lines of one reader in one `case` about two records are one unit.
