@@ -21,7 +21,7 @@ import {
 import { aboutItem } from '../shop/describe.js';
 import { smithy } from '../shop/magic.js';
 import { moveDrawer, openDraft, putOnShelf } from './drawer.js';
-import { changeThing, waitingThings } from './drawer-panel.js';
+import { changeThing, giftCampaign, waitingThings } from './drawer-panel.js';
 
 let draft = null;
 // The name typed for the draft, kept while its shelf is worked on. Null: the name it was stocked with.
@@ -42,8 +42,9 @@ const factionOf = (shop) => (campaign?.factions || []).find((f) => f.id === shop
 
 export async function readShops() {
   campaign = await activeCampaign();
+  // What waits is what the drawer lists: at a table, of the table's campaign.
   const [all, log, people, waits] = await Promise.all([
-    db.list('shops'), wholeLog(), db.list('characters').catch(() => []), waitingThings(campaign).catch(() => [])]);
+    db.list('shops'), wholeLog(), db.list('characters').catch(() => []), giftCampaign().then(waitingThings).catch(() => [])]);
   heroes = people;
   things = waits;
   if (!books) books = await smithy().catch(() => null);

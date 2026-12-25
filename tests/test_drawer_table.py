@@ -218,6 +218,26 @@ class OneEvening(Trading):
         self.assertEqual((thing["damage"], thing["bonus"], thing.get("veil")), ("1d8 Slashing", 1, None))
         self.assertEqual([e["characterId"] for e in self.story("item_known")], ["ann"])
 
+    def test_the_shelf_desk_goes_by_the_table_as_the_drawer_does(self):
+        """The table is open for one campaign while another is the active one."""
+        self.sandbox.write_record("campaigns", "c", {**self.disk("campaigns", "c"), "active": False})
+        self.sandbox.write_record("campaigns", "d", {"id": "d", "name": "Another road", "active": True, "day": 1})
+        dm = self.desk("dm-world")
+        dm.get_by_role("tab", name="The drawer").click()
+        self.make(dm, ("What it is", "longsword"), ("What it does", "edge-1"), ("Its quirk", "salt"))
+        self.shows(dm, "Uncommon, 415 GP", ".drawer-list")
+        self.assertEqual(self.drawer()[SWORD]["campaignId"], "c")
+        self.press(dm, "Put on a shelf")
+        self.press(dm, "Stock a shop")
+        self.shows(dm, "It leaves the drawer when the shop opens", "[data-out-of-drawer]")
+        self.assertEqual(dm.locator("[data-out-of-drawer] select option").all_inner_texts(), [SWORD])
+        # A draft costs nothing: it still waits, and at a real server it can be thrown away.
+        dm.get_by_role("tab", name="The drawer").click()
+        self.press(dm, "Throw away")
+        self.press(dm, "Throw it away", ".action-sheet")
+        self.shows(dm, "Nothing is in the drawer", "main")
+        self.assertEqual(self.drawer(), {})
+
 
 if __name__ == "__main__":
     unittest.main()
