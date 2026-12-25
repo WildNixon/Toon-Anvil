@@ -268,7 +268,7 @@ export async function restore(db, plan, { replace = false } = {}) {
     && !rows.some(([k, r]) => k === 'campaigns' && r.id === c.id));
   for (const [kind, row] of rows) {
     // eslint-disable-next-line no-await-in-loop
-    await db.put(kind, kind === 'campaigns' && playing ? { ...row, active: false } : { ...row });
+    await db.put(kind, kind === 'campaigns' && playing ? { ...row, active: false } : { ...row }, null, { restore: true });
   }
   return { records: rows.length, events: await db.restoreEvents(plan.events) };
 }

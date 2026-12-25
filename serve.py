@@ -2227,6 +2227,10 @@ class Handler(SimpleHTTPRequestHandler):
                 # the one it has. Without `picture`, or with null, it has none.
                 payload["picture"] = picture
 
+            if player and parts[1] == "characters" and stored is None and payload.get("effects"):
+                # What lies on a hero is the table's to say, also on one that
+                # is new here: an exported hero comes in without it.
+                mod.without_effects(payload)
             allowed, refusal = self._guard_write(parts[1], rid, payload)
             if damaged and (allowed or parts[1] == "characters" and self._holds(rid)):
                 # Only to who might have saved it. To anybody else "damaged"
@@ -2250,8 +2254,12 @@ class Handler(SimpleHTTPRequestHandler):
 
             if parts[1] == "encounters":
                 # What lies on the rows is the server's to write: see giving.py.
-                payload.pop("effects", None)
-                rows = giving.settle_rows((before or {}).get("effects"), payload, _hero_kept, before)
+                # But for a backup that is put back, and says so: what lay on
+                # them is part of that fight, as it was, until the next change.
+                rows = payload.pop("effects", None)
+                if "restore" not in query or changed or not isinstance(rows, dict) or not all(
+                        isinstance(es, list) and all(isinstance(e, dict) for e in es) for es in rows.values()):
+                    rows = giving.settle_rows((before or {}).get("effects"), payload, _hero_kept, before)
                 if rows:
                     payload["effects"] = rows
             payload["updatedAt"] = write_stamp()
@@ -3012,9 +3020,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(
                     {"error": "join the table first", "needsJoin": True}, 401)
             if who.get("role") != "dm":
-                world = getattr(mod, "WORLD_TYPES", set())
-                forged = [e for e in events if isinstance(e, dict)
-                          and e.get("type") in world]
+                forged = [e for e in events if e.get("type") in mod.WORLD_TYPES or mod.not_theirs(e, who)]
                 if forged:
                     return self._send_json(
                         {"error": "only the DM writes what the world does",

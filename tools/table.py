@@ -220,6 +220,11 @@ def normalise_code(raw: str) -> str:
 # lifecycle
 # --------------------------------------------------------------------------
 
+def _stays(data: dict) -> dict:
+    """What the DM has set for the players once, for this evening and the next."""
+    return {"trading": trading_way(data), **({"giving": False} if data.get("giving") is False else {})}
+
+
 def session_now(data: dict) -> str | None:
     """The session that an open table is in the middle of. None before the
     first thing of the evening is on the record, whatever was played last."""
@@ -253,7 +258,7 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
     """
     with _lock:
         evening = _evening(read(), campaign_id or None)
-        data = {**_blank(), "trading": trading_way(read())}
+        data = {**_blank(), **_stays(read())}
         if evening:
             data["sessionId"] = evening["sessionId"]
         data["open"] = True
@@ -284,7 +289,7 @@ def close_table() -> dict:
     """End it. Every token stops working immediately."""
     with _lock:
         evening = _evening(read())
-        _replace_table({**_blank(), "trading": trading_way(read()), **({"evening": evening} if evening else {})})
+        _replace_table({**_blank(), **_stays(read()), **({"evening": evening} if evening else {})})
     return {"ok": True, "closed": True}
 
 
@@ -563,7 +568,8 @@ def set_forge(open_: bool) -> dict:
 
 
 def set_giving(open_: bool) -> dict:
-    """May players lay effects on each other's heroes? The DM always may."""
+    """May players lay effects on each other's heroes? The DM always may.
+    The word stays for the next evening, as the one on trading does."""
     with _lock:
         data = read()
         if not data.get("open"):
@@ -913,6 +919,16 @@ def _only_names_subclass(now, was) -> bool:
     return True
 
 
+def without_effects(hero: dict) -> None:
+    """Take off a hero what others laid on them, and the hit points with it."""
+    import giving      # it needs this file first                # noqa: PLC0415
+    effects, hero["effects"] = hero.get("effects"), []
+    try:
+        giving.keep_hp(hero, giving.hp_given(effects), [], [])
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        pass                       # they were no effects at all
+
+
 def may_write(profile: dict | None, kind: str, record_id: str,
               existing: dict | None = None, exists: bool = False,
               incoming: dict | None = None) -> tuple[bool, str]:
@@ -957,6 +973,9 @@ def may_write(profile: dict | None, kind: str, record_id: str,
             # Creation is a forge act. With the forge open (session zero, or
             # the DM reopened it) anyone at the table may create; the claim is
             # recorded separately, so this cannot be used to take one over.
+            if forge and (incoming or {}).get("effects"):
+                # serve.py takes them off first. Nobody lays one by hand.
+                return False, "what others laid on you is counted by the table."
             if forge:
                 return True, ""
             return False, ("the forge is closed. Ask the DM to open it "
@@ -1755,6 +1774,14 @@ WORLD_TYPES = {
     "campaign_founded", "section_filed", "price_changed", "quest_state",
     "clock_effect", "note_shown", "traded",
 }
+
+
+def not_theirs(ev: dict, profile: dict) -> bool:
+    """What happened with an effect is the server's to write. Only that one
+    ended is also a player's to say, of their own hero: their rest did it."""
+    if ev.get("type") in ("effect_given", "effect_gained", "effect_back"):
+        return True
+    return ev.get("type") == "effect_ended" and ev.get("characterId") not in (profile.get("characterIds") or [])
 
 
 def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:

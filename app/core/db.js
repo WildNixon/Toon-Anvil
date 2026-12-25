@@ -458,11 +458,12 @@ class ServerAdapter {
    *
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
+   * `restore`: it comes out of a backup, so what lay on a fight comes along.
    */
-  async put(kind, record, base = null, { check = false, wait = 0 } = {}) {
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false } = {}) {
     const keys = base ? changedKeys(base, record) : [];
     if (check && !keys.length) return base;
-    const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : '';
+    const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
     const body = check
       ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
     try {
