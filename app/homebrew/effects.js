@@ -16,6 +16,7 @@
  */
 
 import { classFormula } from '../core/rules2024.js';
+import { howLong } from '../core/items.js';
 
 export { isActive, resolveFormula } from '../core/formula.js';
 
@@ -227,7 +228,7 @@ export const SUBSTITUTION_SCOPES = {
 
 /** What a formula may name besides numbers, as formulaProblem() checks it. */
 const FORMULA_WORDS = new Set(['level', 'classlevel', 'pb', 'prof', 'proficiencybonus', 'str', 'dex',
-  'con', 'int', 'wis', 'cha', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']);
+  'con', 'int', 'wis', 'cha', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma', 'min', 'max']);
 
 /** What is wrong with a formula somebody typed, in words, or null. */
 export function formulaProblem(formula) {
@@ -235,9 +236,10 @@ export function formulaProblem(formula) {
   if (Array.isArray(formula) || classFormula(src, 1) !== null) return null;   // the bundled rules' own forms
   const odd = (src.match(/[a-z_]+/gi) || []).find((w) => !FORMULA_WORDS.has(w.toLowerCase()));
   if (odd) return `"${odd}" is not a word it knows. Use level, pb, or str, dex, con, int, wis, cha`;
-  const sum = src.replace(/[a-z]+/gi, '(3)');
+  const sum = src.replace(/[a-z]+/gi, (w) => (/^(?:min|max)$/i.test(w) ? 'Math.max' : '(3)'));
+  const bare = sum.replace(/Math\.max(?=\()/g, '');
   // Two values side by side would be read as one number, or not at all.
-  if (!/^[\d+\-*/(). ]+$/.test(sum) || /[\d)]\s+[\d(]|\)\(|\d\(|\)\d|\/\/|\*\*/.test(sum)) return 'This does not add up. Try "pb + cha" or "level / 2"';
+  if (!(bare === sum ? /^[\d+\-*/(). ]+$/ : /^[\d+\-*/()., ]+$/).test(bare) || /[\d)]\s+[\d(]|\)\(|\d\(|\)\d|\/\/|\*\*/.test(bare)) return 'This does not add up. Try "pb + cha" or "level / 2"';
   try {
     // eslint-disable-next-line no-new-func
     return Number.isFinite(Function(`"use strict";return (${sum})`)()) ? null : 'This divides by zero';
@@ -246,7 +248,8 @@ export function formulaProblem(formula) {
 
 export const UNLESS = { armor: 'Not with armour on', 'armor or shield': 'Not with armour or a shield', heavy: 'Not in heavy armour' };
 const priceOf = (c) => `${c.amount} ${c.amount === 1 ? c.resource.replace(/^(Charge|Use)s$/, '$1') : c.resource}`;
-const plus = (v) => (typeof v === 'number' && v >= 0 ? `+${v}` : typeof v === 'number' ? String(v) : `+ ${v}`);
+const plus = (v) => (typeof v === 'number' && v >= 0 ? `+${v}` : typeof v === 'number' ? String(v)
+  : `+ ${String(v).replace(/^(?:min\((\d+), )?max\(0, (\w+)\)\)?$/, (_, most, ab) => `${ab.toUpperCase()} modifier${most ? ` (${most} at most)` : ''}`)}`);
 
 /** A one-line human description of an effect, for the mapping editor. */
 export function describeEffect(effect) {
@@ -291,7 +294,7 @@ export function describeEffect(effect) {
         + (effect.cost ? ` - ${priceOf(effect.cost)}` : '')
         + (effect.save?.ability && effect.save.dc !== 'spell' ? `, ${effect.save.ability.toUpperCase()} save, DC ${effect.save.dc}` : '')
         + (effect.consumes ? ', used up' : '')
-        + (effect.lays ? `, for ${effect.lays.minutes} minutes: ${(effect.lays.effects || []).map(describeEffect).join('; ') || 'nothing yet'}` : '');
+        + (effect.lays ? `, for ${howLong(effect.lays.minutes)}: ${(effect.lays.effects || []).map(describeEffect).join('; ') || 'nothing yet'}` : '');
     case 'damage_rider':
       return `+${effect.dice} ${effect.damageType || 'weapon'} damage ${effect.trigger === 'unarmed_hit' ? 'on an unarmed hit'
         : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}${effect.when ? `, ${effect.when}` : ''}${effect.cost ? `, for ${priceOf(effect.cost)}` : ''}`;

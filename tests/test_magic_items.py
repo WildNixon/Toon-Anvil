@@ -127,6 +127,27 @@ class Engine(unittest.TestCase):
                                "You have advantage on Wisdom saving throws for 10 minutes after you ring the bell."])
         self.assertEqual(out, [[["action_option", 60, 1]], [["action_option", 10, 1]]])
 
+    def test_charges_are_asked_for_whatever_the_spell_is_called(self):
+        out = self.node("""return given.texts.map((t) => suggestForItem({ id: 'x', name: 'Rod of Oaks', kind: 'Rod', text: `The rod has 6 charges and regains 1d6 expended charges daily at dawn. ${t}` }).rules
+          .filter((r) => r.effect.type === 'action_option').map((r) => [r.effect.name, r.effect.action, r.effect.cost?.amount || 0]));""",
+                        texts=["You can use an action to expend 2 of its charges to cast the barkskin spell from it.",
+                               "You can use a bonus action to expend 1 of its charges to cast the shield of faith spell from it, targeting only yourself.",
+                               "You can expend 1 to 3 of its charges as an action to cast either the entangle or thunderwave spell from it."])
+        self.assertEqual(out, [[["Cast Barkskin", "action", 2]], [["Cast Shield of Faith", "bonus", 1]],
+                               [["Cast Entangle", "action", 1], ["Cast Thunderwave", "action", 1]]])
+
+    def test_armour_by_an_ability(self):
+        out = self.node("""const r = read(given.text); return [8, 14, 20].map((wis) => { const h = hero([asWeapon(r, 'Chain Shirt', on)]); h.abilities = { ...h.abilities, wis }; return sheet(h).ac; });""",
+                        text="Rootmail\nArmor (chain shirt), rare\nWhile wearing this armor, you gain a bonus to your AC equal to your Wisdom modifier (max 2).")
+        self.assertEqual([n - out[0] for n in out], [0, 2, 2])
+
+    def test_magic_arrows_do_not_sharpen_the_sword(self):
+        out = self.node("""const r = read(given.text); const club = { id: 'c', ...carry({ ...equipment.weapons.find((w) => w.name === 'Club'), kind: 'weapon' }), equipped: true };
+          const hit = (o) => sheet(hero([inPack(r, on), club], o)).attacks.find((a) => a.name === 'Club').attackBonus;
+          return hit({ toggles: { 'fletcher-s-friend-ammo': 'yes' } }) - hit();""",
+                        text="Fletcher's Friend\nWondrous item, rare\nYou gain a +2 bonus to attack and damage rolls made with these magic arrows.")
+        self.assertEqual(out, 2)
+
     def test_what_only_counts_sometimes_is_never_always_on(self):
         texts = ["Hill Splitter\nWeapon (maul), rare\nThe maul deals an extra 2d6 bludgeoning damage against creatures made of stone.",
                  "Twin Thorn\nWeapon (dagger), rare\nYou gain a +2 bonus to attack and damage rolls made with this magic weapon while you are in dim light."]
@@ -200,7 +221,15 @@ class OnScreen(Bench):
         for i in kim["inventory"]:
             i["equipped"] = i["name"] == "Tidewalker Mantle"
         self.keep("characters", kim)
-        self.assertIn("Working", self.on_sheet(".item:has-text('Tidewalker Mantle')"))
+        sheet = self.page(role="player", last="kim")
+        sheet.goto(f"{self.base}/#sheet")
+        sheet.wait_for_selector("main [data-rendered='sheet'] .is-ac")
+        sheet.get_by_role("tab", name="Inventory").first.click()
+        about = sheet.locator(".item-about")
+        about.locator("summary").click()
+        self.assertEqual(about.locator("summary").inner_text(), "Working")
+        self.until(sheet, "() => document.querySelectorAll('.item-about li').length === 2", None)
+        self.shot(sheet, "pack")
 
     def test_make_one_and_keep_it(self):
         page = self.bench()

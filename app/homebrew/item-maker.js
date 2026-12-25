@@ -83,9 +83,10 @@ function inWords(text, key, from, to) {
     const [, now, newSide] = partsOf(to);
     return text.replace(new RegExp(`\\b${from}((?:(?:,? (?:or )?${DAMAGE})+|(?: [\\w,]+){0,4}?),? damage)(, or (\\d+)d${side}\\b)?`, 'g'),
       (_, rest, or, n) => `${to}${rest.replaceAll(from, to)}${or ? `, or ${n - had + Number(now)}d${newSide}` : ''}`)
-      .replace(new RegExp(`(\\bdamage to )${from}\\b`, 'g'), `$1${to}`);
+      .replace(new RegExp(`(\\bdamage to )${from}\\b`, 'g'), `$1${to}`)
+      .replace(new RegExp(`(\\bextra damage (?:increases to|becomes) )(\\d+)d${side}\\b`, 'gi'), (_, lead, n) => `${lead}${n - had + Number(now)}d${newSide}`);
   }
-  if (what === 'max') return text.replace(new RegExp(`\\b${from}(?= (?:magical )?(?:charges|uses)\\b)`), String(to));
+  if (what === 'max') return text.replace(new RegExp(`\\b${from}(?= (?:magical )?(?:charges?|uses?)\\b)`), String(to));
   // "regains 1d6 + 2 expended charges"
   const spaced = String(from).replace(/([+-])/, '\\s*\\$1\\s*');
   return text.replace(new RegExp(`(\\b(?:regains?|recharges?|recovers?) )${spaced}(?!\\d)`, 'gi'), `$1${to}`);
@@ -97,7 +98,11 @@ function inRule(e, key, from, to) {
   const x = { ...e };
   if (x.text) x.text = inWords(x.text, key, from, to);
   if (what === 'value' && x.type === at && x.value === from) x.value = to;
-  if (what === 'max' && x.type === 'resource' && x.name === at) x.max = to;
+  if (what === 'max' && x.type === 'resource' && x.name === at) {
+    x.max = to;
+    // "Regains 1 charge" of one charge is all of them.
+    if (Number(/^(\d+)d1$/.exec(x.regain || '')?.[1]) >= to) delete x.regain;
+  }
   if (what === 'regain' && x.type === 'resource' && x.name === at) x.regain = to;
   if (what === 'dice') {
     if (/^more if /.test(x.when || '')) { if (partsOf(x.dice)?.[2] === partsOf(from)[2]) x.dice = `${partsOf(x.dice)[1]}d${partsOf(to)[2]}`; }

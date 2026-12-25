@@ -277,6 +277,7 @@ const beforeComma = (l) => /^(?:\([^)]*\)|[^,(])*/.exec(l)[0].replace(/(\))\s*(?
 function starred(kind, body) {
   if (!/\(\s*\*\s*\)/.test(kind)) return kind;
   const note = /^\*\s*(?!requires)([^\n]+)$/im.exec(body)?.[1]
+    || /\(\s*\*\s*\) from [^.:]*: an? ([a-z][a-z ,]{2,60}?)\./i.exec(body)?.[1]
     || /\(\s*\*\s*\)\s*(any [^.]*?weapon|an? [^.]*?weapon|any [^.]*?armou?r)/i.exec(body)?.[1]
     || /\(\s*\*\s*\)\s*([a-z][a-z ,]{2,50}?)\s+(?:is|was|has|can|requires|deals|gives|grants)\b/i.exec(body)?.[1];
   return kind.replace(/\s*\(\s*\*\s*\)/, note ? ` (${note.replace(/^an?\s+/i, '').replace(/\.$/, '')})` : '');

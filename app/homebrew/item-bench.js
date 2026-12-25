@@ -130,7 +130,7 @@ export function itemBench(x, { draw, at }) {
   box.append(el('div', { class: 'btnrow' },
     dials.length ? button('All a step weaker', () => change(shift(record, -1))) : null,
     dials.length ? button('All a step stronger', () => change(shift(record, 1))) : null,
-    dials.length ? el('select', { 'aria-label': 'Make it another rarity', onChange: (ev) => { if (ev.target.value) change(asRarity(record, ev.target.value)); } },
+    dials.length ? el('select', { 'aria-label': 'Turn the whole item into', onChange: (ev) => { if (ev.target.value) change(asRarity(record, ev.target.value)); } },
       el('option', { value: '' }, 'Make it...'), RARITIES.filter((r) => r !== record.rarity).map((r) => el('option', { value: r }, r))) : null),
   dials.length ? el('p', { class: 'muted fine' }, 'This turns the number in the words and in the rules together. The verdict is a rough feel, not a rule.') : null);
   return box;
@@ -161,7 +161,7 @@ export function makerPanel({ draw, row }) {
   };
   const panel = el('div', { class: 'panel rivets hb-maker' }, el('span', { class: 'lvl' }, 'Forge'), el('h3', {}, 'Make a magic item'),
     el('p', { class: 'muted' }, 'Say what you want, or leave it to chance. You get the words and the rules, and can change both before you save it.'),
-    el('div', { class: 'hb-head' }, choice('What', 'form', Object.entries(FORM_NAMES)), choice('Rarity', 'rarity', RARITIES.map((r) => [r, r])),
+    el('div', { class: 'hb-head' }, choice('What', 'form', Object.entries(FORM_NAMES)), choice('How rare', 'rarity', RARITIES.map((r) => [r, r])),
       choice('Theme', 'theme', Object.entries(THEME_NAMES)), el('label', { class: 'field' }, 'Number, to get the same one again', seed)),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: () => make(wish.seed ?? Math.floor(Math.random() * 1e6)) }, wish.x ? 'Make another' : 'Make one')));
   if (wish.x) panel.append(row(wish.x), wish.x.record.made ? el('p', { class: 'muted fine' }, `Made with the number ${wish.x.record.made.seed}.`) : '');

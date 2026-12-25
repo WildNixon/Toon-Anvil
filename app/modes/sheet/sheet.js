@@ -17,7 +17,6 @@ import {
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { howLong, itemState, rulesOn } from '../../core/items.js';
-import { describeEffect } from '../../homebrew/effects.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
@@ -1902,6 +1901,13 @@ async function sayWhich(it) {
   draw();
 }
 
+/** effects.js says rules in words. Asked for with the first magic item: the first screen does not wait for it. */
+let saying = null;
+function inPlainWords(rules, shown) {
+  saying ||= import('../../homebrew/effects.js').catch(() => { saying = null; });
+  saying.then((m) => m && shown(rules.map(m.describeEffect)));
+}
+
 /** The words of a magic item, and whether its rules count now. */
 function aboutItem(it, could) {
   const rules = rulesOn(it);
@@ -1910,9 +1916,11 @@ function aboutItem(it, could) {
   const waits = rules.some((e) => e.type !== 'action_option' || !e.consumes) && {
     equip: `Does nothing until it is equipped${it.attunement && !it.attuned ? ' and attuned to' : ''}`, attune: 'Does nothing until you attune to it' }[itemState(it)];
   const [head, tone] = !rules.length ? ['Played from its words', ''] : could ? [`Say which ${could.what} it is first`, 'is-waiting'] : waits ? [waits, 'is-waiting'] : ['Working', 'is-working'];
+  const says = rules.length ? el('ul', {}) : null;
+  if (says) inPlainWords(rules, (lines) => says.replaceChildren(...lines.map((l) => el('li', {}, l))));
   return el('details', { class: 'item-about', 'data-keep': `about:${it.id}` }, el('summary', { class: tone }, head),
     it.attunementNote ? el('p', { class: 'fine' }, `Attunement by ${it.attunementNote}`) : null,
-    rules.length ? el('ul', {}, rules.map((e) => el('li', {}, describeEffect(e)))) : null,
+    says,
     it.text ? el('div', { class: 'item-text', html: md(it.text) }) : null);
 }
 
@@ -1931,8 +1939,9 @@ function inventoryPanel(d) {
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
   for (const t of d.taken || []) {
-    panel.append(el('div', { class: 'item is-on' }, el('div', { class: 'item-name' }, el('strong', {}, t.name),
-      el('small', {}, `Works for ${howLong(t.minutes)} more: ${t.effects.map(describeEffect).join(', ')}`)),
+    const does = el('small', {}, `Works for ${howLong(t.minutes)} more`);
+    inPlainWords(rulesOn(t), (lines) => { does.textContent = `Works for ${howLong(t.minutes)} more: ${lines.join(', ')}`; });
+    panel.append(el('div', { class: 'item is-on' }, el('div', { class: 'item-name' }, el('strong', {}, t.name), does),
     el('button', { class: 'act ghost small', 'aria-label': `End ${t.name}`, onClick: async () => {
       await saveCharacter((c) => ({ ...c, taken: (c.taken || []).filter((x) => x.id !== t.id) }));
       draw();
