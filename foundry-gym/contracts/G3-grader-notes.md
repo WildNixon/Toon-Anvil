@@ -205,3 +205,26 @@ aura of a captain that is not ticked; "Aura of Authority" in `leaves` after anot
 
 **A promise that is broken is a wrong unit**, as in F5: an ask of the three spells with another save or with damage; `same_fight` that does not
 agree with `record_fight`; no `in_aura`; a zombie as in R5.
+
+## Fourth round: the contract's Amendment 3
+
+Written 2026-12-25T05:41+00:00 by EMP-14 (the lane's independent grader, fourth round), from the contract at sha256
+`e53354c670b5d7e90929467d9480157d57233f99976cebd4b82015b8ce63e866`, before any 3.10 code and before any run. Where this
+section and the text above differ, this one holds. I read `spells.json`, the traits in `monsters.json` and `glossary.json` once more
+for whatever bends the first save of a spell.
+
+**Taken: Q23.** No line of `settled.jsonl` has an ask of Enthrall, Animal Messenger, Geas or Scrying. A line that has one breaks a promise and is
+a **wrong unit**, open or not; it is no longer left ungraded. R1 to R6 and B8 are promises of the cases now. A line that is shut by two causes is
+still graded, and counts for neither.
+
+**Not taken: Q24. A shadow in a spell's own sunlight.** Sunlight Weakness: "While in sunlight, the shadow has Disadvantage on D20 Tests." Sunburst: "Brilliant
+sunlight flashes in a 60-foot-radius Sphere"; Sunbeam: "This light is sunlight." By the SRD the shadow's save has Disadvantage, and the contract's `mode`
+gives none. An open line with an ask of `sunbeam` or `sunburst` and a foe with that trait, ticked or not, is left ungraded, so the run can say
+MARGINAL at most. No least number needs one. The three rounds before did not see it. The way out:
+
+- keep a shadow out of the cases of those two spells; or
+- an amendment: Disadvantage also when `ask.spellId` is `sunbeam` or `sunburst` and the foe has a trait named `Sunlight Weakness`.
+
+For every other spell the light at the table is the DM's to know. `leaves` does not name the trait, and the lane does not ask for it.
+
+**No bar moved**, and no least number.

@@ -296,7 +296,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G3-artifacts.md",
-    "sha256": "0562e2cf3795e2bce1d827a6f25b655ae2efcea3eaaecf9864c6cea70c709249",
+    "sha256": "e53354c670b5d7e90929467d9480157d57233f99976cebd4b82015b8ce63e866",
     "commit": "51e99ad33b82bc66a45c6a7427ea2c40639b2b37",
     "blob": "1af223790e80e774591db0f7f18b9790cc6961d0",
     "comment": "Read and pinned by EMP-05 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -485,6 +485,40 @@
           "that a hero caught in a cast is asked, answers and is hurt once (the contract leaves it to the project's tests)",
           "that the two traits bend attack rolls too",
           "that the calls named in the contract are made, and in that order: only their answers are seen"
+        ]
+      }
+    },
+    {
+      "id": "A3",
+      "at": "2026-12-25T05:41+00:00",
+      "by": "EMP-14 (g3-grader-4): the lane's independent grader, fourth round. Not a builder, not the writer of the contract's amendment, not the manager. Read the contract, the grader's own files, docs/COMBAT.md, docs/foundry/ROADMAP.md and app/data/compendium; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "there was no foundry-gym/series/G3.json, no G3 file in foundry-gym/grades and no tools/g3_collect.mjs at commit 74bb2a9ed880d1d1c165cafdae5ce0bdca976e8f, the commit this branch was cut from. No run of this lane, counted or dev, has been made.",
+      "why": "The contract gained its Amendment 3 (2026-12-25T04:24+00:00). It answers the grader's Q23 and takes the readings R1 to R6 and the least numbers of B8. This pins it and brings the lane into line where it is right by the SRD.",
+      "contract_sha256_before": "0562e2cf3795e2bce1d827a6f25b655ae2efcea3eaaecf9864c6cea70c709249",
+      "contract_sha256": "e53354c670b5d7e90929467d9480157d57233f99976cebd4b82015b8ce63e866",
+      "contract_commit": "42365794d2d006eb8897c3c39c4eb1415041746c",
+      "contract_blob": "c757a08665e43c5b51ca614ce95383f2ad1ecdb7",
+      "grader_version": "g3-casts-v4 (was g3-casts-v3; no series point under any)",
+      "bars_moved": "none. The threshold, b1 to b9, every least number and coverage line, the controls and the decision rule stand. Two lines are judged harder: an ask of one of Q23's four spells was left ungraded and is a wrong unit now, in a line that is open or not; and the lines of Q24 were graded by the contract and are left ungraded now.",
+      "answers": {
+        "Q23": "taken: Enthrall, Animal Messenger, Geas and Scrying have no line in settled.jsonl. The card shows the spell's own words and the DM says made or failed, so the SRD's rule can be followed for each of them. That the app does leave them to the DM is held by the project's tests, and is not seen here.",
+        "R1 to R6 and B8": "taken by the contract as they stand; the lane did them already. Selftest cases were added for R1 to R4 and R6 (R5 had one).",
+        "R4, 'a line that shows a cause has that cause alone'": "read as in the notes: a line that is shut by two causes is graded and counts for neither. It is not a wrong unit.",
+        "Q14": "no data file holds the sentence, and this grader did not read the SRD document. Nothing turns on the wording, as the amendment says: the rule graded is the contract's."
+      },
+      "refused": {
+        "Q24": "`mode` by the listed rules only, for a foe with Sunlight Weakness (the shadow: 'While in sunlight, the shadow has Disadvantage on D20 Tests') against a spell that is itself sunlight. Sunburst: 'Brilliant sunlight flashes in a 60-foot-radius Sphere', and each creature in it makes the save. Sunbeam: 'This light is sunlight.' By the SRD the save has Disadvantage; the contract gives none, and `leaves` does not name it. It stood in the contract from its first text, and the three rounds before this one did not see it.",
+        "what_the_lane_does": "an open line of settled.jsonl with an ask of sunbeam or sunburst and a foe with that trait, ticked or not, is left ungraded, so the run is at most MARGINAL. No least number needs one. The way out: keep a shadow out of the cases of these two spells, or take the rule over by an amendment."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "the cases of notes Q23: no line may have one"
+        ],
+        "also": [
+          "the cases of notes Q24",
+          "that the four spells of Q23 are left to the DM, with the spell's own words on the card",
+          "that a shadow stands in sunlight for any other reason: no field says so, and the card does not name the trait"
         ]
       }
     }

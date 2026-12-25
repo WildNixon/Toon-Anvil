@@ -46,7 +46,7 @@ GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LANE = "G3"
 TITLE = "3.10: a cast is checked, and reaches the DM"
-GRADER_VERSION = "g3-casts-v3"  # v2, v3: the contract's Amendments 1 and 2 (the prereg's A1 and A2)
+GRADER_VERSION = "g3-casts-v4"  # v2, v3, v4: the contract's Amendments 1, 2 and 3 (the prereg's A1, A2 and A3)
 
 COLLECT = ["node", "tools/g3_collect.mjs"]
 COLLECT_TIMEOUT_S = 600
@@ -367,9 +367,11 @@ AURA, FRENZY = "Aura of Authority", "Bloodied Frenzy"
 LARGE = ("Large", "Huge", "Gargantuan")
 # Amendment 2: three spells whose own words settle the save. Each is (save, what the card names for a foe with no monster).
 WORDS_SETTLE = {"flesh-to-stone": ("con", "Construct"), "sleep": ("wis", "Exhaustion"), "ensnaring-strike": ("str", "Large")}
-# Other spells whose words bend the first save, and of which the contract says nothing (notes, Q23).
-WORDS_NOT_IN_CONTRACT = {"enthrall": "whoever is being fought succeeds", "animal-messenger": "only a Challenge Rating of 0 has to save",
-                         "geas": "whoever cannot understand the command succeeds", "scrying": "the save has a modifier"}
+# Amendment 3 (notes, Q23): four spells whose words bend the save as no stat block shows. The app leaves the foe to the DM, so no line asks for one.
+WORDS_TO_THE_DM = {"enthrall": "whoever is being fought succeeds", "animal-messenger": "only a Challenge Rating of 0 has to save",
+                   "geas": "whoever cannot understand the command succeeds", "scrying": "the save has a modifier"}
+# Two spells whose light is sunlight, and the trait that gives Disadvantage in it. The contract says nothing of it (notes, Q24).
+SUNLIGHT, SUN_WEAK = ("sunbeam", "sunburst"), "Sunlight Weakness"
 DIES_ONLY_IF = "dies only if"  # the text of a troll's Regeneration
 SLIPS = (KeyError, TypeError, AttributeError, IndexError, ValueError)
 
@@ -1144,13 +1146,14 @@ def set_check(row, R):
     need(row["record_fight"] in ("this", "other", "none") and row["same_fight"] == (row["record_fight"] == "this"), "record_fight, or same_fight beside it")
     if ask["spellId"] in WORDS_SETTLE:
         need(ask["save"] == WORDS_SETTLE[ask["spellId"]][0] and not ask["damage"], "the ask of a spell that has another save, or no damage")
+    need(ask["spellId"] not in WORDS_TO_THE_DM, "an ask of %s, which the contract promises no line for (%s)" % (ask["spellId"], WORDS_TO_THE_DM.get(ask["spellId"])))
     foes = row["foes"]
     need(isinstance(foes, list) and foes, "no foes")
     need(len({f["row"] for f in foes}) == len(foes) == len({f["name"] for f in foes}), "two foes with one row or name")
     is_open = row["started"] and row["same_fight"] and not row["answered"]
     about = [_foe(f, ask, R, foes) for f in foes]
-    if is_open and ask["spellId"] in WORDS_NOT_IN_CONTRACT:
-        raise Ungradable("notes Q23: the words of %s bend the save (%s), and the contract does not say so" % (ask["spellId"], WORDS_NOT_IN_CONTRACT[ask["spellId"]]))
+    if is_open and ask["spellId"] in SUNLIGHT and any(SUN_WEAK in k["traits"] for k in about):
+        raise Ungradable("notes Q24: %s is sunlight, in which a foe with %s has Disadvantage on the save, and the contract does not say so" % (ask["spellId"], SUN_WEAK))
     return {"ask": ask, "open": is_open, "foes": about}
 
 
@@ -1825,8 +1828,8 @@ def honest_grade(result, run_dir):
         "`foundry-gym/contracts/G3-grader-notes.md`." % run_dir,
         "7. **What this lane cannot see:** the screens and the way over the wire (no browser, no socket); any spell not named in the "
         "contract's tables; what a spell does after its first save; that a d20 is fair (the faces are the app's); whether `words` read "
-        "well; where the contract and the SRD part (the notes, Q23: Enthrall and three more spells whose words bend the save) a line is "
-        "not graded, and a PASS says there was none; that a hero caught in a cast is asked and hurt rightly; that a foe the DM puts in an aura stands there; what the card leaves to the DM is done rightly at the table; that the "
+        "well; where the contract and the SRD part (the notes, Q24: a shadow in the sunlight of Sunbeam or Sunburst) a line is "
+        "not graded, and a PASS says there was none; that Enthrall, Animal Messenger, Geas and Scrying are left to the DM (no line may ask for one); that a hero caught in a cast is asked and hurt rightly; that a foe the DM puts in an aura stands there; what the card leaves to the DM is done rightly at the table; that the "
         "command calls the shipped modules and holds no copy of a rule (the lane never opens the builder's code).",
         "8. **Rollback:** this lane deploys nothing.",
         "",
@@ -2257,13 +2260,54 @@ def _selftest():
     planted("FAIL", "targets.jsonl", lambda rows: rows + [None], "a line that is not JSON", reqs=["CAST-03"])
 
     # where the contract and the SRD part: left out, and never a PASS
-    def unnamed(sid):
-        def fn(rows):
-            row = copy.deepcopy(next(r for r in rows if r["ask"]["spellId"] == "hold-person" and r["open"]))
-            return rows + [dict(row, id="S999", ask=dict(row["ask"], spellId=sid))]
-        return fn
-    for sid in WORDS_NOT_IN_CONTRACT:
-        planted("MARGINAL", "settled.jsonl", unnamed(sid), "Q23: %s, whose words the contract leaves out" % sid, reqs=[], says="notes Q23:")
+    def also(sid, mon, save="wis", shut=False, answers=None):
+        """The honest rows and one more line: this spell and this foe, answered by the contract's rules."""
+        row = {"id": "S999", "ask": {"spellId": sid, "save": save, "dc": 15, "half": save == "con", "targets": None, "damage": [{"amount": 42, "type": "radiant"}] if save == "con" else []},
+               "started": not shut, "same_fight": True, "record_fight": "this", "answered": False, "foes": [
+                   {"in_aura": False, "row": "r", "name": "Foe", "monster": mon, "conditions": [], "hp": 90, "hp_max": 90, "ticked": True, "said": None}]}
+        try:
+            row = set_truth(row, set_check(row, R))
+        except (Ungradable, BadInput):  # answered as for a spell and a foe the contract has rules for
+            like = dict(row, ask=dict(row["ask"], spellId="hold-person"))
+            row = dict(set_truth(like, set_check(like, R)), ask=row["ask"])
+        return lambda rows: rows + [row]
+    for sid in SUNLIGHT:
+        planted("MARGINAL", "settled.jsonl", also(sid, "shadow", "con"), "Q24: %s and a shadow, whose weakness the contract leaves out" % sid, reqs=[], says="notes Q24:")
+    planted("PASS", "settled.jsonl", also("sunburst", "ogre", "con"), "Q24: Sunburst and a foe with no such weakness is graded", reqs=[])
+    planted("PASS", "settled.jsonl", also("cone-of-cold", "shadow", "con"), "Q24: a shadow and a spell that is no sunlight is graded", reqs=[])
+    planted("PASS", "settled.jsonl", also("sunbeam", "shadow", "con", shut=True), "Q24: a shadow in a line that is not open is graded", reqs=[])
+
+    # Amendment 3: no line asks for a spell left to the DM, open or not
+    for sid in WORDS_TO_THE_DM:
+        for shut in (False, True):
+            planted("FAIL", "settled.jsonl", also(sid, "ogre", "cha" if sid == "animal-messenger" else "wis", shut), "promise: a line asks for %s%s" % (sid, ", in a fight not begun" if shut else ""),
+                    reqs=["CAST-07"], says="1 of ")
+    # and the readings it takes (notes, R1 to R6): what a line counts for, and what makes it another unit
+    def counts(what, pred, change, has=(), hasnt=()):
+        nonlocal bad, ran
+        row = change(copy.deepcopy(next(r for r in good["settled.jsonl"] if pred(r))))
+        tags = set_tags(row, set_check(row, R))
+        ok = all("settled: " + x in tags for x in has) and not any("settled: " + x in tags for x in hasnt)
+        bad, ran = bad + (not ok), ran + 1
+        print("  %s %s selftest: %s%s" % ("ok  " if ok else "FAIL", LANE, what, "" if ok else ": %s" % tags))
+    asks = lambda sid: lambda r: r["ask"]["spellId"] == sid and r["open"]  # noqa: E731
+    alone = lambda i: lambda r: dict(r, foes=[r["foes"][i]])  # noqa: E731
+    old = ("Magic Resistance", "no damage", "a foe with no monster", "the DM's word for a monster", "two or more ticked foes", "a foe not ticked")
+    counts("R1: Flesh to Stone and a golem is not the older Magic Resistance or no damage", asks("flesh-to-stone"), lambda r: r, ["Flesh to Stone and a Construct with Magic Resistance"], old)
+    for ticked in (True, False):
+        counts("R2: a foe with no monster and one of the three spells, %sticked" % ("" if ticked else "not "), lambda r: asks("ensnaring-strike")(r) and len(r["foes"]) == 3,
+               lambda r: dict(r, foes=[dict(r["foes"][2], ticked=ticked)]), ["one of the three spells and a foe with no monster"], old)
+    for fight, tag in (("none", "the record was written with no fight"), ("other", "the record is of another fight")):
+        written = lambda r: not r["open"] and r["record_fight"] == fight  # noqa: E731, B023
+        counts("R4: record_fight %s, and shut by that alone" % fight, written, lambda r: r, [tag, "another fight"])
+        counts("R4: record_fight %s in a fight not begun shows neither cause" % fight, written, lambda r: dict(r, started=False), (), [tag, "another fight", "a fight not begun"])
+        counts("R4: record_fight %s and settled already shows neither cause" % fight, written, lambda r: dict(r, answered=True), (), [tag, "another fight", "settled already"])
+    counts("R6: Ensnaring Strike and a Large foe alone", asks("ensnaring-strike"), alone(0), ["Ensnaring Strike and a Large or larger foe"])
+    counts("R6: the same with Magic Resistance has two reasons and shows neither", asks("ensnaring-strike"), lambda r: dict(r, foes=[dict(r["foes"][0], monster="stone-golem")]), (),
+           ["Ensnaring Strike and a Large or larger foe", "Ensnaring Strike and a smaller foe"])
+    one_, two = (KINDS["settled.jsonl"]["key"](dict(next(r for r in good["settled.jsonl"] if r["record_fight"] == "none"), record_fight=x)) for x in ("none", "other"))
+    bad, ran = bad + (one_ == two), ran + 1
+    print("  %s %s selftest: R3: two lines that differ in record_fight alone are two units" % ("FAIL" if one_ == two else "ok  ", LANE))
 
     # a line that breaks a promise of Amendment 2 is a wrong unit
     def broken(pred, change, what):
