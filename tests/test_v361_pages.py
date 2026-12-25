@@ -167,7 +167,9 @@ class Correcting(Door):
         page.fill(".hb-name", "Order of the Bent Spoon")
         self.press(page, "Save to library")
         self.told(page, "Choose the class of Order of the Bent Spoon first.")
-        self.assertTrue(page.locator(".hb-class").evaluate("(n) => n === document.activeElement"))
+        # The new name draws the form once more a moment later. The cursor goes along,
+        # and a field held from before that is no longer the one on the screen.
+        self.until(page, "() => document.activeElement.matches('.hb-class')")
         page.select_option(".hb-class", "cleric")
         page.get_by_label("Name of the feature").fill("Stir")
         page.get_by_label("Level", exact=True).select_option("1")
