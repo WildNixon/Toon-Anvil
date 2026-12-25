@@ -7,7 +7,8 @@ wiring page. Nothing here is built yet. It comes after 3.10 (casting) and 3.11 (
 
 *Looked over again on 2026-12-25 against 3.11.0 (`b4a1865`), before the start. The rules, the target and
 your decisions are as they were. New: what a hero's own magic does to a roll (end of section 1), two
-rows in section 6 and four in section 7. Those four were not in what you were first shown.*
+rows in section 6 and four in section 7. Those four were not in what you were first shown. Later the same day:
+players see it when a faction's standing moves, so section 2 says so and the faction's row in section 7 has changed.*
 
 ## 1. What a social scene is
 
@@ -50,7 +51,7 @@ Person* they count as Friendly to her.
 | During | Both clocks, every objection, the DC of each way and what a failure would cost, before the roll counts. How they feel, in words: "a little suspicious, afraid". One line on how they react, and three things they might do | Who it is, how much patience is left (plenty, wearing thin, last chance), what was said aloud, what the party found out, six ways, three manners, their own tokens |
 | Only if you tick it | | Interest, for that scene |
 | Never | | Feelings, Suspicion, the DC, objections not said, how many are left, what would move them until the party finds it, your notes |
-| After | What it changes, each with a tick you can take off | That the talk is over, and how the person regards them now |
+| After | What it changes, each with a tick you can take off | That the talk is over, how the person regards them now if they know who it is, the rumour, and the new standing with a faction they know of, each if you left its tick on |
 
 **You always have the last word.** A roll from a phone waits until you press. You can change the
 number, skip the roll, move a clock, answer an objection by hand, take the last turn back, or end it
@@ -136,7 +137,7 @@ Built as the first column says unless you say otherwise. None of these holds up 
 | **One Help a scene** | No limit | With Help on every roll a good talker wins 79 to 89 in 100, and the numbers above stop being true |
 | A person's Suspicion stays with them after the scene | It fades | Two points of it take a good talker from 46 to 32 |
 | DC from Intelligence, with a "flat 15" tick for each scene | Always 15 | A very clever person is harder to persuade, which some find odd |
-| A yes lifts a tied faction by 1, a no that costs lowers it by 1 | Never, or only when you say | You see it with a tick before it happens |
+| A yes lifts a tied faction by 1, a no that costs lowers it by 1 | Never, or only when you say | You see it with a tick before it happens. Players see a known faction's standing move. So when they don't know who the person is, or that the two are tied, the tick starts off |
 | **A token never gives the yes by itself** | It always adds a step | Then two that fit win every talk with no roll, a Hostile person's too |
 | **Only kept promises are tokens, not open ones.** The wiring page says "Open promises" | Open ones too | An open promise is what the party still owes. As a token it would pay for making promises and not for keeping them. The list is made in one place, `handOf()` |
 | A failed lie told Guarded adds no Suspicion, as in your plan | It adds 1 | Guarded is still the best way to lie then (56 against 51 in 100 with +7), but a liar would feel Suspicion more often |
