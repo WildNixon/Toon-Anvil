@@ -217,6 +217,8 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 .check-line label:last-child { flex: 1 1 140px; min-width: 0; }
 .check-line input { width: 56px; min-height: 44px; font-size: 16px; text-align: center; }
 .check-line select { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
+/* The DM's half of a check, on the Stage: a little air above who tries it. */
+:where([data-seat='dm']) .party .call-line + .fine { margin-top: 8px; }
 .chance { font-size: 14px; font-weight: 600; color: var(--accent-text); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; position: relative; }
 
 /* What may still change a roll, under it on its card. */
