@@ -32,8 +32,8 @@ import { compendium, db } from './db.js';
 import { castOf } from './campaign.js';
 import { slug } from './rules2024.js';
 import { inWords, linkTo } from './store.js';
-import { changePage, longHash, newPage, pagesOf, partsOf } from './pages.js';
-import { tell } from './reveal.js';
+import { changePage, hasPicture, isShownPage, longHash, newPage, partsOf } from './pages.js';
+import { openTo, tell } from './reveal.js';
 import { parseMagicItem, parseStatblock } from '../homebrew/parse-content.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -405,12 +405,41 @@ export const canMove = (all, page, way) => {
   return i >= 0 && Boolean(moved(rows, i, way));
 };
 
+/** A part of a page that goes, for those who could read it there: on a page that was hidden, nobody. */
+function readAs(page, { names, ...part }) {
+  const now = openTo(page, part);
+  const who = now === 'party' || now.length ? now : 'dm';
+  return { ...part, who, ...(Array.isArray(who) && (names || page.names) ? { names: { ...page.names, ...names } } : {}) };
+}
+
+/** What joining does that nobody would guess: to what the players see, and to what is no text. '' when nothing. */
+export function joinSays(above, page) {
+  const out = [];
+  const seen = partsOf(page).map((p) => [openTo(page, p), openTo(above, readAs(page, p))]);
+  const less = ([was, now]) => now !== 'party' && (was === 'party' || was.some((h) => !now.includes(h)));
+  const alone = partsOf(page).some((p) => openTo(page, p).length === 0);
+  if (isShownPage(above) && !isShownPage(page)) {
+    out.push(`Players can see ${above.name}, and ${page.name} is hidden from them. Its text goes in for you alone, so they will read there what they read now and no more.`);
+  } else if (seen.some(less)) {
+    out.push(`Players can read something on ${page.name} that they will not see any more, because ${above.name} is ${isShownPage(above) ? 'shown to fewer of them' : 'hidden from them'}.`);
+  } else if (isShownPage(above)) {
+    out.push(`Players can see both. What they can read on ${page.name} they will read on ${above.name}.${alone ? ' The rest of it stays yours alone.' : ''}`);
+  } else if (partsOf(page).some((p) => p.who !== 'dm')) out.push('Its text goes in for you alone. Choose there again who can read it.');
+  const lost = [hasPicture(page) && 'its picture', list(page.steps).length && 'its steps', page.reward && 'its reward',
+    page.giverId && 'who gave it', (page.regionId || page.placeId) && 'its place', (page.day || page.year || page.when) && 'its day'].filter(Boolean);
+  if (lost.length) out.push(`Only text comes along. This goes with the page: ${inWords(lost)}.`);
+  return out.join('\n\n');
+}
+
 /** Its text to the end of the one before it, and the page is gone. Resolves the one before, as saved. */
-export async function joinPages(above, page) {
+export async function joinPages(above, asked) {
+  // As it is now: another screen may have written in it, shown it or hidden it.
+  const page = await db.get('pages', asked.id);
+  if (!page) throw new Error('That was removed on another screen.');
   const title = { id: `pt-${longHash(`${page.id}\ntitle`)}`, text: `**${page.name}**`, who: 'dm' };
   const saved = await changePage(above, (now) => {
     if (partsOf(now).some((p) => p.id === title.id)) return now;
-    const next = { ...now, parts: [...list(now.parts), title, ...partsOf(page)], holds: [...list(now.holds), ...list(page.holds)],
+    const next = { ...now, parts: [...list(now.parts), title, ...partsOf(page).map((p) => readAs(page, p))], holds: [...list(now.holds), ...list(page.holds)],
       foes: [...new Set([...list(now.foes), ...list(page.foes)])] };
     // Joining alone is not writing in it.
     return wasChanged(now) || wasChanged(page) ? next : { ...next, made: words(next) };
@@ -422,16 +451,16 @@ export async function joinPages(above, page) {
 /* ---- a box to read aloud ---- */
 
 const boxId = (page, part) => `pg-${longHash(`${page.id}\n${part.id}\nbox`)}`;
-/** The handout a box was shown as, or null. */
-export const boxShown = (pages, page, part) => pages.find((p) => p.id === boxId(page, part)) || null;
+/** The handout a box was shown as, or null. By the part, because the page it was on may have been joined with another. */
+export const boxShown = (pages, page, part) => pages.find((p) => p.boxOf === part.id && p.adventure === page.adventure) || null;
 
 /**
  * Show a box to everybody, and nothing else: the page it is on has a name that
  * tells the story, so what the players get is a handout with these words only.
- * Resolves what tell() does.
+ * `shown` is what boxShown() found. Resolves what tell() does.
  */
-export async function showBox(page, part) {
-  const id = boxId(page, part);
+export async function showBox(page, part, shown = null) {
+  const id = shown?.id || boxId(page, part);
   const text = part.text;
   const fresh = newPage({ campaignId: page.campaignId, kind: 'handout', name: 'What you see', adventure: page.adventure, book: page.book,
     within: page.within || page.id, order: (page.order ?? 0) + 0.5, depth: (page.depth ?? 0) + 1, holds: [], boxOf: part.id });

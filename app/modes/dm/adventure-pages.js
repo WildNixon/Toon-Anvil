@@ -8,7 +8,7 @@
 import { el, toast } from '../../core/store.js';
 import { compendiumWithCustom } from '../../core/db.js';
 import { changeCampaign } from '../../core/campaign.js';
-import { boxShown, canMove, foesOn, joinPages, movePage, showBox } from '../../core/adventure.js';
+import { boxShown, canMove, foesOn, joinPages, joinSays, movePage, showBox } from '../../core/adventure.js';
 import { hideAgain } from '../../core/reveal.js';
 import { isShownPage } from '../../core/pages.js';
 import { prose } from '../../ui/prose.js';
@@ -95,7 +95,8 @@ function place(page, all, host) {
     el('div', { class: 'btnrow' }, button('Move up', () => move(-1), { disabled: !canMove(all, page, -1) }),
       button('Move down', () => move(1), { disabled: !canMove(all, page, 1) }),
       above && above !== all[0] ? button('Join with the one before', () => {
-        if (!window.confirm(`Put the text of ${page.name} at the end of ${above.name}? This page goes.`)) return;
+        const says = joinSays(above, page);
+        if (!window.confirm(`Put the text of ${page.name} at the end of ${above.name}? This page goes.${says && `\n\n${says}`}`)) return;
         host.press(async () => {
           host.put(await joinPages(above, page));
           host.drop(page.id);
@@ -112,7 +113,7 @@ export function boxField(page, part, box, more, host) {
     el('button', { type: 'button', class: 'act small', onClick: () => host.press(async () => {
       const text = box.savedText();
       if (!text.trim()) { toast('There are no words in it', 'warn'); return; }
-      const did = await showBox(page, { ...part, text });
+      const did = await showBox(page, { ...part, text }, shown);
       host.put(did.page);
       toast('These words are on their phones now', 'ok');
     }, 'adv-box') }, out ? 'Show it again' : 'Show to the players'),
