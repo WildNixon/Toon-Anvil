@@ -3168,7 +3168,17 @@ export const SUITES = [
             ['You have proficiency with the longsword. You have proficiency in the Nature or Survival skill.', [[], [['nature', 'survival']]]],
             ['When you make a History check about stone, you are considered proficient in the History skill.', [[], []]],
             ['You gain proficiency with one tool of your choice.', [[], []]],
+            ['You gain one skill proficiency and one tool proficiency of your choice.', [[], ['any']]],
+            ['Choose one skill. You gain proficiency in that skill.', [[], ['any']]],
+            ['Choose two of the following skills: Arcana, Nature, or Survival. You gain proficiency in the chosen skills.',
+              [[], [['arcana', 'nature', 'survival'], ['arcana', 'nature', 'survival']]]],
+            ['Thanks to your upbringing, you gain proficiency in one skill of your choice.', [[], ['any']]],
+            ['Your keen senses give you proficiency in the Perception skill.', [['perception'], []]],
+            ['While in dim light, you gain proficiency in the Stealth skill.', [[], []]],
           ]) c.eq(own(text), want, text);
+          const either = ask(at(soldier('own', []), { ...sources, species: [{ id: 'own', name: 'Ownling', text: '',
+            traits: [{ name: 'Gift', text: 'You gain proficiency in one skill or tool of your choice.' }] }] }))[0];
+          c.eq([either.name, keys(either).includes('stealth'), keys(either).includes('herbalism-kit')], ['Skill or tool from Ownling', true, true], 'a skill or a tool');
           c.eq(own('', [{ type: 'proficiency', kind: 'skill', values: [], choose: 1 }]), [[], ['any']], 'an effect that says how many, not which');
           c.eq(own('You have proficiency in the Perception skill.', [{ type: 'proficiency', kind: 'skill', values: ['Arcana'] }]),
             [['arcana'], []], 'and an effect goes before the words');

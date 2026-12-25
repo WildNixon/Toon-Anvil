@@ -132,6 +132,7 @@ export function backgroundGifts(bg) {
 
 const skillsIn = (text) => Object.keys(SKILLS).filter((s) => new RegExp(`\\b${s}\\b`, 'i').test(text));
 const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+const NUMBER = 'one|two|three|four|five|\\d+';
 
 /** "Choose 2: Arcana, History, or Religion" as { n, from }. `from` is empty when any will do. */
 export function classSkills(cls) {
@@ -146,18 +147,23 @@ export function classSkills(cls) {
  * says it already, or says how many and not which, goes before the words.
  */
 export function skillTrait(species, trait, effects) {
-  const ask = (n, only, i = 0) => ({ type: 'choice', from: 'skills', key: `species:${slug(trait.name)}${i ? `:${i + 1}` : ''}`,
-    name: `Skill from ${species.name}`, count: [[1, n]], pool: 'skill', ticked: true, ...(only.length ? { only } : {}) });
+  const ask = (n, only, i = 0, tools = false) => ({ type: 'choice', from: 'skills', key: `species:${slug(trait.name)}${i ? `:${i + 1}` : ''}`,
+    name: `Skill${tools ? ' or tool' : ''} from ${species.name}`, count: [[1, n]], pool: 'skill', ticked: true, ...(tools ? { tools } : {}), ...(only.length ? { only } : {}) });
   const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.type === 'choice' && e.from === 'skills');
   if (effects.some(isSkill)) {
     return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? ask(e.choose, (e.values || []).map((v) => v.toLowerCase()), i) : e));
   }
   const out = [...effects];
-  for (const [, said] of (trait.text || '')
-    .matchAll(/(?:^|[.!:][*_]*\s+|\n)[*_]*You (?:also )?(?:(?:gain|have) proficiency|are proficient) (?:in|with) ([^.]+)/gi)) {
-    const many = /\b(one|two|three|four|five|\d+) (?:(?:additional|extra|other|more|of the following) )*skills?\b/i.exec(said);
+  // Two other ways to write it, said the usual way first.
+  const text = (trait.text || '')
+    .replace(new RegExp(`\\bChoose (${NUMBER}) ([^.]*\\bskills?\\b[^.]*)\\. You (?:gain|have) proficiency (?:in|with) (?:that|those|the chosen) skills?`, 'gi'), 'You gain proficiency in $1 $2')
+    .replace(new RegExp(`\\bYou (gain|have) (${NUMBER}) skill proficienc(?:y|ies)\\b`, 'gi'), 'You $1 proficiency in $2 skills');
+  // Only a reason may stand before it: "while raging" is not for good.
+  for (const [, said] of text
+    .matchAll(/(?:^|[.!:][*_]*\s+|\n)[*_]*(?:(?:(?:(?:Thanks|Owing|Due) to|Because of|In addition)[^.,]*, )?You (?:also )?(?:(?:gain|have) proficiency|are proficient)|(?:Your|This|These) [^.,]*?\b(?:gives?|grants?) you proficiency) (?:in|with) ([^.]+)/gi)) {
+    const many = new RegExp(`\\b(${NUMBER}) (?:(?:additional|extra|other|more|of the following) )*skills?\\b( or (?:one )?tool\\b)?`, 'i').exec(said);
     const given = skillsIn(many ? said.slice(0, many.index) : said);
-    if (many) out.push(ask(COUNT[many[1].toLowerCase()] || Number(many[1]), skillsIn(said.slice(many.index)), out.length));
+    if (many) out.push(ask(COUNT[many[1].toLowerCase()] || Number(many[1]), skillsIn(said.slice(many.index)), out.length, Boolean(many[2])));
     if (!many && given.length > 1 && /\bor\b/i.test(said)) out.push(ask(1, given, out.length));
     else if (given.length) out.push({ type: 'proficiency', kind: 'skill', values: given });
   }

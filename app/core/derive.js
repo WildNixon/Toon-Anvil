@@ -707,7 +707,7 @@ function resolveChoices(features, ch, sources, quiet = []) {
     offer.push((holds, featSkills, tools) => {
       // Theirs already by way of a feat slot, or the Skilled feat, or a gift.
       const had = (x, key) => (/^(styles|origin feats)$/.test(x.from) && holds.has(key))
-        || (x.from === 'skills' && featSkills.has(key)) || (x.from === 'tools' && tools.has(key));
+        || (x.from === 'skills' && featSkills.has(key)) || ((x.from === 'tools' || x.tools) && tools.has(key));
       const spent = (o) => (o.effects || []).some((x) => x.type === 'choice' && x.pool
         && (asked.get(x.pool) || 0) >= choiceOptions(x, f, ch, sources)
           .filter((y) => !had(x, y.key)).length);
@@ -796,11 +796,12 @@ function choiceOptions(e, f, ch, sources) {
     case 'skills': {
       const have = new Set((ch.skills || []).map((s) => s.toLowerCase()));
       // One ticked for the class may be the answer: the tick is free again then.
-      return Object.keys(SKILLS)
+      return [...Object.keys(SKILLS)
         .filter((s) => (!e.only || e.only.includes(s)) && (e.ticked || !have.has(s)))
         .map((s) => ({ key: s, label: capital(s), ...(have.has(s) ? { note: 'already ticked',
           text: 'You ticked this for your class. Named here, that tick is free again: Build says when another skill is due.' } : {}),
-          effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] }));
+          effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] })),
+      ...(e.tools ? choiceOptions({ from: 'tools' }, f, ch, sources) : [])];
     }
     case 'tools': return toolNames(sources.equipment, e.kinds).map((n) => ({ key: slug(n), label: n,
       effects: [{ type: 'proficiency', kind: 'tool', values: [n] }] }));
