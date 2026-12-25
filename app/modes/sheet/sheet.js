@@ -755,14 +755,18 @@ async function rest(kind) {
   if (!said) return;
   let res;
   // What was laid on them runs out in that time as well.
-  const over = getState().character.effects?.length ? (await needEffects()).restOver(kind) : null;
+  const { effects, toGive } = getState().character;
+  const over = effects?.length || toGive?.length ? (await needEffects()).restOver(kind) : null;
   const saved = await saveWorked((c, d) => {
     res = kind === 'long' ? engineLongRest(c, d, said) : engineShortRest(c, d, { ...said, spellOver: goneInAnHour(d) });
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
     over?.from(c);
     // Whom to give a spell to is not still open an hour later, and its price may be back already.
-    if (c.toGive) c.toGive = null;
+    if (c.toGive) {
+      if (fx) res.events.push(...c.toGive.flatMap(fx.nowOver));
+      c.toGive = null;
+    }
     // A Human wakes up inspired.
     if (kind === 'long' && !c.inspiration
         && d.features.some((f) => /gain Heroic Inspiration whenever you finish a Long Rest/i.test(f.text || ''))) {
@@ -1792,16 +1796,18 @@ async function castIt(spell, pay, mech, { numbers, tap, one, said }) {
     now = d;
     lvl = paid.level;
     hampered = d.hampered.length > 0;
-    const before = one && fx.before(c, pay, paid, d);
+    // Until it is given, the spell before it only waits to end.
+    const owes = one && said !== 'nobody' && { act: one.act, name: one.spec.name };
+    const before = owes && fx.before(c, pay, paid, d);
     Object.assign(c, paid.patch);
     ended = [];
     if (spell.concentration) {
       const held = startConcentration(c, spell.name, 'cast', lvl);
-      ended = held.events;
+      ended = owes ? [] : held.events;
       Object.assign(c, held.hero);
     }
-    if (one && said !== 'nobody') {
-      Object.assign(c, fx.owe(c, { act: one.act, name: one.spec.name, spell: spell.id, level: lvl, took: before.took,
+    if (owes) {
+      Object.assign(c, fx.owe(c, { ...owes, spell: spell.id, level: lvl, took: before.took,
         ...(spell.concentration ? { was: before.was, held: c.concentrationId } : {}) }));
     }
   }));

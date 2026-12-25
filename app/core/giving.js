@@ -11,6 +11,7 @@ import { dataFile } from './db.js';
 import { asHolder, fromHolder } from './combatant.js';
 import { conditionEnds, endConcentration } from './engine.js';
 import { bringing, conditionsNow, counting, rulesNow, sound } from './given.js';
+import { nowOver, waiting } from './owed.js';
 
 export { conditionsNow, counting, rulesNow };
 
@@ -92,6 +93,7 @@ function holds(hold, heroes, fight) {
   const row = hold.by.startsWith('hero:') ? null : (fight?.combatants || []).find((c) => c.id === hold.by);
   const who = hold.by.startsWith('hero:') ? heroes(hold.by.slice(5)) : row && asHolder(row);
   if (!who) return false;
+  if (waiting(who).includes(hold.id)) return true;
   const spell = who.concentration;
   // A page from before 3.7 casts the next spell and leaves the id of the last.
   if (spell) return (who.concentrationId || spell) === hold.id && (hold.spell ?? spell) === spell;
@@ -251,6 +253,27 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   return { hero, lines: [] };
 }
 
+/** What waited longer than the turn it was cast in, or for a casting that is
+ *  itself over, has ended for good: then `was` goes. */
+function waited(hero, fight, day, timed, heroes) {
+  const still = waiting(hero);
+  const lines = [];
+  if (!Array.isArray(hero.toGive)) return { hero, lines };
+  const toGive = hero.toGive.filter((x) => x && typeof x === 'object').map((x) => {
+    if (!x?.was?.concentration) return x;
+    const id = x.was.concentrationId || x.was.concentration;
+    const turn = timed && timedBy(hero, id, fight, heroes) !== undefined ? { fight: fight.fightId, round: now(fight)[0],
+      of: fight.combatants[Math.min(now(fight)[1], fight.combatants.length - 1)].id } : null;
+    if (!still.includes(id) || day !== null || (timed && x.since && !(turn && ['fight', 'round', 'of'].every((k) => turn[k] === x.since[k])))) {
+      lines.push(...nowOver(x).map((e) => ({ ...e, characterId: hero.id })));
+      const { was, since, ...rest } = x;
+      return rest;
+    }
+    return turn && !x.since ? { ...x, since: turn } : x;
+  });
+  return { hero: { ...hero, toGive }, lines };
+}
+
 /** The casting they concentrate on, when it is of this spell and the time of it is known. */
 const casting = (hero, spec) => (spec.concentration && hero?.concentration === spec.name && hero.concentrationClock?.name === spec.name
   && hero.concentrationClock.id === hero.concentrationId ? hero.concentrationClock : null);
@@ -258,9 +281,12 @@ const casting = (hero, spec) => (spec.concentration && hero?.concentration === s
 /** { hero, lines }, or hero null when nothing moved. Without `stop` nobody lets go
  *  yet by what is on them: it may be about to go, when the giver is settled. */
 export function settleHero(hero, fight, heroes, was = null, day = null, timed = true, stop = true) {
-  if (!hero.effects?.length && !hero.concentration && !hero.concentrationClock) return { hero: null, lines: [] };
+  if (!hero.effects?.length && !hero.concentration && !hero.concentrationClock && !hero.toGive?.length) return { hero: null, lines: [] };
   const bearer = `hero:${hero.id}`;
-  let { hero: now, lines } = spellTime(hero, fight, was, day, timed, heroes);
+  const own = spellTime(hero, fight, was, day, timed, heroes);
+  const over = waited(own.hero, fight, day, timed, heroes);
+  let now = over.hero;
+  let lines = [...own.lines, ...over.lines];
   if (hero.effects?.length) {
     const self = now;
     const { out, ended, back } = settle(hero.effects, bearer, fight, (id) => (id === hero.id ? self : heroes(id)), was, day, timed);

@@ -1650,7 +1650,7 @@ class Handler(SimpleHTTPRequestHandler):
         """A save that moves the fight, a concentration or the day may end
         effects on others. Under _write_lock, once it is written."""
         def held(rec):
-            return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")]
+            return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")] + giving.waiting(rec or {})
 
         mod = self._table()
         table = bool(mod and mod.read().get("open"))
@@ -1858,6 +1858,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if e.get("hold") == entry["hold"] and not e.get("over"):
                     entry.update({k: e[k] for k in ("time", "ends", "left", "day") if k in e})
                     break
+        if giver:
+            now[by], over = giving.handed_over(now[by], ident)
+            lines += [{**x, "characterId": by} for x in over]
         targets = {f"hero:{h}" for h in heads} | set(feet)
         gone = giving.ends_others(entry, spec, targets)
         if gone:
