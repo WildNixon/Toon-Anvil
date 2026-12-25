@@ -175,6 +175,13 @@ class OneSheet(unittest.TestCase):
         self.assertEqual([[r[0] - base[0], r[1] - base[1], r[2] - base[2]] for r in got],
                          [[0, 0, 0], [1, 1, 0], [2, 0, 0], [3, 1, 0], [3, 1, 0], [1, 1, 10]])
 
+    def test_one_aura_of_protection(self):
+        got = rules("""
+          const aura = (n) => ({ id: `a${n}`, key: 'aura-of-protection', name: 'Aura of Protection', from: { name: 'Bob' }, rules: [{ type: 'save_bonus', value: n }] });
+          const of = (cls, effects) => sheet(hero(cls, 6, { effects })).saves.str.mod;
+          say([of('paladin', []), of('paladin', [aura(2)]), of('paladin', [aura(5)]), of('fighter', []), of('fighter', [aura(2)]), of('fighter', [aura(2), aura(5)])]);""")
+        self.assertEqual([got[1] - got[0], got[2] - got[0], got[4] - got[3], got[5] - got[3]], [0, 1, 2, 5], "Charisma 18 gives 4 by itself")
+
 
 WAND = {"id": "wand", "name": "Wand of Fireballs", "kind": "magic", "qty": 1, "magic": True, "rarity": "rare", "attunement": True, "attuned": True,
         "equipped": True, "charges": {"now": 3, "max": 7, "back": "1d6+1"}, "costCp": 380000, "listCp": 400000, "note": "from the tower",
@@ -327,6 +334,39 @@ class OnThePhone(screens.Table):
         bob.click(".save-ask button:has-text('Roll it')")
         self.shows(bob, "Bane", "#rollcards")
         self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 - 3])
+
+    def test_two_kinds_of_ending_in_one_step(self):
+        """The DM's own timer and a spell from a hero end with the same turn, each once, and one Back undoes both."""
+        self.table()
+        dm = self.desk()
+        self.request("POST", "/api/give", {"act": "act-hold-0001", "do": "give", "key": "bane", "by": "ann", "to": [{"row": "c5"}]}, token=self.dm)
+        self.came(lambda: [e["name"] for e in self.disk("encounters", "current").get("effects", {}).get("c5", [])], ["Bane"])
+
+        def now():
+            rec = self.disk("encounters", "current")
+            return ([t["name"] for t in rec.get("timers") or []],
+                    [e["name"] for e in (rec.get("effects") or {}).get("c5", []) if not e.get("over")], rec["round"], rec["turn"])
+        ends = self.disk("encounters", "current")["effects"]["c5"][0]["ends"]
+        # To the turn on which Bane runs out: the next step ends it.
+        fight = self.disk("encounters", "current")
+        at = [c["id"] for c in fight["combatants"]].index(ends["of"])
+        steps = (ends["round"] - fight["round"]) * 5 + at - fight["turn"] - (ends.get("when") != "end")
+        self.next(dm, steps)
+        self.came(now, ([], ["Bane"], *divmod(fight["round"] * 5 + fight["turn"] + steps, 5)))
+        dm.evaluate("([on, whose, at]) => import('/modes/dm/runner.js').then(async (m) => { await m.addEffect(on, 'Marked', { at, whose, turns: 1 }); m.publish(); })",
+                    ["c5", ends["of"], ends.get("when") or "start"])
+        self.came(lambda: now()[0], ["Marked"])
+        before = now()
+        self.next(dm)
+        self.came(lambda: now()[:2], ([], []))
+        dm.wait_for_timeout(400)
+        self.assertEqual(self.story("effect_ended"), [], "what lies on a foe is not told in the Story")
+        dm.click("button[data-keep='fight:back']")
+        self.came(now, before)
+        self.next(dm)
+        self.came(lambda: now()[:2], ([], []))
+        self.assertEqual(before[0], ["Marked"])
+        self.assertEqual(dm.crashed, [])
 
     def picture(self, page, name):
         if os.environ.get("JOIN_SHOTS"):
