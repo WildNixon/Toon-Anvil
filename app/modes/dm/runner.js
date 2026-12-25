@@ -30,14 +30,16 @@
  * the UI is still a number sitting in the payload.
  */
 
-import { el, getState, setState, toast } from '../../core/store.js';
+import { el, getState, inWords, setState, toast } from '../../core/store.js';
+import { bringing } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, mitigate, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, dropStances, endConcentration, oweSave, savesDue,
+  conditionEnds, dropStances, endConcentration, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
-import { d20 } from '../../core/dice.js';
+import { rollOwn } from '../../core/dice.js';
+import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
@@ -78,6 +80,8 @@ export const state = {
   notes: null,
   // The casts whose save the DM has seen to, by the id of their line.
   asked: [],
+  // What lies on whoever has no sheet, by row. At a table the server writes it.
+  effects: null,
 };
 
 /** The one shared encounter. A table runs one fight at a time. */
@@ -99,6 +103,7 @@ export function reset() {
   state.asked = [];
   lastStep = null;
   lastHp.clear();
+  state.effects = null;
   lastBands.clear();
   openRows.clear();
   typingHp = null;
@@ -177,6 +182,7 @@ export function snapshot() {
     call: state.call,
     notes: state.notes,
     asked: state.asked,
+    ...(state.effects ? { effects: state.effects } : {}),
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
 }
@@ -196,6 +202,7 @@ export function adopt(record) {
     ? { ...record.call, answers: record.call.answers || {} } : null;
   state.notes = record.notes || null;
   state.asked = Array.isArray(record.asked) ? record.asked : [];
+  state.effects = record.effects || null;
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
   for (const c of state.combatants) {
@@ -216,7 +223,7 @@ export function setConcentration(id, what) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return;
   const spell = (what || '').trim() || null;
-  if (spell !== c.concentrating) Object.assign(c, fromHolder({ concentration: spell }));
+  if (spell !== c.concentrating) Object.assign(c, fromHolder(spell ? startConcentration({}, spell).hero : {}));
 }
 
 /** Flip a non-PC combatant between fighting for and against the party. */
@@ -307,7 +314,7 @@ function setTrouble(next, { quiet = false } = {}) {
 
 /** What a hero's record decides, in a row. See heroNumbers(). */
 const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
-  'conditions', 'concentrating', 'concentrationSaves', 'concentrationLast', 'resistances', 'immunities', 'exhaustion',
+  'conditions', 'concentrating', 'concentrationId', 'initDice', 'concentrationSaves', 'concentrationLast', 'resistances', 'immunities', 'exhaustion',
   'initMod', 'initAdvantage', 'initDisadvantage', 'vulnerabilities']);
 
 /**
@@ -317,7 +324,8 @@ const HERO_FIELDS = new Set(['level', 'name', 'ac', 'hp', 'hpMax', 'temp',
  */
 function fightKey(snap) {
   return JSON.stringify(snap, function part(k, v) {
-    return HERO_FIELDS.has(k) && isLinked(this) ? undefined : v;
+    // The effects are the server's, so they are never news from here.
+    return (HERO_FIELDS.has(k) && isLinked(this)) || (k === 'effects' && this.fightId !== undefined) ? undefined : v;
   });
 }
 
@@ -361,6 +369,7 @@ function retryLater(fn) {
  * `moved`: the other window's fight is the one on this screen now.
  */
 export async function publish({ quiet = false } = {}) {
+  if (!isShared()) runClock();
   if (!isShared() || !session.isDm()) {
     // The table closed under a failing send: there is nobody left to tell.
     clearTimeout(retryTimer);
@@ -421,6 +430,7 @@ async function send() {
       const sent = structuredClone(snapshot());
       // eslint-disable-next-line no-await-in-loop
       base = await put(sent);
+      state.effects = base?.effects || null;
       settled = sent;
     } while (sendAgain && unsent());
     clearTimeout(retryTimer);
@@ -606,10 +616,9 @@ function admit(combatant) {
 }
 
 /** Initiative for one of them, with the advantage or disadvantage they have. */
-const rollFor = (c, rng) => d20({
-  mod: c.initMod, advantage: Boolean(c.initAdvantage),
-  disadvantage: Boolean(c.initDisadvantage), rng,
-}).total;
+const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage: c.initAdvantage,
+  disadvantage: c.initDisadvantage, dice: c.initDice }
+  : laidOn(c.initMod, { effects: state.effects?.[c.id], conditions: c.conditions }, 'initiative', 'check', 'check:dex'), {}, rng).total;
 
 /**
  * Several of one kind, added together, act together: one roll for all of
@@ -698,6 +707,7 @@ function heroNumbers(character, d) {
     initMod: d.initiative,
     initAdvantage: Boolean(d.initiativeAdvantage),
     initDisadvantage: Boolean(d.initiativeDisadvantage),
+    initDice: d.initiativeDice,
   };
 }
 
@@ -1025,6 +1035,7 @@ export async function turn(by = 1) {
 export function applyTo(id, delta, damageType = null) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return null;
+  const has = counted(c, lain(c));
   const res = applyDamage(
     // concentrating rides along: the engine already computes the save DC
     // (max of 10 and half the raw damage), and the runner stripping this
@@ -1033,7 +1044,7 @@ export function applyTo(id, delta, damageType = null) {
       concentrating: c.concentrating },
     delta,
     { name: c.name, damageType,
-      resistances: c.resistances, immunities: c.immunities,
+      resistances: has.resistances, immunities: has.immunities,
       vulnerabilities: c.vulnerabilities },
   );
   c.hp = res.hp;
@@ -1248,6 +1259,19 @@ export function setReacted(id, on) {
 
 /* ---------- a save, asked of many ---------- */
 
+/** What lies on a row that has no sheet, by its row. */
+export const lain = (c) => state.effects?.[c.id] || null;
+
+/** The row with what others laid on it counted. A hero's numbers have it already. */
+export function nowOf(c) {
+  if (c.kind === 'pc') return c;
+  const { ac, conditions, resistances, immunities } = counted(c, lain(c));
+  return { ...c, ac, conditions, resistances, immunities };
+}
+
+/** `own` for rollOwn(), for a row without a sheet: "save", "save:dex", "attack". */
+export const ownRoll = (c, mod, ...keys) => laidOn(mod, { effects: lain(c), conditions: c.conditions }, ...keys);
+
 /**
  * Ask. `modOf(row)` is the save bonus of one the app may roll for, or null,
  * and `edgeOf(row)` what bends their roll: foeEdge() in core/fight.js.
@@ -1255,7 +1279,7 @@ export function setReacted(id, on) {
 export function openCall(spec, modOf, edgeOf = null) {
   state.call = rules3.newCall(spec);
   const { call } = state;
-  rules3.rollCall(call, state.combatants, modOf, cryptoRng('save'), edgeOf && ((c) => edgeOf(c, call)));
+  rules3.rollCall(call, state.combatants, modOf, cryptoRng('save'), edgeOf && ((c) => edgeOf(c, call)), lain);
   return call;
 }
 
@@ -1279,7 +1303,7 @@ export function answerCall(id, answer) { return Boolean(state.call) && rules3.an
 export async function applyCall(statOf = (c) => c.stat || null) {
   const call = state.call;
   if (!call) return [];
-  const settled = rules3.settleCall(call, state.combatants, { statOf, rng: cryptoRng('save') });
+  const settled = rules3.settleCall(call, state.combatants, { statOf, rng: cryptoRng('save'), lain });
   if (!settled.length) return [];
   const heroes = settled.filter((d) => isLinked(find(d.id)));
   const did = rules3.landCall(state, settled, { linked: isLinked, by: creditedHero() });
@@ -1487,7 +1511,49 @@ function heldNote(c, characters, redraw, notSaved) {
   if (!focus) { import('../combat/focus.js').then((m) => { focus = m; redraw(); }, () => {}); return null; }
   const hero = isLinked(c) && heroOf(c, characters);
   return focus.rowNote(c, hero && derive(hero, rules),
-    { hidesOnly: Boolean(hero), change: (work) => changeHeld(c.id, work) }, redraw, notSaved);
+    { laid: { effects: state.effects?.[c.id], conditions: c.conditions }, hidesOnly: Boolean(hero), change: (work) => changeHeld(c.id, work) }, redraw, notSaved);
+}
+
+/* ---------- effects ---------- */
+
+let fx = null;      // ui/components/effects.js, for the first who needs it
+let redrawFight = () => {};
+const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
+
+/** The fight for the door, when it is only on this screen. */
+const ownRows = () => (isShared() ? null : { fight: snapshot(), keep(effects, rows = {}) {
+  state.effects = effects;
+  for (const c of state.combatants) Object.assign(c, rows[c.id]);
+} });
+const anyEffects = () => Object.keys(state.effects || {}).length > 0
+  || (getState().characters || []).some((c) => c.effects?.length || c.concentrationId);
+
+/** With no table open this screen is the clock of its own fight. */
+let clocked = false;   // the server was told of it, so its end is told too
+function runClock() {
+  if (!anyEffects() && !clocked) return;
+  clocked = state.started;
+  import('../../core/hand.js').then(async (m) => {
+    const before = JSON.stringify(state.effects);
+    if (await m.tick('stage', ownRows().fight, ownRows().keep) || JSON.stringify(state.effects) !== before) redrawFight();
+  }).catch((err) => toast(String(err.message || err), 'bad'));
+}
+
+/** Lay something on somebody: the list or the DM's own. */
+async function giveEffect(to = []) {
+  try {
+    const m = await needEffects();
+    // The door looks at the fight as it was sent, so what is new here goes first.
+    if (isShared()) await publish();
+    const given = await m.dmGive({ to, live: isShared() ? snapshot() : null, rows: ownRows(), async prepare(by, spell) {
+      const c = state.combatants.find((x) => x.id === by);
+      if (!c || isLinked(c) || c.concentrating === spell) return;
+      setConcentration(by, spell);
+      await publish();
+    } });
+    if (given && isShared()) await hearFight();
+  } catch (err) { toast(String(err.message || err), 'bad'); }
+  redrawFight();
 }
 
 /** A short line per combatant, for pasting into notes or the chronicle. */
@@ -1599,6 +1665,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   panel.append(el('span', { class: 'lvl' },
     readOnly ? 'The fight' : 'Encounter'));
   followHeroes(characters, sources);
+  redrawFight = redraw;
+  if (!fx && anyEffects()) needEffects().then(redraw, () => {});
+  if (fx && !readOnly) for (const c of state.combatants) if (!isLinked(c)) fx.rowHp(c, state.effects?.[c.id]);
   // Once per render, before any row: which row just became active, and
   // whether the round has turned.
   noteTurn();
@@ -1685,6 +1754,9 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
         redraw();
       },
     }, state.showMonsterHp ? 'Enemy HP: shown' : 'Enemy HP: hidden'));
+  }
+  if (characters.length || !empty) {
+    controls.append(el('button', { class: 'act ghost small', 'data-keep': 'fight:give', onClick: () => giveEffect() }, 'Give an effect'));
   }
   if (!empty) {
     controls.append(el('button', {
@@ -1990,16 +2062,21 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
       title: 'What players see while enemy hit points are hidden' },
     `players see: ${BAND_LABEL[b] || b}`));
   }
+  // A hero's numbers have it in them already. A row without a sheet is counted here.
+  const hero = heroOf(c, characters);
+  const laid = (hero ? hero.effects : state.effects?.[c.id]) || [];
+  const now = fx && !hero ? fx.counted(c, laid) : c;
   const has = c.exhaustion
-    ? [...c.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : c.conditions || [];
+    ? [...now.conditions.filter((x) => x !== 'Exhaustion'), `Exhaustion\u00a0${c.exhaustion}`] : now.conditions || [];
   if (has.length) who.append(el('div', { class: 'muted c-conds' }, `Conditions: ${has.join(', ')}`));
-  const against = againstWords(c.conditions);
+  const against = againstWords(now.conditions);
   if (against) who.append(el('div', { class: 'muted c-against' }, el('small', {}, against)));
   const effects = effectsLine(c);
   if (effects) who.append(effects);
+  if (fx && laid.length) who.append(el('div', { class: 'c-given' }, fx.chips(laid, snapshot())));
   row.append(who);
 
-  const ac = el('span', { class: 'c-ac mono' }, `AC ${c.ac}`);
+  const ac = el('span', { class: 'c-ac mono' }, `AC ${now.ac}`);
   if (readOnly) {
     // HP, coloured by band, with temp shown separately so it is not mistaken
     // for real. Hidden, a band is the whole answer: no number was sent.
@@ -2088,15 +2165,23 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   const list = names.length ? names : COMMON;
   const conds = el('div', { class: 'btnrow' });
   for (const name of list.filter((n) => COMMON.includes(n)
-    || (c.conditions.includes(n) && !(linked && n === 'Exhaustion')))) {
-    const on = c.conditions.includes(name);
+    || (now.conditions.includes(n) && !(linked && n === 'Exhaustion')))) {
+    const on = now.conditions.includes(name);
+    const from = on ? bringing(laid, name) : [];
+    const own = linked ? hero?.conditions?.includes(name) : c.conditions.includes(name);
     conds.append(el('button', {
       class: `act ${on ? '' : 'ghost '}small`, 'aria-pressed': String(on),
-      onClick: () => {
+      onClick: async () => {
+        if (from.length) {
+          const m = await needEffects();
+          if (!await m.takeOffWith(name, linked ? { hero: c.characterId } : { row: c.id }, laid, ownRows())) return;
+          if (isShared()) await hearFight();
+          if (!own) { redraw(); return; }
+        }
         if (linked) { setHeroCondition(c.id, name, !on).then(redraw, notSaved); return; }
         toggleCondition(c.id, name); redraw();
       },
-    }, name));
+    }, from.length ? `${name}, from ${inWords(from.map((e) => e.name))}` : name));
   }
   conds.append(el('span', { class: 'c-gap' }), el('button', {
     class: 'act ghost small',
@@ -2140,14 +2225,17 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   more.append(conds);
   if (extra.more) more.append(...extra.more);
   if (note && !asks) more.append(note);
+  if (fx && laid.length) more.append(fx.rowPanel(c, snapshot(), { rows: ownRows(), act: true, redraw: () => (isShared() ? hearFight().then(redraw) : redraw()) }) || '');
+  more.append(el('button', { class: 'act ghost small', 'data-keep': `give:${c.id}`, 'aria-label': `Give ${c.name} an effect`,
+    onClick: () => giveEffect([linked ? { hero: c.characterId } : { row: c.id }]) }, 'Give an effect'));
   if (linked) more.append(exhaustionRow(c, redraw, notSaved));
   row.append(more);
 
   // What this creature actually shrugs off. Without it the picker is a
   // guess: the defences live in the statblock, which is not on this screen.
   const defences = [];
-  if (c.resistances?.length) defences.push(`resists ${c.resistances.join(', ')}`);
-  if (c.immunities?.length) defences.push(`immune to ${c.immunities.join(', ')}`);
+  if (now.resistances?.length) defences.push(`resists ${now.resistances.join(', ')}`);
+  if (now.immunities?.length) defences.push(`immune to ${now.immunities.join(', ')}`);
   if (c.vulnerabilities?.length) defences.push(`vulnerable to ${c.vulnerabilities.join(', ')}`);
   if (defences.length) who.append(el('div', { class: 'muted c-defs' }, defences.join(' · ')));
   return row;

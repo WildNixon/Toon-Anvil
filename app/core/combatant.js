@@ -30,5 +30,5 @@ export function instantiate(monster, index, rng) {
 
 /** A row that is nobody's sheet, as the concentration rules in engine.js read it, and back. */
 export const asHolder = (row) => ({ ...row, concentration: row.concentrating });
-export const fromHolder = (h) => ({ concentrating: h.concentration || null,
+export const fromHolder = (h) => ({ concentrating: h.concentration || null, concentrationId: h.concentrationId || null,
   concentrationSaves: h.concentrationSaves || null, concentrationLast: h.concentrationLast || null });

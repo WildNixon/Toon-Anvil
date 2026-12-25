@@ -38,6 +38,8 @@ import { askToHide, revealRow, tellNow } from './reveal.js';
 import { mustFind, isShown, changeNote, addNote, patched } from './book-data.js';
 import { handoutFields } from './handing.js';
 import { clampRepute } from '../shop/pricing.js';
+import { pagesIn } from '../../core/adventure.js';
+import { adventureEnd, adventureTop, boxField, partsDrawn } from './adventure-pages.js';
 
 export const title = 'World book';
 
@@ -208,7 +210,7 @@ function gather() {
     pages: pagesOf(pages.all(), campaign).map((p) => {
       const text = words(partsOf(p).map((x) => x.text),
         p.kind === 'quest' ? [p.reward, ...(Array.isArray(p.steps) ? p.steps : []).map((x) => x?.text)] : []);
-      return { id: p.id, name: p.name || (p.kind === 'event' ? plainLinks(lineOf(p)).slice(0, 90) : ''), page: p.kind, hidden: !isShownPage(p), text,
+      return { id: p.id, within: p.within, order: p.order, depth: p.depth, name: p.name || (p.kind === 'event' ? plainLinks(lineOf(p)).slice(0, 90) : ''), page: p.kind, hidden: !isShownPage(p), text,
         about: [[p.kind === 'quest' ? `Quest, ${STATES[stateOf(p)].toLowerCase()}` : PAGE[p.kind]?.one, regionName(p)].filter(Boolean).join(' in '), (text[0] || '').slice(0, 90)].filter(Boolean).join('. ') };
     }),
   };
@@ -216,6 +218,14 @@ function gather() {
     for (const e of list) { e.kind = kind; e.name = String(e.name || '').trim() || 'No name'; }
     list.sort((a, b) => sorter.compare(a.name, b.name));
   }
+  // The parts of an adventure stand under it, in the order of the book.
+  const roots = new Map(made.pages.map((e) => [e.id, e]));
+  for (const e of made.pages) e.under = roots.get(e.within) || null;
+  const place = (e) => (e.under ? e.order ?? 0 : -1);
+  made.pages.sort((a, b) => {
+    const [x, y] = [a.under || a, b.under || b];
+    return x === y ? place(a) - place(b) : sorter.compare(x.name, y.name) || x.id.localeCompare(y.id);
+  });
   return made;
 }
 
@@ -337,7 +347,7 @@ function foundParts() {
   if (view.kind === 'all') {
     for (const [kind, list] of Object.entries(hits)) {
       if (!list.length) continue;
-      rows.append(el('h4', { class: 'eyebrow' }, KINDS[kind].label), ...list.slice(0, FEW).map((e) => row(e, terms)));
+      rows.append(el('h4', { class: 'eyebrow' }, KINDS[kind].label), ...list.filter((e) => terms.length || !e.under).slice(0, FEW).map((e) => row(e, terms)));
       if (list.length > FEW) {
         rows.append(el('button', { class: 'act ghost small book-more', onClick: () => pickKind(kind) },
           `Show all ${list.length} in ${KINDS[kind].label}`));
@@ -362,7 +372,8 @@ function foundParts() {
 function row(e, terms) {
   const about = excerpt(e, terms);
   return el('button', {
-    type: 'button', class: 'book-row', 'data-ref': `${e.kind}:${e.id}`, 'aria-current': isOpen(e) ? 'true' : null,
+    type: 'button', class: `book-row${e.under && !terms.length && view.page === 'all' && view.kind === 'pages' ? ' is-under' : ''}`,
+    style: e.under ? `--in:${Math.min(e.depth || 1, 5)}` : null, 'data-ref': `${e.kind}:${e.id}`, 'aria-current': isOpen(e) ? 'true' : null,
     onClick: () => openEntry(e),
   }, el('strong', {}, e.name), e.hidden ? el('span', { class: 'book-hidden' }, 'Hidden') : null,
   about ? el('span', { class: 'book-about' }, about) : null);
@@ -546,6 +557,7 @@ function goesWith(kind, rec) {
       ? ` The party is here now${next ? ` and will be in ${next.name}` : ''}.` : ''}`;
   }
   if (kind === 'factions') return 'This removes its agenda, its standing and its ties.';
+  if (rec.adventure && !rec.within) return 'This removes this page alone. Its parts stay. "Take it all back" on it takes the whole adventure out.';
   return 'This removes all of its text.';
 }
 
@@ -587,7 +599,7 @@ const readers = (open, who = 'Players can see this', shut = 'Only you can see th
  * resolves what was stored, when that is not what was typed. `said` is who can
  * read it, in other words than the two.
  */
-function textField({ key: first, rekey = null, label, value, open, said = [], mayRead = () => open, save, long = false, needed = false, placeholder = '' }) {
+function textField({ key: first, rekey = null, label, value, open, said = [], mayRead = () => open, save, long = false, needed = false, placeholder = '', drawn = null }) {
   let saved = String(value ?? '');
   let key = first;
   let id = `f-${key}`;
@@ -632,7 +644,7 @@ function textField({ key: first, rekey = null, label, value, open, said = [], ma
   });
   if (long) input.addEventListener('input', () => grow(input));
   // Every text but the fields of one line can hold links.
-  const names = long ? linkable(input, { readers: mayRead, view: true, grow, self: key.split(':').slice(0, 2).join(':') }) : null;
+  const names = long ? linkable(input, { readers: mayRead, view: true, grow, drawn, self: key.split(':').slice(0, 2).join(':') }) : null;
   const box = el('div', { class: 'book-field' },
     el('div', { class: 'book-label' }, el('label', { for: id }, label), readers(open, ...said)), input, names, waits);
   box.savedText = () => saved;
@@ -864,7 +876,11 @@ function pagePane(p, text, say) {
     return el('div', { class: 'book-field' }, el('div', { class: 'book-label' },
       el('label', { for: box.id }, label), readers(mine, ...said)), box);
   };
+  const book_ = p.adventure ? pagesIn(pagesOf(pages.all(), campaign), p.within || p.id) : [];
+  const host = { ...revealHost(), press, open: (id) => openEntry({ kind: 'pages', id }), pages: () => pagesOf(pages.all(), campaign),
+    put: (page) => { pages.put(page); tellLinks('pages'); }, drop: (id) => { pages.drop(id); tellLinks('pages'); }, again: async () => { view.open = null; await refresh(); draw(); step(); } };
   return [
+    book_.length > 1 || p.adventure ? adventureTop(p, book_, host) : null,
     // For some heroes only: neither of the two is so, and both can be chosen.
     !open && isShownPage(p) ? el('p', { class: 'fine' }, `Only ${heroNames(shownTo(p))} can see that there is such a page.`) : null,
     shownSwitch({ open: isShownPage(p) ? open || null : false, yes: 'Players can see this page',
@@ -888,7 +904,8 @@ function pagePane(p, text, say) {
       places: pagesOf(pages.all(), campaign).filter((x) => x.kind === 'place'),
       tools: { text, field: (o) => textField({ ...o, save: async (...typed) => { const stored = await o.save(...typed); say(); return stored; } }), pick, press,
         save: (patch) => SAVES.pages(p.id, patch), change: (fn) => amendPage(p.id, fn) } }) : []),
-    ...parts.map((part, i) => partField(p, part, parts.length > 1 ? `Part ${i + 1}` : 'Text', parts.length > 1, say)),
+    ...parts.map((part, i) => partField(p, part, parts.length > 1 ? `Part ${i + 1}` : 'Text', parts.length > 1, say, host)),
+    p.adventure ? adventureEnd(p, book_, host) : null,
     el('div', { class: 'btnrow book-more' }, el('button', { class: 'act ghost small',
       onClick: () => press(() => amendPage(p.id, (now) => addPart(now)), 'part') }, 'Add a part')),
   ].filter(Boolean);
@@ -909,10 +926,10 @@ function partReaders(page, part) {
 
 const heroNames = (ids, part = null) => inWords(ids.map((id) => heroName(id, part, campaign)));
 
-function partField(page, part, label, more, say) {
+function partField(page, part, label, more, say, host_) {
   const [open, ...said] = partReaders(page, part);
   const key = `pages:${page.id}:part:${part.id}`;
-  const box = textField({ key, label, value: part.text, open, said, long: true, mayRead: () => part.who === 'party' || (Array.isArray(part.who) && part.who.length > 0),
+  const box = textField({ key, label: part.as === 'read' ? 'Read aloud' : part.as === 'side' ? 'Aside' : label, value: part.text, open, said, long: true, drawn: page.adventure ? partsDrawn : null, mayRead: () => part.who === 'party' || (Array.isArray(part.who) && part.who.length > 0),
     placeholder: 'What is true, and what is only said',
     save: async (typed, was) => {
       let stored = typed;
@@ -925,6 +942,9 @@ function partField(page, part, label, more, say) {
       say();
       return stored;
     } });
+  if (part.as) box.classList.add('adv-box', `is-${part.as}`);
+  // To be shown by itself, without the name of the page it stands on.
+  if (part.as === 'read' && page.adventure && part.who === 'dm') { box.append(boxField(page, part, box, more, host_)); return box; }
   const some = Array.isArray(part.who) && part.who.length;
   const now = some ? 'some' : part.who === 'party' ? 'party' : 'dm';
   const who = el('select', { 'aria-label': `Who can read: ${label}` },

@@ -313,10 +313,11 @@ function bookRows(r) {
       small('Show them in the library', () => app.openBook(r.book), { class: 'act ghost small' })));
   }
   if (!subs.length && !kinds.length) out.push(byHand());
-  // PLACE FOR "Open this adventure": when pdf.adventure is not null, a button here that calls
-  // openAdventure(pdf.document || pdf.slug, pdf.name) of app/modes/dm/shared.js, once that is in.
-  if (pdf.adventure || pdf.category === 'adventures') {
-    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its own screen comes in a later version, and until then its parts are on the Deck under "On the shelf".'),
+  if (pdf.adventure) {
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its pages, people, monsters and items come in after you have looked them over.'),
+      small('Open this adventure', async () => (await import('../modes/dm/shared.js')).openAdventure(pdf.document || pdf.slug, pdf.name))));
+  } else if (pdf.category === 'adventures') {
+    out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is filed under Adventures.'),
       small('Open in the Deck', () => app.openDeck(pdf.slug), { class: 'act ghost small' })));
   } else if (pdf.category === 'settings') {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Filed under ${CATEGORY_LABELS[pdf.category]}.`),

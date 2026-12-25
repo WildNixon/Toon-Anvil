@@ -135,6 +135,7 @@ class WhoIsTold(Table):
         self.assertEqual(self.get("/api/events?cursor=", token=self.dm).body["held"], {})
 
     def test_a_hero_takes_what_they_were_told_along(self):
+        self.file("characters", {"id": "ann", "name": "Ann"})
         self.tell(["ann"])
         bo = next(p["id"] for p in table.read()["profiles"].values() if p["name"] == "Bo")
         cursor = self.get("/api/events?cursor=", token=self.bo).body["cursor"]
@@ -204,6 +205,10 @@ class SeeItAs(Table):
         self.fill("encounters", {"id": "current", "started": True, "round": 1, "combatants": [
             {"id": "g", "name": "Gob", "kind": "monster", "hp": 3, "hpMax": 9, "xp": 50}]})
         self.fill("preps", {"id": "prep-1", "campaignId": "camp-x", "n": 1, "shown": True, "lines": [{"id": "l", "step": "clues", "text": SECRET}]})
+        for tid, a, b in (("tr-1", "ann", "cy"), ("tr-2", "cy", "zed")):
+            self.fill("trades", {"id": tid, "state": "open", "sides": [{"hero": h, "name": h, "items": [], "coins": {}} for h in (a, b)],
+                                 "log": [{"what": SECRET}]})
+        self.fill("chests", {"id": "camp-x", "inventory": [], "currency": {"gp": 3}})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]

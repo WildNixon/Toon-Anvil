@@ -14,8 +14,9 @@
 
 import { el, getState, toast } from '../../core/store.js';
 import { getContext } from '../../core/events.js';
-import { castNow, questionWords } from '../../core/casting.js';
+import { castNow, questionWords, tookBy } from '../../core/casting.js';
 import { turnKeyOf } from '../../core/fight.js';
+import { heldNow, owe } from '../../core/owed.js';
 import * as session from '../../core/session.js';
 import { liveRecord } from '../../ui/components/liveside.js';
 import { askSheet } from '../../ui/kit.js';
@@ -58,7 +59,7 @@ function askAll(questions, spell, again) {
       button(yesWords(questions, spell), 'yes'),
       shown ? button(questions.length > 1 ? 'I have it: do not ask again, and cast it' : 'I have it: do not ask again', 'have', 'ghost ') : null,
     ].filter(Boolean);
-  }, { no: 'Not now' });
+  }, 'Not now');
 }
 
 /** Adds the yes to `yes`. False for "Not now". */
@@ -75,13 +76,13 @@ const open = (out, yes) => (out.reason === 'ask' ? out.questions.filter((q) => !
 
 /**
  * Ask what there is to ask, of the hero in hand. Saves nothing. Resolves the
- * yes that payCast() takes, or null for "Not now".
+ * yes that payCast() takes, or null for "Not now". `alone` is castNow()'s.
  */
-export async function askFirst(spell, how, mech) {
+export async function askFirst(spell, how, mech, { alone = null } = {}) {
   const yes = { agreed: [], remember: false };
   if (paidAlready(spell)) return yes;
   const { character, derived } = getState();
-  const out = castNow(structuredClone(character), derived, spell, how, { mech, turn: turnNow(), agreed: [], remember: false });
+  const out = castNow(structuredClone(character), derived, spell, how, { mech, turn: turnNow(), agreed: [], remember: false, alone });
   const asks = open(out, yes);
   return !asks.length || await askMore(yes, asks, spell, false) ? yes : null;
 }
@@ -92,7 +93,7 @@ export async function askFirst(spell, how, mech) {
  * for a minute from being told so, and not once the player has changed the slots by hand: after
  * that a hero can stand just so with nothing paid. */
 const PAID = ['slotState', 'pactUsed', 'resourceState', 'slotTurn', 'concentration', 'inventory', 'hasMaterials'];
-const paidParts = (hero) => JSON.stringify(PAID.map((k) => hero[k] ?? null));
+const paidParts = (hero) => JSON.stringify([PAID.map((k) => hero[k] ?? null), (hero.toGive || []).map((x) => x.act)]);
 const SURE_AFTER = 60000;
 let unsure = null;      // { hero, spell, left, got, at }
 const landed = (hero, spell) => unsure?.hero === hero.id && Date.now() - unsure.at < SURE_AFTER
@@ -101,8 +102,8 @@ const landed = (hero, spell) => unsure?.hero === hero.id && Date.now() - unsure.
 /** Slots or points were changed by hand: what a lost try would have left says nothing any more. */
 export function forgetTry() { unsure = null; }
 
-/** Did the last try at this spell pay after all? Then there is nothing more to choose or to ask. */
-export const paidAlready = (spell) => landed(getState().character, spell);
+/** Did the last try at this spell pay after all? Then its answer: there is nothing more to choose or to ask. */
+export const paidAlready = (spell) => (landed(getState().character, spell) ? unsure.got : null);
 
 const put = (c, next) => {
   for (const k of Object.keys(c)) if (!(k in next)) delete c[k];
@@ -113,8 +114,12 @@ const put = (c, next) => {
  * Pay for a casting that was agreed to. Resolves castNow()'s answer with `was`,
  * the sheet as it was before the casting, or null: refused, which has been
  * said, or called off.
+ *
+ * `owes(level)` answers { act, name } for a spell that somebody is to get. It
+ * is written down in the same save as owed, with all it took, and what it
+ * replaces only waits to end until somebody has it: see owed.js.
  */
-export async function payCast(spell, how, mech, yes) {
+export async function payCast(spell, how, mech, yes, { alone = null, owes = null } = {}) {
   for (;;) {
     let got = null;
     let asks = [];
@@ -126,11 +131,19 @@ export async function payCast(spell, how, mech, yes) {
       asks = [];
       if (landed(c, spell)) { got = unsure.got; return; }
       const before = paidParts(c);
-      const out = castNow(c, d, spell, how, { mech, turn: turnNow(), agreed: yes.agreed, remember: yes.remember });
+      const out = castNow(c, d, spell, how, { mech, turn: turnNow(), agreed: yes.agreed, remember: yes.remember, alone });
       asks = open(out, yes);
       if (asks.length) return;          // the hero as they were: nothing is saved
       if (!out.ok) throw new Error(refusal(out.reason, spell, how));
-      got = { ...out, was: d };
+      const one = owes?.(out.level);
+      if (one) {
+        const { concentration, concentrationId: held } = out.hero;
+        const holds = Boolean(concentration) && held !== c.concentrationId;
+        out.hero = owe(out.hero, { ...one, spell: spell.id, level: out.level, took: tookBy(c, out, how, d),
+          ...(holds ? { was: heldNow(c), held } : {}) });
+        if (holds) out.events = [];
+      }
+      got = { ...out, was: d, owed: one?.act || null };
       const left = paidParts(out.hero);
       sure = left === before ? null : { hero: c.id, spell: spell.name, left, got };
       put(c, out.hero);

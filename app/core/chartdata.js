@@ -252,7 +252,7 @@ export const METRICS = {
       const days = new Map();
       for (const ev of events) {
         const p = ev.payload || {};
-        const cp = { sale: Number(p.priceCp), purchase: -Number(p.priceCp), gold_change: Number(p.delta) }[ev.type];
+        const cp = { sale: Number(p.priceCp), purchase: -Number(p.priceCp), gold_change: Number(p.delta), traded: Number(p.delta) }[ev.type];
         if (!cp || !people.wants(ev)) continue;
         const day = p.day === undefined || p.day === null ? NaN : Number(p.day);
         const key = Number.isFinite(day) ? day : 'none';

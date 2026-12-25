@@ -65,7 +65,8 @@ had to do, and `foundry-gym` the measure that decided it was done.
 
 ## 3.7: the market put right
 
-**Built and released as 3.7.0.** The plan, the research behind it and the
+**Released with 3.8.0.** It was made as 3.7 on its own branch, and that number
+went to effects, trades and adventures (below). The plan, the research behind it and the
 phases after it are in `docs/ACTION-PLAN-3.7.md`.
 
 Three notes from people who used the app. All are built.
@@ -118,18 +119,18 @@ hero has on the sheet without somebody choosing it.
 - A switch, off at the start, lets a recap go to a service the DM chose.
 - The Chrome side panel is gone.
 
-## Planned, with no number yet
+## 3.7.0: effects, trades and adventures
 
-Written as 3.7 before the market took that number.
+**Built, reviewed and released on 2026-12-25.**
 
 - **Effects from the party and the DM.** A buff is given to a hero, is listed on
-  their sheet, counts by itself, and runs out in rounds during a fight. The
-  running out is built in 3.9: effects there end on a turn.
+  their sheet, counts by itself, and runs out in rounds during a fight.
 - **Trading between heroes.** Items and coins, both sides agree, and the DM
   approves each trade (the default), only watches, or switches it off. Every
   trade is logged for the DM in all three. A party chest.
 - **Adventures.** A PDF becomes pages in the World book, monsters, items and
   people, and only the DM sees them until they are shown.
+- **Skills from a species** are a question of their own in Build.
 
 ## After 3.6
 

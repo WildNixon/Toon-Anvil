@@ -318,6 +318,41 @@ class TheSave(Table):
         self.came(lambda: [(e["payload"]["advantage"], len(e["payload"]["faces"])) for e in self.story("roll")], [(True, 2)])
         self.assertEqual(dm.crashed + kim.crashed + ann.crashed, [])
 
+    def test_what_others_laid_on_them_counts(self):
+        """Bless on a hero and Bane on a goblin, in the save and in the swing."""
+        dm = self.desk()
+        dm.evaluate(FALLS, MID)
+        self.fight(dm, ("Goblin Warrior", 1))
+        goblin = next(c for c in self.shared()["combatants"] if c["kind"] == "monster")
+        die = {"type": "roll_die", "dice": "1d4", "on": "attack rolls and saving throws"}
+        for n, (to, name, rules) in enumerate((({"hero": "kim"}, "Blessing", [die]),
+                                               ({"row": goblin["id"]}, "Hex", [{**die, "less": True}, {"type": "ac_bonus", "value": 5}]))):
+            got = self.post("/api/give", {"act": f"act-{n:08d}", "do": "give", "key": None, "by": None, "to": [to],
+                                          "own": {"name": name, "rules": rules}, "time": {"rounds": 10}}, token=self.dm)
+            self.assertEqual(got.status, 200, got)
+        self.sees(self.line(dm, "Goblin Warrior"), f"AC {goblin['ac'] + 5}")
+        kim = self.open("sheet", token=self.kim)
+        kim.evaluate(FALLS, MID)
+        self.ask(dm, damage="", who="Everyone")
+        self.came(lambda: self.shared()["call"]["answers"].get(goblin["id"], {}).get("total"), 11 + 2 - 3)
+        kim.click(".save-ask button:text-matches('^Roll it')")
+        self.came(lambda: [e["payload"]["total"] - e["payload"]["nat"] for e in self.story("save_rolled")], [self.dex() + 3])
+        self.press(dm, "Drop it")
+        for _ in range(2):
+            self.press(dm, "Next turn")
+        self.shows(dm, "Goblin Warrior's turn", ".fight-now")
+        row = self.line(dm, "Goblin Warrior").first
+        row.locator(".acts-list button").first.click()
+        bonus = int(row.locator(".acts-list button").first.inner_text().split("+")[1].split()[0])
+        self.sees(row.locator(".swing"), f"{11 + bonus - 3} to hit")
+        # A step taken back leaves on them what others laid there.
+        self.press(dm, "Back")
+        self.came(lambda: [e["name"] for e in self.shared()["effects"][goblin["id"]] if not e.get("over")], ["Hex"])
+        self.assertEqual(dm.crashed + kim.crashed, [])
+
+    def dex(self):
+        return (self.disk("characters", "kim")["abilities"]["dex"] - 10) // 2
+
     def test_news_that_comes_while_the_screen_is_read_again(self):
         """A blow draws a phone's screen again. What the DM did while it read
         was told to nobody, and a settled save stayed on the screen."""

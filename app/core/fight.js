@@ -13,8 +13,9 @@
  */
 
 import { conditionRules } from './conditions.js';
-import { d20, parse } from './dice.js';
+import { addedWords, parse, rollOwn } from './dice.js';
 import { concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
+import { bends, counted } from './laid.js';
 import { defaultRng } from './rng.js';
 import { readRolls } from './tilts.js';
 
@@ -480,7 +481,11 @@ const traitsOf = (stat) => (Array.isArray(stat?.traits) ? stat.traits : []).filt
 const has = (stat, start) => traitsOf(stat).some((t) => t.name.toLowerCase().startsWith(start.toLowerCase()));
 /** At 0 hit points it is not over: the words of its own trait say when. */
 const outlastsZero = (stat) => has(stat, 'Misty Escape') || traitsOf(stat).some((t) => /dies only if/i.test(t.text || ''));
-const idle = (row) => conditionRules(row.conditions).idle.length > 0;
+/** What others laid on a row, `lain(row)` everywhere below. In the DM's fight it is `effects` by row. */
+const nothing = () => null;
+/** Its conditions, with those a spell put on it. */
+const condsOf = (row, lain = nothing) => counted(row, lain(row)).conditions;
+const idle = (row, lain) => conditionRules(condsOf(row, lain)).idle.length > 0;
 const onSide = (row) => (row.side === 'ally' || row.kind === 'pc' ? 'ally' : 'enemy');
 const itsOwn = (row) => row.stat || null;
 
@@ -505,10 +510,10 @@ const bloodied = (row) => Number(row.hpMax) > 0 && Number(row.hp) * 2 <= Number(
 const auraOf = (stat) => traitsOf(stat).map((t) => ({ name: t.name, rolls: AURA.exec((t.text || '').trim())?.[2] }))
   .find((t) => t.rolls) || null;
 /** Its aura, or null while it is down or cannot act. */
-const auraHolds = (row, statOf) => (Number(row.hp) > 0 && !idle(row) ? auraOf(statOf(row)) : null);
+const auraHolds = (row, statOf, lain) => (Number(row.hp) > 0 && !idle(row, lain) ? auraOf(statOf(row)) : null);
 
 /** Who has such an aura, and stands and is able: [{ id, name, side }]. */
-export const auraKeepers = (rows, statOf = itsOwn) => (rows || []).filter((c) => auraHolds(c, statOf))
+export const auraKeepers = (rows, statOf = itsOwn, lain = nothing) => (rows || []).filter((c) => auraHolds(c, statOf, lain))
   .map((c) => ({ id: c.id, name: c.name, side: onSide(c) }));
 
 /**
@@ -516,7 +521,7 @@ export const auraKeepers = (rows, statOf = itsOwn) => (rows || []).filter((c) =>
  * { attack: [name], save: [name] }. `inAura` are those the DM says stand
  * within 10 feet: the board has no scale. `ability` is which save.
  */
-export function traitEdge(row, { rows = [], statOf = itsOwn, inAura = [], ability = null } = {}) {
+export function traitEdge(row, { rows = [], statOf = itsOwn, inAura = [], ability = null, lain = nothing } = {}) {
   const out = { attack: [], save: [] };
   const give = (name, rolls) => {
     const keys = readRolls(rolls) || [];
@@ -529,7 +534,7 @@ export function traitEdge(row, { rows = [], statOf = itsOwn, inAura = [], abilit
   }
   for (const c of rows.some((x) => x.id === row.id) ? rows : [row, ...rows]) {
     const near = c.id === row.id || ([...(inAura || [])].includes(row.id) && onSide(c) === onSide(row));
-    const aura = near && auraHolds(c, statOf);
+    const aura = near && auraHolds(c, statOf, lain);
     if (aura) give(aura.name, aura.rolls);
   }
   return out;
@@ -537,13 +542,16 @@ export function traitEdge(row, { rows = [], statOf = itsOwn, inAura = [], abilit
 
 /**
  * How a foe rolls the save of this call: { fails?, passes?, waits?,
- * advantage?, disadvantage?, why: [text] }. `waits`: nothing is rolled until
- * the DM has said so.
+ * advantage?, disadvantage?, plus?, dice?, why: [text] }. `waits`: nothing is
+ * rolled until the DM has said so. `plus` and `dice` are what others laid on
+ * it (Bane, Bless), and their Advantage stands in one sum with the rest.
  */
-export function foeEdge(row, call, { rows = [], statOf = itsOwn } = {}) {
+export function foeEdge(row, call, { rows = [], statOf = itsOwn, lain = nothing } = {}) {
   const stat = statOf(row);
   const spell = call.from?.spellId || null;
-  const base = saveEdge(row.conditions, call.ability);
+  const conditions = condsOf(row, lain);
+  const laid = bends(lain(row), 'save', `save:${call.ability}`);
+  const base = saveEdge(conditions, call.ability);
   const out = {};
   const why = [];
   if (base.fails) { out.fails = true; why.push('cannot move'); }
@@ -551,8 +559,8 @@ export function foeEdge(row, call, { rows = [], statOf = itsOwn } = {}) {
   if (!out.fails && spell === 'flesh-to-stone' && isConstruct(stat)) { out.passes = true; why.push('a Construct succeeds'); }
   if (!out.fails && spell === 'sleep' && neverTires(stat)) { out.passes = true; why.push('immune to Exhaustion'); }
 
-  const up = traitEdge(row, { rows, statOf, inAura: call.inAura, ability: call.ability }).save;
-  const down = [];
+  const up = [...traitEdge(row, { rows, statOf, inAura: call.inAura, ability: call.ability, lain }).save, ...laid.up];
+  const down = [...laid.down];
   if (call.from) {
     if (has(stat, 'Magic Resistance')) up.push('Magic Resistance');
     if (FOUGHT.has(spell) && onSide(row) === 'enemy') up.push('being fought');
@@ -561,18 +569,26 @@ export function foeEdge(row, call, { rows = [], statOf = itsOwn } = {}) {
     if (has(stat, 'Greater Magic Resistance')) { out.waits = true; why.push('Greater Magic Resistance: it succeeds by itself'); }
     if (BY_THE_DM[spell]) out.waits = true;
   }
-  if (call.ability === 'dex') down.push(...conditionRules(row.conditions).dexSave);
+  if (call.ability === 'dex') down.push(...conditionRules(conditions).dexSave);
   if (up.length && !down.length) out.advantage = true;
   if (down.length && !up.length) out.disadvantage = true;
+  if (laid.mod) out.plus = laid.mod;
+  if (laid.dice.length) out.dice = laid.dice;
   why.push(...up.map((n) => `Advantage, ${n}`), ...down.map((n) => `Disadvantage, ${n}`));
   return { ...out, why };
+}
+
+/** One save by its edge: the d20 with everything in it, and `why` in one line, "-3 Bane (1d4)" with it. */
+export function rollEdge(edge, mod, rng = defaultRng) {
+  const r = rollOwn({ mod: mod + (edge.plus || 0), advantage: edge.advantage, disadvantage: edge.disadvantage, dice: edge.dice }, {}, rng);
+  return { ...r, why: [...(edge.why || []), addedWords(r.added).trim()].filter(Boolean).join('; ') };
 }
 
 /**
  * What the card names for one foe and does not do: [text]. A trait is named
  * as its stat block names it.
  */
-export function leftToDm(row, call, { rows = [], statOf = itsOwn } = {}) {
+export function leftToDm(row, call, { rows = [], statOf = itsOwn, lain = nothing } = {}) {
   const stat = statOf(row);
   const spell = call.from?.spellId || null;
   const out = [];
@@ -585,8 +601,8 @@ export function leftToDm(row, call, { rows = [], statOf = itsOwn } = {}) {
       sleep: 'One immune to Exhaustion succeeds', 'ensnaring-strike': 'Large or larger has Advantage' }[spell];
     if (said) out.push(said);
   }
-  const aura = !auraHolds(row, statOf) && ![...(call.inAura || [])].includes(row.id)
-    && rows.find((c) => c.id !== row.id && onSide(c) === onSide(row) && auraHolds(c, statOf));
+  const aura = !auraHolds(row, statOf, lain) && ![...(call.inAura || [])].includes(row.id)
+    && rows.find((c) => c.id !== row.id && onSide(c) === onSide(row) && auraHolds(c, statOf, lain));
   if (aura) out.push(auraOf(statOf(aura)).name);
   return out;
 }
@@ -658,12 +674,13 @@ export function decideCall(call, id, pass) {
 /**
  * Roll for everybody the app can roll for: `modOf(row)` gives the bonus, or
  * null for one whose save nobody knows. `edgeOf(row)` is foeEdge() in the
- * DM's fight. Heroes are left to their players, and one that `waits` to the DM.
+ * DM's fight. `lain(row)` is what others laid on it, where no edge says so.
+ * Heroes are left to their players, and one that `waits` to the DM.
  */
-export function rollCall(call, rows, modOf, rng = defaultRng, edgeOf = null) {
+export function rollCall(call, rows, modOf, rng = defaultRng, edgeOf = null, lain = nothing) {
   for (const c of rows) {
     if (!call.targets.includes(c.id) || call.answers[c.id] || c.kind === 'pc') continue;
-    const edge = edgeOf ? edgeOf(c) : saveEdge(c.conditions, call.ability);
+    const edge = edgeOf ? edgeOf(c) : foeEdge(c, { ability: call.ability }, { statOf: () => null, lain });
     if (edge.waits) continue;
     if (edge.fails || edge.passes) {
       call.answers[c.id] = { by: 'dm', pass: !edge.fails, why: edge.why?.[0] || 'cannot move', ...(edgeOf ? { faces: [] } : {}) };
@@ -671,9 +688,8 @@ export function rollCall(call, rows, modOf, rng = defaultRng, edgeOf = null) {
     }
     const mod = modOf(c);
     if (mod === null || mod === undefined) continue;
-    const r = d20({ mod, advantage: Boolean(edge.advantage), disadvantage: Boolean(edge.disadvantage), rng });
-    answerCall(call, c.id, { total: r.total, nat: r.nat, by: 'app',
-      ...(edgeOf ? { faces: r.faces, why: (edge.why || []).join('; ') } : {}) });
+    const r = rollEdge(edge, mod, rng);
+    answerCall(call, c.id, { total: r.total, nat: r.nat, by: 'app', ...(edgeOf ? { faces: r.faces, why: r.why } : {}) });
   }
 }
 
@@ -727,12 +743,14 @@ export function parseDefences(value) {
  * or null. `falls`: this blow brought it to 0, and no trait of its says that
  * is not the end.
  */
-export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng } = {}) {
+export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng, lain = nothing } = {}) {
   return (rows || []).filter((c) => call.targets.includes(c.id) && call.answers[c.id]).map((c) => {
     const stat = statOf(c);
-    const defence = (key) => (Array.isArray(c[key]) ? c[key] : parseDefences(stat?.[key]));
-    const { stone } = conditionRules(c.conditions);
-    const evades = evadable(call) && !idle(c)
+    const own = (key) => (Array.isArray(c[key]) ? c[key] : parseDefences(stat?.[key]));
+    // Its own defences, and what a spell gave it (Stoneskin).
+    const on = counted({ ...c, resistances: own('resistances'), immunities: own('immunities') }, lain(c));
+    const { stone } = conditionRules(on.conditions);
+    const evades = evadable(call) && !idle(c, lain)
       && traitsOf(stat).some((t) => /^Evasion$/i.test(t.name));
     let amount = 0;
     let healed = 0;
@@ -741,8 +759,8 @@ export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng } = {
     for (const p of savedParts(call, c.id, { evades })) {
       const type = String(p.type || 'untyped').toLowerCase();
       const absorbs = traitsOf(stat).some((t) => t.name.toLowerCase() === `${type} absorption`);
-      const n = mitigate(p.amount, type, { resistances: stone ? [type] : defence('resistances'),
-        vulnerabilities: defence('vulnerabilities'), immunities: absorbs ? [] : defence('immunities') }).amount;
+      const n = mitigate(p.amount, type, { resistances: stone ? [type] : on.resistances,
+        vulnerabilities: own('vulnerabilities'), immunities: absorbs ? [] : on.immunities }).amount;
       // One that is at 0 already does not get up again by it.
       if (absorbs) { if (before > 0) healed += n; continue; }
       amount += n;
@@ -754,8 +772,7 @@ export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng } = {
     let stays = null;
     if (before > 0 && hp === 0 && !radiant && has(stat, 'Undead Fortitude')) {
       const dc = 5 + amount;
-      const r = d20({ mod: saveMod(stat, 'con') ?? 0, rng,
-        advantage: traitEdge(c, { rows, statOf, inAura: call.inAura, ability: 'con' }).save.length > 0 });
+      const r = rollEdge(foeEdge(c, { ability: 'con', inAura: call.inAura }, { rows, statOf, lain }), saveMod(stat, 'con') ?? 0, rng);
       stays = { dc, face: r.nat, total: r.total, saved: r.total >= dc };
       if (stays.saved) hp = 1;
     }
@@ -789,11 +806,12 @@ export function landCall(fight, done, { linked = () => false, by = null } = {}) 
     if (d.amount > 0) say(ours ? 'damage_taken' : 'damage_dealt', { target: c.name, amount: d.amount, via: 'stage' });
     if (d.amount > 0 && c.concentrating) {
       // One blow, so one save for the sum of its kinds. At 0 there is none to make.
-      const who = { concentration: c.concentrating, concentrationSaves: c.concentrationSaves };
+      const who = { concentration: c.concentrating, concentrationId: c.concentrationId, concentrationSaves: c.concentrationSaves };
       const ended = d.hp === 0 ? endConcentration(who, 'down') : null;
       const held = ended ? ended.hero : { ...oweSave(who, concentrationDc(d.amount)), concentrationLast: null };
       next = { ...next, concentrating: held.concentration || null, concentrationSaves: held.concentrationSaves || null,
-        concentrationLast: held.concentrationLast || null };
+        concentrationLast: held.concentrationLast || null,
+        ...(c.concentrationId ? { concentrationId: held.concentrationId || null } : {}) };
       // The Story is about the heroes: what a foe lost is only on the DM's screen.
       if (ended && c.kind === 'pc') for (const e of ended.events) say(e.type, e.payload);
     }

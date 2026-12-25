@@ -75,7 +75,8 @@ class Rules(WhoReads):
             self.assertNotIn(b"sessionId", self.get("/api/table", token=token).raw)
 
     def test_no_name_gives_a_seat_that_means_something_else(self):
-        for name in ("Everybody", "everybody!", "DM"):
+        self.assertFalse(self.join(self.code, "DM")["ok"], "that is what the DM is called")
+        for name in ("Everybody", "everybody!"):
             got = self.join(self.code, name)
             self.assertNotIn(got["profile"]["id"], ("p-everybody", "p-dm"))
             table.set_owner(got["profile"]["id"], f"hero-{got['profile']['id']}")

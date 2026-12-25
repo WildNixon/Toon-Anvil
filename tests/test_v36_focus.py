@@ -277,6 +277,10 @@ class OnTheSheet(Held, Screens):
         yes.wait_for()
         self.assertEqual((self.disk("characters", "kim"), self.story()), (before, []), "asked first, and nothing is written")
         yes.click()
+        # Asked first, and nothing is paid or given up until that is answered.
+        page.wait_for_selector(".give-who")
+        self.assertEqual(self.spell(), "Bless")
+        page.click(".action-sheet button:text-is('Cast it for nobody here')")
         self.came(self.spell, "Fly")
         self.came(self.ended, ["Stopped concentrating on Bless to cast Fly"])
         self.assertEqual(self.owed(), [])

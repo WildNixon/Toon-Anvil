@@ -1283,6 +1283,38 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 .handout-list .act { text-align: left; overflow-wrap: anywhere; }
 .handout-list small { color: var(--muted); font-size: 14px; }
 
+/* ---------- heroes trade ------------------------------------------------ */
+
+.trades { margin: 4px 0 10px; }
+.trade-card { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 6px; font-family: var(--ui); }
+:is(.trade-card, .trade-sum, .dm-trades li) p { margin: 0 0 6px; max-width: 74ch; overflow-wrap: anywhere; }
+.trade-card .btnrow { margin-top: 8px; }
+.trade-warn { padding-left: 10px; border-left: 4px solid var(--bad); }
+.trade-over > summary, .trade-foot summary { min-height: 44px; padding: 11px 0; font-family: var(--ui); color: var(--muted); cursor: pointer; }
+.action-sheet:has(.trade-form) { width: min(860px, 100vw); max-height: 92vh; }
+.trade-form { font-family: var(--ui); }
+.trade-whos, .trade-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px 24px; }
+.trade-cols { margin-top: 12px; }
+.trade-cols h4 { margin: 0 0 4px; }
+:is(.trade-who, .trade-why, .trade-way) { display: grid; gap: 4px; }
+.trade-way { max-width: 340px; margin: 6px 0; }
+.trade-thing { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--etch); }
+.trade-thing label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; cursor: pointer; }
+.trade-thing label span { min-width: 0; overflow-wrap: anywhere; }
+.trade-thing input[type='checkbox'] { flex: none; width: 20px; height: 20px; margin: 0; }
+.trade-thing input[type='number'] { width: 84px; min-height: 44px; }
+.trade-thing small, .trade-side small { color: var(--muted); font-size: 14px; }
+.trade-coins { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 10px; }
+.trade-coins label { display: grid; gap: 2px; font-size: 14px; color: var(--muted); }
+.trade-coins input { width: 100%; min-height: 44px; }
+.trade-sum { margin-top: 14px; padding-top: 10px; border-top: 2px solid var(--line); }
+.trade-word { z-index: 192; }
+.trade-word > span { flex-basis: 130px; }
+.dm-trades ul { list-style: none; margin: 0; padding: 0; }
+.dm-trades li { padding: 10px 0; border-top: 1px solid var(--etch); font-family: var(--ui); }
+.dm-trades ol li { padding: 4px 0; border: 0; }
+.trade-when { color: var(--muted); font-size: 14px; }
+
 /* ---------- a player suggests something to the DM ------------------------ */
 
 .suggest { margin: 2px 0 8px; font-family: var(--ui); }
@@ -1301,7 +1333,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
    removing the statement. */
 
 #rollcards {
-  position: fixed; right: 14px; bottom: 72px; z-index: 190;
+  position: fixed; right: 14px; bottom: max(72px, calc(var(--notice, 0px) + 22px + env(safe-area-inset-bottom))); z-index: 190;
   display: flex; flex-direction: column; gap: 8px;
   width: min(78vw, 280px); pointer-events: none;
 }
@@ -1328,6 +1360,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
 .rc-faces .face.used { color: var(--ink); border-color: var(--muted); }
 .rc-faces .face.spare { opacity: .7; text-decoration: line-through; }
 .rc-mod { font-size: 15px; color: var(--muted); }
+.rc-added { font-size: 14px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .rc-flag { font-size: 16px; font-weight: 700; margin-top: 2px; }
 .rc-extra { font-size: 14px; color: var(--muted); margin-top: 2px; }
 /* What the total was made of. Quieter than .rc-extra, which carries the

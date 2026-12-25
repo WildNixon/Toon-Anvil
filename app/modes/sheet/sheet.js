@@ -5,12 +5,12 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { cap, getState, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
-import { d20, fmt } from '../../core/dice.js';
+import { fmt, rollOwn } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
@@ -18,6 +18,7 @@ import {
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
+import { bringing } from '../../core/given.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
@@ -25,9 +26,11 @@ import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
+import { skillLines } from '../../core/feats.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
-import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
+import { tradesOf } from '../../ui/trade.js';
+import { tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
@@ -36,7 +39,7 @@ import { armed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
 import { forgetTry } from './agree.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
-import { addedDice, extrasBar, stand, swing } from './extras.js';
+import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from './extras.js';
 import { useRow } from './use.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
@@ -53,19 +56,18 @@ let unsubscribe = null;
 // tests rely on (every frozen string lives there).
 let tab = 'overview';
 
-/** The armed mode, and what the hero's own rules say of this roll. */
-function rollMode(own = {}) {
-  const mode = takeRollMode();
-  return { advantage: mode.advantage || Boolean(own.advantage), disadvantage: mode.disadvantage || Boolean(own.disadvantage) };
-}
+/** Roll what the hero's own numbers say, with the armed mode. */
+const rollNow = (own) => rollOwn(own, takeRollMode());
 
 /**
  * One roll, three audiences: the card for this screen, the journal line for
  * the Chronicle, and a `roll` event for the shared dice rail - allow-listed,
- * because the event stream reaches every seat at the table.
+ * because the event stream reaches every seat at the table. `settle` puts
+ * right what hung on the total when a die is added to it, see offerDice().
  */
-function tellTable(kind, label, r, extra = null, why = null, because = []) {
-  showCard(cardModel({ label, roll: r, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null }));
+function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined) {
+  const card = showCard(cardModel({ label, roll: r, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null }));
+  offerDice(card, { kind, label, total: r.total, settle }, draw);
   log('roll', safeRollPayload({
     kind,
     label,
@@ -82,10 +84,11 @@ function tellTable(kind, label, r, extra = null, why = null, because = []) {
 function showCard(model) {
   const card = pushRollCard(model);
   const seat = session.colourOf(getState().characterId);
-  if (!seat) return;
+  if (!seat) return card;
   card.dataset.colour = seat;
   // A crit's gold border outranks identity - the moment beats the seat.
   if (!model.crit && !model.fumble) card.style.borderLeftColor = seat;
+  return card;
 }
 
 /**
@@ -129,7 +132,7 @@ export async function render(root) {
     // A render still on its way will draw this, and put back what was typed.
     // Drawing first showed the box at its starting 5 for a moment, and a tap
     // in that moment took 5 damage instead of the number typed.
-    if (container === drawn) (redrawRail || draw)();
+    if (container === drawn) { (redrawRail || draw)(); if (redrawRail) countDown(); }
   });
 
   // The rail needs the table before it can draw it. Solo play skips the
@@ -191,6 +194,7 @@ function paint() {
   const { character, derived } = getState();
   container.innerHTML = '';
   redrawRail = null;
+  effectsAt = null;
   if (!character || !derived) {
     container.append(el('div', { class: 'empty' },
       'No character selected. Build one first.'));
@@ -244,10 +248,13 @@ function paint() {
     }
     // Nothing with a number input may come before the damage field, which is
     // on the hero's own panel: the first one on this screen is the damage.
-    main.append(heroPanel(derived));
+    // What is on them comes first. What they hold for others can wait below.
+    const laid = effectsPanel();
+    const first = character.effects?.some((e) => !e.over);
+    main.append(...(first ? [laid, heroPanel(derived)] : [heroPanel(derived), laid]));
     // What is still to be chosen can wait for a quiet moment, and an attack
     // cannot, so it stands below the attacks with a way down to it.
-    const undecided = choicesPanel(derived);
+    const undecided = choicesPanel(derived, skillLines(character, derived, getState().compendium?.classes));
     if (undecided) {
       undecided.id = 'still-to-choose';
       main.append(el('button', { class: 'act ghost small to-choose', type: 'button',
@@ -405,9 +412,9 @@ function heroPanel(d) {
     figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
-        const r = d20({ mod: d.initiative, ...rollMode({ advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage }) });
+        const r = rollNow({ mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice });
         log('initiative', { total: r.total, nat: r.nat });
-        tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt));
+        tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt), (total) => log('initiative', { total, nat: r.nat }));
       },
     }),
     figure('Passive', d.passivePerception, 'perception', { cls: 'is-passive' }),
@@ -475,6 +482,65 @@ function heroPanel(d) {
 // Fetched for the first hero who holds a spell.
 let focus = null;
 
+let fx = null;              // ui/components/effects.js, with the first effect
+/** Fetch it, and draw again once it is here. */
+function needEffects() {
+  return import('../../ui/components/effects.js').then(async (m) => {
+    await m.ready();
+    if (!fx) { fx = m; if (container?.dataset.rendered === 'sheet') draw(); }
+    return m;
+  });
+}
+const fightNow = () => (session.isOpen() ? liveRecord() : null);
+
+/** What others gave them, and what they hold for others. In a frame, because the DM's turns count it down. */
+let effectsAt = null;
+function effectsPanel() {
+  effectsAt = el('div', { class: 'effects-at' });
+  countDown();
+  return effectsAt;
+}
+function countDown() {
+  const { character } = getState();
+  if (!effectsAt || (!character?.effects?.length && !character?.concentration && !character?.toGive?.length)) return;
+  if (fx) fx.fill(effectsAt, character, fightNow(), draw); else needEffects().catch(() => {});
+}
+
+/**
+ * What a casting or a feature lays on somebody, or null. Asked before anything
+ * is paid. A list that did not load must not stop a casting, so that is said.
+ */
+async function giftOf(what) {
+  try { return await (await needEffects()).gift(what, getState().character, fightNow()); } catch (err) {
+    toast(String(err.message || err), 'bad');
+    return null;
+  }
+}
+
+/** Use a feature: {name, n} of what it costs, when it costs anything. False when nothing was spent. */
+async function useFeature(feature, cost) {
+  const one = await giftOf({ feature });
+  try {
+    const said = one ? await fx.choose(one) : 'nobody';
+    if (said === 'off') return false;
+    if (cost) {
+      forgetTry();
+      const saved = await saveWorked((c, d) => {
+        const r = d.resources.find((x) => x.name === cost.name);
+        if (!r || r.current < cost.n) throw new Error(`No ${cost.name} left`);
+        c.resourceState = { ...(c.resourceState || {}), [r.name]: r.current - cost.n };
+        if (said !== 'nobody') Object.assign(c, fx.owe(c, { act: one.act, name: one.spec.name, feature, took: { use: r.name, n: cost.n, of: r.max } }));
+      });
+      forgetTry();
+      if (!saved) return false;
+      await log('resource_spent', { resource: cost.name, amount: cost.n });
+      draw();
+    }
+    if (said !== 'nobody') await fx.finish(one, said);
+    return true;
+  } finally { fx?.release(one); draw(); }
+}
+
 /** What they concentrate on, the saves that are due for it, or how it ended. */
 function focusLine(d) {
   const ch = getState().character;
@@ -486,18 +552,21 @@ function focusLine(d) {
     act: answerFocus }) || '';
 }
 
+async function focusChange(work) {
+  let done;
+  await saveCharacter((c) => { done = work(c); return done.hero; });
+  for (const ev of done.events) await logAfter(ev.type, ev.payload);
+  return done;
+}
+
 async function answerFocus(kind, id, roll) {
   const out = await focus.respond(kind, id, { roll,
     mode: () => ({ advantage: armed() === 'adv', disadvantage: armed() === 'dis' }),
-    async change(work) {
-      let done;
-      await saveCharacter((c) => { done = work(c); return done.hero; });
-      for (const ev of done.events) await logAfter(ev.type, ev.payload);
-      return done;
-    } });
+    change: focusChange });
   if (out?.rolled && out.counted) {
     takeRollMode();
-    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}`);
+    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}`, null, [],
+      out.kept ? null : focus.saveAfterAll(out, focusChange));
   }
   draw();
 }
@@ -505,16 +574,17 @@ async function answerFocus(kind, id, roll) {
 /** What is on them stands in the heading; the whole list is one tap away. */
 function conditionsFold(d) {
   const on = [...(d.conditions || []), ...(d.exhaustion ? [`Exhaustion ${d.exhaustion}`] : [])];
+  const from = (c) => (on.includes(c) ? bringing(getState().character?.effects, c).map((e) => e.name) : []);
   const fold = el('details', { class: 'fold', 'data-keep': 'fold:conditions', 'data-opened': 'false' });
   fold.append(el('summary', {}, 'Conditions',
     el('span', { class: 'fold-said' }, on.length
-      ? on.map((c) => el('span', { class: 'chip bad' }, c)) : 'none')));
+      ? on.map((c) => el('span', { class: 'chip bad' }, from(c).length ? `${c}, from ${inWords(from(c))}` : c)) : 'none')));
   fold.append(el('div', { class: 'tired' }, el('span', {}, 'Exhaustion'),
     stepper(d.exhaustion, 6, 'exhaustion', (step) => tire(step))));
   fold.append(el('div', { class: 'btnrow' }, CONDITIONS.filter((c) => !isExhaustion(c)).map((c) => el('button', {
     type: 'button', class: `chip${on.includes(c) ? ' bad' : ''}`,
     'aria-pressed': String(on.includes(c)), onClick: () => toggleCondition(c),
-  }, c))));
+  }, from(c).length ? `${c}, from ${inWords(from(c))}` : c))));
   return fold;
 }
 
@@ -646,12 +716,14 @@ async function dropTemp() {
 function askRest(kind, d) {
   const long = kind === 'long';
   const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
-  const over = new Set(long ? d.conditions.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
-  if (!pools.length && !d.conditions.length) return Promise.resolve({ dice: {}, over: [] });
+  // Those an effect brings end with it, and not by a tick here.
+  const own = getState().character.conditions || [];
+  const over = new Set(long ? own.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
+  if (!pools.length && !own.length) return Promise.resolve({ dice: {}, over: [] });
   const pick = pools.length ? suggestHitDice(d) : {};
-  const fades = () => (d.conditions.length ? el('fieldset', { class: 'rest-over' },
+  const fades = () => (own.length ? el('fieldset', { class: 'rest-over' },
     el('legend', {}, long ? 'These are over by morning' : 'Is one of these over after an hour?'),
-    d.conditions.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
+    own.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
       onChange: (ev) => { if (ev.target.checked) over.add(c); else over.delete(c); } }), ` ${c}`)),
     el('p', { class: 'fine' }, long ? 'Untick what lasts longer, such as a curse. Exhaustion eases by one level.'
       : 'A short rest ends no condition by itself. Tick what has run out.')) : null);
@@ -685,7 +757,7 @@ function askRest(kind, d) {
   });
 }
 
-/** Has the spell they hold run out after an hour? One nobody knows is left alone. */
+/** Has the spell they hold run out after an hour, by its text? One nobody knows is left alone. */
 function goneInAnHour(d) {
   const known = allSpells || getState().compendium?.spells || [];
   const lasts = d.concentration && known.find((s) => s.name === d.concentration)?.duration;
@@ -698,12 +770,22 @@ async function rest(kind) {
   const said = derived.hp.current > 0 ? await askRest(kind, derived) : { dice: {}, over: [] };
   if (!said) return;
   let res;
+  // What was laid on them runs out in that time as well.
+  const { effects, toGive, concentrationClock } = getState().character;
+  const over = effects?.length || toGive?.length || concentrationClock ? (await needEffects()).restOver(kind) : null;
   const saved = await saveWorked((c, d) => {
-    res = kind === 'long' ? engineLongRest(c, d, said) : engineShortRest(c, d, { ...said, spellOver: goneInAnHour(d) });
+    const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)) };
+    res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
     // With no campaign to turn the day, a night's sleep is the dawn a wand waits for.
     if (kind === 'long') c.restDay = (Number(c.restDay) || 0) + 1;
+    over?.from(c);
+    // Whom to give a spell to is not still open an hour later, and its price may be back already.
+    if (c.toGive) {
+      if (fx) res.events.push(...c.toGive.flatMap(fx.nowOver));
+      c.toGive = null;
+    }
     // A Human wakes up inspired.
     if (kind === 'long' && !c.inspiration
         && d.features.some((f) => /gain Heroic Inspiration whenever you finish a Long Rest/i.test(f.text || ''))) {
@@ -713,8 +795,8 @@ async function rest(kind) {
   });
   if (!saved) return;
   for (const ev of res.events) await log(ev.type, ev.payload);
-  toast(res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
-    : `${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
+  toast((res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
+    : `${kind === 'long' ? 'Long' : 'Short'} rest taken`) + (await over?.tell() || ''), 'ok');
   // Arcane Recovery and its kind belong to the end of a short rest.
   const ready = kind === 'short' ? getState().derived.resources.filter((r) => r.gives && r.current > 0
     && /finish(?:es)? a Short Rest/i.test(getState().derived.features.find((f) => f.name === r.name)?.text || '')) : [];
@@ -738,6 +820,12 @@ async function inspire(gain) {
 }
 
 async function toggleCondition(cond) {
+  const { character, derived } = getState();
+  if (derived?.conditions?.includes(cond) && bringing(character?.effects, cond).length) {
+    // Their own mark goes with it: two of one condition are one on the screen.
+    if (!await (await needEffects()).takeOffWith(cond, { hero: character.id }, character.effects)
+      || !(getState().character.conditions || []).includes(cond)) { draw(); return; }
+  }
   // As it was on the screen when it was tapped: the DM may mark the same one
   // in the same moment, and two hands marking it must not cancel out.
   const had = (getState().derived?.conditions || []).includes(cond);
@@ -809,7 +897,8 @@ function deathPanel(d) {
 
 async function rollDeathSave() {
   const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
-  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)));
+  const settle = deathAfterAll(res, (edit) => saveWorked((c) => Object.assign(c, edit(c))));
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), settle);
   let counted = false;
   await saveCharacter((c) => {
     const out = acts.takeDeathSave(c, res);
@@ -837,7 +926,7 @@ function abilitiesPanel(d) {
     const saveWhy = breakdown([
       { n: d.mods[ab], what: ab.toUpperCase() },
       { n: save.proficient ? d.proficiencyBonus : 0, what: 'prof' },
-      { n: save.bonus, what: 'aura' },
+      { n: save.bonus, what: save.bonusFrom },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
     // d20Penalty is folded into saves, skills, attacks and initiative by
@@ -845,13 +934,14 @@ function abilitiesPanel(d) {
     // roll exhaustion never touched. Added here rather than in derive
     // because `mods` is the plain ability modifier that everything else
     // is built from, and moving the penalty into it would count it twice.
-    const mod = d.mods[ab] + (d.d20Penalty || 0);
+    const mod = d.mods[ab] + d.checks[ab].bonus + (d.d20Penalty || 0);
     rows.append(el('button', {
       type: 'button', class: 'stat clickable ability-check', onClick: () => {
-        const r = d20({ mod, ...rollMode(d.checks[ab]) });
+        const r = rollNow({ ...d.checks[ab], mod });
         log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
         tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
+          { n: d.checks[ab].bonus, what: 'bonus' },
           { n: d.d20Penalty, what: 'exhausted' },
         ]), tiltWords(d.checks[ab].tilt));
       },
@@ -868,7 +958,7 @@ function abilitiesPanel(d) {
           toast(why, 'bad');
           return;
         }
-        const r = d20({ mod: save.mod, ...rollMode(save) });
+        const r = rollNow(save);
         log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
         tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, tiltWords(save.tilt));
       },
@@ -906,19 +996,19 @@ function skillsPanel(d) {
         : info.proficient ? d.proficiencyBonus : 0,
       what: info.expertise ? 'expertise' : 'prof' },
       { n: info.half, what: 'half prof' },
-      { n: info.bonus, what: 'order' },
+      { n: info.bonus, what: info.bonusFrom },
       { n: d.d20Penalty, what: 'exhausted' },
     ]);
     list.append(el('button', {
       type: 'button',
       class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
       onClick: () => {
-        const r = d20({ mod: info.mod, ...rollMode(info) });
+        const r = rollNow(info);
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
         tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
       },
-    }, el('span', { class: 'skill-name' }, cap(skill), why || leaning(info)
-      ? el('small', {}, [why, leaning(info)].filter(Boolean).join(' · ')) : null),
+    }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(info)
+      ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(info)].filter(Boolean).join(' · ')) : null),
     el('span', { class: 'skill-mod' }, sign(info.mod))));
   }
   panel.append(list);
@@ -1264,10 +1354,10 @@ function choiceField(c, d, onPick) {
   const byId = (id) => c.options.find((o) => o.key === id);
   const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}` },
   el('option', { value: '' }, 'Not chosen yet'),
-  ...c.options.map((o) => el('option', { value: o.key }, o.label)));
+  ...c.options.map((o) => el('option', { value: o.key }, c.ticks && o.note ? `${o.label} (${o.note})` : o.label)));
   pick.value = c.value || '';
   const text = el('div', { class: 'choice-text' });
-  const explain = () => { text.innerHTML = md(byId(pick.value)?.text || ''); };
+  const explain = () => { text.innerHTML = md(byId(pick.value)?.text || (c.options.length ? '' : c.problem) || ''); };
   pick.addEventListener('change', () => { explain(); onPick?.(pick.value); });
   explain();
   return { pick, text };
@@ -1292,11 +1382,11 @@ function grouped(list) {
  * five invocations to pick, and five lists of 28 fill a phone.
  *
  * Build draws its own list, made picks included, and writes them down with
- * the same setChoice.
+ * the same setChoice. `owed` is what only Build can put right.
  */
-function choicesPanel(d) {
+function choicesPanel(d, owed = []) {
   const list = (d.choices || []).filter((c) => !c.value);
-  if (!list.length) return null;
+  if (!list.length && !owed.length) return null;
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'Still to choose'));
 
@@ -1325,7 +1415,13 @@ function choicesPanel(d) {
     (mine === groups[0] ? panel : rest).append(box);
   }
   if (groups.length > 1) panel.append(rest);
-  panel.append(el('p', { class: 'fine' },
+  if (owed.length) {
+    const { character } = getState();
+    const open = session.ownedCharacterIds() === null || session.forgeOpen() || session.myGrant(character.id) !== null;
+    panel.append(...owed.map((q) => el('p', { class: 'said owed' }, q.text)),
+      el('p', { class: 'fine' }, open ? 'This is done in Build.' : 'Build does this when the DM opens it.'));
+  }
+  if (groups.length) panel.append(el('p', { class: 'fine' },
     'This is part of who they are. Changing it later is done in Build, '
     + 'except what a rest can change: that is on the Features tab.'));
   return panel;
@@ -1491,6 +1587,7 @@ function spendPanel(d) {
 }
 
 async function spendResource(r, amount) {
+  if (amount > 0) return useFeature(r.name, { name: r.name, n: amount });
   forgetTry();
   await saveCharacter((c) => {
     const state = { ...(c.resourceState || {}) };
@@ -1500,7 +1597,6 @@ async function spendResource(r, amount) {
     return c;
   });
   forgetTry();          // and again: a cast before it in the queue may only have failed now
-  if (amount > 0) await log('resource_spent', { resource: r.name, amount });
   draw();
   return true;
 }
@@ -1578,7 +1674,7 @@ function spellPanel(d) {
   // slot and either will do, so when both would the choice is theirs.
   const castButtons = (s, granted) => {
     const add = (label, how, quiet = false) => el('button', {
-      class: `act small${quiet ? ' ghost' : ''}`, onClick: () => cast(s, how),
+      class: `act small${quiet ? ' ghost' : ''}`, 'data-keep': `cast:${s.id}:${label}`, onClick: () => cast(s, how),
       // Said plainly rather than left to fail: there is no slot for it.
       disabled: label === 'Cast' && s.level > 0 && !pickSlot(sc, s.level),
     }, label);
@@ -1660,7 +1756,8 @@ async function slotBack(level) {
 }
 
 /** Every Cast button there is: see cast.js. */
-const cast = (spell, how = {}) => castSpell(spell, how, { rollMode, rolled: tellSpell, tell, draw });
+const cast = (spell, how = {}) => castSpell(spell, how, {
+  rollMode: takeRollMode, rolled: tellSpell, tell, draw, gift: giftOf, fx: () => fx });
 
 /** One thing a spell rolled, on the card and in the table's dice. */
 function tellSpell(one) {
@@ -1683,7 +1780,9 @@ function featuresPanel(d) {
   }
   for (const f of d.features) {
     const counted = (f.effects || []).some((e) => e.type !== 'narrative_only');
-    panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false' },
+    panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false',
+      // Some of them are for others: a paladin's aura, a stunning strike.
+      onToggle: (e) => { const at = e.currentTarget; if (at.open) needEffects().then((m) => m.giveAt(at, f.name, fightNow(), () => useFeature(f.name, m.costOf(f.name, getState().derived))), () => {}); } },
       el('summary', {}, el('span', { class: 'feature-level' }, `Level ${f.level}`),
         el('strong', {}, f.name),
         counted ? el('span', { class: 'feature-counted' }, 'counted') : null),
@@ -1733,6 +1832,7 @@ function inventoryPanel(d) {
         ? el('span', { class: 'fine' }, cap(d.encumbrance)) : null),
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
+  if (getState().characterId) panel.append(tradesOf(getState().characterId));
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
   // The books say what each thing is, and what a magic one is made on.
   if (!books && d.inventory.length) {

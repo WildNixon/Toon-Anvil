@@ -15,7 +15,7 @@
 import { seededRng } from '../../core/rng.js';
 import { roll } from '../../core/dice.js';
 import { stampDay } from '../../core/campaign.js';
-import { carry, magicPrice, packId } from '../shop/stock.js';
+import { carry, magicPrice, mayTurnUp, packId } from '../shop/stock.js';
 
 /**
  * A DM's own item is in no book, so its words and its rules travel with it:
@@ -106,7 +106,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
   if (!individual) {
     const want = Math.max(0, roll(band.magicItems.count, { rng }).total);
     const pool = magicItems.filter(
-      (m) => band.magicItems.rarities.includes(m.rarity),
+      (m) => mayTurnUp(m) && band.magicItems.rarities.includes(m.rarity),
     );
     // Draw without replacement: a hoard of three identical wands is a bug
     // report waiting to happen.

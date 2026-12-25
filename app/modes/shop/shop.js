@@ -9,11 +9,14 @@ import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js'
 import { db } from '../../core/db.js';
 import { log, logAfter, logOf } from '../../core/events.js';
 import { fmt } from '../../core/dice.js';
+import { tiltWords } from '../../core/tilts.js';
+import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
+import { offerDice } from '../sheet/extras.js';
 import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
-  WAYS, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
+  WAYS, addedAfter, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
 } from './market.js';
 import {
   SHOP_TYPES, SETTLEMENT, carry, editShelf, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
@@ -345,15 +348,23 @@ function hagglePart(derived) {
         class: 'act ghost small', 'data-way': way, disabled: !ways[way].open,
         title: ways[way].open ? '' : 'It failed today. Try it again tomorrow.',
         onClick: () => haggle(way),
-      }, derived ? `${label} ${sign(derived.skills[way].mod)}` : label))),
+      }, derived ? odds(label, derived.skills[way], advantage) : label))),
       el('small', {}, [`${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left today.`,
         advantage ? 'You have Advantage with a friend.' : null,
         failed.length ? `${failed.join(' and ')} failed today.` : null].filter(Boolean).join(' ')),
       el('small', {}, 'A threat that fails costs 10%, not 5. A lie found out ends it for the day.')));
 }
 
+/** "Persuasion +5 +1d4, with disadvantage", with a friend's Advantage in it. */
+function odds(label, { mod, dice = [], ...own }, friend) {
+  const up = friend || own.advantage;
+  return `${label} ${sign(mod)}${dice.map((x) => ` ${x.less ? '-' : '+'}${x.dice}`).join('')}${
+    up === own.disadvantage ? '' : up ? ', with advantage' : ', with disadvantage'}`;
+}
+
 const trying = inTurn();
 const haggle = (way) => trying(() => haggleBy(way), 'haggle');
+let lastCard = null;      // of the last try: a die can be added to it until the next one
 
 async function haggleBy(way) {
   const { derived, characterId } = getState();
@@ -363,18 +374,38 @@ async function haggleBy(way) {
   const at = shop.id;
   await readShops();
   if (shop?.id !== at) { draw(); return toast('That shop has closed', 'warn'); }
-  const said = tryHaggle(shop, events, characterId, hereOf(campaign).day, way, { mod: derived.skills[way].mod });
+  const own = derived.skills[way];
+  const { attitude: from, advantage: friend } = door();
+  const said = tryHaggle(shop, events, characterId, hereOf(campaign).day, way, own);
   if (!said.ok) {
     draw();
     return toast(said.why === 'failed' ? `${WAYS[way]} has failed here today` : 'There is no more haggling here today', 'warn');
   }
-  const { faces, nat, roll, dc, success } = said;
-  const ev = haggleEvent(shop, characterId, said, campaign);
-  await log(ev.type, ev.payload, { characterId: ev.characterId });
-  await readShops();
-  toast(`${WAYS[way]} ${fmt({ faces, nat, mod: roll - nat, total: roll })} vs DC ${dc} - ${
+  lastCard?.querySelector('.rc-offers')?.remove();
+  const { faces, nat, roll, dc, success, added } = said;
+  const theirs = shop;
+  const say = async (done) => {
+    const ev = haggleEvent(theirs, characterId, done, campaign);
+    await log(ev.type, ev.payload, { characterId: ev.characterId });
+    await readShops();
+    return done.success;
+  };
+  await say(said);
+  const up = friend || own.advantage;
+  const r = { faces, nat, mod: own.mod, total: roll, added, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
+  toast(`${WAYS[way]} ${fmt(r)} vs DC ${dc} - ${
     success ? 'they soften' : way === 'deception' ? 'they see through it' : 'they bristle'}`, success ? 'ok' : 'bad');
   draw();
+  const because = tiltWords({ ...own.tilt, up: [...(friend ? ['a friend'] : []), ...(own.tilt?.up || [])] });
+  if (derived.offers.length || because.length || added?.length) {
+    const label = `Haggling (${WAYS[way]})`;
+    lastCard = pushRollCard(cardModel({ label, roll: r, extra: `DC ${dc}`, why: because.join(', ') }));
+    // A die added afterwards writes the same try again with what it came to.
+    offerDice(lastCard, { kind: 'skill', label, total: roll, settle: success ? null : async (total) => {
+      toast(await say(addedAfter(theirs, said, total, from)) ? 'They soften after all' : 'They still bristle', 'info');
+      return true;
+    } }, draw);
+  }
   return null;
 }
 

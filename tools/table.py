@@ -30,6 +30,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote_to_bytes
@@ -220,6 +221,11 @@ def normalise_code(raw: str) -> str:
 # lifecycle
 # --------------------------------------------------------------------------
 
+def _stays(data: dict) -> dict:
+    """What the DM has set for the players once, for this evening and the next."""
+    return {"trading": trading_way(data), **({"giving": False} if data.get("giving") is False else {})}
+
+
 def session_now(data: dict) -> str | None:
     """The session that an open table is in the middle of. None before the
     first thing of the evening is on the record, whatever was played last."""
@@ -253,7 +259,7 @@ def open_table(dm_name: str = "DM", campaign_id: str | None = None,
     """
     with _lock:
         evening = _evening(read(), campaign_id or None)
-        data = _blank()
+        data = {**_blank(), **_stays(read())}
         if evening:
             data["sessionId"] = evening["sessionId"]
         data["open"] = True
@@ -284,8 +290,15 @@ def close_table() -> dict:
     """End it. Every token stops working immediately."""
     with _lock:
         evening = _evening(read())
-        _replace_table({**_blank(), **({"evening": evening} if evening else {})})
+        _replace_table({**_blank(), **_stays(read()), **({"evening": evening} if evening else {})})
     return {"ok": True, "closed": True}
+
+
+def dms_name(name) -> bool:
+    """Does this name say "the DM"? In the Story and the trade log, and on the
+    other phones, those words are the DM, so no player goes by them."""
+    plain = unicodedata.normalize("NFKC", str(name or "")).casefold()
+    return re.sub(r"[\W_]+", "", plain) in ("dm", "thedm", "dungeonmaster", "thedungeonmaster")
 
 
 def join(code: str, name: str) -> dict:
@@ -315,6 +328,8 @@ def join(code: str, name: str) -> dict:
             return {"ok": False, "error": "that code does not match."}
 
         clean = (name or "Player").strip()[:40] or "Player"
+        if dms_name(clean):
+            return {"ok": False, "error": "that is what the DM is called here. Join under your own name."}
         pid = f"p-{re.sub(r'[^a-z0-9]+', '-', clean.lower()).strip('-') or 'player'}"
         # Nor the seat of somebody who has left: an old hero may name it as its
         # owner, and the next Kim is not always the same Kim.
@@ -420,6 +435,8 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # The whole gate is visible state: a player's Build appears and
         # disappears off these two fields.
         "forgeOpen": bool(data.get("forgeOpen")),
+        "giving": data.get("giving") is not False,
+        "trading": trading_way(data),
         # Public, like forgeOpen: every seat's lobby watches this to know
         # when to stop waiting. It is not a secret and it is not a permission.
         "started": bool(data.get("started")),
@@ -496,7 +513,8 @@ def restyle_profile(profile_id: str, patch: dict) -> dict:
         prof = data.get("profiles", {}).get(profile_id)
         if not prof:
             return {"ok": False, "error": "no such profile"}
-        if isinstance(patch.get("name"), str) and patch["name"].strip():
+        if isinstance(patch.get("name"), str) and patch["name"].strip() \
+                and (prof.get("role") == "dm" or not dms_name(patch["name"].strip()[:40])):
             prof["name"] = patch["name"].strip()[:40]
         colour = patch.get("colour")
         if colour is None or (isinstance(colour, str)
@@ -548,6 +566,36 @@ def set_forge(open_: bool) -> dict:
         data["forgeOpen"] = bool(open_)
         _write(data)
         return {"ok": True, "forgeOpen": data["forgeOpen"]}
+
+
+def set_giving(open_: bool) -> dict:
+    """May players lay effects on each other's heroes? The DM always may.
+    The word stays for the next evening, as the one on trading does."""
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return {"ok": False, "error": "no table is open"}
+        data["giving"] = bool(open_)
+        _write(data)
+        return {"ok": True, "giving": data["giving"]}
+
+
+def trading_way(data: dict) -> str:
+    """How heroes trade at this table: "approve", "free" or "off"."""
+    return data["trading"] if data.get("trading") in ("free", "off") else "approve"
+
+
+def set_trading(how) -> dict:
+    """The DM's word stays for the next evening, when the table is a new one."""
+    with _lock:
+        data = read()
+        if not data.get("open"):
+            return {"ok": False, "error": "no table is open"}
+        if how not in ("approve", "free", "off"):
+            return {"ok": False, "error": "that is not one of the three ways"}
+        data["trading"] = how
+        _write(data)
+        return {"ok": True, "trading": how}
 
 
 def set_started(started: bool) -> dict:
@@ -613,7 +661,12 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
 SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
-                "custom-monsters", "custom-items", "custom-spells"}
+                "trades", "chests", "custom-monsters", "custom-items", "custom-spells"}
+
+# Words that no hero has for an id. In a trade the chest and the DM go by
+# ":chest" and ":dm" (trading.py), which cannot be an id at all; these two are
+# kept free as well, for whoever reads the bare word.
+NO_HERO = {"chest", "dm"}
 
 
 # --------------------------------------------------------------------------
@@ -630,15 +683,16 @@ SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "enc
 # No player is ever sent one. In its place they read the name the target has
 # NOW, when they may read the target, and otherwise GAP: the name written in
 # the link may be an old one, and the id is made out of a name too. GAP is the
-# same for every kind, for a hidden one and for one that is gone.
-LINK = re.compile(r"\[([^\[\]\n]*)\]\((people|pages|places|factions|maps|heroes)/([^()\[\] \n]+)\)")
+# same for every kind, for a hidden one and for one that is gone. A monster is
+# the exception: "three thugs" are the words of the text itself, and they stay.
+LINK = re.compile(r"\[([^\[\]\n]*)\]\((people|pages|places|factions|maps|heroes|monsters)/([^()\[\] \n]+)\)")
 GAP = "..."
 # A player's text is read more widely than that. A DM can type a link inside the
 # name of another, forget a bracket, put a line end in a name or a word after
 # the id: none is a link on the DM's screen, and each holds an id. So whatever
 # ends like a link goes, from the bracket it closes, or from the start of its
 # line when it closes none, and is GAP unless it is one whole link.
-_LINK_PART = re.compile(r"\[|\](\(\s*(?:people|pages|places|factions|maps|heroes)/"
+_LINK_PART = re.compile(r"\[|\](\(\s*(?:people|pages|places|factions|maps|heroes|monsters)/"
                         r"(?:[^()\n]*\)|(?:(?!\]\()[^\s()])*))?", re.I)
 # A name goes out once for every link to it, and a player names their own hero.
 _LINK_NAME_LONG = 200
@@ -658,7 +712,7 @@ def what_decides(path: Path) -> dict | None:
             rec = read_record(path)
             if not isinstance(rec, dict):
                 return None
-            brief = {k: rec[k] for k in ("name", "shown", "kind", "pictureWho") if k in rec}
+            brief = {k: rec[k] for k in ("id", "name", "shown", "kind", "pictureWho", "dmOnly") if k in rec}
             # Whether a handout is there for a reader is in who reads what is on it.
             parts = rec.get("parts")
             brief["parts"] = [{"id": "", "text": "x" if _says(x["text"]) else "", "who": x.get("who")}
@@ -666,6 +720,9 @@ def what_decides(path: Path) -> dict | None:
                               if isinstance(x, dict) and isinstance(x.get("text"), str)]
             if picture_of(rec, "picture"):
                 brief["picture"] = {}
+            if isinstance(rec.get("sides"), list):         # a trade is its two heroes'
+                brief.update(sides=[{"hero": s.get("hero")} for s in rec["sides"] if isinstance(s, dict)],
+                             state=rec.get("state"), ended=rec.get("ended"))
             for key in _LINK_LISTS.values():
                 rows = rec.get(key)
                 brief[key] = [{k: x.get(k) for k in ("id", "name", "public")}
@@ -716,9 +773,10 @@ def links_read(text: str, profile: dict, names: dict) -> list:
         while out and out[-1][1] > start:
             start, alone = min(start, out.pop()[0]), False         # one inside another: neither
         whole = LINK.fullmatch(text, start, m.end()) if alone else None
-        if whole and (whole[2], whole[3]) not in names:
+        if whole and whole[2] != "monsters" and (whole[2], whole[3]) not in names:
             names[whole[2], whole[3]] = _link_name(whole[2], whole[3], profile)
-        out.append((start, m.end(), names[whole[2], whole[3]] if whole else GAP))
+        out.append((start, m.end(), GAP if not whole else whole[1] or GAP if whole[2] == "monsters"
+                    else names[whole[2], whole[3]]))
     return out
 
 
@@ -812,7 +870,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         # or is not back, its reaction - is the DM's to know as well.
         return ("xp",) if c.get("kind") == "pc" else (
             "xp", "resistances", "immunities", "vulnerabilities",
-            "conSave", "concentrationSaves", "concentrationLast",
+            "conSave", "concentrationSaves", "concentrationLast", "given",
             "legendary", "recharge", "reacted")
 
     # What the fight is worth is how hard the DM made it - never a player's,
@@ -835,6 +893,9 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         # Where a token stands on a map the players cannot see is not theirs.
         return ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
 
+    if record.get("effects"):
+        import giving                                          # noqa: PLC0415
+        record["effects"] = giving.for_players(record["effects"])
     record["combatants"] = [
         {k: v for k, v in c.items() if k not in secret(c) + place(c)} if isinstance(c, dict) else c
         for c in record.get("combatants") or []]
@@ -896,6 +957,16 @@ def _only_names_subclass(now, was) -> bool:
     return True
 
 
+def without_effects(hero: dict) -> None:
+    """Take off a hero what others laid on them, and the hit points with it."""
+    import giving      # it needs this file first                # noqa: PLC0415
+    effects, hero["effects"] = hero.get("effects"), []
+    try:
+        giving.keep_hp(hero, giving.hp_given(effects), [], [])
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        pass                       # they were no effects at all
+
+
 def may_write(profile: dict | None, kind: str, record_id: str,
               existing: dict | None = None, exists: bool = False,
               incoming: dict | None = None) -> tuple[bool, str]:
@@ -940,6 +1011,9 @@ def may_write(profile: dict | None, kind: str, record_id: str,
             # Creation is a forge act. With the forge open (session zero, or
             # the DM reopened it) anyone at the table may create; the claim is
             # recorded separately, so this cannot be used to take one over.
+            if forge and (incoming or {}).get("effects"):
+                # serve.py takes them off first. Nobody lays one by hand.
+                return False, "what others laid on you is counted by the table."
             if forge:
                 return True, ""
             return False, ("the forge is closed. Ask the DM to open it "
@@ -989,6 +1063,9 @@ def may_write(profile: dict | None, kind: str, record_id: str,
         if not forge and _canon(incoming.get("classes")) != _canon((existing or {}).get("classes")) \
                 and odd_level(incoming):
             return False, "a level is a whole number from 1 to 20."
+        import giving      # it needs this file first            # noqa: PLC0415
+        if not giving.only_ended(incoming.get("effects"), (existing or {}).get("effects")):
+            return False, "what others laid on you is counted by the table. Take it off, or ask the DM."
         new_total = total_level(incoming)
         old_total = total_level(existing)
         if new_total > old_total and not forge:
@@ -1000,6 +1077,8 @@ def may_write(profile: dict | None, kind: str, record_id: str,
 
     if kind == "profiles":
         if record_id == profile["id"]:
+            if dms_name((incoming or {}).get("name")):
+                return False, "that is what the DM is called here. Pick another name."
             return True, ""
         return False, "you can only change your own profile."
 
@@ -1214,11 +1293,17 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     return out
 
 
+# The only fields of a person that a player is ever sent. An adventure writes
+# the name of its book on the people it brings in, and that is the DM's.
+NPC_FIELDS = ("id", "name", "campaignId", "disposition", "firstMet", "where", "want", "portrait", "shown", "updatedAt")
+
+
 @reads_links
 def redact_npc(record: dict, profile: dict | None) -> dict:
     """Players meet the person, not the DM's page about them.
 
-    An NPC filed out of a book carries the start of that page in `notes`.
+    An NPC filed out of a book carries the start of that page in `notes`, and
+    one out of an adventure the book's name: only NPC_FIELDS go out.
     One the DM has not shown yet is None: absent, name, id and all. A person
     without `shown` was saved by 3.0.0, where everybody was visible.
     """
@@ -1228,7 +1313,7 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
         return record
     if record.get("shown", True) is not True:
         return None
-    return {**{k: v for k, v in record.items() if k not in ("notes", "ties")}, **_ties_for(record, profile)}
+    return {**{k: record[k] for k in NPC_FIELDS if k in record}, **_ties_for(record, profile)}
 
 
 # A page of the World book: lore, a place, a quest or a handout. The record and
@@ -1764,6 +1849,42 @@ def redact_shop(record: dict, profile: dict | None) -> dict:
     return out
 
 
+@reads_links
+def redact_trade(record: dict, profile: dict | None) -> dict | None:
+    """A trade is its two players' and the DM's, and the log in it the DM's."""
+    if profile is None or profile.get("role") == "dm":
+        return record
+    import trading                                             # noqa: PLC0415
+    try:
+        age = time.time() - datetime.fromisoformat(str(record.get("ended")).replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError):
+        age = float("inf")
+    return trading.for_player(record, profile.get("characterIds") or [], age)
+
+
+@reads_links
+def redact_chest(record: dict, profile: dict | None) -> dict | None:
+    """What the party owns together is for everybody with a seat, at the table
+    of its campaign. The chest of another one is not there."""
+    if profile is None or profile.get("role") == "dm":
+        return record
+    data = read()
+    if profile.get("role") == "unseated" or not isinstance(record, dict) \
+            or data.get("open") and record.get("id") != (data.get("campaignId") or "party"):
+        return None
+    import trading                                             # noqa: PLC0415
+    return trading.chest_for_player(record)
+
+
+@reads_links
+def redact_custom(record: dict, profile: dict | None) -> dict | None:
+    """The DM's own monsters and items are everybody's to look up, but for those
+    an adventure brought in (`dmOnly`): their names alone tell the story."""
+    if profile is None or profile.get("role") == "dm":
+        return record
+    return record if isinstance(record, dict) and not record.get("dmOnly") else None
+
+
 # Somebody at the table who plays nobody: what they may read, every player may.
 # A recap is drafted from that (GET /api/events?as=p-everybody), and seat_of knows it.
 EVERYBODY = {"id": "p-everybody", "name": "Everybody", "role": "player", "colour": None, "characterIds": []}
@@ -1775,18 +1896,20 @@ PLAYER_SEES = {
     "npcs": redact_npc,
     "pages": redact_page,
     "preps": redact_prep,
+    "trades": redact_trade,
+    "chests": redact_chest,
     "maps": redact_map,
     "encounters": redact_encounter,
     "shops": redact_shop,        # the shelf and its prices, less what is kept for friends
     "homebrew": OPEN,            # the rules everybody plays by
-    "custom-monsters": OPEN,     # a shared bestiary, like the bundled one
-    "custom-items": OPEN,
+    "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
+    "custom-items": redact_custom,
     "custom-spells": OPEN,
     "profiles": OPEN,            # who is at the table: a name and a colour
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "preps", "maps"}
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "custom-monsters", "custom-items"}
 # Kinds no player hears of at all, not even that one was saved.
 DMS_OWN = {"preps"}
 
@@ -1824,8 +1947,16 @@ _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
     "campaign_founded", "section_filed", "price_changed", "quest_state",
-    "clock_effect", "note_shown",
+    "clock_effect", "note_shown", "traded",
 }
+
+
+def not_theirs(ev: dict, profile: dict) -> bool:
+    """What happened with an effect is the server's to write. Only that one
+    ended is also a player's to say, of their own hero: their rest did it."""
+    if ev.get("type") in ("effect_given", "effect_gained", "effect_back"):
+        return True
+    return ev.get("type") == "effect_ended" and ev.get("characterId") not in (profile.get("characterIds") or [])
 
 
 def _campaign_subject_is_public(campaign_id, kind, payload, cache) -> bool:
@@ -2403,7 +2534,7 @@ def plain_suggestion(ev: dict) -> dict:
 
 def for_some(ev: dict) -> bool:
     """Is this a line that some readers have and others do not hear of?"""
-    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") == "quest_state"
+    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded")
 
 
 def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
@@ -2415,6 +2546,8 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     kind = ev.get("type")
     if kind in _WORLD_ONLY:
         return False
+    if kind == "traded":              # what two heroes gave each other is theirs to tell
+        return ev.get("characterId") in (profile.get("characterIds") or [])
     if kind == "quest_state":
         return _quest_line(ev, profile, seen.setdefault("quests", {})) is not None
     if kind in _WORLD_GATED:

@@ -32,7 +32,7 @@ reasons are in `docs/COMBAT.md`; the market's are in `docs/ACTION-PLAN-3.7.md`.
 - **Three ways to haggle.** Persuasion, Intimidation or Deception, against 15 or
   the DM's own number. A way that failed is shut until the next day, a failed
   threat costs a tenth more, and a lie found out ends the day.
-- **Price it again.** One tap on the desk brings a shop from before 3.7 to the
+- **Price it again.** One tap on the desk brings a shop from before 3.8 to the
   prices the books give now.
 - **A standing ripples.** When a faction's standing moves, the Deck asks whether
   its friends should move with it and its enemies against it. Nothing moves
@@ -70,6 +70,8 @@ reasons are in `docs/COMBAT.md`; the market's are in `docs/ACTION-PLAN-3.7.md`.
 ### Changed
 - **Next turn does the turn.** It ends what ends, starts the round, and gives
   back reactions and legendary actions. Back undoes that one step whole.
+- **What others laid on somebody counts in the fight's own rolls**: Bless on a
+  save from the phone, Bane on a goblin's save and on its attacks.
 - **A foe at 0 hit points gets no turn.** A hero at 0 still does: death saves.
 - A player is still never sent what the DM keeps: a foe's save, the damage
   waiting on it, legendary actions left, or whether the breath is back.
@@ -102,7 +104,10 @@ reasons are in `docs/COMBAT.md`; the market's are in `docs/ACTION-PLAN-3.7.md`.
 ## [3.8.0] - 2026-12-25
 
 An item that is worn does what it says. Wands count their charges, potions are
-drunk from the pack, and the DM works a shelf before opening it.
+drunk from the pack, and the DM works a shelf before opening it. The market is
+put right as well: what stands under those headings was made as 3.7 on its own
+branch, beside the 3.7.0 below, and goes out here. The plan it came from is
+`docs/ACTION-PLAN-3.7.md`.
 
 ### Added
 - **Worn items count.** A Cloak of Protection that is equipped and attuned
@@ -142,13 +147,7 @@ drunk from the pack, and the DM works a shelf before opening it.
 - A press on a button straight after typing in a box of a shop is no longer lost.
 - An item of the DM's own keeps its words when it is bought or handed out.
 
-## [3.7.0] - 2026-12-24
-
-The market is put right. Prices read like prices, every thing says what it is,
-and the DM decides how far haggling goes and how a shop regards the party. The
-plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
-
-### Added
+### Added: the market put right
 - **What a thing is.** Every item in a pack, on a counter and on the DM's shelf
   folds open to say what it is and what it does: a weapon's dice and
   properties, armour's class and what it asks of you, the book's own words for
@@ -170,7 +169,7 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
   shows them to friends. Until then the server does not send them to a player
   at all.
 
-### Changed
+### Changed: the market put right
 - **Prices are round and in gold.** A forgery kit was "13 GP, 5 SP, 6 CP" and
   plate armour "150 PP". They are "14 GP" and "1,500 GP". A purse is still said
   coin by coin.
@@ -181,13 +180,55 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
   50%.
 - **A small place has a short shelf.** A hamlet sells common magic only, a
   village up to uncommon, a town up to rare. Rarer things turn up less often.
-- A shop opened before 3.7 keeps the prices it was written with, shown round.
+- A shop opened before 3.8 keeps the prices it was written with, shown round.
   Close it and stock it again for the new ones. It haggles under the usual
   limits: three tries a day, 20% off at most.
 
-### Fixed
+### Fixed: the market put right
 - A hamlet's arcane dealer with too little to sell no longer fills the cart
   from every shelf in the world, a Ring of Three Wishes included.
+
+## [3.7.0] - 2026-12-25
+
+What others do for a hero now counts on that hero's sheet, heroes can trade, and
+an adventure opens from its PDF. Reload any page that is still open from 3.6.1.
+
+### Added
+- **Effects from the party and the DM.** Cast Bless, or use a feature such as
+  Bardic Inspiration, and choose who gets it. It is listed on their sheet and
+  counts by itself in AC, saves, attacks and the rest. The DM can give anything
+  on the list, or an effect of their own, to heroes and to foes.
+- **Effects run out.** In a fight they count down in rounds and end with the
+  giver's concentration. Outside one they last until a rest or a new day. A turn
+  taken back brings them back. The DM can set another time, and can turn giving
+  off for players.
+- **A cast that is called off costs nothing**: the slot comes back, and so does
+  the spell that was held before it.
+- **Trading between heroes.** Items and coins, and both sides have to agree. The
+  DM approves each trade, which is how it starts, lets them trade freely, or turns
+  it off. The DM has a log of every trade in all three.
+- **A party chest** for what the party owns together. Loot can go into it.
+- **Open this adventure.** An adventure's PDF becomes pages in the World book,
+  monsters, magic items and people. The DM looks each over first, players see
+  none of it until it is shown, and "Take it all back" keeps what the DM added.
+- **Skills from a species.** Build asks a human for the skill of their choice and
+  an elf for Insight, Perception or Survival, and the sheet says where a skill is
+  from. A homebrew subclass that gives skills of your choice asks for them too.
+
+### Changed
+- Build says when a hero has a class skill too many, and which skill was taken
+  twice. Nothing is taken away. If you had ticked your species' skill among the
+  class skills, name it in the new question and that tick is free again.
+- A bard, ranger or rogue taken as a second class gives the one skill the rules
+  say. Such a hero may read "1 more skill".
+- A backup holds trades, party chests and what lies on somebody in a fight.
+
+### Fixed
+- Haggling in the shop follows conditions that give disadvantage.
+
+### Not yet
+- A magic weapon spell counts on every weapon of the hero, and the temporary hit
+  points of Heroism are a reminder each turn.
 
 ## [3.6.1] - 2026-12-24
 
@@ -876,7 +917,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.7.0...HEAD
+[3.7.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...v3.7.0
 [3.6.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1

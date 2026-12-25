@@ -1,0 +1,24 @@
+.given { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.given-one { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between;
+  border-left: 3px solid var(--ok); padding: 4px 0 4px 10px; }
+.given-one.is-harm { border-left-color: var(--bad); }
+.given-words { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.given-words > * { margin-right: 8px; }
+.given-words p { margin: 2px 0 0; font-size: 15px; }
+.given-from { color: var(--muted); font-size: 14px; }
+.given-time { font-size: 14px; font-weight: 700; }
+.given-hands { display: flex; flex-wrap: wrap; gap: 8px; }
+.given-mine { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 8px; }
+.given-mine p { margin: 0; }
+.give-who { border: 0; margin: 10px 0; padding: 0; min-width: 0; display: grid; gap: 0 14px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.give-who legend { font-weight: 700; padding: 0; }
+.give-one { display: flex; align-items: center; gap: 10px; min-height: 44px; overflow-wrap: anywhere; }
+.give-one input { flex: none; width: 22px; height: 22px; margin: 0; }
+.give-field { display: grid; gap: 2px; margin: 8px 0; min-width: 0; }
+.give-field[hidden] { display: none; }
+.give-field > span { font-size: 14px; color: var(--muted); }
+.give-field :is(input, select) { width: 100%; min-width: 0; min-height: 44px; }
+.give-grid { display: grid; gap: 0 10px; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.give-pair { display: grid; gap: 0 10px; grid-template-columns: 1fr 1fr; }
+.rc-offers { pointer-events: auto; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.rc-offers button, .given-hands button, .given-mine button { min-height: 44px; }

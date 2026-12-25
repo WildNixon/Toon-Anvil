@@ -17,6 +17,7 @@
 import { endConcentration, startConcentration } from './engine.js';
 import { castingFor } from './heroacts.js';
 import { loadMaterials, materialsFor, takeMaterials, worthOf } from './materials.js';
+import { heldNow } from './owed.js';
 import { payFor, planWords } from './spellcast.js';
 
 export { loadMaterials };
@@ -75,13 +76,14 @@ const slotsThisTurn = (hero, turn) => (
  * `turn` is the fight's own mark (turnKeyOf() in fight.js), null outside one.
  * `agreed` are the keys somebody said yes to, and `remember` says that they
  * have the material that is only shown and do not want to be asked again.
+ * `alone(level)`: from this slot the spell lasts without Concentration.
  *
  * { ok, reason: 'ok' | 'ask' | 'ritual' | 'no slot' | 'pool', questions, hero,
  *   level, paid: 'slot' | 'pact' | 'pool' | 'free' | 'ritual' | 'cantrip' |
  *   null, minutes, targets, used, without, events }
  * Unless `ok`, `hero` is the one that was given, untouched.
  */
-export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], remember = false } = {}) {
+export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], remember = false, alone = null } = {}) {
   const no = (reason, questions = []) => ({ ok: false, reason, questions, hero, level: null, paid: null, minutes: null,
     targets: null, used: [], without: [], events: [] });
   if (how.ritual && !canRitual(d, spell)) return no('ritual');
@@ -96,9 +98,10 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   // A feature may cast it in a time of its own (Pact of the Chain), and only without a slot.
   const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
   const time = (paid === 'free' && granted?.castingTime) || spell.castingTime;
-  const focus = needsFocus({ ...spell, castingTime: time }, { ritual: Boolean(how.ritual) });
+  const holds = Boolean(spell.concentration) && !alone?.(pay.level);
+  const focus = needsFocus({ ...spell, castingTime: time, concentration: holds }, { ritual: Boolean(how.ritual) });
   if (focus && held) {
-    questions.push({ kind: 'concentration', key: `concentration:${held}`, on: held, long: !spell.concentration });
+    questions.push({ kind: 'concentration', key: `concentration:${held}`, on: held, long: !holds });
   }
   const before = slotsThisTurn(hero, turn);
   if (fromSlot && before.length) questions.push({ kind: 'slot', key: `slot:${turn}:${before.length}`, spells: [...before] });
@@ -125,7 +128,7 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   let next = { ...hero, ...pay.patch };
   let events = [];
   if (focus) {
-    ({ hero: next, events } = spell.concentration ? startConcentration(next, spell.name)
+    ({ hero: next, events } = holds ? startConcentration(next, spell.name, 'cast', pay.level)
       : endConcentration(next, 'cast', { to: spell.name }));
   }
   if (fromSlot && turn) next = { ...next, slotTurn: { turn, spells: [...before, spell.name] } };
@@ -133,6 +136,26 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
   if (remember && shown) next = { ...next, hasMaterials: [...(hero.hasMaterials || []), spell.id] };
   return { ok: true, reason: 'ok', questions: [], hero: next, level: pay.level, paid, minutes: how.ritual ? ritualMinutes(spell) : null,
     targets: targetsAt(spell, pay.level), used: taken.used, without, events };
+}
+
+/**
+ * All that this casting took from `hero`, as giveBack() in owed.js puts it
+ * back when nobody got the spell: { slot | pact | use, n, of, turn, things,
+ * ended }, or null for nothing. `done` is castNow()'s answer.
+ */
+export function tookBy(hero, done, how, d) {
+  const took = done.paid === 'slot' ? { slot: done.level } : done.paid === 'pact' ? { pact: true }
+    : done.paid === 'pool' ? { use: how.pool, n: 1, of: d.resources.find((r) => r.name === how.pool)?.max } : {};
+  if (done.hero.slotTurn !== hero.slotTurn && done.hero.slotTurn) {
+    took.turn = { turn: done.hero.slotTurn.turn, spell: done.hero.slotTurn.spells.at(-1) };
+  }
+  if (done.used.length) {
+    const left = new Map(done.hero.inventory.map((e) => [e.id, Number(e.qty) || 1]));
+    took.things = (hero.inventory || []).map((e) => ({ ...e, qty: (Number(e.qty) || 1) - (left.get(e.id) || 0) })).filter((e) => e.qty > 0);
+  }
+  // A minute of casting ended what they held, and nothing took its place.
+  if (hero.concentration && !done.hero.concentration) took.ended = { held: heldNow(hero), last: done.hero.concentrationLast?.id };
+  return Object.keys(took).length ? took : null;
 }
 
 /**

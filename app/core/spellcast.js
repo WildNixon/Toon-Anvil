@@ -111,13 +111,19 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
     type: m.damageType || null, times: projectiles,
     ...(m.also ? { also: { dice: grown(m.also), type: m.also.type } } : {}),
     ...(attack ? { kind: 'attack', toHit: by.attackBonus,
-      ...by.leans?.[m.attackRoll === 'melee' ? 'melee' : 'ranged'] }
+      ...leanOf(by, m) }
       : m.save ? { kind: 'save', ...save,
         half: PUT_RIGHT[m.id]?.halfOnSave
           ?? (Boolean(m.halfOnSave) || /\bhalf (as much damage|the initial damage)/i.test(text)) }
         : { kind: 'auto' }),
     ...(m.then ? { then: { name: spell.name, kind: 'save', times: 1, dice: grown(m.then),
       type: m.then.type, save: m.then.save, dc: by.saveDc, half: false, note: '' } } : {}) };
+}
+
+/** How its attack leans. `dice` in a plan is the damage, so what others add to the d20 has a name of its own. */
+function leanOf(by, m) {
+  const { dice, ...lean } = by.leans?.[m.attackRoll === 'melee' ? 'melee' : 'ranged'] || {};
+  return { ...lean, dieMore: dice };
 }
 
 const saveWords = (p) => `${p.save.toUpperCase()} save DC ${p.dc}`;
@@ -155,7 +161,7 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
       damageTypes: [p.type || 'chosen'] };
     for (let i = 1; i <= p.times; i += 1) {
-      const res = resolveAttack(atk, { attackerName: d.name, rng,
+      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [],
         advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
         disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);

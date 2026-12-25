@@ -20,6 +20,9 @@ import { drawPortrait } from '../../core/portraits.js';
 import { logAfter } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
 import { toCopper } from '../../core/rules2024.js';
+import { trade } from '../../core/trade.js';
+import { homeOf } from './trades.js';
+import * as session from '../../core/session.js';
 
 /** Label + control, matching the layout dm.js uses elsewhere. */
 function field(label, control) {
@@ -44,23 +47,34 @@ function sourceChip(source) {
 /* treasure                                                            */
 /* ------------------------------------------------------------------ */
 
+/** The campaign loot belongs to. An open table has its own, or none, whatever else is being played. */
+async function lootCampaign() {
+  const camp = await activeCampaign().catch(() => null);
+  if (!session.isOpen()) return camp;
+  const id = homeOf(camp);
+  return !id ? null : camp?.id === id ? camp : db.get('campaigns', id).catch(() => null);
+}
+
 /**
  * One gift at a time: a second press while the first is being saved is told
  * so. `loot.giving` is kept with the hoard, so a panel drawn again minds it
- * too. `work` gets the hero as they are NOW, not as this list was drawn.
+ * too.
  */
-async function handOver(loot, heroId, work) {
+async function oneGift(loot, work) {
   if (loot.giving) { toast('The gift before this one is still being saved. Press again in a moment.', 'warn'); return; }
   loot.giving = true;
-  try {
-    const now = await db.get('characters', heroId);
-    if (!now) { toast('That hero is gone', 'bad'); return; }
-    await work(now);
-  } catch (err) {
+  try { await work(); } catch (err) {
     // The hero in hand is saved by saveCharacter, which has said why already.
     if (!err.told) toast(notSaved(err), 'bad');
   } finally { loot.giving = false; }
 }
+
+/** One gift to a hero. `work` gets them as they are NOW, not as this list was drawn. */
+const handOver = (loot, heroId, work) => oneGift(loot, async () => {
+  const now = await db.get('characters', heroId);
+  if (!now) { toast('That hero is gone', 'bad'); return; }
+  await work(now);
+});
 
 /**
  * Save one hero's new pack. The hero in hand goes through saveCharacter, so
@@ -74,7 +88,7 @@ async function intoPack(now, put, saveCharacter) {
 
 /** The gift is in the pack, and now the Story says so. A line that is lost does not undo the gift. */
 async function tellGift(hero, names, cp = 0) {
-  const camp = await activeCampaign().catch(() => null);
+  const camp = await lootCampaign();
   if (names.length) {
     const { type, characterId, payload } = itemGivenEvent(hero.id, names, camp);
     await logAfter(type, payload, { characterId, campaignId: camp?.id });
@@ -269,6 +283,19 @@ function hoardPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         }),
       }, `Give to ${ch.name || 'Unnamed'}`));
     }
+    give.append(el('button', {
+      class: 'act ghost small',
+      onClick: () => oneGift(loot, async () => {
+        // The things as they would lie in a pack, whole. The chest names them itself.
+        const pile = applyToCharacter({}, h);
+        const home = homeOf(await lootCampaign());
+        try {
+          await trade('loot', { items: pile.inventory.map(({ id, ...it }) => it), coins: pile.currency,
+            ...(home ? { campaign: home } : {}) });
+          toast(`${h.totalGp.toLocaleString()} gp of loot into the party chest`, 'ok');
+        } catch (err) { toast(err.message, 'bad'); }
+      }),
+    }, 'Put in the party chest'));
     panel.append(give);
   }
   return panel;

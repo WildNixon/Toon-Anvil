@@ -10,7 +10,7 @@
 import { el, getState, toast } from '../../core/store.js';
 import { describe, logAfter } from '../../core/events.js';
 import { dataFile } from '../../core/db.js';
-import { planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
+import { payFor, planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
 } from '../../core/casting.js';
@@ -39,7 +39,9 @@ function spellNumbers() {
  * `how` is empty for "whatever fits", {pact: true|false} for one kind of slot,
  * {pool} for a feature's own free casting, {free} for at will, {ritual} for a
  * Ritual. When a bigger slot is there and does more, the player says which.
- * `screen` is the sheet's part: {rollMode, rolled, tell, draw}.
+ * `screen` is the sheet's part: {rollMode, rolled, tell, draw, gift, fx}.
+ * `gift` says what the spell lays on somebody and `fx` is ui/components/effects.js
+ * once it is here.
  *
  * One tap is one casting. The spell's buttons are deaf from the tap to the
  * line in the Story, however long a slow phone takes over any part of it.
@@ -52,13 +54,18 @@ export async function castSpell(spell, how, screen) {
   if (await oneAtATime(tap, () => castOnce(spell, how, screen))) tapped(tap); else newTap(tap);
 }
 
-/** True when it was cast. */
+/**
+ * True when it was cast. In order: which slot, what there is to agree to, who
+ * gets it, and only then the payment, once. A spell against a foe has to hit
+ * it, or it saves, so who gets that one is asked after the dice.
+ */
 async function castOnce(spell, how, screen) {
   // The prices of the materials too. Without that file nothing is asked about them.
   const [numbers] = await Promise.all([spellNumbers(), loadMaterials()]);
   const mech = numbers?.[spell.id];
+  const before = paidAlready(spell);       // the last press, whose answer was lost
   let pay = how;
-  if (spell.level > 0 && !how.free && !how.pool && !how.ritual && !paidAlready(spell)) {
+  if (spell.level > 0 && !how.free && !how.pool && !how.ritual && !before) {
     const { derived: d } = getState();
     const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
     if (slots.length > 1) {
@@ -70,12 +77,39 @@ async function castOnce(spell, how, screen) {
       pay = { slot: slots[Number(pick)] };
     }
   }
-  const yes = await askFirst(spell, pay, mech);
-  if (!yes) return false;
+  const one = await screen.gift({ spell: spell.id, ...(before?.owed ? { act: before.owed } : {}) });
+  const fx = screen.fx();
+  const alone = (level) => Boolean(fx?.lastsAlone(spell.id, level));
+  try {
+    const yes = await askFirst(spell, pay, mech, { alone });
+    if (!yes) return false;
+    let said = one ? null : 'nobody';
+    if (one && !one.harm) {
+      const { character, derived } = getState();
+      const would = before || payFor(character, derived, spell, pay);
+      if (!would.error) said = await fx.choose(one, would.level);
+      if (said === 'off') {
+        if (before?.owed) await fx.finish(one, said);
+        return false;
+      }
+    }
+    const act = one?.act || fx?.newAct();
+    // With nobody here to get it, and no Concentration to give it from later, it is owed as well.
+    const owes = (level) => (one ? said !== 'nobody' && { act, name: one.spec.name }
+      : spell.concentration && alone(level) && { act, name: spell.name });
+    const done = await castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes });
+    if (!done) return false;
+    if (one && (said !== 'nobody' || done.owed)) await fx.finish(one, said || await fx.choose(one, done.level));
+    return true;
+  } finally { fx?.release(one); screen.draw(); }
+}
+
+/** Pay, roll and tell. Resolves what payCast() did, or null. */
+async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes }) {
   // Nothing is rolled until it is paid for: a refused casting that left its
   // dice on the screen would be played.
-  const done = await payCast(spell, pay, mech, yes);
-  if (!done) return false;
+  const done = await payCast(spell, pay, mech, yes, { alone, owes });
+  if (!done) return null;
 
   const { was, level, targets } = done;
   const plan = planSpell(spell, mech, was, { slotLevel: level });
@@ -102,7 +136,7 @@ async function castOnce(spell, how, screen) {
   if (was.condition.idle.length) toast(`${was.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (was.hampered.length) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   screen.draw();
-  return true;
+  return done;
 }
 
 /** Who asks for the save: the DM has the line, or has to be told. */
@@ -167,7 +201,7 @@ async function exchange(draw) {
     el('p', { class: 'fine' }, 'A slot you make is gone after a Long Rest.'),
     ...offers.map((o) => el('button', { type: 'button', class: 'act sheet-act', disabled: !o.ok,
       onClick: () => done(o) }, offerWords(o, d))),
-  ], { no: 'Not now' });
+  ], 'Not now');
   if (!pick) return;
   let did;
   const saved = await saveWorked((c, now) => {
