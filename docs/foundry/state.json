@@ -1,79 +1,62 @@
 {
- "updated": "2026-12-25T04:43:23+00:00",
+ "updated": "2026-12-25T13:52:18+00:00",
  "now": {
-  "headline": "3.9.0 is done: G2 PASS. 3.10 is next, then 3.11 and 3.12.",
-  "position": "3.10 on claude/m3-base",
-  "tree": "e721d61",
+  "headline": "3.10.0 is done: G3 PASS, main's 3.7.0 joined in. 3.11 is next, then 3.12.",
+  "position": "3.11 on claude/m4-base",
+  "tree": "393a63e",
   "plan_file": "docs/foundry/state.json (the shift's blocks)"
  },
  "shift": {
-  "id": "s310",
-  "title": "3.10, casting, checked",
+  "id": "s311",
+  "title": "3.11, a forge for items",
   "when": "not started; it starts on the user's call",
   "plan_file": "docs/foundry/state.json (these blocks)",
-  "milestone": "M3",
+  "milestone": "M4",
   "crew_max": 6,
   "heavy_ok": false,
   "before_start": [],
   "blocks": [
    {
     "time": "1h",
-    "title": "G3 contract, then the grader's prereg and lane",
-    "done_when": "the contract for 3.10 is committed and an independent grader has pinned it and registered G3 before any 3.10 code exists"
+    "title": "G4 contract, then the grader's prereg and lane",
+    "done_when": "the contract for 3.11 is committed and an independent grader has pinned it and registered G4 before any 3.11 code exists"
    },
    {
     "time": "3h",
-    "title": "M3: concentration, rituals, targets, materials (CAST-01 to 04)",
+    "title": "M4: made items and the DM's drawer (FORGE-01, 02)",
     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
    },
    {
     "time": "3h",
-    "title": "M3: one slot a turn, sorcery points, a cast reaches the DM's fight (CAST-05 to 07)",
+    "title": "M4: unidentified loot (FORGE-03)",
     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
-    "checkpoint": "G3"
+    "checkpoint": "G4"
    },
    {
     "time": "1h",
-    "title": "G3 counted run, then 3.10.0 released",
-    "done_when": "G3 has a counted verdict; on PASS, VERSION and its mirrors say 3.10.0 and the changelog has its entry",
-    "checkpoint": "G3"
+    "title": "G4 counted run, then 3.11.0 released",
+    "done_when": "G4 has a counted verdict; on PASS, VERSION and its mirrors say 3.11.0 and the changelog has its entry",
+    "checkpoint": "G4"
    }
   ]
  },
- "queue": [
-  {
-   "id": "s311",
-   "title": "3.11, a forge for items",
-   "milestone": "M4",
-   "crew_max": 6,
-   "heavy_ok": false,
-   "blocks": [
-    {
-     "time": "1h",
-     "title": "G4 contract, then the grader's prereg and lane",
-     "done_when": "the contract for 3.11 is committed and an independent grader has pinned it and registered G4 before any 3.11 code exists"
-    },
-    {
-     "time": "3h",
-     "title": "M4: made items and the DM's drawer (FORGE-01, 02)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "3h",
-     "title": "M4: unidentified loot (FORGE-03)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "1h",
-     "title": "G4 counted run, then 3.11.0 released",
-     "done_when": "G4 has a counted verdict; on PASS, VERSION and its mirrors say 3.11.0 and the changelog has its entry",
-     "checkpoint": "G4"
-    }
-   ]
-  }
- ],
+ "queue": [],
  "blockers": [],
  "log": [
+  {
+   "date": "2026-12-25",
+   "time": "13:52",
+   "slot": "night",
+   "title": "3.10.0 built, joined with main, reviewed, measured",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G3 PASS"
+   ],
+   "commits": [],
+   "next": "3.11: build FORGE-01 to 03"
+  },
   {
    "date": "2026-12-25",
    "time": "04:43",
@@ -121,9 +104,9 @@
   {
    "id": "M3",
    "title": "3.10, casting, checked",
-   "status": "planned",
+   "status": "done",
    "lane": "G3",
-   "note": ""
+   "note": "3.10.0; G3 PASS 702/702, run 20261225-135137-22a9; main's 3.7.0 joined in"
   },
   {
    "id": "M4",
@@ -131,12 +114,20 @@
    "status": "planned",
    "lane": "G4",
    "note": ""
+  },
+  {
+   "id": "M5",
+   "title": "3.12, social scenes",
+   "status": "planned",
+   "lane": "G5",
+   "note": ""
   }
  ],
  "lanes": {
   "G1": "M1",
   "G2": "M2",
-  "G3": "M3"
+  "G3": "M3",
+  "G4": "M4"
  },
  "rota": {
   "slots": [
@@ -184,6 +175,15 @@
    "builder": "TMP-23",
    "grader": "EMP-14",
    "set_at": "2026-12-25 04:43",
+   "note": ""
+  },
+  {
+   "lane": "G4",
+   "milestone": "M4",
+   "shift": "s311",
+   "builder": "TMP-28",
+   "grader": "EMP-15",
+   "set_at": "2026-12-25 13:52",
    "note": ""
   }
  ],
@@ -388,9 +388,52 @@
     "R196"
    ],
    "shift": "s310"
+  },
+  {
+   "id": "F013",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "Findings of the 3.10 reviews",
+   "plan": "R246, R248 to R252, R256 to R259 mended in 3.10.0; R260 in part: a foe's line still shows damage its Evasion takes away",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R246",
+    "R248",
+    "R249",
+    "R250",
+    "R251",
+    "R252",
+    "R256",
+    "R257",
+    "R258",
+    "R259",
+    "R260"
+   ],
+   "shift": "s310"
+  },
+  {
+   "id": "F014",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "R247 small stacks of one costly material are not added together",
+   "plan": "contract G3 rule 5 says so; reopen on the user's word",
+   "owner": "MGR-1",
+   "status": "planned",
+   "from": "R247",
+   "shift": "s310"
   }
  ],
  "notes": [
+  {
+   "at": "2026-12-25T13:52+00:00",
+   "by": "MGR-1",
+   "text": "The user said 'keep those version numbers': main's release stays 3.7.0, this branch's 3.7.0 is part of 3.8.0."
+  },
   {
    "at": "2026-12-25T03:18+00:00",
    "by": "MGR-1",

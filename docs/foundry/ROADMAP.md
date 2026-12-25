@@ -62,13 +62,13 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 | MKT-03 | P1 | PASS | M2 | Haggling by Persuasion, Intimidation or Deception, with the keeper's stubbornness set by the DM (G2 20261225-044303-f26a) |
 | MKT-04 | P0 | PASS | M2 | A standing change suggests changes to tied factions, one hop, which the DM accepts or not (G2 20261225-044303-f26a) |
 | MKT-05 | P1 | PASS | M2 | A faction's standing says Hostile to Revered wherever it is shown (G2 20261225-044303-f26a) |
-| CAST-01 | P0 | Planned | M3 | A second concentration spell asks before the first is dropped |
-| CAST-02 | P1 | Planned | M3 | A ritual is cast with no slot, and the DM is told ten minutes pass |
-| CAST-03 | P1 | Planned | M3 | Hold Person at 3rd level says two targets |
-| CAST-04 | P0 | Planned | M3 | Revivify with no diamond warns and does not refuse, and uses the diamond up when cast |
-| CAST-05 | P1 | Planned | M3 | In a fight, a second spell slot on the same turn is questioned (the 2024 rule, not the 2014 one) |
-| CAST-06 | P1 | Planned | M3 | Sorcery points to slots and back, at the book's rates |
-| CAST-07 | P0 | Planned | M3 | A cast reaches the DM's fight: the DM's foes are asked for the save, with the DC |
+| CAST-01 | P0 | PASS | M3 | A second concentration spell asks before the first is dropped (G3 20261225-135137-22a9) |
+| CAST-02 | P1 | PASS | M3 | A ritual is cast with no slot, and the DM is told ten minutes pass (G3 20261225-135137-22a9) |
+| CAST-03 | P1 | PASS | M3 | Hold Person at 3rd level says two targets (G3 20261225-135137-22a9) |
+| CAST-04 | P0 | PASS | M3 | Revivify with no diamond warns and does not refuse, and uses the diamond up when cast (G3 20261225-135137-22a9) |
+| CAST-05 | P1 | PASS | M3 | In a fight, a second spell slot on the same turn is questioned (the 2024 rule, not the 2014 one) (G3 20261225-135137-22a9) |
+| CAST-06 | P1 | PASS | M3 | Sorcery points to slots and back, at the book's rates (G3 20261225-135137-22a9) |
+| CAST-07 | P0 | PASS | M3 | A cast reaches the DM's fight: the DM's foes are asked for the save, with the DC (G3 20261225-135137-22a9) |
 | FORGE-01 | P0 | Planned | M4 | A made item: a base, one or two properties and a quirk, priced by the rarity they add up to |
 | FORGE-02 | P0 | Planned | M4 | Made items wait where only the DM can read them, to be changed, opened in a shop, handed to one hero, or thrown away. The server does not send them to a player |
 | FORGE-03 | P1 | Planned | M4 | A thing handed over can keep its words back until the DM says what it is |
