@@ -110,6 +110,8 @@ import * as ribbon from '../ui/ribbon.js';
 import { mapView, PIN_KINDS } from '../ui/map.js';
 import { unitPrice, sellBack } from '../modes/shop/pricing.js';
 import { standing as counterNow } from '../modes/shop/stock.js';
+import * as casting from '../core/casting.js';
+import { pointsFromSlot, slotFromPoints } from '../core/sorcery.js';
 import {
   parseStartingEquipment, pointBuySpend, arrayAssignment,
   spellBudget, spellbookProblems,
@@ -184,6 +186,7 @@ async function buildCtx() {
       unitPrice, sellBack, newClock, tickClock, advanceDayClocks,
       listCampaigns, activeCampaign },
     market: { standing: counterNow },
+    casting: { ...casting, pointsFromSlot, slotFromPoints },
     live,
     store,
     effects,

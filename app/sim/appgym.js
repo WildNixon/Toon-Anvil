@@ -1934,6 +1934,84 @@ export const SUITES = [
     ],
   },
 
+  /* ---------------- what a casting asks ---------------------------- */
+  {
+    id: 'casting',
+    title: 'What a casting asks',
+    why: 'A casting that ended Bless, burned a diamond or took a second slot in one turn did it '
+       + 'without a word, and what was paid by a slip was paid.',
+    scenarios: [
+      {
+        id: 'nothing_is_paid_until_all_is_agreed',
+        title: 'Three questions at once, and nothing paid until each has its yes',
+        async run(c, { sources, spells, casting }) {
+          c.feature('spells', 'cast-questions', 'concentration');
+          const { derive } = await import('../core/derive.js');
+          await casting.loadMaterials();
+          const path = spells.find((s) => s.id === 'find-the-path');
+          const hero = makeChar({ classes: [{ class: 'cleric', level: 11, subclass: null }], spells: { known: [], prepared: [path.id] },
+            concentration: 'Bless', slotTurn: { turn: 'f|1|c', spells: ['Guiding Bolt'] } });
+          const frozen = JSON.stringify(hero);
+          const cast = (h, more = {}, how = {}) => casting.castNow(h, derive(h, sources), path, how, { turn: 'f|1|c', ...more });
+          const asked = cast(hero);
+          c.eq([asked.ok, asked.questions.map((q) => q.kind)], [false, ['concentration', 'slot', 'material']], 'all of it is asked in one go');
+          c.ok(asked.hero === hero && JSON.stringify(hero) === frozen, 'and the hero is the one that went in');
+          c.ok(asked.questions.every((q) => casting.questionWords(q, path).length > 20), 'each has its sentence');
+          const keys = asked.questions.map((q) => q.key);
+          c.eq(cast(hero, { agreed: keys.slice(0, 2) }).questions.map((q) => q.kind), ['material'], 'a yes to two of them is no yes to the third');
+          const done = cast(hero, { agreed: keys });
+          c.eq([done.ok, done.level, done.hero.slotState, done.hero.concentration], [true, 6, { 6: 1 }, path.name], 'agreed to, it is one slot and one thing held');
+          c.eq(done.events.map((e) => e.type), ['concentration_broken'], 'and the Story hears that Bless ended');
+          c.eq(cast({ ...hero, concentration: 'Haste' }, { agreed: keys }).questions.map((q) => q.on), ['Haste'],
+            'a hero who changed meanwhile is asked about again');
+          c.ok(cast({ ...hero, concentration: null }, { turn: 'f|2|c', agreed: keys }).ok, 'and the next turn has a slot of its own');
+        },
+      },
+      {
+        id: 'a_ritual_takes_time_and_no_slot',
+        title: 'A Ritual needs no slot, takes ten minutes more, and is for who has it prepared',
+        async run(c, { sources, spells, casting }) {
+          c.feature('spells', 'rituals');
+          const { derive } = await import('../core/derive.js');
+          const spell = (id) => spells.find((s) => s.id === id);
+          const hero = makeChar({ classes: [{ class: 'wizard', level: 3, subclass: null }],
+            spells: { known: [], prepared: ['detect-magic', 'magic-missile'] }, slotState: { 1: 4, 2: 2 } });
+          const d = derive(hero, sources);
+          const magic = spell('detect-magic');
+          c.eq(casting.castNow(hero, d, magic).reason, 'no slot', 'with every slot spent it cannot be cast the short way');
+          const done = casting.castNow(hero, d, magic, { ritual: true });
+          c.eq([done.ok, done.paid, done.minutes, done.hero.slotState], [true, 'ritual', 10, { 1: 4, 2: 2 }], 'and as a Ritual it can');
+          const line = casting.castEvent(hero, magic, done).payload;
+          c.eq([line.ritual, line.level, line.minutes], [true, 1, 10], 'which the Story is told');
+          c.eq(casting.ritualMinutes(spell('find-familiar')), 70, 'an hour of casting is an hour and ten minutes');
+          c.eq([casting.canRitual(d, spell('magic-missile')), casting.canRitual(d, spell('find-familiar'))], [false, false],
+            'not without the tag, and not unprepared');
+        },
+      },
+      {
+        id: 'points_and_slots_change_places',
+        title: 'Font of Magic: points into a slot, a slot into points, and a night ends what was made',
+        async run(c, { sources, casting, engine }) {
+          c.feature('font-of-magic', 'rest');
+          const { derive } = await import('../core/derive.js');
+          const sheet = (h) => derive(h, sources);
+          const hero = makeChar({ classes: [{ class: 'sorcerer', level: 7, subclass: null }], resourceState: { 'Sorcery Points': 5 } });
+          const third = (h) => sheet(h).spellcasting.slots[2];
+          const points = (h) => sheet(h).resources.find((r) => r.name === 'Sorcery Points').current;
+          const made = casting.slotFromPoints(hero, sheet(hero), 3);
+          c.eq([made.ok, points(made.hero), third(made.hero) - third(hero)], [true, 0, 1], 'five points are one more level 3 slot');
+          const none = casting.slotFromPoints(made.hero, sheet(made.hero), 1);
+          c.eq([none.ok, none.hero === made.hero], [false, true], 'and with none left there is no other');
+          const back = casting.pointsFromSlot(made.hero, sheet(made.hero), 2);
+          c.eq([back.ok, back.gained, points(back.hero), back.hero.slotState], [true, 2, 2, { 2: 1 }], 'a level 2 slot is two points');
+          c.eq([third(back.hero), sheet(hero).spellcasting.slots.length], [third(hero) + 1, 4], 'nobody else\'s table of slots has changed');
+          const morning = { ...back.hero, ...engine.longRest(back.hero, sheet(back.hero)).patch };
+          c.eq([third(morning), points(morning)], [third(hero), 7], 'after a Long Rest the made slot is gone and the points are back');
+        },
+      },
+    ],
+  },
+
   /* ---------------- dice and rng ----------------------------------- */
   {
     id: 'dice',
@@ -11915,6 +11993,27 @@ export const MUTATIONS = [
     // As it was before 3.9: every count is right on the day of the sale, and wrong ever after.
     patch: (ctx) => ({ market: { ...ctx.market,
       standing: (shop, events, who) => ctx.market.standing(shop, events, who, null) } }),
+  },
+  {
+    id: 'never_asks',
+    what: 'castNow() takes every question for a yes',
+    // As it was before 3.10: Bless ended and the diamond was gone, and nobody had been asked.
+    patch: (ctx) => ({ casting: { ...ctx.casting,
+      castNow: (hero, d, spell, how, more = {}) => {
+        const out = ctx.casting.castNow(hero, d, spell, how, more);
+        return out.reason !== 'ask' ? out : ctx.casting.castNow(hero, d, spell, how,
+          { ...more, agreed: [...(more.agreed || []), ...out.questions.map((q) => q.key)] });
+      } } }),
+  },
+  {
+    id: 'made_slot_outlives_the_night',
+    what: 'longRest() leaves a slot made of Sorcery Points standing',
+    patch: (ctx) => ({ engine: { ...ctx.engine,
+      longRest: (...args) => {
+        const out = ctx.engine.longRest(...args);
+        const { madeSlots, ...patch } = out.patch || {};
+        return out.patch ? { ...out, patch } : out;
+      } } }),
   },
 ];
 

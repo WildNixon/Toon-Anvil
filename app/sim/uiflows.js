@@ -1217,6 +1217,8 @@ export const FLOWS = [
         c.ok(/Fireball, DEX save DC 15/.test(boom) && /fire damage/.test(boom), 'the card has the DC and the damage', boom);
         c.eq(left(), { 5: 1 }, 'and the slot picked is the one spent');
 
+        // For half a second after a casting its button takes no tap: that is an impatient thumb.
+        await new Promise((r) => { setTimeout(r, 600); });
         press('Fireball');
         await waitFor(() => doc.querySelector('.action-sheet'));
         button(doc.querySelector('.action-sheet'), 'Cancel')?.click();
@@ -1272,6 +1274,72 @@ export const FLOWS = [
         tick('Rage')?.click();
         c.ok(await waitFor(() => (getState().character.toggles?.rage === 'calm' ? true : null)), 'and can be ended');
         c.eq(getState().character.resourceState.Rage, 2, 'which gives none back');
+      } finally {
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
+        await tab('Overview');
+      }
+    },
+  },
+
+  {
+    id: 'cast_asked_ritual_font',
+    title: 'A casting asks first, a Ritual takes no slot, and points become a slot',
+    why: 'A tap on Fly ended Bless without a word, and a spell with the Ritual tag cost a slot every time.',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'play', 'spells', 'cast-questions', 'rituals', 'font-of-magic');
+      const app = await win.eval("import('/app.js')");
+      const { getState } = await win.eval("import('/core/store.js')");
+      const was = JSON.parse(JSON.stringify(getState().character));
+      const now = () => getState().character;
+      const become = async (more) => {
+        const next = { ...was, resourceState: {}, slotState: {}, toggles: {}, choices: {}, concentration: null, conditions: [],
+          abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 12, cha: 16 }, abilityBonuses: {}, inventory: [], ...more };
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(next)));
+        await goToMode(doc, 'Build', 'Roster');
+        c.ok(await goToMode(doc, 'Play', (d = doc) => !!d.querySelector('main [role=tab]')), 'Play opens');
+      };
+      const tab = async (name) => { button(doc, name)?.click(); await waitUntilSettled(doc); };
+      const row = (name) => [...doc.querySelectorAll('main .spell')]
+        .find((r) => r.querySelector('summary strong')?.textContent === name);
+      const press = (name) => [...row(name).querySelectorAll('button')].find((b) => b.textContent === 'Cast')?.click();
+      const sheet = () => waitFor(() => doc.querySelector('.action-sheet'), { timeout: 6000 });
+      const answer = async (words) => {
+        [...(await sheet()).querySelectorAll('button')].find((b) => b.textContent.startsWith(words))?.click();
+        await waitUntilSettled(doc);
+      };
+      try {
+        await become({ classes: [{ class: 'wizard', level: 5, subclass: null }], concentration: 'Bless',
+          spells: { known: [], prepared: ['fly', 'detect-magic'] } });
+        await tab('Spells');
+        const before = JSON.stringify(now());
+        press('Fly');
+        const said = (await sheet())?.textContent || '';
+        c.ok(/concentrating on Bless/.test(said), 'the sheet says what would end', said);
+        await answer('Not now');
+        c.eq(JSON.stringify(now()), before, 'Not now leaves the hero as they were');
+        press('Fly');
+        await answer('Cast it, and let Bless go');
+        c.ok(await waitFor(() => (now().concentration === 'Fly' ? true : null)), 'a yes casts it');
+        c.eq({ ...now().slotState }, { 3: 1 }, 'for one slot');
+
+        row('Detect Magic').querySelector('.cast-ritual')?.click();
+        await answer('Cast it, and let Fly go');
+        c.ok(await waitFor(() => (now().concentration === 'Detect Magic' ? true : null)), 'the Ritual is cast');
+        c.eq({ ...now().slotState }, { 3: 1 }, 'and took no slot');
+
+        await become({ classes: [{ class: 'sorcerer', level: 5, subclass: null }] });
+        await tab('Overview');
+        const third = () => getState().derived.spellcasting.slots[2];
+        const had = third();
+        button(doc, 'Font of Magic')?.click();
+        await answer('Make a level 3 slot');
+        c.ok(await waitFor(() => (third() === had + 1 ? true : null)), 'five points are one more level 3 slot');
+        c.ok(/1 made, until a Long Rest/.test(mainText(doc)), 'and the stones say so');
+        // A thumb that bounced is not a second exchange, so this waits for it to be over.
+        await new Promise((r) => { setTimeout(r, 500); });
+        button(doc, 'Font of Magic')?.click();
+        await answer('Level 1 slot into 1 point');
+        c.ok(await waitFor(() => (now().resourceState?.['Sorcery Points'] === 1 ? true : null)), 'and a slot is points again');
       } finally {
         await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
         await tab('Overview');

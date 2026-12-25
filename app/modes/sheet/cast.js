@@ -116,7 +116,7 @@ function dmWords(ask, written, fight) {
 export function ritualButton(d, spell, cast) {
   if (!canRitual(d, spell)) return null;
   return el('button', { type: 'button', class: 'act small ghost cast-ritual', onClick: () => cast(spell, { ritual: true }) },
-    'Ritual', el('small', {}, `no slot, ${ritualMinutes(spell)} minutes`));
+    'Ritual ', el('small', {}, `no slot, ${ritualMinutes(spell)} minutes`));
 }
 
 /** What a second casting time in the book asks for, when the app casts the first. */

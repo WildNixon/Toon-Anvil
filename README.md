@@ -104,7 +104,11 @@ judged by a ruler that lives in the repo:
 
 - **Spellbook in Build** — Learn/Prepare against the class table's own
   budgets; Play casts by name, spends the lowest fitting slot, takes up
-  concentration, and the Chronicle records it.
+  concentration, and the Chronicle records it. One sheet asks first when a
+  casting would end what you hold, use up a costly material, or be the second
+  slot of a turn, and nothing is paid until you agree. A prepared spell with
+  the tag has a Ritual button, which takes ten minutes more and no slot, and a
+  sorcerer trades points and slots with Font of Magic.
 - **Starting equipment in Build** — book packages grant items, equip armour,
   and set the purse; skipping keeps the 15 GP stake.
 - **Ability-score methods enforce** — point buy blocks over-budget and
@@ -781,7 +785,7 @@ Two harnesses run in the browser once the server is up:
 | Page | Asks |
 |---|---|
 | `/sim/sim.html` | **Is this subclass balanced?** Campaigns, ablation, auto-tune. |
-| `/sim/gym.html` | **Does the app work?** Graded integration tests across 42 suites. |
+| `/sim/gym.html` | **Does the app work?** Graded integration tests across 43 suites. |
 
 ### The application gym
 
@@ -815,7 +819,7 @@ Two rules keep it honest:
 - **The coverage bar rises when the suite grows.** A fixed bar goes green
   forever while the ratio of tested to shipped quietly falls.
 
-**Include UI tier** drives the real app the way a person does — 74 journeys
+**Include UI tier** drives the real app the way a person does — 75 journeys
 that click, type, and then check what the *screen* says. It builds a
 character, levels it, damages it, rests it off, toggles conditions, generates
 a shop and buys something, runs an encounter through initiative, records a
@@ -837,7 +841,7 @@ suite gets ignored, and an ignored suite is worse than none.
 across runs.
 
 **Mutation check** answers the question a green suite cannot answer about
-itself: *would it notice if something broke?* It injects 46 mutations, each a
+itself: *would it notice if something broke?* It injects 48 mutations, each a
 known defect — resistance that stops halving, hit points allowed to go
 negative, resource pools that never refuse, roll tables that pick an index
 instead of rolling the die, encounters that ignore the monster cap, a change
