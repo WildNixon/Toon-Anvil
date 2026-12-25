@@ -142,9 +142,9 @@ class Turn(unittest.TestCase):
             dc(scene({ objections: open }), move()), dc(scene({}, { suspicion: 3 }), move()), dc(scene(), move('appeal')), dc(scene({}, { motivations: [thing('m1', 'appeal', true)] }), move('appeal')),
             dc(scene(), move('threaten')), dc(scene({}, { pitfalls: [thing('p1', 'bargain')], motivations: [thing('m1', 'bargain')] }), move()), dc(scene(), move('bargain', { token: token() })),
             dc(scene({ objections: open }), move('probe', { find: 'motivation', stance: 'guarded' })), dc(scene(), move('probe', { find: 'motivation' })),
-            dc(scene({ simple: true, objections: open }, { int: 17, suspicion: 4 }), move('threaten', { token: token(['money']) }))]);""")
+            dc(scene(), move('bargain', { stance: 'guarded' })), dc(scene({ simple: true, objections: open }, { int: 17, suspicion: 4 }), move('threaten', { token: token(['money']) }))]);""")
         self.assertEqual(got, [[15, 15, ""], [15, 15, ""], [16, 16, ""], [15, 15, ""], [17, 15, "objection 2"], [18, 15, "suspicion 3"], [13, 15, "stumbled -2"], [10, 15, "motivation -5"],
-                               [17, 15, "pitfall 2"], [13, 15, "stumbled -2"], [13, 15, "token -2"], [13, 15, "guarded -2"], [15, 15, ""], [17, 17, ""]])
+                               [17, 15, "pitfall 2"], [13, 15, "stumbled -2"], [13, 15, "token -2"], [13, 15, "guarded -2"], [15, 15, ""], [15, 15, ""], [17, 17, ""]])
 
     def test_five_over_and_five_under_are_where_they_should_be(self):
         got = node("""
@@ -167,9 +167,9 @@ class Turn(unittest.TestCase):
           const up = { up: ['x'], down: [] }; const down = { up: [], down: ['x'] };
           say({ warm: [2, 3, -2, -3].map((trust) => [T.attitudeOf(who({ trust })), ...mode({}, { trust })]), both: T.attitudeOf(who({ trust: 5, affection: -3 })),
             help: mode({ help: true }), up: mode({ lean: up }), down: mode({ lean: down }), two: mode({ help: true, lean: { up: ['x', 'y'], down: ['z'] } }), against: mode({ help: true }, { trust: -4 }),
-            down2: mode({ lean: { up: ['x'], down: ['y', 'z'] } }, { trust: -4 }), hers: [mode({ attitude: 'friendly' }, { trust: -5 }), mode({ attitude: 'indifferent' }, { trust: 5 }), mode({ attitude: 'hostile' }, { trust: 5 })], empty: mode({ lean: { up: [], down: [] } }) });""")
+            down2: mode({ lean: { up: ['x'], down: ['y', 'z'] } }, { trust: -4 }), hers: [mode({ attitude: 'friendly' }, { trust: -5 }), mode({ attitude: 'indifferent' }, { trust: 5 }), mode({ attitude: 'hostile' }, { trust: 5 })], empty: mode({ lean: { up: [], down: [] } }), helped: [true, false].map((help) => by(scene(), move('bargain', { help }), 0).scene.helped) });""")
         self.assertEqual(got["warm"], [["indifferent", "flat", 4], ["friendly", "advantage", 17], ["indifferent", "flat", 4], ["hostile", "disadvantage", 4]])
-        self.assertEqual(got["both"], "indifferent")
+        self.assertEqual((got["both"], got["helped"]), ("indifferent", [True, False]))
         self.assertEqual((got["help"], got["up"], got["down"]), (["advantage", 17], ["advantage", 17], ["disadvantage", 4]))
         self.assertEqual((got["two"], got["against"], got["down2"], got["empty"]), (["flat", 4],) * 4)
         self.assertEqual(got["hers"], [["advantage", 17], ["flat", 4], ["disadvantage", 4]])
@@ -369,11 +369,13 @@ class Answers(unittest.TestCase):
     def test_the_scores(self):
         got = node("""
           const score = (at, p) => Object.fromEntries(T.rankReplies(scene(at, p), 'a', 'z', R).map((x) => [x.move, x.score]));
-          say([score({}, {}), score({ interest: 4 }, { archetype: 'official', suspicion: 2 }), score({ interest: 1 }, { archetype: 'survivor', fear: 2, trust: -1 }), [1, 2, 3, 4].map((n) => T.rankReplies(scene({}, { archetype: 'scholar' }), 'a', `s${n}`, R)[0])]);""")
+          say([score({}, {}), score({ interest: 4 }, { archetype: 'official', suspicion: 2 }), score({ interest: 1 }, { archetype: 'survivor', fear: 2, trust: -1 }), [1, 2, 3, 4].map((n) => T.rankReplies(scene({}, { archetype: 'scholar' }), 'a', `s${n}`, R)[0]),
+            [...new Set(Array.from({ length: 40 }, (_, n) => T.rankReplies(scene(), 'a', `t${n}`, R)[0].move))].sort()]);""")
         self.assertEqual(got[0], {"offer": 40, "ask": 40, "stall": 20, "test": 20, "warn": 0})
         self.assertEqual(got[1], {"agree": 60 - 12 - 10, "offer": 40 - 12 + 10, "ask": 20, "stall": 10, "test": 12, "warn": -12})
         self.assertEqual(got[2], {"ask": 10 - 4 - 8, "stall": 10 + 8 + 10, "test": 10 + 4, "warn": 20 - 20})
         self.assertEqual({x["score"] for x in got[3]}, {40})
+        self.assertEqual(got[4], ["ask", "offer"], "two with one score: the seed picks, and not always the same")
 
     def test_the_strongest_feeling_and_the_cue(self):
         got = node("""

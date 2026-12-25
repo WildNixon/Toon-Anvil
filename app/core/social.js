@@ -140,10 +140,9 @@ function leftToFind(scene, find) {
   return list(scene.people[scene.speaker][`${find}s`]).filter((x) => !x.found);
 }
 
-/** Rule 2: the standing objection this token answers, or null. */
+/** Rule 2: the standing objection this token answers, or null. `answers` is the DM's word on it: an id, or false for none. */
 function answeredBy(scene, token) {
   const open = standing(scene);
-  if (token.answers === false) return null;
   if (!missing(token.answers)) return open.find((o) => o.id === token.answers) || null;
   return open.find((o) => list(o.tags).some((t) => list(token.tags).includes(t))) || null;
 }
