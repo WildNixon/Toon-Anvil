@@ -7,14 +7,19 @@
  * not know who stands beside whom.
  */
 
-import { el, getState, inTurn, toast } from '../../core/store.js';
+import { el, getState, inTurn, inWords, toast, watch } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, smites } from '../../core/spellcast.js';
 import { castEvent } from '../../core/casting.js';
+import { fmt, roll } from '../../core/dice.js';
+import { spendResource } from '../../core/engine.js';
+import { chanceWords, spread } from '../../core/fight.js';
 import { saveWorked } from '../../app.js';
 import { askFirst, payCast } from './agree.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
+import { amendCard, cardModel, dropCard, facesDecide } from '../../ui/components/rollcard.js';
+import { safeRollPayload } from '../../ui/components/dicerail.js';
 import { armed, takeRollMode } from './rollmode.js';
 
 const SMITING = 'smite';
@@ -107,6 +112,242 @@ export const deathAfterAll = (res, change, whose = {}) => (res.outcome !== 'fail
   toast(counted ? 'That makes it a success' : 'There is nothing to save from any more', 'ok');
   return true;
 });
+
+/* ---------- a second try at a check or a save that is on its card ---------- */
+
+const TRIED = ['check', 'skill', 'tool', 'save'];
+const MIND = { name: 'Tactical Mind', dice: '1d10', pool: 'Second Wind' };
+const HEROIC = 'Heroic Inspiration';
+const tries = new Set();        // the rolls whose cards may still change
+
+const windLeft = (d) => d.resources.find((r) => r.name === MIND.pool)?.current || 0;
+/** Can they add its d10 to a check that failed? */
+export const hasMind = (d) => d.features.some((f) => f.name === MIND.name) && windLeft(d) > 0;
+
+/** What a roll puts on the record. A 20 is a critical only where the faces decide. */
+export const rollPayload = (kind, label, r, as = kind) => safeRollPayload({ kind, label, faces: r.faces, nat: r.nat, total: r.total,
+  advantage: r.advantage, disadvantage: r.disadvantage, crit: facesDecide(as) && r.isCrit, fumble: facesDecide(as) && r.isFumble });
+
+/**
+ * The roll with its lowest d20 fallen again on `face`. Which die counts is
+ * asked anew, and the floor holds as before. All that was added stays.
+ */
+export function fallenAgain(r, face, floor = null) {
+  const faces = [...r.faces];
+  faces[faces.indexOf(Math.min(...faces))] = face;
+  const nat = r.advantage ? Math.max(...faces) : r.disadvantage ? Math.min(...faces) : faces[0];
+  const { lifted: was, ...rest } = r;
+  const lifted = floor && nat < floor.at ? { from: nat, to: floor.at } : null;
+  return { ...rest, faces, nat, isCrit: nat === 20, isFumble: nat === 1, ...(lifted ? { lifted } : {}),
+    total: r.total - (was?.to ?? r.nat) + (lifted?.to ?? nat) };
+}
+
+const plus = (r, die) => ({ ...r, total: r.total + die.n, added: [...(r.added || []), die] });
+const without = (r, die) => ({ ...r, total: r.total - die.n, added: r.added.filter((x) => x !== die) });
+
+/**
+ * Put a roll on its card with what may still change it. `one` is:
+ *   kind, label, roll, floor
+ *   card      the card it is on; `said` is what cardModel() was given for it
+ *   dc        the DC, or null when this player does not know it
+ *   settle    as in offerDice(): what hung on the total
+ *   passes(r) for a death save, where a 1 and a 20 are more than a number
+ *   again(r)  puts a death save right that was rolled again. False when that was not saved.
+ */
+export function secondTry(one, redraw) {
+  if (!TRIED.includes(one.kind)) { offerDice(one.card, { ...one, total: one.roll.total }, redraw); return; }
+  const st = { ...one, redraw, hero: getState().character?.id, names: [], lines: [], mind: null };
+  if (st.settle === null && !st.again) return;
+  tries.add(st);
+  show(st);
+}
+
+const passed = (st, r = st.roll) => (st.passes ? st.passes(r) : st.dc === null ? Boolean(st.yes) : r.total >= st.dc);
+
+/** The card as it stands now: one total, and under it what may still be done. */
+function show(st) {
+  const { mind } = st;
+  if (st.changed) {
+    amendCard(st.card, cardModel({ ...st.said, roll: st.roll, label: [st.label, inWords(st.names)].filter(Boolean).join(', with '),
+      lines: [...st.lines, mind?.on && (mind.paid ? `One use of ${MIND.pool} is spent` : !asking(st) && `No use of ${MIND.pool} is spent: it still fails`)].filter(Boolean) }));
+  }
+  // Dice others gave are offered anew, on the total as it is now. In a frame
+  // of its own, because that file is fetched and may come after the next change.
+  st.offers?.remove();
+  if (st.settle !== null && !passed(st)) {
+    st.offers = el('div', {});
+    st.card.append(st.offers);
+    const given = st.roll.total;
+    offerDice(st.offers, { kind: st.kind, label: st.label, total: given, settle: (sum) => dieFell(st, sum, given) }, st.redraw);
+  }
+  paintTries(st);
+}
+
+/** With no DC, only the player hears whether that was enough. */
+const asking = (st) => Boolean(st.mind?.on && !st.mind.paid && st.dc === null && st.no !== st.roll.total);
+
+/** A chance to pass with each thing in hand, for a DC that is known: ["55% with Heroic Inspiration"]. */
+function odds(st, mind, heroic, d) {
+  if (st.dc === null) return [];
+  const die = (dice) => [...spread(dice).chances].reduce((sum, [n, p]) => sum + (passed(st, { ...st.roll, total: st.roll.total + n }) ? p : 0), 0);
+  const kind = st.kind === 'save' ? 'save' : 'check';
+  const lent = st.settle === null ? [] : d.offers.filter((o) => !o.less && o.keys.some((k) => k.split(':')[0] === kind));
+  return [mind && [die(MIND.dice), MIND.name],
+    heroic && [Array.from({ length: 20 }, (_, i) => passed(st, fallenAgain(st.roll, i + 1, st.floor))).filter(Boolean).length / 20, HEROIC],
+    ...lent.map((o) => [die(o.dice), o.from])].filter(Boolean).map(([p, name]) => {
+    const { figure, words } = chanceWords(p);
+    return [`${figure}`, el('span', { class: 'vh' }, ` (${words})`), ` with ${name}`];
+  });
+}
+
+function paintTries(st) {
+  const { character, derived: d } = getState();
+  const had = st.area?.contains(document.activeElement) || document.activeElement === st.card;
+  st.area?.remove();
+  delete st.card.dataset.asks;
+  const mine = d && character?.id === st.hero;
+  const button = (words, work) => el('button', { type: 'button', class: 'act small', disabled: Boolean(st.busy), onClick: () => press(st, work) }, words);
+  let inside = [];
+  if (st.unsaved) inside = [button('Count it', count)];
+  else if (mine && asking(st)) {
+    st.card.dataset.asks = '';
+    inside = [el('p', {}, 'Did that make it?'), button('Yes', () => answer(st, true)), button('No', () => answer(st, false))];
+  } else if (mine && !passed(st)) {
+    const mind = st.kind !== 'save' && !st.mind?.on && hasMind(d);
+    const heroic = !st.redone && Boolean(character.inspiration);
+    const said = odds(st, mind, heroic, d);
+    if (said.length) inside.push(el('p', {}, 'To pass: ', ...said.flatMap((x, i) => [i ? ', ' : '', ...x])));
+    else if (mind) inside.push(el('p', {}, 'If that failed:'));
+    if (mind) inside.push(button(`Add ${MIND.dice}: ${MIND.name}`, addMind));
+    if (heroic) inside.push(button(`Roll again: ${HEROIC}`, rollAgain));
+  }
+  st.area = el('div', { class: 'rc-tries' }, inside);
+  if (inside.length) st.card.append(st.area);
+  if (had) {
+    st.card.tabIndex = -1;
+    (st.card.querySelector('.rc-tries button:enabled, .rc-offers button:enabled') || st.card).focus({ preventScroll: true });
+  }
+}
+// Spent on another screen, or by another card: it is offered nowhere any more.
+watch('character', () => {
+  for (const st of tries) if (st.card.isConnected) paintTries(st); else tries.delete(st);
+});
+
+/** One press at a time on a card, however often a thumb bounces. */
+async function press(st, work) {
+  if (st.busy) return;
+  st.busy = true;
+  paintTries(st);
+  try { await work(st); } finally { st.busy = false; if (st.card.isConnected) paintTries(st); }
+}
+
+const tellAgain = (st, words, r) => {
+  logAfter('journal', { text: `${st.label}, ${words}` }, { characterId: st.hero });
+  // Only a d20 that fell just now goes on the record as a face: they are counted.
+  logAfter('roll', r || safeRollPayload({ kind: st.kind, label: st.label, total: st.roll.total }), { characterId: st.hero });
+};
+
+/** The d10 is paid for by a check that passes with it, and by no other. False when it could not be paid. */
+async function pay(st) {
+  let out;
+  // Another hero may have been picked up since, and their Second Wind is not this one's.
+  const saved = getState().character?.id === st.hero && await saveWorked((c, d) => {
+    out = spendResource(c, d, MIND.pool);
+    if (out.error) throw new Error(`No use of ${MIND.pool} left`);
+    c.resourceState = out.resourceState;
+  });
+  if (!saved) {
+    // The die is off the total again. It has fallen, though, and does not fall better next time.
+    st.roll = without(st.roll, st.mind.die);
+    st.names = st.names.filter((n) => n !== MIND.name);
+    st.mind.on = false;
+    return false;
+  }
+  st.mind.paid = true;
+  for (const ev of out.events) await logAfter(ev.type, ev.payload, { characterId: st.hero });
+  return true;
+}
+const mindDue = (st) => st.mind?.on && !st.mind.paid && st.dc !== null && passed(st);
+
+async function addMind(st) {
+  st.mind ||= { die: { n: roll(MIND.dice).total, from: MIND.name, dice: MIND.dice } };
+  st.mind.on = true;
+  st.changed = true;
+  st.roll = plus(st.roll, st.mind.die);
+  st.names.push(MIND.name);
+  if (mindDue(st) && !await pay(st)) { show(st); return; }
+  tellAgain(st, `with ${MIND.name}: ${st.roll.total}`);
+  show(st);
+  st.redraw();
+}
+
+async function answer(st, yes) {
+  if (yes) {
+    if (!await pay(st)) { tellAgain(st, `without ${MIND.name} after all: ${st.roll.total}`); show(st); return; }
+    st.yes = true;
+  } else st.no = st.roll.total;
+  show(st);
+  st.redraw();
+}
+
+/** Spent first, and only then the die falls: a roll that is on the screen is played. */
+async function rollAgain(st) {
+  const saved = await saveWorked((c) => {
+    if (!c.inspiration) throw new Error(`Your ${HEROIC} is spent already`);
+    c.inspiration = false;
+  });
+  if (!saved) return;
+  const face = roll('1d20').total;
+  const was = Math.min(...st.roll.faces);
+  st.roll = fallenAgain(st.roll, face, st.floor);
+  st.redone = true;
+  st.changed = true;
+  st.lines.push(`${HEROIC}: the ${was} became ${face === was ? `another ${face}` : `a ${face}`}`);
+  await logAfter('inspiration_spent', undefined, { characterId: st.hero });
+  if (mindDue(st)) await pay(st);
+  tellAgain(st, `rolled again with ${HEROIC}: ${fmt(st.roll)}`,
+    { ...rollPayload(st.kind, st.label, st.roll, st.said.kind), faces: [face] });
+  st.owed = st.again ? async () => {
+    const next = await st.again(st.roll);
+    if (next === false) return false;
+    st.settle = next;
+    return true;
+  } : st.settle ? () => st.settle(st.roll.total) : null;
+  await count(st);
+}
+
+/** Put right what hung on the total. When that was not saved, the button for it stays. */
+async function count(st) {
+  st.unsaved = false;
+  show(st);
+  st.unsaved = Boolean(st.owed) && await st.owed() === false;
+  show(st);
+  if (st.unsaved) return;
+  st.owed = null;
+  st.redraw();
+}
+
+/**
+ * A die of somebody else's was added, by offerDice(). It put a card of its own
+ * up: that one goes, and this card has the die. False when what hung on it was not saved.
+ */
+async function dieFell(st, sum, given) {
+  const before = st.roll;
+  const start = `${st.label}, with `;
+  const theirs = [...document.querySelectorAll('#rollcards .rollcard')].reverse()
+    .find((c) => ![...tries].some((x) => x.card === c) && c.querySelector('.rc-label')?.textContent.startsWith(start));
+  const name = theirs?.querySelector('.rc-label').textContent.slice(start.length) || 'a die';
+  st.roll = plus(before, { n: sum - given, from: name });
+  if (st.settle && await st.settle(st.roll.total) === false) { st.roll = before; return false; }
+  st.names.push(name);
+  st.changed = true;
+  if (theirs) dropCard(theirs);
+  if (mindDue(st)) await pay(st);
+  // The die told its own total. When another came in between, that is not the one that counts.
+  if (st.roll.total !== sum) tellAgain(st, `with ${inWords(st.names)}: ${st.roll.total}`);
+  show(st);
+  return true;
+}
 
 /** Change a stance, and pay for it. False when it was refused. */
 export async function stand(key, value) {

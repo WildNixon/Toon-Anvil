@@ -28,8 +28,9 @@ const nth = (n) => (list, pred) => {
 };
 const first = nth(1);
 
-const isCrit = (e) => e.type === 'crit' || (e.type === 'roll' && !!e.payload?.crit);
-const isFumble = (e) => e.type === 'fumble' || (e.type === 'roll' && !!e.payload?.fumble);
+// A 20 on a check is no critical, and the die came up twenty all the same.
+const isCrit = (e) => e.type === 'crit' || (e.type === 'roll' && (!!e.payload?.crit || Number(e.payload?.nat) === 20));
+const isFumble = (e) => e.type === 'fumble' || (e.type === 'roll' && (!!e.payload?.fumble || Number(e.payload?.nat) === 1));
 
 export const DEEDS = [
   { id: 'natural_twenty', title: 'Natural twenty', line: 'The die came up twenty.',

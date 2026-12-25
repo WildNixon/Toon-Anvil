@@ -42,8 +42,23 @@ export function onRoll(fn) {
   return () => listeners.delete(fn);
 }
 
-/** Pure display model for one d20-style roll. */
-export function cardModel({ label, roll, extra = null, why = null }) {
+/**
+ * Is a 20 a critical and a 1 a fumble on this kind of roll? Only an attack
+ * roll has them, and a death save has its own 20 and 1. On a check, a save or
+ * the initiative a 20 is a good number and no more.
+ */
+export const facesDecide = (kind) => ['attack', 'spell', 'death'].includes(kind);
+
+/**
+ * Pure display model for one d20-style roll.
+ *
+ * `kind` says what was rolled; without one the roll's own flags are taken as
+ * they are. `dc` is a DC this player knows, and the card then says whether it
+ * was met. It stays on the card: no DC goes into an event. `floor` is whose
+ * rule lifted a low face, and `lines` is what else is to be said.
+ */
+export function cardModel({ label, roll, extra = null, why = null, kind = null, dc = null, floor = null, lines = [] }) {
+  const decides = kind === null || facesDecide(kind);
   let marked = false;
   const faces = (roll.faces || []).map((v) => {
     const used = !marked && v === roll.nat;
@@ -58,9 +73,12 @@ export function cardModel({ label, roll, extra = null, why = null }) {
     added: roll.added || [],
     advantage: !!roll.advantage,
     disadvantage: !!roll.disadvantage,
-    crit: !!roll.isCrit,
-    fumble: !!roll.isFumble,
+    crit: decides && !!roll.isCrit,
+    fumble: decides && !!roll.isFumble,
+    natural: !decides && !roll.lifted && (roll.nat === 20 || roll.nat === 1) ? roll.nat : null,
+    verdict: dc === null ? null : { dc, passed: roll.total >= dc },
     extra,
+    lines: [...(roll.lifted ? [`${roll.lifted.from} counts as ${roll.lifted.to}${floor?.from ? `: ${floor.from}` : ''}`] : []), ...lines],
     // Where the modifier came from, in words. The faces already say what
     // the dice did; this says what the sheet added and why.
     why: why || null,
@@ -77,21 +95,23 @@ function mount(doc) {
   return host;
 }
 
-/** Render a model into the stack. Returns the card element. */
-export function pushRollCard(model, doc = document) {
-  const host = mount(doc);
+/** What pushRollCard() drew on a card, so that amendCard() can draw it again and leave the rest alone. */
+const drawn = new WeakMap();    // card -> { model, parts }
+const leaving = new WeakMap();  // card -> the timer that takes it away
 
-  const card = el('div', {
-    class: `rollcard${model.crit ? ' crit' : ''}${model.fumble ? ' fumble' : ''}`,
-    'aria-label': `${model.label}: ${model.total}`
-      + `${model.crit ? ', critical' : model.fumble ? ', fumble' : ''}`,
-  });
+function fill(card, model) {
+  const parts = [];
+  const verdict = model.verdict && `${model.verdict.passed ? 'Passed' : 'Failed'} against DC ${model.verdict.dc}`;
+  card.classList.toggle('crit', Boolean(model.crit));
+  card.classList.toggle('fumble', Boolean(model.fumble));
+  card.setAttribute('aria-label', `${model.label}: ${model.total}`
+    + `${model.crit ? ', critical' : model.fumble ? ', fumble' : ''}${verdict ? `, ${verdict.toLowerCase().replace('dc', 'DC')}` : ''}`);
 
   const head = el('div', { class: 'rc-head' });
   head.append(el('span', { class: 'rc-label' }, model.label));
   if (model.advantage) head.append(el('span', { class: 'rc-mode' }, 'advantage'));
   if (model.disadvantage) head.append(el('span', { class: 'rc-mode' }, 'disadvantage'));
-  card.append(head);
+  parts.push(head);
 
   const row = el('div', { class: 'rc-row' });
   row.append(el('span', { class: 'rc-total' }, String(model.total)));
@@ -109,25 +129,73 @@ export function pushRollCard(model, doc = document) {
     detail.append(el('span', { class: 'rc-added' }, el('span', { class: 'face used' }, `${x.n < 0 ? '-' : '+'}${Math.abs(x.n)}`), ` ${x.from}`));
   }
   row.append(detail);
-  card.append(row);
+  parts.push(row);
 
   // The state a glance must read even with animation off.
-  if (model.crit) card.append(el('div', { class: 'rc-flag' }, 'Critical!'));
-  if (model.fumble) card.append(el('div', { class: 'rc-flag' }, 'Fumble'));
-  if (model.why) card.append(el('div', { class: 'rc-why' }, model.why));
-  if (model.extra) card.append(el('div', { class: 'rc-extra' }, model.extra));
+  if (model.crit) parts.push(el('div', { class: 'rc-flag' }, 'Critical!'));
+  if (model.fumble) parts.push(el('div', { class: 'rc-flag' }, 'Fumble'));
+  if (verdict) parts.push(el('div', { class: `rc-flag ${model.verdict.passed ? 'is-passed' : 'is-failed'}` }, verdict));
+  if (model.natural) parts.push(el('div', { class: 'rc-extra' }, `Natural ${model.natural}`));
+  for (const line of model.lines || []) parts.push(el('div', { class: 'rc-extra' }, line));
+  if (model.why) parts.push(el('div', { class: 'rc-why' }, model.why));
+  if (model.extra) parts.push(el('div', { class: 'rc-extra' }, model.extra));
 
-  host.append(card);
-  while (host.children.length > MAX_CARDS) host.firstElementChild.remove();
-  setTimeout(() => {
+  for (const old of drawn.get(card)?.parts || []) old.remove();
+  card.prepend(...parts);
+  drawn.set(card, { model, parts });
+}
+
+/** The card goes by itself, from now on counted anew. */
+function goLater(card) {
+  clearTimeout(leaving.get(card));
+  const go = (ms, mayWait) => leaving.set(card, setTimeout(() => {
+    // It has asked something, and what was spent hangs on the answer.
+    if (card.isConnected && 'asks' in card.dataset) go(CARD_MS, mayWait);
     // A die they may still add takes longer to decide on.
-    if (card.querySelector('.rc-offers button')) setTimeout(() => card.remove(), OFFER_MS); else card.remove();
-  }, CARD_MS);
+    else if (mayWait && card.querySelector('.rc-offers button, .rc-tries button')) go(OFFER_MS, false);
+    else card.remove();
+  }, ms));
+  go(CARD_MS, true);
+}
 
-  history.push(model);
-  while (history.length > HISTORY_MAX) history.shift();
+const tell = (model) => {
   for (const fn of listeners) {
     try { fn(model); } catch { /* a stale listener must not stop a roll */ }
   }
+};
+
+/** Render a model into the stack. Returns the card element. */
+export function pushRollCard(model, doc = document) {
+  const host = mount(doc);
+  const card = el('div', { class: 'rollcard' });
+  fill(card, model);
+  host.append(card);
+  while (host.children.length > MAX_CARDS) {
+    ([...host.children].find((c) => !('asks' in c.dataset)) || host.firstElementChild).remove();
+  }
+  goLater(card);
+
+  history.push(model);
+  while (history.length > HISTORY_MAX) history.shift();
+  tell(model);
   return card;
+}
+
+/**
+ * The roll on this card came to something else after all. The card and the
+ * list of last rolls say the new total and no longer the old one.
+ */
+export function amendCard(card, model) {
+  const at = history.indexOf(drawn.get(card)?.model);
+  fill(card, model);
+  goLater(card);
+  if (at >= 0) { history[at] = model; tell(model); }
+}
+
+/** Take a card away, and its line among the last rolls: another card says it already. */
+export function dropCard(card) {
+  const model = drawn.get(card)?.model;
+  const at = history.indexOf(model);
+  if (at >= 0) { history.splice(at, 1); tell(model); }
+  card.remove();
 }
