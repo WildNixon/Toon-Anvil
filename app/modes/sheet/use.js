@@ -23,6 +23,7 @@ import * as live from '../../core/live.js';
 import { saveCharacter } from '../../app.js';
 import { actionSheet, askSheet } from '../../ui/kit.js';
 import { oneAtATime } from '../../ui/taps.js';
+import { heal, healWho } from './heal.js';
 
 let campaign = null;
 let known = false;        // the campaign has answered, if only to say there is none
@@ -184,6 +185,23 @@ async function useCharges(it) {
 /** Written in the Story as the builder has it. */
 const tell = ({ type, payload, characterId }) => logAfter(type, payload, { characterId });
 
+/** A healing potion into somebody else: who, then it is opened and rolled, and they have it. */
+async function pour(it) {
+  const whom = await healWho(it.name, { says: 'Given to somebody else within reach, as a Bonus Action.', alone: null });
+  if (!whom?.to || !await dayIsKnown()) return;
+  let res = null;
+  let day = 0;
+  const saved = await save((c) => {
+    day = dayOf(campaign, c);
+    res = drink(c, it.id, { maxHp: 0 });          // rolled, and none of it for whoever holds it
+    return res.character;
+  });
+  if (!saved || !res?.ok) return;
+  await tell(itemUsedEvent(saved, it, day, res));
+  if (res.roll) await heal(whom.to, res.roll.total, res.name);
+  redraw?.();
+}
+
 async function useUp(it) {
   if (!await dayIsKnown()) return;
   let res = null;
@@ -227,7 +245,9 @@ export function useRow(it, d, again = null) {
     return el('span', { class: 'item-use' },
       once.heal ? el('span', { class: 'item-charges' }, `Heals ${once.heal}`) : null,
       el('button', { type: 'button', class: 'act small', 'aria-label': `${word} ${it.name}`,
-        onClick: press(() => useUp(it)) }, word));
+        onClick: press(() => useUp(it)) }, word),
+      once.heal ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Give ${it.name} to somebody to drink`,
+        onClick: press(() => pour(it)) }, 'Give to\u2026') : null);
   }
 
   // Until the campaign has said what day it is, a count would be a guess.

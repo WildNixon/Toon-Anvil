@@ -40,6 +40,7 @@ import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
 import { forgetTry } from './agree.js';
+import { handsButton } from './heal.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
 import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from './extras.js';
 import { useRow } from './use.js';
@@ -1572,7 +1573,7 @@ function spendPanel(d) {
       spend: () => (r.gives ? recover(r) : spendResource(r, 1)),
       back: () => spendResource(r, -1),
     }))));
-    panel.append(fontButton(d, draw) || '');
+    panel.append(fontButton(d, draw) || '', handsButton(d, draw) || '');
   }
   if (slots) panel.append(slotHead(sc), slotStones(sc, 'play-slots'));
 

@@ -323,7 +323,7 @@ export function describe(type, p = {}) {
     case 'kill':        return `Defeated ${p.target || 'a foe'}`;
     case 'damage_dealt':return `Dealt ${p.amount} ${p.damageType || ''} damage to ${p.target || 'a foe'}`.replace(/\s+/g, ' ');
     case 'damage_taken':return `Took ${p.amount} ${p.damageType || ''} damage${p.from ? ` from ${p.from}` : ''}`.replace(/\s+/g, ' ');
-    case 'healed':      return `Healed ${p.amount}`;
+    case 'healed':      return `Healed ${p.amount}${p.from ? `, by ${p.from}` : ''}${p.with ? ` with ${p.with}` : ''}`;
     case 'spell_cast':  return castLine(p);
     case 'magic_converted': return p.from === 'slot'
       ? `Turned a level ${p.level}${p.pact ? ' pact' : ''} slot into ${plural(p.points, 'Sorcery Point')}`

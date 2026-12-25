@@ -1775,7 +1775,7 @@ class Handler(SimpleHTTPRequestHandler):
                 changed = settle_effects(mod, None, _solo["fight"], self._own_fight(payload.get("was")))
             return self._send_json({"ok": True, "changed": sorted(hid for _, hid in changed)})
         if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") \
-                or do not in ("give", "end", "use"):
+                or do not in ("give", "end", "use", "heal"):
             return self._send_json({"error": "bad request"}, 400)
         try:
             with _write_lock:
@@ -1786,7 +1786,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if gives_too_much(seat):
                     raise together.Refused("That is a lot in one minute. Wait a moment.", 429)
                 fight = fight_kept() if seated else self._own_fight(payload.get("fight"))
-                work = self._lay if do == "give" else self._lift
+                work = {"give": self._lay, "heal": self._heal}.get(do, self._lift)
                 records, lines, answer = work(payload, mod, who, dm, fight, heroes_seen(), ident)
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:
@@ -1839,6 +1839,67 @@ class Handler(SimpleHTTPRequestHandler):
         return raw if isinstance(rows, list) and len(rows) <= 200 \
             and all(isinstance(c, dict) for c in rows) else None
 
+    @staticmethod
+    def _in_reach(hero, giver, table, free, here):
+        """May this giver do something to that hero? Refused when not. `free`:
+        the DM, or somebody who does it to themselves."""
+        if not free:
+            if table.get("giving") is False:
+                raise together.Refused("The DM has turned off giving between players.", 403)
+            if not here:
+                raise together.Refused("That hero is not at this table.", 403)
+        there, ours = hero.get("campaignId"), (giver or {}).get("campaignId")
+        if there and ours and there != ours:
+            raise together.Refused("That hero is in another campaign.", 403)
+
+    def _heal(self, ask, mod, who, dm, fight, heroes, _ident):
+        """Hit points from one hero to others, or to an ally of the DM's who has
+        no sheet: a spell, a potion, a paladin's hands. Paid for by the page
+        that asks, as every casting is."""
+        Refused = together.Refused                             # noqa: N806
+        table = mod.read() if who else {}
+        claimed = {c for p in (table.get("profiles") or {}).values() for c in p.get("characterIds") or []}
+        rows = {c["id"]: c for c in (fight or {}).get("combatants") or []
+                if isinstance(c, dict) and isinstance(c.get("id"), str)}
+        unread, heroes = heroes, {h: rec for h, rec in heroes.items() if rec is not giving.UNREAD}
+        by, amount, to = ask.get("by"), ask.get("amount"), ask.get("to")
+        giver = heroes.get(by) if isinstance(by, str) else None
+        if not giver:
+            raise Refused("That hero is not here.", 404)
+        if not dm and by not in (who.get("characterIds") or []):
+            raise Refused("You can only heal with your own hero.", 403)
+        if isinstance(amount, bool) or not isinstance(amount, int) or not 1 <= amount <= giving.MOST_HEALED:
+            raise Refused("Say how many hit points.", 400)
+        if not isinstance(to, list) or not 1 <= len(to) <= 20 or any(not isinstance(t, dict) for t in to):
+            raise Refused("Say who gets it.", 400)
+        with_what = str(ask.get("name") or "")[:60]
+        now, lines, got, after = dict(unread), [], [], fight
+        for t in to:
+            hid, rid = t.get("hero"), t.get("row")
+            if isinstance(rid, str) and rid in rows and rows[rid].get("characterId") in heroes:
+                hid = rows[rid]["characterId"]
+            if isinstance(hid, str) and hid in heroes:
+                in_fight = any(c.get("characterId") == hid for c in rows.values())
+                self._in_reach(heroes[hid], giver, table, dm or hid == by, hid in claimed or in_fight)
+                now[hid], n = giving.healed(now[hid], amount, t.get("max"))
+                name = str(heroes[hid].get("name") or "somebody")[:60]
+                if n:
+                    lines.append({"type": "healed", "characterId": hid, "payload": {
+                        "target": name, "amount": n, **({"with": with_what} if with_what else {}),
+                        **({"from": str(giver.get("name") or "somebody")[:60]} if hid != by else {})}})
+            elif isinstance(rid, str) and rid in rows and who and rows[rid].get("side") != "enemy":
+                row = rows[rid]
+                had, top = giving._whole(row.get("hp")), giving._whole(row.get("hpMax"))
+                hp = max(had, min(had + amount, top or had + amount))
+                n, name = hp - had, str(row.get("name") or "somebody")[:60]
+                after = {**after, "combatants": [{**c, "hp": hp} if isinstance(c, dict) and c.get("id") == rid else c
+                                                 for c in after["combatants"]]}
+                rows[rid] = {**row, "hp": hp}
+            else:
+                raise Refused("Somebody you picked is not here any more.", 404)
+            got.append({"name": name, "amount": n})
+        return *self._all_settled(unread, now, lines, fight, after, who), {"ok": True, "healed": got}
+
     def _lay(self, ask, mod, who, dm, fight, heroes, ident):
         Refused = together.Refused                             # noqa: N806
         table = mod.read() if who else {}
@@ -1883,16 +1944,9 @@ class Handler(SimpleHTTPRequestHandler):
                 hid = rows[rid]["characterId"]      # a hero's row is the hero
             if isinstance(hid, str) and hid in heroes:
                 in_fight = any(c.get("characterId") == hid for c in rows.values())
-                if not dm and hid != by:
-                    if table.get("giving") is False:
-                        raise Refused("The DM has turned off giving between players.", 403)
-                    if hid not in claimed and not in_fight:
-                        raise Refused("That hero is not at this table.", 403)
-                    if entry.get("harm"):
-                        raise Refused("Only the DM lays that on a hero.", 403)
-                there, here = heroes[hid].get("campaignId"), (giver or {}).get("campaignId")
-                if there and here and there != here:
-                    raise Refused("That hero is in another campaign.", 403)
+                self._in_reach(heroes[hid], giver, table, dm or hid == by, hid in claimed or in_fight)
+                if not dm and hid != by and entry.get("harm"):
+                    raise Refused("Only the DM lays that on a hero.", 403)
                 heads.append(hid)
             elif isinstance(rid, str) and rid in rows and who:
                 feet.append(rid)
