@@ -197,12 +197,12 @@ def truth(row):
     return scores, ac, saves, counted
 
 
-def collect(folder, broken=None):
+def collect(folder, broken=None, root=ROOT):
     env = {**os.environ, "GYM_RUN_DIR": str(folder)}
     env.pop("G1_BREAK", None)
     if broken:
         env["G1_BREAK"] = broken
-    return subprocess.run([NODE, str(ROOT / "tools" / "g1_collect.mjs")], cwd=ROOT, env=env,
+    return subprocess.run([NODE, str(root / "tools" / "g1_collect.mjs")], cwd=root, env=env,
                           capture_output=True, text=True, timeout=120)
 
 
@@ -427,7 +427,9 @@ class TheEngine(unittest.TestCase):
                  "charges": lambda r: charges_wrong(r, texts[r["item"]["id"]]),
                  "potions": lambda r: potion_wrong(r, texts[r["potion"]["id"]]),
                  "shelf": lambda r: shelf_wrong(r, books)}[name]
-        return [(r["id"], w) for r in rows(folder, f"{name}.jsonl") for w in [check(r)] if w]
+        # A line where the app threw or gave nothing is wrong, whatever else it holds.
+        return [(r["id"], w) for r in rows(folder, f"{name}.jsonl")
+                for w in [[r["app_error"]] if "app_error" in r else check(r)] if w]
 
     def test_every_row_is_what_the_text_and_the_rules_say(self):
         self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-600:])
@@ -532,12 +534,119 @@ class TheEngine(unittest.TestCase):
         for answer in ("accepted", "refused"):
             self.assertEqual(noted - {r["item"]["id"] for r in asked if r["answer"] == answer}, set(), answer)
 
+    CASES = {"effects": ("hero", "armor", "shield", "items"), "custom": ("item", "asked"),
+             "attune": ("hero", "attuned_before", "item"), "charges": ("item",),
+             "potions": ("potion", "hp_before", "pack_before"), "shelf": ("shop", "before"),
+             "give": ("hoard_before", "give", "heroes_before")}
+
+    def test_no_two_lines_ask_the_same(self):
+        for name, fields in self.CASES.items():
+            asked = [json.dumps([r[f] for f in fields]) for r in rows(self.dir / "run", f"{name}.jsonl")]
+            self.assertEqual(len(set(asked)), len(asked), name)
+
+    def test_the_storys_records_are_the_apps_own(self):
+        source = (ROOT / "tools" / "g1_collect.mjs").read_text(encoding="utf-8")
+        for typed in ("item_used", "item_gained", "usedUp", "given: true"):
+            self.assertNotIn(typed, source)
+        for row in rows(self.dir / "run", "potions.jsonl"):
+            self.assertEqual((row["event"]["characterId"], row["event"]["payload"]["usedUp"]), ("g1-hero", True), row["id"])
+
+    def broken_app(self, name, edits):
+        """A copy of the app with one thing wrong in it, asked by the same collector."""
+        root = self.dir / f"app-{name}"
+        for part in ("app", "tools"):
+            shutil.copytree(ROOT / part, root / part, ignore=shutil.ignore_patterns("__pycache__", "fonts", "icons", "*.png"))
+        shutil.copy(ROOT / "VERSION", root / "VERSION")
+        for rel, was, to in edits:
+            text = (root / rel).read_text(encoding="utf-8")
+            if callable(was):
+                text = was(text)
+            else:
+                self.assertEqual(text.count(was), 1, f"{rel}: {was}")
+                text = text.replace(was, to)
+            (root / rel).write_text(text, encoding="utf-8", newline="\n")
+        folder = self.dir / f"out-{name}"
+        ran = collect(folder, root=root)
+        self.assertEqual(ran.returncode, 0, ran.stderr[-600:])
+        whole = {f: [r["id"] for r in rows(self.dir / "run", f"{f}.jsonl")] for f in self.CASES}
+        self.assertEqual({f: [r["id"] for r in rows(folder, f"{f}.jsonl")] for f in self.CASES}, whole)
+        return folder
+
+    def test_a_fault_of_the_app_is_a_wrong_row_and_not_a_missing_one(self):
+        """R61: the collector counts what it asks. What the app answers never stops it."""
+        def without(part, key):
+            def edit(text):
+                all_ = json.loads(text)
+                del all_[part][key]
+                return json.dumps(all_)
+            return edit
+        good = {f: {r["id"]: r for r in rows(self.dir / "run", f"{f}.jsonl")} for f in self.CASES}
+
+        # An item's rules are gone.
+        folder = self.broken_app("rules", [("app/data/item-effects.json", without("items", "cloak-of-protection"), None)])
+        bad = {i for i, _ in self.wrong(folder, "effects")}
+        worn = {r["id"] for r in good["effects"].values() if "cloak-of-protection" in r["derived"]["counted"]}
+        self.assertGreaterEqual(len(worn), 5)
+        self.assertEqual(bad, worn)
+
+        # Everybody may attune to everything.
+        folder = self.broken_app("who-may", [("app/core/items.js", "  if (said) {\n", "  if (false) {\n")])
+        bad = {r["id"] for r in rows(folder, "attune.jsonl") if r["answer"] != good["attune"][r["id"]]["answer"]}
+        self.assertEqual(bad, {i for i, r in good["attune"].items() if r["reason"] in ("class", "spellcaster", "species")
+                               and len(r["attuned_before"]) < 3})
+        self.assertGreaterEqual(len(bad), 20)
+
+        # The records say something else (R62).
+        folder = self.broken_app("records", [
+            ("app/modes/dm/loot.js", "type: 'item_gained'", "type: 'gold_change'"),
+            ("app/core/charges.js", "      item: item.name, itemKey", "      item: 'a thing', itemKey")])
+        self.assertEqual(self.wrong(folder, "give"), [(i, ["event"]) for i in good["give"]])
+        self.assertEqual(self.wrong(folder, "potions"), [(i, ["event"]) for i in good["potions"]])
+
+        # A thing has lost its count.
+        folder = self.broken_app("count", [("app/data/compendium/item-charges.json", without("charges", "wand-of-web"), None)])
+        self.assertEqual([i for i, _ in self.wrong(folder, "charges")],
+                         [i for i, r in good["charges"].items() if r["item"]["id"] == "wand-of-web"])
+
+    def test_a_function_that_throws_for_one_case_is_that_row(self):
+        good = {f: {r["id"]: r for r in rows(self.dir / "run", f"{f}.jsonl")} for f in self.CASES}
+        folder = self.broken_app("throws", [
+            ("app/core/items.js", "export function setItemRules(record, effects, more = () => []) {\n",
+             "export function setItemRules(record, effects, more = () => []) {\n"
+             "  if (record.name === 'Moonlit Sash') throw new Error('boom');\n"),
+            ("app/core/items.js", "  const name = item?.name || 'this';\n",
+             "  const name = item.name;\n  if (name === 'Holy Avenger') throw new Error('boom');\n"),
+            ("app/core/charges.js", "  const { left } = chargesNow(item, spec, day);\n",
+             "  const { left } = chargesNow(item, spec, day);\n  if (item.name === 'Wand of Web') throw new Error('boom');\n"),
+            ("app/core/charges.js", "  const pack = character?.inventory || [];\n",
+             "  const pack = character?.inventory || [];\n  if (pack.some((x) => x.name === 'Philter of Love')) throw new Error('boom');\n"),
+            ("app/modes/dm/loot.js", "  const list = packed[from] &&", "  if (index === 2) throw new Error('boom');\n  const list = packed[from] &&"),
+            ("tools/table.py", "def redact_shop(record: dict, profile: dict | None) -> dict:\n",
+             "def redact_shop(record: dict, profile: dict | None) -> dict:\n    if len(record['stock']) > 50:\n        raise ValueError('boom')\n")])
+        want = {"effects": lambda r: any(i["name"] == "Moonlit Sash" for i in r["items"]),
+                "custom": lambda r: r["item"]["name"] == "Moonlit Sash", "attune": lambda r: r["item"]["id"] == "holy-avenger",
+                "charges": lambda r: r["item"]["id"] == "wand-of-web", "potions": lambda r: r["potion"]["id"] == "philter-of-love",
+                "shelf": lambda r: len(r["after"]) > 50, "give": lambda r: r["give"]["index"] == 2}
+        for name, test in want.items():
+            with self.subTest(file=name):
+                got = rows(folder, f"{name}.jsonl")
+                threw = {r["id"] for r in got if "boom" in r.get("app_error", "")}
+                self.assertEqual(threw, {i for i, r in good[name].items() if test(r)})
+                self.assertTrue(threw)
+                # Every other line is what it was.
+                self.assertEqual([r for r in got if r["id"] not in threw],
+                                 [r for i, r in good[name].items() if i not in threw])
+        # And when it throws for every case, every line is still there and none is right.
+        folder = self.broken_app("dead", [
+            ("app/modes/dm/loot.js", "  const rng = seededRng(seed, `hoard:${cr}`);\n", "  throw new Error('boom');\n"),
+            ("app/modes/shop/stock.js", "export function makeShop(", "export function makeShop() { throw new Error('boom'); }\nfunction neverMakes("),
+            ("app/core/derive.js", "export function derive(", "export function derive() { throw new Error('boom'); }\nfunction neverDerives(")])
+        self.assertEqual(len(self.wrong(folder, "effects")), len(good["effects"]))
+        self.assertEqual(len(self.wrong(folder, "shelf")), len(good["shelf"]))
+        self.assertEqual({r["give"]["from"] for r in rows(folder, "give.jsonl") if "app_error" not in r}, {"name"})
+
     def test_a_run_broken_on_purpose_is_seen(self):
         """Each of the six words makes rows of its own requirement wrong, on the same cases."""
-        cases = {"effects": ("hero", "armor", "shield", "items"), "custom": ("item", "asked"),
-                 "attune": ("hero", "attuned_before", "item"), "charges": ("item",),
-                 "potions": ("potion", "hp_before", "pack_before"), "shelf": ("shop", "before"),
-                 "give": ("hoard_before", "give", "heroes_before")}
         least = {"effects": [("effects", 40)], "custom": [("custom", 6), ("effects", 4)], "attune": [("attune", 20)],
                  "charges": [("charges", 43), ("potions", 24)], "shelf": [("shelf", 24)], "give": [("give", 24)]}
         for word, files in least.items():
@@ -546,7 +655,7 @@ class TheEngine(unittest.TestCase):
                 ran = collect(folder, word)
                 self.assertEqual(ran.returncode, 0, ran.stderr[-600:])
                 self.assertEqual(json.loads((folder / "manifest.json").read_text())["break"], word)
-                for name, fields in cases.items():
+                for name, fields in self.CASES.items():
                     self.assertEqual([[r[f] for f in fields] for r in rows(folder, f"{name}.jsonl")],
                                      [[r[f] for f in fields] for r in rows(self.dir / "run", f"{name}.jsonl")], name)
                 for name, n in files:
