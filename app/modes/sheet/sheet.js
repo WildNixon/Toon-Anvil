@@ -5,11 +5,11 @@
  * Chronicle is only rich because the sheet is honest about what happened.
  */
 
-import { cap, getState, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
+import { cap, getState, el, inWords, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
 import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, smithy, unmade } from '../shop/magic.js';
-import { d20, fmt } from '../../core/dice.js';
+import { fmt, rollOwn } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
@@ -17,6 +17,7 @@ import {
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
+import { bringing } from '../../core/given.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
@@ -33,7 +34,7 @@ import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
-import { addedDice, extrasBar, newTap, oneAtATime, secondTap, stand, swing } from './extras.js';
+import { addedDice, deathAfterAll, extrasBar, newTap, offerDice, oneAtATime, secondTap, stand, swing } from './extras.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -49,21 +50,18 @@ let unsubscribe = null;
 // tests rely on (every frozen string lives there).
 let tab = 'overview';
 
-/** The armed mode, and what the hero's own rules say of this roll. */
-function rollMode(own = {}) {
-  const mode = takeRollMode();
-  return { advantage: mode.advantage || Boolean(own.advantage), disadvantage: mode.disadvantage || Boolean(own.disadvantage), dice: own.dice };
-}
+/** Roll what the hero's own numbers say, with the armed mode. */
+const rollNow = (own) => rollOwn(own, takeRollMode());
 
 /**
  * One roll, three audiences: the card for this screen, the journal line for
  * the Chronicle, and a `roll` event for the shared dice rail - allow-listed,
- * because the event stream reaches every seat at the table.
+ * because the event stream reaches every seat at the table. `settle` puts
+ * right what hung on the total when a die is added to it, see offerDice().
  */
-function tellTable(kind, label, r, extra = null, why = null, because = []) {
+function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined) {
   const card = showCard(cardModel({ label, roll: r, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null }));
-  const { character, derived } = getState();
-  if (derived.offers.length) needEffects().then((m) => m.offerOn(card, { kind, label, total: r.total }, character, derived, draw), () => {});
+  offerDice(card, { kind, label, total: r.total, settle }, draw);
   log('roll', safeRollPayload({
     kind,
     label,
@@ -399,9 +397,9 @@ function heroPanel(d) {
     figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
-        const r = d20({ mod: d.initiative, ...rollMode({ advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice }) });
+        const r = rollNow({ mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice });
         log('initiative', { total: r.total, nat: r.nat });
-        tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt));
+        tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt), (total) => log('initiative', { total, nat: r.nat }));
       },
     }),
     figure('Passive', d.passivePerception, 'perception', { cls: 'is-passive' }),
@@ -489,15 +487,41 @@ function effectsPanel() {
 }
 function countDown() {
   const { character } = getState();
-  if (!effectsAt || (!character?.effects?.length && !character?.concentration)) return;
+  if (!effectsAt || (!character?.effects?.length && !character?.concentration && !character?.toGive?.length)) return;
   if (fx) fx.fill(effectsAt, character, fightNow(), draw); else needEffects().catch(() => {});
 }
 
-/** Something was cast or used that may be for somebody. */
-async function giveOut(what) {
-  try { await (await needEffects()).offer(what, getState().character, fightNow()); } catch (err) {
+/**
+ * What a casting or a feature lays on somebody, or null. Asked before anything
+ * is paid. A list that did not load must not stop a casting, so that is said.
+ */
+async function giftOf(what) {
+  try { return await (await needEffects()).gift(what, getState().character, fightNow()); } catch (err) {
     toast(String(err.message || err), 'bad');
+    return null;
   }
+}
+
+/** Use a feature: {name, n} of what it costs, when it costs anything. False when nothing was spent. */
+async function useFeature(feature, cost) {
+  const one = await giftOf({ feature });
+  try {
+    const said = one ? await fx.choose(one) : 'nobody';
+    if (said === 'off') return false;
+    if (cost) {
+      const saved = await saveWorked((c, d) => {
+        const r = d.resources.find((x) => x.name === cost.name);
+        if (!r || r.current < cost.n) throw new Error(`No ${cost.name} left`);
+        c.resourceState = { ...(c.resourceState || {}), [r.name]: r.current - cost.n };
+        if (said !== 'nobody') Object.assign(c, fx.owe(c, { act: one.act, name: one.spec.name, feature, took: { use: r.name, n: cost.n, of: r.max } }));
+      });
+      if (!saved) return false;
+      await log('resource_spent', { resource: cost.name, amount: cost.n });
+      draw();
+    }
+    if (said !== 'nobody') await fx.finish(one, said);
+    return true;
+  } finally { fx?.release(one); draw(); }
 }
 
 /** What they concentrate on, the saves that are due for it, or how it ended. */
@@ -511,18 +535,21 @@ function focusLine(d) {
     act: answerFocus }) || '';
 }
 
+async function focusChange(work) {
+  let done;
+  await saveCharacter((c) => { done = work(c); return done.hero; });
+  for (const ev of done.events) await logAfter(ev.type, ev.payload);
+  return done;
+}
+
 async function answerFocus(kind, id, roll) {
   const out = await focus.respond(kind, id, { roll,
     mode: () => ({ advantage: armed() === 'adv', disadvantage: armed() === 'dis' }),
-    async change(work) {
-      let done;
-      await saveCharacter((c) => { done = work(c); return done.hero; });
-      for (const ev of done.events) await logAfter(ev.type, ev.payload);
-      return done;
-    } });
+    change: focusChange });
   if (out?.rolled && out.counted) {
     takeRollMode();
-    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}`);
+    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}`, null, [],
+      out.kept ? null : focus.saveAfterAll(out, focusChange));
   }
   draw();
 }
@@ -530,16 +557,17 @@ async function answerFocus(kind, id, roll) {
 /** What is on them stands in the heading; the whole list is one tap away. */
 function conditionsFold(d) {
   const on = [...(d.conditions || []), ...(d.exhaustion ? [`Exhaustion ${d.exhaustion}`] : [])];
+  const from = (c) => (on.includes(c) ? bringing(getState().character?.effects, c).map((e) => e.name) : []);
   const fold = el('details', { class: 'fold', 'data-keep': 'fold:conditions', 'data-opened': 'false' });
   fold.append(el('summary', {}, 'Conditions',
     el('span', { class: 'fold-said' }, on.length
-      ? on.map((c) => el('span', { class: 'chip bad' }, c)) : 'none')));
+      ? on.map((c) => el('span', { class: 'chip bad' }, from(c).length ? `${c}, from ${inWords(from(c))}` : c)) : 'none')));
   fold.append(el('div', { class: 'tired' }, el('span', {}, 'Exhaustion'),
     stepper(d.exhaustion, 6, 'exhaustion', (step) => tire(step))));
   fold.append(el('div', { class: 'btnrow' }, CONDITIONS.filter((c) => !isExhaustion(c)).map((c) => el('button', {
     type: 'button', class: `chip${on.includes(c) ? ' bad' : ''}`,
     'aria-pressed': String(on.includes(c)), onClick: () => toggleCondition(c),
-  }, c))));
+  }, from(c).length ? `${c}, from ${inWords(from(c))}` : c))));
   return fold;
 }
 
@@ -671,12 +699,14 @@ async function dropTemp() {
 function askRest(kind, d) {
   const long = kind === 'long';
   const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
-  const over = new Set(long ? d.conditions.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
-  if (!pools.length && !d.conditions.length) return Promise.resolve({ dice: {}, over: [] });
+  // Those an effect brings end with it, and not by a tick here.
+  const own = getState().character.conditions || [];
+  const over = new Set(long ? own.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
+  if (!pools.length && !own.length) return Promise.resolve({ dice: {}, over: [] });
   const pick = pools.length ? suggestHitDice(d) : {};
-  const fades = () => (d.conditions.length ? el('fieldset', { class: 'rest-over' },
+  const fades = () => (own.length ? el('fieldset', { class: 'rest-over' },
     el('legend', {}, long ? 'These are over by morning' : 'Is one of these over after an hour?'),
-    d.conditions.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
+    own.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
       onChange: (ev) => { if (ev.target.checked) over.add(c); else over.delete(c); } }), ` ${c}`)),
     el('p', { class: 'fine' }, long ? 'Untick what lasts longer, such as a curse. Exhaustion eases by one level.'
       : 'A short rest ends no condition by itself. Tick what has run out.')) : null);
@@ -730,6 +760,8 @@ async function rest(kind) {
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
     over?.from(c);
+    // Whom to give a spell to is not still open an hour later, and its price may be back already.
+    if (c.toGive) c.toGive = null;
     // A Human wakes up inspired.
     if (kind === 'long' && !c.inspiration
         && d.features.some((f) => /gain Heroic Inspiration whenever you finish a Long Rest/i.test(f.text || ''))) {
@@ -764,6 +796,12 @@ async function inspire(gain) {
 }
 
 async function toggleCondition(cond) {
+  const { character, derived } = getState();
+  if (derived?.conditions?.includes(cond) && bringing(character?.effects, cond).length) {
+    // Their own mark goes with it: two of one condition are one on the screen.
+    if (!await (await needEffects()).takeOffWith(cond, { hero: character.id }, character.effects)
+      || !(getState().character.conditions || []).includes(cond)) { draw(); return; }
+  }
   // As it was on the screen when it was tapped: the DM may mark the same one
   // in the same moment, and two hands marking it must not cancel out.
   const had = (getState().derived?.conditions || []).includes(cond);
@@ -835,7 +873,8 @@ function deathPanel(d) {
 
 async function rollDeathSave() {
   const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
-  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)));
+  const settle = deathAfterAll(res, (edit) => saveWorked((c) => Object.assign(c, edit(c))));
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), settle);
   let counted = false;
   await saveCharacter((c) => {
     const out = acts.takeDeathSave(c, res);
@@ -874,7 +913,7 @@ function abilitiesPanel(d) {
     const mod = d.mods[ab] + d.checks[ab].bonus + (d.d20Penalty || 0);
     rows.append(el('button', {
       type: 'button', class: 'stat clickable ability-check', onClick: () => {
-        const r = d20({ mod, ...rollMode(d.checks[ab]) });
+        const r = rollNow({ ...d.checks[ab], mod });
         log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
         tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
@@ -895,7 +934,7 @@ function abilitiesPanel(d) {
           toast(why, 'bad');
           return;
         }
-        const r = d20({ mod: save.mod, ...rollMode(save) });
+        const r = rollNow(save);
         log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
         tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, tiltWords(save.tilt));
       },
@@ -940,7 +979,7 @@ function skillsPanel(d) {
       type: 'button',
       class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
       onClick: () => {
-        const r = d20({ mod: info.mod, ...rollMode(info) });
+        const r = rollNow(info);
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
         tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
       },
@@ -1516,6 +1555,7 @@ function spendPanel(d) {
 }
 
 async function spendResource(r, amount) {
+  if (amount > 0) return useFeature(r.name, { name: r.name, n: amount });
   await saveCharacter((c) => {
     const state = { ...(c.resourceState || {}) };
     const cur = state[r.name] ?? r.max;
@@ -1523,9 +1563,6 @@ async function spendResource(r, amount) {
     c.resourceState = state;
     return c;
   });
-  if (amount > 0) await log('resource_spent', { resource: r.name, amount });
-  draw();
-  if (amount > 0) await giveOut({ feature: r.name });
   draw();
   return true;
 }
@@ -1718,6 +1755,24 @@ async function castSpell(spell, how = {}) {
       pay = { slot: slots[Number(pick)] };
     }
   }
+  // Who gets it is asked before anything is paid, unless the dice come first:
+  // a spell against a foe has to hit it, or it saves.
+  const one = await giftOf({ spell: spell.id });
+  let said = one ? null : 'nobody';
+  try {
+    if (one && !one.harm) {
+      const { character: c, derived: d } = getState();
+      const would = payFor(c, d, spell, pay);
+      if (!would.error) said = await fx.choose(one, would.level);
+      newTap(tap);
+      if (said === 'off') return;
+    }
+    await castIt(spell, pay, mech, { numbers, tap, one, said });
+  } finally { fx?.release(one); draw(); }
+}
+
+/** Pay, roll, tell, and hand it over. `said` is what fx.choose() answered, or null when that comes after the dice. */
+async function castIt(spell, pay, mech, { numbers, tap, one, said }) {
   let lvl;
   let hampered = false;
   let now;
@@ -1730,17 +1785,22 @@ async function castSpell(spell, how = {}) {
     now = d;
     lvl = paid.level;
     hampered = d.hampered.length > 0;
+    const before = one && fx.before(c, pay, paid, d);
     Object.assign(c, paid.patch);
     ended = [];
     if (spell.concentration) {
       const held = startConcentration(c, spell.name);
       ended = held.events;
-      Object.assign(c, held.hero);
+      Object.assign(c, held.hero, { concentrationCast: { id: held.hero.concentrationId, level: lvl } });
+    }
+    if (one && said !== 'nobody') {
+      Object.assign(c, fx.owe(c, { act: one.act, name: one.spec.name, spell: spell.id, level: lvl, took: before.took,
+        ...(spell.concentration ? { was: before.was, held: c.concentrationId } : {}) }));
     }
   }));
   if (!saved) return;
   const plan = planSpell(spell, mech, now, { slotLevel: lvl });
-  const res = plan && rollSpell(plan, now, plan.kind === 'attack' ? rollMode() : {});
+  const res = plan && rollSpell(plan, now, plan.kind === 'attack' ? takeRollMode() : {});
   const payload = { spell: spell.name, level: lvl };
   await logAfter('spell_cast', res ? { ...payload, result: res.line } : payload,
     res ? { summary: `${describe('spell_cast', payload)}: ${res.line}` } : {});
@@ -1756,8 +1816,7 @@ async function castSpell(spell, how = {}) {
   if (now.condition.idle.length) toast(`${now.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();
-  await giveOut({ spell: spell.id, level: lvl });
-  draw();
+  if (one && said !== 'nobody') await fx.finish(one, said || await fx.choose(one, lvl));
 }
 
 /** One thing a spell rolled, on the card and in the table's dice. */
@@ -1783,7 +1842,7 @@ function featuresPanel(d) {
     const counted = (f.effects || []).some((e) => e.type !== 'narrative_only');
     panel.append(el('details', { class: 'feature', 'data-keep': `feature:${f.level}:${f.name}`, 'data-opened': 'false',
       // Some of them are for others: a paladin's aura, a stunning strike.
-      onToggle: (e) => { const at = e.currentTarget; if (at.open) needEffects().then((m) => m.giveAt(at, f.name, fightNow(), () => giveOut({ feature: f.name })), () => {}); } },
+      onToggle: (e) => { const at = e.currentTarget; if (at.open) needEffects().then((m) => m.giveAt(at, f.name, fightNow(), () => useFeature(f.name, m.costOf(f.name, getState().derived))), () => {}); } },
       el('summary', {}, el('span', { class: 'feature-level' }, `Level ${f.level}`),
         el('strong', {}, f.name),
         counted ? el('span', { class: 'feature-counted' }, 'counted') : null),
