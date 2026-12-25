@@ -190,14 +190,20 @@ function newClock(hero, level) {
   return { id: hero.concentrationId, name, key, ...(level ? { level } : {}), time: { ...time } };
 }
 
+/** The row by which this fight is the clock of what they hold: their own, or of
+ *  somebody in it who has it from them. Undefined: it is the fight of others. */
+const timedBy = (hero, id, fight, heroes) => (running(fight) ? fight.combatants : []).find((c) => c.characterId === hero.id
+  || sound((c.characterId && heroes(c.characterId)?.effects) || fight.effects?.[c.id])
+    .some((e) => e.hold?.by === `hero:${hero.id}` && e.hold.id === id))?.id;
+
 /** A spell of a minute is over after a minute, also for its caster: then there is nothing left to give. */
-function spellTime(hero, fight, was, day, timed) {
+function spellTime(hero, fight, was, day, timed, heroes) {
   const { concentration: spell, concentrationId: id } = hero;
   const last = hero.concentrationLast || {};
   let [clock] = sound([hero.concentrationClock]);
   if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) clock = newClock(hero, clock?.id === id && clock.name === spell ? clock.level : undefined);
   else if (!clock || clock.id !== (spell ? id : last.held)) clock = null;
-  const { out, back } = settle(clock?.time ? [clock] : [], fight?.combatants?.[0]?.id, fight, () => null, was, day, timed);
+  const { out, back } = settle(clock?.time ? [clock] : [], timedBy(hero, clock?.id, fight, heroes), fight, () => null, was, day, timed);
   [clock] = out;
   if (clock) hero = { ...hero, concentrationClock: clock };
   else if ('concentrationClock' in hero) { hero = { ...hero }; delete hero.concentrationClock; }
@@ -219,7 +225,7 @@ const casting = (hero, spec) => (spec.concentration && hero?.concentration === s
 export function settleHero(hero, fight, heroes, was = null, day = null, timed = true) {
   if (!hero.effects?.length && !hero.concentration && !hero.concentrationClock) return { hero: null, lines: [] };
   const bearer = `hero:${hero.id}`;
-  let { hero: now, lines } = spellTime(hero, fight, was, day, timed);
+  let { hero: now, lines } = spellTime(hero, fight, was, day, timed, heroes);
   if (hero.effects?.length) {
     const self = now;
     const { out, ended, back } = settle(hero.effects, bearer, fight, (id) => (id === hero.id ? self : heroes(id)), was, day, timed);
@@ -344,7 +350,7 @@ export function lasting(giver, entry, fight, bearers) {
   let [clock] = sound([giver.concentrationClock]);
   if (!(clock?.id === id && clock.time)) clock = newClock(giver, entry.level);
   if (!clock) return giver;
-  clock = timedIn(clock, fight, fight?.combatants?.[0]?.id);
+  clock = timedIn(clock, fight, running(fight) && [`hero:${giver.id}`, ...bearers].find((who) => rowAt(fight, who) >= 0));
   for (const who of bearers) {
     const e = timedIn(entry, fight, who);
     const left = clock.ends && running(fight) && clock.ends.fight === fight.fightId

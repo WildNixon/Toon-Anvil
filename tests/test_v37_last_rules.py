@@ -76,6 +76,30 @@ class TheDmSaysHowLong(Last):
         self.assertEqual((self.on("bob"), self.on("cid"), self.holds("ann")), ([], ["Bless"], "Bless"))
 
 
+class NotInThisFight(Last):
+    def test_the_fight_of_others_is_not_their_clock(self):
+        self.change("eve", self.dm, campaignId="other", concentration="Bless", concentrationId="b-1")
+        self.fight(1, 1)
+        self.fight(11, 1)
+        self.assertEqual(self.holds("eve"), "Bless")
+
+    def test_but_it_is_when_somebody_in_it_has_the_spell(self):
+        for to in ("bob", "c4"):
+            with self.subTest(to):
+                self.fight(1, 1, fightId=f"f-{to}")
+                self.change("eve", self.dm, concentration="Bless", concentrationId=f"b-{to}", concentrationLast=None)
+                self.dm_gives("eve", "bless", to)
+                self.fight(11, 1)
+                self.assertIsNone(self.holds("eve"))
+
+    def test_given_before_that_fight(self):
+        self.change("eve", self.dm, concentration="Bless", concentrationId="b-1", concentrationLast=None)
+        self.dm_gives("eve", "bless", "bob")
+        self.fight(1, 1)
+        self.fight(11, 1)
+        self.assertEqual((self.on("bob"), self.holds("eve")), ([], None))
+
+
 class AloneAtThisComputer(Last):
     def setUp(self):
         super().setUp()
@@ -109,6 +133,11 @@ class AloneAtThisComputer(Last):
         self.lets_go()
         self.clock(self.solo("bob", name="solo-2"))
         self.assertEqual(self.on("bob"), [])
+
+    def test_a_fight_without_them_does_not_time_their_spell(self):
+        self.clock(self.solo("ann"))
+        self.clock(self.solo("ann", round_=11), self.solo("ann"))
+        self.assertEqual((self.on("bob"), self.holds("eve")), (["Haste"], "Haste"))
 
 
 class OddTimes(Last):
@@ -162,6 +191,13 @@ class WithoutAServer(unittest.TestCase):
             await give('bless', 'ann', 'bob', fight(1), time); settle(fight(12)); got.push([on('bob'), all.ann.concentration]);
           } return got;""")
         self.assertEqual(out, [[["Bless"], "Bless"]] * 3)
+
+    def test_the_fight_of_others(self):
+        out = self.node(self.SETUP + """const got = [];
+          for (const ids of [['cid'], ['bob', 'cid']]) { put('ann', holding('Bless', 'b')); put('bob'); put('cid'); was = null;
+            await give('bless', 'ann', 'bob', null); settle(fight(1, 0, ids)); settle(fight(11, 0, ids)); got.push(all.ann.concentration); }
+          return got;""")
+        self.assertEqual(out, ["Bless", None])
 
 
 if __name__ == "__main__":

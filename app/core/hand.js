@@ -124,8 +124,10 @@ export function tick(by, fight, keep) {
     await g.catalogue();
     if (fight.effects) keepRows({ fight, keep: put }, g.settleRows(fight.effects, now, heroes, was));
     if (!characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId)) return false;
-    if (db.mode !== 'server') return settleLocal(now, was);
-    const { changed } = await db.give({ do: 'clock', fight: now, was });
+    // With what lies on the rows: a foe may be the only one here who has a hero's spell.
+    const all = { ...now, effects: fight.effects };
+    if (db.mode !== 'server') return settleLocal(all, was);
+    const { changed } = await db.give({ do: 'clock', fight: all, was });
     if (changed?.length) await readAndSay();
     return Boolean(changed?.length);
   });

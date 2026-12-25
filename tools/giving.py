@@ -336,7 +336,7 @@ def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=Non
         return None, []
     ident = hero.get("id")
     bearer = f"hero:{ident}"
-    now, told = _spell_time(dict(hero), fight, was, day, timed)
+    now, told = _spell_time(dict(hero), fight, was, day, timed, heroes)
     if isinstance(hero.get("effects"), list) and hero["effects"]:
         effects, ended, back = settle(hero["effects"], bearer, fight, lambda i: now if i == ident else heroes(i), was, day, timed)
         now["effects"] = _aftermath(effects, ended, back, playing if playing and not timed else fight, bearer)
@@ -385,7 +385,19 @@ def _let_go(who, why, **more) -> dict:
                                   "due": due if isinstance(due, list) else [], **({"held": held} if held else {}), **more}}
 
 
-def _spell_time(hero, fight, was, day, timed) -> tuple:
+def _timed_by(hero, ident, fight, heroes):
+    """The row by which this fight is the clock of what they hold: their own, or
+    of somebody in it who has it from them. None: it is the fight of others."""
+    me = f"hero:{hero.get('id')}"
+    for c in _rows(fight) if running(fight) else []:
+        hid, rid = c.get("characterId"), c.get("id")
+        on = _dict(heroes(hid) if _line(hid) else None).get("effects") or _dict(fight.get("effects")).get(rid if _line(rid) else None)
+        if f"hero:{hid}" == me or any(_dict(e.get("hold")).get("by") == me and e["hold"]["id"] == ident for e in sound(on)):
+            return rid
+    return None
+
+
+def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     """A spell of a minute is over after a minute, also for its caster: then
     there is nothing left to give. (hero, lines)"""
     spell, ident = hero.get("concentration"), hero.get("concentrationId")
@@ -396,9 +408,8 @@ def _spell_time(hero, fight, was, day, timed) -> tuple:
         clock = new_clock(hero, clock.get("level") if (clock.get("id"), clock.get("name")) == (ident, spell) else None)
     elif not clock.get("id") or clock["id"] != (ident if spell else last.get("held")):
         clock = {}
-    rows = _rows(fight)
-    now, _, back = settle([clock] if "time" in clock else [], rows[0].get("id") if rows else None,
-                              fight, lambda _: None, was, day, timed)
+    now, _, back = settle([clock] if "time" in clock else [], _timed_by(hero, clock.get("id"), fight, heroes),
+                          fight, lambda _: None, was, day, timed)
     clock = now[0] if now else {}
     if clock:
         hero = {**hero, "concentrationClock": clock}
@@ -437,11 +448,11 @@ def casting(hero, spec) -> dict:
         and clock.get("id") == hero.get("concentrationId") else {}
 
 
-def started(clock, fight, level, day) -> dict:
-    """The clock with what the first gift knows of it."""
-    rows = _rows(fight)
+def started(clock, fight, level, day, who) -> dict:
+    """The clock with what the first gift knows of it, timed by the fight when
+    one of `who` is in it: the giver, or somebody who gets it."""
     clock = {**({"level": level} if level else {}), **day, **clock}
-    return _timed(clock, fight, rows[0].get("id") if rows else None)
+    return _timed(clock, fight, next((w for w in who if running(fight) and _row_at(fight, w) is not None), None))
 
 
 def lasting(clock, entry, fight, bearers) -> dict:
