@@ -12,7 +12,7 @@
  *     order       its place in the book; `depth`, how far in it stands
  *     adventure   which import it came with, `book` which book
  *     holds       the sections it was made of, by their titles
- *     made        what it said when it came, to know whether the DM wrote in it
+ *     made        what it said when it came: see wasChanged()
  *     foes        the stat blocks printed with it
  *     boxOf       on a handout: the box to read aloud it was made of
  *   and on a part `as`: 'read' for a box to read aloud, 'side' for an aside
@@ -32,8 +32,8 @@ import { compendium, db } from './db.js';
 import { castOf } from './campaign.js';
 import { slug } from './rules2024.js';
 import { inWords, linkTo } from './store.js';
-import { changePage, longHash, newPage, pagesOf, partsOf } from './pages.js';
-import { tell } from './reveal.js';
+import { changePage, hasPicture, isShownPage, longHash, newPage, partsOf } from './pages.js';
+import { openTo, tell } from './reveal.js';
 import { parseMagicItem, parseStatblock } from '../homebrew/parse-content.js';
 
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -115,20 +115,22 @@ export async function reviewOf(read, { book, name }) {
   }
   const kinds = new Set([...srd.map((m) => m.name), ...list(read.monsters).map((m) => m?.record?.name || m?.title)].map(plain));
   const taken = new Map();
+  // The server takes 128 letters of an id, and a name can be a whole line that was read as one.
+  const short = (name) => slug(name).slice(0, 80);
   const once = (what) => { const n = (taken.get(what) || 0) + 1; taken.set(what, n); return n > 1 ? `${what}-${n}` : what; };
   const at = longHash(book).slice(0, 8);
   const some = (x) => x && typeof x === 'object' && str(x.record?.name || x.title).trim();
   const monsters = list(read.monsters).filter(some).map((m) => {
     const { record, missing } = foe(m, name);
     const person = personIn(record.name, kinds);
-    record.id = `adv-${at}-${once(slug(record.name) || 'monster')}`;
+    record.id = `adv-${at}-${once(short(record.name) || 'monster')}`;
     stands.get(m.id)?.foes.push(record.id);
     return { record, missing, page: Number(m.page) || null, person, on: true, asPerson: Boolean(person) };
   });
   const items = list(read.items).filter(some).map((x) => {
     const made = x.record && typeof x.record === 'object' ? x.record : parseMagicItem(str(x.text), { name: x.title }).record || {};
     const record = { ...made, name: str(made.name).trim() || str(x.title).trim(), custom: true, source: { document: name, page: x.page || null } };
-    record.id = `adv-${at}-${once(`item-${slug(record.name)}`)}`;
+    record.id = `adv-${at}-${once(`item-${short(record.name)}`)}`;
     return { record, page: Number(x.page) || null, on: true };
   });
   const about = read.about || {};
@@ -241,8 +243,19 @@ export function foesOn(page) {
 /* ------------------------------------------------------------------ */
 
 const words = (page) => longHash(JSON.stringify([page.name, partsOf(page).map((p) => p.text)]));
-/** Has the DM written in it since it came? */
-export const wasChanged = (rec) => rec.made !== undefined && rec.made !== (Array.isArray(rec.parts) ? words(rec) : stamp(rec));
+// What bringIn() and showBox() write on a page, and then what showing it and moving it do.
+const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'within', 'adventure', 'book', 'holds', 'made', 'foes', 'boxOf', 'bookPage',
+  'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth']);
+const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
+/**
+ * Has the DM done anything to it since it came? On a page that is its name and
+ * its words, the kind it is, and whatever is on it that did not come with it:
+ * steps, a reward, a picture, a region, a day. Who can read it and where it
+ * stands is not work that would be lost with it.
+ */
+export const wasChanged = (rec) => (Array.isArray(rec.parts)
+  ? rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k]))
+  : rec.made !== stamp(rec) || Boolean(rec.portrait));
 const stamp = (rec) => {
   const { made, updatedAt, createdAt, portrait, custom, shadowed, ...rest } = rec;
   return longHash(JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]])));
@@ -306,7 +319,9 @@ export async function bringIn(review, campaign, step = () => {}) {
   await each([...foes.map((m) => ['monsters', 'custom-monsters', m.record]),
     ...review.items.filter((x) => x.on).map((x) => ['items', 'custom-items', x.record])], async ([what, kind, record]) => {
     const rec = { ...record, dmOnly: true, book: review.book };
-    tick((await db.add(kind, { ...rec, made: stamp(rec) })).made, what);
+    const { made } = await db.add(kind, { ...rec, made: stamp(rec) })
+      .catch((err) => { throw err.status === 400 || err.status === 413 ? new Error(`${record.name}: ${err.message}`) : err; });
+    tick(made, what);
   });
 
   const id = rootId(adv);
@@ -336,9 +351,10 @@ export async function bringIn(review, campaign, step = () => {}) {
 }
 
 /**
- * Take an import back: all that came with it and the DM has not written in
- * since. The adventure's page goes last, so that a press that was cut off can
- * be pressed again. Resolves { gone, kept }.
+ * Take an import back: all that came with it and the DM has not changed since.
+ * The adventure's page goes last, so that a press that was cut off can be
+ * pressed again. Resolves { gone, kept, needed }: how many went, and the names
+ * of what stayed because it was changed or because a prepared fight needs it.
  */
 export async function takeBack(root) {
   const [pages, people, monsters, items, campaigns] = await Promise.all(['pages', 'npcs', 'custom-monsters', 'custom-items', 'campaigns'].map((k) => db.list(k)));
@@ -346,14 +362,19 @@ export async function takeBack(root) {
   const elsewhere = pages.some((p) => p.book === root.book && !p.within && p.adventure && p.adventure !== root.adventure);
   // A stat block the DM's own prepared fight needs stays with it.
   const used = new Set(campaigns.flatMap((c) => list(c.encounterTemplates)).flatMap((t) => list(t?.monsters).map((m) => m.monsterId)));
-  const ofBook = (all) => (elsewhere ? [] : all.filter((r) => r.book === root.book && r.dmOnly && !used.has(r.id)));
+  const ofBook = (rows) => (elsewhere ? [] : rows.filter((r) => r.book === root.book && r.dmOnly));
   const all = [...mine(pages).map((r) => ['pages', r]), ...mine(people).map((r) => ['npcs', r]),
     ...ofBook(monsters).map((r) => ['custom-monsters', r]), ...ofBook(items).map((r) => ['custom-items', r])];
-  const go = all.filter(([, r]) => !wasChanged(r));
+  const kept = all.filter(([, r]) => wasChanged(r));
+  const needed = all.filter(([kind, r]) => kind === 'custom-monsters' && used.has(r.id) && !wasChanged(r));
+  const go = all.filter((x) => !kept.includes(x) && !needed.includes(x));
   await each(go, ([kind, r]) => db.del(kind, r.id));
-  const keepRoot = wasChanged(root);
-  if (!keepRoot) await db.del('pages', root.id);
-  return { gone: go.length + (keepRoot ? 0 : 1), kept: all.length - go.length + (keepRoot ? 1 : 0) };
+  // As it is now: whoever asks may hold it as it came, and have written on it since.
+  const top = pages.find((p) => p.id === root.id) || root;
+  const keepRoot = wasChanged(top);
+  if (!keepRoot) await db.del('pages', top.id);
+  const names = (rows) => rows.map(([, r]) => r.name || 'No name');
+  return { gone: go.length + (keepRoot ? 0 : 1), kept: [...(keepRoot ? [top.name || 'No name'] : []), ...names(kept)], needed: names(needed) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -384,12 +405,41 @@ export const canMove = (all, page, way) => {
   return i >= 0 && Boolean(moved(rows, i, way));
 };
 
+/** A part of a page that goes, for those who could read it there: on a page that was hidden, nobody. */
+function readAs(page, { names, ...part }) {
+  const now = openTo(page, part);
+  const who = now === 'party' || now.length ? now : 'dm';
+  return { ...part, who, ...(Array.isArray(who) && (names || page.names) ? { names: { ...page.names, ...names } } : {}) };
+}
+
+/** What joining does that nobody would guess: to what the players see, and to what is no text. '' when nothing. */
+export function joinSays(above, page) {
+  const out = [];
+  const seen = partsOf(page).map((p) => [openTo(page, p), openTo(above, readAs(page, p))]);
+  const less = ([was, now]) => now !== 'party' && (was === 'party' || was.some((h) => !now.includes(h)));
+  const alone = partsOf(page).some((p) => openTo(page, p).length === 0);
+  if (isShownPage(above) && !isShownPage(page)) {
+    out.push(`Players can see ${above.name}, and ${page.name} is hidden from them. Its text goes in for you alone, so they will read there what they read now and no more.`);
+  } else if (seen.some(less)) {
+    out.push(`Players can read something on ${page.name} that they will not see any more, because ${above.name} is ${isShownPage(above) ? 'shown to fewer of them' : 'hidden from them'}.`);
+  } else if (isShownPage(above)) {
+    out.push(`Players can see both. What they can read on ${page.name} they will read on ${above.name}.${alone ? ' The rest of it stays yours alone.' : ''}`);
+  } else if (partsOf(page).some((p) => p.who !== 'dm')) out.push('Its text goes in for you alone. Choose there again who can read it.');
+  const lost = [hasPicture(page) && 'its picture', list(page.steps).length && 'its steps', page.reward && 'its reward',
+    page.giverId && 'who gave it', (page.regionId || page.placeId) && 'its place', (page.day || page.year || page.when) && 'its day'].filter(Boolean);
+  if (lost.length) out.push(`Only text comes along. This goes with the page: ${inWords(lost)}.`);
+  return out.join('\n\n');
+}
+
 /** Its text to the end of the one before it, and the page is gone. Resolves the one before, as saved. */
-export async function joinPages(above, page) {
+export async function joinPages(above, asked) {
+  // As it is now: another screen may have written in it, shown it or hidden it.
+  const page = await db.get('pages', asked.id);
+  if (!page) throw new Error('That was removed on another screen.');
   const title = { id: `pt-${longHash(`${page.id}\ntitle`)}`, text: `**${page.name}**`, who: 'dm' };
   const saved = await changePage(above, (now) => {
     if (partsOf(now).some((p) => p.id === title.id)) return now;
-    const next = { ...now, parts: [...list(now.parts), title, ...partsOf(page)], holds: [...list(now.holds), ...list(page.holds)],
+    const next = { ...now, parts: [...list(now.parts), title, ...partsOf(page).map((p) => readAs(page, p))], holds: [...list(now.holds), ...list(page.holds)],
       foes: [...new Set([...list(now.foes), ...list(page.foes)])] };
     // Joining alone is not writing in it.
     return wasChanged(now) || wasChanged(page) ? next : { ...next, made: words(next) };
@@ -401,16 +451,16 @@ export async function joinPages(above, page) {
 /* ---- a box to read aloud ---- */
 
 const boxId = (page, part) => `pg-${longHash(`${page.id}\n${part.id}\nbox`)}`;
-/** The handout a box was shown as, or null. */
-export const boxShown = (pages, page, part) => pages.find((p) => p.id === boxId(page, part)) || null;
+/** The handout a box was shown as, or null. By the part, because the page it was on may have been joined with another. */
+export const boxShown = (pages, page, part) => pages.find((p) => p.boxOf === part.id && p.adventure === page.adventure) || null;
 
 /**
  * Show a box to everybody, and nothing else: the page it is on has a name that
  * tells the story, so what the players get is a handout with these words only.
- * Resolves what tell() does.
+ * `shown` is what boxShown() found. Resolves what tell() does.
  */
-export async function showBox(page, part) {
-  const id = boxId(page, part);
+export async function showBox(page, part, shown = null) {
+  const id = shown?.id || boxId(page, part);
   const text = part.text;
   const fresh = newPage({ campaignId: page.campaignId, kind: 'handout', name: 'What you see', adventure: page.adventure, book: page.book,
     within: page.within || page.id, order: (page.order ?? 0) + 0.5, depth: (page.depth ?? 0) + 1, holds: [], boxOf: part.id });

@@ -1149,15 +1149,22 @@ async function ingestPdf(f) {
   if (res.status !== 200) { toast(verdictLine(res), 'bad'); return; }
   toast(verdictLine(res), 'ok');
   shelfListing = null;
-  await openBook(res.document || res.slug, res.name || f.name, res.category === 'adventures');
+  await openBook(res.document || res.slug, res.name || f.name, holdsAdventure(res));
 }
 
-const isAdventure = (slug) => (shelfListing?.categories?.adventures || []).find((b) => b.slug === slug || b.document === slug);
+/** The reader found an adventure in it, wherever it was filed, or somebody filed it under Adventures. */
+const holdsAdventure = (b) => Boolean(b.adventure) || b.category === 'adventures';
+const onShelf = () => SHELF_CATEGORIES.flatMap((c) => (shelfListing?.categories?.[c] || []).map((b) => ({ category: c, ...b })));
+const adventureOf = (slug) => onShelf().find((b) => (b.slug === slug || b.document === slug) && holdsAdventure(b));
+/** The books a campaign can begin from. A setting stays one, also with an adventure in it. */
+const booksToBegin = () => [...deckBooks(shelfListing), ...onShelf().filter((b) => b.adventure && !['settings', 'adventures'].includes(b.category))
+  .map((b) => ({ ...b, category: 'adventures' }))];
 
 /** An adventure is looked over as a whole. Any other book gives its sections one by one. */
 async function openBook(slug, name, adventure = null) {
   if (adventure === null && !shelfListing) shelfListing = await listShelf();
-  if (adventure ?? isAdventure(slug)) { await openReview({ book: slug, name, campaign, redraw: deckDraw }); window.scrollTo(0, 0); return; }
+  const found = adventure ?? adventureOf(slug);
+  if (found && found.category !== 'settings') { await openReview({ book: slug, name, campaign, redraw: deckDraw }); window.scrollTo(0, 0); return; }
   await ingestFromShelf(slug, name);
 }
 
@@ -1165,7 +1172,7 @@ async function openBook(slug, name, adventure = null) {
 function freshAdventure() {
   if (!freshSlug) return null;
   if (!shelfListing) { ensureShelfListing(); return null; }
-  const b = isAdventure(freshSlug);
+  const b = adventureOf(freshSlug);
   if (!b) return null;
   return el('div', { class: 'strip' }, el('span', { class: 'grow' }, `${cleanTitle(b.name)} is on the shelf.`),
     el('button', { class: 'act small', onClick: () => { freshSlug = null; openBook(b.document || b.slug, b.name, true); } }, 'Open this adventure'));
@@ -1195,8 +1202,7 @@ function shelfBlock() {
     return box;
   }
 
-  const cats = shelfListing.categories || {};
-  const books = SHELF_CATEGORIES.flatMap((c) => cats[c] || []);
+  const books = onShelf();
   if (shelfListing.status !== 200 || !books.length) {
     box.append(el('p', { class: 'muted fine' },
       shelfListing.status !== 200
@@ -1232,12 +1238,11 @@ function shelfBlock() {
       got || (b.extractedOk ? 'prose only - no records' : '')));
     // Settings and adventures are Deck material; the rest live in the
     // workshop. The select is the one-click rescue for a wrong guess.
-    if (b.category === 'settings' || b.category === 'adventures') {
-      row.append(el('button', {
-        class: 'act ghost small',
-        onClick: () => openBook(b.document || b.slug, b.name, b.category === 'adventures'),
-      }, b.category === 'adventures' ? 'Open this adventure' : 'Ingest'));
-    } else {
+    const open = (words, adventure) => el('button', {
+      class: 'act ghost small', onClick: () => openBook(b.document || b.slug, b.name, adventure) }, words);
+    if (holdsAdventure(b)) row.append(open('Open this adventure', true));
+    if (b.category === 'settings') row.append(open('Ingest', false));
+    else if (!holdsAdventure(b)) {
       row.append(el('span', { class: 'muted fine' },
         'in the workshop (Setup)'));
     }
@@ -1437,7 +1442,7 @@ function newCampaignPanel() {
 function campaignStartBlock({ hero = false } = {}) {
   return foundingBlock({
     hero,
-    books: deckBooks(shelfListing).filter((b) => b.extractedOk),
+    books: booksToBegin().filter((b) => b.extractedOk),
     shelfPending: shelfListing === null,
     all,
     highlightSlug,

@@ -8,7 +8,7 @@
  * redraw, news or a save that failed loses nothing of it.
  */
 
-import { el, toast } from '../../core/store.js';
+import { el, inWords, toast } from '../../core/store.js';
 import { getAdventure } from '../../core/shelf.js';
 import { bringIn, canStand, heldOf, joined, mapPages, moved, reviewOf, span, takeBack } from '../../core/adventure.js';
 import { sheetPrompt, showSheet } from '../../ui/kit.js';
@@ -155,11 +155,17 @@ async function bring(campaign, after) {
   if (open === mine) draws();
 }
 
+const rowsOf = (title, names) => (names.length ? [el('h4', {}, title), el('ul', {}, names.map((name) => el('li', {}, name)))] : []);
+
 async function back(root, campaign) {
-  if (!window.confirm(`Take ${root.name} out of ${campaign.name} again? Its pages, monsters, items and people go, also from the players' notes. What you wrote in yourself stays.`)) return null;
-  const { gone, kept } = await takeBack(root);
-  toast(`${n(gone, 'entry is', 'entries are')} gone again.${kept ? ` ${kept} you changed stayed.` : ''}`, 'ok');
-  return kept;
+  if (!window.confirm(`Take ${root.name} out of ${campaign.name} again? Its pages, monsters, items and people go, also from the players' notes. Whatever you changed or added to stays.`)) return null;
+  const { gone, kept, needed } = await takeBack(root);
+  const few = kept.length + needed.length < 3;
+  toast(`${n(gone, 'entry is', 'entries are')} gone again.${kept.length ? ` ${kept.length} you changed stayed.${few ? ` Still here: ${inWords(kept)}.` : ''}` : ''}${
+    needed.length && few ? ` A fight you prepared needs ${inWords(needed)}, so ${needed.length > 1 ? 'they stay' : 'it stays'}.` : ''}`, 'ok');
+  // Too many for a line that is gone in a moment.
+  if (!few) showSheet('What stayed', () => [...rowsOf('You changed these', kept), ...rowsOf('A fight you prepared needs these', needed)]);
+  return kept.length;
 }
 export { back as takeItBack };
 

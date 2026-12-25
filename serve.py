@@ -3344,13 +3344,15 @@ class Handler(SimpleHTTPRequestHandler):
                 # a re-extraction (better splitter, CLI re-run) updates it,
                 # and the Deck must report what the book yields NOW.
                 written = e.get("written", {})
+                adventure = False
                 out_dir = e.get("outputDir")
                 if out_dir:
                     rep_fp = Path(out_dir) / "_report.json"
                     try:
                         if rep_fp.is_file():
-                            written = json.loads(rep_fp.read_text(
-                                encoding="utf-8")).get("written", written)
+                            report = json.loads(rep_fp.read_text(encoding="utf-8"))
+                            written = report.get("written", written)
+                            adventure = bool(report.get("adventure"))
                     except (OSError, ValueError):
                         pass
                 cats.setdefault(e["category"], []).append({
@@ -3360,7 +3362,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),
-                    "written": written,
+                    "written": written, "adventure": adventure,
                     "pages": e.get("pages"),
                     "origin": e.get("origin"),
                     "present": bool(sp and Path(sp).exists()),
