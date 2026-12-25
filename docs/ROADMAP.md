@@ -50,7 +50,7 @@ and README.
 
 ## 3.8: items that do things
 
-**Built as 3.8.0.** Planned in `docs/ACTION-PLAN-3.7.md`, section 4, and built
+**Built and released as 3.8.0.** Planned in `docs/ACTION-PLAN-3.7.md`, section 4, and built
 by a crew on the Shiro Foundry: `docs/foundry/ROADMAP.md` holds each thing it
 had to do, and `foundry-gym` the measure that decided it was done.
 
