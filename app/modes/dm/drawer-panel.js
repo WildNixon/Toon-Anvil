@@ -126,8 +126,8 @@ async function putNew(record) {
   const again = unsent.get(key);
   unsent.set(key, again || record);
   let there = await putIn(again || record);
-  // It had landed, and has been given since: this press asks for one more.
-  if (again && there.state !== 'waiting') { unsent.set(key, record); there = await putIn(record); }
+  // It had landed, and has been given or changed since: this press asks for one more.
+  if (again && (there.state !== 'waiting' || JSON.stringify(there.thing) !== JSON.stringify(record.thing))) { unsent.set(key, record); there = await putIn(record); }
   unsent.delete(key);
   return there;
 }

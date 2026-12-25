@@ -40,7 +40,7 @@ const read = async (f) => JSON.parse(await readFile(process.argv[1] + '/app/data
 def ask(script):
     """What a script says of the shipped modules: it logs one line of JSON."""
     out = subprocess.run([NODE, "--input-type=module", "-e", READER + script, str(ROOT)], capture_output=True,
-                         text=True, timeout=60)
+                         text=True, encoding="utf-8", timeout=60)
     if out.returncode:
         raise AssertionError(out.stderr[-800:])
     return json.loads(out.stdout)
@@ -208,7 +208,7 @@ def collect(folder, broken=None, root=ROOT):
     if broken:
         env["G1_BREAK"] = broken
     return subprocess.run([NODE, str(root / "tools" / "g1_collect.mjs")], cwd=root, env=env,
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
 
 
 def rows(folder, name):
@@ -569,7 +569,7 @@ class TheEngine(unittest.TestCase):
             else:
                 self.assertEqual(text.count(was), 1, f"{rel}: {was}")
                 text = text.replace(was, to)
-            (root / rel).write_text(text, encoding="utf-8", newline="\n")
+            (root / rel).write_bytes(text.encode("utf-8"))
         folder = self.dir / f"out-{name}"
         ran = collect(folder, root=root)
         self.assertEqual(ran.returncode, 0, ran.stderr[-600:])

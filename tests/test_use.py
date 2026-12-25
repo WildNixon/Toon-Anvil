@@ -46,7 +46,7 @@ class TheNumbersAreTheTexts(unittest.TestCase):
 
     def test_the_file_is_what_the_tool_makes_today(self):
         out = subprocess.run([sys.executable, str(ROOT / "tools/item_charges.py"), "--check"],
-                             capture_output=True, text=True, check=False)
+                             capture_output=True, text=True, encoding="utf-8", check=False)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
     def test_every_count_is_in_the_items_own_words(self):

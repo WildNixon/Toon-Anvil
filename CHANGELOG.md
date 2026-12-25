@@ -15,13 +15,44 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-25
+
+A forge for items. The DM makes a thing, keeps it out of sight, and hands it over
+as what it looks like until they say what it is. Reload any page that is still
+open.
+
+### Added
+- **Make a thing.** Choose a plain base, one or two properties and a quirk, or
+  roll one. The app works out its name, rarity, price and what it does on the
+  sheet, and you can change them.
+- **The drawer.** What you make waits where only the DM sees it. From there it
+  goes to a hero, into the party chest or onto a shop's shelf.
+- **Hand it over unidentified.** The player gets a "grey band", and is told that
+  nobody has said what it is. It gives no numbers, no charges and no Attune
+  button, on any screen, in a trade or in the party chest. Loot can be handed
+  over this way too.
+- **Say what it is.** One press, and the thing is itself in whoever's pack it is
+  by then. The Story joins the two names. No spell does it alone: when somebody
+  casts Identify, you press the button. A curse is told with the rest, and you are
+  warned first.
+
 ### Changed
 - **Back takes the turns back one at a time**, up to twenty of them, and nothing
   you did since. It stays put on the first turn of a fight.
 - **"You are next" and "Reaction!" stand at the top of Play**, above the hero.
 - **The dying can be aimed at**, and asked for a save by name.
 
+- A backup with something in the DM's drawer opens only in this version or later.
+  Any other backup opens where it did before.
+
 ### Fixed
+- **A DM's own thing bought in a shop keeps its words and what it does**, from
+  shops opened earlier too.
+- **Mithral Armor asks no Strength and does not hinder Stealth**, also in packs
+  that already hold one.
+- A phone no longer goes on asking for a save its hero already took, after another
+  DM window's fight takes over.
+- A file that another program is holding is no longer named to a player in a list.
 - **Solo Combat is still there after a reload.** A phone drops a tab it does not
   show, and the fight went with it. It is kept on the device for a day.
 - **A double tap is one press** on Damage, Heal, Temp and Death save. It could make
@@ -36,6 +67,11 @@ and are left as they are.
 - **A used reaction outlives a reload** and comes back when that hero's turn
   begins. The phone shows it when the DM marks it, and one the DM has answered is
   not asked again. Who has left the fight is not asked for a save.
+
+### Not yet
+- An unidentified thing cannot be sold in a shop, only handed over or traded.
+- The app has no rules for curses. It shows the words you wrote.
+- No table of people has played a night on this version yet.
 
 ## [3.10.0] - 2026-12-25
 

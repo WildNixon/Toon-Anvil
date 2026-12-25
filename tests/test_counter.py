@@ -71,7 +71,7 @@ for (const size of Object.keys(TRADE)) for (let n = -10; n <= 10; n += 1) for (c
     payload: { shopId: 's', good: 'rope', priceCp: TRADE[size].custom - less } }]).now;
 }
 console.log(JSON.stringify({ marks: Object.fromEntries(Object.entries(TRADE).map(([k, t]) => [k, t.custom])),
-  ways: Object.keys(WAYS), dc: HAGGLE_DC, now }));""", str(ROOT)], capture_output=True, text=True, timeout=60)
+  ways: Object.keys(WAYS), dc: HAGGLE_DC, now }));""", str(ROOT)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr[-800:])
         app = json.loads(out.stdout)
         self.assertEqual((app["marks"], app["ways"], app["dc"]),

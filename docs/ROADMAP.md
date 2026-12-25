@@ -1,5 +1,15 @@
 # Roadmap
 
+## 3.11: a forge for items
+
+**Built and released as 3.11.0.** The DM makes a thing from a base, properties and
+a quirk, keeps it in a drawer nobody else sees, and hands it over as what it
+looks like until they say what it is. The design is
+`docs/foundry/research/3.11-design.md`; the rows are FORGE-01 to 03 in
+`docs/foundry/ROADMAP.md`.
+
+**Next:** 3.12 social scenes (`docs/ACTION-PLAN-3.12.md`).
+
 ## 3.10: casting, checked
 
 **Built and released as 3.10.0.** A casting asks before it is paid for, Rituals
@@ -7,8 +17,6 @@ and Font of Magic are on the sheet, and a spell that asks for a save reaches the
 DM's fight. Main's 3.7.0 (effects, trading, adventures) is joined in here. The
 design is `docs/foundry/research/3.10-design.md`; the rows are CAST-01 to 07 in
 `docs/foundry/ROADMAP.md`.
-
-**Next:** 3.11 a forge for items, 3.12 social scenes (`docs/ACTION-PLAN-3.12.md`).
 
 ## 3.9: a market that moves
 

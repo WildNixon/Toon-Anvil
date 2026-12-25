@@ -395,14 +395,15 @@ export async function publish({ quiet = false } = {}) {
   if (sending) { sendAgain = true; return sending; }
   const mine = unsent();
   sending = send();
-  try {
-    const out = await sending;
-    if (out.moved && mine && !quiet) {
-      toast('The fight was changed in another window and is shown as it is now. '
-        + 'Your last step was not kept: do it again if you still want it.', 'warn');
-    }
-    return out;
-  } finally { sending = null; }
+  let out = null;
+  try { out = await sending; } finally { sending = null; }
+  if (out.moved && mine && !quiet) {
+    toast('The fight was changed in another window and is shown as it is now. '
+      + 'Your last step was not kept: do it again if you still want it.', 'warn');
+  }
+  // Who had their blow already is out of the save in the fight taken over: the table has to hear of it.
+  if (out.moved && unsent()) publish({ quiet: true });
+  return out;
 }
 
 /**

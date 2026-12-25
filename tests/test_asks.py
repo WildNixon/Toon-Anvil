@@ -228,7 +228,7 @@ class TheRules(unittest.TestCase):
 
     def node(self, script):
         done = subprocess.run([NODE, "--input-type=module", "-e", RULES + script + SAYS, "--", str(ROOT)],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-1500:])
         return json.loads(done.stdout)
 
@@ -559,6 +559,37 @@ class TheDesk(Table):
         dm.unroute(away)
         self.came(lambda: (self.shared().get("call"), self.shared().get("asked")), (None, [event]))
         self.assertEqual(dm.locator(".cast-call").count(), 0)
+        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], hurt)
+
+    def test_and_when_the_desk_meets_that_fight_with_its_own_send(self):
+        """Nothing told the desk of the other fight: its send is refused, and what it takes over still asks Ann."""
+        dm = self.desk()
+        dm.evaluate(FALLS, LOW)
+        self.fight(dm, ("Ogre", 1))
+        event = self.cast("Fireball", BALL)
+        self.shows(dm, "Fireball", ".cast-call")
+        self.press(dm, "Ask for the save")
+        dm.click(".call-who button:text-is('Ann Ashdown')")
+        dm.click(".call-form button:text-is('Ask 1')")
+        dm.click("button[aria-label='Ann Ashdown failed']")
+        self.came(lambda: len(self.shared()["call"]["answers"]), 1)
+        was, before = self.shared(), self.disk("characters", "ann")["hp"]["current"]
+        # Not a word of any fight arrives, and nothing goes out.
+        dm.route("**/api/encounters**", lambda r: r.abort())
+        dm.click(".call-open button:text-matches('^Apply')")
+        self.came(lambda: self.disk("characters", "ann")["hp"]["current"] < before, True)
+        hurt = self.disk("characters", "ann")["hp"]["current"]
+        self.assertEqual(self.put("/api/encounters/current", {**was, "edit": was["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
+        # Now its sends arrive, and nobody redraws the desk: it has to send on by itself.
+        left = dm.evaluate("""async () => {
+          const r = await import('/modes/dm/runner.js');
+          await new Promise((ok) => { setTimeout(ok, 600); });
+          return Boolean(r.callShown());
+        }""")
+        self.assertFalse(left)
+        dm.unroute("**/api/encounters**")
+        dm.route("**/api/encounters**", lambda r: r.abort() if r.request.method == "GET" else r.fallback())
+        self.came(lambda: dm.wait_for_timeout(50) or (self.shared().get("call"), self.shared().get("asked")), (None, [event]))
         self.assertEqual(self.disk("characters", "ann")["hp"]["current"], hurt)
 
     def test_two_windows_and_one_blow(self):

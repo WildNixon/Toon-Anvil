@@ -133,8 +133,9 @@ class TheAnswerIsLost(unittest.TestCase):
     # The add lands and says nothing; with `blind`, nobody can look after it either.
     LOSE = """
       const lose = (blind) => {
-        spoil('add', async (real, kind) => { await real(); if (kind === 'drawer') throw new Error('no answer'); });
-        if (blind) spoil('get', async (real, kind) => { if (kind === 'drawer') throw new Error('gone'); return real(); });
+        let landed = false;     // add() looks before it writes, so the look goes blind only then
+        spoil('add', async (real, kind) => { await real(); if (kind === 'drawer') { landed = true; throw new Error('no answer'); } });
+        if (blind) spoil('get', async (real, kind) => { if (kind === 'drawer' && landed) throw new Error('gone'); return real(); });
       };
       await panel.readDrawer();
       const press = { veiled: () => panel.giveVeiled(RING, 'ann', { cover, books }), made: () => panel.keepMade(RECIPE) };
@@ -148,6 +149,7 @@ class TheAnswerIsLost(unittest.TestCase):
                       lose(%s);
                       const first = await press.%s();
                       mend();
+                      if ((await db.list('drawer')).length !== 1) throw new Error('the first press did not land');
                       const second = first.ok ? null : await press.%s();
                       console.log(JSON.stringify({ first, second, states: (await db.list('drawer')).map((r) => r.state), packs: await packs() }));
                     """ % (json.dumps(blind), what, what))
@@ -159,6 +161,17 @@ class TheAnswerIsLost(unittest.TestCase):
                         self.assertTrue(got["second"]["ok"])
                     else:
                         self.assertTrue(got["first"]["ok"])
+
+    def test_one_that_was_changed_meanwhile_is_not_the_one_asked_for(self):
+        got = ask(DESK + self.LOSE + """
+          lose(true);
+          await press.made();
+          mend();
+          const [was] = await db.list('drawer');
+          await panel.keepMade({ ...RECIPE, name: 'Another one' }, was.id);
+          const { ok } = await press.made();
+          console.log(JSON.stringify([ok, (await db.list('drawer')).length]));""")
+        self.assertEqual(got, [True, 2])
 
     def test_two_presses_that_are_answered_make_two(self):
         got = ask(DESK + self.LOSE + """
