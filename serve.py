@@ -2253,7 +2253,8 @@ class Handler(SimpleHTTPRequestHandler):
                 keep_replaced(parts[1], rid, path)
             write_whole(path, text)       # atomic: never leave a half-written character
             keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
-            settled = self._settle_after(parts[1], rid, before, payload, me)
+            # A backup put back is as it was, and nobody's turn or spell ends by it.
+            settled = set() if "restore" in query and not player else self._settle_after(parts[1], rid, before, payload, me)
         if parts[1] == "pages" and changed and "given" in changed[0].split(","):
             mod = self._table()
             # Undo puts the last showing back, and that was not now: whoever has
