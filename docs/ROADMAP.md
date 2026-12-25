@@ -42,6 +42,8 @@ hero has on the sheet without somebody choosing it.
 
 ## 3.7
 
+**Built and reviewed, for 3.7.0.**
+
 - **Effects from the party and the DM.** A buff is given to a hero, is listed on
   their sheet, counts by itself, and runs out in rounds during a fight.
 - **Trading between heroes.** Items and coins, both sides agree, and the DM

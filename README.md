@@ -65,7 +65,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.6.1 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.7.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad

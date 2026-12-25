@@ -15,6 +15,8 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-25
+
 What others do for a hero now counts on that hero's sheet, heroes can trade, and
 an adventure opens from its PDF. Reload any page that is still open from 3.6.1.
 
@@ -742,7 +744,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.7.0...HEAD
+[3.7.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...v3.7.0
 [3.6.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1
