@@ -684,3 +684,20 @@ No counted data exists. It answers the grader's R2 and Q9 to Q12. No bar moves.
 - **Q9.** `twin` has one more field, `sent`: the body that was sent with it, in the form of the line's own `sent`, or null for a `GET` and a `DELETE`. It is the line's `sent` with the twin's id in the place of the record's, and nothing else changed.
 - **Q10, Q11, Q12** stand as the grader reads them, and are promises of the cases: the buyer has enough money; no stocked row has `qty` 0 or `priceCp` 0; no thing has a `text` of `""`; no case has two `POST` lines of one reader about two records.
 - "One `removed`" is a made thing that is removed. The answers of `counter` for rows that were taken off come in any order.
+
+### Amendment 4: 2026-12-25, a temp (m4-base), builder's side, before any 3.11 code
+
+No counted data exists: `foundry-gym/series/G4.json` is not there. No line of 3.11 code was written, and no collector. Since Amendment 3 the base became `b7a340a`: 3.10
+joined with trades, a party chest, given effects and adventures. This says what would be wrong or unclear against that code. No bar moves, no least number goes
+down, and nothing that was asked for is dropped. Where it and the text above differ, this one holds.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.11-design.md`, which the lane does not read. In the lane: `listCp` in `bought`.
+
+- **`listCp` in `bought`** (`shelf.jsonl`). `carry()` keeps the book's price of a thing that was bought for less, because a spell asks what a thing is worth. So the entry has one more field, `listCp`, equal to
+  `thing.costCp`, when the row's `priceCp` is lower than `thing.costCp`; when it is not lower, or `thing` has no `costCp`, there is no `listCp`. No `thing` of a case has a `listCp` of its own. `costCp` is the row's `priceCp`, as above.
+- **What `sent` may hold** (`kept.jsonl`). The server refuses, with 400, a hero that no screen can open. So that `status` is 200 as the truth above says, these are promises of the cases: every entry of `sent` is an object; its `name` and `damage` are text, null or absent; its `qty` is a
+  plain value (text, a number, true or false), null or absent; no key at any depth is `toString`, `valueOf`, `toJSON`, `__proto__`, `constructor` or `hasOwnProperty`; and the rest of the hero is sound. A value of the wrong kind that the server has to take away stands in one of the other keys that may stay. No text of
+  `sent` has a link in it (`](`), since a link a player may not follow is cut before it is sent to them. The least numbers of `kept.jsonl` stand.
+- **`held` and `to`** (`moves.jsonl`). `held` counts the entries that hold the token in the party chests too, not in heroes' packs alone. It is still a number the case gives, and the checks are as above. `to` may be `":chest"`, the party chest, which is text and not empty like any other. `hands.jsonl`,
+  `veil.jsonl` and `said.jsonl` are about heroes only, as above, and no case there names a chest.
+- **The kinds of the server** (`routes.jsonl`). "Every other kind the server has" has `trades` and `chests` among them now. They are asked for like the rest, by each reader, and hold none of `secrets`.
