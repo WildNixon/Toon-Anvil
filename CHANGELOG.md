@@ -15,6 +15,39 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-25
+
+An item that is worn does what it says. Wands count their charges, potions are
+drunk from the pack, and the DM works a shelf before opening it.
+
+### Added
+- **Worn items count.** A Cloak of Protection that is equipped and attuned
+  raises Armor Class and saves, on the sheet and on the DM's party table.
+  Gauntlets of Ogre Power set Strength to 19. Two of the same thing count once.
+  Each item in the pack says whether it counts, and if not, why.
+- **Rules for the DM's own items.** Setup has a Rules button on every item the
+  DM made: a bonus to Armor Class or saves, a score set to a number, and the
+  rest, from a list in plain words. The rules go with the thing when it is
+  bought, found or handed over.
+- **Attunement asks who may.** An item meant for a paladin says so and refuses a
+  rogue. Ending an attunement is never refused.
+- **Charges.** A wand shows how many charges are left, asks how many to spend,
+  and gets back what its text says at dawn, when the campaign's day turns. With
+  no campaign, a long rest is the dawn. A thing that may crumble on its last
+  charge says so first.
+- **Drink.** A potion of healing is drunk from the pack: the dice are rolled,
+  the hit points go up, and one is gone from the stack.
+- **The DM works the shelf first.** Before a shop is opened, change a price or a
+  count, take a thing off, add one by name, and choose what is kept for friends.
+  The dearest few are still kept back at first, and one tick lets them all go.
+- **Give one thing.** Hand one item of a hoard to one hero, and keep the rest.
+
+### Changed
+- **Heroes made before 3.8 may see their numbers move.** An item that was ticked
+  Equipped did nothing until now. If you had typed its bonus in by hand, take
+  that out, or it counts twice.
+- A bonus to Armor Class from a ring or a cloak counts with no armour on.
+
 ## [3.7.0] - 2026-12-24
 
 The market is put right. Prices read like prices, every thing says what it is,
