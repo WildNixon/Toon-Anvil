@@ -64,6 +64,7 @@ _FITS = {
     "from": lambda x: isinstance(x, dict) and all(k not in x or _line(x[k]) for k in ("name", "hero", "row")),
     "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more"))
     and all(k not in t or _line(t[k]) for k in ("turn", "of", "rest")),
+    "longer": lambda x: isinstance(x, dict),
     "ends": lambda x: isinstance(x, dict) and _line(x.get("fight")) and _count(x.get("round")),
     "hold": lambda x: isinstance(x, dict) and _line(x.get("by")) and _line(x.get("id")),
     "over": lambda x: isinstance(x, dict) and _line(x.get("why")) and ("day" not in x or _count(x["day"])),
@@ -265,6 +266,18 @@ def _rows(fight) -> list:
     return [c for c in rows if isinstance(c, dict)] if isinstance(rows, list) else []
 
 
+def _span_of(e) -> dict:
+    return {k: e[k] for k in _LENGTH if k in e}
+
+
+def _extended(e, heroes) -> dict:
+    """The new time of one that was over, when its caster said that the spell
+    was extended. Only for one that had it as long as the spell."""
+    hold = _dict(e.get("hold"))
+    clock = _clock_of(_dict(heroes(hold["by"][5:]))) if str(hold.get("by")).startswith("hero:") else {}
+    return _span_of(clock) if clock.get("id") == hold.get("id") and "time" in clock and clock.get("longer") == _span_of(e) else {}
+
+
 def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tuple:
     """(effects as they are now, ended, came back). `was` is the fight before
     this change, for what was timed in one that is done. `timed` is False when
@@ -274,6 +287,9 @@ def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tu
     for one in sound(effects):
         e = copy.deepcopy(one)
         had = e.get("over")
+        more = _extended(e, heroes) if had else {}
+        if more:
+            e = {**{k: v for k, v in e.items() if k not in _LENGTH}, **more}
         ends = e.get("ends")
         if timed and ends and not (running(fight) and fight["fightId"] == ends.get("fight")):
             # The fight it was timed in is done.
@@ -425,7 +441,10 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     clock = _clock_of(hero)
     if _line(spell) and _line(ident) and spell and ident and not (
             clock.get("id") == ident and clock.get("name") == spell and "time" in clock):
-        clock = new_clock(hero, clock.get("level") if (clock.get("id"), clock.get("name")) == (ident, spell) else None)
+        same = clock if (clock.get("id"), clock.get("name")) == (ident, spell) else {}
+        clock = new_clock(hero, same.get("level"))
+        if clock and "longer" in same:
+            clock["longer"] = same["longer"]
     elif not clock.get("id") or clock["id"] != (
             ident if spell else last.get("held") if last else clock.get("ended") and clock["id"]):
         clock = {}
@@ -456,10 +475,14 @@ def new_clock(hero, level=None) -> dict:
 
 def clock_from_page(hero, was) -> None:
     """A player's page says what was cast and from which slot. How long that
-    lasts, and since when, is the server's to say."""
-    clock = hero.get("concentrationClock")
+    lasts, and since when, is the server's to say. `longer` is the time that was
+    over when the spell was extended, and has to be that."""
+    clock, old = hero.get("concentrationClock"), _clock_of(_dict(was))
     if clock and clock != _dict(was).get("concentrationClock"):
-        hero["concentrationClock"] = {k: v for k, v in _dict(clock).items() if k in ("id", "name", "level")}
+        known = ("id", "name", "level")
+        if old.get("over") and old.get("id") == _dict(clock).get("id") and _dict(clock).get("longer") == _span_of(old):
+            known += ("longer",)
+        hero["concentrationClock"] = {k: v for k, v in _dict(clock).items() if k in known}
 
 
 def casting(hero, spec) -> dict:

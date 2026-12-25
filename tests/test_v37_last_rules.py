@@ -76,6 +76,35 @@ class TheDmSaysHowLong(Last):
         self.assertEqual((self.on("bob"), self.on("cid"), self.holds("ann")), ([], ["Bless"], "Bless"))
 
 
+class Extended(Last):
+    def test_the_text(self):
+        self.assertIn("double", str(rules.features()["sorcerer", "Extended Spell"]).lower())
+
+    def test_the_caster_says_so_when_its_time_is_over(self):
+        self.be("ann", classes=WIZARD)
+        self.fight(1, 1)
+        self.holding("ann", "Haste", "h-1")
+        self.give("ann", "haste", "bob")
+        self.dm_gives("ann", "haste", "cid", time={"rounds": 3})
+        for r in (4, 6, 11):
+            self.fight(r, 1)
+        self.assertEqual((self.on("bob"), self.holds("ann")), (["Worn out by Haste"], None))
+        self.note("ann", "extended")
+        self.assertEqual((self.on("bob"), self.on("cid"), self.holds("ann")), (["Haste"], [], "Haste"), "not who had it for less")
+        self.fight(20, 1)
+        self.assertEqual((self.on("bob"), self.holds("ann")), (["Haste"], "Haste"))
+        self.fight(21, 1)
+        self.assertEqual((self.on("bob"), self.holds("ann")), (["Worn out by Haste"], None))
+
+    def test_a_page_cannot_say_which_time_it_was(self):
+        now = {"concentrationClock": {"id": "h", "name": "Haste", "longer": {"time": {"rounds": 3}}, "time": {"minutes": 9}}}
+        for was in ({"id": "h", "time": {"rounds": 10}, "over": {"why": "time"}}, {"id": "h", "time": {"rounds": 3}},
+                    {"id": "g", "time": {"rounds": 3}, "over": {"why": "time"}}, None):
+            hero = dict(now)
+            giving.clock_from_page(hero, {"concentrationClock": was})
+            self.assertEqual(hero["concentrationClock"], {"id": "h", "name": "Haste"}, was)
+
+
 class NotInThisFight(Last):
     def test_the_fight_of_others_is_not_their_clock(self):
         self.change("eve", self.dm, campaignId="other", concentration="Bless", concentrationId="b-1")
@@ -274,6 +303,14 @@ class WithoutAServer(unittest.TestCase):
             all.ann = { ...all.ann, concentrationLast: null }; settle(fight(11, 1)); settle(fight(10)); got.push([on('bob'), all.bob.concentration, on('cid')]);
           } return got;""")
         self.assertEqual(out, [[["Worn out by Haste"], None, []], [["Haste"], "Bless", ["Bless"]]] * 2)
+
+    def test_extended(self):
+        out = self.node(self.SETUP + """globalThis.document = { addEventListener() {}, documentElement: {} };
+          const { takeBack } = await import(`${at}/app/modes/combat/focus.js`);
+          put('ann', holding('Haste', 'h')); put('bob'); settle(fight(1)); await give('haste', 'ann', 'bob', fight(1));
+          const got = []; settle(fight(11)); all.ann = takeBack(all.ann, all.ann.concentrationLast.id).hero;
+          for (const r of [11, 20, 21]) { settle(fight(r)); got.push([on('bob'), all.ann.concentration]); } return got;""")
+        self.assertEqual(out, [[["Haste"], "Haste"], [["Haste"], "Haste"], [["Worn out by Haste"], None]])
 
 
 if __name__ == "__main__":

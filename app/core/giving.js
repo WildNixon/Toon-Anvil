@@ -99,6 +99,18 @@ function holds(hold, heroes, fight) {
   return (last.held || last.on) === hold.id ? null : false;
 }
 
+const LENGTH = ['time', 'ends', 'left', 'day'];
+const spanOf = (e) => Object.fromEntries(LENGTH.filter((k) => k in e).map((k) => [k, e[k]]));
+
+/** The new time of one that was over, when its caster said that the spell was
+ *  extended, or null. Only for one that had it as long as the spell. */
+function extended(e, heroes) {
+  if (!e.hold?.by.startsWith('hero:')) return null;
+  const [clock] = sound([heroes(e.hold.by.slice(5))?.concentrationClock]);
+  return clock?.id === e.hold.id && clock.time && clock.longer
+    && JSON.stringify(spanOf(clock.longer)) === JSON.stringify(spanOf(e)) ? spanOf(clock) : null;
+}
+
 export function minutes({ time = {} }) {
   if (time.minutes) return time.minutes;
   return time.rounds || time.turn ? 1 : Infinity;
@@ -111,6 +123,8 @@ function settle(effects, bearer, fight, heroes, was = null, day = null, timed = 
   for (const one of sound(effects)) {
     const e = structuredClone(one);
     const had = e.over;
+    const more = had && extended(e, heroes);
+    if (more) { for (const k of LENGTH) delete e[k]; Object.assign(e, structuredClone(more)); }
     let { ends } = e;
     if (timed && ends && !(running(fight) && fight.fightId === ends.fight)) {
       if (had?.why === 'time') continue;
@@ -217,8 +231,11 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   const { concentration: spell, concentrationId: id } = hero;
   const last = hero.concentrationLast;
   let [clock] = sound([hero.concentrationClock]);
-  if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) clock = newClock(hero, clock?.id === id && clock.name === spell ? clock.level : undefined);
-  else if (!clock || clock.id !== (spell ? id : last ? last.held : clock.ended && clock.id)) clock = null;
+  if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) {
+    const same = clock?.id === id && clock.name === spell ? clock : {};
+    clock = newClock(hero, same.level);
+    if (clock && same.longer) clock.longer = same.longer;
+  } else if (!clock || clock.id !== (spell ? id : last ? last.held : clock.ended && clock.id)) clock = null;
   const { out, back } = settle(clock?.time ? [clock] : [], timedBy(hero, clock?.id, fight, heroes), fight, () => null, was, day, timed);
   [clock] = out;
   if (clock) hero = { ...hero, concentrationClock: clock };
@@ -320,7 +337,6 @@ export const isHeld = (spec, level) => Boolean(spec.concentration) && !(spec.fre
 export const mostTargets = (spec, level) => valueOf(spec.targets || 1, whole(level)) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
 
 const STRENGTH = ['name', 'says', 'rules', 'level', 'amount', 'from'];
-const LENGTH = ['time', 'ends', 'left', 'day'];
 
 /** About how many minutes it has. */
 const span = ({ time = {}, left }) => (left || time.rounds ? (left || time.rounds) * 0.1
