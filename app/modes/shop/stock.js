@@ -91,7 +91,12 @@ export const magicItem = (items, id) => items.find((m) => m.id === id)
 const onSale = (gear) => gear.map((g) => (g.bundle ? { ...g, ...g.bundle } : g))
   .filter((g) => g.costCp > 0).map((g) => ({ ...g, kind: 'gear' }));
 
-export async function loadCatalog() {
+/**
+ * Everything a shop may sell, each with its price. `unpriced` adds the magic
+ * nobody can put a price on (an artifact, a DM's own thing of no rarity): it
+ * is never for sale, and it can still be given.
+ */
+export async function loadCatalog({ unpriced = false } = {}) {
   const [equipment, magic] = await Promise.all([
     compendium('equipment'), compendiumWithCustom('magic-items'),
   ]);
@@ -101,8 +106,8 @@ export async function loadCatalog() {
     ...equipment.weapons.map((w) => ({ ...w, kind: 'weapon' })),
     ...equipment.armor.map((a) => ({ ...a, kind: 'armor' })),
     ...onSale(equipment.gear),
-    ...magic.filter((m) => magicPrice(m) && (m.custom || !listed.has(m.name))).map((m) => ({
-      ...m, kind: 'magic', costCp: magicPrice(m),
+    ...magic.filter((m) => (unpriced || magicPrice(m)) && (m.custom || !listed.has(m.name))).map((m) => ({
+      ...m, kind: 'magic', costCp: magicPrice(m) || 0,
     })),
   ];
 }

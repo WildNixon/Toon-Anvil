@@ -406,6 +406,49 @@ class ADraftShelf(Screens):
         self.assertEqual(page.locator(".shelf-draft").count(), 0)
         self.assertEqual(page.crashed, [])
 
+    def test_a_thing_is_added_as_the_books_have_it_now(self):
+        sash = dict(OneThingToOneHero.SASH)
+        rules = sash.pop("effects")
+        self.keep("custom-items", sash)
+        page = self.stocked()
+        before = len(self.rows(page))
+        self.keep("custom-items", {**sash, "effects": rules})
+        self.keep("custom-items", {**sash, "id": "new-thing", "name": "New Thing"})
+        for n, name in enumerate(("Moon Sash", "New Thing"), 1):
+            page.fill("input[aria-label='Add a thing by name']", name)
+            # Pressed twice while the books are read: one thing.
+            page.evaluate("() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Add to the shelf'); b.click(); b.click(); }")
+            self.until(page, "(n) => document.querySelectorAll('.shelf-draft tr[data-row]').length >= n", before + n)
+        page.wait_for_timeout(300)
+        self.assertEqual([r["name"] for r in self.rows(page)][before:], ["Moon Sash", "New Thing"])
+        self.press(page, "Open this shop")
+        self.came(lambda: bool(self.opened()), True)
+        self.assertEqual(self.opened()["stock"][before].get("effects"), rules)
+
+    def slow_press(self, page, sel):
+        """A finger: down, a moment, up. What is under it is whatever is there at the time."""
+        page.locator(sel).scroll_into_view_if_needed()
+        at = page.locator(sel).bounding_box()
+        page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+        page.mouse.down()
+        page.wait_for_timeout(80)
+        page.mouse.up()
+
+    def test_the_first_press_after_typing_in_a_box_counts(self):
+        page = self.stocked()
+        before = self.rows(page)
+        cell = lambda key, label: f".shelf-draft tr[data-row={json.dumps(key)}] input[aria-label^='{label}']"
+        page.fill(cell(before[0]["key"], "How many"), "7")
+        self.slow_press(page, f".shelf-draft tr[data-row={json.dumps(before[1]['key'])}] button:text-is('Remove')")
+        self.until(page, "(n) => document.querySelectorAll('.shelf-draft tr[data-row]').length === n", len(before) - 1, timeout=3)
+        self.assertEqual(self.row(page, before[0]["key"])["qty"], 7)
+        page.fill(cell(before[0]["key"], "Price of"), "12.34")
+        self.slow_press(page, "button:text-is('Open this shop')")
+        self.came(lambda: bool(self.opened()), True)
+        first = self.opened()["stock"][0]
+        self.assertEqual((first["key"], first["priceCp"], first["qty"]), (before[0]["key"], 1234, 7))
+        self.assertEqual(page.crashed, [])
+
 
 class OneThingToOneHero(Screens):
     """One thing out of a hoard, to one hero (ITEM-06). The buttons are in app/modes/dm/panels.js."""
@@ -415,6 +458,149 @@ class OneThingToOneHero(Screens):
             self.skipTest("the Treasure screen has no give-one choice yet: app/modes/dm/panels.js does not use giveOne")
         super().setUp()
         self.keep("characters", {**hero("bo", "Bo Reed"), "currency": {"gp": 7}, "inventory": []})
+
+    SASH = {"id": "moon-sash", "name": "Moon Sash", "kind": "Wondrous Item", "rarity": "Rare", "attunement": False,
+            "text": "A sash of grey silk.", "effects": [{"type": "ac_bonus", "value": 1, "needsArmor": False}]}
+    REWARD = "50 gp, a Bag of Holding, the Moon Sash and a Cloak of Protection"
+
+    def rewarded(self, words=REWARD):
+        """The Treasure screen, as a finished quest's "Give the reward" opens it."""
+        page = self.open("dm-setup", role="dm")
+        page.evaluate("""async (words) => (await import('./modes/dm/shared.js')).openInWorld('loot', { name: words, from: 'The bell' })""", words)
+        self.shows(page, "The reward of", "main")
+        return page
+
+    def give(self, page, place, who):
+        page.select_option(f"select[data-give='{place}']", label=who)
+        page.click(f".loot-give:has(select[data-give='{place}']) button")
+
+    def pack(self, hid):
+        return [i["name"] for i in self.disk("characters", hid)["inventory"]]
+
+    def lines(self, page):
+        return page.locator("select[data-give]").count()
+
+    def test_a_dms_own_item_keeps_its_rules_and_words_out_of_a_hoard(self):
+        self.keep("custom-items", self.SASH)
+        page = self.rewarded("the Moon Sash")
+        self.press(page, "Give to Kim Ironhand")
+        self.came(lambda: self.pack("kim")[-1], "Moon Sash")
+        self.shows(page, "of loot to Kim Ironhand")
+        self.give(page, "items:0", "Bo Reed")
+        self.came(lambda: self.pack("bo"), ["Moon Sash"])
+        for hid in ("kim", "bo"):
+            sash = self.disk("characters", hid)["inventory"][-1]
+            self.assertEqual((sash.get("text"), sash.get("effects")), (self.SASH["text"], self.SASH["effects"]), hid)
+        # Rolled and not written: the same words, and a book's item carries none.
+        rolled = page.evaluate("""async (sash) => { const l = await import('./modes/dm/loot.js');
+          const tables = await (await fetch('./data/dm-tables.json')).json();
+          const hoard = (m) => { for (let seed = 1; ; seed += 1) { const h = l.rollHoard({ tables, magicItems: [m], cr: 8, seed }); if (h.items.length) return h; } };
+          const got = (m) => l.applyToCharacter({ inventory: [] }, hoard(m)).inventory[0];
+          const own = got({ ...sash, custom: true }); const book = got({ ...sash });
+          return [own.text, own.effects, 'text' in book, 'effects' in book, 'custom' in own]; }""", self.SASH)
+        self.assertEqual(rolled, [self.SASH["text"], self.SASH["effects"], False, False, False])
+        self.shows(page, "All of it has been handed out.", "main")
+        self.assertNotIn("names no coins", page.inner_text("main"))
+        self.assertEqual(page.crashed, [])
+
+    def test_the_arrow_keys_choose_and_only_the_button_gives(self):
+        page = self.rewarded()
+        page.focus("select[data-give='items:0']")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(400)
+        self.assertEqual((self.pack("bo"), len(self.pack("kim")), self.story("item_gained")), ([], 3, []))
+        page.select_option("select[data-give='items:0']", "")
+        page.click(".loot-give:has(select[data-give='items:0']) button")
+        self.shows(page, "Choose a hero first")
+        self.assertEqual(self.story("item_gained"), [])
+
+    def test_two_quick_gives_and_a_second_tap_double_nothing(self):
+        self.keep("custom-items", self.SASH)
+        page = self.rewarded()
+        was = self.lines(page)
+        self.assertEqual(was, 3)
+        page.evaluate("""() => { const at = (n) => document.querySelector(`select[data-give='items:${n}']`);
+          const pick = (n, id) => { at(n).value = id; at(n).dispatchEvent(new Event('change')); };
+          const first = at(0).nextElementSibling; const second = at(1)?.nextElementSibling;
+          pick(0, 'bo'); pick(1, 'kim'); first?.click(); first?.click(); second?.click(); }""")
+        self.shows(page, "to Bo Reed")
+        page.wait_for_timeout(400)
+        self.assertEqual((len(self.pack("bo")), len(self.pack("kim"))), (1, 3))
+        self.assertEqual((self.lines(page), len(self.story("item_gained"))), (was - 1, 1))
+        # What was chosen for the other line is still chosen, and pressing again gives it.
+        self.assertEqual(page.input_value("select[data-give='items:0']"), "kim")
+        page.click(".loot-give:has(select[data-give='items:0']) button")
+        self.came(lambda: len(self.pack("kim")), 4)
+        self.until(page, "() => document.querySelectorAll('select[data-give]').length === 1")
+        self.assertEqual(len(set(self.pack("bo") + self.pack("kim")[3:])), 2, "two things, each given once")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_lost_story_line_does_not_offer_the_thing_again(self):
+        page = self.rewarded("a Bag of Holding and 50 gp")
+        lost = self.drop(page, r"/api/events", times=9, method="POST")
+        self.give(page, "items:0", "Bo Reed")
+        self.came(lambda: self.pack("bo"), ["Bag of Holding"])
+        self.until(page, "() => !document.querySelector('select[data-give]')")
+        self.assertTrue(lost, "the Story's line was lost")
+        self.assertEqual(self.story("item_gained"), [])
+
+    def test_a_give_that_was_not_saved_puts_the_thing_back(self):
+        page = self.rewarded("a Bag of Holding and 50 gp")
+        def refuse(r):
+            r.fulfill(status=403, content_type="application/json", body='{"error": "No."}') if r.request.method == "PUT" else r.fallback()
+        page.route("**/api/characters/bo*", refuse)
+        self.give(page, "items:0", "Bo Reed")
+        self.shows(page, "No.", "#toast")
+        self.assertEqual((self.pack("bo"), self.lines(page), self.story("item_gained")), ([], 1, []))
+        page.unroute("**/api/characters/bo*")
+        page.click(".loot-give:has(select[data-give='items:0']) button")
+        self.came(lambda: self.pack("bo"), ["Bag of Holding"])
+        self.until(page, "() => !document.querySelector('select[data-give]')")
+
+    def test_a_thing_is_given_by_its_name_with_no_hoard(self):
+        self.keep("custom-items", {**self.SASH, "rarity": "Unknown"})       # no price: never for sale, and still a gift
+        page = self.open("dm-world", role="dm")
+        self.press(page, "Treasure")
+        self.shows(page, "Nothing rolled yet.", "main")
+        box, who, give = ".loot-gift input", ".loot-gift select", ".loot-gift button"
+        self.until(page, "() => ['Rope', 'Moon Sash', 'Cloak of Protection'].every((n) => [...document.querySelectorAll('#gift-names option')].some((o) => o.value === n))")
+        self.assertEqual(page.get_attribute(box, "list"), "gift-names")
+        page.select_option(who, label="Bo Reed")
+        page.click(give)
+        self.shows(page, "Write the name of the thing first")
+        page.fill(box, "a thing in no book")
+        page.click(give)
+        self.shows(page, "nothing was given")
+        self.assertEqual(page.input_value(box), "a thing in no book")
+        page.fill(box, " moon SASH ")
+        page.evaluate("(s) => { const b = document.querySelector(s); b.click(); b.click(); }", give)
+        self.came(lambda: self.pack("bo"), ["Moon Sash"])
+        self.came(lambda: [(e["characterId"], e["payload"]) for e in self.story("item_gained")],
+                  [("bo", {"items": ["Moon Sash"], "given": True, "day": 12})])
+        self.until(page, "() => document.querySelector('.loot-gift input').value === ''")
+        page.wait_for_timeout(300)
+        self.assertEqual(self.pack("bo"), ["Moon Sash"], "pressed twice, given once")
+        self.assertEqual(self.disk("characters", "bo")["inventory"][0]["effects"], self.SASH["effects"])
+        self.assertEqual(page.crashed, [])
+
+    def test_the_giving_is_made_for_a_thumb(self):
+        page = self.rewarded()
+        page.set_viewport_size({"width": 360, "height": 740})
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 360)
+        small = page.evaluate("""() => [...document.querySelectorAll('.loot-give select, .loot-give button, .loot-gift input')]
+          .map((n) => [n.getAttribute('aria-label') || n.type, n.getBoundingClientRect()])
+          .filter(([, r]) => r.height < 44 || r.width < 44 || r.left < 0 || r.right > 360).map(([l, r]) => [l, r.width, r.height, r.right])""")
+        self.assertEqual(small, [])
+
+    def test_the_storys_record_of_a_gift_is_one_function(self):
+        page = self.open("dm-world", role="dm")
+        self.assertEqual(page.evaluate("""async () => { const { itemGivenEvent } = await import('./modes/dm/loot.js');
+          return [itemGivenEvent('bo', ['Rope'], { id: 'c', day: 9 }), itemGivenEvent('bo', ['Rope'])]; }"""),
+                         [{"type": "item_gained", "characterId": "bo", "payload": {"items": ["Rope"], "given": True, "day": 9}},
+                          {"type": "item_gained", "characterId": "bo", "payload": {"items": ["Rope"], "given": True}}])
+        src = (ROOT / "app/modes/dm/panels.js").read_text(encoding="utf-8")
+        self.assertNotIn("'item_gained'", src)
 
     def test_one_thing_goes_to_one_hero_and_the_rest_stays(self):
         page = self.open("dm-world", role="dm")
@@ -432,7 +618,7 @@ class OneThingToOneHero(Screens):
         name = page.get_attribute("select[data-give='items:1']", "aria-label")[len("Give "):-len(" to one hero")]
         other = page.get_attribute("select[data-give='items:0']", "aria-label")[len("Give "):-len(" to one hero")]
         was = self.disk("characters", "kim")
-        page.select_option("select[data-give='items:1']", label="Bo Reed")
+        self.give(page, "items:1", "Bo Reed")
         self.came(lambda: [i["name"] for i in self.disk("characters", "bo")["inventory"]], [name])
         self.came(lambda: len(self.story("item_gained")), 1)
         said = self.story("item_gained")[0]

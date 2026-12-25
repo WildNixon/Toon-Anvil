@@ -14,7 +14,22 @@
 
 import { seededRng } from '../../core/rng.js';
 import { roll } from '../../core/dice.js';
+import { stampDay } from '../../core/campaign.js';
 import { carry, magicPrice, packId } from '../shop/stock.js';
+
+/**
+ * A DM's own item is in no book, so its words and its rules travel with it:
+ * out of the records, through a hoard, into a pack, as carry() has them.
+ */
+const ownWords = (m) => (m.custom ? { custom: true,
+  ...(m.text ? { text: m.text } : {}),
+  ...(m.effects?.length ? { effects: m.effects } : {}) } : {});
+
+/** A magic item as it lies in a hoard. */
+const inHoard = (m) => ({
+  id: m.id, name: m.name, rarity: m.rarity, kind: m.kind, attunement: m.attunement,
+  source: 'srd', costCp: magicPrice(m) || 0, ...ownWords(m),
+});
 
 /** Coin totals are written as dice expressions with a multiplier: "6d6*100". */
 export function rollCoinExpr(expr, rng) {
@@ -102,11 +117,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
       while (pick && taken.has(pick.id) && guard < 40) { pick = rng.pick(pool); guard += 1; }
       if (pick && !taken.has(pick.id)) {
         taken.add(pick.id);
-        items.push({
-          id: pick.id, name: pick.name, rarity: pick.rarity,
-          kind: pick.kind, attunement: pick.attunement, source: 'srd',
-          costCp: magicPrice(pick) || 0,
-        });
+        items.push(inHoard(pick));
       }
     }
   }
@@ -140,7 +151,7 @@ export function hoardFromWords(words, magicItems = []) {
     const at = left.indexOf(name);
     if (at < 0 || /[a-z0-9]/.test(left[at - 1]) || /[a-z0-9]/.test(left[at + name.length])) continue;
     left = `${left.slice(0, at)}|${left.slice(at + name.length)}`;
-    items.push({ id: m.id, name: m.name, rarity: m.rarity, kind: m.kind, attunement: m.attunement, source: 'srd', costCp: magicPrice(m) || 0 });
+    items.push(inHoard(m));
   }
   return { words: text, coins, valuables: [], items, totalGp: totalGp(coins) };
 }
@@ -166,11 +177,14 @@ export function applyToCharacter(character, hoard) {
 
 /** One thing of a hoard as it lies in a pack: a magic item, or a gem or a piece of art. */
 const packed = {
-  items: (item) => ({
-    id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
-    costCp: item.costCp ?? (magicPrice(item) || 0),
-    magical: true, rarity: item.rarity, attunement: item.attunement,
-  }),
+  items: (item) => {
+    const { custom, ...words } = ownWords(item);
+    return {
+      id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
+      costCp: item.costCp ?? (magicPrice(item) || 0),
+      magical: true, rarity: item.rarity, attunement: item.attunement, ...words,
+    };
+  },
   valuables: (v) => ({
     id: packId(), name: v.name,
     qty: 1, equipped: false, valueGp: v.gp, kind: v.kind,
@@ -199,4 +213,12 @@ export function giveOne(hoard, from, index, character) {
 export function giveNamed(character, entry) {
   if (!entry?.name || !character) return character;
   return { ...character, inventory: [...(character.inventory || []), carry(entry)] };
+}
+
+/**
+ * The Story's record of a gift, as it is logged: `names` is what one hero was
+ * given in one go. Every give on the desk is written down through here.
+ */
+export function itemGivenEvent(characterId, names, campaign = null) {
+  return { type: 'item_gained', characterId, payload: stampDay({ items: [...names], given: true }, campaign) };
 }

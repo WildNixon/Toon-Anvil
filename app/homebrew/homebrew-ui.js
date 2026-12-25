@@ -1375,16 +1375,33 @@ let itemRules = null;   // { id, picking, form }: the item whose rules are open,
 const ITEM_HAS = { classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
   weapons: [], spells: new Set() };
 
-/** Keep an item's rules: all of them or none, and the reason in words. */
-async function keepItemRules(row, effects) {
+/**
+ * One change to an item's rules, `change(rules) -> rules`, made to the item as
+ * it is NOW: another screen may have changed its words or its rules since this
+ * list was drawn. All of the rules are kept or none, and the reason in words.
+ */
+const changeItemRules = (row, change) => saving(async () => {
   const { custom, shadowed, ...stored } = row;
-  const { record, problems } = setItemRules({ ...stored, id: shadowed || row.id }, effects);
-  if (problems.length) { toast(problems[0], 'bad'); return; }
-  try { await db.put('custom-items', record); } catch (err) { toast(notSaved(err), 'bad'); return; }
+  let wrong = null;
+  let record;
+  try {
+    record = await changeRecord('custom-items', { ...stored, id: shadowed || row.id }, (now) => {
+      const made = setItemRules(now, change(now.effects || []));
+      wrong = made.problems[0] || null;
+      return made.record;
+    });
+  } catch (err) { toast(notSaved(err), 'bad'); return; }
+  if (wrong) { toast(wrong, 'bad'); return; }
   itemRules = { id: row.id };
-  toast(`${row.name || row.id}: ${effects.length ? countRules(effects.length) : 'no rules now'}`, 'ok');
+  const { length } = record.effects || [];
+  toast(`${row.name || row.id}: ${length ? countRules(length) : 'no rules now'}`, 'ok');
   await readOwn();
-}
+}, `rules:${row.id}`);
+/** The list without one rule like this one. One that is gone already takes nothing else with it. */
+const without = (rules, rule) => {
+  const at = rules.findIndex((r) => same(r, rule));
+  return at < 0 ? rules : rules.filter((_, i) => i !== at);
+};
 const countRules = (n) => `${n} rule${n === 1 ? '' : 's'}`;
 
 /** The rules of one item of the DM's own, with the form the subclasses use, cut to what an item may have. */
@@ -1394,12 +1411,12 @@ function itemRulesBox(row) {
   box.append(el('p', { class: 'muted fine' }, rules.length
     ? 'These count while the thing is equipped and, if it asks for it, attuned to. A pack that holds it already keeps the rules it came with.'
     : 'It has no rules: the sheet shows its words and counts nothing. Add one for it to count while it is worn.'));
-  rules.forEach((e, n) => box.append(el('div', { class: 'rule-line' }, el('span', {}, describeEffect(e)),
+  rules.forEach((e) => box.append(el('div', { class: 'rule-line' }, el('span', {}, describeEffect(e)),
     el('button', { class: 'act ghost small', 'aria-label': `Remove the rule: ${describeEffect(e)}`,
-      onClick: () => keepItemRules(row, rules.filter((_, i) => i !== n)) }, 'Remove'))));
+      onClick: () => changeItemRules(row, (now) => without(now, e)) }, 'Remove'))));
   if (itemRules.form) {
     box.append(ruleForm(itemRules.form, { id: `item:${row.id}`, have: ITEM_HAS, isNew: true,
-      done: (effect) => keepItemRules(row, [...rules, effect]),
+      done: (effect) => changeItemRules(row, (now) => [...now, effect]),
       cancel: () => { itemRules = { id: row.id }; draw(); } }));
   } else if (itemRules.picking) {
     box.append(kindPicker((type) => {

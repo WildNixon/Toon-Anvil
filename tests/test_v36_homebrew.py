@@ -277,6 +277,44 @@ class Editor(Bench):
         self.assertEqual(page.locator("text=Edit Storm Guard").count() + page.locator("[aria-label='Edit Storm Guard']").count(), 0)
 
 
+class ItemRulesOnTwoScreens(Bench):
+    SASH = {"id": "moon-sash", "name": "Moon Sash", "kind": "Wondrous Item", "rarity": "Rare", "attunement": False,
+            "text": "The old words.", "effects": [{"type": "ac_bonus", "value": 1, "needsArmor": False}]}
+    STRONG = {"type": "ability_set", "ability": "str", "value": 19}
+
+    def rules(self):
+        return self.disk("custom-items", "moon-sash")["effects"]
+
+    def opened_rules(self):
+        self.keep("custom-items", self.SASH)
+        page = self.open("dm-setup", role="dm")
+        page.click("summary:has-text('1 custom item')")
+        page.click("button[aria-label='Rules of Moon Sash']")
+        return page
+
+    def test_a_rule_added_leaves_what_the_other_screen_did(self):
+        page = self.opened_rules()
+        self.press(page, "Add a rule", ".own-rules")
+        page.click(".own-rules .rule-kinds button:has-text('Bonus to saving throws')")
+        page.fill(".own-rules .rule-form input[type=number]", "2")
+        self.keep("custom-items", {**self.SASH, "text": "New words.", "effects": [*self.SASH["effects"], self.STRONG]})
+        page.evaluate("() => { const b = [...document.querySelectorAll('.own-rules button')].find((x) => x.textContent === 'Add this rule'); b.click(); b.click(); }")
+        self.came(self.rules, [*self.SASH["effects"], self.STRONG, {"type": "save_bonus", "value": 2}])
+        self.assertEqual(self.disk("custom-items", "moon-sash")["text"], "New words.")
+        self.shows(page, "Rules (3)", ".own-row")
+        self.assertEqual(len(self.rules()), 3, "pressed twice, added once")
+        self.assertEqual(page.crashed, [])
+
+    def test_a_rule_removed_is_that_rule_wherever_it_stands_now(self):
+        page = self.opened_rules()
+        self.keep("custom-items", {**self.SASH, "text": "New words.", "effects": [self.STRONG, *self.SASH["effects"]]})
+        page.click("button[aria-label='Remove the rule: +1 to Armor Class']")
+        self.came(self.rules, [self.STRONG])
+        self.assertEqual(self.disk("custom-items", "moon-sash")["text"], "New words.")
+        self.shows(page, "Rules (1)", ".own-row")
+        self.assertEqual(page.crashed, [])
+
+
 class KeepThisVersion(Bench):
     def keep_it(self, page):
         self.edit(page)

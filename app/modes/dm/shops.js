@@ -57,8 +57,12 @@ const KINDS = { weapon: 'Weapon', armor: 'Armour', gear: 'Gear', magic: 'Magic' 
  * row can be changed: its price, its count, whether it is kept for friends,
  * and whether it is there at all. An open shop has none of that: it is
  * written once.
+ *
+ * A price or a count goes through `note(op)`, which draws nothing: it is kept
+ * as the box is left, and what takes the DM out of the box is often the press
+ * of a button. A button that is drawn again under the finger is never pressed.
  */
-function shelves(shop, edit = null) {
+function shelves(shop, edit = null, note = null) {
   const { left } = standing(shop, events);
   const regard = standingOf(shop);
   const wrap = el('div', { class: 'scroll-x' });
@@ -79,14 +83,16 @@ function shelves(shop, edit = null) {
       if (now === value) return;
       // Leaving the box after changing it tells of the same change twice: it is kept once.
       value = now;
-      edit(op(now));
+      note(op(now));
+      attrs.kept?.(now);
     };
     return el('input', { type: 'number', value: String(attrs.shown(value)), min: attrs.min, max: attrs.max,
       step: attrs.step, 'aria-label': label, 'data-keep': `shop-draft:${key}:${attrs.what}`,
       onChange: keep, onBlur: keep });
   };
   for (const item of shop.stock) {
-    const asked = unitPrice(item.priceCp, 0, priceModFor(campaign), regard);
+    const ask = (cp) => asPrice(unitPrice(cp, 0, priceModFor(campaign), regard));
+    const asked = el('td', { class: 'mono' }, ask(item.priceCp));
     const kind = [KINDS[item.kind] || item.kind, item.rarity || (item.kind === 'magic' ? 'no rarity' : null)]
       .filter(Boolean).join(', ');
     if (!edit) {
@@ -96,7 +102,7 @@ function shelves(shop, edit = null) {
           aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
         el('td', {}, kind),
         el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
-        el('td', { class: 'mono' }, asPrice(asked)),
+        asked,
         el('td', { class: 'mono' }, String(left[item.key]))));
       continue;
     }
@@ -110,9 +116,9 @@ function shelves(shop, edit = null) {
       el('td', {}, kind),
       el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
       el('td', {}, box(`Price of ${item.name}, in GP`, item.key, item.priceCp,
-        { what: 'price', min: '0.01', step: '0.01', shown: (cp) => cp / 100 },
+        { what: 'price', min: '0.01', step: '0.01', shown: (cp) => cp / 100, kept: (cp) => { asked.textContent = ask(cp); } },
         (v) => Math.round(Number(v) * 100), (cp) => ({ op: 'price', key: item.key, priceCp: cp }))),
-      el('td', { class: 'mono' }, asPrice(asked)),
+      asked,
       el('td', {}, box(`How many of ${item.name}`, item.key, item.qty,
         { what: 'count', min: '1', max: '99', step: '1', shown: (n) => n },
         (v) => Math.min(99, Math.max(1, Math.round(Number(v)) || 0)),
@@ -138,11 +144,17 @@ function shelfDesk(shop, edit) {
   const add = async () => {
     const typed = name.value.trim();
     if (!typed) return;
-    if (!catalog) catalog = await loadCatalog();
-    const item = findInCatalog(catalog, typed);
-    if (!item) { toast(`No book here has a thing called "${typed}", so nothing was added`, 'bad'); return; }
-    // The box is used up: it goes back to empty before the shelf is drawn again.
+    // The box is used up as it is pressed: a second press while the books are read adds nothing more.
     name.value = '';
+    // Read again each time: the DM may have made the thing, or given it a rule, since the shop was stocked.
+    catalog = await loadCatalog();
+    if (!draft) return;
+    const item = findInCatalog(catalog, typed);
+    if (!item) {
+      if (!name.value) name.value = typed;
+      toast(`No book here has a thing called "${typed}", so nothing was added`, 'bad');
+      return;
+    }
     edit({ op: 'add', item });
     toast(`${item.name} is on the shelf, at the end`, 'ok');
   };
@@ -281,7 +293,8 @@ export function shopsPanel(draw) {
     // A change to the shelf draws the panel again: the name typed so far is held, not lost.
     const name = el('input', { type: 'text', value: named ?? draft.name, 'aria-label': 'Shop name',
       onInput: (e) => { named = e.target.value; } });
-    const edit = (op) => { draft = editShelf(draft, op); redraw(); };
+    const note = (op) => { draft = editShelf(draft, op); };
+    const edit = (op) => { note(op); redraw(); };
     panel.append(el('div', { style: 'margin-top:14px' }, field('Shop name', name)));
     panel.append(el('div', { class: 'btnrow', style: 'margin:10px 0' },
       el('button', {
@@ -304,7 +317,7 @@ export function shopsPanel(draw) {
     panel.append(rulesOf(draft, (fn) => { draft = fn(draft); redraw(); }));
     panel.append(whyAsked(draft));
     panel.append(shelfDesk(draft, edit));
-    panel.append(shelves(draft, edit));
+    panel.append(shelves(draft, edit, note));
   }
 
   for (const shop of shops) {

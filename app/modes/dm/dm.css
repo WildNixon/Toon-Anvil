@@ -556,6 +556,16 @@
 :where([data-seat='dm']) .shop-shelf td { vertical-align: top; }
 :where([data-seat='dm']) .shop-shelf td:first-child { min-width: 200px; }
 :where([data-seat='dm']) .shelf-kept { display: block; font-size: 13px; color: var(--muted); }
+/* One line of a hoard, and the gift by name: the name, then who gets it. It wraps on a phone. */
+:where([data-seat='dm']) .loot-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .loot-name { flex: 1 1 180px; font-size: 14px; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .loot-give { display: flex; gap: 8px; min-width: 0; }
+:where([data-seat='dm']) .loot-give select { min-width: 0; max-width: 200px; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .loot-give button { min-width: 44px; min-height: 44px; }
+:where([data-seat='dm']) .loot-gift { margin-top: 18px; }
+:where([data-seat='dm']) .loot-gift .loot-line { align-items: end; border-bottom: 0; }
+:where([data-seat='dm']) .loot-gift .loot-line > label { flex: 1 1 220px; }
+:where([data-seat='dm']) .loot-gift input { width: 100%; min-height: 44px; }
 /* A shelf that is not open yet: every row has boxes to change it by. */
 :where([data-seat='dm']) .shelf-draft label.shelf-kept { display: flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--ui); }
 :where([data-seat='dm']) .shelf-draft input[type='number'] { width: 9ch; min-height: 44px; font-size: 16px; }
