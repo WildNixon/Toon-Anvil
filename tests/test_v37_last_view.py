@@ -47,9 +47,11 @@ class Trades(trades.Trading):
         self.twice(dm, ".dm-trades", "Approve")
         self.assertEqual(self.states(), ["done", "waiting", "waiting"])
         self.assertEqual(dm.evaluate(FOCUS), "Trades")
-        for _ in range(2):
+        for left in (1, 0):
             self.press(dm, "Approve", ".dm-trades")
-            dm.wait_for_timeout(500)
+            self.came(lambda: self.states().count("waiting"), left)
+            self.until(dm, """(n) => [...document.querySelectorAll('.dm-trades button')]
+              .filter((b) => b.textContent === 'Approve').length === n""", left)
         self.assertEqual(self.states(), ["done"] * 3)
         dm.click(".trade-log summary")
         self.twice(dm, ".trade-log", "Take it back")
@@ -181,7 +183,7 @@ class Solo(fix.Table):
         return page.evaluate("""async () => { const e = (await import('/core/store.js')).getState().encounter;
           return [e.round, e.combatants[e.turn].name, e.combatants.map((c) => c.name)]; }""")
 
-    def started(self, turns, orcs):
+    def started(self, turns, orcs, before=lambda page: None):
         """Orcs before Kim, `turns` presses of Next, and then the die on Kim's card, an 8."""
         page = self.fight(effects=[DIE])
         page.evaluate("""async (orcs) => { const s = await import('/core/store.js'); const e = s.getState().encounter;
@@ -197,9 +199,12 @@ class Solo(fix.Table):
         for _ in range(turns):
             self.press(page, "Next turn")
         self.falls(page, 0.97)
+        before(page)
+        kim = "async () => (await import('/core/store.js')).getState().encounter.combatants.find((c) => c.characterId).initiative"
+        was = page.evaluate(kim)
         page.click("#rollcards .rc-offers button")
         self.came(lambda: self.has("kim"), [])
-        page.wait_for_timeout(400)
+        self.came(lambda: page.evaluate(kim), was + 8)
         return page
 
     def turns(self, page, n):
@@ -213,6 +218,13 @@ class Solo(fix.Table):
         page = self.started(1, ["A", "B", "C"])
         self.assertEqual(self.order(page), [1, "B", ["A", "B", "Kim", "C"]])
         self.assertEqual(self.turns(page, 3), [[1, "B"], [1, "Kim"], [1, "C"], [2, "A"]])
+
+    def test_a_die_counts_when_the_story_did_not_hear_of_it(self):
+        """The die is spent by then: with no line of it in the Story, it was spent for nothing."""
+        page = self.started(1, ["A", "B", "C"], lambda p: p.route("**/api/events", lambda r: (
+            r.abort() if r.request.method == "POST" else r.fallback())))
+        self.assertEqual(self.order(page), [1, "B", ["A", "B", "Kim", "C"]])
+        self.told(page, "Not saved in the Story")
 
     def test_nor_gives_anybody_a_second_one(self):
         page = self.started(2, ["A", "B"])

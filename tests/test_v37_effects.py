@@ -150,6 +150,9 @@ class AtTheTable(Effects):
         self.press(ann, "Let it go")
         self.told(bob, "Bless has ended: Ann stopped concentrating")
         self.assertEqual(self.has("bob"), [])
+        # Bob may hear it before Ann's own phone is done. Only then is a tap no bounce any more.
+        self.came(lambda: len(self.story("concentration_broken")), 1)
+        self.shows(ann, "I still have it", "main .focus-note")
         ann.wait_for_timeout(500)
         self.press(ann, "I still have it")
         self.told(bob, "Bless is still there")

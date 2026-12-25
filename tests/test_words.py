@@ -180,9 +180,10 @@ class Refused(Screens):
         for path, words in (("/api/table/close$", "Close the table"),
                             ("/api/table/forge$", "Close the forge")):
             lost = self.drop(page, path)
+            page.evaluate("() => { window.said.length = 0; }")       # or the first refusal answers for the second
             self.press(page, words)
-            self.shows(page, "The server is not answering")
-            self.assertEqual(len(lost), 1)
+            self.came(lambda: len(lost), 1)
+            self.told(page, "The server is not answering")
             self.assertNotIn("The table is closed", page.inner_text("body"))
         self.assertEqual(page.evaluate("() => localStorage.getItem('toonanvil.token')"), self.dm)
         self.press(page, "Close the table")
@@ -413,8 +414,14 @@ class Paid(Screens):
 
     def test_a_double_tap_on_rage_stays_raging(self):
         page = self.caster("barbarian", 3, [])
-        self.twice(page, "main .extra input[aria-label='Rage']")
-        self.assertTrue(page.locator("main .extra input[aria-label='Rage']").is_checked())
+        rage = "main .extra input[aria-label='Rage']"
+        self.twice(page, rage)
+        # Paid for and in the Story: the first tap is all done, and the second changed nothing.
+        self.came(lambda: len(self.story("resource_spent")), 1)
+        self.until(page, "(w) => [...document.querySelectorAll(w)].find((b) => b.checkVisibility()).checked", rage)
+        page.wait_for_timeout(700)
+        self.assertTrue(page.locator(rage).is_checked())
+        self.assertEqual(self.disk("characters", "kim")["toggles"], {"rage": "raging"})
 
     def test_a_smite_can_wait_for_the_hit(self):
         page = self.caster("paladin", 5, ["divine-smite"])
