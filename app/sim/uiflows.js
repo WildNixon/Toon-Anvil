@@ -6088,6 +6088,8 @@ export async function runTalkAcrossSeats(CheckClass) {
     const over = [...doc.querySelectorAll('.talk-card, .talk-card *')].filter((n) => n.getBoundingClientRect().right > 361);
     check.eq(over.length, 0, 'nothing goes sideways at 360 px', over[0]?.className);
 
+    check.ok(sent.length > 0 && !sent.some((x) => x.includes('PLANTED')), 'nothing the DM keeps back is in what the phone was sent', `${sent.length} answers`);
+
     const use = dm.doc.querySelector('[data-talk-move] button[data-keep^="talk:use:"]');
     use?.click();
     use?.click();
@@ -6100,8 +6102,8 @@ export async function runTalkAcrossSeats(CheckClass) {
     const band = patience >= 3 ? 'Plenty of patience' : patience === 2 ? 'Patience wearing thin' : 'Last chance';
     check.ok(!!(await waitFor(() => (doc.querySelector('.talk-band')?.textContent || '').includes(band), { timeout: 8000 })), 'and shows the patience that is left', band);
     await sleep(300);
-    check.ok(sent.length > 0, 'what the phone was sent was looked at', String(sent.length));
-    check.ok(!sent.some((x) => x.includes('PLANTED')), 'and nothing the DM keeps back is in it');
+    // A bad failure lets the doubt slip out. What moves them and what the party is after never do.
+    check.ok(!sent.some((x) => /PLANTED(WISH|AIM)/.test(x)), 'nor is it after the turn');
   } catch (err) {
     error = `${err.name}: ${err.message}`;
   } finally {

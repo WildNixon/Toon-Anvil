@@ -39,6 +39,7 @@ import { homeOf } from './trades.js';
 const LONG = 200;
 const TITLE = 120;
 const GATHER_MS = 400;
+const LAST_TIME_MS = 12 * 3600 * 1000;
 const NOT_SAVED = 'Not saved. Try again.';
 const NO_WORDS = 'The words for talks could not be read. Load the app again.';
 const FINDS = [['motivation', 'What moves them'], ['pitfall', 'What puts them off'], ['objection', 'What they are not saying']];
@@ -512,7 +513,9 @@ const lastTurn = (scene) => scene.turns.filter((t) => t.replies).at(-1) || null;
 function onNow(scene) {
   if (view.ending?.id === scene.id) return [endCard(scene)];
   const now = sessionNow();
-  const old = scene.sessionId && now && scene.sessionId !== now && view.goOn !== scene.id;
+  // An evening has its id only from the first line in its Story: before that, the hour says it.
+  const old = view.goOn !== scene.id && (scene.sessionId ? (now || session.isOpen()) && scene.sessionId !== now
+    : Date.now() - Date.parse(scene.liveAt || '') > LAST_TIME_MS);
   const wait = waitingFor(scene);
   return [
     old ? stillOpen(scene, now) : null,
@@ -913,7 +916,7 @@ async function handOver(scene, heroId, kind, text) {
     const look = clean(named.cover?.name) || 'something unknown';
     const way = await askVeil(`${heroName(heroId)} doesn't know that name yet. They call it ${look}.`);
     if (!way) return false;
-    if (way === 'look') words = words.replace(new RegExp(clean(named.thing.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), () => look);
+    if (way === 'look') words = words.replace(new RegExp(`(?:\\b(?:the|an?)\\s+)?${clean(named.thing.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi'), () => look);
   }
   const good = await press(scene.id, `give:${heroId}:${kind}:${words}`, (mark) => changeScene(talk(scene.id), (now) => (now.state !== 'live' ? now : { ...now,
     tokens: [...now.tokens, { id: `tok-${mark.act}`, heroId, kind, text: words, tags: tagsOf(kind, words, rules), sessionId: sessionNow() }] }), { act: mark.act }), { tap: `talk:${scene.id}:give` });

@@ -187,8 +187,7 @@ class TheDesk(Evening):
         dm.wait_for_selector(".talk-panel.is-on")
         self.shows(dm, "Interest 2 of 5", ".talk-clocks")
         # The clocks: two taps are two steps, and one change.
-        for _ in range(2):
-            dm.click(".talk-panel [data-keep='talk:interest:up']")
+        dm.evaluate("""() => { for (let i = 0; i < 2; i += 1) document.querySelector('.talk-panel [data-keep="talk:interest:up"]').click(); }""")
         self.shows(dm, "Interest 4 of 5", ".talk-clocks")
         self.came(lambda: [t.get("hand") for t in self.disk("scenes", rid)["turns"]], [{"interest": 2}])
         dm.wait_for_function("() => !document.querySelector('.talk-panel [data-keep^=\"talk:back:\"]').disabled")
@@ -426,6 +425,117 @@ class ThePhone(Evening):
         self.assertEqual(self.request("PUT", f"/api/scenes/{TALK['id']}", back, token=self.dm).status, 200)
         self.told(page, "The talk is over.")
         self.until(page, "() => !document.querySelector('.talk-card')")
+
+
+class TheDmDecides(Evening):
+    """Every step can be overruled, and nothing is said that players should not read."""
+
+    def line(self, rid, hero_id="kim", **more):
+        body = {"sceneId": TALK["id"], "approach": "appeal", "stance": "sincere", "find": None, "help": False, "skill": "persuasion", "bonus": 2,
+                "dice": [10, 4], "total": None, "token": None, "claim": None, "say": None, "lean": None, "added": None, "from": None, "throw": "t" + rid, **more}
+        out = self.post("/api/events", [{"id": rid, "ts": "2026-01-01T10:00:00.000Z", "type": "social_move", "characterId": hero_id, "campaignId": "c", "payload": body}],
+                        token=self.kim)
+        self.assertEqual(out.status, 200, out.body)
+
+    def test_the_total_can_be_changed_first_and_the_dc_is_explained(self):
+        self.keep("npcs", {**OLD_TOM, "social": {**OLD_TOM["social"], "int": 16, "suspicion": 3}})
+        dm = self.opened()
+        self.line("ev-one", lean={"up": ["Enhance Ability"], "down": ["Frightened"]}, added=3, **{"from": "Guidance"})
+        card = "[data-talk-move='ev-one']"
+        dm.wait_for_selector(card)
+        said = dm.inner_text(card)
+        for want in ("16 for how clever they are", "2 more for what they said", "and more, because they suspect you", "+3 from Guidance",
+                     "Advantage: Enhance Ability.", "Disadvantage: Frightened.", "So one die.", "That is 15"):
+            self.assertIn(want, said)
+        self.assertNotRegex(said, r"3 (more )?because they suspect")
+        dm.click(f"{card} summary:has-text('Change it first')")
+        dm.click(f"{card} .talk-tick:has-text('Not Frightened for this')")
+        self.shows(dm, "So the better of two dice.", card)
+        self.came(lambda: self.scene()["leans"]["kim"]["off"], ["Frightened"])
+        dm.fill(f"{card} [data-keep='talk:ev-one:total']", "30")
+        self.press(dm, "Work it out", card)
+        self.shows(dm, "That is 30: a great success.", card)
+        self.press(dm, "Use it", card)
+        self.came(lambda: [t["total"] for t in self.scene()["turns"]], [30])
+        self.assertEqual(self.scene()["heard"][0]["what"], "done")
+
+    def test_put_aside_changes_nothing_but_that(self):
+        dm = self.opened()
+        self.line("ev-one", approach="probe", find="pitfall", skill="insight")
+        dm.wait_for_selector("[data-talk-move='ev-one']")
+        self.press(dm, "Put aside", "[data-talk-move]")
+        self.came(lambda: [h["what"] for h in self.scene()["heard"]], ["passed"])
+        self.assertEqual((self.scene()["turns"], self.scene()["patience"]), ([], 3))
+        dm.wait_for_selector("[data-talk-move]", state="detached")
+
+    def test_something_prepared_is_allowed_and_played_for_one_that_was_said(self):
+        dm = self.opened()
+        self.line("ev-prep", approach="prepare", stance=None, dice=None, bonus=None, skill=None, throw=None, token={"id": None, "kind": "prep", "text": "An oath before a judge"})
+        dm.wait_for_selector("[data-talk-move='ev-prep']")
+        self.press(dm, "Allow it", "[data-talk-move]")
+        self.came(lambda: [t["text"] for t in self.scene()["tokens"]], ["An oath before a judge"])
+        page = self.phone()
+        page.wait_for_selector(".talk-card")
+        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        page.click(".talk-card summary:has-text('Play something')")
+        page.click(".talk-card .talk-pick:has-text('An oath before a judge')")
+        self.press(page, "Roll and send", ".talk-card")
+        self.shows(dm, "No roll needed.", "[data-talk-move]")
+        self.shows(dm, "It answers \"I gave my word\".", "[data-talk-move]")
+        # And the DM may say that it does not.
+        dm.select_option("[data-talk-move] [data-keep$=':fits']", "")
+        self.shows(dm, "That is", "[data-talk-move]")
+        dm.select_option("[data-talk-move] [data-keep$=':fits']", "oa")
+        self.shows(dm, "No roll needed.", "[data-talk-move]")
+        self.press(dm, "Use it", "[data-talk-move]")
+        self.came(lambda: [t["result"] for t in self.scene()["turns"]], ["token"])
+        self.shows(page, "Answered", ".talk-said")
+
+    def test_a_faction_players_would_learn_of_is_not_ticked(self):
+        self.keep("campaigns", {**words.CAMPAIGN, "factions": [{"id": "f1", "name": "The Harbour Watch", "standing": 2, "public": True}]})
+        tie = {"id": "tie-aaaaaaaaaa", "to": {"kind": "factions", "id": "f1"}, "words": "member of", "way": "out", "feeling": 0, "shown": False}
+        self.keep("npcs", {**OLD_TOM, "ties": [tie]})
+        dm = self.opened()
+        self.press(dm, "End the talk")
+        dm.click(".talk-end .talk-pick:has-text('Yes, and more')")
+        self.shows(dm, "The Harbour Watch: +1, to Friendly (+3)", ".talk-end")
+        self.shows(dm, "Players see this change.", ".talk-end")
+        self.assertFalse(dm.is_checked(".talk-end [data-keep$=':factionOn']"))
+        self.assertTrue(dm.is_checked(".talk-end [data-keep$=':on:npc-old-tom']"))
+        self.press(dm, "End it", ".talk-end")
+        self.came(lambda: self.disk("npcs", "npc-old-tom")["disposition"], 1)
+        self.came(lambda: self.scene().get("due"), None)
+        self.assertEqual(self.disk("campaigns", "c")["factions"][0]["standing"], 2)
+
+    def test_a_veiled_name_is_asked_about_before_a_phone_reads_it(self):
+        self.keep("drawer", {"id": "thing-1", "campaignId": "c", "state": "veiled", "to": "kim", "veil": "v1", "thing": {"id": "x", "name": "Moonblade", "kind": "magic"},
+                             "cover": {"name": "A dull sword", "text": ""}})
+        dm = self.opened()
+        dm.click(".talk-panel summary:has-text('Play something')")
+        dm.fill(f"[data-keep='talk:{TALK['id']}:give']", "The moonblade of the old queen")
+        self.press(dm, "Hand it over")
+        self.shows(dm, "They call it A dull sword.", ".talk-veil")
+        self.press(dm, "Use that", ".talk-veil")
+        self.came(lambda: [t["text"] for t in self.scene()["tokens"]], ["A dull sword of the old queen"])
+
+    def test_what_was_not_written_down_and_what_cannot_be_read_are_said(self):
+        self.keep("scenes", {**TALK, "state": "done", "end": {"how": "stopped", "deal": 1, "id": "no"},
+                             "people": {"npc-old-tom": {"name": "Old Tom", "archetype": "keeper"}}, "due": {"people": [], "faction": None, "rumour": None, "end": True, "secrets": []}})
+        (self.sandbox.data / "scenes" / "scn-broken.json").write_text("{", encoding="utf-8")
+        dm = self.desk()
+        self.shows(dm, "The talk is over, but not all of it was written down.", ".talk-panel")
+        self.shows(dm, "This talk cannot be read", ".talk-panel")
+        self.press(dm, "Try again", "[data-talk-due]")
+        self.came(lambda: len(self.story("social_end")), 1)
+        dm.wait_for_selector("[data-talk-due]", state="detached")
+
+    def test_a_talk_from_last_time_asks_what_to_do(self):
+        dm = self.opened()
+        self.keep("scenes", {**self.scene(), "sessionId": "some-older-one"})
+        dm.reload()
+        self.shows(dm, "This talk is still open since last time.", ".talk-panel")
+        self.press(dm, "Put it back", ".talk-panel")
+        self.came(lambda: self.scene()["state"], "ready")
 
 
 if __name__ == "__main__":
