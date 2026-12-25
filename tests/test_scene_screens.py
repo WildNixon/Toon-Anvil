@@ -764,6 +764,17 @@ class WhatTheStoreSaidLast(Evening):
         self.press(dm, "Keep it", ".talk-form")
         self.came(lambda: self.scene()["title"], "The toll, once more")
         self.assertEqual([(o["id"], o["shown"], o["answered"]) for o in self.scene()["objections"]], [("oa", True, True), ("ob", True, False)])
+        # Other words in the field of an answered one are another objection: it stands.
+        self.keep("scenes", {**TALK, "objections": [{**said[0], "shown": True}]})
+        dm.reload()
+        dm.wait_for_selector(".talk-panel")
+        if not dm.locator("[data-talk-ready]").is_visible():
+            dm.click(".talk-panel > summary")
+        self.press(dm, "Change", "[data-talk-ready]")
+        dm.click(".talk-form summary:text-is('More')")
+        dm.fill(".talk-form [data-keep$=':o:oa']", "The bridge is mine alone")
+        self.press(dm, "Keep it", ".talk-form")
+        self.came(lambda: [(o["text"], o["shown"], o["answered"]) for o in self.scene()["objections"]], [("The bridge is mine alone", True, False)])
         # With the one that was said taken out, the next is what they say at once.
         self.keep("scenes", TALK)
         dm.reload()

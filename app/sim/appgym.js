@@ -2375,16 +2375,20 @@ export const SUITES = [
           };
           const secrets = async () => events.openThreads(await events.query({}))
             .filter((t) => t.key === 'Gym: the mayor is a lich').length;
+          // A slow machine takes longer than one wait to write a line.
+          const came = async (n) => { for (let i = 0; i < 100 && await secrets() !== n; i += 1) await wait(); };
           try {
             await rp.render(root);
             await press('Learned a secret');
             root.querySelector('form input').value = 'Gym: the mayor is a lich';
             await press('Record the secret');
+            await came(1);
             c.eq(await secrets(), 1, 'a secret learned is an open thread');
             await press('Used a secret');
             const pick = root.querySelector('form select');
             pick.value = [...pick.options].find((o) => o.textContent.includes('Gym:')).value;
             await press('Close it');
+            await came(0);
             c.eq(await secrets(), 0, 'and a secret used is not');
             c.ok((await events.query({ type: 'secret_used' })).at(-1).summary.includes('lich'),
               'the Story says which one');

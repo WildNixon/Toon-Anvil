@@ -13,7 +13,41 @@ bumped, the entry is dated, the mirrors move in one commit, and it is tagged
 the old one, which is what 2.0 was. Commits before `v2.0.0` carry no version
 and are left as they are.
 
-## [Unreleased]
+## [3.12.0] - 2026-12-25
+
+Social scenes: a talk where something hangs on the answer. You start one when you
+want one; most talk at a table needs none of it. The 2024 rules. Reload any page
+that is still open.
+
+### Added
+- **A talk on the Stage.** Pick who it is and what it is about, and open it. The
+  person has two clocks, Interest and Patience, and objections: one they say at
+  once and others they keep back. What you leave empty is filled in by the kind of
+  person they are, one of six.
+- **A turn is what a player already does.** They say it, pick one of six ways and
+  one of three manners, and roll on the phone. It waits until you press Use it.
+- **You have the last word.** Change the total, skip the roll, move a clock, answer
+  an objection by hand, take back the last turn, or end it at any step.
+- **What the party has done counts.** A secret they learned, a promise they kept, a
+  handout or a fight they won can be played in a talk. It never gives the yes by
+  itself.
+- **One roll decides**, for a small question: a tick, and it ends in a yes or a no.
+- **The end.** Six steps from "a no that costs you" to "yes, and more". A card shows
+  what stays before you press: how they think of the party, a faction's standing,
+  the secrets used, a rumour. Each has a tick to take off.
+- **A person remembers.** What they feel and suspect stays with them, and stands in
+  the World book under "In a talk".
+- **What lies on a hero counts**, as on the sheet: Guidance, Enhance Ability,
+  Frightened, Poisoned. Charms on the person are your tick.
+- **Players see** who it is, how much patience is left in words, what was said and
+  what they found out. The server does not send them the DC, feelings, Suspicion or
+  what you wrote and nobody has said. They see Interest only where you tick it, and
+  nothing of a talk that is only prepared.
+- The simulator page plays talks by the hundred and shows the odds.
+
+### Changed
+- The browser's store is version 6. A backup with a talk in it opens only in this
+  version or later. Any other backup opens where it did before.
 
 ### Fixed
 - **A save you apply hurts the heroes first** and is written in the Story after.
@@ -30,6 +64,18 @@ and are left as they are.
   way.
 - **"Next turn" pressed twice in the solo fight is two turns**, also while a hero's
   sheet is still being saved.
+- With no table open, Find shows of a talk's end no more than its title.
+
+### Not yet
+- No table of people has played a talk. The odds are worked out and simulated, and
+  whether it feels right only a table can say.
+- "Say it another way" asks a model on your own computer for other words. It has
+  not been tried with a real one.
+- The words that come with the app for each kind of person can be looked up by a
+  player who opens its files. What you write yourself cannot.
+- Composure is left out.
+- Reloading the DM's screen in the moment after Apply can still leave a hero
+  unhurt: the fight and each sheet are saved one after the other.
 
 ## [3.11.0] - 2026-12-25
 

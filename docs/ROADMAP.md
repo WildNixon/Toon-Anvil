@@ -1,5 +1,15 @@
 # Roadmap
 
+## 3.12: social scenes
+
+**Built and released as 3.12.0.** A talk with Interest and Patience, objections, six
+ways and three manners, tokens from the Story, and an end the person remembers.
+Planned in `docs/ACTION-PLAN-3.12.md`; the design is
+`docs/foundry/research/3.12-design.md`; the rows are SOC-01 to 06 in
+`docs/foundry/ROADMAP.md`.
+
+**Next:** two real talks at a real table, before anything is changed or added.
+
 ## 3.11: a forge for items
 
 **Built and released as 3.11.0.** The DM makes a thing from a base, properties and
@@ -8,7 +18,6 @@ looks like until they say what it is. The design is
 `docs/foundry/research/3.11-design.md`; the rows are FORGE-01 to 03 in
 `docs/foundry/ROADMAP.md`.
 
-**Next:** 3.12 social scenes (`docs/ACTION-PLAN-3.12.md`).
 
 ## 3.10: casting, checked
 

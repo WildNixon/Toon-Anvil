@@ -494,8 +494,11 @@ async function addSomebody(f) {
 async function saveForm(f) {
   if (!f.cast.length) { toast('Pick who it is with', 'warn'); return; }
   if (!clean(f.title)) { toast('Say what it is about', 'warn'); return; }
-  const objections = f.objections.filter((o) => clean(o.text)).map((o) => ({ id: o.id, text: clean(o.text), tags: o.tags, shown: o.shown === true, answered: o.answered === true }));
-  // One that was put back keeps what was said and answered. Else the first is what they say at once.
+  // One that was put back keeps what was said and answered, as long as it says the same: other words are
+  // another objection. Else the first is what they say at once.
+  const same = (o) => f.made.objections.some((x) => x.id === o.id && clean(x.text) === clean(o.text));
+  const objections = f.objections.filter((o) => clean(o.text)).map((o) => ({ id: o.id, text: clean(o.text), tags: o.tags,
+    shown: o.shown === true && same(o), answered: o.answered === true && same(o) }));
   if (objections.length && !objections.some((o) => o.shown)) objections[0].shown = true;
   const fields = { title: clean(f.title), cast: f.cast, speaker: f.cast.includes(f.made.speaker) ? f.made.speaker : f.cast[0], after: clean(f.after), objections,
     interest: f.interest, patience: f.patience, flat: f.flat, simple: f.simple, showInterest: f.showInterest };
@@ -660,7 +663,7 @@ function anotherWay(scene, t, npc, mine, feel) {
   return el('div', { class: 'talk-other' },
     other?.text != null ? [line(`other:${key}`, 'Another way to say it', other.text, (v) => { other.text = v; }, { long: 300 }),
       btn('Keep', () => {
-        const cue = clean(other.text).slice(0, 300);
+        const cue = clean(other.text).slice(0, 300).replace(/[\uD800-\uDBFF]$/, '');
         view.other = null;
         if (!cue) { paintTalks(); return; }
         if (t) keepReply(scene, t.n, npc, { move: mine.move, cue }); else { view.said = { key, move: mine.move, cue }; paintTalks(); }
