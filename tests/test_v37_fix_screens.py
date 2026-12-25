@@ -491,6 +491,8 @@ class Phones(trades.Trading):
     def test_a_changed_trade_waits_for_another_look(self):                             # joins-10
         bob, dm = self.phone("bob"), self.desk()
         tid = self.ask(self.seats["ann"], "offer", **{"from": "ann", "to": "bob", "give": {"coins": {"gp": 1}}}).body["id"]
+        # The warning is for one who saw the offer as it was, so let the desk see it.
+        self.shows(dm, "Ann Vell gives: 1 GP", ".dm-trades")
         self.press(bob, "Look")
         yes = bob.locator(".trade-one button:text-is('Yes, trade')")
         yes.wait_for()

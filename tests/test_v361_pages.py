@@ -167,7 +167,8 @@ class Correcting(Door):
         page.fill(".hb-name", "Order of the Bent Spoon")
         self.press(page, "Save to library")
         self.told(page, "Choose the class of Order of the Bent Spoon first.")
-        self.assertTrue(page.locator(".hb-class").evaluate("(n) => n === document.activeElement"))
+        # In one step: the box is drawn anew a moment after the press, and the old one has no focus.
+        self.assertTrue(page.evaluate("() => document.activeElement.matches('.hb-class')"))
         page.select_option(".hb-class", "cleric")
         page.get_by_label("Name of the feature").fill("Stir")
         page.get_by_label("Level", exact=True).select_option("1")
