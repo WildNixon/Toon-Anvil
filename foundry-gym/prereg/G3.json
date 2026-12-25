@@ -296,7 +296,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G3-artifacts.md",
-    "sha256": "aa46973c002de6e8d5b2971b390bd356bdd4482c86074757799bb810af8ad67f",
+    "sha256": "76cb4199114c9a07b42e8d62bb88d1fccd65af3cb21a18b2dfdaf7048386a96c",
     "commit": "51e99ad33b82bc66a45c6a7427ea2c40639b2b37",
     "blob": "1af223790e80e774591db0f7f18b9790cc6961d0",
     "comment": "Read and pinned by EMP-05 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -311,5 +311,85 @@
     "TARGETS, NO_TARGETS, MATERIALS (51 spells), DAMAGE (14), CANTRIPS (3), SAVE_ONLY (22), ASKS_NOTHING (12), SLOT_COST, SLOT_LEAST: the contract's tables, each checked against the SRD text",
     "BY_PACT = 'by_pact': the input of a points step the contract calls `pact` (notes Q12)"
   ],
-  "amendments": []
+  "amendments": [
+    {
+      "id": "A1",
+      "at": "2026-12-25T02:26+00:00",
+      "by": "EMP-08 (g3-grader-2): the lane's independent grader, second round. Not the builder (TMP-12), not the writer of the contract's amendment (TMP-15), not the manager. Read the contract, the grader's own files and app/data/compendium; did not open docs/foundry/research, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "there was no foundry-gym/series/G3.json, no foundry-gym/grades and no tools/g3_collect.mjs at commit 9233a364e880f572d692d1772c3d6061f19f7f2a, the commit this branch was cut from. No run of this lane, counted or dev, has been made, and no 3.10 code exists.",
+      "why": "The contract gained its Amendment 1 (2026-12-25T02:19+00:00), which answers the grader's questions Q1 to Q12. This pins it and brings the lane into line where it is right by the SRD.",
+      "contract_sha256_before": "aa46973c002de6e8d5b2971b390bd356bdd4482c86074757799bb810af8ad67f",
+      "contract_sha256": "76cb4199114c9a07b42e8d62bb88d1fccd65af3cb21a18b2dfdaf7048386a96c",
+      "contract_commit": "9233a364e880f572d692d1772c3d6061f19f7f2a",
+      "contract_blob": "8f0f0b5b2641f8390256e7c3d787c7aaeb5c02fb",
+      "grader_version": "g3-casts-v2 (was g3-casts-v1; no series point under either)",
+      "bars_moved": "none lowered. The threshold, b1 to b9, every min_n number, the controls and the decision rule stand. Coverage lines are added. A golem that regains does not count toward 'immune', a Plant against Blight does not count toward 'a condition fails the save', and a Construct against Shatter does not count toward 'Advantage and Disadvantage both' or 'Restrained', so no old line became easier.",
+      "coverage_added": {
+        "from_the_contract": {
+          "settled: Shatter and a Construct": 2,
+          "settled: Shatter and a Construct with Magic Resistance": 1,
+          "settled: Blight and a Plant": 2,
+          "settled: Petrified, and damage": 2,
+          "settled: a foe with Evasion": 3,
+          "settled: Evasion, saved": 1,
+          "settled: Evasion, failed": 1,
+          "settled: Evasion kept off by a condition": 1,
+          "settled: a foe that regains": 3,
+          "settled: a foe that regains, held at its most": 1,
+          "settled: Undead Fortitude rolls": 3,
+          "settled: Undead Fortitude saves": 1,
+          "settled: Undead Fortitude and radiant": 1,
+          "settled: the vampire at 0": 1,
+          "settled: a troll at 0": 1,
+          "settled: Legendary Resistance left to the DM": 3,
+          "settled: Shatter or Blight and a foe with no monster": 1
+        },
+        "this_prereg's_own (notes, B7)": {
+          "concentration: Plant Growth, one held": 1,
+          "materials: the powder of a black pearl": 1,
+          "materials: a price with part of a coin, or two prices, in a name": 1,
+          "turns: a yes given before is not asked for again": 1,
+          "settled: Undead Fortitude fails": 1,
+          "settled: a foe that regains, short of its most": 1,
+          "server: clean, a whole number written with a point": 1,
+          "server: clean, a damage entry with no type": 1
+        }
+      },
+      "coverage_comment": "'a foe with Evasion' 3 is read as three lines in all, with a save, a failure and one kept off by a condition among them. The contract gives no least number for the eight lines of B7; the lane asks one of each, since without it a PASS would say nothing of that rule.",
+      "answers": {
+        "Q1": "taken: Overgrowth is an action and needs no Concentration. Graded so.",
+        "Q2": "taken: the first price from the left, in hundredths, rounded at the half. Worked out in exact decimals. A price that begins with a point breaks a promise: a wrong unit.",
+        "Q3": "taken: the spell's material is 'the powder of a crushed black pearl worth 500+ GP'. The table's row has the four new names; a whole pearl does not fit.",
+        "Q4": "taken: with `reuse`, a question (turn key, number of names) that had its yes is not asked again. Nothing in the SRD speaks of it; nothing is refused.",
+        "Q5": "taken: 'A Construct has Disadvantage on the save.'",
+        "Q6": "taken: 'A Plant creature automatically fails the save.'",
+        "Q7": "taken: Petrified gives 'Resistance to all damage', and Resistance 'is applied only once to an instance of damage'.",
+        "Q8": "taken: Evasion, lost with Incapacitated, which each of Paralyzed, Petrified, Stunned and Unconscious brings.",
+        "Q9": "taken: the four Absorption traits. `healed` is the damage dealt, not cut to what fits under hp_max (rule 3.4 and rule 4).",
+        "Q10": "taken: Undead Fortitude at DC 5 plus the damage taken, never against radiant that lands; a vampire and a troll at 0 have no `kill`. The face of that save is the app's own, 1 to 20; dc, total, saved, hp_after and the records are worked out from it.",
+        "Q11": "taken: 15.0 is not a whole number for the server; a damage entry with no type is kept with type null.",
+        "Q12": "taken: `by_pact`. Now stricter: a 'to points' step without it, or another step with it, is a wrong unit. It was left ungraded.",
+        "Q14": "agrees with glossary.json. The other sentence (one spell slot a turn) is in no data file; this grader knows it from the SRD 5.2.1 as the contract gives it, from memory too, and did not read the document.",
+        "worked": "each worked number of the amendment is held in the selftest, and each agrees."
+      },
+      "refused": {
+        "Q21": "Aura of Authority left to the DM for the captain itself. 'The hobgoblin and its allies have Advantage on ... saving throws' while it is not Incapacitated: the captain is always in its own aura, so by the SRD its own `mode` has Advantage, and the contract gives none. That its allies are the DM's to say is taken.",
+        "Q22": "Bloodied Frenzy left to the DM. 'While Bloodied, the berserker has Advantage on ... saving throws', and Bloodied is half its hit points or fewer: with `hp` and the new `hp_max` both on the line, nothing is left to say.",
+        "what_the_lane_does": "an open line with a hobgoblin-captain that is not Incapacitated, or a berserker with hp x 2 <= hp_max, ticked or not, is left ungraded (so the run is at most MARGINAL), unless another cause gives it Advantage already. No least number needs such a line. The way out: keep them out of the cases, or take the rule over by an amendment."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "the cases of notes Q1 to Q11: now judged",
+          "'a foe's Legendary Resistance': the card must now name it in `leaves`"
+        ],
+        "also": [
+          "the cases of notes Q21 and Q22",
+          "that the DM does what `leaves` names",
+          "that the app's choice to land and to heal at one time is the only one the rules allow: the SRD does not say",
+          "which casting an undo takes back (Q13)"
+        ]
+      }
+    }
+  ]
 }

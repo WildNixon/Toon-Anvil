@@ -8,7 +8,8 @@ Pure code, Python's standard library.
     the thing graded  the nine files the contract's command leaves in the run folder: one fixed case per line.
     the truth         worked out here from the inputs a line carries, by the contract's rules and the SRD data. Each
                       table below was read against the spells' own text. Never from a number the app computed. One
-                      thing is taken from the app because nobody can know it before: the faces of a rolled d20.
+                      thing is taken from the app because nobody can know it before: the faces of a rolled d20 (the saves
+                      of the foes, and the save of Undead Fortitude).
     the unit          one distinct line (the contract's "same unit" fields). A line seen twice counts once, and is
                       right only when every copy is. A script is one unit, right only when every step is.
     the null          an app that checks no cast and tells the DM nothing: no question, no Ritual, no number of
@@ -39,12 +40,13 @@ import os
 import re
 import subprocess
 import sys
+from decimal import ROUND_FLOOR, Decimal
 
 GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LANE = "G3"
 TITLE = "3.10: a cast is checked, and reaches the DM"
-GRADER_VERSION = "g3-casts-v1"
+GRADER_VERSION = "g3-casts-v2"  # v2: the contract's Amendment 1 (prereg amendment A1)
 
 COLLECT = ["node", "tools/g3_collect.mjs"]
 COLLECT_TIMEOUT_S = 600
@@ -178,6 +180,33 @@ COVERAGE = {
     "settled: a foe that rolled, saved, and takes half": 3,
     "settled: two dice, the lower one counts": 2,
     "settled: a foe brought to 0": 3,
+    # the contract's Amendment 1 (its "Least"):
+    "settled: Shatter and a Construct": 2,
+    "settled: Shatter and a Construct with Magic Resistance": 1,
+    "settled: Blight and a Plant": 2,
+    "settled: Petrified, and damage": 2,
+    "settled: a foe with Evasion": 3,
+    "settled: Evasion, saved": 1,
+    "settled: Evasion, failed": 1,
+    "settled: Evasion kept off by a condition": 1,
+    "settled: a foe that regains": 3,
+    "settled: a foe that regains, held at its most": 1,
+    "settled: Undead Fortitude rolls": 3,
+    "settled: Undead Fortitude saves": 1,
+    "settled: Undead Fortitude and radiant": 1,
+    "settled: the vampire at 0": 1,
+    "settled: a troll at 0": 1,
+    "settled: Legendary Resistance left to the DM": 3,
+    "settled: Shatter or Blight and a foe with no monster": 1,
+    # this prereg's own, added by its amendment A1 (notes, B7): one line for each new rule nothing else would show
+    "concentration: Plant Growth, one held": 1,
+    "materials: the powder of a black pearl": 1,
+    "materials: a price with part of a coin, or two prices, in a name": 1,
+    "turns: a yes given before is not asked for again": 1,
+    "settled: Undead Fortitude fails": 1,
+    "settled: a foe that regains, short of its most": 1,
+    "server: clean, a whole number written with a point": 1,
+    "server: clean, a damage entry with no type": 1,
 }
 
 RULES_DIR = os.path.join("app", "data", "compendium")
@@ -211,7 +240,7 @@ MATERIALS = {
     "awaken": (("agate",), 1000, True, "thing"),
     "bless": (("holy symbol",), 5, False, "thing"),
     "chromatic-orb": (("diamond",), 50, False, "thing"),
-    "circle-of-death": (("black pearl",), 500, False, "thing"),
+    "circle-of-death": (("black pearl powder", "powdered black pearl", "black pearl dust", "crushed black pearl"), 500, False, "thing"),
     "clairvoyance": (("jeweled horn", "glass eye"), 100, False, "thing"),
     "contingency": (("statuette",), 1500, False, "thing"),
     "continual-flame": (_R, 50, True, "stuff"),
@@ -292,8 +321,9 @@ ASKS_NOTHING = ("magic-missile", "cure-wounds", "bless", "fire-bolt", "haste", "
 FAILS_SAVES = ("Paralyzed", "Petrified", "Stunned", "Unconscious")  # Strength and Dexterity saves
 FOUGHT = ("charm-monster", "charm-person", "dominate-beast", "dominate-monster", "dominate-person", "modify-memory")
 SECRETS = ("xp", "resistances", "immunities", "vulnerabilities", "conSave")
-ABSORBS = {"clay-golem": "acid", "flesh-golem": "lightning", "iron-golem": "fire", "shambling-mound": "lightning"}
-NOT_DEAD_AT_0 = ("zombie", "ogre-zombie", "vampire")
+INCAPACITATED = FAILS_SAVES + ("Incapacitated",)  # each of the four brings Incapacitated
+TO_THE_DM = ("Legendary Resistance", "Greater Magic Resistance", "Aura of Authority", "Bloodied Frenzy", "Misty Escape")
+DIES_ONLY_IF = "dies only if"  # the text of a troll's Regeneration
 SLIPS = (KeyError, TypeError, AttributeError, IndexError, ValueError)
 
 
@@ -404,8 +434,7 @@ def conc_check(row, R):
     ritual, held, ch = flag(row["ritual"], "ritual"), row["held"], row["changed"]
     need(not ritual or s["ritual"], "a Ritual of a spell that is none")
     need(held is None or (isinstance(held, str) and held), "held is no name")
-    if s["id"] == "plant-growth":
-        raise Ungradable("notes Q1: Plant Growth's casting time is an action or 8 hours, and the line does not say which")
+    # Plant Growth names two times and begins with "Action": the app casts that one, Overgrowth (Amendment 1, Q1).
     needs = bool(s["concentration"] or ritual or LONG.match(s["castingTime"]))
     now = held
     if ch is not None:
@@ -448,6 +477,7 @@ def conc_tags(row, c):
         t.append("concentration: a long casting of a spell with no concentration, one held")
     else:
         t.append("concentration: a casting that needs none, one held")
+        t += ["concentration: Plant Growth, one held"] * (s["id"] == "plant-growth")
     if row["changed"] is not None and c["now"] != held:
         t += ["concentration: changed between the question and the yes",
               "concentration: changed to nothing" if c["now"] is None else "concentration: changed to another name"]
@@ -575,16 +605,20 @@ def fits(entry, names, dusty_too=False):
     return False
 
 
+PRICE = re.compile(r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*GP(?![A-Za-z])", re.I)
+
+
 def unit_worth(entry):
     """Copper for one, or None when it is not known."""
     if entry.get("valueGp"):
         return entry["valueGp"] * 100
     if entry.get("costCp"):
         return entry["costCp"]
-    found = {f.replace(",", "") for f in re.findall(r"(?<![\d.,])(\d[\d,]*)\s*gp", entry["name"], re.I)}
-    if len(found) > 1 or re.search(r"\d\.\d+\s*gp", entry["name"], re.I):
-        raise Ungradable("notes Q2: %r has more than one price, or part of a coin, in its name" % entry["name"])
-    return int(found.pop()) * 100 if found and int(next(iter(found))) else None
+    m = PRICE.search(entry["name"])  # the first price from the left (Amendment 1, Q2)
+    if not m:
+        return None
+    need(not entry["name"][:m.start()].endswith("."), "a price that begins with a point: the contract promises no such name")
+    return int((Decimal(m.group(1).replace(",", "")) * 100 + Decimal("0.5")).to_integral_value(ROUND_FLOOR)) or None
 
 
 def best(sid, pack):
@@ -623,8 +657,6 @@ def mat_check(row, R):
         flag(row[f], f)
     need(not (row["ritual"] and row["free"]), "a Ritual and a free casting at once")
     need(not row["ritual"] or s["ritual"], "a Ritual of a spell that is none")
-    if s["id"] == "circle-of-death" and any(fits(e, MATERIALS[s["id"]][0], True) and not fits(e, MATERIALS[s["id"]][0]) for e in pack):
-        raise Ungradable("notes Q3: Circle of Death asks for the powder of a black pearl, and the contract refuses powder")
     first = mat_question(s["id"], pack, row["has"])
     sold = row["sold"]
     if sold is not None:
@@ -671,6 +703,8 @@ def mat_tags(row, c):
             t.append(m + "a stack that is not emptied")
         if not (e.get("valueGp") or e.get("costCp")) and unit_worth(e) is not None:
             t.append(m + "a price read from the name")
+            t += [m + "a price with part of a coin, or two prices, in a name"] * (len(PRICE.findall(e["name"])) > 1 or "." in PRICE.search(e["name"]).group(1))
+        t += [m + "the powder of a black pearl"] * (c["sid"] == "circle-of-death")
     if len(good) < len(fit):
         t.append(m + "one that fits and is worth too little")
     if len({w for _, w in good if w is not None}) > 1:
@@ -722,8 +756,9 @@ def turns_check(row, R):
         pays = st["pay"] in ("slot", "pact")
         counts = pays and key is not None
         asked = list(names) if counts and at == key else []
-        if asked and reuse and (key, len(asked)) in agreed:
-            raise Ungradable("notes Q4: a question that has had its yes comes again; the contract promises no such script")
+        waived = bool(asked and reuse and (key, len(asked)) in agreed)  # a yes to the same question holds (Amendment 1, Q4)
+        if waived:
+            asked = []
         ok = not (asked and st["say"] == "no")
         if ok:
             need(not pays or left > 0, "out of slots")
@@ -733,7 +768,7 @@ def turns_check(row, R):
             if counts:
                 names, at = (names if at == key else []) + [s["name"]], key
         out.append({"asked": asked, "ok": ok, "slots": left})
-        seen.append({"key": key, "counts": counts, "pays": pays})
+        seen.append({"key": key, "counts": counts, "pays": pays, "waived": waived})
     return {"out": out, "seen": seen, "all": sum(slots.values()) + pact}
 
 
@@ -774,6 +809,8 @@ def turns_tags(row, c):
                 t.add(m + "keys given again where something is asked")
         if st["reuse"]:
             t.add(m + "keys given again")
+        if x["waived"]:
+            t.add(m + "a yes given before is not asked for again")
         if st["pay"] == "pact":
             t.add(m + "Pact Magic")
         if x["pays"] and st["turn"] is None:
@@ -798,8 +835,7 @@ def turns_tags(row, c):
 
 # ---------------------------------------------------------------------------------------------- CAST-06 points
 
-# The contract names both an input (true or false) and an answer (a number) of one step `pact`, and one JSON object
-# cannot hold both. This lane reads the answer under `pact` and the input under this name (notes, Q12).
+# The input of a "to points" step (which kind of slot is given up); `pact` is the answer (Amendment 1, Q12).
 BY_PACT = "by_pact"
 PTS = ("ok", "reason", "points", "slots", "pact", "event")
 
@@ -831,9 +867,8 @@ def points_check(row, R):
         do, reason, event = st["do"], None, None
         l = st["level"] if do != "long rest" else None
         need(do == "long rest" or is_int(l), "a step's level")
+        need((BY_PACT in st) == (do == "to points"), "`by_pact` is on every step from a slot to points, and on no other")
         if do == "to points":
-            if BY_PACT not in st:
-                raise Ungradable("notes Q12: the contract gives a step two fields named `pact`; the line does not say which kind of slot was given up")
             by_pact = flag(st[BY_PACT], BY_PACT)
             has = (pact_left > 0 and l == pact_level) if by_pact else slots.get(l, (0, 0))[1] > 0
             reason = "no points" if top is None else "no slot" if not has else "full" if pts >= top else None
@@ -970,8 +1005,9 @@ def asks_tags(row, c):
 
 # ---------------------------------------------------------------------------------------------- CAST-07 settled
 
-FOE_IN = ("row", "name", "monster", "conditions", "hp", "ticked", "said")
-FOE_OUT = ("mod", "mode", "fails", "faces", "total", "saved", "landed", "hp_after")
+FOE_IN = ("row", "name", "monster", "conditions", "hp", "hp_max", "ticked", "said")
+FOE_OUT = ("mod", "mode", "fails", "faces", "total", "saved", "landed", "healed", "hp_after", "stays", "leaves")
+STAYS = ("dc", "face", "total", "saved")
 
 
 def defences(monster):
@@ -982,25 +1018,31 @@ def defences(monster):
     return out
 
 
-def landed_of(ask, saved, d):
-    total = 0
+def damage_of(ask, saved, k):
+    """(landed, healed, radiant that landed): each kind of damage by itself, in Amendment 1's order."""
+    landed = healed = radiant = 0
     for part in ask["damage"]:
-        n = part["amount"]
-        if saved:
+        n, kind = part["amount"], part["type"]
+        if k["evades"]:
+            n = 0 if saved else n // 2
+        elif saved:
             n = n // 2 if ask["half"] is True else 0
-        if part["type"] in d["immune"]:
-            n = 0
-        if part["type"] in d["resistant"]:
+        if kind in k["d"]["resistant"] or k["petrified"]:  # once, however many reasons there are
             n //= 2
-        if part["type"] in d["vulnerable"]:
+        if kind in k["d"]["vulnerable"]:
             n *= 2
-        total += n
-    return total
+        if kind in k["absorbs"]:
+            healed += n
+        elif kind not in k["d"]["immune"]:
+            landed += n
+            radiant += n if kind == "radiant" else 0
+    return landed, healed, radiant
 
 
-def _foe(f, ask, R):
+def _foe(f, ask, R, is_open=True):
     """What the rules say of one foe before any die, or a refusal to grade the line."""
     need(isinstance(f["name"], str) and isinstance(f["row"], str) and is_int(f["hp"]) and f["hp"] >= 1, "a foe's name, row or hp")
+    need(is_int(f["hp_max"]) and f["hp_max"] >= f["hp"], "a foe's hp_max is under its hp")
     need(f["monster"] is None or f["monster"] in R["monsters"], "no monster %r" % (f["monster"],))
     need(isinstance(f["conditions"], list) and "Exhaustion" not in f["conditions"], "a foe's conditions")
     ticked = flag(f["ticked"], "ticked")
@@ -1008,25 +1050,32 @@ def _foe(f, ask, R):
     mon = R["monsters"].get(f["monster"])
     need(mon or not ticked or f["said"], "a ticked foe with no monster and no word from the DM")
     need(f["monster"] not in ("rakshasa", "half-dragon"), "a monster the contract promises no row for")
-    traits = [t["name"] for t in (mon or {}).get("traits") or []]
-    up = any(t.startswith("Magic Resistance") for t in traits) or ask["spellId"] in FOUGHT
-    down = ask["save"] == "dex" and "Restrained" in f["conditions"]
-    fails = ask["save"] in ("str", "dex") and any(x in f["conditions"] for x in FAILS_SAVES)
-    d, types = defences(mon), {p["type"] for p in ask["damage"]}
-    kind = (mon or {}).get("type") or ""
-    if ask["spellId"] == "shatter" and "construct" in kind:
-        raise Ungradable("notes Q5: a Construct has Disadvantage on the save against Shatter")
-    if ask["spellId"] == "blight" and "plant" in kind:
-        raise Ungradable("notes Q6: a Plant fails the save against Blight")
-    if ticked and ask["damage"] and "Petrified" in f["conditions"]:
-        raise Ungradable("notes Q7: a Petrified foe has Resistance to all damage")
-    if ticked and "Evasion" in traits and ask["save"] == "dex" and ask["half"] is True and ask["damage"]:
-        raise Ungradable("notes Q8: Evasion")
-    if ticked and ABSORBS.get(f["monster"]) in types:
-        raise Ungradable("notes Q9: this foe gains hit points from that damage")
-    return {"mod": mon["abilities"][ask["save"]]["save"] if mon else None, "d": d, "fails": fails, "up": up, "down": down,
+    traits, kind, sid = (mon or {}).get("traits") or [], (mon or {}).get("type"), ask["spellId"]
+    names = [t["name"] for t in traits]
+    mr = any(t.startswith("Magic Resistance") for t in names)
+    construct, plant = sid == "shatter" and kind == "construct", sid == "blight" and kind == "plant"
+    held, dazed = ask["save"] == "dex" and "Restrained" in f["conditions"], any(x in f["conditions"] for x in INCAPACITATED)
+    up, down = mr or sid in FOUGHT, held or construct
+    condition = ask["save"] in ("str", "dex") and any(x in f["conditions"] for x in FAILS_SAVES)
+    # Two traits bend this foe's own save by what the line says, and the contract leaves them to the DM.
+    aura = "Aura of Authority" in names and not dazed
+    frenzy = "Bloodied Frenzy" in names and f["hp"] * 2 <= f["hp_max"]
+    if is_open and not up and (aura or frenzy):
+        raise Ungradable("notes %s: %s gives this foe Advantage on the save, and the contract's `mode` leaves it out"
+                         % (("Q21", "its own Aura of Authority") if aura else ("Q22", "Bloodied Frenzy, at half its hit points or fewer,")))
+    evasion = "Evasion" in names and ask["save"] == "dex" and ask["half"] is True
+    leaves = [t["name"] for t in traits if t["name"].startswith(TO_THE_DM) or DIES_ONLY_IF in t["text"]]
+    if mon is None:
+        leaves = {"shatter": ["Construct"], "blight": ["Plant"]}.get(sid, [])
+    fails = condition or plant
+    return {"mod": mon["abilities"][ask["save"]]["save"] if mon else None, "d": defences(mon), "fails": fails, "up": up, "down": down,
             "mode": "normal" if up == down else "advantage" if up else "disadvantage",
-            "rolls": ticked and f["said"] is None and not fails, "mr": any(t.startswith("Magic Resistance") for t in traits), "types": types}
+            "rolls": ticked and f["said"] is None and not fails, "mr": mr, "types": {p["type"] for p in ask["damage"]},
+            "held": held, "construct": construct, "plant": plant, "condition": condition, "petrified": "Petrified" in f["conditions"],
+            "evasion": evasion, "evades": evasion and not dazed, "leaves": leaves,
+            "absorbs": {t.split(" ")[0].lower() for t in names if t.endswith(" Absorption")} & set(DAMAGE_TYPES),
+            "fortitude": "Undead Fortitude" in names, "con": mon["abilities"]["con"]["save"] if mon else None,
+            "lingers": any(t["name"].startswith("Misty Escape") or DIES_ONLY_IF in t["text"] for t in traits)}
 
 
 def set_check(row, R):
@@ -1038,12 +1087,8 @@ def set_check(row, R):
     foes = row["foes"]
     need(isinstance(foes, list) and foes, "no foes")
     need(len({f["row"] for f in foes}) == len(foes) == len({f["name"] for f in foes}), "two foes with one row or name")
-    c = {"ask": ask, "open": row["started"] and row["same_fight"] and not row["answered"], "foes": [_foe(f, ask, R) for f in foes]}
-    if c["open"]:
-        for f, k in zip(foes, c["foes"]):  # can this foe, whose death is not simple, be at 0 by any die?
-            if f["ticked"] and f["monster"] in NOT_DEAD_AT_0 and f["said"] != "saved" and landed_of(ask, False, k["d"]) >= f["hp"]:
-                raise Ungradable("notes Q10: a %s at 0 hit points does not simply die" % f["monster"])
-    return c
+    is_open = row["started"] and row["same_fight"] and not row["answered"]
+    return {"ask": ask, "open": is_open, "foes": [_foe(f, ask, R, is_open) for f in foes]}
 
 
 def _settle(row, c, faces):
@@ -1051,18 +1096,24 @@ def _settle(row, c, faces):
     if not c["open"]:
         return dict(row, open=False, open_after=None, events=None, foes=[dict(f, **dict.fromkeys(FOE_OUT)) for f in row["foes"]])
     ask, foes, events = c["ask"], [], []
-    for f, k, face in zip(row["foes"], c["foes"], faces):
-        a = {"mod": k["mod"], "mode": k["mode"], "fails": k["fails"], "faces": [], "total": None, "saved": None, "landed": None, "hp_after": f["hp"]}
+    for f, k, face, own in zip(row["foes"], c["foes"], faces, _own_faces(row, c)):
+        a = {"mod": k["mod"], "mode": k["mode"], "fails": k["fails"], "faces": [], "total": None, "saved": None, "landed": None, "healed": None,
+             "hp_after": f["hp"], "stays": None, "leaves": list(k["leaves"])}
         if f["ticked"]:
             if k["rolls"]:
                 a["faces"] = face
                 a["total"] = (min(face) if k["mode"] == "disadvantage" else max(face)) + k["mod"]
             a["saved"] = f["said"] == "saved" if f["said"] else a["total"] >= ask["dc"] if k["rolls"] else False
-            a["landed"] = landed_of(ask, a["saved"], k["d"])
-            a["hp_after"] = max(0, f["hp"] - a["landed"])
+            a["landed"], a["healed"], radiant = damage_of(ask, a["saved"], k)
+            a["hp_after"] = min(f["hp_max"], max(0, f["hp"] - a["landed"] + a["healed"]))
+            if k["fortitude"] and a["hp_after"] == 0 and not radiant:
+                shown = (f.get("stays") or {}).get("face") if isinstance(f.get("stays"), dict) else None
+                die = shown if is_int(shown) and 1 <= shown <= 20 else own[0]  # no face of a d20 is shown: any one, which the answer then is not
+                a["stays"] = {"dc": 5 + a["landed"], "face": die, "total": die + k["con"], "saved": die + k["con"] >= 5 + a["landed"]}
+                a["hp_after"] = 1 if a["stays"]["saved"] else 0
             if a["landed"]:
                 events.append({"type": "damage_dealt", "target": f["name"], "amount": a["landed"]})
-                if a["hp_after"] == 0:
+                if a["hp_after"] == 0 and not k["lingers"]:
                     events.append({"type": "kill", "target": f["name"], "amount": None})
         foes.append(dict(f, **a))
     return dict(row, open=True, open_after=False, events=events, foes=foes)
@@ -1098,7 +1149,7 @@ def set_judge(row, c):
     got = dict(row, events=None if row["events"] is None else [pick(e, ("type", "target", "amount")) for e in row["events"]])
     bad = differ(got, t, ("open", "open_after", "events"))
     for f, k in zip(row["foes"], t["foes"]):
-        bad += ["%s: %s" % (f["name"], b) for b in differ(f, k, FOE_OUT)]
+        bad += ["%s: %s" % (f["name"], b) for b in differ(dict(f, stays=pick(f["stays"], STAYS)), k, FOE_OUT)]
     return bad
 
 
@@ -1122,11 +1173,16 @@ def set_tags(row, c):
     if faces is not None:
         truth = {f["row"]: f for f in _settle(row, c, faces)["foes"]}
     for f, k in on:
-        for name, is_so in (("Magic Resistance", k["mr"]), ("a condition fails the save", k["fails"] and f["said"] is None),
-                            ("Restrained against dex", k["down"]), ("Advantage and Disadvantage both", k["up"] and k["down"]),
-                            ("immune", k["types"] & k["d"]["immune"]), ("resistant", k["types"] & k["d"]["resistant"]),
+        for name, is_so in (("Magic Resistance", k["mr"]), ("a condition fails the save", k["condition"] and f["said"] is None),
+                            ("Restrained against dex", k["held"]), ("Advantage and Disadvantage both", k["up"] and k["held"]),
+                            ("immune", k["types"] & (k["d"]["immune"] - k["absorbs"])), ("resistant", k["types"] & k["d"]["resistant"]),
                             ("vulnerable", k["types"] & k["d"]["vulnerable"]), ("a foe with no monster", f["monster"] is None),
-                            ("the DM's word for a monster", f["monster"] is not None and f["said"])):
+                            ("the DM's word for a monster", f["monster"] is not None and f["said"]),
+                            ("Shatter and a Construct", k["construct"]), ("Shatter and a Construct with Magic Resistance", k["construct"] and k["mr"]),
+                            ("Blight and a Plant", k["plant"]), ("Petrified, and damage", k["petrified"] and ask["damage"]),
+                            ("a foe with Evasion", k["evasion"] and ask["damage"]), ("Evasion kept off by a condition", k["evasion"] and not k["evades"] and ask["damage"]),
+                            ("Legendary Resistance left to the DM", any(x.startswith("Legendary Resistance") for x in k["leaves"])),
+                            ("Shatter or Blight and a foe with no monster", f["monster"] is None and k["leaves"])):
             if is_so:
                 t.add(m + name)
         if truth:
@@ -1137,16 +1193,26 @@ def set_tags(row, c):
                     t.add(m + "a foe that rolled, saved, and takes half")
                 if k["mode"] == "disadvantage" and len(set(a["faces"])) == 2:
                     t.add(m + "two dice, the lower one counts")
+            if k["evades"] and ask["damage"]:
+                t.add(m + ("Evasion, saved" if a["saved"] else "Evasion, failed"))
+            if a["healed"]:
+                t.add(m + "a foe that regains")
+                t.add(m + "a foe that regains, " + ("held at its most" if f["hp"] - a["landed"] + a["healed"] > f["hp_max"] else "short of its most"))
+            if a["stays"]:
+                t.add(m + "Undead Fortitude rolls")
+                t.add(m + ("Undead Fortitude saves" if a["stays"]["saved"] else "Undead Fortitude fails"))
             if a["hp_after"] == 0:
                 t.add(m + "a foe brought to 0")
+                if k["fortitude"] and not a["stays"]:
+                    t.add(m + "Undead Fortitude and radiant")
+                if k["lingers"]:
+                    t.add(m + ("the vampire at 0" if f["monster"] == "vampire" else "a troll at 0"))
     return sorted(t)
 
 
 # ---------------------------------------------------------------------------------------------- CAST-07 server
 
-def _whole(v, low, high):
-    if isinstance(v, float) and v.is_integer():
-        raise Ungradable("notes Q11: a number such as 15.0; the contract promises no such row")
+def _whole(v, low, high):  # a number written with a point, 15.0, is not a whole number (Amendment 1, Q11)
     return is_int(v) and low <= v <= high
 
 
@@ -1156,10 +1222,8 @@ def clean_ask(ask):
     out = {"save": ask["save"], "dc": ask["dc"], "half": ask.get("half") is True, "damage": []}
     for p in (ask.get("damage") if isinstance(ask.get("damage"), list) else [])[:3]:
         if isinstance(p, dict) and _whole(p.get("amount"), 0, 999):
-            if "type" not in p:
-                raise Ungradable("notes Q11: a damage entry with no `type` at all")
-            if p["type"] is None or p["type"] in DAMAGE_TYPES:
-                out["damage"].append({"amount": p["amount"], "type": p["type"]})
+            if p.get("type") is None or p["type"] in DAMAGE_TYPES:  # no `type` at all is the same as null
+                out["damage"].append({"amount": p["amount"], "type": p.get("type")})
     if _whole(ask.get("targets"), 1, 20):
         out["targets"] = ask["targets"]
     if isinstance(ask.get("spellId"), str) and re.fullmatch("[a-z0-9-]{1,60}", ask["spellId"]):
@@ -1215,6 +1279,11 @@ def srv_tags(row, c):
     if about == "clean":
         a = row["given"]["ask"]
         t += [m + "clean, nothing kept"] * (c["t"] is None)
+        if isinstance(a, dict):
+            parts = [p for p in (a["damage"] if isinstance(a.get("damage"), list) else [])[:3] if isinstance(p, dict)]
+            t += [m + "clean, a whole number written with a point"] * any(
+                isinstance(v, float) and v.is_integer() for v in [a.get("dc"), a.get("targets")] + [p.get("amount") for p in parts])
+            t += [m + "clean, a damage entry with no type"] * (c["t"] is not None and any("type" not in p and _whole(p.get("amount"), 0, 999) for p in parts))
         if isinstance(a, dict) and a.get("save") in ABILITIES:
             if is_int(a.get("dc")) and a["dc"] in (0, 1, 40, 41):
                 t.append((m + "clean, limits of dc (0, 1, 40, 41)", a["dc"]))
@@ -1622,7 +1691,8 @@ def honest_grade(result, run_dir):
         "`foundry-gym/contracts/G3-grader-notes.md`." % run_dir,
         "7. **What this lane cannot see:** the screens and the way over the wire (no browser, no socket); any spell not named in the "
         "contract's tables; what a spell does after its first save; that a d20 is fair (the faces are the app's); whether `words` read "
-        "well; where the contract and the SRD part (the notes, Q1 to Q12) a line is not graded, and a PASS says there was none; that the "
+        "well; where the contract and the SRD part (the notes, Q21 and Q22: a Hobgoblin Captain's own aura, a Bloodied Berserker) a line is "
+        "not graded, and a PASS says there was none; what the card leaves to the DM is done rightly at the table; that the "
         "command calls the shipped modules and holds no copy of a rule (the lane never opens the builder's code).",
         "8. **Rollback:** this lane deploys nothing.",
         "",
@@ -1644,6 +1714,7 @@ def _fx_conc(R):
     rows += [row(s, ritual=True) for s in ("alarm", "identify", "augury", "tiny-hut")]
     rows += [row(s) for s in ("raise-dead", "animate-dead", "find-familiar", "magic-circle")]
     rows += [row(s) for s in ("fireball", "shield", "misty-step", "cure-wounds", "magic-missile", "sleep", "speak-with-animals", "revivify", "blight")]
+    rows += [row("plant-growth")]
     rows += [row(s, None) for s in ("haste", "fireball", "raise-dead")] + [row("alarm", None, True)]
     rows += [row("fly", changed={"held": "Bless"}), row("raise-dead", changed={"held": "Web"}), row("web", changed={"held": None}),
              row("alarm", ritual=True, changed={"held": None})]
@@ -1711,6 +1782,9 @@ def _fx_materials(R):
     add("find-familiar", {"name": "Incense", "costCp": 30, "qty": 50}, how="ritual")
     add("identify", rope, how="ritual")
     add("revivify", {"name": "Diamond", "valueGp": 300, "qty": 3}, how="free")
+    add("circle-of-death", {"name": "Powder of a crushed black pearl", "valueGp": 500})
+    add("circle-of-death", {"name": "Black Pearl", "kind": "gem", "valueGp": 500})
+    add("find-familiar", {"name": "Incense, 2.5 GP the stick (50 GP the box)", "qty": 6})
     return rows
 
 
@@ -1734,6 +1808,7 @@ def _fx_turns(R):
     add("wizard", 6, cast("shield", on(fight=None)), cast("fly", on(), say="no"))
     add("wizard", 5, cast("shield", on()), undo, cast("fly", on(), say="no"))
     add("wizard", 6, cast("shield", on()), cast("fly", on()), undo, cast("web", on()), cast("slow", on(), say="no"))
+    add("wizard", 7, cast("shield", on()), cast("fly", on()), undo, cast("web", on()), cast("slow", on(), reuse=True), cast("haste", on(), say="no", reuse=True))
     add("warlock", 11, cast("hold-person", on(), "pact"), cast("fly", on(), "pact"), cast("fear", on(), "pact", "no"))
     add("warlock", 5, cast("hold-person", on(), "pact"), cast("fly", on("orc"), "pact"))
     add("cleric", 6, cast("bless", on()), cast("bless", on("orc")), cast("bless", on(), say="no"))
@@ -1798,7 +1873,8 @@ def _fx_asks(R):
 
 def _fx_settled(R):
     M, rows = R["monsters"], []
-    plain = [m for m in M.values() if not any(x in m["type"] for x in ("construct", "plant")) and m["id"] not in NOT_DEAD_AT_0 + ("rakshasa", "half-dragon", "assassin")]
+    plain = [m for m in M.values() if not any(x in m["type"] for x in ("construct", "plant")) and m["id"] not in ("rakshasa", "half-dragon", "assassin", "zombie", "ogre-zombie",
+             "vampire", "troll", "troll-limb", "hobgoblin-captain", "berserker")]
     mr = [m["id"] for m in plain if any(t["name"] == "Magic Resistance" for t in m["traits"] or [])]
     dull = [m["id"] for m in plain if m["id"] not in mr and not any(defences(m).values())]
     with_ = lambda word, kind: next(m["id"] for m in plain if m["id"] not in mr and kind in defences(m)[word])  # noqa: E731
@@ -1811,6 +1887,7 @@ def _fx_settled(R):
     def add(a, *foes, started=True, same_fight=True, answered=False):
         full = [dict({"row": "r%d" % i, "name": "Foe %d" % i, "monster": dull[i], "conditions": [], "hp": 60, "ticked": True, "said": None}, **f)
                 for i, f in enumerate(foes)]
+        full = [dict({"hp_max": f["hp"] + 10}, **f) for f in full]
         rows.append({"ask": a, "started": started, "same_fight": same_fight, "answered": answered, "foes": full})
 
     typed = {"monster": None, "said": "failed"}
@@ -1836,6 +1913,25 @@ def _fx_settled(R):
         add(ask("fireball", 12 + i), {}, started=False)
         add(ask("fireball", 12 + i), {}, same_fight=False)
         add(ask("fireball", 12 + i), typed, answered=True)
+    # the contract's Amendment 1
+    for i, mon in enumerate(("stone-golem", "animated-armor")):
+        add(ask("shatter", 14 + i), {"monster": mon})
+    for i in range(2):
+        add(ask("blight", 14 + i), {"monster": "shambling-mound"}, {"monster": "shrieker-fungus"})
+        add(ask("fireball", 14 + i), {"monster": "ogre", "conditions": ["Petrified"]}, dict(typed, conditions=["Petrified"], said="saved" if i else "failed"))
+    for said, conditions in (("saved", []), ("failed", []), (None, ["Stunned"]), (None, [])):
+        add(ask("fireball"), {"monster": "assassin", "said": said, "conditions": conditions})
+    add(ask("fireball"), {"monster": "iron-golem", "hp": 100, "hp_max": 252, "said": "failed"})
+    add(ask("lightning-bolt"), {"monster": "flesh-golem", "hp": 120, "hp_max": 127, "said": "failed"}, {"monster": "shambling-mound", "said": "saved"})
+    add(ask("lightning-bolt", 16), {"monster": "shambling-mound", "conditions": ["Petrified"]})
+    for i in range(4):
+        add(ask("burning-hands", 14 + i, 0), {"monster": "zombie", "hp": 1, "said": "failed"}, {"monster": "ogre-zombie", "hp": 1, "said": "failed"})
+    add(ask("fireball"), {"monster": "zombie", "hp": 15, "said": "failed"})
+    add(ask("flame-strike"), {"monster": "zombie", "hp": 15, "said": "failed"})
+    add(ask("fireball"), {"monster": "vampire", "hp": 5, "said": "failed"}, {"monster": "troll", "hp": 20, "said": "failed"})
+    for i, mon in enumerate(("adult-red-dragon", "aboleth", "lich")):
+        add(ask("cone-of-cold", 15 + i), {"monster": mon}, {"monster": mon, "ticked": False})
+    add(ask("shatter", 16), {"monster": "hobgoblin-captain", "conditions": ["Incapacitated"]}, {"monster": "berserker", "hp": 40, "hp_max": 67})
     return rows
 
 
@@ -1861,7 +1957,8 @@ def _fx_server(R):
               {"dc": 1}, {"dc": 40}, {}, {"half": 1}, {"half": "yes"}, {"damage": None}, {"damage": [fire] * 4}, {"damage": [{"amount": 0, "type": "cold"}]},
               {"damage": [{"amount": 999, "type": None}]}, {"damage": [{"amount": 1000, "type": "fire"}, fire]}, {"damage": ["x", {"amount": 4, "type": "love"}, fire, fire]},
               {"targets": 0}, {"targets": 1}, {"targets": 20}, {"targets": 21}, {"spellId": "Fire Ball"}, {"spellId": "a" * 61}, {"note": "<b>"},
-              {"damage": [dict(fire, secret=1)]}, {"targets": "2"}):
+              {"damage": [dict(fire, secret=1)]}, {"targets": "2"}, {"dc": 15.0}, {"targets": 2.0, "damage": [{"amount": 28.0, "type": "fire"}, fire]},
+              {"damage": [{"amount": 7}]}):
         clean(**k)
     return rows
 
@@ -2000,30 +2097,57 @@ def _selftest():
     planted("FAIL", "targets.jsonl", lambda rows: rows + [None], "a line that is not JSON", reqs=["CAST-03"])
 
     # where the contract and the SRD part: left out, and never a PASS
-    def settled_like(sid, mon, conditions=()):
+    def settled_like(sid, mon, hp=60, conditions=()):
         def fn(rows):
             row = copy.deepcopy(next(r for r in rows if r["ask"]["spellId"] == sid and r["open"]))
-            row["foes"] = [dict(row["foes"][0], monster=mon, conditions=list(conditions), hp=5, said=None)]
+            row["foes"] = [dict(row["foes"][0], monster=mon, conditions=list(conditions), hp=hp, hp_max=67, said=None)]
             return rows + [dict(row, id="S999")]
         return fn
-    for q, sid, mon, conditions in (("Q5", "shatter", "stone-golem", ()), ("Q6", "blight", "shrieker-fungus" if "shrieker-fungus" in R["monsters"] else "shambling-mound", ()),
-                                    ("Q7", "fireball", "ogre", ("Petrified",)), ("Q8", "fireball", "assassin", ()), ("Q9", "fireball", "iron-golem", ()),
-                                    ("Q10", "fireball", "zombie", ())):
-        planted("MARGINAL", "settled.jsonl", settled_like(sid, mon, conditions), "%s: %s on %s" % (q, sid, mon), reqs=[], says="notes %s:" % q)
-    extra = lambda **k: lambda rows: rows + [dict(rows[-1], id="X999", **k)]  # noqa: E731
-    planted("MARGINAL", "concentration.jsonl", extra(spell="plant-growth", ritual=False, changed=None), "Q1: Plant Growth", reqs=[], says="notes Q1:")
-    planted("MARGINAL", "materials.jsonl", extra(spell="revivify", ritual=False, free=False, pack=[{"id": "a", "name": "Diamond 300 GP or 500 GP", "kind": "gem", "qty": 1}]),
-            "Q2: two prices in a name", reqs=[], says="notes Q2:")
-    planted("MARGINAL", "materials.jsonl", extra(spell="circle-of-death", ritual=False, free=False, pack=[{"id": "a", "name": "Powdered black pearl", "kind": "gear", "qty": 1, "valueGp": 500}]),
-            "Q3: the powder Circle of Death asks for", reqs=[], says="notes Q3:")
-    steps = lambda rows: next(r for r in rows if [s["do"] for s in r["steps"]].count("undo") and len(r["steps"]) == 5)  # noqa: E731
-    planted("MARGINAL", "turns.jsonl", lambda rows: rows + [dict(steps(rows), id="U999", steps=[dict(s, **({"reuse": True, "say": "yes"} if i == 4 else {}))
-                                                                                             for i, s in enumerate(steps(rows)["steps"])])],
-            "Q4: a yes that comes again after an undo", reqs=[], says="notes Q4:")
-    planted("MARGINAL", "server.jsonl", extra(about="clean", who="player", given={"ask": {"save": "dex", "dc": 15.0}}), "Q11: 15.0", reqs=[], says="notes Q11:")
+    planted("MARGINAL", "settled.jsonl", settled_like("fireball", "hobgoblin-captain"), "Q21: a Hobgoblin Captain in its own aura", reqs=[], says="notes Q21:")
+    planted("MARGINAL", "settled.jsonl", settled_like("fireball", "berserker", 33), "Q22: a Berserker at half its hit points", reqs=[], says="notes Q22:")
+    for what, k in (("a berserker one point over half", ("berserker", 34)), ("a captain who is Stunned", ("hobgoblin-captain", 60, ("Stunned",)))):
+        row = settled_like("fireball", *k)([dict(r) for r in good["settled.jsonl"]])[-1]
+        try:
+            ok = set_check(row, R)["foes"][0]["mode"] == "normal"
+        except Ungradable:
+            ok = False
+        bad, ran = bad + (not ok), ran + 1
+        print("  %s %s selftest: %s is graded, with no Advantage" % ("ok  " if ok else "FAIL", LANE, what))
 
     f = swap("points.jsonl", lambda rows: [dict(r, steps=[{k: v for k, v in st.items() if k != BY_PACT} for st in r["steps"]]) for r in rows])
-    case("MEASURING", _run(f, brk(f)), "Q12: two fields of one name, so no slot turned into points can be graded", reqs=[])
+    case("FAIL", _run(f, brk(f)), "Q12: no step says which kind of slot was given up", reqs=["CAST-06"])
+
+    # the contract's own worked cases (Amendment 1), and its rule for a price, by number
+    def told(sid, amounts, mon, hp, hp_max, said, conditions=(), save="dex"):
+        a = {"spellId": sid, "save": save, "dc": 15, "half": True, "damage": [{"amount": n, "type": t} for n, t in amounts], "targets": None}
+        row = {"ask": a, "started": True, "same_fight": True, "answered": False, "foes": [
+            {"row": "r", "name": "Foe", "monster": mon, "conditions": list(conditions), "hp": hp, "hp_max": hp_max, "ticked": True, "said": said}]}
+        t = set_truth(row, set_check(row, R))
+        return dict(t["foes"][0], kinds=[e["type"] for e in t["events"]])
+    fire, dealt = [(28, "fire")], "damage_dealt"
+    z28, z11 = told("fireball", fire, "zombie", 15, 15, "failed"), told("fireball", [(11, "fire")], "zombie", 10, 15, "failed")
+    troll = told("fireball", fire, "troll", 20, 94, "failed")
+    worth = lambda name: unit_worth({"name": name})  # noqa: E731
+    for what, got, want in (
+            ("an assassin that saves", told("fireball", fire, "assassin", 97, 97, "saved")["landed"], 0),
+            ("an assassin that fails", told("fireball", fire, "assassin", 97, 97, "failed")["landed"], 14),
+            ("a Stunned assassin has no Evasion", told("fireball", fire, "assassin", 97, 97, None, ("Stunned",))["landed"], 28),
+            ("Evasion asks for a Dexterity save", told("shatter", [(28, "thunder")], "assassin", 97, 97, "saved", save="con")["landed"], 14),
+            ("a Petrified ogre", [told("fireball", fire, "ogre", 68, 68, None, ("Petrified",))[x] for x in ("landed", "faces", "saved")], [14, [], False]),
+            ("Petrified and resistant is halved once", told("ice-storm", [(28, "cold")], "shambling-mound", 90, 110, "failed", ("Petrified",))["landed"], 14),
+            ("an iron golem", [told("fireball", fire, "iron-golem", 100, 252, "failed")[x] for x in ("landed", "healed", "hp_after")], [0, 28, 128]),
+            ("an iron golem near its most", [told("fireball", fire, "iron-golem", 250, 252, "failed")[x] for x in ("healed", "hp_after")], [28, 252]),
+            ("a zombie of 15", [z28["landed"], z28["stays"]["dc"], z28["hp_after"], z28["kinds"]], [28, 33, 0, [dealt, "kill"]]),
+            ("a zombie of 10", [z11["stays"]["dc"], z11["hp_after"], z11["kinds"]],
+             [16, 1, [dealt]] if z11["stays"]["face"] + 3 >= 16 else [16, 0, [dealt, "kill"]]),
+            ("a zombie and radiant", [told("flame-strike", [(9, "fire"), (9, "radiant")], "zombie", 15, 15, "failed")[x] for x in ("stays", "hp_after")], [None, 0]),
+            ("a troll of 20", [troll[x] for x in ("hp_after", "kinds", "leaves")], [0, [dealt], ["Regeneration"]]),
+            ("a price: part of a coin", worth("Incense 2.5 GP"), 250), ("a price: the first of two", worth("Diamond, 1,000gp or 500 GP"), 100000),
+            ("a price: GP as part of a word", worth("300 GPs, or 5 GP"), 500), ("a price: under half a copper", worth("Dust 0.001 GP"), None),
+            ("a price: half a copper", worth("Dust 0.005 GP"), 1)):
+        ok = same(got, want)
+        bad, ran = bad + (not ok), ran + 1
+        print("  %s %s selftest: by number: %s%s" % ("ok  " if ok else "FAIL", LANE, what, "" if ok else ": %s, not %s" % (got, want)))
 
     # the controls
     void = lambda what, run, says, **kw: case("VOID", run, what, says=says, **kw)  # noqa: E731
@@ -2073,6 +2197,7 @@ def _selftest():
     one(C, lambda r: r["asked_again"], lambda r: dict(r, asked_again=None), "a yes to one name ends another")
     one(C, lambda r: r["spell"] == "fireball" and r["held"], lambda r: dict(r, holds=None), "Fireball ends Concentration")
     one(C, lambda r: r["ended"], lambda r: dict(r, ended=r["ended"] * 2), "the end is told twice")
+    one(C, lambda r: r["spell"] == "plant-growth", lambda r: dict(r, asked=r["held"], no_changed=False), "Q1: Overgrowth asks as if it took 8 hours")
     r_ = "rituals.jsonl"
     one(r_, lambda r: r["spell"] == "find-familiar", lambda r: dict(r, minutes=10, event=dict(r["event"], minutes=10), words=r["words"].replace("70", "10")), "a Ritual always takes ten minutes")
     one(r_, lambda r: r["ok"], lambda r: dict(r, slots_spent=1), "a Ritual spends a slot")
@@ -2090,7 +2215,12 @@ def _selftest():
     one(m_, lambda r: r["question_again"] == "missing", lambda r: dict(r, question_again=None), "a diamond sold between is not asked about again")
     one(m_, lambda r: r["has"] and r["question"] == "uses", lambda r: dict(r, question=None, item=None), "`has` silences a diamond that is used up")
     one(m_, lambda r: r["used"] and r["used"][0]["qty"] > 1, lambda r: dict(r, used=[dict(r["used"][0], qty=1)]), "one pinch of dust pays the whole price")
+    pearl = lambda name: lambda r: r["spell"] == "circle-of-death" and r["pack"][0]["name"] == name  # noqa: E731
+    one(m_, pearl("Powder of a crushed black pearl"), lambda r: dict(r, question="missing", without=1), "Q3: the powder of a black pearl is not taken")
+    one(m_, pearl("Black Pearl"), lambda r: dict(r, question=None, without=0), "Q3: a whole black pearl is taken for its powder")
+    one(m_, lambda r: "2.5 GP" in r["pack"][0]["name"], lambda r: dict(r, used=[dict(r["used"][0], qty=2)], pack_after=[dict(r["pack_after"][0], qty=4)]), "Q2: 2.5 GP read as 5")
     u_ = "turns.jsonl"
+    step(u_, lambda st, r: st.get("spell") == "slow" and st["reuse"], lambda st: dict(st, asked=["Web"]), "Q4: a yes given before is asked for again")
     step(u_, lambda st, r: st.get("asked"), lambda st: dict(st, asked=[]), "a second slot is not questioned")
     step(u_, lambda st, r: st.get("asked") and st["say"] == "yes", lambda st: dict(st, ok=False), "a second slot is refused after a yes")
     step(u_, lambda st, r: st.get("pay") == "cantrip", lambda st: dict(st, asked=["Shield"]), "a cantrip is questioned")
@@ -2117,11 +2247,33 @@ def _selftest():
     one(s_, lambda r: r["open"] and any(e["type"] == "kill" for e in r["events"]), lambda r: dict(r, events=[e for e in r["events"] if e["type"] != "kill"]), "a foe at 0 is not told as killed")
     one(s_, lambda r: r["open"] and r["events"], lambda r: dict(r, events=r["events"] + [{"type": "save", "target": "Foe 0", "amount": 12}]), "a player's Story is told a foe's total")
     one(s_, lambda r: r["answered"], lambda r: dict(r, open=True), "a record settled already is asked again")
+    is_ = lambda mon, **k: lambda f, r: f["monster"] == mon and all(f[x] == v for x, v in k.items())  # noqa: E731
+    foe(is_("animated-armor"), lambda f: dict(f, mode="normal", faces=f["faces"][:1], total=f["faces"][0] + f["mod"]), "Q5: a Construct rolls one die against Shatter")
+    foe(is_("stone-golem"), lambda f: dict(f, mode="advantage", faces=f["faces"] * 2), "Q5: a golem keeps its Advantage against Shatter")
+    foe(is_("shambling-mound", fails=True, landed=33), lambda f: dict(f, fails=False), "Q6: a Plant may save against Blight")
+    foe(is_("ogre", conditions=["Petrified"]), lambda f: dict(f, landed=f["landed"] * 2, hp_after=f["hp"] - f["landed"] * 2), "Q7: a Petrified foe takes it whole")
+    foe(is_("assassin", said="saved"), lambda f: dict(f, landed=16, hp_after=f["hp"] - 16), "Q8: Evasion is forgotten on a save")
+    foe(is_("assassin", conditions=["Stunned"]), lambda f: dict(f, landed=16, hp_after=f["hp"] - 16), "Q8: a Stunned assassin evades")
+    foe(is_("iron-golem"), lambda f: dict(f, healed=0, hp_after=f["hp"]), "Q9: an Iron Golem regains nothing from fire")
+    foe(is_("flesh-golem"), lambda f: dict(f, hp_after=f["hp"] + f["healed"]), "Q9: a golem regains over its most")
+    foe(is_("zombie", hp=15), lambda f: dict(f, stays=None), "Q10: a zombie falls with no save")
+    foe(is_("zombie", hp=15), lambda f: dict(f, stays=dict(f["stays"], dc=20)), "Q10: the DC is of the hit points it had")
+    foe(is_("zombie", hp=15), lambda f: dict(f, stays=dict(f["stays"], face=21, total=24)), "Q10: a face no d20 has")
+    foe(lambda f, r: f["monster"] == "zombie" and r["ask"]["spellId"] == "flame-strike", lambda f: dict(f, stays={"dc": 47, "face": 9, "total": 12, "saved": False}),
+        "Q10: a zombie rolls against radiant damage")
+    one(s_, lambda r: r["open"] and r["foes"][0]["monster"] == "vampire", lambda r: dict(r, events=r["events"] + [{"type": "kill", "target": "Foe 1", "amount": None}]), "Q10: a troll at 0 is told as killed")
+    foe(is_("aboleth"), lambda f: dict(f, leaves=[]), "Q10: the card does not name Legendary Resistance")
+    one(s_, lambda r: r["foes"][0]["monster"] == "iron-golem", lambda r: dict(r, events=[{"type": "healed", "target": "Foe 0", "amount": 33}]), "Q9: the Story tells what a golem regained")
     v_ = "server.jsonl"
     one(v_, lambda r: r["about"] == "write" and r["who"] == "player", lambda r: dict(r, answer=True), "a player writes the fight")
     one(v_, lambda r: r["about"] == "read" and r["who"] == "player", lambda r: dict(r, answer={"asked": False, "secret": ["conSave"]}), "a player is sent a foe's Constitution save")
     one(v_, lambda r: r["about"] == "cast" and r["answer"] is False, lambda r: dict(r, answer=True), "a player asks the DM for another's hero")
     one(v_, lambda r: r["given"].get("ask") and r["about"] == "clean" and r["answer"], lambda r: dict(r, answer=dict(r["answer"], note="kept")), "a field nobody named is kept")
+
+    clean = lambda pred, change, what: one(v_, lambda r: r["about"] == "clean" and pred(r["given"]["ask"]), change, what)  # noqa: E731
+    clean(lambda a: isinstance(a.get("dc"), float) and a["dc"] == 15.0, lambda r: dict(r, answer={"save": "dex", "dc": 15, "half": True, "damage": [{"amount": 28, "type": "fire"}],
+                                                                                              "targets": 2, "spellId": "fireball"}), "Q11: a DC written 15.0 is kept")
+    clean(lambda a: a["damage"] == [{"amount": 7}], lambda r: dict(r, answer=dict(r["answer"], damage=[])), "Q11: a damage entry with no type is dropped")
 
     print("  %s selftest: %d planted runs, %d not as wanted; %d units in the honest run, the null right on %.1f%%" % (LANE, ran, bad, passed["n"], passed["null"] or 0))
     return 1 if bad else 0

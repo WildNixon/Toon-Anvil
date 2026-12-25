@@ -114,3 +114,52 @@ The screens and the wire; spells the contract does not name; what a spell does a
 fair, and that a 1 or a 20 is no more than its number, unless a line happens to roll one; Legendary Resistance; an
 unprepared Wizard's Ritual; the cases of Q1 to Q10; and that the command calls the shipped modules and holds no copy of a
 rule, which is a reviewer's to check.
+
+## Second round: the contract's Amendment 1
+
+Written 2026-12-25T02:26+00:00 by EMP-08 (the lane's independent grader, second round), from the contract at sha256
+`76cb4199114c9a07b42e8d62bb88d1fccd65af3cb21a18b2dfdaf7048386a96c`, before any 3.10 code and before any run.
+Where this section and the text above differ, this one holds. I read each answer against `spells.json`, `conditions.json`,
+`glossary.json` and the traits in `monsters.json`.
+
+**Taken, and graded now:** Q1 to Q12. No line of them is left ungraded any more. Q12 is stricter: a `"to points"` step with no
+`by_pact`, or another step that has it, is a wrong unit. Q13 and Q15 to Q20 stand as I had them.
+
+**Not taken: two traits left to the DM.** A line of this kind is left ungraded, so the run can say MARGINAL at most. No least
+number needs one. The way out is to keep these foes out of the cases, or to take the rule over by an amendment.
+
+- **Q21. A Hobgoblin Captain in its own aura.** "The hobgoblin and its allies have Advantage on attack rolls and saving throws,
+  provided the hobgoblin doesn't have the Incapacitated condition." Who else stands in the aura is the DM's to say; the captain
+  always does. Its own `mode` has Advantage by the SRD, and rule 6 gives none. Ungraded: an open line with a captain that is
+  not Incapacitated (by itself or through Paralyzed, Petrified, Stunned or Unconscious).
+- **Q22. A Bloodied Berserker.** "While Bloodied, the berserker has Advantage on attack rolls and saving throws." Bloodied is half
+  the hit points or fewer, and the line now has `hp` and `hp_max`. Ungraded: an open line with a berserker whose `hp` x 2 is
+  `hp_max` or less.
+
+Both hold for a foe that is not ticked too, since its `mode` is given. When another cause already gives Advantage, the
+line is graded.
+
+**How I read three places.**
+
+- `healed` is the damage dealt, not cut to what fits under `hp_max`: a golem at 250 of 252 that takes 28 fire has `healed` 28
+  and `hp_after` 252.
+- "3 with Evasion, a save and a failure among them and one kept from it by a condition" is three lines in all.
+- `Shatter` and a Construct with Magic Resistance does not count toward "2 with both", nor a Plant and Blight toward "5 that
+  fail by a condition", nor a golem that regains toward "4 immune": those numbers were set before these rules.
+
+**B7. Least numbers this prereg adds**, one line of each, for the rules the amendment gives no number for. The cases must meet
+them, or the run says MEASURING.
+
+- `concentration`: Plant Growth with a spell held.
+- `materials`: a powder that fits for Circle of Death; a price read from a name that has part of a coin, or two prices.
+- `turns`: a yes given before that is not asked for again (an undo between, and `reuse`).
+- `settled`: a zombie that fails its save (3 that only save would pass an app that never lets one fall); a foe that regains and ends
+  under its most.
+- `server`: a `clean` ask with a number written `15.0`; one with a damage entry that has no `type`. The point must stand in
+  the file: JavaScript writes 15.0 as `15`, and such a line is another case.
+
+**A price in exact decimals.** Rule 4 is worked out exactly. In floating point `1.005 x 100 + 0.5` rounds down to 100 where the rule
+gives 101. No price in the books has a tenth of a copper; keep such names out of the cases.
+
+**Still not seen by the lane:** Q21 and Q22; whether the DM does what `leaves` names; and the sentence "one spell slot a turn", which
+no data file holds: I know it as the contract gives it, and did not read the document.
