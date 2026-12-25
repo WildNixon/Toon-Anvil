@@ -302,7 +302,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G2-artifacts.md",
-    "sha256": "d11b659f6588d6d0e92ae3dc0127f032b18c2c92841124258bfd1aa97928a510",
+    "sha256": "98c4d266d9aaaf43715a6e196e52473bd1865f85473ecdcdd117cbadb8a17615",
     "commit": "396170d3df8c8bf355bb242114efc3f5517e6624",
     "blob": "80a495326fcf14775556fabb320a6c5b241dce4f",
     "comment": "Read and pinned by EMP-04 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -316,5 +316,45 @@
     "RULES_PINS: magic-items.json 228862c143c272f98fb3a656bbc88887c0366d22337389acd853095d919e4ee7, equipment.json 9a9853bc894dee3c51add80093a686d14e53b1e82d18ec83d6cebe75b7b1b699",
     "SIZES, STEP_TABLE, CHANCE, MARKUP, SCROLL_GP, RARITY_GP, RAISED_TO: the contract's tables; SCROLL_GP and RARITY_GP are the grader's reading of the SRD's values too"
   ],
-  "amendments": []
+  "amendments": [
+    {
+      "id": "A1",
+      "at": "2026-12-25T02:26+00:00",
+      "by": "EMP-07 (g2-grader-2): the lane's independent grader from this amendment on. Not a builder of 3.9 or of its contract (TMP-11, TMP-15), not the manager (MGR-1). Wrote this from the contract, this lane's own files, foundry-gym/run.py, docs/foundry/ROADMAP.md and app/data/compendium; did not open docs/foundry/research, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "data_existed": "No. foundry-gym/series/G2.json, foundry-gym/grades and tools/g2_collect.mjs do not exist at the commit this branch was cut from (9233a364e880f572d692d1772c3d6061f19f7f2a). No 3.9 code exists, so no run, counted or dev, could have an artifact.",
+      "why": "The contract gained its Amendment 1, which answers the grader's notes Q0 to Q7 and S1 to S5.",
+      "contract_sha256_before": "d11b659f6588d6d0e92ae3dc0127f032b18c2c92841124258bfd1aa97928a510",
+      "contract_sha256_after": "98c4d266d9aaaf43715a6e196e52473bd1865f85473ecdcdd117cbadb8a17615",
+      "contract_commit": "9233a364e880f572d692d1772c3d6061f19f7f2a",
+      "contract_blob": "8b1febc240f5184e1d77c4c341d68a046985fb4d",
+      "changed_in_place": "contract.sha256 only. contract.commit and contract.blob above are those of the first pin; this amendment holds the new ones.",
+      "grader_version": "g2-market-v1 to g2-market-v2",
+      "rules_changed": [
+        "Q0: `ways` is struck from the door's rule. No answer changes: with all three ways lost `why` was `caught` already.",
+        "Q1: a sale or purchase whose day is no whole number is graded. demand.jsonl: it adds nothing. shelf_days.jsonl: it is left out of every dated look, and counts on a look with no day. (Before: ungraded in demand; read as its floor, or as 0, in shelf_days.)",
+        "Q2: a value of `stand` or `both` is made whole and held first; the last of one faction in one save counts, once; a faction that is not there changes nothing. (Before: ungraded.)",
+        "Q3: text, true and false are no standing, also for the faction a shop follows. (Before: text that reads as a number was ungraded, and such a faction was a wrong line.)",
+        "Q4: `player.custom` is null in every line; `player.regard` is `now` of the last step; `player.fields` is `record_fields` less `factionId` and `custom`, with `regard`. The lane also holds `record_fields` to what the record must have: `id`, `size`, `standing`, `stock`; `factionId` while the shop follows; `custom` while custom is off; never `regard`. (Before: `{on: false}` under a faction, else not graded.)",
+        "Q7: the event of ripples.jsonl has no `characterId`. (Before: not looked at.)",
+        "3.11: a row with `made` true in shelf_days or price_again breaks the contract's promise: a wrong unit."
+      ],
+      "refused": [
+        "S4, that a thing used up may be priced whole. By the SRD's note on what magic items are worth, a consumable other than a Spell Scroll is worth half (the grader's own knowledge of SRD 5.2.1: the app's data does not hold it). That the data has no mark for it is true (item-charges.json marks potions only) and is a reason why the app does not know, not a rule. The lane follows the contract for potions, ammunition and scrolls, which is right by the SRD. A price_again line with one of the 13 things the book's own text shows to be used up (USED_UP in the lane) is NOT GRADED, and by b7 keeps the run from PASS. No bar and no least number asks for such a line: the command's cases leave them out."
+      ],
+      "accepted_as_the_apps_own_choice": "S1 (15 or the DM's number), S2 (the campaign's day for 24 hours), S3 (Hostile and Unfriendly do not haggle: the SRD gives Disadvantage for Hostile, and no check only for one who is Unwilling) and S5 (half of what was PAID times the region's dial: the SRD has half of what the thing costs). The contract now says of each that it is its own. A PASS shows that the app does what the contract says, and not that these four are the SRD's.",
+      "min_n_coverage_added": {
+        "shelf_days: a sale left out that would have shown (kinds)": 3,
+        "demand: a purchase whose day is no whole number": 2,
+        "ripples: a value past 10 or below -10": 2,
+        "ripples: one faction set twice in one save": 1,
+        "ripples: a change to a faction that is not there": 1,
+        "steps: a text that reads as a number": 1
+      },
+      "min_n_comment": "Every number of min_n stands; none is lower. The lane's COVERAGE is min_n.coverage and these. All are the contract's Amendment 1's, as the grader reads them (grader notes, 'After Amendment 1').",
+      "bars_and_decision_rule": "Not changed. b1 to b5 stay at 100 percent, b6 and b7 stay.",
+      "supersedes_in_text": "The veto `ungraded` now names Q8 and S4 in place of Q1 to Q3. Of what_the_lane_cannot_see, the line on `custom` is answered; in its place: what a player is sent INSIDE a field, for the lane sees the fields' names, the regard, the step and the shelf's keys only.",
+      "still_open": "Q8: ripples.jsonl, a `cut` or a `remove` of a faction that is not there. Amendment 1 speaks of `stand` and `both` only. Ungraded; no least number needs one.",
+      "selftest": "python3 foundry-gym/lanes/g2_market.py"
+    }
+  ]
 }

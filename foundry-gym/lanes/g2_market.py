@@ -1,5 +1,5 @@
 """G2: 3.9, a market that moves. Prereg: foundry-gym/prereg/G2.json.
-Contract: foundry-gym/contracts/G2-artifacts.md (pinned in the prereg by sha256).
+Contract: foundry-gym/contracts/G2-artifacts.md (pinned in the prereg by sha256), with its Amendment 1.
 
 Written by the lane's independent grader from the contract alone, before any 3.9 code existed. It imports nothing
 from the project. It reads the run folder, and the SRD rules data under app/data/compendium (pinned below by sha256)
@@ -47,7 +47,7 @@ GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LANE = "G2"
 TITLE = "3.9: a market that moves"
-GRADER_VERSION = "g2-market-v1"
+GRADER_VERSION = "g2-market-v2"  # v2: the contract's Amendment 1, followed by the prereg's amendment A1
 
 COLLECT = ["node", "tools/g2_collect.mjs"]
 COLLECT_TIMEOUT_S = 600
@@ -78,6 +78,7 @@ COVERAGE = {
     "shelf_days: more sales of a row than its count": 6,
     "shelf_days: a sale with an odd day": 4,
     "shelf_days: odd days of a sale (kinds)": 4,
+    "shelf_days: a sale left out that would have shown (kinds)": 3,
     "shelf_days: an old sale": 8,
     "shelf_days: a magic row left to chance, passed by a cart": 12,
     "shelf_days: a magic row left to chance, brought back": 6,
@@ -105,6 +106,7 @@ COVERAGE = {
     "demand: a counted purchase at another shop": 4,
     "demand: an old purchase": 4,
     "demand: a purchase of a later day": 4,
+    "demand: a purchase whose day is no whole number": 2,
     "demand: a campaign with no region": 3,
     "demand: no campaign": 2,
     "demand: steps of regard (kinds)": 4,
@@ -162,8 +164,12 @@ COVERAGE = {
     "ripples: ties on both records": 4,
     "ripples: suggested by a tie on the other's record alone": 4,
     "ripples: a feeling past 2": 3,
+    "ripples: a value past 10 or below -10": 2,
+    "ripples: one faction set twice in one save": 1,
+    "ripples: a change to a faction that is not there": 1,
     "steps: whole numbers from -10 to 10 (kinds)": 21,
     "steps: other values": 5,
+    "steps: a text that reads as a number": 1,
     "shelf_days: units the null gets wrong": 20,
     "price_again: units the null gets wrong": 14,
     "demand: units the null gets wrong": 16,
@@ -188,6 +194,13 @@ SCROLL_GP = (30, 50, 200, 300, 2000, 3000, 20000, 25000, 30000, 100000)
 RARITY_GP = {"common": 100, "uncommon": 400, "rare": 4000, "very rare": 40000, "legendary": 200000}
 WAYS = ("persuasion", "intimidation", "deception")
 RAISED_TO = {"Unfriendly": -1, "Neutral": 2, "Friendly": 6}
+KEPT_BACK = {"factionId", "custom"}  # fields of a shop's record that no player is sent (Amendment 1, Q4)
+SHOP_FIELDS = {"id", "size", "standing", "stock"}  # fields of every shop's record: the case names them
+# Things the book's own text says are used up, which are no potion, ammunition or scroll. The SRD halves the price of
+# a consumable; the contract prices these whole (S4). The lane does not call that right: such a line is not graded.
+USED_UP = {"bead-of-force", "bead-of-nourishment", "dust-of-disappearance", "dust-of-dryness", "dust-of-sneezing-and-choking",
+           "feather-token-anchor", "feather-token-bird", "feather-token-fan", "feather-token-swan-boat", "feather-token-tree",
+           "feather-token-whip", "sovereign-glue", "universal-solvent"}
 
 
 class BadInput(Exception):
@@ -239,6 +252,18 @@ def draw(text):
     t = ((a ^ (a >> 15)) * (a | 1)) & big
     t ^= (t + (((t ^ (t >> 7)) * (t | 61)) & big)) & big
     return ((t ^ (t >> 14)) & big) / 4294967296
+
+
+def read_loosely(x):
+    """The number a careless reading would make of a day or a standing, or None. Never a truth: it only tells whether
+    a case shows that the rule is kept."""
+    if is_num(x):
+        return x
+    try:
+        v = float(x) if isinstance(x, str) else None
+    except ValueError:
+        return None
+    return v if v is not None and math.isfinite(v) else None
 
 
 def whole(x):
@@ -486,7 +511,8 @@ def dup_free(values, what):
 # ------------------------------------------------------------------------------- MKT-01: shelf_days.jsonl
 
 def sale_day(day):
-    return max(0, math.floor(day)) if is_num(day) else 0
+    """The day a sale counts on, or None: a sale whose day is no whole number is left out (Amendment 1, Q1)."""
+    return max(0, int(day)) if is_int(day) else None
 
 
 def cart_offset(shop):
@@ -500,10 +526,11 @@ def chance_of(row):
 
 def left_on(shop, row, sales, today, seen=None):
     """The count of one row on the day `today`. `seen` collects what the carts did."""
-    days = sorted(sale_day(s["day"]) for s in sales if s["key"] == row["key"])
+    mine = [sale_day(s["day"]) for s in sales if s["key"] == row["key"]]
     qty = row["qty"]
-    if today is None:
-        return qty - min(qty, len(days))
+    if today is None:  # no day is counted: every sale counts, whatever its day
+        return qty - min(qty, len(mine))
+    days = sorted(d for d in mine if d is not None)
     every, brings, _ = SIZES[shop["size"]]
     off = cart_offset(shop)
     nxt = every - off  # the first day d >= 1 with (d + off) mod every = 0 (off is 0 to every - 1)
@@ -550,6 +577,7 @@ def shelf_truth(case, R):
     for r in shop["stock"]:
         need(is_int(r["qty"]) and r["qty"] >= 1 and r["kind"] in ("weapon", "armor", "gear", "magic"), "a row's count or kind")
         need(r["rarity"] is None or isinstance(r["rarity"], str), "a rarity that is no text")
+        need(r.get("made") is not True, "a thing the DM made: no line of this lane has one (G4 grades it)")
     for s in case["sales"]:
         need(any(s["key"] == r["key"] for r in shop["stock"]), "a sale of a row that is not there")
         need(isinstance(s["old"], bool), "`old` is not true or false")
@@ -583,23 +611,27 @@ def shelf_tags(case, want, R):
                 tags.add("a look back where a count falls")
     if len(dated) < len(seen):
         tags.add("a look with no day")
-    if any(sale_day(s["day"]) > d for s in sales for d, _ in dated):
+    if any(sale_day(s["day"]) > d for s in sales if is_int(s["day"]) for d, _ in dated):
         tags.add("a sale of a day after a look")
     if any(s["old"] for s in sales):
         tags.add("an old sale")
     for s in sales:
         d = s["day"]
-        odd = "null" if d is None else "text" if isinstance(d, str) else "below 0" if is_num(d) and d < 0 else None if is_int(d) else "part"
+        odd = "null" if d is None else "text" if isinstance(d, str) else None if not is_num(d) else "part" if not is_int(d) else "below 0" if d < 0 else None
         if odd:
             tags |= {"a sale with an odd day", ("odd days of a sale (kinds)", odd)}
+        if odd and not is_int(d):  # does it show that the sale is left out? Not if counting it gives the same shelf
+            counted = [dict(x, day=max(0, math.floor(d)) if is_num(d) else 0) if x is s else x for x in sales]
+            if any(left_on(shop, r, counted, day) != left[r["key"]] for day, left in dated for r in shop["stock"]):
+                tags.add(("a sale left out that would have shown (kinds)", odd))
     if any(d > 5000 for d, _ in dated):
         tags.add("a look past day 5000")
-    sold = [r for r in shop["stock"] if any(s["key"] == r["key"] for s in sales)]
+    sold = [r for r in shop["stock"] if any(s["key"] == r["key"] and is_int(s["day"]) for s in sales)]
     if len(sold) > 1:
         tags.add("two rows sold from")
     last = max((d for d, _ in dated), default=None)
     for r in sold:
-        if sum(1 for s in sales if s["key"] == r["key"]) > r["qty"]:
+        if sum(1 for s in sales if s["key"] == r["key"] and is_int(s["day"])) > r["qty"]:
             tags.add("more sales of a row than its count")
         if r["kind"] != "magic" or last is None:
             continue
@@ -645,8 +677,11 @@ def price_truth(case, R):
     after, changed, unknown = [], 0, 0
     for r in shop["stock"]:
         need(isinstance(r["key"], str) and re.match(r"a?[0-9]+-.", r["key"]), "a key that is not digits, `-` and an id")
+        need(r.get("made") is not True, "a thing the DM made: no line of this lane has one (G4 grades it)")
         new = {f: r[f] for f in ROW_FIELDS}
         entry, _ = find_entry(r, R)
+        if entry is not None and entry["id"] in USED_UP:
+            raise Ungradable("%s is used up and the contract prices it whole; the SRD halves it (S4)" % entry["id"])
         if entry is None:
             unknown += 1
         else:
@@ -712,7 +747,7 @@ def steps_bought(case):
     if c is None or c["region"] is None:
         return 0
     return sum(max(0, 10 - (c["day"] - b["day"])) for b in case["bought"]
-               if not b["old"] and same_good(case, b) and b["region"] == c["region"] and c["day"] - b["day"] >= 0)
+               if is_int(b["day"]) and not b["old"] and same_good(case, b) and b["region"] == c["region"] and c["day"] - b["day"] >= 0)
 
 
 def demand_truth(case, R):
@@ -724,8 +759,6 @@ def demand_truth(case, R):
     log = []
     for b in case["bought"]:
         need(isinstance(b["old"], bool), "`old` is not true or false")
-        if not is_int(b["day"]) and not (c is None and b["day"] is None):
-            raise Ungradable("a purchase whose day is no whole number: the contract does not say how old it is (Q1)")
         day = ABSENT if b["day"] is None else b["day"] if c is not None else None
         log.append(purchase(b["name"], TEXT, b["shop"], PRICE, day, ABSENT if b["region"] is None else b["region"], b["old"]))
     if case["attitude"]:
@@ -759,10 +792,12 @@ def demand_tags(case, want, R):
     if steps_bought(case) > 100:
         tags.add("at the most")
     for b in case["bought"]:
-        age = c["day"] - b["day"]
+        day = b["day"] if is_int(b["day"]) else read_loosely(b["day"])
+        age = 0 if day is None else c["day"] - math.floor(day)
         # what is wrong with it: a purchase shows a rule only when that rule alone decides whether it counts
         why = [w for w, off in (("a purchase of another thing", not same_good(case, b)), ("a purchase in another region", b["region"] != c["region"]),
-                                ("an old purchase", b["old"]), ("a purchase of a later day", age < 0), ("a purchase ten days old or more", age >= 10)) if off]
+                                ("an old purchase", b["old"]), ("a purchase of a later day", age < 0), ("a purchase ten days old or more", age >= 10),
+                                ("a purchase whose day is no whole number", not is_int(b["day"]))) if off]
         if len(why) == 1:
             tags.add(why[0])
         elif not why:
@@ -832,7 +867,7 @@ def trip_must(case, want):
 # ----------------------------------------------------------------------------------- MKT-02: regard.jsonl
 
 def regard_play(case, custom_counts=True, tags=None):
-    """Every step's answer, and (S, follows) at the end."""
+    """Every step's answer, and (S, follows, on) at the end."""
     shop = case["shop"]
     mark = SIZES[shop["size"]][2]
     s, on, follows = shop["standing"], True, False
@@ -867,8 +902,8 @@ def regard_play(case, custom_counts=True, tags=None):
                 if followed_rich:
                     tags.add("following with the mark spent, then let go")
             else:
-                need(is_num(x["faction"]["standing"]), "a faction with no standing")
-                follows, s = True, whole(x["faction"]["standing"])
+                need(isinstance(x["faction"], dict), "a faction that is no object")
+                follows, s = True, whole(x["faction"].get("standing"))  # text, true and false are no standing: 0 (Q3)
             if do != "follow" or x["faction"] is None:
                 since, old, by_hero = 0, 0, {}
         elif do != "look":
@@ -892,16 +927,24 @@ def regard_play(case, custom_counts=True, tags=None):
                          ("two heroes reach the mark only together", raised and len(by_hero) > 1 and max(by_hero.values()) < mark)):
             if hit:
                 tags.add(tag)
-    return out, s, follows
+    return out, s, follows, on
+
+
+def field_list(ok, never):
+    """A list of a shop's field names, each once, with the fields every shop has and with those `ok` adds to them."""
+    names = sorted(SHOP_FIELDS | ok)
+    return Is(lambda v: isinstance(v, list) and all(isinstance(f, str) and f for f in v) and len(set(v)) == len(v) and set(names) <= set(v) and not never & set(v),
+              names, 7, "the names of a shop's fields (with %s, without %s)" % (", ".join(names), ", ".join(sorted(never))))
 
 
 def regard_answer(case, custom_counts=True):
     shop = case["shop"]
-    steps, s, follows = regard_play(case, custom_counts)
-    player = {"standing": steps[-1]["now"], "step": steps[-1]["step"],
-              "keys": [r["key"] for r in shop["stock"] if s >= 2 or not r["reserve"]]}
-    if follows:
-        player["custom"] = Exact({"on": False})
+    steps, s, follows, on = regard_play(case, custom_counts)
+    # The server says the regard in effect, and keeps back whom the shop follows and what custom has come to (Q4).
+    player = {"standing": steps[-1]["now"], "step": steps[-1]["step"], "regard": steps[-1]["now"], "custom": ABSENT,
+              "keys": [r["key"] for r in shop["stock"] if s >= 2 or not r["reserve"]], "fields": field_list({"regard"}, KEPT_BACK)}
+    # The record must hold what the DM did last: whom the shop follows, or that custom is switched off.
+    record = field_list({"factionId"} if follows else set() if on else {"custom"}, {"regard"})
     log = []
     for x in case["steps"]:
         if x["do"] == "buy":
@@ -909,7 +952,7 @@ def regard_answer(case, custom_counts=True):
         elif x["do"] == "elsewhere":
             other = Is(lambda v: isinstance(v, str) and v != shop["id"], shop["id"] + "-other", shop["id"], "another shop")
             log.append(purchase(TEXT, TEXT, other, x["paid"], None, None, False))
-    return {"steps": steps, "player": player, "log": log}
+    return {"steps": steps, "player": player, "record_fields": record, "log": log}
 
 
 def regard_truth(case, R):
@@ -927,8 +970,10 @@ def regard_null(case, want):
 
 
 def regard_extra(row, case, want):
-    """A record's `good` is its own item's name, and no step is ever more than one from the DM's."""
-    out = []
+    """A record's `good` is its own item's name, and a player is sent the DM's fields less those kept back, and `regard`."""
+    out, sent, due = [], set(row["player"]["fields"]), (set(row["record_fields"]) - KEPT_BACK) | {"regard"}
+    if sent != due:
+        out.append("player.fields: %s" % "; ".join("%s: %s" % (what, ", ".join(sorted(f))) for what, f in (("sent and should not be", sent - due), ("not sent", due - sent)) if f))
     for i, rec in enumerate(row["log"]):
         p = rec["payload"]
         if p.get("good") is not None and p["good"] != slug(p["item"]):
@@ -968,7 +1013,7 @@ def door(case, past, ways_count=True):
     left = max(0, lim["tries"] - len(today))
     step = step_of(case["shop"]["standing"])[0]
     why = next((w for w, hit in (("off", not lim["on"]), ("regard", step in ("Hostile", "Unfriendly")), ("floor", attitude >= lim["most"]),
-                                 ("caught", "deception" in lost), ("tries", left == 0), ("ways", len(lost) == 3)) if hit), None)
+                                 ("caught", "deception" in lost), ("tries", left == 0)) if hit), None)  # `ways` is struck (Q0)
     return {"open": why is None, "why": why, "attitude": attitude, "tried": len(today), "triesLeft": left, "dc": lim["dc"],
             "advantage": step in ("Friendly", "Revered"), "shut": [w for w in WAYS if w in lost]}
 
@@ -1029,7 +1074,7 @@ def haggle_tags(case, want, R):
     if any(p["way"] is None for p in case["past"]):
         tags.add("a past try with no way")
     if not r["ok"]:
-        if r["why"] == "caught" and len(want["door"]["shut"]) == 3:  # `ways` can never be the first that holds (Q0)
+        if r["why"] == "caught" and len(want["door"]["shut"]) == 3:  # where all three show in `shut`, and the lie is the reason (Q0)
             tags.add("refused, all three ways lost today")
         return tags | {"refused %s" % r["why"]}
     tags |= {"accepted by %s" % way, "%s by %s" % ("won" if r["success"] else "lost", way)}
@@ -1081,9 +1126,9 @@ def ripples_play(case, blind=False, tags=None):
                 rows.append({"from": a, "to": b, "moved": m, "by": by, "value": F[b]["standing"] + by})
         return [] if blind else rows
 
-    def known(*ids):
-        if any(i not in F for i in ids):
-            raise Ungradable("a change to a faction that is not there (Q2)")
+    def known(faction):
+        if faction not in F:
+            raise Ungradable("a cut or a removal of a faction that is not there (Q8)")
 
     if any(sum(1 for t in F[a]["ties"] if t[0] == b) and sum(1 for t in F[b]["ties"] if t[0] == a) for a in F for b in F if a < b):
         tags.add("ties on both records")
@@ -1093,22 +1138,32 @@ def ripples_play(case, blind=False, tags=None):
         do, done, event = x["do"], None, None
         if do in ("stand", "both"):
             sets = [x] if do == "stand" else x["sets"]
-            known(*[s["faction"] for s in sets])
-            if any(not is_int(s["value"]) or abs(s["value"]) > 10 for s in sets) or len({s["faction"] for s in sets}) < len(sets):
-                raise Ungradable("a standing set past 10, or twice in one save (Q2)")
-            if do == "both" and len(sets) > 1:
+            need(all(is_num(s["value"]) and isinstance(s["faction"], str) for s in sets), "a change whose value is no number, or that names no faction")
+            last = {}  # what each faction there is comes to: made whole and held first, and the last one counts (Q2)
+            for s in sets:
+                a, value = s["faction"], whole(s["value"])
+                if a not in F:
+                    tags.add("a change to a faction that is not there")
+                    continue
+                if abs(rnd(held(s["value"], -1000, 1000))) > 10:
+                    tags.add("a value past 10 or below -10")
+                last.setdefault(a, []).append(value)
+            if len(last) > 1:
                 tags.add("several set in one save")
-            for s in sets:
-                a, delta = s["faction"], s["value"] - F[s["faction"]]["standing"]
-                for b in F:
-                    if b != a and delta and pull(a, b):
-                        moved[a, b] = moved.get((a, b), 0) + delta
-                        parts.setdefault((a, b), []).append(delta)
-                        if moved[a, b] == 0:
-                            del moved[a, b], parts[a, b]
-                            tags.add("a change taken back")
-            for s in sets:
-                F[s["faction"]]["standing"] = s["value"]
+            for a, values in last.items():
+                old = F[a]["standing"]
+                tied = [b for b in F if b != a and pull(a, b)]
+                if tied and any(v not in (values[-1], old) for v in values[:-1]):
+                    tags.add("one faction set twice in one save")
+                delta = values[-1] - old
+                for b in tied if delta else ():
+                    moved[a, b] = moved.get((a, b), 0) + delta
+                    parts.setdefault((a, b), []).append(delta)
+                    if moved[a, b] == 0:
+                        del moved[a, b], parts[a, b]
+                        tags.add("a change taken back")
+            for a, values in last.items():
+                F[a]["standing"] = values[-1]
         elif do == "answer":
             need(isinstance(x["yes"], bool), "`yes` is not true or false")
             shown = next((r for r in suggested() if (r["from"], r["to"]) == (x["from"], x["to"])), None)
@@ -1119,7 +1174,7 @@ def ripples_play(case, blind=False, tags=None):
                 if x["yes"]:
                     b = x["to"]
                     F[b]["standing"] = shown["value"]
-                    event = {"type": "faction_standing", "payload": {"factionId": b, "value": shown["value"], "public": F[b]["public"], "day": case["day"]}}
+                    event = {"type": "faction_standing", "characterId": ABSENT, "payload": {"factionId": b, "value": shown["value"], "public": F[b]["public"], "day": case["day"]}}
                     for c in F:
                         if c not in (b, x["from"]):
                             v = F[c]["standing"]
@@ -1202,13 +1257,6 @@ def ripples_must(case, want):
 
 def steps_truth(case, R):
     v = case["value"]
-    if isinstance(v, str):
-        try:
-            float(v.strip() or "x")
-        except ValueError:
-            pass
-        else:
-            raise Ungradable("a standing written as text that is a number (Q3)")
     n, step = whole(v), step_of(v)[0]
     words = "%s (%s)" % (step, signed(n))
     want = {"words": words, "story": "A faction: " + words, "chart_dm": step, "chart_player": step}
@@ -1224,7 +1272,9 @@ def steps_null(case, want):
 
 def steps_tags(case, want, R):
     v = case["value"]
-    return {("whole numbers from -10 to 10 (kinds)", int(v))} if is_int(v) and -10 <= v <= 10 else {"other values"}
+    if is_int(v) and -10 <= v <= 10:
+        return {("whole numbers from -10 to 10 (kinds)", int(v))}
+    return {"other values"} | ({"a text that reads as a number"} if isinstance(v, str) and whole(read_loosely(v)) else set())
 
 
 def steps_must(case, want):
@@ -1667,7 +1717,7 @@ def honest_grade(result, run_dir):
         "grader's questions `foundry-gym/contracts/%s-grader-notes.md`." % (run_dir, LANE, LANE, LANE),
         "7. **What this lane cannot see:** the screens (no browser is opened), and so whether every place that shows a "
         "standing uses the words: only the Story, two charts and the web of ties are sampled; that a screen saves what "
-        "these functions answer; what a player is sent of a shop's `custom` when the shop follows no faction; which goods "
+        "these functions answer; what a player is sent inside a field (only the fields' names, the regard and the shelf's keys are seen); which goods "
         "a new shop has; whether a purchase in the Story really happened; two devices at once; whether the prices, the "
         "cart days and the marks make a good game; that the command calls the shipped modules and holds no copy of a "
         "rule (the lane never opens the builder's code).",
@@ -1701,7 +1751,7 @@ def _fx_shelf():
         if i % 5 == 0:
             sales += [(1, 1, False)] * 3
         if i < 4:
-            sales.append((1, odd[i], False))
+            sales = [(0, 1, True), (1, 2, False), (1, odd[i], False)]
         add(size, rows, sales, looks)
     for i, rarity in enumerate(("Uncommon", " rare ", "Very Rare") * 7):
         add(("city", "town")[i % 2], [row(0, "Odd Lamp", "magic", rarity, 1 + i % 2)], [(0, 1, False)] * (1 + i % 2), [1, 60 + i, 200])
@@ -1742,6 +1792,11 @@ def _fx_demand():
         add([{"shop": "shop-else", "name": "IRON  pot"}] * (1 + i))
     for i in range(3):
         add([{}] * i, region=None, mod=None)
+    for day in (29.5, "29", "soon", None, True):  # no whole number: adds nothing (Q1)
+        add([{"day": day}])
+        add([{"day": day}, {"day": 27}])
+    add([{"day": -5}, {"day": -8}], day=2)
+    add([{"day": 2.5, "region": None}, {"day": 7, "region": None}, {"day": "soon"}], campaign=False)
     add([], campaign=False)
     add([{"day": None, "region": None}], campaign=False, attitude=5)
     return out
@@ -1782,6 +1837,8 @@ def _fx_regard():
         add(size, 6 + i, buy(4 * mark))
         add(size, 0, buy(mark, old=True), buy(mark - 1))
         add(size, -1, buy(3 * mark + 9), {"do": "set", "value": -5}, {"do": "look"})
+        add(size, 2, buy(mark), {"do": "custom", "on": False}, {"do": "look"})
+    add("town", 4, {"do": "follow", "faction": {"standing": "7"}})
     return out
 
 
@@ -1843,11 +1900,14 @@ def _fx_ripples():
             ans("ash", "birch", 1 + 90 * (i % 2)), {"do": "cut", "faction": "ash", "to": "birch"} if i % 2 else {"do": "remove", "faction": "cedar"},
             standings=(0, 9, i % 3))
     add([("ash", "birch", 2)], stand("ash", 8), ans("ash", "birch", 1), stand("birch", 0), standings=(0, 10, 0))
+    add([("ash", "birch", 1)], stand("ash", 14), stand("ash", -30.5), stand("ash", 2.5))
+    add([("ash", "birch", -1)], stand("ash", -11), stand("dove", 9), ans("dove", "birch", 2))
+    add([("ash", "birch", 2)], {"do": "both", "sets": [{"faction": "ash", "value": 9}, {"faction": "dove", "value": 5}, {"faction": "ash", "value": 4}]})
     return out
 
 
 def _fx_steps():
-    return [{"id": "V%d" % i, "value": v} for i, v in enumerate(list(range(-10, 11)) + [14, -30, 2.5, -1.5, None, "warm", 0.4])]
+    return [{"id": "V%d" % i, "value": v} for i, v in enumerate(list(range(-10, 11)) + [14, -30, 2.5, -1.5, None, "warm", 0.4, "3", True])]
 
 
 def _cases():
@@ -1921,6 +1981,51 @@ def _run(files, breaks, mode="dev", broken=None, clean=True, stand_in=False, exi
     return run
 
 
+def _by_hand(R):
+    """The answers of Amendment 1 on small cases worked out by hand from its text, not by this file's rules: (what, what the
+    rules give, what the text gives)."""
+    shop = {"id": "shop-a1", "size": "town"}  # carts on days 2, 6, 10
+    rope = {"key": "0-rope", "kind": "gear", "rarity": None, "qty": 6}
+    sold = [{"key": "0-rope", "day": d} for d in (1, None, 2.5, "3", True, -3)]
+    pot = {"name": "Iron Pot", "shop": "s", "region": "r", "old": False}
+    asked = lambda day, *days: steps_bought({"campaign": {"day": day, "region": "r"}, "row": pot, "bought": [dict(pot, day=d) for d in days]})  # noqa: E731
+    pair = [{"id": "a", "standing": 1, "public": True, "ties": [{"to": "b", "feeling": 2}]}, {"id": "b", "standing": 0, "public": True, "ties": []}]
+
+    def told(*sets, do="both"):
+        step = {"do": do, "sets": [{"faction": f, "value": v} for f, v in sets]} if do == "both" else {"do": do, "faction": sets[0][0], "value": sets[0][1]}
+        got = ripples_play({"day": 1, "factions": pair, "steps": [step]})[0]
+        return got["standings"].value, [(r["moved"], r["by"]) for r in got["suggested"].rows]
+
+    def custom(*steps, size="town", standing=0):
+        case = {"shop": {"id": "s", "size": size, "standing": standing, "stock": [{"key": "0-a", "reserve": False}, {"key": "1-b", "reserve": True}]}, "steps": list(steps)}
+        want = regard_answer(case)
+        return [want["player"][k] for k in ("standing", "step", "regard", "keys")] + [want["player"]["custom"] is ABSENT, want["record_fields"].ok]
+
+    buy = {"do": "buy", "paid": 50000, "old": False, "hero": "h"}
+    lost = [{"hero": "h", "way": w, "success": False, "attitude": -5, "day": 1} for w in WAYS]
+    refused = lambda past, **h: door({"shop": {"standing": 0, "haggle": h}, "ask": {"hero": "h"}, "day": 1}, past)["why"]  # noqa: E731
+    stock = {"type": "arcane", "size": "town", "has": [], "stock": [{"key": "0-dust-of-dryness", "name": "Dust of Dryness", "kind": "magic", "priceCp": 1, "costCp": 1, "qty": 1, "reserve": False}]}
+    try:
+        used_up = price_truth({"shop": stock}, R) and "graded"
+    except Ungradable:
+        used_up = "not graded"
+    return [
+        ("Q0: all three ways lost is `caught`, with tries left and with none", [refused(lost), refused(lost, tries=9)], ["caught"] * 2),
+        ("Q1: five sales, of days 1, null, 2.5, text, true and -3: two count on a dated look, all with no day", [left_on(shop, rope, sold, d) for d in (1, 2, None)], [4, 6, 0]),
+        ("Q1: purchases of the day, half a day, text, null, true and 8 days before day 3", asked(3, 3, 2.5, "3", None, True, -5), 12),
+        ("Q2: 14 is 10, -30 is -10, 2.5 is 3", [told(("a", v), do="stand") for v in (14, -30, 2.5)],
+         [({"a": 10, "b": 0}, [(9, 4)]), ({"a": -10, "b": 0}, [(-11, -5)]), ({"a": 3, "b": 0}, [(2, 1)])]),
+        ("Q2: 9 and then 5 in one save is 5, once; a faction that is not there is nothing", told(("a", 9), ("z", 4), ("a", 5)), ({"a": 5, "b": 0}, [(4, 2)])),
+        ("Q2: a stand of a faction that is not there", told(("z", 9), do="stand"), ({"a": 1, "b": 0}, [])),
+        ("Q3: text and true or false are no standing", [steps_truth({"value": v}, R)["words"] for v in ("3", "-7", True, False)], ["Neutral (0)"] * 4),
+        ("Q3: a faction whose standing is text", custom({"do": "follow", "faction": {"standing": "7"}}, standing=4)[:3], [0, "Neutral", 0]),
+        ("Q4: a raise, as a player is sent it", custom(buy), [2, "Friendly", 2, ["0-a"], True, ["id", "size", "standing", "stock"]]),
+        ("Q4: switched off, as a player is sent it", custom(buy, {"do": "custom", "on": False}), [0, "Neutral", 0, ["0-a"], True, ["custom", "id", "size", "standing", "stock"]]),
+        ("Q4: following, as a player is sent it", custom({"do": "follow", "faction": {"standing": 7}}), [7, "Revered", 7, ["0-a", "1-b"], True, ["factionId", "id", "size", "standing", "stock"]]),
+        ("S4: a dust that is used up is not graded", used_up, "not graded"),
+    ]
+
+
 def selftest():
     """Every verdict word this lane can say, each control, each veto and each aimed check, reached by a planted run."""
     R, problems = load_rules()
@@ -1960,12 +2065,13 @@ def selftest():
         bad += 1
         print("  FAIL %s selftest: the null scores %s on the honest run and %s as a candidate" % (LANE, passed["null"], got["headline"]))
 
-    numeric = {"id": "Vtext", "value": "3", "words": "Friendly (+3)"}
-    planted("MARGINAL", swap("steps.jsonl", lambda rows: rows + [numeric]), "every graded unit right, one the contract does not let the lane grade", reqs=[], says="Q3")
-    far = copy.deepcopy(good["ripples.jsonl"][0])
-    far["steps"][0]["value"] = 11
-    planted("MARGINAL", swap("ripples.jsonl", lambda rows: rows + [far]), "a standing set past 10", reqs=[], says="Q2")
-    planted("FAIL", swap("steps.jsonl", lambda rows: rows + [dict(numeric, app_error="planted")]), "app_error on a line the lane could not grade otherwise", reqs=["MKT-05"])
+    gone_twice = copy.deepcopy(good["ripples.jsonl"][0])
+    gone_twice["steps"].append({"do": "remove", "faction": "dove", "standings": {}, "suggested": [], "done": None, "event": None})
+    planted("MARGINAL", swap("ripples.jsonl", lambda rows: rows + [gone_twice]), "every graded unit right, and one the contract does not let the lane grade", reqs=[], says="Q8")
+    dust = copy.deepcopy(good["price_again.jsonl"][0])
+    dust["shop"]["stock"].append(dict(dust["shop"]["stock"][0], key="9-dust-of-dryness", name="Dust of Dryness", kind="magic"))
+    planted("MARGINAL", swap("price_again.jsonl", lambda rows: rows + [dust]), "a thing that is used up, priced whole", reqs=[], says="S4")
+    planted("FAIL", swap("ripples.jsonl", lambda rows: rows + [dict(gone_twice, app_error="planted")]), "app_error on a line the lane could not grade otherwise", reqs=["MKT-04"])
     planted("FAIL", swap("haggle.jsonl", lambda rows: [dict(r, app_error="planted") if i == 0 else r for i, r in enumerate(rows)]),
             "app_error on a line whose answers read right", reqs=["MKT-03"])
     for name in FILES:
@@ -1982,6 +2088,13 @@ def selftest():
     planted("MEASURING", swap("regard.jsonl", lambda rows: [r for r in rows if r["shop"]["standing"] > -6]), "coverage: no Hostile shop",
             says="Hostile with the mark spent: 0 of 3")
     planted("MEASURING", swap("steps.jsonl", lambda rows: [r for r in rows if r["value"] != 7]), "coverage: one whole number has no line")
+    for name, line, drop in (("steps.jsonl", "steps: a text that reads as a number: 0 of 1", lambda r: r["value"] == "3"),
+                             ("demand.jsonl", "demand: a purchase whose day is no whole number: 0 of 2", lambda r: r["campaign"] and any(not is_int(b["day"]) for b in r["bought"])),
+                             ("ripples.jsonl", "ripples: a value past 10 or below -10: 0 of 2", lambda r: any(abs(s.get("value", 0)) > 10 for s in r["steps"])),
+                             ("ripples.jsonl", "ripples: one faction set twice in one save: 0 of 1", lambda r: any(len(s.get("sets", [])) > 2 for s in r["steps"])),
+                             ("ripples.jsonl", "ripples: a change to a faction that is not there: 0 of 1", lambda r: "dove" in json.dumps(r["steps"])),
+                             ("shelf_days.jsonl", "shelf_days: a sale left out that would have shown (kinds): 2 of 3", lambda r: any(s["day"] == 2.5 for s in r["sales"]))):
+        planted("MEASURING", swap(name, lambda rows: [r for r in rows if not drop(r)]), "coverage: " + line, says=line)
     planted("MEASURING", swap("ripples.jsonl", lambda rows: [r for r in rows if r["steps"][0]["do"] != "both"] + [
         dict(r, id=r["id"] + "x", day=r["day"]) for r in rows if r["steps"][0]["do"] != "both"][:6]), "coverage: nothing set together, and copies that add no unit")
 
@@ -2058,9 +2171,19 @@ def selftest():
     ruled("shelf_days.jsonl", no_chance, "a rare thing comes back with the first cart")
 
     def forgets_future(case_, want):
-        return dict(want, looks=[shelf_truth(dict(case_, sales=[s for s in case_["sales"] if k["day"] is None or sale_day(s["day"]) <= k["day"]], looks=[k]), R)["looks"][0]
+        return dict(want, looks=[shelf_truth(dict(case_, sales=[s for s in case_["sales"] if k["day"] is None or not is_int(s["day"]) or sale_day(s["day"]) <= k["day"]], looks=[k]), R)["looks"][0]
                                  for k in case_["looks"]])
     ruled("shelf_days.jsonl", forgets_future, "a sale of a day after today is not counted")
+
+    def counts_odd(case_, want):
+        old = [dict(s, day=s["day"] if is_int(s["day"]) else 0) for s in case_["sales"]]
+        return dict(want, looks=shelf_truth(dict(case_, sales=old), R)["looks"])
+    ruled("shelf_days.jsonl", counts_odd, "a sale whose day is no whole number is counted on day 0 (Q1)")
+
+    def drops_odd(case_, want):
+        kept = [s for s in case_["sales"] if is_int(s["day"])]
+        return dict(want, looks=shelf_truth(dict(case_, sales=kept), R)["looks"])
+    ruled("shelf_days.jsonl", drops_odd, "a sale with no day is left out where no day is counted (Q1)")
     offered = lambda r: r["offered"]  # noqa: E731
     one("price_again.jsonl", offered, put("offered_after", True), "the tap is offered again after the tap")
     one("price_again.jsonl", offered, put("after", 1, "priceCp", 5), "an arrow is priced by the one, not by the bundle")
@@ -2075,12 +2198,28 @@ def selftest():
         c = case_["campaign"]
         return dict(want, answer=demand_truth(dict(case_, bought=[dict(b, region=c["region"]) for b in case_["bought"]]), R)["answer"]) if c else want
     ruled("demand.jsonl", all_regions, "what is bought in one region is dearer in every region")
+
+    def floors(case_, want):
+        def day(b):
+            return math.floor(read_loosely(b["day"]) or 0)
+        return dict(want, answer=demand_truth(dict(case_, bought=[dict(b, day=day(b)) for b in case_["bought"]]), R)["answer"])
+    ruled("demand.jsonl", floors, "a purchase of half a day, or of a day that is text, makes a thing dearer (Q1)")
     one("round_trip.jsonl", lambda r: r["n"] > 1, put("offers", 1, lambda v: v * 5), "a thing sells for more than it cost")
     one("round_trip.jsonl", yes, put("log", -1, "payload", "priceCp", lambda v: v + 1), "the purse pays another price than the record")
     raised = lambda r: r["steps"][-1]["raised"]  # noqa: E731
     one("regard.jsonl", raised, put("steps", -1, "now", 10), "custom raises by more than one step")
     one("regard.jsonl", lambda r: raised(r) and r["player"]["standing"] == 2, put("player", "keys", ["0-rope", "1-crown"]), "a raise by custom brings out what is kept for friends")
-    one("regard.jsonl", lambda r: "custom" in r["player"], put("player", "custom", {"on": False, "from": 5000}), "a player is sent the coin spent, under a faction")
+    one("regard.jsonl", yes, put("player", "custom", {"on": True, "from": 5000}), "a player is sent the coin spent (Q4)")
+    one("regard.jsonl", lambda r: "factionId" in r["record_fields"], put("player", "custom", {"on": False}), "a player is sent `custom` of a shop that follows a faction (Q4)")
+    one("regard.jsonl", yes, put("player", "fields", lambda v: v + ["custom"]), "`custom` is among the fields sent (Q4)")
+    one("regard.jsonl", lambda r: "factionId" in r["record_fields"], put("player", "fields", lambda v: v + ["factionId"]), "a player is sent whom the shop follows (Q4)")
+    one("regard.jsonl", yes, put("player", "fields", lambda v: v + ["raised"]), "a player is sent a field the DM's record does not have (Q4)")
+    one("regard.jsonl", yes, put("record_fields", lambda v: v + ["name"]), "a field of the record is not sent and nothing says why (Q4)")
+    one("regard.jsonl", yes, put("player", "fields", lambda v: [f for f in v if f != "regard"]), "`regard` is not among the fields sent (Q4)")
+    one("regard.jsonl", yes, put("record_fields", lambda v: v + ["regard"]), "the DM's record holds a `regard` (Q4)")
+    one("regard.jsonl", lambda r: "custom" in r["record_fields"], put("record_fields", lambda v: [f for f in v if f != "custom"]), "custom is off and the record does not say it (Q4)")
+    one("regard.jsonl", raised, put("player", "regard", 0), "the server says the DM's number, not the regard in effect (Q4)")
+    one("regard.jsonl", raised, put("player", "regard", None), "the server says no regard (Q4)")
     one("regard.jsonl", lambda r: any(s["do"] == "custom" for s in r["steps"]), put("steps", 1, "raised", True), "switched off, and still raised")
     one("regard.jsonl", lambda r: r["log"][0].get("characterId"), put("log", 0, "characterId", "h9"), "the record names another hero")
     one("haggle.jsonl", lambda r: r["result"]["why"] == "caught", put("result", "why", "failed"), "a lie found out is refused for another reason")
@@ -2100,12 +2239,22 @@ def selftest():
     one("ripples.jsonl", acc, put("steps", 1, "event", "payload", "note", "The Birch Hand is glad"), "the record holds a faction's name")
     one("ripples.jsonl", acc, put("steps", 1, "suggested", lambda v: v + [{"from": "birch", "to": "cedar", "moved": 2, "by": 1, "value": 1}]), "an accepted change ripples on")
     one("ripples.jsonl", yes, put("steps", 0, "standings", lambda v: dict(v, birch=2)), "a suggestion is applied before the DM answers")
+    one("ripples.jsonl", acc, put("steps", 1, "event", "characterId", "h1"), "the record of a faction names a hero (Q7)")
+    twice = lambda r: any(len(s.get("sets", [])) > 2 for s in r["steps"])  # noqa: E731
+    one("ripples.jsonl", twice, put("steps", 0, "suggested", 0, "moved", 13), "one faction set twice in one save moves twice (Q2)")
+    one("ripples.jsonl", twice, put("steps", 0, "standings", lambda v: dict(v, dove=5)), "a faction that is not there gets a standing (Q2)")
+    one("ripples.jsonl", lambda r: r["steps"][0].get("value") == 14, put("steps", 0, "suggested", 0, "moved", 14), "the change is counted before the standing is held (Q2)")
+    one("steps.jsonl", lambda r: r["value"] == "3", put("words", "Friendly (+3)"), "text that reads as a number is taken for one (Q3)")
     one("steps.jsonl", lambda r: r["value"] == 2, put("chart_player", "Neutral"), "a player's chart shows another step")
     one("steps.jsonl", lambda r: r["value"] == 0, put("tie", "stands at Neutral (0) with"), "a tie is drawn at 0")
+    for what, got, text in _by_hand(R):
+        count += 1
+        bad += got != text
+        print("  %s %s selftest: by hand   %s%s" % ("ok  " if got == text else "FAIL", LANE, what, "" if got == text else ": %r, not %r" % (got, text)))
     for problem in static_selfcheck():
         bad += 1
         print("  FAIL " + problem)
-    print("  %s selftest: %d planted runs, %d wrong; %d units in the honest one, the null %.1f%%; rules data as pinned"
+    print("  %s selftest: %d planted runs and cases worked by hand, %d wrong; %d units in the honest one, the null %.1f%%; rules data as pinned"
           % (LANE, count, bad, passed["n"], passed["null"] or 0))
     return 1 if bad else 0
 

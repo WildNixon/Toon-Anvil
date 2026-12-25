@@ -112,3 +112,47 @@ FAIL and not MEASURING. Where the contract's words allow two readings I took the
 The prereg's `what_the_lane_cannot_see` has the list. Two matter most: MKT-05 says "wherever it is shown" and the rows
 hold four places and the words themselves, so a screen that still shows a bare number is the browser tests' to catch;
 and a screen that does not save what these functions answer would not show here.
+
+## After Amendment 1
+
+Written 2026-12-25T02:26+00:00 by EMP-07 (g2-grader-2), from the contract at sha256
+`98c4d266d9aaaf43715a6e196e52473bd1865f85473ecdcdd117cbadb8a17615`, before any 3.9 code and before any counted data.
+Where this part and the text above differ, this one holds. The prereg's amendment A1 has the pin and the list of changes.
+
+**Followed, and graded now:** Q0 to Q7 as Amendment 1 answers them. Nothing of Q1 to Q3 is left ungraded.
+
+**Refused: S4, a thing used up that is priced whole.** The SRD halves the worth of a consumable other than a Spell Scroll (from my
+own knowledge of SRD 5.2.1; the app's data does not hold that table). The data has no mark for dust and beads, as the amendment says:
+I read `item-charges.json`, and its `consumables` are the potions alone. That is why the app does not know, and no rule. So a
+`price_again` line with one of these is **ungraded**, and a run with one cannot say PASS. Keep them out of the cases: Bead of Force,
+Bead of Nourishment, Dust of Disappearance, of Dryness, and of Sneezing and Choking, the six Feather Tokens, Sovereign Glue, Universal
+Solvent. To have them graded, the contract would halve them by a list of its own, in a dated amendment.
+
+**Taken as the app's own choice, and not as the SRD's:** S1, S2, S3 and S5. The five quotations of the glossary are word for word.
+Two are wider than the SRD: Hostile is there a Disadvantage and not a refusal (only one who is Unwilling has no check), and
+selling is there half of what a thing costs, where the contract has half of what was paid, times the region's dial.
+
+**Still open: Q8.** `ripples.jsonl`: a `cut` or a `remove` of a faction that is not there. Amendment 1 answers for `stand` and `both`.
+**Ungraded.** No least number needs such a line; keep it out.
+
+**How the new least numbers are read.** Each counts only where the case shows the rule:
+
+| Line | At least | Counted when |
+|---|---|---|
+| `demand`: a purchase whose day is no whole number | 2 | that is the one reason it does not count; where its day reads as a number (2.5, `"3"`), that number is 0 to 9 days old |
+| `shelf_days`: a sale left out that would have shown | 3 kinds | null, part of a day and text, each: with its day read the old way (rounded down and not below 0; 0 for null and text) some dated look has another `left` |
+| `ripples`: a value past 10 or below -10 | 2 | past it once made whole, of a faction that is there |
+| `ripples`: one faction set twice in one save | 1 | an earlier value is neither the last one nor the standing from before, and the faction has a pull with another |
+| `ripples`: a change to a faction that is not there | 1 | in a `stand` or in a `both` |
+| `steps`: a text that reads as a number | 1 | and the number would not be 0 |
+
+- `haggle`, refused with all three ways lost: as before, only a line whose `why` is `"caught"` counts. The amendment's own words would also let a line count
+  where `"off"`, `"regard"` or `"floor"` comes first; such a line does not show the rule.
+- `shelf_days`: "more sales than its count" and "two rows sold from" count only sales whose day is a whole number. `ripples`: "several set
+  in one save" counts factions that are there.
+
+**What the lane asks of `record_fields`.** So that the two lists of names cannot agree by both leaving a thing out: it holds `id`, `size`, `standing` and
+`stock`; `factionId` when the shop follows a faction at the end; `custom` when custom is off then and no faction is followed; and never `regard`. If
+the record keeps one of these under another name, the builder says so by an amendment before the run.
+
+**What the lane still cannot see of Q4:** what is inside a field that is sent. The coin counted, put inside `haggle`, would not show here.
