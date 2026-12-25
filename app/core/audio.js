@@ -15,7 +15,7 @@
  *      at once is a problem; one tap turns it on, and that sticks to the
  *      device (localStorage), never to the table.
  *   2. A FRAMED COPY IS SILENT BY CONSTRUCTION. The gym drives the real app
- *      in iframes, and nothing in a side panel should make noise. This is
+ *      in iframes. This is
  *      what keeps every test frame mute without a stub - and why
  *      resolveEnabled() is pure and takes "framed" as an argument.
  *   3. THE CONTEXT IS CONSTRUCTED IN ONE PLACE, inside a user gesture.

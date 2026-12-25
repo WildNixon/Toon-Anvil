@@ -15,6 +15,49 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-25
+
+An item that is worn does what it says. Wands count their charges, potions are
+drunk from the pack, and the DM works a shelf before opening it.
+
+### Added
+- **Worn items count.** A Cloak of Protection that is equipped and attuned
+  raises Armor Class and saves, on the sheet and on the DM's party table.
+  Gauntlets of Ogre Power set Strength to 19. Two of the same thing count once.
+  Each item in the pack says whether it counts, and if not, why.
+  44 of the SRD's magic items do this. The rest say what they do in words.
+- **Rules for the DM's own items.** Setup has a Rules button on every item the
+  DM made: a bonus to Armor Class or saves, a score set to a number, and the
+  rest, from a list in plain words. The rules go with the thing when it is
+  bought, found or handed over.
+- **Attunement asks who may.** An item meant for a paladin says so and refuses a
+  rogue. Ending an attunement is never refused.
+- **Charges.** A wand shows how many charges are left, asks how many to spend,
+  and gets back what its text says at dawn, when the campaign's day turns. With
+  no campaign, a long rest is the dawn. A thing that may crumble on its last
+  charge says so first.
+- **Drink.** A potion of healing is drunk from the pack: the dice are rolled,
+  the hit points go up, and one is gone from the stack.
+- **The DM works the shelf first.** Before a shop is opened, change a price or a
+  count, take a thing off, add one by name, and choose what is kept for friends.
+  The dearest few are still kept back at first, and one tick lets them all go.
+- **Give one thing.** Hand one item of a hoard to one hero, and keep the rest. Or
+  give any thing in the books by its name, with no hoard at all.
+
+### Changed
+- **Heroes made before 3.8 may see their numbers move.** An item that was ticked
+  Equipped did nothing until now. If you had typed its bonus in by hand, take
+  that out, or it counts twice.
+- A bonus to Armor Class from a ring or a cloak counts with no armour on.
+
+### Fixed
+- A phone could go back to an older hero, and stay there until the hero changed
+  again, when the DM and the player marked the same condition at once.
+- A mark from the DM shows on the phone before the side panels are read, so it
+  comes sooner on a slow connection.
+- A press on a button straight after typing in a box of a shop is no longer lost.
+- An item of the DM's own keeps its words when it is bought or handed out.
+
 ## [3.7.0] - 2026-12-24
 
 The market is put right. Prices read like prices, every thing says what it is,
@@ -61,6 +104,56 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
 ### Fixed
 - A hamlet's arcane dealer with too little to sell no longer fills the cart
   from every shelf in the world, a Ring of Three Wishes included.
+## [3.6.1] - 2026-12-24
+
+Your own homebrew comes in, and the sheet applies rules it only used to show.
+Reload any page that is still open from 3.6.0.
+
+### Added
+- **Homebrew import for ordinary files.** Drop files or a folder, paste text, or
+  start from nothing: web pages, Markdown, text, JSON and PDF. Everything found
+  can be put right before it is saved, and a guess is marked as one.
+- **PDFs are read by their layout.** Columns, footers, scanned pages and features
+  that run over a page come out in order. One that asks for too much time or
+  memory is stopped, and the page says so.
+- **Nothing is left out silently.** Text of a page that fits no feature is shown,
+  to be added or left out.
+- **A recap may go to a paid service**, if the DM turns that on in Settings. It is
+  off at the start, and each time Prep shows the exact words, the service, the
+  model and the price first.
+- **What is over after a rest?** Both rests ask which conditions have ended. A long
+  rest ends all but Petrified unless you say otherwise.
+- **Death saves with advantage or disadvantage**, on the sheet and in solo Combat.
+
+### Changed
+- **Conditions change the rolls**: attacks, checks, saves, initiative, speed and
+  resistances. The card names the condition. The DM's fight says how attacks
+  against somebody go.
+- **Rules that give advantage are rolled**, such as Danger Sense, Rage and
+  Remarkable Athlete. One with a condition the app cannot see stays a reminder.
+- Passive Perception goes up or down by 5 with advantage or disadvantage.
+
+### Fixed
+- A fighter with Magic Initiate, or a hero whose species gives spells, has a spell
+  list and can cast from it. The feat's spells use the ability picked for them.
+- The two skills of a background count without being ticked by hand. Heroes who
+  never ticked them go up in those skills.
+- Rage ends at 0 hit points, and when its barbarian can take no action.
+- Rage and other stances that last minutes end with a rest, and so does a spell
+  of an hour or less.
+- Survivor counts 18 to 20 on a death save, and bonuses to all saves count there.
+- A change refused by the server says so on Windows too, where it could look like a
+  lost connection.
+
+### Removed
+- **The Chrome side panel.** Heroes that were kept only in it have to be exported
+  from it before it is taken out of Chrome. No browser extension is trusted any
+  more.
+
+### Not yet
+- Species, backgrounds, feats and whole classes of your own are recognised, and
+  cannot be used in Build.
+- An adventure is read into its parts. Its own screen comes with 3.7.
 
 ## [3.6.0] - 2026-12-24
 
@@ -698,7 +791,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...HEAD
+[3.6.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...v3.5.0

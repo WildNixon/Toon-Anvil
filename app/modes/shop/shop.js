@@ -13,7 +13,7 @@ import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { asPrice, haggleRules, haggled, repute, unitPrice, sellBack } from './pricing.js';
 import {
-  SHOP_TYPES, SETTLEMENT, carry, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
+  SHOP_TYPES, SETTLEMENT, carry, editShelf, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
 } from './stock.js';
 import { aboutItem } from './describe.js';
 import { askMade, smithy } from './magic.js';
@@ -191,7 +191,7 @@ function generate(typeKey, sizeKey) {
   shop = makeShop(catalog, typeKey, sizeKey, { campaignId: campaign?.id || null });
   // A shop on a player's own screen has no DM to say how it regards anybody,
   // so it keeps nothing back: what nobody could ever be shown is not stock.
-  if (session.isOpen() && !session.isDm()) for (const item of shop.stock) delete item.reserve;
+  if (session.isOpen() && !session.isDm()) shop = editShelf(shop, { op: 'holdBack', on: false });
   toast(`${shop.name} - ${onShelf(shop).length} items in stock`);
   draw();
 }
@@ -210,7 +210,9 @@ function keptPanel() {
 }
 
 async function keepShop() {
-  try { await db.put('shops', shop); } catch (err) {
+  // Whether the dearest were held back was a choice about the draft, and is not kept with the shop.
+  const { holdBack, ...asStocked } = shop;
+  try { await db.put('shops', asStocked); } catch (err) {
     toast(String(err.message || err), 'bad'); return;
   }
   await readShops();

@@ -150,6 +150,8 @@ async function swingNow(atk, d, what) {
     await logAfter('spell_cast', { spell: SMITE.name, level: smite.level });
   }
   takeRollMode();
+  // Said, not refused: the DM may have ended it a moment ago.
+  if (d.condition.idle.length) toast(`${d.condition.idle[0]}: by the rules you can take no action`, 'warn');
   const used = res.fumble ? [] : extras.filter((x) => x.once);
   for (const x of used) ticked.delete(x.key);
   if (res.fumble && smite) toast('A miss, so no slot was spent on the smite', 'info');

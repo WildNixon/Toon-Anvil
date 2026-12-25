@@ -1,5 +1,14 @@
 # Roadmap
 
+## 3.8: items that do things
+
+**Built as 3.8.0.** Planned in `docs/ACTION-PLAN-3.7.md`, section 4, and built
+by a crew on the Shiro Foundry: `docs/foundry/ROADMAP.md` holds each thing it
+had to do, and `foundry-gym` the measure that decided it was done.
+
+**Next:** 3.9 a market that moves, 3.10 casting checked, 3.11 a forge for
+items.
+
 ## 3.7: the market put right
 
 **Built and released as 3.7.0.** The plan, the research behind it and the
@@ -14,9 +23,6 @@ Three notes from people who used the app. All are built.
 | 3 | Items in a pack need a description for players and DM | Every item folds open to say what it is. The DM reads each hero's pack |
 | 4 | The DM should limit haggling | For each shop: on or off, tries a day, most percent off |
 | 5 | Reputation in the shop generator, under the DM | A shop regards the party from -10 to 10, by itself or following a faction, and prices, service and the reserved shelf follow |
-
-**Next:** 3.8 items that do things, 3.9 a market that moves, 3.10 casting
-checked, 3.11 a forge for items.
 
 ## 3.6: finish what was begun, and a place for keys
 
@@ -48,6 +54,28 @@ A person has listened to the six ambient sounds: each sounds like its name.
 **Not in 3.6.** New screens, new rules, and anything that changes what an older
 hero has on the sheet without somebody choosing it.
 
+## 3.6.1
+
+- Bringing in your own homebrew works for ordinary files: web pages, Markdown,
+  text, JSON and PDF, dropped or pasted, with everything correctable before it
+  is saved.
+- Conditions change the rolls, and death saves can have advantage.
+- Rules that give advantage count in the roll and are not only listed.
+- A switch, off at the start, lets a recap go to a service the DM chose.
+- The Chrome side panel is gone.
+
+## Planned, with no number yet
+
+Written as 3.7 before the market took that number.
+
+- **Effects from the party and the DM.** A buff is given to a hero, is listed on
+  their sheet, counts by itself, and runs out in rounds during a fight.
+- **Trading between heroes.** Items and coins, both sides agree, and the DM
+  approves each trade (the default), only watches, or switches it off. Every
+  trade is logged for the DM in all three. A party chest.
+- **Adventures.** A PDF becomes pages in the World book, monsters, items and
+  people, and only the DM sees them until they are shown.
+
 ## After 3.6
 
 - A real evening on real phones. Only simulated ones have been played.
@@ -59,5 +87,3 @@ hero has on the sheet without somebody choosing it.
   forgets the cost of a paid call when it is closed in the middle of one; a
   player's phone is sent the saves other heroes owe, with their DC.
 - Paid services were tried against stand-ins only, never with a real key.
-- To decide: whether a recap may go to a paid service. Today it may not.
-- To decide: whether the Chrome side panel stays.

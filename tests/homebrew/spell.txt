@@ -1,0 +1,11 @@
+Borrowed Umbrella
+2nd-level conjuration
+
+Casting Time: 1 action
+Range: 30 feet
+Components: V, S, M (a wet leaf)
+Duration: Concentration, up to 10 minutes
+
+A dry circle with a radius of 10 feet follows a creature you choose. Rain, hail and ranged attacks have disadvantage inside it.
+
+At Higher Levels. When you cast this spell using a spell slot of 3rd level or higher, the radius increases by 5 feet.

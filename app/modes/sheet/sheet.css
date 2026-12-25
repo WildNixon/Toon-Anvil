@@ -317,6 +317,12 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 :where([data-seat='player']) .item-name { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
 :where([data-seat='player']) .item-name small { display: block; font-size: 13px; color: var(--muted); }
 :where([data-seat='player']) .item-on { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; cursor: pointer; }
+:where([data-seat='player']) .item-use { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+:where([data-seat='player']) .item-use[hidden] { display: none; }
+:where([data-seat='player']) .item-charges { font-size: 14px; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; }
+:where([data-seat='player']) .item-charges small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+:where([data-seat='player']) .item-charges.is-out { color: var(--muted); }
+.use-last { max-width: 52ch; margin: 0 0 12px; font-size: 15px; }
 :where([data-seat='player']) .found { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid var(--etch); }
 :where([data-seat='player']) .found .eyebrow { flex: 1 0 100%; }
 :where([data-seat='player']) .found input { flex: 1 1 160px; min-width: 0; }
@@ -358,3 +364,7 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
   :where([data-seat='player']) .rb-adjust:has(select) ~ .rb-conds .rb-word { display: none; }
   :where([data-seat='player']) .rb-sound { margin-left: auto; }
 }
+.rest-over { border: 0; padding: 0; margin: 8px 0; }
+.rest-over legend { font-weight: 700; padding: 0; }
+.rest-over label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.rest-over input { flex: none; width: 22px; height: 22px; margin: 0; }

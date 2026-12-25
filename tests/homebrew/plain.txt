@@ -1,0 +1,16 @@
+COLLEGE OF THE LOST GLOVE
+
+Bards of this college perform with one hand.
+
+SINGLE HANDED
+When you join this college at 3rd level, you gain proficiency
+with shields. You can use a shield as a spellcasting focus
+for your bard spells.
+
+THE OTHER ONE
+At 6th level, you can use your bonus action to call an object
+that weighs less than 5 pounds to your free hand.
+
+PAIR
+At 14th level, when you use your Bardic Inspiration, you can
+give it to two creatures.

@@ -4,9 +4,7 @@
  * Two adapters behind one interface, chosen at boot:
  *
  *   ServerAdapter    talks to serve.py; records land as readable JSON files on
- *                    disk. This is what lets the installed PWA and the Chrome
- *                    side-panel extension - which are DIFFERENT ORIGINS and so
- *                    cannot share IndexedDB - see one dataset.
+ *                    disk, one dataset for every browser and phone at the table.
  *   IndexedDBAdapter  no server required, origin-local, unlimited quota.
  *
  * Everything above this file is adapter-agnostic: records are read and written
@@ -592,11 +590,7 @@ export async function again(fn, waits = [300, 900, 2000]) {
 }
 
 /** Is this the computer the server runs on? Only its owner can start it again. */
-export const ownComputer = () => choosesServer()
-  || /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
-
-/** Where the extension should look for the shared server. */
-export const DEFAULT_SERVER = 'http://127.0.0.1:7801';
+export const ownComputer = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
 
 /** The table token of this device. core/session.js writes it. */
 export const TOKEN_KEY = 'toonanvil.token';
@@ -623,48 +617,9 @@ export function authHeaders() {
  */
 export const CLIENT_ID = `c-${Math.random().toString(36).slice(2, 10)}`;
 
+/** The server that sent this page is the one it talks to. */
 export function serverBase() {
-  // Served by serve.py: same origin. Inside the extension: the localhost server.
-  if (location.protocol.startsWith('http')) return location.origin;
-  return localStorage.getItem(BASE_KEY) || DEFAULT_SERVER;
-}
-
-const BASE_KEY = 'toonanvil.serverBase';
-
-/** A page the server itself sent has its address already; only others choose. */
-export const choosesServer = () => !location.protocol.startsWith('http');
-
-/**
- * What somebody typed, as an address to call. Throws words for them to read.
- * "192.168.1.20:7801" is what the server prints and what a person types.
- */
-export function cleanServerAddress(text) {
-  const typed = String(text || '').trim();
-  let url;
-  try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
-  } catch { throw new Error('That is not an address. It looks like 192.168.1.20:7801.'); }
-  if (!/^https?:$/.test(url.protocol)) throw new Error('The address starts with http:// or https://.');
-  if (!/^([\w.-]+|\[[\da-f:.]+\])$/i.test(url.hostname)) {
-    throw new Error('That is not an address. It looks like 192.168.1.20:7801.');
-  }
-  if (url.username || url.password) throw new Error('Leave the name and password out of the address.');
-  if (!url.port && url.protocol === 'http:' && !/:80\/?$/.test(typed)) url.port = '7801';
-  return url.origin;
-}
-
-/** Remember which server to use, once it has answered. Empty: this computer. */
-export async function setServerBase(text) {
-  if (!String(text || '').trim()) { localStorage.removeItem(BASE_KEY); return DEFAULT_SERVER; }
-  const base = cleanServerAddress(text);
-  let health = null;
-  try {
-    const res = await fetch(`${base}/api/health`, { signal: endsAfter(5000) });
-    health = res.ok ? await res.json() : null;
-  } catch { /* nobody there */ }
-  if (!health?.ok) throw new Error(`Toon Anvil did not answer at ${base}. Nothing was changed.`);
-  localStorage.setItem(BASE_KEY, base);
-  return base;
+  return location.origin;
 }
 
 let adapter = null;
@@ -748,7 +703,7 @@ async function connect() {
  */
 async function findServer({ quick = false } = {}) {
   const known = recall(forGood, USED_KEY) === serverBase();
-  const lost = known || (!choosesServer() && !navigator.serviceWorker?.controller);
+  const lost = known || !navigator.serviceWorker?.controller;
   try {
     return { server: await again(connect, lost && !quick ? [300, 700, 1500] : []) };
   } catch (err) {
@@ -875,7 +830,12 @@ async function changeNow(kind, base, fn, wait) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await db.put(kind, next, from, { check: true, wait });
+      const out = await db.put(kind, next, from, { check: true, wait });
+      // Refused, and then nothing was left to change: `out` is the record that
+      // came with the refusal, and this screen may have read a newer one since.
+      if (out !== from || tries === 1) return out;
+      // eslint-disable-next-line no-await-in-loop
+      return await db.get(kind, base.id, { wait }).catch(() => null) || out;
     } catch (err) {
       // Refused is an answer. Silence is not: on bad wifi the save can land
       // and only the reply be lost, and a phone that then kept the old number

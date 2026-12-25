@@ -10,13 +10,14 @@
  * entitled to know whether they are quoting the rules or quoting me.
  */
 
-import { getState, setState, el, toast } from '../../core/store.js';
-import { changeRecord, db } from '../../core/db.js';
-import { rollHoard, applyToCharacter } from './loot.js';
+import { getState, setState, el, keeping, toast } from '../../core/store.js';
+import { changeRecord, db, notSaved } from '../../core/db.js';
+import { rollHoard, applyToCharacter, giveNamed, giveOne, itemGivenEvent } from './loot.js';
+import { findInCatalog, loadCatalog } from '../shop/stock.js';
 import * as gen from './generators.js';
 import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
-import { log } from '../../core/events.js';
+import { logAfter } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
 import { toCopper } from '../../core/rules2024.js';
 
@@ -43,7 +44,100 @@ function sourceChip(source) {
 /* treasure                                                            */
 /* ------------------------------------------------------------------ */
 
-export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
+/**
+ * One gift at a time: a second press while the first is being saved is told
+ * so. `loot.giving` is kept with the hoard, so a panel drawn again minds it
+ * too. `work` gets the hero as they are NOW, not as this list was drawn.
+ */
+async function handOver(loot, heroId, work) {
+  if (loot.giving) { toast('The gift before this one is still being saved. Press again in a moment.', 'warn'); return; }
+  loot.giving = true;
+  try {
+    const now = await db.get('characters', heroId);
+    if (!now) { toast('That hero is gone', 'bad'); return; }
+    await work(now);
+  } catch (err) {
+    // The hero in hand is saved by saveCharacter, which has said why already.
+    if (!err.told) toast(notSaved(err), 'bad');
+  } finally { loot.giving = false; }
+}
+
+/**
+ * Save one hero's new pack. The hero in hand goes through saveCharacter, so
+ * their derived sheet follows; anybody else is a plain write.
+ */
+async function intoPack(now, put, saveCharacter) {
+  if (getState().characterId === now.id) { await saveCharacter(put); return; }
+  const next = await changeRecord('characters', now, put);
+  setState({ characters: (getState().characters || []).map((c) => (c.id === next.id ? next : c)) });
+}
+
+/** The gift is in the pack, and now the Story says so. A line that is lost does not undo the gift. */
+async function tellGift(hero, names, cp = 0) {
+  const camp = await activeCampaign().catch(() => null);
+  if (names.length) {
+    const { type, characterId, payload } = itemGivenEvent(hero.id, names, camp);
+    await logAfter(type, payload, { characterId, campaignId: camp?.id });
+  }
+  if (cp) await logAfter('gold_change', stampDay({ delta: cp }, camp), { characterId: hero.id, campaignId: camp?.id });
+}
+
+/** Which hero, and the button that gives. Choosing gives nothing: the arrow keys choose too. */
+function giveTo(what, chosen, choose, give, attrs = {}) {
+  const who = el('select', { 'aria-label': `Give ${what} to one hero`, ...attrs, onChange: (e) => choose(e.target.value) },
+    el('option', { value: '' }, 'Give to ...'),
+    ...(getState().characters || []).map((ch) => el('option', { value: ch.id, selected: ch.id === chosen }, ch.name || 'Unnamed')));
+  return el('div', { class: 'loot-give' }, who, el('button', {
+    class: 'act ghost', 'aria-label': `Give ${what}`,
+    onClick: () => {
+      if (!who.value) { toast('Choose a hero first', 'warn'); who.focus(); return; }
+      give(who.value);
+    },
+  }, 'Give'));
+}
+
+/** One thing from the books by its name, for a gift that is in no hoard. */
+function giftByName({ loot, redraw, saveCharacter }) {
+  const box = el('div', { class: 'loot-gift', 'data-gift': '' }, el('h3', {}, 'Give a thing by name'));
+  if (!(getState().characters || []).length) {
+    box.append(el('p', { class: 'muted' }, 'There is no hero here to give it to yet.'));
+    return box;
+  }
+  const names = el('datalist', { id: 'gift-names' });
+  loadCatalog({ unpriced: true }).then((all) => names.append(
+    ...[...new Set(all.map((i) => i.name))].sort().map((value) => el('option', { value }))), () => {});
+  const name = el('input', { type: 'text', autocomplete: 'off', value: loot.gift || '',
+    placeholder: 'Rope, Longsword, Cloak of Protection', onInput: (e) => { loot.gift = e.target.value; } });
+  name.setAttribute('list', 'gift-names');
+  const give = (heroId) => {
+    const typed = name.value.trim();
+    if (!typed) { toast('Write the name of the thing first', 'warn'); name.focus(); return; }
+    handOver(loot, heroId, async (now) => {
+      // Read again: the DM may have made it, or given it a rule, a moment ago.
+      const thing = findInCatalog(await loadCatalog({ unpriced: true }), typed);
+      if (!thing) { toast(`No book here has a thing called "${typed}", so nothing was given`, 'bad'); return; }
+      await intoPack(now, (c) => giveNamed(c, thing), saveCharacter);
+      if (loot.gift?.trim() === typed) loot.gift = '';
+      await tellGift(now, [thing.name]);
+      toast(`${thing.name} to ${now.name || 'Unnamed'}`, 'ok');
+    }).then(redraw);
+  };
+  box.append(el('p', { class: 'muted', style: 'font-size:13px' },
+    'One thing out of the books, or one of your own, with no hoard rolled. The name as the book spells it.'),
+  el('div', { class: 'loot-line' }, field('Its name', name), names,
+    giveTo('the thing named', loot.giftTo, (id) => { loot.giftTo = id; }, give)));
+  return box;
+}
+
+export function lootPanel(opts) {
+  // Drawn again after a gift, the button that was pressed keeps the focus.
+  const redraw = () => (panel.parentNode ? keeping(panel.parentNode, opts.redraw) : opts.redraw());
+  const panel = hoardPanel({ ...opts, redraw });
+  panel.append(giftByName({ ...opts, redraw }));
+  return panel;
+}
+
+function hoardPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Treasure'));
 
@@ -75,6 +169,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   row.append(field('Seed', seedIn));
 
   const indivWrap = el('label', {
+    class: 'loot-one',
     style: 'display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:6px',
   });
   indivWrap.append(indiv);
@@ -109,8 +204,8 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
     `${h.totalGp.toLocaleString()} gp total`));
   if (h.words) {
     panel.append(el('p', {}, el('strong', {}, `The reward of ${h.from || 'a quest'}: `), h.words),
-      h.coins.length || h.items.length ? '' : el('p', { class: 'muted' },
-        'It names no coins and no magic item in the books, so there is nothing here to hand out. Write "200 gp", or an item by its name.'));
+      h.coins.length || h.items.length ? '' : el('p', { class: 'muted' }, h.handedOut ? 'All of it has been handed out.'
+        : 'It names no coins and no magic item in the books, so there is nothing here to hand out. Write "200 gp", or an item by its name.'));
   } else panel.append(el('p', { class: 'mono', style: 'font-size:12px;color:var(--muted)' },
     `CR band ${h.band} · seed ${h.seed}${h.individual ? ' · single creature' : ''}`));
 
@@ -120,18 +215,41 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         .join(' · ')));
   }
 
-  for (const [heading, list] of [['Gems & art', h.valuables], ['Magic items', h.items]]) {
+  // One thing, to one hero. It leaves the hoard before the save, so nothing
+  // can hand it over a second time, and it is put back if the save fails.
+  const handOne = (from, thing, heroId) => handOver(loot, heroId, async (now) => {
+    const was = loot.result;
+    const at = was?.[from]?.indexOf(thing) ?? -1;
+    const { given, hoard } = giveOne(was, from, at, now);
+    if (!given) return;
+    const left = { ...hoard, handedOut: true };
+    loot.result = left;
+    const put = (c) => giveOne(was, from, at, c).character;
+    try { await intoPack(now, put, saveCharacter); } catch (err) {
+      // Unless another hoard was rolled while this one was being saved.
+      if (loot.result === left) loot.result = was;
+      throw err;
+    }
+    await tellGift(now, [given.name]);
+    toast(`${given.name} to ${now.name || 'Unnamed'}`, 'ok');
+  }).then(redraw);
+  const heroes = getState().characters || [];
+  const chosen = loot.chosen || (loot.chosen = new WeakMap());
+
+  for (const [heading, list, from] of [['Gems & art', h.valuables, 'valuables'], ['Magic items', h.items, 'items']]) {
     if (!list.length) continue;
     panel.append(el('h3', { style: 'margin-top:14px;font-size:16px' }, heading));
-    for (const v of list) {
-      const line = el('div', {
-        style: 'display:flex;gap:8px;align-items:center;padding:4px 0;'
-          + 'border-bottom:1px solid var(--etch)',
-      });
-      line.append(el('span', { style: 'flex:1;font-size:14px' },
+    for (const [index, v] of list.entries()) {
+      const line = el('div', { class: 'loot-line' });
+      line.append(el('span', { class: 'loot-name' },
         v.name + (v.rarity ? ` — ${v.rarity}` : '')));
       if (v.gp) line.append(el('span', { class: 'mono' }, `${v.gp} gp`));
       line.append(sourceChip(v.source));
+      if (heroes.length) {
+        // Who was chosen for the other lines is still chosen when one line goes.
+        line.append(giveTo(v.name, chosen.get(v), (id) => chosen.set(v, id), (id) => handOne(from, v, id),
+          { 'data-give': `${from}:${index}` }));
+      }
       panel.append(line);
     }
   }
@@ -143,26 +261,12 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
     for (const ch of chars) {
       give.append(el('button', {
         class: 'act ghost small',
-        onClick: async () => {
-          // Added to the hero as they are NOW. This list was drawn when the
-          // hoard was rolled, and writing that copy back undid every hit
-          // they had taken since.
-          const now = await db.get('characters', ch.id);
-          if (!now) { toast(`${ch.name || 'That hero'} is gone`, 'bad'); return; }
-          // The active character goes through saveCharacter so its derived
-          // sheet refreshes; anybody else is a plain write.
-          if (getState().characterId === ch.id) {
-            await saveCharacter((c) => applyToCharacter(c, h));
-          } else await changeRecord('characters', now, (c) => applyToCharacter(c, h));
-          setState({ characters: await db.list('characters') });
-          const got = [...h.items, ...h.valuables].map((x) => x.name);
-          const cp = toCopper(Object.fromEntries(h.coins.map((x) => [x.unit, x.amount])));
-          const camp = await activeCampaign().catch(() => null);
-          const whose = { characterId: ch.id, campaignId: camp?.id };
-          if (got.length) await log('item_gained', stampDay({ items: got }, camp), whose);
-          if (cp) await log('gold_change', stampDay({ delta: cp }, camp), whose);
+        onClick: () => handOver(loot, ch.id, async (now) => {
+          await intoPack(now, (c) => applyToCharacter(c, h), saveCharacter);
+          await tellGift(now, [...h.items, ...h.valuables].map((x) => x.name),
+            toCopper(Object.fromEntries(h.coins.map((x) => [x.unit, x.amount]))));
           toast(`${h.totalGp.toLocaleString()} gp of loot to ${ch.name}`, 'ok');
-        },
+        }),
       }, `Give to ${ch.name || 'Unnamed'}`));
     }
     panel.append(give);

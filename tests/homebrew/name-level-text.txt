@@ -1,0 +1,9 @@
+Domain of Yeast (Cleric Subclass)
+
+Rise. 1st level. You gain a +1 bonus to AC in warm rooms.
+
+Knead. 2nd level Channel Divinity. You push a creature 20 feet.
+
+Proof. 6th level. You wait 1 hour and heal 10.
+
+Bake. 17th level. You deal 10d10 fire damage.

@@ -314,6 +314,22 @@ class SeeItAs(Table):
         self.assertEqual({p: p.read_bytes() for p in self.sandbox.data.rglob("*") if p.is_file()}, before)
         self.assertEqual(serve._rev, rev)
 
+    def test_a_refusal_does_not_break_the_line_off(self):
+        # With the body unread the line is broken off, and Windows loses the answer with it.
+        import socket
+        body = b'{"id": "e", "text": "' + b"x" * 5000 + b'"}'
+        for path, more, status in (("/api/pages/p1?as=ann", "", b"403"), ("/api/pages/p1", "Origin: http://elsewhere.example\r\n", b"403"),
+                                   ("/api/nothing/p1", "Connection: close\r\n", b"404")):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=8) as line:
+                line.sendall(f"PUT {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n{more}Content-Length: {len(body)}\r\n\r\n".encode())
+                for part in (body[:3000], body[3000:]):    # over a slow line; the second fails where it was broken off
+                    time.sleep(0.2)
+                    line.sendall(part)
+                got = b""
+                while more_of_it := line.recv(65536):      # an end, and not a ConnectionResetError
+                    got += more_of_it
+            self.assertEqual(got.split()[1], status, path)
+
     def test_the_connection_is_the_dms_again_after_it(self):
         import http.client
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)

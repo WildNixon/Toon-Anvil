@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.7.0';
+const VERSION = 'toon-anvil-v3.8.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx)/');
@@ -70,6 +70,9 @@ const SHELL = [
   './core/db.js',
   './core/events.js',
   './core/derive.js',
+  './core/items.js',
+  './core/conditions.js',
+  './core/tilts.js',
   './core/feats.js',
   './core/levelup.js',
   './core/dice.js',
@@ -80,10 +83,12 @@ const SHELL = [
   './modes/sheet/rollmode.js',
   './modes/sheet/extras.js',
   './modes/sheet/words.js',
+  './modes/sheet/use.js',
   './core/session.js',
   './core/live.js',
   './core/rng.js',
   './core/campaign.js',
+  './core/charges.js',
   './core/pages.js',
   './core/ties.js',
   './core/quests.js',
@@ -99,7 +104,15 @@ const SHELL = [
   './homebrew/ingest.js',
   './homebrew/mapping.js',
   './homebrew/scraper.js',
+  './homebrew/shallow.js',
   './homebrew/homebrew-ui.js',
+  './homebrew/door.js',
+  './homebrew/correct.js',
+  './homebrew/read-file.js',
+  './homebrew/read-json.js',
+  './homebrew/reader.js',
+  './homebrew/levels.js',
+  './homebrew/blocks.js',
   './homebrew/rules.js',
   './homebrew/rule-form.js',
   './homebrew/homebrew.css',
@@ -228,6 +241,7 @@ const SHELL = [
   './data/dm-tables.json',
   './data/srd-effects.json',
   './data/feat-effects.json',
+  './data/item-effects.json',
   './data/spell-mechanics.json',
   './data/compendium/classes.json',
   './data/compendium/species.json',
@@ -237,6 +251,7 @@ const SHELL = [
   './data/compendium/monsters.json',
   './data/compendium/equipment.json',
   './data/compendium/magic-items.json',
+  './data/compendium/item-charges.json',
   './data/compendium/conditions.json',
   './data/compendium/glossary.json',
   './data/compendium/_meta.json',

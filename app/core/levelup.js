@@ -90,12 +90,14 @@ export function openQuestions(ch, derived, compendium) {
   return out;
 }
 
-/** The skills a hero is short of, in words, or null when all are ticked. */
+/**
+ * The skills a hero is short of, in words, or null when all are ticked. The
+ * background's count by themselves, and one also ticked for the class counts
+ * once: by the rules another is picked in its place.
+ */
 function skillsOwed(ch, compendium) {
-  const has = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const bg = backgroundGifts((compendium.backgrounds || []).find((b) => b.id === ch.background)).skills;
-  const missing = bg.filter((s) => !has.has(s.toLowerCase()));
-  if (missing.length) return `Skills from your background: ${missing.join(' and ')}`;
+  const has = new Set([...(ch.skills || []), ...bg].map((s) => s.toLowerCase()));
   const cls = (compendium.classes || [])
     .find((c) => c.id === String(ch.classes?.[0]?.class).toLowerCase());
   const [, n = 0] = /choose\s+(?:any\s+)?(\d+)/i.exec(cls?.skillChoices || '') || [];

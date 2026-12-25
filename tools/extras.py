@@ -49,6 +49,13 @@ def require(mods, feature: str) -> None:
                       f"{RUN} --check  to see how to turn it on.")
 
 
+def how_to() -> list[str]:
+    """What a person does to get the packages: a sentence, then lines to type."""
+    if sys.platform == "win32" and (ROOT / "1-INSTALL-Toon-Anvil.bat").exists():
+        return ['Close Toon Anvil, double-click "1-INSTALL-Toon-Anvil" in its folder, and start it again.']
+    return ["Close Toon Anvil, type this in its folder, and start it again:", *install_lines()]
+
+
 def install_lines(requirements: str = LIGHT) -> list[str]:
     """The commands that install a requirements file for THIS Python.
 

@@ -67,6 +67,9 @@ export function forge(entry, base, { bonus }, costCp = magicPrice(entry) || 0) {
       damage: base.damage && deals ? base.damage.replace(/[A-Za-z]+$/, deals) : base.damage,
       properties: /with the Finesse property/.test(text) ? `Finesse, ${base.properties}` : base.properties,
       rarity: entry.rarity, attunement: entry.attunement }, costCp),
+    // A DM's own weapon keeps its words and its rules, as carry() keeps any own item's.
+    ...(entry.custom && entry.text ? { text: entry.text } : {}),
+    ...(entry.custom && entry.effects?.length ? { effects: entry.effects } : {}),
     base: base.name, bonus, magical: true, magic: entry.name,
   };
 }

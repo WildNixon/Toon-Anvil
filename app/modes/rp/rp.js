@@ -122,8 +122,7 @@ function actionsPanel() {
  *
  * This used to be a chain of native prompt() dialogs. They worked, but they
  * are modal, unstyled, one question at a time with no way back, and blocked
- * outright in embedded contexts - which includes the Chrome side panel this
- * app is meant to dock into, and any automated test. A form you can see all
+ * outright in embedded contexts and in automated tests. A form you can see all
  * of, correct before committing, and cancel is better on every count.
  *
  * `openForm` is the only place a beat collects input, so every beat gets the
