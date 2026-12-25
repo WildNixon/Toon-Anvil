@@ -115,20 +115,22 @@ export async function reviewOf(read, { book, name }) {
   }
   const kinds = new Set([...srd.map((m) => m.name), ...list(read.monsters).map((m) => m?.record?.name || m?.title)].map(plain));
   const taken = new Map();
+  // The server takes 128 letters of an id, and a name can be a whole line that was read as one.
+  const short = (name) => slug(name).slice(0, 80);
   const once = (what) => { const n = (taken.get(what) || 0) + 1; taken.set(what, n); return n > 1 ? `${what}-${n}` : what; };
   const at = longHash(book).slice(0, 8);
   const some = (x) => x && typeof x === 'object' && str(x.record?.name || x.title).trim();
   const monsters = list(read.monsters).filter(some).map((m) => {
     const { record, missing } = foe(m, name);
     const person = personIn(record.name, kinds);
-    record.id = `adv-${at}-${once(slug(record.name) || 'monster')}`;
+    record.id = `adv-${at}-${once(short(record.name) || 'monster')}`;
     stands.get(m.id)?.foes.push(record.id);
     return { record, missing, page: Number(m.page) || null, person, on: true, asPerson: Boolean(person) };
   });
   const items = list(read.items).filter(some).map((x) => {
     const made = x.record && typeof x.record === 'object' ? x.record : parseMagicItem(str(x.text), { name: x.title }).record || {};
     const record = { ...made, name: str(made.name).trim() || str(x.title).trim(), custom: true, source: { document: name, page: x.page || null } };
-    record.id = `adv-${at}-${once(`item-${slug(record.name)}`)}`;
+    record.id = `adv-${at}-${once(`item-${short(record.name)}`)}`;
     return { record, page: Number(x.page) || null, on: true };
   });
   const about = read.about || {};
@@ -306,7 +308,9 @@ export async function bringIn(review, campaign, step = () => {}) {
   await each([...foes.map((m) => ['monsters', 'custom-monsters', m.record]),
     ...review.items.filter((x) => x.on).map((x) => ['items', 'custom-items', x.record])], async ([what, kind, record]) => {
     const rec = { ...record, dmOnly: true, book: review.book };
-    tick((await db.add(kind, { ...rec, made: stamp(rec) })).made, what);
+    const { made } = await db.add(kind, { ...rec, made: stamp(rec) })
+      .catch((err) => { throw err.status === 400 || err.status === 413 ? new Error(`${record.name}: ${err.message}`) : err; });
+    tick(made, what);
   });
 
   const id = rootId(adv);
