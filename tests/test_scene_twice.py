@@ -317,8 +317,8 @@ class Moves(Node):
           const now = await scene(); const line = all[0];
           const both = await Promise.all(['one', 'two'].map((act) => t.useMove(now, line, """ + self.USE + """, { act })));
           const s = await scene();
-          say([both.map((x) => x.refused), s.turns.length, s.heard.length]);""")
-        self.assertEqual(got, [[None, "used"], 1, 1])
+          say([both.map((x) => x.refused).sort(), s.turns.length, s.heard.length]);""")
+        self.assertEqual(got, [[None, "used"], 1, 1], "whichever was first")
 
     def send_live(self, *lines):
         self.keep("scenes", ready(state="live", people={"npc-maren": {"name": "Maren", **FEEL, "trust": 0, "affection": 0, "start": 0}}, liveAt=AT, cast=["npc-maren"],
@@ -400,7 +400,7 @@ class TheEnd(Node):
         camp = self.disk("campaigns", "camp-x")
         scene = self.disk("scenes", "scn-a")
         return {"regard": [self.disk("npcs", i)["disposition"] for i in ("npc-maren", "npc-odo")],
-                "talks": [[t["id"] for t in self.disk("npcs", i)["social"]["talks"]] for i in ("npc-maren", "npc-odo")],
+                "talks": [[t["id"] for t in self.disk("npcs", i).get("social", {}).get("talks", [])] for i in ("npc-maren", "npc-odo")],
                 "standing": camp["factions"][0]["standing"], "of": camp.get("talks"), "lines": sorted(e["id"] for e in rows),
                 "due": scene.get("due"), "state": scene["state"], "end": scene["end"]["deal"]}
 
@@ -509,6 +509,12 @@ class TheEnd(Node):
         self.assertIsNone(self.node(f"say((await t.finish(await scene(), {self.END}, {{ rules }})).scene.due ?? null);"))
         self.assertNotIn("scn-a:faction", [e["id"] for e in self.get("/api/events?limit=0", token=self.dm).body])
 
+    def test_a_regard_that_is_at_its_end_is_not_said_to_move(self):
+        self.keep("npcs", person(disposition=5), person("npc-odo", disposition=-5))
+        self.node(f"say((await t.finish(await scene(), {self.END}, {{ rules }})).refused);")
+        left = self.left()
+        self.assertEqual((left["regard"], [i for i in left["lines"] if ":r" in i and "rumour" not in i]), ([5, -5], []))
+
     def test_somebody_they_have_not_met_is_in_no_line(self):
         self.keep("npcs", person("npc-odo", shown=False, disposition=0))
         self.node(f"say((await t.finish(await scene(), {self.END}, {{ rules }})).refused);")
@@ -535,6 +541,42 @@ class TheEnd(Node):
         self.assertEqual((camp["factions"][0]["standing"], camp["talks"]), (2, {"f1": ["scn-b", "scn-a"]}))
         ids = [e["id"] for e in self.get("/api/events?limit=0", token=self.dm).body]
         self.assertEqual((len(ids), len(set(ids))), (len(set(ids)), len(ids)))
+
+    # Another window that gets there just before this one's save of `word`.
+    BEFORE = """
+      const plain = globalThis.fetch; let first = true;
+      globalThis.fetch = async (url, opts = {}) => {
+        if (first && opts.method === given.on[0] && String(url).includes(given.on[1])) { first = false; await other((path, more = {}) => really(`${given.base}${path}`, { headers: opts.headers, ...more }).then((r) => r.json())); }
+        return plain(url, opts);
+      };
+    """
+
+    def test_two_presses_at_once(self):
+        got = self.node(f"""const from = await scene();
+          const out = await Promise.all([t.finish(from, {self.END}, {{ act: 'end', rules }}), t.finish(structuredClone(from), {self.END}, {{ act: 'end', rules }}), ]);
+          say(out.map((x) => [x.refused, x.scene.due ?? null]));""")
+        self.assertEqual(got, [[None, None]] * 2)
+        self.assertEqual(self.left(), self.ALL)
+
+    def test_another_window_wrote_the_standing_first(self):
+        self.node(self.BEFORE + f"""async function other(api) {{ const c = await api('/api/campaigns/camp-x');
+          c.factions[0].standing = 1; c.talks = {{ f1: ['scn-a'] }}; await api('/api/campaigns/camp-x', {{ method: 'PUT', body: JSON.stringify(c) }}); }}
+          say((await t.finish(await scene(), {self.END}, {{ rules }})).refused);""", on=["PUT", "/api/campaigns/"])
+        self.assertEqual(self.left(), self.ALL)
+
+    def test_somebody_is_removed_just_before(self):
+        got = self.node(self.BEFORE + f"""async function other(api) {{ await api('/api/npcs/npc-odo', {{ method: 'DELETE' }}); }}
+          const out = await t.finish(await scene(), {self.END}, {{ rules }}); say([out.gone, out.scene.due ?? null]);""", on=["PUT", "/api/npcs/npc-odo"])
+        self.assertEqual(got, [["Odo"], None])
+        self.assertFalse((self.sandbox.data / "npcs/npc-odo.json").exists(), "and they do not come back by it")
+
+    def test_left_as_it_is_while_it_is_written(self):
+        got = self.node(self.BEFORE + f"""async function other(api) {{ const {{ due, ...s }} = await api('/api/scenes/scn-a');
+          await api('/api/scenes/scn-a', {{ method: 'PUT', body: JSON.stringify({{ ...s, rev: s.rev + 1 }}) }}); }}
+          const out = await t.finish(await scene(), {self.END}, {{ rules }}); say(out.scene.due ?? null);""", on=["PUT", "/api/npcs/npc-maren"])
+        self.assertIsNone(got)
+        left = self.left()
+        self.assertEqual((left["due"], left["standing"], [i for i in left["lines"] if i != "scn-a:r0"]), (None, 0, []))
 
     def test_left_as_it_is(self):
         """The DM leaves it in one window while another writes on: what was left is not taken up again."""
@@ -593,7 +635,9 @@ class ARecordThatIsBroken(Node):
           const p = t.soundPerson(r);
           const s = social.openScene(t.soundScene(given.scene), { 'npc-maren': p }, rules);
           return [s.refused, s.scene.people['npc-maren'].trust]; }));""", rows=rows, scene=ready())
+        kept = self.node("say(given.rows.map((r) => t.soundPerson(r).social ?? null));", rows=rows)
         self.assertEqual(got, [[None, 1]] * len(rows), "as warm as their regard says, and nothing else is known")
+        self.assertEqual(kept[3], {"archetype": "keeper"})
 
 
 if __name__ == "__main__":

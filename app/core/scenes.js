@@ -389,13 +389,11 @@ async function surely(kind, id, isIn, save) {
   }
 }
 
-/** One line in the Story, by an id that says which: looked for before it is written, and again when nobody answered. */
+/** One line in the Story, by an id that says which: looked for first, so it is there once. */
 async function once(type, payload, { id, characterId = null, ...opts }) {
-  const isIn = async () => (await db.queryEvents({ type, limit: 0 })).some((e) => e.id === id && (e.characterId || null) === characterId);
-  if (await isIn()) return;
-  try { await log(type, payload, { ...opts, id, characterId }); } catch (err) {
-    if (!await isIn().catch(() => false)) throw err;
-  }
+  const there = await db.queryEvents({ type, limit: 0 });
+  if (there.some((e) => e.id === id && (e.characterId || null) === characterId)) return;
+  await log(type, payload, { ...opts, id, characterId });
 }
 
 const isDone = (due) => !list(due.people).length && !due.faction && !said(due.rumour) && !list(due.secrets).length && !due.end;
@@ -408,8 +406,20 @@ const tick = (scene, take) => changeScene(scene, (now) => {
   return isDone(left) ? rest : { ...rest, due: left };
 });
 
-/** Write down all that is due, one thing after the other, each looked for first. Gives the talk without it. */
-async function writeDown(from, social) {
+const writing = new Map();    // one for each talk that is being written down right now
+
+/** Write down all that is due. Two presses at once take turns, and the second finds nothing left. */
+function writeDown(from, social) {
+  const turn = (writing.get(from.id) || Promise.resolve()).catch(() => {}).then(async () => {
+    const now = await storedOf(from).catch((err) => { if (!err.refused) err.stored = from; throw err; });
+    return now.due ? writeAll(now, social) : { scene: now, refused: null, gone: [] };
+  });
+  writing.set(from.id, turn);
+  return turn.finally(() => { if (writing.get(from.id) === turn) writing.delete(from.id); });
+}
+
+/** One thing after the other, each looked for first. Gives the talk without it. */
+async function writeAll(from, social) {
   let scene = from;
   const at = { campaignId: scene.campaignId };
   const names = [];
