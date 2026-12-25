@@ -511,7 +511,7 @@ def collect(tree: Path, run: Path | None, **env) -> subprocess.CompletedProcess:
     whole = {k: v for k, v in os.environ.items() if k not in ("G3_BREAK", "GYM_RUN_DIR")}
     if run is not None:
         whole["GYM_RUN_DIR"] = str(run)
-    return subprocess.run([NODE, str(tree / "tools" / "g3_collect.mjs")], cwd=tree, env={**whole, **env}, capture_output=True, text=True, timeout=120)
+    return subprocess.run([NODE, str(tree / "tools" / "g3_collect.mjs")], cwd=tree, env={**whole, **env}, capture_output=True, text=True, encoding="utf-8", timeout=120)
 
 
 def read(run: Path) -> dict:

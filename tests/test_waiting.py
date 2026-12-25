@@ -232,7 +232,7 @@ class Started(unittest.TestCase):
     def test_solo_lan_warns(self):
         # Asked for its help only: starting it would use the real data folder.
         out = subprocess.run([sys.executable, str(ROOT / "serve.py"), "--help"],
-                             capture_output=True, text=True, timeout=30)
+                             capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertIn("--solo-lan", out.stdout)
 
     def main(self, *args):

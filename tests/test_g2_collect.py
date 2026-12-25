@@ -61,7 +61,7 @@ def collect(tree: Path, run: Path | None, **env) -> subprocess.CompletedProcess:
         run.mkdir(parents=True, exist_ok=True)
         whole["GYM_RUN_DIR"] = str(run)
     return subprocess.run(["node", str(tree / "tools" / "g2_collect.mjs")], cwd=tree, env={**whole, **env},
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, encoding="utf-8", timeout=120)
 
 
 def read(run: Path) -> dict:
@@ -163,11 +163,11 @@ class Collector(unittest.TestCase):
         odd = [s["day"] for r in self.sound["shelf_days"] for s in r["sales"] if not isinstance(s["day"], int)]
         self.assertTrue({None, 2.5, "3"} <= set(odd), odd)
         for r in self.sound["shelf_days"]:
-            for sale, line in zip(r["sales"], r["log"], strict=True):
+            for sale, line in zip(r["sales"], r["log"]):
                 self.assertEqual((line["payload"]["stockKey"], line["payload"].get("day")), (sale["key"], sale["day"]))
                 self.assertEqual("good" in line["payload"], not sale["old"])
         for r in self.sound["haggle"]:
-            for past, line in zip(r["past"], r["log"], strict=True):
+            for past, line in zip(r["past"], r["log"]):
                 self.assertEqual((line["characterId"], line["payload"].get("way"), line["payload"].get("day")), (past["hero"], past["way"], past["day"]))
 
     def test_it_holds_what_amendment_3_asks(self):

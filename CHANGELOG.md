@@ -15,6 +15,10 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- A phone no longer goes on asking for a save its hero already took, after another
+  DM window's fight takes over.
+
 ## [3.10.0] - 2026-12-25
 
 A casting is checked before it is paid for, and reaches the DM's fight. This
