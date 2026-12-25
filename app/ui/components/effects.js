@@ -14,7 +14,7 @@ import * as g from '../../core/giving.js';
 import { bringing } from '../../core/given.js';
 import { counted } from '../../core/laid.js';
 import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../../core/hand.js';
-import { given, giveBack, heldNow, owe, priceOf } from '../../core/owed.js';
+import { given, giveBack, heldNow, nowOver, owe, priceOf } from '../../core/owed.js';
 import { db } from '../../core/db.js';
 import { saveWorked } from '../../app.js';
 import { askSheet, holdFocus, loadSheet } from '../kit.js';
@@ -199,9 +199,11 @@ export async function gift(what, giver, live = null, rows = null) {
   inHand.add(act);
   return { key, spec, all, act, what, giver, rows, harm: Boolean(spec.harm) };
 }
+/** Does it need no concentration when cast from this slot? Bestow Curse from level 5. */
+export const lastsAlone = (spell, level) => Object.values(list).some((s) => s.spell === spell && s.concentration && !g.isHeld(s, level));
 /** Before a price is paid: what it takes, and what they hold until then. Then `owe` writes it down. */
 export const before = (hero, how, paid, d) => ({ took: priceOf(how, paid, d), was: heldNow(hero) });
-export { combatRows, counted, owe };
+export { combatRows, counted, newAct, nowOver, owe };
 export const release = (one) => { if (one) inHand.delete(one.act); };
 
 /**
@@ -252,12 +254,17 @@ async function landed(act, live) {
 async function undo(act, why = '') {
   let out;
   if (!await saveWorked((c) => { out = giveBack(c, act); Object.assign(c, out.hero); })) return;
-  for (const ev of out.events) await logAfter(ev.type, ev.payload); // eslint-disable-line no-await-in-loop
   if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back` });
   const said = [why.replace(/\.?$/, why && '.'), out.back?.took ? `What ${out.back.name} cost is back.` : ''].filter(Boolean).join(' ');
   if (said) toast(said, why ? 'bad' : 'ok');
 }
-const closed = (hero, act) => (hero.toGive?.some((x) => x.act === act) ? saveWorked((c) => Object.assign(c, given(c, act))) : null);
+/** It is given, or for nobody: only now the spell before it is over. The server may have closed it with the gift. */
+async function closed(hero, act) {
+  if (!hero.toGive?.some((x) => x.act === act)) return;
+  let one;
+  if (!await saveWorked((c) => { one = c.toGive?.find((x) => x.act === act); Object.assign(c, given(c, act)); })) return;
+  for (const ev of nowOver(one)) await logAfter(ev.type, ev.payload); // eslint-disable-line no-await-in-loop
+}
 
 /**
  * Carry out what choose() said, for what may be paid for already: it arrives,

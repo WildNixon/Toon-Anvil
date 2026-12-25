@@ -114,7 +114,7 @@ export function tick(by, fight, keep) {
   return oneByOne(async () => {
     const { characters = [] } = getState();
     const now = bare(fight);
-    const held = characters.map((c) => [c.id, c.concentration, c.concentrationId, c.concentrationLast?.held, (c.effects || []).length]);
+    const held = characters.map((c) => [c.id, c.concentration, c.concentrationId, c.concentrationLast?.held, c.toGive, (c.effects || []).length]);
     const key = JSON.stringify([by, now, held, fight.effects]);
     if (key === last) return false;
     last = key;
@@ -124,7 +124,7 @@ export function tick(by, fight, keep) {
     const heroes = (id) => characters.find((c) => c.id === id);
     await g.catalogue();
     if (fight.effects) keepRows({ fight, keep: put }, g.settleRows(fight.effects, now, heroes, was));
-    if (!characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId)) return false;
+    if (!characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId || c.toGive)) return false;
     // With what lies on the rows: a foe may be the only one here who has a hero's spell.
     const all = { ...now, effects: fight.effects };
     if (db.mode !== 'server') return settleLocal(all, was);

@@ -78,6 +78,30 @@ class SoloFight(Table):
     def rows(self, page):
         return page.evaluate("async () => (await import('/core/store.js')).getState().encounter")
 
+    def test_what_they_had_before_waits_for_the_answer(self):
+        page = self.fight(slotState={}, concentration=None)
+        self.go(page, "sheet")
+        self.cast(page, "Bless")
+        self.level(page, 1)
+        self.pick(page, "Kim", "Ann")
+        self.told(page, "Bless given")
+        for answer, left in (("off", ["Bless"]), ("nobody", [])):
+            page.wait_for_timeout(700)
+            self.cast(page, "Bane")
+            self.level(page, 1)
+            page.wait_for_selector(".give-who")
+            page.wait_for_timeout(500)
+            self.assertEqual((self.has("kim"), self.has("ann")), (["Bless"], ["Bless"]))
+            if answer == "off":
+                page.keyboard.press("Escape")
+                self.told(page, "What Bane cost is back.")
+                self.assertEqual(self.disk("characters", "kim")["concentration"], "Bless")
+            else:
+                page.click(".action-sheet button:text-is('Nobody: it missed, or they saved')")
+            self.came(lambda: (self.has("kim"), self.has("ann")), (left, left))
+            page.wait_for_timeout(400)
+            self.assertEqual((self.has("kim"), self.has("ann")), (left, left))
+
     def test_a_spell_from_play_reaches_the_foe_in_combat(self):                        # joins-2
         for seen_combat in (False, True):
             with self.subTest(combat_had_an_effect=seen_combat):

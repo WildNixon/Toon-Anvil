@@ -11,6 +11,7 @@ import { dataFile } from './db.js';
 import { asHolder, fromHolder } from './combatant.js';
 import { conditionEnds, endConcentration } from './engine.js';
 import { bringing, conditionsNow, counting, rulesNow, sound } from './given.js';
+import { nowOver, waiting } from './owed.js';
 
 export { conditionsNow, counting, rulesNow };
 
@@ -92,6 +93,7 @@ function holds(hold, heroes, fight) {
   const row = hold.by.startsWith('hero:') ? null : (fight?.combatants || []).find((c) => c.id === hold.by);
   const who = hold.by.startsWith('hero:') ? heroes(hold.by.slice(5)) : row && asHolder(row);
   if (!who) return false;
+  if (waiting(who).includes(hold.id)) return true;
   const spell = who.concentration;
   // A page from before 3.7 casts the next spell and leaves the id of the last.
   if (spell) return (who.concentrationId || spell) === hold.id && (hold.spell ?? spell) === spell;
@@ -207,11 +209,13 @@ export function stopped(hero) {
   return { hero, lines };
 }
 
-/** The time of the spell they concentrate on, from now, or null when the list does not say it. */
+/** The time of the spell they concentrate on, from now, or null when the list does not
+ *  say it, and only its level when it needs no concentration from that slot on. */
 function newClock(hero, level) {
   const name = hero.concentration;
   const [key, spec] = Object.entries(list || {}).find(([, s]) => s.name === name && s.concentration) || [];
-  if (!spec || !isHeld(spec, level)) return null;
+  if (!spec) return null;
+  if (!isHeld(spec, level)) return { id: hero.concentrationId, name, level };
   const time = (spec.longer || []).findLast(([at]) => whole(level) >= at)?.[1] || spec.time || {};
   return { id: hero.concentrationId, name, key, ...(level ? { level } : {}), time: { ...time } };
 }
@@ -234,10 +238,11 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) {
     const same = clock?.id === id && clock.name === spell ? clock : {};
     clock = newClock(hero, same.level);
-    if (clock && same.longer) clock.longer = same.longer;
+    if (clock?.time && same.longer) clock.longer = same.longer;
   } else if (!clock || clock.id !== (spell ? id : last ? last.held : clock.ended && clock.id)) clock = null;
+  const untimed = clock?.time ? null : clock;
   const { out, back } = settle(clock?.time ? [clock] : [], timedBy(hero, clock?.id, fight, heroes), fight, () => null, was, day, timed);
-  [clock] = out;
+  clock = out[0] || untimed;
   if (clock) hero = { ...hero, concentrationClock: clock };
   else if ('concentrationClock' in hero) { hero = { ...hero }; delete hero.concentrationClock; }
   if (spell && clock?.over) {
@@ -251,6 +256,27 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   return { hero, lines: [] };
 }
 
+/** What waited longer than the turn it was cast in, or for a casting that is
+ *  itself over, has ended for good: then `was` goes. */
+function waited(hero, fight, day, timed, heroes) {
+  const still = waiting(hero);
+  const lines = [];
+  if (!Array.isArray(hero.toGive)) return { hero, lines };
+  const toGive = hero.toGive.filter((x) => x && typeof x === 'object').map((x) => {
+    if (!x?.was?.concentration) return x;
+    const id = x.was.concentrationId || x.was.concentration;
+    const turn = timed && timedBy(hero, id, fight, heroes) !== undefined ? { fight: fight.fightId, round: now(fight)[0],
+      of: fight.combatants[Math.min(now(fight)[1], fight.combatants.length - 1)].id } : null;
+    if (!still.includes(id) || day !== null || (timed && x.since && !(turn && ['fight', 'round', 'of'].every((k) => turn[k] === x.since[k])))) {
+      lines.push(...nowOver(x).map((e) => ({ ...e, characterId: hero.id })));
+      const { was, since, ...rest } = x;
+      return rest;
+    }
+    return turn && !x.since ? { ...x, since: turn } : x;
+  });
+  return { hero: { ...hero, toGive }, lines };
+}
+
 /** The casting they concentrate on, when it is of this spell and the time of it is known. */
 const casting = (hero, spec) => (spec.concentration && hero?.concentration === spec.name && hero.concentrationClock?.name === spec.name
   && hero.concentrationClock.id === hero.concentrationId ? hero.concentrationClock : null);
@@ -258,9 +284,12 @@ const casting = (hero, spec) => (spec.concentration && hero?.concentration === s
 /** { hero, lines }, or hero null when nothing moved. Without `stop` nobody lets go
  *  yet by what is on them: it may be about to go, when the giver is settled. */
 export function settleHero(hero, fight, heroes, was = null, day = null, timed = true, stop = true) {
-  if (!hero.effects?.length && !hero.concentration && !hero.concentrationClock) return { hero: null, lines: [] };
+  if (!hero.effects?.length && !hero.concentration && !hero.concentrationClock && !hero.toGive?.length) return { hero: null, lines: [] };
   const bearer = `hero:${hero.id}`;
-  let { hero: now, lines } = spellTime(hero, fight, was, day, timed, heroes);
+  const own = spellTime(hero, fight, was, day, timed, heroes);
+  const over = waited(own.hero, fight, day, timed, heroes);
+  let now = over.hero;
+  let lines = [...own.lines, ...over.lines];
   if (hero.effects?.length) {
     const self = now;
     const { out, ended, back } = settle(hero.effects, bearer, fight, (id) => (id === hero.id ? self : heroes(id)), was, day, timed);
@@ -383,7 +412,7 @@ export function lasting(giver, entry, fight, bearers) {
   if (!id || entry.hold?.id !== id) return giver;
   let [clock] = sound([giver.concentrationClock]);
   if (!(clock?.id === id && clock.time)) clock = newClock(giver, entry.level);
-  if (!clock) return giver;
+  if (!clock?.time) return giver;
   clock = timedIn(clock, fight, running(fight) && [`hero:${giver.id}`, ...bearers].find((who) => rowAt(fight, who) >= 0));
   for (const who of bearers) {
     const e = timedIn(entry, fight, who);
