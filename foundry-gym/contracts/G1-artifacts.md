@@ -424,3 +424,91 @@ writes one. No screen calls `giveNamed()` today: the six rows by `"name"` ask a 
 - **Q13. A new entry with `qty` 1, never a raised count,** also when the hero has one already: an entry holds
   whether that one thing is worn, attuned or used. Two rows by name hold it.
 - **Q14. As you expect.** `effects` takes a DM's own items off too, so units of ITEM-02 are wrong as well.
+
+### Amendment 2: 2026-12-25T00:46+00:00, TMP-09 (fixer), after the review of 3.8
+
+No counted data existed: `foundry-gym/series/G1.json` has no point. The review found that the command kept some
+faults of the app from the grader (R61), and that it typed the two Story records itself (R62). Both are mended here,
+on the tree that joins the review's two fix branches onto `cd3b5f4`. Where this amendment and the text above
+differ, this one holds.
+
+**1. What the app answers never stops a run (R61).** The command used to count some least numbers in the app's own
+answers. With the Cloak of Protection's rule deleted, or with everybody let in to attune, it wrote nothing and
+ended with an error, and the run read VOID where it should have failed. Now:
+
+- Every least number is counted over the cases, by what each was built to ask, before any answer is looked at. An
+  app that answers wrongly still has every line written. The lines of "What a unit is" that named an answer are
+  read so:
+
+  | It said | It is |
+  |---|---|
+  | `effects.jsonl`: each of the 25 promised items counted in at least one row | worn as it asks (`equipped`, and `attuned` where it needs that) in at least one row |
+  | `effects.jsonl`: 8 with two or three different counted items; 8 where an item sets a score, 3 of them as high already | the same, of things worn as they ask; "as high already" is by the item's text and `hero.scores` |
+  | `attune.jsonl`: 12 refusals with reason `"class"`, 4 `"spellcaster"`, 1 `"species"`, 3 `"limit"`; 12 acceptances with a note | that many asks where, by the note and the hero, this is the right answer |
+  | `shelf.jsonl`: 4 shelves of fewer than six rows | 4 of an arcane dealer in a hamlet, who has four things at most |
+
+  The added bars are met by the cases in the same way: B1 is 32 rows of book items with one of the 25 worn and 4
+  with a DM's own item worn, B2 is 12 asks to keep and 14 to refuse, B4 is a shelf whose last word on `reserve` is
+  a tick, B5 a hoard asked for. Counted by the text and not by the app, the rows that move the numbers are as many
+  as before.
+- **When a shipped function throws for one case, or gives nothing, that line is written all the same.** It has one
+  more field, `app_error` (text: which function, and what it said). Its cases stand as asked. Where the answer
+  would be, a number, a word or a true-or-false is null, a list is empty (each list in `sent` is null instead), and
+  a `scores` or `saves` object has its six keys with null. **A line with `app_error` is a wrong unit, whatever else
+  it holds.** This takes the place of "it never writes a row with an `error` field" in Amendment 1. A sound run has
+  no such line; no line has one today.
+- `charges.jsonl` asks for a fixed list of 44 things, written in the command. A thing the app has lost its count
+  for is a line with `max` null; its script has no "until none are left", since there is no count to go by.
+  Anything else the app counts is asked for too, as before.
+- `give.jsonl` asks for 16 things from `"items"` and 4 from `"valuables"` even when the app rolls too few hoards that
+  hold one. Such a line has `give.name` null and `app_error`.
+- `hero.scores` in `effects.jsonl` is the case's own list of scores and no longer the engine's answer for the bare
+  hero. The numbers are the same.
+- The command still writes nothing, and does not exit 0, in two cases only: a module or a function it needs is not
+  there at all (it cannot put any question to the app, and says which), or its own cases are fewer than the least
+  numbers. The second is a fault of the command and never of the app.
+
+**2. The Story's records are the app's (R62).** `event` in `potions.jsonl` is what `itemUsedEvent()` in
+`app/core/charges.js` answers, and in `give.jsonl` what `itemGivenEvent()` in `app/modes/dm/loot.js` answers. The
+sheet and the DM's desk log what the same two functions answer, so a fault in the type, the hero or the payload now
+shows here. The command adds one thing: a `type` the app's Story does not know is written as
+`"<type> is unknown to the Story"`. `event` in `potions.jsonl` has one more field, `characterId`, the drinker's id
+(`"g1-hero"`). When a drink was refused or nothing was given, nobody would log anything, and `event` is
+`{ "type": null, "characterId": null, "payload": {} }`. What stays unmeasured: that the screen calls the function
+after the save. The project's browser tests hold that. A potion that heals now also logs a second record, `healed`,
+which the sheet builds itself; it is in no artifact.
+
+In `give.jsonl`, `give.name` is the thing at `give.index` of `hoard_before` (or the book's name), and the name in
+`event` is the one the app says it gave.
+
+**3. `giveNamed()` has a screen.** The desk's "Give a thing by name" calls it, so the six rows by `"name"` ask what
+a button does. Amendment 1's "No screen calls `giveNamed()` today" no longer holds. They look the name up in the
+books with the things that have no price, as that button does.
+
+**4. Robe of Stars has its count.** `app/data/compendium/item-charges.json` now holds `robe-of-stars`: `max` 6,
+`regain` `"1d6"`, `when` `"dusk"`, `most` 1. This takes the place of the answer to Q8: 44 lines, one of them
+`"dusk"`, and Amendment 1's gap is closed. The `id`s after it in `charges.jsonl` move up by one.
+
+**5. Other changes in the app since `cd3b5f4`, as the lane can see them.**
+
+- `item-effects.json` holds 44 items, not 25. Of the 19 new ones, one moves a number this lane reads
+  (`thunderous-greatclub`: Strength is 20); the others give resistance, a speed, a skill, Initiative or hit points.
+  **No row has any of the 19, and the promise is still for the 25 named above only.** `robe-of-the-archmagi` also
+  adds 2 to the spell save DC, which is in no artifact.
+- The app now knows from the book which things need attunement when a pack entry does not say. Every entry here says.
+- A charge count is kept with its campaign, and put on today when it stands on a day that has not come. The command
+  reads and spends as the sheet does, through `recounted()`; no row has such a day.
+- Q6 stands as it was: no row asks for a second copy of a thing the hero is attuned to.
+
+**Rows now:** `effects` 92, `custom` 26, `attune` 58, `charges` 44, `potions` 30, `shelf` 31, `give` 26. Against a
+run at `cd3b5f4`, five files are the same byte for byte; `charges.jsonl` has the robe's line more and is
+otherwise the same but for `id`; `potions.jsonl` differs in `event.characterId` alone.
+
+**What this moves.** In the measure: `tools/g1_collect.mjs`, `tools/g1_collect.py`, this file, and
+`tests/test_items.py` (the project's own test, which the lane does not read). From the two fix branches, since
+`cd3b5f4`: `app/core/charges.js`, `app/core/items.js`, `app/data/item-effects.json`,
+`app/data/compendium/item-charges.json`, `app/homebrew/homebrew-ui.js`, `app/modes/dm/dm.css`,
+`app/modes/dm/loot.js`, `app/modes/dm/panels.js`, `app/modes/dm/shops.js`, `app/modes/sheet/sheet.js`,
+`app/modes/sheet/use.js`, `app/modes/shop/magic.js`, `app/modes/shop/stock.js`, `app/sim/appgym.js`,
+`tools/item_charges.py` and the tests `test_market.py`, `test_use.py`, `test_v36_homebrew.py`. The rules data the
+lane pins (`magic-items.json`, `equipment.json`) is untouched.
