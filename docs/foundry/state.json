@@ -1,76 +1,46 @@
 {
- "updated": "2026-12-25T04:29:45+00:00",
+ "updated": "2026-12-25T04:43:23+00:00",
  "now": {
-  "headline": "3.8.0 is done: G1 PASS. 3.9 is next.",
-  "position": "3.9 on claude/m2-base, with pull requests 1 and 3 merged in",
-  "tree": "ec13ba1",
+  "headline": "3.9.0 is done: G2 PASS. 3.10 is next, then 3.11 and 3.12.",
+  "position": "3.10 on claude/m3-base",
+  "tree": "e721d61",
   "plan_file": "docs/foundry/state.json (the shift's blocks)"
  },
  "shift": {
-  "id": "s39",
-  "title": "3.9, a market that moves",
+  "id": "s310",
+  "title": "3.10, casting, checked",
   "when": "not started; it starts on the user's call",
   "plan_file": "docs/foundry/state.json (these blocks)",
-  "milestone": "M2",
+  "milestone": "M3",
   "crew_max": 6,
   "heavy_ok": false,
   "before_start": [],
   "blocks": [
    {
     "time": "1h",
-    "title": "G2 contract, then the grader's prereg and lane",
-    "done_when": "the contract for 3.9 is committed and an independent grader has pinned it and registered G2 before any 3.9 code exists"
+    "title": "G3 contract, then the grader's prereg and lane",
+    "done_when": "the contract for 3.10 is committed and an independent grader has pinned it and registered G3 before any 3.10 code exists"
    },
    {
     "time": "3h",
-    "title": "M2: restocking, supply and demand, price it again (MKT-01, 02)",
+    "title": "M3: concentration, rituals, targets, materials (CAST-01 to 04)",
     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
    },
    {
     "time": "3h",
-    "title": "M2: haggling three ways, ripples, step names (MKT-03, 04, 05)",
+    "title": "M3: one slot a turn, sorcery points, a cast reaches the DM's fight (CAST-05 to 07)",
     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
-    "checkpoint": "G2"
+    "checkpoint": "G3"
    },
    {
     "time": "1h",
-    "title": "G2 counted run, then 3.9.0 released",
-    "done_when": "G2 has a counted verdict; on PASS, VERSION and its mirrors say 3.9.0 and the changelog has its entry",
-    "checkpoint": "G2"
+    "title": "G3 counted run, then 3.10.0 released",
+    "done_when": "G3 has a counted verdict; on PASS, VERSION and its mirrors say 3.10.0 and the changelog has its entry",
+    "checkpoint": "G3"
    }
   ]
  },
  "queue": [
-  {
-   "id": "s310",
-   "title": "3.10, casting, checked",
-   "milestone": "M3",
-   "crew_max": 6,
-   "heavy_ok": false,
-   "blocks": [
-    {
-     "time": "1h",
-     "title": "G3 contract, then the grader's prereg and lane",
-     "done_when": "the contract for 3.10 is committed and an independent grader has pinned it and registered G3 before any 3.10 code exists"
-    },
-    {
-     "time": "3h",
-     "title": "M3: concentration, rituals, targets, materials (CAST-01 to 04)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "3h",
-     "title": "M3: one slot a turn, sorcery points, a cast reaches the DM's fight (CAST-05 to 07)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "1h",
-     "title": "G3 counted run, then 3.10.0 released",
-     "done_when": "G3 has a counted verdict; on PASS, VERSION and its mirrors say 3.10.0 and the changelog has its entry",
-     "checkpoint": "G3"
-    }
-   ]
-  },
   {
    "id": "s311",
    "title": "3.11, a forge for items",
@@ -106,6 +76,20 @@
  "log": [
   {
    "date": "2026-12-25",
+   "time": "04:43",
+   "slot": "night",
+   "title": "3.9.0 built, reviewed, measured; pull requests 1 and 3 merged in",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G2 PASS"
+   ],
+   "commits": [],
+   "next": "3.10: build CAST-01 to 07"
+  },
+  {
+   "date": "2026-12-25",
    "time": "03:18",
    "slot": "night",
    "title": "3.8.0 built, reviewed three times, measured",
@@ -130,9 +114,9 @@
   {
    "id": "M2",
    "title": "3.9, a market that moves",
-   "status": "planned",
+   "status": "done",
    "lane": "G2",
-   "note": ""
+   "note": "3.9.0; G2 PASS 392/392, run 20261225-044303-f26a"
   },
   {
    "id": "M3",
@@ -151,7 +135,8 @@
  ],
  "lanes": {
   "G1": "M1",
-  "G2": "M2"
+  "G2": "M2",
+  "G3": "M3"
  },
  "rota": {
   "slots": [
@@ -190,6 +175,15 @@
    "builder": "TMP-16",
    "grader": "EMP-10",
    "set_at": "2026-12-25 03:18",
+   "note": ""
+  },
+  {
+   "lane": "G3",
+   "milestone": "M3",
+   "shift": "s310",
+   "builder": "TMP-23",
+   "grader": "EMP-14",
+   "set_at": "2026-12-25 04:43",
    "note": ""
   }
  ],
@@ -356,6 +350,44 @@
     "R137"
    ],
    "shift": "start"
+  },
+  {
+   "id": "F011",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "Findings of the 3.9 reviews",
+   "plan": "R187, R188, R189, R191, R192, R216 mended in 3.9.0; R215 (a table opened for another campaign than the one played) stays open",
+   "owner": "MGR-1",
+   "status": "planned",
+   "from": [
+    "R187",
+    "R188",
+    "R189",
+    "R191",
+    "R192",
+    "R215",
+    "R216"
+   ],
+   "shift": "s39"
+  },
+  {
+   "id": "F012",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "R190 price it again after rules are set, R195 an old ripple after a tie is made again, R196 a made-up good in a purchase",
+   "plan": "looked at and refuted for 3.9: meant by the design. Reopen only on the user's word",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R190",
+    "R195",
+    "R196"
+   ],
+   "shift": "s310"
   }
  ],
  "notes": [

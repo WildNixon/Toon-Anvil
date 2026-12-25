@@ -54,11 +54,11 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 | ITEM-04 | P0 | PASS | M1 | A wand counts its charges and gets them back at dawn. A potion is drunk from the pack (G1 20261225-031759-bb84) |
 | ITEM-05 | P0 | PASS | M1 | The DM changes price, count and "kept for friends" on a draft shelf, and removes or adds a thing by name (G1 20261225-031759-bb84) |
 | ITEM-06 | P1 | PASS | M1 | The DM hands one item to one hero, not a whole hoard (G1 20261225-031759-bb84) |
-| MKT-01 | P0 | Planned | M2 | A shop's shelf fills again as days pass, by settlement size, and no shop record is rewritten to do it. The DM can price a shop opened before 3.7 again with one tap (D6) |
-| MKT-02 | P0 | Planned | M2 | What the party buys up gets dearer in that region and eases back. Buying then selling never makes coin. Good custom raises a shop's regard by a step at most, unless the DM switches that off for the shop (D4) |
-| MKT-03 | P1 | Planned | M2 | Haggling by Persuasion, Intimidation or Deception, with the keeper's stubbornness set by the DM |
-| MKT-04 | P0 | Planned | M2 | A standing change suggests changes to tied factions, one hop, which the DM accepts or not |
-| MKT-05 | P1 | Planned | M2 | A faction's standing says Hostile to Revered wherever it is shown |
+| MKT-01 | P0 | PASS | M2 | A shop's shelf fills again as days pass, by settlement size, and no shop record is rewritten to do it. The DM can price a shop opened before 3.7 again with one tap (D6) (G2 20261225-044303-f26a) |
+| MKT-02 | P0 | PASS | M2 | What the party buys up gets dearer in that region and eases back. Buying then selling never makes coin. Good custom raises a shop's regard by a step at most, unless the DM switches that off for the shop (D4) (G2 20261225-044303-f26a) |
+| MKT-03 | P1 | PASS | M2 | Haggling by Persuasion, Intimidation or Deception, with the keeper's stubbornness set by the DM (G2 20261225-044303-f26a) |
+| MKT-04 | P0 | PASS | M2 | A standing change suggests changes to tied factions, one hop, which the DM accepts or not (G2 20261225-044303-f26a) |
+| MKT-05 | P1 | PASS | M2 | A faction's standing says Hostile to Revered wherever it is shown (G2 20261225-044303-f26a) |
 | CAST-01 | P0 | Planned | M3 | A second concentration spell asks before the first is dropped |
 | CAST-02 | P1 | Planned | M3 | A ritual is cast with no slot, and the DM is told ten minutes pass |
 | CAST-03 | P1 | Planned | M3 | Hold Person at 3rd level says two targets |
