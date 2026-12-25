@@ -26,6 +26,13 @@ class SpeciesSkills(Screens):
     def offered(self, page, select):
         return page.locator(f"{select} option").evaluate_all("(all) => all.map((o) => o.value).filter(Boolean)")
 
+    def ticked(self, page, select):
+        return [t for t in page.locator(f"{select} option").all_text_contents() if "already ticked" in t]
+
+    def guide(self, page):
+        at = page.locator("#level-guide")
+        return at.inner_text() if at.count() else ""
+
     def row(self, page, skill):
         box = page.locator(".skill-pick", has_text=skill)
         return box.locator("input").is_checked(), box.locator("input").is_disabled(), "from Human" in box.inner_text()
@@ -43,7 +50,8 @@ class SpeciesSkills(Screens):
         page = self.build()
         page.click("#level-guide button:text-is('Skill from Human')")
         self.until(page, "(s) => document.activeElement === document.querySelector(s)", HUMAN)
-        self.assertFalse({"perception", "insight", "athletics", "intimidation"} & set(self.offered(page, HUMAN)))
+        self.assertFalse({"athletics", "intimidation"} & set(self.offered(page, HUMAN)))
+        self.assertEqual(self.ticked(page, HUMAN), ["Insight (already ticked)", "Perception (already ticked)"])
         self.shoot(page, "asked", HUMAN)
         page.select_option(HUMAN, "survival")
         self.came(lambda: self.kim().get("choices"), {"species:skillful": "survival"})
@@ -62,7 +70,8 @@ class SpeciesSkills(Screens):
         page.wait_for_selector(HUMAN)
         page.select_option("[data-choice=species] select", "elf")
         page.wait_for_selector(ELF)
-        self.assertEqual(self.offered(page, ELF), ["survival"], "the other two are ticked for the class")
+        self.assertEqual(self.offered(page, ELF), ["insight", "perception", "survival"])
+        self.assertEqual(self.ticked(page, ELF), ["Insight (already ticked)", "Perception (already ticked)"])
         self.assertEqual(self.row(page, "Survival"), (False, False, False))
         self.came(lambda: self.kim().get("choices"), {})
         page.select_option("[data-choice=species] select", "orc")
@@ -79,10 +88,57 @@ class SpeciesSkills(Screens):
         self.assertEqual(self.row(page, "Survival"), (True, False, False))
         self.shoot(page, "old-human", HUMAN)
         page.select_option(HUMAN, "survival")
-        self.came(lambda: (self.kim()["skills"], self.kim().get("choices")),
-                  (["perception", "insight"], {"species:skillful": "survival"}))
+        self.came(lambda: self.kim().get("choices"), {"species:skillful": "survival"})
         page.wait_for_selector(".skill-pick:has-text('from Human')")
         self.assertEqual(self.row(page, "Survival"), (True, True, True))
+        self.assertNotIn("more skill", self.guide(page))
+
+    def test_an_elf_who_ticked_all_three_is_still_asked(self):
+        page = self.build(species="elf", background="acolyte", skills=["perception", "stealth"],
+                          classes=[{"class": "ranger", "level": 1, "subclass": None}])
+        page.wait_for_selector(ELF)
+        page.locator(".skill-pick", has_text="Survival").locator("input").check()
+        self.came(lambda: sorted(self.kim()["skills"]), ["perception", "stealth", "survival"])
+        page.wait_for_selector("#level-guide button:text-is('Skill from Elf')")
+        self.assertEqual(self.ticked(page, ELF), ["Perception (already ticked)", "Survival (already ticked)"])
+        self.shoot(page, "elf-all-ticked", ELF)
+        page.select_option(ELF, "perception")
+        page.wait_for_selector("#level-guide button:text-is('1 more skill')")
+        page.locator(".skill-pick", has_text="Nature").locator("input").check()
+        self.until(page, "() => !/more skill|Skill from/.test(document.querySelector('#level-guide')?.innerText || '')")
+        self.assertEqual(page.crashed, [])
+
+    def test_nothing_left_to_name_says_why(self):
+        more = {"species": "elf", "background": "acolyte", "feats": ["skilled"], "skills": ["stealth"],
+                "choices": {"feat:listed-1:pick-1": "Perception", "feat:listed-1:pick-2": "Survival"}}
+        page = self.build(**more)
+        page.wait_for_selector("[data-choice='species:keen-senses']:has-text('Perception from Skilled')")
+        self.assertEqual(self.offered(page, ELF), [])
+        self.assertIn("Skill from Elf", self.guide(page))
+        self.shoot(page, "nothing-left", ELF)
+        page.click("nav button:text-is('Play')")
+        page.wait_for_selector(".choice:has-text('Skill from Elf')", state="attached")
+        self.assertIn("The rules give no other skill",
+                      page.locator(".choice", has_text="Skill from Elf").first.text_content())
+
+    def test_a_wrong_answer_is_put_right(self):
+        page = self.build(skills=["perception", "insight", "survival"])
+        page.wait_for_selector(HUMAN)
+        page.select_option(HUMAN, "perception")
+        self.came(lambda: self.kim().get("choices"), {"species:skillful": "perception"})
+        page.wait_for_selector(".skill-pick:has-text('Perception'):has-text('from Human')")
+        page.select_option(HUMAN, "survival")
+        page.wait_for_selector(".skill-pick:has-text('Survival'):has-text('from Human')")
+        self.assertEqual([self.row(page, s)[0] for s in ("Perception", "Insight", "Survival")], [True] * 3)
+        self.assertNotIn("more skill", self.guide(page))
+        page.select_option(HUMAN, "stealth")
+        page.wait_for_selector("text=Survival is given up.")
+
+    def test_a_skill_from_skilled_says_so(self):
+        page = self.build(choices={"feat:species": "skilled", "feat:species:pick-1": "Stealth"})
+        page.wait_for_selector(".skill-pick:has-text('Stealth'):has-text('from Skilled')")
+        page.click("nav button:text-is('Play')")
+        page.wait_for_selector("button.skill.is-prof:has-text('Stealth'):has-text('from Skilled')")
 
     def test_answered_at_the_table_with_the_forge_closed(self):
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "background": "soldier",
@@ -95,6 +151,7 @@ class SpeciesSkills(Screens):
         pick.wait_for(state="attached")
         page.evaluate("() => document.querySelectorAll('details').forEach((d) => { d.open = true; })")
         pick.select_option("survival")
+        self.assertIn("Survival (already ticked)", pick.locator("option").all_text_contents())
         page.locator(".choice", has=pick).locator("button:text-is('Choose')").click()
         page.wait_for_selector("button.skill:has-text('Survival'):has-text('from Human')")
         self.came(lambda: self.kim().get("choices"), {"species:skillful": "survival"})

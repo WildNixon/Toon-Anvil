@@ -940,7 +940,19 @@ function choiceField(c) {
     // What a score is today helps in choosing, and misleads once chosen.
     c.options.map((o) => ({ id: o.key,
       name: o.note && o.key !== c.value ? `${o.label} (${o.note})` : o.label })),
-    c.value, (v) => update((next) => answer(next, c, v)), 'Not chosen yet',
+    c.value, (v) => {
+      let lost = null;
+      return update((next) => {
+        const held = next.choices?.[c.key];
+        const ticked = (list) => (list || []).some((s) => s.toLowerCase() === held);
+        const before = ticked(next.skills);
+        const out = answer(next, c, v);
+        // Given up without a word: a tick from the class, or what another device answered.
+        lost = c.ticks && held && held !== v && !c.ticks.given.includes(held) && !ticked(out.skills)
+          && (before || held !== c.value) ? held : null;
+        return out;
+      }, () => lost && toast(`${cap(lost)} is given up.${v ? ` ${c.name}: ${cap(v)}.` : ''}`));
+    }, 'Not chosen yet',
   ), c.key);
   box.querySelector('select').setAttribute('aria-label', c.name);
   if (c.problem) {
@@ -960,8 +972,6 @@ function choiceField(c) {
  */
 function answer(next, c, v) {
   setChoice(next, c, v || '');
-  // Ticked for the class before the species asked: that tick is free again.
-  if (/^species:/.test(c.key)) next.skills = (next.skills || []).filter((s) => s.toLowerCase() !== v);
   if (c.panel !== 'feats') return next;
   next.choices = { ...(next.choices || {}) };
   // Another feat asks other questions, and another spell list has other spells.

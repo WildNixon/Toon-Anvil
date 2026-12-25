@@ -1291,10 +1291,10 @@ function choiceField(c, d, onPick) {
   const byId = (id) => c.options.find((o) => o.key === id);
   const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}` },
   el('option', { value: '' }, 'Not chosen yet'),
-  ...c.options.map((o) => el('option', { value: o.key }, o.label)));
+  ...c.options.map((o) => el('option', { value: o.key }, c.ticks && o.note ? `${o.label} (${o.note})` : o.label)));
   pick.value = c.value || '';
   const text = el('div', { class: 'choice-text' });
-  const explain = () => { text.innerHTML = md(byId(pick.value)?.text || ''); };
+  const explain = () => { text.innerHTML = md(byId(pick.value)?.text || (c.options.length ? '' : c.problem) || ''); };
   pick.addEventListener('change', () => { explain(); onPick?.(pick.value); });
   explain();
   return { pick, text };

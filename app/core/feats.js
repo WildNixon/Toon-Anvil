@@ -164,18 +164,6 @@ export function skillTrait(species, trait, effects) {
   return out;
 }
 
-/**
- * Ticks that can be the species' own: before it was asked for, people ticked
- * it among the class skills. All of them when there are more than the class
- * gives, else the ones that are not on its list.
- */
-export function spareTicks(ch, sources) {
-  const { n, from } = classSkills((sources.classes || []).find((c) => c.id === String(ch.classes?.[0]?.class).toLowerCase()));
-  const bg = backgroundGifts((sources.backgrounds || []).find((b) => b.id === ch.background)).skills.map((s) => s.toLowerCase());
-  const ticks = [...new Set((ch.skills || []).map((s) => s.toLowerCase()))].filter((s) => !bg.includes(s));
-  return new Set(!n ? [] : ticks.length > n ? ticks : ticks.filter((s) => from.length && !from.includes(s)));
-}
-
 /** Said beside an increase chosen here, when the old text box holds some too. */
 function typedToo(ch) {
   const list = Object.entries(ch.abilityBonuses || {}).filter(([, v]) => v)

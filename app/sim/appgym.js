@@ -3043,9 +3043,10 @@ export const SUITES = [
 
           const fresh = soldier('human', ['perception', 'insight']);
           const [q] = ask(at(fresh));
-          c.eq(keys(q).filter((k) => ['perception', 'insight', 'athletics', 'intimidation'].includes(k)), [],
-            'a human is not offered what the class or the background gave');
-          c.eq([keys(q).length, owed(fresh)], [14, ['Skill from Human']], 'any of the others, and it is said to be open');
+          c.eq(keys(q).filter((k) => ['athletics', 'intimidation'].includes(k)), [], 'a human is not offered what the background gave');
+          c.eq(q.options.filter((o) => o.note).map((o) => [o.key, o.note]), [['insight', 'already ticked'], ['perception', 'already ticked']],
+            'the ticks of the class are, and say so');
+          c.eq([keys(q).length, owed(fresh)], [16, ['Skill from Human']], 'any of the others, and it is said to be open');
           const done = setChoice(structuredClone(fresh), q, 'survival');
           c.eq([at(done).skills.survival.from, at(done).skills.athletics.from, at(done).skills.insight.from, owed(done)],
             ['Human', 'Soldier', null, []], 'answered, it says where it is from');
@@ -3083,6 +3084,72 @@ export const SUITES = [
           c.eq([gone.species, gone.choices, has(at(gone)), gone.expertise], ['elf', {}, ['athletics', 'insight', 'intimidation', 'perception'], []],
             'and another species forgets it');
           c.eq(pickSpecies(old, 'orc', at(old)).skills, old.skills, 'but not a tick nobody called the human\'s');
+
+          // Every order of choosing. `rename` is what Build does with an answer.
+          const rename = (ch, v) => setChoice(structuredClone(ch), ask(at(ch))[0], v);
+          const ranger = (skills, more) => soldier('elf', skills, { background: 'acolyte',
+            classes: [{ class: 'ranger', level: 1, subclass: null }], ...more });
+          const full = ranger(['perception', 'stealth', 'survival']);
+          c.eq([keys(ask(at(full))[0]), owed(full)], [['perception', 'survival'], ['Skill from Elf']],
+            'an elf ranger who ticked all three is still asked, and may name a tick');
+          const freed = rename(full, 'perception');
+          c.eq([has(at(freed)), owed(freed), at(freed).skills.perception.from], [has(at(full)), ['1 more skill'], 'Elf'], 'which frees it');
+          const first = { ...rename(ranger([]), 'perception'), skills: ['stealth', 'survival', 'nature'] };
+          c.eq([owed(first), has(at(first)).length], [[], 6], 'the question first and the class after comes to six too');
+
+          const stuck = ranger([], { choices: { 'feat:species': 'skilled' }, feats: ['skilled'] });
+          Object.assign(stuck.choices, { 'feat:listed-1:pick-1': 'Perception', 'feat:listed-1:pick-2': 'Survival' });
+          const [none] = ask(at(stuck));
+          c.eq([none?.options, none?.problem, owed(stuck)], [[],
+            'Insight from Acolyte, Perception from Skilled, Survival from Skilled: all there already. The rules give no other skill instead.',
+            ['Skill from Elf', '3 more skills']], 'nothing left to name: the question stays, and says why');
+
+          const feat = soldier('human', ['perception', 'insight'], { choices: { 'feat:species': 'skilled', 'feat:species:pick-1': 'Stealth' } });
+          c.eq([at(feat).skills.stealth.from, owed(feat)], ['Skilled', ['Skill from Human']], 'a skill from Skilled is not the human\'s');
+          c.eq(owed({ ...feat, skills: ['perception', 'stealth'] }), ['Skill from Human', '1 more skill'], 'and a class tick spent on it is owed');
+
+          const druid = soldier('elf', ['nature', 'perception'], { classes: [{ class: 'druid', level: 1, subclass: null }] });
+          c.ok(keys(ask(at(druid))[0]).includes('perception'), 'a tick can be named when there are no more than the class gives');
+          c.eq(owed(rename(druid, 'perception')), ['1 more skill'], 'and another is due');
+
+          const three = soldier('human', ['perception', 'insight', 'survival']);
+          const right = rename(rename(three, 'perception'), 'survival');
+          c.eq([has(at(right)), owed(right)], [has(at(three)), []], 'a wrong first answer put right costs nothing');
+          c.eq(has(at(rename(rename(three, 'survival'), ''))), has(at(three)), 'nor does one taken back');
+          const stale = setChoice(rename(three, 'survival'), ask(at(three))[0], 'stealth');
+          c.eq([has(at(stale)), owed(stale)], [['athletics', 'insight', 'intimidation', 'perception', 'stealth'], []],
+            'and a page that had not seen the first answer still replaces it');
+
+          const twice = soldier('human', ['perception', 'insight'], { choices: { 'species:skillful': 'athletics' }, expertise: ['athletics'] });
+          c.eq(owed(twice), ['Skill from Human'], 'one the background gives as well is said to be one short');
+          const orc = pickSpecies(twice, 'orc', at(twice));
+          c.eq([at(orc).skills.athletics.expertise, at(orc).skills.athletics.from], [true, 'Soldier'], 'expertise stays while the background gives the skill');
+
+          // Shuffled: what is held, owed and asked always comes to what the rules give.
+          let seed = 7;
+          const roll = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+          const wrong = [];
+          for (let round = 0; round < 60; round += 1) {
+            let ch = soldier(['elf', 'human'][roll(2)], [], { background: ['acolyte', 'soldier', 'criminal'][roll(3)],
+              classes: [{ class: ['fighter', 'ranger', 'druid'][roll(3)], level: 1, subclass: null }] });
+            const n = ch.classes[0].class === 'ranger' ? 3 : 2;
+            const steps = [];
+            for (let i = 0; i < 12; i += 1) {
+              const d = at(ch);
+              const [now] = ask(d);
+              const before = has(d);
+              const due = Number.parseInt(owed(ch).find((t) => /more skill/.test(t)), 10) || 0;
+              if (!now || before.length + due + (now.value && !now.problem ? 0 : 1) !== 3 + n) { wrong.push(`${ch.species} ${ch.classes[0].class} ${ch.background}: ${steps.join(', ')}`); break; }
+              const free = Object.keys(d.skills).filter((s) => !d.skills[s].proficient);
+              if (due && roll(2)) { const s = free[roll(free.length)]; ch = { ...ch, skills: [...ch.skills, s] }; steps.push(`tick ${s}`); continue; }
+              const v = keys(now)[roll(keys(now).length)];
+              const next = rename(ch, v);
+              const lost = before.filter((s) => !has(at(next)).includes(s) && s !== now.value);
+              if (lost.length) { wrong.push(`${steps.join(', ')}, name ${v} loses ${lost}`); break; }
+              ch = next; steps.push(`name ${v}`);
+            }
+          }
+          c.eq(wrong, [], 'in sixty shuffled orders nothing goes missing without a word');
 
           // As older books and people's own write it. No name is known here.
           const own = (text, effects) => {

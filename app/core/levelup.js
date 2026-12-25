@@ -17,7 +17,7 @@ export function forget(choices, key) {
 /** Another species: what the old one asked goes with it, feat and skill. */
 export function pickSpecies(ch, id, derived) {
   const next = { ...ch, species: id, choices: { ...(ch.choices || {}) } };
-  for (const c of derived?.choices || []) if (/^species:/.test(c.key)) setChoice(next, c, '');
+  for (const c of derived?.choices || []) if (/^species:/.test(c.key)) setChoice(next, c, null);
   delete next.choices['feat:species'];
   forget(next.choices, 'feat:species');
   return { ...next, choices: forget({ ...next.choices }, 'species') };
@@ -85,7 +85,8 @@ export function openQuestions(ch, derived, compendium) {
       out.push({ key: `subclass:${i}`, text: `${cls.name} subclass` });
     }
   });
-  for (const c of derived?.choices || []) if (!c.value) out.push({ key: c.key, text: c.name });
+  // A species' skill that the background gives too is one short: another may be named.
+  for (const c of derived?.choices || []) if (!c.value || (c.ticks && c.problem)) out.push({ key: c.key, text: c.name });
 
   const skills = skillsOwed(ch, derived, compendium);
   if (skills) out.push({ key: 'skills', text: skills });
@@ -102,16 +103,18 @@ export function openQuestions(ch, derived, compendium) {
 
 /**
  * The class skills a hero is short of, in words, or null when all are ticked.
- * One ticked that the background or the species gives as well is not one of
+ * One ticked that the background, the species or a feat gives as well is not one of
  * them: by the rules another is picked in its place. The species' own skill
  * is a question by itself.
  */
 function skillsOwed(ch, derived, compendium) {
-  const by = (list, id) => (compendium[list] || []).find((x) => x.id === id);
-  const species = by('species', ch.species)?.name;
-  const given = backgroundGifts(by('backgrounds', ch.background)).skills.map((s) => s.toLowerCase());
-  const has = new Set((ch.skills || []).map((s) => s.toLowerCase())
-    .filter((s) => !given.includes(s) && !(species && derived?.skills[s]?.from === species)));
-  const short = classSkills(by('classes', String(ch.classes?.[0]?.class).toLowerCase())).n - has.size;
+  const cls = (compendium.classes || []).find((c) => c.id === String(ch.classes?.[0]?.class).toLowerCase());
+  const given = new Set([
+    ...(derived?.choices || []).filter((c) => /^species:/.test(c.key)).map((c) => c.value),
+    ...(derived?.features || []).filter((f) => /^feat:/.test(f.id) || /^(Species|Background)\b/.test(f.origin))
+      .flatMap((f) => (f.effects || []).filter((e) => e.type === 'proficiency' && e.kind === 'skill'))
+      .flatMap((e) => (e.values || []).map((s) => s.toLowerCase()))]);
+  const own = new Set((ch.skills || []).map((s) => s.toLowerCase()).filter((s) => !given.has(s)));
+  const short = classSkills(cls).n - own.size;
   return short > 0 ? `${short} more ${short === 1 ? 'skill' : 'skills'}` : null;
 }
