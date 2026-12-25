@@ -75,8 +75,9 @@ export function nextCart(shop, day) {
 const oddsOf = (row) => (row?.kind === 'magic'
   ? own(COMES_BACK, String(row.rarity || '').trim().toLowerCase()) || 0 : 1);
 
-/** Whether a thing that is sold comes in again. The shelf and the words on it both ask here. */
+/** Whether a thing that is sold comes in again: a made one never. The shelf and the words on it both ask here. */
 export function comesBack(row) {
+  if (row?.made) return 'no';
   const odds = oddsOf(row);
   return odds >= 1 ? 'yes' : odds > 0 ? 'perhaps' : 'no';
 }

@@ -88,6 +88,16 @@ export function magicPrice(item) {
 }
 
 /**
+ * What a thing the DM made costs: the value of its rarity and the price of
+ * the plain thing under it. Without that, made plate would cost less than
+ * plain. Null for a rarity nobody knows.
+ */
+export function madePrice(rarity, baseCp = 0) {
+  const worth = RARITY_CP[rarityOf({ rarity })];
+  return worth ? worth + baseCp : null;
+}
+
+/**
  * A magic item by its id. "+1, +2, or +3" used to be one entry with one id;
  * that id now means the first of the versions that took its place.
  */
@@ -125,22 +135,31 @@ export async function loadCatalog({ unpriced = false } = {}) {
 /** An id nothing else in the pack has: two of one potion are two things. */
 export const packId = () => `it-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+/** What a magic thing has over a plain one, and what armour asks: passed on where it is there. */
+const AS_IT_IS = ['made', 'base', 'bonus', 'magical', 'magic', 'strength', 'stealth'];
+
 /**
  * One thing as it goes into a pack: what the sheet reads, and no more. The
  * category is what tells a bow from a sword, so it always travels. `costCp` is
  * what was paid, which a sale goes by. Bought for less than the book asks, it
  * keeps that price too, in `listCp`: a spell asks what a thing is worth.
+ *
+ * Words and rules travel only with what is in no book: a DM's own item, a
+ * made one, or a row of a shelf (it has a `key`, and nothing in the books
+ * does). shelfRow() lets words onto a row only for the first two, so a row
+ * that has any needs no mark of its own, on an old shelf either.
  */
 export function carry(item, costCp = item.costCp || 0) {
+  const ownWords = item.custom || item.made || item.key;
   return {
     id: packId(), name: item.name, kind: item.kind || 'gear', qty: 1,
     category: item.category, weight: item.weight, damage: item.damage,
     properties: item.properties, mastery: item.mastery, ac: item.ac,
     rarity: item.rarity, attunement: item.attunement, equipped: false, costCp,
     ...(item.costCp > costCp ? { listCp: item.costCp } : {}),
-    // A DM's own item is in no book on a phone that has not read it: its words travel with it.
-    ...(item.custom && item.text ? { text: item.text } : {}),
-    ...(item.custom && item.effects?.length ? { effects: item.effects } : {}),
+    ...Object.fromEntries(AS_IT_IS.filter((field) => item[field] !== undefined).map((field) => [field, item[field]])),
+    ...(ownWords && item.text ? { text: item.text } : {}),
+    ...(ownWords && item.effects?.length ? { effects: item.effects } : {}),
   };
 }
 
@@ -326,8 +345,8 @@ export const wasPricedBefore = (shop) => shop?.priced !== true
 /**
  * An old shop with its prices from the books as they are now, and nothing
  * else changed. No chance in it, so a second press gives the same. A thing no
- * book has keeps its price: `unknown` counts those, `changed` the prices that
- * are another than before.
+ * book has keeps its price, and so does a made one whatever its name:
+ * `unknown` counts those, `changed` the prices that are another than before.
  */
 export function priceAgain(shop, catalog) {
   const markup = SHOP_TYPES[shop.type]?.markup || 1;
@@ -338,7 +357,7 @@ export function priceAgain(shop, catalog) {
     const id = /^a?\d+-(.+)$/.exec(row.key)?.[1];
     const entry = (id && (catalog.find((i) => i.id === id) || catalog.find((i) => i.replaces === id)))
       || catalog.find((i) => called(i.name) === called(row.name));
-    if (!(entry?.costCp > 0)) { unknown += 1; return row; }
+    if (row.made || !(entry?.costCp > 0)) { unknown += 1; return row; }
     const priceCp = Math.max(1, tidy(entry.costCp * markup));
     if (priceCp !== row.priceCp) changed += 1;
     return { ...row, priceCp, costCp: entry.costCp };
