@@ -459,6 +459,26 @@ class Screens(Shown):
         self.shows(page, "0 of 500 GP spent here", self.FOLD)
         self.assertEqual(page.crashed, [])
 
+    def test_a_desk_drawn_before_the_shop_was_raised_takes_its_own_number(self):
+        box = f"{self.FOLD} input[aria-label='Regard for the party']"
+        self.keep("shops", {**SHOP, "standing": 0})
+        page = self.desk()
+        said = f"{self.FOLD} [data-repute]"
+        self.shows(page, "Neutral:", said)
+        # Typed where nothing raised it, the number is no news: the count goes on.
+        self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 100}))
+        page.click(box, click_count=3)
+        page.keyboard.type("0")
+        page.keyboard.press("Tab")
+        self.shows(page, "1 of 500 GP spent here", self.FOLD)
+        self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 60000}))
+        page.click(box, click_count=3)
+        page.keyboard.type("0")
+        page.keyboard.press("Tab")
+        self.came(lambda: [self.disk("shops", "s1").get(k) for k in ("standing", "custom")], [0, {"on": True, "from": 60100}])
+        self.shows(page, "0 of 500 GP spent here", self.FOLD)
+        self.assertEqual(page.crashed, [])
+
     def test_a_shop_whose_faction_is_gone_keeps_its_number_when_it_is_typed(self):
         box = f"{self.FOLD} input[aria-label='Regard for the party']"
         self.keep("shops", {**SHOP, "standing": 0, "factionId": "gone"})

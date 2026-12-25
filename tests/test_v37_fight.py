@@ -12,6 +12,7 @@ import json
 import os
 import unittest
 
+import tests.test_link as link
 import tests.test_words as words
 from tests._harness import table
 from tests.test_link import hero
@@ -316,6 +317,46 @@ class TheSave(Table):
         kim.click(".save-ask button:text-matches('^Roll it')")
         self.came(lambda: [(e["payload"]["advantage"], len(e["payload"]["faces"])) for e in self.story("roll")], [(True, 2)])
         self.assertEqual(dm.crashed + kim.crashed + ann.crashed, [])
+
+    def test_news_that_comes_while_the_screen_is_read_again(self):
+        """A blow draws a phone's screen again. What the DM did while it read
+        was told to nobody, and a settled save stayed on the screen."""
+        dm = self.desk()
+        self.fight(dm, ("Goblin Warrior", 1))
+        for mode, who, token in (("sheet", "kim", self.kim), ("table", "ann", self.ann)):
+            with self.subTest(mode):
+                page = self.open(mode, token=token)
+                self.ask(dm, damage="", who="Every hero and ally")
+                page.wait_for_selector(".save-ask")
+                page.wait_for_timeout(300)
+                # News in the moment between two screens: the old one lets go.
+                page.evaluate("""async (mode) => {
+                  const live = await import('/core/live.js');
+                  const old = document.querySelector(`main [data-rendered='${mode}']`);
+                  window.gap = 0;
+                  new MutationObserver(() => { if (!old.dataset.rendered && !window.gap) { window.gap = 1; live.wake('encounters'); } })
+                    .observe(old, { attributes: true });
+                }""", mode)
+                held = []
+
+                def hold(route):
+                    if page.evaluate("() => window.gap") and not held:
+                        held.append((route, route.fetch()))
+                    else:
+                        route.fallback()
+                page.route("**/api/encounters/current", hold)
+                self.keep("characters", {**self.disk("characters", who), "hp": {"max": 28, "current": 20, "temp": 0}})
+                self.assertEqual(self.put(f"/api/characters/{who}", self.disk("characters", who), token=self.dm).status, 200)
+                end = link.time.monotonic() + 10
+                while not held and link.time.monotonic() < end:
+                    page.wait_for_timeout(20)
+                self.assertTrue(held, "the screen was not drawn again")
+                self.press(dm, "Drop it")
+                self.came(lambda: self.shared().get("call"), None)
+                page.wait_for_timeout(500)
+                held[0][0].fulfill(response=held[0][1])          # the fight as it was
+                self.until(page, "() => !document.querySelector('.save-ask')", timeout=5)
+                self.assertEqual(page.crashed, [])
 
     def test_a_player_cannot_answer_for_somebody_else(self):
         dm = self.desk()

@@ -1,11 +1,20 @@
 # Roadmap
 
+## 3.9: a market that moves
+
+**Built as 3.9.0.** Shelves fill again, what is bought up gets dearer, good
+custom counts, haggling goes three ways, and a faction's standing ripples when
+the DM says so. Planned in `docs/ACTION-PLAN-3.7.md`; the rows are MKT-01 to 05
+in `docs/foundry/ROADMAP.md`.
+
+**Next:** 3.10 casting checked, 3.11 a forge for items.
+
 ## 3.9: the fight keeps the turn
 
 **Built, and goes out with 3.9.0.** Written 2026-12-24 as 3.7, against 3.6.0,
 before the market took that number. All thirteen rows
-are in and tested (`tests/test_v37_fight.py`); they sit under Unreleased in the
-changelog until a table has played a night on them. The research and the
+are in and tested (`tests/test_v37_fight.py`). No table of people has played a
+night on them yet. The research and the
 reasons are in `docs/COMBAT.md`; the chart is `docs/flow/v37.plan.toml`.
 
 The fight was a list with hit points. This makes it keep the turn: what ends,
@@ -53,9 +62,6 @@ and README.
 **Built and released as 3.8.0.** Planned in `docs/ACTION-PLAN-3.7.md`, section 4, and built
 by a crew on the Shiro Foundry: `docs/foundry/ROADMAP.md` holds each thing it
 had to do, and `foundry-gym` the measure that decided it was done.
-
-**Next:** 3.9 a market that moves, 3.10 casting checked, 3.11 a forge for
-items.
 
 ## 3.7: the market put right
 
@@ -117,7 +123,8 @@ hero has on the sheet without somebody choosing it.
 Written as 3.7 before the market took that number.
 
 - **Effects from the party and the DM.** A buff is given to a hero, is listed on
-  their sheet, counts by itself, and runs out in rounds during a fight.
+  their sheet, counts by itself, and runs out in rounds during a fight. The
+  running out is built in 3.9: effects there end on a turn.
 - **Trading between heroes.** Items and coins, both sides agree, and the DM
   approves each trade (the default), only watches, or switches it off. Every
   trade is logged for the DM in all three. A party chest.

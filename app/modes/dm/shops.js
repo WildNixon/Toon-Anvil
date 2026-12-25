@@ -267,8 +267,8 @@ function rulesOf(shop, change) {
   // Kept when the box is left as well as when it changes: a box drawn again
   // while it was typed in holds the typed number and has no change to tell of.
   // The number a box already says is kept again only when it was typed, and
-  // `says(typed)` finds something in it: going through a box is no word.
-  const num = (label, value, lo, hi, set, more = {}, says = () => false) => {
+  // where that can mean something (`again`): going through a box is no word.
+  const num = (label, value, lo, hi, set, more = {}, again = false) => {
     let touched = false;
     const keep = (e) => {
       const empty = e.target.value === '';
@@ -277,9 +277,9 @@ function rulesOf(shop, change) {
       // and is not taken for something still to be saved when drawn again.
       e.target.value = String(typed);
       e.target.defaultValue = String(typed);
-      const again = touched && !empty && says(typed);
+      const said = touched && !empty && again;
       touched = false;
-      if (typed !== value || again) change((s, spent) => set(s, typed, spent));
+      if (typed !== value || said) change((s, spent) => set(s, typed, spent));
     };
     return el('input', { type: 'number', min: String(lo), max: String(hi), step: '1', value: String(value),
       'aria-label': label, 'data-keep': `shop-rule:${shop.id}:${label}`, ...more,
@@ -290,9 +290,13 @@ function rulesOf(shop, change) {
   const factions = campaign?.factions || [];
   box.append(el('div', { class: 'shop-rule' },
     field('Regard for the party', num('Regard for the party', regard, REPUTE_MIN, REPUTE_MAX,
-      (s, v, spent) => setRegard(ownRegard(s, spent), v, spent), follows ? { disabled: true } : {},
       // The shop's own number again: it ends what good custom raised, and lets go of a faction that is gone.
-      (typed) => typed !== current.now || (!!shop.factionId && !follows))),
+      // Asked of the shop and the Story as they are now: the party may have spent since this was drawn.
+      (s, v, spent) => {
+        const is = regardNow(s, events);
+        return v === is.set && !is.raised && !(s.factionId && !factionOf(s)) ? s : setRegard(ownRegard(s, spent), v, spent);
+      },
+      follows ? { disabled: true } : {}, true)),
     factions.length ? field('Follows a faction', el('select', {
       'aria-label': 'Follows a faction',
       onChange: (e) => {

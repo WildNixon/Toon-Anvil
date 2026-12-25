@@ -15,10 +15,32 @@ and are left as they are.
 
 ## [Unreleased]
 
-The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
-`docs/ROADMAP.md`.
+## [3.9.0] - 2026-12-25
 
-### Added
+A market that moves, and a fight that keeps the turn. The fight's plan and its
+reasons are in `docs/COMBAT.md`; the market's are in `docs/ACTION-PLAN-3.7.md`.
+
+### Added: the market
+- **The shelf fills again.** What was sold comes back as the campaign's days
+  pass, often in a city and seldom in a hamlet. A thing that is sold out says
+  when more comes, or that it may not. Rare magic hardly ever does.
+- **What you buy up gets dearer.** Five percent for each one bought in that
+  region, fifty at most, and it eases over ten days. The label says so.
+- **Good custom counts.** A shop the party spends well in thinks one step
+  better of them, at most. The DM can switch it off, and a regard the DM types
+  has the last word. What is kept for friends stays the DM's to show.
+- **Three ways to haggle.** Persuasion, Intimidation or Deception, against 15 or
+  the DM's own number. A way that failed is shut until the next day, a failed
+  threat costs a tenth more, and a lie found out ends the day.
+- **Price it again.** One tap on the desk brings a shop from before 3.7 to the
+  prices the books give now.
+- **A standing ripples.** When a faction's standing moves, the Deck asks whether
+  its friends should move with it and its enemies against it. Nothing moves
+  until the DM says so, and no player is told.
+- **A standing in words.** Hostile, Unfriendly, Neutral, Friendly or Revered, with its
+  number, wherever one is shown.
+
+### Added: the fight
 - **Call for a save.** One DC, many targets. Foes roll at once, each player is
   asked on their phone, and one press gives everybody all of it, half or none.
   The DC stays the DM's unless they choose to say it, and the DM can turn any
@@ -53,6 +75,17 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
   waiting on it, legendary actions left, or whether the breath is back.
 
 ### Fixed
+- **Sixteen magic items that are used up cost half**, as the SRD has it: dusts,
+  beads, feather tokens, an Elemental Gem and the like. New shops only.
+- Boots and Cloak of Elvenkind and the Cloak of the Bat roll Stealth with
+  Advantage. Thirteen more items say on the sheet when theirs is yours to call.
+- Two quick presses on Haggle no longer use two tries, and a price that changed
+  since the label was drawn is shown before anything is sold.
+- The server also refuses a purchase at a price no shop could ask, and haggling
+  that does not add up.
+- **A phone misses nothing while it draws itself again.** What the DM did in
+  that moment was told to nobody, so Play and Party could go on showing the
+  fight as it was: a save that never came, or one already settled.
 - **A player's screen no longer says what a shop sold or what was won.** At an
   open table the server reads each purchase and each haggle a player sends. One
   in another player's hero's name is refused; so is a purchase of something the
@@ -205,7 +238,7 @@ Reload any page that is still open from 3.6.0.
 ### Not yet
 - Species, backgrounds, feats and whole classes of your own are recognised, and
   cannot be used in Build.
-- An adventure is read into its parts. Its own screen comes with 3.7.
+- An adventure is read into its parts. Its own screen comes with 3.8.
 
 ## [3.6.0] - 2026-12-24
 
