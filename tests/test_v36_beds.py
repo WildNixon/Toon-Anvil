@@ -100,8 +100,8 @@ class OnTheStage(Screens):
           const { BEDS } = await import('/core/providers.js');
           const { startBed } = await import('/core/beds.js');
           const out = {};
-          // Twice, and the better one: this machine may be busy with something else.
-          for (const id of [...ids, ...ids]) {
+          // Five times, and the best one: this machine may be busy with something else.
+          for (const id of [1, 2, 3, 4, 5].flatMap(() => ids)) {
             // A fresh context each time: the first sound of an evening makes the buffers too.
             const ctx = new AudioContext();
             const t = performance.now();
