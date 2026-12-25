@@ -89,6 +89,50 @@ async function putBack(id, was, why) {
   return bad('The gift was not saved, and it is listed as given. Take it back into the drawer.');
 }
 
+/**
+ * A look lies in somebody's bag, so the record that says what it is has to be
+ * there. Another window may have taken it back or thrown it away while nobody
+ * held the look yet. Whoever writes looks after it has written, this one at
+ * the record and the other at the bags, so one of the two always sees it.
+ */
+async function keepTruth(record) {
+  const same = (now) => JSON.stringify(now.thing) === JSON.stringify(record.thing);
+  const out = await changeThing(record.id, (now) => (['veiled', 'known'].includes(now.state) && now.veil === record.veil && now.to !== BIN ? { record: now, ok: true }
+    : now.state === 'waiting' && same(now) ? { record, ok: true } : { record: now, ok: false }));
+  if (out?.ok) return;
+  // Thrown away, it comes back. Gone to somebody else, that gift stands, and this one has a record of its own.
+  await putIn(out ? { ...record, id: newRecord(record).id } : record);
+}
+
+/** Who a thing is for in the moment before it is deleted: nobody can give it any more. */
+const BIN = ':bin';
+
+const NOT_KNOWN = 'It is not known if it is in the drawer. Press again.';
+const unsent = new Map(); // records whose save nobody can say the end of, by what they hold
+
+/** Save a new record. When no answer comes, somebody looks before it is said that it was not saved. */
+async function putIn(record) {
+  try { return (await db.add('drawer', record)).record; } catch (err) {
+    const there = await db.get('drawer', record.id).catch(() => { throw Object.assign(err, { unknown: true }); });
+    if (there) return there;
+    throw err;
+  }
+}
+
+/** A new thing into the drawer. The same thing, pressed again after a save that failed, is the same record: it is never there twice. */
+async function putNew(record) {
+  const { id: _, createdAt: __, ...what } = record;
+  const key = JSON.stringify(what);
+  const again = unsent.get(key);
+  unsent.set(key, again || record);
+  let there = await putIn(again || record);
+  // It had landed, and has been given since: this press asks for one more.
+  if (again && there.state !== 'waiting') { unsent.set(key, record); there = await putIn(record); }
+  unsent.delete(key);
+  return there;
+}
+const notIn = (err) => bad(err.unknown ? NOT_KNOWN : notSaved(err));
+
 /** An answer of the server to a trade that says no, and not that something went wrong on the way. */
 export const saidNo = (err) => db.mode !== 'server' || Boolean(err.error && !/^(not saved|unreadable|\w+(Error|Exception)\b)/i.test(err.error));
 
@@ -99,6 +143,7 @@ export const saidNo = (err) => db.mode !== 'server' || Boolean(err.error && !/^(
 export async function giveOut(id, to, { cover = null, books = null, saveCharacter = null } = {}) {
   let hero = null;
   let out;
+  let asked = false;
   const campaign = await giftCampaign();
   try {
     if (to !== CHEST) {
@@ -107,8 +152,18 @@ export async function giveOut(id, to, { cover = null, books = null, saveCharacte
     }
     const more = { campaign, cover, token: cover ? newToken() : null, equipment: (books || await smithy()).equipment };
     // 1. It leaves the drawer first: nobody can give it a second time.
-    out = await changeThing(id, (now) => (hero ? handTo(now, hero, more) : chestTo(now, more)));
-  } catch (err) { return bad(notSaved(err)); }
+    out = await changeThing(id, (now) => {
+      const next = hero ? handTo(now, hero, more) : chestTo(now, more);
+      asked = next.ok;
+      return next;
+    });
+  } catch (err) {
+    // No answer, and nobody could look: it may be listed as given, with nothing in any pack.
+    if (asked && !err.stored && !err.refused && !err.whole) {
+      return bad('It is not known if it left the drawer, and nobody has it yet. If it is under "Out in the world", take it back into the drawer.', 'warn');
+    }
+    return bad(notSaved(err));
+  }
   if (!out || out.why === 'state') return bad(LEFT, 'warn');
   if (!out.ok) {
     return bad(out.why === 'cover' ? COVER_WORDS[coverProblems(out.record.thing, cover)[0]] || 'Give it another name' : 'It was not given');
@@ -132,22 +187,27 @@ export async function giveOut(id, to, { cover = null, books = null, saveCharacte
       // In the chest a thing has another id. One given as itself has nothing to be known by.
       const there = !hero && !cover ? null : await landed(entry);
       if (there === null) {
+        if (cover) await keepTruth(record).catch(() => {});
         return bad(hero ? `It is not known if ${who} got it. Look in their pack. If it is not there, take it back into the drawer.`
           : 'It is not known if it is in the party chest. Look there. If it is not, take it back into the drawer.', 'warn');
       }
       if (!there) return putBack(id, record, why);
     } else return putBack(id, record, why);
   }
+  let behind = '';
+  if (cover) {
+    try { await keepTruth(record); } catch { behind = `. The drawer could not be looked at again: see that ${record.thing.name} is under "Out in the world"`; }
+  }
   // 3. And the Story says so. The chest's own story is the trade log.
   if (event) await logAfter(event.type, event.payload, { characterId: event.characterId, campaignId: campaign?.id });
-  return good(cover ? `${entry.name} to ${who}, and nobody is told what it is` : `${entry.name} to ${who}`);
+  return { ok: true, say: `${entry.name} to ${who}${cover ? ', and nobody is told what it is' : ''}${behind}`, kind: behind ? 'warn' : 'ok' };
 }
 
 /** A thing that was not in the drawer, veiled: it goes in first, and then out of it like any other. `kept` runs once it is in. */
 export async function giveVeiled(thing, to, { kept = () => {}, ...more }) {
-  const record = newRecord({ thing, campaignId: (await giftCampaign())?.id || null });
+  let record = newRecord({ thing, campaignId: (await giftCampaign())?.id || null });
   if (!record) return bad('That cannot be veiled');
-  try { await db.add('drawer', record); } catch (err) { return bad(notSaved(err)); }
+  try { record = await putNew(record); } catch (err) { return notIn(err); }
   kept();
   return giveOut(record.id, to, more);
 }
@@ -228,10 +288,16 @@ async function stillHeld(record) {
 /** Back into the drawer. What lies in a pack stays there: this only makes the thing the DM's to give again. */
 export async function takeBack(id) {
   try {
-    const { op, no } = await stillHeld(await db.get('drawer', id));
+    const was = await db.get('drawer', id);
+    const { op, no } = await stillHeld(was);
     if (no) return bad(no, 'warn');
-    const out = await changeThing(id, (now) => moveDrawer(now, { op: 'back', ...op }));
+    // Given anew since, it has another token, and nobody has looked who holds that.
+    const out = await changeThing(id, (now) => (now.state !== 'waiting' && now.veil !== was?.veil ? { record: now, ok: false, why: 'held' }
+      : moveDrawer(now, { op: 'back', ...op })));
     if (!out?.ok) return bad(out?.why === 'state' ? 'It is in the drawer already' : 'It has changed since. Look again.', 'warn');
+    // Another window may have put the look in a pack between the look and the save.
+    const late = await stillHeld(was);
+    if (late.no) { await keepTruth(was); return bad(late.no, 'warn'); }
     return good(`${out.record.thing.name} is in the drawer again`);
   } catch (err) { return bad(notSaved(err)); }
 }
@@ -242,8 +308,20 @@ export async function throwAway(id) {
     if (!record) return bad('It is gone already', 'warn');
     const { op, no } = await stillHeld(record);
     if (no) return bad(no, 'warn');
-    if (!moveDrawer(record, { op: 'throw', ...op }).ok) return bad('It has changed since. Look again.', 'warn');
-    await db.del('drawer', id);
+    const changed = () => bad('It has changed since. Look again.', 'warn');
+    if (!moveDrawer(record, { op: 'throw', ...op }).ok) return changed();
+    // A delete asks nothing. So first it is put where nobody can give it, and only if it is still as it was looked at.
+    const out = await changeThing(id, (now) => (now.state === record.state && now.veil === record.veil && now.to === record.to && now.shopId === record.shopId
+      ? { record: { ...now, state: now.state === 'waiting' ? 'given' : now.state, to: BIN }, ok: true } : { record: now, ok: false }));
+    if (!out) return bad('It is gone already', 'warn');
+    if (!out.ok) return changed();
+    const restore = () => changeThing(id, (now) => ({ record: now.to === BIN ? record : now }));
+    const late = await stillHeld(record);
+    if (late.no) { await restore(); return bad(late.no, 'warn'); }
+    try { await db.del('drawer', id); } catch (err) {
+      // Null: it is gone, and only the answer was lost.
+      if (await restore().catch(() => true)) throw err;
+    }
     return good(`${record.thing.name} is thrown away`);
   } catch (err) { return bad(notSaved(err)); }
 }
@@ -431,7 +509,7 @@ const saysOf = (p) => String(p.says || '').replace(/\{N\}/g, p.bonus ?? p.effect
   .replace(/^While (holding this Shield|you hold or wear it),? /, '').replace(/^You (have|gain) (a |an )?/i, '').replace(/^you (have|always) (a |an )?/i, '')
   .replace(/\.$/, '');
 
-async function keepMade(recipe, id) {
+export async function keepMade(recipe, id = null) {
   const { books } = read;
   if (id) {
     try {
@@ -444,7 +522,7 @@ async function keepMade(recipe, id) {
   const { item } = makeItem(recipe, books);
   if (!item) return bad('Something about it is not right yet');
   const record = newRecord({ thing: item, made: recipe, campaignId: (await giftCampaign())?.id || null });
-  try { await db.add('drawer', record); } catch (err) { return bad(notSaved(err)); }
+  try { await putNew(record); } catch (err) { return notIn(err); }
   form = { ...blank(), rarity: form.rarity, fits: form.fits };
   return good(`${item.name} is in the drawer`);
 }
@@ -489,6 +567,7 @@ function whereabouts(record) {
   const { heroes, chests, shops } = read;
   const name = (id) => (id === CHEST ? 'the party chest' : nameOf((heroes || []).find((h) => h.id === id) || { name: 'a hero who is gone' }));
   const day = record.day === null ? '' : ` on day ${record.day}`;
+  if (record.state === 'given' && record.to === BIN) return 'Thrown away, but it could not be taken off this list. Throw it away again';
   if (record.state === 'given') return record.to === CHEST ? `Put in the party chest${day}` : `Given to ${name(record.to)}${day}`;
   if (record.state === 'shelf') {
     const shop = shops.find((s) => s.id === record.shopId);
