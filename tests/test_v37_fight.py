@@ -540,7 +540,9 @@ class TheDesk(Table):
         dm.wait_for_timeout(400)
         self.assertEqual(len(self.story()), before)              # no Story line, so no phone
         self.press(dm, "Roll initiative & start")
-        self.sees(dm.locator(".combatant:has-text('Brute')"), "Multiattack")
+        # The button, and not the words under "Everything it can do".
+        self.more(dm, "Brute").locator(".acts-list button:has-text('Multiattack')").click()
+        self.came(lambda: dm.locator(".swing").count(), 2)
         self.assertEqual(dm.crashed, [])
 
 

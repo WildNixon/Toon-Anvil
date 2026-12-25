@@ -22,7 +22,7 @@ import { needsAttunement } from '../../core/items.js';
 import * as live from '../../core/live.js';
 import { saveCharacter } from '../../app.js';
 import { actionSheet, askSheet } from '../../ui/kit.js';
-import { oneAtATime } from './extras.js';
+import { oneAtATime } from '../../ui/taps.js';
 
 let campaign = null;
 let known = false;        // the campaign has answered, if only to say there is none

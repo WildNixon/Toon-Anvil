@@ -15,6 +15,28 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Changed
+- **Back takes the turns back one at a time**, up to twenty of them, and nothing
+  you did since. It stays put on the first turn of a fight.
+- **"You are next" and "Reaction!" stand at the top of Play**, above the hero.
+- **The dying can be aimed at**, and asked for a save by name.
+
+### Fixed
+- **Solo Combat is still there after a reload.** A phone drops a tab it does not
+  show, and the fight went with it. It is kept on the device for a day.
+- **A double tap is one press** on Damage, Heal, Temp and Death save. It could make
+  two death saves, or take the number and 5 more.
+- **The fight stays quick in a long campaign.** Each hit and turn made the server
+  read the whole Story through. It now looks only at the lines it wants.
+- **One condition from two sources is two.** When one ends the other stays, and
+  the fight says from what.
+- **A swing of two kinds of damage is one blow**, resisted kind by kind: one save
+  to concentrate, one failed death save.
+- **New foes get names nobody has**, and quick foes can be prepared.
+- **A used reaction outlives a reload** and comes back when that hero's turn
+  begins. The phone shows it when the DM marks it, and one the DM has answered is
+  not asked again. Who has left the fight is not asked for a save.
+
 ## [3.10.0] - 2026-12-25
 
 A casting is checked before it is paid for, and reaches the DM's fight. This

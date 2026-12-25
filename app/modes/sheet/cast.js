@@ -18,7 +18,7 @@ import { MADE, fontEvent, fontOffers, pointsFromSlot, slotFromPoints } from '../
 import { saveWorked } from '../../app.js';
 import { actionSheet, askSheet } from '../../ui/kit.js';
 import { askFirst, fightRuns, paidAlready, payCast } from './agree.js';
-import { newTap, oneAtATime, secondTap, stillBusy, tapped } from './extras.js';
+import { newTap, oneAtATime, secondTap, stillBusy, tapped } from '../../ui/taps.js';
 
 /**
  * What the spells do in numbers. A big file that only casting needs, so it is

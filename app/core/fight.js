@@ -497,14 +497,23 @@ export function markerBack(fight) {
   const list = fight.combatants || [];
   if (!list.length) return;
   const at = placeAfter(list, fight.turn, -1);
-  if (at >= fight.turn) fight.round = Math.max(1, fight.round - 1);
+  if (at >= fight.turn) {
+    if (fight.round <= 1) return;        // nobody was up before the first
+    fight.round -= 1;
+  }
   fight.turn = at;
 }
 
-/** What the top of the fight says about a step, in plain lines. */
-export function stepLines(did, nameOf = (id) => id) {
+/**
+ * What the top of the fight says about a step, in plain lines. `still(t)` names
+ * what else keeps the condition on them, if anything does.
+ */
+export function stepLines(did, nameOf = (id) => id, still = () => null) {
   const lines = [];
-  for (const t of did.ended) lines.push(`${t.name} ends on ${nameOf(t.on)}`);
+  for (const t of did.ended) {
+    const by = t.cond && still(t);
+    lines.push(by ? `${t.name} ends on ${nameOf(t.on)}, who still has it from ${by}` : `${t.name} ends on ${nameOf(t.on)}`);
+  }
   if (did.legendary) lines.push(`${did.to.name} has its legendary actions back`);
   for (const r of did.recharged) {
     lines.push(r.ready ? `${r.name} is back (rolled ${r.roll})` : `${r.name} is not back yet (rolled ${r.roll})`);

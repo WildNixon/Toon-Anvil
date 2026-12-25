@@ -39,11 +39,13 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The stat block's own words, without the marks that set them in italics. */
 const plain = (text) => String(text || '').replace(/[_*]/g, '');
 
+/** A monster by its id, a quick foe's as well. */
+export const monsterOf = (id, monsters = []) => (monsters || []).find((m) => m.id === id) || QUICK_FOES.find((m) => m.id === id) || null;
+
 /** The stat block a line stands for: the book's, a homebrew one, or a quick foe's. */
 export function statOf(c, monsters = []) {
   if (c.stat) return c.stat;
-  if (!c.monsterId) return null;
-  return monsters.find((m) => m.id === c.monsterId) || QUICK_FOES.find((m) => m.id === c.monsterId) || null;
+  return c.monsterId ? monsterOf(c.monsterId, monsters) : null;
 }
 
 const heroOf = (c, characters) => (c.kind === 'pc' && (characters || []).find((x) => x.id === c.characterId)) || null;
@@ -124,12 +126,16 @@ function askFor(open, redraw) {
 // can come back to the desk, and the form is not drawn until that is done.
 let draft = null;
 let drafts = 0;               // each form has fields of its own: what was typed in one is not for the next
-const newDraft = (more = {}) => ({ n: (drafts += 1), ability: 'dex', targets: new Set(), inAura: new Set(), dc: '', parts: null, typed: {},
+const newDraft = (more = {}) => ({ n: (drafts += 1), fight: fight.fightId, ability: 'dex', targets: new Set(), inAura: new Set(), dc: '', parts: null, typed: {},
   half: true, label: '', said: false, open: null, ...more });
 const MOST_KINDS = 3;
 
 /** Start asking, filled in from a monster's own action when there is one. */
 function ask(more = {}, redraw) {
+  if (fight.call) {
+    toast(`Another save is open${fight.call.label ? `, against ${fight.call.label}` : ''}. Apply it or drop it first.`, 'warn');
+    return;
+  }
   draft = newDraft(more);
   redraw();
   queueMicrotask(() => document.querySelector('.call-form [data-keep^="call:dc"]')?.focus());
@@ -175,6 +181,8 @@ function callForm({ monsters, redraw }) {
   // Who is asked. The quick picks cover a breath and a fireball; the names
   // are for the one who was standing behind the pillar.
   const up = fight.combatants.filter((c) => !isDown(c));
+  // A fireball does not pass over the dying. Only by name: nobody means them by "Everyone".
+  const fallen = fight.combatants.filter((c) => isDown(c) && c.kind === 'pc');
   const pick = (label, list) => el('button', { class: 'act ghost small', type: 'button',
     onClick: () => { draft.targets = new Set(list.map((c) => c.id)); redraw(); } }, label);
   const groups = new Map();
@@ -185,11 +193,11 @@ function callForm({ monsters, redraw }) {
     pick('Every hero and ally', up.filter((c) => sideOf(c) === 'ally')),
     pick('Everyone', up), pick('No one', [])));
   box.append(el('div', { class: 'btnrow call-who', role: 'group', 'aria-label': 'Who makes the save' },
-    up.map((c) => el('button', { class: 'pick', type: 'button', 'aria-pressed': String(draft.targets.has(c.id)),
+    [...up, ...fallen].map((c) => el('button', { class: 'pick', type: 'button', 'aria-pressed': String(draft.targets.has(c.id)),
       onClick: () => {
         if (draft.targets.has(c.id)) draft.targets.delete(c.id); else draft.targets.add(c.id);
         redraw();
-      } }, c.name))));
+      } }, fallen.includes(c) ? `${c.name}, down` : c.name))));
 
   // An aura helps whoever stands near, and the board has no scale.
   const stat = (c) => statOf(c, monsters);
@@ -316,7 +324,7 @@ function callPanel({ characters, sources, monsters, redraw }) {
         const failed = done.filter((d) => !d.pass).length;
         const fell = done.filter((d) => d.downed).map((d) => d.name);
         const said = [`${plural(failed, 'failed', 'failed')}, ${done.length - failed} made it`,
-          fell.length && `Down: ${fell.join(', ')}`,
+          fell.length && `Down: ${fell.length > 4 ? `${fell.slice(0, 3).join(', ')} and ${fell.length - 3} more` : fell.join(', ')}`,
           ...done.filter((d) => d.healed > 0).map((d) => `${d.name} regains ${d.healed}`),
           ...done.filter((d) => d.stays).map((d) => (d.stays.saved
             ? `${d.name} stays up at 1: Undead Fortitude, ${d.stays.total} against DC ${d.stays.dc}`
@@ -342,6 +350,12 @@ function callPanel({ characters, sources, monsters, redraw }) {
 export function top(ctx) {
   // Another window may have asked for it, or the fight has ended.
   if (draft?.open && !runner.castsWaiting().some((x) => x.id === draft.open.id)) draft = null;
+  // Who left the fight is not asked, and a form does not outlive its fight.
+  if (draft) {
+    draft.targets = new Set([...draft.targets].filter(find));
+    draft.inAura = new Set([...draft.inAura].filter(find));
+    if (draft.fight && draft.fight !== fight.fightId) draft = null;
+  }
   const out = [...reactionLines(ctx.redraw), ...castLines(ctx)];
   if (runner.callShown()) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
@@ -361,7 +375,8 @@ export function top(ctx) {
 let swings = { at: null, list: [] };
 const aims = new Map();       // who each line is aiming at
 const edges = new Map();      // and whether with advantage or disadvantage
-const turnKey = () => `${fight.fightId}|${fight.round}|${fight.turn}`;
+// By who is up and not by their place: that moves when somebody comes in.
+const turnKey = () => `${fight.fightId}|${fight.round}|${fight.started ? fight.combatants[fight.turn]?.id : ''}`;
 const swingsNow = () => {
   if (swings.at !== turnKey()) swings = { at: turnKey(), list: [] };
   return swings.list;
@@ -404,8 +419,7 @@ const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' +
 
 function swingLine(s, redraw, notSaved) {
   const target = find(s.target);
-  // One that was saved is not given again when the next could not be.
-  const total = s.parts.reduce((n, p) => n + (p.landed == null ? p.amount : 0), 0);
+  const total = s.parts.reduce((n, p) => n + p.amount, 0);
   const how = s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit ? ' is-crit' : ''}${s.done ? ' is-done' : ''}` },
@@ -423,11 +437,8 @@ function swingLine(s, redraw, notSaved) {
         redraw();
         try {
           // Each kind of damage by itself: fire and slashing are resisted apart.
-          for (const p of s.parts) {
-            // eslint-disable-next-line no-await-in-loop
-            if (p.landed == null) p.landed = (await runner.blow(target.id, -p.amount, p.type, { quiet: true }))?.landed || 0;
-          }
-          s.done = `${s.parts.reduce((n, p) => n + p.landed, 0)} landed on ${target.name}`;
+          const res = await runner.blow(target.id, -total, null, { quiet: true, parts: s.parts });
+          s.done = `${res?.landed || 0} landed on ${target.name}`;
           sfx.play('hit');
           redraw();
         } catch (err) { s.done = null; notSaved(err); }
@@ -469,10 +480,10 @@ function actsRow(c, { monsters, redraw, notSaved }) {
     // name and nobody else's until the DM puts one there.
     const aim = el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Who ${c.name} attacks`,
       onClick: async () => {
-        const others = fight.combatants.filter((x) => x.id !== c.id && !isDown(x));
+        const others = fight.combatants.filter((x) => x.id !== c.id && (!isDown(x) || x.kind === 'pc'));
         const foes = others.filter((x) => sideOf(x) !== sideOf(c));
         const picked = await actionSheet({ title: `Who does ${c.name} attack?`, actions: [
-          ...[...foes, ...others.filter((x) => !foes.includes(x))].map((x) => ({ id: x.id, label: `${x.name}, AC ${runner.nowOf(x).ac}` })),
+          ...[...foes, ...others.filter((x) => !foes.includes(x))].map((x) => ({ id: x.id, label: `${x.name}${isDown(x) ? ', down' : ''}, AC ${runner.nowOf(x).ac}` })),
           { id: 'none', label: 'No target' }] });
         if (!picked) return;
         aims.set(c.id, picked === 'none' ? null : picked);
@@ -603,7 +614,7 @@ function effectsRow(c, { redraw, notSaved }) {
   // Not the bare word "Add": that is the builder's button, here and in every flow that looks for it.
   el('div', { class: 'effects-add' }, el('span', {}, 'Effect'), name, ends,
     el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Add the effect to ${c.name}`, onClick: add }, 'Add effect')));
-  const mine = fight.timers.filter((t) => t.on === c.id);
+  const mine = fight.timers.filter((t) => t.on === c.id && !runner.isLeftover(t));
   if (mine.length) {
     box.append(el('ul', { class: 'effects-list' }, mine.map((t) => el('li', {},
       el('span', {}, el('strong', {}, t.name), ` ${timerWords(t, (id) => (id === c.id ? null : find(id)?.name), up?.id)}`),
@@ -694,8 +705,7 @@ export function build({ redraw }) {
     el('div', { class: 'btnrow' }, QUICK_FOES.map((q) => el('button', { class: 'act ghost small', type: 'button',
       title: `AC ${q.ac}, ${q.hp} hit points`,
       onClick: () => {
-        const have = fight.combatants.filter((c) => c.monsterId === q.id).length;
-        runner.addMonsters(have ? { ...q, name: `${q.name} ${have + 1}` } : q, 1);
+        runner.addMonsters(q, 1);
         redraw();
       } }, `${q.name}, CR ${q.crText}`))));
   return [quick, behindScreen(redraw)];

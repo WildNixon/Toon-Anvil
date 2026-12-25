@@ -97,6 +97,7 @@ const SHELL = [
   './modes/sheet/extras.js',
   './modes/sheet/agree.js',
   './modes/sheet/cast.js',
+  './ui/taps.js',
   './modes/sheet/words.js',
   './modes/sheet/use.js',
   './core/session.js',

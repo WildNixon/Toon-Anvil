@@ -32,6 +32,8 @@ const myRow = (fight) => {
   const rows = (fight?.combatants || []).filter(isMine);
   return rows.find((c) => c === upNow(fight)) || rows[0] || null;
 };
+/** Which hero, for a seat that has more than one in this fight. */
+const many = (fight) => (fight?.combatants || []).filter(isMine).length > 1;
 const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not on this device */ } };
 
 /* ------------------------------------------------------------------ */
@@ -55,9 +57,8 @@ export function onDeck(fight) {
   wasNext = next;
   if (!next) return null;
   const who = nextUp(fight);
-  const many = (fight.combatants || []).filter(isMine).length > 1;
-  return el('div', { class: 'on-deck', role: 'status' },
-    many ? `${who.name} is next` : 'You are next', el('small', {}, `after ${upNow(fight).name}`));
+  return el('div', { class: 'on-deck rail-now', role: 'status' },
+    many(fight) ? `${who.name} is next` : 'You are next', el('small', {}, `after ${upNow(fight).name}`));
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,7 +118,7 @@ function askCard(fight, c, redraw) {
   const save = d?.saves?.[call.ability];
   const box = el('div', { class: 'panel accent save-ask', role: 'group', 'aria-label': `${ability} save for ${c.name}` });
   box.append(el('span', { class: 'lvl accent' }, 'The DM asks'),
-    el('h3', {}, `${ability} save${call.showDc && call.dc ? `, DC ${call.dc}` : ''}`));
+    el('h3', {}, `${many(fight) ? `${c.name}: ` : ''}${ability} save${call.showDc && call.dc ? `, DC ${call.dc}` : ''}`));
   if (call.label) box.append(el('p', { class: 'fine' }, `Against ${call.label}.`));
 
   // One answer, however it is tapped: a second total would be a second try.
@@ -185,7 +186,7 @@ function answeredLine(fight, c) {
   const ability = ABILITY_NAMES[call.ability] || 'The';
   const how = !a ? 'sent to the DM' : a.pass === true ? 'made it' : a.pass === false ? 'failed' : 'the DM has it';
   return el('div', { class: 'strip save-said', role: 'status' },
-    `${ability} save${Number.isFinite(total) ? `: ${total}` : ''}, ${how}`);
+    `${many(fight) ? `${c.name}: ` : ''}${ability} save${Number.isFinite(total) ? `: ${total}` : ''}, ${how}`);
 }
 
 /**
@@ -211,17 +212,27 @@ export function savePanels(fight, redraw) {
 /* what you have left, and "I react"                                   */
 /* ------------------------------------------------------------------ */
 
-// On this phone only: { key, turn, used: Set }. A turn's worth, except the
-// reaction, which is spent until the next turn of theirs begins.
-let left = { key: null, turn: null, used: new Set() };
+// On this phone only: what each hero of this seat has used, and how many turns
+// of theirs had begun by then. One more has begun and all of it is back, also
+// when that was while another screen was open, or the page was loaded anew.
+const LEFT = 'toonanvil.turnused';
+let left = {};
+try { left = JSON.parse(sessionStorage.getItem(LEFT) || '{}') || {}; } catch { /* none */ }
 
+/** How many turns of theirs have begun in this fight. */
+const begun = (fight, c) => fight.round - ((fight.combatants || []).indexOf(c) > (fight.turn || 0) ? 1 : 0);
+
+/** Its `used`, and a way to turn one of them over. */
 function leftFor(fight, c) {
-  const key = `${fight.fightId}|${c.id}`;
-  if (left.key !== key) left = { key, turn: null, used: new Set() };
-  // A new turn of theirs: everything is back.
-  const turn = upNow(fight) === c ? fight.round : null;
-  if (turn !== null && left.turn !== turn) left = { key, turn, used: new Set() };
-  return left.used;
+  const turns = begun(fight, c);
+  const its = left[c.id];
+  const now = its?.fight === fight.fightId && its.turns >= turns ? its : { fight: fight.fightId, turns, used: [] };
+  return { used: new Set(now.used), flip(id) {
+    const used = now.used.includes(id) ? now.used.filter((x) => x !== id) : [...now.used, id];
+    // Of this fight only: what was used in the last one is nobody's question.
+    left = Object.fromEntries(Object.entries({ ...left, [c.id]: { ...now, used } }).filter(([, x]) => x.fight === fight.fightId));
+    try { sessionStorage.setItem(LEFT, JSON.stringify(left)); } catch { /* this page remembers */ }
+  } };
 }
 
 const PARTS = [['action', 'Action'], ['bonus', 'Bonus action'], ['move', 'Movement'], ['reaction', 'Reaction']];
@@ -242,44 +253,49 @@ function slotSaid(fight, c) {
 export function leftPanel(fight, redraw) {
   const c = myRow(fight);
   if (!c || upNow(fight) !== c) return null;
-  const used = leftFor(fight, c);
+  const { used, flip } = leftFor(fight, c);
   return el('div', { class: 'left-bar', role: 'group', 'aria-label': 'Used this turn' },
     el('span', { class: 'left-ask' }, 'Used'),
     PARTS.map(([id, words]) => el('button', { class: 'left-one', type: 'button', 'aria-pressed': String(used.has(id)),
-      onClick: () => { if (used.has(id)) used.delete(id); else used.add(id); redraw(); } }, words)),
+      onClick: () => { flip(id); redraw(); } }, words)),
     slotSaid(fight, c));
 }
 
-let calledAt = 0;
+const calledAt = new Map();
 const CALL_AGAIN_MS = 4000;
 
 /**
- * Between turns: the button that says "wait, I react" on the DM's screen,
- * and whether the reaction is spent.
+ * Between turns, for each hero of this seat who is not up: the button that says
+ * "wait, I react" on the DM's screen, and whether the reaction is spent. The DM
+ * may have marked it spent too, and then it is the DM's to give back.
  */
 export function betweenTurns(fight, redraw) {
-  const c = myRow(fight);
-  if (!c || !fight?.started || upNow(fight) === c) return null;
-  const used = leftFor(fight, c);
-  const spent = used.has('reaction');
-  const box = el('div', { class: 'panel react-bar', role: 'group', 'aria-label': 'Your reaction' });
+  if (!fight?.started) return [];
+  return (fight.combatants || []).filter((c) => isMine(c) && c !== upNow(fight)).map((c) => reactBar(fight, c, redraw));
+}
+
+function reactBar(fight, c, redraw) {
+  const { used, flip } = leftFor(fight, c);
+  const spent = used.has('reaction') || Boolean(c.reacted);
+  const whose = many(fight) ? `${c.name}: ` : '';
+  const box = el('div', { class: `panel react-bar rail-now${spent ? ' is-spent' : ''}`, role: 'group', 'aria-label': whose ? `Reaction of ${c.name}` : 'Your reaction' });
   box.append(el('button', { class: 'act react', type: 'button', disabled: spent,
     onClick: async () => {
-      if (Date.now() - calledAt < CALL_AGAIN_MS) return;
-      calledAt = Date.now();
+      if (Date.now() - (calledAt.get(c.id) || 0) < CALL_AGAIN_MS) return;
+      calledAt.set(c.id, Date.now());
       try {
         await log('reaction_called', { who: c.name, round: fight.round || null }, { characterId: c.characterId });
       } catch (err) {
-        calledAt = 0;
-        toast(`Not sent: ${err.message || err}. Say it out loud.`, 'bad');
+        calledAt.delete(c.id);
+        toast(`Not sent: ${err.why || err.message || err}. Say it out loud.`, 'bad');
         return;
       }
       buzz(40);
       toast('The DM has been told', 'ok');
-    } }, 'Reaction!'),
-  el('button', { class: 'left-one', type: 'button', 'aria-pressed': String(spent),
-    onClick: () => { if (spent) used.delete('reaction'); else used.add('reaction'); redraw(); } }, 'Reaction used'),
-  el('p', { class: 'fine' }, spent ? 'It comes back when your turn begins.'
-    : 'Tells the DM you want to react. They decide when.'));
+    } }, `${whose}Reaction!`),
+  el('button', { class: 'left-one', type: 'button', 'aria-pressed': String(spent), disabled: Boolean(c.reacted),
+    onClick: () => { flip('reaction'); redraw(); } }, 'Reaction used'),
+  el('p', { class: 'fine' }, c.reacted ? 'The DM has it as used. It comes back when your turn begins.'
+    : spent ? 'It comes back when your turn begins.' : 'Tells the DM you want to react. They decide when.'));
   return box;
 }
