@@ -18,7 +18,7 @@ import {
   ABILITIES, SKILLS, abilityMod, proficiencyBonus, spellSlotsFor,
   PACT_SLOTS, toCopper, carryCapacity, encumbrance, exhaustionPenalty,
   ATTUNEMENT_LIMIT, classFormula, spellBudget, atSteps, slug, spellName,
-  SIZES, isExhaustion, exhaustionSlows, pounds,
+  SIZES, isExhaustion, exhaustionSlows, pounds, ABILITY_NAMES,
 } from './rules2024.js';
 import { isActive, resolveFormula } from './formula.js';
 import { conditionRules } from './conditions.js';
@@ -26,7 +26,7 @@ import { readRolls, tiltsOf } from './tilts.js';
 import { asFeatures } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
-  applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, toolGrants, toolNames, toolsHeld,
+  applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, title, toolFacts, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
 import { hindersNobody, wornEffects } from './items.js';
 
@@ -289,25 +289,78 @@ export function derive(character, sources = {}) {
     for (const s of e.skills || []) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
   }
   const jack = byType('half_proficiency').length ? Math.floor(pb / 2) : 0;
-  const skills = Object.fromEntries(Object.entries(SKILLS).map(([skill, ab]) => {
-    const prof = skillProfs.has(skill);
-    const exp = expertise.has(skill);
-    return [skill, {
+  const ordered = laid('skill_bonus').concat(laid('check_bonus')).length ? 'bonus' : 'order';
+  // The least a d20 counts for on a check that uses a proficiency (Reliable Talent).
+  const [floor] = byType('check_floor').map((e) => ({ at: amount(e), from: e._from?.name })).sort((a, b) => b.at - a.at);
+  /**
+   * One check, whole: the ability it is made with, and the skill and the tool
+   * that go into it. The skills on the sheet and checkFor() both come from here.
+   */
+  const weigh = (ab, skill = null, tool = null) => {
+    const prof = Boolean(skill) && skillProfs.has(skill);
+    const exp = Boolean(skill) && expertise.has(skill);
+    const known = Boolean(tool) || prof || exp;
+    // "Any ability check that uses a skill proficiency you lack and that doesn't
+    // otherwise use your Proficiency Bonus": not beside a tool, not without a skill.
+    const half = skill && !known ? jack : 0;
+    const bonus = skill ? skillBonus[skill] || 0 : checkBonus;
+    // Once, however many proficiencies fit. Expertise in the skill doubles it for
+    // "an ability check with a skill proficiency in which you have Expertise",
+    // and a check with a tool that uses that skill is one.
+    const mod = mods[ab] + (exp ? pb * 2 : known ? pb : half) + bonus + d20Penalty;
+    const leaning = lean(['check', `check:${ab}`, ...(skill ? [`check:${skill}`] : [])],
+      // "If you have proficiency in a skill that's used with that check, you have Advantage on the check too."
+      tool && (prof || exp) ? [`${title(skill)} too`] : [], [...badArmour(ab), ...condition.checks]);
+    return {
       ability: ab,
-      proficient: prof,
-      from: skillFrom[skill] || null,
+      proficient: Boolean(tool) || prof,
       expertise: exp,
-      half: exp || prof ? 0 : jack,
-      bonus: skillBonus[skill] || 0,
-      bonusFrom: laid('skill_bonus').concat(laid('check_bonus')).length ? 'bonus' : 'order',
-      ...lean(['check', `check:${ab}`, `check:${skill}`], [], [...badArmour(ab), ...condition.checks]),
-      mod: mods[ab] + (exp ? pb * 2 : prof ? pb : jack)
-        + (skillBonus[skill] || 0) + d20Penalty,
-    }];
+      half,
+      bonus,
+      bonusFrom: skill ? ordered : 'bonus',
+      ...leaning,
+      ...(floor && known ? { floor } : {}),
+      mod,
+      passive: 10 + mod + 5 * (Number(leaning.advantage) - Number(leaning.disadvantage)),
+    };
+  };
+  // Skills that may be rolled with another ability, such as a raging barbarian's.
+  const swaps = byType('skill_ability');
+  const skills = Object.fromEntries(Object.entries(SKILLS).map(([skill, ab]) => {
+    const swap = swaps.find((e) => (e.skills || []).includes(skill));
+    return [skill, { ...weigh(ab, skill), from: skillFrom[skill] || null,
+      ...(swap ? { other: { ability: swap.ability, from: swap._from?.name } } : {}) }];
   }));
+  const passivePerception = skills.perception.passive;
 
-  const passivePerception = 10 + skills.perception.mod
-    + 5 * (Number(skills.perception.advantage) - Number(skills.perception.disadvantage));
+  const heldTools = toolsHeld(effects, sources.equipment);
+  /**
+   * Any check at all, asked for when somebody wants to roll it: { skill, tool,
+   * ability }, each of them optional. What it gives goes to rollOwn() and to
+   * checkChance() as it is. Null for a tool not held and for a name nobody knows.
+   */
+  const checkFor = ({ skill, tool, ability } = {}) => {
+    const said = skill ? String(skill).toLowerCase() : null;
+    const held = tool ? heldTools.find((t) => slug(t.name) === slug(tool)) : null;
+    if ((said && !Object.hasOwn(SKILLS, said)) || (tool && !held)) return null;
+    // A tool of their own making is in no book: the skill says the ability, or whoever asks.
+    const usual = (held && toolFacts(held.name, sources.equipment)?.ability) || SKILLS[said];
+    const ab = ability || usual;
+    if (!ABILITIES.includes(ab)) return null;
+    const own = weigh(ab, said, held?.name);
+    const beside = [held && said && title(said), usual && ab !== usual && ABILITY_NAMES[ab]].filter(Boolean).join(' and ');
+    return { ...own,
+      // One skill alone is written as the sheet has always logged it.
+      label: held || said ? `${held?.name || (beside ? title(said) : capital(said))}${beside && ` with ${beside}`}` : `${ABILITY_NAMES[ab]} check`,
+      skill: said, tool: held?.name || null,
+      parts: [
+        { n: mods[ab], what: ab.toUpperCase() },
+        { n: own.expertise ? pb * 2 : own.proficient ? pb : 0, what: own.expertise ? 'expertise' : 'prof' },
+        { n: own.half, what: 'half prof' },
+        { n: own.bonus, what: own.bonusFrom },
+        { n: d20Penalty, what: 'exhausted' },
+      ].filter((x) => x.n) };
+  };
 
   /* ---- 6. attacks --------------------------------------------------- */
   // Last writer wins, and collectFeatures emits class features before subclass
@@ -566,7 +619,7 @@ export function derive(character, sources = {}) {
     spell: e.spell || null, cantripsOf: e.cantripsOf || null,
     bonus: amount(e), from: e._from?.name }));
 
-  return {
+  const sheet = {
     id: ch.id,
     name: ch.name,
     level: totalLevel,
@@ -601,7 +654,7 @@ export function derive(character, sources = {}) {
     skills,
     passivePerception,
     // [{ name, from: [who gave it] }]
-    tools: toolsHeld(effects, sources.equipment),
+    tools: heldTools,
 
     attacks,
     attacksPerAction,
@@ -667,6 +720,8 @@ export function derive(character, sources = {}) {
       (f) => !(f.effects || []).some((e) => e.type !== 'narrative_only'),
     ).length,
   };
+  // A question and not a number: kept out of every copy and comparison of the sheet.
+  return Object.defineProperty(sheet, 'checkFor', { value: checkFor });
 }
 
 /* ------------------------------------------------------------------ */

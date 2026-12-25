@@ -17,6 +17,7 @@ import { addedWords, parse, rollOwn } from './dice.js';
 import { concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
 import { bends, counted } from './laid.js';
 import { defaultRng } from './rng.js';
+import { SKILLS } from './rules2024.js';
 import { readRolls } from './tilts.js';
 
 /* ------------------------------------------------------------------ */
@@ -46,6 +47,70 @@ export function hitChance(bonus, ac, mode = {}) {
 export function saveChance(mod, dc, mode = {}) {
   return both(Math.max(0, Math.min(20, 21 - (dc - mod))) / 20, mode);
 }
+
+/**
+ * The chance that a check meets a DC. `own` is what rollOwn() rolls, so the
+ * chance shown and the dice thrown read one description, and `mode` is what was
+ * armed by hand. As with a save, no face decides by itself.
+ *
+ * Counted, not tried out. The added dice are laid over each other, and for each
+ * total they can make the d20 needs so much and no more. Below the floor every
+ * face counts as the floor, so all twenty reach what it reaches.
+ */
+export function checkChance(own, dc, mode = {}) {
+  const lean = { advantage: Boolean(own.advantage || mode.advantage), disadvantage: Boolean(own.disadvantage || mode.disadvantage) };
+  let extra = new Map([[0, 1]]);
+  for (const x of own.dice || []) {
+    const next = new Map();
+    for (const [sum, p] of extra) {
+      for (const [n, q] of spread(x.dice).chances) {
+        const t = sum + (x.less ? -n : n);
+        next.set(t, (next.get(t) || 0) + p * q);
+      }
+    }
+    extra = next;
+  }
+  let [chance, all, none] = [0, true, true];
+  for (const [t, p] of extra) {
+    const need = dc - (own.mod || 0) - t;
+    const faces = need <= (own.floor?.at || 1) ? 20 : Math.max(0, 21 - need);
+    chance += p * both(faces / 20, lean);
+    if (faces < 20) all = false;
+    if (faces > 0) none = false;
+  }
+  // Sure is exactly 1: a sum of fractions may stop a hair short of it.
+  return all ? 1 : none ? 0 : chance;
+}
+
+/**
+ * The chance that at least `need` of these come up, each by itself. Half or
+ * more is how a table usually judges a group; the SRD has no rule for it.
+ */
+export function groupChance(ps, need = Math.ceil(ps.length / 2)) {
+  if (ps.filter((p) => p >= 1).length >= need) return 1;
+  if (ps.filter((p) => p > 0).length < need) return 0;
+  let made = [1];       // made[k]: the chance that exactly k have come up so far
+  for (const p of ps) {
+    made = [...made, 0].map((q, k) => q * (1 - p) + (k ? made[k - 1] * p : 0));
+  }
+  return made.slice(need).reduce((n, q) => n + q, 0);
+}
+
+const CHANCE_WORDS = [[5, 'almost never'], [20, 'very unlikely'], [40, 'unlikely'], [60, 'about even'],
+  [80, 'likely'], [94.9, 'very likely'], [100, 'almost certain']];
+
+/** A chance for a person: { figure: '55%', words: 'about even' }. Only what is sure reads as sure. */
+export function chanceWords(p) {
+  if (p <= 0) return { figure: '0%', words: 'cannot' };
+  if (p >= 1) return { figure: '100%', words: 'certain' };
+  const n = Math.round(p * 100);
+  return { figure: n < 1 ? 'under 1%' : n > 99 ? 'over 99%' : `${n}%`,
+    words: CHANCE_WORDS.find(([to]) => Math.round(p * 1000) / 10 <= to)[1] };
+}
+
+/** The book's typical DCs for a check. */
+export const DC_LADDER = [{ dc: 5, words: 'Very easy' }, { dc: 10, words: 'Easy' }, { dc: 15, words: 'Medium' },
+  { dc: 20, words: 'Hard' }, { dc: 25, words: 'Very hard' }, { dc: 30, words: 'Nearly impossible' }];
 
 /**
  * Every total a damage roll can come to, with its chance: { min, max, mean,
@@ -207,6 +272,26 @@ export function saveMod(monster, ability) {
   const a = monster?.abilities?.[ability];
   const n = a?.save ?? a?.mod;
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Its bonus to a skill: the one written down ("Perception +9, Stealth +5"),
+ * else the plain ability modifier. Null when it has neither.
+ */
+export function skillMod(monster, skill) {
+  const name = String(skill || '').toLowerCase();
+  const said = new RegExp(`(?:^|[,;])\\s*${name}\\s*([+-]+)\\s*(\\d+)`, 'i').exec(name in SKILLS ? monster?.skills || '' : '');
+  if (said) return Number(said[2]) * (said[1].includes('-') ? -1 : 1);
+  const n = monster?.abilities?.[SKILLS[name]]?.mod;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Its passive score: for Perception the block's own number, else 10 and the bonus. */
+export function passiveOf(monster, skill) {
+  const own = String(skill).toLowerCase() === 'perception' && /Passive Perception\s+(\d+)/i.exec(monster?.senses || '');
+  if (own) return Number(own[1]);
+  const mod = skillMod(monster, skill);
+  return mod === null ? null : 10 + mod;
 }
 
 /**

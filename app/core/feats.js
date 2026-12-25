@@ -39,7 +39,8 @@ export function rulesHere() {
 /** "It is in the numbers I typed": for heroes older than these choices. */
 export const IN_SCORES = 'in-scores';
 
-const title = (s) => s.replace(/\b[a-z]/g, (m) => m.toUpperCase()).replace(' Of ', ' of ');
+/** "sleight of hand" as the book writes it: Sleight of Hand. */
+export const title = (s) => s.replace(/\b[a-z]/g, (m) => m.toUpperCase()).replace(' Of ', ' of ');
 const names = (list) => list.map((a) => ABILITY_NAMES[a]).join(' or ');
 
 /** 'str+2,con+1' -> { str: 2, con: 1 } */
@@ -274,14 +275,82 @@ const TOOL_KINDS = ["Artisan's tools", 'Musical instrument', 'Gaming set'];
 /** The names to pick from. A lute is only a word in the entry "Musical Instrument". */
 export function toolNames(equipment, kinds = []) {
   const gear = (equipment?.gear || []).filter((g) => g.category === 'Tools');
-  const inside = (kind) => (/Variants:\*\*(.+)/.exec(gear.find((g) => isKind(g.name, kind))?.text)?.[1] || '')
-    .replace(/\s*\([^)]*\)/g, '').split(',').map((s) => s.trim().replace(/^./, (m) => m.toUpperCase())).filter(Boolean);
+  const inside = (kind) => variantsOf(gear.find((g) => isKind(g.name, kind)));
   const own = gear.map((g) => g.name).filter((n) => !TOOL_KINDS.some((k) => isKind(n, k)));
   const craft = own.filter((n) => /(supplies|tools|utensils)$/i.test(n) && !/^(navigator|thieves)/i.test(n));
   return kinds.length ? kinds.flatMap((k) => (k === TOOL_KINDS[0] ? craft : inside(k)))
     : [...own, ...TOOL_KINDS.flatMap(inside)];
 }
 const isKind = (said, kind) => said.toLowerCase().includes(kind.toLowerCase());
+/** A line of a tool's entry, by its name: "**Craft:** Jug, Lamp". */
+const entryLine = (entry, name) => (new RegExp(`\\*\\*${name}:\\*\\*(.+)`).exec(entry?.text)?.[1] || '').trim();
+const variantsOf = (entry) => entryLine(entry, 'Variants').replace(/\s*\([^)]*\)/g, '').split(',')
+  .map((s) => s.trim().replace(/^./, (m) => m.toUpperCase())).filter(Boolean);
+
+/**
+ * What the book says of a tool: { name, ability, tasks: [{ what, dc }], crafts:
+ * [name] }, or null when it has no such tool. A lute has the facts of the
+ * entry "Musical Instrument", under its own name.
+ */
+export function toolFacts(name, equipment) {
+  const key = slug(name);
+  let own = null;
+  const entry = (equipment?.gear || []).find((g) => {
+    if (g.category !== 'Tools') return false;
+    own = [g.name, ...variantsOf(g)].find((n) => slug(n) === key);
+    return Boolean(own);
+  });
+  if (!entry) return null;
+  const long = /^\w+/.exec(entryLine(entry, 'Ability'))?.[0];
+  return { name: own,
+    ability: ABILITIES.find((a) => ABILITY_NAMES[a] === long) || null,
+    // "Detect poisoned drink (DC 15), or identify alcohol (DC 10)"
+    tasks: [...entryLine(entry, 'Utilize').matchAll(/(.+?)\s*\(DC (\d+)\)(?:,\s*)?(?:or\s+)?/g)]
+      .map(([, what, dc]) => ({ what: what.replace(/^./, (m) => m.toUpperCase()), dc: Number(dc) })),
+    // A comma inside brackets belongs to the name: "(except Pistol, Musket, and Sling)".
+    crafts: entryLine(entry, 'Craft').replace(/_/g, '').split(/,\s*(?![^(]*\))/).filter(Boolean) };
+}
+
+/** The purchase cost of one entry, or of the bundle that it is sold in: twenty arrows, not one. */
+function asMade(name, thing) {
+  const costCp = thing?.bundle?.costCp ?? thing?.costCp;
+  if (!(costCp > 0)) return { name, note: 'The book gives no price for it' };
+  const many = /\((\d+)\)$/.exec(thing.bundle?.name || '')?.[1];
+  // Half the price in materials, rounded down, and a day for each 10 GP or part of it.
+  return { name, id: thing.id, costCp, materialsCp: Math.floor(costCp / 2), days: Math.ceil(costCp / 1000),
+    ...(many ? { note: `Makes ${many}` } : {}) };
+}
+
+/** "Lantern, Hooded" and "Hooded Lantern", "Arrow" and "Arrows", are one thing. */
+const plainName = (s) => slug(s.replace(/^([^,(]+), ([^,(]+)$/, '$2 $1')).replace(/s$/, '');
+
+/**
+ * What can be made with a tool, by the rules for crafting: [{ name, id, costCp,
+ * materialsCp, days, note }]. The days are one person's; two halve them. What
+ * has no price of its own has a note and no numbers.
+ */
+export function craftsOf(name, equipment) {
+  const { weapons = [], armor = [], gear = [] } = equipment || {};
+  const all = [...weapons, ...armor, ...gear];
+  return (toolFacts(name, equipment)?.crafts || []).flatMap((said) => {
+    // Named by its class: "Medium armor (except Hide)".
+    const kind = /^(?:Any )?(Melee|Ranged|Light|Medium|Heavy) (weapon|armor)s?(?: \(except (.+)\))?$/.exec(said);
+    if (kind) {
+      const not = (kind[3] || '').split(/,\s*(?:and\s+)?|\s+and\s+/);
+      return (kind[2] === 'weapon' ? weapons : armor)
+        .filter((x) => x.category?.includes(`${kind[1]} ${kind[2] === 'weapon' ? 'W' : 'A'}`)
+          && !not.includes(x.name.replace(/ Armor$/, '')))
+        .map((x) => asMade(x.name, x));
+    }
+    // This one has its own rule, and it is quicker than its price says.
+    if (said === 'Potion of Healing') return [{ ...asMade(said, all.find((x) => x.name === said)), days: 1 }];
+    if (said === 'Spell Scroll') return [{ name: said, note: 'Its cost and its days go by the level of the spell' }];
+    const thing = all.find((x) => plainName(x.name) === plainName(said));
+    // An Arcane Focus "varies": it is a crystal, an orb, a rod, each with its price.
+    const forms = thing?.costCp ? [] : all.filter((x) => x.name.startsWith(`${said} (`));
+    return forms.length ? forms.map((x) => asMade(x.name, x)) : [asMade(said, thing)];
+  });
+}
 
 /** "Thieves' Tools" or "Choose 3 Musical Instruments", as an effect. */
 function toolEffect(key, text) {

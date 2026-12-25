@@ -23,7 +23,11 @@
     "A table such as [[1, 2], [4, 3]] reads: 2 from level 1, 3 from level 4.",
     "'shortRest' on a pool is how many a short rest gives back when it is not",
     "all of them; 'gives' is what using the pool gives back; a spell with a",
-    "'pool' is cast from that pool before it costs a slot."
+    "'pool' is cast from that pool before it costs a slot.",
+    "",
+    "A 'check_floor' is the least that the d20 counts for on a check that uses",
+    "a proficiency. A 'skill_ability' lets these skills be rolled with another",
+    "ability, when the player says so."
   ],
 
   "lists": {
@@ -239,7 +243,8 @@
       {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity saving throws", "unlessIdle": true}
     ],
     "Primal Knowledge": [
-      {"type": "choice", "key": "primal-knowledge", "name": "Primal Knowledge skill", "from": "skills", "only": ["animal handling", "athletics", "intimidation", "nature", "perception", "survival"], "pool": "skill"}
+      {"type": "choice", "key": "primal-knowledge", "name": "Primal Knowledge skill", "from": "skills", "only": ["animal handling", "athletics", "intimidation", "nature", "perception", "survival"], "pool": "skill"},
+      {"type": "skill_ability", "ability": "str", "skills": ["acrobatics", "intimidation", "perception", "stealth", "survival"], "requiresToggle": "rage:raging"}
     ],
     "Fast Movement": [
       {"type": "speed_bonus", "value": 10, "unless": "heavy"}
@@ -556,6 +561,9 @@
     ],
     "Weapon Mastery": [
       {"type": "choice", "key": "weapon-mastery-rogue", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2]], "pool": "weapon-mastery", "changes": "rest", "match": "simple|light|finesse"}
+    ],
+    "Reliable Talent": [
+      {"type": "check_floor", "value": 10}
     ],
     "Slippery Mind": [
       {"type": "proficiency", "kind": "save", "values": ["wis", "cha"]}
