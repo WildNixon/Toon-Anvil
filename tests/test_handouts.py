@@ -372,6 +372,30 @@ class AtTheTable(Screens):
         self.shows(bo, "From the DM: The letter", "main")
         self.assertFalse(self.disk("pages", "pg-h")["tonight"])
 
+    def test_two_shown_running_both_reach_the_open_chronicle(self):
+        """The line of the first is not the one of the second."""
+        for i, name in enumerate(("Alpha note", "Beta note")):
+            self.keep("pages", {**HANDOUT, "id": f"pg-{i}", "name": name, "tonight": True, "shown": False, "pictureWho": "party", "parts": []})
+        bo, desk = self.open("chronicle", token=self.bo), self.desk("dm-stage")
+        desk.evaluate(LATE, [2400, "/api/events"])
+        for name in ("Alpha note", "Beta note"):
+            desk.click(f"[aria-label='Show it now: {name}']")
+        desk.evaluate("() => [...document.querySelectorAll('[data-ready] button')].filter((b) => b.textContent === 'To everybody').forEach((b) => b.click())")
+        for name in ("Alpha note", "Beta note"):
+            self.until(bo, f"() => document.querySelector('main').textContent.includes('From the DM: {name}')")
+
+    def test_shown_taken_back_and_shown_again_is_shown(self):
+        self.write()
+        kim, desk = self.open("table", token=self.kim), self.desk()
+        self.entry(desk)
+        desk.evaluate(LATE, [8000, "/api/events"])
+        self.give(desk, "Kim Ironhand")
+        self.up(kim)
+        self.press(desk, "Take it back")
+        self.give(desk, "Kim Ironhand")
+        self.came(lambda: len(self.story("note_shown")), 2)
+        self.assertTrue(self.disk("pages", "pg-h")["shown"])
+
     def test_the_line_in_the_story_fails_and_the_way_back_is_there(self):
         self.write(shown=False)
         desk = self.desk()

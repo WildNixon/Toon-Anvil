@@ -28,6 +28,8 @@ and are left as they are.
   page is still being shown.
 - A Chronicle that stands open gets the DM's line also when it is long on its
   way.
+- **"Next turn" pressed twice in the solo fight is two turns**, also while a hero's
+  sheet is still being saved.
 
 ## [3.11.0] - 2026-12-25
 

@@ -219,6 +219,22 @@ class Solo(fix.Table):
         self.assertEqual(self.order(page), [1, "B", ["A", "B", "Kim", "C"]])
         self.assertEqual(self.turns(page, 3), [[1, "B"], [1, "Kim"], [1, "C"], [2, "A"]])
 
+    def test_a_turn_passed_while_a_sheet_is_saved_stays_passed(self):
+        page = self.started(0, ["A"])
+        self.assertEqual(self.turns(page, 1), [[1, "Kim"], [1, "A"]])
+        page.evaluate("""async () => { const s = await import('/core/store.js'); const e = s.getState().encounter;
+          e.combatants.find((c) => c.characterId).conditions = [{ name: 'Prone', rounds: 1 }]; s.setState({ encounter: { ...e } }); }""")
+        held = []
+        page.route("**/api/characters/kim*", lambda r: held.append(r) if r.request.method == "PUT" and not held else r.fallback())
+        self.press(page, "Next turn")                            # Kim's, and Prone runs out on the sheet
+        self.came(lambda: page.wait_for_timeout(50) or len(held), 1)
+        self.press(page, "Next turn")                            # A's again
+        self.assertEqual(self.order(page)[:2], [2, "A"])
+        held[0].continue_()
+        self.came(lambda: page.wait_for_timeout(50) or self.disk("characters", "kim").get("conditions") or [], [])
+        page.wait_for_timeout(300)
+        self.assertEqual(self.order(page)[:2], [2, "A"])
+
     def test_a_die_counts_when_the_story_did_not_hear_of_it(self):
         """The die is spent by then: with no line of it in the Story, it was spent for nothing."""
         page = self.started(1, ["A", "B", "C"], lambda p: p.route("**/api/events", lambda r: (

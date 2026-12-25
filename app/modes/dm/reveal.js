@@ -77,6 +77,18 @@ function leaving(key) {
 /* ---- doing it ---- */
 
 /**
+ * The name of a deed, for `act`. Twice running it is one press; with another
+ * deed on that page in between, it is meant: show it, take it back, show it.
+ */
+const lastDeed = new Map();
+function deed(page, what) {
+  const was = lastDeed.get(page.id);
+  const now = was?.what === what ? was : { what, n: (was?.n || 0) + 1 };
+  lastDeed.set(page.id, now);
+  return `${page.id}:${what}:${now.n}`;
+}
+
+/**
  * Tell it, and keep the way back for ten seconds. `item` is what the buttons
  * stand under. `host.act(save)` runs a save that resolves the page as it is
  * now, keeps it, says so when it fails, and draws again. `act(save, what)`:
@@ -99,7 +111,7 @@ export async function tellNow(page, item, who, { act, redraw, campaign }, { what
       });
     }
     return done.page;
-  }, `${key}:tell:${now}:${what}:${who}`);
+  }, deed(page, `tell:${now}:${what}:${who}`));
   if (undos.has(key)) toUndo(key, from);
   return kept;
 }
@@ -119,7 +131,7 @@ export function undoStrip(page, item, { act, campaign }, keep = `reveal:${keyOf(
         undos.delete(keyOf(page, item));
         toast('Taken back. They may have seen it for a moment.', 'ok');
         return back;
-      }, `${keyOf(page, item)}:undo`);
+      }, deed(page, `undo:${item.id}`));
       then();
     } }, 'Undo'));
 }
@@ -131,7 +143,7 @@ export function takeBack(page, { act }) {
     // Not before: one that is still being shown only now has its Undo.
     for (const key of [...undos.keys()]) if (key.startsWith(`${page.id}:`)) undos.delete(key);
     return saved;
-  }, `${page.id}:back`);
+  }, deed(page, 'back'));
 }
 
 /** The honest question before it is hidden. Resolves false when they stay. */
@@ -144,7 +156,7 @@ export async function askToHide(page, item, { campaign, act }) {
     const saved = await hideAgain(page, item.id);
     undos.delete(keyOf(page, item));
     return saved;
-  }, `${keyOf(page, item)}:hide`);
+  }, deed(page, `hide:${item.id}`));
   return true;
 }
 

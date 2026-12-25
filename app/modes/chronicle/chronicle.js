@@ -83,7 +83,8 @@ export async function render(root) {
 
 // The line that says so is written a moment after the page, and nothing
 // announces it, because that would tell the others. On slow wifi the moment is
-// long, so it is looked for again, and the story moves only when it has come.
+// long, so it is looked for again, and the story moves only when one has come.
+// Every look is taken: the first line to come may be that of the page before.
 const LINE_AFTER = [1500, 3000, 6000, 12000];
 const told = (log) => log.filter((e) => e.type === 'note_shown').map((e) => `${e.id}|${e.ts}`);
 
@@ -97,7 +98,7 @@ function readLine(left, n = 0) {
       const own = session.isDm() ? null : getState().characterId;
       if (!n || came(await wholeLog({ own }))) await reload();
     } catch { /* the next look may be answered */ }
-    if (again === mine && !left() && !came(whole) && n + 1 < LINE_AFTER.length) readLine(left, n + 1);
+    if (again === mine && !left() && n + 1 < LINE_AFTER.length) readLine(left, n + 1);
   }, LINE_AFTER[n]);
   again = mine;
 }
