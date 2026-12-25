@@ -113,8 +113,9 @@ TALK = {"id": "scn-abcdefghij", "campaignId": "c", "title": "The toll at the bri
         "objections": [{"id": "oa", "text": "I gave my word", "tags": ["honour"], "shown": True, "answered": False},
                        {"id": "ob", "text": "PLANTEDHELD and who pays", "tags": ["money"], "shown": False, "answered": False}],
         "people": {}, "facts": [], "claims": [], "tokens": [], "heard": [], "turns": [], "before": None, "rev": 0, "acts": [], "leans": {}}
-FALLS = """(x) => { Math.random = () => x; crypto.getRandomValues = (a) => a.fill(
-    Math.floor(x * (2 ** (8 * a.BYTES_PER_ELEMENT) - 1))); }"""
+# The dice are drawn as 32 bits. The ids are bytes, and stay random.
+FALLS = """(x) => { const real = crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = (a) => (a.BYTES_PER_ELEMENT === 4 ? a.fill(Math.floor(x * (2 ** 32 - 1))) : real(a)); }"""
 WIDE = """(at) => { const w = document.documentElement.clientWidth;
   return [...document.querySelectorAll(`${at}, ${at} *`)].filter((n) => { const r = n.getBoundingClientRect();
     return r.width && (r.right > w + 1 || r.left < -1); }).map((n) => `${n.tagName}.${n.className} ${n.textContent.slice(0, 30)}`).slice(0, 5); }"""
@@ -406,20 +407,16 @@ class ThePhone(Evening):
         page.click(".talk-card .talk-pick:has-text('Appeal')")
         page.fill(".talk-card [data-keep^='talk:say:']", "Let us through")
 
-        def swallow(route):
-            if route.request.method == "POST":
-                route.fetch()
-                route.abort()
-            else:
-                route.fallback()
-        page.route("**/api/events", swallow)
+        self.cut(page)
         self.press(page, "Roll and send", ".talk-card")
         self.shows(page, "Not sent:", ".talk-card")
+        dice = page.inner_text(".talk-dice")
         self.assertEqual(page.input_value(".talk-card [data-keep^='talk:say:']"), "Let us through")
-        page.unroute("**/api/events")
+        self.mend(page)
         self.press(page, "Try again", ".talk-card")
         self.shows(page, "Sent. The DM has it.", ".talk-card")
         self.assertEqual([m["say"] for m in self.moves()], ["Let us through"])
+        self.assertEqual(page.inner_text(".talk-dice"), dice)
 
     def test_the_card_goes_when_the_talk_is_over(self):
         self.opened()

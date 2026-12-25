@@ -51,6 +51,7 @@ const REFUSED = {
   token_on_probe: 'Nothing is played with a Probe.', token_spent: 'That was played already.', help_spent: 'Somebody has helped already. That counts once in a talk.',
   dice: 'That is no total.', change: 'That does not go now.', nothing_before: 'There is nothing to take back.', nobody: 'Nobody in this talk is there any more.',
   not_ready: 'This talk is on already, or over.', caught: 'That has come out already.', no_claim: 'That is not in this talk.', no_fact: 'That is not in this talk.',
+  other_live: 'Another talk is on. End that one first.', due: 'The last talk is not all written down. Try that again first, or leave it.',
   earlier_fact: 'That was shown before the claim.', used: 'The other screen used that already.', newer: 'They have changed it. Look again.',
 };
 
@@ -113,7 +114,7 @@ export function readTalks(campaign, everybody = null) {
   return reading;
 }
 
-const said = () => JSON.stringify([rows, moves, home, noWords, people.map((p) => [p.id, p.name, p.shown, p.updatedAt])]);
+const said = () => JSON.stringify([rows, moves, home, noWords, Boolean(rules), people.map((p) => [p.id, p.name, p.shown, p.updatedAt])]);
 
 async function readOnce() {
   await Promise.all([
@@ -122,8 +123,12 @@ async function readOnce() {
     logOf(['social_move']).then((all) => { moves = all; }, () => {}),
     people.length ? null : db.list('npcs').then((all) => { people = all; }, () => {}),
     home && !camp ? db.get('campaigns', home).then((c) => { camp = c || null; }, () => {}) : null,
-    capabilities().then((c) => { const deal = dealFor(c, 'social_cue'); local = Boolean(deal && !deal.paid); }, () => {}),
   ]);
+  // Not waited for: it asks other programs whether they are there.
+  capabilities().then((c) => {
+    const deal = dealFor(c, 'social_cue');
+    if (local !== Boolean(deal && !deal.paid)) { local = !local; paintTalks(); }
+  }, () => {});
 }
 
 const paintTalks = () => repaint('data-talk');
@@ -163,13 +168,14 @@ async function press(id, what, work, { tap = `talk:${id}`, first = {} } = {}) {
       marks.delete(key);
       if (scene) take(scene);
       const no = out?.refused || mark.refused;
+      if (out?.gone?.length) toast(`${listed(out.gone)} ${out.gone.length > 1 ? 'were' : 'was'} removed. How they feel is not kept.`, 'warn');
       if (no) toast(REFUSED[no] || 'That does not go now.', 'warn');
       good = !no;
     } catch (err) {
       if (err.stored) take(err.stored);
       if (err.status === 404) { rows = rows.filter((s) => s.id !== id); toast('That talk is gone.', 'warn'); marks.delete(key); }
       // It may be in all the same. The mark stays, so the same press again does nothing twice.
-      else failed.set(key, { scene: id, words: err.status && err.status !== 409 && err.whole ? err.message : NOT_SAVED, again: run });
+      else failed.set(key, { scene: id, words: !err.why && !err.status && /written down/.test(err.message) ? err.message : NOT_SAVED, again: run });
     } finally { busy.delete(id); }
     paintTalks();
     return good;
@@ -274,7 +280,7 @@ const strength = (n) => (Math.abs(n) <= 2 ? 'a little' : Math.abs(n) >= 5 ? 'dee
 /* the panel                                                           */
 /* ------------------------------------------------------------------ */
 
-const view = { opening: null, form: null, ending: null, goOn: null, gates: new Set(), drafts: new Map(), edits: new Map(), tokens: new Map(), said: null, short: '' };
+const view = { open: false, opening: null, form: null, ending: null, goOn: null, gates: new Set(), drafts: new Map(), edits: new Map(), tokens: new Map(), said: null, short: '' };
 
 /** The whole of it, for stage.js. It draws itself again. */
 export function socialPanel({ campaign } = {}) {
@@ -295,8 +301,9 @@ function paint() {
   ];
   if (live.length) return [el('section', { class: 'panel talk-panel is-on', 'aria-label': 'A talk' }, ...top.filter(Boolean), ...troubles(live[0].id), ...onNow(live[0]), ...broken.map(damaged))];
   const ready = ours().filter((s) => s.state === 'ready');
-  const open = Boolean(late.length || view.form || view.opening);
-  return [el('details', { class: 'panel desk-fold talk-panel', open, 'data-keep': 'fold:talk', 'data-opened': String(open) },
+  const open = Boolean(late.length || view.form || view.opening || view.open);
+  return [el('details', { class: 'panel desk-fold talk-panel', open, 'data-keep': 'fold:talk', 'data-opened': String(open),
+    onToggle: (e) => { view.open = e.target.open; } },
     el('summary', {}, `A talk${ready.length ? ` (${ready.length} ready)` : ''}`),
     ...top.filter(Boolean),
     ...ready.map(readyRow), ...broken.map(damaged),
@@ -335,7 +342,8 @@ function notWritten(s) {
   if (due.end) left.push('the line in the Story');
   const off = busy.has(s.id);
   return el('div', { class: 'strip is-trouble', role: 'alert', 'data-talk-due': s.id },
-    el('span', { class: 'grow' }, el('strong', {}, `${s.title || 'A talk'}: `), 'The talk is over, but not all of it was written down.', left.length ? ` Left: ${listed(left)}.` : ''),
+    el('span', { class: 'grow' }, el('strong', {}, `${s.title || 'A talk'}: `), 'The talk is over, but not all of it was written down.', left.length ? ` Left: ${listed(left)}.` : '',
+      [...failed.values()].filter((f) => f.scene === s.id).map((f) => ` ${f.words}`)),
     btn(off ? 'Saving' : 'Try again', () => press(s.id, 'due', () => finish(talk(s.id), {})), { off }),
     btn('Leave it', () => lay(s.id, 'leave', ({ due: _, ...now }) => now), { off, name: 'Leave it: what is left will not be written' }));
 }
@@ -511,7 +519,7 @@ function onNow(scene) {
     ...gateNotes(scene),
     head(scene), whatNow(scene), theySay(scene),
     ...wait.map((m) => (m.move.approach === 'prepare' ? preparedCard(scene, m) : moveCard(scene, m))),
-    fold(`${scene.id}:table`, 'Somebody at the table', atTable(scene), !wait.length || !session.isOpen()),
+    fold(`${scene.id}:table`, 'Somebody at the table', atTable(scene), true),
     byTheHand(scene),
     fold(`${scene.id}:who`, 'Who they are', whoTheyAre(scene)),
     scene.simple ? null : fold(`${scene.id}:shown`, `What was shown${scene.facts.length ? ` (${scene.facts.length})` : ''}`, wasShown(scene)),

@@ -166,7 +166,7 @@ async function send(key, scene, move, hero, thrown) {
   const line = same ? id : `ev-${randomText()}${randomText()}`;
   keep(key, { ...thrown, late: { id: line, move, why: '' } });
   try {
-    await sendMove({ id: scene.id }, { ...move, id: line }, hero);
+    await sendMove(scene, { ...move, id: line }, hero);
   } catch (err) {
     keep(key, { ...thrown, late: { id: line, move, why: String(err.why || err.message || err).replace(/\.$/, '') } });
     // Refused: the talk may be over, or the DM has used these dice. The next read says which.
