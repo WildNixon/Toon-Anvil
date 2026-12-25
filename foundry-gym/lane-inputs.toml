@@ -27,3 +27,6 @@ paths = ["foundry-gym/lanes/g3_casts.py", "foundry-gym/prereg/G3.json", "foundry
 
 [lanes.G4]
 paths = ["foundry-gym/lanes/g4_forge.py", "foundry-gym/prereg/G4.json", "foundry-gym/contracts/G4-artifacts.md", "app/", "tools/", "serve.py", "VERSION"]
+
+[lanes.G5]
+paths = ["foundry-gym/lanes/g5_social.py", "foundry-gym/prereg/G5.json", "foundry-gym/contracts/G5-artifacts.md", "app/", "tools/", "serve.py", "VERSION"]

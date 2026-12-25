@@ -1,0 +1,361 @@
+{
+ "status": "registered",
+ "prereg_id": "G5-v1-a-talk-settled-by-rules",
+ "lane": "G5",
+ "title": "3.12: a social scene that is settled by rules",
+ "grader_version": "g5-social-v1",
+ "written_at": "2026-12-25T18:15+00:00",
+ "written_by": "EMP-16 (g5-grader): the lane's independent grader. Not the planner who wrote the contract, not a builder. Read the contract, docs/foundry/research/3.12-band.md and 3.12-numbers.md, docs/ACTION-PLAN-3.12.md, the roadmap's rows and lane G4 as a pattern; did not open the design note, the reviews, app/core, app/modes, tools/ or tests/.",
+ "written_before": "foundry-gym/series/G5.json did not exist at commit 5a17181e4fb35c7f44fee3187a17e9f537d7422c, the commit this branch was cut from; nor did app/data/social.json or the contract's command tools/g5_collect.mjs. No 3.12 code had been written and no run, counted or dev, had produced an artifact.",
+ "supersedes": null,
+ "question": "Does Toon Anvil 3.12, as it ships in the checkout, do what each of SOC-01 to SOC-06 asks, on every fixed case the contract's command writes: a turn moves the clocks by the rules and can be taken back; a deed fits as a token or does not; the person always has an answer and a line; the shipped engine comes to the band; a phone is sent the allowed fields of a live scene and can post no move but its own; a scene opens and ends once?",
+ "thing_under_test": "the twelve .jsonl files `node tools/g5_collect.mjs` leaves in an empty folder of the run folder, at the commit the counted run names",
+ "truth": "worked out by the lane's own code (foundry-gym/lanes/g5_social.py) from the case each line carries, by its own copy of the contract's rules, tables and generator. Never from a number in an artifact. The words of a cue, a rumour, a tag and an archetype are the project's own and come from app/data/social.json, which collect() copies into the run folder.",
+ "null": {
+  "what": "an app that does nothing, answered for the same line and judged by the same function: no move is refused and none moves a scene; one roll never wins; a step by hand changes nothing; a hero has no tokens; a token has no tags and matches nothing; the one answer is `stall` with no line; every scene played stays at Interest 2, so the band wins 0 in 100; a server that sends every reader every secret, the DM an empty list, and takes every post; a scene opens and ends as it was.",
+  "scores": "3.2% of the units of the planted honest run in the lane's selftest, and FAIL on all six requirements when it is the candidate. What it gets right by doing nothing: a token that has no tag and fits nothing, a good post stored as it was sent, a hero with nothing to play, a DM's request the contract gives no answer for. Such units do not count toward the 'units the null gets wrong' lines. The counted run says its own number."
+ },
+ "unit_of_inference": "one distinct line of one run (the contract's 'same unit' fields, per file). A line seen twice counts once and is right only when every copy is. The cases are a fixed list, not a sample: a second run on the same commit adds no unit, and runs are never pooled.",
+ "statistic": "per requirement: the number of graded units judged wrong (a unit is right when every answer the contract names for its line is right). headline = percent of all graded units right. null = percent of the same units the null answers right.",
+ "estimator": "a census of the command's fixed cases; no interval and no bootstrap. The one sampled number is the band's: 10,000 seeded scenes a line, against the exact odds, within the contract's tolerance (below).",
+ "band": {
+  "table": {
+   "strong 1, plain": 45.6,
+   "strong 1, plain, token": 66.6,
+   "strong 1, probe": 52.9,
+   "strong 1, random": 29.6,
+   "strong 1, press": 29.3,
+   "strong 5, plain": 59.7,
+   "strong 5, plain, token": 79.0,
+   "strong 5, probe": 68.6,
+   "strong 5, random": 41.5,
+   "strong 5, press": 39.2,
+   "none 1, plain": 26.3,
+   "none 1, plain, token": 45.4,
+   "none 1, probe": 36.1,
+   "none 1, random": 15.1,
+   "none 1, press": 17.5,
+   "none 5, plain": 32.5,
+   "none 5, plain, token": 52.7,
+   "none 5, probe": 44.3,
+   "none 5, random": 19.9,
+   "none 5, press": 21.0
+  },
+  "tolerance_points": 2.0,
+  "n_per_line": 10000,
+  "gaps": {
+   "token over plain, at least": 15.0,
+   "probe over random, at least": 10.0,
+   "press over probe, at most": 0
+  },
+  "rolls_per_scene_at_most": 6,
+  "reckoned": "The lane works out all twenty numbers again, exactly, with its own engine and the band's parties (class Solver); each agrees with the contract's table to a tenth of a point, and the lane's selftest fails if one does not. Average rolls are 1.8 to 3.6 a scene.",
+  "chance": "One line's standard error is 0.5 points at most, so 2.0 is four of them: a right engine misses one of the twenty lines by luck in about 1 seed in 1,000. The seeds are fixed, so a miss does not come and go. The nearest gap is 4 points from its bar."
+ },
+ "requirement_files": {
+  "SOC-01": "turns.jsonl, simple.jsonl, hands.jsonl",
+  "SOC-02": "hand.jsonl, tokens.jsonl",
+  "SOC-03": "replies.jsonl",
+  "SOC-04": "band.jsonl, play.jsonl",
+  "SOC-05": "routes.jsonl, posts.jsonl",
+  "SOC-06": "opens.jsonl, ends.jsonl"
+ },
+ "min_n": {
+  "units": 1539,
+  "per_file": {
+   "turns.jsonl": 350,
+   "simple.jsonl": 36,
+   "hands.jsonl": 40,
+   "hand.jsonl": 24,
+   "tokens.jsonl": 60,
+   "replies.jsonl": 552,
+   "band.jsonl": 20,
+   "play.jsonl": 200,
+   "routes.jsonl": 124,
+   "posts.jsonl": 55,
+   "opens.jsonl": 30,
+   "ends.jsonl": 48
+  },
+  "coverage": {
+   "turns: results in forty lines (of 4)": 4,
+   "turns: a token that matches": 24,
+   "turns: refusals in three lines (of 10)": 10,
+   "turns: token_spent, and the token had not matched": 1,
+   "turns: approaches in thirty lines (of 6)": 6,
+   "turns: stances in forty lines (of 3)": 3,
+   "turns: an archetype and an asking approach in six lines (of 30)": 30,
+   "turns: parts of the DC in twelve lines (of 7)": 7,
+   "turns: advantage": 20,
+   "turns: disadvantage": 20,
+   "turns: a total off real dice": 12,
+   "turns: a margin of 5": 10,
+   "turns: a margin of -5": 10,
+   "turns: a margin of 0": 10,
+   "turns: a margin of -1": 10,
+   "turns: a failed lie": 12,
+   "turns: a failed lie, Guarded": 4,
+   "turns: a known motivation pressed with success": 8,
+   "turns: the scene is over after it": 10,
+   "turns: a gate opens": 8,
+   "turns: two or three people": 8,
+   "turns: a clock or a feeling is held at its end": 6,
+   "turns: `answers` overrules the tags": 8,
+   "turns: two objections standing": 6,
+   "turns: a token that matches at Interest 3 or more": 8,
+   "turns: the same, with an objection hidden": 4,
+   "turns: two motivations share the approach": 6,
+   "turns: the same, one of them found": 3,
+   "turns: a claim in a simple scene": 4,
+   "turns: the same, and it succeeds": 2,
+   "turns: something in lean.up alone": 12,
+   "turns: something in lean.down alone": 12,
+   "turns: something in both": 8,
+   "turns: the same, with Help or a friendly person": 4,
+   "turns: hostile, lean.down and Help": 6,
+   "turns: `added` is not 0": 10,
+   "turns: `added` is below 0": 2,
+   "turns: `added` makes another result": 3,
+   "turns: `added` beside a total off real dice": 3,
+   "turns: an `attitude`": 6,
+   "turns: the same, over a hostile person": 3,
+   "turns: a Probe with a `lean`": 4,
+   "simple: each attitude, with and without Help (of 6)": 6,
+   "simple: Intelligence under 15": 1,
+   "simple: Intelligence over 15": 1,
+   "simple: flat, with Intelligence over 15": 1,
+   "simple: a skill of -1 or less": 1,
+   "simple: a skill of 20 or more": 1,
+   "simple: a `lean`": 6,
+   "simple: lean.up alone": 2,
+   "simple: lean.down alone": 2,
+   "simple: both": 2,
+   "hands: every `do` in six steps (of 5)": 5,
+   "hands: every field of a change in three steps (of 8)": 8,
+   "hands: refusals in two steps (of 7)": 7,
+   "hands: back after a turn": 6,
+   "hands: three steps or more": 4,
+   "hands: back after a set": 3,
+   "hands: back takes an entry out of `heard`": 3,
+   "hands: the same, and another of that hero stays": 1,
+   "hands: 65 steps or more, with a back at the end": 1,
+   "hand: kinds in six lines (of 5)": 5,
+   "hand: something played": 4,
+   "hand: a secret that is used": 4,
+   "hand: onlyMine": 3,
+   "hand: the last fight was lost": 3,
+   "tokens: kinds in eight lines (of 5)": 5,
+   "tokens: every tag of the file in four lines": 1,
+   "tokens: a token that matches": 30,
+   "tokens: a token that does not": 20,
+   "tokens: it matches the second that stands": 6,
+   "replies: states of the walk (of 432)": 432,
+   "replies: a state": 120,
+   "replies: archetypes in sixteen states (of 6)": 6,
+   "replies: `strongest` in four states (of 10)": 10,
+   "replies: a tie between the first two or more": 20,
+   "replies: `reply` keeps a move from the top": 12,
+   "band: a party, a level and a way to play (of 20)": 20,
+   "play: the first ten scenes of a line (of 200)": 200,
+   "routes: not the DM's": 90,
+   "routes: cases in ten lines (of 10)": 10,
+   "routes: the reader's own words are a claim or a fact": 4,
+   "routes: showInterest is true": 12,
+   "routes: showInterest is false": 12,
+   "routes: showInterest is the text \"true\"": 2,
+   "routes: an objection not shown before one that is": 6,
+   "routes: something played": 6,
+   "routes: the same, and the other hero played too": 3,
+   "posts: good": 8,
+   "posts: refusals in two lines (of 17)": 17,
+   "posts: good, with added, from and lean": 2,
+   "opens: archetypes in three lines (of 6)": 6,
+   "opens: one of the cast is missing": 4,
+   "opens: all of them are missing": 2,
+   "opens: a stored `social`": 6,
+   "opens: a pitfall to leave out": 4,
+   "opens: the same, and none is left": 2,
+   "opens: an entry stored as found": 2,
+   "ends: deals in six lines (of 6)": 6,
+   "ends: `deal` is not the Interest": 6,
+   "ends: simple, lost, no deal given": 3,
+   "ends: simple, won, no deal given": 3,
+   "ends: a faction": 12,
+   "ends: regard goes down": 8,
+   "ends: regard goes up": 8,
+   "ends: a missing person": 4,
+   "ends: a disposition at an end or beyond": 4,
+   "ends: a person with no `social`": 6,
+   "ends: the same, with something found": 4,
+   "ends: a pitfall that was left out": 3,
+   "ends: later": 10,
+   "ends: the scene's id is in `talks`, with another after it": 3,
+   "turns: units the null gets wrong": 340,
+   "simple: units the null gets wrong": 32,
+   "hands: units the null gets wrong": 38,
+   "hand: units the null gets wrong": 20,
+   "tokens: units the null gets wrong": 45,
+   "replies: units the null gets wrong": 552,
+   "band: units the null gets wrong": 20,
+   "play: units the null gets wrong": 200,
+   "routes: units the null gets wrong": 90,
+   "posts: units the null gets wrong": 36,
+   "opens: units the null gets wrong": 28,
+   "ends: units the null gets wrong": 48,
+   "routes: the contract's paths, each by every reader (of 90)": 90,
+   "routes: a live scene that this reader is sent": 6,
+   "hands: back asked twice running": 1,
+   "hand: the last fight was lost, and one before it was won": 1,
+   "opens: a pitfall left out, and the archetype's own is not filled in": 1,
+   "ends: a talk written late": 2
+  },
+  "comment": "units is the sum of the contract's least number per file; a verdict needs every per_file number in distinct graded units AND every coverage line. The last 18 coverage lines are this prereg's own (foundry-gym/contracts/G5-grader-notes.md, B1 to B4); the ones before them are the contract's 'Least cases'. A line that counts kinds says so in its name. Coverage is read from the cases and this lane's truth, never from the app's answers. Set before any data; they never move after."
+ },
+ "bars": [
+  {
+   "id": "b1",
+   "what": "SOC-01 (P0): every graded unit is right: the refusal, the DC and its parts, the throw, the result, and every graded field of the scene after it; what is shown before the roll; the wins of a one-roll scene out of 400; every step by the DM's hand, and what taking back restores and leaves",
+   "kind": "ship",
+   "threshold": 100
+  },
+  {
+   "id": "b2",
+   "what": "SOC-02 (P0): every graded unit is right: the tokens a hero holds, in order; the tags a text gets; which objection a token answers, and the fact it locks. A lie shown up is worth 2 Suspicion (hands.jsonl, `catch`)",
+   "kind": "ship",
+   "threshold": 100
+  },
+  {
+   "id": "b3",
+   "what": "SOC-03 (P1): every graded unit is right: every possible answer and no other, its score and its place, the strongest feeling, and the line, never blank and with no digit",
+   "kind": "ship",
+   "threshold": 100
+  },
+  {
+   "id": "b4",
+   "what": "SOC-04 (P0): every graded unit is right: the wins of each of the twenty lines within 2.0 points of the band's table, the three gaps between lines, 6 rolls a scene or fewer; and 200 of the scenes, roll by roll, by the rules and by the party's way of playing",
+   "kind": "ship",
+   "threshold": 100
+  },
+  {
+   "id": "b5",
+   "what": "SOC-05 (P0): every graded unit is right: no secret in any answer to anyone but the DM; the exact fields and values of what is sent; no answer that tells a scene's id from nobody's; no notice where none may be; every post taken or refused as the table says, and stored as it says",
+   "kind": "ship",
+   "threshold": 100
+  },
+  {
+   "id": "b6",
+   "what": "SOC-06 (P0): every graded unit is right: the scene as it goes live; the end, the regard, the faction, the rumour; what each person's record keeps, once, late, and twice",
+   "kind": "ship",
+   "threshold": 100
+  },
+  {
+   "id": "b7",
+   "what": "the null is beaten on every requirement: no requirement in which the null answers every unit right",
+   "kind": "guard"
+  },
+  {
+   "id": "b8",
+   "what": "no unit is left ungraded (a line the contract does not let the lane work out the truth for)",
+   "kind": "guard: PASS needs it; its failure alone is MARGINAL"
+  }
+ ],
+ "bars_comment": "The six ship bars are the 'done when' of docs/foundry/ROADMAP.md's SOC rows. All six must hold: five of six is FAIL. SOC-03 is a should-have (P1) in the roadmap; it is held to the same bar. The threshold is percent of the requirement's graded units; one wrong unit misses it.",
+ "vetoes": [
+  {
+   "name": "app_error",
+   "what": "a line with `app_error` is a wrong unit whatever else it holds. Where such lines alone make a coverage line short, the word is FAIL and not MEASURING; this can never give a PASS"
+  },
+  {
+   "name": "duplicates",
+   "what": "two lines that are the same unit count once, and the unit is wrong if either copy is"
+  },
+  {
+   "name": "exercises_nothing",
+   "what": "a unit the null answers right does not count toward the 'units the null gets wrong' minima; a requirement where the null answers everything right cannot pass"
+  },
+  {
+   "name": "nobody_is_sent_anything",
+   "what": "a server that sends nobody anything fails every line of a live scene that a seated reader must be sent, and the DM's lists"
+  },
+  {
+   "name": "broken_line",
+   "what": "a line that is not JSON, lacks a field the contract names, or breaks a promise of the contract about its case is a wrong unit, not a skipped one"
+  },
+  {
+   "name": "ungraded",
+   "what": "a line the contract leaves open (the notes, Q4 and Q5) is left out of n and counted; any such line keeps the run from PASS"
+  }
+ ],
+ "controls": [
+  {
+   "name": "break_switches",
+   "expect": "the lane runs the command once more per G5_BREAK word into control-break-<word>/ in the run folder; each broken run says its word in its manifest, holds the same cases as the run in the files of its requirement, and has at least one wrong unit in the file the contract names: turn in turns.jsonl (SOC-01); token in tokens.jsonl (SOC-02); reply in replies.jsonl (SOC-03); band in band.jsonl (SOC-04); leak in routes.jsonl (SOC-05); end in ends.jsonl (SOC-06). With `reply` every unit of replies.jsonl is wrong, and with `token` every unit whose token matches",
+   "void_if": "a broken run is missing or not readable, holds other cases, or its file is still judged right where the contract says it breaks: the lane cannot see that break"
+  },
+  {
+   "name": "grader_selfcheck",
+   "expect": "every run, on the contract's first worked line typed by hand and on every graded unit of the run: the lane's own honest answer is judged right and a corrupted answer is judged wrong, through the one grading function",
+   "void_if": "either is judged the other way for any unit"
+  },
+  {
+   "name": "social_words",
+   "expect": "the lane can read the tags, looks, says, closes, rumours and archetypes of app/data/social.json",
+   "void_if": "the file is missing or laid out in a way the lane cannot read (the notes, Q1)"
+  },
+  {
+   "name": "stand_in",
+   "expect": "the artifacts come from the contract's command; the lane has no stand-in",
+   "void_if": "a counted run's manifest names a stand-in or another command, the command failed, g5-manifest.json is missing or does not say contract G5, a file is missing, or the manifest's row counts are not the files' line counts"
+  },
+  {
+   "name": "broken_counted_run",
+   "expect": "a counted run is not broken on purpose",
+   "void_if": "the command's manifest has a break that is not null, or G5_BREAK was set when the counted run was collected"
+  },
+  {
+   "name": "blast_radius",
+   "expect": "git status is clean after the run",
+   "void_if": "the run changed the checkout (the runner also publishes VOID when HEAD moved)"
+  }
+ ],
+ "decision_rule": {
+  "VOID": "any control fails, or an artifact is missing (report n = 0)",
+  "STARVED": "no control failed; some file has fewer distinct graded units than min_n.per_file, and the command's own manifest shows why: its row count for a file is under the contract's least",
+  "MEASURING": "no control failed; some file has fewer distinct graded units than min_n.per_file (padding, broken or ungraded lines), or a coverage line is short, or the null answers every unit of a requirement right (b7)",
+  "FAIL": "minima met; any of b1 to b6 misses: at least one graded unit of a requirement is wrong",
+  "MARGINAL": "minima met; b1 to b7 hold; b8 fails: at least one unit is left ungraded",
+  "PASS": "minima met; b1 to b8 all hold; every control held",
+  "SATURATED": "never said by this lane: the bar is the maximum by design, and a test that is too easy is caught as MEASURING (too few units the null gets wrong)",
+  "order": "VOID, then STARVED, then MEASURING, then FAIL, then MARGINAL, then PASS: the first that applies"
+ },
+ "counted_command": "python3 foundry-gym/run.py counted G5   (from the checkout's top, on a clean tree, with G5_BREAK not set; node 22 or later and python3 on the host; the command runs seven times, about a minute each by the contract)",
+ "what_the_lane_cannot_see": [
+  "the screens, and that they call these functions in the right order",
+  "whether the phone puts the right names in `lean` and the right dice in `added`",
+  "whether a scene is good to play (no table has played one)",
+  "the odds of any person but the band's keeper",
+  "what `playTurn` writes in its line of `turns` and in `reply` beyond what a later step of `hands` or `play` shows (the notes, Q2)",
+  "whether a notice came before or after the opening (Q3)",
+  "a path the command does not ask, and answer headers",
+  "whether a case of posts.jsonl really had the scene that its `why` says",
+  "two devices at one moment",
+  "the local model",
+  "that the command calls the shipped modules and holds no copy of a rule (the lane never opens the builder's code)"
+ ],
+ "contract": {
+  "path": "foundry-gym/contracts/G5-artifacts.md",
+  "sha256": "b3c754e73eacf51fccf502fbd2ead0520a43fc4662691185daeff8a5003e1923",
+  "commit": "5a17181e4fb35c7f44fee3187a17e9f537d7422c",
+  "blob": "f23dc240390b08e7ad3233ab00f62b94d87b42ff",
+  "comment": "Read and pinned by EMP-16 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
+ },
+ "grader_notes": "foundry-gym/contracts/G5-grader-notes.md",
+ "social_json": "not pinned: app/data/social.json did not exist when this was written. Its words are the project's own; its numbers are not read, because the lane grades by the contract's tables, and a file with another number makes wrong units.",
+ "constants_pinned_in_code": [
+  "GRADER_VERSION = 'g5-social-v1'",
+  "COLLECT = ['node', 'tools/g5_collect.mjs']",
+  "BAR = 100.0; BAND_TOLERANCE = 2.0",
+  "MIN_UNITS (per file) and COVERAGE as min_n above, and the band's table as band.table above (the lane's selftest fails when they differ)",
+  "FEELS, REPLIES, WEIGHTS and the rows of the DC: the contract's tables, typed again by the grader"
+ ],
+ "amendments": []
+}
