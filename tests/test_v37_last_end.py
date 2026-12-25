@@ -275,6 +275,34 @@ class BothTheSame(unittest.TestCase):
         self.assertEqual(out, [[["Bless"], [], ["Bless"], 3]] * 2 + [13])
 
 
+class OnThisDevice(effects.Effects):
+    def local(self, *heroes, **camp):
+        page = self.page(role="player")
+        page.goto(f"{self.base}/?storage=memory#combat")
+        page.wait_for_selector("main button:text-is('New encounter')")
+        page.evaluate("""async ([heroes, camp]) => { const { db } = await import('/core/db.js');
+          for (const h of heroes) await db.put('characters', h);
+          await db.put('campaigns', { id: 'k', name: 'K', day: 3, ...camp });
+          (await import('/core/store.js')).setState({ characters: await db.list('characters') }); }""", [list(heroes), camp])
+        return page
+
+    def test_the_gift_closes_the_debt(self):
+        hero = lambda hid, **more: {**self.disk("characters", hid), **more}  # noqa: E731
+        for row in (False, True):
+            with self.subTest(row=row):
+                ann = hero("ann", campaignId="k", concentration="Bane", concentrationId="b", toGive=[
+                    {"act": "a-0000001", "name": "Bane", "spell": "bane", "level": 1, "held": "b", "was": {"concentration": "Bless", "concentrationId": "s"}}])
+                page = self.local(ann, hero("bob", campaignId="k"))
+                out = page.evaluate("""async (row) => { const { db } = await import('/core/db.js'); const { hand } = await import('/core/hand.js');
+                  let lain = null;
+                  const rows = { fight: { fightId: 'f', started: true, round: 1, turn: 0, combatants: [{ id: 'c0', name: 'Ann', characterId: 'ann' }, { id: 'c1', name: 'Orc' }] }, keep: (e) => { lain = e; } };
+                  await hand({ act: 'a-0000001', do: 'give', key: 'bane', by: 'ann', level: 1, to: [row ? { row: 'c1' } : { hero: 'bob' }] }, row ? rows : null);
+                  const ann = await db.get('characters', 'ann'); const bob = await db.get('characters', 'bob');
+                  return [ann.toGive, ann.concentration, (row ? lain.c1 : bob.effects).map((e) => e.name),
+                    (await db.queryEvents({ type: 'concentration_broken' })).map((e) => e.payload.spell)]; }""", row)
+                self.assertEqual(out, [None, "Bane", ["Bane"], ["Bless"]])
+
+
 class AtATable(screens.Table):
     def test_the_dms_time_lasts_over_a_rest(self):
         self.table()
@@ -294,6 +322,35 @@ class AtATable(screens.Table):
                 self.told(ann, f"{kind} rest taken")
                 self.came(lambda: (self.disk("characters", "ann").get("concentration"), self.has("bob")), ("Bless", ["Bless"]) if stays else (None, []))
                 ann.close()
+
+    def test_what_was_used_up_since_costs_what_it_cost(self):
+        a = self.disk("characters", "ann")
+        self.keep("characters", {**a, "abilities": {**a["abilities"], "cha": 16}, "classes": [{"class": "bard", "level": 5}]})
+        self.table()
+        ann = self.phone("ann", self.ann)
+        ann.route("**/api/give", lambda r: (r.fetch(), r.abort()))
+        ann.click("main .tabs button:text-is('Features')")
+        ann.locator("details.feature summary", has_text="Bardic Inspiration").first.click()
+        ann.click(".give-at")
+        self.pick(ann, "Bob")
+        self.shows(ann, "Sent again", ".action-sheet")
+        self.assertEqual((self.has("bob"), self.disk("characters", "ann").get("toGive")), (["Bardic Inspiration"], None), "closed with the gift")
+        self.give("bob")                                  # he has used the die
+        left = self.disk("characters", "ann")["resourceState"]
+        ann.click(".action-sheet button:text-is('Cancel')")
+        self.told(ann, "Bardic Inspiration given")
+        self.assertEqual(self.disk("characters", "ann")["resourceState"], left)
+
+    def test_an_act_of_another_page_is_not_said_to_go_to_somebody_new(self):
+        self.table()
+        self.give("ann", slotState={"2": 1}, toGive=[{"act": "a-other-0001", "name": "Aid", "spell": "aid", "level": 2, "took": {"slot": 2}}])
+        ann = self.phone("ann", self.ann)
+        self.press(ann, "Give it", PANEL)
+        ann.wait_for_selector(".give-who")
+        self.request("POST", "/api/give", {"act": "a-other-0001", "do": "give", "key": "aid", "by": "ann", "level": 2, "to": [{"hero": "bob"}]}, token=self.ann)
+        self.pick(ann, "Kim")
+        self.told(ann, "Bob has Aid already")
+        self.assertEqual((self.has("kim"), self.spent()), ([], {"2": 1}))
 
     def test_two_owed_on_the_screen(self):
         a = self.disk("characters", "ann")

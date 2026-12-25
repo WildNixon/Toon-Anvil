@@ -73,10 +73,12 @@ const does = (e) => e.says || inWords((e.rules || []).map((r) => RULE_WORDS[r.ty
  */
 async function sent(ask, rows) {
   ask.act = ask.act || newAct();
-  for (;;) {
+  for (let first = true; ; first = false) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      return { done: await hand(ask, rows) };
+      const done = await hand(ask, rows);
+      // Done before it was ever sent from here: by another page, and maybe to others.
+      return { done, had: first && done.again ? done.to : null };
     } catch (err) {
       // Only a request that got no answer is worth sending again (db.js marks it).
       if (err.status || err.refused || !err.why) return { words: String(err.message || err), lost: err.status >= 500 };
@@ -242,19 +244,25 @@ export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key
   return said === 'give' ? { ...ask, to: picked } : said || 'off';
 }).then((said) => said ?? 'off');
 
-/** The names of who got what this act gave, as far as this page knows. */
+/** The names of who has what this act gave, as far as this page knows. */
 function whoGot(act, fight) {
   const from = (effects) => effects?.some((e) => e.id?.startsWith(`${act}-`));
   return [...getState().characters.filter((c) => from(c.effects)).map((c) => c.name || 'Unnamed'),
     ...Object.entries(fight?.effects || {}).filter(([, effects]) => from(effects))
       .map(([id]) => fight.combatants?.find((c) => c.id === id)?.name || 'Somebody')];
 }
-/** Did it arrive after all, when no answer came? Who has it, or null. Throws when that cannot be read either. */
-async function landed(act, live) {
+/**
+ * Did it arrive after all, when no answer came? Who has it now, or null. What was
+ * paid for is owed until the very act that gives it, so that tells, also when it
+ * was used up since. Throws when that cannot be read either.
+ */
+async function landed(act, live, paid) {
   await readHeroes();
   const who = whoGot(act, session.isOpen() ? await db.get('encounters', 'current') || live : shownFight());
-  return who.length ? who : null;
+  return who.length || (paid && !owedNow(act)) ? who : null;
 }
+const owedNow = (act) => getState().character?.toGive?.some((x) => x.act === act);
+const already = (name, who) => toast(who.length ? `${inWords(who)} ${who.length === 1 ? 'has' : 'have'} ${name} already` : 'That was already settled', 'ok');
 const unknown = (name) => toast(`Nobody knows if ${name} arrived. Look under Effects when the server answers.`, 'warn');
 
 /** What was paid for it goes back, exactly, and the Story hears of it. */
@@ -265,9 +273,9 @@ async function undo(act, why = '') {
   const said = [why.replace(/\.?$/, why && '.'), out.back?.took ? `What ${out.back.name} cost is back.` : ''].filter(Boolean).join(' ');
   if (said) toast(said, why ? 'bad' : 'ok');
 }
-/** It is given, or for nobody: only now the spell before it is over. The server may have closed it with the gift. */
-async function closed(hero, act) {
-  if (!hero.toGive?.some((x) => x.act === act)) return;
+/** It is for nobody: only now the spell before it is over. What is given is closed by the gift itself. */
+async function closed(act) {
+  if (!owedNow(act)) return;
   let one;
   if (!await saveWorked((c) => { one = c.toGive?.find((x) => x.act === act); Object.assign(c, given(c, act)); })) return;
   for (const ev of nowOver(one)) await logAfter(ev.type, ev.payload); // eslint-disable-line no-await-in-loop
@@ -280,18 +288,18 @@ async function closed(hero, act) {
 export async function finish(one, said) {
   const { act, spec, rows } = one;
   if (said === 'off') { await undo(act); return false; }
-  if (said === 'nobody') { await closed(getState().character, act); return false; }
+  if (said === 'nobody') { await closed(act); return false; }
+  const paid = owedNow(act);
   const out = await once(`give:${act}`, () => sent(said, rows));
   if (!out) return false;
   if (!out.done && out.lost) {
-    try { out.done = await landed(act); } catch {
+    try { out.done = await landed(act, null, paid); } catch {
       unknown(spec.name);
       return false;
     }
   }
   if (!out.done) { await undo(act, out.words); return false; }
-  await closed(getState().character, act);
-  toast(`${spec.name} given`, 'ok');
+  if (out.had) already(spec.name, out.had); else toast(`${spec.name} given`, 'ok');
   return true;
 }
 
@@ -305,19 +313,13 @@ const giveNow = (what, hero, live, level, owed) => once(`now:${what.spell || wha
   } finally { release(one); }
 });
 
-/**
- * Before what is owed is given or taken back: it may have arrived and only the
- * answer was lost. Then it is closed, and said. True when there is nothing more to do.
- */
+/** Before what is owed is given or taken back: another page of theirs may have done it. True when there is nothing more to do. */
 async function settled(x, live) {
   let who;
-  try { who = await landed(x.act, live); } catch { unknown(x.name); return true; }
-  if (!who) return false;
-  await closed(getState().character, x.act);
-  toast(`${inWords(who)} ${who.length === 1 ? 'has' : 'have'} ${x.name} already`, 'ok');
-  return true;
+  try { who = await landed(x.act, live, true); } catch { unknown(x.name); return true; }
+  if (who) already(x.name, who);
+  return Boolean(who);
 }
-const shut = new Set();           // acts found to have arrived, closed once
 
 /** Features that cost something else than a use of their own. */
 const COSTS = { 'Stunning Strike': ['Focus Points', 1], 'Quivering Palm': ['Focus Points', 4],
@@ -495,12 +497,7 @@ export function heroPanel(hero, live, redraw) {
   const has = (hero.effects || []).filter((e) => !e.over);
   const holds = hero.concentration && Object.entries(list).find(([, s]) => s.name === hero.concentration && s.concentration && !s.hidden);
   const fight = live || shownFight();
-  const open = (hero.toGive || []).filter((x) => {
-    if (inHand.has(x.act) || !whoGot(x.act, fight).length) return true;
-    // It arrived, and the page went away before it heard so.
-    if (!shut.has(x.act)) { shut.add(x.act); closed(hero, x.act); }
-    return false;
-  });
+  const open = hero.toGive || [];
   const owed = open.filter((x) => !inHand.has(x.act));
   if (!has.length && !holds && !owed.length) return null;
   const panel = el('section', { class: 'panel rivets effects', 'aria-label': 'Effects' }, el('h3', { tabindex: '-1', 'data-keep': 'effects:head' }, 'Effects'));
