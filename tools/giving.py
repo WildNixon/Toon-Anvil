@@ -11,6 +11,9 @@ app/data/effects.json. A page sends a name out of that list, never a rule.
     left     rounds left over from a fight that is done
     hold     {by, id, spell}: it lasts while that one keeps that concentration
     over     {why, ...}: it does not count now, and may come back
+    said     the DM chose its time
+    longer   the time that had run out when its caster said it was extended
+    calmed   {stance: how it stood}: what the turn of nothing after it ended
 
 A hero who concentrates on a spell of the list has a `concentrationClock`
 {id, name, key, level, time, ends, ...}: when that casting is over, for
@@ -19,8 +22,9 @@ everybody who has it or gets it later.
 A casting that is paid for and not given yet is in the hero's `toGive`
 {act, name, held, was, since, ...}: core/owed.js. `held` is the hold it began
 and `was` the one before. That one only waits to end, and still counts, until
-somebody has the new spell, or nobody gets it, or the turn `since` has passed.
-Where no fight is the clock that is the next fight's first turn, a rest or a new day.
+somebody has the new spell, or nobody gets it, or the turn `since` has passed:
+then it is `late`, and waits again when the turn is taken back. With another
+fight, a rest or a new day it is gone for good.
 
 Whether an effect is over is never counted down. It is asked, each time the
 fight or a giver's concentration changes: is that moment past, is it still
@@ -70,7 +74,7 @@ _FITS = {
     "from": lambda x: isinstance(x, dict) and all(k not in x or _line(x[k]) for k in ("name", "hero", "row")),
     "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more"))
     and all(k not in t or _line(t[k]) for k in ("turn", "of", "rest")),
-    "longer": lambda x: isinstance(x, dict),
+    **dict.fromkeys(("longer", "calmed"), lambda x: isinstance(x, dict)),
     "ends": lambda x: isinstance(x, dict) and _line(x.get("fight")) and _count(x.get("round")),
     "hold": lambda x: isinstance(x, dict) and _line(x.get("by")) and _line(x.get("id")),
     "over": lambda x: isinstance(x, dict) and _line(x.get("why")) and ("day" not in x or _count(x["day"])),
@@ -245,16 +249,35 @@ def keep_hp(hero, before, ended, back) -> None:
 # is it over?
 # --------------------------------------------------------------------------
 
-def waiting(hero) -> list:
-    """The holds that only wait to end: a casting in their place is not given yet."""
-    owed = {x["held"]: x["was"] for x in _owed(hero) if _line(x.get("held")) and isinstance(x.get("was"), dict)}
-    out, at = [], hero.get("concentrationId") if hero.get("concentration") else None
+def _head(rec):
+    """The casting they hold, or the one they may yet say they still have."""
+    if rec.get("concentration"):
+        return rec.get("concentrationId") or rec["concentration"]
+    last = _dict(rec.get("concentrationLast"))
+    return last.get("held") or last.get("on")
+
+
+def _before(one) -> dict:
+    """What they held before a casting that is owed."""
+    return _dict(one.get("was") or one.get("late"))
+
+
+def behind(hero) -> list:
+    """The holds before the one of now, as [(id, does it still count)]: a casting
+    in their place is not given yet. One that does not count may come back."""
+    owed = {x["held"]: x for x in _owed(hero) if _line(x.get("held")) and _before(x)}
+    out, at, counts = [], _head(hero), bool(hero.get("concentration"))
     while _line(at) and at in owed:
-        was = owed.pop(at)
-        at = was.get("concentrationId") or was.get("concentration")
+        one = owed.pop(at)
+        at, counts = _head(_before(one)), counts and bool(_dict(one.get("was")).get("concentration"))
         if _line(at):
-            out.append(at)
+            out.append((at, counts))
     return out
+
+
+def waiting(hero) -> list:
+    """Those of them that only wait to end."""
+    return [ident for ident, counts in behind(hero) if counts]
 
 
 def _owed(hero) -> list:
@@ -269,31 +292,43 @@ def _now_over(hero, one) -> list:
              "payload": {"spell": spell, "why": "cast", "to": one.get("name")}}] if spell else []
 
 
+def owes(hero, act) -> dict | None:
+    """The casting of that act that is paid for and not given yet."""
+    return next((x for x in _owed(hero) if x.get("act") == act), None)
+
+
 def handed_over(hero, act) -> tuple:
     """Somebody has it, so it is not owed any more, and what it replaced is over. (hero, lines)"""
-    one = next((x for x in _owed(hero) if x.get("act") == act), None)
+    one = owes(hero, act)
     if not one:
         return hero, []
     return {**hero, "toGive": [x for x in _owed(hero) if x is not one] or None}, _now_over(hero, one)
 
 
 def _waited(hero, fight, day, timed, heroes) -> tuple:
-    """What waited longer than the turn it was cast in, or for a casting that is
-    itself over, has ended for good: then `was` goes. (hero, lines)"""
-    still, out, lines = waiting(hero), [], []
+    """What waited longer than the turn it was cast in is `late`, and back in
+    that turn it waits again. For good it ends with the fight, a new day, or
+    when the casting in its place is itself over. (hero, lines)"""
+    there, out, lines = [ident for ident, _ in behind(hero)], [], []
     for x in _owed(hero):
-        was, since = _dict(x.get("was")), x.get("since")
+        was, since = _before(x), x.get("since") if _FITS["ends"](x.get("since")) else None
         if was.get("concentration"):
-            ident = was.get("concentrationId") or was["concentration"]
-            turn = None
-            if timed and _timed_by(hero, ident, fight, heroes) is not None:
+            here = timed and running(fight) and (since["fight"] == fight["fightId"] if since
+                                                 else _timed_by(hero, _head(was), fight, heroes) is not None)
+            if _head(was) not in there or day is not None or timed and since and not here:
+                now = None
+            elif here:
                 r, t = _now(fight)
-                turn = {"fight": fight["fightId"], "round": r, "of": fight["combatants"][min(t, len(fight["combatants"]) - 1)].get("id")}
-            if ident not in still or day is not None or timed and since and since != turn:
+                since = since or {"fight": fight["fightId"], "round": r,
+                                  "of": fight["combatants"][min(t, len(fight["combatants"]) - 1)].get("id")}
+                now = "late" if past(fight, {**since, "when": "end"}) else "was"
+            else:
+                now = "was" if x.get("was") else "late"
+            if now != "was":
                 lines += _now_over(hero, x)
-                x = {k: v for k, v in x.items() if k not in ("was", "since")}
-            elif turn and not since:
-                x = {**x, "since": turn}
+            x = {k: v for k, v in x.items() if k not in ("was", "late", "since")}
+            if now:
+                x.update({now: was, **({"since": since} if since else {})})
         out.append(x)
     return ({**hero, "toGive": out} if isinstance(hero.get("toGive"), list) else hero), lines
 
@@ -309,17 +344,18 @@ def _holds(hold, heroes, fight) -> bool | None:
         if who is UNREAD:
             return True               # nobody knows, so nothing ends
         who = _dict(who)
-        if hold["id"] in waiting(who):
-            return True
-        spell = who.get("concentration")
     else:
-        who = next((c for c in _rows(fight) if c.get("id") == by), {})
-        spell = who.get("concentrating")
+        who = next(({**c, "concentration": c.get("concentrating")} for c in _rows(fight) if c.get("id") == by), {})
+    spell = who.get("concentration")
+    chain = dict(behind(who))
+    if chain.get(hold["id"]):
+        return True
+    if hold["id"] in chain:
+        return None
     if spell:
         # A page from before 3.7 casts the next spell and leaves the id of the last.
-        return (who.get("concentrationId") or spell) == hold["id"] and hold.get("spell") in (None, spell)
-    last = _dict(who.get("concentrationLast"))
-    return None if (last.get("held") or last.get("on")) == hold["id"] else False
+        return _head(who) == hold["id"] and hold.get("spell") in (None, spell)
+    return None if _head(who) == hold["id"] else False
 
 
 def _rows(fight) -> list:
@@ -333,10 +369,18 @@ def _span_of(e) -> dict:
 
 def _extended(e, heroes) -> dict:
     """The new time of one that was over, when its caster said that the spell
-    was extended. Only for one that had it as long as the spell."""
+    was extended: `longer` is the time that had run out. Only for one that had it
+    as long as the spell, and once: laid later or extended already, it says `longer` too."""
     hold = _dict(e.get("hold"))
     clock = _clock_of(_dict(heroes(hold["by"][5:]))) if str(hold.get("by")).startswith("hero:") else {}
-    return _span_of(clock) if clock.get("id") == hold.get("id") and "time" in clock and clock.get("longer") == _span_of(e) else {}
+    longer = clock.get("longer")
+    if not longer or clock.get("id") != hold.get("id") or "time" not in clock or longer == e.get("longer") \
+            or e["over"]["why"] != "concentration" and _later(sound([{**longer, "id": "x"}])[0], e):
+        return {}
+    # The day is the bearer's own, and it goes on from the one it ended on.
+    day = e["over"].get("day", e.get("day"))
+    return {**{k: clock[k] for k in ("time", "ends", "left") if k in clock}, "longer": longer,
+            **({"day": day} if day is not None else {})}
 
 
 def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tuple:
@@ -430,12 +474,17 @@ def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=Non
 
 
 def _given_back(hero) -> dict:
-    """A turn of nothing had broken their concentration, and it never came: Haste is on them again."""
+    """A turn of nothing had broken their concentration and their Rage, and it never came: Haste is on them again."""
+    on = {e["id"]: e for e in sound(hero.get("effects"))}
+    for eid, e in on.items():
+        if e.get("calmed") and not e.get("over") and f"{eid}-after" not in on:
+            toggles = _dict(hero.get("toggles"))
+            hero = {**hero, "toggles": {**toggles, **{k: v for k, v in e["calmed"].items() if toggles.get(k) == NEEDS_YOU_AWAKE.get(k)}},
+                    "effects": [{k: v for k, v in x.items() if k != "calmed"} if x["id"] == eid else x for x in sound(hero["effects"])]}
     last = _dict(hero.get("concentrationLast"))
     by, spell, due = last.get("by"), last.get("on"), last.get("due")
     if hero.get("concentration") or not spell or not _line(by) or not by.endswith("-after") or _clock_of(hero).get("over"):
         return hero
-    on = {e["id"]: e for e in sound(hero.get("effects"))}
     if by in on or on.get(by[:-6], {"over": 1}).get("over"):
         return hero
     return {**hero, "concentration": spell, "concentrationId": last.get("held"), "concentrationLast": None,
@@ -449,16 +498,18 @@ def stopped(hero) -> tuple:
     for down in conditions_now(hero.get("effects")):
         if down not in IDLE:
             continue
+        by = next(e["id"] for e in counting(hero["effects"]) for r in e.get("rules") or [] if r.get("condition") == down)
         toggles = _dict(hero.get("toggles"))
         still_mad = down != "Unconscious" and any(
             str(c.get("class")).lower() == "barbarian" and _whole(c.get("level")) >= 15 for c in _classes(hero))
         over = {k: v for k, v in NEEDS_YOU_AWAKE.items()
                 if toggles.get(k) and toggles[k] != v and not (k == "rage" and still_mad)}
         if over:
-            hero = {**hero, "toggles": {**toggles, **over}}
+            # What a turn of nothing ended is written on Haste: it comes back with it.
+            hero = {**hero, "toggles": {**toggles, **over}, "effects": [
+                {**e, "calmed": {k: toggles[k] for k in over}} if by == f"{e['id']}-after" else e for e in sound(hero["effects"])]}
         spell = hero.get("concentration")
         if spell:
-            by = next(e["id"] for e in counting(hero["effects"]) for r in e.get("rules") or [] if r.get("condition") == down)
             hero = _let_go(hero, "condition", condition=down, by=by)
             lines.append({"type": "concentration_broken", "characterId": hero.get("id"),
                           "payload": {"spell": spell, "why": "condition", "condition": down}})
@@ -507,7 +558,8 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
         same = clock if (clock.get("id"), clock.get("name")) == (ident, spell) else {}
         clock = new_clock(hero, same.get("level"))
         if "time" in clock and "longer" in same:
-            clock["longer"] = same["longer"]
+            # Its time once more, also when that was the DM's.
+            clock.update(time=dict(_dict(same["longer"].get("time")) or clock["time"]), longer=same["longer"])
     elif not clock.get("id") or clock["id"] != (
             ident if spell else last.get("held") if last else clock.get("ended") and clock["id"]):
         clock = {}
@@ -545,21 +597,33 @@ HELD = ("concentration", "concentrationId", "concentrationSaves", "concentration
 
 def owed_from_page(hero, was) -> None:
     """A player's page says what is paid for and not given yet. What they held
-    before it, and since when it waits, is as this side knew it at that save."""
+    before it, and since when it waits, is as this side knew it at that save.
+    When the casting before it was taken back, that is what was before that one."""
     if not isinstance(hero.get("toGive"), list) or hero["toGive"] == _dict(was).get("toGive"):
         return
     was = _dict(was)
-    known = {x["act"]: x for x in _owed(was) if _line(x.get("act"))}
+    mine = ("was", "late", "since")
     out = []
     for x in _owed(hero):
-        new = {k: v for k, v in x.items() if k not in ("was", "since")}
-        if _line(x.get("act")) and x["act"] in known:
-            new.update({k: known[x["act"]][k] for k in ("was", "since") if k in known[x["act"]]})
+        new = {k: v for k, v in x.items() if k not in mine}
+        old = owes(was, x["act"]) if _line(x.get("act")) else None
+        if old:
+            new.update({k: old[k] for k in mine if k in old})
+            for back in _owed(was):
+                if back.get("held") == _head(_before(old)) and not owes(hero, back.get("act")) and _undone(_before(x), back):
+                    new["was" if "was" in old else "late"] = {k: _before(x).get(k) for k in HELD}
         elif isinstance(x.get("was"), dict) and all(x["was"].get(k) == was.get(k) for k in HELD[:2]) \
                 and x.get("held") != was.get("concentrationId"):
             new["was"] = {k: was.get(k) for k in HELD}
         out.append(new)
     hero["toGive"] = out
+
+
+def _undone(now, one) -> bool:
+    """Is that how it stands when this casting is taken back? undone() in owed.js."""
+    was = _before(one)
+    return _head(now) == _head(was) and now.get("concentrationClock") == was.get("concentrationClock") \
+        and now.get("concentration") in (None, _dict(one.get("was")).get("concentration"))
 
 
 def clock_from_page(hero, was) -> None:
@@ -568,15 +632,16 @@ def clock_from_page(hero, was) -> None:
     over when the spell was extended, and has to be that. A casting that is given
     back brings the clock of the spell before it, as it was kept here."""
     was = _dict(was)
-    clock, old, ident = hero.get("concentrationClock"), _clock_of(was), hero.get("concentrationId")
+    clock, old, ident = hero.get("concentrationClock"), _clock_of(was), _head(hero)
     if ident and ident == was.get("concentrationId") == old.get("id") and hero.get("concentration") == old.get("name"):
         hero["concentrationClock"] = was["concentrationClock"]
     elif clock and clock != was.get("concentrationClock") and not any(
-            _dict(x.get("was")).get("concentrationClock") == clock and x["was"].get("concentrationId") == ident for x in _owed(was)):
-        known = ("id", "name", "level")
-        if old.get("over") and old.get("id") == _dict(clock).get("id") and _dict(clock).get("longer") == _span_of(old):
-            known += ("longer",)
-        hero["concentrationClock"] = {k: v for k, v in _dict(clock).items() if k in known}
+            _before(x).get("concentrationClock") == clock and _head(_before(x)) == ident for x in _owed(was)):
+        clock = _dict(clock)
+        hero["concentrationClock"] = {k: v for k, v in clock.items() if k in ("id", "name", "level")}
+        longer = {k: v for k, v in _dict(clock.get("longer")).items() if k != "n"}
+        if old.get("over") and old.get("id") == clock.get("id") and longer == _span_of(old):
+            hero["concentrationClock"]["longer"] = {**longer, "n": _whole(_dict(old.get("longer")).get("n")) + 1}
 
 
 def casting(hero, spec) -> dict:
@@ -603,7 +668,8 @@ def lasting(clock, entry, fight, bearers) -> dict:
         if _later(e, left):
             # A turn of the bearer's is a moment, and says nothing about another fight.
             new = ("ends", "left") if _dict(e.get("time")).get("turn") else _LENGTH
-            clock = {**{k: v for k, v in clock.items() if k not in new}, **{k: e[k] for k in new if k in e}}
+            clock = {**{k: v for k, v in clock.items() if k not in new}, **{k: e[k] for k in new if k in e},
+                     **({} if _dict(e.get("time")).get("turn") else {"said": True})}
     return clock
 
 
@@ -959,6 +1025,7 @@ def build(ask, dm, giver=None, brew=None) -> tuple:
         if not dm:
             raise Refused("Only the DM says how long it lasts.", 403)
         entry["time"] = plain_time(ask.get("time"))
+        entry["said"] = True
     return entry, spec
 
 
@@ -984,12 +1051,14 @@ _LENGTH = ("time", "ends", "left", "day")
 
 
 def _the_better(old, new) -> dict:
-    """The same spell again: the stronger of the two, and the later end. What
+    """The same spell again: the stronger of the two, and the later end, but for
+    a time the DM said (`said`), which counts as long as it is that casting. What
     the DM made up, or another choice of the same spell, is simply the new one."""
     if old.get("over") or old.get("name") != new.get("name") or str(new.get("key")).startswith("own:") \
             or _dict(old.get("hold")).get("id") != _dict(new.get("hold")).get("id"):
         return new
-    keep = (_STRENGTH if _power(old) > _power(new) else ()) + (_LENGTH if _later(old, new) else ())
+    longer = not new.get("said") and (old.get("said") and old.get("hold") or _later(old, new))
+    keep = (_STRENGTH if _power(old) > _power(new) else ()) + ((*_LENGTH, "said") if longer else ())
     return {**{k: v for k, v in new.items() if k not in keep}, **{k: old[k] for k in keep if k in old}}
 
 

@@ -19,7 +19,7 @@ const FITS = {
   from: all(['name', 'hero', 'row'], line),
   time: (x) => all(['rounds', 'minutes', 'more'], count)(x) && all(['turn', 'of', 'rest'], line)(x),
   ends: (x) => dict(x) && line(x.fight) && count(x.round),
-  longer: dict,
+  longer: dict, calmed: dict,
   hold: (x) => dict(x) && line(x.by) && line(x.id),
   over: (x) => dict(x) && line(x.why) && (x.day === undefined || count(x.day)),
   rules: (x) => Array.isArray(x) && x.every((r) => dict(r) && line(r.type)),

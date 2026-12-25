@@ -586,8 +586,14 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
 
 
 # The fight on the one screen that plays with no table, as it last said. Only
-# for whose turn it is: that screen asks for its own clock.
-_solo = {"fight": None}
+# for whose turn it is: that screen asks for its own clock. After ten minutes
+# of silence nobody plays it any more, or the next click there says it again.
+_solo = {"fight": None, "at": 0.0}
+SOLO_MOST = 600
+
+
+def played_alone() -> dict | None:
+    return _solo["fight"] if time.monotonic() - _solo["at"] < SOLO_MOST else None
 
 
 def heroes_seen() -> dict:
@@ -606,7 +612,7 @@ def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None =
     (`ours`). Called under _write_lock after that change is saved. It only
     compares, so one that fails is made good by the next.
     Returns what changed, as {(kind, id)}."""
-    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, _solo["fight"])
+    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, played_alone())
     records = {("characters", hid): hero for hid, hero in changed.items()}
     if ours and fight and now != fight:
         records[("encounters", "current")] = now
@@ -1650,7 +1656,7 @@ class Handler(SimpleHTTPRequestHandler):
         """A save that moves the fight, a concentration or the day may end
         effects on others. Under _write_lock, once it is written."""
         def held(rec):
-            return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")] + giving.waiting(rec or {})
+            return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")] + giving.behind(rec or {})
 
         mod = self._table()
         table = bool(mod and mod.read().get("open"))
@@ -1687,7 +1693,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "the DM's fight is the clock here"}, 403)
             with _write_lock:
                 together.mend(DATA)
-                _solo["fight"] = self._own_fight(payload.get("fight"))
+                _solo.update(fight=self._own_fight(payload.get("fight")), at=time.monotonic())
                 changed = settle_effects(mod, None, _solo["fight"], self._own_fight(payload.get("was")))
             return self._send_json({"ok": True, "changed": sorted(hid for _, hid in changed)})
         if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") \
@@ -1766,6 +1772,9 @@ class Handler(SimpleHTTPRequestHandler):
         giver = heroes.get(by) if isinstance(by, str) else None
         if giver and not dm and by not in (who.get("characterIds") or []):
             raise Refused("You can only give from your own hero.", 403)
+        owed = giving.owes(giver, ident) if giver else None
+        if owed and owed.get("held") and owed["held"] != giver.get("concentrationId"):
+            raise Refused(f"You are not concentrating on {owed.get('name')} any more.")
         spell = giving.catalogue().get(ask["key"]) if isinstance(ask.get("key"), str) else None
         clock = giving.casting(giver, spell) if giver and spell else {}
         if clock.get("over") or clock.get("ends") and giving.running(fight) \
@@ -1783,7 +1792,7 @@ class Handler(SimpleHTTPRequestHandler):
             source = {"name": str(giver.get("name") or "somebody")[:60], "hero": by}
         elif not dm:
             raise Refused("Say which hero gives it.", 400)
-        entry.update(id=ident, at=now_iso(), **{"from": source})
+        entry.update(id=ident, at=now_iso(), **{"from": source}, **({"longer": clock["longer"]} if clock.get("longer") else {}))
 
         to = ask.get("to")
         if not isinstance(to, list) or not to or len(to) > giving.MOST \
@@ -1891,7 +1900,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _all_settled(heroes, now, lines, was, fight, who) -> tuple:
         """(records, lines): what an act changed, and what follows from it for
         everybody. Who lost their hold by it drops what they gave others."""
-        changed, after, more = giving.settle_all(now, fight, timed=bool(who or fight), playing=_solo["fight"])
+        changed, after, more = giving.settle_all(now, fight, timed=bool(who or fight), playing=played_alone())
         records = {("characters", h): rec for h, rec in {**now, **changed}.items() if rec is not heroes.get(h)}
         if who and after is not was:
             records[("encounters", "current")] = after

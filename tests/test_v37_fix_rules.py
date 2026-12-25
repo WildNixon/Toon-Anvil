@@ -326,9 +326,12 @@ class OneOfAKind(Rules):
         self.give("ann", "shield-of-faith", "bob", token=self.dm, time={"rounds": 9})
         self.fight(3, 1)
         self.give("ann", "shield-of-faith", "bob", token=self.dm, time={"rounds": 2})
-        self.assertEqual(self.only("bob", "Shield of Faith")["ends"]["round"], 10)
+        self.assertEqual(self.only("bob", "Shield of Faith")["ends"]["round"], 5, "decided for 3.7: the DM's time counts, also when it is less")
         self.give("ann", "shield-of-faith", "bob", token=self.dm, time={"rounds": 10})
         self.assertEqual(self.only("bob", "Shield of Faith")["ends"]["round"], 13)
+        self.give("ann", "shield-of-faith", "bob", token=self.dm, time={"minutes": 60})
+        self.give("ann", "shield-of-faith", "bob", token=self.dm)
+        self.assertEqual(self.only("bob", "Shield of Faith")["time"], {"minutes": 60}, "with no time said, the later end")
 
     def test_cast_again_it_leaves_the_first(self):
         self.be("ann", classes=[{"class": "wizard", "level": 17}])

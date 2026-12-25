@@ -9,9 +9,9 @@
 
 import { dataFile } from './db.js';
 import { asHolder, fromHolder } from './combatant.js';
-import { conditionEnds, endConcentration } from './engine.js';
+import { conditionEnds, endConcentration, NEEDS_YOU_AWAKE } from './engine.js';
 import { bringing, conditionsNow, counting, rulesNow, sound } from './given.js';
-import { nowOver, waiting } from './owed.js';
+import { before, behind, head, nowOver } from './owed.js';
 
 export { conditionsNow, counting, rulesNow };
 
@@ -93,24 +93,27 @@ function holds(hold, heroes, fight) {
   const row = hold.by.startsWith('hero:') ? null : (fight?.combatants || []).find((c) => c.id === hold.by);
   const who = hold.by.startsWith('hero:') ? heroes(hold.by.slice(5)) : row && asHolder(row);
   if (!who) return false;
-  if (waiting(who).includes(hold.id)) return true;
   const spell = who.concentration;
+  const back = behind(who).find(([id]) => id === hold.id);
+  if (back) return back[1] || null;
   // A page from before 3.7 casts the next spell and leaves the id of the last.
-  if (spell) return (who.concentrationId || spell) === hold.id && (hold.spell ?? spell) === spell;
-  const last = who.concentrationLast || {};
-  return (last.held || last.on) === hold.id ? null : false;
+  if (spell) return head(who) === hold.id && (hold.spell ?? spell) === spell;
+  return head(who) === hold.id ? null : false;
 }
 
 const LENGTH = ['time', 'ends', 'left', 'day'];
-const spanOf = (e) => Object.fromEntries(LENGTH.filter((k) => k in e).map((k) => [k, e[k]]));
-
-/** The new time of one that was over, when its caster said that the spell was
- *  extended, or null. Only for one that had it as long as the spell. */
+/** The new time of one that was over, when its caster said that the spell was extended, or
+ *  null. Only for one that had it as long as the spell, and once: _extended() in giving.py. */
 function extended(e, heroes) {
   if (!e.hold?.by.startsWith('hero:')) return null;
   const [clock] = sound([heroes(e.hold.by.slice(5))?.concentrationClock]);
-  return clock?.id === e.hold.id && clock.time && clock.longer
-    && JSON.stringify(spanOf(clock.longer)) === JSON.stringify(spanOf(e)) ? spanOf(clock) : null;
+  const longer = clock?.longer;
+  if (!longer || clock.id !== e.hold.id || !clock.time || JSON.stringify(longer) === JSON.stringify(e.longer)
+    || (e.over.why !== 'concentration' && later(longer, e))) return null;
+  // The day is the bearer's own, and it goes on from the one it ended on.
+  const day = e.over.day ?? e.day;
+  return { ...Object.fromEntries(['time', 'ends', 'left'].filter((k) => k in clock).map((k) => [k, clock[k]])), longer,
+    ...(day === undefined ? {} : { day }) };
 }
 
 export function minutes({ time = {} }) {
@@ -186,11 +189,17 @@ const line = (type, hero, e, more = {}) => ({ type, characterId: hero.id, payloa
 const letGo = (who, why, end, more) => ({ ...end.hero,
   concentrationLast: { ...end.hero.concentrationLast, id: `${who.concentrationId || who.concentration}-${why}`, ...more } });
 
-/** A turn of nothing had broken their concentration, and it never came: Haste is on them again. */
+/** A turn of nothing had broken their concentration and their Rage, and it never came: Haste is on them again. */
 function givenBack(hero) {
+  const all = sound(hero.effects);
+  for (const { id, calmed, over } of all) if (calmed && !over && !all.some((e) => e.id === `${id}-after`)) {
+    const effects = sound(hero.effects).map((e) => { if (e.id !== id) return e; const { calmed: _, ...rest } = e; return rest; });
+    const still = Object.fromEntries(Object.entries(calmed).filter(([k]) => hero.toggles?.[k] === NEEDS_YOU_AWAKE[k]));
+    hero = { ...hero, effects, toggles: { ...hero.toggles, ...still } };
+  }
   const { by, on: spell, held, due } = hero.concentrationLast || {};
   if (hero.concentration || !spell || typeof by !== 'string' || !by.endsWith('-after') || sound([hero.concentrationClock])[0]?.over) return hero;
-  const lies = (id) => sound(hero.effects).find((e) => e.id === id);
+  const lies = (id) => all.find((e) => e.id === id);
   const cause = lies(by.slice(0, -6));
   if (lies(by) || !cause || cause.over) return hero;
   return { ...hero, concentration: spell, concentrationId: held ?? null, concentrationLast: null,
@@ -203,7 +212,11 @@ export function stopped(hero) {
   const lines = [];
   for (const down of conditionsNow(hero.effects).filter((c) => IDLE.includes(c))) {
     const end = conditionEnds(hero, down);
-    hero = end.events.length ? letGo(hero, 'condition', end, { by: bringing(hero.effects, down)[0]?.id }) : end.hero;
+    const by = bringing(hero.effects, down)[0]?.id;
+    const calmed = Object.fromEntries(Object.entries(hero.toggles || {}).filter(([k, v]) => end.hero.toggles[k] !== v));
+    hero = end.events.length ? letGo(hero, 'condition', end, { by }) : end.hero;
+    // What a turn of nothing ended is written on Haste: it comes back with it.
+    if (Object.keys(calmed).length) hero = { ...hero, effects: sound(hero.effects).map((e) => (by === `${e.id}-after` ? { ...e, calmed } : e)) };
     lines.push(...end.events.map((e) => ({ ...e, characterId: hero.id })));
   }
   return { hero, lines };
@@ -238,7 +251,8 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) {
     const same = clock?.id === id && clock.name === spell ? clock : {};
     clock = newClock(hero, same.level);
-    if (clock?.time && same.longer) clock.longer = same.longer;
+    // Its time once more, also when that was the DM's.
+    if (clock?.time && same.longer) Object.assign(clock, { time: { ...(same.longer.time || clock.time) }, longer: same.longer });
   } else if (!clock || clock.id !== (spell ? id : last ? last.held : clock.ended && clock.id)) clock = null;
   const untimed = clock?.time ? null : clock;
   const { out, back } = settle(clock?.time ? [clock] : [], timedBy(hero, clock?.id, fight, heroes), fight, () => null, was, day, timed);
@@ -256,23 +270,27 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   return { hero, lines: [] };
 }
 
-/** What waited longer than the turn it was cast in, or for a casting that is
- *  itself over, has ended for good: then `was` goes. */
+/** What waited longer than the turn it was cast in is `late`, and back in that turn it
+ *  waits again. For good it ends with the fight, a new day, or when the casting in its
+ *  place is itself over. */
 function waited(hero, fight, day, timed, heroes) {
-  const still = waiting(hero);
+  const there = behind(hero).map(([id]) => id);
   const lines = [];
   if (!Array.isArray(hero.toGive)) return { hero, lines };
   const toGive = hero.toGive.filter((x) => x && typeof x === 'object').map((x) => {
-    if (!x?.was?.concentration) return x;
-    const id = x.was.concentrationId || x.was.concentration;
-    const turn = timed && timedBy(hero, id, fight, heroes) !== undefined ? { fight: fight.fightId, round: now(fight)[0],
-      of: fight.combatants[Math.min(now(fight)[1], fight.combatants.length - 1)].id } : null;
-    if (!still.includes(id) || day !== null || (timed && x.since && !(turn && ['fight', 'round', 'of'].every((k) => turn[k] === x.since[k])))) {
-      lines.push(...nowOver(x).map((e) => ({ ...e, characterId: hero.id })));
-      const { was, since, ...rest } = x;
-      return rest;
+    const old = before(x);
+    if (!old?.concentration) return x;
+    let since = x.since?.fight && Number.isFinite(x.since.round) ? x.since : null;
+    const here = timed && running(fight) && (since ? since.fight === fight.fightId : timedBy(hero, head(old), fight, heroes) !== undefined);
+    let is = x.was ? 'was' : 'late';
+    if (!there.includes(head(old)) || day !== null || (timed && since && !here)) is = null;
+    else if (here) {
+      since ||= { fight: fight.fightId, round: now(fight)[0], of: fight.combatants[Math.min(now(fight)[1], fight.combatants.length - 1)].id };
+      is = past(fight, { ...since, when: 'end' }) ? 'late' : 'was';
     }
-    return turn && !x.since ? { ...x, since: turn } : x;
+    if (is !== 'was') lines.push(...nowOver(x).map((e) => ({ ...e, characterId: hero.id })));
+    const { was, late, since: _, ...rest } = x;
+    return is ? { ...rest, [is]: old, ...(since ? { since } : {}) } : rest;
   });
   return { hero: { ...hero, toGive }, lines };
 }
@@ -380,11 +398,12 @@ function later(old, e) {
   return span(old) - gone > span(e);
 }
 
-/** The same spell again: the stronger of the two, and the later end. */
+/** The same spell again: the stronger of the two, and the later end, but for a time
+ *  the DM said (`said`), which counts as long as it is that casting. */
 function better(old, e) {
   if (old.over || old.name !== e.name || e.key.startsWith('own:') || old.hold?.id !== e.hold?.id) return e;
   const power = (whole(old.level) - whole(e.level)) || (whole(old.amount) - whole(e.amount));
-  const keep = [...(power > 0 ? STRENGTH : []), ...(later(old, e) ? LENGTH : [])];
+  const keep = [...(power > 0 ? STRENGTH : []), ...(!e.said && ((old.said && old.hold) || later(old, e)) ? [...LENGTH, 'said'] : [])];
   return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !keep.includes(k))),
     ...Object.fromEntries(keep.filter((k) => k in old).map((k) => [k, old[k]])) };
 }
@@ -421,7 +440,7 @@ export function lasting(giver, entry, fight, bearers) {
     if (later(e, left)) {
       const keys = e.time?.turn ? ['ends', 'left'] : LENGTH;
       clock = { ...Object.fromEntries(Object.entries(clock).filter(([k]) => !keys.includes(k))),
-        ...Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]])) };
+        ...Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]])), ...(e.time?.turn ? {} : { said: true }) };
     }
   }
   return { ...giver, concentrationClock: clock };
@@ -444,6 +463,8 @@ export async function entryFor(ask, giver, row) {
   const all = await catalogue();
   const spec = ask.own ? { targets: 60 } : all[ask.key];
   if (!spec) no('No effect has that name.');
+  const owed = giver?.toGive?.find?.((x) => x?.act === ask.act);
+  if (owed?.held && owed.held !== giver.concentrationId) no(`You are not concentrating on ${owed.name} any more.`);
   const clock = casting(giver, spec);
   if (clock?.over) no(`The time of ${spec.name} has run out. Cast it again to give it.`);
   if (clock?.level) ask = { ...ask, level: clock.level };
@@ -452,6 +473,8 @@ export async function entryFor(ask, giver, row) {
   const entry = ask.own ? { ...ask.own, key: `own:${ask.own.name.trim().toLowerCase()}`, rules: ask.own.rules || [] }
     : fromList(ask.key, spec, ask);
   if (ask.time || ask.own) entry.time = ask.time || {};
+  if (ask.time) entry.said = true;
+  if (clock?.longer) entry.longer = clock.longer;
   entry.id = ask.act;
   entry.at = new Date().toISOString();
   entry.from = giver ? { name: giver.name || 'somebody', hero: giver.id } : row ? { name: row.name, row: row.id } : { name: 'the DM', dm: true };
