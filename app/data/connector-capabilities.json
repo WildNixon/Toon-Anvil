@@ -246,6 +246,23 @@
       "insteadOf": "Prep drafts the recap out of the Story by plain rules, and you edit it yourself."
     },
     {
+      "id": "social_cue",
+      "title": "Say a person's reaction another way",
+      "forSeat": "dm",
+      "kind": "llm",
+      "status": "built",
+      "contentClass": "user",
+      "providers": [
+        "ollama"
+      ],
+      "est": {
+        "inTokens": 200,
+        "outTokens": 60
+      },
+      "what": "In a talk, says the same reaction in other words. You see it first and can change it. It reads how the person feels and what was said, so it stays on this computer.",
+      "insteadOf": "Every reaction has a line of its own already, put together from lists that come with the app."
+    },
+    {
       "id": "lore_readback",
       "title": "Read back filed lore and region notes",
       "forSeat": "dm",

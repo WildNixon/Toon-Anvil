@@ -3,7 +3,12 @@
 Written 2026-12-25, against 3.9.0 (`1bda952`). It starts from your two documents, the social plan
 and the wiring page, and from your four decisions: it ships as 3.12, players see Interest only where
 you tick it, the 2024 rules, and no Composure. Where your two documents differ, this follows the
-wiring page. Nothing here is built yet. It comes after 3.10 (casting) and 3.11 (the forge).
+wiring page. **Built and released as 3.12.0.** It came after 3.10 (casting) and 3.11 (the forge).
+
+*Looked over again on 2026-12-25 against 3.11.0 (`b4a1865`), before the start. The rules, the target and
+your decisions are as they were. New: what a hero's own magic does to a roll (end of section 1), two
+rows in section 6 and four in section 7. Those four were not in what you were first shown. Later the same day:
+players see it when a faction's standing moves, so section 2 says so and the faction's row in section 7 has changed.*
 
 ## 1. What a social scene is
 
@@ -33,6 +38,11 @@ them a step nearer, but never the last step: somebody still has to ask. The talk
 ends when Patience is gone, when Interest is full, or when the party stops. Interest then says what
 they get, in six steps from "a no that costs you" to "yes, and more".
 
+What lies on a hero counts as it does on the sheet since 3.7.0: Guidance adds its d4, *Enhance Ability* gives
+Advantage, a Frightened or Poisoned hero has Disadvantage. A Bardic Inspiration die is offered after the
+throw. What lies on the *person* you tick yourself: "Charmed by Ann" is Advantage for Ann, and after *Charm
+Person* they count as Friendly to her.
+
 ## 2. What each side sees
 
 | | You, on the Stage | A player, on the phone |
@@ -41,7 +51,7 @@ they get, in six steps from "a no that costs you" to "yes, and more".
 | During | Both clocks, every objection, the DC of each way and what a failure would cost, before the roll counts. How they feel, in words: "a little suspicious, afraid". One line on how they react, and three things they might do | Who it is, how much patience is left (plenty, wearing thin, last chance), what was said aloud, what the party found out, six ways, three manners, their own tokens |
 | Only if you tick it | | Interest, for that scene |
 | Never | | Feelings, Suspicion, the DC, objections not said, how many are left, what would move them until the party finds it, your notes |
-| After | What it changes, each with a tick you can take off | That the talk is over, and how the person regards them now |
+| After | What it changes, each with a tick you can take off | That the talk is over, how the person regards them now if they know who it is, the rumour, and the new standing with a faction they know of, each if you left its tick on |
 
 **You always have the last word.** A roll from a phone waits until you press. You can change the
 number, skip the roll, move a clock, answer an objection by hand, take the last turn back, or end it
@@ -111,7 +121,9 @@ The last check needs you or your table. It is the only one no program can do.
 |---|---|
 | Dice push out the talking | The phone asks what they say first. The roll can be skipped. The app's one line tells you how they react, never what they decide |
 | Too much to handle in the middle of play | A scene starts with one person and one press. Everything else has a default |
-| A secret reaches a phone | The server sends a fixed list of fields and drops all others. People get the same rule, which they do not have today |
+| A secret reaches a phone | The server sends a fixed list of fields and drops all others, as it does for people since 3.7.0 |
+| Two of your windows, or an answer lost on the way | Every press has a mark that is saved with it. Pressed again, it is seen and not done twice |
+| A talk fills a phone in the middle of a fight | It stands under "Your turn", "You are next" and "Reaction!", as one line until it is opened |
 | **A Hostile person nearly always says no at level 1** (18 in 100, 6 without a good talker) | That is the 2024 Disadvantage. The panel says so before you open the scene. Patience 4 or Interest 3 makes it fairer |
 | **From about level 9 a DC of 15 is no contest** for a good talker | As in the book. Turn Patience or Interest down, or give a higher DC |
 | More objections look harder and are not | The panel says it: patience and interest are what make somebody hard |
@@ -125,10 +137,14 @@ Built as the first column says unless you say otherwise. None of these holds up 
 | **One Help a scene** | No limit | With Help on every roll a good talker wins 79 to 89 in 100, and the numbers above stop being true |
 | A person's Suspicion stays with them after the scene | It fades | Two points of it take a good talker from 46 to 32 |
 | DC from Intelligence, with a "flat 15" tick for each scene | Always 15 | A very clever person is harder to persuade, which some find odd |
-| A yes lifts a tied faction by 1, a no that costs lowers it by 1 | Never, or only when you say | You see it with a tick before it happens |
+| A yes lifts a tied faction by 1, a no that costs lowers it by 1 | Never, or only when you say | You see it with a tick before it happens. Players see a known faction's standing move. So when they don't know who the person is, or that the two are tied, the tick starts off |
 | **A token never gives the yes by itself** | It always adds a step | Then two that fit win every talk with no roll, a Hostile person's too |
 | **Only kept promises are tokens, not open ones.** The wiring page says "Open promises" | Open ones too | An open promise is what the party still owes. As a token it would pay for making promises and not for keeping them. The list is made in one place, `handOf()` |
 | A failed lie told Guarded adds no Suspicion, as in your plan | It adds 1 | Guarded is still the best way to lie then (56 against 51 in 100 with +7), but a liar would feel Suspicion more often |
 | One roll alone, with no steps, ends in a yes or a no | The six steps there too | A lost roll would come out as "Yes, at a price" |
 | The rumour line is told to everybody when you leave its tick on | Off to begin with | It is a thread the players can follow |
 | You ask the model for its words with a press | None at all | It is off unless you have one |
+| **A hero's own magic counts on every roll** (new) | Once in a talk, as Help does | It is the 2024 rule. But Guidance on every roll takes a good talker from 46 to 63 in 100, and *Enhance Ability* to 79 |
+| **Charms on a person are your tick** (new), for one hero and one talk | The app reads them off a cast | It does not know what lies on a person outside a fight. *Charm Person* on somebody Hostile takes a good talker from 18 to 79 |
+| **A player's dice stay as they fell** when they send another move before you answered (new) | New dice each time | Else one could throw until it is good |
+| **During a fight the talk is one line on a phone** (new) | Always open | "You are next" and "Reaction!" must stay on the first screen |

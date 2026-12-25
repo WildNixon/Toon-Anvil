@@ -127,6 +127,13 @@ class BusyFiles(LiveServer):
     def test_the_port_is_not_shared_on_windows(self):
         self.assertEqual(serve.Server.allow_reuse_address, serve.sys.platform != "win32")
 
+    def test_the_start_asks_nobody_for_this_computers_name(self):
+        """A Mac can take seconds to find that it has none."""
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("asked")):
+            srv = serve.Server(("127.0.0.1", 0), serve.Handler)
+        self.assertEqual((srv.server_name, srv.server_port), srv.server_address)
+        srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

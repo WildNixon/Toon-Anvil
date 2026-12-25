@@ -8,7 +8,7 @@
  * what is counted, and what is left out, is said in the chart's note.
  */
 
-import { forCampaign, numberSessions, summarise } from './events.js';
+import { forCampaign, isPlay, numberSessions, summarise } from './events.js';
 import { standingStep } from './regard.js';
 import { clampRepute } from '../modes/shop/pricing.js';
 
@@ -41,7 +41,7 @@ export function nightsOf(events) {
       const n = of.get(ev.sessionId);
       if (n) open(n).events.push(ev);
       // numberSessions() counts a session at its first piece of play.
-      if (n && !counted.has(n) && ev.cat !== 'world' && ev.type !== 'session_end') { counted.add(n); count += 1; }
+      if (n && !counted.has(n) && isPlay(ev)) { counted.add(n); count += 1; }
     } else {
       if (ev.type === 'session_start') marked = open(count += 1);
       else if (at(ev) - before > QUIET) marked = null;

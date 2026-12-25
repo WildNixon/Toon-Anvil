@@ -16,8 +16,9 @@ export const BACKUP_FORMAT = 'toon-anvil-backup';
 // An older app must refuse a file it would leave something out of, and only that one. 3.0.1 reads
 // up to 1, and pages and prep sheets make it 2. 3.6.1 reads up to 2, and what newer() finds makes it 3.
 // 3.10 reads up to 3 and passes over a kind it does not know, so it would lose what veiled things
-// are: anything in the drawer makes it 4.
-export const BACKUP_VERSION = 4;
+// are: anything in the drawer makes it 4. 3.11 reads up to 4 and would leave a talk out, and hand
+// its lines to every phone: either makes it 5.
+export const BACKUP_VERSION = 5;
 const SANDBOX = 'toon-anvil-sandbox';
 
 /** Seats belong to a table, not to the work: tokens and joins stay behind. */
@@ -32,6 +33,7 @@ const NOUNS = {
   'custom-items': ['custom item', 'custom items'],
   'custom-spells': ['custom spell', 'custom spells'],
   drawer: ['thing in the drawer', 'things in the drawer'],
+  scenes: ['talk', 'talks'],
   trades: ['trade', 'trades'], chests: ['party chest', 'party chests'],
   events: ['Story entry', 'Story entries'],
 };
@@ -224,17 +226,22 @@ const whole = (db, kind) => (db.listWhole ? db.listWhole(kind) : db.list(kind));
 
 const some = (x) => Boolean(x && typeof x === 'object' && Object.values(x).some((v) => (Array.isArray(v) ? v.length : v)));
 
-/** What 3.6.1 has no place for: the drawer, trades, chests, effects, and what only the DM may look up. */
+/** What 3.6.1 has no place for, or would hand to a phone: the drawer, trades, chests, effects, what only
+ * the DM may look up, and what a person feels. */
 const newer = (records) => Boolean(records.drawer?.length || records.trades?.length || records.chests?.length)
   || ['characters', 'encounters'].some((kind) => records[kind]?.some((r) => some(r.effects)))
+  || Boolean(records.npcs?.some((r) => isObject(r.social)))
   || Object.values(records).some((rows) => rows.some((r) => r.dmOnly));
 
-/** The oldest number that is true of these records. */
-const versionFor = (records) => (records.drawer?.length ? 4 : newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
+const OF_A_TALK = ['social_move', 'social_turn', 'social_end'];
+
+/** The oldest number that is true of these records and lines. */
+const versionFor = (records, events) => (records.scenes?.length || events.some((e) => OF_A_TALK.includes(e.type)) ? 5
+  : records.drawer?.length ? 4 : newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
 
 /** A sandbox as a file. It has no number, so one with something newer in it goes out as a backup, which has. */
-export const sandboxFile = ({ records, events }) => (newer(records)
-  ? { format: BACKUP_FORMAT, version: versionFor(records), exportedAt: new Date().toISOString(), records, events }
+export const sandboxFile = ({ records, events }) => (versionFor(records, events) > 2
+  ? { format: BACKUP_FORMAT, version: versionFor(records, events), exportedAt: new Date().toISOString(), records, events }
   : { kind: SANDBOX, exported: new Date().toISOString(), ...records, events });
 
 /** All of it, as one object. Throws rather than leave something out unsaid. */
@@ -251,7 +258,7 @@ export async function makeBackup(db, version = '') {
   // restoring a copy without them would lose a player's words.
   const events = (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e);
   return {
-    format: BACKUP_FORMAT, version: versionFor(records), app: version,
+    format: BACKUP_FORMAT, version: versionFor(records, events), app: version,
     exportedAt: new Date().toISOString(), records, events,
   };
 }
@@ -296,7 +303,7 @@ export async function restore(db, plan, { replace = false } = {}) {
 /* ------------------------------------------------------------------ */
 
 const LINK_KINDS = { people: 'npcs', heroes: 'characters', pages: 'pages', maps: 'maps' };
-const PLAIN = ['name', 'summary', 'text', 'title', 'kind', 'type', 'cat'];   // never an id, even where they spell one
+const PLAIN = ['name', 'summary', 'text', 'title', 'kind', 'type', 'cat', 'after', 'say', 'claim'];   // never an id, even where they spell one
 const INSIDE = /\]\((people|heroes|pages|maps)\/([^()[\] \n]+)\)/g;
 
 /**
@@ -416,7 +423,12 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
     const id = at.get(key);
     const out = { ...repoint(row, to), id };
     // What lies in the drawer has no name of its own: the thing in it has.
-    if (id !== row.id && kind !== 'chests' && kind !== 'drawer') out.name = `${row.name || 'Untitled'} (copy)`;
+    // A talk has a title.
+    if (id !== row.id && kind === 'scenes') out.title = `${row.title || 'A talk'} (copy)`;
+    else if (id !== row.id && kind !== 'chests' && kind !== 'drawer') out.name = `${row.name || 'Untitled'} (copy)`;
+    // Nobody asked for one that was on in the sandbox to be on the phones here.
+    const there = have[kind].get(id);
+    if (kind === 'scenes' && out.state === 'live' && !(there && same(there, out))) out.state = 'ready';
     // One campaign is being played at a time, and it is the one already there.
     if (kind === 'campaigns' && out.active && [...have[kind].values()].some((c) => c.active && c.id !== id)) out.active = false;
     return out;

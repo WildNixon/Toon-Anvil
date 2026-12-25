@@ -43,6 +43,7 @@ import { lookButton } from './look.js';
 import * as speak from '../../core/speak.js';
 import { hasQuests, stageQuests } from './quests.js';
 import { hasPrep, stagePrep } from './tonight.js';
+import { socialPanel } from './social.js';
 
 let box = null;
 let ctx = null;
@@ -150,6 +151,9 @@ function paint() {
     characters: getState().characters || [],
     sources: ctx.sources(), monsters: ctx.monsters, redraw: draw, desk,
   }));
+
+  // A talk, below the fight: its fields may not come before the damage field.
+  main.append(socialPanel({ campaign }));
 
   // Between fights the middle of the desk is for the next one.
   const quiet = !fight.combatants.length;

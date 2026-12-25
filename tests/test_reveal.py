@@ -211,6 +211,10 @@ class SeeItAs(Table):
         self.fill("chests", {"id": "camp-x", "inventory": [], "currency": {"gp": 3}})
         self.fill("drawer", {"id": "mk-1", "campaignId": "camp-x", "state": "veiled", "to": "ann", "shopId": None, "veil": SECRET, "day": 1,
                              "thing": {"name": SECRET, "kind": "magic", "text": SECRET}, "cover": {"name": SECRET, "text": SECRET}})
+        self.fill("scenes", {"id": "scn-1", "campaignId": "camp-x", "title": "At the mill", "state": "live", "cast": ["n1", "n2"], "speaker": "n1", "interest": 3,
+                             "objections": [{"id": "o1", "text": SECRET, "tags": [], "shown": False}], "people": {"n1": {"name": SECRET, "reply": SECRET}},
+                             "tokens": [{"id": "t1", "heroId": h, "kind": "prep", "text": f"{h.upper()}ONLY"} for h in ("ann", "bo")]},
+                  {"id": "scn-2", "campaignId": "camp-x", "title": SECRET, "state": "ready", "cast": ["n1"]})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]
@@ -494,6 +498,16 @@ class OnTheScreens(Screens):
         self.assertEqual(self.now()["shown"], False)
         self.assertEqual(desk.get_by_label("Text", exact=True).input_value(), "New words")
 
+    def test_one_secret_told_quickly_to_one_hero_and_then_another(self):
+        self.bell(parts=[part("pt-a", SECRET, tonight=True)])
+        desk = self.open("dm-stage", role="dm", token=self.dm)
+        desk.locator("[data-ready] button", has_text="Reveal").first.click()
+        desk.evaluate("""() => { for (const who of ['Kim Ironhand', 'Ann Ashdown'])
+            document.querySelector(`[data-ready] [aria-label="Only to ${who}"]`).click(); }""")
+        self.came(lambda: self.now()["parts"][0]["who"], ["kim", "ann"])
+        self.came(lambda: [e["for"] for e in self.story("note_shown")], [["kim"], ["ann"]])
+        self.assertEqual(desk.crashed, [])
+
     def test_two_secrets_revealed_quickly_are_both_told(self):
         self.bell(parts=[part("pt-a", SECRET, tonight=True), part("pt-b", "The rope is cut", tonight=True)])
         desk = self.open("dm-stage", role="dm", token=self.dm)
@@ -503,8 +517,7 @@ class OnTheScreens(Screens):
         desk.route("**/api/pages/**", lambda route: (desk.wait_for_timeout(400), route.continue_()))
         self.assertEqual(desk.evaluate("""() => { const all = [...document.querySelectorAll('[data-ready] button')]
             .filter((b) => b.textContent === 'To everybody'); all.forEach((b) => b.click()); return all.length; }"""), 2)
-        desk.wait_for_timeout(1500)
-        self.assertEqual([p["who"] for p in self.now()["parts"]], ["party", "party"])
+        self.came(lambda: [p["who"] for p in self.now()["parts"]], ["party", "party"])
         desk.unroute_all(behavior="wait")
         self.assertEqual(desk.crashed, [])
 

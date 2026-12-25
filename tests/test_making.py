@@ -448,6 +448,8 @@ class AtTheCounter(Shown):
                              (row["text"], row["effects"], row.get("made"), row.get("base")))
             self.assertEqual({"key", "priceCp", "reserve"} & set(got), set())
         # The market's days are counted here, so a plain Uncommon thing would say "It may come back".
+        # The counter reads its stock again once the Story has the purchase.
+        self.until(page, "() => document.querySelectorAll('.goods tr.is-gone').length === 2")
         self.shows(page, "There was only the one", ".goods")
         self.assertIn("There was only the one", page.inner_text(".goods tr:has(button):has-text('Watchful Ring')"))
         self.assertIn("It may come back", page.inner_text(".goods tr:has(button):has-text('Moon Sash')"))

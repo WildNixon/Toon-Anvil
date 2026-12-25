@@ -538,7 +538,7 @@ class TheLook(unittest.TestCase):
           globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
           const t = await import(app + 'core/transfer.js');
           const out = [];
-          for (const version of [1, 2, 3, 4, 5]) {
+          for (const version of [1, 2, 3, 4, 6]) {
             const file = t.readFile(JSON.stringify({ format: 'toon-anvil-backup', version, records: { characters: [{ id: 'ann', name: 'Ann', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, classes: [{ class: 'fighter', level: 1 }], inventory: [{ id: 'r', name: 'Rope' }] }],
               ...(version > 2 ? { chests: [{ id: 'c', inventory: [] }] } : {}) }, events: [] }));
             out.push(file.error ? file.error : Object.entries(file.records).filter(([, r]) => r.length).map(([k, r]) => [k, r.length]));
@@ -600,8 +600,34 @@ class AnOlderStore(Screens):
           const names = {}; for (const k of KINDS) names[k] = (await db.list(k)).map((r) => r.name);
           await db.put('drawer', { id: 'mk-1', thing: { name: 'A' } });
           return [db.mode, names, (await db.queryEvents({})).map((e) => e.id), (await db.list('drawer')).map((r) => r.id)]; }""")
-        kinds = serve.KINDS - {"drawer"}
-        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in kinds}, "drawer": []}, ["e1"], ["mk-1"]])
+        kinds = serve.KINDS - {"drawer", "scenes"}
+        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in kinds}, "drawer": [], "scenes": []}, ["e1"], ["mk-1"]])
+
+    def test_and_one_from_before_there_were_talks(self):
+        """3.11 made the store at 5. It opens at 6 with a place for talks, and all that was in it."""
+        page = self.page(role="dm")
+        page.goto(f"{self.base}/manifest.webmanifest")
+        old = sorted(serve.KINDS - {"scenes"})
+        page.evaluate("""(kinds) => new Promise((done, bad) => {
+          localStorage.setItem('toonanvil.dataSource', 'local');
+          const req = indexedDB.open('toon-anvil', 5);
+          req.onupgradeneeded = () => {
+            for (const k of kinds) req.result.createObjectStore(k, { keyPath: 'id' });
+            const ev = req.result.createObjectStore('events', { keyPath: 'seq', autoIncrement: true });
+            for (const i of ['characterId', 'campaignId', 'ts']) ev.createIndex(i, i);
+          };
+          req.onsuccess = () => {
+            const t = req.result.transaction([...kinds, 'events'], 'readwrite');
+            for (const k of kinds) t.objectStore(k).put({ id: 'far', name: `One of ${k}` });
+            t.objectStore('events').add({ id: 'e1', type: 'roll', characterId: 'far', campaignId: 'far', ts: '2026-12-01T10:00:00.000Z' });
+            t.oncomplete = () => { req.result.close(); done(); }; };
+          req.onerror = () => bad(req.error); })""", old)
+        got = page.evaluate("""async () => { const { db, KINDS, initDb } = await import('/core/db.js'); await initDb();
+          const names = {}; for (const k of KINDS) names[k] = (await db.list(k)).map((r) => r.name);
+          const { newScene } = await import('/core/scenes.js'); const scene = newScene({ title: 'At the mill' });
+          const made = [await db.add('scenes', scene), await db.add('scenes', { ...scene, title: 'Twice' })];
+          return [db.mode, names, (await db.queryEvents({})).map((e) => e.id), made.map((m) => [m.made, m.record.title])]; }""")
+        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in old}, "scenes": []}, ["e1"], [[True, "At the mill"], [False, "At the mill"]]])
 
 
 if __name__ == "__main__":

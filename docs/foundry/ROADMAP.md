@@ -72,12 +72,12 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 | FORGE-01 | P0 | PASS | M4 | A made item: a base, one or two properties and a quirk, priced by the rarity they add up to (G4 20261225-175531-d961) |
 | FORGE-02 | P0 | PASS | M4 | Made items wait where only the DM can read them, to be changed, opened in a shop, handed to one hero, or thrown away. The server does not send them to a player (G4 20261225-175531-d961) |
 | FORGE-03 | P1 | PASS | M4 | A thing handed over can keep its words back until the DM says what it is (G4 20261225-175531-d961) |
-| SOC-01 | P0 | Planned | M5 | A turn in a social scene moves Interest and Patience by the settled rules, the same way for the same seed. With every extra off, one roll decides at the 2024 DC. The DM can do any of it by hand and take it back |
-| SOC-02 | P0 | Planned | M5 | What a hero did in the Story is played as a token: one that fits an objection answers it with no roll. A lie that is shown up raises Suspicion by 2 |
-| SOC-03 | P1 | Planned | M5 | In every state the person has an answer to give and a line to say it with, and no AI model is needed for it |
-| SOC-04 | P0 | Planned | M5 | The engine that ships, played by seed, comes to the band of `research/3.12-band.md` |
-| SOC-05 | P0 | Planned | M5 | A phone is sent the allowed fields of a live scene and no others, by any route: no feeling, no Suspicion, no unsaid objection, and Interest only where the DM ticked it. It can post no move but its own hero's |
-| SOC-06 | P0 | Planned | M5 | A scene ends once: a person's regard moves by at most 1, a faction tied to them by 1, and one rumour line opens a thread |
+| SOC-01 | P0 | PASS | M5 | A turn in a social scene moves Interest and Patience by the settled rules, the same way for the same seed. With every extra off, one roll decides at the 2024 DC. The DM can do any of it by hand and take it back (G5 20261225-210200-5183) |
+| SOC-02 | P0 | PASS | M5 | What a hero did in the Story is played as a token: one that fits an objection answers it with no roll. A lie that is shown up raises Suspicion by 2 (G5 20261225-210200-5183) |
+| SOC-03 | P1 | PASS | M5 | In every state the person has an answer to give and a line to say it with, and no AI model is needed for it (G5 20261225-210200-5183) |
+| SOC-04 | P0 | PASS | M5 | The engine that ships, played by seed, comes to the band of `research/3.12-band.md` (G5 20261225-210200-5183) |
+| SOC-05 | P0 | PASS | M5 | A phone is sent the allowed fields of a live scene and no others, by any route: no feeling, no Suspicion, no unsaid objection, and Interest only where the DM ticked it. It can post no move but its own hero's (G5 20261225-210200-5183) |
+| SOC-06 | P0 | PASS | M5 | A scene ends once: a person's regard moves by at most 1, a faction tied to them by 1, and one rumour line opens a thread (G5 20261225-210200-5183) |
 
 ### Count
 
@@ -108,3 +108,4 @@ order, is D2.
 - 2026-12-24: D1 and D3 to D6 answered by the user, each picked from a list in the founding session; the words quoted are the user's. MKT-01 and MKT-02 gained what D6 and D4 ask for. My reading, not the user's words: "a little" in D4 is one step of the five at most.
 - 2026-12-25: D7, on the user's words. 3.12 follows 3.11; its milestone and rows are written when its plan is.
 - 2026-12-25: M5, lane G5 and SOC-01 to SOC-06, from `docs/ACTION-PLAN-3.12.md` and `research/3.12-design.md`. The Count table is as it was made, before any PASS, with the six new rows added.
+- 2026-12-25: `research/3.12-design.md` and contract G5 brought into line with 3.11.0 (`b4a1865`), before any lane or builder. SOC-01 to SOC-06 stand as written; the band is untouched.

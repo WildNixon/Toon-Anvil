@@ -126,6 +126,8 @@ class Book(Screens):
         self.read(page, "Salt March")
         self.assertEqual(page.get_by_label("Note", exact=True).input_value(), "The bell is under the mud")
         self.assertEqual(self.camp()["regions"][0]["note"], "REGIONNOTE")
+        # Leaving it tried once more, and that has failed too.
+        self.shows(page, "Not saved yet.", ".book-pane")
         self.mend(page)
         page.click("button:text-is('Save again'):visible")
         self.came(lambda: self.camp()["regions"][0]["note"], "The bell is under the mud")

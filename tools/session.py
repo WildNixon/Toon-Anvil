@@ -57,6 +57,11 @@ TAP = """async (label) => { for (let i = 0; i < 80; i += 1) {
   const b = [...document.querySelectorAll('main button')].find((x) => x.textContent === label);
   if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 20)); }
   throw new Error('no button: ' + label); }"""
+# How many gifts the DM's screen has said are done, counted from the first call.
+GIFTS = """() => { if (window.gifts === undefined) { window.gifts = 0;
+  new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => {
+    if (n.textContent.includes(' gp of loot to ')) window.gifts += 1; }))).observe(document.body, { childList: true, subtree: true }); }
+  return window.gifts; }"""
 # A hero's row in the order of a fight, as whoever is looking sees it.
 ROW = """(name) => { const row = [...document.querySelectorAll('main .combatant')]
   .find((r) => r.querySelector('strong')?.textContent.replace(' - you', '')
@@ -199,6 +204,10 @@ class Night:
     def hp(self, hid) -> int:
         return self.disk(hid)["hp"]["current"]
 
+    def pack(self, hid) -> tuple:
+        now = self.disk(hid)
+        return now["currency"], now["inventory"]
+
     def told(self) -> int:
         """How many hits and heals the Story tells of."""
         log = self.inst / "data/events.jsonl"
@@ -289,6 +298,7 @@ class Night:
             page.evaluate(TAP, "Heal")
             self.taps += 1
             page.wait_for_timeout(500)
+        gifts = self.dm.evaluate(GIFTS)
         was, n = self.disk(hid), self.rng.randint(1, 6)
         gap = self.rng.choice((0, 30, 60, 75, 600))
         self.type(page, str(n))
@@ -301,12 +311,19 @@ class Night:
         self.taps += 1
         self.faults["at once"] += 1
         want = was["hp"]["current"] - n
-        got = self.settle(page, hid, {want})
+        # Late is not wrong: wait for both, then see that both stay.
+        end = time.time() + 10
+        while time.time() < end and (self.hp(hid) != want or self.pack(hid) == (was["currency"], was["inventory"])):
+            page.wait_for_timeout(40)
         page.wait_for_timeout(350)
-        now = self.disk(hid)
+        # The next gift is refused, and the DM told so, until this one is all written.
+        end = time.time() + 10
+        while time.time() < end and self.dm.evaluate("window.gifts") == gifts:
+            page.wait_for_timeout(40)
+        now, got = self.disk(hid), self.hp(hid)
         if now["hp"]["current"] != want:
             self.wrong.append(f"{hid}: {was['hp']['current']} -{n} should be {want}, is {got} ({gap} ms apart)")
-        if (now["currency"], now["inventory"]) == (was["currency"], was["inventory"]):
+        if self.pack(hid) == (was["currency"], was["inventory"]):
             self.wrong.append(f"{hid}: the loot is gone ({gap} ms apart)")
 
     def blows(self, hid):

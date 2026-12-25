@@ -14,7 +14,7 @@
 import { getState, plainLinks, refs, sources, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
-import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
+import { CATEGORIES, describe, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
 import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
 import { QUICK_FOES } from '../core/fight.js';
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
@@ -257,10 +257,17 @@ function makeHeld(seat) {
 
   /** On the owner's own computer, what the server would have kept from a player. */
   function openToPlayers(ev) {
-    if (ev.type === 'section_filed' || ev.type === 'clock_effect') return false;
+    if (['section_filed', 'clock_effect', 'social_turn'].includes(ev.type)) return false;
     const list = { clock_advanced: 'clocks', faction_standing: 'factions' }[ev.type];
     return !list || some(me.campaign?.[list]).some((x) => x.public
       && x.id === (list === 'clocks' ? ev.payload?.clockId : ev.payload?.factionId));
+  }
+
+  /** And of a line that they do get, what the server would have cut: a talk is over, but not how it ended. */
+  function asPlayersGet(ev) {
+    if (ev.type !== 'social_end') return ev;
+    const payload = { sceneId: ev.payload?.sceneId, title: ev.payload?.title };
+    return { ...ev, payload, summary: describe(ev.type, payload) };
   }
 
   async function takeLog(all) {
@@ -273,8 +280,9 @@ function makeHeld(seat) {
     const fresh = [];
     for (let i = next.n; i < all.length; i += 4000) {
       const some_ = all.slice(i, i + 4000);
-      for (const ev of me.campaign ? forCampaign(some_, me.campaign.id).events : some_) {
-        if (trim && !openToPlayers(ev)) continue;
+      for (const kept of me.campaign ? forCampaign(some_, me.campaign.id).events : some_) {
+        if (trim && !openToPlayers(kept)) continue;
+        const ev = trim ? asPlayersGet(kept) : kept;
         const hero = who.get(ev.characterId) || '';
         const line = lineOf(ev);
         const more = said(ev.payload?.text);

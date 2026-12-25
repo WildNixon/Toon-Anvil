@@ -1212,6 +1212,51 @@ button.chip { cursor: pointer; }
 .react-bar .fine { flex-basis: 100%; margin: 0; }
 html:not([data-seat='dm']) .left-one { min-height: 44px; }
 
+/* 3.12: a talk, on a phone (ui/components/sceneside.js) and in the DM's panel
+   (modes/dm/social.js). What the two share: a way to go on is a card to press. */
+.talk-ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; margin: 8px 0; }
+.talk-pick {
+  min-height: 44px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--btn-radius);
+  background: none; color: var(--ink); font: 500 14px/1.3 var(--ui); text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.talk-pick :is(strong, small) { display: block; }
+.talk-pick small { color: var(--muted); font-size: 13px; }
+.talk-pick[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.talk-pick[aria-pressed='true'] strong::after { content: ' \2713'; }
+.talk-line { display: block; margin: 8px 0; font: 500 14px/1.3 var(--ui); color: var(--muted); }
+.talk-line :is(input, select) { display: block; width: 100%; max-width: 100%; margin-top: 3px; font-size: 16px; }
+.talk-line small { display: block; margin-top: 2px; font-size: 13px; }
+.talk-tick { display: flex; align-items: center; gap: 8px; min-height: 44px; font: 500 15px/1.3 var(--ui); cursor: pointer; }
+.talk-tick input { flex: none; width: 20px; height: 20px; }
+.talk-tick small { margin-left: 6px; color: var(--muted); font-size: 13px; }
+.talk-card { margin-bottom: 12px; overflow-wrap: anywhere; }
+.talk-card > summary { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; cursor: pointer; list-style: none; }
+.talk-card > summary::-webkit-details-marker { display: none; }
+.talk-card > summary::before { content: '\25B8'; color: var(--muted); }
+.talk-card[open] > summary::before { content: '\25BE'; }
+.talk-title { font: 700 18px/1.3 var(--ui); }
+.talk-card h4 { margin: 14px 0 4px; }
+.talk-card p { margin: 6px 0; }
+.talk-card ul { margin: 4px 0; padding-left: 20px; }
+.talk-band { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-weight: 700; }
+.talk-marks { display: inline-flex; gap: 4px; }
+.talk-marks i { width: 14px; height: 14px; border: 2px solid var(--accent); border-radius: 50%; }
+.talk-marks i.is-on { background: var(--accent); }
+.talk-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.talk-row .talk-pick { flex: 1 1 90px; text-align: center; }
+.talk-row :is(.talk-ask, .fine) { flex: 1 1 100%; margin: 0; }
+.talk-roll { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--etch); }
+.talk-send { width: 100%; min-height: 48px; font-size: 17px; }
+.talk-note { font-weight: 700; }
+.talk-late { color: var(--bad-text); font-weight: 700; }
+.talk-fold { margin-top: 8px; }
+.talk-fold > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font: 500 15px/1.3 var(--ui); }
+.talk-fold > summary::before { content: '\25B8'; margin-right: 6px; color: var(--muted); }
+.talk-fold[open] > summary::before { content: '\25BE'; }
+.talk-hand { display: grid; gap: 8px; }
+.talk-give { display: flex; align-items: flex-end; gap: 8px; }
+.talk-give input { flex: 1 1 0; min-width: 0; font-size: 16px; }
+
 /* ---------- death saves ------------------------------------------------- */
 
 .death-panel {

@@ -742,3 +742,47 @@
 :where([data-seat='dm']) [data-out-of-drawer] > div { min-width: 0; max-width: 100%; }
 :where([data-seat='dm']) [data-out-of-drawer] select { max-width: 100%; }
 :where([data-seat='dm']) .shop-rule[data-out-of-drawer] input[type='number'] { width: 11ch; }
+
+/* ---------- a talk (modes/dm/social.js) ---------------------------------- */
+.talk-host { min-width: 0; overflow-wrap: anywhere; }
+.talk-panel :is(h3, h4) { margin: 0 0 6px; }
+.talk-panel ul, .talk-sheet ul { margin: 4px 0; padding: 0; list-style: none; }
+.talk-panel :is(.talk-notes, .talk-turns) { padding-left: 22px; list-style: revert; }
+.talk-notes li, .talk-turns li { margin: 6px 0; }
+.talk-turns small { display: block; color: var(--muted); }
+.talk-who { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.talk-who small { margin-left: 6px; }
+.talk-clocks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 4px 0; }
+.talk-clocks strong { font-size: 17px; }
+.talk-cue { margin: 8px 0 4px; font-size: 18px; line-height: 1.4; }
+.talk-feel { margin: 0 0 6px; color: var(--muted); }
+.talk-might { align-items: center; }
+.talk-said ol { margin: 4px 0 8px; padding: 0; list-style: none; }
+.talk-panel .talk-said li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 0; border-bottom: 1px solid var(--etch); }
+.talk-panel .talk-said li .grow { flex: 1 1 180px; min-width: 0; }
+.talk-said .is-held { border-left: 3px dashed var(--line); padding-left: 10px; }
+.talk-move { margin: 12px 0; padding: 10px 12px; border: 2px solid var(--accent); border-radius: var(--btn-radius); }
+.talk-move p { margin: 4px 0; }
+.talk-words { font-style: italic; }
+.talk-result { font-size: 17px; }
+.talk-no { font-weight: 700; }
+.talk-over { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; font-size: 18px; }
+.talk-pair { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 10px; }
+.talk-pair > .talk-line { flex: 1 1 170px; min-width: 0; }
+.talk-pair > .act { margin-bottom: 8px; }
+.talk-panel .talk-go { align-items: flex-end; }
+.talk-go .talk-line { flex: 0 1 110px; margin: 0; }
+.talk-hand > .btnrow { margin: 0; }
+.talk-panel .talk-give { display: block; }
+.talk-clock { display: inline-flex; align-items: center; gap: 6px; }
+.talk-clock strong { min-width: 1ch; text-align: center; }
+.talk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.talk-panel .act[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.talk-panel .act[aria-pressed='true']::after { content: ' \2713'; }
+.talk-objection { padding: 4px 0 8px; border-bottom: 1px solid var(--etch); }
+.talk-veil { max-width: min(92vw, 420px); color: var(--ink); }
+.talk-host .strip .grow { min-width: 0; }
+@media (max-width: 640px) {
+  .talk-host .talk-tags .act, .talk-clock .act { min-width: 44px; }
+  .talk-panel .desk-fold > summary, .talk-panel > summary { min-height: 44px; }
+}

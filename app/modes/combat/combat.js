@@ -283,8 +283,13 @@ async function nextTurn() {
       .filter((c) => c.rounds === null || c.rounds > 0);
     const over = had.map((c) => c.name).filter((n) => !active.conditions.some((c) => c.name === n));
     if (over.length && heroOf(active)) {
+      // The turn has passed already: what is done while the sheet is being saved stays done.
+      setState({ encounter: e });
+      draw();
       await changeHero(active, (hero) => ({ ...hero,
         conditions: (hero.conditions || []).filter((n) => !over.includes(n)) }));
+      draw();
+      return;
     }
   }
   setState({ encounter: e });

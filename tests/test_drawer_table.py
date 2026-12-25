@@ -216,7 +216,8 @@ class OneEvening(Trading):
         self.shows(ann, SWORD, "main")
         thing = next(i for i in self.disk("characters", "ann")["inventory"] if i["name"] == SWORD)
         self.assertEqual((thing["damage"], thing["bonus"], thing.get("veil")), ("1d8 Slashing", 1, None))
-        self.assertEqual([e["characterId"] for e in self.story("item_known")], ["ann"])
+        # First the thing is itself, then the drawer knows it, and then the Story says so.
+        self.came(lambda: [e["characterId"] for e in self.story("item_known")], ["ann"])
 
     def test_the_shelf_desk_goes_by_the_table_as_the_drawer_does(self):
         """The table is open for one campaign while another is the active one."""

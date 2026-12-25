@@ -71,6 +71,7 @@ LANES = {
     "G2": "g2_market",
     "G3": "g3_casts",
     "G4": "g4_forge",
+    "G5": "g5_social",
 }
 
 RUN_ID = re.compile(r"20\d{6}-\d{6}-[0-9a-f]{4}")
