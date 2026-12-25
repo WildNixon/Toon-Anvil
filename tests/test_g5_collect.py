@@ -83,6 +83,22 @@ LOCKS = {
 }
 
 
+CUT = """import http.client
+import socket
+import struct
+
+_was = http.client.HTTPConnection.connect
+
+
+def _cut(conn):
+    _was(conn)
+    conn.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
+
+
+http.client.HTTPConnection.connect = _cut
+"""
+
+
 def scratch(into: Path, *, few: bool = True, server: bool = True) -> Path:
     """The parts of the tree the command reads. The books are linked, not copied.
 
@@ -102,6 +118,9 @@ def scratch(into: Path, *, few: bool = True, server: bool = True) -> Path:
         shutil.copy(path, into / "tools")
     for name in ("VERSION", "serve.py"):
         shutil.copy(ROOT / name, into)
+    # A run asks a thousand things, each on a connection of its own, and Windows keeps the port of each for
+    # minutes: some twenty runs use up all it has. One that is cut off gives its port back at once.
+    change(into / "tools" / "g5_collect.py", "import http.client\n", CUT)
     if few:
         change(into / "tools" / "g5_collect.mjs", "const SCENES = 10000;", "const SCENES = 40;")
     if not server:

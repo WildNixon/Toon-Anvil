@@ -39,6 +39,7 @@ from collections import Counter, deque
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
@@ -180,6 +181,12 @@ class Server(ThreadingHTTPServer):
     # How many may knock at once. The usual 5 made a table arriving together
     # wait one or two seconds for the system to knock again.
     request_queue_size = 128
+
+    def server_bind(self) -> None:
+        # Python's own asks the network for this computer's full name, which
+        # nothing here uses. A Mac can take seconds to find that it has none.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def read_manifest() -> dict:

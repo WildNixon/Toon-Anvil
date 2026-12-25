@@ -64,6 +64,8 @@ that is still open.
   way.
 - **"Next turn" pressed twice in the solo fight is two turns**, also while a hero's
   sheet is still being saved.
+- The app no longer looks up the computer's own name when it starts, which could
+  take a Mac some seconds.
 - With no table open, Find shows of a talk's end no more than its title.
 
 ### Not yet
