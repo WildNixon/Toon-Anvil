@@ -62,7 +62,8 @@ _FITS = {
     **dict.fromkeys(("key", "name", "says", "at", "after", "group"), _line),
     **dict.fromkeys(("level", "amount", "left", "day"), lambda n: _count(n) and n == int(n)),
     "from": lambda x: isinstance(x, dict) and all(k not in x or _line(x[k]) for k in ("name", "hero", "row")),
-    "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more")),
+    "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more"))
+    and all(k not in t or _line(t[k]) for k in ("turn", "of", "rest")),
     "ends": lambda x: isinstance(x, dict) and _line(x.get("fight")) and _count(x.get("round")),
     "hold": lambda x: isinstance(x, dict) and _line(x.get("by")) and _line(x.get("id")),
     "over": lambda x: isinstance(x, dict) and _line(x.get("why")) and ("day" not in x or _count(x["day"])),

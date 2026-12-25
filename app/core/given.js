@@ -17,7 +17,7 @@ const FITS = {
   key: line, name: line, says: line, at: line, after: line, group: line,
   level: Number.isInteger, amount: Number.isInteger, left: Number.isInteger, day: Number.isInteger,
   from: all(['name', 'hero', 'row'], line),
-  time: all(['rounds', 'minutes', 'more'], count),
+  time: (x) => all(['rounds', 'minutes', 'more'], count)(x) && all(['turn', 'of', 'rest'], line)(x),
   ends: (x) => dict(x) && line(x.fight) && count(x.round),
   hold: (x) => dict(x) && line(x.by) && line(x.id),
   over: (x) => dict(x) && line(x.why) && (x.day === undefined || count(x.day)),
