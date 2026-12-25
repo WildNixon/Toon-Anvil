@@ -1,0 +1,475 @@
+/**
+ * ADVENTURE - a published adventure, from the book on the shelf to the campaign.
+ *
+ * The server reads the PDF (tools/pdf_book.py) and leaves three lists: the
+ * sections in reading order, each with the `parent` it stands in and its parts
+ * (text, read, sidebar, table, and where a monster, an item or a map stands),
+ * the stat blocks and the items, with `record` as the app keeps them. reviewOf() makes the list the DM looks over out of it,
+ * and bringIn() saves what is ticked:
+ *
+ *   a page for the adventure, and one for each section (core/pages.js), with
+ *     within      the id of the adventure's page
+ *     order       its place in the book; `depth`, how far in it stands
+ *     adventure   which import it came with, `book` which book
+ *     holds       the sections it was made of, by their titles
+ *     made        what it said when it came: see wasChanged()
+ *     foes        the stat blocks printed with it
+ *     boxOf       on a handout: the box to read aloud it was made of
+ *   and on a part `as`: 'read' for a box to read aloud, 'side' for an aside
+ *   custom-monsters, custom-items: with `dmOnly`, so that no player is sent
+ *     them (redact_custom in tools/table.py), and `book`
+ *   npcs: for a stat block with a name of its own, hidden
+ *
+ * None of these fields is on the list of what a player is sent. Every page is
+ * hidden and every part the DM's until they show it.
+ *
+ * EVERY ID IS WORKED OUT from the campaign, the book and the section, and all is
+ * saved with db.add(). So a second time, a second screen, or an import that was
+ * cut off half way finds what is there and writes nothing over it.
+ */
+
+import { compendium, db } from './db.js';
+import { castOf } from './campaign.js';
+import { slug } from './rules2024.js';
+import { inWords, linkTo } from './store.js';
+import { changePage, hasPicture, isShownPage, longHash, newPage, partsOf } from './pages.js';
+import { openTo, tell } from './reveal.js';
+import { parseMagicItem, parseStatblock } from '../homebrew/parse-content.js';
+
+const list = (x) => (Array.isArray(x) ? x : []);
+const str = (x) => (typeof x === 'string' ? x : '');
+const plain = (x) => str(x).trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Which import: this book in this campaign. */
+export const importOf = (campaign, book) => longHash(`${campaign.id}\n${book}`);
+const rootId = (adv) => `pg-${longHash(`${adv}\nroot`)}`;
+const pageId = (adv, key) => `pg-${longHash(`${adv}\n${key}`)}`;
+
+/* ------------------------------------------------------------------ */
+/* the list to look over                                               */
+/* ------------------------------------------------------------------ */
+
+const LACKS = { ac: 'AC', hp: 'hit points', cr: 'challenge', abilities: 'abilities', speed: 'speed' };
+
+/** One stat block as the bestiary keeps it, and what the book did not say. */
+function foe(m, name) {
+  const source = { document: name, page: m.page || null };
+  const read = m.record && typeof m.record === 'object' ? m.record : parseStatblock(str(m.text), { name: m.title }).record;
+  const record = { ...read, name: str(read.name).trim() || str(m.title).trim(), source, custom: true };
+  // A card with "null" on it is a card nobody trusts.
+  for (const k of ['size', 'type']) record[k] ||= '';
+  record.crText = record.crText || (record.cr !== null && record.cr !== undefined ? String(record.cr) : '?');
+  const has = { ...record, cr: record.crText === '?' ? null : 1, abilities: Object.keys(record.abilities || {}).length === 6 ? 1 : null };
+  return { record, missing: Object.keys(LACKS).filter((k) => has[k] === null || has[k] === undefined || has[k] === '').map((k) => LACKS[k]) };
+}
+
+/** "Ellison Marsh, Bandit Captain" is somebody. "Swarm of Rats" is not. */
+function personIn(name, kinds) {
+  const [, who, what] = /^([^,]{2,60}), (?:the |an? )?(.+)$/.exec(name) || [];
+  return who && kinds.has(plain(what)) ? who : null;
+}
+
+const KIND = { read: 'read', sidebar: 'side' };
+
+/** One part of a section as a block of its page, or null. A map has no picture here, and an item stands with its words. */
+function blockOf(p, items, page) {
+  if (p.kind === 'map') return { kind: 'text', title: '', text: `The map is on page ${Number(p.page) || page} of the book.` };
+  const item = p.kind === 'item' ? items.find((x) => x?.id === p.id) : null;
+  const made = item?.record || {};
+  const text = item ? [[made.category, made.rarity].filter(Boolean).join(', '), str(made.text) || str(item.text)].filter(Boolean).join('\n\n') : str(p.text).trim();
+  if (!text || p.kind === 'monster') return null;
+  return { kind: item ? 'side' : KIND[p.kind] || 'text', title: str(item ? made.name || item.title : p.title).trim(), text };
+}
+
+/**
+ * The answer of getAdventure() as a list: rows in reading order, each with its
+ * depth. A section is known by the id the reader makes of its titles, and by
+ * the titles themselves where an old reading gave none.
+ */
+export async function reviewOf(read, { book, name }) {
+  const srd = await compendium('monsters').catch(() => []);
+  const rows = [];
+  const seen = new Map();
+  const times = new Map();
+  const maps = [];
+  const stands = new Map();       // a stat block -> the row it is printed in
+  for (const s of list(read.sections)) {
+    if (!s || typeof s !== 'object') continue;
+    const above = seen.get(s.parent) || null;
+    const title = str(s.title).trim() || 'No title';
+    const path = str(s.id) || plain(title);
+    const n = (times.get(path) || 0) + 1;
+    times.set(path, n);
+    const parts = list(s.parts).filter((p) => p && typeof p === 'object');
+    const row = { key: n > 1 ? `${path} #${n}` : path, title, depth: above ? above.depth + 1 : 0, page: Number(s.page) || null,
+      front: Boolean(s.front || above?.front), foes: [],
+      blocks: parts.map((p) => blockOf(p, list(read.items), Number(s.page))).filter(Boolean) };
+    row.holds = [row.key];
+    row.on = !row.front;
+    for (const p of parts) {
+      if (p.kind === 'monster') stands.set(p.id, row);
+      if (p.kind === 'map') maps.push({ title: str(p.title).trim(), page: Number(p.page) || row.page });
+    }
+    if (s.id) seen.set(s.id, row);
+    rows.push(row);
+  }
+  const kinds = new Set([...srd.map((m) => m.name), ...list(read.monsters).map((m) => m?.record?.name || m?.title)].map(plain));
+  const taken = new Map();
+  // The server takes 128 letters of an id, and a name can be a whole line that was read as one.
+  const short = (name) => slug(name).slice(0, 80);
+  const once = (what) => { const n = (taken.get(what) || 0) + 1; taken.set(what, n); return n > 1 ? `${what}-${n}` : what; };
+  const at = longHash(book).slice(0, 8);
+  const some = (x) => x && typeof x === 'object' && str(x.record?.name || x.title).trim();
+  const monsters = list(read.monsters).filter(some).map((m) => {
+    const { record, missing } = foe(m, name);
+    const person = personIn(record.name, kinds);
+    record.id = `adv-${at}-${once(short(record.name) || 'monster')}`;
+    stands.get(m.id)?.foes.push(record.id);
+    return { record, missing, page: Number(m.page) || null, person, on: true, asPerson: Boolean(person) };
+  });
+  const items = list(read.items).filter(some).map((x) => {
+    const made = x.record && typeof x.record === 'object' ? x.record : parseMagicItem(str(x.text), { name: x.title }).record || {};
+    const record = { ...made, name: str(made.name).trim() || str(x.title).trim(), custom: true, source: { document: name, page: x.page || null } };
+    record.id = `adv-${at}-${once(`item-${short(record.name)}`)}`;
+    return { record, page: Number(x.page) || null, on: true };
+  });
+  const about = read.about || {};
+  const [low, high] = list(about.levels).map(Number);
+  return { book, title: str(about.title).trim() || name, levels: low ? (high && high !== low ? `Levels ${low} to ${high}` : `Level ${low}`) : '',
+    flat: Boolean(read.flat), ocr: Boolean(about.ocr), maps, rows, monsters, items };
+}
+
+/** "page 11" or "pages 11 and 12": where the maps are in the book. */
+export const mapPages = (maps) => {
+  const all = [...new Set(maps.map((m) => m.page).filter(Boolean))];
+  return `${all.length === 1 ? 'page' : 'pages'} ${inWords(all.map(String))}`;
+};
+
+/** How many rows from `i` on are that row and what is inside it. */
+export function span(rows, i) {
+  let n = 1;
+  while (i + n < rows.length && rows[i + n].depth > rows[i].depth) n += 1;
+  return n;
+}
+
+/** The start of the one before or after at the same depth, or -1. */
+function beside(rows, i, way) {
+  if (way > 0) {
+    const next = i + span(rows, i);
+    return rows[next]?.depth === rows[i].depth ? next : -1;
+  }
+  for (let j = i - 1; j >= 0 && rows[j].depth >= rows[i].depth; j -= 1) if (rows[j].depth === rows[i].depth) return j;
+  return -1;
+}
+
+/** Change places with the one before (-1) or after (1), each with all that is inside it. A new list, or null. */
+export function moved(rows, i, way) {
+  const j = beside(rows, i, way);
+  if (j < 0) return null;
+  const [a, b] = way > 0 ? [i, j] : [j, i];
+  const end = b + span(rows, b);
+  return [...rows.slice(0, a), ...rows.slice(b, end), ...rows.slice(a, b), ...rows.slice(end)];
+}
+
+/** Can it stand further in (1) or out (-1)? Inside is inside the one above. */
+export const canStand = (rows, i, way) => (way < 0 ? rows[i].depth > 0 : i > 0 && rows[i].depth <= rows[i - 1].depth);
+
+/** Into the one above it. A title that stood alone was the first half of a title over two lines. */
+export function joined(rows, i) {
+  const up = rows[i - 1];
+  const it = rows[i];
+  const one = up.blocks.length ? { ...up, blocks: [...up.blocks, { kind: 'text', title: '', text: `**${it.title}**` }, ...it.blocks] }
+    : { ...up, title: `${up.title} ${it.title}`, blocks: it.blocks };
+  return [...rows.slice(0, i - 1), { ...one, on: up.on || it.on, holds: [...up.holds, ...it.holds], foes: [...up.foes, ...it.foes] }, ...rows.slice(i + 1)];
+}
+
+/* ------------------------------------------------------------------ */
+/* the names of monsters in a text                                     */
+/* ------------------------------------------------------------------ */
+
+const NUMBERS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const safe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['\u2019]/g, "['\u2019]").replace(/[-\s]+/g, '[-\\s]+');
+
+/** A name and its plural. */
+function forms(name) {
+  const all = [`${safe(name)}(?:e?s)?`];
+  if (/fe?$/i.test(name)) all.push(`${safe(name.replace(/fe?$/i, ''))}ves`);
+  if (/[^aeiou]y$/i.test(name)) all.push(`${safe(name.slice(0, -1))}ies`);
+  if (/man$/i.test(name)) all.push(`${safe(name.slice(0, -2))}en`);
+  return all.join('|');
+}
+
+/**
+ * A function that makes a link of each stat block's name in a text, once in
+ * each paragraph. `own` are the ones of the book. One of the rules' own is
+ * linked only after a number: "two guards" are a fight, "he guards" is not.
+ */
+export function linker(own, srd = []) {
+  const mine = own.flatMap((m) => [m.name, m.person].filter(Boolean).map((n) => [n, m.id])).filter(([n]) => n.length > 2)
+    .sort((a, b) => b[0].length - a[0].length);
+  const names = new Set(mine.map(([n]) => plain(n)));
+  const rest = srd.filter((m) => m.name.length > 2 && !names.has(plain(m.name))).sort((a, b) => b.name.length - a.name.length);
+  const edge = (words, before = '') => new RegExp(`${before || '(?<![\\p{L}\\p{N}\\[/-])'}(${words})(?![\\p{L}\\p{N}\\]-])`, 'iu');
+  const own_ = mine.length;
+  const finds = [...mine.map(([n, id]) => [edge(forms(n)), id]),
+    ...rest.map((m) => [edge(forms(m.name), `(?<=\\b(?:\\d{1,2}|${NUMBERS.join('|')})\\s)`), m.id])];
+  const counts = new RegExp(`\\b(?:\\d{1,2}|${NUMBERS.join('|')})\\s`, 'i');
+  return (text) => text.split(/(\n{2,})/).map((para) => {
+    const held = [];
+    let out = para;
+    const few = counts.test(para) ? finds.length : own_;
+    for (const [re, id] of finds.slice(0, few)) {
+      out = out.replace(re, (words) => `\u0002${held.push(linkTo('monsters', id, words)) - 1}\u0003`);
+    }
+    return out.replace(/\u0002(\d+)\u0003/g, (_, i) => held[i]);
+  }).join('');
+}
+
+/** The stat blocks of a page, with how many the text speaks of: [{ id, count }]. */
+export function foesOn(page) {
+  const found = new Map(list(page.foes).map((id) => [id, 1]));
+  for (const part of partsOf(page)) {
+    // "Three wary [thugs]": the number is one of the two words before the name.
+    for (const m of part.text.matchAll(/((?:[\w-]+\s+){0,2})\[[^[\]\n]*\]\(monsters\/([^()[\] \n]+)\)/g)) {
+      const said = m[1].toLowerCase().split(/\s+/).map((w) => (/^\d{1,2}$/.test(w) ? Number(w) : NUMBERS.indexOf(w) + 2)).reverse().find((c) => c > 1);
+      found.set(m[2], Math.max(found.get(m[2]) || 1, Math.min(said || 1, 20)));
+    }
+  }
+  return [...found].map(([id, count]) => ({ id, count }));
+}
+
+/* ------------------------------------------------------------------ */
+/* saving it                                                           */
+/* ------------------------------------------------------------------ */
+
+const words = (page) => longHash(JSON.stringify([page.name, partsOf(page).map((p) => p.text)]));
+// What bringIn() and showBox() write on a page, and then what showing it and moving it do.
+const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'within', 'adventure', 'book', 'holds', 'made', 'foes', 'boxOf', 'bookPage',
+  'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth']);
+const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
+/**
+ * Has the DM done anything to it since it came? On a page that is its name and
+ * its words, the kind it is, and whatever is on it that did not come with it:
+ * steps, a reward, a picture, a region, a day. Who can read it and where it
+ * stands is not work that would be lost with it.
+ */
+export const wasChanged = (rec) => (Array.isArray(rec.parts)
+  ? rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k]))
+  : rec.made !== stamp(rec) || Boolean(rec.portrait));
+const stamp = (rec) => {
+  const { made, updatedAt, createdAt, portrait, custom, shadowed, ...rest } = rec;
+  return longHash(JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]])));
+};
+
+function partsFrom(blocks, id, link) {
+  const parts = [];
+  for (const b of blocks) {
+    const text = link(b.title ? `**${b.title}**\n\n${b.text}` : b.text);
+    const last = parts.at(-1);
+    if (b.kind === 'text' && last && !last.as) { last.text += `\n\n${text}`; continue; }
+    parts.push({ id: `pt-${longHash(`${id}\n${parts.length}`)}`, text, who: 'dm', ...(b.kind === 'text' ? {} : { as: b.kind }) });
+  }
+  return parts;
+}
+
+/** What is in this campaign of that book already. */
+export async function heldOf(campaign, book) {
+  if (!campaign) return { root: null, keys: new Set(), pages: [] };
+  const adv = importOf(campaign, book);
+  const pages = (await db.list('pages')).filter((p) => p.adventure === adv);
+  return { root: pages.find((p) => p.id === rootId(adv)) || null, keys: new Set(pages.flatMap((p) => list(p.holds))), pages };
+}
+
+/** All of them, a few at a time: one computer is answering. */
+async function each(all, work) {
+  let failed = null;
+  for (let i = 0; i < all.length && !failed; i += 6) {
+    // eslint-disable-next-line no-await-in-loop
+    await Promise.all(all.slice(i, i + 6).map((x) => work(x).catch((err) => { failed = err; })));
+  }
+  if (failed) throw failed;
+}
+
+/**
+ * Save what is ticked. `step(done, of)` as it goes. Resolves { root, pages,
+ * monsters, items, people, before }: how many are new, and how many there were
+ * already. Throws when something was not saved; pressed again, it goes on.
+ */
+export async function bringIn(review, campaign, step = () => {}) {
+  const adv = importOf(campaign, review.book);
+  const [held, srd, everybody] = await Promise.all([heldOf(campaign, review.book), compendium('monsters').catch(() => []), db.list('npcs')]);
+  const mark = { adventure: adv, book: review.book };
+  const foes = review.monsters.filter((m) => m.on);
+  const link = linker(foes.map((m) => ({ id: m.record.id, name: m.record.name, person: m.person })), srd);
+  const got = { root: null, pages: 0, monsters: 0, items: 0, people: 0, before: 0 };
+  const things = foes.length + review.items.filter((x) => x.on).length;
+  const rows = [];
+  // A row that is left out leaves what is inside it where the next one up is.
+  const up = [];
+  review.rows.forEach((row, i) => {
+    while (up.length && up.at(-1) >= row.depth) up.pop();
+    if (!row.on) return;
+    rows.push({ row, order: (i + 1) * 10, depth: up.length + 1 });
+    up.push(row.depth);
+  });
+  let done = 0;
+  const of = things + rows.length + 1;
+  const tick = (made, what) => { if (made) got[what] += 1; else got.before += 1; done += 1; step(done, of); };
+
+  await each([...foes.map((m) => ['monsters', 'custom-monsters', m.record]),
+    ...review.items.filter((x) => x.on).map((x) => ['items', 'custom-items', x.record])], async ([what, kind, record]) => {
+    const rec = { ...record, dmOnly: true, book: review.book };
+    const { made } = await db.add(kind, { ...rec, made: stamp(rec) })
+      .catch((err) => { throw err.status === 400 || err.status === 413 ? new Error(`${record.name}: ${err.message}`) : err; });
+    tick(made, what);
+  });
+
+  const id = rootId(adv);
+  const page = (fields) => { const p = newPage({ campaignId: campaign.id, source: review.title, ...mark, ...fields }); return { ...p, made: words(p) }; };
+  const about = [review.levels && `${review.levels}.`, review.maps.length && `Maps are on ${mapPages(review.maps)} of the book.`].filter(Boolean).join('\n\n');
+  // The page of the adventure first: from then on there is one press that takes it all back.
+  const first = await db.add('pages', page({ id, name: review.title, order: 0, depth: 0, holds: [],
+    parts: [{ id: `pt-${longHash(id)}`, text: about, who: 'dm' }] }));
+  got.root = first.record;
+  tick(first.made, 'pages');
+
+  await each(rows, async ({ row, order, depth }) => {
+    if (row.holds.every((k) => held.keys.has(k))) { tick(false); return; }
+    const mine = pageId(adv, row.holds.find((k) => !held.keys.has(k)));
+    tick((await db.add('pages', page({ id: mine, name: row.title, within: id, order, depth, holds: row.holds,
+      ...(row.page ? { bookPage: row.page } : {}), foes: row.foes.filter((f) => foes.some((m) => m.record.id === f)),
+      parts: partsFrom(row.blocks, mine, link) }))).made, 'pages');
+  });
+
+  const known = new Set(castOf(everybody, campaign).map((p) => plain(p.name)));
+  await each(foes.filter((m) => m.person && m.asPerson && !known.has(plain(m.person))), async (m) => {
+    const rec = { id: `npc-${longHash(`${adv}\n${plain(m.person)}`)}`, name: m.person, disposition: 0, shown: false, campaignId: campaign.id,
+      notes: [`Stat block: ${linkTo('monsters', m.record.id, m.record.name)}`], firstMet: new Date().toISOString(), ...mark };
+    if ((await db.add('npcs', { ...rec, made: stamp(rec) })).made) got.people += 1;
+  });
+  return got;
+}
+
+/**
+ * Take an import back: all that came with it and the DM has not changed since.
+ * The adventure's page goes last, so that a press that was cut off can be
+ * pressed again. Resolves { gone, kept, needed }: how many went, and the names
+ * of what stayed because it was changed or because a prepared fight needs it.
+ */
+export async function takeBack(root) {
+  const [pages, people, monsters, items, campaigns] = await Promise.all(['pages', 'npcs', 'custom-monsters', 'custom-items', 'campaigns'].map((k) => db.list(k)));
+  const mine = (all) => all.filter((r) => r.adventure === root.adventure && r.id !== root.id);
+  const elsewhere = pages.some((p) => p.book === root.book && !p.within && p.adventure && p.adventure !== root.adventure);
+  // A stat block the DM's own prepared fight needs stays with it.
+  const used = new Set(campaigns.flatMap((c) => list(c.encounterTemplates)).flatMap((t) => list(t?.monsters).map((m) => m.monsterId)));
+  const ofBook = (rows) => (elsewhere ? [] : rows.filter((r) => r.book === root.book && r.dmOnly));
+  const all = [...mine(pages).map((r) => ['pages', r]), ...mine(people).map((r) => ['npcs', r]),
+    ...ofBook(monsters).map((r) => ['custom-monsters', r]), ...ofBook(items).map((r) => ['custom-items', r])];
+  const kept = all.filter(([, r]) => wasChanged(r));
+  const needed = all.filter(([kind, r]) => kind === 'custom-monsters' && used.has(r.id) && !wasChanged(r));
+  const go = all.filter((x) => !kept.includes(x) && !needed.includes(x));
+  await each(go, ([kind, r]) => db.del(kind, r.id));
+  // As it is now: whoever asks may hold it as it came, and have written on it since.
+  const top = pages.find((p) => p.id === root.id) || root;
+  const keepRoot = wasChanged(top);
+  if (!keepRoot) await db.del('pages', top.id);
+  const names = (rows) => rows.map(([, r]) => r.name || 'No name');
+  return { gone: go.length + (keepRoot ? 0 : 1), kept: [...(keepRoot ? [top.name || 'No name'] : []), ...names(kept)], needed: names(needed) };
+}
+
+/* ------------------------------------------------------------------ */
+/* the pages of one, in the World book                                 */
+/* ------------------------------------------------------------------ */
+
+/** The adventure's page and all in it, in order. [] when it is gone. */
+export function pagesIn(pages, id) {
+  const root = pages.find((p) => p.id === id);
+  return root ? [root, ...pages.filter((p) => p.within === id && !p._error).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id))] : [];
+}
+
+/** Two places changed: only the numbers of those that moved are written. Resolves the pages as saved. */
+export async function movePage(all, page, way) {
+  const rows = all.slice(1);
+  const next = moved(rows, rows.findIndex((p) => p.id === page.id), way);
+  if (!next) return [];
+  const orders = rows.map((p) => p.order ?? 0);
+  const saved = [];
+  await each(next.map((p, i) => [p, orders[i]]).filter(([p, order]) => p.order !== order), async ([p, order]) => {
+    saved.push(await changePage(p, (now) => ({ ...now, order })));
+  });
+  return saved;
+}
+export const canMove = (all, page, way) => {
+  const rows = all.slice(1);
+  const i = rows.findIndex((p) => p.id === page.id);
+  return i >= 0 && Boolean(moved(rows, i, way));
+};
+
+/** A part of a page that goes, for those who could read it there: on a page that was hidden, nobody. */
+function readAs(page, { names, ...part }) {
+  const now = openTo(page, part);
+  const who = now === 'party' || now.length ? now : 'dm';
+  return { ...part, who, ...(Array.isArray(who) && (names || page.names) ? { names: { ...page.names, ...names } } : {}) };
+}
+
+/** What joining does that nobody would guess: to what the players see, and to what is no text. '' when nothing. */
+export function joinSays(above, page) {
+  const out = [];
+  const seen = partsOf(page).map((p) => [openTo(page, p), openTo(above, readAs(page, p))]);
+  const less = ([was, now]) => now !== 'party' && (was === 'party' || was.some((h) => !now.includes(h)));
+  const alone = partsOf(page).some((p) => openTo(page, p).length === 0);
+  if (isShownPage(above) && !isShownPage(page)) {
+    out.push(`Players can see ${above.name}, and ${page.name} is hidden from them. Its text goes in for you alone, so they will read there what they read now and no more.`);
+  } else if (seen.some(less)) {
+    out.push(`Players can read something on ${page.name} that they will not see any more, because ${above.name} is ${isShownPage(above) ? 'shown to fewer of them' : 'hidden from them'}.`);
+  } else if (isShownPage(above)) {
+    out.push(`Players can see both. What they can read on ${page.name} they will read on ${above.name}.${alone ? ' The rest of it stays yours alone.' : ''}`);
+  } else if (partsOf(page).some((p) => p.who !== 'dm')) out.push('Its text goes in for you alone. Choose there again who can read it.');
+  const lost = [hasPicture(page) && 'its picture', list(page.steps).length && 'its steps', page.reward && 'its reward',
+    page.giverId && 'who gave it', (page.regionId || page.placeId) && 'its place', (page.day || page.year || page.when) && 'its day'].filter(Boolean);
+  if (lost.length) out.push(`Only text comes along. This goes with the page: ${inWords(lost)}.`);
+  return out.join('\n\n');
+}
+
+/** Its text to the end of the one before it, and the page is gone. Resolves the one before, as saved. */
+export async function joinPages(above, asked) {
+  // As it is now: another screen may have written in it, shown it or hidden it.
+  const page = await db.get('pages', asked.id);
+  if (!page) throw new Error('That was removed on another screen.');
+  const title = { id: `pt-${longHash(`${page.id}\ntitle`)}`, text: `**${page.name}**`, who: 'dm' };
+  const saved = await changePage(above, (now) => {
+    if (partsOf(now).some((p) => p.id === title.id)) return now;
+    const next = { ...now, parts: [...list(now.parts), title, ...partsOf(page).map((p) => readAs(page, p))], holds: [...list(now.holds), ...list(page.holds)],
+      foes: [...new Set([...list(now.foes), ...list(page.foes)])] };
+    // Joining alone is not writing in it.
+    return wasChanged(now) || wasChanged(page) ? next : { ...next, made: words(next) };
+  });
+  await db.del('pages', page.id);
+  return saved;
+}
+
+/* ---- a box to read aloud ---- */
+
+const boxId = (page, part) => `pg-${longHash(`${page.id}\n${part.id}\nbox`)}`;
+/** The handout a box was shown as, or null. By the part, because the page it was on may have been joined with another. */
+export const boxShown = (pages, page, part) => pages.find((p) => p.boxOf === part.id && p.adventure === page.adventure) || null;
+
+/**
+ * Show a box to everybody, and nothing else: the page it is on has a name that
+ * tells the story, so what the players get is a handout with these words only.
+ * `shown` is what boxShown() found. Resolves what tell() does.
+ */
+export async function showBox(page, part, shown = null) {
+  const id = shown?.id || boxId(page, part);
+  const text = part.text;
+  const fresh = newPage({ campaignId: page.campaignId, kind: 'handout', name: 'What you see', adventure: page.adventure, book: page.book,
+    within: page.within || page.id, order: (page.order ?? 0) + 0.5, depth: (page.depth ?? 0) + 1, holds: [], boxOf: part.id });
+  fresh.id = id;
+  fresh.parts = [{ id: `pt-${longHash(id)}`, text, who: 'dm' }];
+  fresh.made = words(fresh);
+  let { record } = await db.add('pages', fresh);
+  if (partsOf(record)[0]?.text !== text && !wasChanged(record)) {
+    record = await changePage(record, (now) => { const next = { ...now, parts: [{ ...now.parts[0], text }] }; return { ...next, made: words(next) }; });
+  }
+  return tell(record, [partsOf(record)[0].id], 'party', { now: true });
+}

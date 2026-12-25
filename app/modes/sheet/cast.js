@@ -1,0 +1,228 @@
+/**
+ * Casting from the sheet, and the Font of Magic beside it.
+ *
+ * The rules are core/casting.js and core/sorcery.js. What is asked and how it
+ * is paid for is agree.js. This is the way from the tap to the line in the
+ * Story: which slot, what there is to agree to, the payment, the dice, the
+ * line, and what the player is told.
+ */
+
+import { el, getState, toast } from '../../core/store.js';
+import { describe, logAfter } from '../../core/events.js';
+import { dataFile } from '../../core/db.js';
+import { payFor, planSpell, rollSpell, slotChoices } from '../../core/spellcast.js';
+import {
+  askOf, askWords, canRitual, castEvent, castWords, loadMaterials, needsFocus, ritualMinutes, targetsAt,
+} from '../../core/casting.js';
+import { MADE, fontEvent, fontOffers, pointsFromSlot, slotFromPoints } from '../../core/sorcery.js';
+import { saveWorked } from '../../app.js';
+import { actionSheet, askSheet } from '../../ui/kit.js';
+import { askFirst, fightRuns, paidAlready, payCast } from './agree.js';
+import { newTap, oneAtATime, secondTap, stillBusy, tapped } from '../../ui/taps.js';
+
+/**
+ * What the spells do in numbers. A big file that only casting needs, so it is
+ * asked for when there is something to cast and not when the page opens. When
+ * it cannot be had, a spell is cast as its text and nothing is rolled.
+ */
+let mechanics = null;
+function spellNumbers() {
+  mechanics ||= dataFile('spell-mechanics.json').then((x) => x.mechanics)
+    .catch(() => { mechanics = null; return null; });
+  return mechanics;
+}
+
+/**
+ * Cast a CHOSEN spell: pays for it, names it in the chronicle, takes up
+ * Concentration when the spell asks for it, and rolls what the caster rolls.
+ *
+ * `how` is empty for "whatever fits", {pact: true|false} for one kind of slot,
+ * {pool} for a feature's own free casting, {free} for at will, {ritual} for a
+ * Ritual. When a bigger slot is there and does more, the player says which.
+ * `screen` is the sheet's part: {rollMode, rolled, tell, draw, gift, fx}.
+ * `gift` says what the spell lays on somebody and `fx` is ui/components/effects.js
+ * once it is here.
+ *
+ * One tap is one casting. The spell's buttons are deaf from the tap to the
+ * line in the Story, however long a slow phone takes over any part of it.
+ */
+export async function castSpell(spell, how, screen) {
+  const tap = `cast:${spell.id}`;     // another spell right after is another spell
+  if (stillBusy(tap)) toast(`Still casting ${spell.name}`, 'info');
+  if (secondTap(tap)) return;
+  // Called off, the next tap is a new one. Cast, a thumb may still be bouncing.
+  if (await oneAtATime(tap, () => castOnce(spell, how, screen))) tapped(tap); else newTap(tap);
+}
+
+/**
+ * True when it was cast. In order: which slot, what there is to agree to, who
+ * gets it, and only then the payment, once. A spell against a foe has to hit
+ * it, or it saves, so who gets that one is asked after the dice.
+ */
+async function castOnce(spell, how, screen) {
+  // The prices of the materials too. Without that file nothing is asked about them.
+  const [numbers] = await Promise.all([spellNumbers(), loadMaterials()]);
+  const mech = numbers?.[spell.id];
+  const before = paidAlready(spell);       // the last press, whose answer was lost
+  let pay = how;
+  if (spell.level > 0 && !how.free && !how.pool && !how.ritual && !before) {
+    const { derived: d } = getState();
+    const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
+    if (slots.length > 1) {
+      const pick = await actionSheet({ title: `${spell.name}: which slot?`,
+        actions: slots.map((slot, i) => ({ id: String(i), label: [`Level ${slot.level}${slot.pact ? ' pact' : ''}`,
+          castWords(planSpell(spell, mech, d, { slotLevel: slot.level }), targetsAt(spell, slot.level))]
+          .filter(Boolean).join(': ') })) });
+      if (pick === null) return false;
+      pay = { slot: slots[Number(pick)] };
+    }
+  }
+  const one = await screen.gift({ spell: spell.id, ...(before?.owed ? { act: before.owed } : {}) });
+  const fx = screen.fx();
+  const alone = (level) => Boolean(fx?.lastsAlone(spell.id, level));
+  try {
+    const yes = await askFirst(spell, pay, mech, { alone });
+    if (!yes) return false;
+    let said = one ? null : 'nobody';
+    if (one && !one.harm) {
+      const { character, derived } = getState();
+      const would = before || payFor(character, derived, spell, pay);
+      if (!would.error) said = await fx.choose(one, would.level);
+      if (said === 'off') {
+        if (before?.owed) await fx.finish(one, said);
+        return false;
+      }
+    }
+    const act = one?.act || fx?.newAct();
+    // With nobody here to get it, and no Concentration to give it from later, it is owed as well.
+    const owes = (level) => (one ? said !== 'nobody' && { act, name: one.spec.name }
+      : spell.concentration && alone(level) && { act, name: spell.name });
+    const done = await castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes });
+    if (!done) return false;
+    // The last press had paid after all, and only the save could tell. What it
+    // wrote down as owed is given, and from the slot that it took.
+    if (one && done.owed && done.owed !== one.act) {
+      fx.goOnAs(one, done.owed);
+      if (said?.act) {
+        const took = Math.max(one.spec.level || 0, done.level || 0);
+        said = said.level === undefined || said.level === took ? { ...said, act: done.owed } : null;
+      }
+    }
+    if (one && (said !== 'nobody' || done.owed)) await fx.finish(one, said || await fx.choose(one, done.level));
+    return true;
+  } finally { fx?.release(one); screen.draw(); }
+}
+
+/** Pay, roll and tell. Resolves what payCast() did, or null. */
+async function castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes }) {
+  // Nothing is rolled until it is paid for: a refused casting that left its
+  // dice on the screen would be played.
+  const done = await payCast(spell, pay, mech, yes, { alone, owes });
+  if (!done) return null;
+
+  const { was, level, targets } = done;
+  const plan = planSpell(spell, mech, was, { slotLevel: level });
+  const res = plan && rollSpell(plan, was, plan.kind === 'attack' ? screen.rollMode() : {});
+  const ask = askOf(spell, mech, plan, res, { d: was, targets });
+  const line = castEvent(done.hero, spell, done, { res, ask });
+  // Asked before the line is sent: the turn may move on while it travels.
+  const fight = fightRuns();
+  const written = await logAfter(line.type, line.payload, { characterId: line.characterId,
+    ...(res ? { summary: `${describe(line.type, line.payload)}: ${res.line}` } : {}) });
+  for (const ev of done.events) await logAfter(ev.type, ev.payload);
+  if (res) {
+    for (const one of res.rolls) screen.rolled(one);
+    for (const ev of res.events) await logAfter(ev.type, ev.payload);
+    await screen.tell({ events: [], told: res.told });
+  }
+  const said = how.ritual ? `${spell.name} cast as a Ritual, ${done.minutes} minutes`
+    : `${spell.name} cast${level ? ` at level ${level}` : ''}`;
+  // The number stands in what the DM is asked, when anything is.
+  const many = !ask && targets ? `, ${castWords(null, targets)}` : '';
+  toast([`${said}${many}`, dmWords(ask, written, fight)].filter(Boolean).join('. '), ask && !written ? 'warn' : 'ok');
+  if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
+  // Said, not refused: the table may have trained them some way we cannot read.
+  if (was.condition.idle.length) toast(`${was.condition.idle[0]}: by the rules you can take no action`, 'warn');
+  if (was.hampered.length) toast('By the rules nobody casts in armour they are not trained in', 'warn');
+  screen.draw();
+  return done;
+}
+
+/** Who asks for the save: the DM has the line, or has to be told. */
+function dmWords(ask, written, fight) {
+  if (!ask) return '';
+  if (written) return askWords(ask, { fight });
+  return `The DM was not told. ${askWords(ask, { fight: false }).replace(/^Tell the DM/, 'Say it')}`;
+}
+
+/** "Ritual, no slot, 10 minutes", for a prepared spell with the tag, or null. */
+export function ritualButton(d, spell, cast) {
+  if (!canRitual(d, spell)) return null;
+  return el('button', { type: 'button', class: 'act small ghost cast-ritual', onClick: () => cast(spell, { ritual: true }) },
+    'Ritual ', el('small', {}, `no slot, ${ritualMinutes(spell)} minutes`));
+}
+
+/** What a second casting time in the book asks for, when the app casts the first. */
+export function otherTime(spell) {
+  const other = /\bor (\d+ (?:minute|hour)s?)\b/.exec(spell.castingTime || '');
+  return other && !needsFocus(spell) ? `Cast from here in its first way. Its ${other[1]} need Concentration all the while.` : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Font of Magic                                                       */
+/* ------------------------------------------------------------------ */
+
+const points = (n) => (n === 1 ? '1 point' : `${n} points`);
+
+/** One exchange as its button says it, with why when it cannot be had. */
+function offerWords(o, d) {
+  const pool = d.resources.find((r) => r.name === 'Sorcery Points');
+  const why = {
+    'no points': 'you have no Sorcery Points',
+    'no slot': 'none left',
+    full: 'your points are full',
+    level: `from sorcerer level ${MADE[o.level]?.min}`,
+    points: `you have ${pool?.current ?? 0}`,
+  }[o.reason];
+  const what = toPoints(o)
+    ? `Level ${o.level}${o.pact ? ' pact' : ''} slot into ${o.ok ? points(o.gained) : 'points'}${
+      o.lost ? ` (${o.lost} ${o.lost === 1 ? 'is' : 'are'} lost: ${pool?.max} is your most)` : ''}`
+    : `Make a level ${o.level} slot: ${points(o.cost ?? MADE[o.level]?.cost)}, a Bonus Action`;
+  return o.ok ? what : `${what}. Not now: ${why}`;
+}
+const toPoints = (o) => o.do === 'to points';
+
+/**
+ * The button under the Sorcery Points. One sheet, one exchange, worked out
+ * again on the hero as they are when it is saved.
+ */
+export function fontButton(d, draw) {
+  if (!d.resources.some((r) => r.name === 'Sorcery Points')) return null;
+  return el('button', { type: 'button', class: 'act ghost font-of-magic', onClick: () => {
+    if (!secondTap('font')) oneAtATime('font', () => exchange(draw)).finally(() => newTap('font'));
+  } }, 'Font of Magic');
+}
+
+async function exchange(draw) {
+  const { character, derived: d } = getState();
+  const offers = fontOffers(character, d);
+  const pick = await askSheet('Font of Magic', (done) => [
+    el('p', { class: 'fine' }, 'A slot you make is gone after a Long Rest.'),
+    ...offers.map((o) => el('button', { type: 'button', class: 'act sheet-act', disabled: !o.ok,
+      onClick: () => done(o) }, offerWords(o, d))),
+  ], 'Not now');
+  if (!pick) return;
+  let did;
+  const saved = await saveWorked((c, now) => {
+    const out = toPoints(pick) ? pointsFromSlot(c, now, pick.level, { pact: pick.pact })
+      : slotFromPoints(c, now, pick.level);
+    if (!out.ok) throw new Error(`${offerWords({ ...pick, ...out }, now)}`);
+    did = { ...pick, ...out };
+    Object.assign(c, out.hero);
+  });
+  if (!saved) return;
+  const ev = fontEvent(saved, did);
+  await logAfter(ev.type, ev.payload, { characterId: ev.characterId });
+  toast(describe(ev.type, ev.payload), 'ok');
+  draw();
+}

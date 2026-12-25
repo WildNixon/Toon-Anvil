@@ -67,21 +67,30 @@ export function roll(expr, { crit = false, rng = null } = {}) {
  * that matters for crits, and (for the Warrior of the Fool) for fumbles.
  */
 export function d20({ mod = 0, advantage = false, disadvantage = false,
-                      bonus = 0, critRange = 20, rng = null } = {}) {
+                      bonus = 0, critRange = 20, rng = null, dice = [] } = {}) {
   // Advantage and disadvantage cancel exactly, they don't stack.
   const adv = advantage && !disadvantage;
   const dis = disadvantage && !advantage;
   const faces = [rollDie(20, rng)];
   if (adv || dis) faces.push(rollDie(20, rng));
   const nat = adv ? Math.max(...faces) : dis ? Math.min(...faces) : faces[0];
-  const total = nat + mod + bonus;
+  // What others added to it: [{from, dice, less}]. No critical hit doubles these.
+  const added = dice.map((x) => ({ ...x, n: roll(x.dice, { rng }).total * (x.less ? -1 : 1) }));
+  const total = nat + mod + bonus + added.reduce((n, x) => n + x.n, 0);
   return {
-    faces, nat, mod: mod + bonus, total,
+    faces, nat, mod: mod + bonus, total, ...(added.length ? { added } : {}),
     advantage: adv, disadvantage: dis,
     isCrit: nat >= critRange,
     isFumble: nat === 1,
   };
 }
+
+/**
+ * The one way a screen rolls a d20 for somebody: `own` is {mod, advantage, disadvantage,
+ * dice} from derive(), or from laidOn() for who has no sheet, and `mode` what was armed.
+ */
+export const rollOwn = (own, mode = {}, rng = null) => d20({ mod: own.mod || 0, dice: own.dice || [], rng,
+  advantage: Boolean(own.advantage || mode.advantage), disadvantage: Boolean(own.disadvantage || mode.disadvantage) });
 
 /** Average of an expression, for encounter maths and "expected damage" UI. */
 export function average(expr) {
@@ -102,6 +111,9 @@ export function rollAbilityScores(rng = null) {
   return out;
 }
 
+/** " +3 Bless (1d4)", for each die somebody else added. */
+export const addedWords = (added) => (added || []).map((x) => ` ${x.n < 0 ? '-' : '+'}${Math.abs(x.n)} ${x.from} (${x.dice})`).join('');
+
 /** Format a roll for the log: "17 (d20:14 +3)". */
 export function fmt(result) {
   if (result.faces) {
@@ -109,7 +121,7 @@ export function fmt(result) {
       ? `d20:[${result.faces.join(', ')}]->${result.nat}`
       : `d20:${result.nat}`;
     const mod = result.mod ? ` ${result.mod >= 0 ? '+' : ''}${result.mod}` : '';
-    return `${result.total} (${dice}${mod})`;
+    return `${result.total} (${dice}${mod}${addedWords(result.added)})`;
   }
   const parts = result.rolls.map((g) => `${g.count}d${g.sides}:[${g.values.join(', ')}]`);
   const mod = result.flat ? ` ${result.flat >= 0 ? '+' : ''}${result.flat}` : '';

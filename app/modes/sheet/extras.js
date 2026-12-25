@@ -7,39 +7,20 @@
  * not know who stands beside whom.
  */
 
-import { el, inTurn, toast } from '../../core/store.js';
+import { el, getState, inTurn, toast } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
-import { SMITE, payFor, smites } from '../../core/spellcast.js';
+import { SMITE, smites } from '../../core/spellcast.js';
+import { castEvent } from '../../core/casting.js';
 import { saveWorked } from '../../app.js';
+import { askFirst, payCast } from './agree.js';
+import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, takeRollMode } from './rollmode.js';
 
 const SMITING = 'smite';
 let ticked = new Set();
 let smiteWith = null;       // the key of the slot picked for it
 let whose = null;
-
-/**
- * A thumb that bounces is one tap, not two slots. `secondTap` is true for a tap
- * on the same thing within half a second, or while the first is being saved.
- */
-const BOUNCE_MS = 450;
-const lastTap = new Map();
-const saving = new Set();
-export function secondTap(what) {
-  const now = performance.now();
-  if (saving.has(what) || now - (lastTap.get(what) ?? -BOUNCE_MS) < BOUNCE_MS) return true;
-  lastTap.set(what, now);
-  return false;
-}
-/** Something was asked and answered since: the next tap is a new one. */
-export const newTap = (what) => lastTap.delete(what);
-/** Run `fn` with every other tap on `what` turned away until it is done. */
-export async function oneAtATime(what, fn) {
-  if (saving.has(what)) return null;
-  saving.add(what);
-  try { return await fn(); } finally { saving.delete(what); }
-}
 
 /** Another hero in hand starts with nothing ticked. */
 function own(d) {
@@ -104,6 +85,29 @@ export function extrasBar(d, redraw) {
   return boxes.length ? el('div', { class: 'extras', role: 'group', 'aria-label': 'Extra dice' }, boxes) : null;
 }
 
+/**
+ * Under a roll just made, {kind, label, total, settle}: the dice they may still
+ * add, once. `settle` puts right what hung on the total; null when no die can.
+ */
+export function offerDice(card, roll, redraw, { character, derived } = getState()) {
+  if (!derived?.offers?.length || roll.settle === null) return;
+  import('../../ui/components/effects.js').then(async (m) => { await m.ready(); m.offerOn(card, roll, character, derived, redraw); }).catch(() => {});
+}
+
+/**
+ * For offerDice(): what a die does to a death save that is counted already.
+ * Null for one that no die changes: a 1, a 20 and a success stay what they are.
+ * `change(edit)` saves the hero, and answers nothing when that was refused.
+ */
+export const deathAfterAll = (res, change, whose = {}) => (res.outcome !== 'failure' ? null : async (total) => {
+  if (total < 10) { toast('It stays a failure', 'bad'); return true; }
+  let counted = false;
+  if (!await change((hero) => { const out = acts.turnDeathSave(hero); counted = out.counted; return out.hero; })) return false;
+  if (counted) await logAfter('journal', { text: `The death save is a success after all, with ${total}` }, whose);
+  toast(counted ? 'That makes it a success' : 'There is nothing to save from any more', 'ok');
+  return true;
+});
+
 /** Change a stance, and pay for it. False when it was refused. */
 export async function stand(key, value) {
   let res;
@@ -117,10 +121,17 @@ export async function stand(key, value) {
   return true;
 }
 
+/** The smite as the book has it, for what a casting asks. */
+const smiteSpell = () => (getState().compendium?.spells || []).find((s) => s.name === SMITE.name)
+  || { ...SMITE, id: 'divine-smite', castingTime: 'Bonus Action' };
+
 /**
  * Roll an attack with whatever is ticked. Null when a smite could not be paid
- * for: then nothing was rolled as far as anybody knows. The dice fall before
- * the slot is spent, because a natural 1 is a miss and a miss smites nobody.
+ * for, or was called off: then nothing was rolled as far as anybody knows.
+ *
+ * What the smite asks is asked before the dice fall, because a roll that is on
+ * the screen is played. They fall before the slot is spent, because a natural
+ * 1 is a miss and a miss smites nobody.
  */
 export async function swing(atk, d) {
   const what = atk.key || atk.id || atk.name;
@@ -136,20 +147,22 @@ let paidFor = null;
 
 async function swingNow(atk, d, what) {
   const { extras, smite } = chosen(atk, d);
+  const spell = smite && smiteSpell();
+  const yes = smite && await askFirst(spell, smite.how);
+  if (smite && !yes) return null;
   const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis',
     extraDamage: acts.asDamage(atk, extras) });
   if (smite && !res.fumble) {
-    const saved = await saveWorked((c, now) => {
-      const paid = payFor(c, now, SMITE, smite.how);
-      if (paid.error) throw new Error(paid.error);
-      Object.assign(c, paid.patch);
-    });
-    if (!saved) return null;
+    const paid = await payCast(spell, smite.how, undefined, yes);
+    if (!paid) return null;
     paidLast = performance.now();
     paidFor = what;
-    await logAfter('spell_cast', { spell: SMITE.name, level: smite.level });
+    const line = castEvent(paid.hero, spell, paid, { res: null, ask: null });
+    await logAfter(line.type, line.payload, { characterId: line.characterId });
   }
   takeRollMode();
+  // Said, not refused: the DM may have ended it a moment ago.
+  if (d.condition.idle.length) toast(`${d.condition.idle[0]}: by the rules you can take no action`, 'warn');
   const used = res.fumble ? [] : extras.filter((x) => x.once);
   for (const x of used) ticked.delete(x.key);
   if (res.fumble && smite) toast('A miss, so no slot was spent on the smite', 'info');

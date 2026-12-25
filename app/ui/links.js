@@ -6,7 +6,8 @@
  *   [Baron Vex](people/npc-baron-vex)
  *
  * the name as it was when it was picked, then the kind and the id. The kinds
- * are Find's: people, pages, places (the regions), factions, maps, heroes. It
+ * are Find's: people, pages, places (the regions), factions, maps, heroes, and
+ * monsters, which an adventure brings and which keep the words of the text. It
  * was chosen because every other reader makes sense of it: 3.0.1 shows it as
  * it stands, name first; Obsidian and any Markdown reader show "Baron Vex";
  * and it is part of the text, so a backup, a merge of two wordings and a copy
@@ -168,9 +169,11 @@ const letGo = (fn) => { if (down) waiting.push(fn); else setTimeout(fn, 50); };
  * after it: the list of names, what players will read, and the offer to link.
  * `readers()` says whether players may ever read this text. `view` also shows
  * the text with its links in place of the field until it is pressed. `offer`
- * is false where saving is a step of its own. `self` is "kind:id".
+ * is false where saving is a step of its own. `self` is "kind:id". `drawn`
+ * makes the nodes to read out of the text, which is then shown so even without
+ * a link in it.
  */
-export function linkable(field, { readers = () => false, view = false, offer = true, self = '', grow = () => {} } = {}) {
+export function linkable(field, { readers = () => false, view = false, offer = true, self = '', grow = () => {}, drawn = null } = {}) {
   const shown = el('div', { class: 'link-view', hidden: true });
   const says = el('p', { class: 'link-says', role: 'status', hidden: true });
   const offers = el('div', { class: 'link-offers' });
@@ -181,7 +184,7 @@ export function linkable(field, { readers = () => false, view = false, offer = t
     const lost = new Map();
     if (readers()) {
       for (const [, name, kind, id] of field.value.matchAll(LINK)) {
-        if (reading(kind)) continue;
+        if (kind === 'monsters' || reading(kind)) continue;
         const e = entryOf(kind, id);
         if (!e || e.hidden || e.some) {
           lost.set(`${kind}/${id}`, `${e?.name || name || 'a name'} is ${!e ? 'gone' : e.hidden ? 'hidden' : 'shown to some heroes only'}`);
@@ -196,11 +199,12 @@ export function linkable(field, { readers = () => false, view = false, offer = t
 
   function paint() {
     warn();
-    const has = field.value.search(LINK) >= 0;
+    const has = field.value.search(LINK) >= 0 || (drawn && field.value.trim());
     const read = view && has && !editing();
     field.classList.toggle('is-behind', read);
     shown.hidden = !read;
-    if (read) shown.replaceChildren(...field.value.split(/\n{2,}/).map((p) => el('p', {}, linked(p))));
+    if (read && drawn) shown.replaceChildren(...drawn(field.value));
+    else if (read) shown.replaceChildren(...field.value.split(/\n{2,}/).map((p) => el('p', {}, linked(p))));
     const found = offer && !editing() && finds && !reading('people') && !reading('pages') ? unlinked(field.value, self) : [];
     offers.replaceChildren(...found.slice(0, 3).map((it) => el('div', { class: 'link-offer' },
       el('span', {}, `${it.name} is written here ${it.spots.length === 1 ? 'once' : `${it.spots.length} times`} without a link.`),

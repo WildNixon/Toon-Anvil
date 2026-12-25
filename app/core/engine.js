@@ -34,11 +34,11 @@ import { atSteps, isExhaustion } from './rules2024.js';
 export function resolveAttack(attack, opts = {}) {
   const {
     rng = defaultRng, target = null, advantage = false, disadvantage = false,
-    critRange = 20, extraDamage = [], attackerName = null,
+    critRange = 20, extraDamage = [], attackerName = null, dice = [],
   } = opts;
 
   const hitRoll = d20({
-    mod: attack.attackBonus, advantage, disadvantage, critRange, rng,
+    mod: attack.attackBonus, advantage, disadvantage, critRange, rng, dice,
   });
 
   // A natural 20 always hits and a natural 1 always misses, regardless of AC.
@@ -182,7 +182,7 @@ export function mitigate(amount, damageType, opts = {}) {
 export function applyDamage(state, delta, opts = {}) {
   const {
     source = null, damageType = null, name = null,
-    resistances = [], immunities = [], vulnerabilities = [],
+    resistances = [], immunities = [], vulnerabilities = [], parts = null,
   } = opts;
   const max = Number(state.hpMax ?? state.hp?.max ?? 0);
   let hp = Number(state.hp?.current ?? state.hp ?? 0);
@@ -196,9 +196,12 @@ export function applyDamage(state, delta, opts = {}) {
     // derive() has always computed these lists, but nothing consumed them, so
     // every mapped resistance was inert - a homebrew could grant Resistance to
     // all damage and measure identically to one that granted nothing.
-    const mitigation = mitigate(-delta, damageType, {
-      resistances, immunities, vulnerabilities,
-    });
+    // One blow of two kinds (`parts`: [{ amount, type }]) is resisted kind by
+    // kind and lands at once: one save to concentrate, one failed death save.
+    const each = (parts || [{ amount: -delta, type: damageType }])
+      .map((p) => mitigate(p.amount, p.type, { resistances, immunities, vulnerabilities }));
+    const mitigation = { amount: each.reduce((n, m) => n + m.amount, 0),
+      applied: each.every((m) => m.applied === each[0].applied) ? each[0].applied : null };
     const incoming = mitigation.amount;
     taken = incoming;
     const absorbed = Math.min(temp, incoming);
@@ -232,7 +235,8 @@ export const concentrationDc = (damage) => Math.min(30, Math.max(10, Math.floor(
 
 /* Concentration, on a hero's record: `concentration` is the spell,
  * `concentrationSaves` { on, due: [{ id, dc }] } what is still owed for it, and
- * `concentrationLast` how the last one ended. Answers: modes/combat/focus.js.
+ * `concentrationLast` how the last one ended. `concentrationId` is this one
+ * casting, so that what others have from it ends and comes back with it. Answers: modes/combat/focus.js.
  * Each returns the changed copy, and the events to log. */
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -249,21 +253,36 @@ export function endConcentration(who, why, more) {
   const spell = who.concentration;
   if (!spell) return { hero: who, events: [] };
   return {
-    hero: { ...who, concentration: null, concentrationSaves: null,
-      concentrationLast: { id: newId(), on: spell, why, due: savesDue(who), ...more } },
+    hero: { ...who, concentration: null, concentrationId: null, concentrationSaves: null,
+      concentrationLast: { id: newId(), on: spell, why, due: savesDue(who), ...(who.concentrationId ? { held: who.concentrationId } : {}), ...more } },
     events: [{ type: 'concentration_broken', payload: { spell, why, ...more } }],
   };
 }
 
-/** Ends the one before it, also when it is the same. */
-export function startConcentration(who, spell, why = 'cast') {
+/** Ends the one before it, also when it is the same. `level` is the slot, for whoever is given it later. */
+export function startConcentration(who, spell, why = 'cast', level = null) {
   const { hero, events } = endConcentration(who, why, { to: spell });
-  return { events, hero: { ...hero, concentration: spell, concentrationLast: null } };
+  const id = newId();
+  return { events, hero: { ...hero, concentration: spell, concentrationId: id, concentrationLast: null,
+    ...(level ? { concentrationClock: { id, name: spell, level } } : {}) } };
 }
 
-/** What a condition just gained does to it. Exhaustion 6 is death. */
+/** The stances that are over once somebody can take no action, and how they stand then. */
+export const NEEDS_YOU_AWAKE = { rage: 'calm', 'superior-defense': 'off', 'draconic-flight': 'off' };
+
+/** Whoever drops, or can take no action, is no longer raging. From level 15 a barbarian is until Unconscious. */
+export function dropStances(who, unconscious) {
+  const persists = !unconscious && (who.classes || []).some((c) => String(c?.class).toLowerCase() === 'barbarian' && c.level >= 15);
+  const over = Object.entries(NEEDS_YOU_AWAKE).filter(([key, rest]) => who.toggles?.[key] && who.toggles[key] !== rest
+    && !(key === 'rage' && persists));
+  return over.length ? { ...who, toggles: { ...who.toggles, ...Object.fromEntries(over) } } : who;
+}
+
+/** What a condition just gained does to concentration and stances. Exhaustion 6 is death. */
 export function conditionEnds(who, condition) {
-  if (/^(Incapacitated|Paralyzed|Petrified|Stunned|Unconscious)$/.test(condition)) return endConcentration(who, 'condition', { condition });
+  if (/^(Incapacitated|Paralyzed|Petrified|Stunned|Unconscious)$/.test(condition)) {
+    return endConcentration(dropStances(who, condition === 'Unconscious'), 'condition', { condition });
+  }
   return isExhaustion(condition) && who.exhaustion >= 6 ? endConcentration(who, 'dead') : { hero: who, events: [] };
 }
 
@@ -287,12 +306,12 @@ export function setExhaustion(hero, level) {
  * Returns the deltas to apply to {successes, failures} plus the outcome.
  * `mod` is what exhaustion takes off: a death save is a d20 test like any other.
  */
-export function deathSave(rng = defaultRng, { mod = 0 } = {}) {
-  const r = d20({ mod, rng });
+export function deathSave(rng = defaultRng, { mod = 0, advantage = false, disadvantage = false, twenty = 20, dice = [] } = {}) {
+  const r = d20({ mod, advantage, disadvantage, rng, dice });
   let successes = 0;
   let failures = 0;
   let outcome;
-  if (r.nat === 20) { outcome = 'revive'; }
+  if (r.nat >= twenty) { outcome = 'revive'; }
   else if (r.nat === 1) { failures = 2; outcome = 'critical failure'; }
   else if (r.total >= 10) { successes = 1; outcome = 'success'; }
   else { failures = 1; outcome = 'failure'; }
@@ -540,7 +559,7 @@ const cannotRest = () => ({ error: NO_REST, patch: {}, healed: 0, rolled: [], ev
  * new die unspent. Returns {patch, healed, rolled, events}, or an error at 0
  * hit points.
  */
-export function shortRest(character, derived, { dice = null, spendHitDice = 0, rng = defaultRng } = {}) {
+export function shortRest(character, derived, { dice = null, spendHitDice = 0, rng = defaultRng, over = [], spellOver = false } = {}) {
   if (!(derived.hp.current > 0)) return cannotRest();
   const resourceState = { ...(character.resourceState || {}) };
   for (const r of derived.resources || []) {
@@ -564,6 +583,8 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
       rolled.push({ class: p.class, die: p.die, face, gain: Math.max(1, face + (derived.mods?.con || 0)) });
     }
   }
+  const passed = whatPasses(character, derived, over);
+  const ended = spellOver ? endConcentration(character, 'rest') : null;
   const hp = Math.min(derived.hp.max, derived.hp.current + rolled.reduce((n, x) => n + x.gain, 0));
   const healed = hp - derived.hp.current;
 
@@ -576,12 +597,33 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
       ...(derived.spellcasting?.pact ? { pactUsed: 0 } : {}),
       ...(derived.shortRestEasesExhaustion && derived.exhaustion
         ? easeExhaustion(character, derived) : {}),
+      ...passed.patch,
+      ...(ended?.events.length ? { concentration: null, concentrationId: null, concentrationSaves: null, concentrationLast: null } : {}),
     },
     healed,
     rolled,
-    events: [{ type: 'rest_short', payload: { healed, hitDiceSpent: rolled.length } }],
+    events: [{ type: 'rest_short', payload: { healed, hitDiceSpent: rolled.length } },
+      ...passed.events, ...(ended?.events || [])],
   };
 }
+
+/**
+ * What does not last as long as a rest: a stance of some minutes, such as Rage,
+ * and the conditions the player says are `over`.
+ */
+function whatPasses(character, derived, over) {
+  const patch = {};
+  const stances = (derived.toggles || []).filter((t) => t.endsOnRest && character.toggles?.[t.key] !== undefined);
+  if (stances.length) {
+    patch.toggles = { ...character.toggles, ...Object.fromEntries(stances.map((t) => [t.key, t.default])) };
+  }
+  const gone = (character.conditions || []).filter((c) => !isExhaustion(c) && over.includes(c));
+  if (gone.length) patch.conditions = character.conditions.filter((c) => !isExhaustion(c) && !gone.includes(c));
+  return { patch, events: gone.map((condition) => ({ type: 'condition_cleared', payload: { condition } })) };
+}
+
+/** Conditions a night's sleep does not end unless the player says so. */
+export const OUTLASTS_A_NIGHT = ['Petrified'];
 
 function easeExhaustion(character, derived) {
   const { exhaustion, conditions } = setExhaustion(character, derived.exhaustion - 1);
@@ -590,24 +632,31 @@ function easeExhaustion(character, derived) {
 
 /**
  * Long rest: full HP, all slots, resources and Hit Dice back, -1 exhaustion.
- * Conditions stay: the rules list no such benefit, and sleep cures nobody of
- * being petrified.
+ * The rules end no other condition, but nearly all have run out after eight
+ * hours, so they go. The sheet asks first, and `over` names those that do.
+ * `spellOver` is false for a spell that the DM lets last longer than that.
  */
-export function longRest(character, derived) {
+export function longRest(character, derived, { over = null, spellOver = true } = {}) {
   if (!(derived.hp.current > 0)) return cannotRest();
+  const passed = whatPasses(character, derived,
+    over || (character.conditions || []).filter((c) => !OUTLASTS_A_NIGHT.includes(c)));
   return {
     patch: {
       hp: { ...character.hp, current: derived.hp.max, temp: 0 },
       slotState: {},
+      // A slot made of Sorcery Points is gone in the morning, spent or not.
+      ...(character.madeSlots ? { madeSlots: null } : {}),
       ...(character.pactUsed ? { pactUsed: 0 } : {}),
       resourceState: {},
       ...easeExhaustion(character, derived),
       deathSaves: { successes: 0, failures: 0 },
-      concentration: null,
-      ...(character.concentrationSaves || character.concentrationLast
-        ? { concentrationSaves: null, concentrationLast: null } : {}),
+      ...(character.concentration && !spellOver ? {} : { concentration: null,
+        ...(character.concentrationId ? { concentrationId: null } : {}),
+        ...(character.concentrationSaves || character.concentrationLast
+          ? { concentrationSaves: null, concentrationLast: null } : {}) }),
       hitDice: { ...(character.hitDice || {}), spent: {}, remaining: derived.level },
+      ...passed.patch,
     },
-    events: [{ type: 'rest_long', payload: {} }],
+    events: [{ type: 'rest_long', payload: {} }, ...passed.events],
   };
 }

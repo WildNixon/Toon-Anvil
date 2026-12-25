@@ -4,9 +4,7 @@
  * Two adapters behind one interface, chosen at boot:
  *
  *   ServerAdapter    talks to serve.py; records land as readable JSON files on
- *                    disk. This is what lets the installed PWA and the Chrome
- *                    side-panel extension - which are DIFFERENT ORIGINS and so
- *                    cannot share IndexedDB - see one dataset.
+ *                    disk, one dataset for every browser and phone at the table.
  *   IndexedDBAdapter  no server required, origin-local, unlimited quota.
  *
  * Everything above this file is adapter-agnostic: records are read and written
@@ -25,7 +23,7 @@
  */
 export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
-  'custom-monsters', 'custom-items', 'custom-spells', 'profiles'];
+  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'drawer', 'profiles'];
 
 /** Which compendium each custom store extends. */
 export const CUSTOM_KINDS = {
@@ -35,7 +33,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 3;         // 2: pages, 3: prep sheets
+const DB_VERSION = 5;         // 2: pages, 3: prep sheets, 4: trades, 5: the drawer
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
@@ -99,10 +97,11 @@ function tx(db, store, mode, fn) {
         ? fault({ why: 'a newer Toon Anvil is open in another tab. Reload this page', method: mode === 'readonly' ? 'GET' : 'PUT' }, err) : err);
       return;
     }
-    const s = t.objectStore(store);
+    const s = t.objectStore([].concat(store)[0]);
     let out;
-    try { out = fn(s); } catch (err) { reject(err); return; }
-    t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
+    try { out = fn(s, t); } catch (err) { reject(err); return; }
+    // A record that is not there is undefined, and not the request that asked for it.
+    t.oncomplete = () => resolve(out instanceof IDBRequest ? out.result : out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
   });
@@ -267,6 +266,15 @@ class IndexedDBAdapter {
     });
     return events.length;
   }
+  /** Records of several kinds and their lines in the log: all of it is kept, or none. */
+  async putTogether(files, events) {
+    const at = new Date().toISOString();
+    const names = [...new Set([...files.map(([kind]) => kind), EVENT_STORE])];
+    await tx(this.db, names, 'readwrite', (_s, t) => {
+      for (const [kind, record] of files) t.objectStore(kind).put({ ...record, updatedAt: at });
+      for (const ev of events) t.objectStore(EVENT_STORE).add(ev);
+    });
+  }
   async #log() { return tx(this.db, EVENT_STORE, 'readonly', (st) => st.getAll()); }
   /** History goes in FRONT: the log is read as oldest first. */
   async restoreEvents(events) {
@@ -338,6 +346,11 @@ export class MemoryAdapter {
 
   async eventsAfter(_cursor, filter) { return allAgain(this.events, filter); }
 
+  async putTogether(files, events) {
+    for (const [kind, record] of files) this.stores.get(kind).set(record.id, { ...record, updatedAt: new Date().toISOString() });
+    this.events.push(...events);
+  }
+
   /** Drop everything - called between simulated campaigns. */
   reset() {
     for (const store of this.stores.values()) store.clear();
@@ -348,6 +361,68 @@ export class MemoryAdapter {
 /* ------------------------------------------------------------------ */
 /* Server                                                              */
 /* ------------------------------------------------------------------ */
+
+/**
+ * What a hero must look like for every screen to open them: HERO in
+ * tools/shape.py, which refuses to save any other, and the effects laid on them. One that was saved before
+ * that is read without the parts that are of the wrong kind, because a single
+ * hero like that stopped the DM's whole app.
+ */
+const PLAINS = { '': 'plain' };
+const RULE = {
+  value: 'steps', max: 'steps', count: 'table', byLevel: { '': ['word'] }, options: [{}],
+  skills: ['word'], values: ['word'], types: ['word'], conditions: ['word'], abilities: ['word'], scope: ['word'],
+};
+const SOUND = {
+  name: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
+  spellcastingAbility: 'plain',
+  classes: [{ class: 'word', subclass: 'word', level: 'plain' }],
+  skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'],
+  inventory: [{ name: 'word', damage: 'word', qty: 'plain', effects: [RULE] }],
+  customFeatures: [{ name: 'word', text: 'word', effects: [RULE] }],
+  effects: [{}],
+  hp: PLAINS, currency: PLAINS, abilities: PLAINS, abilityBonuses: PLAINS, deathSaves: PLAINS,
+  spells: { prepared: ['any'], known: ['any'] },
+  slotState: {}, resourceState: {}, toggles: {}, choices: {},
+};
+const NOT_NAMES = ['toString', 'valueOf', 'toJSON', '__proto__', 'constructor', 'hasOwnProperty'];
+const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** `value` without what is not of its kind, or undefined when none of it is. */
+function soundPart(value, kind) {
+  if (value === null || value === undefined || kind === 'any') return value;
+  if (kind === 'word') return typeof value === 'string' ? value : undefined;
+  if (kind === 'table' || (kind === 'steps' && Array.isArray(value))) {
+    // Whole or not at all: a table without one of its rows says something else.
+    return Array.isArray(value) && value.length && value.every((row) => Array.isArray(row)
+      && row.every((v) => v !== null && typeof v !== 'object')) ? value : undefined;
+  }
+  if (kind === 'plain' || kind === 'steps') return typeof value !== 'object' ? value : undefined;
+  if (Array.isArray(kind)) {
+    if (!Array.isArray(value)) return undefined;
+    return value.map((v) => soundPart(v, kind[0])).filter((v) => v !== null && v !== undefined);
+  }
+  if (!isRecord(value)) return undefined;
+  for (const k of '' in kind ? Object.keys(value) : Object.keys(kind)) {
+    const now = soundPart(value[k], kind[k] ?? kind['']);
+    if (now === undefined) delete value[k]; else value[k] = now;
+  }
+  return value;
+}
+
+/** A hero as they came off the wire, made fit to be opened. Changed in place. */
+export function soundHero(hero) {
+  if (!isRecord(hero)) return hero;
+  const left = [hero];
+  while (left.length) {
+    const here = left.pop();
+    for (const k of Object.keys(here)) {
+      if (NOT_NAMES.includes(k)) delete here[k];
+      else if (here[k] && typeof here[k] === 'object') left.push(here[k]);
+    }
+  }
+  return soundPart(hero, SOUND);
+}
 
 class ServerAdapter {
   constructor(base) {
@@ -362,7 +437,8 @@ class ServerAdapter {
    * a hit and delivered after it would put the old number back on the screen,
    * and the next hit would start from it. So a hero never goes back in time.
    */
-  #newest(hero) {
+  #newest(read) {
+    const hero = soundHero(read);
     const had = this.heroes.get(hero?.id);
     if (had && String(hero.updatedAt || '') < String(had.updatedAt || '')) return had;
     if (hero?.id) this.heroes.set(hero.id, hero);
@@ -377,6 +453,7 @@ class ServerAdapter {
       headers: {
         'Content-Type': 'application/json',
         'X-Toon-Client': CLIENT_ID,
+        'X-Toon-App': '3.7',       // it knows what others lay on a hero: hp_from_old_page() in giving.py
         ...authHeaders(),
       },
       ...(wait ? { signal: endsAfter(wait) } : {}),
@@ -446,11 +523,13 @@ class ServerAdapter {
    *
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
+   * `restore`: it comes out of a backup, so what lay on a fight comes along.
    */
-  async put(kind, record, base = null, { check = false, wait = 0 } = {}) {
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false } = {}) {
     const keys = base ? changedKeys(base, record) : [];
     if (check && !keys.length) return base;
-    const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : '';
+    // Out of a backup it is put back as it was: nothing ends or begins by it.
+    const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
     const body = check
       ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
     try {
@@ -461,7 +540,7 @@ class ServerAdapter {
       return kind === 'characters' ? this.#newest(out.record) : out.record;
     } catch (err) {
       // What the server holds is the truth, whatever its date says.
-      if (err.stored && kind === 'characters') this.heroes.set(record.id, err.stored);
+      if (err.stored && kind === 'characters') this.heroes.set(record.id, soundHero(err.stored));
       throw err;
     }
   }
@@ -498,6 +577,9 @@ class ServerAdapter {
     await this.#json(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return true;
   }
+
+  /** Lay an effect on somebody, take it off or use it up. The server decides, and asked twice with one `act` it does it once. */
+  give(ask) { return again(() => this.#json('/api/give', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]); }
 
   async appendEvents(events) {
     const body = JSON.stringify(events);
@@ -592,11 +674,7 @@ export async function again(fn, waits = [300, 900, 2000]) {
 }
 
 /** Is this the computer the server runs on? Only its owner can start it again. */
-export const ownComputer = () => choosesServer()
-  || /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
-
-/** Where the extension should look for the shared server. */
-export const DEFAULT_SERVER = 'http://127.0.0.1:7801';
+export const ownComputer = () => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
 
 /** The table token of this device. core/session.js writes it. */
 export const TOKEN_KEY = 'toonanvil.token';
@@ -623,48 +701,9 @@ export function authHeaders() {
  */
 export const CLIENT_ID = `c-${Math.random().toString(36).slice(2, 10)}`;
 
+/** The server that sent this page is the one it talks to. */
 export function serverBase() {
-  // Served by serve.py: same origin. Inside the extension: the localhost server.
-  if (location.protocol.startsWith('http')) return location.origin;
-  return localStorage.getItem(BASE_KEY) || DEFAULT_SERVER;
-}
-
-const BASE_KEY = 'toonanvil.serverBase';
-
-/** A page the server itself sent has its address already; only others choose. */
-export const choosesServer = () => !location.protocol.startsWith('http');
-
-/**
- * What somebody typed, as an address to call. Throws words for them to read.
- * "192.168.1.20:7801" is what the server prints and what a person types.
- */
-export function cleanServerAddress(text) {
-  const typed = String(text || '').trim();
-  let url;
-  try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
-  } catch { throw new Error('That is not an address. It looks like 192.168.1.20:7801.'); }
-  if (!/^https?:$/.test(url.protocol)) throw new Error('The address starts with http:// or https://.');
-  if (!/^([\w.-]+|\[[\da-f:.]+\])$/i.test(url.hostname)) {
-    throw new Error('That is not an address. It looks like 192.168.1.20:7801.');
-  }
-  if (url.username || url.password) throw new Error('Leave the name and password out of the address.');
-  if (!url.port && url.protocol === 'http:' && !/:80\/?$/.test(typed)) url.port = '7801';
-  return url.origin;
-}
-
-/** Remember which server to use, once it has answered. Empty: this computer. */
-export async function setServerBase(text) {
-  if (!String(text || '').trim()) { localStorage.removeItem(BASE_KEY); return DEFAULT_SERVER; }
-  const base = cleanServerAddress(text);
-  let health = null;
-  try {
-    const res = await fetch(`${base}/api/health`, { signal: endsAfter(5000) });
-    health = res.ok ? await res.json() : null;
-  } catch { /* nobody there */ }
-  if (!health?.ok) throw new Error(`Toon Anvil did not answer at ${base}. Nothing was changed.`);
-  localStorage.setItem(BASE_KEY, base);
-  return base;
+  return location.origin;
 }
 
 let adapter = null;
@@ -748,7 +787,7 @@ async function connect() {
  */
 async function findServer({ quick = false } = {}) {
   const known = recall(forGood, USED_KEY) === serverBase();
-  const lost = known || (!choosesServer() && !navigator.serviceWorker?.controller);
+  const lost = known || !navigator.serviceWorker?.controller;
   try {
     return { server: await again(connect, lost && !quick ? [300, 700, 1500] : []) };
   } catch (err) {
@@ -869,13 +908,26 @@ export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
 
 const lines = new Map();   // one for each record being changed right now
 
+/** A concentration that ended, a casting that was given or a new day may end what others have from it. */
+const moves = (kind, was, now) => (kind === 'characters'
+  ? was.concentrationId !== now.concentrationId || was.concentration !== now.concentration
+    || JSON.stringify(was.toGive || null) !== JSON.stringify(now.toGive || null)
+  : kind === 'campaigns' && was.day !== now.day);
+
 async function changeNow(kind, base, fn, wait) {
   let from = base;
   for (let tries = 1; ; tries += 1) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await db.put(kind, next, from, { check: true, wait });
+      const out = await db.put(kind, next, from, { check: true, wait });
+      // With a server it settles this by itself.
+      if (db.mode !== 'server' && moves(kind, from, out)) import('./hand.js').then((m) => m.settleHere(kind, out)).catch(() => {});
+      // Refused, and then nothing was left to change: `out` is the record that
+      // came with the refusal, and this screen may have read a newer one since.
+      if (out !== from || tries === 1) return out;
+      // eslint-disable-next-line no-await-in-loop
+      return await db.get(kind, base.id, { wait }).catch(() => null) || out;
     } catch (err) {
       // Refused is an answer. Silence is not: on bad wifi the save can land
       // and only the reply be lost, and a phone that then kept the old number

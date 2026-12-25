@@ -3,9 +3,8 @@
     python serve.py [--port 7801] [--host 127.0.0.1]
 
 Serves app/ as a PWA (correct MIME types, no-cache on source so edits show up
-on reload) and exposes a small JSON API so the installed PWA and the Chrome
-side-panel extension - which live on different origins and therefore cannot
-share IndexedDB - can read and write ONE dataset.
+on reload) and exposes a small JSON API, so that every browser and phone at the
+table reads and writes ONE dataset.
 
 Records are stored as readable JSON on disk under data/, so characters are
 diffable, backup-able and directly handable to a DM. The event log is JSON
@@ -17,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import copy
 import difflib
 import errno
 import functools
@@ -52,7 +52,9 @@ try:
 except OSError:
     VERSION = "0.0.0+unknown"
 
-KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps",
+KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps", "trades", "chests",
+         # What the DM made or keeps out of sight: app/modes/dm/drawer.js.
+         "drawer",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -104,10 +106,15 @@ def tools_on_path() -> None:
 
 
 tools_on_path()
+import table  # noqa: E402
 from shelf import file_hash, now_iso  # noqa: E402
 from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E402
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
+import giving  # noqa: E402
+import shape  # noqa: E402
+import together  # noqa: E402
+import trading  # noqa: E402
 
 
 def saves(route):
@@ -183,60 +190,105 @@ def write_manifest(man: dict) -> None:
     shelf_mod.write_manifest(man, {"manifest": MANIFEST})
 
 
-def autosplit_inbox() -> list[dict]:
+_hashes: dict[tuple, str] = {}
+
+
+def inbox_hash(path: Path) -> str | None:
+    """The hash of a file in the inbox, worked out once for each version of it."""
+    try:
+        st = path.stat()
+        key = (str(path), st.st_size, st.st_mtime_ns)
+        if key not in _hashes:
+            _hashes[key] = file_hash(path)
+        return _hashes[key]
+    except OSError:
+        return None
+
+
+def autosplit_inbox() -> list[str]:
     """Split any PDF in the inbox that we have not already processed.
 
     Keyed by file HASH rather than name, so re-dropping the same document is a
     no-op and renaming it is not. Output goes to library/extracted/<document>/,
-    never back into the inbox.
+    never back into the inbox. One that was refused is known too, and only a
+    person has it tried again.
     """
-    if not INBOX.exists():
+    tools_on_path()
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    from extras import READ_PDF, missing                       # noqa: PLC0415
+    # Without the packages nothing is recorded, so the files are split on the
+    # first visit after they are installed.
+    if missing(READ_PDF):
         return []
-    done = read_manifest().get("processed", {})
-    results = []
-    fresh = {}
-
-    for path in sorted(INBOX.iterdir()):
+    names = []
+    for path in sorted(INBOX.iterdir()) if INBOX.exists() else []:
         if not path.is_file() or path.suffix.lower() != ".pdf":
             continue
-        try:
-            digest = file_hash(path)
-        except OSError:
+        digest = inbox_hash(path)
+        if not digest or digest in read_manifest().get("processed", {}):
             continue
-        if digest in done or digest in fresh:
-            continue
-        try:
-            tools_on_path()
-            from split_pdf import split as split_pdf_file      # noqa: PLC0415
-            report = split_pdf_file(path)
-            fresh[digest] = {
-                "file": path.name,
-                "at": now_iso(),
-                "outputDir": report.get("outputDir"),
-                "written": report.get("written", {}),
-            }
-            results.append(report)
-        except ImportError:
-            # No PDF packages. Not recorded as done, so the file is split on
-            # the first visit after they are installed.
-            break
-        except Exception as exc:                               # noqa: BLE001
-            fresh[digest] = {"file": path.name, "at": now_iso(),
-                             "error": f"{type(exc).__name__}: {exc}"}
-            results.append({"file": path.name, "error": str(exc)})
+        with shelf_mod.one_at_a_time(digest):
+            if digest in read_manifest().get("processed", {}):
+                continue                                       # dropped on the page meanwhile
+            try:
+                new = shelf_mod.read_book(path, digest, {"file": path.name, "at": now_iso()}, _shelf_paths())
+            except ImportError:
+                break
+            # Every manifest writer takes the one lock, and only after a change.
+            with shelf_mod.MANIFEST_LOCK:
+                man = read_manifest()
+                man.setdefault("processed", {})[digest] = new
+                write_manifest(man)
+        names.append(path.name)
+        _split_now.append(path.name)
+    if read_manifest().get("processed"):
+        shelf_mod.refresh_small(_shelf_paths(), INBOX)
+    return names
 
-    # Write only when something actually changed - this used to rewrite the
-    # manifest on EVERY /api/library call, which would clobber entries a CLI
-    # organise wrote in between our read and our write. And take the shelf's
-    # lock: every manifest writer shares the one lock or none of them count.
-    if fresh:
-        tools_on_path()
-        from shelf import MANIFEST_LOCK                        # noqa: PLC0415
-        with MANIFEST_LOCK:
-            man = read_manifest()
-            man.setdefault("processed", {}).update(fresh)
-            write_manifest(man)
-    return results
+
+# The reading of the inbox goes on beside the page that asked for the list.
+_split_now: list[str] = []
+_inbox_reader: threading.Thread | None = None
+_inbox_lock = threading.Lock()
+INBOX_WAIT = 1.5        # a small file is done by then, and is in the first answer
+
+
+def read_inbox() -> list[str]:
+    """Start reading what is new in the inbox, if nobody does. The names of the
+    files that were finished since the last call."""
+    global _inbox_reader
+    started = None
+    with _inbox_lock:
+        if not (_inbox_reader and _inbox_reader.is_alive()):
+            _inbox_reader = started = threading.Thread(target=autosplit_inbox, daemon=True)
+            started.start()
+    if started:
+        started.join(INBOX_WAIT)
+    names = _split_now[:]
+    del _split_now[:len(names)]
+    return names
+
+
+def book_answer(entry: dict, digest: str) -> dict:
+    """What the page is told after a book was read."""
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    return {
+        "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
+        "name": entry.get("file"), "hash": entry.get("hash", digest),
+        "category": entry.get("category"),
+        "confidence": entry.get("confidence"),
+        "evidence": entry.get("evidence", []),
+        "slug": shelf_mod.folder_name(entry),
+        "written": entry.get("written", {}),
+        "pages": entry.get("pages"),
+        "error": entry.get("error"),
+        **shelf_mod.found_in(entry),
+    }
+
+
+def _shelf_paths() -> dict:
+    return {"shelf": SHELF, "extracted": EXTRACTED, "manifest": MANIFEST}
+
 
 # --------------------------------------------------------------------------
 # change feed
@@ -347,21 +399,28 @@ def parse_event(line: bytes) -> dict | None:
     return ev if isinstance(ev, dict) else None
 
 
-def read_events(want, limit: int) -> list[dict]:
+def read_events(want, limit: int, types: tuple = ()) -> list[dict]:
     """The newest `limit` events that `want` accepts, oldest first; every one
     of them when limit is 0. The limit counts MATCHES. It used to cut the log
     first and filter after, so a chart of purchases lost its early days to
-    whatever dice had been rolled since."""
+    whatever dice had been rolled since.
+
+    With `types` a line that does not have one of them in it is not taken
+    apart. A rare type was looked for through the whole log, on every hit."""
+    names = [json.dumps(t).encode() for t in types]
+
+    def read(lines):
+        return map(parse_event, (ln for ln in lines if any(n in ln for n in names)) if names else lines)
+
     if limit <= 0:
         out = []
         for path in event_files():
             with path.open("rb") as fh:
-                out += [ev for ev in map(parse_event, fh) if ev and want(ev)]
+                out += [ev for ev in read(fh) if ev and want(ev)]
         return out
     out = []
     for path in reversed(event_files()):
-        for line in lines_back(path):
-            ev = parse_event(line)
+        for ev in read(lines_back(path)):
             if ev and want(ev):
                 out.append(ev)
                 if len(out) >= limit:
@@ -422,6 +481,174 @@ def append_events(events: list[dict]) -> None:
             raise
 
 
+# --------------------------------------------------------------------------
+# one act, several records
+# --------------------------------------------------------------------------
+
+# Records whose change may end an effect on somebody else.
+SETTLES = {"characters", "encounters", "campaigns"}
+
+
+def _hero_kept(rid: str) -> dict | None:
+    try:
+        return read_record(kind_dir("characters") / f"{rid}.json") if safe_id(rid) else None
+    except (Damaged, OSError):
+        return giving.UNREAD
+
+
+def _brew_kept(rid: str) -> dict | None:
+    try:
+        return read_record(kind_dir("homebrew") / f"{rid}.json") if safe_id(rid) else None
+    except (Damaged, OSError):
+        return None
+
+
+def heroes_kept() -> dict:
+    """Every hero that can be read, by id."""
+    out = {}
+    for path in kind_dir("characters").glob("*.json"):
+        try:
+            out[path.stem] = read_record(path)
+        except (Damaged, OSError):
+            continue
+    return out
+
+
+def fight_kept() -> dict | None:
+    try:
+        return read_record(kind_dir("encounters") / "current.json")
+    except (Damaged, OSError):
+        return None
+
+
+def trades_kept(rid=None):
+    """One trade by its id, or None. Without an id, all that can be read."""
+    if rid is not None:
+        path = kind_dir("trades") / f"{rid}.json"
+        try:
+            return read_record(path) if isinstance(rid, str) and safe_id(rid) else None
+        except (Damaged, OSError):
+            return None
+    out = []
+    for path in kind_dir("trades").glob("*.json"):
+        try:
+            out.append(read_record(path))
+        except (Damaged, OSError):
+            continue
+    return out
+
+
+def chest_kept(cid) -> dict:
+    """The party chest of a campaign, or of none. One that cannot be read is
+    never taken for an empty one."""
+    rid = cid if safe_id(cid) else "party"
+    try:
+        return {**read_record(kind_dir("chests") / f"{rid}.json"), "id": rid}
+    except FileNotFoundError:
+        return {"id": rid, "campaignId": cid, "inventory": [], "currency": {}}
+    except Damaged:
+        raise together.Refused("The party chest cannot be read. A daily copy can be put back in Settings.") from None
+
+
+def campaign_played():
+    """The campaign marked as the one being played, for play with no table."""
+    for path in sorted(kind_dir("campaigns").glob("*.json")):
+        try:
+            if read_record(path).get("active"):
+                return path.stem
+        except (Damaged, OSError):
+            continue
+    return None
+
+
+def day_kept(cid):
+    try:
+        return read_record(kind_dir("campaigns") / f"{cid}.json").get("day") if safe_id(cid) else None
+    except (Damaged, OSError):
+        return None
+
+
+def change_together(mod, who: dict | None, ident: str, records: dict, lines: list, answer: dict) -> None:
+    """Write several records and the Story's lines about them, all or none.
+
+    `records` is {(kind, id): record}, worked out from what is on disk under
+    the _write_lock that the caller still holds. `lines` are {type, characterId,
+    payload}. An act asked again by the same `who` with the same `ident` never
+    comes this far: together.said_before() has its answer. Raises OSError when
+    nothing could be written.
+    """
+    files, now = {}, write_stamp()
+    for (kind, rid), rec in records.items():
+        if kind in table.PACKS:
+            rec = table.plain_veils(rec)
+        files[f"{kind}/{rid}"] = {**rec, "id": rid, "updatedAt": now}
+        keep_yesterday(kind, rid, kind_dir(kind) / f"{rid}.json")
+    told = [{"id": f"{ident}-{i}", "ts": now_iso(), "actor": "table", **ln} for i, ln in enumerate(lines)]
+    if told and mod is not None:
+        idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
+        told = mod.stamp_events(told, who or {"role": "dm"}, idle)
+    texts = together.run(DATA, ident, (who or {}).get("id") or "here", files, told, answer, append_events)
+    for (kind, rid) in records:
+        keep_copy(kind, rid, texts[f"{kind}/{rid}"], time.time(), every=COPY_EVERY)
+        # Nobody's own echo: also the screen that asked has to read them anew.
+        bump(kind, rid, None)
+    if told:
+        # As in POST /api/events: lines that only some may read wake only them.
+        some = mod is not None and all(mod.for_some(ev) for ev in told)
+        bump("events", None, None, told if some else None)
+
+
+# The fight on the one screen that plays with no table, as it last said. Only
+# for whose turn it is: that screen asks for its own clock. After ten minutes
+# of silence nobody plays it any more, or the next click there says it again.
+_solo = {"fight": None, "at": 0.0}
+SOLO_MOST = 600
+
+
+def played_alone() -> dict | None:
+    return _solo["fight"] if time.monotonic() - _solo["at"] < SOLO_MOST else None
+
+
+def heroes_seen() -> dict:
+    """heroes_kept(), and giving.UNREAD for one that is there and cannot be read:
+    what it gave is not over because of a damaged file."""
+    out = heroes_kept()
+    for path in kind_dir("characters").glob("*.json"):
+        out.setdefault(path.stem, giving.UNREAD)
+    return out
+
+
+def settle_effects(mod, who: dict | None, fight: dict | None, was: dict | None = None,
+                   day: tuple | None = None, timed: bool = True, ours: bool = False) -> set:
+    """What the fight's clock, a giver's concentration or a new day ended or
+    brought back, on every hero, and on the rows of the table's own fight
+    (`ours`). Called under _write_lock after that change is saved. It only
+    compares, so one that fails is made good by the next.
+    Returns what changed, as {(kind, id)}."""
+    changed, now, lines = giving.settle_all(heroes_seen(), fight, was, day, timed, played_alone())
+    records = {("characters", hid): hero for hid, hero in changed.items()}
+    if ours and fight and now != fight:
+        records[("encounters", "current")] = now
+    if records:
+        try:
+            change_together(mod, who, f"settle-{secrets.token_hex(8)}", records, lines, {"ok": True})
+        except OSError as err:
+            sys.stderr.write(f"  effects not settled: {err}\n")
+            return set()
+    return set(records)
+
+
+_gave: dict = {}                  # seat -> when it gave something, lately
+GIVES_A_MINUTE = 30
+
+
+def gives_too_much(who: str) -> bool:
+    now = time.monotonic()
+    late = [t for t in _gave.get(who, []) if now - t < 60]
+    _gave[who] = [*late, now] if len(late) < GIVES_A_MINUTE else late
+    return len(late) >= GIVES_A_MINUTE
+
+
 def moment(ts) -> str | None:
     """A time as text that sorts: UTC, without its zone. None if it is not one."""
     if not isinstance(ts, str):
@@ -437,6 +664,53 @@ def moment(ts) -> str | None:
     return when.replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
+def new_lines(had: list, forget):
+    """The lines the log has gained since `had` ([(file, bytes read)]), which
+    is brought up to date on the way. `forget()` is called first when the log is
+    another one than it was: a file set aside, put in front or cut short. Then
+    all of it is read again. The caller holds the lock of what it keeps."""
+    files = event_files()
+    if len(files) < len(had) or any(
+            str(p) != name or p.stat().st_size < done
+            for p, (name, done) in zip(files, had)):
+        had.clear()
+        forget()
+    for i, path in enumerate(files):
+        if i == len(had):
+            had.append((str(path), 0))
+        done = had[i][1]
+        if path.stat().st_size == done:
+            continue
+        with path.open("rb") as fh:
+            fh.seek(done)
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    break                    # still being written
+                done += len(line)
+                yield line
+        had[i] = (str(path), done)
+
+
+_spent: dict = {"files": [], "by": {}}
+_spent_lock = threading.Lock()
+
+
+def shop_spent(shop_id) -> float:
+    """The copper that went over one shop's counter, out of the whole Story.
+    Kept until the log grows, so a list of shops reads it once."""
+    with _spent_lock:
+        by = _spent["by"]
+        for line in new_lines(_spent["files"], by.clear):
+            ev = parse_event(line) if b'"purchase"' in line else None
+            sale = table.spent_by(ev) if ev else None
+            if sale:
+                by[sale[0]] = by.get(sale[0], 0) + sale[1]
+        return by.get(shop_id, 0) if isinstance(shop_id, str) else 0
+
+
+# table.py says what a player is sent of a shop, and the log is read here.
+table.shop_spent = shop_spent
+
 _readers = {"files": [], "changed": {}, "count": 0, "notes": []}
 _readers_lock = threading.Lock()
 
@@ -448,33 +722,13 @@ def readers_changed(mod) -> tuple[dict, int]:
     every answer needs it, and only a handful of lines in a log are changes."""
     word, note = mod.READERS_CHANGED.encode(), mod.NOTE_SHOWN.encode()
     with _readers_lock:
-        files, had = event_files(), _readers["files"]
-        # A file set aside, put in front or cut short: read it all again.
-        if len(files) < len(had) or any(
-                str(p) != name or p.stat().st_size < done
-                for p, (name, done) in zip(files, had)):
-            _readers.update(files=[], changed={}, count=0, notes=[])
-            had = _readers["files"]
-        for i, path in enumerate(files):
-            if i == len(had):
-                had.append((str(path), 0))
-            done = had[i][1]
-            if path.stat().st_size == done:
-                continue
-            with path.open("rb") as fh:
-                fh.seek(done)
-                for line in fh:
-                    if not line.endswith(b"\n"):
-                        break                    # still being written
-                    done += len(line)
-                    ev = parse_event(line) if word in line or note in line else None
-                    if ev and ev.get("type") == mod.NOTE_SHOWN:
-                        _readers["notes"].append(ev)
-                    if ev and ev.get("type") == mod.READERS_CHANGED \
-                            and isinstance(ev.get("payload"), dict):
-                        _readers["changed"][mod.line_key(ev, ev["payload"])] = ev["payload"].get("for")
-                        _readers["count"] += 1
-            had[i] = (str(path), done)
+        for line in new_lines(_readers["files"], lambda: _readers.update(changed={}, count=0, notes=[])):
+            ev = parse_event(line) if word in line or note in line else None
+            if ev and ev.get("type") == mod.NOTE_SHOWN:
+                _readers["notes"].append(ev)
+            if ev and ev.get("type") == mod.READERS_CHANGED and isinstance(ev.get("payload"), dict):
+                _readers["changed"][mod.line_key(ev, ev["payload"])] = ev["payload"].get("for")
+                _readers["count"] += 1
         return _readers["changed"], _readers["count"]
 
 
@@ -561,6 +815,10 @@ def safe_name(raw: str) -> bool:
     return bool(NAME_RE.fullmatch(raw))
 
 
+# Files whose bare text was refused too, so that asking again costs nothing.
+_no_text: dict[str, str] = {}
+
+
 def extract_pdf_text(path) -> tuple[str, str | None]:
     """Pull text out of a PDF.
 
@@ -569,21 +827,28 @@ def extract_pdf_text(path) -> tuple[str, str | None]:
     recovers glyphs in layout order, which interleaves columns. We return what
     we get and flag it rather than pretending it is clean.
     """
+    tools_on_path()
+    import pdf_guard                                           # noqa: PLC0415
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    from extras import READ_PDF, require                       # noqa: PLC0415
     try:
-        tools_on_path()
-        from extras import READ_PDF, require
         require(READ_PDF[:1], "Reading PDFs")
-        from pypdf import PdfReader
+        digest = file_hash(path)
+        with shelf_mod.one_at_a_time(digest):
+            entry = read_manifest().get("processed", {}).get(digest) or {}
+            say = entry.get("say") if entry.get("why") in ("heavy", "stopped") else _no_text.get(digest)
+            if say:
+                return "", say
+            return pdf_guard.run("text", {"path": str(path)}, digest, path.name), None
     except ImportError as exc:
         return "", str(exc)
-    try:
-        reader = PdfReader(str(path))
-        pages = []
-        for page in reader.pages:
-            pages.append(page.extract_text() or "")
-        return "\n\n".join(pages), None
+    except pdf_guard.Heavy as exc:
+        _no_text[digest] = shelf_mod.why_unread(exc)[0]
+        return "", _no_text[digest]
+    except pdf_guard.Stopped as exc:
+        return "", shelf_mod.why_unread(exc)[0]
     except Exception as exc:                      # noqa: BLE001 - report, don't crash
-        return "", f"{type(exc).__name__}: {exc}"
+        return "", f"{getattr(exc, 'kind', type(exc).__name__)}: {exc}"
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
@@ -626,7 +891,7 @@ def _clamp(raw, low: float, high: float, default: float) -> float:
     """
     try:
         val = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     if val != val:                                         # NaN
         return default
@@ -766,6 +1031,8 @@ def copy_all() -> None:
 
 def _plain_name(rec: dict | None) -> str | None:
     name = rec.get("name") if rec else None
+    if rec and name is None and isinstance(rec.get("thing"), dict):
+        name = rec["thing"].get("name")         # in the drawer it is the thing that has one
     return name if isinstance(name, str) and name else None
 
 
@@ -828,6 +1095,7 @@ def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
     If it cannot be kept, nothing is replaced."""
     path = kind_dir(kind) / f"{rid}.json"
     with _write_lock:
+        together.mend(DATA)
         name = f"{rid}~{clock}" if clock else rid
         rec = read_record(DATA / "copies" / day / kind / f"{name}.json")
         now = None
@@ -1102,14 +1370,28 @@ class Handler(SimpleHTTPRequestHandler):
         self._as = None                        # see _look_as
         if ok and self.command not in ("GET", "HEAD", "OPTIONS") and "as" in parse_qs(
                 urlparse(self.path).query, keep_blank_values=True):
-            self.close_connection = True       # any body is left unread
+            self.close_connection = True
+            self._drop_body()
             self._send_json({"error": "nothing is changed while you look as somebody else"}, 403)
             return False
         if ok and self._from_elsewhere():
-            self.close_connection = True        # any body is left unread
+            self.close_connection = True
+            self._drop_body()
             self._send_json({"error": "that request came from another website"}, 403)
             return False
         return ok
+
+    def _drop_body(self, most: int = 1024 * 1024) -> None:
+        """Read what came with a request that is refused before its route. With
+        something unread, closing the line can take the answer with it: Windows
+        then tells the page of a lost connection, and not of the refusal."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= most:
+                self.connection.settimeout(2)      # it is closed after this
+                self.rfile.read(n)
+        except (ValueError, OSError):
+            pass
 
     def _from_elsewhere(self) -> bool:
         """Was this sent by a web page that is not this app?
@@ -1125,7 +1407,7 @@ class Handler(SimpleHTTPRequestHandler):
         if host and not own_name(host):
             return True
         origin = (self.headers.get("Origin") or "").strip().lower()
-        if not origin or origin.startswith("chrome-extension://"):
+        if not origin:
             return False
         there = origin.partition("://")[2]
         return there != host and not (is_loopback(there) and is_loopback(host)
@@ -1135,19 +1417,6 @@ class Handler(SimpleHTTPRequestHandler):
         if getattr(self, "_quiet", False):
             return
         sys.stderr.write(f"  {self.address_string()} - {fmt % args}\n")
-
-    def _cors(self) -> None:
-        # The extension runs on chrome-extension://<id>; let it talk to us, and
-        # nobody else: "*" let any web page read the join code.
-        origin = self.headers.get("Origin") or ""
-        if not origin.lower().startswith("chrome-extension://"):
-            return
-        self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers",
-                 "Content-Type,Authorization,X-Toon-Token,"
-                 "X-Toon-Client,X-Filename")
 
     def _send_json(self, payload, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1161,7 +1430,6 @@ class Handler(SimpleHTTPRequestHandler):
                 body = gzip.compress(body, 1)
                 self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -1210,7 +1478,7 @@ class Handler(SimpleHTTPRequestHandler):
           wifi can give such a name to 127.0.0.1. Only the loopback names and
           the very address the call came in on will do;
         - a browser always says where a POST comes from, so no Origin, another
-          port or an extension's (any of them, not only ours) is a no;
+          port or a browser extension's is a no;
         - at an open table it takes the DM's token: a player may be using a
           browser on this computer.
         """
@@ -1336,7 +1604,9 @@ class Handler(SimpleHTTPRequestHandler):
                 rec = None
             return mod is None or mod.hidden_from(me, kind, rec)
 
-        return [dict(c, id=None) if hidden(c["kind"], c["id"]) else c for c in items]
+        # That others trade is not said either: it is what a hidden page's save is.
+        return [dict(c, id=None, kind="pages" if c["kind"] == "trades" else c["kind"]) if hidden(c["kind"], c["id"]) else c
+                for c in items]
 
     TOO_LONG = ({"error": "Not saved: that text is too long. What was there is still there."}, 413)
     CLOSED = ({"error": "The table is closed.", "waiting": True}, 403)
@@ -1400,6 +1670,9 @@ class Handler(SimpleHTTPRequestHandler):
         """
         path = kind_dir("characters") / f"{cid}.json"
         with _write_lock:
+            together.mend(DATA)
+            if cid.lower() in mod.NO_HERO or not path.exists():
+                return {"ok": False, "error": "that hero is not here any more."}
             try:
                 hero = read_record(path)
             except (Damaged, OSError):
@@ -1420,6 +1693,285 @@ class Handler(SimpleHTTPRequestHandler):
         mod = self._table()
         who = mod.whoami(self._token()) if mod else None
         return cid in ((who or {}).get("characterIds") or [])
+
+    def _settle_after(self, kind: str, rid: str, before: dict | None, now: dict | None, who) -> set:
+        """A save that moves the fight, a concentration or the day may end
+        effects on others. Under _write_lock, once it is written."""
+        def held(rec):
+            return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")] + giving.behind(rec or {})
+
+        mod = self._table()
+        table = bool(mod and mod.read().get("open"))
+        if kind == "encounters" and rid == "current":
+            def clock(rec):
+                return [(rec or {}).get(k) for k in ("started", "fightId", "round", "turn")] + [
+                    [(c.get("id"), c.get("characterId"), *held({**c, "concentration": c.get("concentrating")}))
+                     for c in (rec or {}).get("combatants") or [] if isinstance(c, dict)]]
+            return settle_effects(mod, who, now, before, ours=True) if clock(now) != clock(before) else set()
+        if kind == "characters" and before is not None and held(before) != held(now):
+            # A hero who was not here yet had given nothing that could end now.
+            # With no table open the fight is on one screen, which asks by itself.
+            return settle_effects(mod, who, fight_kept() if table else None, timed=table, ours=True)
+        if kind == "campaigns" and isinstance((now or {}).get("day"), int) \
+                and (before or {}).get("day") != now["day"]:
+            return settle_effects(mod, who, fight_kept() if table else None, day=(rid, now["day"]), timed=table, ours=True)
+        return set()
+
+    def _give(self, payload: dict):
+        """The one door through which somebody changes another's hero: to lay an
+        effect on them, take it off, or use it up. What is asked for is a name
+        and a target; what it does is built here."""
+        mod = self._table()
+        seated = bool(mod and mod.read().get("open"))
+        who = self._viewer() if seated else None
+        if seated and (not who or who == self.UNSEATED):
+            return self._send_json({"error": "join the table first", "needsJoin": True}, 401)
+        dm = not seated or who.get("role") == "dm"
+        seat = who["id"] if seated else "here"
+        ident, do = payload.get("act"), payload.get("do")
+        if do == "clock":
+            # Play with no table: the fight is on that one screen.
+            if seated:
+                return self._send_json({"error": "the DM's fight is the clock here"}, 403)
+            with _write_lock:
+                together.mend(DATA)
+                _solo.update(fight=self._own_fight(payload.get("fight")), at=time.monotonic())
+                changed = settle_effects(mod, None, _solo["fight"], self._own_fight(payload.get("was")))
+            return self._send_json({"ok": True, "changed": sorted(hid for _, hid in changed)})
+        if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") \
+                or do not in ("give", "end", "use"):
+            return self._send_json({"error": "bad request"}, 400)
+        try:
+            with _write_lock:
+                together.mend(DATA)
+                said = together.said_before(DATA, ident, seat)
+                if said is not None:
+                    return self._send_json({**said, "again": True})
+                if gives_too_much(seat):
+                    raise together.Refused("That is a lot in one minute. Wait a moment.", 429)
+                fight = fight_kept() if seated else self._own_fight(payload.get("fight"))
+                work = self._lay if do == "give" else self._lift
+                records, lines, answer = work(payload, mod, who, dm, fight, heroes_seen(), ident)
+                change_together(mod, who, ident, records, lines, answer)
+        except together.Refused as no:
+            return self._send_json({"error": no.words, **no.more}, no.status)
+        return self._send_json(answer)
+
+    def _trade(self, payload: dict):
+        """The one door for what heroes hand each other, through the same
+        act as _give. What is asked for and by whom is judged in trading.py."""
+        mod = self._table()
+        table = mod.read() if mod else {}
+        seated = bool(table.get("open"))
+        who = self._viewer() if seated else None
+        if seated and (not who or who == self.UNSEATED):
+            return self._send_json({"error": "join the table first", "needsJoin": True}, 401)
+        seat = who["id"] if seated else "here"
+        me = {"dm": not seated or who.get("role") == "dm", "solo": not seated, "heroes": (who or {}).get("characterIds") or []}
+        me["name"] = "You" if not seated else "The DM" if me["dm"] else str(who.get("name") or "A player")[:60]
+        me["seat"] = seat
+        ident, do = payload.get("act"), payload.get("do")
+        if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") \
+                or not isinstance(do, str) or do not in trading.Desk.DOES:
+            return self._send_json({"error": "bad request"}, 400)
+        claimed = {c for p in (table.get("profiles") or {}).values() for c in p.get("characterIds") or []}
+        try:
+            with _write_lock:
+                together.mend(DATA)
+                said = together.said_before(DATA, ident, seat)
+                if said is not None:
+                    return self._send_json(self._reads({**said, "again": True}, who), said.get("status", 200))
+                if gives_too_much(seat):
+                    raise together.Refused("That is a lot in one minute. Wait a moment.", 429)
+                if (kind_dir("trades") / f"{trading.trade_id(ident)}.json").exists():
+                    # Its answer is tidied away by now. A second trade by that
+                    # id would be written over the first, and over its log.
+                    raise together.Refused("That was asked before.")
+                desk = trading.Desk(me, mod.trading_way(table) if seated else "free", heroes_kept(), claimed,
+                                    trades_kept, chest_kept, day_kept, now_iso(),
+                                    table.get("campaignId") if seated else campaign_played(),
+                                    {p.stem for p in kind_dir("campaigns").glob("*.json")})
+                records, lines, answer = desk.act(do, payload, ident)
+                change_together(mod, who, ident, records, lines, answer)
+        except together.Refused as no:
+            return self._send_json(self._reads({"error": no.words, **no.more}, who), no.status)
+        return self._send_json(self._reads(answer, who), answer.get("status", 200))
+
+    @staticmethod
+    def _own_fight(raw):
+        rows = raw.get("combatants") if isinstance(raw, dict) else None
+        return raw if isinstance(rows, list) and len(rows) <= 200 \
+            and all(isinstance(c, dict) for c in rows) else None
+
+    def _lay(self, ask, mod, who, dm, fight, heroes, ident):
+        Refused = together.Refused                             # noqa: N806
+        table = mod.read() if who else {}
+        claimed = {c for p in (table.get("profiles") or {}).values() for c in p.get("characterIds") or []}
+        rows, was = {c["id"]: c for c in (fight or {}).get("combatants") or []
+                     if isinstance(c, dict) and isinstance(c.get("id"), str)}, fight
+        unread, heroes = heroes, {h: rec for h, rec in heroes.items() if rec is not giving.UNREAD}
+        by = ask.get("by")
+        giver = heroes.get(by) if isinstance(by, str) else None
+        if giver and not dm and by not in (who.get("characterIds") or []):
+            raise Refused("You can only give from your own hero.", 403)
+        owed = giving.owes(giver, ident) if giver else None
+        if owed and owed.get("held") and owed["held"] != giver.get("concentrationId"):
+            raise Refused(f"You are not concentrating on {owed.get('name')} any more.")
+        spell = giving.catalogue().get(ask["key"]) if isinstance(ask.get("key"), str) else None
+        clock = giving.casting(giver, spell) if giver and spell else {}
+        if clock.get("over") or clock.get("ends") and giving.running(fight) \
+                and fight["fightId"] == clock["ends"]["fight"] and giving.past(fight, clock["ends"]):
+            raise Refused(f"The time of {spell['name']} has run out. Cast it again to give it.")
+        if clock.get("level"):
+            ask = {**ask, "level": clock["level"]}    # a casting has the slot it was cast with
+        entry, spec = giving.build(ask, dm, giver, _brew_kept)
+        source = {"name": "the DM", "dm": True}
+        if by is not None and not giver and dm and by in rows:
+            source = {"name": str(rows[by].get("name") or "somebody")[:60], "row": by}
+        elif by is not None and not giver:
+            raise Refused("That hero is not here.", 404)
+        elif giver:
+            source = {"name": str(giver.get("name") or "somebody")[:60], "hero": by}
+        elif not dm:
+            raise Refused("Say which hero gives it.", 400)
+        entry.update(id=ident, at=now_iso(), **{"from": source}, **({"longer": clock["longer"]} if clock.get("longer") else {}))
+
+        to = ask.get("to")
+        if not isinstance(to, list) or not to or len(to) > giving.MOST \
+                or any(not isinstance(t, dict) or len(t) != 1 for t in to):
+            raise Refused("Say who gets it.", 400)
+        heads, feet = [], []
+        for t in to:
+            hid, rid = t.get("hero"), t.get("row")
+            if isinstance(rid, str) and rid in rows and rows[rid].get("characterId") in heroes:
+                hid = rows[rid]["characterId"]      # a hero's row is the hero
+            if isinstance(hid, str) and hid in heroes:
+                in_fight = any(c.get("characterId") == hid for c in rows.values())
+                if not dm and hid != by:
+                    if table.get("giving") is False:
+                        raise Refused("The DM has turned off giving between players.", 403)
+                    if hid not in claimed and not in_fight:
+                        raise Refused("That hero is not at this table.", 403)
+                    if entry.get("harm"):
+                        raise Refused("Only the DM lays that on a hero.", 403)
+                there, here = heroes[hid].get("campaignId"), (giver or {}).get("campaignId")
+                if there and here and there != here:
+                    raise Refused("That hero is in another campaign.", 403)
+                heads.append(hid)
+            elif isinstance(rid, str) and rid in rows and who:
+                feet.append(rid)
+            else:
+                raise Refused("Somebody you picked is not here any more.", 404)
+        heads, feet = list(dict.fromkeys(heads)), list(dict.fromkeys(feet))
+        if spec.get("self") and (feet or heads != [by]) and not dm:
+            raise Refused(f"{entry['name']} is for whoever uses it.", 400)
+
+        if spec.get("others") and by in heads and not dm:
+            raise Refused(f"{entry['name']} is for somebody else.", 400)
+        if giving.is_held(spec, entry.get("level")) and source.get("dm") is None:
+            holder = giver or {**rows[by], "concentration": rows[by].get("concentrating")}
+            if holder.get("concentration") == spec["name"]:
+                entry["hold"] = {"by": f"hero:{by}" if giver else by,
+                                 "id": holder.get("concentrationId") or spec["name"], "spell": spec["name"]}
+            elif not dm:
+                raise Refused(f"You are not concentrating on {spec['name']} any more.")
+        most = giving.most_targets(spec, entry.get("level"))
+        lain = (fight or {}).get("effects") or {}
+        if not dm:
+            def ours(effects):
+                return any(entry.get("hold") and not e.get("over") and e.get("hold") == entry["hold"] for e in giving.sound(effects))
+            had = {f"hero:{h}" for h, rec in heroes.items() if ours(rec.get("effects"))} | {r for r, es in lain.items() if ours(es)}
+            if len(had | {f"hero:{h}" for h in heads} | set(feet)) > most:
+                raise Refused(f"{entry['name']} is for {most} at most.", 400)
+
+        # A clock of its own day by day: the campaign of who gets it, else the table's or the giver's.
+        def day_of(hero):
+            for camp in (hero.get("campaignId"), table.get("campaignId"), (giver or {}).get("campaignId")):
+                if camp:
+                    day = day_kept(camp)
+                    return {"day": day} if isinstance(day, int) and not isinstance(day, bool) else {}
+            return {}
+
+        now, lines = dict(unread), []
+        if giver and entry.get("hold"):
+            clock = clock or giving.new_clock({**giver, "concentrationId": entry["hold"]["id"]}, entry.get("level"))
+            if clock:
+                get = [*(f"hero:{h}" for h in heads), *feet]
+                clock = giving.started(clock, fight, entry.get("level"), day_of(giver), [f"hero:{by}", *get])
+                if "time" in ask:
+                    clock = giving.lasting(clock, {**day_of(giver), **entry}, fight, get)
+                now[by] = {**giver, "concentrationClock": clock}
+                if "time" not in ask:
+                    # Whoever gets it later has it as long as the first.
+                    entry.update({k: clock[k] for k in ("time", "ends", "left", "day") if k in clock})
+        elif entry.get("hold") and "time" not in ask:
+            for e in [e for es in [*(rec.get("effects") for rec in heroes.values()), *lain.values()] for e in giving.sound(es)]:
+                if e.get("hold") == entry["hold"] and not e.get("over"):
+                    entry.update({k: e[k] for k in ("time", "ends", "left", "day") if k in e})
+                    break
+        if giver:
+            now[by], over = giving.handed_over(now[by], ident)
+            lines += [{**x, "characterId": by} for x in over]
+        targets = {f"hero:{h}" for h in heads} | set(feet)
+        gone = giving.ends_others(entry, spec, targets)
+        if gone:
+            for hid, hero in heroes.items():
+                less, off = giving.without({**now[hid], "id": hid}, lambda e, h=hid: gone(f"hero:{h}", e))
+                if off:
+                    now[hid] = less
+                    lines += [giving.line("effect_ended", less, e, why="again") for e in off]
+            lain = {r: [e for e in giving.sound(es) if not gone(r, e)] for r, es in lain.items()}
+        for i, hid in enumerate(heads):
+            one = {**day_of(heroes[hid]), **entry, "id": f"{ident}-{i}"}
+            now[hid] = giving.lay_on_hero({**now[hid], "id": hid}, one, fight)
+            if hid != by:
+                lines.append(giving.line("effect_gained", {"id": hid}, one))
+        if feet or gone:
+            lain = dict(lain)
+            for i, rid in enumerate(feet):
+                lain[rid] = giving.lay_on_row(lain.get(rid), {**day_of({}), **entry, "id": f"{ident}-r{i}"}, fight, rid)
+            fight = giving.stop_rows({**fight, "effects": lain}) if fight and who else fight
+        names = [str(heroes[h].get("name") or "somebody") for h in heads] \
+            + [str(rows[r].get("name") or "somebody") for r in feet]
+        if giver:
+            lines.insert(0, {"type": "effect_given", "characterId": by,
+                             "payload": {"name": entry["name"], "to": names}})
+        return *self._all_settled(unread, now, lines, was, fight, who), {"ok": True, "name": entry["name"], "to": names}
+
+    @staticmethod
+    def _all_settled(heroes, now, lines, was, fight, who) -> tuple:
+        """(records, lines): what an act changed, and what follows from it for
+        everybody. Who lost their hold by it drops what they gave others."""
+        changed, after, more = giving.settle_all(now, fight, timed=bool(who or fight), playing=played_alone())
+        records = {("characters", h): rec for h, rec in {**now, **changed}.items() if rec is not heroes.get(h)}
+        if who and after is not was:
+            records[("encounters", "current")] = after
+        return records, lines + more
+
+    def _lift(self, ask, _mod, who, dm, fight, heroes, _ident):
+        Refused = together.Refused                             # noqa: N806
+        on, eid = ask.get("on") or {}, ask.get("effect")
+        hid = on.get("hero") if isinstance(on, dict) else None
+        rid = on.get("row") if isinstance(on, dict) else None
+        if isinstance(hid, str) and heroes.get(hid, giving.UNREAD) is not giving.UNREAD:
+            if not dm and hid not in (who.get("characterIds") or []):
+                raise Refused("Only its player or the DM can take that off.", 403)
+            hero = {**heroes[hid], "id": hid}
+            _, one = giving.take_off(hero.get("effects"), eid)
+            used = ask.get("do") == "use"
+            now, _ = giving.without(hero, lambda e: e["id"] == eid, None if used else fight)
+            records, lines = self._all_settled(heroes, {**heroes, hid: now}, [giving.line(
+                "effect_ended", hero, one, why="used" if used else "hand")], fight, fight, who)
+            return records, lines, {"ok": True, "name": one["name"]}
+        lain = (fight or {}).get("effects") or {}
+        if isinstance(rid, str) and rid in lain and who:
+            if not dm:
+                raise Refused("Only the DM can take that off.", 403)
+            _, one = giving.take_off(lain[rid], eid)
+            left = giving.row_without(lain[rid], eid, fight, rid)
+            now = giving.stop_rows({**fight, "effects": {**lain, rid: left}})
+            return *self._all_settled(heroes, dict(heroes), [], fight, now, who), {"ok": True, "name": one["name"]}
+        raise Refused("That has ended already.")
 
     SAME = object()
 
@@ -1661,12 +2213,6 @@ class Handler(SimpleHTTPRequestHandler):
             f.close()
             raise
 
-    def do_OPTIONS(self) -> None:
-        self.send_response(204)
-        self._cors()
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-
     # ---- routing -------------------------------------------------------
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -1686,15 +2232,18 @@ class Handler(SimpleHTTPRequestHandler):
     def do_PUT(self) -> None:
         parsed = urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
+        payload = self._read_json()              # drain before judging
         if len(parts) != 3 or parts[0] != "api" or parts[1] not in KINDS:
             return self._send_json({"error": "unknown endpoint"}, 404)
         rid = safe_id(parts[2])
         if not rid:
             return self._send_json({"error": "bad id"}, 400)
-        payload = self._read_json()
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
         payload["id"] = rid       # the address decides, so no hero poses as another
+        mod = self._table()
+        if parts[1] == "characters" and mod and rid.lower() in mod.NO_HERO:
+            return self._send_json({"error": "a hero cannot have that id"}, 400)
         if parts[1] == "maps":
             payload.pop("picture", None)      # ours, made anew for each answer
         path = kind_dir(parts[1]) / f"{rid}.json"
@@ -1714,9 +2263,16 @@ class Handler(SimpleHTTPRequestHandler):
         player = me is not None and me.get("role") != "dm"
         if player and int(self.headers["Content-Length"]) > PLAYERS_MOST:
             return self._send_json(*self.TOO_LONG)
+        if parts[1] == "characters":
+            # Every screen at the table opens every hero, so one that cannot
+            # be opened is nobody's to save.
+            wrong = shape.wrong_in_hero(payload, changed[0].split(",") if changed else None)
+            if wrong:
+                return self._send_json({"error": f"not saved: the hero's {wrong} cannot be read"}, 400)
 
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
+            together.mend(DATA)                    # before it is read: it may write this very hero
             stored, damaged = None, False
             try:
                 stored = read_record(path)
@@ -1735,6 +2291,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json(*self.TOO_LONG)
                 if isinstance(was, dict):
                     was = {k: stored[k] if k in stored and v == seen[k] else v for k, v in was.items()}
+            before = copy.deepcopy(stored) if parts[1] in SETTLES else None
             picture = (stored or {}).get(PICTURE_FIELD.get(parts[1]))
             had_lore = lore_count(stored) if parts[1] == "campaigns" else 0
             if new and stored is not None:
@@ -1764,6 +2321,10 @@ class Handler(SimpleHTTPRequestHandler):
                 # the one it has. Without `picture`, or with null, it has none.
                 payload["picture"] = picture
 
+            if player and parts[1] == "characters" and stored is None and payload.get("effects"):
+                # What lies on a hero is the table's to say, also on one that
+                # is new here: an exported hero comes in without it.
+                mod.without_effects(payload)
             allowed, refusal = self._guard_write(parts[1], rid, payload)
             if damaged and (allowed or parts[1] == "characters" and self._holds(rid)):
                 # Only to who might have saved it. To anybody else "damaged"
@@ -1785,6 +2346,25 @@ class Handler(SimpleHTTPRequestHandler):
             if changed and isinstance(was, dict) and not path.exists():
                 return self._send_json({"error": "that is not saved here any more"}, 404)
 
+            if parts[1] == "encounters":
+                # What lies on the rows is the server's to write: see giving.py.
+                # But for a backup that is put back, and says so: what lay on
+                # them is part of that fight, as it was, until the next change.
+                rows = payload.pop("effects", None)
+                if "restore" not in query or changed or not isinstance(rows, dict) or not all(
+                        isinstance(es, list) and all(isinstance(e, dict) for e in es) for es in rows.values()):
+                    rows = giving.settle_rows((before or {}).get("effects"), payload, _hero_kept, before)
+                if rows:
+                    payload["effects"] = rows
+                    payload = giving.stop_rows(payload)
+            if parts[1] == "characters" and player:
+                giving.clock_from_page(payload, before)
+                giving.owed_from_page(payload, before)
+            if parts[1] == "characters" and before and "X-Toon-App" not in self.headers and "restore" not in query:
+                giving.hp_from_old_page(payload, before)
+            if parts[1] in table.PACKS:
+                # Whoever writes it: every player reads every pack.
+                payload = table.plain_veils(payload)
             payload["updatedAt"] = write_stamp()
             text = json.dumps(payload, ensure_ascii=False, indent=1)
             if player and (len(text) > max(PLAYERS_MOST, path.stat().st_size if path.exists() else 0)
@@ -1798,6 +2378,8 @@ class Handler(SimpleHTTPRequestHandler):
                 keep_replaced(parts[1], rid, path)
             write_whole(path, text)       # atomic: never leave a half-written character
             keep_copy(parts[1], rid, text, time.time(), every=COPY_EVERY)
+            # A backup put back is as it was, and nobody's turn or spell ends by it.
+            settled = set() if "restore" in query and not player else self._settle_after(parts[1], rid, before, payload, me)
         if parts[1] == "pages" and changed and "given" in changed[0].split(","):
             mod = self._table()
             # Undo puts the last showing back, and that was not now: whoever has
@@ -1830,6 +2412,9 @@ class Handler(SimpleHTTPRequestHandler):
             if mod and mod.restyle_profile(rid, self._reads(payload, self.UNSEATED)).get("ok"):
                 bump("table", rid, None)
         out = {"ok": True, "id": rid, "rev": rev, "updatedAt": payload["updatedAt"]}
+        if (parts[1], rid) in settled:
+            payload = read_record(path)
+            out["updatedAt"] = payload["updatedAt"]
         if changed:
             out["record"] = light_record(parts[1], self._reads(payload, me), rid)
         return self._send_json(out)
@@ -1846,6 +2431,18 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path in self.TOOL_POSTS and not self._dm_or_here():
             self._read_bytes()
             return self._send_json({"error": "only the DM's machine may write that"}, 403)
+
+        if parsed.path == "/api/give":
+            payload = self._read_json()
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            return self._give(payload)
+
+        if parsed.path == "/api/trade":
+            payload = self._read_json()
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            return self._trade(payload)
 
         if parsed.path == "/api/copies/restore":
             payload = self._read_json()          # drain before judging
@@ -1908,8 +2505,10 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
-            name = (self.headers.get("X-Filename") or "").strip()
-            if not safe_name(name) or not name.lower().endswith(".pdf"):
+            q = parse_qs(parsed.query)
+            name = self.headers.get("X-Filename") or ""
+            name = (unquote(name) if self.headers.get("X-Filename-Encoded") else name).strip()
+            if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]|\.\.", name):
                 return self._send_json(
                     {"error": "X-Filename must be a .pdf file name"}, 400)
             if raw is None:
@@ -1920,7 +2519,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
-            q = parse_qs(parsed.query)
+            name = shelf_mod.clean_name(name)
             category = (q.get("category") or [None])[0]
             if category is not None and category not in shelf_mod.CATEGORIES:
                 return self._send_json({"error": "unknown category"}, 400)
@@ -1937,25 +2536,17 @@ class Handler(SimpleHTTPRequestHandler):
                 incoming.mkdir(parents=True, exist_ok=True)
                 tmp = incoming / f"{digest}-{name}"
                 tmp.write_bytes(raw)
-                entry = shelf_mod.shelve_file(tmp, category, origin="upload",
+                entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(),
                                               name=name)
                 # alreadyKnown returns early without moving; drop the temp.
                 if tmp.exists():
                     patiently(tmp.unlink)
-                return self._send_json({
-                    "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
-                    "name": entry.get("file"), "hash": entry.get("hash", digest),
-                    "category": entry.get("category"),
-                    "confidence": entry.get("confidence"),
-                    "evidence": entry.get("evidence", []),
-                    "slug": shelf_mod.slug_for(entry.get("file", name)),
-                    "written": entry.get("written", {}),
-                    "pages": entry.get("pages"),
-                    "error": entry.get("error"),
-                })
+                return self._send_json(book_answer(entry, digest))
             except ImportError as exc:
                 tmp.unlink(missing_ok=True)
-                return self._send_json({"error": str(exc)}, 501)
+                import extras                                  # noqa: PLC0415
+                return self._send_json({"error": " ".join([str(exc).split(". ")[0] + ".", *extras.how_to()]), "why": "packages",
+                                        "fix": extras.how_to()}, 501)
             except Exception as exc:                           # noqa: BLE001
                 return self._send_json(
                     {"error": f"{type(exc).__name__}: {exc}"}, 500)
@@ -2003,6 +2594,28 @@ class Handler(SimpleHTTPRequestHandler):
                 write_manifest(man)
             return self._send_json({"ok": True, "hash": digest,
                                     "category": category})
+
+        if parsed.path in ("/api/shelf/stop", "/api/shelf/retry"):
+            # {hash}: end the reading of a book, or read a refused one again.
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            import shelf as shelf_mod                          # noqa: PLC0415
+            digest = str(payload.get("hash") or "")
+            if parsed.path.endswith("stop"):
+                return self._send_json({"ok": True, "stopped": pdf_guard.stop(digest)})
+            if any(r["hash"] == digest for r in pdf_guard.reading()):
+                return self._send_json({"busy": True, "error": "that book is being read already"}, 409)
+            _no_text.pop(digest, None)
+            entry = shelf_mod.refresh(digest, _shelf_paths(), INBOX, asked=True)
+            if not entry:
+                return self._send_json({"error": "no such book in the library"}, 404)
+            return self._send_json(book_answer(entry, digest))
 
         if parsed.path == "/api/shelf/remove":
             # Undo an accidental drop. ONLY for uploads: an uploaded file's
@@ -2106,8 +2719,10 @@ class Handler(SimpleHTTPRequestHandler):
                 with _write_lock:
                     build_pdf(sheet, path)
             except Exception as exc:                       # noqa: BLE001
-                return self._send_json(
-                    {"error": f"{type(exc).__name__}: {exc}"}, 500)
+                # What went wrong is for the DM's own window. Sent back, it
+                # told a player which files this computer has.
+                print(f"  A sheet could not be made: {type(exc).__name__}: {exc}", file=sys.stderr)
+                return self._send_json({"error": "that sheet could not be made into a PDF"}, 500)
 
             body = path.read_bytes()
             self.send_response(200)
@@ -2115,7 +2730,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Disposition",
                              f'attachment; filename="{path.name}"')
             self.send_header("Content-Length", str(len(body)))
-            self._cors()
             self.end_headers()
             self.wfile.write(body)
             return None
@@ -2150,14 +2764,17 @@ class Handler(SimpleHTTPRequestHandler):
                 who = mod.whoami(self._token())
                 if not self._is_local() and (not who or who.get("role") != "dm"):
                     return self._send_json({"error": "only the DM can close the table"}, 403)
-                out = mod.close_table()
                 # Its fight goes with it, or the next table's phones open on
                 # round 4 of a battle they were never in.
                 fight = kind_dir("encounters") / "current.json"
                 with _write_lock:
+                    together.mend(DATA)
+                    out = mod.close_table()
                     if fight.exists():
+                        was = fight_kept()
                         patiently(fight.unlink)
                         bump("encounters", "current", self._client())
+                        settle_effects(mod, who, None, was)
                 bump("table", None, self._client())
                 return self._send_json(out)
 
@@ -2193,6 +2810,20 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._send_json(out, 409)
                 bump("table", cid, self._client())
                 return self._send_json(out)
+
+            if action == "giving":
+                if not self._dm_token(mod, "only the DM says who may give"):
+                    return None
+                out = mod.set_giving(payload.get("open") is not False)
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
+
+            if action == "trading":
+                if not self._dm_token(mod, "only the DM says how heroes trade"):
+                    return None
+                out = mod.set_trading(payload.get("how"))
+                bump("table", None, self._client())
+                return self._send_json(out, 200 if out.get("ok") else 409)
 
             if action == "forge":
                 # Open or close character building. Strictly the DM's token -
@@ -2277,7 +2908,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "bad json body"}, 400)
             import connectors                              # noqa: PLC0415
             try:
-                if "job" in payload:
+                if "recapAway" in payload:
+                    connectors.save_recap_away(payload["recapAway"])
+                elif "job" in payload:
                     connectors.save_job(payload["job"], payload.get("service"), payload.get("model"))
                 else:
                     connectors.save_secret(payload.get("name"), payload.get("value"),
@@ -2351,13 +2984,16 @@ class Handler(SimpleHTTPRequestHandler):
             system = str(payload["system"]) if payload.get("system") else None
             # CLAMPED. An unclamped integer out of a request body is how one
             # call becomes a hundred dollars.
-            max_tokens = int(_clamp(payload.get("maxTokens"), 1, 2000, 400))
+            # A recap comes back as long as it went, so it may have more.
+            max_tokens = int(_clamp(payload.get("maxTokens"), 1, 6000 if cap_id == connectors.RECAP else 2000, 400))
             seconds = _clamp(payload.get("seconds"), 0.5, 22, 4)
 
             # Who does it NOW. A page can be hours old, and the choice made on
             # another device since: words and money go only to the service and
             # model, at the price, that the page says it showed.
-            now = connectors.plan(cap_id, how, payload.get("provider"), seconds)
+            now = connectors.plan(
+                cap_id, how, payload.get("provider"), seconds,
+                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")))
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
             said = payload.get("agreed")
@@ -2490,9 +3126,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json(
                     {"error": "join the table first", "needsJoin": True}, 401)
             if who.get("role") != "dm":
-                world = getattr(mod, "WORLD_TYPES", set())
-                forged = [e for e in events if isinstance(e, dict)
-                          and e.get("type") in world]
+                forged = [e for e in events if e.get("type") in mod.WORLD_TYPES or mod.not_theirs(e, who)]
                 if forged:
                     return self._send_json(
                         {"error": "only the DM writes what the world does",
@@ -2535,7 +3169,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if len(asked.keys() - answered) > mod.SUGGESTIONS_WAITING:
                         return self._send_json({"error": "the DM has enough from you to read for "
                                                 "now. Send this one later."}, 429)
-                events = mod.stamp_events([mod.plain_suggestion(mod.plain_answer(ev)) for ev in events], who, idle)
+                events = mod.stamp_events([mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev))) for ev in events], who, idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
             append_events(events)
@@ -2578,6 +3212,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._send_json(*refusal)
 
         with _write_lock:
+            together.mend(DATA)
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
             try:
@@ -2587,6 +3222,8 @@ class Handler(SimpleHTTPRequestHandler):
                 keep_copy(parts[1], rid, text, when)
             except Damaged:
                 set_aside(path, damaged_dir())
+                text = "{}"
+            self._settle_after(parts[1], rid, plain_json(text), None, self._viewer())
         return self._send_json({"ok": True, "deleted": rid,
                                 "rev": bump(parts[1], rid, self._client())})
 
@@ -2615,7 +3252,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -2639,7 +3275,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
-            self._cors()
             self.end_headers()
             # No Content-Length, so the body is delimited by the close. Telling
             # the base class not to reuse this connection keeps it honest.
@@ -2735,7 +3370,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
-        self._cors()
         if same:
             self.end_headers()
             return None
@@ -2817,32 +3451,45 @@ class Handler(SimpleHTTPRequestHandler):
                 # a re-extraction (better splitter, CLI re-run) updates it,
                 # and the Deck must report what the book yields NOW.
                 written = e.get("written", {})
+                adventure = False
                 out_dir = e.get("outputDir")
                 if out_dir:
                     rep_fp = Path(out_dir) / "_report.json"
                     try:
                         if rep_fp.is_file():
-                            written = json.loads(rep_fp.read_text(
-                                encoding="utf-8")).get("written", written)
+                            report = json.loads(rep_fp.read_text(encoding="utf-8"))
+                            written = report.get("written", written)
+                            adventure = bool(report.get("adventure"))
                     except (OSError, ValueError):
                         pass
                 cats.setdefault(e["category"], []).append({
                     "name": e.get("file"), "hash": digest,
-                    "slug": shelf_mod.slug_for(e.get("file", "")),
+                    "slug": shelf_mod.folder_name(e),
+                    "document": Path(out_dir).name if out_dir else None,
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),
-                    "written": written,
+                    "written": written, "adventure": adventure,
                     "pages": e.get("pages"),
                     "origin": e.get("origin"),
                     "present": bool(sp and Path(sp).exists()),
                     "extractedOk": bool(e.get("outputDir")) and not e.get("error"),
                     "error": e.get("error"),
+                    "say": e.get("say"), "why": e.get("why"),
                     "at": e.get("at"),
                 })
             for rows in cats.values():
                 rows.sort(key=lambda r: (r.get("name") or "").lower())
             return self._send_json({"shelfDir": str(SHELF), "categories": cats})
+
+        if parts == ["api", "shelf", "reading"]:
+            # What is being read now: hash, name, pages done, seconds.
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            return self._send_json({"reading": pdf_guard.reading()})
 
         if len(parts) == 4 and parts[:3] == ["api", "shelf", "sections"]:
             # A shelved book in reading order, ready for the Deck's review
@@ -2854,7 +3501,8 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
             include_all = (parse_qs(parsed.query).get("all") or ["0"])[0] == "1"
-            rows = shelf_mod.sections_for(slug, include_all=include_all)
+            shelf_mod.refresh_folder(slug, _shelf_paths(), INBOX)
+            rows = shelf_mod.sections_for(slug, include_all=include_all, paths=_shelf_paths())
             return self._send_json({"slug": slug, "total": len(rows),
                                     "sections": rows})
 
@@ -2862,8 +3510,11 @@ class Handler(SimpleHTTPRequestHandler):
             # One structured view of everything the app can see, grouped by
             # where it came from. The old flat list mixed 118 generated files
             # in with the corpus and whatever the user had dropped.
-            split_reports = autosplit_inbox()
+            just_split = read_inbox()
 
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            known = read_manifest().get("processed", {})
             inbox_files = []
             if INBOX.exists():
                 for p in sorted(INBOX.iterdir()):
@@ -2879,11 +3530,22 @@ class Handler(SimpleHTTPRequestHandler):
                         "kind": p.suffix.lower().lstrip("."),
                         "url": f"/library/inbox/{p.name}",
                     })
+                    if p.suffix.lower() == ".pdf":
+                        digest = inbox_hash(p)
+                        e = known.get(digest) or {}
+                        inbox_files[-1].update(hash=digest, say=e.get("say"), why=e.get("why"))
 
             # Which shelf category (if any) each extraction belongs to, so the
             # workshop can badge a document without a second request.
+            tools_on_path()
+            import shelf as shelf_mod                          # noqa: PLC0415
             cat_by_doc = {}
+            # Books whose PDF is still here, so that they can be read again.
+            kept = set()
             for e in read_manifest().get("processed", {}).values():
+                if e.get("outputDir") and (Path(e["shelfPath"]).exists() if e.get("shelfPath")
+                                           else (INBOX / e.get("file", "")).is_file()):
+                    kept.add(Path(e["outputDir"]).name)
                 if e.get("category") and e.get("outputDir"):
                     cat_by_doc[Path(e["outputDir"]).name] = e["category"]
 
@@ -2930,13 +3592,16 @@ class Handler(SimpleHTTPRequestHandler):
                                 for r in rows
                             ]
 
+                    seen = shelf_mod.found_in({"outputDir": str(d)})
                     documents.append({
+                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure")},
+                        "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
                         "document": d.name,
                         "source": report.get("file", d.name),
                         "pages": report.get("pages"),
                         "category": cat_by_doc.get(d.name),
                         "contents": contents,
-                        "subclasses": report.get("subclasses", []),
+                        "subclasses": seen["subclasses"],
                         "other": other,
                         "url": f"/library/extracted/{d.name}",
                     })
@@ -2961,7 +3626,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "inbox": inbox_files,
                 "documents": documents,
                 "corpus": corpus_files,
-                "justSplit": [r.get("file") for r in split_reports if r.get("file")],
+                "justSplit": just_split,
+                "reading": pdf_guard.reading(),
                 # Kept so older callers keep working during the transition.
                 "files": (
                     [{**f, "origin": "inbox"} for f in inbox_files]
@@ -3027,14 +3693,16 @@ class Handler(SimpleHTTPRequestHandler):
                 # other caller takes the cached one, which is what keeps this
                 # endpoint off the critical path of both the screen and of
                 # every model call that has to pick a provider.
-                fresh = parse_qs(urlparse(self.path).query).get("fresh", ["0"])[0]
-                said = connectors.describe(fresh=fresh not in ("0", "", "false"))
+                asked = parse_qs(urlparse(self.path).query)
+                fresh = asked.get("fresh", ["0"])[0]
+                said = connectors.describe(fresh=fresh not in ("0", "", "false"),
+                                           letters=int(_clamp(asked.get("letters", ["0"])[0], 0, 10**7, 0)))
                 why = self._no_keys(writing=False)
                 # Whether THIS reader may add a key, and if not, why.
                 said["keys"] = {"mayChange": why is None, "why": why}
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
-                    for name in ("jobs", "willDo", "tries"):
+                    for name in ("jobs", "willDo", "tries", "recapAway"):
                         said.pop(name, None)
                 return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
@@ -3098,6 +3766,9 @@ class Handler(SimpleHTTPRequestHandler):
             doc, name = parts[2], parts[3]
             if not safe_name(doc) or not safe_name(name):
                 return self._send_json({"error": "bad path"}, 400)
+            tools_on_path()
+            import shelf as shelf_mod                          # noqa: PLC0415
+            shelf_mod.refresh_folder(doc, _shelf_paths(), INBOX)
             path = EXTRACTED / doc / name
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
@@ -3269,7 +3940,7 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 limit = 2000
 
-            out = read_events(want, limit)
+            out = read_events(want, limit, types)
             # The kind routes have redacted since the beginning. This one
             # never did, and it sits ABOVE them in the dispatch, so it was
             # never going to inherit it - which is how a secret clock's
@@ -3338,6 +4009,9 @@ class Handler(SimpleHTTPRequestHandler):
                     except FileNotFoundError:
                         continue                           # deleted this moment
                     except (Damaged, OSError):
+                        # One that is in use cannot be asked whether it is this reader's.
+                        if mod and mod.hidden_from(me, parts[1], None):
+                            continue
                         records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
                                         "_error": "unreadable"})
                 if parts[1] == "pages" and query.get("tonight") == ["1"]:
@@ -3471,6 +4145,14 @@ def _idle_watch(srv, seconds: float) -> None:
         return
 
 
+def finish_acts() -> None:
+    """What was under way when the server was stopped last time."""
+    # All of the log and not its end: an act that has to wait is ended later,
+    # and by then the Story has gone on.
+    if together.finish_all(DATA, append_events, lambda i: bool(read_events(lambda ev: ev.get("id") == i, 1))):
+        sys.stderr.write("  an unfinished change waits: a file is in use, or the disk is full\n")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Toon Anvil server")
     ap.add_argument("--port", type=int, default=7801)
@@ -3526,6 +4208,7 @@ def main() -> int:
     else:
         print("compendium: MISSING - run python tools/srd_convert.py")
 
+    finish_acts()
     srv = Server((args.host, args.port), Handler)
     if args.host in ("0.0.0.0", ""):
         # 0.0.0.0 is a bind address, not a place a browser can go - print

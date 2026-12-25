@@ -9,11 +9,12 @@ import { calendarOf, dayWords } from '../../core/calendar.js';
 import { readWhen } from '../../core/calendar-text.js';
 import { finishStrikes, strikesOf, undoStrike, canUndo, tellStrike, isFull } from '../../core/strikes.js';
 import { STATES } from '../../core/quests.js';
+import { standingWords } from '../../core/regard.js';
+import { clampRepute } from '../shop/pricing.js';
 import { questsOf } from './quests.js';
 import { once, readEvents, repaintDays } from './days.js';
 
 const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
-const held = (n) => Math.max(-10, Math.min(10, n));
 const factionOf = (campaign, id) => (campaign.factions || []).find((f) => f.id === id);
 const questOf = (campaign, id) => questsOf(campaign).find((q) => q.id === id);
 
@@ -22,8 +23,7 @@ function says(s, campaign) {
   if (s.kind === 'standing') {
     const f = factionOf(campaign, s.factionId);
     if (!f) return 'A faction that was removed: nothing happens';
-    const now = Number(f.standing) || 0;
-    return `${f.name}: standing ${signed(s.by)}, from ${now} to ${held(now + s.by)}`;
+    return `${f.name}: standing ${signed(s.by)}, from ${standingWords(f.standing)} to ${standingWords(clampRepute(f.standing) + s.by)}`;
   }
   if (s.kind === 'quest') {
     const q = questOf(campaign, s.questId);
@@ -33,7 +33,7 @@ function says(s, campaign) {
 }
 
 const did = (fired, campaign) => [
-  ...(fired.standing || []).filter((s) => s.by).map((s) => `${factionOf(campaign, s.factionId)?.name || 'A faction'}: standing ${signed(s.by)}`),
+  ...(fired.standing || []).filter((s) => s.by).map((s) => `${factionOf(campaign, s.factionId)?.name || 'A faction'}: standing ${signed(s.by)}, to ${standingWords(s.value)}`),
   ...(fired.did || []).filter((d) => !d.failed).map((d) => (d.kind === 'quest' ? `${questOf(campaign, d.questId)?.name || 'A quest'}: ${(STATES[d.state] || '').toLowerCase()}`
     : 'a reminder was written'))].join('. ');
 
@@ -53,7 +53,7 @@ const stayed = (stays, campaign) => stays.map((d) => {
 export function effectLine(ev, campaign) {
   const p = ev.payload || {};
   const clock = (campaign?.clocks || []).find((c) => c.id === p.clockId)?.label || 'A clock that was removed';
-  const what = [...(p.standing || []).map((s) => `${factionOf(campaign, s.factionId)?.name || 'a faction'} ${signed(s.by)}, now ${s.value}`),
+  const what = [...(p.standing || []).map((s) => `${factionOf(campaign, s.factionId)?.name || 'a faction'} ${signed(s.by)}, now ${standingWords(s.value)}`),
     ...(p.quests || []).map((q) => `${questOf(campaign, q.questId)?.name || 'a quest'}: ${(STATES[q.state] || '').toLowerCase()}`),
     p.reminders ? 'a reminder' : ''].filter(Boolean).join('; ');
   return `${clock}${p.undone ? ' was taken back' : ' did its work'}${what ? `: ${what}` : ''}`;

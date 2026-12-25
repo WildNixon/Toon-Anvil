@@ -37,6 +37,8 @@
 import { LINK } from './store.js';
 import { castOf, changeCampaign } from './campaign.js';
 import { changeRecord } from './db.js';
+import { standingWords } from './regard.js';
+import { clampRepute } from '../modes/shop/pricing.js';
 
 export const WORDS_LONG = 60;
 /** What is offered, each with the feeling it usually comes with. */
@@ -116,9 +118,11 @@ export function readWorld({ campaign, people = [], heroes = [], events = [], pla
       put({ key: `${n.key}:${t.id}`, a, b, both: t.way === 'both', words: say(t.words).trim() || 'knows', feeling: clamp(t.feeling),
         shown: t.shown === true, from: 'tie', own: t, holder: n.key });
     }
-    const standing = Number(n.kind === 'people' ? n.rec.disposition : n.rec.standing) || 0;
+    const person = n.kind === 'people';
+    const standing = person ? Number(n.rec.disposition) || 0 : clampRepute(n.rec.standing);
     if (standing) {
-      put({ key: `${n.key}:standing`, a: n.key, b: PARTY, words: `stands at ${standing > 0 ? '+' : ''}${standing} with`,
+      put({ key: `${n.key}:standing`, a: n.key, b: PARTY, 
+        words: `stands at ${person ? `${standing > 0 ? '+' : ''}${standing}` : standingWords(standing)} with`,
         feeling: Math.sign(standing) * (Math.abs(standing) > 4 ? 2 : 1), shown: true, from: 'standing' });
     }
     if (players) continue;

@@ -18,6 +18,7 @@ import { getState, el, toast, keeping } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { go } from '../../app.js';
 import * as session from '../../core/session.js';
+import { waySelect } from './trades.js';
 import { weatherFor } from '../../core/weather.js';
 import { currentRegion } from '../../core/campaign.js';
 import { boardOf, buildMetric } from '../../core/chartdata.js';
@@ -25,8 +26,9 @@ import { openBoard } from './board.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
-  sendTrouble, onSendTrouble,
+  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen,
 } from './runner.js';
+import * as desk from './fightdesk.js';
 import { mapView } from '../../ui/map.js';
 import { sheetPrompt } from '../../ui/kit.js';
 import { partyPanel } from './party.js';
@@ -144,9 +146,9 @@ function paint() {
   const main = el('div', { class: 'cockpit-main' });
   const rail = el('div', { class: 'cockpit-rail' });
 
-  main.append(runnerPanel({
+  main.append(...ritualNotes(), runnerPanel({
     characters: getState().characters || [],
-    sources: ctx.sources(), monsters: ctx.monsters, redraw: draw,
+    sources: ctx.sources(), monsters: ctx.monsters, redraw: draw, desk,
   }));
 
   // Between fights the middle of the desk is for the next one.
@@ -183,6 +185,21 @@ function paint() {
   box.append(cockpit);
 }
 
+/**
+ * A Ritual takes ten minutes that the players may not have, fight or no fight,
+ * so it is said until it is pressed away. No clock moves by it: what the time
+ * costs is the DM's to say.
+ */
+function ritualNotes() {
+  return ritualsHeard().map(({ id, characterId, spell, minutes }) => {
+    const who = (getState().characters || []).find((x) => x.id === characterId)?.name || 'A player';
+    return el('div', { class: 'strip ritual-note', role: 'status' },
+      el('span', { class: 'grow' }, `${who} casts ${spell} as a Ritual. ${minutes} minutes pass.`),
+      el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Put away the note about ${spell}`,
+        onClick: () => { ritualSeen(id); draw(); } }, 'Put it away'));
+  });
+}
+
 /** Between fights: the clocks as they stand. They are moved on the Deck. */
 function pressingPanel() {
   const clocks = drawChart(buildMetric('clocks', [], { campaign, seat: 'dm' }), { id: 'stage-clocks' });
@@ -200,8 +217,7 @@ function preparedPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Prepared'));
   const templates = campaign.encounterTemplates || [];
-  const monsterName = (id) => (ctx.monsters || [])
-    .find((x) => x.id === id)?.name || id;
+  const monsterName = (id) => desk.monsterOf(id, ctx.monsters)?.name || id;
 
   if (!templates.length) {
     panel.append(el('p', { class: 'muted fine' },
@@ -265,7 +281,7 @@ function preparedPanel() {
 function deploy(t) {
   let landed = 0;
   for (const m of t.monsters || []) {
-    const mon = (ctx.monsters || []).find((x) => x.id === m.monsterId);
+    const mon = desk.monsterOf(m.monsterId, ctx.monsters);
     if (mon) { addMonsters(mon, m.count); landed += m.count; }
   }
   toast(landed
@@ -679,6 +695,21 @@ function tableStrip() {
     },
   }, forge ? 'Close the forge' : 'Open the forge'));
   panel.append(forgeRow);
+
+  const trades = el('div', { class: 'desk-row' });
+  trades.append(el('span', { class: 'chip' }, 'Trades'),
+    el('span', { class: 'muted fine grow' }, 'Between heroes, and with the party chest. The log is on Story.'), waySelect(ctx.redraw));
+  panel.append(trades);
+  const giving = session.givingOpen();
+  panel.append(el('div', { class: 'desk-row' },
+    el('span', { class: 'chip' }, giving ? 'Giving effects: on' : 'Giving effects: off'),
+    el('span', { class: 'muted fine grow' }, giving ? 'Players can lay Bless and the like on each other.'
+      : 'Only you lay effects on the heroes. Players still have their own.'),
+    el('button', { class: 'act ghost small', onClick: async () => {
+      const out = await session.setGiving(!giving);
+      if (!out.ok) toast(out.error || 'That did not change. Try again.', 'bad');
+      ctx.redraw();
+    } }, giving ? 'Turn it off' : 'Turn it on')));
 
   // One row per profile ------------------------------------------------
   for (const prof of status.profiles || []) {

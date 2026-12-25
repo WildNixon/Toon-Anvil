@@ -18,7 +18,7 @@ import * as live from '../../core/live.js';
 import * as session from '../../core/session.js';
 import { activeCampaign, changeCampaign, castOf } from '../../core/campaign.js';
 import { moveLore } from '../../core/pages.js';
-import { recover, hearFight, hearRolls } from './runner.js';
+import { recover, hearFight, hearTable } from './runner.js';
 import { mapIdle } from '../../ui/map.js';
 import { refreshFeeds } from '../../ui/components/liveside.js';
 import * as stage from './stage.js';
@@ -49,7 +49,7 @@ export async function render(root) {
   let drawn = false;
   // Together: none of these needs the answer of another.
   [campaign] = await Promise.all([activeCampaign(), dmData(), recover(() => { if (drawn && here()) draw(); })]);
-  await hearRolls();          // it asks nothing when the fight has begun
+  await hearTable();          // the players' rolls, and what they say into the fight
   // The campaign's NPCs, so the DM can save a voice to one from the Stage -
   // the first DM-side use of the npcs kind. Best-effort: an offline solo
   // Stage still runs.
@@ -83,7 +83,7 @@ export async function render(root) {
     // which emptied the monster search and put the board back to zoom 1.
     // Unless it is a player's initiative for the fight being set up.
     if (live.onlyEvents(news)) {
-      if (await hearRolls() && !left()) { await mapIdle(); if (!left()) draw(); }
+      if (await hearTable() && !left()) { await mapIdle(); if (!left()) draw(); }
       else if (!left()) refreshFeeds(container);
       return;
     }
@@ -100,7 +100,7 @@ export async function render(root) {
     }
     if (news.gap || news.changes.some((c) => DM_CUSTOM.includes(c.kind))) await dmData();
     if (news.gap || news.changes.some((c) => c.kind === 'encounters')) await hearFight();
-    if (news.gap || news.changes.some((c) => c.kind === 'events')) await hearRolls();
+    if (news.gap || news.changes.some((c) => c.kind === 'events')) await hearTable();
     campaign = await activeCampaign();
     npcs = castOf(await db.list('npcs').catch(() => []), campaign);
     await mapIdle();

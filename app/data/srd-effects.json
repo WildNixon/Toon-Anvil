@@ -107,7 +107,7 @@
       "Otherworldly Leap": [{"type": "always_prepared_spells", "byLevel": {"1": ["Jump"]}, "atWill": true}],
       "Visions of Distant Realms": [{"type": "always_prepared_spells", "byLevel": {"1": ["Arcane Eye"]}, "atWill": true}],
       "Whispers of the Grave": [{"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Dead"]}, "atWill": true}],
-      "Pact of the Chain": [{"type": "always_prepared_spells", "byLevel": {"1": ["Find Familiar"]}, "atWill": true}],
+      "Pact of the Chain": [{"type": "always_prepared_spells", "byLevel": {"1": ["Find Familiar"]}, "atWill": true, "castingTime": "Action"}],
       "Eldritch Mind": [{"type": "advantage_rule", "mode": "advantage", "on": "Constitution saves to keep Concentration"}],
       "Gift of the Depths": [
         {"type": "speed_grant", "mode": "swim", "value": "equal"},
@@ -147,7 +147,7 @@
       ],
       "Draconic Flight": [
         {"type": "resource", "name": "Draconic Flight", "max": [[5, 1]], "recharge": "long"},
-        {"type": "toggle", "name": "Draconic Flight", "key": "draconic-flight", "default": "off", "minLevel": 5, "options": [
+        {"type": "toggle", "name": "Draconic Flight", "key": "draconic-flight", "endsOnRest": true, "default": "off", "minLevel": 5, "options": [
           {"key": "off", "label": "Off"},
           {"key": "on", "label": "On"}
         ]},
@@ -236,7 +236,7 @@
       {"type": "choice", "key": "weapon-mastery-barbarian", "name": "Weapon mastery", "from": "weapons", "count": [[1, 2], [4, 3], [10, 4]], "pool": "weapon-mastery", "changes": "rest", "match": "melee"}
     ],
     "Danger Sense": [
-      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity saving throws"}
+      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity saving throws", "unlessIdle": true}
     ],
     "Primal Knowledge": [
       {"type": "choice", "key": "primal-knowledge", "name": "Primal Knowledge skill", "from": "skills", "only": ["animal handling", "athletics", "intimidation", "nature", "perception", "survival"], "pool": "skill"}
@@ -264,7 +264,7 @@
     ],
     "Rage": [
       { "type": "resource", "name": "Rage", "max": "rageUses", "recharge": "long", "shortRest": 1 },
-      { "type": "toggle", "name": "Rage", "key": "rage", "unless": "heavy", "default": "calm",
+      { "type": "toggle", "name": "Rage", "key": "rage", "endsOnRest": true, "unless": "heavy", "default": "calm",
         "options": [{ "key": "calm", "label": "Calm" }, { "key": "raging", "label": "Raging" }] },
       { "type": "resistance", "types": ["bludgeoning", "piercing", "slashing"],
         "requiresToggle": "rage:raging" },
@@ -396,7 +396,7 @@
       {"type": "advantage_rule", "mode": "advantage", "on": "Athletics checks"}
     ],
     "Survivor": [
-      {"type": "advantage_rule", "mode": "advantage", "on": "Death saving throws"}
+      {"type": "advantage_rule", "mode": "advantage", "on": "Death saving throws", "twentyOn": 18}
     ],
     "Second Wind": [
       { "type": "resource", "name": "Second Wind", "max": "secondWindUses", "recharge": "short", "shortRest": 1 }
@@ -426,7 +426,7 @@
       {"type": "resource", "name": "Wholeness of Body", "max": "wis", "recharge": "long", "min": 1}
     ],
     "Superior Defense": [
-      {"type": "toggle", "name": "Superior Defense", "key": "superior-defense", "default": "off", "options": [{"key": "off", "label": "Off"}, {"key": "on", "label": "On"}]},
+      {"type": "toggle", "name": "Superior Defense", "key": "superior-defense", "endsOnRest": true, "default": "off", "options": [{"key": "off", "label": "Off"}, {"key": "on", "label": "On"}]},
       {"type": "resistance", "types": ["acid", "bludgeoning", "cold", "fire", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"], "requiresToggle": "superior-defense:on"}
     ],
     "Monk's Focus": [
@@ -478,7 +478,7 @@
       {"type": "always_prepared_spells", "byLevel": {"3": ["Protection from Evil and Good", "Shield of Faith"], "5": ["Aid", "Zone of Truth"], "9": ["Beacon of Hope", "Dispel Magic"], "13": ["Freedom of Movement", "Guardian of Faith"], "17": ["Commune", "Flame Strike"]}}
     ],
     "Sacred Weapon": [
-      {"type": "toggle", "name": "Sacred Weapon", "key": "sacred-weapon", "default": "off", "options": [
+      {"type": "toggle", "name": "Sacred Weapon", "key": "sacred-weapon", "endsOnRest": true, "default": "off", "options": [
         {"key": "off", "label": "Off"},
         {"key": "on", "label": "On"}
       ]},
@@ -591,7 +591,7 @@
     ],
     "Dragon Wings": [
       {"type": "resource", "name": "Dragon Wings", "max": "1", "recharge": "long"},
-      {"type": "toggle", "name": "Dragon Wings", "key": "dragon-wings", "default": "off", "options": [
+      {"type": "toggle", "name": "Dragon Wings", "key": "dragon-wings", "endsOnRest": true, "default": "off", "options": [
         {"key": "off", "label": "Off"},
         {"key": "on", "label": "On"}
       ]},
@@ -599,7 +599,7 @@
     ],
     "Dragon Companion": [
       {"type": "resource", "name": "Free Summon Dragon", "max": "1", "recharge": "long"},
-      {"type": "always_prepared_spells", "byLevel": {"18": ["Summon Dragon"]}, "pool": "Free Summon Dragon"}
+      {"type": "always_prepared_spells", "byLevel": {"18": ["Summon Dragon"]}, "pool": "Free Summon Dragon", "noMaterial": true}
     ],
     "Elemental Affinity": [
       { "type": "choice", "key": "elemental-affinity", "name": "Elemental affinity", "options": [
@@ -615,7 +615,7 @@
     ],
     "Innate Sorcery": [
       { "type": "resource", "name": "Innate Sorcery", "max": "2", "recharge": "long" },
-      {"type": "toggle", "name": "Innate Sorcery", "key": "innate-sorcery", "default": "off", "options": [{"key": "off", "label": "Off"}, {"key": "on", "label": "On"}]},
+      {"type": "toggle", "name": "Innate Sorcery", "key": "innate-sorcery", "endsOnRest": true, "default": "off", "options": [{"key": "off", "label": "Off"}, {"key": "on", "label": "On"}]},
       {"type": "spell_dc", "value": 1, "requiresToggle": "innate-sorcery:on"},
       {"type": "advantage_rule", "mode": "advantage", "on": "Sorcerer spell attacks", "requiresToggle": "innate-sorcery:on"}
     ]

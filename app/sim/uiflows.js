@@ -1217,6 +1217,8 @@ export const FLOWS = [
         c.ok(/Fireball, DEX save DC 15/.test(boom) && /fire damage/.test(boom), 'the card has the DC and the damage', boom);
         c.eq(left(), { 5: 1 }, 'and the slot picked is the one spent');
 
+        // For half a second after a casting its button takes no tap: that is an impatient thumb.
+        await new Promise((r) => { setTimeout(r, 600); });
         press('Fireball');
         await waitFor(() => doc.querySelector('.action-sheet'));
         button(doc.querySelector('.action-sheet'), 'Cancel')?.click();
@@ -1272,6 +1274,78 @@ export const FLOWS = [
         tick('Rage')?.click();
         c.ok(await waitFor(() => (getState().character.toggles?.rage === 'calm' ? true : null)), 'and can be ended');
         c.eq(getState().character.resourceState.Rage, 2, 'which gives none back');
+      } finally {
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
+        await tab('Overview');
+      }
+    },
+  },
+
+  {
+    id: 'cast_asked_ritual_font',
+    title: 'A casting asks first, a Ritual takes no slot, and points become a slot',
+    why: 'A tap on Fly ended Bless without a word, and a spell with the Ritual tag cost a slot every time.',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'play', 'spells', 'cast-questions', 'rituals', 'font-of-magic');
+      const app = await win.eval("import('/app.js')");
+      const { getState } = await win.eval("import('/core/store.js')");
+      const was = JSON.parse(JSON.stringify(getState().character));
+      const now = () => getState().character;
+      const become = async (more) => {
+        const next = { ...was, resourceState: {}, slotState: {}, toggles: {}, choices: {}, concentration: null, conditions: [],
+          abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 12, cha: 16 }, abilityBonuses: {}, inventory: [], ...more };
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(next)));
+        await goToMode(doc, 'Build', 'Roster');
+        c.ok(await goToMode(doc, 'Play', (d = doc) => !!d.querySelector('main [role=tab]')), 'Play opens');
+      };
+      const tab = async (name) => { button(doc, name)?.click(); await waitUntilSettled(doc); };
+      const row = (name) => [...doc.querySelectorAll('main .spell')]
+        .find((r) => r.querySelector('summary strong')?.textContent === name);
+      const press = (name) => [...row(name).querySelectorAll('button')].find((b) => b.textContent === 'Cast')?.click();
+      const sheet = () => waitFor(() => doc.querySelector('.action-sheet'), { timeout: 6000 });
+      const answer = async (words) => {
+        [...(await sheet()).querySelectorAll('button')].find((b) => b.textContent.startsWith(words))?.click();
+        await waitUntilSettled(doc);
+      };
+      try {
+        await become({ classes: [{ class: 'wizard', level: 5, subclass: null }], concentration: 'Bless',
+          spells: { known: [], prepared: ['fly', 'detect-magic'] } });
+        await tab('Spells');
+        const before = JSON.stringify(now());
+        press('Fly');
+        const said = (await sheet())?.textContent || '';
+        c.ok(/concentrating on Bless/.test(said), 'the sheet says what would end', said);
+        await answer('Not now');
+        c.eq(JSON.stringify(now()), before, 'Not now leaves the hero as they were');
+        press('Fly');
+        await answer('Cast it, and let Bless go');
+        // And who gets it: the caster, when others are at the table too.
+        const give = await waitFor(() => [...doc.querySelectorAll('.action-sheet button')].find((b) => b.textContent === 'Give it'));
+        c.ok(!!give, 'then it asks who gets it');
+        c.eq({ ...now().slotState }, {}, 'and is not paid for until that is said');
+        if (give?.disabled) doc.querySelector('.action-sheet input[type=checkbox]')?.click();
+        give?.click();
+        c.ok(await waitFor(() => (now().concentration === 'Fly' ? true : null)), 'a yes casts it');
+        c.eq({ ...now().slotState }, { 3: 1 }, 'for one slot');
+
+        row('Detect Magic').querySelector('.cast-ritual')?.click();
+        await answer('Cast it, and let Fly go');
+        c.ok(await waitFor(() => (now().concentration === 'Detect Magic' ? true : null)), 'the Ritual is cast');
+        c.eq({ ...now().slotState }, { 3: 1 }, 'and took no slot');
+
+        await become({ classes: [{ class: 'sorcerer', level: 5, subclass: null }] });
+        await tab('Overview');
+        const third = () => getState().derived.spellcasting.slots[2];
+        const had = third();
+        button(doc, 'Font of Magic')?.click();
+        await answer('Make a level 3 slot');
+        c.ok(await waitFor(() => (third() === had + 1 ? true : null)), 'five points are one more level 3 slot');
+        c.ok(/1 made, until a Long Rest/.test(mainText(doc)), 'and the stones say so');
+        // A thumb that bounced is not a second exchange, so this waits for it to be over.
+        await new Promise((r) => { setTimeout(r, 500); });
+        button(doc, 'Font of Magic')?.click();
+        await answer('Level 1 slot into 1 point');
+        c.ok(await waitFor(() => (now().resourceState?.['Sorcery Points'] === 1 ? true : null)), 'and a slot is points again');
       } finally {
         await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
         await tab('Overview');
@@ -2685,6 +2759,108 @@ export const FLOWS = [
   },
 
   {
+    id: 'a_veiled_gift',
+    title: 'The DM makes a thing, gives it veiled, and says what it is',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'drawer', 'veil', 'inventory');
+      const TRUE = 'Watchful Ring of the Gecko';
+      const worldTab = async (label) => {
+        await ensureSeat(doc, 'dm');
+        await goToMode(doc, 'World');
+        button(doc, label)?.click();
+      };
+      const card = () => [...doc.querySelectorAll('main .drawer-thing')].find((li) => li.textContent.includes(TRUE));
+      c.ok(await ensureSeat(doc, 'player') && await goToMode(doc, 'Play', 'Adjust HP'), 'a hero is at hand');
+      const ac = async () => {
+        button(doc, 'Overview')?.click();
+        const text = await waitFor(() => doc.querySelector('main .is-ac')?.textContent);
+        const n = Number(/\d+/.exec(text || '')?.[0]);
+        button(doc, 'Inventory')?.click();
+        await waitFor(() => doc.querySelector('main input[aria-label="Something you found"]'));
+        return n;
+      };
+      const was = await ac();
+
+      await worldTab('The drawer');
+      const pick = async (label, value) => {
+        const box = await waitFor(() => doc.querySelector(`main select[aria-label="${label}"]`));
+        box.value = value;
+        box.dispatchEvent(new win.Event('change', { bubbles: true }));
+      };
+      await pick('What it is', 'ring');
+      await pick('What it does', 'ward-1');
+      await pick('And', 'climb');
+      await pick('Its quirk', 'hums');
+      c.eq(doc.querySelector('main [data-worth]')?.textContent, 'Rare, 4,000 GP, asks for attunement.', 'the desk says what it comes to');
+      button(doc, 'Put it in the drawer')?.click();
+      const mine = await waitFor(card);
+      c.ok(!!mine, 'and it lies in the drawer');
+      if (!mine) return;
+
+      // The narrowest phone, with a thing in the drawer and the maker open.
+      const frame = win.frameElement;
+      const wide = frame.style.width;
+      frame.style.width = '360px';
+      await waitUntilSettled(doc);
+      c.ok(doc.documentElement.scrollWidth <= 361, 'at 360 pixels nothing scrolls sideways', `${doc.documentElement.scrollWidth}px`);
+      const small = [...doc.querySelectorAll('main .drawer button, main .drawer select, main .drawer input, main .drawer summary')]
+        .filter((b) => b.offsetWidth && b.getBoundingClientRect().height < 43.5);
+      c.eq(small.map((b) => b.getAttribute('aria-label') || b.textContent), [], 'and everything a thumb presses is 44 high');
+      frame.style.width = wide;
+      await waitUntilSettled(doc);
+
+      const who = card().querySelector('select');
+      who.value = [...who.options].find((o) => o.textContent === 'Gym Recruit')?.value || '';
+      who.dispatchEvent(new win.Event('change', { bubbles: true }));
+      button(card(), 'Give veiled')?.click();
+      const sheet = await waitFor(() => doc.querySelector('.action-sheet'));
+      c.eq(sheet?.querySelector('input')?.value, 'Ring', 'veiled, the desk offers the plain thing it is made on');
+      setField(sheet.querySelector('input'), 'The watchful ring of the gecko');
+      c.ok(button(sheet, 'Give it as this')?.disabled, 'and does not let the true name be the look');
+      setField(sheet.querySelector('input'), 'Scratched grey band');
+      setField(sheet.querySelector('textarea'), 'It is cold to the touch.');
+      button(sheet, 'Give it as this')?.click();
+      c.ok(!!await waitFor(() => /Out in the world \(\d+\)/.test(mainText(doc))
+        && /Veiled: Gym Recruit has "Scratched grey band"/.test(mainText(doc))), 'it has left the drawer, and the desk says who has what');
+
+      // The toast on the DM's own screen is not the player's: it goes first.
+      await waitFor(() => (doc.querySelector('#toast')?.hidden === false ? null : true), { timeout: 9000 });
+      const openPack = async () => {
+        await ensureSeat(doc, 'player');
+        await goToMode(doc, 'Play', 'Adjust HP');
+        button(doc, 'Inventory')?.click();
+      };
+      await openPack();
+      const look = await waitFor(() => doc.querySelector('main input[aria-label="Scratched grey band equipped"]'));
+      c.ok(!!look && /cold to the touch/.test(mainText(doc)), 'the player has the look of it, in the DM\'s words');
+      const page = doc.documentElement.outerHTML;
+      c.eq(['Watchful', 'Gecko', 'ward-1', 'climb speed', 'low note', 'ac_bonus'].filter((w) => page.toLowerCase().includes(w.toLowerCase())), [],
+        'and the page holds none of the true words');
+      look?.click();
+      await waitFor(() => doc.querySelector('main input[aria-label="Scratched grey band equipped"]')?.checked);
+      c.eq(await ac(), was, 'worn, it does nothing that the player could read off the sheet');
+
+      await worldTab('The drawer');
+      const fold = await waitFor(() => [...doc.querySelectorAll('main summary')].find((x) => /Out in the world/.test(x.textContent)));
+      if (fold && !fold.parentNode.open) fold.click();
+      button(card(), 'Say what it is')?.click();
+      c.ok(!!await waitFor(() => /Said what it is/.test(card()?.textContent || '')), 'the DM says what it is');
+
+      await openPack();
+      const told = await waitFor(() => doc.querySelector(`main input[aria-label="${TRUE} equipped"]`));
+      c.ok(!!told?.checked, 'and the player has the thing in its place, still worn');
+      button(doc.querySelector('main'), 'Attune')?.click();
+      await waitFor(() => button(doc.querySelector('main'), 'Attuned'));
+      c.eq(await ac(), was + 1, 'attuned to, the sheet counts it');
+      doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`)?.click();
+      await waitFor(() => !doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`));
+      button(doc, 'Overview')?.click();
+      await worldTab('Bestiary');
+      await ensureSeat(doc, 'player');
+    },
+  },
+
+  {
     id: 'deck_shelf_ingest',
     title: 'A shelved book is one click from the Deck review rows',
     async run(c, { doc }) {
@@ -3192,7 +3368,7 @@ export const FLOWS = [
 
       const verdict = await waitFor(() => {
         const t = mainText(doc);
-        return (/Filed under Settings/.test(t)
+        return (/filed under Settings/i.test(t)
           || /Already on the shelf, under Settings/.test(t)) ? t : null;
       }, { timeout: 15000 });
       c.ok(!!verdict, 'the verdict row names the category');
@@ -3469,8 +3645,12 @@ export const FLOWS = [
         let parsed = null;
         try { parsed = JSON.parse(captured); } catch { /* leave null */ }
         c.ok(!!parsed, 'the bundle is valid JSON');
-        c.eq(parsed?.kind, 'toon-anvil-sandbox', 'the bundle identifies itself');
-        c.ok((parsed?.characters || []).length > 0,
+        // With a thing in the drawer, left there by a_veiled_gift, it goes out as a
+        // backup with a number: an older app would drop the drawer without a word.
+        const made = parsed?.records || parsed || {};
+        c.eq([parsed?.kind || parsed?.format, parsed?.version],
+          made.drawer?.length ? ['toon-anvil-backup', 4] : ['toon-anvil-sandbox', undefined], 'the bundle identifies itself');
+        c.ok((made.characters || []).length > 0,
           'the bundle carries the characters made here');
       }
     },

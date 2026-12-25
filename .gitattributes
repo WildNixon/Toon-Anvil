@@ -9,14 +9,12 @@
 /.gitignore                export-ignore
 /.github                   export-ignore
 /.claude                   export-ignore
-/docs                      export-ignore
-/tests                     export-ignore
-/sim                       export-ignore
-/extension                 export-ignore
 /.foundry                  export-ignore
 /foundry-gym               export-ignore
 /scripts                   export-ignore
-/sync_extension.py         export-ignore
+/docs                      export-ignore
+/tests                     export-ignore
+/sim                       export-ignore
 /requirements-reports.txt  export-ignore
 /CHANGELOG.md              export-ignore
 
@@ -28,10 +26,17 @@
 /tools/*             export-ignore
 /tools/connectors.py -export-ignore
 /tools/extras.py     -export-ignore
+/tools/giving.py     -export-ignore
 /tools/make_pdf.py   -export-ignore
 /tools/setup_app.py  -export-ignore
+/tools/shape.py      -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/spend.py      -export-ignore
+/tools/pdf_book.py   -export-ignore
+/tools/pdf_guard.py  -export-ignore
+/tools/pdf_layout.py -export-ignore
 /tools/split_pdf.py  -export-ignore
 /tools/table.py      -export-ignore
+/tools/together.py   -export-ignore
+/tools/trading.py    -export-ignore
 /tools/yield_eval.py -export-ignore

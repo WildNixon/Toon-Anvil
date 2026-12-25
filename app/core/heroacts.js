@@ -7,6 +7,7 @@
  * happened, with the `events` to log, and the screen tells it in its own way.
  */
 
+import { namesFor, readRolls } from './tilts.js';
 import {
   resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
 } from './engine.js';
@@ -24,8 +25,8 @@ export function rollAttack(atk, d, {
 } = {}) {
   const res = resolveAttack(atk, {
     attackerName: d.name, critRange: d.critRange || 20,
-    advantage, disadvantage: disadvantage || Boolean(atk.disadvantage),
-    extraDamage, target, rng,
+    advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
+    extraDamage, target, rng, dice: atk.dice || [],
   });
   const set = natTriggers(d, res.roll.nat, rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
@@ -64,7 +65,9 @@ export function extrasFor(d) {
     const known = RIDERS[r.source];
     const name = known?.name || r.source || 'Extra damage';
     return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
-      when: r.oncePerTurn ? 'once a turn' : 'on a hit', always: false, fits: () => true, ...known };
+      when: r.oncePerTurn ? 'once a turn' : 'on a hit',
+      // What somebody laid on them is in every hit it is for.
+      always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known };
   });
   const mark = MARKS[d.concentration];
   if (mark) {
@@ -129,8 +132,28 @@ export function useAction(a, hero, d) {
   };
 }
 
-/** Roll a death save. Exhaustion counts against it like any d20 test. */
-export const rollDeathSave = (d, rng) => deathSave(rng, { mod: d.d20Penalty || 0 });
+/** Who says so: {up, down}, the names for the card. */
+export const deathTilt = (d) => ({ up: namesFor(d.advantages, 'save', 'death'), down: namesFor(d.disadvantages, 'save', 'death') });
+
+/** What a hero's rules say of their death saves. `twenty` is the lowest face that counts as a 20. */
+export function deathEdge(d) {
+  const about = (list) => (list || []).filter((e) => !e.when && readRolls(e.on)?.some((k) => k === 'death' || k === 'save'));
+  const [good, bad] = [about(d.advantages), about(d.disadvantages)];
+  return { advantage: good.length > 0, disadvantage: bad.length > 0,
+    twenty: Math.min(20, ...good.map((e) => Number(e.twentyOn) || 20)) };
+}
+
+/**
+ * Roll a death save. Exhaustion counts against it like any d20 test, and what
+ * is added to every save is added. `mode` is what somebody chose for this roll,
+ * on top of the hero's own rules.
+ */
+export function rollDeathSave(d, rng, mode = {}) {
+  const edge = deathEdge(d);
+  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
+    advantage: Boolean(mode.advantage) || edge.advantage,
+    disadvantage: Boolean(mode.disadvantage) || edge.disadvantage });
+}
 
 /**
  * Put a rolled death save on the hero as they are now. `counted` is false
@@ -150,15 +173,34 @@ export function takeDeathSave(hero, res) {
 }
 
 /**
+ * A die turned a failed death save round: {hero, counted}. Not when somebody's
+ * healing has wiped that save out in the meantime.
+ */
+export function turnDeathSave(hero) {
+  const ds = hero.deathSaves || {};
+  if (Number(hero.hp?.current ?? 1) > 0 || !(ds.failures > 0)) return { hero, counted: false };
+  return { counted: true, hero: { ...hero, deathSaves: { ...ds, failures: ds.failures - 1, successes: Math.min(3, (ds.successes || 0) + 1) } } };
+}
+
+/**
  * The class a spell is cast as, with its save DC and attack bonus.
  *
  * The class that granted it, or the one whose list it is on. On the lists of
  * two, the better number: a spell in the book does not say which class
  * prepared it, and a player would prepare it with the better one.
+ *
+ * A spell from a feat goes by the ability picked for it, unless the hero also
+ * has it in their own book.
  */
 export function castingFor(d, spell) {
   const casters = (d.saveDcs || []).filter((x) => x.spells);
-  const from = (d.grantedSpells || []).find((s) => s.name === spell.name)?.className;
+  const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
+  const from = granted?.className;
+  const sc = d.spellcasting;
+  if (granted?.ability && ![...(sc?.known || []), ...(sc?.prepared || [])].includes(spell.id)) {
+    const gift = sc?.gifts?.find((x) => x.ability === granted.ability);
+    if (gift) return gift;
+  }
   const mine = casters.filter((x) => x.name === from);
   const listed = mine.length ? mine : casters.filter((x) => (spell.classes || []).includes(x.name));
   return listed.sort((a, b) => b.saveDc - a.saveDc)[0] || d.spellcasting;

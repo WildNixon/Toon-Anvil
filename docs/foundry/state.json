@@ -1,173 +1,143 @@
 {
- "updated": "2026-12-24T23:35:13+00:00",
+ "updated": "2026-12-25T18:41:31+00:00",
  "now": {
-  "headline": "Toon Anvil: no shift planned yet.",
-  "position": "The state was just started; the manager writes the first shift plan.",
-  "tree": "",
+  "headline": "3.11.0 is done: G4 PASS. 3.12, social scenes, is being built.",
+  "position": "3.12: three builders on claude/m5-base",
+  "tree": "b1631a6",
   "plan_file": "docs/foundry/state.json (the shift's blocks)"
  },
  "shift": {
-  "id": "start",
-  "title": "No shift planned yet",
-  "when": "not started; 2026-12-24 23:30 FDR-1: crew_max 6, milestone M1, on the user's words: \"6 at once, stop at 90%\"",
+  "id": "s312",
+  "title": "3.12, social scenes",
+  "when": "right after s311, on the user's word of 2026-12-25",
+  "plan_file": "docs/foundry/state.json (these blocks)",
+  "milestone": "M5",
   "crew_max": 6,
   "heavy_ok": false,
   "before_start": [],
   "blocks": [
    {
-    "time": "1h",
-    "title": "G1 contract, then the grader's prereg and lane",
-    "done_when": "the builder's contract for 3.8 is committed, and an independent grader has pinned it and registered G1 before any 3.8 code exists",
-    "status": "pending"
+    "time": "3h",
+    "title": "G5 contract brought up to 3.11, then the grader's prereg and lane",
+    "done_when": "an independent grader has pinned the contract and registered G5 before any 3.12 code exists",
+    "status": "done"
    },
    {
     "time": "3h",
-    "title": "M1: effects on worn items, the DM's own items, attunement by class (ITEM-01, 02, 03)",
-    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
-    "status": "pending"
-   },
-   {
-    "time": "3h",
-    "title": "M1: charges and Use, the DM edits a shelf, give one thing (ITEM-04, 05, 06)",
-    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
-    "status": "pending"
+    "title": "M5: the scene's rules, the server and the desk (SOC-01 to 06)",
+    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
    },
    {
     "time": "1h",
-    "title": "G1 counted run, then 3.8.0 released",
-    "done_when": "G1 has a counted verdict; on PASS, VERSION and its mirrors say 3.8.0 and the changelog has its entry",
-    "checkpoint": "G1",
-    "status": "pending"
+    "title": "G5 counted run, then 3.12.0 released",
+    "done_when": "G5 has a counted verdict; on PASS, VERSION and its mirrors say 3.12.0 and the changelog has its entry",
+    "checkpoint": "G5"
    }
-  ],
-  "milestone": "M1"
+  ]
  },
- "queue": [
+ "queue": [],
+ "blockers": [],
+ "log": [
   {
-   "id": "s39",
-   "title": "3.9, a market that moves",
-   "milestone": "M2",
-   "crew_max": 6,
-   "heavy_ok": false,
-   "blocks": [
-    {
-     "time": "1h",
-     "title": "G2 contract, then the grader's prereg and lane",
-     "done_when": "the contract for 3.9 is committed and an independent grader has pinned it and registered G2 before any 3.9 code exists"
-    },
-    {
-     "time": "3h",
-     "title": "M2: restocking, supply and demand, price it again (MKT-01, 02)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "3h",
-     "title": "M2: haggling three ways, ripples, step names (MKT-03, 04, 05)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "1h",
-     "title": "G2 counted run, then 3.9.0 released",
-     "done_when": "G2 has a counted verdict; on PASS, VERSION and its mirrors say 3.9.0 and the changelog has its entry",
-     "checkpoint": "G2"
-    }
-   ]
+   "date": "2026-12-25",
+   "time": "17:56",
+   "slot": "night",
+   "title": "3.11.0 built, reviewed, measured",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G4 PASS"
+   ],
+   "commits": [],
+   "next": "3.12: build SOC-01 to 06"
   },
   {
-   "id": "s310",
-   "title": "3.10, casting, checked",
-   "milestone": "M3",
-   "crew_max": 6,
-   "heavy_ok": false,
-   "blocks": [
-    {
-     "time": "1h",
-     "title": "G3 contract, then the grader's prereg and lane",
-     "done_when": "the contract for 3.10 is committed and an independent grader has pinned it and registered G3 before any 3.10 code exists"
-    },
-    {
-     "time": "3h",
-     "title": "M3: concentration, rituals, targets, materials (CAST-01 to 04)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "3h",
-     "title": "M3: one slot a turn, sorcery points, a cast reaches the DM's fight (CAST-05 to 07)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "1h",
-     "title": "G3 counted run, then 3.10.0 released",
-     "done_when": "G3 has a counted verdict; on PASS, VERSION and its mirrors say 3.10.0 and the changelog has its entry",
-     "checkpoint": "G3"
-    }
-   ]
+   "date": "2026-12-25",
+   "time": "13:52",
+   "slot": "night",
+   "title": "3.10.0 built, joined with main, reviewed, measured",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G3 PASS"
+   ],
+   "commits": [],
+   "next": "3.11: build FORGE-01 to 03"
   },
   {
-   "id": "s311",
-   "title": "3.11, a forge for items",
-   "milestone": "M4",
-   "crew_max": 6,
-   "heavy_ok": false,
-   "blocks": [
-    {
-     "time": "1h",
-     "title": "G4 contract, then the grader's prereg and lane",
-     "done_when": "the contract for 3.11 is committed and an independent grader has pinned it and registered G4 before any 3.11 code exists"
-    },
-    {
-     "time": "3h",
-     "title": "M4: made items and the DM's drawer (FORGE-01, 02)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "3h",
-     "title": "M4: unidentified loot (FORGE-03)",
-     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
-    },
-    {
-     "time": "1h",
-     "title": "G4 counted run, then 3.11.0 released",
-     "done_when": "G4 has a counted verdict; on PASS, VERSION and its mirrors say 3.11.0 and the changelog has its entry",
-     "checkpoint": "G4"
-    }
-   ]
+   "date": "2026-12-25",
+   "time": "04:43",
+   "slot": "night",
+   "title": "3.9.0 built, reviewed, measured; pull requests 1 and 3 merged in",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G2 PASS"
+   ],
+   "commits": [],
+   "next": "3.10: build CAST-01 to 07"
+  },
+  {
+   "date": "2026-12-25",
+   "time": "03:18",
+   "slot": "night",
+   "title": "3.8.0 built, reviewed three times, measured",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G1 PASS"
+   ],
+   "commits": [],
+   "next": "3.9: build MKT-01 to 05"
   }
  ],
- "blockers": [],
- "log": [],
  "milestones": [
   {
    "id": "M1",
    "title": "3.8, items that do things",
-   "status": "in-progress",
+   "status": "done",
    "lane": "G1",
-   "note": ""
+   "note": "3.8.0; G1 PASS 307/307, run 20261225-031759-bb84"
   },
   {
    "id": "M2",
    "title": "3.9, a market that moves",
-   "status": "planned",
+   "status": "done",
    "lane": "G2",
-   "note": ""
+   "note": "3.9.0; G2 PASS 392/392, run 20261225-044303-f26a"
   },
   {
    "id": "M3",
    "title": "3.10, casting, checked",
-   "status": "planned",
+   "status": "done",
    "lane": "G3",
-   "note": ""
+   "note": "3.10.0; G3 PASS 702/702, run 20261225-135137-22a9; main's 3.7.0 joined in"
   },
   {
    "id": "M4",
    "title": "3.11, a forge for items",
-   "status": "planned",
+   "status": "done",
    "lane": "G4",
+   "note": "3.11.0; G4 PASS 683/683, run 20261225-175531-d961"
+  },
+  {
+   "id": "M5",
+   "title": "3.12, social scenes",
+   "status": "planned",
+   "lane": "G5",
    "note": ""
   }
  ],
  "lanes": {
-  "G1": "M1"
+  "G1": "M1",
+  "G2": "M2",
+  "G3": "M3",
+  "G4": "M4",
+  "G5": "M5"
  },
  "rota": {
   "slots": [
@@ -198,10 +168,379 @@
    "grader": "EMP-01",
    "set_at": "2026-12-24 23:31",
    "note": "3.8: an item that is worn does what it says"
+  },
+  {
+   "lane": "G2",
+   "milestone": "M2",
+   "shift": "s39",
+   "builder": "TMP-16",
+   "grader": "EMP-10",
+   "set_at": "2026-12-25 03:18",
+   "note": ""
+  },
+  {
+   "lane": "G3",
+   "milestone": "M3",
+   "shift": "s310",
+   "builder": "TMP-23",
+   "grader": "EMP-14",
+   "set_at": "2026-12-25 04:43",
+   "note": ""
+  },
+  {
+   "lane": "G4",
+   "milestone": "M4",
+   "shift": "s311",
+   "builder": "TMP-28",
+   "grader": "EMP-15",
+   "set_at": "2026-12-25 13:52",
+   "note": ""
+  },
+  {
+   "lane": "G5",
+   "milestone": "M5",
+   "shift": "s312",
+   "builder": "TMP-33",
+   "grader": "EMP-17",
+   "set_at": "2026-12-25 18:41",
+   "note": ""
   }
  ],
- "failures": [],
+ "failures": [
+  {
+   "id": "F001",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "the README's count of gym suites was behind",
+   "plan": "MGR-1: README.md says 40",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R18",
+   "shift": "start"
+  },
+  {
+   "id": "F002",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "ITEM-06's screen was outside its builder's badge",
+   "plan": "MGR-1: the patch is applied on claude/m1-join",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R19",
+   "shift": "start"
+  },
+  {
+   "id": "F003",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "ITEM-02's editor was outside its builder's badge",
+   "plan": "MGR-1: the patch is applied on claude/m1-join",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R29",
+   "shift": "start"
+  },
+  {
+   "id": "F004",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "the download held the Foundry's folders since the founding commit 18c7a92..5f86a54",
+   "plan": "MGR-1: .gitattributes leaves .foundry, foundry-gym and scripts out",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R33",
+   "shift": "start"
+  },
+  {
+   "id": "F005",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "G1's first dev run was VOID: no collector existed yet",
+   "plan": "expected; a dev run on the joined tree follows",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R34",
+   "shift": "start"
+  },
+  {
+   "id": "F006",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "Findings of the two 3.8 reviews (rules and desk)",
+   "plan": "fixed on claude/m1-fix-*, reviewed again, in 3.8.0",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R45",
+    "R46",
+    "R47",
+    "R48",
+    "R49",
+    "R50",
+    "R51",
+    "R52",
+    "R54",
+    "R58",
+    "R59",
+    "R60",
+    "R61",
+    "R62",
+    "R63",
+    "R64",
+    "R65",
+    "R66",
+    "R70",
+    "R71",
+    "R72"
+   ],
+   "shift": "start"
+  },
+  {
+   "id": "F007",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "Findings of the reviews of the fixes",
+   "plan": "fixed in 9c70d91 and 5a3c895, in 3.8.0",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R87",
+    "R104",
+    "R105",
+    "R143"
+   ],
+   "shift": "start"
+  },
+  {
+   "id": "F008",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "A hero can attune to a second copy of one item",
+   "plan": "refuse it with a reason of its own; the contract's list needs the word first",
+   "owner": "MGR-1",
+   "status": "planned",
+   "from": [
+    "R53",
+    "R69"
+   ],
+   "shift": "start"
+  },
+  {
+   "id": "F009",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "A shelf row drops part of what a pack entry carries",
+   "plan": "m4-make mends it in 3.11",
+   "owner": "MGR-1",
+   "status": "planned",
+   "from": "R114",
+   "shift": "start"
+  },
+  {
+   "id": "F010",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "Contracts of 3.9 and 3.10 asked for what cannot be",
+   "plan": "Amendment 1 of G2 and G3",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R132",
+    "R137"
+   ],
+   "shift": "start"
+  },
+  {
+   "id": "F011",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "Findings of the 3.9 reviews",
+   "plan": "R187, R188, R189, R191, R192, R216 mended in 3.9.0; R215 (a table opened for another campaign than the one played) stays open",
+   "owner": "MGR-1",
+   "status": "planned",
+   "from": [
+    "R187",
+    "R188",
+    "R189",
+    "R191",
+    "R192",
+    "R215",
+    "R216"
+   ],
+   "shift": "s39"
+  },
+  {
+   "id": "F012",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "R190 price it again after rules are set, R195 an old ripple after a tie is made again, R196 a made-up good in a purchase",
+   "plan": "looked at and refuted for 3.9: meant by the design. Reopen only on the user's word",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R190",
+    "R195",
+    "R196"
+   ],
+   "shift": "s310"
+  },
+  {
+   "id": "F013",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "Findings of the 3.10 reviews",
+   "plan": "R246, R248 to R252, R256 to R259 mended in 3.10.0; R260 in part: a foe's line still shows damage its Evasion takes away",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R246",
+    "R248",
+    "R249",
+    "R250",
+    "R251",
+    "R252",
+    "R256",
+    "R257",
+    "R258",
+    "R259",
+    "R260"
+   ],
+   "shift": "s310"
+  },
+  {
+   "id": "F014",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "R247 small stacks of one costly material are not added together",
+   "plan": "contract G3 rule 5 says so; reopen on the user's word",
+   "owner": "MGR-1",
+   "status": "planned",
+   "from": "R247",
+   "shift": "s310"
+  },
+  {
+   "id": "F015",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "with two DM windows, taking back a thing while it is handed over veiled loses what it is",
+   "plan": "mended in 3.11.0; tests/test_drawer_desk.py TwoWindows",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R292",
+   "shift": "s311"
+  },
+  {
+   "id": "F016",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "Mithral Armor asks Strength and hinders Stealth",
+   "plan": "mended in 3.11.0; tests/test_items.py Mithral",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R293",
+   "shift": "s311"
+  },
+  {
+   "id": "F017",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "a lost answer puts a new thing in the drawer twice",
+   "plan": "mended in 3.11.0; tests/test_drawer_desk.py TheAnswerIsLost",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R294",
+   "shift": "s311"
+  },
+  {
+   "id": "F018",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "of two made things with one name only one counts",
+   "plan": "refuted by the check: things of one name do not add up, as the books' own do not",
+   "owner": "MGR-1",
+   "status": "dropped",
+   "from": "R295",
+   "shift": "s311"
+  },
+  {
+   "id": "F019",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "at a table for another campaign the shelf desk says the drawer is empty",
+   "plan": "mended in 3.11.0; tests/test_drawer_table.py",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R296",
+   "shift": "s311"
+  },
+  {
+   "id": "F020",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "a drawer file held by another program is named to a player in a list",
+   "plan": "mended in 3.11.0; tests/test_drawer.py",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R299",
+   "shift": "s311"
+  }
+ ],
  "notes": [
+  {
+   "at": "2026-12-25T18:41+00:00",
+   "by": "MGR-1",
+   "text": "3.12's design was brought up to 3.11.0; its plan for the user gained four rows in section 7, told to the user on 2026-12-25"
+  },
+  {
+   "at": "2026-12-25T13:52+00:00",
+   "by": "MGR-1",
+   "text": "The user said 'keep those version numbers': main's release stays 3.7.0, this branch's 3.7.0 is part of 3.8.0."
+  },
+  {
+   "at": "2026-12-25T03:18+00:00",
+   "by": "MGR-1",
+   "text": "The user said 'Yes merge 1 and 3' to merging pull requests 1 (combat) and 3 (shop checks) into this branch before 3.9 and 3.10. The fight goes out with 3.9."
+  },
   {
    "at": "2026-12-24T23:35+00:00",
    "by": "MGR-1",
@@ -214,6 +553,20 @@
   "points": []
  },
  "decisions": [
+  {
+   "id": "D7",
+   "asked": "2026-12-25T04:29+00:00",
+   "by": "roadmap",
+   "question": "The social update: its version, whether players see Interest, which rules, and Composure",
+   "options": [],
+   "recommend": "",
+   "needed_before": "",
+   "status": "answered",
+   "answer": "Decided: \"go with those four, keep going through 3.12\". It ships as 3.12; players see Interest only where the DM ticks it for that scene; the 2024 rules; Composure stays out",
+   "answered": "2026-12-25T04:29+00:00",
+   "brief": "",
+   "from": "roadmap"
+  },
   {
    "id": "D6",
    "asked": "2026-12-24T23:21+00:00",

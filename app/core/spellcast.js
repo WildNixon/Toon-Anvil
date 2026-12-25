@@ -14,6 +14,7 @@
  * Pure: nothing here shows or saves anything.
  */
 
+import { tiltWords } from './tilts.js';
 import { parse, roll } from './dice.js';
 import { moreDice, pickSlot, resolveAttack, spellDice, useSlot } from './engine.js';
 import { castingFor, natTriggers } from './heroacts.js';
@@ -68,7 +69,7 @@ function sumOf(dice, more) {
 /**
  * What a casting will roll at this slot, or null when it is played from its
  * text: {kind: 'attack' | 'save' | 'auto' | 'healing' | 'temp', dice, type,
- * times, toHit, advantage, save, dc, half, also, then, note}.
+ * times, toHit, advantage, disadvantage, tilt, save, dc, half, also, then, note}.
  */
 export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
   // A smite cast once the hit is known. It has no attack roll and no save, so
@@ -110,13 +111,19 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
     type: m.damageType || null, times: projectiles,
     ...(m.also ? { also: { dice: grown(m.also), type: m.also.type } } : {}),
     ...(attack ? { kind: 'attack', toHit: by.attackBonus,
-      advantage: (d.advantages || []).some((a) => a.on === `${by.name} spell attacks`) }
+      ...leanOf(by, m) }
       : m.save ? { kind: 'save', ...save,
         half: PUT_RIGHT[m.id]?.halfOnSave
           ?? (Boolean(m.halfOnSave) || /\bhalf (as much damage|the initial damage)/i.test(text)) }
         : { kind: 'auto' }),
     ...(m.then ? { then: { name: spell.name, kind: 'save', times: 1, dice: grown(m.then),
       type: m.then.type, save: m.then.save, dc: by.saveDc, half: false, note: '' } } : {}) };
+}
+
+/** How its attack leans. `dice` in a plan is the damage, so what others add to the d20 has a name of its own. */
+function leanOf(by, m) {
+  const { dice, ...lean } = by.leans?.[m.attackRoll === 'melee' ? 'melee' : 'ranged'] || {};
+  return { ...lean, dieMore: dice };
 }
 
 const saveWords = (p) => `${p.save.toUpperCase()} save DC ${p.dc}`;
@@ -140,23 +147,27 @@ export function planWords(p) {
  * faces, crit, extra, why}. `line` says it all in one sentence. `events` are
  * the ones an attack brings with it (a critical hit, a natural 1, homebrew);
  * the casting itself is the caller's to log, since a slot was paid for it.
+ * `asked` is the damage that the save is for, [{amount, type}], one for each
+ * kind, with a null type for one the player still has to choose.
  */
 export function rollSpell(p, d, { advantage = false, disadvantage = false, rng } = {}) {
   const rolls = [];
   const events = [];
   const told = [];
   const amounts = [];
+  const asked = [];
 
   if (p.kind === 'attack') {
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
       damageTypes: [p.type || 'chosen'] };
     for (let i = 1; i <= p.times; i += 1) {
-      const res = resolveAttack(atk, { attackerName: d.name, rng,
-        advantage: advantage || p.advantage, disadvantage });
+      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [],
+        advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
+        disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);
       rolls.push({ label: `${p.name}${p.times > 1 ? ` ${i} of ${p.times}` : ''} to hit`, d20: res.roll,
         total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss' : `${res.total} ${typeWords(p)}`,
-        why: p.note });
+        why: [p.note, tiltWords(p.tilt).join(', ')].filter(Boolean).join(' · ') });
       events.push(...res.events.filter((ev) => ev.type !== 'attack'));
       const set = natTriggers(d, res.roll.nat, rng);
       events.push(...set.events);
@@ -173,6 +184,11 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
       faces.push(...r.rolls.flatMap((g) => g.values));
     }
     const total = parts.reduce((n, x) => n + x.n, 0);
+    for (const x of p.save ? parts : []) {
+      const type = x.type || null;
+      const same = asked.find((a) => a.type === type);
+      if (same) same.amount += x.n; else asked.push({ amount: x.n, type });
+    }
     amounts.push(total);
     const what = p.kind === 'healing' ? 'healed' : p.kind === 'temp' ? 'temporary hit points' : typeWords(p);
     rolls.push({ label: p.save ? `${p.name}, ${saveWords(p)}` : p.name, d20: null, total, faces,
@@ -190,8 +206,9 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     rolls.push(...next.rolls);
     line += `, then ${next.line}`;
     sum += next.sum;
+    asked.push(...next.asked);
   }
-  return { rolls, events, told, sum, line };
+  return { rolls, events, told, sum, line, asked };
 }
 
 /** Does a bigger slot do anything? Then which one is the player's to say. */
@@ -217,9 +234,11 @@ export function slotChoices(sc, spell, pact = null) {
 /**
  * Pay for a casting on the hero as they are now. `how` is {free}, {pool} for a
  * feature's own casting, {slot: {level, pact}} for the one that was picked, or
- * {pact} for the lowest that fits. Returns {patch, level} or {error}.
+ * {pact} for the lowest that fits. {ritual} spends no slot and is always at the
+ * spell's own level. Returns {patch, level} or {error}.
  */
 export function payFor(hero, d, spell, how = {}) {
+  if (how.ritual) return { level: spell.level, patch: {} };
   if (how.pool) {
     const left = d.resources.find((r) => r.name === how.pool)?.current || 0;
     if (left < 1) return { error: `${how.pool} is used up` };

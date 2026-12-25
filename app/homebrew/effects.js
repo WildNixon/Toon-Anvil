@@ -33,6 +33,24 @@ export const EFFECT_TYPES = {
               allowShield: 'boolean', requiresNoArmor: 'boolean' },
     example: { base: 13, ability: 'dex', allowShield: true, requiresNoArmor: true },
   },
+  ac_bonus: {
+    label: 'Bonus to Armor Class',
+    hint: 'A number added to Armor Class, such as the +1 of a cloak',
+    fields: { value: 'number', needsArmor: 'boolean' },
+    example: { value: 1, needsArmor: false },
+  },
+  save_bonus: {
+    label: 'Bonus to saving throws',
+    hint: 'A number added to every saving throw',
+    fields: { value: 'number' },
+    example: { value: 1 },
+  },
+  ability_set: {
+    label: 'An ability score that is set',
+    hint: 'Such as Strength 19 while it is worn. A score that is higher already is left alone',
+    fields: { ability: 'ability', value: 'number' },
+    example: { ability: 'str', value: 19 },
+  },
   unarmed_strike: {
     label: 'Unarmed strike',
     hint: 'The damage die, the damage types or the ability of a bare fist. A better one the hero has stays',
@@ -99,7 +117,7 @@ export const EFFECT_TYPES = {
   },
   advantage_rule: {
     label: 'Advantage or disadvantage',
-    hint: 'A line on the sheet that says when to roll with it. For "Initiative" the sheet rolls it so by itself',
+    hint: 'Such as "Stealth checks" or "Dexterity saves": the sheet rolls those so by itself. Anything with a condition stays a reminder',
     fields: { mode: 'rollMode', on: 'string' },
     example: { mode: 'advantage', on: 'Deception checks to appear harmless' },
   },
@@ -200,6 +218,11 @@ export function describeEffect(effect) {
       return `AC = ${effect.base} + ${(effect.ability || '').toUpperCase()} mod`
         + (effect.secondAbility ? ` + ${effect.secondAbility.toUpperCase()} mod` : '')
         + (effect.allowShield ? ' (shield allowed)' : '');
+    case 'ac_bonus':
+      return `+${effect.value} to Armor Class${effect.needsArmor === false ? '' : ' while armour is worn'}`;
+    case 'save_bonus': return `+${effect.value} to saving throws`;
+    case 'ability_set':
+      return `${(effect.ability || '').toUpperCase()} becomes ${effect.value} when it was lower`;
     case 'unarmed_strike':
       return `Unarmed strike ${effect.die}${effect.types?.length ? ` ${effect.types.join(', ')}` : ''}`
         + (effect.ability ? ` using ${effect.ability.toUpperCase()}` : '');
@@ -267,6 +290,13 @@ export function effectProblems(effect) {
       if (need('base', 'Say the number it starts from') && !isWhole(e.base, 1, 30)) bad('base', 'A whole number from 1 to 30');
       if (need('ability', 'Choose an ability') && !ABILITY.test(e.ability)) bad('ability', 'Choose an ability');
       break;
+    case 'ac_bonus': case 'save_bonus':
+      if (need('value', 'Say how much') && !isWhole(e.value, 1, 5)) bad('value', 'A whole number from 1 to 5');
+      break;
+    case 'ability_set':
+      if (need('ability', 'Choose an ability') && !ABILITY.test(e.ability)) bad('ability', 'Choose an ability');
+      if (need('value', 'Say the score') && !isWhole(e.value, 1, 30)) bad('value', 'A whole number from 1 to 30');
+      break;
     case 'unarmed_strike':
       if (need('die', 'Say the die, such as 1d8') && e.die !== '1' && !DIE.test(e.die) && classFormula(e.die) === null) {
         bad('die', 'One kind of die, such as 1d8 or 2d6. Write 1 to leave the die alone');
@@ -307,8 +337,8 @@ export function effectProblems(effect) {
       break;
     case 'proficiency':
       need('kind', 'Choose what kind');
-      // A sheet that lists tools asks the hero which ones.
-      if (!(e.kind === 'tool' && e.choose > 0)) some('values', e.choose ? 'Choose which ones. Until then the sheet has none' : 'Choose at least one');
+      // Which tools or skills is asked of the hero, in Build.
+      if (!(/^(tool|skill)$/.test(e.kind) && e.choose > 0)) some('values', e.choose ? 'Choose which ones. Until then the sheet has none' : 'Choose at least one');
       break;
     case 'advantage_rule': need('on', 'Say which rolls'); break;
     case 'always_prepared_spells':

@@ -1,0 +1,7 @@
+SCHOOL OF STRING
+A wizard subclass
+
+Loop (2nd-level feature): You tie a knot from 30 feet away.
+Hitch (6th-level feature): A creature you touch can't move for 1 round.
+Bight (10th-level feature): Your knots never slip.
+Splice (14th-level feature): You join two ropes, or two creatures.

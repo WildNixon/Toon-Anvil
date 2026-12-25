@@ -1,0 +1,3 @@
+<!DOCTYPE html><html><head><title>Oath of Bread</title></head><body><div id="app"></div><script>
+const f=[["Crust",3,"You gain a +1 bonus to AC while you hold bread."],["Crumb Trail",7,"You can always find the way back."],["Rise",15,"When you drop to 0 hit points, you can stand up."],["Loaf Eternal",20,"You gain resistance to all damage for 1 minute."]];
+document.getElementById("app").innerHTML="<h1>Oath of Bread</h1><p>A paladin subclass.</p>"+f.map(x=>"<h2>"+x[0]+"</h2><p><i>Level "+x[1]+" feature</i></p><p>"+x[2]+"</p>").join("");</script></body></html>

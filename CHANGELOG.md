@@ -15,7 +15,200 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-25
+
+A forge for items. The DM makes a thing, keeps it out of sight, and hands it over
+as what it looks like until they say what it is. Reload any page that is still
+open.
+
+### Added
+- **Make a thing.** Choose a plain base, one or two properties and a quirk, or
+  roll one. The app works out its name, rarity, price and what it does on the
+  sheet, and you can change them.
+- **The drawer.** What you make waits where only the DM sees it. From there it
+  goes to a hero, into the party chest or onto a shop's shelf.
+- **Hand it over unidentified.** The player gets a "grey band", and is told that
+  nobody has said what it is. It gives no numbers, no charges and no Attune
+  button, on any screen, in a trade or in the party chest. Loot can be handed
+  over this way too.
+- **Say what it is.** One press, and the thing is itself in whoever's pack it is
+  by then. The Story joins the two names. No spell does it alone: when somebody
+  casts Identify, you press the button. A curse is told with the rest, and you are
+  warned first.
+
+### Changed
+- **Back takes the turns back one at a time**, up to twenty of them, and nothing
+  you did since. It stays put on the first turn of a fight.
+- **"You are next" and "Reaction!" stand at the top of Play**, above the hero.
+- **The dying can be aimed at**, and asked for a save by name.
+
+- A backup with something in the DM's drawer opens only in this version or later.
+  Any other backup opens where it did before.
+
 ### Fixed
+- **A DM's own thing bought in a shop keeps its words and what it does**, from
+  shops opened earlier too.
+- **Mithral Armor asks no Strength and does not hinder Stealth**, also in packs
+  that already hold one.
+- A phone no longer goes on asking for a save its hero already took, after another
+  DM window's fight takes over.
+- A file that another program is holding is no longer named to a player in a list.
+- **Solo Combat is still there after a reload.** A phone drops a tab it does not
+  show, and the fight went with it. It is kept on the device for a day.
+- **A double tap is one press** on Damage, Heal, Temp and Death save. It could make
+  two death saves, or take the number and 5 more.
+- **The fight stays quick in a long campaign.** Each hit and turn made the server
+  read the whole Story through. It now looks only at the lines it wants.
+- **One condition from two sources is two.** When one ends the other stays, and
+  the fight says from what.
+- **A swing of two kinds of damage is one blow**, resisted kind by kind: one save
+  to concentrate, one failed death save.
+- **New foes get names nobody has**, and quick foes can be prepared.
+- **A used reaction outlives a reload** and comes back when that hero's turn
+  begins. The phone shows it when the DM marks it, and one the DM has answered is
+  not asked again. Who has left the fight is not asked for a save.
+
+### Not yet
+- An unidentified thing cannot be sold in a shop, only handed over or traded.
+- The app has no rules for curses. It shows the words you wrote.
+- No table of people has played a night on this version yet.
+
+## [3.10.0] - 2026-12-25
+
+A casting is checked before it is paid for, and reaches the DM's fight. This
+release also joins 3.7.0's effects, trading and adventures with the market, the
+fight and the items of 3.8 and 3.9. Reload any page that is still open.
+
+### Added: casting
+- **It asks first.** One sheet asks before a casting ends the spell you
+  concentrate on, uses up a costly material, goes on without one, or is the
+  second spell slot on your turn. "Not now" changes nothing.
+- **Rituals.** A prepared spell with the Ritual tag has a button of its own: no
+  slot, ten minutes longer. The DM's fight says so until it is put away.
+- **Costly materials.** The app looks for the diamond in your pack and says when
+  it is not there. It never refuses. What the spell uses up is taken after your
+  yes.
+- **How many targets.** Each slot you can choose says how many it reaches.
+- **Font of Magic.** A sorcerer turns slots into Sorcery Points and points into
+  slots. A slot that was made says so and is gone after a Long Rest.
+- **A cast reaches the fight.** A spell that asks for a save waits on the DM's
+  screen with its DC and damage. One press asks the foes and heroes for it. Out
+  of a fight, the player is told what to say.
+
+### Changed
+- **A monster's own rules count in its saves**: Evasion, Magic Resistance,
+  absorption, Undead Fortitude, Bloodied Frenzy and Aura of Authority, also when
+  the DM calls the save by hand. What the app does not settle is named on the
+  foe's line. A hero's Evasion counts as well.
+- **Damage of several kinds** is halved and resisted kind by kind, and lands as
+  one blow.
+- **Ask, then who, then pay.** Casting asks its questions, then who gets the
+  spell, and is paid for once. A cast that is called off gives back the slot, the
+  material, the turn's one slot and the spell you held.
+- **Bless, Bane and the like count** in every save the DM calls or a spell asks
+  for, for heroes and foes, and Guidance counts in all three ways to haggle. The
+  phone's button names the dice that are added.
+- **Things keep what they are in a trade** and in the party chest: charges, and
+  what they do. They arrive neither worn nor attuned.
+- Other players no longer read the save DC of somebody else's cast.
+
+### Fixed
+- **A hero nobody can open is not saved.** One sent by hand, with an item that is
+  no item or a rule that is no rule, stopped the DM's app for good. It is
+  refused now, and one that was saved before is opened without the broken part.
+- **The words on a hero are only words in the PDF.** A joined player could write
+  a name that put a picture from the DM's computer into their own PDF, or find
+  out whether a file is there. Both were possible in 3.7.0.
+- **Apply is one blow.** A second press while a save is being applied does
+  nothing, and a hero whose sheet could not be saved stays asked, with the reason.
+- Pressing Cast again on a slow phone never pays twice.
+- The party chest works when the app keeps its data on this device.
+- With no campaign, a wand handed to another hero no longer fills up from that
+  hero's nights.
+- Your own note on a thing no longer breaks a trade both sides agreed to.
+- What the DM typed in the next save's form stays when another save comes back.
+
+### Not yet
+- A failed save does not set the condition by itself, and the DM says who stands
+  near a Hobgoblin Captain.
+- A cast made while no fight runs is not kept for a later one.
+- Several small stacks of one material are not added together.
+- No table of people has played a night on this version yet.
+
+## [3.9.0] - 2026-12-25
+
+A market that moves, and a fight that keeps the turn. The fight's plan and its
+reasons are in `docs/COMBAT.md`; the market's are in `docs/ACTION-PLAN-3.7.md`.
+
+### Added: the market
+- **The shelf fills again.** What was sold comes back as the campaign's days
+  pass, often in a city and seldom in a hamlet. A thing that is sold out says
+  when more comes, or that it may not. Rare magic hardly ever does.
+- **What you buy up gets dearer.** Five percent for each one bought in that
+  region, fifty at most, and it eases over ten days. The label says so.
+- **Good custom counts.** A shop the party spends well in thinks one step
+  better of them, at most. The DM can switch it off, and a regard the DM types
+  has the last word. What is kept for friends stays the DM's to show.
+- **Three ways to haggle.** Persuasion, Intimidation or Deception, against 15 or
+  the DM's own number. A way that failed is shut until the next day, a failed
+  threat costs a tenth more, and a lie found out ends the day.
+- **Price it again.** One tap on the desk brings a shop from before 3.8 to the
+  prices the books give now.
+- **A standing ripples.** When a faction's standing moves, the Deck asks whether
+  its friends should move with it and its enemies against it. Nothing moves
+  until the DM says so, and no player is told.
+- **A standing in words.** Hostile, Unfriendly, Neutral, Friendly or Revered, with its
+  number, wherever one is shown.
+
+### Added: the fight
+- **Call for a save.** One DC, many targets. Foes roll at once, each player is
+  asked on their phone, and one press gives everybody all of it, half or none.
+  The DC stays the DM's unless they choose to say it, and the DM can turn any
+  answer over.
+- **A save on the phone.** "Dexterity save" with Roll it, or type the total of
+  real dice.
+- **A monster's actions on its line.** Its attacks with the chance to hit and
+  the usual damage against the target you chose. One tap rolls, Multiattack
+  rolls together, and you press to apply. A breath or a spell fills in the save.
+- **Effects that end.** Give a condition or a named effect an end: the start or
+  end of somebody's turn, or a minute. It goes at that moment and the fight
+  says so.
+- **Bosses.** Legendary actions as pips that come back on its turn. Recharge is
+  rolled when its turn begins, for the DM only.
+- **The order by hand.** Earlier and Later on each line. Foes added together
+  share one roll.
+- **A tell.** Write what a foe is about to do, and every phone shows it.
+- **Quick foes.** Six ready shapes, from a weak one to a champion, in two taps.
+- **Behind the screen.** A d20 that no phone and no Story sees.
+- **You are next.** The phone says so a turn early.
+- **Reaction!** A button on the phone between turns. It shows on the DM's
+  screen until answered.
+- **What you have left.** Action, bonus action, movement and reaction, to tap
+  as they are spent. They come back when your turn does.
+- **Numbers that move.** The amount rises off the hit point bar.
+
+### Changed
+- **Next turn does the turn.** It ends what ends, starts the round, and gives
+  back reactions and legendary actions. Back takes that step back, and nothing
+  you did since.
+- **What others laid on somebody counts in the fight's own rolls**: Bless on a
+  save from the phone, Bane on a goblin's save and on its attacks.
+- **A foe at 0 hit points gets no turn.** A hero at 0 still does: death saves.
+- A player is still never sent what the DM keeps: a foe's save, the damage
+  waiting on it, legendary actions left, or whether the breath is back.
+
+### Fixed
+- **Sixteen magic items that are used up cost half**, as the SRD has it: dusts,
+  beads, feather tokens, an Elemental Gem and the like. New shops only.
+- Boots and Cloak of Elvenkind and the Cloak of the Bat roll Stealth with
+  Advantage. Thirteen more items say on the sheet when theirs is yours to call.
+- Two quick presses on Haggle no longer use two tries, and a price that changed
+  since the label was drawn is shown before anything is sold.
+- The server also refuses a purchase at a price no shop could ask, and haggling
+  that does not add up.
+- **A phone misses nothing while it draws itself again.** What the DM did in
+  that moment was told to nobody, so Play and Party could go on showing the
+  fight as it was: a save that never came, or one already settled.
 - **A player's screen no longer says what a shop sold or what was won.** At an
   open table the server reads each purchase and each haggle a player sends. One
   in another player's hero's name is refused; so is a purchase of something the
@@ -29,13 +222,53 @@ and are left as they are.
   the shelf, so a gap showed how much was under the counter. Shops kept before
   this keep their keys.
 
-## [3.7.0] - 2026-12-24
+## [3.8.0] - 2026-12-25
 
-The market is put right. Prices read like prices, every thing says what it is,
-and the DM decides how far haggling goes and how a shop regards the party. The
-plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
+An item that is worn does what it says. Wands count their charges, potions are
+drunk from the pack, and the DM works a shelf before opening it. The market is
+put right as well: what stands under those headings was made as 3.7 on its own
+branch, beside the 3.7.0 below, and goes out here. The plan it came from is
+`docs/ACTION-PLAN-3.7.md`.
 
 ### Added
+- **Worn items count.** A Cloak of Protection that is equipped and attuned
+  raises Armor Class and saves, on the sheet and on the DM's party table.
+  Gauntlets of Ogre Power set Strength to 19. Two of the same thing count once.
+  Each item in the pack says whether it counts, and if not, why.
+  44 of the SRD's magic items do this. The rest say what they do in words.
+- **Rules for the DM's own items.** Setup has a Rules button on every item the
+  DM made: a bonus to Armor Class or saves, a score set to a number, and the
+  rest, from a list in plain words. The rules go with the thing when it is
+  bought, found or handed over.
+- **Attunement asks who may.** An item meant for a paladin says so and refuses a
+  rogue. Ending an attunement is never refused.
+- **Charges.** A wand shows how many charges are left, asks how many to spend,
+  and gets back what its text says at dawn, when the campaign's day turns. With
+  no campaign, a long rest is the dawn. A thing that may crumble on its last
+  charge says so first.
+- **Drink.** A potion of healing is drunk from the pack: the dice are rolled,
+  the hit points go up, and one is gone from the stack.
+- **The DM works the shelf first.** Before a shop is opened, change a price or a
+  count, take a thing off, add one by name, and choose what is kept for friends.
+  The dearest few are still kept back at first, and one tick lets them all go.
+- **Give one thing.** Hand one item of a hoard to one hero, and keep the rest. Or
+  give any thing in the books by its name, with no hoard at all.
+
+### Changed
+- **Heroes made before 3.8 may see their numbers move.** An item that was ticked
+  Equipped did nothing until now. If you had typed its bonus in by hand, take
+  that out, or it counts twice.
+- A bonus to Armor Class from a ring or a cloak counts with no armour on.
+
+### Fixed
+- A phone could go back to an older hero, and stay there until the hero changed
+  again, when the DM and the player marked the same condition at once.
+- A mark from the DM shows on the phone before the side panels are read, so it
+  comes sooner on a slow connection.
+- A press on a button straight after typing in a box of a shop is no longer lost.
+- An item of the DM's own keeps its words when it is bought or handed out.
+
+### Added: the market put right
 - **What a thing is.** Every item in a pack, on a counter and on the DM's shelf
   folds open to say what it is and what it does: a weapon's dice and
   properties, armour's class and what it asks of you, the book's own words for
@@ -57,7 +290,7 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
   shows them to friends. Until then the server does not send them to a player
   at all.
 
-### Changed
+### Changed: the market put right
 - **Prices are round and in gold.** A forgery kit was "13 GP, 5 SP, 6 CP" and
   plate armour "150 PP". They are "14 GP" and "1,500 GP". A purse is still said
   coin by coin.
@@ -68,13 +301,106 @@ plan it came from, and what comes after, is `docs/ACTION-PLAN-3.7.md`.
   50%.
 - **A small place has a short shelf.** A hamlet sells common magic only, a
   village up to uncommon, a town up to rare. Rarer things turn up less often.
-- A shop opened before 3.7 keeps the prices it was written with, shown round.
+- A shop opened before 3.8 keeps the prices it was written with, shown round.
   Close it and stock it again for the new ones. It haggles under the usual
   limits: three tries a day, 20% off at most.
 
-### Fixed
+### Fixed: the market put right
 - A hamlet's arcane dealer with too little to sell no longer fills the cart
   from every shelf in the world, a Ring of Three Wishes included.
+
+## [3.7.0] - 2026-12-25
+
+What others do for a hero now counts on that hero's sheet, heroes can trade, and
+an adventure opens from its PDF. Reload any page that is still open from 3.6.1.
+
+### Added
+- **Effects from the party and the DM.** Cast Bless, or use a feature such as
+  Bardic Inspiration, and choose who gets it. It is listed on their sheet and
+  counts by itself in AC, saves, attacks and the rest. The DM can give anything
+  on the list, or an effect of their own, to heroes and to foes.
+- **Effects run out.** In a fight they count down in rounds and end with the
+  giver's concentration. Outside one they last until a rest or a new day. A turn
+  taken back brings them back. The DM can set another time, and can turn giving
+  off for players.
+- **A cast that is called off costs nothing**: the slot comes back, and so does
+  the spell that was held before it.
+- **Trading between heroes.** Items and coins, and both sides have to agree. The
+  DM approves each trade, which is how it starts, lets them trade freely, or turns
+  it off. The DM has a log of every trade in all three.
+- **A party chest** for what the party owns together. Loot can go into it.
+- **Open this adventure.** An adventure's PDF becomes pages in the World book,
+  monsters, magic items and people. The DM looks each over first, players see
+  none of it until it is shown, and "Take it all back" keeps what the DM added.
+- **Skills from a species.** Build asks a human for the skill of their choice and
+  an elf for Insight, Perception or Survival, and the sheet says where a skill is
+  from. A homebrew subclass that gives skills of your choice asks for them too.
+
+### Changed
+- Build says when a hero has a class skill too many, and which skill was taken
+  twice. Nothing is taken away. If you had ticked your species' skill among the
+  class skills, name it in the new question and that tick is free again.
+- A bard, ranger or rogue taken as a second class gives the one skill the rules
+  say. Such a hero may read "1 more skill".
+- A backup holds trades, party chests and what lies on somebody in a fight.
+
+### Fixed
+- Haggling in the shop follows conditions that give disadvantage.
+
+### Not yet
+- A magic weapon spell counts on every weapon of the hero, and the temporary hit
+  points of Heroism are a reminder each turn.
+
+## [3.6.1] - 2026-12-24
+
+Your own homebrew comes in, and the sheet applies rules it only used to show.
+Reload any page that is still open from 3.6.0.
+
+### Added
+- **Homebrew import for ordinary files.** Drop files or a folder, paste text, or
+  start from nothing: web pages, Markdown, text, JSON and PDF. Everything found
+  can be put right before it is saved, and a guess is marked as one.
+- **PDFs are read by their layout.** Columns, footers, scanned pages and features
+  that run over a page come out in order. One that asks for too much time or
+  memory is stopped, and the page says so.
+- **Nothing is left out silently.** Text of a page that fits no feature is shown,
+  to be added or left out.
+- **A recap may go to a paid service**, if the DM turns that on in Settings. It is
+  off at the start, and each time Prep shows the exact words, the service, the
+  model and the price first.
+- **What is over after a rest?** Both rests ask which conditions have ended. A long
+  rest ends all but Petrified unless you say otherwise.
+- **Death saves with advantage or disadvantage**, on the sheet and in solo Combat.
+
+### Changed
+- **Conditions change the rolls**: attacks, checks, saves, initiative, speed and
+  resistances. The card names the condition. The DM's fight says how attacks
+  against somebody go.
+- **Rules that give advantage are rolled**, such as Danger Sense, Rage and
+  Remarkable Athlete. One with a condition the app cannot see stays a reminder.
+- Passive Perception goes up or down by 5 with advantage or disadvantage.
+
+### Fixed
+- A fighter with Magic Initiate, or a hero whose species gives spells, has a spell
+  list and can cast from it. The feat's spells use the ability picked for them.
+- The two skills of a background count without being ticked by hand. Heroes who
+  never ticked them go up in those skills.
+- Rage ends at 0 hit points, and when its barbarian can take no action.
+- Rage and other stances that last minutes end with a rest, and so does a spell
+  of an hour or less.
+- Survivor counts 18 to 20 on a death save, and bonuses to all saves count there.
+- A change refused by the server says so on Windows too, where it could look like a
+  lost connection.
+
+### Removed
+- **The Chrome side panel.** Heroes that were kept only in it have to be exported
+  from it before it is taken out of Chrome. No browser extension is trusted any
+  more.
+
+### Not yet
+- Species, backgrounds, feats and whole classes of your own are recognised, and
+  cannot be used in Build.
+- An adventure is read into its parts. Its own screen comes with 3.8.
 
 ## [3.6.0] - 2026-12-24
 
@@ -712,7 +1038,9 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.7.0...HEAD
+[3.7.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...v3.7.0
+[3.6.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.0.1...v3.5.0

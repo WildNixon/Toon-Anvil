@@ -10,10 +10,13 @@
  * a copy, and the first hit in here undid whatever had happened on Play.
  */
 
-import { getState, setState, sources, el, sign, toast } from '../../core/store.js';
+import { tiltWords } from '../../core/tilts.js';
+import { getState, setState, sources, el, inWords, sign, toast } from '../../core/store.js';
+import { bringing } from '../../core/given.js';
 import { changeRecord, compendium } from '../../core/db.js';
 import { log, logAfter } from '../../core/events.js';
-import { d20, fmt } from '../../core/dice.js';
+import { fmt, rollOwn } from '../../core/dice.js';
+import { laidOn } from '../../core/laid.js';
 import {
   applyDamage, conditionEnds, deathSave, oweSave, setExhaustion, DAMAGE_TYPES,
 } from '../../core/engine.js';
@@ -23,10 +26,11 @@ import { derive } from '../../core/derive.js';
 import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
 import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
+import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { byHand, rowNote } from './focus.js';
+import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
-import { addedDice, extrasBar, stand, swing } from '../sheet/extras.js';
+import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from '../sheet/extras.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
@@ -41,6 +45,43 @@ export async function render(root) {
 
 const enc = () => getState().encounter;
 
+let fx = null;      // ui/components/effects.js, for the first who needs it
+const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
+const effectsOf = (c) => (c.hero ? c.hero.effects : enc()?.effects?.[c.id]) || [];
+/** What lies on a row that has no sheet, as laidOn() reads it. */
+const laidHere = (c) => ({ effects: effectsOf(c), conditions: c.conditions });
+/** A d20 test of somebody in this fight, and what they may still add to it. */
+function offerFor(c, model, roll) {
+  if (c.derived?.offers?.length && roll.settle !== null) offerDice(pushRollCard(model), roll, draw, { character: c.hero, derived: c.derived });
+}
+
+/** With no table open this screen is the clock of its own fight. */
+let clocked = false;   // the server was told of it, so its end is told too
+function runClock() {
+  const some = Object.keys(enc()?.effects || {}).length || (getState().characters || []).some((c) => c.effects?.length || c.concentrationId);
+  if (!some && !clocked) return;
+  if (some && !fx) needEffects().then(() => draw(), () => {});
+  import('../../core/hand.js').then(async (m) => {
+    const before = JSON.stringify(enc()?.effects);
+    const { fight, keep } = m.combatRows();
+    clocked = fight.started;
+    if ((await m.tick('combat', fight, keep) || JSON.stringify(enc()?.effects) !== before)
+      && container?.dataset.rendered === 'combat') draw();
+  }).catch((err) => toast(String(err.message || err), 'bad'));
+}
+
+async function giveEffect(to = []) {
+  try {
+    const m = await needEffects();
+    await m.dmGive({ to, rows: m.combatRows(), async prepare(by, spell) {
+      // It ends with the giver's concentration, so the giver has to have one.
+      const c = enc()?.combatants.find((x) => x.id === by);
+      if (c && !heroOf(c) && c.concentrating !== spell) await changeHeld(c, byHand(spell));
+    } });
+  } catch (err) { toast(String(err.message || err), 'bad'); }
+  draw();
+}
+
 /** The hero a row stands for, as saved, or null for everybody else. */
 function heroOf(c) {
   const { characters, character } = getState();
@@ -51,7 +92,13 @@ function heroOf(c) {
 /** A row as it is right now: a hero's numbers come from their record. */
 function now(c) {
   const hero = heroOf(c);
-  if (!hero) return c;
+  if (!hero) {
+    if (!fx) return c;
+    fx.rowHp(c, enc()?.effects?.[c.id]);
+    const { ac, conditions, resistances, immunities } = fx.counted(c, enc()?.effects?.[c.id]);
+    const own = (name) => (c.conditions || []).find((x) => (x.name || x) === name);
+    return { ...c, ac, resistances, immunities, conditions: conditions.map((name) => own(name) || { name, rounds: null }) };
+  }
   const d = derive(hero, sources());
   const left = (name) => (c.conditions || []).find((x) => x.name === name)?.rounds;
   return { ...c, hero, derived: d, name: d.name || c.name, ac: d.ac,
@@ -104,9 +151,14 @@ async function changeHeld(c, work) {
 function heldNote(c) {
   if (!c.concentrating && !c.concentrationLast) return null;
   const yours = c.characterId && c.characterId === getState().characterId;
-  return rowNote(c, c.derived, { change: (work) => changeHeld(c, work),
+  return rowNote(c, c.derived, { laid: laidHere(c), change: (work) => changeHeld(c, work),
     mode: () => (yours ? { advantage: armed() === 'adv', disadvantage: armed() === 'dis' } : {}) }, (out) => {
     if (yours && out?.rolled && out.counted) takeRollMode();
+    if (out?.rolled && out.kept === false) {
+      const label = `${c.name}: save to keep ${out.spell}`;
+      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}` }),
+        { kind: 'save', label, total: out.rolled.total, settle: saveAfterAll(out, (work) => changeHeld(c, work)) });
+    }
     draw();
   });
 }
@@ -129,6 +181,7 @@ function draw() {
   container.append(addPanel());
   const { derived } = getState();
   if (derived) container.append(quickPanel(derived));
+  runClock();
 }
 
 /* ------------------------------------------------------------------ */
@@ -168,12 +221,15 @@ function controlPanel() {
 
 async function startEncounter() {
   const e = { ...enc() };
+  const rolled = [];
   for (const c of e.combatants) {
     if (c.initiative === null || c.initiative === undefined) {
-      const d = now(c).derived;
-      const r = d20(d ? { mod: d.initiative, advantage: d.initiativeAdvantage,
-        disadvantage: d.initiativeDisadvantage } : { mod: c.initiativeMod || 0 });
+      const seen = now(c);
+      const d = seen.derived;
+      const r = rollOwn(d ? { mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice }
+        : laidOn(c.initiativeMod, laidHere(c), 'initiative', 'check', 'check:dex'));
       c.initiative = r.total;
+      rolled.push([seen, r]);
     }
   }
   e.combatants.sort((a, b) => b.initiative - a.initiative);
@@ -186,6 +242,31 @@ async function startEncounter() {
   });
   toast(`Initiative: ${e.combatants.map((c) => `${c.name} ${c.initiative}`).join(', ')}`);
   draw();
+  for (const [c, r] of rolled) {
+    const label = `${c.name}: initiative`;
+    offerFor(c, cardModel({ label, roll: r }), { kind: 'initiative', label, total: r.total, settle: (total) => moveUp(c.id, total) });
+  }
+}
+
+/**
+ * A die was added to somebody's initiative: they stand elsewhere. Once somebody
+ * has acted they stay on their side of whoever acts now, or the round would
+ * pass them over, or give others a second turn.
+ */
+function moveUp(id, total) {
+  const e = { ...enc() };
+  if (!e.combatants?.some((c) => c.id === id)) return true;
+  const { turn } = e;
+  const from = e.combatants.findIndex((c) => c.id === id);
+  const others = e.combatants.filter((c) => c.id !== id);
+  let [at, last] = [0, others.length];
+  if (e.round > 1 || turn > 0) {
+    if (from < turn) last = turn - 1; else if (from > turn) at = turn + 1; else at = last = turn;
+  }
+  while (at < last && others[at].initiative >= total) at += 1;
+  e.combatants = [...others.slice(0, at), { ...e.combatants[from], initiative: total }, ...others.slice(at)];
+  setState({ encounter: e });
+  return true;
 }
 
 async function nextTurn() {
@@ -268,8 +349,11 @@ function trackerPanel() {
       c.conditions?.length || (c.hero && c.hp <= 0) ? el('div', { class: 'fighter-marks' },
         c.hero && c.hp <= 0 ? el('span', { class: 'chip warn' },
           `Death saves: ${c.derived.deathSaves.successes} made, ${c.derived.deathSaves.failures} failed`) : null,
-        (c.conditions || []).map((cond) => el('span', { class: 'chip bad' },
-          cond.rounds ? `${cond.name} ${cond.rounds}r` : cond.name || cond))) : null,
+        (c.conditions || []).map((cond) => {
+          const from = bringing(effectsOf(c), cond.name || cond).map((x) => x.name);
+          return el('span', { class: 'chip bad' }, `${cond.name || cond}${cond.rounds ? ` ${cond.rounds}r` : ''}${from.length ? `, from ${inWords(from)}` : ''}`);
+        })) : null,
+      fx && effectsOf(c).length ? el('div', { class: 'fighter-marks' }, fx.chips(effectsOf(c), fx.combatRows().fight)) : null,
       heldNote(c)),
     el('div', { class: 'fighter-hands' }, amount, kind,
       el('button', {
@@ -298,7 +382,8 @@ async function damageCombatant(index, delta, damageType = null) {
   const e = { ...enc() };
   const res = applyDamage(c, delta, { name: c.name, damageType, resistances: c.resistances,
     immunities: c.immunities, vulnerabilities: c.vulnerabilities });
-  e.combatants[index] = { ...c, hp: res.hp, temp: res.temp,
+  // The row as it is, not as its effects make it look.
+  e.combatants[index] = { ...e.combatants[index], hp: res.hp, temp: res.temp,
     // At 0 HP concentration simply ends - no save to ask for.
     ...(res.downed ? fromHolder({})
       : res.concentrationDc ? fromHolder(oweSave(asHolder(c), res.concentrationDc)) : {}) };
@@ -357,17 +442,32 @@ async function editCombatant(index) {
   const seen = now(c);
   // Was a numbered window.prompt menu - untappable on a phone and
   // invisible to the UI tests. The action sheet is both.
+  const edge = seen.hero ? acts.deathEdge(seen.derived) : {};
+  const tilt = Boolean(edge.advantage) === Boolean(edge.disadvantage) ? '' : edge.advantage ? 'advantage' : 'disadvantage';
   const choice = await actionSheet({
     title: seen.name,
     actions: [
+      { id: 'effect', label: 'Give an effect' },
+      ...(fx ? effectsOf(seen).filter((x) => !x.over).flatMap((x) => [...(x.one ? [{ id: `use:${x.id}`, label: `Use ${x.name}` }] : []),
+        { id: `off:${x.id}`, label: `Take off ${x.name}` }]) : []),
       { id: 'condition', label: 'Add condition' },
       { id: 'clear', label: 'Clear conditions' },
       { id: 'conc', label: 'Set concentration' },
-      { id: 'death', label: 'Death save' },
+      { id: 'death', label: `Death save${tilt ? `, with ${tilt}` : ''}` },
+      ...['advantage', 'disadvantage'].filter((m) => m !== tilt)
+        .map((m) => ({ id: `death:${m}`, label: `Death save: give it ${m}` })),
       { id: 'remove', label: 'Remove from encounter' },
     ],
   });
   if (!choice) return;
+  const on = seen.hero ? { hero: c.characterId } : { row: c.id };
+  if (choice.startsWith('off:') || choice.startsWith('use:')) {
+    const e = effectsOf(seen).find((x) => x.id === choice.slice(4));
+    if (choice.startsWith('off:')) await fx.takeOff(on, e.id, fx.combatRows()); else await fx.useOne(on, e, { rows: fx.combatRows() });
+    draw();
+    return;
+  }
+  if (choice === 'effect') { await giveEffect([on]); return; }
   if (choice === 'condition') {
     const name = await actionSheet({
       title: 'Condition',
@@ -403,6 +503,13 @@ async function editCombatant(index) {
     if (seen.hero && !await changeHero(c, (hero) => ({ ...hero,
       conditions: (hero.conditions || []).filter(isExhaustion) }))) return;
     c.conditions = [];
+    setState({ encounter: e });
+    // What an effect brings goes with the effect, and that is their choice.
+    for (const name of new Set(seen.conditions.map((x) => x.name || x).filter((x) => bringing(effectsOf(seen), x).length))) {
+      await fx.takeOffWith(name, on, effectsOf(now(c)), fx.combatRows()); // eslint-disable-line no-await-in-loop
+    }
+    draw();
+    return;
   } else if (choice === 'conc') {
     const what = await sheetPrompt({
       title: 'Concentration',
@@ -411,8 +518,11 @@ async function editCombatant(index) {
     });
     if (what === null) return;
     await changeHeld(c, byHand(what));
-  } else if (choice === 'death') {
-    const res = seen.hero ? acts.rollDeathSave(seen.derived) : deathSave();
+  } else if (choice.startsWith('death')) {
+    const mode = { [choice.split(':')[1]]: true };
+    const own = seen.hero ? null : laidOn(0, laidHere(c), 'save', 'death');
+    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode)
+      : deathSave(undefined, { ...own, advantage: own.advantage || mode.advantage, disadvantage: own.disadvantage || mode.disadvantage });
     if (seen.hero) {
       let counted = false;
       const saved = await changeHero(c, (hero) => {
@@ -429,6 +539,9 @@ async function editCombatant(index) {
     }
     toast(`${seen.name} death save: ${res.roll.total} - ${res.outcome}`,
       res.successes || res.outcome === 'revive' ? 'ok' : 'bad');
+    const label = `${seen.name}: death save`;
+    offerFor(seen, cardModel({ label, roll: res.roll }), { kind: 'save', label, total: res.roll.total,
+      settle: deathAfterAll(res, (edit) => changeHero(c, edit), { characterId: c.characterId }) });
   } else if (choice === 'remove') {
     e.combatants.splice(index, 1);
     if (e.turn >= e.combatants.length) e.turn = 0;
@@ -527,6 +640,7 @@ function quickPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Your turn'));
   panel.append(el('h3', {}, d.name));
+  for (const { name, text } of d.condition.lines) panel.append(el('p', { class: 'fine' }, el('strong', {}, `${name}: `), text));
 
   panel.append(rollModeBar());
   const extras = extrasBar(d, draw);
@@ -595,7 +709,11 @@ async function rollAttack(a, d) {
   const res = await swing(a, d);
   if (!res) return;
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
-    + `${res.crit ? ' (CRIT)' : ''}`, res.crit ? 'ok' : 'info');
+    + `${res.crit ? ' (CRIT)' : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
+  if (d.offers.length) {
+    const label = `${a.name} to hit`;
+    offerDice(pushRollCard(cardModel({ label, roll: res.roll, extra: `${res.total} damage` })), { kind: 'attack', label, total: res.roll.total }, draw);
+  }
   await tell(res);
   if (res.usedUp) draw();
 }

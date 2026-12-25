@@ -4,13 +4,23 @@
  * that the first screen of a phone does not wait for it.
  */
 
-import { backgroundGifts } from './feats.js';
+import { setChoice } from './derive.js';
+import { backgroundGifts, skillLines } from './feats.js';
 import { spellbookProblems } from './rules2024.js';
 
 /** Answers that belonged to an answer being changed. */
 export function forget(choices, key) {
   for (const k of Object.keys(choices)) if (k.startsWith(`${key}:`)) delete choices[k];
   return choices;
+}
+
+/** Another species: what the old one asked goes with it, feat and skill. */
+export function pickSpecies(ch, id, derived) {
+  const next = { ...ch, species: id, choices: { ...(ch.choices || {}) } };
+  for (const c of derived?.choices || []) if (/^species:/.test(c.key)) setChoice(next, c, null);
+  delete next.choices['feat:species'];
+  forget(next.choices, 'feat:species');
+  return { ...next, choices: forget({ ...next.choices }, 'species') };
 }
 
 /** A background is picked with its feat: there is only the one it gives. */
@@ -76,9 +86,7 @@ export function openQuestions(ch, derived, compendium) {
     }
   });
   for (const c of derived?.choices || []) if (!c.value) out.push({ key: c.key, text: c.name });
-
-  const skills = skillsOwed(ch, compendium);
-  if (skills) out.push({ key: 'skills', text: skills });
+  out.push(...skillLines(ch, derived, compendium.classes));
 
   const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || [],
     (derived?.grantedSpells || []).map((s) => s.name));
@@ -88,20 +96,4 @@ export function openQuestions(ch, derived, compendium) {
     left(book.budget.prepared - book.count.prepared, 'prepared spell', 'prepared spells');
   }
   return out;
-}
-
-/** The skills a hero is short of, in words, or null when all are ticked. */
-function skillsOwed(ch, compendium) {
-  const has = new Set((ch.skills || []).map((s) => s.toLowerCase()));
-  const bg = backgroundGifts((compendium.backgrounds || []).find((b) => b.id === ch.background)).skills;
-  const missing = bg.filter((s) => !has.has(s.toLowerCase()));
-  if (missing.length) return `Skills from your background: ${missing.join(' and ')}`;
-  const cls = (compendium.classes || [])
-    .find((c) => c.id === String(ch.classes?.[0]?.class).toLowerCase());
-  const [, n = 0] = /choose\s+(?:any\s+)?(\d+)/i.exec(cls?.skillChoices || '') || [];
-  const species = (compendium.species || []).find((s) => s.id === ch.species);
-  const extra = (species?.traits || []).filter((t) => /^You (?:gain|have) proficiency in (?:one skill|the .* skill)/
-    .test(t.text || '')).length;
-  const short = bg.length + Number(n) + extra - has.size;
-  return short > 0 ? `${short} more ${short === 1 ? 'skill' : 'skills'}` : null;
 }

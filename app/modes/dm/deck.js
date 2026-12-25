@@ -41,16 +41,20 @@ import { addPage, allPages } from '../../core/pages.js';
 import { MOST_KEPT, keepText, mustFind } from './book-data.js';
 import { boardPanel, boardWanted } from './board.js';
 import { letGo, lostWords } from './lost-words.js';
+import { openReview, reviewPanel, reviewing } from './adventure.js';
 import { offered, questBoard, readQuests, repaintQuests } from './quests.js';
 import { dmSay } from './timeline.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
 import { state as fight, pull, tokensStayOn } from './runner.js';
 import { fillClock, turnDay as passDay } from '../../core/strikes.js';
+import { tiesOf } from '../../core/ties.js';
 import { calendarPanel } from './calendar.js';
-import { deckDay, dueStrip, readEvents, repaintDays } from './days.js';
+import { deckDay, dueStrip, once, readEvents, repaintDays } from './days.js';
 import { finishThem, strikePart, strikesSaved } from './strikes.js';
 import { lookAtReady, readyList } from './reveal.js';
 import { lookButton } from './look.js';
+import { answering, ripplesOf } from '../../core/ripples.js';
+import { standingStep, standingWords } from '../../core/regard.js';
 import * as sfx from '../../core/sfx.js';
 import { show as showMoment, strikeMoment } from '../../ui/moments.js';
 
@@ -76,6 +80,8 @@ let shelfFetching = false;
 // Book slug stashed by the workshop's "Open in the Deck" bridge - read once,
 // used to highlight (never auto-open) the matching row.
 let highlightSlug = null;
+let freshSlug = null;    // the same book, for the strip that offers to open an adventure
+let landOn = null;      // the same book, until the shelf was scrolled to
 
 /** One in-flight shelf fetch, however many panels ask in a single draw. */
 function ensureShelfListing() {
@@ -97,14 +103,17 @@ export async function render(root) {
     highlightSlug = sessionStorage.getItem('toonanvil.deckOpenBook');
     sessionStorage.removeItem('toonanvil.deckOpenBook');
   } catch { highlightSlug = null; }
+  freshSlug = highlightSlug;
+  landOn = highlightSlug;
   const want = wantedOnDeck();
-  if (want) viewing = want.map;
+  if (want?.map) viewing = want.map;
   // All of it at once, and the pages one time for everybody on this screen.
   const pages = allPages();
   [tables] = await Promise.all([dmTables(), refresh(), readQuests(true, pages), readEvents(true, pages), lookAtReady(pages)]);
   if (want?.pin) openPin(`deck:${want.map}`, want.pin);
+  if (want?.adventure) openReview({ ...want.adventure, campaign, redraw: deckDraw });
   draw();
-  if (want && mapRecord?.id === want.map) showMap(want.pin);
+  if (want?.map && mapRecord?.id === want.map) showMap(want.pin);
   if (boardWanted()) showBoard();
 
   if (unsubscribe) unsubscribe();
@@ -158,9 +167,16 @@ async function refresh() {
 }
 
 function draw() { keeping(container, paint); }
+const deckDraw = () => { if (container?.dataset.rendered === 'dm-deck') draw(); };
 
 function paint() {
   container.innerHTML = '';
+  if (reviewing()) {
+    container.append(reviewPanel({ campaign, after: async () => { shelfListing = null; await refresh(); } }));
+    return;
+  }
+  const fresh = freshAdventure();
+  if (fresh) container.append(fresh);
   if (!campaign) {
     container.append(newCampaignPanel());
     return;
@@ -250,6 +266,20 @@ async function setStanding(id, value) {
   return moved();
 }
 
+/**
+ * The DM's answer to one line of rippleLines(). The change goes to
+ * changeCampaign() as it is: inside amend()'s it would ripple once more.
+ */
+async function answerRipple(line, yes) {
+  const { change, done } = answering(line.id, line.by, yes);
+  try { adopt(await changeCampaign(campaign, change)); } catch (err) { toast(err.message || String(err), 'bad'); return moved(); }
+  const did = done();
+  const f = did && faction(campaign, did.factionId);
+  if (!did) toast('That has changed since', 'warn');
+  else if (yes && f) await logStanding(campaign, f, did.value);
+  return moved();
+}
+
 async function setPrice(id, value) {
   let region = null;
   if (!await amend((c) => {
@@ -331,7 +361,8 @@ async function moveParty(regionId) {
 }
 
 const EDITS = {
-  standing: { min: -10, max: 10, step: 1, label: (r) => `${r.label} standing`, onCommit: (r, v) => setStanding(r.id, v) },
+  standing: { min: -10, max: 10, step: 1, label: (r) => `${r.label} standing`, onCommit: (r, v) => setStanding(r.id, v),
+    valueText: (_, v) => standingWords(v), note: standingStep },
   clock: { min: 0, step: 1, label: (r) => `${r.label} filled`, onCommit: (r, v) => setClock(r.id, v) },
   price: { min: 0.5, max: 2, step: 0.05, label: (r) => `${r.label} price dial`, onCommit: (r, v) => setPrice(r.id, v),
     valueText: (r, v) => `${v} times the usual price` },
@@ -463,7 +494,7 @@ function bookNudge() {
     + 'to lay out regions and factions.'));
   strip.append(el('button', {
     class: 'act small',
-    onClick: () => ingestFromShelf(campaign.sourceSlug, campaign.sourceName),
+    onClick: () => openBook(campaign.sourceSlug, campaign.sourceName),
   }, 'Open the book'));
   return strip;
 }
@@ -497,7 +528,7 @@ function dialsPanel() {
     // and the first 'The sky' in text order, and those live above.
     dials.append(statTile('The book', cleanTitle(campaign.sourceName),
       'ingest it again any time',
-      () => ingestFromShelf(campaign.sourceSlug, campaign.sourceName)));
+      () => openBook(campaign.sourceSlug, campaign.sourceName)));
   }
   panel.append(dials);
 
@@ -880,6 +911,7 @@ function factionsPanel() {
       'Add who holds power, and how they feel about the party. Players see a '
       + 'faction when you make it public. What it is up to stays with you.'));
   } else {
+    panel.append(rippleLines());
     panel.append(chart('standings', 'diverging', 'deck-standings', { edit: EDITS.standing }));
     const rows = el('div', { class: 'desk-list' });
     for (const f of campaign.factions) rows.append(factionRow(f));
@@ -906,6 +938,34 @@ function factionsPanel() {
   return panel;
 }
 
+/** The words the ties between two factions were given: "friend of, owes". */
+function tieWords(a, b) {
+  const of = (x, y) => tiesOf(faction(campaign, x)).filter((t) => t.to.kind === 'factions' && t.to.id === y);
+  return [...new Set([...of(a, b), ...of(b, a)].map((t) => String(t.words || '').trim()).filter(Boolean))].join(', ');
+}
+
+/** What the last changes would do to those tied to them. Nothing moves until the DM says so. */
+function rippleLines() {
+  const lines = ripplesOf(campaign);
+  const box = el('div', { class: 'ripples', hidden: !lines.length });
+  const sayOf = (line) => {
+    const [from, to] = [faction(campaign, line.from), faction(campaign, line.to)];
+    const words = tieWords(line.from, line.to);
+    return [`${from.name} went ${line.moved > 0 ? 'up' : 'down'} ${Math.abs(line.moved)}. ${to.name} is tied to it${words ? ` (${words})` : ''}: `,
+      el('strong', {}, `${standingWords(to.standing)} to ${standingWords(line.value)}`), '?'];
+  };
+  for (const line of lines) {
+    const name = faction(campaign, line.to).name;
+    const button = (yes, label, spoken) => el('button', { class: `act small${yes ? '' : ' ghost'}`, type: 'button',
+      'aria-label': `${label}: ${spoken}`, 'data-keep': `ripple:${line.id}:${yes}`,
+      onClick: () => once(`ripple:${line.id}`, () => answerRipple(line, yes), '') }, label);
+    box.append(el('div', { class: 'desk-row ripple-row', 'data-ripple': line.id }, el('span', { class: 'grow' }, sayOf(line)),
+      el('div', { class: 'btnrow' }, button(true, 'Do it', `${name} to ${standingWords(line.value)}`),
+        button(false, 'Leave it', `${name} stays as it is`))));
+  }
+  return box;
+}
+
 const standingsOverTime = () => chart('standings', 'lines', 'deck-standings-days', { title: 'Standing over the days' });
 
 /** Who knows of them, what they are after, and their name. */
@@ -913,7 +973,8 @@ function factionRow(f) {
   const row = el('div', { class: 'desk-row faction-row' });
   const dot = el('span', { class: 'faction-dot', 'aria-hidden': 'true' });
   dot.style.background = f.colour;
-  row.append(dot, el('strong', { class: 'grow' }, bookLink('factions', f.id, f.name)));
+  row.append(dot, el('strong', { class: 'grow' }, bookLink('factions', f.id, f.name),
+    el('small', { class: 'faction-step' }, standingWords(f.standing))));
   row.append(el('button', {
     class: 'act ghost small', 'aria-pressed': String(!!f.public), 'data-keep': `faction:public:${f.id}`,
     title: 'Whether players see this faction and its standing at all',
@@ -1136,7 +1197,33 @@ async function ingestPdf(f) {
   if (res.status !== 200) { toast(verdictLine(res), 'bad'); return; }
   toast(verdictLine(res), 'ok');
   shelfListing = null;
-  await ingestFromShelf(res.slug, res.name || f.name);
+  await openBook(res.document || res.slug, res.name || f.name, holdsAdventure(res) && res.category !== 'settings');
+}
+
+/** The reader found an adventure in it, wherever it was filed, or somebody filed it under Adventures. */
+const holdsAdventure = (b) => Boolean(b.adventure) || b.category === 'adventures';
+const onShelf = () => SHELF_CATEGORIES.flatMap((c) => (shelfListing?.categories?.[c] || []).map((b) => ({ category: c, ...b })));
+const adventureOf = (slug) => onShelf().find((b) => (b.slug === slug || b.document === slug) && holdsAdventure(b));
+/** The books a campaign can begin from. A setting stays one, also with an adventure in it. */
+const booksToBegin = () => [...deckBooks(shelfListing), ...onShelf().filter((b) => b.adventure && !['settings', 'adventures'].includes(b.category))
+  .map((b) => ({ ...b, category: 'adventures' }))];
+
+/** An adventure is looked over as a whole. Any other book gives its sections one by one. */
+async function openBook(slug, name, adventure = null) {
+  if (adventure === null && !shelfListing) shelfListing = await listShelf();
+  const found = adventure ?? adventureOf(slug);
+  if (found && found.category !== 'settings') { await openReview({ book: slug, name, campaign, redraw: deckDraw }); window.scrollTo(0, 0); return; }
+  await ingestFromShelf(slug, name);
+}
+
+/** The book somebody came here with from Setup. */
+function freshAdventure() {
+  if (!freshSlug) return null;
+  if (!shelfListing) { ensureShelfListing(); return null; }
+  const b = adventureOf(freshSlug);
+  if (!b) return null;
+  return el('div', { class: 'strip' }, el('span', { class: 'grow' }, `${cleanTitle(b.name)} is on the shelf.`),
+    el('button', { class: 'act small', onClick: () => { freshSlug = null; openBook(b.document || b.slug, b.name, true); } }, 'Open this adventure'));
 }
 
 async function ingestFromShelf(slug, name) {
@@ -1163,8 +1250,7 @@ function shelfBlock() {
     return box;
   }
 
-  const cats = shelfListing.categories || {};
-  const books = SHELF_CATEGORIES.flatMap((c) => cats[c] || []);
+  const books = onShelf();
   if (shelfListing.status !== 200 || !books.length) {
     box.append(el('p', { class: 'muted fine' },
       shelfListing.status !== 200
@@ -1175,6 +1261,14 @@ function shelfBlock() {
 
   for (const b of books) {
     const row = el('div', { class: 'desk-row' });
+    if (b.slug === landOn) {
+      // Sent here by the import: the shelf is far down the screen.
+      landOn = null;
+      requestAnimationFrame(() => {
+        (row.querySelector('button') || row).focus({ preventScroll: true });
+        box.scrollIntoView({ block: 'center' });
+      });
+    }
     row.append(el('span', { class: 'grow' },
       b.name || b.slug));
     // What the book actually YIELDED - the DM's honest per-book report.
@@ -1192,12 +1286,11 @@ function shelfBlock() {
       got || (b.extractedOk ? 'prose only - no records' : '')));
     // Settings and adventures are Deck material; the rest live in the
     // workshop. The select is the one-click rescue for a wrong guess.
-    if (b.category === 'settings' || b.category === 'adventures') {
-      row.append(el('button', {
-        class: 'act ghost small',
-        onClick: () => ingestFromShelf(b.slug, b.name),
-      }, 'Ingest'));
-    } else {
+    const open = (words, adventure) => el('button', {
+      class: 'act ghost small', onClick: () => openBook(b.document || b.slug, b.name, adventure) }, words);
+    if (holdsAdventure(b)) row.append(open('Open this adventure', true));
+    if (b.category === 'settings') row.append(open('Ingest', false));
+    else if (!holdsAdventure(b)) {
       row.append(el('span', { class: 'muted fine' },
         'in the workshop (Setup)'));
     }
@@ -1397,19 +1490,20 @@ function newCampaignPanel() {
 function campaignStartBlock({ hero = false } = {}) {
   return foundingBlock({
     hero,
-    books: deckBooks(shelfListing).filter((b) => b.extractedOk),
+    books: booksToBegin().filter((b) => b.extractedOk),
     shelfPending: shelfListing === null,
     all,
     highlightSlug,
     onHighlight: () => { highlightSlug = null; },
     onNeedShelf: ensureShelfListing,
+    onAdventure: (b) => openBook(b.document || b.slug, b.name, true),
     onFound: async (c, { book }) => {
       await refresh();
       if (book) {
         // Straight into the review rows: founding from a book IS the
         // setup flow - here. The Lobby deliberately does not do this.
-        await ingestFromShelf(book.slug, book.name);
-        if (!ingest) draw();
+        await openBook(book.document || book.slug, book.name);
+        if (!ingest && !reviewing()) draw();
       } else {
         draw();
       }

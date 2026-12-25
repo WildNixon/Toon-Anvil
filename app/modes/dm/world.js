@@ -12,7 +12,7 @@
  * encounter picker.
  */
 
-import { getState, el, md, sign, toast } from '../../core/store.js';
+import { getState, el, keeping, md, sign, toast } from '../../core/store.js';
 import { encounterBudget, CR_XP, ABILITIES } from '../../core/rules2024.js';
 import { saveCharacter } from '../../app.js';
 import { tabs, field, statTile } from '../../ui/kit.js';
@@ -20,7 +20,8 @@ import { addMonsters, bringToFight, budgetGauge } from './runner.js';
 import { derive } from '../../core/derive.js';
 import { lootPanel, improvPanel } from './panels.js';
 import { hoardFromWords } from './loot.js';
-import { readShops, shopsPanel } from './shops.js';
+import { chooseForShelf, readShops, shopsPanel } from './shops.js';
+import { drawerPanel, readDrawer } from './drawer-panel.js';
 import { wantedInWorld } from './shared.js';
 
 let sub = 'bestiary';
@@ -61,7 +62,17 @@ export function render(root, context) {
     at?.focus({ preventScroll: true });
     at?.scrollIntoView({ block: 'nearest' });
   }
-  if (sub === 'shops') readShops().then(() => { if (sub === 'shops') draw(); }, () => {});
+  const read = READ[sub];
+  if (read) { const was = sub; read().then(() => { if (sub === was) keeping(box, draw); }, () => {}); }
+}
+
+/** The tabs that are of records and not of books: read before they are drawn. */
+const READ = { shops: readShops, drawer: readDrawer };
+
+async function openTab(id) {
+  sub = id;
+  if (READ[id]) await READ[id]().catch((err) => toast(String(err.message || err), 'bad'));
+  if (sub === id) draw();
 }
 
 function draw() {
@@ -69,15 +80,11 @@ function draw() {
   const bar = el('div', { class: 'world-bar' });
   bar.append(tabs({
     items: Object.entries({
-      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops',
+      bestiary: 'Bestiary', encounter: 'Encounter builder', loot: 'Treasure', shops: 'Shops', drawer: 'The drawer',
       improv: 'Improvise', reference: 'Rules reference',
     }).map(([id, label]) => ({ id, label })),
     active: sub,
-    onSelect: async (id) => {
-      sub = id;
-      if (id === 'shops') await readShops().catch((err) => toast(String(err.message || err), 'bad'));
-      if (sub === id) draw();
-    },
+    onSelect: openTab,
   }));
   box.append(bar);
 
@@ -92,6 +99,8 @@ function draw() {
     }));
   } else if (sub === 'shops') {
     box.append(shopsPanel(draw));
+  } else if (sub === 'drawer') {
+    box.append(drawerPanel({ draw, saveCharacter, onShelf: (id) => { chooseForShelf(id); openTab('shops'); } }));
   } else if (sub === 'improv') {
     box.append(improvPanel({
       tables: ctx.tables, monsters: ctx.monsters, improv, redraw: draw,

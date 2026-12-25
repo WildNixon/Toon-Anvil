@@ -1,0 +1,1638 @@
+{
+ "homebrewery-saved.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Way of the Lantern",
+    "class": "monk",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Lamplight",
+      3
+     ],
+     [
+      "Shuttered Step",
+      6
+     ],
+     [
+      "Beacon Body",
+      11
+     ],
+     [
+      "The Last Lamp",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "homebrewery-v3.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Circle of the Tide Pool",
+    "class": "druid",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Salt Skin",
+      2
+     ],
+     [
+      "Tide Pool Spells",
+      3
+     ],
+     [
+      "Undertow",
+      6
+     ],
+     [
+      "Barnacle Hide",
+      10
+     ],
+     [
+      "Moon and Flood",
+      14
+     ]
+    ],
+    "spells": {
+     "3": 2,
+     "5": 2
+    }
+   }
+  ]
+ },
+ "gmbinder.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "College of Echoes",
+    "class": "bard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Bonus Proficiencies",
+      3
+     ],
+     [
+      "Answering Voice",
+      3
+     ],
+     [
+      "Hollow Note",
+      6
+     ],
+     [
+      "Endless Refrain",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "gmbinder-source.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Oath of the Hearth",
+    "class": "paladin",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Oath Spells",
+      3
+     ],
+     [
+      "Channel Divinity",
+      3
+     ],
+     [
+      "Aura of Embers",
+      7
+     ],
+     [
+      "Long Winter",
+      15
+     ],
+     [
+      "Keeper of the Fire",
+      20
+     ]
+    ],
+    "spells": {
+     "3": 2,
+     "5": 2
+    }
+   }
+  ]
+ },
+ "dandwiki.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Gravel Shaper",
+    "class": "wizard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Pebble Savant",
+      2
+     ],
+     [
+      "Rolling Wall",
+      6
+     ],
+     [
+      "Stone Sleep",
+      10
+     ],
+     [
+      "Landslide",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "fandom.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Path of the Bell",
+    "class": "barbarian",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Toll",
+      3
+     ],
+     [
+      "Cracked Bronze",
+      3
+     ],
+     [
+      "Ringing Ears",
+      6
+     ],
+     [
+      "Bell Walk",
+      10
+     ],
+     [
+      "Final Peal",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "google-docs.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Salt Merchant",
+    "class": "rogue",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Fair Price",
+      3
+     ],
+     [
+      "Thumb on the Scale",
+      9
+     ],
+     [
+      "Hidden Ledger",
+      13
+     ],
+     [
+      "Debt Called In",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "word.htm": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Storm Farrier",
+    "class": "fighter",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Hot Iron",
+      3
+     ],
+     [
+      "Galvanised Blow",
+      7
+     ],
+     [
+      "Unshod",
+      10
+     ],
+     [
+      "Anvil Sky",
+      15
+     ],
+     [
+      "Four Nails",
+      18
+     ]
+    ]
+   }
+  ],
+  "contains": "smith's tools"
+ },
+ "notion.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Drowned Library",
+    "class": "warlock",
+    "ruleset": "2024",
+    "features": [
+     [
+      "Wet Pages",
+      1
+     ],
+     [
+      "Index of Bones",
+      6
+     ],
+     [
+      "Pressure",
+      10
+     ],
+     [
+      "Overdue",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "several.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Clockwork Domain",
+    "class": "cleric",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Small Gears",
+      1
+     ],
+     [
+      "Channel Divinity: Rewind",
+      2
+     ]
+    ]
+   },
+   {
+    "kind": "subclass",
+    "name": "Moth Bloodline",
+    "class": "sorcerer",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Dust",
+      1
+     ],
+     [
+      "Drawn to Flame",
+      6
+     ]
+    ]
+   },
+   {
+    "kind": "subclass",
+    "name": "Ditch Warden Conclave",
+    "class": "ranger",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Mud Sense",
+      3
+     ],
+     [
+      "Sluice",
+      7
+     ]
+    ]
+   }
+  ]
+ },
+ "definition-list.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Path of Wet Wool",
+    "class": "barbarian",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Heavy Coat",
+      3
+     ],
+     [
+      "Steam",
+      6
+     ],
+     [
+      "Shake Dry",
+      10
+     ],
+     [
+      "Ram",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "old-site.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Domain of Doors",
+    "class": "cleric",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Domain Spells",
+      1
+     ],
+     [
+      "Knock Twice",
+      1
+     ],
+     [
+      "Channel Divinity: Open Way",
+      2
+     ],
+     [
+      "Threshold",
+      6
+     ],
+     [
+      "Divine Strike",
+      8
+     ],
+     [
+      "Every Door",
+      17
+     ]
+    ],
+    "spells": {
+     "1": 2,
+     "3": 2
+    }
+   }
+  ]
+ },
+ "script-built.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Oath of Bread",
+    "class": "paladin",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Crust",
+      3
+     ],
+     [
+      "Crumb Trail",
+      7
+     ],
+     [
+      "Rise",
+      15
+     ],
+     [
+      "Loaf Eternal",
+      20
+     ]
+    ]
+   }
+  ]
+ },
+ "level-first-2024.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Warrior of the Slow River",
+    "class": "monk",
+    "ruleset": "2024",
+    "features": [
+     [
+      "Patient Current",
+      3
+     ],
+     [
+      "Still Water",
+      6
+     ],
+     [
+      "Meander",
+      11
+     ],
+     [
+      "Delta",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "bold-only.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "School of Folding",
+    "class": "wizard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Paper Savant",
+      2
+     ],
+     [
+      "Crease",
+      2
+     ],
+     [
+      "Origami Beast",
+      6
+     ],
+     [
+      "Unfold",
+      10
+     ],
+     [
+      "Folded Self",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "reddit.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Quiet Neighbour",
+    "class": "warlock",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Thin Walls",
+      1
+     ],
+     [
+      "Borrowed Sugar",
+      6
+     ],
+     [
+      "Gone on Holiday",
+      10
+     ],
+     [
+      "Moving Day",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "plain.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "College of the Lost Glove",
+    "class": "bard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Single Handed",
+      3
+     ],
+     [
+      "The Other One",
+      6
+     ],
+     [
+      "Pair",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "scanned.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Path of the Iron Kettle",
+    "class": "barbarian",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Loud Whistle",
+      3
+     ],
+     [
+      "Hot Handle",
+      3
+     ],
+     [
+      "Steam Legs",
+      6
+     ],
+     [
+      "Boiled Dry",
+      10
+     ],
+     [
+      "Kettle's End",
+      14
+     ]
+    ]
+   }
+  ],
+  "contains": "drop to 0 hit points"
+ },
+ "no-levels.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Tax Collector",
+    "class": "rogue",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Audit",
+      3
+     ],
+     [
+      "Surcharge",
+      3
+     ],
+     [
+      "Final Notice",
+      3
+     ]
+    ],
+    "guessed": 3
+   }
+  ]
+ },
+ "british.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Circle of the Grey Harbour",
+    "class": "druid",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Harbour Fog",
+      2
+     ],
+     [
+      "Grey Armour",
+      6
+     ],
+     [
+      "Favourable Wind",
+      10
+     ],
+     [
+      "Honour of the Drowned",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "german.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Pfad des Ofens",
+    "class": "barbarian",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Glut",
+      3
+     ],
+     [
+      "Kachelhaut",
+      6
+     ],
+     [
+      "Rauch",
+      10
+     ],
+     [
+      "Asche",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "french-1252.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Collège du Café",
+    "class": "bard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Éveil",
+      3
+     ],
+     [
+      "Deuxième tasse",
+      6
+     ],
+     [
+      "Nuit blanche",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "ours.json": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Moss Domain",
+    "class": "cleric",
+    "ruleset": "2024",
+    "features": [
+     [
+      "Soft Step",
+      3
+     ],
+     [
+      "Green Word",
+      6
+     ],
+     [
+      "Old Growth",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "open5e.json": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Bridge Keeper",
+    "class": "fighter",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Toll Gate",
+      3
+     ],
+     [
+      "Keystone",
+      7
+     ],
+     [
+      "Last Span",
+      18
+     ]
+    ]
+   }
+  ]
+ },
+ "tools.json": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Oath of Ink",
+    "class": "paladin",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Signed Name",
+      3
+     ],
+     [
+      "Blot",
+      7
+     ]
+    ],
+    "spells": {
+     "3": 2,
+     "5": 2
+    }
+   },
+   {
+    "kind": "monster",
+    "name": "Ink Blob"
+   }
+  ],
+  "contains": "1d6 psychic damage with guiding bolt"
+ },
+ "monster.md": {
+  "results": [
+   {
+    "kind": "monster",
+    "name": "Lamp Heron"
+   }
+  ]
+ },
+ "spell.txt": {
+  "results": [
+   {
+    "kind": "spell",
+    "name": "Borrowed Umbrella"
+   }
+  ]
+ },
+ "items.html": {
+  "results": [
+   {
+    "kind": "magic-item",
+    "name": "Teapot of Patience"
+   },
+   {
+    "kind": "magic-item",
+    "name": "Stubborn Shield"
+   }
+  ]
+ },
+ "species.html": {
+  "results": [
+   {
+    "kind": "species",
+    "name": "Puddlefolk"
+   }
+  ]
+ },
+ "feat.md": {
+  "results": [
+   {
+    "kind": "feat",
+    "name": "Door Expert"
+   }
+  ]
+ },
+ "background.md": {
+  "results": [
+   {
+    "kind": "background",
+    "name": "Ferry Keeper"
+   }
+  ]
+ },
+ "links.html": {
+  "results": [],
+  "why": "list of names or links"
+ },
+ "empty.md": {
+  "results": [],
+  "why": "empty"
+ },
+ "letter.txt": {
+  "results": [],
+  "why": "words"
+ },
+ "broken.json": {
+  "results": [],
+  "why": "broken"
+ },
+ "level-groups.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Way of the Rusty Nail",
+    "class": "monk",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Floor Fighting",
+      3
+     ],
+     [
+      "Tetanus",
+      3
+     ],
+     [
+      "Scrap Sense",
+      6
+     ],
+     [
+      "Bent, Not Broken",
+      11
+     ],
+     [
+      "Thousand Nails",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "italic-names.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Clock Saint",
+    "class": "cleric",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Tick",
+      1
+     ],
+     [
+      "Tock",
+      2
+     ],
+     [
+      "Overwound",
+      6
+     ],
+     [
+      "Potent Spellcasting",
+      8
+     ],
+     [
+      "Midnight",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "blog.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Beekeeper",
+    "class": "ranger",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Beekeeper Magic",
+      3
+     ],
+     [
+      "Swarm at Hand",
+      3
+     ],
+     [
+      "Smoke",
+      7
+     ],
+     [
+      "Royal Jelly",
+      11
+     ],
+     [
+      "Queen",
+      15
+     ]
+    ],
+    "spells": {
+     "3": 1,
+     "5": 1
+    }
+   }
+  ]
+ },
+ "spanish.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Circulo de la Lluvia",
+    "class": "druid",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Manos mojadas",
+      2
+     ],
+     [
+      "Charco",
+      6
+     ],
+     [
+      "Tormenta interior",
+      10
+     ],
+     [
+      "Diluvio",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "table-levels.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Path of the Snail",
+    "class": "barbarian",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Shell",
+      3
+     ],
+     [
+      "Slow and Steady",
+      3
+     ],
+     [
+      "Slime Trail",
+      6
+     ],
+     [
+      "House Guest",
+      10
+     ],
+     [
+      "Salt Proof",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "artificer.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Glassblower",
+    "class": null,
+    "ruleset": "2014",
+    "features": [
+     [
+      "Tool Proficiency",
+      3
+     ],
+     [
+      "Bubble",
+      5
+     ]
+    ]
+   }
+  ]
+ },
+ "level-beside.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Circle of Gravel",
+    "class": "druid",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Grit",
+      2
+     ],
+     [
+      "Scree slope",
+      6
+     ],
+     [
+      "Dust",
+      10
+     ],
+     [
+      "Avalanche",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "level-before.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Way of the Moth",
+    "class": "monk",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Dust Wings",
+      3
+     ],
+     [
+      "Lamp Hunger",
+      6
+     ],
+     [
+      "Cocoon",
+      11
+     ],
+     [
+      "Last Flight",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "one-line-each.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "School of String",
+    "class": "wizard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Loop",
+      2
+     ],
+     [
+      "Hitch",
+      6
+     ],
+     [
+      "Bight",
+      10
+     ],
+     [
+      "Splice",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "no-marks.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Oath of the Gate",
+    "class": "paladin",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Latch",
+      3
+     ],
+     [
+      "Hinge",
+      7
+     ],
+     [
+      "Bolt",
+      15
+     ],
+     [
+      "Key",
+      20
+     ]
+    ]
+   }
+  ]
+ },
+ "level-opens-text.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Path of the Hammerhead",
+    "class": "barbarian",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Dive",
+      3
+     ],
+     [
+      "Bite",
+      6
+     ],
+     [
+      "Circle",
+      10
+     ],
+     [
+      "Frenzy",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "paragraphs-only.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "College of Smoke",
+    "class": "bard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Wisp",
+      3
+     ],
+     [
+      "Haze",
+      6
+     ],
+     [
+      "Ember",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "line-breaks.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Conclave of the Heron",
+    "class": "ranger",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Still Leg",
+      3
+     ],
+     [
+      "Spear Beak",
+      7
+     ],
+     [
+      "Slow Wing",
+      11
+     ],
+     [
+      "Grey Coat",
+      15
+     ]
+    ]
+   }
+  ]
+ },
+ "feature-sentence.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Chandler",
+    "class": "rogue",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Wax",
+      3
+     ],
+     [
+      "Wick",
+      9
+     ],
+     [
+      "Drip",
+      13
+     ],
+     [
+      "Snuff",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "bullets.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Domain of Bells",
+    "class": "cleric",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Toll",
+      1
+     ],
+     [
+      "Peal",
+      2
+     ],
+     [
+      "Knell",
+      6
+     ],
+     [
+      "Carillon",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "bold-and-level.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Glass Patron",
+    "class": "warlock",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Pane",
+      1
+     ],
+     [
+      "Shard",
+      6
+     ],
+     [
+      "Mirror",
+      10
+     ],
+     [
+      "Shatter All",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "level-table.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Oath of the Ferry",
+    "class": "paladin",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Toll",
+      3
+     ],
+     [
+      "Rope",
+      3
+     ],
+     [
+      "Calm Water",
+      7
+     ],
+     [
+      "Far Shore",
+      15
+     ],
+     [
+      "Last Boat",
+      20
+     ]
+    ]
+   }
+  ]
+ },
+ "no-names.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Storm Soul",
+    "class": "sorcerer",
+    "ruleset": "2014",
+    "features": []
+   }
+  ],
+  "left": 3
+ },
+ "one-without.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Echo Knight of Bark",
+    "class": "fighter",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Bark",
+      3
+     ],
+     [
+      "A thing I am not sure about",
+      3
+     ],
+     [
+      "Root",
+      7
+     ]
+    ],
+    "guessed": 1
+   }
+  ]
+ },
+ "table-of-features.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Knight of the Kiln",
+    "class": "fighter",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Clay Skin",
+      3
+     ],
+     [
+      "Slow Heat",
+      7
+     ],
+     [
+      "Glaze",
+      10
+     ]
+    ]
+   }
+  ]
+ },
+ "feat-2014.txt": {
+  "results": [
+   {
+    "kind": "feat",
+    "name": "Quick with a Broom"
+   }
+  ]
+ },
+ "feat-2024.txt": {
+  "results": [
+   {
+    "kind": "feat",
+    "name": "Loud Sleeper"
+   }
+  ]
+ },
+ "background.txt": {
+  "results": [
+   {
+    "kind": "background",
+    "name": "Lamp Lighter"
+   }
+  ]
+ },
+ "leftover.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Order of the Hedge",
+    "class": "cleric",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Twig",
+      1
+     ],
+     [
+      "Share",
+      2
+     ],
+     [
+      "Thorn",
+      6
+     ]
+    ]
+   }
+  ],
+  "left": 1
+ },
+ "two-in-one.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Way of the Sieve",
+    "class": "monk",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Shake",
+      3
+     ],
+     [
+      "Pan",
+      6
+     ]
+    ]
+   }
+  ],
+  "gaps": [
+   17
+  ]
+ },
+ "level-after-dash.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "The Rust Prince",
+    "class": "warlock",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Red Touch",
+      1
+     ],
+     [
+      "Flaking Skin",
+      6
+     ],
+     [
+      "Old Iron",
+      10
+     ],
+     [
+      "Scrap Heap",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "numbered.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Path of the Kiln",
+    "class": "barbarian",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Baked Skin",
+      3
+     ],
+     [
+      "Glaze",
+      6
+     ],
+     [
+      "Crack",
+      10
+     ],
+     [
+      "Fire It Up",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "level-below.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Oath of Salt",
+    "class": "paladin",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Preserve",
+      3
+     ],
+     [
+      "Season",
+      7
+     ],
+     [
+      "Brine",
+      15
+     ]
+    ]
+   }
+  ]
+ },
+ "one-cell.html": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Gloom Tailor",
+    "class": "rogue",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Needle",
+      3
+     ],
+     [
+      "Thread",
+      9
+     ],
+     [
+      "Hem",
+      13
+     ],
+     [
+      "Shroud",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "level-in-bold.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Circle of Owls",
+    "class": "druid",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Night Eyes",
+      2
+     ],
+     [
+      "Pellet",
+      6
+     ],
+     [
+      "Turn Head",
+      10
+     ],
+     [
+      "Silent Wing",
+      14
+     ]
+    ]
+   }
+  ]
+ },
+ "name-level-text.txt": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "Domain of Yeast",
+    "class": "cleric",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Rise",
+      1
+     ],
+     [
+      "Knead",
+      2
+     ],
+     [
+      "Proof",
+      6
+     ],
+     [
+      "Bake",
+      17
+     ]
+    ]
+   }
+  ]
+ },
+ "session-notes.txt": {
+  "results": []
+ },
+ "grouped-levels.md": {
+  "results": [
+   {
+    "kind": "subclass",
+    "name": "College of Doors",
+    "class": "bard",
+    "ruleset": "2014",
+    "features": [
+     [
+      "Knock Knock",
+      3
+     ],
+     [
+      "Ajar",
+      3
+     ],
+     [
+      "Slam",
+      6
+     ],
+     [
+      "Revolving",
+      14
+     ]
+    ]
+   }
+  ]
+ }
+}

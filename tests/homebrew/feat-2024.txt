@@ -1,0 +1,5 @@
+Loud Sleeper
+General Feat (Prerequisite: Level 4+)
+You gain the following benefits.
+Ability Score Increase. Increase your Constitution score by 1, to a maximum of 20.
+Snore. Nobody within 30 feet can sleep.

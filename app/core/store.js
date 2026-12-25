@@ -10,6 +10,26 @@
 const listeners = new Set();
 const keyListeners = new Map();
 
+/**
+ * The fight of a table without a server, kept on this device: a phone drops a
+ * tab it does not show, and the fight went with it. Not for ever, because last
+ * week's is nobody's any more.
+ */
+const FIGHT_KEPT = 'toonanvil.encounter';
+const FIGHT_KEEPS_MS = 24 * 3600 * 1000;
+function keptFight() {
+  try {
+    const { at, fight } = JSON.parse(localStorage.getItem(FIGHT_KEPT) || '{}');
+    return Date.now() - at < FIGHT_KEEPS_MS && Array.isArray(fight?.combatants) ? fight : null;
+  } catch { return null; }
+}
+function keepFight(fight) {
+  try {
+    if (fight) localStorage.setItem(FIGHT_KEPT, JSON.stringify({ at: Date.now(), fight }));
+    else localStorage.removeItem(FIGHT_KEPT);
+  } catch { /* no room, or no storage: this page remembers it */ }
+}
+
 let state = {
   ready: false,
   mode: 'build',
@@ -20,7 +40,7 @@ let state = {
   characters: [],
   homebrew: [],
   compendium: {},
-  encounter: null,
+  encounter: keptFight(),
   toast: null,
 };
 
@@ -45,6 +65,7 @@ export function setState(patch) {
 
   const changed = Object.keys(next).filter((k) => prev[k] !== state[k]);
   if (!changed.length) return state;
+  if (changed.includes('encounter')) keepFight(state.encounter);
 
   for (const key of changed) {
     const subs = keyListeners.get(key);
@@ -123,7 +144,7 @@ export function md(text) {
 
 // The form is explained at the top of ui/links.js. The server has the same
 // pattern in tools/table.py, and never sends a player one.
-export const LINK = /\[([^[\]\n]*)\]\((people|pages|places|factions|maps|heroes)\/([^()[\] \n]+)\)/g;
+export const LINK = /\[([^[\]\n]*)\]\((people|pages|places|factions|maps|heroes|monsters)\/([^()[\] \n]+)\)/g;
 export const GAP = '...';
 
 /** The link itself, whatever the name has in it. */
@@ -142,6 +163,8 @@ export const refs = { known: () => null, seat: () => 'alone' };
 
 function readLink(name, kind, id) {
   const seat = refs.seat();
+  // "Three thugs" are words of the text, and not the name of the stat block.
+  if (kind === 'monsters') return { name: name || GAP, opens: seat === 'dm' };
   const now = refs.known(kind, id) ?? null;
   return { name: now ?? (seat === 'alone' ? GAP : name || GAP), opens: seat === 'dm' && now !== null };
 }

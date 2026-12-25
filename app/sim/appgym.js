@@ -28,11 +28,14 @@ import * as heroacts from '../core/heroacts.js';
 import { byName, entriesNamed, forge, madeOn, unmade } from '../modes/shop/magic.js';
 import * as spellcast from '../core/spellcast.js';
 import { derive, setChoice } from '../core/derive.js';
+import { attacksAgainst, conditionRules } from '../core/conditions.js';
 import * as feats from '../core/feats.js';
 import * as levelup from '../core/levelup.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
 import { serverBase } from '../core/db.js';
 import { STANDARD_ARRAY } from '../core/rules2024.js';
+import * as drawerMoves from '../modes/dm/drawer.js';
+import { basesOf, makeItem } from '../modes/shop/making.js';
 
 /**
  * Render a monster to conventional statblock text.
@@ -219,6 +222,66 @@ export function makeChar(over = {}) {
  * a seeded rng. Scenarios must not depend on each other's state; the runner
  * gives each a fresh Check and they are safe to reorder.
  */
+/* ------------------------------------------------------------------ */
+/* the drawer                                                          */
+/* ------------------------------------------------------------------ */
+
+/** A Watchful Ring of the Gecko: two Uncommon properties, so it is Rare. */
+const GECKO = { base: 'ring', properties: [{ id: 'ward-1' }, { id: 'climb' }], quirk: { id: 'hums' } };
+
+/** The modules of a made thing and of the drawer, as a mutation left them, and the books they ask for. */
+async function drawerParts(ctx) {
+  const [drawer, making, veil] = await Promise.all([
+    import('../modes/dm/drawer.js'), import('../modes/shop/making.js'), import('../core/veil.js')]);
+  return { drawer: { ...drawer, ...ctx.drawer }, making: { ...making, ...ctx.making }, veil: { ...veil, ...ctx.veil },
+    books: { equipment: ctx.sources.equipment, items: ctx.magicItems } };
+}
+
+/**
+ * A table of its own for one scenario: a campaign, two heroes, and a store that
+ * can be made to fail. `spoil` puts its own functions in front of the store's
+ * for as long as `work` runs; each is given the kind, the real call, and what
+ * was passed. The store the other suites share is put back at the end.
+ */
+async function atTheDrawer(ctx, play) {
+  const { db, initDb, MemoryAdapter } = await import('../core/db.js');
+  const { setState, getState } = await import('../core/store.js');
+  const { CHEST } = await import('../core/trade.js');
+  const panel = await import('../modes/dm/drawer-panel.js');
+  const parts = await drawerParts(ctx);
+  const shared = await db.init();
+  const was = { characters: getState().characters, characterId: getState().characterId };
+  const store = new MemoryAdapter();
+  await initDb({ inject: store });
+  const spoil = async (over, work) => {
+    for (const [name, fn] of Object.entries(over)) {
+      store[name] = async (...args) => fn(args[0], () => MemoryAdapter.prototype[name].apply(store, args), args[1]);
+    }
+    try { await work(); } finally { for (const name of Object.keys(over)) delete store[name]; }
+  };
+  try {
+    await db.put('campaigns', { id: 'gym-drawer', name: 'Gym drawer', active: true, day: 3 });
+    const heroes = [];
+    for (const name of ['Mira', 'Bo']) {
+      heroes.push(await db.put('characters', makeChar({ id: `gym-${name.toLowerCase()}`, name, campaignId: 'gym-drawer', inventory: [] })));
+    }
+    setState({ characters: heroes, characterId: null });
+    await play({
+      ...parts, db, panel, spoil, CHEST,
+      lines: () => store.events,
+      record: (id) => db.get('drawer', id),
+      hero: (name) => db.get('characters', `gym-${name}`),
+      make: async () => {
+        const { item } = parts.making.makeItem(GECKO, parts.books);
+        return (await db.add('drawer', parts.drawer.newRecord({ thing: item, made: GECKO, campaignId: 'gym-drawer' }))).record.id;
+      },
+    });
+  } finally {
+    await initDb({ inject: shared });
+    setState(was);
+  }
+}
+
 export const SUITES = [
 
   /* ---------------- derivation ------------------------------------ */
@@ -800,7 +863,8 @@ export const SUITES = [
           for (const key of ['subclass:0', 'background:increase', 'feat:background', 'feat:species',
             'skills', 'spells']) c.ok(open.includes(key), `it asks about ${key}`, open.join(', '));
           const texts = ask({ ...fresh, skills: ['arcana', 'history', 'insight'] }).map((q) => q.text);
-          c.ok(texts.includes('2 more skills'), 'five skills for a human sage wizard: three ticked, two to go',
+          c.ok(texts.includes('1 more skill') && texts.includes('Skill from Human'),
+            'five skills for a human sage wizard: three ticked, one for the class and one for the human to go',
             texts.join(', '));
           const done = makeChar({ species: 'orc', background: 'soldier', abilityMethod: 'array',
             abilityBonuses: { str: 2, con: 1 }, choices: { 'feat:background': 'savage-attacker' },
@@ -831,6 +895,174 @@ export const SUITES = [
           }
           c.ok(checked === 100, `swept ${checked} class/level combinations`);
           c.ok(true, `all ${INVARIANT_IDS.length} invariants held throughout`);
+        },
+      },
+    ],
+  },
+
+  /* ---------------- worn items -------------------------------------- */
+  {
+    id: 'items',
+    title: 'Worn items',
+    why: 'A cloak that is worn and attuned to has to be in the Armor Class the '
+       + 'player reads and in the one the DM reads. One that is only carried must not be.',
+    scenarios: [
+      {
+        id: 'worn_and_attuned_counts',
+        title: 'An item counts when it is equipped and, where it asks, attuned to',
+        async run(c, { sources }) {
+          c.feature('derive', 'ac', 'inventory', 'item-effects');
+          const { wornEffects } = await import('../core/items.js');
+          const dex14 = { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 };
+          const cloak = (more = {}) => ({ id: 'i-cloak', name: 'Cloak of Protection', kind: 'magic',
+            attunement: true, equipped: true, attuned: true, ...more });
+          const ring = { id: 'i-ring', name: 'Ring of Protection', kind: 'magic', attunement: true,
+            equipped: true, attuned: true };
+          const see = (inventory) => derive(makeChar({ abilities: dex14, inventory }), sources);
+          const bare = see([]);
+          const worn = see([cloak()]);
+          c.eq([bare.ac, worn.ac], [12, 13], 'a cloak adds one with no armour on');
+          c.eq(worn.saves.wis.mod - bare.saves.wis.mod, 1, 'and one to a save');
+          c.eq(see([cloak({ attuned: false })]).ac, 12, 'not attuned: nothing');
+          c.eq(see([cloak({ equipped: false })]).ac, 12, 'attuned and in the pack: nothing');
+          c.eq(see([cloak(), cloak({ id: 'i-cloak-2' })]).ac, 13, 'two of one named item count once');
+          c.eq(see([cloak(), ring]).ac, 14, 'two different items both count');
+          c.eq(wornEffects({ inventory: [cloak({ attuned: false }), cloak({ id: 'i-2', equipped: false })] })
+            .map((w) => [w.key, w.counted, w.why, w.from.length]), [['cloak-of-protection', false, 'not attuned', 2]],
+          'one entry for the name, and why it does not count');
+          c.eq(worn.features.filter((f) => f.origin === 'Item').map((f) => f.id), ['item:cloak-of-protection'],
+            'it is a feature like any other');
+          c.eq(worn.attuned, 1, 'attunement is counted as before');
+        },
+      },
+      {
+        id: 'ability_set',
+        title: 'An item that sets a score raises a lower one and leaves a higher one',
+        run(c, { sources }) {
+          c.feature('derive', 'abilities', 'item-effects');
+          const thing = (name) => ({ id: `i-${name}`, name, kind: 'magic', attunement: true, equipped: true, attuned: true });
+          const see = (str, ...names) => derive(makeChar({
+            abilities: { str, dex: 10, con: 14, int: 10, wis: 10, cha: 10 }, inventory: names.map(thing) }), sources);
+          const weak = see(10, 'Gauntlets of Ogre Power');
+          c.eq([weak.abilities.str, weak.mods.str], [19, 4], 'Strength 10 becomes 19');
+          c.eq(weak.saves.str.mod - see(10).saves.str.mod, 4, 'and the Strength save follows');
+          c.eq(see(20, 'Gauntlets of Ogre Power').abilities.str, 20, 'a higher score is left alone');
+          c.eq(see(10, 'Gauntlets of Ogre Power', 'Belt of Giant Strength (Fire)').abilities.str, 25, 'the higher of two sets');
+          c.eq(see(18, 'Ioun Stone (Strength)').abilities.str, 20, 'an increase of 2');
+          c.eq(see(19, 'Ioun Stone (Strength)').abilities.str, 20, 'stops at 20');
+          c.eq(see(16, 'Ioun Stone (Strength)', 'Gauntlets of Ogre Power').abilities.str, 19, 'the set is read after the increase');
+          c.eq(see(10, 'Amulet of Health').hp.max - see(10).hp.max, 10, 'Constitution 19 is in the hit points: +2 a level');
+        },
+      },
+      {
+        id: 'ac_bonus_needs_armour_or_not',
+        title: 'A bonus to Armor Class counts without armour only when it says so',
+        run(c, { sources }) {
+          c.feature('derive', 'ac', 'item-effects');
+          const dex14 = { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 };
+          const leather = { id: 'i-l', name: 'Leather Armor', kind: 'armor', ac: '11 + Dex modifier', equipped: true,
+            category: 'Light Armor' };
+          const shield = { id: 'i-s', name: 'Shield', kind: 'armor', ac: '+2', equipped: true };
+          const own = (effects) => ({ id: 'i-own', name: 'A thing of the DM\'s', kind: 'magic', equipped: true, effects });
+          const bracers = { id: 'i-b', name: 'Bracers of Defense', kind: 'magic', attunement: true, equipped: true, attuned: true };
+          const robe = { id: 'i-r', name: 'Robe of the Archmagi', kind: 'magic', attunement: true, equipped: true, attuned: true };
+          const ac = (...inventory) => derive(makeChar({ abilities: dex14, inventory }), sources).ac;
+          c.eq(ac(own([{ type: 'ac_bonus', value: 2 }])), 12, 'a bonus to armour, and none worn');
+          c.eq(ac(leather, own([{ type: 'ac_bonus', value: 2 }])), 15, 'the same with armour on');
+          c.eq(ac(own([{ type: 'ac_bonus', value: 2, needsArmor: false }])), 14, 'one that needs no armour');
+          c.eq(ac(leather, own([{ type: 'ac_bonus', value: 2, needsArmor: false }])), 15, 'counts in armour too');
+          c.eq([ac(bracers), ac(bracers, leather), ac(bracers, shield)], [14, 13, 14], 'bracers: not in armour, not with a shield');
+          c.eq([ac(robe), ac(robe, shield), ac(robe, leather)], [17, 19, 13], 'the robe is a base of 15 with no armour');
+        },
+      },
+      {
+        id: 'item_rules_match_the_books',
+        title: 'Every item with rules is an item of the book, and the DM reads the same numbers',
+        async run(c, { sources }) {
+          c.feature('inventory', 'item-effects', 'party');
+          const { ITEM_RULES, itemKey, countedWords } = await import('../core/items.js');
+          const { partyRow } = await import('../modes/dm/party.js');
+          const books = await (await import('../core/db.js')).compendium('magic-items');
+          const keys = Object.keys(ITEM_RULES.items || {});
+          c.eq(keys.length, 60, 'the passive items of the SRD that are built');
+          c.eq(keys.filter((k) => !books.some((m) => m.id === k)), [], 'each key is an id in magic-items.json');
+          c.eq(books.filter((m) => itemKey(m) !== m.id).map((m) => m.id), [], 'the key of every book item is its id');
+          const pack = keys.slice(0, 3).map((k, n) => {
+            const m = books.find((x) => x.id === k);
+            return { id: `i-${n}`, name: m.name, kind: 'magic', attunement: m.attunement, equipped: true, attuned: true };
+          });
+          const hero = makeChar({ inventory: [...pack, { ...pack[0], id: 'i-again' }, { ...pack[1], id: 'i-off', attuned: false }] });
+          const d = derive(hero, sources);
+          const row = partyRow(hero, sources);
+          c.eq([row.ac, row.saves], [d.ac, Object.fromEntries(Object.entries(d.saves).map(([a, s]) => [a, s.mod]))],
+            'the party table has the sheet\'s numbers');
+          c.ok(d.ac > derive(makeChar(), sources).ac, 'and they moved');
+          c.eq(countedWords(hero), { 'i-0': 'counted', 'i-1': 'counted', 'i-2': 'counted', 'i-again': 'Counted once',
+            'i-off': 'Counted once' }, 'what each pack row says');
+          c.eq(countedWords(makeChar({ inventory: [{ ...pack[0], attuned: false }] })), { 'i-0': 'Attune to count it' },
+            'and what it says to one who has not attuned');
+        },
+      },
+      {
+        id: 'attunement_by_class',
+        title: 'Attuning asks who may before it asks how many',
+        async run(c, { sources }) {
+          c.feature('inventory', 'attunement');
+          const { canAttune } = await import('../core/items.js');
+          const item = (name) => ({ id: `i-${name}`, name, kind: 'magic', attunement: true });
+          const full = ['Cloak of Protection', 'Ring of Protection', 'Amulet of Health']
+            .map((n) => ({ ...item(n), equipped: true, attuned: true }));
+          const ask = (over, name, note, inventory = []) => {
+            const hero = makeChar({ ...over, inventory: [...inventory, item(name)] });
+            const said = canAttune(hero, item(name), derive(hero, sources), note);
+            return [said.ok, said.reason];
+          };
+          const paladin = { classes: [{ class: 'paladin', level: 3, subclass: null }] };
+          const wizard = { classes: [{ class: 'wizard', level: 3, subclass: null }] };
+          c.eq(ask({}, 'Holy Avenger', 'by a Paladin'), [false, 'class'], 'a fighter and a paladin\'s sword');
+          c.eq(ask(paladin, 'Holy Avenger', 'by a Paladin'), [true, 'ok'], 'a paladin');
+          c.eq(ask({ classes: [{ class: 'fighter', level: 4, subclass: null }, { class: 'paladin', level: 1, subclass: null }] },
+            'Holy Avenger', 'by a Paladin'), [true, 'ok'], 'any level in the class');
+          c.eq(ask(wizard, 'Staff of Healing', 'by a Bard, Cleric, or Druid'), [false, 'class'], 'a list of three');
+          c.eq(ask({}, 'Wand of Web', 'by a Spellcaster'), [false, 'spellcaster'], 'a fighter is no spellcaster');
+          c.eq(ask(wizard, 'Wand of Web', 'by a Spellcaster'), [true, 'ok'], 'a wizard is');
+          const thrower = 'by a Dwarf or a Creature Attuned to a Belt of Dwarvenkind';
+          c.eq(ask({}, 'Dwarven Thrower', thrower), [false, 'species'], 'a human');
+          c.eq(ask({ species: 'dwarf' }, 'Dwarven Thrower', thrower), [true, 'ok'], 'a dwarf');
+          c.eq(ask({}, 'Dwarven Thrower', thrower, [{ ...item('Belt of Dwarvenkind'), equipped: true, attuned: true }]),
+            [true, 'ok'], 'the belt stands in');
+          c.eq(ask({}, 'Gauntlets of Ogre Power', '', full), [false, 'limit'], 'three already');
+          c.eq(ask({}, 'Holy Avenger', 'by a Paladin', full), [false, 'class'], 'who may is said before how many');
+          c.eq(canAttune(makeChar(), { name: 'Rope', attunement: false }, derive(makeChar(), sources), '').reason,
+            'no_attunement', 'a thing that asks for none');
+          const said = canAttune(makeChar(), item('Staff of Healing'), derive(makeChar(), sources), 'by a Bard, Cleric, or Druid').says;
+          c.eq(said, 'Only a Bard, Cleric or Druid can attune to Staff of Healing.', 'the words name who may');
+        },
+      },
+      {
+        id: 'rules_on_a_dms_own_item',
+        title: 'A rule is kept on a DM\'s own item only when it is one an item may have',
+        async run(c) {
+          c.feature('homebrew', 'item-effects');
+          const { ITEM_RULE_KINDS, setItemRules } = await import('../core/items.js');
+          const record = { id: 'custom-sash', name: 'Moonlit Sash', custom: true, effects: [{ type: 'save_bonus', value: 1 }] };
+          const keep = (effects) => setItemRules(record, effects);
+          const good = [{ type: 'ac_bonus', value: 1, needsArmor: false }, { type: 'ability_set', ability: 'dex', value: 18 }];
+          c.eq(keep(good).record.effects, good, 'good rules are kept');
+          c.eq(keep(good).problems, [], 'with nothing to say');
+          c.ok(keep(good).record !== record && record.effects.length === 1, 'the record handed in is not changed');
+          for (const [bad, why] of [
+            [{ type: 'ac_bonus', value: 0 }, 'a bonus of 0'], [{ type: 'save_bonus', value: 6 }, 'a bonus of 6'],
+            [{ type: 'save_bonus', value: 2.5 }, 'half a point'], [{ type: 'save_bonus', value: '2' }, 'text for a number'],
+            [{ type: 'ability_set', ability: 'luck', value: 18 }, 'an ability that is not one'],
+            [{ type: 'ability_set', ability: 'str', value: 31 }, 'a score of 31'],
+            [{ type: 'resource', name: 'Sparks', max: 3 }, 'a kind no item may have'],
+          ]) {
+            const got = keep([good[0], bad]);
+            c.ok(got.record === record && got.problems.length > 0, `${why}: nothing is kept, and it says why`, got.problems.join('; '));
+          }
+          c.eq(['ac_bonus', 'save_bonus', 'ability_set'].filter((k) => !ITEM_RULE_KINDS.includes(k)), [], 'the three are offered');
+          c.eq(keep([]).record.effects, [], 'an empty list takes the rules away');
         },
       },
     ],
@@ -1024,6 +1256,9 @@ export const SUITES = [
           c.eq((await makeBackup(bareOne)).version, 1, 'a backup with no pages still opens in an older app');
           await bareOne.put('pages', { id: 'pg-1', name: 'The Weir', parts: [] });
           c.eq((await makeBackup(bareOne)).version, 2, 'and one with pages is refused there, in words');
+          await bareOne.put('custom-items', { id: 'lamp', name: 'Lamp of Ebb', dmOnly: true });
+          const third = await makeBackup(bareOne);
+          c.eq([third.version, readFile(JSON.stringify(third)).records?.['custom-items']?.length], [3, 1], 'what 3.6.1 would show to the players it refuses, and this app reads');
           const older = readFile(JSON.stringify({ format: 'toon-anvil-backup', version: 1,
             records: { campaigns: [{ id: 'c', lore: [{ title: 'A' }] }] }, events: [] }));
           c.eq([older.error, older.records?.campaigns?.length], [undefined, 1], 'a backup from before pages still reads');
@@ -1175,11 +1410,12 @@ export const SUITES = [
             .filter((x) => x.panel !== 'feats').map((x) => x.group))].sort();
           // makeChar's hero is a soldier, who picks a gaming set.
           const set = 'tool-background-soldier';
-          c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order', set], 'cleric');
-          c.eq(kinds('druid'), ['elemental-fury', 'primal-order', set], 'druid');
+          const human = 'species:skillful';
+          c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order', human, set], 'cleric');
+          c.eq(kinds('druid'), ['elemental-fury', 'primal-order', human, set], 'druid');
           c.eq(kinds('ranger'), ['defensive-tactics', 'expertise-ranger', 'expertise-ranger-deft',
-            'fighting-style-ranger', 'hunters-prey', 'language-ranger', set, 'weapon-mastery-ranger'], 'ranger');
-          c.eq(kinds('wizard'), ['expertise-wizard', 'signature-spell-1', 'signature-spell-2',
+            'fighting-style-ranger', 'hunters-prey', 'language-ranger', human, set, 'weapon-mastery-ranger'], 'ranger');
+          c.eq(kinds('wizard'), ['expertise-wizard', 'signature-spell-1', 'signature-spell-2', human,
             'spell-mastery-1', 'spell-mastery-2', set], 'wizard');
 
           // Grow each class a level at a time, answering everything. A pick
@@ -1319,7 +1555,7 @@ export const SUITES = [
           const strong = d('fighter', 4, { abilityMethod: 'array', choices: grab, abilityBonuses: {},
             abilities: { str: 15, dex: 15, con: 10, int: 10, wis: 10, cha: 10 } });
           c.ok(strong.choices.some((x) => x.key === 'feat:fighter:4:increase'), 'Grappler asks which score goes up');
-          const none = d('rogue', 1, { skills: [] });
+          const none = d('rogue', 1, { skills: [], background: '' });
           c.ok(!none.choices.some((x) => /expertise/.test(x.key)), 'expertise waits for a skill');
           c.ok(d('rogue', 1, { skills: ['stealth'] }).choices.some((x) => /expertise/.test(x.key)), 'and then asks');
 
@@ -1632,6 +1868,217 @@ export const SUITES = [
     ],
   },
 
+  /* ---------------- charges and use -------------------------------- */
+  {
+    id: 'item_use',
+    title: 'Charges and Use',
+    why: 'A wand that never ran out, or a potion that stayed in the pack after '
+       + 'it was drunk, is a number the table stops believing.',
+    scenarios: [
+      {
+        id: 'the_counts_are_the_books',
+        title: 'How many, what comes back and when are each item\'s own words',
+        async run(c, { magicItems }) {
+          c.feature('item-charges');
+          const { CHARGE_RULES, chargeSpec, consumable } = await import('../core/charges.js');
+          const rows = Object.entries(CHARGE_RULES.charges || {});
+          c.ok(rows.length >= 40, 'the file arrived, with the wands and staffs in it', `${rows.length} things`);
+          const wrong = [];
+          for (const [id, spec] of rows) {
+            const text = magicItems.find((m) => m.id === id)?.text || '';
+            const back = spec.regain === 'all' ? 'all' : spec.regain.replace('+', ' + ');
+            // The one that counts in stars says it in its own words.
+            if (id === 'robe-of-stars') {
+              if (!/Six stars,[^]*Daily at dusk, 1d6 removed stars reappear/.test(text)
+                || spec.max !== 6 || back !== '1d6' || spec.when !== 'dusk') wrong.push(id);
+              continue;
+            }
+            if (!new RegExp(`\\b(has|have|starts with) ${spec.max} charges\\b`).test(text)
+              || !new RegExp(`regains? ${back.replace(/[+]/g, '\\+')} expended charges? daily at ${spec.when}`).test(text)
+              || (spec.last && !text.includes(spec.last))) wrong.push(id);
+          }
+          c.eq(wrong, [], 'every count is in the text of the item it is for');
+          c.eq(chargeSpec({ name: 'Wand of Web' })?.max, 7, 'a carried thing is found by its name');
+          c.eq(chargeSpec({ name: 'Wand of Web, cracked', magic: 'Wand of Web' })?.max, 7, 'or by what it is made as');
+          c.eq([chargeSpec({ name: 'Rope' }), chargeSpec({ name: 'Ring of Three Wishes' })], [null, null],
+            'and a thing whose text is not regular has no count');
+          const potions = magicItems.filter((m) => m.kind === 'Potion');
+          c.ok(potions.length > 20 && potions.every((p) => consumable({ name: p.name })),
+            'every potion is used up by one use');
+          c.eq(['Potion of Healing', 'Potion of Flying', 'Rope'].map((name) => consumable({ name })?.heal ?? null),
+            ['2d4+2', null, null], 'and a healing one says its dice');
+        },
+      },
+      {
+        id: 'a_wand_counts_down_and_dawn_brings_it_back',
+        title: 'Spent, refused past empty, and back when the day turns',
+        async run(c) {
+          c.feature('item-charges', 'dawn-recharge');
+          const { chargeSpec, chargesNow, spend, dayOf } = await import('../core/charges.js');
+          let wand = { id: 'gym-wand', name: 'Wand of Magic Missiles', qty: 1 };
+          const spec = chargeSpec(wand);
+          const frozen = JSON.stringify(wand);
+          c.eq(chargesNow(wand, spec, 12), { left: 7, max: 7, dawns: [] }, 'one never used is full');
+          const three = spend(wand, spec, 12, 3);
+          c.eq([three.ok, three.left, three.item.charges], [true, 4, { left: 4, day: 12 }],
+            'three at once, as its text allows, and the day is written with what is left');
+          c.eq(JSON.stringify(wand), frozen, 'the item that went in is not changed');
+          const four = spend(three.item, spec, 12, 4);
+          c.eq([four.ok, four.reason, four.item === three.item], [false, 'too many', true],
+            'more than one use may spend is refused, and nothing moves');
+          wand = spend(spend(three.item, spec, 12, 3).item, spec, 12, 1).item;
+          c.eq(chargesNow(wand, spec, 12).left, 0, 'down to none');
+          const dry = spend(wand, spec, 12, 1);
+          c.eq([dry.ok, dry.reason, dry.left], [false, 'empty', 0], 'a use past empty is refused');
+          c.eq([0, 1.5, -1, '1'].map((n) => spend(three.item, spec, 12, n).ok), [false, false, false, false],
+            'and so is a number that is no number of charges');
+
+          const next = chargesNow(wand, spec, 13);
+          c.ok(next.dawns.length === 1 && next.dawns[0].roll >= 2 && next.dawns[0].roll <= 7
+            && next.left === next.dawns[0].roll, 'one dawn rolls 1d6+1', JSON.stringify(next));
+          c.same(chargesNow(wand, spec, 13), next, 'and drawing it again does not roll again');
+          c.eq(wand.charges, { left: 0, day: 12 }, 'nothing is written when the day turns');
+          c.eq(chargesNow(wand, spec, 11).left, 0, 'a day that goes backwards gives nothing');
+          const week = chargesNow(wand, spec, 19);
+          c.ok(week.left === 7 && week.dawns.length === 7 && week.dawns.every((d) => d.left <= 7),
+            'a week fills it and never past full');
+          const rolls = new Set();
+          for (let i = 0; i < 60; i += 1) {
+            rolls.add(chargesNow({ ...wand, id: `gym-wand-${i}` }, spec, 13).dawns[0].roll);
+          }
+          c.ok(rolls.size >= 4 && [...rolls].every((r) => r >= 2 && r <= 7),
+            'each wand has its own dice, all of them inside 1d6+1', [...rolls].join(' '));
+          const days = new Set(chargesNow(wand, { ...spec, max: 99 }, 40).dawns.map((d) => d.roll));
+          c.ok(days.size >= 4, 'and one wand does not roll the same every morning', [...days].join(' '));
+          const long = chargesNow(wand, spec, 100000);
+          c.ok(long.left === 7 && long.dawns.length <= 8, 'a hundred thousand days is not that many dice');
+          const used = spend(wand, spec, 13, 1);
+          c.eq(used.item.charges, { left: next.left - 1, day: 13 }, 'a use after the dawn starts from what it brought');
+
+          const eyes = chargeSpec({ name: 'Eyes of Charming' });
+          c.eq(chargesNow({ id: 'e', charges: { left: 0, day: 3 } }, eyes, 4).dawns, [{ day: 4, roll: 3, left: 3 }],
+            'one that regains all of them is full the next morning');
+          const rod = chargeSpec({ name: 'Rod of Resurrection' });
+          c.eq(chargesNow({ id: 'r', charges: { left: 0, day: 3 } }, rod, 6).left, 3, 'and one a day is one a day');
+          c.eq([dayOf({ day: 12 }, { restDay: 4 }), dayOf(null, { restDay: 4 }), dayOf(null, {}), dayOf({}, {})],
+            [12, 4, 0, 1], 'the day is the campaign\'s, or with none the nights slept');
+        },
+      },
+      {
+        id: 'a_potion_is_drunk_from_the_stack',
+        title: 'One fewer, gone at none, and hit points up by its dice',
+        async run(c) {
+          c.feature('item-use', 'inventory', 'hp');
+          const { drink } = await import('../core/charges.js');
+          const hero = makeChar({ hp: { current: 5, max: 30, temp: 0 }, inventory: [
+            { id: 'a', name: 'Rope', qty: 1 },
+            { id: 'p', name: 'Potion of Healing', qty: 2 },
+            { id: 'f', name: 'Potion of Flying', qty: 1 }] });
+          const frozen = JSON.stringify(hero);
+          const one = drink(hero, 'p', { rng: seededRng(11), maxHp: 30 });
+          c.ok(one.ok && one.roll.expr === '2d4+2' && one.roll.total >= 4 && one.roll.total <= 10,
+            'it rolls the dice its text names', JSON.stringify(one.roll));
+          c.eq([one.character.hp.current, one.healed], [5 + one.roll.total, one.roll.total], 'and heals that much');
+          c.eq(one.character.inventory.map((i) => [i.id, i.qty]), [['a', 1], ['p', 1], ['f', 1]],
+            'one fewer in the stack, the rest as it was');
+          c.eq(JSON.stringify(hero), frozen, 'the hero that went in is not changed');
+          c.eq(drink(hero, 'p', { rng: seededRng(11), maxHp: 30 }).roll, one.roll, 'the same dice give the same roll');
+          const two = drink(one.character, 'p', { rng: seededRng(12), maxHp: 30 });
+          c.eq(two.character.inventory.map((i) => i.id), ['a', 'f'], 'the last one takes the entry with it');
+          const near = drink({ ...hero, hp: { current: 29, max: 30, temp: 0 } }, 'p', { maxHp: 30 });
+          c.eq([near.character.hp.current, near.healed, near.character.hp.max], [30, 1, 30], 'never past full');
+          const fly = drink(hero, 'f', { maxHp: 30 });
+          c.eq([fly.ok, fly.roll, fly.healed, fly.character.hp.current, fly.character.inventory.length],
+            [true, null, 0, 5, 2], 'one that heals nothing is used up and moves no hit points');
+          const rope = drink(hero, 'a', { maxHp: 30 });
+          c.ok(!rope.ok && rope.character === hero, 'a rope is not drunk');
+          c.ok(!drink(hero, 'nothing', {}).ok, 'and nor is what is not there');
+          const totals = new Set();
+          for (let s = 0; s < 200; s += 1) totals.add(drink(hero, 'p', { rng: seededRng(s), maxHp: 99 }).roll.total);
+          c.eq([Math.min(...totals), Math.max(...totals)], [4, 10], 'over many, 2d4+2 runs from 4 to 10');
+        },
+      },
+    ],
+  },
+
+  /* ---------------- what a casting asks ---------------------------- */
+  {
+    id: 'casting',
+    title: 'What a casting asks',
+    why: 'A casting that ended Bless, burned a diamond or took a second slot in one turn did it '
+       + 'without a word, and what was paid by a slip was paid.',
+    scenarios: [
+      {
+        id: 'nothing_is_paid_until_all_is_agreed',
+        title: 'Three questions at once, and nothing paid until each has its yes',
+        async run(c, { sources, spells, casting }) {
+          c.feature('spells', 'cast-questions', 'concentration');
+          const { derive } = await import('../core/derive.js');
+          await casting.loadMaterials();
+          const path = spells.find((s) => s.id === 'find-the-path');
+          const hero = makeChar({ classes: [{ class: 'cleric', level: 11, subclass: null }], spells: { known: [], prepared: [path.id] },
+            concentration: 'Bless', slotTurn: { turn: 'f|1|c', spells: ['Guiding Bolt'] } });
+          const frozen = JSON.stringify(hero);
+          const cast = (h, more = {}, how = {}) => casting.castNow(h, derive(h, sources), path, how, { turn: 'f|1|c', ...more });
+          const asked = cast(hero);
+          c.eq([asked.ok, asked.questions.map((q) => q.kind)], [false, ['concentration', 'slot', 'material']], 'all of it is asked in one go');
+          c.ok(asked.hero === hero && JSON.stringify(hero) === frozen, 'and the hero is the one that went in');
+          c.ok(asked.questions.every((q) => casting.questionWords(q, path).length > 20), 'each has its sentence');
+          const keys = asked.questions.map((q) => q.key);
+          c.eq(cast(hero, { agreed: keys.slice(0, 2) }).questions.map((q) => q.kind), ['material'], 'a yes to two of them is no yes to the third');
+          const done = cast(hero, { agreed: keys });
+          c.eq([done.ok, done.level, done.hero.slotState, done.hero.concentration], [true, 6, { 6: 1 }, path.name], 'agreed to, it is one slot and one thing held');
+          c.eq(done.events.map((e) => e.type), ['concentration_broken'], 'and the Story hears that Bless ended');
+          c.eq(cast({ ...hero, concentration: 'Haste' }, { agreed: keys }).questions.map((q) => q.on), ['Haste'],
+            'a hero who changed meanwhile is asked about again');
+          c.ok(cast({ ...hero, concentration: null }, { turn: 'f|2|c', agreed: keys }).ok, 'and the next turn has a slot of its own');
+        },
+      },
+      {
+        id: 'a_ritual_takes_time_and_no_slot',
+        title: 'A Ritual needs no slot, takes ten minutes more, and is for who has it prepared',
+        async run(c, { sources, spells, casting }) {
+          c.feature('spells', 'rituals');
+          const { derive } = await import('../core/derive.js');
+          const spell = (id) => spells.find((s) => s.id === id);
+          const hero = makeChar({ classes: [{ class: 'wizard', level: 3, subclass: null }],
+            spells: { known: [], prepared: ['detect-magic', 'magic-missile'] }, slotState: { 1: 4, 2: 2 } });
+          const d = derive(hero, sources);
+          const magic = spell('detect-magic');
+          c.eq(casting.castNow(hero, d, magic).reason, 'no slot', 'with every slot spent it cannot be cast the short way');
+          const done = casting.castNow(hero, d, magic, { ritual: true });
+          c.eq([done.ok, done.paid, done.minutes, done.hero.slotState], [true, 'ritual', 10, { 1: 4, 2: 2 }], 'and as a Ritual it can');
+          const line = casting.castEvent(hero, magic, done).payload;
+          c.eq([line.ritual, line.level, line.minutes], [true, 1, 10], 'which the Story is told');
+          c.eq(casting.ritualMinutes(spell('find-familiar')), 70, 'an hour of casting is an hour and ten minutes');
+          c.eq([casting.canRitual(d, spell('magic-missile')), casting.canRitual(d, spell('find-familiar'))], [false, false],
+            'not without the tag, and not unprepared');
+        },
+      },
+      {
+        id: 'points_and_slots_change_places',
+        title: 'Font of Magic: points into a slot, a slot into points, and a night ends what was made',
+        async run(c, { sources, casting, engine }) {
+          c.feature('font-of-magic', 'rest');
+          const { derive } = await import('../core/derive.js');
+          const sheet = (h) => derive(h, sources);
+          const hero = makeChar({ classes: [{ class: 'sorcerer', level: 7, subclass: null }], resourceState: { 'Sorcery Points': 5 } });
+          const third = (h) => sheet(h).spellcasting.slots[2];
+          const points = (h) => sheet(h).resources.find((r) => r.name === 'Sorcery Points').current;
+          const made = casting.slotFromPoints(hero, sheet(hero), 3);
+          c.eq([made.ok, points(made.hero), third(made.hero) - third(hero)], [true, 0, 1], 'five points are one more level 3 slot');
+          const none = casting.slotFromPoints(made.hero, sheet(made.hero), 1);
+          c.eq([none.ok, none.hero === made.hero], [false, true], 'and with none left there is no other');
+          const back = casting.pointsFromSlot(made.hero, sheet(made.hero), 2);
+          c.eq([back.ok, back.gained, points(back.hero), back.hero.slotState], [true, 2, 2, { 2: 1 }], 'a level 2 slot is two points');
+          c.eq([third(back.hero), sheet(hero).spellcasting.slots.length], [third(hero) + 1, 4], 'nobody else\'s table of slots has changed');
+          const morning = { ...back.hero, ...engine.longRest(back.hero, sheet(back.hero)).patch };
+          c.eq([third(morning), points(morning)], [third(hero), 7], 'after a Long Rest the made slot is gone and the points are back');
+        },
+      },
+    ],
+  },
+
   /* ---------------- dice and rng ----------------------------------- */
   {
     id: 'dice',
@@ -1844,38 +2291,6 @@ export const SUITES = [
             'item_lost', 'attuned', 'quest_step', 'quest_complete', 'gold_change']) {
             c.ok(!/undefined|NaN/.test(events.describe(t, {})), `${t} reads as words with nothing filled in`, events.describe(t, {}));
           }
-        },
-      },
-      {
-        id: 'server_address_is_checked',
-        title: 'A server address is tidied, and kept only when it answers',
-        why: 'WIRING-12: the app would use another address, and no screen could set one.',
-        async run(c) {
-          c.feature('storage');
-          const d = await import('../core/db.js');
-          for (const [typed, want] of [['192.168.1.20:7801', 'http://192.168.1.20:7801'],
-            [' http://192.168.1.20 ', 'http://192.168.1.20:7801'], ['https://anvil.example/app/', 'https://anvil.example'],
-            ['localhost', 'http://localhost:7801'], ['http://anvil:80/', 'http://anvil']]) {
-            c.eq(d.cleanServerAddress(typed), want, `"${typed}" is understood`);
-          }
-          for (const bad of ['', 'ftp://x', 'javascript:alert(1)//', 'http://me:pw@host', 'a b']) {
-            let said = '';
-            try { d.cleanServerAddress(bad); } catch (err) { said = err.message; }
-            c.ok(said, `"${bad}" is refused with a reason`);
-          }
-          const key = 'toonanvil.serverBase';
-          const was = localStorage.getItem(key);
-          try {
-            localStorage.setItem(key, 'http://before:7801');
-            let said = '';
-            try { await d.setServerBase('127.0.0.1:9'); } catch (err) { said = err.message; }
-            c.ok(/did not answer/.test(said), 'nobody there is said out loud');
-            c.eq(localStorage.getItem(key), 'http://before:7801', 'and the old address stays');
-            await d.setServerBase(location.host);
-            c.eq(localStorage.getItem(key), location.origin, 'one that answers is kept');
-            await d.setServerBase('');
-            c.eq(localStorage.getItem(key), null, 'and empty goes back to this computer');
-          } finally { if (was) localStorage.setItem(key, was); else localStorage.removeItem(key); }
         },
       },
       {
@@ -2369,7 +2784,8 @@ export const SUITES = [
             abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 18 },
             classes: [{ class: 'fighter', level: 5, subclass: 'gym-rules' }] }), { ...sources, homebrew: [brew(...list)] });
           const plain = sheet({});
-          const reads = { ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
+          const reads = { ac_bonus: (d) => d.ac, save_bonus: (d) => d.saves.wis.mod, ability_set: (d) => d.abilities.str,
+            ac_formula: (d) => d.ac, unarmed_strike: (d) => [d.attacks[0].damage, d.attacks[0].damageBonus],
             ability_substitution: (d) => d.initiative, resource: (d) => d.resources.map((r) => [r.name, r.max]), action_option: (d) => d.actions,
             damage_rider: (d) => d.damageRiders, crit_range: (d) => d.critRange, resistance: (d) => d.resistances,
             immunity: (d) => d.immunities, condition_immunity: (d) => d.conditionImmunities, speed_grant: (d) => d.speeds.walk,
@@ -2475,7 +2891,7 @@ export const SUITES = [
           c.eq([init('advantage'), init('disadvantage'), init('advantage', 'disadvantage')], [[true, false], [false, true], [true, true]], 'and Initiative is rolled that way');
           c.eq(init(undefined), [true, false], 'an older rule that does not say is advantage');
           c.eq(['initiative rolls', 'Initiative roll', ' your Initiative checks ', 'Dexterity checks', 'saves after initiative'].map((on) => hero('fighter', [rule('advantage', on)]).initiativeAdvantage),
-            [true, true, true, false, false], 'however Initiative is written, and nothing else');
+            [true, true, true, true, false], 'however Initiative is written, and as the Dexterity check it is');
         },
       },
       {
@@ -3007,11 +3423,595 @@ export const SUITES = [
             conditions: ['Petrified', 'Poisoned'] };
           const long = engine.longRest(ch, sheet(ch)).patch;
           c.eq(sheet({ ...ch, ...long }).hitDice.remaining, 5, 'a long rest brings every one back');
-          c.eq(long.conditions, ['Petrified', 'Poisoned'], 'and cures nobody of being petrified');
+          c.eq(long.conditions, ['Petrified'], 'the poison is over by morning, and nobody is cured of being petrified');
+          const cursed = engine.longRest(ch, sheet(ch), { over: ['Petrified'] });
+          c.eq([cursed.patch.conditions, cursed.events.map((e) => e.payload.condition).filter(Boolean)],
+            [['Poisoned'], ['Petrified']], 'the player has the last word');
+
+          const spent = makeChar({ classes: [{ class: 'barbarian', level: 5 }], toggles: { rage: 'raging', mine: 'on' },
+            conditions: ['Poisoned', 'Prone'], concentration: 'Bless', hp: { current: 9, temp: 4 } });
+          const hour = engine.shortRest(spent, sheet(spent));
+          c.eq([hour.patch.toggles, hour.patch.conditions, 'concentration' in hour.patch, hour.patch.hp.temp],
+            [{ rage: 'calm', mine: 'on' }, undefined, false, 4], 'an hour ends Rage, and no condition by itself');
+          const told = engine.shortRest(spent, sheet(spent), { over: ['Prone'], spellOver: true });
+          c.eq([told.patch.conditions, told.patch.concentration, told.events.map((e) => e.type)],
+            [['Poisoned'], null, ['rest_short', 'condition_cleared', 'concentration_broken']], 'it ends what it is told to');
+          c.eq(engine.longRest(spent, sheet(spent)).patch.toggles.rage, 'calm', 'and so does a night');
 
           const down = makeChar({ hp: { current: 0 } });
           c.ok(/0 hit points/.test(rest(down, {}).error), 'nobody rests at 0 hit points');
           c.ok(engine.longRest(down, sheet(down)).error, 'nor the whole night');
+        },
+      },
+      {
+        id: 'a_background_gives_its_skills',
+        title: 'The two skills of a background count without a tick',
+        why: 'Its tools and its feat were theirs at once, and its skills were left for the player to tick by hand.',
+        run(c, { sources }) {
+          c.feature('characters', 'backgrounds', 'skills');
+          const at = (background, skills = [], more = {}) => derive(makeChar({ classes: [{ class: 'fighter', level: 1 }],
+            species: 'orc', background, skills, ...more }), sources);
+          const has = (d) => Object.entries(d.skills).filter(([, s]) => s.proficient).map(([k]) => k).sort();
+          c.eq(['acolyte', 'criminal', 'sage', 'soldier'].map((b) => has(at(b))),
+            [['insight', 'religion'], ['sleight of hand', 'stealth'], ['arcana', 'history'], ['athletics', 'intimidation']], 'each of the four');
+          const one = at('soldier').skills.athletics;
+          c.eq([one.mod, at('soldier', ['athletics']).skills.athletics.mod], [5, 5], 'Strength 3 and proficiency 2, once, ticked or not');
+          c.eq(has(at('')), [], 'none without a background');
+          const owed = (skills) => {
+            const ch = makeChar({ classes: [{ class: 'fighter', level: 1 }], species: 'orc', background: 'soldier', skills });
+            return levelup.openQuestions(ch, derive(ch, sources), { ...sources, spells: [] }).find((q) => q.key === 'skills')?.text;
+          };
+          c.eq([owed([]), owed(['perception', 'insight']), owed(['athletics', 'perception'])],
+            ['2 more skills', undefined, '1 more skill'], 'and a class pick spent on one of them is still owed');
+        },
+      },
+      {
+        id: 'a_species_asks_for_its_skill',
+        title: 'The skill of a human or an elf is a question of its own',
+        why: 'Nobody asked. People ticked it among the class skills, or missed it.',
+        async run(c, { sources }) {
+          c.feature('characters', 'species', 'skills');
+          const { pickSpecies } = levelup;
+          const soldier = (species, skills, more = {}) => makeChar({ classes: [{ class: 'fighter', level: 1, subclass: null }],
+            species, background: 'soldier', skills, choices: {}, ...more });
+          const at = (ch, src = sources) => derive(ch, src);
+          const ask = (d) => d.choices.filter((x) => /^species:/.test(x.key));
+          const keys = (q) => q.options.map((o) => o.key);
+          const has = (d) => Object.keys(d.skills).filter((k) => d.skills[k].proficient).sort();
+          const owed = (ch) => levelup.openQuestions(ch, at(ch), { ...sources, spells: [] })
+            .filter((q) => q.key === 'skills' || /^species:/.test(q.key)).map((q) => q.text);
+
+          c.eq(sources.species.filter((s) => ask(at(soldier(s.id, []))).length).map((s) => s.id), ['elf', 'human'],
+            'of the species in the book these two ask, by their own words');
+          const elf = ask(at(soldier('elf', [])))[0];
+          c.eq([elf.name, elf.value, keys(elf)], ['Skill from Elf', null, ['insight', 'perception', 'survival']], 'an elf, one of three');
+
+          const fresh = soldier('human', ['perception', 'insight']);
+          const [q] = ask(at(fresh));
+          c.eq(keys(q).filter((k) => ['athletics', 'intimidation'].includes(k)), [], 'a human is not offered what the background gave');
+          c.eq(q.options.filter((o) => o.note).map((o) => [o.key, o.note]), [['insight', 'already ticked'], ['perception', 'already ticked']],
+            'the ticks of the class are, and say so');
+          c.eq([keys(q).length, owed(fresh)], [16, ['Skill from Human']], 'any of the others, and it is said to be open');
+          const done = setChoice(structuredClone(fresh), q, 'survival');
+          c.eq([at(done).skills.survival.from, at(done).skills.athletics.from, at(done).skills.insight.from, owed(done)],
+            ['Human', 'Soldier', null, []], 'answered, it says where it is from');
+          c.eq(at(done).skills.survival.mod, at(fresh).skills.survival.mod + 2, 'and counts');
+
+          const more = at({ ...done, classes: [{ class: 'bard', level: 3, subclass: 'college-of-lore' }],
+            choices: { ...done.choices, 'feat:species': 'skilled' } }).choices;
+          const offers = (key, v) => more.find((x) => x.key === key).options.some((o) => o.key.toLowerCase() === v);
+          c.eq([offers('lore-skill-1', 'survival'), offers('feat:species:pick-1', 'survival'), offers('lore-skill-1', 'athletics')],
+            [false, false, false], 'neither a class feature nor Skilled offers it again');
+          const both = at({ ...done, choices: { 'feat:species': 'skilled', 'feat:species:pick-1': 'Stealth' } });
+          c.ok(!keys(ask(both)[0]).includes('stealth'), 'nor the human what Skilled gave');
+          c.ok(/Insight is taken twice/.test(ask(at(soldier('human', [], { background: 'acolyte', choices: { 'species:skillful': 'insight' } })))[0].problem),
+            'one the background brings later is kept, and said');
+
+          const old = soldier('human', ['Perception', 'insight', 'survival', 'athletics']);
+          const [open] = ask(at(old));
+          c.eq([open.value, has(at(old)), owed(old)],
+            [null, ['athletics', 'insight', 'intimidation', 'perception', 'survival'], ['Skill from Human', '1 class skill too many']],
+            'a human who ticked it for the class keeps all, gains none, and is asked');
+          c.ok(['perception', 'insight', 'survival'].every((k) => keys(open).includes(k)) && !keys(open).includes('athletics'),
+            'and may name the one that was meant');
+          const named = setChoice(structuredClone(old), open, 'survival');
+          c.eq([has(at(named)), owed(named), at(named).skills.survival.from], [has(at(old)), [], 'Human'],
+            'which changes nothing on the sheet');
+          c.eq(named.skills, old.skills, 'nor what a closed forge keeps shut');
+          c.eq(owed({ ...named, skills: ['insight', 'survival'] }), ['1 more skill'], 'and that tick is no class skill any more');
+          c.ok(keys(ask(at(makeChar({ species: 'elf', background: 'soldier', skills: ['arcana', 'perception'],
+            classes: [{ class: 'wizard', level: 1, subclass: null }] })))[0]).includes('perception'),
+          'a tick the class does not have can only be the elf\'s');
+          const again = setChoice(structuredClone(named), ask(at(named))[0], 'stealth');
+          c.eq(has(at(again)), ['athletics', 'insight', 'intimidation', 'perception', 'stealth'], 'another answer gives the old one up');
+
+          const gone = pickSpecies({ ...named, expertise: ['survival'] }, 'elf', at(named));
+          c.eq([gone.species, gone.choices, has(at(gone)), gone.expertise], ['elf', {}, ['athletics', 'insight', 'intimidation', 'perception'], []],
+            'and another species forgets it');
+          c.eq(pickSpecies(old, 'orc', at(old)).skills, old.skills, 'but not a tick nobody called the human\'s');
+
+          // Every order of choosing. `rename` is what Build does with an answer.
+          const rename = (ch, v) => setChoice(structuredClone(ch), ask(at(ch))[0], v);
+          const ranger = (skills, more) => soldier('elf', skills, { background: 'acolyte',
+            classes: [{ class: 'ranger', level: 1, subclass: null }], ...more });
+          const full = ranger(['perception', 'stealth', 'survival']);
+          c.eq([keys(ask(at(full))[0]), owed(full)], [['perception', 'survival'], ['Skill from Elf']],
+            'an elf ranger who ticked all three is still asked, and may name a tick');
+          const freed = rename(full, 'perception');
+          c.eq([has(at(freed)), owed(freed), at(freed).skills.perception.from], [has(at(full)), ['1 more skill'], 'Elf'], 'which frees it');
+          const first = { ...rename(ranger([]), 'perception'), skills: ['stealth', 'survival', 'nature'] };
+          c.eq([owed(first), has(at(first)).length], [[], 6], 'the question first and the class after comes to six too');
+
+          const stuck = ranger([], { choices: { 'feat:species': 'skilled' }, feats: ['skilled'] });
+          Object.assign(stuck.choices, { 'feat:listed-1:pick-1': 'Perception', 'feat:listed-1:pick-2': 'Survival' });
+          const [none] = ask(at(stuck));
+          c.eq([none?.options, none?.problem, owed(stuck)], [[],
+            'Insight from Acolyte, Perception from Skilled, Survival from Skilled: all there already. The rules give no other skill instead.',
+            ['Skill from Elf', '3 more skills']], 'nothing left to name: the question stays, and says why');
+
+          const feat = soldier('human', ['perception', 'insight'], { choices: { 'feat:species': 'skilled', 'feat:species:pick-1': 'Stealth' } });
+          c.eq([at(feat).skills.stealth.from, owed(feat)], ['Skilled', ['Skill from Human']], 'a skill from Skilled is not the human\'s');
+          const over = rename({ ...rename(fresh, 'perception'), skills: ['perception', 'insight', 'survival'] }, '');
+          c.eq([has(at(over)).length, owed(over)], [5, ['Skill from Human', '1 class skill too many']],
+            'an answer taken back when the class is full takes no tick away, and says there is one too many');
+          c.eq(owed(rename(over, 'acrobatics')), ['1 class skill too many'], 'as long as there is');
+          c.eq(owed(rename(over, 'survival')), [], 'until that one is named again');
+          c.eq(owed(soldier('orc', ['perception', 'insight', 'survival', 'history'])), ['2 class skills too many'], 'an old hero hears it too');
+          c.eq(owed(soldier('orc', ['perception'], { classes: [{ class: 'homemade', level: 1 }] })), [], 'not where nobody knows how many');
+          const wide = (skills) => owed(soldier('orc', skills, { classes: [{ class: 'fighter', level: 1 }, { class: 'rogue', level: 1 }] }));
+          c.eq([wide(['perception', 'insight', 'stealth']), wide(['perception', 'insight'])], [[], ['1 more skill']],
+            'a second class that brings a skill of its own is counted');
+          const all = (ch) => levelup.openQuestions(ch, at(ch), { ...sources, spells: [] }).map((q) => q.text);
+          const monk = levelup.pickBackground(soldier('human', ['medicine', 'persuasion'], { classes: [{ class: 'cleric', level: 1, subclass: null }],
+            choices: { 'species:skillful': 'survival', 'feat:species': 'skilled', 'feat:species:pick-1': 'Religion', 'feat:species:pick-2': 'Stealth',
+              'feat:species:pick-3': 'Thieves\' Tools' } }), 'acolyte', sources);
+          c.ok(all(monk).includes('Religion is taken twice (Skilled: skill or tool 1)'), 'a pick of Skilled that the background brings later is said', all(monk).join(', '));
+          c.eq(at(monk).choices.filter((x) => x.problem).map((x) => [x.key, x.problem]),
+            [['feat:species:pick-1', 'Religion is taken twice. It counts once.']], 'under the pick, and only there');
+          c.ok(all(levelup.pickBackground(monk, 'criminal', sources)).filter((t) => /taken twice/.test(t)).length === 2, 'a tool as well as a skill');
+          c.eq(owed({ ...feat, skills: ['perception', 'stealth'] }), ['Skill from Human', '1 more skill'], 'and a class tick spent on it is owed');
+
+          const druid = soldier('elf', ['nature', 'perception'], { classes: [{ class: 'druid', level: 1, subclass: null }] });
+          c.ok(keys(ask(at(druid))[0]).includes('perception'), 'a tick can be named when there are no more than the class gives');
+          c.eq(owed(rename(druid, 'perception')), ['1 more skill'], 'and another is due');
+
+          const three = soldier('human', ['perception', 'insight', 'survival']);
+          const right = rename(rename(three, 'perception'), 'survival');
+          c.eq([has(at(right)), owed(right)], [has(at(three)), []], 'a wrong first answer put right costs nothing');
+          c.eq(has(at(rename(rename(three, 'survival'), ''))), has(at(three)), 'nor does one taken back');
+          const stale = setChoice(rename(three, 'survival'), ask(at(three))[0], 'stealth');
+          c.eq([has(at(stale)), owed(stale)], [['athletics', 'insight', 'intimidation', 'perception', 'stealth'], []],
+            'and a page that had not seen the first answer still replaces it');
+
+          const twice = soldier('human', ['perception', 'insight'], { choices: { 'species:skillful': 'athletics' }, expertise: ['athletics'] });
+          c.eq(owed(twice), ['Athletics is taken twice (Skill from Human)'], 'one the background gives as well is said to be one short');
+          const orc = pickSpecies(twice, 'orc', at(twice));
+          c.eq([at(orc).skills.athletics.expertise, at(orc).skills.athletics.from], [true, 'Soldier'], 'expertise stays while the background gives the skill');
+
+          // Shuffled, against a count from the bare record: what is held, with
+          // what is said to be missing or too many, comes to what is due.
+          let seed = 7;
+          const roll = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+          const pick = (list) => list[roll(list.length)];
+          const CLASS = { barbarian: 2, bard: 3, cleric: 2, druid: 2, fighter: 2, monk: 2, paladin: 2, ranger: 3, rogue: 4, sorcerer: 2, warlock: 2, wizard: 2 };
+          const BG = { acolyte: ['insight', 'religion'], criminal: ['sleight of hand', 'stealth'], sage: ['arcana', 'history'], soldier: ['athletics', 'intimidation'] };
+          const count = (ch, d) => {
+            const from = {};
+            const add = (v, who) => { if (v in d.skills) (from[v] ||= []).push(who); };
+            for (const v of BG[ch.background]) add(v, ch.background[0].toUpperCase() + ch.background.slice(1));
+            const own = { human: ['species:skillful', 'Human'], elf: ['species:keen-senses', 'Elf'] }[ch.species];
+            let due = 2 + CLASS[ch.classes[0].class] + ch.classes.slice(1).filter((x) => /bard|ranger|rogue/.test(x.class)).length;
+            const picks = (n, key, who) => { due += n; for (let i = 1; i <= n; i += 1) add(String(ch.choices[key(i)] || '').toLowerCase(), who); };
+            if (own) picks(1, () => own[0], own[1]);
+            if (own && ch.choices['feat:species'] === 'skilled') picks(3, (i) => `feat:species:pick-${i}`, 'Skilled');
+            const given = new Set(Object.keys(from));
+            for (const x of ch.classes) {
+              if (x.class === 'bard' && x.subclass) picks(3, (i) => `lore-skill-${i}`, 'Bonus Proficiencies');
+              if (x.class === 'barbarian' && x.level >= 3) picks(1, () => 'primal-knowledge', 'Primal Knowledge');
+            }
+            return { from, due, given };
+          };
+          const PICKS = /^species:|:pick-|^lore-skill|^primal-knowledge/;
+          const wrong = [];
+          const met = new Set();
+          for (let round = 0; round < 150 && wrong.length < 5; round += 1) {
+            let ch = soldier(pick(['elf', 'human', 'human', 'orc']), [], { background: pick(Object.keys(BG)),
+              classes: [{ class: pick(Object.keys(CLASS)), level: 1, subclass: null }] });
+            const steps = [`${ch.species} ${ch.classes[0].class} ${ch.background}`];
+            for (let i = 0; i < 20; i += 1) {
+              const d = at(ch);
+              const lines = levelup.openQuestions(ch, d, { ...sources, spells: [] });
+              const said = (re) => Number(re.exec(lines.find((q) => q.key === 'skills')?.text || '')?.[1]) || 0;
+              const [more, many] = [said(/^(\d+) more skills?$/), said(/^(\d+) class skills? too many$/)];
+              const { from, due, given } = count(ch, d);
+              const held = has(d);
+              const mine = ch.skills.filter((s) => !given.has(s)).length
+                - CLASS[ch.classes[0].class] - ch.classes.slice(1).filter((x) => /bard|ranger|rogue/.test(x.class)).length;
+              const bad = [
+                held.join() !== [...new Set([...Object.keys(from), ...ch.skills])].sort().join() && 'held',
+                held.length + more - many + lines.filter((q) => PICKS.test(q.key)).length !== due && 'sum',
+                (more !== Math.max(0, -mine) || many !== Math.max(0, mine)) && 'class',
+                held.some((s) => (d.skills[s].from ? !from[s]?.includes(d.skills[s].from) : !ch.skills.includes(s))) && 'from',
+              ].filter(Boolean);
+              if (more) met.add('more');
+              if (many) met.add('many');
+              if (lines.some((q) => /taken twice/.test(q.text))) met.add('twice');
+              if (bad.length) { wrong.push(`${bad}: ${steps.join(', ')} [${lines.map((q) => q.text).join('; ')}]`); break; }
+
+              const was = ch;
+              ch = structuredClone(ch);
+              const op = roll(100);
+              const q = ask(d)[0];
+              let answered = null;
+              if (op < 34) {
+                // Build closes the box of a skill that comes from elsewhere.
+                const s = pick(Object.keys(d.skills).filter((x) => !d.skills[x].proficient));
+                if (!s || (!more && roll(4))) continue;
+                ch.skills.push(s); steps.push(`tick ${s}`);
+              } else if (op < 38) {
+                const s = pick(ch.skills.filter((x) => !given.has(x)));
+                ch.skills = ch.skills.filter((x) => x !== s); steps.push(`untick ${s}`);
+              } else if (op < 58) {
+                if (!q) continue;
+                const v = roll(4) ? pick(keys(q)) || '' : '';
+                answered = v ? q.value : null;
+                setChoice(ch, q, v); steps.push(`name ${v || 'none'}`);
+              } else if (op < 66) {
+                ch = levelup.pickBackground(ch, pick(Object.keys(BG)), sources); steps.push(ch.background);
+              } else if (op < 72) {
+                answered = q?.value;
+                ch = pickSpecies(ch, pick(['elf', 'human', 'orc']), d); steps.push(ch.species);
+              } else if (op < 78) {
+                if (ch.species !== 'human') continue;
+                levelup.forget(ch.choices, 'feat:species');
+                ch.choices['feat:species'] = pick(['skilled', 'skilled', 'alert']); steps.push(ch.choices['feat:species']);
+              } else if (op < 90) {
+                const x = pick(d.choices.filter((y) => PICKS.test(y.key) && y !== q));
+                const v = x && (roll(5) ? pick(keys(x).filter((k) => k.toLowerCase() in d.skills)) : '');
+                if (v === undefined) continue;
+                setChoice(ch, x, v); steps.push(`${x.name} ${v || 'none'}`);
+              } else {
+                const x = pick(ch.classes);
+                if (op > 97) x.class = pick(Object.keys(CLASS).filter((k) => !ch.classes.some((y) => y.class === k)));
+                else if (op > 95 && ch.classes.length < 2) ch.classes.push({ class: pick(Object.keys(CLASS).filter((k) => k !== x.class)), level: 1, subclass: null });
+                else x.level = pick([1, 3, 4, 6]);
+                for (const y of ch.classes) y.subclass = y.class === 'bard' && y.level >= 3 ? 'college-of-lore' : null;
+                steps.push(ch.classes.map((y) => `${y.class} ${y.level}`).join(' and '));
+              }
+              const gone = was.skills.filter((s) => !ch.skills.includes(s) && s !== answered);
+              if (gone.length && !/^untick/.test(steps.at(-1))) { wrong.push(`${steps.join(', ')} takes ${gone} away`); break; }
+            }
+          }
+          c.eq(wrong, [], 'in shuffled orders nothing is short, too many or gone without a word');
+          c.eq([...met].sort(), ['many', 'more', 'twice'], 'and all three were met on the way');
+
+          // As older books and people's own write it. No name is known here.
+          const own = (text, effects) => {
+            const src = { ...sources, species: [{ id: 'own', name: 'Ownling', text: '', traits: [{ name: 'Gift', text, effects }] }] };
+            const d = at(soldier('own', []), src);
+            return [has(d).filter((k) => d.skills[k].from === 'Ownling'), ask(d).map((x) => (keys(x).length > 6 ? 'any' : keys(x)))];
+          };
+          for (const [text, want] of [
+            ['You have proficiency in the Perception skill.', [['perception'], []]],
+            ['_Menacing._ You gain proficiency in the Deception and Stealth skills.', [['deception', 'stealth'], []]],
+            ['You are proficient in the Stealth skill.', [['stealth'], []]],
+            ['You gain proficiency in two skills of your choice.', [[], ['any', 'any']]],
+            ['You have proficiency in two of the following skills of your choice: Arcana, Nature, or Survival.',
+              [[], [['arcana', 'nature', 'survival'], ['arcana', 'nature', 'survival']]]],
+            ['You gain proficiency in the Nature skill and one other skill of your choice.', [['nature'], ['any']]],
+            ['You have proficiency with the longsword. You have proficiency in the Nature or Survival skill.', [[], [['nature', 'survival']]]],
+            ['When you make a History check about stone, you are considered proficient in the History skill.', [[], []]],
+            ['You gain proficiency with one tool of your choice.', [[], []]],
+            ['You gain one skill proficiency and one tool proficiency of your choice.', [[], ['any']]],
+            ['Choose one skill. You gain proficiency in that skill.', [[], ['any']]],
+            ['Choose two of the following skills: Arcana, Nature, or Survival. You gain proficiency in the chosen skills.',
+              [[], [['arcana', 'nature', 'survival'], ['arcana', 'nature', 'survival']]]],
+            ['Thanks to your upbringing, you gain proficiency in one skill of your choice.', [[], ['any']]],
+            ['Your keen senses give you proficiency in the Perception skill.', [['perception'], []]],
+            ['While in dim light, you gain proficiency in the Stealth skill.', [[], []]],
+          ]) c.eq(own(text), want, text);
+          const either = ask(at(soldier('own', []), { ...sources, species: [{ id: 'own', name: 'Ownling', text: '',
+            traits: [{ name: 'Gift', text: 'You gain proficiency in one skill or tool of your choice.' }] }] }))[0];
+          c.eq([either.name, keys(either).includes('stealth'), keys(either).includes('herbalism-kit')], ['Skill or tool from Ownling', true, true], 'a skill or a tool');
+          c.eq(own('', [{ type: 'proficiency', kind: 'skill', values: [], choose: 1 }]), [[], ['any']], 'an effect that says how many, not which');
+          c.eq(own('You have proficiency in the Perception skill.', [{ type: 'proficiency', kind: 'skill', values: ['Arcana'] }]),
+            [['arcana'], []], 'and an effect goes before the words');
+        },
+      },
+      {
+        id: 'a_homebrew_subclass_asks_for_its_skills',
+        title: 'Skills of your choice from a homebrew subclass are questions of their own',
+        why: 'They could only be ticked among the class skills, and then Build said "2 class skills too many" for good.',
+        async run(c, { sources }) {
+          c.feature('characters', 'homebrew', 'skills');
+          const { suggestForFeature } = await import('../homebrew/mapping.js');
+          const words = 'You gain proficiency in two skills of your choice.';
+          const read = suggestForFeature({ name: 'Learned', level: 3, text: words }).filter((s) => s.confidence >= 0.7).map((s) => s.effect);
+          const of = (effects, text = words, more = []) => ({ ...sources, spells: [], homebrew: [{ id: 'hb', kind: 'subclass', class: 'fighter', name: 'Scholar',
+            features: [{ level: 3, name: 'Learned', text, effects }, ...more] }] });
+          const hero = (skills, choices = {}, more = {}) => makeChar({ classes: [{ class: 'fighter', level: 3, subclass: 'hb' }],
+            species: 'orc', background: 'soldier', skills, choices, ...more });
+          const said = (ch, src) => levelup.openQuestions(ch, derive(ch, src), src).map((q) => q.text).filter((t) => /skill|twice/i.test(t));
+          const ask = (ch, src) => derive(ch, src).choices.filter((x) => /^brew:/.test(x.key));
+          const src = of(read);
+
+          const two = hero(['perception', 'insight']);
+          c.eq(said(two, src), ['Skill from Learned 1', 'Skill from Learned 2'], 'with the two of the class, the other two are asked for');
+          const [one] = ask(two, src);
+          c.eq([one.options.length, one.options.some((o) => o.key === 'athletics')], [16, false], 'any that the background does not give');
+          let ch = setChoice(structuredClone(two), one, 'arcana');
+          ch = setChoice(ch, ask(ch, src)[1], 'history');
+          const d = derive(ch, src);
+          c.eq([said(ch, src), ch.skills, d.skills.arcana.from, d.skills.history.proficient], [[], two.skills, 'Learned', true], 'answered, all is there');
+          c.ok(!ask(ch, src)[0].options.some((o) => o.key === 'history'), 'and neither is offered twice');
+
+          const old = hero(['perception', 'insight', 'arcana', 'history']);
+          c.eq(said(old, src), ['Skill from Learned 1', 'Skill from Learned 2'], 'who ticked all four is asked, and not told that they are too many');
+          let named = setChoice(structuredClone(old), ask(old, src)[0], 'arcana');
+          c.eq(said(named, src), ['Skill from Learned 2'], 'naming one of the ticks frees it');
+          named = setChoice(named, ask(named, src)[1], 'history');
+          c.eq([said(named, src), named.skills], [[], old.skills], 'and both named, nothing is left to say');
+          const other = setChoice(structuredClone(named), ask(named, src)[1], 'nature');
+          c.eq([said(other, src), other.skills], [[], ['perception', 'insight', 'arcana']], 'another answer gives the old one up');
+          c.eq(said({ ...old, skills: [...old.skills, 'nature'] }, src).at(-1), '1 class skill too many', 'a fifth is one too many');
+
+          c.eq(ask(two, of([{ type: 'proficiency', kind: 'skill', values: ['Arcana', 'Nature'], choose: 1 }]))[0].options.map((o) => o.key),
+            ['arcana', 'nature'], 'one of a list');
+          c.eq(new Set(ask(two, of(read, words, [{ level: 3, name: 'Learned', text: words, effects: read }])).map((x) => x.key)).size, 4,
+            'two features of one name ask by themselves');
+          c.eq(new Set(ask(two, of(read, words, [{ level: 3, name: 'Learned!', text: words, effects: read }])).map((x) => x.key)).size, 4,
+            'and so do two whose names come to the same key');
+          const any = 'You gain proficiency in one skill or tool of your choice.';
+          const either = ask(two, of([{ type: 'proficiency', kind: 'skill', values: [], choose: 1 }], any))[0];
+          c.eq([either.name, either.options.some((o) => o.key === 'lute'), either.options.some((o) => o.key === 'arcana')],
+            ['Skill or tool from Learned', true, true], '"one skill or tool" offers both');
+          const own = hero(['perception', 'insight'], {}, { classes: [{ class: 'fighter', level: 1, subclass: null }],
+            customFeatures: [{ name: 'Boon', text: words, effects: read }] });
+          c.eq(said(own, src), ['Skill from Boon 1', 'Skill from Boon 2'], 'and so does a feature of their own');
+
+          const only = (text, effects = [{ type: 'narrative_only' }]) => said(old, of(effects, text));
+          c.eq(only(words), [], 'kept as words only, nobody can say how many are too many');
+          c.eq(only('You gain proficiency in Arcana. If you already have it, choose another skill.', [{ type: 'proficiency', kind: 'skill', values: ['Arcana'] }]),
+            [], 'nor where another may stand in');
+          c.eq(only('You gain proficiency in the Arcana skill and one other skill of your choice.', [{ type: 'proficiency', kind: 'skill', values: ['Arcana'] }]),
+            [], 'nor where the words give more than was read');
+          c.eq(only('You add your proficiency bonus to the damage.'), ['2 class skills too many'], 'other words change nothing');
+
+          const gift = of([{ type: 'proficiency', kind: 'skill', values: ['History'] }], 'You gain proficiency in History.');
+          c.eq([said(hero(['perception', 'history']), gift), said(hero(['perception', 'insight']), gift)], [['1 more skill'], []],
+            'a class tick that the subclass gives as well is said to be owed');
+        },
+      },
+      {
+        id: 'a_feat_makes_a_caster',
+        title: 'A feat that brings spells brings a spell list',
+        why: 'A fighter with Magic Initiate saw three names, and could cast none of them.',
+        async run(c, { sources }) {
+          c.feature('characters', 'feats', 'spells');
+          const picks = { 'feat:background': 'magic-initiate', 'feat:background:list': 'list-wizard',
+            'feat:background:ability': 'int', 'feat:background:cantrip-1': 'Fire Bolt',
+            'feat:background:cantrip-2': 'Light', 'feat:background:spell': 'Magic Missile' };
+          const at = (id, level, more = {}) => derive(makeChar({ classes: [{ class: id, level }], background: 'sage',
+            abilities: { str: 16, dex: 12, con: 14, int: 14, wis: 10, cha: 18 }, choices: picks, ...more }), sources);
+          const bolt = { id: 'fire-bolt', name: 'Fire Bolt', level: 0, classes: ['Sorcerer', 'Wizard'] };
+          const f = at('fighter', 1);
+          c.eq(f.spellcasting?.alwaysPrepared.map((s) => s.name), ['Fire Bolt', 'Light', 'Magic Missile'], 'a fighter has the three');
+          c.eq([f.spellcasting.ability, f.spellcasting.saveDc], ['int', 8 + f.proficiencyBonus + f.mods.int], 'by the ability picked, and not the best');
+          c.eq([f.spellcasting.slots.some(Boolean), f.spellcasting.pact], [false, null], 'and no slots');
+          c.eq(f.resources.find((r) => /Magic Missile/.test(r.name))?.current, 1, 'one casting a day');
+          c.eq(derive(makeChar({ classes: [{ class: 'fighter', level: 1 }], choices: {} }), sources).spellcasting, null, 'a fighter without it has none');
+          const s = at('sorcerer', 1);
+          c.eq([s.spellcasting.ability, heroacts.castingFor(s, bolt).ability], ['cha', 'int'], 'a sorcerer casts the spells of the feat by its own ability');
+          c.eq(heroacts.castingFor(at('sorcerer', 1, { spells: { known: ['fire-bolt'], prepared: [] } }), bolt).ability, 'cha',
+            'unless they learned it too');
+        },
+      },
+      {
+        id: 'rage_ends_with_whoever_rages',
+        title: 'Nobody rages who can take no action',
+        why: 'A barbarian at 0 hit points kept the resistances of Rage.',
+        async run(c, { sources, engine }) {
+          c.feature('combat', 'conditions', 'rage');
+          const { strikeHero } = await import('../modes/dm/runner.js');
+          const at = (level, more = {}) => makeChar({ classes: [{ class: 'barbarian', level }], toggles: { rage: 'raging', land: 'arid' }, ...more });
+          const after = (name, level = 5) => engine.conditionEnds(at(level), name).hero.toggles;
+          c.eq(['Stunned', 'Unconscious', 'Poisoned', 'Prone'].map((x) => after(x).rage), ['calm', 'calm', 'raging', 'raging'], 'what ends it');
+          c.eq([after('Stunned', 15).rage, after('Unconscious', 15).rage], ['raging', 'calm'], 'Persistent Rage lasts until Unconscious');
+          c.eq(after('Stunned').land, 'arid', 'a choice that is no stance stays');
+          const hit = (n) => strikeHero(at(5, { hp: { current: 9 } }), sources, -n).hero;
+          c.eq([hit(3).toggles.rage, hit(200).toggles.rage], ['raging', 'calm'], 'and dropping to 0 ends it');
+        },
+      },
+      {
+        id: 'homebrew_advantage_keeps_its_limits',
+        title: 'Advantage that homebrew gives sometimes is not given always',
+        why: 'The import cut "Stealth checks in dim light" to "Stealth", and the sheet rolls by those words.',
+        async run(c) {
+          c.feature('homebrew', 'mapping');
+          const { suggestForFeature } = await import('../homebrew/mapping.js');
+          const { readRolls } = await import('../core/tilts.js');
+          const counted = (text) => {
+            const e = suggestForFeature({ name: 'X', level: 3, text }, { class: 'fighter' })
+              .map((x) => x.effect || x).find((x) => x.type === 'advantage_rule');
+            c.ok(!!e, `a rule comes of: ${text}`);
+            return e && !e.when ? readRolls(e.on) : null;
+          };
+          for (const [text, want] of [
+            ['You have advantage on Stealth checks.', ['check:stealth']],
+            ['You feel calm. You gain advantage on Insight checks and Wisdom saving throws.', ['check:insight', 'save:wis']],
+            ['You have advantage on Strength checks and Strength saving throws.', ['check:str', 'save:str']],
+            ['You have advantage on Stealth checks made in dim light.', null],
+            ['While raging, you have advantage on Athletics checks.', null],
+            ['If you are bloodied, you have advantage on attack rolls.', null],
+            ['Once per turn you can gain advantage on attack rolls.', null],
+            ['As a bonus action, you gain advantage on Strength checks.', null],
+            ['You have advantage on Strength saving throws while your blade burns.', null],
+          ]) c.eq(counted(text), want, text);
+          c.eq(readRolls('Stealth'), null, 'what an older import cut short stays a reminder');
+        },
+      },
+      {
+        id: 'conditions_apply',
+        title: 'A condition changes the rolls, and not only the label',
+        why: 'All but Exhaustion were a tag: a poisoned hero attacked as if nothing were wrong.',
+        run(c, { sources }) {
+          c.feature('combat', 'conditions');
+          const at = (...conditions) => derive(makeChar({ classes: [{ class: 'fighter', level: 5 }], conditions }), sources);
+          const says = (d) => ({
+            attack: d.attacks.every((a) => a.advantage) ? 'adv' : d.attacks.every((a) => a.disadvantage) ? 'dis' : '',
+            check: d.condition.checks.length && Object.values(d.skills).every((s) => s.disadvantage) ? 'dis' : '',
+            dex: d.saves.dex.fails ? 'fail' : d.saves.dex.disadvantage ? 'dis' : '',
+            str: d.saves.str.fails ? 'fail' : d.saves.str.disadvantage ? 'dis' : '',
+            wis: d.saves.wis.fails || d.saves.wis.disadvantage ? 'bad' : '',
+            init: (d.initiativeAdvantage ? 'adv' : '') + (d.initiativeDisadvantage ? 'dis' : ''),
+            stop: d.speeds.walk === 0, idle: d.condition.idle.length > 0 });
+          const none = { attack: '', check: '', dex: '', str: '', wis: '', init: '', stop: false, idle: false };
+          const out = { dex: 'fail', str: 'fail', init: 'dis', idle: true };
+          for (const [name, want] of Object.entries({
+            Blinded: { attack: 'dis' }, Charmed: {}, Deafened: {},
+            Frightened: { attack: 'dis', check: 'dis', init: 'dis' }, Grappled: { stop: true },
+            Incapacitated: { idle: true, init: 'dis' }, Invisible: { attack: 'adv', init: 'adv' },
+            Paralyzed: { ...out, stop: true }, Petrified: { ...out, stop: true },
+            Poisoned: { attack: 'dis', check: 'dis', init: 'dis' }, Prone: { attack: 'dis' },
+            Restrained: { attack: 'dis', dex: 'dis', stop: true }, Stunned: out,
+            Unconscious: { ...out, attack: 'dis', stop: true },
+          })) {
+            const d = at(name);
+            c.eq(says(d), { ...none, ...want }, `${name} does what the rules say`);
+            c.ok(d.condition.lines[0].text.length > 10, `${name} is explained`);
+          }
+          c.eq(says(at()), none, 'and without one nothing is changed');
+          c.eq(at('Poisoned').passivePerception, at().passivePerception - 5, 'disadvantage is 5 off a passive score');
+          c.eq(at('Petrified').resistances.length, 13, 'stone resists everything');
+          c.eq(says(at('Petrified', 'Poisoned')).attack, '', 'and is not poisoned');
+
+          const two = (...faces) => ({ die: (n) => (n === 20 ? faces.shift() : 1) });
+          const hit = (d, more, ...f) => heroacts.rollAttack(d.attacks[0], d, { ...more, rng: two(...f) }).roll;
+          c.eq([hit(at('Poisoned'), {}, 15, 4).nat, hit(at(), {}, 15, 4).nat, hit(at('Invisible'), {}, 4, 15).nat],
+            [4, 15, 15], 'the dice follow');
+          c.eq(hit(at('Poisoned'), { advantage: true }, 15, 4).faces.length, 1, 'one of each is neither');
+          c.eq(hit(at('Poisoned', 'Invisible'), {}, 15, 4).faces.length, 1, 'also when both are conditions');
+
+          const wizard = derive(makeChar({ classes: [{ class: 'wizard', level: 5 }], conditions: ['Restrained'] }), sources);
+          const bolt = { name: 'Fire Bolt', kind: 'attack', toHit: 5, dice: '1d10', type: 'fire', times: 1 };
+          c.eq(spellcast.rollSpell(bolt, wizard, { rng: two(15, 4) }).rolls[0].d20.nat, 4, 'a spell that attacks is an attack');
+
+          c.eq([attacksAgainst(['Prone']), attacksAgainst(['Prone', 'Restrained']), attacksAgainst(['Unconscious'])],
+            [{ near: 'advantage', far: 'disadvantage', crit: false }, { near: 'advantage', far: '', crit: false },
+              { near: 'advantage', far: '', crit: true }], 'and so do the attacks against them');
+          const warded = conditionRules(['Poisoned', 'Prone'], ['poisoned']);
+          c.eq([warded.checks, warded.attacks], [[], ['Prone']], 'whoever is immune feels nothing of it');
+        },
+      },
+      {
+        id: 'advantage_that_is_written_counts',
+        title: 'A rule that gives advantage is rolled, and one the app cannot be sure of is only told',
+        why: 'Danger Sense, Rage and a Champion stood on the sheet as a line, and the dice knew nothing of them.',
+        async run(c, { sources, mechanics, spells }) {
+          c.feature('combat', 'advantage');
+          const { readRolls, tiltWords } = await import('../core/tilts.js');
+          const read = (words) => (readRolls(words) || ['?']).join(' ');
+          for (const [words, want] of Object.entries({
+            'Strength checks and saves': 'check:str save:str', 'Strength checks and Strength saving throws': 'check:str save:str',
+            'Dexterity saving throws': 'save:dex', 'Athletics checks': 'check:athletics', 'Stealth checks': 'check:stealth',
+            'Wisdom (Perception) checks': 'check:perception', 'Sleight of Hand checks': 'check:sleight of hand',
+            'Intelligence, Wisdom, and Charisma saving throws': 'save:int save:wis save:cha',
+            'Wisdom saves and Death saving throws': 'save:wis death', 'attack rolls, ability checks, and saving throws': 'attack check save',
+            'ability checks and saving throws': 'check save', 'D20 Tests': 'check save attack', 'melee weapon attack rolls': 'attack:melee:weapon',
+            'Sorcerer spell attacks': 'attack:spell:sorcerer', 'Initiative rolls': 'initiative',
+            // Not sure, so not counted.
+            'saves against poison': '?', 'Deception checks to appear harmless': '?', 'Perception checks that rely on smell': '?',
+            "attacks against your Hunter's Mark target": '?', 'your next attack': '?', Dexterity: '?', '': '?',
+            'Strength checks and attack rolls': '?', 'Stealth checks and saving throws': '?', 'Animal Handling checks with horses': '?',
+          })) c.eq(read(words), want, `"${words}"`);
+
+          const at = (id, level, more = {}, own = []) => derive(makeChar({ classes: [{ class: id, level, subclass: more.subclass }], ...more }),
+            own.length ? { ...sources, srdEffects: { ...sources.srdEffects, [id]: { ...sources.srdEffects[id],
+              [Object.keys(sources.srdEffects[id])[0]]: own } } } : sources);
+          const up = (list) => Object.entries(list).filter(([, x]) => x.advantage).map(([k]) => k);
+          const sense = at('barbarian', 2);
+          c.eq([up(sense.saves), sense.saves.dex.tilt.up], [['dex'], ['Danger Sense']], 'Danger Sense is Dexterity saves, and is named');
+          c.eq(up(at('barbarian', 2, { conditions: ['Incapacitated'] }).saves), [], 'and not for whoever is Incapacitated');
+          const rage = at('barbarian', 2, { toggles: { rage: 'raging' } });
+          c.eq([up(rage.checks), up(rage.saves), up(rage.skills)], [['str'], ['str', 'dex'], ['athletics']], 'Rage: a Strength check is Athletics too');
+          c.eq(rage.attacks.some((a) => a.advantage), false, 'and no attack');
+          const champion = at('fighter', 3, { subclass: 'champion' });
+          c.eq([up(champion.skills), up(champion.checks), champion.initiativeAdvantage], [['athletics'], [], true], 'a Champion: Athletics, and not every Strength check');
+          c.eq(tiltWords(champion.skills.athletics.tilt), ['Remarkable Athlete'], 'which the card says');
+          const sick = at('fighter', 3, { subclass: 'champion', conditions: ['Poisoned'] }).skills.athletics;
+          c.eq([sick.advantage, sick.disadvantage, tiltWords(sick.tilt).join(', ')], [true, true, 'Remarkable Athlete (advantage), Poisoned (disadvantage)'],
+            'one of each is neither, and the card says why');
+
+          const wise = (on, mode = 'advantage', when) => at('cleric', 5, {}, [{ type: 'advantage_rule', mode, on, when }]);
+          c.eq(up(wise('Wisdom saving throws').saves), ['wis'], 'one save');
+          c.eq([up(wise('saving throws').saves).length, heroacts.deathEdge(wise('saving throws')).advantage], [6, true], 'every save, the death save too');
+          c.eq(wise('Perception checks').passivePerception - wise('Stealth checks').passivePerception, 5, 'advantage is 5 on a passive score');
+          c.eq([up(wise('saves against poison').saves), wise('saves against poison').advantages.length], [[], 1], 'a doubt stays a line');
+          c.eq(wise('attack rolls', 'advantage', 'against a creature Grappled by you').attacks[0].advantage, false, 'and so does one with a condition of its own');
+          c.eq([wise('attack rolls', 'disadvantage').attacks[0].disadvantage, wise('ranged attack rolls').attacks[0].advantage], [true, false], 'attacks, near and far');
+
+          const two = (...faces) => ({ die: (n) => (n === 20 ? faces.shift() : 1) });
+          const sorcery = (on) => at('sorcerer', 3, { toggles: { 'innate-sorcery': on } });
+          const bolt = spells.find((x) => x.name === 'Fire Bolt');
+          const mech = mechanics[bolt.id];
+          const cast = (d) => spellcast.rollSpell(spellcast.planSpell(bolt, mech, d), d, { rng: two(4, 15) }).rolls[0];
+          c.eq([cast(sorcery('on')).d20.nat, cast(sorcery('off')).d20.nat], [15, 4], 'a sorcerer\'s own spell attacks');
+          c.ok(cast(sorcery('on')).why.includes('Innate Sorcery'), 'with its name', cast(sorcery('on')).why);
+        },
+      },
+      {
+        id: 'what_others_lay_on_you',
+        title: 'An effect from somebody else counts in every number and roll it speaks of, once',
+        why: 'Bless was a word on a phone. The die was forgotten by whoever got it.',
+        run(c, { sources, engine }) {
+          c.feature('combat', 'effects');
+          const eff = (name, rules, more = {}) => ({ id: name, key: name, name, from: { name: 'Ann' }, rules, ...more });
+          const at = (effects, more = {}) => derive(makeChar({ classes: [{ class: 'cleric', level: 5 }], ...more, effects }), sources);
+          const bless = eff('Bless', [{ type: 'roll_die', dice: '1d4', on: 'attack rolls and saving throws' }]);
+          const bane = eff('Bane', [{ type: 'roll_die', dice: '1d4', on: 'attack rolls and saving throws', less: true }]);
+          const plain = at([]);
+          const d = at([bless]);
+          // A d20 of 10, and the d4 shows 3.
+          const rng = { die: (n) => (n === 20 ? 10 : 3) };
+          const more = (read) => read(d) - read(plain);
+          c.eq([more((x) => heroacts.rollAttack(x.attacks[0], x, { rng }).roll.total),
+            more((x) => heroacts.rollDeathSave(x, rng).roll.total),
+            more((x) => spellcast.rollSpell({ name: 'Bolt', kind: 'attack', toHit: 5, dice: '1d10', times: 1, dieMore: x.spellcasting.leans.ranged.dice }, x, { rng }).rolls[0].d20.total)],
+          [3, 3, 3], 'the d4 is in attacks, spells that attack and death saves');
+          c.eq([d.saves.wis.dice.length, d.concentrationDice.length, d.checks.str.dice.length, d.skills.stealth.dice.length, d.initiativeDice.length],
+            [1, 1, 0, 0, 0], 'in every save, and in no check');
+          c.eq(at([bless, { ...bless, id: '2' }]).saves.wis.dice.length, 1, 'twice is once');
+          c.eq(at([bless, bane]).saves.wis.dice.map((x) => x.less), [false, true], 'two different ones both count');
+          c.eq(at([{ ...bless, over: { why: 'time' } }]).saves.wis.dice, [], 'and one that is over does not');
+          c.eq(at([{ ...eff('Bardic Inspiration', [{ type: 'roll_die', dice: '1d8', on: 'D20 Tests' }]), one: true }]).saves.wis.dice, [], 'one to spend is in no roll by itself');
+          c.eq(at([{ ...eff('Bardic Inspiration', [{ type: 'roll_die', dice: '1d8', on: 'D20 Tests' }]), one: true }]).offers.map((x) => [x.one, x.dice]),
+            [['Bardic Inspiration', '1d8']], 'it is offered');
+
+          const diff = (effects, read, hero = {}) => read(at(effects, hero)) - read(at([], hero));
+          const shield = eff('Shield of Faith', [{ type: 'ac_bonus', value: 2 }]);
+          c.eq([diff([shield], (x) => x.ac), diff([shield], (x) => x.ac, { inventory: [{ name: 'Chain Mail', kind: 'armor', category: 'Heavy', equipped: true, ac: '16' }] })],
+            [2, 2], '+2 AC, in armour and without');
+          c.eq([diff([eff('Haste', [{ type: 'speed_times', value: 2 }])], (x) => x.speeds.walk), at([eff('Slow', [{ type: 'speed_times', value: 0.5 }])]).speeds.walk], [30, 15], 'speed doubled, and halved');
+          c.eq(diff([eff('Longstrider', [{ type: 'speed_bonus', value: 10 }])], (x) => x.speeds.walk), 10, '10 feet more');
+          c.eq([diff([eff('Slow', [{ type: 'save_bonus', value: -2, abilities: ['dex'] }])], (x) => x.saves.dex.mod), diff([eff('Slow', [{ type: 'save_bonus', value: -2, abilities: ['dex'] }])], (x) => x.saves.wis.mod)],
+            [-2, 0], 'a bonus to one save');
+          c.eq([diff([eff('x', [{ type: 'attack_bonus', value: 1 }])], (x) => x.attacks[0].attackBonus), diff([eff('x', [{ type: 'attack_bonus', value: 1 }])], (x) => x.spellcasting.attackBonus),
+            diff([eff('x', [{ type: 'damage_bonus', value: 1 }])], (x) => x.attacks[0].damageBonus), diff([eff('x', [{ type: 'check_bonus', value: 2 }])], (x) => x.skills.arcana.mod),
+            diff([eff('x', [{ type: 'check_bonus', value: 2 }])], (x) => x.initiative)], [1, 1, 1, 2, 2], 'attack, damage and checks');
+          const aid = eff('Aid', [{ type: 'hp_max', value: 5 }], { level: 2 });
+          c.eq([diff([aid], (x) => x.hp.max), diff([aid, { ...aid, id: 'b', level: 4, rules: [{ type: 'hp_max', value: 15 }] }], (x) => x.hp.max),
+            at([aid], { hp: { override: 40, current: 40 } }).hp.max], [5, 15, 45], 'the maximum: the stronger alone, and on a rolled one too');
+          const held = at([eff('Hold Person', [{ type: 'condition', condition: 'Paralyzed' }])]);
+          c.eq([held.conditions, held.saves.dex.fails, held.speeds.walk], [['Paralyzed'], true, 0], 'a condition does what it does');
+          c.eq(at([eff('Barkskin', [{ type: 'ac_floor', value: 17 }])]).ac, 17, 'Barkskin: no less than 17');
+          c.eq(at([eff('Protection', [{ type: 'resistance', types: ['fire'] }])]).resistances.includes('fire'), true, 'resistance');
+          c.eq(d.features.some((f) => f.name === 'Bless'), false, 'none of it is called a feature of theirs');
+
+          const one = engine.startConcentration({}, 'Bless').hero;
+          const two = engine.startConcentration(one, 'Bless').hero;
+          c.ok(one.concentrationId && one.concentrationId !== two.concentrationId, 'the same spell cast again is another one');
+          const lost = engine.endConcentration(one, 'save').hero;
+          c.eq([lost.concentrationId, lost.concentrationLast.held], [null, one.concentrationId], 'and one that ended is remembered');
         },
       },
       {
@@ -3038,6 +4038,26 @@ export const SUITES = [
 
           c.eq(heroacts.rollDeathSave(worn, { die: () => 12 }).successes, 0, 'a death save is a d20 roll too');
           c.eq(heroacts.rollDeathSave(fresh, { die: () => 12 }).successes, 1, 'which 12 would have made');
+
+          // Two dice, as they come: the first misses, the second makes it.
+          const two = (...faces) => ({ die: () => faces.shift() });
+          const roll = (d, mode, ...faces) => heroacts.rollDeathSave(d, two(...faces), mode);
+          c.eq([roll(fresh, {}, 4, 15).outcome, roll(fresh, { advantage: true }, 4, 15).outcome,
+            roll(fresh, { disadvantage: true }, 15, 4).outcome,
+            roll(fresh, { advantage: true, disadvantage: true }, 4, 15).outcome],
+          ['failure', 'success', 'failure', 'failure'], 'a death save is rolled with advantage or disadvantage when asked');
+          const champion = derive(makeChar({ classes: [{ class: 'fighter', level: 18, subclass: 'champion' }] }), sources);
+          c.eq(heroacts.deathEdge(champion), { advantage: true, disadvantage: false, twenty: 18 }, 'Survivor speaks of death saves');
+          c.eq([roll(champion, {}, 4, 15).outcome, roll(champion, { disadvantage: true }, 4, 15).outcome],
+            ['success', 'failure'], 'so theirs has advantage by itself, and one of each is neither');
+          c.eq([roll(champion, {}, 4, 18).outcome, roll(fresh, { advantage: true }, 4, 18).outcome],
+            ['revive', 'success'], 'and 18 is a 20 for them alone');
+          const cursed = { ...fresh, disadvantages: [{ mode: 'disadvantage', on: 'Death Saving Throws' }] };
+          c.eq(roll(cursed, {}, 15, 4).outcome, 'failure', 'a rule can make it harder too');
+          c.eq(heroacts.deathEdge({ ...fresh, advantages: [{ on: 'Dexterity saving throws' }] }).advantage, false,
+            'another save is not this one');
+          const warded = { ...fresh, saves: { ...fresh.saves, con: { ...fresh.saves.con, bonus: 2 } } };
+          c.eq(heroacts.rollDeathSave(warded, { die: () => 8 }).outcome, 'success', 'what is added to every save is added here');
 
           let hero = engine.gainTemp(makeChar({ hp: { current: 20 } }), 8);
           hero = engine.gainTemp(hero, 5);
@@ -4431,9 +5451,18 @@ export const SUITES = [
           R.applyTo(gob.id, -999, 'slashing');
           c.eq(gob.hp, 0, 'overkill floors at 0');
 
+          // The goblin is down, and a foe who is down has no turn (3.7): the
+          // cycle is everybody else, so it is counted and not assumed.
           const n = R.state.combatants.length;
-          for (let i = 0; i < n; i += 1) R.nextTurn();
+          let steps = 0;
+          let goblinUp = false;
+          while (R.state.round < 2 && steps < n) {
+            R.nextTurn();
+            steps += 1;
+            if (R.state.combatants[R.state.turn] === gob) goblinUp = true;
+          }
           c.eq(R.state.round, 2, 'a full cycle of turns advances the round');
+          c.ok(!goblinUp, 'and passes over the foe who is down');
           R.prevTurn();
           c.eq(R.state.round, 1, 'stepping back returns to the previous round');
 
@@ -4465,6 +5494,136 @@ export const SUITES = [
             'passive Perception matches derive()');
           c.ok(row.perception >= 10, 'passive scores are at least 10');
           c.ok(Number.isFinite(row.saves.dex), 'saves are finite numbers');
+        },
+      },
+      {
+        id: 'the_dm_works_a_draft_shelf',
+        title: 'Before a shop opens, the DM changes a price, a count and what is kept for friends, and removes or adds a thing',
+        why: 'A stocked shelf was take it or leave it: "Try another" until it suited. And the '
+           + 'dearest few were always held back, whether the DM wanted that or not (decision D3).',
+        async run(c) {
+          c.feature('dm', 'shop', 'market', 'shelf');
+          const stock = await import('../modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          let n = 0;
+          const random = () => { n += 1; const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+          const keptOf = (shop) => shop.stock.filter((r) => r.reserve).map((r) => r.key);
+          // The rule, worked out here a second way: the dearest first, the earlier of two at one price.
+          const dearest = (rows) => {
+            const want = rows.length >= 6 ? Math.max(1, Math.round(rows.length * 0.15)) : 0;
+            return rows.map((r, i) => [r, i]).sort((a, b) => b[0].priceCp - a[0].priceCp || a[1] - b[1])
+              .slice(0, want).map(([r]) => r.key).sort();
+          };
+          let odd = [];
+          for (const type of Object.keys(stock.SHOP_TYPES)) {
+            for (const size of Object.keys(stock.SETTLEMENT)) {
+              const shop = stock.makeShop(catalog, type, size, { random });
+              if (shop.holdBack !== true || JSON.stringify(keptOf(shop).sort()) !== JSON.stringify(dearest(shop.stock))) {
+                odd.push(`${type} in a ${size}`);
+              }
+            }
+          }
+          c.eq(odd, [], 'a stocked shop still keeps its dearest few for friends: that is the default');
+
+          const row = (name, priceCp) => ({ key: `k-${name}`, name, kind: 'gear', qty: 2, priceCp, costCp: priceCp });
+          const seven = { id: 's', type: 'general', holdBack: true, stock: stock.holdBack(
+            [row('a', 100), row('b', 900), row('c', 900), row('d', 50), row('e', 20), row('f', 10), row('g', 5)]) };
+          c.eq(keptOf(seven), ['k-b'], 'of seven, one: and of two at one price, the earlier');
+          c.eq(keptOf({ stock: stock.holdBack(seven.stock.slice(0, 5)) }), [], 'a shelf of five keeps nothing back');
+          const asWas = JSON.stringify(seven);
+
+          const open = stock.editShelf(seven, { op: 'holdBack', on: false });
+          c.eq([keptOf(open), open.holdBack], [[], false], 'unticked, nothing is kept back');
+          c.eq(stock.onShelf(open).length, 7, 'and a stranger is shown the whole shelf');
+          c.eq(stock.onShelf(seven).map((r) => r.key).includes('k-b'), false, 'where ticked, the dearest is not shown to one');
+          c.eq(keptOf(stock.editShelf(open, { op: 'holdBack', on: true })), ['k-b'], 'ticked again, the dearest few are kept again');
+          c.eq(keptOf(stock.editShelf(seven, { op: 'reserve', key: 'k-b', on: false })), [], 'the DM unticks one thing');
+          c.eq(keptOf(stock.editShelf(open, { op: 'reserve', key: 'k-g', on: true })), ['k-g'], 'or keeps back a thing of their own choosing');
+
+          const at = (shop, key) => shop.stock.find((r) => r.key === key);
+          c.eq(at(stock.editShelf(seven, { op: 'price', key: 'k-a', priceCp: 1234 }), 'k-a').priceCp, 1234,
+            'a price is kept as it was typed, not rounded');
+          c.eq(at(stock.editShelf(seven, { op: 'count', key: 'k-a', qty: 99 }), 'k-a').qty, 99, 'a count is kept');
+          const less = stock.editShelf(seven, { op: 'remove', key: 'k-d' });
+          c.eq(less.stock.map((r) => r.name).join(''), 'abcefg', 'a thing is taken off, and the rest keep their order');
+          odd = [{ op: 'price', key: 'k-a', priceCp: 0 }, { op: 'price', key: 'k-a', priceCp: 1.5 },
+            { op: 'price', key: 'k-a', priceCp: '5' }, { op: 'price', key: 'k-none', priceCp: 5 },
+            { op: 'count', key: 'k-a', qty: 0 }, { op: 'count', key: 'k-a', qty: 100 }, { op: 'count', key: 'k-a', qty: 2.5 },
+            { op: 'reserve', key: 'k-none', on: true }, { op: 'remove', key: 'k-none' },
+            { op: 'add', item: null }, { op: 'add', item: { name: 'Rope' }, qty: 0 }, { op: 'melt', key: 'k-a' },
+          ].filter((op) => stock.editShelf(seven, op) !== seven).map((op) => JSON.stringify(op));
+          c.eq(odd, [], 'a change that cannot be made leaves the shop as it was');
+
+          const rope = stock.findInCatalog(catalog, '  rOPE ');
+          c.eq([rope?.name, stock.findInCatalog(catalog, 'cloak-of-protection')?.name,
+            stock.findInCatalog(catalog, 'A thing in no book'), stock.findInCatalog(catalog, '  ')],
+          ['Rope', 'Cloak of Protection', null, null], 'a thing is found by its name however it is typed, and a made-up one is not');
+          let more = stock.editShelf(seven, { op: 'add', item: rope, priceCp: 150, qty: 4 });
+          more = stock.editShelf(more, { op: 'add', item: rope });
+          const [first, second] = more.stock.slice(-2);
+          c.eq([more.stock.length, first.name, first.priceCp, first.qty, /^[0-9a-z]{1,8}-rope$/.test(first.key), !!first.reserve],
+            [9, 'Rope', 150, 4, true, false], 'a thing added by name goes at the end, at the price and count given');
+          c.eq([second.priceCp, second.qty], [rope.costCp, 1],
+            'with no price given it asks what this kind of shop asks, for one of it');
+          c.eq(new Set(more.stock.map((r) => r.key)).size, 9, 'and no two things on a shelf share a key');
+          c.ok(!('id' in first) && !('equipped' in first), 'a row of a shelf is no pack entry: it has no id of its own');
+          c.eq(JSON.stringify(seven), asWas, 'none of this touched the shop it was given');
+
+          const own = { id: 'my-ring', name: 'Ring of the Gym', kind: 'magic', custom: true, costCp: 500,
+            effects: [{ type: 'ac_bonus', value: 1, needsArmor: false }] };
+          c.eq([stock.carry(own).effects, 'effects' in stock.carry({ ...own, custom: false }), 'effects' in stock.carry(rope)],
+            [own.effects, false, false], 'the rules a DM gave an item of their own travel with it, and a book item carries none');
+        },
+      },
+      {
+        id: 'one_thing_to_one_hero',
+        title: 'The DM hands one thing out of a hoard to one hero, and the rest stays',
+        why: '"Give to hero" handed over the whole hoard, coins and all: a party of four '
+           + 'could not share one out.',
+        async run(c, { tables, magicItems, dm }) {
+          c.feature('dm', 'loot', 'inventory');
+          if (!tables) { c.ok(false, 'dm-tables.json loaded'); return; }
+          let hoard = null;
+          for (let seed = 1; seed < 60 && !hoard; seed += 1) {
+            const h = dm.loot.rollHoard({ tables, magicItems, cr: 12, seed });
+            if (h.items.length >= 2 && h.valuables.length >= 1) hoard = h;
+          }
+          if (!hoard) { c.ok(false, 'a hoard with two magic items and a gem in sixty seeds'); return; }
+          const hero = { id: 'gym-kim', name: 'Kim', currency: { gp: 3 },
+            inventory: [{ id: 'old', name: 'Rope', kind: 'gear', qty: 1 }] };
+          const asWas = JSON.stringify([hoard, hero]);
+          const whole = dm.loot.applyToCharacter(hero, hoard).inventory;
+          const sameBut = (a, b) => JSON.stringify({ ...a, id: 0 }) === JSON.stringify({ ...b, id: 0 });
+
+          const one = dm.loot.giveOne(hoard, 'items', 1, hero);
+          c.eq(one.given, { name: hoard.items[1].name, kind: 'magic' }, 'it says what was given');
+          c.eq(one.hoard.items.map((i) => i.id), hoard.items.filter((_, i) => i !== 1).map((i) => i.id),
+            'that one thing leaves the hoard, and no other');
+          c.eq([one.hoard.coins, one.hoard.valuables], [hoard.coins, hoard.valuables], 'the coins and the gems stay in it');
+          c.eq([one.character.inventory.length, one.character.inventory[0], one.character.currency],
+            [2, hero.inventory[0], { gp: 3 }], 'the hero has one thing more, at the end, and not a coin more');
+          c.ok(sameBut(one.character.inventory[1], whole[1 + 1]),
+            'and it lies in the pack as it would have with the whole hoard', JSON.stringify(one.character.inventory[1]));
+          c.ok(one.character.inventory[1].id && one.character.inventory[1].id !== 'old', 'with an id of its own');
+
+          const gem = dm.loot.giveOne(one.hoard, 'valuables', 0, one.character);
+          c.eq([gem.given.name, gem.given.kind, gem.character.inventory.length, gem.hoard.valuables.length],
+            [hoard.valuables[0].name, hoard.valuables[0].kind, 3, hoard.valuables.length - 1], 'a gem is handed over the same way');
+          c.ok(sameBut(gem.character.inventory[2], whole[1 + hoard.items.length]), 'and lies in the pack as a gem does');
+          c.near(gem.hoard.totalGp, hoard.totalGp - hoard.valuables[0].gp, 0.001, 'the hoard is worth that much less');
+
+          const none = [dm.loot.giveOne(hoard, 'items', 99, hero), dm.loot.giveOne(hoard, 'items', -1, hero),
+            dm.loot.giveOne(hoard, 'coins', 0, hero), dm.loot.giveOne(hoard, 'valuables', 1.5, hero)];
+          c.ok(none.every((r) => r.given === null && r.hoard === hoard && r.character === hero),
+            'a place that holds nothing gives nothing, and changes neither');
+          c.eq(JSON.stringify([hoard, hero]), asWas, 'none of this touched the hoard or the hero it was given');
+
+          const stock = await import('../modes/shop/stock.js');
+          const entry = stock.findInCatalog(await stock.loadCatalog(), 'cloak of protection');
+          const gift = dm.loot.giveNamed(hero, entry);
+          c.eq([gift.inventory.length, gift.inventory[1]?.name, gift.inventory[1]?.qty, gift.inventory[1]?.attunement, gift.currency],
+            [2, 'Cloak of Protection', 1, true, { gp: 3 }], 'a gift that was in no hoard is one thing from the books, by its name');
+          c.eq(dm.loot.giveNamed(hero, null), hero, 'and a name in no book gives nothing');
         },
       },
     ],
@@ -5001,7 +6160,9 @@ export const SUITES = [
             // carrying your writing AND offered on ElevenLabs, because there
             // is no local voice model. The rule did not bend - the row moved
             // to the not-offered list, where it says why.
-            if (cap.contentClass === 'user') {
+            // The recap alone has a switch, and the server lists nobody else
+            // for it while that is off.
+            if (cap.contentClass === 'user' && !(cap.id === 'session_recap' && caps.recapAway === true)) {
               c.same(cap.providers, ['ollama'],
                 `${cap.id} carries the user's writing, so it is local-only`);
             }
@@ -5474,6 +6635,7 @@ export const SUITES = [
           c.eq(moments.momentFor({ type: 'crit', payload: {} }), null,
             'the separate crit event is silent, or an attack crit would ring twice');
           const revive = moments.momentFor({ type: 'death_save', payload: { roll: 20 } });
+          c.eq(moments.momentFor({ type: 'death_save', payload: { roll: 18, result: 'revive' } })?.sting, 'revive', 'and so is an 18 for a Champion');
           c.eq(revive?.sting, 'revive', 'a twenty on a death save is the revive');
           c.ok(!!revive?.title, 'and it is a moment with a card');
           c.eq(moments.momentFor({ type: 'death_save', payload: { roll: 11 } })?.sting,
@@ -7165,8 +8327,9 @@ export const SUITES = [
             'the hostile do not sell, the unfriendly do not haggle, and friends see under the counter');
 
           c.eq(haggleRules({}), HAGGLE, 'a shop from before the limits has the usual ones');
-          c.eq(haggleRules({ haggle: { on: false, tries: 99, most: -4 } }), { on: false, tries: 10, most: 0 },
+          c.eq(haggleRules({ haggle: { on: false, tries: 99, most: -4, dc: 44 } }), { on: false, tries: 10, most: 0, dc: 30 },
             'and a limit is kept within its bounds');
+          c.eq([haggleRules({}).dc, haggleRules({ haggle: { dc: 1 } }).dc], [15, 5], 'the number to beat is 15 until the DM says another, and never under 5');
           c.eq([haggled(0, true, 20, 20), haggled(15, true, 20, 20), haggled(5, true, 20, 10), haggled(0, false, 3, 20), haggled(-15, false, 3, 20)],
             [9, 20, 10, -5, -15], 'a win never passes what the DM allows, a loss never fifteen dearer');
 
@@ -10320,6 +11483,771 @@ export const SUITES = [
       },
     ],
   },
+
+  /* ---------------- a market that moves ---------------------------- */
+  {
+    id: 'moving_market',
+    title: 'A market that moves',
+    why: 'A shop is written once, and its shelf, its prices and its regard are worked out from '
+       + 'the day and the Story. Nothing is saved that could be looked at, so a rule that '
+       + 'stopped working would look like a quiet week.',
+    scenarios: [
+      {
+        id: 'the_shelf_fills_again',
+        title: 'Goods come in as the days pass, by the size of the place, and nothing is written',
+        async run(c, { market }) {
+          c.feature('shop', 'economy', 'restock');
+          const { nextCart, comesBack } = await import('../modes/shop/market.js');
+          const row = (key, qty, more = {}) => ({ key, name: key, kind: 'gear', qty, priceCp: 100, ...more });
+          const shop = { id: 'shop-a1', size: 'town', stock: [row('0-rope', 5), row('0-cloak', 1, { kind: 'magic', rarity: 'Uncommon' }),
+            row('3-crown', 1, { kind: 'magic', rarity: 'Legendary' })] };
+          const before = structuredClone(shop);
+          const sold = (stockKey, day) => ({ type: 'purchase', characterId: 'h', payload: { shopId: 'shop-a1', stockKey, day } });
+          const log = [...Array.from({ length: 6 }, () => sold('0-rope', 1)), sold('0-rope', 3), sold('0-cloak', 1), sold('3-crown', 1)];
+          const left = (key, day) => market.standing(shop, log, null, day).left[key];
+          c.eq([1, 2, 3, 6, 10].map((d) => left('0-rope', d)), [0, 1, 1, 3, 5],
+            'a town\'s cart comes every four days with two of a thing, and six sold of five leave a debt of five');
+          c.eq([nextCart(shop, 1), nextCart(shop, 2), nextCart(shop, null)], [2, 6, null], 'the day of the next one can be said, where days are counted');
+          c.eq([left('0-cloak', 1), left('0-cloak', 2)], [0, 1], 'a rarer thing comes back by chance, the same chance on every screen');
+          c.eq([left('3-crown', 1), left('3-crown', 4000)], [0, 0], 'and a legend never does');
+          c.eq(shop.stock.map(comesBack), ['yes', 'perhaps', 'no'], 'which is what the shelf says of each');
+          c.eq([left('0-rope', 10), left('0-rope', 1)], [5, 0], 'a day set back has the shelf of that day');
+          c.eq(left('0-rope', null), 0, 'with no days counted nothing comes in');
+          c.same(shop, before, 'and the shop is as it was written');
+          const t0 = performance.now();
+          const old = market.standing({ ...shop, size: 'city' }, log, null, 1e6).left;
+          c.ok(old['0-rope'] === 5 && performance.now() - t0 < 500, 'a million days on it is still quick');
+        },
+      },
+      {
+        id: 'an_old_shop_is_priced_again',
+        title: 'A shop from before prices were put right gets them with one press',
+        async run(c) {
+          c.feature('shop', 'economy');
+          const stock = await import('../modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          const old = { id: 'o', type: 'smith', size: 'town', stock: [
+            { key: '0-longsword', name: 'Longsword', kind: 'weapon', qty: 2, priceCp: 1433, costCp: 1500 },
+            { key: '1-heirloom', name: 'Grandfather\'s Axe', kind: 'weapon', qty: 1, priceCp: 77, costCp: 77, reserve: true }] };
+          c.ok(stock.wasPricedBefore(old), 'it is offered');
+          const { shop, changed, unknown } = stock.priceAgain(old, catalog);
+          c.eq([shop.stock[0].priceCp, shop.stock[0].qty, changed], [1600, 2, 1], 'the sword asks what a smith asks for it, and is no fewer');
+          c.eq([shop.stock[1], unknown], [old.stock[1], 1], 'what no book has keeps its price');
+          c.ok(!stock.wasPricedBefore(shop), 'and it is not offered twice');
+          c.eq(stock.priceAgain(shop, catalog).shop.stock, shop.stock, 'nor would twice be another price');
+          c.ok(!stock.wasPricedBefore(stock.makeShop(catalog, 'smith', 'town')), 'a shop made now is never offered it');
+        },
+      },
+      {
+        id: 'what_is_bought_up_gets_dearer',
+        title: 'Demand raises a price and wears off, and buying to sell never makes coin',
+        async run(c) {
+          c.feature('shop', 'economy', 'demand');
+          const { askingPrice, demandFor, goodOf, hereOf, purchaseEvent } = await import('../modes/shop/market.js');
+          const { offerFor } = await import('../modes/shop/pricing.js');
+          const { carry } = await import('../modes/shop/stock.js');
+          const on = (day, region = 'vale', priceMod = 1) => ({ id: 'c', day, currentRegionId: region, regions: [{ id: region, name: region, priceMod }] });
+          const row = { key: '0-rope', name: 'Rope', kind: 'gear', qty: 12, priceCp: 100 };
+          const shop = { id: 's', size: 'city', standing: 0, stock: [row] };
+          const buy = (priceCp, campaign, at = shop) => purchaseEvent({ shop: at, row, name: row.name, priceCp, characterId: 'h' }, campaign);
+          const asks = (events, campaign) => askingPrice(shop, row, events, hereOf(campaign), 'h').priceCp;
+          const one = [buy(100, on(5), { ...shop, id: 'another' })];
+          c.eq([asks([], on(5)), asks(one, on(5)), asks(one, on(15))], [100, 110, 100], 'one bought in any shop of the region is felt that day, and is over in ten');
+          c.eq([asks(one, on(5, 'coast')), asks(one, null)], [100, 100], 'in another region it is not, nor where there is no campaign');
+          const many = Array.from({ length: 30 }, () => buy(100, on(5)));
+          c.eq(demandFor(goodOf(row), many, hereOf(on(5))).factor, 1.5, 'and it never goes past half as much again');
+          // Bought by the dearest friend where it is cheapest, sold where it is dearest.
+          const dear = { ...shop, standing: 10, haggle: { most: 20 } };
+          const events = [{ type: 'haggle', characterId: 'h', payload: { shopId: 's', attitude: 20, day: 1 } }];
+          let purse = 0;
+          for (let i = 0; i < 10; i += 1) {
+            const { priceCp } = askingPrice(dear, row, events, hereOf(on(5, 'vale', 0.5)), 'h');
+            events.push(buy(priceCp, on(5, 'vale', 0.5), dear));
+            purse += offerFor(carry(row, priceCp), hereOf(on(5, 'coast', 2)).regionMod) - priceCp;
+          }
+          c.ok(purse <= 0, 'ten bought and sold back leave no more coin than before', String(purse));
+        },
+      },
+      {
+        id: 'good_custom_raises_a_regard',
+        title: 'Good custom raises a shop\'s regard by one step, and the DM\'s word is the last',
+        async run(c) {
+          c.feature('shop', 'reputation', 'custom');
+          const { followFaction, purchaseEvent, regardNow, setCustom, setRegard } = await import('../modes/shop/market.js');
+          const { onShelf } = await import('../modes/shop/stock.js');
+          const row = { key: '0-rope', name: 'Rope', kind: 'gear', qty: 1, priceCp: 100 };
+          const shop = { id: 's', size: 'town', standing: 0, stock: [row, { ...row, key: '1-gem', reserve: true }] };
+          const spend = (priceCp) => purchaseEvent({ shop, row, name: 'Rope', priceCp, characterId: 'h' }, null);
+          const now = (s, ...coins) => regardNow(s, coins.map(spend)).now;
+          c.eq([now(shop, 49999), now(shop, 25000, 25000), now(shop, 900000)], [0, 2, 2], 'at 500 GP a town\'s shop is friendly, and more buys no more');
+          c.eq([-3, 4, -8, 8].map((standing) => now({ ...shop, standing }, 50000)), [-1, 6, -8, 8],
+            'one step from where it stood; the hostile sell nothing, and above revered there is nothing');
+          c.eq([now(setRegard(shop, 1, 50000), 50000), now(setRegard(shop, 1, 50000), 50000, 50000)], [1, 2], 'what the DM types stands, and custom counts anew');
+          c.eq([now(setCustom(shop, false, 0), 50000), now(followFaction(shop, { id: 'f', standing: 1 }, 0), 50000)], [0, 1],
+            'nothing is raised where the DM took it off, or where the shop follows a faction');
+          c.eq(regardNow({ ...shop, regard: 2 }, []).now, 2, 'a phone that is told the regard counts nothing itself');
+          c.eq(onShelf(shop).map((i) => i.key), ['0-rope'], 'and what is kept for friends goes by the number the DM set');
+        },
+      },
+      {
+        id: 'three_ways_to_haggle',
+        title: 'Persuasion, Intimidation and Deception each cost what they cost',
+        async run(c) {
+          c.feature('shop', 'haggle');
+          const { haggleDoor, haggleEvent, tryHaggle } = await import('../modes/shop/market.js');
+          const shop = { id: 's', name: 'S', standing: 0, haggle: { dc: 12 }, custom: { on: false, from: 0 }, stock: [] };
+          const on = (day) => ({ id: 'c', day });
+          const attempt = (way, faces, { log = [], day = 3, s = shop } = {}) => {
+            const dice = [...faces];
+            const got = tryHaggle(s, log, 'h', day, way, { mod: 2, rng: { die: () => dice.shift() } });
+            return { ...got, log: got.ok ? [...log, haggleEvent(s, 'h', got, on(day))] : log };
+          };
+          const won = attempt('persuasion', [10]);
+          c.eq([won.success, won.roll, won.attitude, attempt('persuasion', [9]).success], [true, 12, 7, false], 'the DM\'s number is the one to reach');
+          const [talk, threat, lie] = ['persuasion', 'intimidation', 'deception'].map((way) => attempt(way, [2]));
+          c.eq([talk.attitude, threat.attitude, lie.attitude], [-5, -10, -5], 'a threat that fails costs twice as much');
+          c.eq([attempt('persuasion', [20], talk).why, attempt('intimidation', [20], talk).ok, attempt('persuasion', [20], { log: talk.log, day: 4 }).ok],
+            ['failed', true, true], 'a way that failed is shut for the day, and the others are not');
+          c.eq([haggleDoor(shop, lie.log, 'h', 3).why, haggleDoor(shop, lie.log, 'other', 3).open], ['caught', true], 'a lie found out ends the day, for the one who told it');
+          const friend = attempt('persuasion', [3, 18], { s: { ...shop, standing: 3 } });
+          c.eq([friend.nat, friend.success], [18, true], 'a friend is asked with Advantage');
+          c.eq([attempt('bribery', [20]).why, attempt('persuasion', [20], { s: { ...shop, standing: -3 } }).why], ['way', 'regard'], 'and there is no fourth way, nor any with the unfriendly');
+        },
+      },
+    ],
+  },
+
+  /* ---------------- standings that ripple -------------------------- */
+  {
+    id: 'ripples',
+    title: 'A standing that ripples',
+    why: 'What a change of one faction\'s standing does to those tied to it is only suggested, and '
+       + 'is kept out of the players\' sight. One that ran on by itself, or was done twice, would '
+       + 'move a world the DM thought was still.',
+    scenarios: [
+      {
+        id: 'a_change_is_suggested',
+        title: 'A friend follows and an enemy goes the other way, once the DM says so',
+        async run(c) {
+          c.feature('world', 'ripples', 'ties');
+          const { answering, ripplesOf, rippling, standAt } = await import('../core/ripples.js');
+          const tie = (id, feeling) => ({ id: `t-${id}`, to: { kind: 'factions', id }, words: 'knows', way: 'out', feeling });
+          let camp = { id: 'c', day: 4, factions: [
+            { id: 'salt', name: 'Salt Guild', standing: 0, ties: [tie('watch', 2), tie('veil', -1)] },
+            { id: 'watch', name: 'Harbour Watch', standing: 0, ties: [tie('crown', 2)] },
+            { id: 'veil', name: 'The Veil', standing: -10 }, { id: 'crown', name: 'The Crown', standing: 0 }] };
+          const save = (change) => { camp = rippling(change)(camp) ?? camp; };
+          const says = () => ripplesOf(camp).map((r) => [r.from, r.to, r.moved, r.by]);
+          const stands = () => camp.factions.map((f) => f.standing);
+          save(standAt('salt', 1));
+          c.eq([says(), stands()], [[], [1, 0, -10, 0]], 'a small change suggests nothing yet');
+          save(standAt('salt', 4));
+          c.eq(says(), [['salt', 'watch', 4, 2]], 'four up is two for a dear friend, and an enemy at the end of the scale has nowhere to go');
+          c.eq(stands(), [4, 0, -10, 0], 'and nobody has moved but the one the DM moved');
+          const stale = answering('salt>watch', 1, true);
+          save(stale.change);
+          c.eq([stale.done(), stands()[1]], [null, 0], 'a yes to what is no longer so does nothing');
+          const yes = answering('salt>watch', 2, true);
+          save(yes.change);
+          c.eq([yes.done(), stands(), says()], [{ factionId: 'watch', value: 2 }, [4, 2, -10, 0], []], 'accepted, it is done, and goes no further than one tie');
+          const twice = answering('salt>watch', 2, true);
+          save(twice.change);
+          c.eq([twice.done(), stands()[1]], [null, 2], 'the second screen to say yes finds it gone');
+          save(standAt('salt', 0));
+          c.eq(says(), [['salt', 'watch', -4, -2]], 'taken back, the way back is suggested where it was done, and nothing where it was not');
+          save(answering('salt>watch', -2, false).change);
+          c.eq([says(), stands()[1]], [[], 2], 'and left, it is gone and nothing has moved');
+        },
+      },
+      {
+        id: 'two_presses_one_answer',
+        title: 'Do it pressed twice moves the standing once, with the shop that follows it',
+        async run(c, { db }) {
+          c.feature('world', 'ripples', 'shop');
+          const { answering, ripplesOf, standAt } = await import('../core/ripples.js');
+          const { changeCampaign } = await import('../core/campaign.js');
+          const seen = await db.put('campaigns', { id: 'gym-ripple', name: 'Gym', day: 1, factions: [
+            { id: 'salt', name: 'Salt Guild', standing: 0, ties: [{ id: 't', to: { kind: 'factions', id: 'watch' }, words: 'friend of', way: 'out', feeling: 2 }] },
+            { id: 'watch', name: 'Harbour Watch', standing: 0 }] });
+          await db.put('shops', { id: 'gym-ripple-shop', campaignId: 'gym-ripple', factionId: 'watch', standing: 0, stock: [] });
+          try {
+            const both = await changeCampaign(structuredClone(seen), standAt('salt', 8));
+            c.eq(ripplesOf(both).map((r) => [r.id, r.by]), [['salt>watch', 4]], 'a standing set on the Deck is saved with what it suggests');
+            const [one, two] = [answering('salt>watch', 4, true), answering('salt>watch', 4, true)];
+            const [, last] = await Promise.all([one, two].map((a) => changeCampaign(structuredClone(both), a.change)));
+            c.eq([one.done(), two.done(), last.factions[1].standing, ripplesOf(last).length], [{ factionId: 'watch', value: 4 }, null, 4, 0],
+              'the first press is done, and the second finds it answered');
+            c.eq((await db.get('shops', 'gym-ripple-shop')).standing, 4, 'the shop that follows has moved with it');
+          } finally {
+            await db.del('campaigns', 'gym-ripple');
+            await db.del('shops', 'gym-ripple-shop');
+          }
+        },
+      },
+      {
+        id: 'a_strike_ripples_too',
+        title: 'A clock that strikes suggests the same as the DM\'s own hand',
+        async run(c) {
+          c.feature('world', 'ripples', 'clocks');
+          const { ripplesOf, rippling } = await import('../core/ripples.js');
+          const { fillClock } = await import('../core/strikes.js');
+          const camp = { id: 'c', day: 5, factions: [{ id: 'f', name: 'The Veil', standing: 0 },
+            { id: 'g', name: 'Wardens', standing: 1, ties: [{ id: 't', to: { kind: 'factions', id: 'f' }, words: 'hates', way: 'both', feeling: -2 }] }],
+          clocks: [{ id: 'k', label: 'Siege', size: 2, filled: 0, strikes: [{ id: 'a', kind: 'standing', factionId: 'f', by: 6 }] }] };
+          const after = rippling((now) => { fillClock(now, 'k', 2); })(camp);
+          c.eq(after.factions.map((f) => f.standing), [6, 1], 'the strike moves the one it names');
+          c.eq(ripplesOf(after).map((r) => [r.to, r.by, r.value]), [['g', -3, -2]], 'and asks about the one tied to it, on whichever record the tie is');
+        },
+      },
+      {
+        id: 'a_standing_has_one_name',
+        title: 'Hostile to Revered, in the same words wherever a standing is said',
+        async run(c, { events }) {
+          c.feature('world', 'reputation');
+          const { describe } = events;
+          const { standingWords } = await import('../core/regard.js');
+          const { buildMetric } = await import('../core/chartdata.js');
+          const { readWorld } = await import('../core/ties.js');
+          c.eq([-7, -2, 0, 3, 10, 44, null, '3'].map(standingWords),
+            ['Hostile (-7)', 'Unfriendly (-2)', 'Neutral (0)', 'Friendly (+3)', 'Revered (+10)', 'Revered (+10)', 'Neutral (0)', 'Neutral (0)'],
+            'the step, and the number it comes from; text is no number');
+          const campaign = { id: 'c', day: 1, factions: [{ id: 'f', name: 'The Veil', standing: 3, public: true }] };
+          c.eq(describe('faction_standing', { factionId: 'f', value: 3 }), 'A faction: Friendly (+3)', 'the Story says it, and names nobody');
+          c.eq(buildMetric('standings', [], { campaign, seat: 'player', form: 'diverging' }).rows.map((r) => r.note), ['Friendly'], 'so does the chart');
+          c.ok(readWorld({ campaign }).ties.some((t) => t.words === 'stands at Friendly (+3) with'), 'and the web of ties');
+        },
+      },
+    ],
+  },
+  /* ---------------- a thing nobody has named -------------------------- */
+  {
+    id: 'veil',
+    title: 'A thing nobody has named yet',
+    why: 'The DM hands over a grey ring. Until they say what it is, no number, no word '
+       + 'and no field on anybody\'s screen may tell more than what it looks like.',
+    scenarios: [
+      {
+        id: 'only_its_look_is_in_the_pack',
+        title: 'The entry is made of the look, and a field nobody has heard of cannot come along',
+        async run(c) {
+          c.feature('inventory', 'magic-items');
+          const { VEIL_KEYS, isVeiled, canVeil, veiledEntry } = await import('../core/veil.js');
+          const equipment = await (await import('../core/db.js')).compendium('equipment');
+          const thing = { name: 'Aegis of the Tides', kind: 'magic', rarity: 'rare', attunement: true, magical: true, bonus: 1, charges: { now: 3, max: 3 },
+            effects: [{ type: 'ac_bonus', value: 1 }], text: 'It pulls at the sea.', costCp: 990000, someday: { tells: 'all' } };
+          const of = (more = {}) => veiledEntry({ ...thing, ...more }, { name: ' A  grey thing ', text: 'Cold.' }, equipment, 'u-1');
+          const bare = of();
+          c.eq([Object.keys(bare).filter((k) => !VEIL_KEYS.includes(k)), bare.name, bare.costCp, bare.veil, isVeiled(bare)], [[], 'A grey thing', 0, 'u-1', true], 'its look and its token');
+          const asks = (base, more) => { const e = of({ base, ...more }); return [e.base, e.strength ?? null, e.stealth ?? null, Object.keys(e).filter((k) => !VEIL_KEYS.includes(k)).length]; };
+          c.eq([asks('Plate Armor', { strength: '--', stealth: '--' }), asks('Padded Armor'), asks('Shield', { stealth: 'Disadvantage' }), asks('Longsword', { strength: 'Str 19' })],
+            [['Plate Armor', 'Str 15', 'Disadvantage', 0], ['Padded Armor', null, 'Disadvantage', 0], ['Shield', null, null, 0], ['Longsword', null, null, 0]],
+            'plate, padded armour and a shield say what their plain base asks, and never what the thing does');
+          c.ok(!JSON.stringify([bare, of({ base: 'Longsword' })]).match(/Tides|sea|990000|tells/), 'nothing of the thing is in it');
+          c.eq([canVeil(thing), canVeil({ name: 'Rope', kind: 'gear' }), canVeil(null)], [true, false, false], 'a plain rope has nothing to keep back');
+        },
+      },
+      {
+        id: 'a_cover_that_tells',
+        title: 'A cover with the true name in it is refused, and says why',
+        async run(c) {
+          c.feature('magic-items');
+          const { coverProblems, COVER_WORDS } = await import('../core/veil.js');
+          const thing = { name: 'Longsword +1', magic: 'Flame Tongue', kind: 'magic', rarity: 'rare' };
+          const p = (name, text) => coverProblems(thing, { name, text });
+          c.eq([p('An old blade', 'Warm to the hand.'), p('A FLAME-tongue!'), p('A blade', 'Some call it flame tongue.'), p('Flame tongues'), p('!?'), p('x'.repeat(81)), p('A blade', 'y'.repeat(601))],
+            [[], ['tells'], ['tells'], [], ['name'], ['name'], ['text']], 'its name, or the magic in it, in the name or in the words');
+          c.eq(coverProblems({ name: 'Rope' }, { name: 'Rope' }), ['plain', 'tells'], 'every fault at once');
+          c.ok(p('Flame tongue').every((k) => COVER_WORDS[k]?.length > 10), 'each has words for the screen');
+        },
+      },
+      {
+        id: 'on_the_sheet_it_does_nothing',
+        title: 'No attunement, charge, rule or recipe comes of a look, whatever it is called',
+        async run(c, { sources }) {
+          c.feature('inventory', 'attunement', 'item-effects', 'item-charges');
+          const { wornEffects, needsAttunement, canAttune, countedWords } = await import('../core/items.js');
+          const { chargeSpec, consumable } = await import('../core/charges.js');
+          const { describeItem } = await import('../modes/shop/describe.js');
+          const { compendium } = await import('../core/db.js');
+          const [magicItems, equipment] = await Promise.all([compendium('magic-items'), compendium('equipment')]);
+          const look = (name, more = {}) => ({ id: 'look', name, kind: 'gear', qty: 1, equipped: true, veil: 'u-1', ...more });
+          const real = { id: 'real', name: 'Cloak of Protection', kind: 'magic', attunement: true, equipped: true, attuned: true };
+          const ac = (...inventory) => derive(makeChar({ inventory }), sources).ac;
+          c.eq([ac(look('Cloak of Protection', { attuned: true })) - ac(), ac(real) - ac(), ac(real, look('Cloak of Protection')) - ac()], [0, 1, 1],
+            'a look with a real name adds nothing, and takes nothing from the real one beside it');
+          c.eq(wornEffects({ inventory: [real, look('Cloak of Protection')] }).map((w) => [w.from, w.counted]).sort(), [[['look'], false], [['real'], true]], 'each has a line of its own');
+          c.ok(!countedWords({ inventory: [look('Cloak of Protection')] }).look, 'the pack says nothing of numbers beside it');
+          c.eq(magicItems.filter((m) => needsAttunement(look(m.name)) || chargeSpec(look(m.name)) || consumable(look(m.name)) || unmade(look(m.name, { kind: 'magic' }), { items: magicItems, equipment })).map((m) => m.name), [],
+            'no name in the book gives it an Attune button, a charge, a Drink button or a choice of base');
+          c.ok(!canAttune(makeChar({ inventory: [look('Cloak of Protection', { equipped: false })] }), 'look').ok, 'and it cannot be attuned to by hand');
+          const facts = JSON.stringify(describeItem(look('Cloak of Protection', { kind: 'magic', text: 'Grey wool.' }), { items: magicItems, equipment }));
+          c.ok(/Nobody has said what this is/.test(facts) && /Grey wool/.test(facts) && !/saving throws/.test(facts), 'its words are the DM\'s, not the book\'s', facts.slice(0, 200));
+        },
+      },
+      {
+        id: 'it_is_not_used_up_by_a_spell',
+        title: 'A look called a diamond is not eaten by a spell, and may be shown for one',
+        async run(c) {
+          c.feature('inventory', 'cast-questions');
+          const { findMaterial, loadMaterials, materialsFor } = await import('../core/materials.js');
+          await loadMaterials();
+          const has = (id, name, more) => Boolean(findMaterial([{ id: 'x', name, kind: 'gem', qty: 1, valueGp: 5000, ...more }], materialsFor({ id })[0]));
+          c.ok(has('revivify', 'Diamond', {}), 'a plain diamond pays for Revivify');
+          c.ok(!has('revivify', 'Diamond', { veil: 'u-1' }), 'a look of one is not used up');
+          c.ok(has('identify', 'Pearl', { veil: 'u-1' }), 'and a look of a pearl may be shown');
+        },
+      },
+      {
+        id: 'said_in_its_place',
+        title: 'Said, it becomes the thing where it lies, and the Story joins the two names',
+        async run(c, { sources }) {
+          c.feature('inventory', 'events');
+          const { sayWhatItIs, itemKnownEvent } = await import('../core/veil.js');
+          const { describe } = await import('../core/events.js');
+          const look = { id: 'a', name: 'A grey cloak', kind: 'gear', qty: 1, equipped: true, note: 'from the well', veil: 'u-1' };
+          const record = { state: 'veiled', veil: 'u-1', cover: { name: 'A grey cloak' },
+            thing: { name: 'Cloak of Protection', kind: 'magic', attunement: true, rarity: 'uncommon' } };
+          const hero = makeChar({ inventory: [{ id: 'r', name: 'Rope' }, look, { ...look, id: 'b', veil: 'u-2' }] });
+          const { character, said } = sayWhatItIs(hero, record);
+          c.eq([said, character.inventory.map((i) => i.name)], [['a'], ['Rope', 'Cloak of Protection', 'A grey cloak']], 'the one with its token, in its place, and not the one that only looks like it');
+          c.eq([character.inventory[1].note, character.inventory[1].equipped, character.inventory[1].veil ?? null], ['from the well', true, null], 'the holder\'s note stays and the token goes');
+          c.eq(derive({ ...character, inventory: character.inventory.map((i) => ({ ...i, attuned: i.id === 'a' })) }, sources).ac - derive(hero, sources).ac, 1, 'and now it counts');
+          c.ok(sayWhatItIs(hero, { ...record, state: 'waiting' }).character === hero, 'one that was not handed over veiled changes nothing');
+          c.eq([12, '3', 2.5, null, undefined].map((day) => itemKnownEvent('kim', record, { day }).payload.day ?? null), [12, null, null, null, null], 'a day that is no whole number is left out');
+          c.ok(/A grey cloak is Cloak of Protection/.test(describe('item_known', itemKnownEvent('kim', record, null).payload)), 'the Story says both names');
+        },
+      },
+      {
+        id: 'a_drawer_goes_round_in_a_backup',
+        title: 'A backup holds the drawer whole, and an older app refuses it in words',
+        async run(c) {
+          c.feature('storage', 'backup');
+          const { MemoryAdapter } = await import('../core/db.js');
+          const { makeBackup, planRestore, readFile, restore } = await import('../core/transfer.js');
+          const record = { id: 'mk-1', campaignId: 'c', state: 'veiled', veil: 'u-1', cover: { name: 'A grey ring', text: '' }, thing: { name: 'Ring of Tides', effects: [{ type: 'ac_bonus', value: 1 }] } };
+          const look = { id: 'a', name: 'A grey ring', veil: 'u-1' };
+          const a = new MemoryAdapter();
+          await a.put('drawer', { ...record });
+          await a.put('characters', makeChar({ id: 'kim', inventory: [look] }));
+          const file = await makeBackup(a);
+          c.eq(file.version, 4, '3.10 reads up to 3, and would leave the drawer out without a word');
+          const b = new MemoryAdapter();
+          await restore(b, await planRestore(b, readFile(JSON.stringify(file))));
+          const { updatedAt, ...back } = await b.get('drawer', 'mk-1');
+          c.eq(back, record, 'the thing, its cover and its token');
+          c.eq((await b.get('characters', 'kim')).inventory, [look], 'and the hero has only its look');
+          await a.del('drawer', 'mk-1');
+          c.ok((await makeBackup(a)).version < 4, 'with nothing in the drawer an older app still opens it');
+        },
+      },
+    ],
+  },
+  /* ---------------- a made thing ---------------------------------- */
+  {
+    id: 'making',
+    title: 'The DM makes a thing',
+    why: 'A made thing has to be worth what the book would ask, do what it says, and still be '
+       + 'itself when it has been over a counter: a DM\'s own ring once lost its rule there (R114).',
+    scenarios: [
+      {
+        id: 'a_recipe_comes_to_a_thing',
+        title: 'A base, one or two properties and a quirk come to one name, one rarity and one price',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making', 'items', 'shop');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const books = { equipment: sources.equipment, items: magicItems };
+          const quirk = { id: 'candle' };
+          const made = (base, ids, more = {}) => m.makeItem({ base, properties: ids.map((id) => ({ id })), quirk, ...more }, books).item;
+          c.eq(m.basesOf(books.equipment).length, 59, 'every weapon, armour and shield of the book, and eight worn things');
+          const sword = made('longsword', ['edge-1']);
+          c.eq([sword.name, sword.rarity, sword.costCp, sword.bonus, sword.damage, sword.attunement],
+            ['Truehoned Longsword', 'Uncommon', 41500, 1, '1d8 Slashing', false], 'the value of its rarity, and the plain sword under it');
+          const ring = made('ring', ['ward-1', 'climb']);
+          c.eq([ring.name, ring.rarity, ring.costCp, ring.attunement], ['Watchful Ring of the Gecko', 'Rare', 400000, true],
+            'two Uncommon properties make a Rare thing');
+          c.ok(ring.text.endsWith('\n\n_Quirk._ Candles lean toward it.'), 'and its quirk stands last in its words');
+          const plate = made('plate-armor', ['glow']);
+          c.eq([plate.costCp > 150000, plate.strength, plate.stealth], [true, 'Str 15', 'Disadvantage'],
+            'made plate costs more than plain, and is as heavy and as loud');
+          c.eq(['strength', 'stealth'].filter((f) => f in made('chain-shirt', ['glow'])), [], 'a chain shirt asks for neither');
+          c.eq([made('ring', ['swim'], { name: '  The  Wet One ' }).name, made('ring', ['swim'], { name: '   ' }).name],
+            ['The Wet One', 'Otterquick Ring'], 'the DM\'s own name is kept, and spaces are none');
+          const wrong = (recipe) => m.makeProblems({ base: 'ring', properties: [{ id: 'swim' }], quirk, ...recipe }, books);
+          c.eq([wrong({}), wrong({ base: 'shield' }), wrong({ properties: [{ id: 'ward-1' }, { id: 'ward-2' }] }), wrong({ properties: [{ id: 'proof' }] }),
+            wrong({ name: 'Ring of Protection' }), wrong({ quirk: null, properties: [] }), m.makeProblems(null, books)],
+          [[], ['fit'], ['twice'], ['type'], ['taken'], ['none', 'quirk'], ['base', 'none', 'quirk']], 'and what is wrong is said, in one order');
+        },
+      },
+      {
+        id: 'roll_one',
+        title: 'A thing made by chance is one that can be, and the same for the same seed',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const books = { equipment: sources.equipment, items: magicItems };
+          const roll = (seed, more = {}) => m.rollRecipe({ seed, fits: null, rarity: null, ...more }, books);
+          const twelve = [...Array(12)].map((_, i) => JSON.stringify(roll(i + 1)));
+          c.eq(twelve, [...Array(12)].map((_, i) => JSON.stringify(roll(i + 1))), 'the same seed gives the same thing');
+          c.ok(new Set(twelve).size >= 8, 'and other seeds give others', String(new Set(twelve).size));
+          c.eq(twelve.flatMap((r) => m.makeProblems(JSON.parse(r), books)), [], 'none has anything wrong with it');
+          c.eq(['weapon', 'shield', 'armor', 'worn'].map((fits) => {
+            const r = roll(3, { fits, rarity: 'Legendary' });
+            return r && m.makeItem(r, books).item.rarity;
+          }), [null, null, 'Legendary', 'Legendary'], 'no weapon and no shield comes to Legendary, and it says so');
+        },
+      },
+      {
+        id: 'worn_it_does_what_it_says',
+        title: 'A made thing on a hero does what its words say, once it counts',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making', 'derive', 'items');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const { carry } = await import('../modes/shop/stock.js');
+          const books = { equipment: sources.equipment, items: magicItems };
+          const it = (base, ids, more = {}) => ({ ...carry(m.makeItem({ base, properties: ids.map((id) => ({ id })), quirk: { id: 'salt' } }, books).item),
+            equipped: true, attuned: true, ...more });
+          const see = (...inventory) => derive(makeChar({ inventory }), sources);
+          const bare = see();
+          const ring = see(it('ring', ['ward-1', 'might-19']));
+          c.eq([ring.ac - bare.ac, ring.abilities.str], [1, 19], 'a Watchful Ring of the Ox: +1 to Armor Class, and Strength 19');
+          c.eq(see(it('ring', ['ward-1', 'might-19'], { attuned: false })).ac, bare.ac, 'not attuned to, it does nothing');
+          const hit = (more) => see(it('longsword', ['edge-2', 'quick'], more)).attacks.find((a) => /Longsword/.test(a.name)).attackBonus;
+          c.eq(hit() - hit({ attuned: false }), 2, 'a Starhoned sword that asks for attunement gives its +2 only then');
+          c.eq(see(it('shield', ['boss-1'])).ac - bare.ac, 3, 'a Steadfast Shield is a shield and one more');
+        },
+      },
+      {
+        id: 'over_the_counter_it_stays_itself',
+        title: 'A made thing, and a DM\'s own, have their words and rules when they are bought',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making', 'shop', 'market', 'inventory');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const stock = await import('../modes/shop/stock.js');
+          const market = await import('../modes/shop/market.js');
+          const { describeItem } = await import('../modes/shop/describe.js');
+          const books = { equipment: sources.equipment, items: magicItems };
+          const shop = { id: 'gym-shop', name: 'Gym', type: 'general', size: 'city', holdBack: false, stock: [] };
+          const shelve = (item, priceCp = 500000) => stock.editShelf(shop, { op: 'add', item: { ...item, id: 'thing' }, priceCp }).stock[0];
+          const made = m.makeItem({ base: 'longsword', properties: [{ id: 'edge-1' }], quirk: { id: 'moths' } }, books).item;
+          const row = shelve(made);
+          c.ok(/^[0-9a-z]{1,8}-thing$/.test(row.key), 'the key of its row says neither its name nor its place', row.key);
+          const bought = stock.carry(row, 500000);
+          const want = { ...made, qty: 1, equipped: false, costCp: 500000 };
+          c.eq(Object.keys({ ...want, ...bought }).filter((f) => f !== 'id' && JSON.stringify(bought[f]) !== JSON.stringify(want[f])), [],
+            'the buyer gets every field of it, at the price that was paid, and nothing else');
+          const own = { id: 'gym-sash', name: 'Gym Sash', kind: 'magic', rarity: 'Rare', custom: true, costCp: 400000, text: 'It is warm.',
+            effects: [{ type: 'ac_bonus', value: 1, needsArmor: false }] };
+          const kept = { key: '4-gym-sash', name: 'Gym Sash', kind: 'magic', rarity: 'Rare', costCp: 400000, qty: 1, priceCp: 460000,
+            text: own.text, effects: own.effects };
+          for (const [from, said] of [[shelve(own), 'a shelf of today'], [kept, 'a shelf that 3.8 kept']]) {
+            const got = stock.carry(from, 460000);
+            c.eq([got.text, got.effects, 'custom' in got], [own.text, own.effects, false], `a DM's own thing keeps its words and its +1 from ${said}`);
+          }
+          const tongue = forge(magicItems.find((i) => i.name === 'Flame Tongue'),
+            { ...sources.equipment.weapons.find((w) => w.id === 'longsword'), kind: 'weapon' }, { bonus: 0 });
+          const burning = stock.carry(shelve(tongue));
+          c.eq([burning.name, burning.magic], ['Flame Tongue (Longsword)', 'Flame Tongue'], 'a book\'s own name for a made weapon is bought with it');
+          c.ok(/Fire damage/.test(describeItem(burning, books).text), 'so its Fire damage is still told');
+          const open = { ...shop, stock: [{ ...row, qty: 2 }, { ...shelve(sources.equipment.weapons.find((w) => w.id === 'longsword')), qty: 2 }] };
+          const sold = open.stock.flatMap((r) => [1, 2].map(() => market.purchaseEvent({ shop: open, row: r, priceCp: 1 }, { id: 'c', day: 1 })));
+          c.eq(Object.values(stock.standing(open, sold, null, 365).left), [0, 2], 'a year on the plain sword is back, and the made one is not');
+        },
+      },
+    ],
+  },
+  /* ---------------- the DM's drawer --------------------------------- */
+  {
+    id: 'drawer',
+    title: 'The drawer: kept, given once, and said when the DM says it',
+    why: 'Two saves make one gift. Whichever of them is lost, nobody may get a thing twice, '
+       + 'nobody may lose it, and no player may read what the DM has not said.',
+    scenarios: [
+      {
+        id: 'moves_and_refusals',
+        title: 'Every move does the whole of it, or gives the same record back and says why',
+        async run(c, ctx) {
+          c.feature('drawer');
+          const { drawer, making, books } = await drawerParts(ctx);
+          const { moveDrawer } = drawer;
+          const rec = drawer.newRecord({ thing: making.makeItem(GECKO, books).item, made: GECKO, now: 'n' });
+          const token = drawer.newToken();
+          c.ok(/^mk-[0-9a-f]{16}$/.test(rec.id) && /^u-[0-9a-f]{16}$/.test(token) && token !== drawer.newToken(), 'ids and tokens are random, and say nothing');
+          c.eq([rec.thing.rarity, rec.thing.costCp], ['Rare', 400000], 'two Uncommon properties make a Rare thing');
+          const sword = making.makeItem({ base: 'longsword', properties: [{ id: 'edge-1' }], quirk: { id: 'hums' } }, books).item;
+          c.eq(sword.costCp, 41500, 'and a made longsword costs its rarity and the longsword under it');
+          const cover = { name: '  A  grey ring ', text: '' };
+          const no = (r, op, why) => { const out = moveDrawer(r, op, books); c.ok(!out.ok && out.why === why && out.record === r, `${op.op} is refused for "${why}", and nothing moved`, `${out.why}`); };
+          const go = (r, op) => { const out = moveDrawer(r, op, books); c.ok(out.ok && out.why === 'ok', `${op.op} is done`, out.why); return out.record; };
+          const given = go(rec, { op: 'give', to: 'mira', day: 3 });
+          c.eq([given.state, given.to, given.day], ['given', 'mira', 3], 'given, to whom and when');
+          no(given, { op: 'give', to: 'bo' }, 'state');
+          no(rec, { op: 'give', to: '' }, 'hero');
+          no(given, { op: 'change', recipe: GECKO }, 'state');
+          no({ ...rec, made: null }, { op: 'change', recipe: GECKO }, 'not made');
+          no(rec, { op: 'change', recipe: { ...GECKO, quirk: null } }, 'problems');
+          const hawk = go(rec, { op: 'change', recipe: { ...GECKO, properties: [{ id: 'hawk' }] } });
+          c.eq([hawk.id, hawk.createdAt, hawk.thing.name], [rec.id, 'n', 'Hawkeyed Ring'], 'changed, it is the same record with another thing in it');
+          no(rec, { op: 'veil', to: '', cover, veil: token }, 'hero');
+          no(rec, { op: 'veil', to: 'mira', cover: { name: 'the WATCHFUL ring of the Gecko, perhaps' }, veil: token }, 'cover');
+          no(rec, { op: 'veil', to: 'mira', cover, veil: 'u-1' }, 'token');
+          const veiled = go(rec, { op: 'veil', to: 'mira', cover, veil: token, day: '3' });
+          c.eq([veiled.cover, veiled.day], [{ name: 'A grey ring', text: '' }, null], 'the cover is tidied, and a day that is no whole number is none');
+          no(rec, { op: 'shelf' }, 'shop');
+          no(rec, { op: 'known', said: 1 }, 'state');
+          no(veiled, { op: 'known', said: 0 }, 'nobody');
+          const known = go(veiled, { op: 'known', said: 2, day: 5 });
+          for (const r of [veiled, known]) {
+            no(r, { op: 'back', held: 1 }, 'held');
+            no(r, { op: 'back' }, 'held');
+            no(r, { op: 'throw' }, 'held');
+            no(r, { op: 'throw', held: 2 }, 'held');
+          }
+          c.eq(go(known, { op: 'back', held: 0 }), rec, 'taken back it is as it was before');
+          c.eq(go(go(rec, { op: 'shelf', shopId: 's' }), { op: 'back' }), rec, 'off a shelf nobody is asked who holds it');
+          c.eq(go(veiled, { op: 'throw', held: 0 }), null, 'thrown away there is nothing');
+          no(rec, { op: 'back' }, 'state');
+          no(rec, { op: 'lend' }, 'op');
+          no(rec, { op: 'toString' }, 'op');
+          c.eq(drawer.newRecord({ thing: { name: 'Pearl', kind: 'gem', valueGp: 100 } }), null, 'a gem is not put in the drawer');
+          const odd = drawer.newRecord({ thing: { name: 'Orb', kind: 'magic', id: 'x', qty: 3, note: 'mine', custom: true, dmOnly: true, book: 'b', source: 's', charges: 2, ac: undefined } });
+          c.eq(odd.thing, { name: 'Orb', kind: 'magic' }, 'a thing leaves behind what was one pack\'s, and where it came from');
+          const here = drawer.drawerOf([{ ...rec, id: 'a', campaignId: 'x', createdAt: '1' }, { ...rec, id: 'b', createdAt: '2' }, { ...rec, id: 'c', campaignId: 'y' }, given], { id: 'x' });
+          c.eq([here.waiting.map((r) => r.id), here.out.map((r) => r.id)], [['b', 'a'], [given.id]], 'a campaign has its own and those of none, the newest first');
+        },
+      },
+      {
+        id: 'the_look_is_not_the_thing',
+        title: 'Veiled, a pack holds the look and nothing of the truth',
+        async run(c, ctx) {
+          c.feature('drawer', 'veil');
+          const { drawer, making, veil, books } = await drawerParts(ctx);
+          const thing = { ...making.makeItem(GECKO, books).item, nobodyHeardOf: 'SECRET' };
+          const rec = drawer.newRecord({ thing, made: GECKO });
+          const token = drawer.newToken();
+          const out = drawer.handTo(rec, { id: 'mira', name: 'Mira', inventory: [] }, { cover: { name: 'A grey ring' }, token, equipment: books.equipment, campaign: { id: 'c', day: 4 } });
+          c.eq(Object.keys(out.entry).filter((k) => !veil.VEIL_KEYS.includes(k)), [], 'the entry has only what a look may have');
+          const told = JSON.stringify([out.hero, out.event]);
+          c.eq(['Watchful', 'Gecko', 'SECRET', 'Rare', 'ac_bonus', rec.id].filter((w) => told.includes(w)), [], 'and neither the hero nor the Story has a word of the truth');
+          c.eq([out.entry.veil, out.event.payload], [token, { items: ['A grey ring'], given: true, day: 4 }], 'but the token, and what it looks like');
+          c.eq(out.record.thing, rec.thing, 'the truth stands whole in the drawer');
+          for (const day of ['3', 2.5, null]) {
+            const camp = { id: 'c', day };
+            const plain = drawer.handTo(rec, { id: 'mira', name: 'Mira' }, { campaign: camp });
+            const said = drawer.sayTo(out.record, out.hero, camp).event;
+            c.ok(plain.ok && !('day' in plain.event.payload) && plain.record.day === null && !('day' in said.payload), `a campaign whose day is ${JSON.stringify(day)} gives the line no day`);
+          }
+        },
+      },
+      {
+        id: 'out_of_a_hoard_onto_a_shelf',
+        title: 'A DM\'s own ring and a Flame Tongue go through the drawer and over the counter whole',
+        async run(c, ctx) {
+          c.feature('drawer', 'shop', 'items');
+          const { drawer, books } = await drawerParts(ctx);
+          const { itemOf, hoardFromWords } = await import('../modes/dm/loot.js');
+          const { carry, makeShop } = await import('../modes/shop/stock.js');
+          const { describeItem } = await import('../modes/shop/describe.js');
+          const own = { id: 'own', name: 'Gym Oak Ring', kind: 'Ring', rarity: 'Uncommon', attunement: false, custom: true, dmOnly: true, text: 'It warms the hand.', effects: [{ type: 'ac_bonus', value: 1, needsArmor: false }] };
+          const hoard = hoardFromWords('a Gym Oak Ring', [own]);
+          const ring = drawer.newRecord({ thing: itemOf(hoard, 0) });
+          const flame = books.items.find((m) => m.name === 'Flame Tongue');
+          const on = madeOn(flame, books.equipment);
+          const sword = drawer.newRecord({ thing: forge(flame, on.bases.find((b) => b.name === 'Longsword'), on) });
+          let draft = makeShop([], 'arcane', 'town');
+          for (const [r, priceCp] of [[ring, 50000], [sword, 390000]]) {
+            const next = drawer.putOnShelf(draft, r, { priceCp, qty: 1 });
+            c.ok(next !== draft && next.stock.length === draft.stock.length + 1, `${r.thing.name} is on the shelf`);
+            draft = next;
+          }
+          c.ok(drawer.putOnShelf(draft, ring, { priceCp: 100, qty: 1 }) === draft, 'one thing stands on one row');
+          for (const how of [{ priceCp: 0, qty: 1 }, { priceCp: 100, qty: 100 }, { priceCp: 100 }, { priceCp: 1.5, qty: 1 }, {}]) {
+            c.ok(drawer.putOnShelf(makeShop([], 'arcane', 'town'), ring, how).stock.length === 0, `${JSON.stringify(how)} puts nothing on a shelf`);
+          }
+          const { shop, drawn } = drawer.openDraft(draft);
+          c.eq(drawn.map((d) => d.recordId), [ring.id, sword.id], 'the shop knows which rows came out of the drawer');
+          c.ok(!('drawn' in shop) && !('holdBack' in shop) && !JSON.stringify(shop).includes(ring.id), 'and tells nobody');
+          c.ok(shop.stock.every((r) => /^[0-9a-z]{1,8}-thing$/.test(r.key) && !('custom' in r)), 'a key says nothing of the thing');
+          const [boughtRing, boughtSword] = shop.stock.map((r) => carry(r, r.priceCp));
+          c.eq([boughtRing.text, boughtRing.effects, 'custom' in boughtRing], [own.text, own.effects, false], 'the buyer has the ring\'s words and its rule');
+          const wearing = (inventory) => derive(makeChar({ inventory }), ctx.sources).ac;
+          c.eq(wearing([{ ...boughtRing, equipped: true }]) - wearing([]), 1, 'and worn, it gives its +1');
+          c.eq([boughtSword.magic, boughtSword.base, boughtSword.listCp > boughtSword.costCp], ['Flame Tongue', 'Longsword', true], 'the sword is still a Flame Tongue on a longsword, bought for less');
+          c.ok(/2d6 Fire/i.test(describeItem(boughtSword, books).text), 'and its words still tell of the fire');
+          const again = drawer.putOnShelf({ ...draft, stock: draft.stock.slice(1) }, ring, { priceCp: 100, qty: 1 });
+          c.eq(drawer.openDraft(again).drawn.length, 2, 'taken off the draft it can be put on again');
+        },
+      },
+      {
+        id: 'given_once_whatever_is_lost',
+        title: 'A hero\'s save that is refused, that is not answered, and that nobody can look after',
+        async run(c, ctx) {
+          c.feature('drawer', 'veil');
+          await atTheDrawer(ctx, async ({ db, panel, make, record, hero, spoil, lines }) => {
+            const cover = { name: 'A grey ring', text: 'Plain.' };
+            const has = async (what) => ((await hero('mira')).inventory || []).filter((i) => i.name === what).length;
+            const TRUE = 'Watchful Ring of the Gecko';
+            for (const [how, name] of [[null, TRUE], [cover, cover.name]]) {
+              const as = how ? 'veiled' : 'as itself';
+              // Refused.
+              let id = await make();
+              let was = lines().length;
+              await spoil({ put: (kind, write) => { if (kind === 'characters') throw new Error('refused'); return write(); } }, async () => {
+                const out = await panel.giveOut(id, 'gym-mira', { cover: how });
+                c.ok(!out.ok && /still in the drawer/.test(out.say), `${as}: a save that was refused is said`, out.say);
+              });
+              c.eq([(await record(id)).state, (await record(id)).veil, await has(name), lines().length - was], ['waiting', null, 0, 0], `${as}: the thing is in the drawer again, in no pack and in no line`);
+              // It landed, its answer was lost, and the pack was changed since.
+              await spoil({ put: async (kind, write) => {
+                const out = await write();
+                if (kind !== 'characters') return out;
+                out.inventory = [...out.inventory, { id: 'rope', name: 'Rope', qty: 1 }];
+                throw new Error('no answer');
+              } }, async () => { const out = await panel.giveOut(id, 'gym-mira', { cover: how }); c.ok(out.ok, `${as}: a gift that landed is made, though nobody answered`, out.say); });
+              c.eq([(await record(id)).state, await has(name), lines().length - was], [how ? 'veiled' : 'given', 1, 1], `${as}: once in the pack, and once in the Story`);
+              const twice = await panel.giveOut(id, 'gym-bo', { cover: how });
+              c.ok(!twice.ok && /left the drawer already/.test(twice.say) && !(await hero('bo')).inventory.length, `${as}: nobody gets it a second time`, twice.say);
+              // And nobody can look.
+              id = await make();
+              was = lines().length;
+              await spoil({ put: (kind, write) => { if (kind === 'characters') throw new Error('gone'); return write(); }, list: (kind, read) => { if (kind === 'characters') throw new Error('gone'); return read(); } }, async () => {
+                const out = await panel.giveOut(id, 'gym-mira', { cover: how });
+                c.ok(!out.ok && /not known if Mira got it/.test(out.say), `${as}: when nobody can look, the DM is told so`, out.say);
+              });
+              c.eq([(await record(id)).state, lines().length - was], [how ? 'veiled' : 'given', 0], `${as}: and nothing is put back on a guess`);
+            }
+            const id = await make();
+            const none = await panel.giveOut(id, 'gym-nobody');
+            c.ok(!none.ok && (await record(id)).state === 'waiting', 'a hero who is gone gets nothing, and the thing stays');
+            const [one, two] = await Promise.all([panel.giveOut(id, 'gym-bo'), panel.giveOut(id, 'gym-mira')]);
+            c.eq([one.ok, two.ok].filter(Boolean).length, 1, 'given twice in one moment it is given once');
+            c.ok((await db.list('drawer')).length > 0, 'and the records are the drawer\'s');
+          });
+        },
+      },
+      {
+        id: 'opened_once_whatever_is_lost',
+        title: 'A shop\'s save that is refused, that is not answered, and that nobody can look after',
+        async run(c, ctx) {
+          c.feature('drawer', 'shop');
+          await atTheDrawer(ctx, async ({ db, make, record, spoil, drawer }) => {
+            const { openShop } = await import('../modes/dm/shops.js');
+            const { makeShop, editShelf } = await import('../modes/shop/stock.js');
+            const stocked = async (...ids) => {
+              let draft = makeShop([], 'arcane', 'town', { campaignId: 'gym-drawer' });
+              for (const id of ids) draft = drawer.putOnShelf(draft, await record(id), { priceCp: 100, qty: 1 });
+              return draft;
+            };
+            const state = async (id) => (await record(id)).state;
+            const a = await make();
+            let draft = await stocked(a);
+            await spoil({ add: (kind, write) => { if (kind === 'shops') throw new Error('refused'); return write(); } }, async () => {
+              const out = await openShop(draft, 'Gym');
+              c.eq([out.state, out.draft.stock.length], ['draft', 1], 'refused, the draft stays with its shelf');
+            });
+            c.eq([await state(a), await db.get('shops', draft.id)], ['waiting', undefined], 'and the thing is the drawer\'s again');
+            await spoil({ add: async (kind, write) => { await write(); if (kind === 'shops') throw new Error('no answer'); } }, async () => {
+              c.eq((await openShop(draft, 'Gym')).state, 'open', 'a shop that landed is open, though nobody answered');
+            });
+            c.eq([await state(a), (await record(a)).shopId, 'drawn' in await db.get('shops', draft.id)], ['shelf', draft.id, false], 'and the thing is on its shelf');
+
+            const [b, d] = [await make(), await make()];
+            draft = await stocked(b, d);
+            const blind = { add: (kind, write) => { if (kind === 'shops') throw new Error('gone'); return write(); }, get: (kind, read) => { if (kind === 'shops') throw new Error('gone'); return read(); } };
+            await spoil(blind, async () => {
+              const out = await openShop(draft, 'Gym');
+              c.ok(out.state === 'unknown' && /not known if the shop is open/.test(out.say), 'when nobody can look, the DM is told so', out.say);
+              c.eq((await openShop(draft, 'Gym')).state, 'unknown', 'and pressed again it looks first');
+            });
+            c.eq([await state(b), await state(d)], ['shelf', 'shelf'], 'nothing is put back on a guess');
+            draft = editShelf(draft, { op: 'remove', key: draft.stock[0].key });
+            const out = await openShop(draft, 'Gym');
+            c.eq([out.state, out.shop.stock.length, await state(b), await state(d)], ['open', 1, 'waiting', 'shelf'], 'the next press opens it, and gives back what was taken off since');
+
+            const [e, f] = [await make(), await make()];
+            draft = await stocked(e, f);
+            await db.put('drawer', { ...await record(e), state: 'given', to: 'gym-bo' });
+            const less = await openShop(draft, 'Gym');
+            c.ok(less.state === 'open' && less.shop.stock.length === 1 && /without Watchful Ring of the Gecko/.test(less.say), 'a thing that has left the drawer meanwhile is left off, by name', less.say);
+          });
+        },
+      },
+      {
+        id: 'said_to_all_who_hold_it',
+        title: 'Say what it is: wherever the look lies now, once each, and held until all know',
+        async run(c, ctx) {
+          c.feature('drawer', 'veil', 'trade');
+          await atTheDrawer(ctx, async ({ db, panel, make, record, hero, spoil, lines }) => {
+            const cover = { name: 'A grey ring', text: '' };
+            const TRUE = 'Watchful Ring of the Gecko';
+            const id = await make();
+            await panel.giveOut(id, 'gym-mira', { cover });
+            const [look] = (await hero('mira')).inventory;
+            // One became three hands: a part went to another hero, a part into the chest.
+            await db.put('characters', { ...await hero('bo'), inventory: [{ ...look, id: 'b1', qty: 2, note: 'Ours?', equipped: true }] });
+            await db.put('chests', { id: 'party', campaignId: null, inventory: [{ ...look, id: 'c1' }], currency: {} });
+            const was = lines().length;
+            await spoil({ put: (kind, write, rec) => { if (rec.id === 'gym-bo') throw new Error('refused'); return write(); } }, async () => {
+              const out = await panel.sayOut(id);
+              c.ok(out.ok && /Not told: Bo/.test(out.say), 'who was not told is named', out.say);
+            });
+            c.eq([(await record(id)).state, (await hero('mira')).inventory[0].name, (await db.get('chests', 'party')).inventory[0].name, (await hero('bo')).inventory[0].name],
+              ['known', TRUE, TRUE, cover.name], 'the rest know, in a pack and in the chest');
+            c.eq(lines().slice(was).map((e) => [e.type, e.characterId, e.payload.was, e.payload.item]), [['item_known', 'gym-mira', cover.name, TRUE], ['item_known', null, cover.name, TRUE]], 'each has a line, and the chest is nobody\'s');
+            for (const away of [panel.takeBack, panel.throwAway]) {
+              const out = await away(id);
+              c.ok(!out.ok && /Bo still holds it/.test(out.say) && await record(id), 'while one holds the look the truth cannot go', out.say);
+            }
+            const again = await panel.sayOut(id);
+            c.ok(again.ok && /^Bo knows/.test(again.say), 'the next press tells the one who was left', again.say);
+            const [told] = (await hero('bo')).inventory;
+            c.eq([told.name, told.id, told.qty, told.note, told.equipped, 'veil' in told, 'attuned' in told], [TRUE, 'b1', 2, 'Ours?', true, false, false], 'in its place, as many as they were, with their note');
+            const n = lines().length;
+            c.ok(!(await panel.sayOut(id)).ok && lines().length === n, 'and then nobody is told twice');
+            c.ok((await panel.takeBack(id)).ok && (await record(id)).state === 'waiting', 'now it can be taken back');
+
+            const lone = await make();
+            await panel.giveOut(lone, 'gym-mira', { cover });
+            for (const [kind, broken, name] of [['characters', { id: 'gym-kim', name: 'Kim', _error: 'unreadable' }, 'Kim'], ['chests', { id: 'gym-chest', _error: 'unreadable' }, 'party chest']]) {
+              await spoil({ list: async (k, read) => (k === kind ? [...await read(), broken] : read()) }, async () => {
+                for (const away of [panel.takeBack, panel.throwAway]) {
+                  const out = await away(lone);
+                  c.ok(!out.ok && out.say.includes(name), `while ${name} cannot be read, nobody says that it is held by none`, out.say);
+                }
+              });
+            }
+            await db.put('characters', { ...await hero('mira'), inventory: [] });
+            c.ok(/Nobody holds it any more/.test((await panel.sayOut(lone)).say), 'sold or dropped, there is nobody to tell');
+            c.ok((await panel.throwAway(lone)).ok && !(await record(lone)), 'and it can be thrown away');
+          });
+        },
+      },
+      {
+        id: 'into_the_party_chest',
+        title: 'Into the party chest, veiled and as itself',
+        async run(c, ctx) {
+          c.feature('drawer', 'trade');
+          await atTheDrawer(ctx, async ({ db, panel, make, record, spoil, lines, CHEST }) => {
+            const cover = { name: 'A grey ring', text: '' };
+            const inIt = async () => ((await db.get('chests', 'gym-drawer'))?.inventory || []).map((i) => i.name);
+            const [a, b, d] = [await make(), await make(), await make()];
+            const was = lines().length;
+            c.ok((await panel.giveOut(a, CHEST)).ok && (await panel.giveOut(b, CHEST, { cover })).ok, 'both go in');
+            c.eq([await inIt(), (await record(a)).state, (await record(b)).state, (await record(b)).to], [['Watchful Ring of the Gecko', cover.name], 'given', 'veiled', CHEST], 'one as itself, one as its look');
+            c.ok(!lines().slice(was).some((e) => e.type === 'item_gained'), 'the trade log tells of it, and the Story of no hero');
+            c.ok(!JSON.stringify((await db.list('trades')).filter((t) => t.sides[0].items[0].name === cover.name)).match(/Watchful|u-[0-9a-f]{16}/), 'and the log has neither the truth nor the token');
+            await spoil({ putTogether: () => { throw new Error('refused'); } }, async () => {
+              const out = await panel.giveOut(d, CHEST, { cover });
+              c.ok(!out.ok && /still in the drawer/.test(out.say), 'a loot that failed is said', out.say);
+            });
+            c.eq([(await record(d)).state, (await inIt()).length], ['waiting', 2], 'and the thing waits again');
+            const said = await panel.sayOut(b);
+            c.ok(said.ok && /party chest knows/.test(said.say), 'said, the one in the chest is told', said.say);
+            c.eq(await inIt(), ['Watchful Ring of the Gecko', 'Watchful Ring of the Gecko'], 'and is the thing');
+          });
+        },
+      },
+    ],
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -10424,7 +12352,8 @@ export const BARS = {
   // And again (63 -> 70) when the coverage audit brought the change feed's
   // client, the store, effect shapes, founding, the charts and the map
   // into the logic tier.
-  minFeaturesCovered: 70,
+  // And again (70 -> 73) with a thing made, the drawer and the veil.
+  minFeaturesCovered: 73,
   // The mutation check used to sit beside the gate: a green board with a
   // mutation that escaped was still reported as a pass. A mutation that
   // survives is a defect class the gym cannot see, so it is a bar now, and
@@ -11026,6 +12955,63 @@ export const MUTATIONS = [
     patch: (ctx) => ({ effects: { ...ctx.effects,
       resolveFormula: (f) => (typeof f === 'number' ? f
         : /^\d+$/.test(String(f || '').trim()) ? parseInt(f, 10) : 0) } }),
+  },
+  {
+    id: 'no_cart_comes',
+    what: 'a shelf that was bought empty never fills again',
+    // As it was before 3.9: every count is right on the day of the sale, and wrong ever after.
+    patch: (ctx) => ({ market: { ...ctx.market,
+      standing: (shop, events, who) => ctx.market.standing(shop, events, who, null) } }),
+  },
+  {
+    id: 'never_asks',
+    what: 'castNow() takes every question for a yes',
+    // As it was before 3.10: Bless ended and the diamond was gone, and nobody had been asked.
+    patch: (ctx) => ({ casting: { ...ctx.casting,
+      castNow: (hero, d, spell, how, more = {}) => {
+        const out = ctx.casting.castNow(hero, d, spell, how, more);
+        return out.reason !== 'ask' ? out : ctx.casting.castNow(hero, d, spell, how,
+          { ...more, agreed: [...(more.agreed || []), ...out.questions.map((q) => q.key)] });
+      } } }),
+  },
+  {
+    id: 'made_slot_outlives_the_night',
+    what: 'longRest() leaves a slot made of Sorcery Points standing',
+    patch: (ctx) => ({ engine: { ...ctx.engine,
+      longRest: (...args) => {
+        const out = ctx.engine.longRest(...args);
+        const { madeSlots, ...patch } = out.patch || {};
+        return out.patch ? { ...out, patch } : out;
+      } } }),
+  },
+  {
+    id: 'made_without_its_base',
+    what: 'makeItem() prices a made thing without the plain thing under it',
+    // As the book's own table reads at first sight: +1 plate would cost less than plate.
+    patch: () => ({ making: {
+      makeItem: (recipe, books) => {
+        const out = makeItem(recipe, books);
+        const base = basesOf(books?.equipment).find((b) => b.id === recipe?.base);
+        return out.item ? { ...out, item: { ...out.item, costCp: out.item.costCp - base.costCp } } : out;
+      } } }),
+  },
+  {
+    id: 'the_drawer_gives_twice',
+    what: 'moveDrawer() gives a thing that was given already',
+    patch: () => ({ drawer: {
+      moveDrawer: (record, op, books) => drawerMoves.moveDrawer(op?.op === 'give' && record
+        ? { ...record, state: 'waiting' } : record, op, books) } }),
+  },
+  {
+    id: 'the_veil_is_a_copy',
+    what: 'a veiled thing goes into the pack as the thing itself under another name',
+    patch: () => ({ drawer: {
+      handTo: (record, hero, more) => {
+        const out = drawerMoves.handTo(record, hero, more);
+        if (!out.ok || !more?.cover) return out;
+        const entry = { ...record.thing, ...out.entry };
+        return { ...out, entry, hero: { ...out.hero, inventory: [...out.hero.inventory.slice(0, -1), entry] } };
+      } } }),
   },
 ];
 

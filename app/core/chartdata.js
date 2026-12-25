@@ -9,6 +9,8 @@
  */
 
 import { forCampaign, numberSessions, summarise } from './events.js';
+import { standingStep } from './regard.js';
+import { clampRepute } from '../modes/shop/pricing.js';
 
 /* ------------------------------------------------------------------ */
 /* nights                                                              */
@@ -250,7 +252,7 @@ export const METRICS = {
       const days = new Map();
       for (const ev of events) {
         const p = ev.payload || {};
-        const cp = { sale: Number(p.priceCp), purchase: -Number(p.priceCp), gold_change: Number(p.delta) }[ev.type];
+        const cp = { sale: Number(p.priceCp), purchase: -Number(p.priceCp), gold_change: Number(p.delta), traded: Number(p.delta) }[ev.type];
         if (!cp || !people.wants(ev)) continue;
         const day = p.day === undefined || p.day === null ? NaN : Number(p.day);
         const key = Number.isFinite(day) ? day : 'none';
@@ -292,11 +294,12 @@ export const METRICS = {
     edits: 'standing',
     build(events, ctx) {
       const list = seen(ctx, ctx.campaign?.factions);
-      const now = (f) => Number(f.standing) || 0;
+      const now = (f) => clampRepute(f.standing);
       const empty = 'No factions to show yet.';
       if (ctx.form === 'diverging') {
-        return { min: -10, max: 10, ends: ['Hostile', 'Friendly'], rowHead: 'Faction', valueHead: 'Standing',
-          rows: list.map((f) => ({ id: f.id, label: f.name, value: now(f), colour: f.colour })), empty };
+        return { min: -10, max: 10, ends: ['Hostile', 'Revered'], rowHead: 'Faction', valueHead: 'Standing', noteHead: 'In a word',
+          rows: list.map((f) => ({ id: f.id, label: f.name, value: now(f), colour: f.colour,
+            note: standingStep(f.standing) })), empty };
       }
       const today = Number(ctx.campaign?.day) || 1;
       const readings = events.filter((e) => e.type === 'faction_standing'
@@ -309,7 +312,7 @@ export const METRICS = {
           days.set(today, now(f));
           return { label: f.name, colour: f.colour, points: [...days].map(([x, y]) => ({ x, y })) };
         }),
-        note: 'From -10, hostile, to 10, friendly. Each line starts where its first change was written down.', empty };
+        note: 'From -10, hostile, to 10, revered. Each line starts where its first change was written down.', empty };
     },
   },
   clocks: {

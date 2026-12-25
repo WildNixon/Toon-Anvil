@@ -18,6 +18,8 @@
  * app's origin.
  */
 
+import { shallow } from './shallow.js';
+
 const COLLECTOR = `
 <script>
 (function () {
@@ -46,6 +48,30 @@ const COLLECTOR = `
   else document.addEventListener('DOMContentLoaded', ready);
   window.addEventListener('load', ready);
 }());
+<\/script>
+`;
+
+// Drawing parts that stand in each other by the thousand ends the browser's
+// process, and with it the app's own tab where they share one. This runs after
+// each script and before anything is drawn. What is not drawn can still be read.
+const GUARD = `
+<script>
+new MutationObserver(function (seen, watch) {
+  var root = document.documentElement;
+  var at = root, deep = 0;
+  while (at) {
+    if (at.firstElementChild) { at = at.firstElementChild; deep += 1; }
+    else {
+      while (at && at !== root && !at.nextElementSibling) { at = at.parentElement; deep -= 1; }
+      at = at && at !== root ? at.nextElementSibling : null;
+    }
+    if (deep > 1000) {
+      root.style.setProperty('display', 'none', 'important');
+      watch.disconnect();
+      return;
+    }
+  }
+}).observe(document, { childList: true, subtree: true });
 <\/script>
 `;
 
@@ -81,9 +107,11 @@ export function scrape(html, { timeout = 6000 } = {}) {
       clearTimeout(timer);
       frame.remove();
       const parser = new DOMParser();
+      // A script can build what no person wrote by hand.
+      const built = payload?.html ? shallow(payload.html) : null;
       // Parsing a string with DOMParser never runs scripts - inert by spec.
-      const doc = payload?.html
-        ? parser.parseFromString(`<body>${payload.html}</body>`, 'text/html')
+      const doc = built
+        ? parser.parseFromString(`<body>${built}</body>`, 'text/html')
         : parser.parseFromString(source, 'text/html');
       resolve({
         doc,
@@ -110,11 +138,16 @@ export function scrape(html, { timeout = 6000 } = {}) {
   });
 }
 
+// The page's own scripts may run, and nothing is fetched: no picture that tells
+// its maker who opened it, and no library that empties the page when it fails.
+const NO_NETWORK = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+  + "script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:\">";
+
 function injectCollector(html) {
   if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `${COLLECTOR}</body>`);
+    return NO_NETWORK + GUARD + html.replace(/<\/body>/i, () => `${COLLECTOR}</body>`);
   }
-  return html + COLLECTOR;
+  return NO_NETWORK + GUARD + html + COLLECTOR;
 }
 
 /** Read a File/Blob as text, then scrape it. */

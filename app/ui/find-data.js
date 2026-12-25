@@ -16,9 +16,12 @@ import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
 import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
 import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
+import { QUICK_FOES } from '../core/fight.js';
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
+import { standingWords } from '../core/regard.js';
+import { isVeiled } from '../core/veil.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -167,14 +170,14 @@ function makeHeld(seat) {
     put('places', some(c?.regions).map((r) => ({ id: r.id, name: said(r.name) || 'No name', about: cap(r.terrain),
       text: () => plainLinks(words(r.terrain, dm ? r.note : '')), record: dm ? r : { ...r, note: '' } })));
     put('factions', some(c?.factions).filter((f) => dm || f.public).map((f) => ({ id: f.id, name: said(f.name) || 'No name',
-      about: `Standing ${Number(f.standing) || 0}`, hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
+      about: standingWords(f.standing), hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
       record: dm ? f : { ...f, agenda: '' } })));
     put('fights', dm ? some(c?.encounterTemplates).map((t) => ({ id: t.id, name: said(t.name) || 'No name',
       about: fightLine(t), text: () => fightLine(t), record: t })) : []);
   }
 
   const fightLine = (t) => (t.monsters || []).map((m) => `${m.count} x ${
-    me.record('monsters', m.monsterId)?.name || m.monsterId}`).join(', ');
+    (me.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId))?.name || m.monsterId}`).join(', ');
 
   function drawMaps() {
     const nameOf = (map) => said(map.name) || 'The map';
@@ -236,7 +239,8 @@ function makeHeld(seat) {
     put('spells', spells.filter((s) => has.has(s.id) || given.has(s.name)).map(spellEntry));
     const book = new Map(magic.map((m) => [m.name, m]));
     put('items', (mine ? hero.inventory || [] : []).filter((i) => i?.name).map((i, n) => {
-      const known = book.get(i.name);
+      // A veiled thing is not the book's thing of that name.
+      const known = isVeiled(i) ? null : book.get(i.name);
       return { ...itemEntry({ ...known, ...i, id: `${i.id || 'item'}-${n}`, text: i.text || known?.text || '' }), about: 'In your pack' };
     }));
   });
@@ -247,7 +251,7 @@ function makeHeld(seat) {
     const p = ev.payload || {};
     const find = (list, id) => some(me.campaign?.[list]).find((x) => x.id === id);
     if (ev.type === 'clock_advanced' && find('clocks', p.clockId)) return `${find('clocks', p.clockId).label} struck`;
-    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: standing ${p.value}`;
+    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: ${standingWords(p.value)}`;
     return said(ev.summary) || EVENT_TYPES[ev.type]?.label || said(ev.type);
   }
 

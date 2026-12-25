@@ -18,6 +18,7 @@ import {
   forCampaign, isUntracked, numberSessions, heldBack,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
+import { standingWords } from '../../core/regard.js';
 import { db, listTogether } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
@@ -32,6 +33,7 @@ import { statTile } from '../../ui/kit.js';
 import { effectLine } from './strikes.js';
 import { heroName } from '../../core/reveal.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
+import { tradesPanel } from './trades.js';
 
 let box = null;
 let campaign = null;
@@ -110,6 +112,7 @@ function paint() {
     const asked = suggestedPanel({ campaign, redraw: draw });
     if (asked) box.append(asked);
     box.append(headlinePanel(events, part));
+    if (campaign || events.length) box.append(tradesPanel({ campaign, redraw: () => {} }));
     box.append(timelinePanel(() => ({ campaign, log: all })));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));
@@ -140,7 +143,7 @@ function storyLine(ev) {
   }
   if (ev.type === 'faction_standing' && p.factionId) {
     const f = find('factions', p.factionId);
-    if (f) return `${f.name}: standing ${p.value}`;
+    if (f) return `${f.name}: ${standingWords(p.value)}`;
   }
   if (ev.type === 'note_shown') {
     return `Told ${ev.for === 'party' ? 'everybody' : inWords([].concat(ev.for || []).map((id) => heroName(id, p)))}: ${p.name || 'a note'}`;

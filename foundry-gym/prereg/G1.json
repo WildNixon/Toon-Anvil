@@ -1,44 +1,217 @@
 {
-  "status": "TEMPLATE: not registered. The grader fills every <...> and every null below, sets this to \"registered\", and commits the file before any counted data exists. foundry-gym/run.py refuses a counted run until then.",
-  "prereg_id": "G1-v1-<the question in 3-5 words>",
+  "status": "registered",
+  "prereg_id": "G1-v1-worn-items-do-what-they-say",
   "lane": "G1",
   "title": "3.8: an item that is worn does what it says",
-  "written_at": "<ISO-8601 time with UTC offset>",
-  "written_by": "<the grader's badge id: never the builder's, never the manager who directed the build>",
-  "written_before": "<proof that no counted data existed, e.g. 'foundry-gym/series/G1.json held no point'>",
+  "written_at": "2026-12-25T00:01+00:00",
+  "written_by": "EMP-01 (g1-grader): the lane's independent grader. Not the builder (TMP-01), not the manager who directed the build. Wrote this from the contract alone and did not open the builder's code or the design note.",
+  "written_before": "foundry-gym/series/G1.json held no point ({\"meta\": {\"lane\": \"G1\"}, \"points\": []}) at commit 4a5c0177699f63bd23f39d45d1c7cf074fb2b7df, the commit this branch was cut from; foundry-gym/grades and foundry-gym/charts did not exist; the contract's command tools/g1_collect.mjs did not exist, so no run, counted or dev, could have produced an artifact.",
   "supersedes": null,
-  "question": "<Does the thing under test do the task, as it ships?>",
-  "null": "the mean of each unit's values: the strongest answer that knows nothing the thing under test is meant to know",
-  "unit_of_inference": "one distinct list of values; a list seen twice counts once",
-  "statistic": "headline = percent of units answered right; delta = answers minus the null, in points, paired by unit",
-  "estimator": "paired bootstrap resampling distinct units, B = 2000, seed 0 (gym_kit.paired_bootstrap)",
-  "min_n": {"units": null, "comment": "the grader sets this before any counted data: the fewest units a verdict may rest on"},
+  "question": "Does Toon Anvil 3.8, as it ships in the checkout, do what each of ITEM-01 to ITEM-06 asks, on every fixed case the contract's command writes: a worn item changes scores, Armor Class and saving throws as its SRD text says; a DM's own rule is kept and counts; attunement refuses who it must; charges and potions are counted; a draft shelf is edited and a stranger is not sent what is kept back; one thing is handed to one hero?",
+  "thing_under_test": "the seven .jsonl files `node tools/g1_collect.mjs` leaves in the run folder, at the commit the counted run names",
+  "truth": "worked out by the lane's own code (foundry-gym/lanes/g1_items.py) from the inputs each line carries, by the grader's reading of the 2024 rules (SRD 5.2.1) and of each item's own text; never from a number the app computed. The lane reads app/data/compendium/magic-items.json and equipment.json (pinned by sha256 in the lane) only for a book item's name, attunement tick, attunement note and whether a name is in a book.",
+  "null": "an app in which items do nothing, answered for the same line and judged by the same function: the bare hero's scores, Armor Class and saving throws; every rule asked of the editor kept; every attunement accepted; no charge spent and every use accepted; no potion taken from the pack and no hit point moved; no shelf edit applied and every row sent to a stranger; nothing handed over. A unit the null answers right exercises nothing.",
+  "unit_of_inference": "one distinct line of one run (the contract's 'same unit' fields, per file). A line seen twice counts once and is right only when every copy is. The cases are a fixed list, not a sample: a second run on the same commit adds no unit, and runs are never pooled.",
+  "statistic": "per requirement: the number of graded units judged wrong (a unit is right when every answer the contract names for its line is right). headline = percent of all graded units right. null = percent of the same units the null answers right.",
+  "estimator": "a census of the command's fixed cases; no interval and no bootstrap, because nothing is drawn. A PASS says these cases hold, and nothing about a case that is not among them.",
+  "requirement_files": {
+    "ITEM-01": "effects.jsonl lines with no custom item",
+    "ITEM-02": "custom.jsonl, and effects.jsonl lines with a custom item",
+    "ITEM-03": "attune.jsonl",
+    "ITEM-04": "charges.jsonl and potions.jsonl",
+    "ITEM-05": "shelf.jsonl",
+    "ITEM-06": "give.jsonl"
+  },
+  "min_n": {
+    "units": 222,
+    "per_file": {"effects.jsonl": 64, "custom.jsonl": 18, "attune.jsonl": 44, "charges.jsonl": 24, "potions.jsonl": 24, "shelf.jsonl": 24, "give.jsonl": 24},
+    "coverage": {
+      "effects: no item, or only items of no effect": 8,
+      "effects: two of one named item, both worn": 6,
+      "effects: needs attunement, equipped, not attuned": 8,
+      "effects: attuned and not equipped": 6,
+      "effects: no body armour": 8,
+      "effects: a shield": 6,
+      "effects: two or three different counted items": 8,
+      "effects: a counted item sets a score": 8,
+      "effects: a set where the score was already as high": 3,
+      "effects: a custom item with rules, counted": 6,
+      "effects: promised items counted in a row (of 25)": 25,
+      "attune: refusals for class": 12,
+      "attune: refusals for spellcaster": 4,
+      "attune: refusals for species": 1,
+      "attune: refusals for the limit": 3,
+      "attune: acceptances of an item with a note": 12,
+      "attune: noted items asked by one who may (of 23)": 23,
+      "attune: noted items asked by one who may not (of 23)": 23,
+      "potions: healing potion x stack of 1, 2, 5 x far or one short (of 24)": 24,
+      "potions: a potion that heals nothing": 4,
+      "shelf: shop types (of 4)": 4,
+      "shelf: settlement sizes (of 4)": 4,
+      "shelf: shelves of fewer than six rows": 4,
+      "give: from items": 16,
+      "give: from valuables": 4,
+      "give: by name": 4,
+      "effects: ITEM-01 units the null gets wrong": 32,
+      "effects: ITEM-02 units the null gets wrong": 4,
+      "custom: asks to be kept": 6,
+      "custom: asks to be refused": 6,
+      "custom: kinds of bad rule (of 6)": 6,
+      "potions: healing potions with a hero too far from full for any roll to fill (of 4)": 4,
+      "shelf: every kind of op, a hold-back off and two refused ops": 24,
+      "shelf: opened with a row kept back": 12,
+      "give: from a hoard of two things or more, with coins": 12
+    },
+    "comment": "units is the sum of the contract's least number per file; a verdict needs every per_file number in distinct graded units AND every coverage line. The first 26 coverage lines are the contract's own ('Inside the least numbers, the run holds at least'); the last 9 are this prereg's, so that every requirement has units the null gets wrong (foundry-gym/contracts/G1-grader-notes.md, B1 to B5). Set before any data; they never move after."
+  },
   "bars": [
-    {"id": "b1", "what": "headline >= threshold, in percent", "kind": "guard", "threshold": null,
-     "comment": "the grader sets the threshold before any counted data; it never moves after"},
-    {"id": "b2", "what": "the CI lower bound of the delta is above 0: the answers beat the null", "kind": "ship"}
+    {"id": "b1", "what": "ITEM-01: every graded effects.jsonl unit with no custom item is right (scores, Armor Class and saving throws on the sheet and on the party table, the attuned count, the limit, counted and not_counted)", "kind": "ship", "threshold": 100},
+    {"id": "b2", "what": "ITEM-02: every graded custom.jsonl unit is right (accepted, problems, kept, offered) and every graded effects.jsonl unit with a custom item is right", "kind": "ship", "threshold": 100},
+    {"id": "b3", "what": "ITEM-03: every graded attune.jsonl unit is right (answer, reason, says naming the classes or the species, attuned_after)", "kind": "ship", "threshold": 100},
+    {"id": "b4", "what": "ITEM-04: every graded charges.jsonl unit is right (max, regain and when as the item's text has them; every step of the script) and every graded potions.jsonl unit is right (heals, the pack, the roll, hit points, the Story's record)", "kind": "ship", "threshold": 100},
+    {"id": "b5", "what": "ITEM-05: every graded shelf.jsonl unit is right (the default on the stocked draft, each op's accepted and shelf, the opened shelf, what a stranger, a friend and the DM are sent)", "kind": "ship", "threshold": 100},
+    {"id": "b6", "what": "ITEM-06: every graded give.jsonl unit is right (both heroes' packs and purses, the hoard, the Story's record)", "kind": "ship", "threshold": 100},
+    {"id": "b7", "what": "the null is beaten on every requirement: no requirement in which the null answers every unit right", "kind": "guard"},
+    {"id": "b8", "what": "no unit is left ungraded (a line the contract does not let the lane work out the truth for)", "kind": "guard: PASS needs it; its failure alone is MARGINAL"}
   ],
+  "bars_comment": "The six ship bars are each a 'done when' of docs/foundry/ROADMAP.md. All six must hold: a release that gets five of six right is FAIL. The threshold is percent of the requirement's graded units; one wrong unit misses it.",
   "vetoes": [
-    {"name": "padding", "what": "a repeated list counts once; a list of fewer than 3 values is skipped and counted"}
+    {"name": "duplicates", "what": "two lines that are the same unit count once, and the unit is wrong if either copy is"},
+    {"name": "exercises_nothing", "what": "a unit the null answers right does not count toward the 'units the null gets wrong' minima; a requirement where the null answers everything right cannot pass"},
+    {"name": "echo", "what": "an artifact that echoes its inputs (kept = asked, pack_after = pack_before, shelf unchanged, heroes unchanged, the bare hero's numbers) is the null itself and is judged wrong on every exercised unit"},
+    {"name": "broken_line", "what": "a line that is not JSON, lacks a field the contract names, or breaks a promise of the contract about its inputs (notes F5) is a wrong unit, not a skipped one"},
+    {"name": "ungraded", "what": "a line the contract leaves open (notes Q1 to Q13) is left out of n and counted; any such line keeps the run from PASS"}
   ],
   "controls": [
-    {"name": "rotated_key", "expect": "the answers score at most 20 percent against the truth rotated by one unit", "void_if": "above 20"},
-    {"name": "grader_selfcheck", "expect": "the true key scores 100 and an all-wrong key 0, every run", "void_if": "either is graded wrong"},
-    {"name": "stand_in", "expect": "the artifacts come from the contract's command", "void_if": "a counted run graded the lane's stand-in"},
-    {"name": "blast_radius", "expect": "git status is clean after the run", "void_if": "the run changed the checkout"}
+    {"name": "break_switches", "expect": "the lane runs the command once more per G1_BREAK word (effects, custom, attune, charges, shelf, give) into control-break-<word>/ in the run folder; each broken run says its word in its manifest, holds the same cases as the run, and has at least one wrong unit of its requirement (ITEM-01, ITEM-02, ITEM-03, ITEM-04, ITEM-05, ITEM-06 in that order)", "void_if": "a broken run is missing or not readable, holds other cases, or its requirement is still judged all right: the lane cannot see that break"},
+    {"name": "grader_selfcheck", "expect": "every run, on a fixed key and on every graded unit of the run: the lane's own honest answer is judged right and a corrupted answer is judged wrong, through the one grading function", "void_if": "either is judged the other way for any unit"},
+    {"name": "rules_data", "expect": "app/data/compendium/magic-items.json and equipment.json have the sha256 pinned in the lane (RULES_PINS)", "void_if": "either is missing or another text"},
+    {"name": "stand_in", "expect": "the artifacts come from the contract's command; the lane has no stand-in", "void_if": "a counted run's manifest names a stand-in or another command, the command failed, the command's own manifest is missing or does not say contract G1, a file is missing, or the manifest's row counts are not the files' line counts"},
+    {"name": "broken_counted_run", "expect": "a counted run is not broken on purpose", "void_if": "the command's manifest has a break that is not null, or G1_BREAK was set when the counted run was collected"},
+    {"name": "blast_radius", "expect": "git status is clean after the run", "void_if": "the run changed the checkout (the runner also publishes VOID when HEAD moved)"}
   ],
   "decision_rule": {
-    "VOID": "any control fails, or the artifact is missing (report n = 0)",
-    "MEASURING": "units < min_n.units",
-    "FAIL": "b1 fails, or the CI of the delta lies below 0",
-    "PASS": "b1 holds and the CI of the delta lies above 0",
-    "MARGINAL": "b1 holds and the CI of the delta straddles 0"
+    "VOID": "any control fails, or an artifact is missing (report n = 0)",
+    "STARVED": "no control failed; some file has fewer distinct graded units than min_n.per_file, and the command's own manifest shows why: its row count for that file is under the contract's least",
+    "MEASURING": "no control failed; some file has fewer distinct graded units than min_n.per_file (padding, broken or ungraded lines), or a coverage line is short, or the null answers every unit of a requirement right (b7)",
+    "FAIL": "minima met; any of b1 to b6 misses: at least one graded unit of a requirement is wrong",
+    "MARGINAL": "minima met; b1 to b7 hold; b8 fails: at least one unit is left ungraded",
+    "PASS": "minima met; b1 to b8 all hold; every control held",
+    "SATURATED": "never said by this lane: the bar is the maximum by design, and a test that is too easy is caught as MEASURING (too few units the null gets wrong)",
+    "order": "VOID, then STARVED, then MEASURING, then FAIL, then MARGINAL, then PASS: the first that applies"
   },
+  "counted_command": "python3 foundry-gym/run.py counted G1   (from the checkout's top, on a clean tree, with G1_BREAK not set; node 22 or later and python3 on the host)",
+  "what_the_lane_cannot_see": [
+    "the screens: no browser is opened (the contract's own first exclusion)",
+    "any item outside the 25 promised ones, and what an item does besides scores, Armor Class and saving throws",
+    "whether `most` in charges.jsonl is what the item's text says, and which number a dawn rolls beyond its range",
+    "how a shelf is stocked from its shop, prices a player pays, a shop that is already open, the server's refusal of a write",
+    "that the command calls the shipped modules and holds no copy of a rule: the grader never opens the builder's code"
+  ],
   "contract": {
-    "path": "",
-    "sha256": "",
-    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"foundry-gym/contracts/G1-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. A later change to the contract is pinned by a dated amendment, never by editing this block."
+    "path": "foundry-gym/contracts/G1-artifacts.md",
+    "sha256": "d2537949dc6ab3602dfd1790fc09294ece0c7deeefdf59a374c52efd6ec51340",
+    "commit": "4a5c0177699f63bd23f39d45d1c7cf074fb2b7df",
+    "blob": "f37ecee70bbb8616839336f31eeb4bd11ab5a48e",
+    "comment": "Read and pinned by EMP-01 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
   },
-  "constants_pinned_in_code": ["MIN_VALUES = 3", "CONTROL_MAX = 20.0", "TOLERANCE = 1e-9"],
-  "amendments": []
+  "grader_notes": "foundry-gym/contracts/G1-grader-notes.md",
+  "constants_pinned_in_code": [
+    "GRADER_VERSION = 'g1-items-v1'",
+    "COLLECT = ['node', 'tools/g1_collect.mjs']",
+    "BAR = 100.0",
+    "MIN_UNITS (per file) and COVERAGE as min_n above",
+    "ATTUNE_LIMIT = 3",
+    "RULES_PINS: magic-items.json 228862c143c272f98fb3a656bbc88887c0366d22337389acd853095d919e4ee7, equipment.json 9a9853bc894dee3c51add80093a686d14e53b1e82d18ec83d6cebe75b7b1b699",
+    "EFFECTS (the 25 items), CHARGES (44 things), HEALS (4 potions), ARMOR, CLASS_SAVES, SPELLCASTERS: the grader's reading of the SRD text"
+  ],
+  "amendments": [
+    {
+      "id": "A1",
+      "at": "2026-12-25T00:24+00:00",
+      "by": "EMP-02 (g1-grader-2): the lane's independent grader, second round. Not the builder (TMP-01), not the fixer who wrote the contract's amendment (TMP-04). Read the contract, the grader's own files and the rules data; did not open the builder's code, the tests or the design note.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G1.json held no point and foundry-gym/grades did not exist. No dev run had been collected or graded by this grader either; the row counts the contract's amendment states were read.",
+      "why": "The contract gained its Amendment 1 (2026-12-25T00:19+00:00), which answers the grader's questions Q1 to Q14. This pins it and brings the lane into line.",
+      "contract_sha256_before": "8f703f8c2411f25156b5df9c227dd0224b81504c7bb3bc46788e1e562c0784ad",
+      "contract_sha256": "20d339d394fad23b322a268f29995f2bfa87a25f835cbdd4b263c18bc33601c0",
+      "contract_commit": "ca6607ed65c819c982e14a4d14b14a8290ea6e0e",
+      "contract_blob": "ebcef369fbd98d09b7d1ab43d63c23dc98d3ddd4",
+      "grader_version": "g1-items-v2 (was g1-items-v1; no series point under v1)",
+      "bars_moved": "none lowered. The threshold, every min_n number, the controls and the decision rule stand. Two coverage lines are added.",
+      "coverage_added": {
+        "effects: a score both set and raised, where the order of the two matters": 3,
+        "effects: a needsArmor rule counted with a shield and no body armour": 2
+      },
+      "answers": {
+        "Q1": "taken: 19. The text says the score IS 19, and compares with the score without that item, which includes another item's rise. Rises first, then the set. The lane had left such a line ungraded.",
+        "Q2": "taken: a shield alone is not armour for needsArmor. The books part armour and Shield (Bracers of Defense: 'no armor and using no Shield').",
+        "Q3": "taken, one meaning: counted holds every item worn as it asks that has a rule, also when the rule moves nothing; 'no effect' only for an item with no rule. This is a name the contract gives, not a rule of the SRD. The lane had accepted either; now stricter.",
+        "Q4": "taken: attuned entries. The lane had accepted two numbers; now stricter. By the 2024 rules nobody is attuned to two copies of one item, so such a row is a state the book does not allow; only its numbers are judged.",
+        "Q5": "taken: 2.0 is 2; ac_bonus with no needsArmor is kept and means true; an ask with no rule is kept; a needsArmor neither true nor false is refused.",
+        "Q6": "taken as far as it goes: by the 2024 rules a second copy is refused, so the lane never judges 'accepted' right; a line that asks stays ungraded (MARGINAL at best) until the contract has a reason word. The builder says the app accepts it. That is a rule defect no line shows, not something this lane passes.",
+        "Q7": "taken: most is held to the text. The contract's list was read first; this grader then checked each number against the item's own text, and every one agrees.",
+        "Q8": "taken as a smaller set of rows (43), refused as a reading of the text: six stars, one spent per use, 1d6 back daily at dusk is a count that comes back. The lane's truth keeps robe-of-stars (6, 1d6, dusk), and would judge a line of it.",
+        "Q9": "no change to the lane.",
+        "Q10": "no change to the lane.",
+        "Q11": "taken: a half is rounded up. The lane had accepted either neighbour; now stricter.",
+        "Q12": "no change to the lane.",
+        "Q13": "no change to the lane.",
+        "Q14": "no change to the lane."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": "whether `most` is what the item's text says (Q7: now judged)",
+        "also": [
+          "a second copy of a thing the hero is attuned to (Q6)",
+          "a Robe of Stars' stars (Q8)",
+          "that a use of 2 charges or more is accepted when it may be: the script asks only for 1, or for too many",
+          "attune.jsonl's attuned_after and the `event` of potions.jsonl and give.jsonl are put together by the command from the app's answer: that a screen writes them is not shown",
+          "giveNamed(): the contract says no screen calls it, so the units given by name show a function no button reaches"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "at": "2026-12-25T00:55+00:00",
+      "by": "EMP-03 (g1-grader-3): the lane's independent grader, third round. Not the builder (TMP-01), not the fixers who wrote the contract's amendments (TMP-04, TMP-09). Read the contract, the grader's own files and the rules data; did not open the builder's code, the tests, the design note or the reviews.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G1.json held no point and foundry-gym/grades did not exist. This grader had collected and graded no dev run when this was written; the row counts the contract states were read.",
+      "why": "The contract gained its Amendment 2 (2026-12-25T00:46+00:00). This pins it and brings the lane into line where it is right.",
+      "contract_sha256_before": "20d339d394fad23b322a268f29995f2bfa87a25f835cbdd4b263c18bc33601c0",
+      "contract_sha256": "d2537949dc6ab3602dfd1790fc09294ece0c7deeefdf59a374c52efd6ec51340",
+      "contract_commit": "9371b732f13ab0afa24a7a61ede62506e66664c1",
+      "contract_blob": "37b2ab03c2493629517fedb8c765a6c39123f548",
+      "grader_version": "g1-items-v3 (was g1-items-v2; no series point under either)",
+      "bars_moved": "none lowered. The threshold, every min_n number, the controls and the decision rule's order stand. One coverage line is added.",
+      "coverage_added": {
+        "charges: things whose text gives a count that comes back (of 44)": 44
+      },
+      "taken": {
+        "app_error": "a line with the field is a wrong unit whatever else it holds, also where the lane could not otherwise grade it. Two such lines with different ids and the same inputs are two wrong units. A coverage line that is short by no more than the file's app_error lines (those that do not already carry it) no longer says MEASURING: the word is then FAIL. This moves MEASURING to FAIL only; it cannot give a PASS, since a run with one such line has a wrong unit.",
+        "story_records": "event is judged as the app's own answer; in potions.jsonl event.characterId must be the drinker, 'g1-hero' (new, stricter).",
+        "give_by_name": "give.name must be a name of the books, as they spell it (new, stricter).",
+        "robe_of_stars": "6, 1d6, dusk, most 1. This is what the lane already held from the item's text ('Six stars', 'remove one of the stars and expend it', 'Daily at dusk, 1d6 removed stars reappear'); nothing in the truth moved."
+      },
+      "refused": {
+        "kept_back": "the contract counts a shelf whose last word on reserve is a tick. The lane keeps counting shelves that, played by the rules, open with a row kept back (12).",
+        "small_shelves": "the contract counts arcane dealers in a hamlet. The lane keeps counting drafts that truly have fewer than six rows (4).",
+        "rich_hoards": "the contract counts a hoard asked for. The lane keeps counting hoards that truly hold two things or more, and coins (12): one thing out of one shows nothing.",
+        "units_that_move": "the contract counts a promised item worn. The lane keeps counting units whose true numbers differ from the bare hero's (32 and 4).",
+        "one_moves_a_number": "the contract says one of the 19 further items moves a number this lane reads (thunderous-greatclub). By the text ioun-stone-mastery does too: the Proficiency Bonus rises by 1, and with it the saves the hero is proficient in. Whether it is one of the 19 the lane does not know. Added to the lane's OUTSIDE list, so a row that has it is left ungraded; the contract promises none."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "a Robe of Stars' stars",
+          "who builds the Story's record: it is now the app's function",
+          "giveNamed() reaching no button: the contract says a screen now calls it"
+        ],
+        "also": [
+          "that a screen logs the record once the thing is saved",
+          "the second record, healed, of a potion that heals",
+          "a module or a function that is missing altogether: the command writes nothing and the run is VOID, not FAIL",
+          "a pack entry the app's carry() makes wrongly without failing: the line breaks the contract's promises and is a wrong unit, but shows no coverage, so the word can be MEASURING with the wrong units named"
+        ]
+      }
+    }
+  ]
 }

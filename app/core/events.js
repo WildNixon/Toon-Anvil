@@ -15,7 +15,8 @@
  */
 
 import { db, HAS_READERS, READERS_CHANGED } from './db.js';
-import { toast } from './store.js';
+import { standingWords } from './regard.js';
+import { inWords, toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
 /* taxonomy                                                            */
@@ -51,25 +52,40 @@ export const EVENT_TYPES = {
   downed:             { cat: 'combat', label: 'Dropped to 0 HP', notable: true },
   death_save:         { cat: 'combat', label: 'Death saving throw', notable: true },
   spell_cast:         { cat: 'combat', label: 'Cast a spell' },
+  // A slot into Sorcery Points or points into a slot: core/sorcery.js.
+  magic_converted:    { cat: 'combat', label: 'Turned magic about' },
   resource_spent:     { cat: 'combat', label: 'Spent a resource' },
   condition_gained:   { cat: 'combat', label: 'Gained a condition' },
   condition_cleared:  { cat: 'combat', label: 'Lost a condition' },
   concentration_broken: { cat: 'combat', label: 'Concentration ended' },
   concentration_back: { cat: 'combat', label: 'Concentration held after all' },
+  effect_given:       { cat: 'combat', label: 'Gave an effect' },
+  effect_gained:      { cat: 'combat', label: 'Got an effect' },
+  effect_ended:       { cat: 'combat', label: 'An effect ended' },
+  effect_back:        { cat: 'combat', label: 'An effect held after all' },
   homebrew_trigger:   { cat: 'combat', label: 'Homebrew feature fired', notable: true },
   // A player saying "I'm done" out loud, in a form the DM's screen can see.
   // The server refuses player writes to the shared encounter and that is
   // deliberate, so this does NOT advance the turn - it tells the table.
   turn_done:          { cat: 'combat', label: 'Ended their turn' },
+  // What a player says into the DM's fight, which a phone may not write: the
+  // total of a save that was asked for, and "I react". The DM's screen takes
+  // both in (takeWords in modes/dm/runner.js). Like turn_done they are not notable.
+  save_rolled:        { cat: 'combat', label: 'Answered a save' },
+  reaction_called:    { cat: 'combat', label: 'Called a reaction' },
 
   // --- shop / wealth
   purchase:           { cat: 'shop', label: 'Bought something' },
   sale:               { cat: 'shop', label: 'Sold something' },
   haggle:             { cat: 'shop', label: 'Haggled' },
   gold_change:        { cat: 'shop', label: 'Wealth changed' },
+  // Both heroes get one, from whoever did the trade: tools/trading.py.
+  traded:             { cat: 'shop', label: 'Traded' },
   item_gained:        { cat: 'shop', label: 'Gained an item' },
+  item_known:         { cat: 'shop', label: 'Learned what a thing is' },
   item_lost:          { cat: 'shop', label: 'Lost an item' },
   attuned:            { cat: 'shop', label: 'Attuned to an item' },
+  item_used:          { cat: 'shop', label: 'Used an item' },
 
   // --- roleplay  (the thread-bearing types)
   npc_met:            { cat: 'rp', label: 'Met someone', thread: 'npc', notable: true },
@@ -242,17 +258,31 @@ function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
     down: `${lost} at 0 hit points`,
     condition: `${lost}: ${condition}`,
     dead: `${lost} by dying`,
+    rest: `${spell} ran out during a rest`,
+    time: `The time of ${spell} is over`,
     'let go': `Let go of ${spell}`,
     changed: `Stopped concentrating on ${spell}, now on ${to}`,
     cast: to === spell ? `The first ${spell} ended when it was cast again` : `Stopped concentrating on ${spell} to cast ${to}`,
   }[why] || lost;
 }
 
+/**
+ * A casting. With no `spell` it is a slot somebody tapped away: "Cast
+ * undefined" once reached the Chronicle verbatim.
+ */
+function castLine({ spell, level, ritual, minutes, used, without }) {
+  const said = (list, words) => (Array.isArray(list) && list.length ? list.map(words).join(' and ') : '');
+  const gone = said(used, (u) => (u?.qty > 1 ? `${u.qty} x ${u.name}` : u?.name || 'a material'));
+  const lacked = said(without, (what) => what);
+  return `Cast ${spell || 'a spell'}${ritual ? ` as a Ritual${minutes ? `, ${plural(minutes, 'minute')}` : ''}` : level ? ` at level ${level}` : ''}`
+    + `${gone ? `, using up ${gone}` : ''}${lacked ? `${gone ? ' and' : ''} without ${lacked}` : ''}`;
+}
+
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
     case 'day_advanced':     return `Day ${p.day} dawns`;
-    case 'faction_standing': return `${p.name || 'A faction'}: standing ${p.value}`;
+    case 'faction_standing': return `${p.name || 'A faction'}: ${standingWords(p.value)}`;
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
     case 'campaign_founded': return `${p.name || 'A campaign'} begins${p.source ? `, from ${p.source}` : ''}`;
     case 'section_filed':    return `${p.title || 'A section'} filed as ${p.as}`;
@@ -270,9 +300,10 @@ export function describe(type, p = {}) {
     case 'damage_dealt':return `Dealt ${p.amount} ${p.damageType || ''} damage to ${p.target || 'a foe'}`.replace(/\s+/g, ' ');
     case 'damage_taken':return `Took ${p.amount} ${p.damageType || ''} damage${p.from ? ` from ${p.from}` : ''}`.replace(/\s+/g, ' ');
     case 'healed':      return `Healed ${p.amount}`;
-    // p.spell missing = a bare slot tile spend; "Cast undefined" once
-    // reached the Chronicle verbatim.
-    case 'spell_cast':  return `Cast ${p.spell || 'a spell'}${p.level ? ` at level ${p.level}` : ''}`;
+    case 'spell_cast':  return castLine(p);
+    case 'magic_converted': return p.from === 'slot'
+      ? `Turned a level ${p.level}${p.pact ? ' pact' : ''} slot into ${plural(p.points, 'Sorcery Point')}`
+      : `Made a level ${p.level} slot for ${plural(p.points, 'Sorcery Point')}`;
     case 'resource_spent': return `Spent ${p.amount} ${p.resource}`;
     case 'death_save':  return `Death save: ${p.result}`;
     case 'downed':      return 'Dropped to 0 hit points';
@@ -294,13 +325,29 @@ export function describe(type, p = {}) {
     case 'quest_state': return { rumour: 'A quest is a rumour', open: 'A quest is open', done: 'A quest is done',
       failed: 'A quest has failed' }[p.state] || 'A quest changed';
     case 'feature_gained': return `Gained ${(p.features || []).join(', ') || 'a feature'}`;
+    case 'traded': {
+      const [gave, got, who] = [inWords(p.gave || []), inWords(p.got || []), p.with || 'somebody'];
+      if (p.back) return `Trade with ${who} taken back: ${[got && `got ${got}`, gave && `gave ${gave}`].filter(Boolean).join(', ')}`;
+      if (gave && got) return `Traded ${gave} to ${who} for ${got}`;
+      return gave ? `Gave ${gave} to ${who}` : `Got ${got} from ${who}`;
+    }
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
+    case 'item_known':  return `${p.was || 'Something'} is ${p.item || 'a thing with a name now'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;
     case 'attuned':     return `Attuned to ${p.item || 'an item'}`;
+    case 'item_used':   return `Used ${p.item || 'an item'}${p.usedUp ? ', and it is gone'
+      : Number.isFinite(p.charges) ? `, ${p.charges} charge${p.charges === 1 ? '' : 's'}` : ''}`;
     case 'gold_change': return `${p.delta < 0 ? 'Lost' : 'Gained'} ${Math.abs(p.delta || 0) / 100} GP`;
     case 'homebrew_trigger': return `${p.feature} triggered${p.result ? ` - ${p.result}` : ''}`;
     case 'turn_done':   return `${p.who || 'Someone'} is done${p.round ? ` (round ${p.round})` : ''}`;
+    case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
+    case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
+    case 'effect_given':  return `Gave ${p.name} to ${inWords(p.to || [])}`;
+    case 'effect_gained': return `${p.name}${p.from ? ` from ${p.from}` : ''}`;
+    case 'effect_ended':  return `${p.name} ${{ concentration: `ended: ${p.from || 'the giver'} stopped concentrating`,
+      hand: 'was taken off', used: 'was used', day: 'ran out with the day', rest: 'ran out during a rest' }[p.why] || 'has ended'}`;
+    case 'effect_back':   return `${p.name} is still there`;
     case 'rest_long':   return 'Took a long rest';
     case 'journal':     return p.text ? String(p.text).slice(0, 120) : 'Journal entry';
     default:            return EVENT_TYPES[type]?.label || type;
@@ -458,7 +505,7 @@ export function openThreads(events, quests = [], { all = false } = {}) {
     .map((t) => ({
       kind: { secret_learned: 'secret', quest_step: 'quest' }[t.event.type] || 'promise',
       key: t.key,
-      summary: t.event.summary,
+      summary: typeof t.event.summary === 'string' ? t.event.summary : '',
       since: t.event.ts,
       for: t.event.for,
       payload: t.event.payload,

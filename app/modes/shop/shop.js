@@ -8,12 +8,18 @@
 import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { log, logAfter, logOf } from '../../core/events.js';
-import { d20, fmt } from '../../core/dice.js';
+import { fmt } from '../../core/dice.js';
+import { tiltWords } from '../../core/tilts.js';
+import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
+import { offerDice } from '../sheet/extras.js';
 import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
-import { asPrice, haggleRules, haggled, repute, unitPrice, sellBack } from './pricing.js';
+import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
-  SHOP_TYPES, SETTLEMENT, carry, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
+  WAYS, addedAfter, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
+} from './market.js';
+import {
+  SHOP_TYPES, SETTLEMENT, carry, editShelf, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
 } from './stock.js';
 import { aboutItem } from './describe.js';
 import { askMade, smithy } from './magic.js';
@@ -84,11 +90,14 @@ async function readShops() {
   if (was) shop = kept.find((s) => s.id === shop.id) || null;
 }
 
-const counter = () => standing(shop, events, getState().characterId, campaign?.day ?? null);
-/** What the shop thinks of the party, as a step with its price and its manners. */
-const regard = () => repute(standingOf(shop));
+const counter = () => standing(shop, events, getState().characterId, hereOf(campaign).day);
+/** What the shop thinks of the party now, as a step with its price and its manners. */
+const regard = () => repute(regardNow(shop, events).now);
+/** What is asked of the hero in hand for one thing on this shelf. */
+const asked = (item) => askingPrice(shop, item, events, hereOf(campaign), getState().characterId);
+const door = () => haggleDoor(shop, events, getState().characterId, hereOf(campaign).day);
 const onShow = () => JSON.stringify([kept.map((s) => [s.id, s.name]),
-  shop && [counter(), standingOf(shop), haggleRules(shop), onShelf(shop).length]]);
+  shop && [counter(), regardNow(shop, events), haggleRules(shop), door(), onShelf(shop).map(asked)]]);
 
 function draw() {
   container.innerHTML = '';
@@ -191,7 +200,7 @@ function generate(typeKey, sizeKey) {
   shop = makeShop(catalog, typeKey, sizeKey, { campaignId: campaign?.id || null });
   // A shop on a player's own screen has no DM to say how it regards anybody,
   // so it keeps nothing back: what nobody could ever be shown is not stock.
-  if (session.isOpen() && !session.isDm()) for (const item of shop.stock) delete item.reserve;
+  if (session.isOpen() && !session.isDm()) shop = editShelf(shop, { op: 'holdBack', on: false });
   toast(`${shop.name} - ${onShelf(shop).length} items in stock`);
   draw();
 }
@@ -210,7 +219,9 @@ function keptPanel() {
 }
 
 async function keepShop() {
-  try { await db.put('shops', shop); } catch (err) {
+  // Whether the dearest were held back was a choice about the draft, and is not kept with the shop.
+  const { holdBack, ...asStocked } = shop;
+  try { await db.put('shops', asStocked); } catch (err) {
     toast(String(err.message || err), 'bad'); return;
   }
   await readShops();
@@ -235,28 +246,35 @@ const shortBy = (cp) => `${cp < 100 ? fromCopper(cp) : `${Math.ceil(cp / 100).to
 
 function stockPanel() {
   const { derived } = getState();
-  const { left, attitude } = counter();
+  const { left } = counter();
+  const { day } = hereOf(campaign);
+  const cart = nextCart(shop, day);
+  const next = cart === null ? '' : `in ${cart - day} ${cart - day === 1 ? 'day' : 'days'}`;
   const mine = !session.isOpen() || session.isDm();
   const isKept = kept.some((s) => s.id === shop.id);
 
   const panel = el('div', { class: 'panel rivets accent stall' });
   panel.append(el('div', { class: 'awning', 'aria-hidden': 'true' }));
   panel.append(el('div', { class: 'stall-sign' },
-    el('h3', {}, shop.name), el('p', {}, keeps(shop) || TRADE[shop.type] || '')));
+    el('h3', {}, shop.name), el('p', {}, keeps(shop) || TRADE[shop.type] || ''),
+    next ? el('p', { class: 'stall-cart' }, `Goods come in every ${tradeOf(shop).every} days, next ${next}.`) : null));
   if (!mine && !isKept) {
     panel.append(el('p', { class: 'muted' },
       'This shop is on your screen only. The DM can open one for everybody.'));
   }
   const step = regard();
-  if (step.id !== 'neutral') {
+  const { raised } = regardNow(shop, events);
+  if (step.id !== 'neutral' || raised) {
+    // Good custom moves the price, and never what is kept for friends: only the DM's own number does.
+    const does = raised && !repute(standingOf(shop)).reserve ? step.asks || step.says : step.says;
     panel.append(el('p', { class: 'stall-regard', 'data-repute': step.id },
-      el('strong', {}, step.label), `: ${shop.vendor || 'the keeper'} ${step.says}.`));
+      el('strong', {}, step.label), `: ${shop.vendor || 'the keeper'} ${does}${raised ? ', for good custom' : ''}.`));
   }
-  panel.append(hagglePart(attitude, derived));
+  panel.append(hagglePart(derived));
 
   const rows = onShelf(shop).map((item) => {
-    const price = unitPrice(item.priceCp, attitude, priceModFor(campaign), standingOf(shop));
-    return { item, price, left: left[item.key], can: derived ? derived.copper >= price : false };
+    const { priceCp: price, demand } = asked(item);
+    return { item, price, demand, left: left[item.key], can: derived ? derived.copper >= price : false };
   });
   const within = rows.filter((r) => r.can && r.left > 0).length;
   if (derived && rows.length > 6) {
@@ -269,11 +287,13 @@ function stockPanel() {
   const table = el('table', { class: 'goods' });
   table.innerHTML = '<thead><tr><th>Item</th><th>Kind</th><th>Price</th><th>Left</th><th><span class="vh">Buy</span></th></tr></thead>';
   const body = el('tbody', {});
-  for (const { item, price, left: n, can } of rows) {
+  for (const { item, price, demand, left: n, can } of rows) {
     if (withinPurse && within && !(can && n > 0)) continue;
     const short = derived && !can && n > 0 ? shortBy(price - derived.copper) : '';
     body.append(el('tr', { class: n <= 0 ? 'is-gone' : can ? '' : 'is-dear' },
-      el('td', {}, item.name, item.reserve ? el('small', {}, 'From under the counter') : null),
+      el('td', {}, item.name, item.reserve ? el('small', {}, 'From under the counter') : null,
+        n <= 0 && next ? el('small', { 'data-back': comesBack(item) }, whenBack(item, next)) : null,
+        n > 0 && boughtUp(demand) ? el('small', { class: 'dearer' }, boughtUp(demand)) : null),
       el('td', {}, [KINDS[item.kind] || item.kind, item.rarity].filter(Boolean).join(', ')),
       el('td', {}, asPrice(price), short ? el('small', {}, short) : null),
       el('td', {}, String(n)),
@@ -300,55 +320,92 @@ function stockPanel() {
   return panel;
 }
 
-/** What haggling has come to, what the last try was, and one more try if there is one. */
-function hagglePart(attitude, derived) {
+/** What a thing that is sold out says about itself. */
+const whenBack = (item, next) => ({ yes: `More ${next}`, perhaps: 'It may come back' })[comesBack(item)]
+  || (item.qty > 1 ? 'All sold, and no more will come' : 'There was only the one');
+
+/** What haggling has come to, what the last try was, and one more by any way still open. */
+function hagglePart(derived) {
   const who = shop.vendor || 'The keeper';
-  const rules = haggleRules(shop);
-  const step = regard();
-  const { triesLeft } = counter();
+  const { most } = haggleRules(shop);
+  const { open, why, attitude, triesLeft, advantage, ways } = door();
   const last = events.filter((e) => e.type === 'haggle' && e.payload?.shopId === shop.id
     && e.characterId === getState().characterId).at(-1)?.payload;
   const mood = attitude > 0 ? [`${attitude}% off for you`, 'ok'] : attitude < 0 ? [`${-attitude}% dearer for you`, 'bad'] : ['Asking the full price', ''];
-  // Why there is no more haggling, in the order a player would ask.
-  const shut = !rules.on ? `${who} does not haggle. The price asked is the price.`
-    : !step.haggles ? `${who} will not hear an offer from you.`
-      : attitude >= rules.most && rules.most > 0 ? `${who} will go no lower than ${rules.most}% off.`
-        : rules.most <= 0 ? `${who} does not come down.`
-          : triesLeft <= 0 ? `${who} has heard enough for today.` : '';
+  const shut = { off: `${who} does not haggle. The price asked is the price.`,
+    regard: `${who} will not hear an offer from you.`,
+    floor: most > 0 ? `${who} will go no lower than ${most}% off.` : `${who} does not come down.`,
+    caught: `${who} caught you in a lie, and will hear no more from you today.`,
+    tries: `${who} has heard enough for today.` }[why];
+  const failed = Object.keys(WAYS).filter((way) => !ways[way].open).map((way) => WAYS[way]);
   return el('div', { class: 'haggle' },
     el('div', {}, el('strong', { 'data-mood': mood[1] }, mood[0]),
       el('span', {}, shut || (last
         ? `You rolled ${last.roll} against ${last.dc}. ${who} ${last.success ? 'softened' : 'bristled'}.`
         : `Win and ${who} comes down. Lose and the price goes up.`))),
-    shut ? null : el('div', { class: 'haggle-try' }, el('button', { class: 'act ghost small', onClick: haggle }, 'Haggle'),
-      el('small', {}, [derived ? `Persuasion ${sign(derived.skills.persuasion.mod)}` : null,
-        `${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left today`].filter(Boolean).join(', '))));
+    !open ? null : el('div', { class: 'haggle-try' },
+      el('div', { class: 'haggle-ways', role: 'group', 'aria-label': 'Haggle' }, Object.entries(WAYS).map(([way, label]) => el('button', {
+        class: 'act ghost small', 'data-way': way, disabled: !ways[way].open,
+        title: ways[way].open ? '' : 'It failed today. Try it again tomorrow.',
+        onClick: () => haggle(way),
+      }, derived ? odds(label, derived.skills[way], advantage) : label))),
+      el('small', {}, [`${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left today.`,
+        advantage ? 'You have Advantage with a friend.' : null,
+        failed.length ? `${failed.join(' and ')} failed today.` : null].filter(Boolean).join(' ')),
+      el('small', {}, 'A threat that fails costs 10%, not 5. A lie found out ends it for the day.')));
 }
 
-async function haggle() {
-  const { derived } = getState();
+/** "Persuasion +5 +1d4, with disadvantage", with a friend's Advantage in it. */
+function odds(label, { mod, dice = [], ...own }, friend) {
+  const up = friend || own.advantage;
+  return `${label} ${sign(mod)}${dice.map((x) => ` ${x.less ? '-' : '+'}${x.dice}`).join('')}${
+    up === own.disadvantage ? '' : up ? ', with advantage' : ', with disadvantage'}`;
+}
+
+const trying = inTurn();
+const haggle = (way) => trying(() => haggleBy(way), 'haggle');
+let lastCard = null;      // of the last try: a die can be added to it until the next one
+
+async function haggleBy(way) {
+  const { derived, characterId } = getState();
   if (!derived) return toast('Select a character first', 'bad');
   // The DM may have shut it since this was drawn, and another screen of
   // this hero's may have used the last try.
-  events = await shopLog().catch(() => events);
-  const rules = haggleRules(shop);
-  const { attitude: now, triesLeft } = counter();
-  if (!rules.on || !regard().haggles || triesLeft <= 0 || now >= rules.most) {
+  const at = shop.id;
+  await readShops();
+  if (shop?.id !== at) { draw(); return toast('That shop has closed', 'warn'); }
+  const own = derived.skills[way];
+  const { attitude: from, advantage: friend } = door();
+  const said = tryHaggle(shop, events, characterId, hereOf(campaign).day, way, own);
+  if (!said.ok) {
     draw();
-    return toast('There is no more haggling here today', 'warn');
+    return toast(said.why === 'failed' ? `${WAYS[way]} has failed here today` : 'There is no more haggling here today', 'warn');
   }
-  const mod = derived.skills.persuasion.mod;
-  const r = d20({ mod });
-  const dc = 12 + Math.floor(Math.random() * 5);
-  const won = r.total >= dc;
-  const attitude = haggled(now, won, r.nat, rules.most);
-  await log('haggle', stampDay({
-    vendor: shop.name, shopId: shop.id, roll: r.total, dc, success: won, attitude,
-  }, campaign));
-  events = await shopLog().catch(() => events);
-  toast(`Persuasion ${fmt(r)} vs DC ${dc} - ${won ? 'they soften' : 'they bristle'}`,
-    won ? 'ok' : 'bad');
+  lastCard?.querySelector('.rc-offers')?.remove();
+  const { faces, nat, roll, dc, success, added } = said;
+  const theirs = shop;
+  const say = async (done) => {
+    const ev = haggleEvent(theirs, characterId, done, campaign);
+    await log(ev.type, ev.payload, { characterId: ev.characterId });
+    await readShops();
+    return done.success;
+  };
+  await say(said);
+  const up = friend || own.advantage;
+  const r = { faces, nat, mod: own.mod, total: roll, added, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
+  toast(`${WAYS[way]} ${fmt(r)} vs DC ${dc} - ${
+    success ? 'they soften' : way === 'deception' ? 'they see through it' : 'they bristle'}`, success ? 'ok' : 'bad');
   draw();
+  const because = tiltWords({ ...own.tilt, up: [...(friend ? ['a friend'] : []), ...(own.tilt?.up || [])] });
+  if (derived.offers.length || because.length || added?.length) {
+    const label = `Haggling (${WAYS[way]})`;
+    lastCard = pushRollCard(cardModel({ label, roll: r, extra: `DC ${dc}`, why: because.join(', ') }));
+    // A die added afterwards writes the same try again with what it came to.
+    offerDice(lastCard, { kind: 'skill', label, total: roll, settle: success ? null : async (total) => {
+      toast(await say(addedAfter(theirs, said, total, from)) ? 'They soften after all' : 'They still bristle', 'info');
+      return true;
+    } }, draw);
+  }
   return null;
 }
 
@@ -357,17 +414,33 @@ async function haggle() {
 const paying = inTurn();
 const buy = (item, priceCp) => paying(() => pay(item, priceCp), item.key);
 
+/**
+ * Why this thing cannot be bought at the price that was pressed, or null. The
+ * Story and the shop are read again first: somebody else may have had the
+ * last one, or made it dearer, since the label was drawn.
+ */
+async function notForSale(at, item, priceCp) {
+  await readShops();
+  if (shop?.id !== at) return 'That shop has closed';
+  if (!regard().sells) return 'You are not served here';
+  const still = onShelf(shop).find((i) => i.key === item.key);
+  if (!still) return `${item.name} can no longer be bought`;
+  if (counter().left[item.key] <= 0) return `The last ${item.name} has been sold`;
+  const now = asked(still).priceCp;
+  if (now !== priceCp) return `The price is now ${asPrice(now)}`;
+  return getState().derived.copper < priceCp ? 'Not enough coin' : null;
+}
+
 async function pay(item, priceCp) {
-  const { derived } = getState();
+  const { derived, characterId } = getState();
   if (!derived) return toast('Select a character first', 'bad');
-  if (!regard().sells) return toast('You are not served here', 'bad');
-  if (derived.copper < priceCp) return toast('Not enough coin', 'bad');
-  // Somebody else may have had the last one since this was drawn.
-  events = await shopLog();
-  if (counter().left[item.key] <= 0) {
-    draw();
-    return toast(`The last ${item.name} has been sold`, 'bad');
-  }
+  const at = shop.id;
+  const refused = async () => {
+    const why = await notForSale(at, item, priceCp);
+    if (why) { draw(); toast(why, 'bad'); }
+    return why;
+  };
+  if (await refused()) return null;
 
   // "Weapon, +1" is a longsword or a bow: said before the coin goes.
   let bought = carry(item, priceCp);
@@ -375,18 +448,11 @@ async function pay(item, priceCp) {
     const books = await smithy().catch(() => null);
     if (books) bought = await askMade(bought, books);
     if (!bought) return null;
-    // The question may have stood a while: the last one may be sold, and the
-    // DM may have changed what the shop thinks of the party meanwhile.
-    events = await shopLog();
-    const still = shop && onShelf(shop).find((i) => i.key === item.key);
-    const now = still && regard().sells
-      ? unitPrice(still.priceCp, counter().attitude, priceModFor(campaign), standingOf(shop)) : null;
-    if (now !== priceCp || counter().left[item.key] <= 0 || getState().derived.copper < priceCp) {
-      draw();
-      return toast(`${item.name} can no longer be bought`, 'bad');
-    }
+    // The question may have stood a while.
+    if (await refused()) return null;
   }
 
+  const from = shop;
   await saveCharacter((c) => {
     c.currency = subtractCoins(c.currency || {}, priceCp);
     c.inventory = [...(c.inventory || []), bought];
@@ -395,11 +461,9 @@ async function pay(item, priceCp) {
   toast(`Bought ${bought.name} for ${asPrice(priceCp)}`, 'ok');
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
-  await logAfter('purchase', stampDay({
-    item: bought.name, price: asPrice(priceCp), priceCp,
-    vendor: shop.name, shopId: shop.id, stockKey: item.key, kind: item.kind,
-  }, campaign), { campaignId: campaign?.id });
-  events = await shopLog().catch(() => events);
+  const ev = purchaseEvent({ shop: from, row: item, name: bought.name, priceCp, characterId }, campaign);
+  await logAfter(ev.type, ev.payload, { characterId: ev.characterId, campaignId: campaign?.id });
+  await readShops();
   draw();
   return null;
 }
@@ -429,9 +493,7 @@ function sellPanel(derived) {
   }
   panel.append(el('p', { class: 'muted' }, 'Gems and art fetch their full worth, anything else half.'));
   const row = (item) => {
-    // A gem or a painting fetches all it is worth, anything else half (SRD),
-    // scaled by where you are standing - a cheap region buys cheap too.
-    const back = sellBack(item.valueGp ? item.valueGp * 200 : item.costCp, priceModFor(campaign));
+    const back = offerFor(item, priceModFor(campaign));
     const n = countOf(item);
     const press = (many, words) => el('button', { class: 'act ghost small',
       'aria-label': words.replace(' for ', ` ${item.name} for `),

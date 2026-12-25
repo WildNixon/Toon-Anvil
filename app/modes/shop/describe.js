@@ -11,6 +11,8 @@
  */
 
 import { cap, el, md } from '../../core/store.js';
+import { hindersNobody } from '../../core/items.js';
+import { isVeiled, UNSAID } from '../../core/veil.js';
 import { asPrice } from './pricing.js';
 import { entriesNamed } from './magic.js';
 
@@ -36,12 +38,15 @@ const dash = (v) => !v || /^-+$/.test(String(v).trim());
 /**
  * { facts, text, note }. `facts` are short lines anybody can read at a
  * glance; `text` is the book's own words, or the DM's; `note` is what the
- * player wrote. Any of them may be empty: then nobody knows more.
+ * player wrote. Any of them may be empty: then nobody knows more. Of a veiled
+ * thing it is the look: its own words and its plain base, and no book is asked
+ * about its name.
  */
 export function describeItem(item, { equipment = null, items = null } = {}) {
-  const book = plain(item, equipment);
-  const magic = item.kind === 'magic' || item.magical || item.rarity ? entry(item, items) : null;
-  const facts = [];
+  const veiled = isVeiled(item);
+  const book = veiled && !item.base ? null : plain(item, equipment);
+  const magic = veiled ? null : item.kind === 'magic' || item.magical || item.rarity ? entry(item, items) : null;
+  const facts = veiled ? [UNSAID] : [];
   const kind = magic?.kind || (item.kind === 'magic' ? 'Magic item' : null);
   const rarity = item.rarity || magic?.rarity;
   if (kind || rarity) facts.push([kind && [kind, magic?.qualifier && `(${magic.qualifier})`].filter(Boolean).join(' '), rarity].filter(Boolean).join(', '));
@@ -56,8 +61,10 @@ export function describeItem(item, { equipment = null, items = null } = {}) {
   if (!dash(props)) facts.push(props);
   const mastery = item.mastery || book?.mastery;
   if (!dash(mastery)) facts.push(`Mastery: ${cap(mastery)}`);
-  if (book && !dash(book.strength)) facts.push(`Needs ${book.strength}`);
-  if (book && /disadvantage/i.test(book.stealth || '')) facts.push('Disadvantage on Stealth');
+  const strength = item.strength || book?.strength;
+  const light = hindersNobody(item);
+  if (!dash(strength) && !light) facts.push(`Needs ${strength}`);
+  if (!light && /disadvantage/i.test(item.stealth || book?.stealth || '')) facts.push('Disadvantage on Stealth');
   const attunement = item.attunement ?? magic?.attunement;
   if (attunement) facts.push(`Needs attunement${magic?.attunementNote ? ` ${magic.attunementNote}` : ''}${item.bonus && !item.attuned && item.id ? ', and does nothing more until then' : ''}`);
   const weight = item.weight || book?.weight;

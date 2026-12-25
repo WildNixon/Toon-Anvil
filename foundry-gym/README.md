@@ -102,7 +102,7 @@ One point per counted run, oldest first. A file with no point is a lane that has
 never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved
 aside, not deleted.
 
-## The example lane
+## The lane
 
-`lanes/g1_example.py` is a whole lane on a toy task, to copy and replace. Until its `COLLECT` names the
-contract's command it grades its own stand-in, and a counted run on the stand-in is VOID.
+`lanes/g1_items.py` is this gym's one lane. It has no stand-in: it grades what the contract's command wrote, or it
+says VOID. `gym_init.py lane add` writes a toy lane to copy for the next one.
