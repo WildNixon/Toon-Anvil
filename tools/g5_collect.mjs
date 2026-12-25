@@ -27,6 +27,8 @@
 
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -1259,7 +1261,16 @@ function serverRows() {
   const asked = JSON.stringify({ break: BREAK, campaign: TABLES, heroes: { ann: hero('hero-a', 'Ilse'), bo: hero('hero-b', 'Tobin') }, wake: hero('hero-w', 'Nobody in particular'),
     routes: plan.map(({ before, writes, damage, asks }) => ({ before, writes, damage, asks: asks.map(({ reader, path: p, twin }) => ({ reader, path: p, twin })) })),
     posts: { before: posts.before, asks: posts.asks.map(({ reader, method, path: p, body, twin }) => ({ reader, method, path: p, body, twin })) } });
-  const run = spawnSync('python3', [path.join(ROOT, 'tools/g5_collect.py')], { input: asked, encoding: 'utf8', maxBuffer: 1 << 29, cwd: ROOT, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+  // From a file and not through a pipe: on a Mac Node now and then stops halfway
+  // through so long a text, and both sides then wait for each other for ever.
+  const desk = mkdtempSync(path.join(tmpdir(), 'toon-anvil-g5-asks-'));
+  let run;
+  try {
+    writeFileSync(path.join(desk, 'asks.json'), asked);
+    const asks = openSync(path.join(desk, 'asks.json'), 'r');
+    run = spawnSync('python3', [path.join(ROOT, 'tools/g5_collect.py')], { stdio: [asks, 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 1 << 29, cwd: ROOT, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+    closeSync(asks);
+  } finally { rmSync(desk, { recursive: true, force: true }); }
   // A server that cannot even be loaded ends before it has read its orders: that is an error of the app.
   if (run.error?.code === 'ENOENT') fail(`python3 could not be started: ${run.error.message}`);
   let got = null;
