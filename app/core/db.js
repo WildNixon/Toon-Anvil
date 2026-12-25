@@ -369,13 +369,17 @@ export class MemoryAdapter {
  * hero like that stopped the DM's whole app.
  */
 const PLAINS = { '': 'plain' };
+const RULE = {
+  value: 'steps', max: 'steps', count: 'table', byLevel: { '': ['word'] }, options: [{}],
+  skills: ['word'], values: ['word'], types: ['word'], conditions: ['word'], abilities: ['word'], scope: ['word'],
+};
 const SOUND = {
   name: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
   spellcastingAbility: 'plain',
   classes: [{ class: 'word', subclass: 'word', level: 'plain' }],
   skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'],
-  inventory: [{ name: 'word', damage: 'word', qty: 'plain' }],
-  customFeatures: [{ name: 'word', text: 'word', effects: [{}] }],
+  inventory: [{ name: 'word', damage: 'word', qty: 'plain', effects: [RULE] }],
+  customFeatures: [{ name: 'word', text: 'word', effects: [RULE] }],
   effects: [{}],
   hp: PLAINS, currency: PLAINS, abilities: PLAINS, abilityBonuses: PLAINS, deathSaves: PLAINS,
   spells: { prepared: ['any'], known: ['any'] },
@@ -388,7 +392,12 @@ const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 function soundPart(value, kind) {
   if (value === null || value === undefined || kind === 'any') return value;
   if (kind === 'word') return typeof value === 'string' ? value : undefined;
-  if (kind === 'plain') return typeof value !== 'object' ? value : undefined;
+  if (kind === 'table' || (kind === 'steps' && Array.isArray(value))) {
+    // Whole or not at all: a table without one of its rows says something else.
+    return Array.isArray(value) && value.length && value.every((row) => Array.isArray(row)
+      && row.every((v) => v !== null && typeof v !== 'object')) ? value : undefined;
+  }
+  if (kind === 'plain' || kind === 'steps') return typeof value !== 'object' ? value : undefined;
   if (Array.isArray(kind)) {
     if (!Array.isArray(value)) return undefined;
     return value.map((v) => soundPart(v, kind[0])).filter((v) => v !== null && v !== undefined);

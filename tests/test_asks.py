@@ -537,6 +537,30 @@ class TheDesk(Table):
         self.came(lambda: [p["type"] for p in ((self.shared().get("call") or {}).get("parts") or [])], ["bludgeoning", "fire"])
         self.assertNotIn("from", self.shared()["call"])
 
+    def test_a_cast_that_hurt_them_is_seen_to_when_another_windows_fight_comes(self):
+        dm = self.desk()
+        dm.evaluate(FALLS, LOW)
+        self.fight(dm, ("Ogre", 1))
+        event = self.cast("Fireball", BALL)
+        self.shows(dm, "Fireball", ".cast-call")
+        self.press(dm, "Ask for the save")
+        dm.click(".call-who button:text-is('Ann Ashdown')")
+        dm.click(".call-form button:text-is('Ask 1')")
+        dm.click("button[aria-label='Ann Ashdown failed']")
+        self.came(lambda: len(self.shared()["call"]["answers"]), 1)
+        was, away = self.shared(), "**/api/encounters/**"
+        before = self.disk("characters", "ann")["hp"]["current"]
+        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else r.abort())
+        dm.click(".call-open button:text-matches('^Apply')")
+        self.came(lambda: self.disk("characters", "ann")["hp"]["current"] < before, True)
+        hurt = self.disk("characters", "ann")["hp"]["current"]
+        # Another window's fight, in which she is still asked, takes the place of this one.
+        self.assertEqual(self.put("/api/encounters/current", {**was, "edit": was["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
+        dm.unroute(away)
+        self.came(lambda: (self.shared().get("call"), self.shared().get("asked")), (None, [event]))
+        self.assertEqual(dm.locator(".cast-call").count(), 0)
+        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], hurt)
+
     def test_two_windows_and_one_blow(self):
         dm = self.desk()
         dm.evaluate(FALLS, LOW)

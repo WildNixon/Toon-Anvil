@@ -1334,11 +1334,13 @@ export const callShown = () => [...applying.values()].find(Boolean) || state.cal
 /** Is that one being applied at this moment? */
 export const isApplying = () => applying.has(callShown()?.id);
 
-/** They have had theirs: the call is about the others from here on. */
+/** They have had theirs: the call is about the others from here on, and the cast that asked for it is seen to. */
 function outOfCall(ids) {
   if (!state.call) return;
   const targets = state.call.targets.filter((x) => !ids.includes(x));
-  if (targets.length !== state.call.targets.length) state.call = targets.length ? { ...state.call, targets } : null;
+  if (targets.length === state.call.targets.length) return;
+  if (state.call.from?.event) answerCast(state.call.from.event);
+  state.call = targets.length ? { ...state.call, targets } : null;
 }
 
 /**

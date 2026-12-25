@@ -15,14 +15,22 @@ from __future__ import annotations
 
 WORD, PLAIN, ANY = "word", "plain", "any"        # text; text, a number or a yes/no; anything but null
 PLAINS = {"": PLAIN}                             # an object that holds plain values only
+TABLE, STEPS = "table", "steps"                  # [[level, value], ...] with a row in it; a plain value or that
+
+# One rule of a thing or a feature: only the fields that are read as a list,
+# an object or a table, since anything else of a rule is read as it comes.
+RULE = {
+    "value": STEPS, "max": STEPS, "count": TABLE, "byLevel": {"": [WORD]}, "options": [{}],
+    "skills": [WORD], "values": [WORD], "types": [WORD], "conditions": [WORD], "abilities": [WORD], "scope": [WORD],
+}
 
 HERO = {
     "name": WORD, "speed": PLAIN, "acBonus": PLAIN, "initiativeBonus": PLAIN, "exhaustion": PLAIN,
     "spellcastingAbility": PLAIN,
     "classes": [{"class": WORD, "subclass": WORD, "level": PLAIN}],
     "skills": [WORD], "expertise": [WORD], "savingThrows": [WORD], "conditions": [WORD], "feats": [ANY],
-    "inventory": [{"name": WORD, "damage": WORD, "qty": PLAIN}],
-    "customFeatures": [{"name": WORD, "text": WORD, "effects": [{}]}],
+    "inventory": [{"name": WORD, "damage": WORD, "qty": PLAIN, "effects": [RULE]}],
+    "customFeatures": [{"name": WORD, "text": WORD, "effects": [RULE]}],
     "hp": PLAINS, "currency": PLAINS, "abilities": PLAINS, "abilityBonuses": PLAINS, "deathSaves": PLAINS,
     "spells": {"prepared": [ANY], "known": [ANY]},
     "slotState": {}, "resourceState": {}, "toggles": {}, "choices": {},
@@ -38,9 +46,13 @@ def _is(value, kind) -> bool:
     if isinstance(kind, str):
         if kind == ANY:
             return True
+        if kind in (TABLE, STEPS) and isinstance(value, list):
+            return bool(value) and all(isinstance(row, list) and _is(row, [PLAIN]) for row in value)
+        if kind == TABLE:
+            return False
         if isinstance(value, str):
             return True
-        return kind == PLAIN and isinstance(value, (bool, int, float)) and abs(value) <= MOST
+        return kind in (PLAIN, STEPS) and isinstance(value, (bool, int, float)) and abs(value) <= MOST
     if isinstance(kind, list):
         return isinstance(value, list) and all(v is not None and _is(v, kind[0]) for v in value)
     if not isinstance(value, dict):

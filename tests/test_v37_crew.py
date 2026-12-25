@@ -91,6 +91,28 @@ class OnePressOneBlow(Fight):
         self.came(lambda: self.shared().get("call"), None)
         self.assertEqual((self.hp("kim"), self.shared()["combatants"][2]["hp"]), (18, ogre - 10))
 
+    def test_the_next_saves_form_keeps_what_was_typed(self):
+        dm = self.dm_page
+        dm.evaluate(LOW)
+        self.fight(dm, ("Ogre", 1))
+        self.ask()
+        away, held = "**/api/characters/ann*", []
+        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else held.append(r) if not held else r.abort())
+        dm.click(APPLY)
+        self.came(lambda: self.hp("kim"), 18)
+        self.press(dm, "Call for a save")                     # while Ann's sheet is on its way
+        dm.fill("[data-keep^='call:dc']", "17")
+        dm.fill("[data-keep^='call:damage']", "33")
+        dm.select_option("[data-keep^='call:type']", "fire")
+        self.assertTrue(held)
+        held[0].abort()
+        self.shows(dm, "Apply to 1", ".call-open")            # the last save is back
+        dm.unroute(away)
+        dm.click(APPLY)
+        self.came(lambda: self.hp("ann"), 18)
+        dm.wait_for_selector(".call-form")
+        self.assertEqual([dm.input_value(f"[data-keep^='call:{k}:']") for k in ("dc", "damage", "type")], ["17", "33", "fire"])
+
     def test_a_concentrating_hero_who_falls_does_not_leave_the_save_open(self):
         # What Kim holds lies on the ogre, in the fight: when she falls it is the
         # server that ends it there, and the desk reads the fight anew.
@@ -240,6 +262,13 @@ class TheRollIsKept(Fight):
 
 ODD = [1, -1, "x", True, [], {}, [1], [None], [[]], ["x"], {"a": 1}, {"a": [1]}, [{}], [{"id": 1, "name": {}}], 1e300,
        {"toString": 1}, [{"toString": 1}]]
+# The same for one rule of a thing or a feature, which has tables too.
+ODD_RULE = [*ODD, [[1, 2]], [[1, [None]]], [[None, 1]], {"1": [None]}, {"1": "x"}, {"1": 5}, None]
+RULES = {"save_bonus": "value", "initiative_bonus": "value", "ac_floor": "value min", "speed_grant": "value mode", "resource": "max name gives",
+         "skill_bonus": "skills value", "proficiency": "values kind", "ability_substitution": "scope with",
+         "always_prepared_spells": "byLevel", "choice": "count options from", "toggle": "options key", "resistance": "types",
+         "condition_immunity": "conditions", "roll_die": "one on dice", "advantage_rule": "on when", "ac_formula": "base",
+         "roll_table": "entries", "action_option": "cost", "damage_rider": "dice", "unarmed_strike": "die types"}
 
 
 def odd_heroes(base):
@@ -252,13 +281,19 @@ def odd_heroes(base):
             for v in ODD:
                 yield f"{key}.{k}", {**base, key: {**(base.get(key) or {}), k: v}}
     for v in ODD:
-        for k in ("name", "kind", "qty", "ac", "damage", "properties", "bonus", "weight", "category"):
+        for k in ("name", "kind", "qty", "ac", "damage", "properties", "bonus", "weight", "category", "effects"):
             item = {"id": "i1", "name": "Longsword", "kind": "weapon", "equipped": True, k: v}
             yield f"item.{k}", {**base, "inventory": [item]}
         for k in ("class", "subclass", "level"):
             yield f"class.{k}", {**base, "classes": [{"class": "fighter", "level": 3, k: v}]}
         for k in ("name", "level", "effects", "text", "id"):
             yield f"feature.{k}", {**base, "customFeatures": [{"name": "A", "level": 1, "effects": [], k: v}]}
+    for kind, fields in RULES.items():
+        for k in fields.split():
+            for v in ODD_RULE:
+                rule = {"type": kind, "kind": "skill", k: v}
+                yield f"inventory.{kind}.{k}", {**base, "inventory": [{"id": "r", "name": "Ring", "equipped": True, "effects": [rule]}]}
+                yield f"customFeatures.{kind}.{k}", {**base, "customFeatures": [{"name": "A", "level": 1, "effects": [rule]}]}
 
 
 class AHeroNobodyCanOpen(Screens):
@@ -266,7 +301,10 @@ class AHeroNobodyCanOpen(Screens):
         self.keep("characters", hero("ann", "Ann Ashdown"))
         self.host()
         kim = self.seat("Kim", "kim")
-        for odd in ({"inventory": [None]}, {"classes": [None]}, {"conditions": {"a": 1}}, {"name": {"toString": 1}}):
+        ring = {"id": "r", "name": "Ring", "equipped": True}
+        for odd in ({"inventory": [None]}, {"classes": [None]}, {"conditions": {"a": 1}}, {"name": {"toString": 1}},
+                    {"inventory": [{**ring, "effects": [None]}]}, {"inventory": [{**ring, "effects": [{"type": "save_bonus", "value": [None]}]}]},
+                    {"customFeatures": [{"name": "A", "effects": [{"type": "save_bonus", "value": []}]}]}):
             key = next(iter(odd))
             said = self.put(f"/api/characters/kim?changed={key}", odd, token=kim)
             self.assertEqual(said.status, 400, odd)
@@ -275,7 +313,7 @@ class AHeroNobodyCanOpen(Screens):
         self.assertEqual(self.put("/api/characters/kim?changed=notes", {"notes": "hi"}, token=kim).status, 200)
         self.assertEqual(self.disk("characters", "kim")["inventory"], before["inventory"])
         # Saved by 3.7.0, which did not ask.
-        self.sandbox.write_record("characters", "kim", {**before, "inventory": [None], "classes": [None],
+        self.sandbox.write_record("characters", "kim", {**before, "inventory": [None, {**ring, "effects": [None]}], "classes": [None],
                                                         "conditions": {"a": 1}, "feats": 5})
         for place in ("dm-stage", "dm-prep", "dm-deck"):
             dm = self.open(place, role="dm", token=self.dm)
@@ -297,6 +335,8 @@ class AHeroNobodyCanOpen(Screens):
         self.assertEqual([b for b in broke if b[3]], [])                  # read as it is now, each one opens
         self.assertEqual([(b[0], b[1][:80]) for b, (_, h) in zip(broke, all_of_them)
                           if b[2] and not shape.wrong_in_hero(h)], [])    # and what would break is not saved
+        base["inventory"] = [{"id": "r", "name": "Ring", "equipped": True, "effects": [
+            {"type": "save_bonus", "value": 1}, {"type": "hp_max", "value": [[1, 5], [9, 10]]}, {"type": "skill_bonus", "skills": ["stealth"], "value": "pb"}]}]
         self.assertIsNone(shape.wrong_in_hero(base))
         same = page.evaluate("async (h) => JSON.stringify((await import('/core/db.js')).soundHero(structuredClone(h))) === JSON.stringify(h)", base)
         self.assertTrue(same)                                             # a good hero is left as they are

@@ -120,12 +120,11 @@ function askFor(open, redraw) {
 /* a save, asked of many                                               */
 /* ------------------------------------------------------------------ */
 
-// The form while it is being filled in. Numbers and words are in the fields
-// themselves (their data-keep carries them over a redraw); what is pressed
-// rather than typed is kept here.
+// The form while it is being filled in. All of it is kept here: another save
+// can come back to the desk, and the form is not drawn until that is done.
 let draft = null;
 let drafts = 0;               // each form has fields of its own: what was typed in one is not for the next
-const newDraft = (more = {}) => ({ n: (drafts += 1), ability: 'dex', targets: new Set(), inAura: new Set(), dc: '', parts: null,
+const newDraft = (more = {}) => ({ n: (drafts += 1), ability: 'dex', targets: new Set(), inAura: new Set(), dc: '', parts: null, typed: {},
   half: true, label: '', said: false, open: null, ...more });
 const MOST_KINDS = 3;
 
@@ -147,18 +146,20 @@ function callForm({ monsters, redraw }) {
       'aria-pressed': String(draft.ability === id), 'aria-label': name,
       onClick: () => { draft.ability = id; redraw(); } }, name.slice(0, 3)))));
 
-  const dc = el('input', { type: 'number', min: '1', max: '40', value: draft.dc, placeholder: '13',
+  // What was typed goes before what the form was filled in with.
+  const { typed } = draft;
+  const kept = (key, was) => ({ value: typed[key] ?? was, onInput: (e) => { typed[key] = e.target.value; } });
+  const dc = el('input', { type: 'number', min: '1', max: '40', ...kept('dc', draft.dc), placeholder: '13',
     'data-keep': `call:dc:${draft.n}`, 'aria-label': 'DC' });
   // A line for each kind of damage: fire and radiant are resisted apart.
   const kinds = (draft.parts?.length ? draft.parts : [{ damage: '', type: '' }]).slice(0, MOST_KINDS).map((p, i) => {
     const nth = i ? ` ${i + 1}` : '';
-    return { damage: el('input', { type: 'number', min: '0', value: p.damage, placeholder: 'none',
+    return { damage: el('input', { type: 'number', min: '0', ...kept(`damage${i}`, p.damage), placeholder: 'none',
       'data-keep': `call:damage${i || ''}:${draft.n}`, 'aria-label': `Damage on a failure${nth}` }),
-    type: el('select', { 'data-keep': `call:type${i || ''}:${draft.n}`, 'aria-label': `Damage type${nth}` },
+    type: el('select', { onInput: (e) => { typed[`type${i}`] = e.target.value; }, 'data-keep': `call:type${i || ''}:${draft.n}`, 'aria-label': `Damage type${nth}` },
       el('option', { value: '' }, 'untyped'),
-      ...DAMAGE_TYPES.map((t) => el('option', { value: t, selected: p.type === t || null }, t))) };
+      ...DAMAGE_TYPES.map((t) => el('option', { value: t, selected: (typed[`type${i}`] ?? p.type) === t || null }, t))) };
   });
-  // A tick is pressed and not typed: the draft keeps it over a redraw.
   const half = el('input', { type: 'checkbox', checked: draft.half || null });
   const said = el('input', { type: 'checkbox', checked: draft.said || null, 'data-call': 'said' });
   half.addEventListener('change', () => { draft.half = half.checked; });
