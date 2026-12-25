@@ -10,13 +10,17 @@ from __future__ import annotations
 import copy
 import json
 import unittest
-
+from unittest import mock
 
 import tests._harness  # noqa: F401  (the folder of tools)
 import table
-
+import trading
 from tests import test_casting as casting
+from tests import test_v37_fix_screens as screens
+from tests import test_v37_trade as trades
 from tests.test_items import NODE
+
+setUpModule, tearDownModule = screens.setUpModule, screens.tearDownModule
 
 LOAD = """
 const owed = await import(app + 'core/owed.js');
@@ -168,6 +172,159 @@ class OneSheet(unittest.TestCase):
         base = got[0]
         self.assertEqual([[r[0] - base[0], r[1] - base[1], r[2] - base[2]] for r in got],
                          [[0, 0, 0], [1, 1, 0], [2, 0, 0], [3, 1, 0], [3, 1, 0], [1, 1, 10]])
+
+
+WAND = {"id": "wand", "name": "Wand of Fireballs", "kind": "magic", "qty": 1, "magic": True, "rarity": "rare", "attunement": True, "attuned": True,
+        "equipped": True, "charges": {"now": 3, "max": 7, "back": "1d6+1"}, "costCp": 380000, "listCp": 400000, "note": "from the tower",
+        "effects": [{"type": "save_bonus", "value": 1}], "custom": True, "burdened": {"unless": "x"}, "dawn": 4}
+POTIONS = {"id": "pot", "name": "Potion of Healing", "kind": "magic", "qty": 5, "costCp": 5000, "listCp": 5000, "charges": None}
+
+
+class Whole(trades.Table):
+    """A thing that does something is the same thing in other hands."""
+
+    def setUp(self):
+        with mock.patch.dict(trades.HEROES["ann"], inventory=[WAND, POTIONS]):
+            super().setUp()
+
+    def test_a_trade_and_the_chest(self):
+        self.swapped(give=trades.sold(["wand", ("pot", 2)]))
+        bobs = {i["name"]: i for i in self.disk("characters", "bob")["inventory"]}
+        self.assertEqual(bobs["Wand of Fireballs"], {**WAND, "equipped": False, "attuned": False})
+        self.assertEqual({k: v for k, v in bobs["Potion of Healing"].items() if k not in ("id", "equipped", "attuned")},
+                         {k: v for k, v in {**POTIONS, "qty": 2}.items() if k != "id"})
+        self.assertEqual(self.has("ann")[0], {"Potion of Healing": 3})
+        self.way("free")
+        self.offer("bob", trading.CHEST, trades.sold(["wand"]))
+        self.offer("cid", trading.CHEST, {}, trades.sold(["wand"]))
+        self.assertEqual([i for i in self.disk("characters", "cid")["inventory"] if i["name"] == WAND["name"]],
+                         [{**WAND, "equipped": False, "attuned": False}])
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_a_hoard_goes_into_the_chest_whole_and_sells_for_the_same(self):
+        self.keeps = False
+        pile = rules("""
+          const { rollHoard, applyToCharacter } = await import(app + 'modes/dm/loot.js');
+          const [tables, magicItems] = [await read('dm-tables.json'), await book('magic-items')];
+          const h = Array.from({ length: 40 }, (_, seed) => rollHoard({ tables, magicItems, cr: 12, seed })).find((x) => x.items.length > 1 && x.valuables.length);
+          say(applyToCharacter({}, h));""")
+        self.ask("loot", "dm", items=[{k: v for k, v in i.items() if k != "id"} for i in pile["inventory"]], coins=pile["currency"])
+        chest = self.disk("chests", "camp")["inventory"]
+        self.assertTrue(any(i.get("charges") or i.get("effects") or i.get("rarity") for i in chest))
+        less = lambda rows: sorted(json.dumps({k: v for k, v in i.items() if k not in ("id", "equipped", "attuned")}, sort_keys=True) for i in rows)
+        self.assertEqual(less(chest), less(pile["inventory"]))
+        self.way("free")
+        self.offer("bob", trading.CHEST, {}, trades.sold([(i["id"], i.get("qty", 1)) for i in chest]))
+        got = [i for i in self.disk("characters", "bob")["inventory"] if i["id"] not in ("lamp", "arr")]
+        self.assertEqual(less(got), less(pile["inventory"]))
+
+
+DUST = {"id": "dust", "name": "Diamond dust", "qty": 2, "valueGp": 100, "kind": "gem"}
+
+
+class OnThePhone(screens.Table):
+    """Ann's own phone and the DM's desk, on a real server."""
+
+    def table(self, **more):
+        super().table()
+        fight = {**self.disk("encounters", "current"), "edit": 5}
+        self.keep("encounters", fight)
+        spells = ["stoneskin", "hold-person", "bless", "bane"]
+        self.keep("characters", {**self.disk("characters", "ann"), "classes": [{"class": "wizard", "level": 9}], "inventory": [DUST],
+                                 "spells": {"known": spells, "prepared": spells}, **more})
+
+    def asked(self, page):
+        page.wait_for_selector(".action-sheet .cast-asks")
+        return " ".join(page.locator(".action-sheet .cast-asks li").all_inner_texts())
+
+    def test_first_asked_then_paid_once_and_all_of_it_back(self):
+        self.table(concentration="Fly", concentrationId="old")
+        before = self.disk("characters", "ann")
+        ann = self.phone("ann", self.ann)
+        ann.route("**/api/give", lambda r: r.fulfill(status=403, content_type="application/json", body='{"error": "The DM has giving switched off."}'))
+        self.cast(ann, "Stoneskin")
+        said = self.asked(ann)
+        self.assertIn("Fly", said)
+        self.assertIn("Diamond dust", said)
+        self.assertEqual(self.spent(), {}, "asked first")
+        self.anyway(ann)
+        ann.wait_for_selector(".give-who")
+        self.assertEqual(self.spent(), {}, "and it is not paid for before somebody gets it")
+        self.pick(ann, "Bob")
+        self.told(ann, "What Stoneskin cost is back.")
+        self.came(self.spent, {})
+        now = self.disk("characters", "ann")
+        for key in ("inventory", "concentration", "concentrationId"):
+            self.assertEqual(now[key], before[key], key)
+        self.assertEqual((now.get("slotTurn"), now.get("toGive")), (None, None))
+        self.assertEqual(self.story("concentration_broken"), [])
+        # And once more: the turn's slot is not used up, so only the same two are asked.
+        ann.unroute("**/api/give")
+        ann.wait_for_timeout(600)
+        self.cast(ann, "Stoneskin")
+        self.assertNotIn("this turn", self.asked(ann))
+        self.anyway(ann)
+        self.pick(ann, "Bob")
+        self.came(lambda: self.has("bob"), ["Stoneskin"])
+        now = self.disk("characters", "ann")
+        self.assertEqual((self.spent(), now["inventory"][0]["qty"], now["concentration"]), ({"4": 1}, 1, "Stoneskin"))
+        self.came(lambda: [e["payload"]["spell"] for e in self.story("concentration_broken")], ["Fly"])
+
+    def test_the_answer_to_the_payment_is_lost_and_it_is_pressed_again(self):
+        self.table()
+        ann = self.phone("ann", self.ann)
+        ann.wait_for_timeout(500)
+        gone = []
+
+        def lose(route):
+            if route.request.method != "PUT" or len(gone) > 2:
+                return route.fallback()
+            if not gone:
+                route.fetch()
+            gone.append(1)
+            route.abort()
+        ann.route("**/api/characters/ann*", lose)
+        self.cast(ann)
+        self.level(ann, 1)
+        ann.wait_for_selector(".action-sheet .cast-asks, .give-who")
+        if ann.locator(".cast-asks").count():
+            self.anyway(ann)
+        self.pick(ann, "Bob")
+        self.came(self.spent, {"1": 1})
+        ann.wait_for_timeout(1500)
+        if ann.locator(".action-sheet").count() == 0 and not self.has("bob"):
+            self.cast(ann)
+            ann.wait_for_selector(".give-who")
+            self.pick(ann, "Bob")
+        self.came(lambda: self.has("bob"), ["Bless"])
+        self.assertEqual(self.spent(), {"1": 1})
+        self.came(lambda: self.disk("characters", "ann").get("toGive"), None)
+
+    def test_the_dm_is_not_asked_for_a_spell_that_was_taken_back(self):
+        self.table()
+        ann, dm = self.phone("ann", self.ann), self.desk()
+        self.cast(ann, "Hold Person")
+        self.level(ann, 2)
+        self.shows(dm, "Ann cast Hold Person: WIS save", ".cast-call")
+        ann.wait_for_selector(".give-who")
+        ann.keyboard.press("Escape")
+        self.told(ann, "What Hold Person cost is back.")
+        self.until(dm, "() => !document.querySelector('.cast-call')")
+        self.assertEqual(self.spent(), {})
+
+    def test_bless_is_in_the_save_the_dm_calls(self):
+        self.table()
+        self.keep("characters", {**self.disk("characters", "bob"), "effects": [{**screens.BANE, "id": "b-1"}]})
+        call = {"id": "s-1", "ability": "dex", "dc": 12, "label": "Fireball", "showDc": False, "damage": 20, "type": "fire", "half": True,
+                "targets": ["c2"], "answers": {}}
+        fight = self.disk("encounters", "current")
+        row = next(c["id"] for c in fight["combatants"] if c.get("characterId") == "bob")
+        self.keep("encounters", {**fight, "call": {**call, "targets": [row]}})
+        bob = self.phone("bob", self.bob)
+        self.falls(bob, 0.52)
+        bob.click(".save-ask button:has-text('Roll it')")
+        self.shows(bob, "Bane", "#rollcards")
+        self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 - 3])
 
 
 class Hidden(unittest.TestCase):
