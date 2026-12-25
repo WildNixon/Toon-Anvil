@@ -4,7 +4,7 @@
  * the word on the bearer's phone. Fetched with the first effect.
  */
 
-import { el, getState, inWords, sign, toast } from '../../core/store.js';
+import { el, getState, inWords, sign, toast, watch } from '../../core/store.js';
 import { log, logAfter } from '../../core/events.js';
 import { roll } from '../../core/dice.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
@@ -561,6 +561,16 @@ export async function useOne(on, e, { first = null, rows } = {}) {
   return total;
 }
 
+/** A die that is spent or gone, by whatever hand, goes from every card that still offers it. */
+function sweep() {
+  for (const b of document.querySelectorAll('.rc-offers [data-one]')) {
+    const [hid, id] = JSON.parse(b.dataset.one);
+    const hero = getState().characters?.find((c) => c.id === hid);
+    if (hero && !hero.effects?.some((e) => e.id === id && !e.over)) b.remove();
+  }
+}
+watch('characters', sweep);
+
 const KEYS = { attack: 'attack', spell: 'attack', save: 'save', initiative: 'initiative' };
 /**
  * Under a roll just made: the dice this hero may add to it, once. What hung on
@@ -573,11 +583,18 @@ export function offerOn(card, { kind, label, total, settle }, hero, d, redraw) {
   card.append(el('div', { class: 'rc-offers' }, fits.map((o) => {
     const e = hero.effects.find((x) => x.id === o.one);
     let sum = null;          // with the die, which falls once
-    const b = el('button', { type: 'button', class: 'act small', onClick: async () => {
+    const one = JSON.stringify([hero.id, o.one]);
+    const b = el('button', { type: 'button', class: 'act small', 'data-one': one, onClick: async () => {
       b.disabled = true;
+      delete b.dataset.one;  // this one is not done yet when the die is gone
       try {
         sum ??= await useOne({ hero: hero.id }, e, { first: { label, total } });
-        if (sum === null) return;
+        if (sum === null) {
+          b.dataset.one = one;
+          await readHeroes().catch(() => {});
+          sweep();
+          return;
+        }
         if (settle && await settle(sum) === false) { b.textContent = 'Count it'; return; }
         b.remove();
         redraw();

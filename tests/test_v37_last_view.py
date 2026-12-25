@@ -156,5 +156,23 @@ class LostAnswer(fix.Table):
                 ann.close()
 
 
+class Dice(fix.Table):
+    def test_a_spent_die_leaves_every_card(self):
+        self.table()
+        self.give("bob", DIE, {**DIE, "id": "y", "key": "other", "name": "Luck"})
+        bob = self.phone("bob", self.bob)
+        offers = bob.locator("#rollcards .rc-offers button")
+        for n, save in ((2, "Wisdom"), (4, "Strength")):
+            bob.click(f"main button[aria-label^='{save} saving throw']")
+            self.until(bob, "(n) => document.querySelectorAll('#rollcards .rc-offers button').length === n", n)
+        offers.first.click()
+        self.shows(bob, ", with Bardic Inspiration", "#rollcards")
+        self.until(bob, "() => document.querySelectorAll('#rollcards .rc-offers button').length === 2")
+        self.assertEqual(set(offers.all_inner_texts()), {"Add 1d8: Luck"})
+        # Gone by another hand, it leaves the cards as well.
+        self.press(bob, "Take it off", PANEL)
+        self.until(bob, "() => !document.querySelector('#rollcards .rc-offers button')")
+
+
 if __name__ == "__main__":
     unittest.main()
