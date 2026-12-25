@@ -567,8 +567,9 @@ def change_together(mod, who: dict | None, ident: str, records: dict, lines: lis
     if told and mod is not None:
         idle = time.time() - EVENT_LOG.stat().st_mtime if EVENT_LOG.exists() else 0
         told = mod.stamp_events(told, who or {"role": "dm"}, idle)
-    together.run(DATA, ident, (who or {}).get("id") or "here", files, told, answer, append_events)
+    texts = together.run(DATA, ident, (who or {}).get("id") or "here", files, told, answer, append_events)
     for (kind, rid) in records:
+        keep_copy(kind, rid, texts[f"{kind}/{rid}"], time.time(), every=COPY_EVERY)
         # Nobody's own echo: also the screen that asked has to read them anew.
         bump(kind, rid, None)
     if told:
@@ -827,7 +828,7 @@ def _clamp(raw, low: float, high: float, default: float) -> float:
     """
     try:
         val = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     if val != val:                                         # NaN
         return default
