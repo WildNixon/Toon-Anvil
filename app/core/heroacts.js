@@ -173,6 +173,16 @@ export function takeDeathSave(hero, res) {
 }
 
 /**
+ * A die turned a failed death save round: {hero, counted}. Not when somebody's
+ * healing has wiped that save out in the meantime.
+ */
+export function turnDeathSave(hero) {
+  const ds = hero.deathSaves || {};
+  if (Number(hero.hp?.current ?? 1) > 0 || !(ds.failures > 0)) return { hero, counted: false };
+  return { counted: true, hero: { ...hero, deathSaves: { ...ds, failures: ds.failures - 1, successes: Math.min(3, (ds.successes || 0) + 1) } } };
+}
+
+/**
  * The class a spell is cast as, with its save DC and attack bonus.
  *
  * The class that granted it, or the one whose list it is on. On the lists of

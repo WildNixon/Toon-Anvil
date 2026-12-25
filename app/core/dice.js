@@ -85,6 +85,13 @@ export function d20({ mod = 0, advantage = false, disadvantage = false,
   };
 }
 
+/**
+ * The one way a screen rolls a d20 for somebody: `own` is {mod, advantage, disadvantage,
+ * dice} from derive(), or from laidOn() for who has no sheet, and `mode` what was armed.
+ */
+export const rollOwn = (own, mode = {}, rng = null) => d20({ mod: own.mod || 0, dice: own.dice || [], rng,
+  advantage: Boolean(own.advantage || mode.advantage), disadvantage: Boolean(own.disadvantage || mode.disadvantage) });
+
 /** Average of an expression, for encounter maths and "expected damage" UI. */
 export function average(expr) {
   const spec = parse(expr);
