@@ -240,13 +240,20 @@ export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key
   return said === 'give' ? { ...ask, to: picked } : said || 'off';
 }).then((said) => said ?? 'off');
 
-/** Did it arrive after all, when no answer came? Throws when that cannot be read either. */
+/** The names of who got what this act gave, as far as this page knows. */
+function whoGot(act, fight) {
+  const from = (effects) => effects?.some((e) => e.id?.startsWith(`${act}-`));
+  return [...getState().characters.filter((c) => from(c.effects)).map((c) => c.name || 'Unnamed'),
+    ...Object.entries(fight?.effects || {}).filter(([, effects]) => from(effects))
+      .map(([id]) => fight.combatants?.find((c) => c.id === id)?.name || 'Somebody')];
+}
+/** Did it arrive after all, when no answer came? Who has it, or null. Throws when that cannot be read either. */
 async function landed(act, live) {
   await readHeroes();
-  const fight = session.isOpen() ? await db.get('encounters', 'current') || live : shownFight();
-  return [...getState().characters.map((c) => c.effects), ...Object.values(fight?.effects || {})].flat()
-    .some((e) => e?.id?.startsWith(`${act}-`));
+  const who = whoGot(act, session.isOpen() ? await db.get('encounters', 'current') || live : shownFight());
+  return who.length ? who : null;
 }
+const unknown = (name) => toast(`Nobody knows if ${name} arrived. Look under Effects when the server answers.`, 'warn');
 
 /** What was paid for it goes back, exactly, and the Story hears of it. */
 async function undo(act, why = '') {
@@ -271,7 +278,7 @@ export async function finish(one, said) {
   if (!out) return false;
   if (!out.done && out.lost) {
     try { out.done = await landed(act); } catch {
-      toast(`Nobody knows if ${spec.name} arrived. Look under Effects when the server answers.`, 'warn');
+      unknown(spec.name);
       return false;
     }
   }
@@ -290,6 +297,20 @@ const giveNow = (what, hero, live, level, owed) => once(`now:${what.spell || wha
     if (said !== 'off') await finish(one, said);
   } finally { release(one); }
 });
+
+/**
+ * Before what is owed is given or taken back: it may have arrived and only the
+ * answer was lost. Then it is closed, and said. True when there is nothing more to do.
+ */
+async function settled(x, live) {
+  let who;
+  try { who = await landed(x.act, live); } catch { unknown(x.name); return true; }
+  if (!who) return false;
+  await closed(getState().character, x.act);
+  toast(`${inWords(who)} ${who.length === 1 ? 'has' : 'have'} ${x.name} already`, 'ok');
+  return true;
+}
+const shut = new Set();           // acts found to have arrived, closed once
 
 /** Features that cost something else than a use of their own. */
 const COSTS = { 'Stunning Strike': ['Focus Points', 1], 'Quivering Palm': ['Focus Points', 4],
@@ -466,9 +487,15 @@ function gone(x, hero, fight) {
 export function heroPanel(hero, live, redraw) {
   const has = (hero.effects || []).filter((e) => !e.over);
   const holds = hero.concentration && Object.entries(list).find(([, s]) => s.name === hero.concentration && s.concentration && !s.hidden);
-  const owed = (hero.toGive || []).filter((x) => !inHand.has(x.act));
-  if (!has.length && !holds && !owed.length) return null;
   const fight = live || shownFight();
+  const open = (hero.toGive || []).filter((x) => {
+    if (inHand.has(x.act) || !whoGot(x.act, fight).length) return true;
+    // It arrived, and the page went away before it heard so.
+    if (!shut.has(x.act)) { shut.add(x.act); closed(hero, x.act); }
+    return false;
+  });
+  const owed = open.filter((x) => !inHand.has(x.act));
+  if (!has.length && !holds && !owed.length) return null;
   const panel = el('section', { class: 'panel rivets effects', 'aria-label': 'Effects' }, el('h3', { tabindex: '-1', 'data-keep': 'effects:head' }, 'Effects'));
   if (has.length) {
     panel.append(lines(has, fight, (what, e) => keepFocus(async () => {
@@ -480,12 +507,12 @@ export function heroPanel(hero, live, redraw) {
     const button = (words, press, ghost = '') => el('button', { type: 'button', class: `act${ghost} small`, 'data-keep': `owed:${x.act}:${words}`,
       onClick: () => keepFocus(() => press().then(redraw)) }, words);
     panel.append(el('div', { class: 'given-mine' }, el('p', {}, `${x.name} is paid for, and nobody has it yet.`),
-      gone(x, hero, fight) ? null : button('Give it', () => giveNow({ spell: x.spell, feature: x.feature, act: x.act }, hero, live, x.level, true)),
+      gone(x, hero, fight) ? null : button('Give it', async () => await settled(x, live) || giveNow({ spell: x.spell, feature: x.feature, act: x.act }, hero, live, x.level, true)),
       button('Take it back', () => once(`back:${x.act}`, async () => {
-        if (await landed(x.act).catch(() => null)) await closed(hero, x.act); else await undo(x.act);
+        if (!await settled(x, live)) await undo(x.act);
       }), ' ghost')));
   }
-  if (holds && !(hero.toGive || []).some((x) => x.name === hero.concentration)) {
+  if (holds && !open.some((x) => x.name === hero.concentration)) {
     const mine = hero.concentrationId || hero.concentration;
     const on = getState().characters.filter((c) => (c.effects || []).some((e) => !e.over && e.hold?.id === mine)).map((c) => c.name)
       .concat(Object.entries(fight?.effects || {}).filter(([, es]) => es.some((e) => !e.over && e.hold?.id === mine))

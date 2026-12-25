@@ -114,5 +114,47 @@ class Keys(fix.Table):
             self.assertIn(at, bob.evaluate(FOCUS))
 
 
+class LostAnswer(fix.Table):
+    def lost(self):
+        """Aid is on Bob, and the page went away before it heard so."""
+        self.table()
+        ann = self.phone("ann", self.ann)
+        ann.route("**/api/give", lambda r: (r.fetch(), r.abort()))
+        self.cast(ann, "Aid")
+        self.level(ann, 2)
+        self.pick(ann, "Bob")
+        self.shows(ann, "Sent again", ".action-sheet")
+        return ann
+
+    def test_what_arrived_is_not_offered_again(self):
+        ann = self.lost()
+        ann.reload()
+        ann.wait_for_selector("main .hero")
+        self.came(lambda: self.disk("characters", "ann").get("toGive"), None)
+        ann.wait_for_timeout(500)
+        self.assertEqual(ann.locator("text=nobody has it yet").count(), 0)
+        self.assertEqual((self.has("bob"), self.spent()), (["Aid"], {"2": 1}))
+
+    def test_both_ways_look_first(self):
+        self.table()
+        for n, words_ in enumerate(("Give it", "Take it back")):
+            with self.subTest(words_):
+                act = f"a-lost-000{n}"
+                self.give("ann", slotState={"2": 1}, toGive=[{"act": act, "name": "Aid", "spell": "aid", "level": 2, "took": {"slot": 2}}])
+                self.give("bob")
+                ann = self.phone("ann", self.ann)
+                self.shows(ann, "Aid is paid for, and nobody has it yet.", PANEL)
+                # It arrives while the thumb is on its way.
+                ann.evaluate("""async ([where, words, act]) => {
+                  const b = [...document.querySelectorAll(`${where} button`)].find((x) => x.textContent === words);
+                  const { db } = await import('/core/db.js');
+                  await db.give({ act, do: 'give', key: 'aid', by: 'ann', level: 2, to: [{ hero: 'bob' }] });
+                  b.click(); }""", [PANEL, words_, act])
+                self.told(ann, "Bob has Aid already")
+                self.came(lambda: self.disk("characters", "ann").get("toGive"), None)
+                self.assertEqual((self.has("bob"), self.has("kim"), self.spent(), ann.locator(".give-who").count()), (["Aid"], [], {"2": 1}, 0))
+                ann.close()
+
+
 if __name__ == "__main__":
     unittest.main()
