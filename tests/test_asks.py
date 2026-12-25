@@ -373,7 +373,7 @@ class TheDesk(Table):
         first = self.cast("Fireball", {**BALL, "damage": [{"amount": 13, "type": "fire"}, {"amount": 9, "type": "cold"}]})
         second = self.cast("Hold Person", HOLD)
         self.shows(dm, "Kim Ironhand cast Fireball: DEX save DC 13", ".cast-call")
-        self.assertEqual(dm.locator(".cast-call").count(), 2)
+        self.until(dm, "() => document.querySelectorAll('.cast-call').length === 2")
         shoot(dm, "cast-waits", ".cast-call")
         # Fireball gives no number of targets, so nobody is ticked.
         dm.click("button[aria-label='Ask for the save against Fireball, cast by Kim Ironhand']")

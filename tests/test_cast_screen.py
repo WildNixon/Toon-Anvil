@@ -311,7 +311,7 @@ class Materials(Casting):
         self.row(page, "Identify").locator(".cast-ritual").click()
         self.came(lambda: len(self.spells()), 2)
         self.assertEqual(page.locator(SHEET).count(), 0)
-        self.assertNotIn("without", self.spells()[1])
+        self.assertEqual([s for s in self.spells() if "without" in s], [], "they have it, the first time too")
 
 
 class OneSlotATurn(Casting):

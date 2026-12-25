@@ -245,9 +245,10 @@ class Materials(unittest.TestCase):
           const again = cast(kept.hero, 'identify');
           const shown = cast(pearl, 'identify');
           const gem = { ...h, classes: [{ class: 'cleric', level: 9 }], hasMaterials: ['revivify'] };
-          say([agreed, once.hero.hasMaterials ?? null, once.without, kept.hero.hasMaterials, again.ok, again.without, shown.ok, shown.hero.inventory.length, shown.used,
+          say([agreed, once.hero.hasMaterials ?? null, once.without, kept.hero.hasMaterials, again.ok, again.without, shown.ok, shown.hero.inventory.length, shown.used, kept.without, casting.questionWords(cast(hero('cleric', 11), 'find-the-path').questions[0], spell('find-the-path')),
             keys(cast(gem, 'revivify')), agree(gem, 'revivify', {}, { remember: true }).hero.hasMaterials]);""")
-        self.assertEqual(got, [["material:missing:0"], None, ["a pearl worth 100+ GP"], ["identify"], True, [], True, 1, [], ["material:missing:0"], ["revivify"]],
+        self.assertEqual(got, [["material:missing:0"], None, ["a pearl worth 100+ GP"], ["identify"], True, [], True, 1, [], [], "Find the Path asks for a set of divination tools, such as cards or runes, worth 100+ GP. There is none in your pack.",
+                               ["material:missing:0"], ["revivify"]],
                          "what the spell uses up is always asked about")
 
     def test_two_parts_are_two_questions(self):

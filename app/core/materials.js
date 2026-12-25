@@ -24,10 +24,10 @@ export async function loadMaterials() {
 }
 loadMaterials();
 
-/** The parts with a price: [{ names, gem, gp, used, stuff, n, what }]. `what` is the book's words for it. */
+/** The parts with a price: [{ names, gem, gp, used, stuff, n, what }]. `what` is the book's words for it, its dashes as commas. */
 export function materialsFor(spell) {
   const parts = Object.hasOwn(book || {}, spell?.id) ? book[spell.id] : [];
-  return parts.map((part) => ({ gem: false, n: 1, what: String(spell.material || '').replace(/, which the spell consumes$/, ''), ...part }));
+  return parts.map((part) => ({ gem: false, n: 1, what: String(spell.material || '').replace(/, which the spell consumes$/, '').replace(/--/g, ', '), ...part }));
 }
 
 const wordsOf = (name) => (String(name || '').toLowerCase().match(/[a-z]+/g) || [])

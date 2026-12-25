@@ -110,8 +110,9 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
     if (hit && part.used) {
       questions.push({ kind: 'material', state: 'uses', key: `material:uses:${hit.entry.id ?? hit.entry.name}`, part, item: hit.entry, units: hit.units });
     } else if (!hit && (part.used || !waved)) {
-      without.push(part.what);
       shown ||= !part.used;
+      // "I have it" is an answer for this casting too, not only for the next.
+      if (part.used || !remember) without.push(part.what);
       questions.push({ kind: 'material', state: 'missing', key: `material:missing:${i}`, part, item: null });
     }
   });

@@ -258,7 +258,7 @@ class TheSave(Table):
         shoot(kim, "save-asked", ".save-ask")
         # What Kim's phone was sent: no DC, no damage, no foe's answer.
         sent = kim.evaluate("""async () => (await (await fetch('/api/encounters/current',
-          { headers: { 'X-Table-Token': localStorage.getItem('toonanvil.token') } })).text())""")
+          { headers: { 'X-Toon-Token': localStorage.getItem('toonanvil.token') } })).text())""")
         for secret in ('"dc"', '"damage"', '"pass"', '"legendary"'):
             self.assertNotIn(secret, sent)
         self.assertIn('"call"', sent)
@@ -441,7 +441,7 @@ class TheDesk(Table):
         dragon = self.shared()["combatants"][2]
         self.assertEqual((dragon["legendary"]["left"], dragon["recharge"][0]["ready"]), (3, True))
         self.assertNotIn("is back", kim.evaluate("""async () => (await (await fetch('/api/encounters/current',
-          { headers: { 'X-Table-Token': localStorage.getItem('toonanvil.token') } })).text())"""))
+          { headers: { 'X-Toon-Token': localStorage.getItem('toonanvil.token') } })).text())"""))
 
     def test_the_order_by_hand_a_tell_and_a_reaction_spent(self):
         dm = self.desk()
