@@ -26,7 +26,7 @@ import { readRolls, tiltsOf } from './tilts.js';
 import { asFeatures } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
-  applyIncreases, backgroundGifts, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
+  applyIncreases, backgroundGifts, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
 
 /** The skills these features give outright, so that no pick offers them again. */
@@ -53,10 +53,10 @@ export function derive(character, sources = {}) {
     .flatMap((f) => [...(f.effects || []), ...more(f)]), sources.equipment);
   // Feats and the background's gifts, with whatever they still ask.
   const feats = heroFeats(ch, sources, totalLevel,
-    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...givenSkills(features), ...tools(picks.effectsOf)
-      .map((t) => t.name.toLowerCase())]);
+    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...tools(picks.effectsOf).map((t) => t.name.toLowerCase())],
+    [...givenSkills(features), ...tools().map((t) => t.name.toLowerCase())]);
   features.push(...feats.features);
-  picks.settleOptions(feats.holds, feats.skills, new Set(tools().map((t) => slug(t.name))));
+  picks.settleOptions(feats.holds, new Set([...feats.skills, ...givenSkills(features)]), new Set(tools().map((t) => slug(t.name))));
 
   /* What is worn, which decides what may be used at all. */
   const shieldWorn = (ch.inventory || []).some((i) => i.equipped && isShield(i));
@@ -259,10 +259,20 @@ export function derive(character, sources = {}) {
 
   const skillProfs = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const expertise = new Set((ch.expertise || []).map((s) => s.toLowerCase()));
+  const skillFrom = {};       // who gave it, for those that nobody had to tick
   for (const e of byType('proficiency')) {
-    if (e.kind === 'skill') for (const v of e.values || []) skillProfs.add(v.toLowerCase());
+    if (e.kind === 'skill') for (const v of (e.values || []).map((x) => x.toLowerCase())) {
+      skillProfs.add(v);
+      // A feat taken by way of the species is the feat's.
+      skillFrom[v] ||= (!/^feat:/.test(e._from.id) && /^Species \((.+)\)$/.exec(e._from.origin)?.[1]) || e._from.name;
+    }
   }
   picks.settleExpertise(skillProfs, expertise);
+  // Nothing left to name: the rules put nothing else in its place, so it is said.
+  for (const c of picks.list) if (c.ticks && !c.value && !c.options.length) {
+    c.problem = `${(c.from_.e.only || Object.keys(SKILLS)).map((s) => capital(s) + (skillFrom[s] ? ` from ${skillFrom[s]}` : ''))
+      .join(', ')}: all there already. The rules give no other skill instead.`;
+  }
   const skillBonus = Object.fromEntries(Object.keys(checkBonus ? SKILLS : {}).map((s) => [s, checkBonus]));
   for (const e of byType('skill_bonus')) {
     for (const s of e.skills) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
@@ -274,6 +284,7 @@ export function derive(character, sources = {}) {
     return [skill, {
       ability: ab,
       proficient: prof,
+      from: skillFrom[skill] || null,
       expertise: exp,
       half: exp || prof ? 0 : jack,
       bonus: skillBonus[skill] || 0,
@@ -710,17 +721,20 @@ function resolveChoices(features, ch, sources, quiet = []) {
     offer.push((holds, featSkills, tools) => {
       // Theirs already by way of a feat slot, or the Skilled feat, or a gift.
       const had = (x, key) => (/^(styles|origin feats)$/.test(x.from) && holds.has(key))
-        || (x.from === 'skills' && featSkills.has(key)) || (x.from === 'tools' && tools.has(key));
+        || (x.from === 'skills' && featSkills.has(key)) || ((x.from === 'tools' || x.tools) && tools.has(key));
       const spent = (o) => (o.effects || []).some((x) => x.type === 'choice' && x.pool
         && (asked.get(x.pool) || 0) >= choiceOptions(x, f, ch, sources)
           .filter((y) => !had(x, y.key)).length);
       for (const c of entries) {
+        // For setChoice: the class skills due, and what comes from elsewhere.
+        if (e.ticked) c.ticks = { ...skillsDue(ch, sources.classes), given: [...featSkills] };
         c.options = all.filter((o) => allowed(o.key, values) && (o.key === c.value
           || ((o.repeatable || !take(pool).has(o.key)) && !spent(o) && !had(e, o.key))));
         // A pick from before is kept and said, not taken away: with the forge
         // closed nobody could put another in its place.
         if (c.value && e.from !== 'styles' && had(e, c.value)) {
-          c.problem = `${known.get(c.value).label} is taken twice. It counts once.`;
+          c.twice = known.get(c.value).label;
+          c.problem = `${c.twice} is taken twice. It counts once.`;
         }
       }
     });
@@ -780,8 +794,9 @@ function resolveChoices(features, ch, sources, quiet = []) {
           .map((s) => ({ key: s, label: capital(s) }));
       }
       // Nobody can answer a question that has no answers. It comes back when
-      // there is one: expertise waits for a skill to be proficient in.
-      list.splice(0, list.length, ...list.filter((c) => c.value || c.options.length));
+      // there is one: expertise waits for a skill to be proficient in. The
+      // skill of a species stays, and derive() says why.
+      list.splice(0, list.length, ...list.filter((c) => c.value || c.options.length || c.ticks));
     },
   };
 }
@@ -795,10 +810,13 @@ function choiceOptions(e, f, ch, sources) {
     case 'expertise': return [];                  // settleExpertise fills these
     case 'skills': {
       const have = new Set((ch.skills || []).map((s) => s.toLowerCase()));
-      return Object.keys(SKILLS)
-        .filter((s) => (!e.only || e.only.includes(s)) && !have.has(s))
-        .map((s) => ({ key: s, label: capital(s),
-          effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] }));
+      // One ticked for the class may be the answer: the tick is free again then.
+      return [...Object.keys(SKILLS)
+        .filter((s) => (!e.only || e.only.includes(s)) && (e.ticked || !have.has(s)))
+        .map((s) => ({ key: s, label: capital(s), ...(have.has(s) ? { note: 'already ticked',
+          text: 'You ticked this for your class. Named here, that tick is free again, and another class skill may be due.' } : {}),
+          effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] })),
+      ...(e.tools ? choiceOptions({ from: 'tools' }, f, ch, sources) : [])];
     }
     case 'tools': return toolNames(sources.equipment, e.kinds).map((n) => ({ key: slug(n), label: n,
       effects: [{ type: 'proficiency', kind: 'tool', values: [n] }] }));
@@ -864,6 +882,7 @@ export const otherSpeeds = (d) => ['fly', 'climb', 'swim', 'burrow']
  * goes in `choices`. An empty value takes the pick back.
  */
 export function setChoice(character, choice, value) {
+  const was = character.choices?.[choice.key];      // another device may have answered since
   const [home, other] = choice.changes ? ['toggles', 'choices'] : ['choices', 'toggles'];
   for (const k of [home, other]) {
     if (character[k] && choice.key in character[k]) {
@@ -876,6 +895,20 @@ export function setChoice(character, choice, value) {
   if (choice.value && choice.value !== value && /expertise/.test(choice.key)
     && (character.expertise || []).length) {
     character.expertise = character.expertise.filter((s) => s.toLowerCase() !== choice.value);
+  }
+  // The skill of a species is given up. Was it ticked for the class too, it is
+  // a class skill again as long as one is due; an answer only taken back ('',
+  // not null) leaves the tick, and one too many is said (skillLines). Expertise
+  // goes when nothing else gives the skill.
+  if (choice.ticks && was && was !== value) {
+    const { n, from, given } = choice.ticks;
+    const named = Object.entries(character.choices || {}).filter(([k]) => /^species:/.test(k)).map(([, v]) => v);
+    const ticks = new Set((character.skills || []).map((s) => s.toLowerCase()));
+    const others = [...ticks].filter((s) => s !== was && !given.includes(s) && !named.includes(s)).length;
+    const stays = ticks.has(was) && (!n || value === '' || (others < n && (!from.length || from.includes(was))));
+    const without = (list) => (list || []).filter((s) => s.toLowerCase() !== was);
+    if (!stays) character.skills = without(character.skills);
+    if (!stays && !given.includes(was)) character.expertise = without(character.expertise);
   }
   return character;
 }
@@ -1007,7 +1040,7 @@ function collectFeatures(ch, sources) {
   if (species) {
     const traitEffects = overlay.species?.[species.id] || {};
     for (const t of species.traits || []) {
-      push((t.effects || []).length ? t : { ...t, effects: traitEffects[t.name] || [] },
+      push({ ...t, effects: skillTrait(species, t, t.effects?.length ? t.effects : traitEffects[t.name] || []) },
         `Species (${species.name})`, 1);
     }
   }

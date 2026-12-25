@@ -25,6 +25,7 @@ import {
 import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
+import { skillLines } from '../../core/feats.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tradesOf } from '../../ui/trade.js';
@@ -240,7 +241,7 @@ function paint() {
     main.append(...(first ? [laid, heroPanel(derived)] : [heroPanel(derived), laid]));
     // What is still to be chosen can wait for a quiet moment, and an attack
     // cannot, so it stands below the attacks with a way down to it.
-    const undecided = choicesPanel(derived);
+    const undecided = choicesPanel(derived, skillLines(character, derived, getState().compendium?.classes));
     if (undecided) {
       undecided.id = 'still-to-choose';
       main.append(el('button', { class: 'act ghost small to-choose', type: 'button',
@@ -983,8 +984,8 @@ function skillsPanel(d) {
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
         tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
       },
-    }, el('span', { class: 'skill-name' }, cap(skill), why || leaning(info)
-      ? el('small', {}, [why, leaning(info)].filter(Boolean).join(' · ')) : null),
+    }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(info)
+      ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(info)].filter(Boolean).join(' · ')) : null),
     el('span', { class: 'skill-mod' }, sign(info.mod))));
   }
   panel.append(list);
@@ -1330,10 +1331,10 @@ function choiceField(c, d, onPick) {
   const byId = (id) => c.options.find((o) => o.key === id);
   const pick = el('select', { 'aria-label': c.name, 'data-keep': `choice:${c.key}` },
   el('option', { value: '' }, 'Not chosen yet'),
-  ...c.options.map((o) => el('option', { value: o.key }, o.label)));
+  ...c.options.map((o) => el('option', { value: o.key }, c.ticks && o.note ? `${o.label} (${o.note})` : o.label)));
   pick.value = c.value || '';
   const text = el('div', { class: 'choice-text' });
-  const explain = () => { text.innerHTML = md(byId(pick.value)?.text || ''); };
+  const explain = () => { text.innerHTML = md(byId(pick.value)?.text || (c.options.length ? '' : c.problem) || ''); };
   pick.addEventListener('change', () => { explain(); onPick?.(pick.value); });
   explain();
   return { pick, text };
@@ -1358,11 +1359,11 @@ function grouped(list) {
  * five invocations to pick, and five lists of 28 fill a phone.
  *
  * Build draws its own list, made picks included, and writes them down with
- * the same setChoice.
+ * the same setChoice. `owed` is what only Build can put right.
  */
-function choicesPanel(d) {
+function choicesPanel(d, owed = []) {
   const list = (d.choices || []).filter((c) => !c.value);
-  if (!list.length) return null;
+  if (!list.length && !owed.length) return null;
   const panel = el('div', { class: 'panel rivets accent' });
   panel.append(el('span', { class: 'lvl accent' }, 'Still to choose'));
 
@@ -1391,7 +1392,13 @@ function choicesPanel(d) {
     (mine === groups[0] ? panel : rest).append(box);
   }
   if (groups.length > 1) panel.append(rest);
-  panel.append(el('p', { class: 'fine' },
+  if (owed.length) {
+    const { character } = getState();
+    const open = session.ownedCharacterIds() === null || session.forgeOpen() || session.myGrant(character.id) !== null;
+    panel.append(...owed.map((q) => el('p', { class: 'said owed' }, q.text)),
+      el('p', { class: 'fine' }, open ? 'This is done in Build.' : 'Build does this when the DM opens it.'));
+  }
+  if (groups.length) panel.append(el('p', { class: 'fine' },
     'This is part of who they are. Changing it later is done in Build, '
     + 'except what a rest can change: that is on the Features tab.'));
   return panel;

@@ -126,6 +126,85 @@ export function backgroundGifts(bg) {
       .map((s) => s.trim()).filter(Boolean) };
 }
 
+/* ------------------------------------------------------------------ */
+/* skills                                                              */
+/* ------------------------------------------------------------------ */
+
+const skillsIn = (text) => Object.keys(SKILLS).filter((s) => new RegExp(`\\b${s}\\b`, 'i').test(text));
+const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+const NUMBER = 'one|two|three|four|five|\\d+';
+
+/** "Choose 2: Arcana, History, or Religion" as { n, from }. `from` is empty when any will do. */
+export function classSkills(cls) {
+  const said = cls?.skillChoices || '';
+  return { n: Number(/choose\s+(?:any\s+)?(\d+)/i.exec(said)?.[1]) || 0, from: skillsIn(said.split(':')[1] || '') };
+}
+
+/**
+ * The class skills due to a hero, as { n, from }. A second class brings one of
+ * its own when it is a bard, a ranger or a rogue. `n` is 0 when nobody knows.
+ */
+export function skillsDue(ch, classes) {
+  const [first, ...more] = (ch.classes || []).map((e) => (classes || []).find((c) => c.id === String(e.class).toLowerCase()));
+  const own = classSkills(first);
+  const extra = more.filter((c) => /^(bard|ranger|rogue)$/.test(c?.id)).map(classSkills);
+  const lists = [own, ...extra].map((x) => x.from);
+  return { n: own.n && own.n + extra.length, from: lists.every((l) => l.length) ? lists.flat() : [] };
+}
+
+/**
+ * What is wrong with the skills, as { key, text }: a pick that is held twice,
+ * and class skills short or too many. Only said, for nothing is taken away.
+ * A tick that the background, the species or a feat gives as well is not a
+ * class skill: by the rules another is picked in its place. The species' own
+ * skill is a question by itself.
+ */
+export function skillLines(ch, derived, classes) {
+  const given = new Set([
+    ...(derived?.choices || []).filter((c) => /^species:/.test(c.key)).map((c) => c.value),
+    ...(derived?.features || []).filter((f) => /^feat:/.test(f.id) || /^(Species|Background)\b/.test(f.origin))
+      .flatMap((f) => (f.effects || []).filter((e) => e.type === 'proficiency' && e.kind === 'skill'))
+      .flatMap((e) => (e.values || []).map((s) => s.toLowerCase()))]);
+  const own = new Set((ch.skills || []).map((s) => s.toLowerCase()).filter((s) => s in SKILLS && !given.has(s)));
+  const { n } = skillsDue(ch, classes);
+  const off = Math.abs(n - own.size);
+  const word = off === 1 ? 'skill' : 'skills';
+  return [
+    ...(derived?.choices || []).filter((c) => c.twice).map((c) => ({ key: c.key, text: `${c.twice} is taken twice (${c.name})` })),
+    ...(n && off ? [{ key: 'skills', text: own.size < n ? `${off} more ${word}` : `${off} class ${word} too many` }] : []),
+  ];
+}
+
+/**
+ * The effects of a species trait, with the skill it gives or lets them choose.
+ * Read from its words ("You gain proficiency in one skill of your choice"),
+ * as the origin feat is, so that it holds for every species. An effect that
+ * says it already, or says how many and not which, goes before the words.
+ */
+export function skillTrait(species, trait, effects) {
+  const ask = (n, only, i = 0, tools = false) => ({ type: 'choice', from: 'skills', key: `species:${slug(trait.name)}${i ? `:${i + 1}` : ''}`,
+    name: `Skill${tools ? ' or tool' : ''} from ${species.name}`, count: [[1, n]], pool: 'skill', ticked: true, ...(tools ? { tools } : {}), ...(only.length ? { only } : {}) });
+  const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.type === 'choice' && e.from === 'skills');
+  if (effects.some(isSkill)) {
+    return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? ask(e.choose, (e.values || []).map((v) => v.toLowerCase()), i) : e));
+  }
+  const out = [...effects];
+  // Two other ways to write it, said the usual way first.
+  const text = (trait.text || '')
+    .replace(new RegExp(`\\bChoose (${NUMBER}) ([^.]*\\bskills?\\b[^.]*)\\. You (?:gain|have) proficiency (?:in|with) (?:that|those|the chosen) skills?`, 'gi'), 'You gain proficiency in $1 $2')
+    .replace(new RegExp(`\\bYou (gain|have) (${NUMBER}) skill proficienc(?:y|ies)\\b`, 'gi'), 'You $1 proficiency in $2 skills');
+  // Only a reason may stand before it: "while raging" is not for good.
+  for (const [, said] of text
+    .matchAll(/(?:^|[.!:][*_]*\s+|\n)[*_]*(?:(?:(?:(?:Thanks|Owing|Due) to|Because of|In addition)[^.,]*, )?You (?:also )?(?:(?:gain|have) proficiency|are proficient)|(?:Your|This|These) [^.,]*?\b(?:gives?|grants?) you proficiency) (?:in|with) ([^.]+)/gi)) {
+    const many = new RegExp(`\\b(${NUMBER}) (?:(?:additional|extra|other|more|of the following) )*skills?\\b( or (?:one )?tool\\b)?`, 'i').exec(said);
+    const given = skillsIn(many ? said.slice(0, many.index) : said);
+    if (many) out.push(ask(COUNT[many[1].toLowerCase()] || Number(many[1]), skillsIn(said.slice(many.index)), out.length, Boolean(many[2])));
+    if (!many && given.length > 1 && /\bor\b/i.test(said)) out.push(ask(1, given, out.length));
+    else if (given.length) out.push({ type: 'proficiency', kind: 'skill', values: given });
+  }
+  return out;
+}
+
 /** Said beside an increase chosen here, when the old text box holds some too. */
 function typedToo(ch) {
   const list = Object.entries(ch.abilityBonuses || {}).filter(([, v]) => v)
@@ -325,13 +404,13 @@ function takeFeat(ch, slot, feat, scores, state) {
   const style = state.styles[feat.id] || [];
   const effects = [...(rule.effects || []), ...style];
   const picked = [];
-  const ask = (part, label, options, problem = null) => {
+  const ask = (part, label, options, problem = null, twice = null) => {
     const key = `${slot.key}:${part}`;
     const stored = ch.choices?.[key];
     const value = options.some((o) => o.key === stored) ? stored : null;
     if (!options.length) return null;     // Grappler, with both scores at 20
     state.choices.push({ key, name: `${feat.name}: ${label}`, options, value, panel: 'feats',
-      parent: slot.key, from: slot.origin, problem });
+      parent: slot.key, from: slot.origin, problem: twice ? `${twice} is taken twice. It counts once.` : problem, ...(twice ? { twice } : {}) });
     if (value) picked.push(options.find((o) => o.key === value).label);
     return value;
   };
@@ -347,11 +426,15 @@ function takeFeat(ch, slot, feat, scores, state) {
     const got = parts.map((part, i) => {
       const gone = parts.filter((p) => p !== part).map(stored);
       return ask(part, `skill or tool ${i + 1}`, plain(all.filter((x) => x === stored(part)
-        || (!gone.includes(x) && !had.has(x.toLowerCase())))));
+        || (!gone.includes(x) && !had.has(x.toLowerCase())))), null,
+      // Kept and said when something that is no pick, or an earlier one, gives it too.
+      all.includes(stored(part)) && (state.fixed.has(stored(part).toLowerCase())
+        || parts.slice(0, i).some((p) => stored(p) === stored(part))) ? stored(part) : null);
     }).filter(Boolean);
+    for (const v of got) for (const list of [state.skills, state.fixed]) list.add(v.toLowerCase());
     const skills = got.filter((v) => v.toLowerCase() in SKILLS);
     const tools = got.filter((v) => !skills.includes(v));
-    skills.forEach((s) => { state.skills.add(s.toLowerCase()); state.given.add(s.toLowerCase()); });
+    skills.forEach((s) => state.given.add(s.toLowerCase()));
     if (skills.length) effects.push({ type: 'proficiency', kind: 'skill', values: skills });
     if (tools.length) effects.push({ type: 'proficiency', kind: 'tool', values: tools });
   }
@@ -395,13 +478,14 @@ function takeFeat(ch, slot, feat, scores, state) {
  * `held` is the features of feats that came by another road: a fighting style,
  * or the origin feat of a warlock's invocation. The second has questions too.
  * `skills` is what they have already, tools too, so Skilled does not offer it.
+ * `fixed` is the part of it that nobody picked: Skilled says when it is that.
  *
  * `holds` in the answer is the feats that may not be taken again by another
  * road, and `skills` the ones that came with Skilled.
  *
  * @returns {{features: object[], choices: object[], holds: Set, skills: Set}}
  */
-export function heroFeats(ch, sources, totalLevel, held = [], skills = []) {
+export function heroFeats(ch, sources, totalLevel, held = [], skills = [], fixed = []) {
   const feats = sources.feats || [];
   const byId = (id) => feats.find((f) => f.id === id);
   const features = [];
@@ -421,7 +505,7 @@ export function heroFeats(ch, sources, totalLevel, held = [], skills = []) {
   const casts = (id) => Boolean(RULES.feats?.[id]?.spells);
   const allLists = Object.keys(RULES.spellLists || {}).length;
   for (const id of chosen) if (casts(id) && chosen.filter((x) => x === id).length >= allLists) holds.add(id);
-  const state = { choices: [], skills: new Set(skills), given: new Set(), lists: [],
+  const state = { choices: [], skills: new Set([...skills, ...fixed]), fixed: new Set(fixed), given: new Set(), lists: [],
     applied: new Set(have.filter(isStyle)),
     magic: [...have.filter(casts).map((id) => `feat:held:${id}`),
       ...listed.flatMap((id, i) => (casts(id) ? [`feat:listed-${i + 1}`] : [])),
@@ -484,7 +568,7 @@ export function heroFeats(ch, sources, totalLevel, held = [], skills = []) {
     const wrong = value && blocked.find((b) => b.key === value
       && (again || b.why !== 'you already have it'));
     state.choices.push({ key: slot.key, name: slot.name, options, value, panel: 'feats',
-      from: slot.origin, feat: true, blocked,
+      from: slot.origin, feat: true, blocked, ...(again ? { twice: byId(value).name } : {}),
       // Flagged, never stripped: the same rule as an overfull spellbook.
       problem: again ? `${byId(value).name} is taken twice. It counts once.`
         : wrong ? `${wrong.label} ${wrong.why}.` : null });

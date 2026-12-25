@@ -801,7 +801,8 @@ export const SUITES = [
           for (const key of ['subclass:0', 'background:increase', 'feat:background', 'feat:species',
             'skills', 'spells']) c.ok(open.includes(key), `it asks about ${key}`, open.join(', '));
           const texts = ask({ ...fresh, skills: ['arcana', 'history', 'insight'] }).map((q) => q.text);
-          c.ok(texts.includes('2 more skills'), 'five skills for a human sage wizard: three ticked, two to go',
+          c.ok(texts.includes('1 more skill') && texts.includes('Skill from Human'),
+            'five skills for a human sage wizard: three ticked, one for the class and one for the human to go',
             texts.join(', '));
           const done = makeChar({ species: 'orc', background: 'soldier', abilityMethod: 'array',
             abilityBonuses: { str: 2, con: 1 }, choices: { 'feat:background': 'savage-attacker' },
@@ -1179,11 +1180,12 @@ export const SUITES = [
             .filter((x) => x.panel !== 'feats').map((x) => x.group))].sort();
           // makeChar's hero is a soldier, who picks a gaming set.
           const set = 'tool-background-soldier';
-          c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order', set], 'cleric');
-          c.eq(kinds('druid'), ['elemental-fury', 'primal-order', set], 'druid');
+          const human = 'species:skillful';
+          c.eq(kinds('cleric'), ['blessed-strikes', 'divine-order', human, set], 'cleric');
+          c.eq(kinds('druid'), ['elemental-fury', 'primal-order', human, set], 'druid');
           c.eq(kinds('ranger'), ['defensive-tactics', 'expertise-ranger', 'expertise-ranger-deft',
-            'fighting-style-ranger', 'hunters-prey', 'language-ranger', set, 'weapon-mastery-ranger'], 'ranger');
-          c.eq(kinds('wizard'), ['expertise-wizard', 'signature-spell-1', 'signature-spell-2',
+            'fighting-style-ranger', 'hunters-prey', 'language-ranger', human, set, 'weapon-mastery-ranger'], 'ranger');
+          c.eq(kinds('wizard'), ['expertise-wizard', 'signature-spell-1', 'signature-spell-2', human,
             'spell-mastery-1', 'spell-mastery-2', set], 'wizard');
 
           // Grow each class a level at a time, answering everything. A pick
@@ -3019,6 +3021,259 @@ export const SUITES = [
           };
           c.eq([owed([]), owed(['perception', 'insight']), owed(['athletics', 'perception'])],
             ['2 more skills', undefined, '1 more skill'], 'and a class pick spent on one of them is still owed');
+        },
+      },
+      {
+        id: 'a_species_asks_for_its_skill',
+        title: 'The skill of a human or an elf is a question of its own',
+        why: 'Nobody asked. People ticked it among the class skills, or missed it.',
+        async run(c, { sources }) {
+          c.feature('characters', 'species', 'skills');
+          const { pickSpecies } = levelup;
+          const soldier = (species, skills, more = {}) => makeChar({ classes: [{ class: 'fighter', level: 1, subclass: null }],
+            species, background: 'soldier', skills, choices: {}, ...more });
+          const at = (ch, src = sources) => derive(ch, src);
+          const ask = (d) => d.choices.filter((x) => /^species:/.test(x.key));
+          const keys = (q) => q.options.map((o) => o.key);
+          const has = (d) => Object.keys(d.skills).filter((k) => d.skills[k].proficient).sort();
+          const owed = (ch) => levelup.openQuestions(ch, at(ch), { ...sources, spells: [] })
+            .filter((q) => q.key === 'skills' || /^species:/.test(q.key)).map((q) => q.text);
+
+          c.eq(sources.species.filter((s) => ask(at(soldier(s.id, []))).length).map((s) => s.id), ['elf', 'human'],
+            'of the species in the book these two ask, by their own words');
+          const elf = ask(at(soldier('elf', [])))[0];
+          c.eq([elf.name, elf.value, keys(elf)], ['Skill from Elf', null, ['insight', 'perception', 'survival']], 'an elf, one of three');
+
+          const fresh = soldier('human', ['perception', 'insight']);
+          const [q] = ask(at(fresh));
+          c.eq(keys(q).filter((k) => ['athletics', 'intimidation'].includes(k)), [], 'a human is not offered what the background gave');
+          c.eq(q.options.filter((o) => o.note).map((o) => [o.key, o.note]), [['insight', 'already ticked'], ['perception', 'already ticked']],
+            'the ticks of the class are, and say so');
+          c.eq([keys(q).length, owed(fresh)], [16, ['Skill from Human']], 'any of the others, and it is said to be open');
+          const done = setChoice(structuredClone(fresh), q, 'survival');
+          c.eq([at(done).skills.survival.from, at(done).skills.athletics.from, at(done).skills.insight.from, owed(done)],
+            ['Human', 'Soldier', null, []], 'answered, it says where it is from');
+          c.eq(at(done).skills.survival.mod, at(fresh).skills.survival.mod + 2, 'and counts');
+
+          const more = at({ ...done, classes: [{ class: 'bard', level: 3, subclass: 'college-of-lore' }],
+            choices: { ...done.choices, 'feat:species': 'skilled' } }).choices;
+          const offers = (key, v) => more.find((x) => x.key === key).options.some((o) => o.key.toLowerCase() === v);
+          c.eq([offers('lore-skill-1', 'survival'), offers('feat:species:pick-1', 'survival'), offers('lore-skill-1', 'athletics')],
+            [false, false, false], 'neither a class feature nor Skilled offers it again');
+          const both = at({ ...done, choices: { 'feat:species': 'skilled', 'feat:species:pick-1': 'Stealth' } });
+          c.ok(!keys(ask(both)[0]).includes('stealth'), 'nor the human what Skilled gave');
+          c.ok(/Insight is taken twice/.test(ask(at(soldier('human', [], { background: 'acolyte', choices: { 'species:skillful': 'insight' } })))[0].problem),
+            'one the background brings later is kept, and said');
+
+          const old = soldier('human', ['Perception', 'insight', 'survival', 'athletics']);
+          const [open] = ask(at(old));
+          c.eq([open.value, has(at(old)), owed(old)],
+            [null, ['athletics', 'insight', 'intimidation', 'perception', 'survival'], ['Skill from Human', '1 class skill too many']],
+            'a human who ticked it for the class keeps all, gains none, and is asked');
+          c.ok(['perception', 'insight', 'survival'].every((k) => keys(open).includes(k)) && !keys(open).includes('athletics'),
+            'and may name the one that was meant');
+          const named = setChoice(structuredClone(old), open, 'survival');
+          c.eq([has(at(named)), owed(named), at(named).skills.survival.from], [has(at(old)), [], 'Human'],
+            'which changes nothing on the sheet');
+          c.eq(named.skills, old.skills, 'nor what a closed forge keeps shut');
+          c.eq(owed({ ...named, skills: ['insight', 'survival'] }), ['1 more skill'], 'and that tick is no class skill any more');
+          c.ok(keys(ask(at(makeChar({ species: 'elf', background: 'soldier', skills: ['arcana', 'perception'],
+            classes: [{ class: 'wizard', level: 1, subclass: null }] })))[0]).includes('perception'),
+          'a tick the class does not have can only be the elf\'s');
+          const again = setChoice(structuredClone(named), ask(at(named))[0], 'stealth');
+          c.eq(has(at(again)), ['athletics', 'insight', 'intimidation', 'perception', 'stealth'], 'another answer gives the old one up');
+
+          const gone = pickSpecies({ ...named, expertise: ['survival'] }, 'elf', at(named));
+          c.eq([gone.species, gone.choices, has(at(gone)), gone.expertise], ['elf', {}, ['athletics', 'insight', 'intimidation', 'perception'], []],
+            'and another species forgets it');
+          c.eq(pickSpecies(old, 'orc', at(old)).skills, old.skills, 'but not a tick nobody called the human\'s');
+
+          // Every order of choosing. `rename` is what Build does with an answer.
+          const rename = (ch, v) => setChoice(structuredClone(ch), ask(at(ch))[0], v);
+          const ranger = (skills, more) => soldier('elf', skills, { background: 'acolyte',
+            classes: [{ class: 'ranger', level: 1, subclass: null }], ...more });
+          const full = ranger(['perception', 'stealth', 'survival']);
+          c.eq([keys(ask(at(full))[0]), owed(full)], [['perception', 'survival'], ['Skill from Elf']],
+            'an elf ranger who ticked all three is still asked, and may name a tick');
+          const freed = rename(full, 'perception');
+          c.eq([has(at(freed)), owed(freed), at(freed).skills.perception.from], [has(at(full)), ['1 more skill'], 'Elf'], 'which frees it');
+          const first = { ...rename(ranger([]), 'perception'), skills: ['stealth', 'survival', 'nature'] };
+          c.eq([owed(first), has(at(first)).length], [[], 6], 'the question first and the class after comes to six too');
+
+          const stuck = ranger([], { choices: { 'feat:species': 'skilled' }, feats: ['skilled'] });
+          Object.assign(stuck.choices, { 'feat:listed-1:pick-1': 'Perception', 'feat:listed-1:pick-2': 'Survival' });
+          const [none] = ask(at(stuck));
+          c.eq([none?.options, none?.problem, owed(stuck)], [[],
+            'Insight from Acolyte, Perception from Skilled, Survival from Skilled: all there already. The rules give no other skill instead.',
+            ['Skill from Elf', '3 more skills']], 'nothing left to name: the question stays, and says why');
+
+          const feat = soldier('human', ['perception', 'insight'], { choices: { 'feat:species': 'skilled', 'feat:species:pick-1': 'Stealth' } });
+          c.eq([at(feat).skills.stealth.from, owed(feat)], ['Skilled', ['Skill from Human']], 'a skill from Skilled is not the human\'s');
+          const over = rename({ ...rename(fresh, 'perception'), skills: ['perception', 'insight', 'survival'] }, '');
+          c.eq([has(at(over)).length, owed(over)], [5, ['Skill from Human', '1 class skill too many']],
+            'an answer taken back when the class is full takes no tick away, and says there is one too many');
+          c.eq(owed(rename(over, 'acrobatics')), ['1 class skill too many'], 'as long as there is');
+          c.eq(owed(rename(over, 'survival')), [], 'until that one is named again');
+          c.eq(owed(soldier('orc', ['perception', 'insight', 'survival', 'history'])), ['2 class skills too many'], 'an old hero hears it too');
+          c.eq(owed(soldier('orc', ['perception'], { classes: [{ class: 'homemade', level: 1 }] })), [], 'not where nobody knows how many');
+          const wide = (skills) => owed(soldier('orc', skills, { classes: [{ class: 'fighter', level: 1 }, { class: 'rogue', level: 1 }] }));
+          c.eq([wide(['perception', 'insight', 'stealth']), wide(['perception', 'insight'])], [[], ['1 more skill']],
+            'a second class that brings a skill of its own is counted');
+          const all = (ch) => levelup.openQuestions(ch, at(ch), { ...sources, spells: [] }).map((q) => q.text);
+          const monk = levelup.pickBackground(soldier('human', ['medicine', 'persuasion'], { classes: [{ class: 'cleric', level: 1, subclass: null }],
+            choices: { 'species:skillful': 'survival', 'feat:species': 'skilled', 'feat:species:pick-1': 'Religion', 'feat:species:pick-2': 'Stealth',
+              'feat:species:pick-3': 'Thieves\' Tools' } }), 'acolyte', sources);
+          c.ok(all(monk).includes('Religion is taken twice (Skilled: skill or tool 1)'), 'a pick of Skilled that the background brings later is said', all(monk).join(', '));
+          c.eq(at(monk).choices.filter((x) => x.problem).map((x) => [x.key, x.problem]),
+            [['feat:species:pick-1', 'Religion is taken twice. It counts once.']], 'under the pick, and only there');
+          c.ok(all(levelup.pickBackground(monk, 'criminal', sources)).filter((t) => /taken twice/.test(t)).length === 2, 'a tool as well as a skill');
+          c.eq(owed({ ...feat, skills: ['perception', 'stealth'] }), ['Skill from Human', '1 more skill'], 'and a class tick spent on it is owed');
+
+          const druid = soldier('elf', ['nature', 'perception'], { classes: [{ class: 'druid', level: 1, subclass: null }] });
+          c.ok(keys(ask(at(druid))[0]).includes('perception'), 'a tick can be named when there are no more than the class gives');
+          c.eq(owed(rename(druid, 'perception')), ['1 more skill'], 'and another is due');
+
+          const three = soldier('human', ['perception', 'insight', 'survival']);
+          const right = rename(rename(three, 'perception'), 'survival');
+          c.eq([has(at(right)), owed(right)], [has(at(three)), []], 'a wrong first answer put right costs nothing');
+          c.eq(has(at(rename(rename(three, 'survival'), ''))), has(at(three)), 'nor does one taken back');
+          const stale = setChoice(rename(three, 'survival'), ask(at(three))[0], 'stealth');
+          c.eq([has(at(stale)), owed(stale)], [['athletics', 'insight', 'intimidation', 'perception', 'stealth'], []],
+            'and a page that had not seen the first answer still replaces it');
+
+          const twice = soldier('human', ['perception', 'insight'], { choices: { 'species:skillful': 'athletics' }, expertise: ['athletics'] });
+          c.eq(owed(twice), ['Athletics is taken twice (Skill from Human)'], 'one the background gives as well is said to be one short');
+          const orc = pickSpecies(twice, 'orc', at(twice));
+          c.eq([at(orc).skills.athletics.expertise, at(orc).skills.athletics.from], [true, 'Soldier'], 'expertise stays while the background gives the skill');
+
+          // Shuffled, against a count from the bare record: what is held, with
+          // what is said to be missing or too many, comes to what is due.
+          let seed = 7;
+          const roll = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+          const pick = (list) => list[roll(list.length)];
+          const CLASS = { barbarian: 2, bard: 3, cleric: 2, druid: 2, fighter: 2, monk: 2, paladin: 2, ranger: 3, rogue: 4, sorcerer: 2, warlock: 2, wizard: 2 };
+          const BG = { acolyte: ['insight', 'religion'], criminal: ['sleight of hand', 'stealth'], sage: ['arcana', 'history'], soldier: ['athletics', 'intimidation'] };
+          const count = (ch, d) => {
+            const from = {};
+            const add = (v, who) => { if (v in d.skills) (from[v] ||= []).push(who); };
+            for (const v of BG[ch.background]) add(v, ch.background[0].toUpperCase() + ch.background.slice(1));
+            const own = { human: ['species:skillful', 'Human'], elf: ['species:keen-senses', 'Elf'] }[ch.species];
+            let due = 2 + CLASS[ch.classes[0].class] + ch.classes.slice(1).filter((x) => /bard|ranger|rogue/.test(x.class)).length;
+            const picks = (n, key, who) => { due += n; for (let i = 1; i <= n; i += 1) add(String(ch.choices[key(i)] || '').toLowerCase(), who); };
+            if (own) picks(1, () => own[0], own[1]);
+            if (own && ch.choices['feat:species'] === 'skilled') picks(3, (i) => `feat:species:pick-${i}`, 'Skilled');
+            const given = new Set(Object.keys(from));
+            for (const x of ch.classes) {
+              if (x.class === 'bard' && x.subclass) picks(3, (i) => `lore-skill-${i}`, 'Bonus Proficiencies');
+              if (x.class === 'barbarian' && x.level >= 3) picks(1, () => 'primal-knowledge', 'Primal Knowledge');
+            }
+            return { from, due, given };
+          };
+          const PICKS = /^species:|:pick-|^lore-skill|^primal-knowledge/;
+          const wrong = [];
+          const met = new Set();
+          for (let round = 0; round < 150 && wrong.length < 5; round += 1) {
+            let ch = soldier(pick(['elf', 'human', 'human', 'orc']), [], { background: pick(Object.keys(BG)),
+              classes: [{ class: pick(Object.keys(CLASS)), level: 1, subclass: null }] });
+            const steps = [`${ch.species} ${ch.classes[0].class} ${ch.background}`];
+            for (let i = 0; i < 20; i += 1) {
+              const d = at(ch);
+              const lines = levelup.openQuestions(ch, d, { ...sources, spells: [] });
+              const said = (re) => Number(re.exec(lines.find((q) => q.key === 'skills')?.text || '')?.[1]) || 0;
+              const [more, many] = [said(/^(\d+) more skills?$/), said(/^(\d+) class skills? too many$/)];
+              const { from, due, given } = count(ch, d);
+              const held = has(d);
+              const mine = ch.skills.filter((s) => !given.has(s)).length
+                - CLASS[ch.classes[0].class] - ch.classes.slice(1).filter((x) => /bard|ranger|rogue/.test(x.class)).length;
+              const bad = [
+                held.join() !== [...new Set([...Object.keys(from), ...ch.skills])].sort().join() && 'held',
+                held.length + more - many + lines.filter((q) => PICKS.test(q.key)).length !== due && 'sum',
+                (more !== Math.max(0, -mine) || many !== Math.max(0, mine)) && 'class',
+                held.some((s) => (d.skills[s].from ? !from[s]?.includes(d.skills[s].from) : !ch.skills.includes(s))) && 'from',
+              ].filter(Boolean);
+              if (more) met.add('more');
+              if (many) met.add('many');
+              if (lines.some((q) => /taken twice/.test(q.text))) met.add('twice');
+              if (bad.length) { wrong.push(`${bad}: ${steps.join(', ')} [${lines.map((q) => q.text).join('; ')}]`); break; }
+
+              const was = ch;
+              ch = structuredClone(ch);
+              const op = roll(100);
+              const q = ask(d)[0];
+              let answered = null;
+              if (op < 34) {
+                // Build closes the box of a skill that comes from elsewhere.
+                const s = pick(Object.keys(d.skills).filter((x) => !d.skills[x].proficient));
+                if (!s || (!more && roll(4))) continue;
+                ch.skills.push(s); steps.push(`tick ${s}`);
+              } else if (op < 38) {
+                const s = pick(ch.skills.filter((x) => !given.has(x)));
+                ch.skills = ch.skills.filter((x) => x !== s); steps.push(`untick ${s}`);
+              } else if (op < 58) {
+                if (!q) continue;
+                const v = roll(4) ? pick(keys(q)) || '' : '';
+                answered = v ? q.value : null;
+                setChoice(ch, q, v); steps.push(`name ${v || 'none'}`);
+              } else if (op < 66) {
+                ch = levelup.pickBackground(ch, pick(Object.keys(BG)), sources); steps.push(ch.background);
+              } else if (op < 72) {
+                answered = q?.value;
+                ch = pickSpecies(ch, pick(['elf', 'human', 'orc']), d); steps.push(ch.species);
+              } else if (op < 78) {
+                if (ch.species !== 'human') continue;
+                levelup.forget(ch.choices, 'feat:species');
+                ch.choices['feat:species'] = pick(['skilled', 'skilled', 'alert']); steps.push(ch.choices['feat:species']);
+              } else if (op < 90) {
+                const x = pick(d.choices.filter((y) => PICKS.test(y.key) && y !== q));
+                const v = x && (roll(5) ? pick(keys(x).filter((k) => k.toLowerCase() in d.skills)) : '');
+                if (v === undefined) continue;
+                setChoice(ch, x, v); steps.push(`${x.name} ${v || 'none'}`);
+              } else {
+                const x = pick(ch.classes);
+                if (op > 97) x.class = pick(Object.keys(CLASS).filter((k) => !ch.classes.some((y) => y.class === k)));
+                else if (op > 95 && ch.classes.length < 2) ch.classes.push({ class: pick(Object.keys(CLASS).filter((k) => k !== x.class)), level: 1, subclass: null });
+                else x.level = pick([1, 3, 4, 6]);
+                for (const y of ch.classes) y.subclass = y.class === 'bard' && y.level >= 3 ? 'college-of-lore' : null;
+                steps.push(ch.classes.map((y) => `${y.class} ${y.level}`).join(' and '));
+              }
+              const gone = was.skills.filter((s) => !ch.skills.includes(s) && s !== answered);
+              if (gone.length && !/^untick/.test(steps.at(-1))) { wrong.push(`${steps.join(', ')} takes ${gone} away`); break; }
+            }
+          }
+          c.eq(wrong, [], 'in shuffled orders nothing is short, too many or gone without a word');
+          c.eq([...met].sort(), ['many', 'more', 'twice'], 'and all three were met on the way');
+
+          // As older books and people's own write it. No name is known here.
+          const own = (text, effects) => {
+            const src = { ...sources, species: [{ id: 'own', name: 'Ownling', text: '', traits: [{ name: 'Gift', text, effects }] }] };
+            const d = at(soldier('own', []), src);
+            return [has(d).filter((k) => d.skills[k].from === 'Ownling'), ask(d).map((x) => (keys(x).length > 6 ? 'any' : keys(x)))];
+          };
+          for (const [text, want] of [
+            ['You have proficiency in the Perception skill.', [['perception'], []]],
+            ['_Menacing._ You gain proficiency in the Deception and Stealth skills.', [['deception', 'stealth'], []]],
+            ['You are proficient in the Stealth skill.', [['stealth'], []]],
+            ['You gain proficiency in two skills of your choice.', [[], ['any', 'any']]],
+            ['You have proficiency in two of the following skills of your choice: Arcana, Nature, or Survival.',
+              [[], [['arcana', 'nature', 'survival'], ['arcana', 'nature', 'survival']]]],
+            ['You gain proficiency in the Nature skill and one other skill of your choice.', [['nature'], ['any']]],
+            ['You have proficiency with the longsword. You have proficiency in the Nature or Survival skill.', [[], [['nature', 'survival']]]],
+            ['When you make a History check about stone, you are considered proficient in the History skill.', [[], []]],
+            ['You gain proficiency with one tool of your choice.', [[], []]],
+            ['You gain one skill proficiency and one tool proficiency of your choice.', [[], ['any']]],
+            ['Choose one skill. You gain proficiency in that skill.', [[], ['any']]],
+            ['Choose two of the following skills: Arcana, Nature, or Survival. You gain proficiency in the chosen skills.',
+              [[], [['arcana', 'nature', 'survival'], ['arcana', 'nature', 'survival']]]],
+            ['Thanks to your upbringing, you gain proficiency in one skill of your choice.', [[], ['any']]],
+            ['Your keen senses give you proficiency in the Perception skill.', [['perception'], []]],
+            ['While in dim light, you gain proficiency in the Stealth skill.', [[], []]],
+          ]) c.eq(own(text), want, text);
+          const either = ask(at(soldier('own', []), { ...sources, species: [{ id: 'own', name: 'Ownling', text: '',
+            traits: [{ name: 'Gift', text: 'You gain proficiency in one skill or tool of your choice.' }] }] }))[0];
+          c.eq([either.name, keys(either).includes('stealth'), keys(either).includes('herbalism-kit')], ['Skill or tool from Ownling', true, true], 'a skill or a tool');
+          c.eq(own('', [{ type: 'proficiency', kind: 'skill', values: [], choose: 1 }]), [[], ['any']], 'an effect that says how many, not which');
+          c.eq(own('You have proficiency in the Perception skill.', [{ type: 'proficiency', kind: 'skill', values: ['Arcana'] }]),
+            [['arcana'], []], 'and an effect goes before the words');
         },
       },
       {
