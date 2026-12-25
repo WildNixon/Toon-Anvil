@@ -620,3 +620,57 @@ shipped `standing()` of `stock.js` answers for the opened shop and records made 
 would come back) and 3 of rarity Common (whose chance is 1).
 
 **The grader's F1 to F6 and B1 to B4** are taken as they stand, F5 as changed by Q6, and are promises of the command's cases now. For F1: the command writes over a `manifest.json` that is there already. For F2: `GYM_RUN_DIR` may be a folder inside a run folder.
+
+### Amendment 2: 2026-12-25T03:36+00:00, a temp (replan), builder's side, before any 3.11 code
+
+No counted data exists: `foundry-gym/series/G4.json` is not there. No line of 3.11 code was written, and no collector. After Amendment 1 the server's
+check of what a player buys (`refuse_counter`) and the random keys of a shelf were merged. This amendment brings the contract into line with them, takes the grader's R1 as graded, and takes F7. No grader had pinned it when it was mended, on the same day, after a check against the code: what a thing that was not made here keeps on a shelf. Where it and the text above
+differ, this one holds. No unit goes away and no least number goes down.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.11-design.md`, which the lane does not read. In the lane and its prereg: two more fields of a veiled armour, two more keys in `kept.jsonl`, the body of each write in `routes.jsonl`, the form of a
+`key`, the new field `counter` and the things that were not made here in `shelf.jsonl`, and new least numbers.
+
+**R1. Veiled armour says what its plain base asks.** This replaces the sentence of Amendment 1, Q1, "The veiled entry does not have them." In "The veiled entry", with a plain base out of `armor`, the shield among them:
+
+| Field | With a plain base | With none |
+|---|---|---|
+| `strength` | the base's, as the book spells it (`"Str 13"`, `"Str 15"`); absent when the book has `"--"` | absent |
+| `stealth` | the base's (`"Disadvantage"`); absent when the book has `"--"` | absent |
+
+A plain base out of `weapons` gives neither. They are the plain base's and never the thing's: a thing whose own `strength` or `stealth` differs from its base's shows the base's, and so tells nothing. "Nothing else" stands for every other field.
+
+In `kept.jsonl` the keys that stay are **eighteen**: the sixteen, and `strength` and `stealth`, by the same rule for their values.
+
+**F7. Every `PUT` and `POST` has a body.** `sent` is null for `GET` and `DELETE`, and never for the rest. It is a JSON object, as text, with `<id>` the id of the drawer's record that the line is about:
+
+| Request | `sent` |
+|---|---|
+| `PUT /api/drawer/<id>` | `{ "id": <id>, "state": "waiting", "thing": { "name": "Changed by hand" } }` |
+| `PUT /api/drawer/<id>?changed=thing` | `{ "id": <id>, "thing": { "name": "Changed by hand" } }` |
+| `PUT /api/drawer/<id>?new=1` | as the first |
+| `POST /api/copies/restore` | `{ "kind": "drawer", "id": <id>, "day": <day> }`, `<day>` a day, as `YYYY-MM-DD`, of which a copy of that record is kept |
+
+- So each would be taken from the DM, and is refused for who asks and not for how. A `sent` holds nothing of the record but its id. "Changed by hand" stands in no record and in no `secrets`.
+- `names` is the id for the `POST` too, though it stands in the body and not in the path. The `twin` of a write sends the same body with its own id in the place of `<id>`. The truth of a line with `names` holds for all four, and the status is 400 to 499 for each reader but `"dm"`.
+- No line of `"dm"` is a write, and `as_player` only reads, as above.
+
+**A shelf's keys** (`shelf.jsonl`). The app draws a row's `key` at random, so that it says nothing of what is kept back. The key of a row out of the drawer is 1 to 8 characters, each `a` to `z` or `0` to `9`, and then `-thing`: always that word, and never the record's id, the thing's name or
+its place. A key in any other form is wrong, as is one that another row of the shelf has. The rows of `stocked` have the keys their case gives them. The command deals the random part as a count, so that two runs write the same rows, or
+leaves it random; then these keys are outside "the same rows", in `opened`, `drawn`, `stranger` and `counter`.
+
+**A thing that was not made here, on a shelf** (`shelf.jsonl`). "`bought` is every field of `thing`" holds for it as it does for a made one. In a case such a `thing` is as a pack holds it, so a DM's own has `text` and `effects` and no field `custom`; a book's on a plain weapon or armour has `base`, `bonus`, `magical` and `magic`, the
+book's own name for it. All of them are in `bought`, and `custom` is not. The `words` of its row are `thing.text`, and null when it has none.
+
+**The counter.** A made thing goes through the server's check like any other thing on a shelf. A new field of `shelf.jsonl`: `counter` (list of objects), what the shipped `refuse_counter()` in `tools/table.py` says of a `purchase` that a player writes, at the row's own price, while the shop's regard is 0. Each object has `key`,
+`hero` (`"own"` or `"other"`: a hero another player holds) and `ok` (bool: not refused). It has, in this order: one with `"own"` for each row of `opened`; one with `"other"` for each row of `opened`; and one with `"own"` for each row that `removed` took off, by the key it had. The truth: `ok` is true for `"own"` and a
+row of `opened` with `reserve` false, and false for every other. It is an answer, and no part of "same unit".
+
+**Nothing veiled stands on a shelf.** A record in the state `veiled` is not `waiting`, so a put of it is refused, as above. No row of `opened` and no entry of `bought` has the field `veil`.
+
+**Least**, over and above every number above:
+
+- `veil.jsonl` has at least **44** lines. Among those done: 4 with a plain base out of `armor` that has `stealth`, 2 of them with `strength` too; 2 out of `armor` with neither, one of them the shield; and 1 of a thing whose own `stealth` is absent where its base has one.
+- `kept.jsonl` has at least **24** lines, 3 of them with a veiled entry that is sent with both `strength` and `stealth`.
+- `routes.jsonl`: each of the four requests in the table at least once by each of `player`, `other` and `unseated`, and `DELETE` the same: 15 lines, inside the 80.
+- `shelf.jsonl`, inside the 22: 4 lines with a made thing that is `reserved`, and 4 with one `removed`, so that the counter says no; and 2 with a put of a `veiled` record. Among `drawn`, in 4 lines,
+  a thing that was not made here: in 2 a DM's own with both `text` and `effects`, and in 2 a book's with `magic` and `base`, one of them with a `bonus` over 0.
