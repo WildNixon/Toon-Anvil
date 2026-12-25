@@ -37,7 +37,7 @@ import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from '
 // too - see components/liveside.js.
 import {
   LIVE_KINDS, refreshLive, liveMap, liveRecord, liveCampaign, turnBanner,
-  fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId,
+  fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId, fightAsks,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Table';
@@ -135,6 +135,10 @@ function paint() {
   const banner = turnBanner();
   const up = banner ? null : upNow();
   if (banner || up) container.append(banner || up);
+  // A save the DM asks for, and "you are next": here too, for whoever is
+  // looking at the party and not at their own sheet.
+  // The banner above already says who is next: the buzz is kept, the words are not said twice.
+  container.append(...fightAsks(draw).filter((n) => !n.classList.contains('on-deck')));
 
   // While it lasts the fight comes before the heroes: on a phone the order of
   // turns is what everybody is waiting on. A wide screen shows both at once.

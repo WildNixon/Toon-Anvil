@@ -589,3 +589,84 @@
 :where([data-seat='dm']) .party-pack { margin: 0; padding: 0; list-style: none; }
 :where([data-seat='dm']) .party-pack li { padding: 4px 0; border-top: 1px solid var(--etch); }
 :where([data-seat='dm']) .party-pack li small { color: var(--muted); }
+
+/* ---------- the fight: what the DM alone has (modes/dm/fightdesk.js) ---------- */
+
+/* What the last step of the turn did. */
+:where([data-seat='dm']) .turn-notes { list-style: none; margin: 10px 0 0; padding: 7px 12px; border-left: 4px solid var(--accent-2); background: var(--paper); font: 500 15px/1.4 var(--ui); }
+:where([data-seat='dm']) .turn-notes li + li { margin-top: 2px; }
+
+/* A player calls a reaction: it stays until it is answered. */
+:where([data-seat='dm']) .react-call { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: 10px; padding: 8px 12px; border: 2px solid var(--accent); border-radius: 5px; background: var(--paper); font: 500 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .react-call strong { font-size: 16px; }
+:where([data-seat='dm']) .react-call .btnrow { margin-left: auto; }
+
+/* A save asked of many. */
+:where([data-seat='dm']) .call-start { margin-top: 10px; }
+:where([data-seat='dm']) .call { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+:where([data-seat='dm']) .call h4 { margin: 0 0 6px; font: 700 17px/1.3 var(--ui); }
+:where([data-seat='dm']) .call .fine { margin: 0 0 8px; }
+:where([data-seat='dm']) .call-line { display: flex; align-items: flex-end; gap: 8px 14px; flex-wrap: wrap; margin-top: 10px; }
+:where([data-seat='dm']) .call-line label { font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .call-line label > :is(input, select) { display: block; }
+:where([data-seat='dm']) .call-line input[type='number'] { width: 84px; }
+:where([data-seat='dm']) .call-line .check { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); font-size: 15px; }
+:where([data-seat='dm']) .call-line .check input { display: inline; width: auto; flex: none; margin: 0; }
+:where([data-seat='dm']) .call-ability button { min-width: 52px; }
+:where([data-seat='dm']) .call-picks, :where([data-seat='dm']) .call-who { margin-top: 10px; align-items: center; gap: 6px; }
+:where([data-seat='dm']) .call-ask { color: var(--muted); font: 500 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .call-who + .btnrow, :where([data-seat='dm']) .call-list + .btnrow { margin-top: 12px; align-items: center; }
+:where([data-seat='dm']) .call-list { list-style: none; margin: 0; padding: 0; }
+:where([data-seat='dm']) .call-one { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 6px 0 6px 10px; border-top: 1px solid var(--etch); border-left: 4px solid var(--line); font: 400 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .call-one.is-made { border-left-color: var(--ok); }
+:where([data-seat='dm']) .call-one.is-failed { border-left-color: var(--bad); }
+:where([data-seat='dm']) .call-one strong { min-width: 110px; }
+:where([data-seat='dm']) .call-one .call-said { flex: 1 1 150px; }
+:where([data-seat='dm']) .call-one.is-waiting .call-said { color: var(--muted); }
+:where([data-seat='dm']) .call-takes { font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+:where([data-seat='dm']) .call-one .btnrow { gap: 6px; }
+
+/* What a monster does, on its line. */
+:where([data-seat='dm']) .c-now, :where([data-seat='dm']) .c-more > :is(.acts, .effects, .hand-row) { margin-top: 8px; }
+:where([data-seat='dm']) .c-now { grid-column: 3 / -1; }
+:where([data-seat='dm']) .c-now > * + * { margin-top: 8px; }
+:where([data-seat='dm']) .acts-aim { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+:where([data-seat='dm']) .acts-aim label { font: 500 14px/1.3 var(--ui); color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+:where([data-seat='dm']) .acts-aim select { max-width: 220px; }
+:where([data-seat='dm']) .acts-list { margin-top: 8px; gap: 6px; }
+:where([data-seat='dm']) .acts-odds { font-weight: 400; opacity: .85; }
+:where([data-seat='dm']) .swings { list-style: none; margin: 8px 0 0; padding: 0; }
+:where([data-seat='dm']) .swing { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 6px 0 6px 10px; border-top: 1px solid var(--etch); border-left: 4px solid var(--ok); font: 400 15px/1.35 var(--ui); }
+:where([data-seat='dm']) .swing.is-miss { border-left-color: var(--line); color: var(--muted); }
+:where([data-seat='dm']) .swing.is-crit { border-left-color: var(--accent); }
+:where([data-seat='dm']) .swing.is-done { border-left-color: var(--line); }
+:where([data-seat='dm']) .swing .btnrow { gap: 6px; align-items: center; }
+:where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) { margin-top: 8px; }
+:where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) > summary { cursor: pointer; min-height: 30px; font: 500 14px/1.3 var(--ui); color: var(--link, var(--accent-2)); }
+:where([data-seat='dm']) .acts-all p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-line; }
+:where([data-seat='dm']) :is(.behind, .quick-foes) { border-top: 1px solid var(--etch); padding-top: 8px; margin-top: 12px; }
+:where([data-seat='dm']) :is(.behind, .quick-foes) .fine { margin: 4px 0 8px; }
+:where([data-seat='dm']) .behind-list { list-style: none; margin: 8px 0 0; padding: 0; font: 400 15px/1.5 var(--ui); }
+:where([data-seat='dm']) .behind-list strong { display: inline-block; min-width: 28px; font-size: 17px; }
+
+/* What a boss has left. */
+:where([data-seat='dm']) .uses { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; font: 500 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .uses-one { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+:where([data-seat='dm']) .pips { display: inline-flex; gap: 4px; }
+:where([data-seat='dm']) .pip { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--accent); }
+:where([data-seat='dm']) .pip.is-left { background: var(--accent); }
+
+/* Effects that end, and the order by hand. */
+:where([data-seat='dm']) .effects-add { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .effects-add input { width: 150px; }
+:where([data-seat='dm']) .effects-add select { max-width: 230px; }
+:where([data-seat='dm']) .effects-list { list-style: none; margin: 6px 0 0; padding: 0; font: 400 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .effects-list li { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+:where([data-seat='dm']) .hand-row > span { color: var(--muted); font: 500 14px/1.3 var(--ui); }
+
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .c-now { grid-column: 1 / -1; }
+  :where([data-seat='dm']) .call-one strong { min-width: 0; flex-basis: 100%; }
+  :where([data-seat='dm']) .effects-add input, :where([data-seat='dm']) .effects-add select { flex: 1 1 130px; max-width: none; }
+  :where([data-seat='dm']) .acts-aim select { max-width: none; flex: 1 1 130px; }
+}

@@ -168,6 +168,7 @@ const SHELL = [
   './ui/joingate.js',
   './ui/noserver.js',
   './core/combatant.js',
+  './core/fight.js',
   // The balance measure of the Homebrew screen fights with it.
   './sim/encounter.js',
   // "Measure balance & playstyle" in Homebrew, which has to work on a train too.
@@ -181,6 +182,7 @@ const SHELL = [
   './sim/engine.js',
   './sim/corpus.js',
   './modes/dm/runner.js',
+  './modes/dm/fightdesk.js',
   './modes/dm/party.js',
   './modes/dm/loot.js',
   './modes/dm/panels.js',
@@ -221,6 +223,7 @@ const SHELL = [
   './ui/vendor/qrcodegen.js',
   './ui/components/dicerail.js',
   './ui/components/liveside.js',
+  './ui/components/fightside.js',
   './ui/components/rollcard.js',
   './modes/dm/founding.js',
   './modes/lobby/lobby.js',
