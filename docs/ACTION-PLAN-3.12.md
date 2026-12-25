@@ -3,7 +3,7 @@
 Written 2026-12-25, against 3.9.0 (`1bda952`). It starts from your two documents, the social plan
 and the wiring page, and from your four decisions: it ships as 3.12, players see Interest only where
 you tick it, the 2024 rules, and no Composure. Where your two documents differ, this follows the
-wiring page. Nothing here is built yet. It comes after 3.10 (casting) and 3.11 (the forge).
+wiring page. **Built and released as 3.12.0.** It came after 3.10 (casting) and 3.11 (the forge).
 
 *Looked over again on 2026-12-25 against 3.11.0 (`b4a1865`), before the start. The rules, the target and
 your decisions are as they were. New: what a hero's own magic does to a roll (end of section 1), two

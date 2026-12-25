@@ -1,9 +1,9 @@
 {
- "updated": "2026-12-25T18:41:31+00:00",
+ "updated": "2026-12-25T21:03:17+00:00",
  "now": {
-  "headline": "3.11.0 is done: G4 PASS. 3.12, social scenes, is being built.",
-  "position": "3.12: three builders on claude/m5-base",
-  "tree": "b1631a6",
+  "headline": "3.12.0 is done: G5 PASS. All five releases of the plan are built.",
+  "position": "nothing is being built",
+  "tree": "551138f",
   "plan_file": "docs/foundry/state.json (the shift's blocks)"
  },
  "shift": {
@@ -25,19 +25,35 @@
    {
     "time": "3h",
     "title": "M5: the scene's rules, the server and the desk (SOC-01 to 06)",
-    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
+    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
+    "status": "done"
    },
    {
     "time": "1h",
     "title": "G5 counted run, then 3.12.0 released",
     "done_when": "G5 has a counted verdict; on PASS, VERSION and its mirrors say 3.12.0 and the changelog has its entry",
-    "checkpoint": "G5"
+    "checkpoint": "G5",
+    "status": "done"
    }
   ]
  },
  "queue": [],
  "blockers": [],
  "log": [
+  {
+   "date": "2026-12-25",
+   "time": "21:03",
+   "slot": "swing",
+   "title": "3.12.0 built, reviewed, measured",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G5 PASS"
+   ],
+   "commits": [],
+   "next": "two real talks at a real table"
+  },
   {
    "date": "2026-12-25",
    "time": "17:56",
@@ -127,9 +143,9 @@
   {
    "id": "M5",
    "title": "3.12, social scenes",
-   "status": "planned",
+   "status": "done",
    "lane": "G5",
-   "note": ""
+   "note": "3.12.0; G5 PASS 20261225-210200-5183"
   }
  ],
  "lanes": {
@@ -523,6 +539,25 @@
    "status": "fixed",
    "from": "R299",
    "shift": "s311"
+  },
+  {
+   "id": "F021",
+   "at": "2026-12-25",
+   "lane": "G5",
+   "run_id": null,
+   "verdict": null,
+   "what": "what the two reviews of 3.12 found in what players could write and read",
+   "plan": "mended in f22f061, four with a test that failed before; R344 is a change of words",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": [
+    "R342",
+    "R343",
+    "R344",
+    "R345",
+    "R346"
+   ],
+   "shift": "s312"
   }
  ],
  "notes": [
