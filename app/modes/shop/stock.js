@@ -44,10 +44,15 @@ const VENDORS = ['Aldric', 'Brenna', 'Corvin', 'Delphine', 'Ewan', 'Fenna',
 export const RARITY_CP = { common: 10000, uncommon: 40000, rare: 400000,
   'very rare': 4000000, legendary: 20000000 };
 
-/** The wondrous things that are used up. They say so only in their prose, so they are named here. */
+/**
+ * The wondrous things that are used up. They say so only in their prose, so
+ * they are named here. One that holds many uses (a necklace of fireballs, a
+ * bag of beans, a deck of illusions) is priced whole: that is our own choice.
+ */
 const USED_UP = new Set(['bead-of-force', 'bead-of-nourishment', 'dust-of-disappearance', 'dust-of-dryness',
   'dust-of-sneezing-and-choking', 'feather-token-anchor', 'feather-token-bird', 'feather-token-fan',
-  'feather-token-swan-boat', 'feather-token-tree', 'feather-token-whip', 'sovereign-glue', 'universal-solvent']);
+  'feather-token-swan-boat', 'feather-token-tree', 'feather-token-whip', 'sovereign-glue', 'universal-solvent',
+  'elemental-gem', 'manual-of-golems', 'candle-of-invocation']);
 
 /**
  * Used once and gone: a potion, an arrow, a pinch of dust. The table's own

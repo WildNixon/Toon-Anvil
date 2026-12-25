@@ -18,7 +18,9 @@ from tests.test_market import CAMPAIGN, CLOAK, PLATE, ROPE, SHOP, Screens as Sho
 
 USED_UP = ["bead-of-force", "bead-of-nourishment", "dust-of-disappearance", "dust-of-dryness",
            "dust-of-sneezing-and-choking", "feather-token-anchor", "feather-token-bird", "feather-token-fan",
-           "feather-token-swan-boat", "feather-token-tree", "feather-token-whip", "sovereign-glue", "universal-solvent"]
+           "feather-token-swan-boat", "feather-token-tree", "feather-token-whip", "sovereign-glue", "universal-solvent",
+           "elemental-gem", "manual-of-golems", "candle-of-invocation"]
+MANY_USES = ["necklace-of-fireballs", "bag-of-beans", "deck-of-illusions"]      # priced whole, by our own choice
 MARKS = {"hamlet": 2500, "village": 10000, "town": 50000, "city": 200000}
 
 LOAD = """
@@ -162,8 +164,9 @@ class TheShelfFillsAgain(unittest.TestCase):
           const book = await read('compendium/magic-items.json');
           say(book.filter((i) => s.usedUp(i)).map((i) => [i.id, s.magicPrice(i) * 2 === s.RARITY_CP[s.rarityOf(i)],
             /^potion/i.test(i.kind) || /ammunition/i.test(`${i.qualifier} ${i.name}`)]));""")
-        self.assertEqual(sorted(i for i, _, known in got if not known), USED_UP)
+        self.assertEqual(sorted(i for i, _, known in got if not known), sorted(USED_UP))
         self.assertEqual([i for i, half, _ in got if i in USED_UP and not half], [])
+        self.assertEqual([i for i, _, _ in got if i in MANY_USES], [])
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -188,6 +191,26 @@ class DemandAndCustom(unittest.TestCase):
         self.assertEqual((got[2], got[3]), ([1] * 6, [1] * 3))
         self.assertEqual(got[4], 110)
         self.assertEqual(got[5], {"priceCp": 1800, "demand": 1.185, "attitude": 10, "standing": 2})
+
+    def test_a_name_in_another_script_is_a_good_of_its_own(self):
+        got = rules("""
+          const names = ['Щит +1', ' ЩИТ +1 ', 'Меч +1', '火の剣', '水の剣', 'Épée', 'Weapon, +1', '  LONGSWORD ', "Alchemist's Fire", '+1', ''];
+          const c = { id: 'c', day: 5, currentRegionId: 'r1', regions: [{ id: 'r1', priceMod: 1 }] };
+          const shop = { id: 'shop-a1', name: "Wick's" };
+          const log = Array(6).fill(0).map(() => m.purchaseEvent({ shop, row: row('a', 9, { name: 'Щит +1' }), priceCp: 1 }, c));
+          const asks = (name) => m.askingPrice(shop, row('b', 1, { name, priceCp: 10000 }), log, m.hereOf(c)).priceCp;
+          say([names.map((name) => m.goodOf({ name })), m.goodOf(null), asks('щит +1'), asks('Меч +1')]);""")
+        self.assertEqual(got[0], ["щит +1", "щит +1", "меч +1", "火の剣", "水の剣", "épée", "weapon-1", "longsword", "alchemist-s-fire", "1", ""])
+        self.assertEqual(got[1:], ["", 13000, 10000])
+
+    def test_another_campaigns_sales_make_nothing_dearer(self):
+        got = rules("""
+          const c = (id) => ({ id, day: 5, currentRegionId: 'r1', regions: [{ id: 'r1', priceMod: 1 }] });
+          const shop = { id: 'shop-a1', name: "Wick's" }; const rope = row('a', 9, { name: 'Rope' });
+          const log = (more) => Array(10).fill(0).map(() => ({ ...m.purchaseEvent({ shop, row: rope, priceCp: 100 }, c('one')), ...more }));
+          const asks = (more, id) => m.askingPrice(shop, rope, log(more), m.hereOf(c(id))).priceCp;
+          say([asks({ campaignId: 'one' }, 'one'), asks({ campaignId: 'one' }, 'two'), asks({}, 'two'), asks({ campaignId: null }, 'two')]);""")
+        self.assertEqual(got, [150, 100, 150, 150])
 
     def test_buying_then_selling_never_makes_coin(self):
         worst = rules("""
@@ -399,6 +422,57 @@ class Screens(Shown):
         self.shows(page, "Bought up here: 10% dearer", ".goods")
         self.shows(page, "1 GP, 1 SP", ".goods")
         self.assertRegex(page.inner_text(".goods tr:has(button):has-text('Rope')"), r"\b1\b")
+
+    def test_a_label_says_bought_up_from_one_percent(self):
+        rope = {"stockKey": "k1", "good": "rope", "regionId": "r1", "priceCp": 100}
+        self.keep("shops", {**SHOP, "custom": {"on": False, "from": 0}})
+        self.says(("purchase", {**rope, "day": 3}))             # nine days ago: half a percent
+        page, desk = self.counter(), self.desk()
+        for screen, where in ((page, ".goods"), (desk, self.FOLD)):
+            self.shows(screen, "Rope", where)
+            self.assertNotIn("Bought up here", screen.inner_text(where))
+        self.says(("purchase", {**rope, "day": 4}))             # and one eight days ago: one and a half
+        self.shows(page, "Bought up here: 1% dearer", ".goods")
+        self.shows(self.desk(), "Bought up here: 1% dearer", self.FOLD)
+
+    def test_the_number_a_raised_shop_already_says_can_be_typed(self):
+        box = f"{self.FOLD} input[aria-label='Regard for the party']"
+        self.keep("shops", {**SHOP, "standing": 0})
+        self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 60000}))
+        page = self.desk()
+        said = f"{self.FOLD} [data-repute]"
+        self.shows(page, "Friendly:", said)
+        was = self.disk("shops", "s1")
+        # Through the box without typing, and once with it emptied: no word was said.
+        page.focus(box)
+        page.keyboard.press("Tab")
+        page.fill(box, "")
+        page.press(box, "Tab")
+        page.wait_for_timeout(400)
+        self.assertEqual((page.input_value(box), self.disk("shops", "s1")), ("0", was))
+        self.shows(page, "Friendly:", said)
+        page.click(box, click_count=3)
+        page.keyboard.type("0")
+        page.keyboard.press("Tab")
+        self.came(lambda: [self.disk("shops", "s1").get(k) for k in ("standing", "custom")], [0, {"on": True, "from": 60000}])
+        self.shows(page, "Neutral:", said)
+        self.shows(page, "0 of 500 GP spent here", self.FOLD)
+        self.assertEqual(page.crashed, [])
+
+    def test_a_shop_whose_faction_is_gone_keeps_its_number_when_it_is_typed(self):
+        box = f"{self.FOLD} input[aria-label='Regard for the party']"
+        self.keep("shops", {**SHOP, "standing": 0, "factionId": "gone"})
+        page = self.desk()
+        self.shows(page, "The faction it followed is gone", self.FOLD)
+        page.focus(box)
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(400)
+        self.assertEqual(self.disk("shops", "s1")["factionId"], "gone")
+        page.click(box, click_count=3)
+        page.keyboard.type("0")
+        page.keyboard.press("Tab")
+        self.came(lambda: [self.disk("shops", "s1").get(k) for k in ("standing", "factionId")], [0, None])
+        self.shows(page, "of 500 GP spent here towards it", self.FOLD)
 
     def test_good_custom_at_the_counter_and_on_the_desk(self):
         self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 31000}), ("purchase", {"stockKey": "k1", "day": 12}),

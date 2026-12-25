@@ -170,6 +170,19 @@ class Collector(unittest.TestCase):
             for past, line in zip(r["past"], r["log"], strict=True):
                 self.assertEqual((line["characterId"], line["payload"].get("way"), line["payload"].get("day")), (past["hero"], past["way"], past["day"]))
 
+    def test_it_holds_what_amendment_3_asks(self):
+        ids = {re.sub(r"^a?\d+-", "", row["key"]): r for r in self.sound["price_again"] if r["offered"] for row in r["shop"]["stock"]}
+        for thing in ("elemental-gem", "manual-of-golems", "candle-of-invocation"):
+            self.assertIn(thing, ids)
+        self.assertTrue({"necklace-of-fireballs", "bag-of-beans", "deck-of-illusions"} & set(ids))
+        # Two things named in another script, bought in the region where the price is asked, and one of them is the one asked for.
+        two = [r for r in self.sound["demand"] if not re.search("[a-z]", r["row"]["name"], re.I)
+               and {b["region"] for b in r["bought"]} == {r["campaign"]["region"]}
+               and len({b["name"].strip().lower() for b in r["bought"]}) == 2]
+        self.assertTrue(two)
+        for r in two:
+            self.assertIn(r["row"]["name"].lower(), {b["name"].strip().lower() for b in r["bought"]})
+
     # -- broken on purpose -------------------------------------------------
 
     def test_each_break_spoils_its_own_files_and_no_other(self):
@@ -211,6 +224,7 @@ class Collector(unittest.TestCase):
             ("no cart ever comes", {"shelf_days"}, MARKET, "leftNow", "const leftNow = (shop, events) => real_leftNow(shop, events, null);"),
             ("the tap changes nothing", {"price_again"}, STOCK, "priceAgain", "const priceAgain = (shop) => ({ shop, changed: 0, unknown: 0 });"),
             ("nothing gets dearer", {"demand", "round_trip"}, MARKET, "demandFor", "const demandFor = (...a) => ({ ...real_demandFor(...a), factor: 1 });"),
+            ("names in another script are one good", {"demand"}, MARKET, "goodOf", "function goodOf(row) { return slug(row?.name); }"),
             ("a thing forgets what it cost", {"round_trip"}, STOCK, "carry", "function carry(item) { return real_carry(item); }"),
             ("custom never raises", {"regard"}, MARKET, "regardNow",
              "function regardNow(...a) { const r = real_regardNow(...a); return { ...r, now: r.set, step: repute(r.set).label, raised: false }; }"),

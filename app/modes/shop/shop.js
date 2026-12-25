@@ -13,7 +13,7 @@ import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { asPrice, haggleRules, offerFor, repute } from './pricing.js';
 import {
-  WAYS, askingPrice, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
+  WAYS, askingPrice, boughtUp, comesBack, haggleDoor, haggleEvent, hereOf, nextCart, purchaseEvent, regardNow, tradeOf, tryHaggle,
 } from './market.js';
 import {
   SHOP_TYPES, SETTLEMENT, carry, editShelf, loadCatalog, makeShop, onShelf, shopsOf, standing, standingOf,
@@ -290,7 +290,7 @@ function stockPanel() {
     body.append(el('tr', { class: n <= 0 ? 'is-gone' : can ? '' : 'is-dear' },
       el('td', {}, item.name, item.reserve ? el('small', {}, 'From under the counter') : null,
         n <= 0 && next ? el('small', { 'data-back': comesBack(item) }, whenBack(item, next)) : null,
-        n > 0 && demand > 1 ? el('small', { class: 'dearer' }, `Bought up here: ${Math.round((demand - 1) * 100)}% dearer`) : null),
+        n > 0 && boughtUp(demand) ? el('small', { class: 'dearer' }, boughtUp(demand)) : null),
       el('td', {}, [KINDS[item.kind] || item.kind, item.rarity].filter(Boolean).join(', ')),
       el('td', {}, asPrice(price), short ? el('small', {}, short) : null),
       el('td', {}, String(n)),

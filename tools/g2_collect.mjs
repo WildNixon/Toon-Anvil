@@ -251,6 +251,8 @@ const TILL = {   // what stood on old shelves, by kind of shop, with prices from
   shots: [row('0-ammunition-1', 40000), row('1-spell-scroll-cantrip', 10000), row('2-bag-of-holding', 46000), row('3-potion-of-climbing', 10000, 2)],
   usedUp: [row('0-bead-of-force', 460000), row('1-dust-of-dryness', 46000), row('2-boots-of-elvenkind', 41000)],
   usedUpToo: [row('0-sovereign-glue', 20000000), row('1-feather-token-bird', 400000), row('a2-bead-of-nourishment', 11500)],
+  joined: [row('0-elemental-gem', 46000), row('1-manual-of-golems', 4600000), row('2-candle-of-invocation', 4600000)],
+  manyUses: [row('0-necklace-of-fireballs', 230000), row('1-bag-of-beans', 230000), row('2-deck-of-illusions', 23000)],
   dusts: [row('0-dust-of-disappearance', 46000), row('1-universal-solvent', 23000000), row('2-spell-scroll-level-9', 23000000)],
   phials: [row('0-potion-of-climbing', 11500, 2), row('1-potion-of-gaseous-form', 460000), row('2-spell-scroll-level-1', 5000)],
   curios: [row('0-ammunition-of-slaying', 4000000), row('1-figurine-of-wondrous-power', 40000, 1, { name: 'Figurine', kind: 'magic' }),
@@ -276,6 +278,8 @@ function priceCases() {
     c('arcane', 'town', ['standing'], 'shots', 'offered', 'half', 'scroll'),
     c('arcane', 'city', ['haggle'], 'usedUp', 'offered', 'used up'),
     c('arcane', 'city', ['factionId'], 'usedUpToo', 'offered', 'used up'),
+    c('arcane', 'city', [], 'joined', 'offered', 'used up'),
+    c('arcane', 'city', ['standing'], 'manyUses', 'offered'),
     c('arcane', 'city', ['haggle', 'standing'], 'dusts', 'offered', 'used up', 'scroll', 'lacks factionId'),
     c('smith', 'village', ['factionId', 'standing'], 'renamed', 'offered', 'found', 'lacks haggle'),
     c('general', 'village', ['factionId', 'haggle'], 'heirlooms', 'offered', 'unknown', 'lacks standing'),
@@ -333,6 +337,8 @@ const SWORD = { key: '0-longsword', name: 'Longsword', priceCp: 1500 };
 const ROPE = { key: '1-rope', name: 'Rope', priceCp: 100 };
 const PLATE = { key: '2-plate-armor', name: 'Plate Armor', priceCp: 150000 };
 const HEAL = { key: '3-potion-of-healing', name: 'Potion of Healing', priceCp: 5000 };
+const SHIELD = { key: '5-shield', name: 'Щит +1', priceCp: 50000 };       // a DM's own thing, in no letter from a to z
+const BLADE = { name: 'Меч +1' };
 const CANDLE = { key: '4-candle', name: 'Candle', priceCp: 1 };
 const DAY = 20;
 
@@ -389,6 +395,9 @@ function demandCases() {
   add(HEAL, buys({ name: 'POTION of  healing!' }, 4, 0), {}, ...dearer, 'spelled');
   add(PLATE, buys({ name: 'plate-armor' }, 4, 2), {}, ...dearer, 'spelled');
   add(SWORD, buys({ name: '  LONGSWORD ' }, 6, 1), {}, ...dearer, 'spelled');
+  // Two things whose names hold no letter from a to z: only the one of that name makes it dearer.
+  add(SHIELD, [...buys(SHIELD, 2, 0), ...buys(BLADE, 3, 1)], {}, ...dearer, 'another script', 'another thing');
+  add(SHIELD, [...buys({ name: ' ЩИТ +1 ' }, 3, 2), ...buys(BLADE, 1, 0)], { attitude: 5 }, ...dearer, 'another script', 'another thing', 'spelled');
   // With the region's dial, the haggling and the regard.
   add(SWORD, [...buys(SWORD, 3, 0), ...buys(SWORD, 1, 3)], { regionMod: 1.2, attitude: 10, standing: 2 }, ...dearer);
   add(PLATE, buys(PLATE, 4, 0), { regionMod: 0.5, attitude: 20, standing: 10 }, ...dearer);
@@ -938,7 +947,8 @@ const PROMISED = {
       'lacks haggle': 1, 'lacks standing': 1 } },
   'demand.jsonl': { all: 40, unit: (c) => [c.campaign, c.shop, c.row, c.bought, c.attitude],
     asks: { dearer: 24, 'price moves': 16, 'the most': 4, 'some days': 6, 'long ago': 4, 'another region': 4, 'another thing': 4, 'another shop': 4,
-      old: 4, later: 4, 'no region': 3, 'no campaign': 2, 'no whole day': 2, spelled: 2 } },
+      old: 4, later: 4, 'no region': 3, 'no campaign': 2, 'no whole day': 2, spelled: 2,
+      'another script': 1 } },
   'round_trip.jsonl': { all: 24, unit: (c) => [c.shop, c.attitude, c.row, c.buy_at, c.n, c.sell_at], asks: {} },
   'regard.jsonl': { all: 32, unit: (c) => [c.shop, c.steps],
     asks: { raise: 14, 'from Unfriendly': 1, 'from Neutral': 1, 'from Friendly': 1, 'one short': 3, exactly: 3, 'three times': 4, 'set after': 5,
@@ -980,6 +990,9 @@ function shortOf() {
   least(S, 6, 'with more sales of a thing than there were', (c) => c.shop.stock.some((r) => c.sales.filter((s) => s.key === r.key && isWhole(s.day)).length > r.qty));
   const P = 'price_again.jsonl';
   for (const type of ['general', 'smith', 'alchemist', 'arcane']) least(P, 1, `of the type ${type}`, (c) => c.shop.type === type);
+  const holds = (id) => (c) => c.asks.includes('offered') && c.shop.stock.some((r) => r.key.endsWith(`-${id}`));
+  for (const id of ['elemental-gem', 'manual-of-golems', 'candle-of-invocation']) least(P, 1, `with ${id}`, holds(id));
+  least(P, 1, 'with a thing of many uses', (c) => ['necklace-of-fireballs', 'bag-of-beans', 'deck-of-illusions'].some((id) => holds(id)(c)));
   least('demand.jsonl', 8, 'with some haggling behind them', (c) => c.attitude !== 0);
   const T = 'round_trip.jsonl';
   least(T, 8, 'sold where things are dearest', (c) => c.sell_at.regionMod === 2);
