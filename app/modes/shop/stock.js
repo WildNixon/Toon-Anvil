@@ -28,8 +28,22 @@ export const SETTLEMENT = {
 const VENDORS = ['Aldric', 'Brenna', 'Corvin', 'Delphine', 'Ewan', 'Fenna',
   'Gorm', 'Hilde', 'Ilric', 'Jessa', 'Karn', 'Lisbet'];
 
-const RARITY_CP = { common: 10000, uncommon: 50000, rare: 500000,
-  'very rare': 5000000, legendary: 50000000 };
+/** "Magic Item Rarities and Values" in the 2024 rules. */
+const RARITY_CP = { common: 10000, uncommon: 40000, rare: 400000,
+  'very rare': 4000000, legendary: 20000000 };
+/** Twice what it costs to write one, for a cantrip and the levels 1 to 9. */
+const SCROLL_CP = [3000, 5000, 20000, 30000, 200000, 300000, 2000000, 2500000, 3000000, 10000000];
+
+/** Gone once it is used: half the price. */
+function isUsedUp(item) {
+  const kind = `${item.itemKind || ''} ${item.kind || ''} ${item.qualifier || ''}`;
+  if (/\bpotion\b|\b(?:ammunition|arrow|bolt|bullet|needle)s?\b/i.test(kind)) return true;
+  // A manual regains its magic; glue and candles do not.
+  if (/^(?:manual|tome) of (?!golems)/i.test(item.name || '')) return false;
+  if (/^(?:candle of invocation|sovereign glue|universal solvent)$/i.test(item.name || '')) return true;
+  const rules = (Array.isArray(item.effects) ? item.effects : []).filter((e) => e?.type !== 'resource');
+  return rules.length > 0 && rules.every((e) => e?.consumes);
+}
 
 /**
  * What a magic item costs, or null when nobody can say. An item from a book
@@ -39,7 +53,10 @@ const RARITY_CP = { common: 10000, uncommon: 50000, rare: 500000,
  */
 export function magicPrice(item) {
   if (Number(item.costCp) > 0) return Number(item.costCp);
-  return RARITY_CP[String(item.rarity || '').trim().toLowerCase()] || null;
+  const scroll = /^spell scroll \((?:level (\d)|cantrip)\)$/i.exec(item.name || '');
+  if (scroll) return SCROLL_CP[Number(scroll[1]) || 0];
+  const cp = RARITY_CP[String(item.rarity || '').trim().toLowerCase()];
+  return cp ? cp / (isUsedUp(item) ? 2 : 1) : null;
 }
 
 /**
@@ -65,7 +82,11 @@ export async function loadCatalog() {
   return [
     ...equipment.weapons.map((w) => ({ ...w, kind: 'weapon' })),
     ...equipment.armor.map((a) => ({ ...a, kind: 'armor' })),
-    ...onSale(equipment.gear),
+    // A Potion of Healing is on the list of gear, and does what the magic item does.
+    ...onSale(equipment.gear).map((g) => {
+      const same = magic.find((m) => m.inBook && !m.custom && m.name === g.name);
+      return same ? { ...g, ...ruled(same) } : g;
+    }),
     ...magic.filter((m) => magicPrice(m) && (m.custom || !listed.has(m.name))).map((m) => ({
       ...m, itemKind: m.kind, kind: 'magic', costCp: magicPrice(m),
     })),

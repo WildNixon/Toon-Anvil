@@ -294,9 +294,9 @@ screen, and **See it as a player** shows what one player has on their phone.
 is marked `SRD`, authored tables are marked `authored`, and a DM reading one
 aloud deserves to know which they are quoting.
 
-**Every generated result says where it came from.** Monsters, coin bands, gems
-and magic items are SRD and marked `SRD`. Names, traits, rumours, art objects
-and terrain weightings were written for this tool and are marked `authored` —
+**Every generated result says where it came from.** Monsters
+and magic items are SRD and marked `SRD`. Coins, gems, art objects, names, traits,
+rumours and terrain weightings were written for this tool and are marked `authored` —
 they are not official content, and a DM reading one aloud deserves to know
 which they are quoting.
 

@@ -29,7 +29,34 @@ and are left as they are.
   rules change together, with a rough verdict on how strong it is.
 - **Give an item to a hero** from the library. A change to it can go to the packs
   that hold it already.
-- **Curses stay with the DM** until the DM says the players know.
+- **Curses stay with the DM** until the DM says the players know. World, Treasure
+  lists the official ones the heroes carry unawares, each with "Tell its curse".
+- **The official magic items work.** All 307 have been gone through by hand, for
+  the 2024 rules: bonuses, charges, spells with their price and saving throw,
+  potions that heal or wear off. What a sheet cannot know stays as words. An item
+  that was in a pack before offers "Add its rules"; nothing changes by itself.
+- **What an item is worth to a hero.** The bench works out exactly what changes in
+  a fight for one of your heroes, or a plain fighter or wizard: hits, damage,
+  armour class, saves. It says when something was not measured.
+- **How strong an item is**, as a rarity give or take one, with what was counted,
+  what was not, and three official items like it. `tools/item_scale.mjs` sets and
+  tests the weights.
+- **What charges mean in play**: how many uses a day, how often it is empty, and
+  the danger of breaking it.
+- **More to make.** 21 new powers, "Six different ones" to choose from, and for
+  weapons, rings and things worn: light, usual or strong for the rarity.
+- **Hoards for this party.** A switch on the hoard leaves out what they own, and
+  says when nobody can attune to something. Potions and scrolls may come again.
+- **Send an item to a friend** as a file, with or without its curse.
+
+### Changed
+- Magic items cost what the 2024 rules say, on top of the plain weapon or armour,
+  which the Market shows beside each choice and charges. Shops that were saved
+  keep their prices.
+- The dice for coins in a hoard and five of the gems are our own now. The average
+  hoard is worth the same within 3%.
+- The same number in "Make a magic item" may give another item than before. Items
+  that were saved do not change.
 
 ## [3.7.0] - 2026-12-25
 

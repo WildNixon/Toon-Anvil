@@ -12,14 +12,15 @@
 
 import { getState, setState, el, toast } from '../../core/store.js';
 import { changeRecord, db } from '../../core/db.js';
-import { rollHoard, applyToCharacter } from './loot.js';
+import { rollHoard, applyToCharacter, partyHas } from './loot.js';
 import * as gen from './generators.js';
 import { capabilities, dealFor, dealName, generateText, inCents, onTerms } from '../../core/providers.js';
 import { drawPortrait } from '../../core/portraits.js';
+import { asInBook, bookEntry } from '../../core/items.js';
 import { log } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
 import { toCopper } from '../../core/rules2024.js';
-import { trade } from '../../core/trade.js';
+import { readChest, trade } from '../../core/trade.js';
 import { homeOf } from './trades.js';
 import * as session from '../../core/session.js';
 
@@ -47,12 +48,45 @@ function sourceChip(source) {
 /* treasure                                                            */
 /* ------------------------------------------------------------------ */
 
+/** The heroes of a campaign; all of them when it has none yet. */
+const heroesOf = (home) => {
+  const all = getState().characters || [];
+  const own = all.filter((c) => home && c.campaignId === home);
+  return own.length ? own : all;
+};
+
 /** The campaign loot belongs to. An open table has its own, or none, whatever else is being played. */
 async function lootCampaign() {
   const camp = await activeCampaign().catch(() => null);
   if (!session.isOpen()) return camp;
   const id = homeOf(camp);
   return !id ? null : camp?.id === id ? camp : db.get('campaigns', id).catch(() => null);
+}
+
+/** What the heroes carry of the book that is cursed, while they do not know it. The one place that says so, and it is the DM's. */
+function secretCurses(magicItems, redraw, saveCharacter) {
+  const found = (getState().characters || []).flatMap((c) => (c.inventory || []).map((it) => ({ c, it, entry: bookEntry(it, magicItems || []) })))
+    .filter(({ it, entry }) => entry?.curse && !String(it.text || '').includes(entry.curse));
+  if (!found.length) return '';
+  const box = el('div', {}, el('h3', { style: 'margin-top:16px;font-size:16px' }, 'Curses they do not know'),
+    el('p', { class: 'muted fine' }, 'Only you see this. When you tell one, its words and rules go on the sheet of the hero.'));
+  for (const { c, it, entry } of found) {
+    const tell = async () => {
+      const over = (x) => ({ ...x, inventory: (x.inventory || []).map((i) => (i.id === it.id ? asInBook(i, entry, { told: true }) : i)) });
+      if (getState().characterId === c.id) { if (!await saveCharacter(over)) return; } else {
+        const now = await db.get('characters', c.id);
+        if (!now) { toast(`${c.name || 'That hero'} is gone`, 'bad'); return; }
+        await changeRecord('characters', now, over);
+      }
+      setState({ characters: await db.list('characters') });
+      toast(`${c.name || 'The hero'} knows the curse of ${it.name} now`, 'ok');
+      redraw();
+    };
+    box.append(el('div', { style: 'display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--etch)' },
+      el('details', { style: 'flex:1;font-size:14px' }, el('summary', {}, `${it.name}, ${c.name || 'Unnamed'}`), el('p', { class: 'fine' }, entry.curse.replace(/^_Curse\._\s*/, '').replace(/[_*]/g, ''))),
+      el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Tell ${c.name || 'the hero'} the curse of ${it.name}`, onClick: tell }, 'Tell its curse')));
+  }
+  return box;
 }
 
 export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
@@ -67,7 +101,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
 
   panel.append(el('h3', {}, 'Roll a hoard'));
   panel.append(el('p', { class: 'muted', style: 'font-size:13px' },
-    'Coin bands and gems follow the SRD; art objects are written for this tool '
+    'Magic items are the official ones, and yours. Coins, gems and art objects are written for this tool '
     + 'and labelled so. Rolls are seeded — write the seed down and you can get '
     + 'the same hoard back at the table.'));
 
@@ -93,14 +127,22 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   indivWrap.append(el('span', {}, 'One creature, not a hoard'));
   row.append(indivWrap);
 
+  const mine = el('input', { type: 'checkbox' });
+  mine.checked = Boolean(loot.party);
+  row.append(el('label', { style: 'display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:6px',
+    title: 'Leaves out what the heroes and their chest have, and says when nobody can attune' }, mine, el('span', {}, 'For this party')));
+
   row.append(el('button', {
     class: 'act',
-    onClick: () => {
+    onClick: async () => {
       loot.cr = Number(crIn.value) || 0;
       loot.seed = Number(seedIn.value) || 1;
       loot.individual = indiv.checked;
+      loot.party = mine.checked;
+      const home = loot.party ? homeOf(await lootCampaign()) || null : null;
+      const party = loot.party ? partyHas(heroesOf(home), await readChest(home).catch(() => null)) : null;
       loot.result = rollHoard({
-        tables, magicItems, cr: loot.cr, seed: loot.seed, individual: loot.individual,
+        tables, magicItems, cr: loot.cr, seed: loot.seed, individual: loot.individual, party,
       });
       redraw();
     },
@@ -113,7 +155,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
 
   const h = loot.result;
   if (!h) {
-    panel.append(el('div', { class: 'empty' }, 'Nothing rolled yet.'));
+    panel.append(el('div', { class: 'empty' }, 'Nothing rolled yet.'), secretCurses(magicItems, redraw, saveCharacter));
     return panel;
   }
 
@@ -125,6 +167,8 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         'It names no coins and no magic item in the books, so there is nothing here to hand out. Write "200 gp", or an item by its name.'));
   } else panel.append(el('p', { class: 'mono', style: 'font-size:12px;color:var(--muted)' },
     `CR band ${h.band} · seed ${h.seed}${h.individual ? ' · single creature' : ''}`));
+
+  if (h.dry) panel.append(el('p', { class: 'muted fine' }, 'Too few things of this rarity are left that the party does not have, so some may come again.'));
 
   if (h.coins.length) {
     panel.append(el('p', { style: 'font-size:15px' },
@@ -141,7 +185,8 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
           + 'border-bottom:1px solid var(--etch)',
       });
       line.append(el('span', { style: 'flex:1;font-size:14px' },
-        v.name + (v.rarity ? ` — ${v.rarity}` : '')));
+        v.name + (v.rarity ? ` — ${v.rarity}` : ''),
+        v.nobody ? el('small', { class: 'muted', style: 'display:block' }, 'Nobody in this party can attune to it') : null));
       if (v.gp) line.append(el('span', { class: 'mono' }, `${v.gp} gp`));
       // "Weapon (any sword)": the DM says which, and the hero gets it ready to swing.
       if (v.made) line.append(el('span', { class: 'chip ok' }, v.made.name));
@@ -204,6 +249,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
     }, 'Put in the party chest'));
     panel.append(give);
   }
+  panel.append(secretCurses(magicItems, redraw, saveCharacter));
   return panel;
 }
 

@@ -5,8 +5,8 @@
   "PROVENANCE MATTERS HERE. Two different things live in this file:",
   "",
   "  srd     Derived from the System Reference Document 5.2.1 (CC-BY-4.0).",
-  "          Treasure values and rarity-by-tier follow the SRD's own bands.",
-  "  authored  Written for this tool. Names, traits, rumours, terrain",
+  "          Nothing in this file is, today: it has no treasure table.",
+  "  authored  Written for this tool. Coins, gems, names, traits, rumours, terrain",
   "          weightings. These are my judgement, not anybody's official",
   "          content, and the app labels them so.",
   "",
@@ -15,17 +15,17 @@
   "file rather than code precisely so a DM who disagrees can edit it."
  ],
  "treasure": {
-  "_source": "srd",
-  "_note": "Coin ranges per CR band, as a single hoard. Individual-creature loot is roughly a twentieth of this.",
+  "_source": "authored",
+  "_note": "Coin ranges per CR band, as a single hoard, written for this tool: the 2024 rules that are free to use have no such table. Individual-creature loot is roughly a twentieth of this.",
   "bands": [
    {
     "id": "0-4",
     "minCr": 0,
     "maxCr": 4,
     "coins": {
-     "cp": "6d6*100",
-     "sp": "3d6*100",
-     "gp": "2d6*10"
+     "cp": "3d4*100",
+     "sp": "5d8*50",
+     "gp": "3d8*6"
     },
     "magicItems": {
      "count": "1d6-4",
@@ -40,10 +40,10 @@
     "minCr": 5,
     "maxCr": 10,
     "coins": {
-     "cp": "2d6*100",
-     "sp": "2d6*1000",
-     "gp": "6d6*100",
-     "pp": "3d6*10"
+     "cp": "4d4*100",
+     "sp": "4d10*250",
+     "gp": "8d8*60",
+     "pp": "5d8*5"
     },
     "magicItems": {
      "count": "1d4-1",
@@ -58,8 +58,8 @@
     "minCr": 11,
     "maxCr": 16,
     "coins": {
-     "gp": "4d6*1000",
-     "pp": "5d6*100"
+     "gp": "6d10*450",
+     "pp": "4d12*65"
     },
     "magicItems": {
      "count": "1d4",
@@ -74,8 +74,8 @@
     "minCr": 17,
     "maxCr": 99,
     "coins": {
-     "gp": "12d6*1000",
-     "pp": "8d6*1000"
+     "gp": "10d10*750",
+     "pp": "6d10*850"
     },
     "magicItems": {
      "count": "1d4+1",
@@ -133,18 +133,18 @@
    ]
   },
   "gems": {
-   "_source": "srd",
+   "_source": "authored",
    "entries": [
     {
-     "name": "azurite",
+     "name": "coral",
      "gp": 10
     },
     {
-     "name": "hematite",
+     "name": "jet",
      "gp": 10
     },
     {
-     "name": "malachite",
+     "name": "quartz",
      "gp": 10
     },
     {
@@ -156,11 +156,11 @@
      "gp": 50
     },
     {
-     "name": "carnelian",
+     "name": "citrine",
      "gp": 50
     },
     {
-     "name": "jasper",
+     "name": "amethyst",
      "gp": 50
     },
     {
@@ -207,7 +207,8 @@
      "name": "ruby",
      "gp": 5000
     }
-   ]
+   ],
+   "_note": "Stones and what they are worth, chosen for this tool."
   }
  },
  "npc": {

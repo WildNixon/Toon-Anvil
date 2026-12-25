@@ -882,6 +882,8 @@ def read_at_boot(seat):
         more.add("data/dm-tables.json")
     else:
         names.append("spells")
+    if "magic-items" in names:
+        more.add("data/item-effects.json")          # their rules, read along with them
     return {f"data/compendium/{n}.json" for n in names} | more
 
 

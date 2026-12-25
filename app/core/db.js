@@ -12,6 +12,8 @@
  * ask the server for what is no record, in files of their own.
  */
 
+import { withBookRules } from './items.js';
+
 /**
  * Record kinds.
  *
@@ -896,7 +898,10 @@ async function readJson(url, what) {
 /** Load a bundled SRD compendium file. Cached for the session. */
 export async function compendium(name) {
   if (cache.has(name)) return cache.get(name);
-  const p = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`));
+  const read = again(() => readJson(dataUrl(`compendium/${name}.json`), `compendium ${name}`));
+  // The words of the magic items are the book's file, and what they do is ours.
+  const p = name !== 'magic-items' ? read
+    : Promise.all([read, again(() => readJson(dataUrl('item-effects.json'), 'item-effects'))]).then(([items, rules]) => withBookRules(items, rules));
   cache.set(name, p);
   p.catch(() => cache.delete(name));   // a lost file is asked for again
   return p;

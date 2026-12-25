@@ -351,28 +351,31 @@ async function pay(item, priceCp) {
 
   // "Weapon, +1" is a longsword or a bow: said before the coin goes.
   let bought = carry(item, priceCp);
+  let paid = priceCp;
   if (item.kind === 'magic') {
     const books = await smithy().catch(() => null);
-    if (books) bought = await askMade(bought, books);
+    if (books) bought = await askMade(bought, books, { price: (cp) => cp });
     if (!bought) return null;
+    // What it is made of is paid for as well.
+    paid = Math.max(priceCp, bought.costCp || 0);
     // The question may have stood a while, and the last one be sold.
     events = await shopLog();
-    if (counter().left[item.key] <= 0 || getState().derived.copper < priceCp) {
+    if (counter().left[item.key] <= 0 || getState().derived.copper < paid) {
       draw();
-      return toast(`${item.name} can no longer be bought`, 'bad');
+      return toast(getState().derived.copper < paid ? `Not enough coin: ${bought.name} is ${fromCopper(paid)}` : `${item.name} can no longer be bought`, 'bad');
     }
   }
 
   await saveCharacter((c) => {
-    c.currency = subtractCoins(c.currency || {}, priceCp);
+    c.currency = subtractCoins(c.currency || {}, paid);
     c.inventory = [...(c.inventory || []), bought];
     return c;
   });
-  toast(`Bought ${bought.name} for ${fromCopper(priceCp)}`, 'ok');
+  toast(`Bought ${bought.name} for ${fromCopper(paid)}`, 'ok');
   // Stamped with the campaign's day so the Deck's spending chart has a
   // real x-axis - unstamped, every purchase piled up at day zero.
   await logAfter('purchase', stampDay({
-    item: bought.name, price: fromCopper(priceCp), priceCp,
+    item: bought.name, price: fromCopper(paid), priceCp: paid,
     vendor: shop.name, shopId: shop.id, stockKey: item.key, kind: item.kind,
   }, campaign), { campaignId: campaign?.id });
   events = await shopLog().catch(() => events);

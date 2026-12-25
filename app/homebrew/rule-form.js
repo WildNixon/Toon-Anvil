@@ -44,7 +44,7 @@ const LABELS = {
   on: 'On', natRange: 'When the d20 shows', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
   rollTable: 'Table', response: 'What it does', unless: 'When it counts', abilities: 'Only for', skills: 'Skills',
   limit: 'Up to, or down to', properties: 'Properties it gains', proficient: 'The hero counts as trained with it', nat: 'When the d20 shows at least',
-  dc: 'Save DC', regain: 'How many come back', consumes: 'Using it uses it up', lays: 'What it gives for a time', attacks: 'Counts for', when: 'Only when, in words',
+  dc: 'Save DC', regain: 'How many come back', consumes: 'Using it uses it up', heals: 'Hit points it gives back', temp: 'Temporary hit points it gives', lays: 'What it gives for a time', attacks: 'Counts for', when: 'Only when, in words',
 };
 const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with' : kind === 'actionDc' ? 'Its save DC'
   : field === 'value' && type === 'ability_set' ? 'The score' : field === 'value' && !['speed_grant', 'speed_bonus'].includes(type) ? 'How much' : LABELS[field]);
@@ -55,7 +55,7 @@ const HELP = {
   options: 'One on each line. A hero starts with the first',
   byLevel: 'One level on each line, such as 3: Magic Missile, Shield',
   natRange: 'One number, or some with a comma between them', on: 'Such as Stealth checks',
-  regain: 'Dice such as 1d3. Empty means all of them', nat: 'Such as 20. Empty means at every hit', limit: 'Empty means no limit',
+  regain: 'Dice such as 1d3. Empty means all of them', heals: 'Dice such as 2d4+2, for the hero who uses it', nat: 'Such as 20. Empty means at every hit', limit: 'Empty means no limit',
   dc: 'A number, or spell for the save DC of the hero', properties: 'Such as Finesse, Thrown', when: 'Then it is a box to tick. Such as: against undead',
   lays: 'One on each line, such as: resistance to fire damage',
   range: '19 means on 19 and 20', cost: 'Using it takes this from the pool',

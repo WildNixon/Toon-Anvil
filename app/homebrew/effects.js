@@ -175,6 +175,7 @@ export const ITEM_ONLY = {
   damage_bonus: { label: 'Bonus to damage', hint: 'On a weapon: with that weapon. On anything else: with every weapon',
     fields: { ...AMOUNT, attacks: 'attacks' }, example: { value: 1 } },
   spell_dc: { label: 'Bonus to spell save DC', hint: 'For the spells of the hero', fields: AMOUNT, example: { value: 1 } },
+  spell_attack: { label: 'Bonus to spell attacks', hint: 'For the spells of the hero', fields: AMOUNT, example: { value: 1 } },
   speed_bonus: { label: 'Faster or slower', hint: 'Feet added to walking. -5 is five feet slower',
     fields: AMOUNT, example: { value: 10 } },
   hp_max: { label: 'More hit points', hint: 'Added to the most they can have', fields: AMOUNT, example: { value: 5 } },
@@ -201,7 +202,7 @@ export const ITEM_TYPES = {
   resource: forItem('resource', { label: 'Charges or uses', hint: 'So many, and how many come back at dawn',
     fields: { recharge: 'itemRecharge', regain: 'dice?' }, example: { name: 'Charges', max: 3, recharge: 'dawn' } }),
   action_option: forItem('action_option', { hint: 'A button on the sheet: a spell from a staff, a potion drunk, a button pressed',
-    fields: { action: 'actionType', dc: 'actionDc', consumes: 'boolean', lays: 'lays' },
+    fields: { action: 'actionType', dc: 'actionDc', consumes: 'boolean', heals: 'dice?', temp: 'number?', lays: 'lays' },
     example: { name: 'Use it', action: 'action', cost: null, save: null, text: '' } }),
   damage_rider: forItem('damage_rider', { hint: 'Dice to add to a hit. With words for when, or with a price, they are a box to tick beside the attacks',
     fields: { when: 'string', cost: 'cost', attacks: 'attacks' }, example: { trigger: 'on_hit', dice: '1d4', damageType: 'fire' } }),
@@ -264,8 +265,9 @@ export function describeEffect(effect) {
     case 'attack_bonus': return `${plus(effect.value)} to hit${effect.attacks === 'unarmed' ? ' with unarmed strikes' : ''}`;
     case 'damage_bonus': return `${plus(effect.value)} to damage${effect.attacks === 'unarmed' ? ' with unarmed strikes' : ''}`;
     case 'spell_dc': return `${plus(effect.value)} to spell save DC`;
+    case 'spell_attack': return `${plus(effect.value)} to spell attacks`;
     case 'speed_bonus': return `${plus(effect.value)} feet of speed`;
-    case 'hp_max': return `${plus(effect.value)} hit points`;
+    case 'hp_max': return effect.value === 'level' ? '+1 hit point for each level' : `${plus(effect.value)} hit points`;
     case 'ability_set': return `${(effect.ability || '').toUpperCase()} of ${effect.value}`;
     case 'ability_change': return `${plus(effect.value)} ${(effect.ability || '').toUpperCase()}${effect.limit ? `, ${effect.value < 0 ? 'not below' : 'up to'} ${effect.limit}` : ''}`;
     case 'vulnerability': return `Vulnerable to ${(effect.types || []).join(', ')}`;
@@ -293,6 +295,7 @@ export function describeEffect(effect) {
       return `${ACTION_TYPES[effect.action] || effect.action}: ${effect.name}`
         + (effect.cost ? ` - ${priceOf(effect.cost)}` : '')
         + (effect.save?.ability && effect.save.dc !== 'spell' ? `, ${effect.save.ability.toUpperCase()} save, DC ${effect.save.dc}` : '')
+        + (effect.heals ? `, ${effect.heals} hit points back` : '') + (effect.temp ? `, ${effect.temp} temporary hit points` : '')
         + (effect.consumes ? ', used up' : '')
         + (effect.lays ? `, for ${howLong(effect.lays.minutes)}: ${(effect.lays.effects || []).map(describeEffect).join('; ') || 'nothing yet'}` : '');
     case 'damage_rider':
@@ -438,6 +441,7 @@ export function itemProblems(e) {
   if (!ITEM_TYPES[e?.type]) return [{ field: 'type', say: 'An item cannot have this kind of rule', code: `unknown effect type "${e?.type}"` }];
   const out = effectProblems(e);
   if (e.type === 'resource' && e.regain && !/^[1-9]\d?d[1-9]\d{0,2}(?:\s*[+-]\s*\d+)?$/i.test(e.regain)) out.push({ field: 'regain', say: 'Dice such as 1d3 or 1d6+2. Leave it empty for all of them', code: 'resource: regain' });
+  if (e.heals && !/^[1-9]\d?d[1-9]\d{0,2}(?:\s*[+-]\s*\d+)?$/i.test(e.heals)) out.push({ field: 'heals', say: 'Dice such as 2d4+2', code: 'action_option: heals' });
   if (e.lays) {
     if (!(e.lays.minutes >= 1)) out.push({ field: 'lays', say: 'Say how many minutes it works', code: 'action_option: minutes' });
     for (const x of e.lays.effects || []) for (const p of itemProblems(x)) out.push({ field: 'lays', say: `${describeEffect(x)}: ${p.say}`, code: p.code });

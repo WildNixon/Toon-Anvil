@@ -327,7 +327,9 @@ export function splitCurse(text) {
   const lines = src.slice(from).split('\n');
   const next = lines.findIndex((l, i) => i > 0 && l.trim() && (NEXT_HEAD.exec(l.trim())?.[1].split(' ').length <= 6 || (GIFT.test(l) && !HARM.test(l))));
   const curse = (next < 0 ? lines : lines.slice(0, next)).join('\n').trim();
-  return { text: [src.slice(0, from).trimEnd(), ...(next < 0 ? [] : [lines.slice(next).join('\n')])].filter(Boolean).join('\n'), curse };
+  // It may be named again further down.
+  const more = next < 0 ? { text: '', curse: null } : splitCurse(lines.slice(next).join('\n'));
+  return { text: [src.slice(0, from).trimEnd(), more.text].filter(Boolean).join('\n'), curse: [curse, more.curse].filter(Boolean).join('\n') };
 }
 
 export function parseMagicItem(text, meta = {}) {

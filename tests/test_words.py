@@ -80,7 +80,7 @@ class Screens(Browser):
     def told(self, page, words):
         self.until(page, "(w) => window.said.some((s) => s.includes(w))", words)
         for said in page.evaluate("() => window.said"):
-            self.assertNotRegex(said, r"/api|\bPUT\b|\bPOST\b|->|\b[45]\d\d\b|fetch")
+            self.assertNotRegex(said, r"/api|\bPUT\b|\bPOST\b|->|(?<!,)\b[45]\d\d\b|fetch")
         self.assertEqual(page.crashed, [])
 
     def came(self, ask, want):

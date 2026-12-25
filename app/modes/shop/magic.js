@@ -8,7 +8,7 @@
  */
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
-import { slug } from '../../core/rules2024.js';
+import { fromCopper, slug } from '../../core/rules2024.js';
 import { ruled } from '../../core/items.js';
 import { actionSheet } from '../../ui/kit.js';
 import { carry, magicPrice } from './stock.js';
@@ -16,7 +16,7 @@ import { carry, magicPrice } from './stock.js';
 /** "wielded as a magic Quarterstaff that grants a +2 bonus to attack rolls" */
 const WIELDED = /\bmagic ([a-z]+) that grants an? \+([1-3]) bonus to attack (?:rolls )?and damage rolls/i;
 /** The same staff with no plus of its own. */
-const AS_ONE = /\bwielded as a magic ([a-z]+)\b/i;
+const AS_ONE = /\b(?:wielded|functions) as a magic ([a-z]+)\b/i;
 const TO_HIT = /\+([1-3]) bonus to (?:the )?attack (?:rolls )?and damage rolls made with (?:this|it)/;
 const TO_AC = /\+([1-3]) bonus to (?:Armor Class|AC)\b(?! against)/;
 
@@ -59,8 +59,11 @@ export function madeOn(entry, { weapons = [], armor = [] } = {}) {
   return bases.length ? { what: weapon ? 'weapon' : 'armour', bases, bonus } : null;
 }
 
+/** "Add that item's cost to the magic item's value." A price the DM wrote is the price of the whole. */
+const priceOn = (entry, base, had) => (Number(entry.costCp) > 0 ? had || entry.costCp : had ? had + (base.costCp || 0) : 0);
+
 /** The entry on that base, as it goes into a pack. */
-export function forge(entry, base, { bonus }, costCp = magicPrice(entry) || 0) {
+export function forge(entry, base, { bonus }, costCp = priceOn(entry, base, magicPrice(entry))) {
   const text = entry.text || '';
   const plain = /^(weapon|armor|shield), (\+\d)$/i.exec(entry.name);
   const alone = entry.name.toLowerCase().includes(base.name.toLowerCase())
@@ -128,9 +131,10 @@ export function byName(name, { equipment, items }) {
 /**
  * Ask what a magic item is, when there is something to ask, and make it.
  * Resolves the pack item; the thing as it is when it is no weapon and no
- * armour; null when the question was called off.
+ * armour; null when the question was called off. `price(costCp)` is what a
+ * shop asks for a thing of that worth, said beside each choice.
  */
-export async function askMade(item, books) {
+export async function askMade(item, books, { price = null } = {}) {
   const found = unmade(item, books);
   if (!found) return item;
   let entry = found.entries[0];
@@ -140,15 +144,18 @@ export async function askMade(item, books) {
     if (which === null) return null;
     entry = found.entries.find((m) => m.id === which);
   }
+  // What the DM has told stays told.
+  if (entry.curse && String(item.text || '').includes(entry.curse)) entry = { ...entry, curseTold: true };
   const made = madeOn(entry, books.equipment);
   let [base] = made.bases;
-  if (made.bases.length > 1) {
+  // One base alone is asked for too when it adds to what is to be paid.
+  if (made.bases.length > 1 || (price && price(priceOn(entry, base, item.costCp)) !== price(item.costCp))) {
     const which = await actionSheet({ title: `${entry.name}: which ${made.what}?`,
-      actions: made.bases.map((b) => ({ id: b.name, label: b.name })) });
+      actions: made.bases.map((b) => ({ id: b.name, label: price ? `${b.name}, ${fromCopper(price(priceOn(entry, b, item.costCp)))}` : b.name })) });
     if (which === null) return null;
     base = made.bases.find((b) => b.name === which);
   }
-  return { ...forge(entry, base, made, item.costCp),
+  return { ...forge(entry, base, made, priceOn(entry, base, item.costCp)),
     ...(item.id ? { id: item.id } : {}), qty: item.qty || 1,
     equipped: Boolean(item.equipped), ...(item.attuned ? { attuned: true } : {}) };
 }

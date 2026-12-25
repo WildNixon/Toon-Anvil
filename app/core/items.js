@@ -26,7 +26,7 @@ export const OF_WEAPON = ['attack_bonus', 'damage_bonus', 'damage_rider', 'crit_
  */
 const NEEDS = {
   ac_bonus: amount, save_bonus: (e) => amount(e) && (!e.abilities || list(e.abilities)), check_bonus: amount, attack_bonus: amount, damage_bonus: amount,
-  spell_dc: amount, speed_bonus: amount, hp_max: amount, initiative_bonus: amount,
+  spell_dc: amount, spell_attack: amount, speed_bonus: amount, hp_max: amount, initiative_bonus: amount,
   skill_bonus: (e) => amount(e) && list(e.skills),
   ability_set: (e) => line(e.ability) && number(e.value),
   ability_change: (e) => line(e.ability) && number(e.value) && (e.limit === undefined || e.limit === null || number(e.limit)),
@@ -41,7 +41,7 @@ const NEEDS = {
   crit_range: (e) => number(e.range) && e.range >= 2,
   weapon_change: () => true, hit_save: (e) => line(e.text) || line(e.ability),
   resource: (e) => line(e.name) && amount({ value: e.max }),
-  action_option: (e) => line(e.name) && (!e.cost || (dict(e.cost) && line(e.cost.resource) && number(e.cost.amount)))
+  action_option: (e) => line(e.name) && (!e.heals || DICE.test(e.heals)) && (!e.cost || (dict(e.cost) && line(e.cost.resource) && number(e.cost.amount)))
     && (!e.lays || (dict(e.lays) && list(e.lays.effects))),
   reaction_option: (e) => line(e.name),
   roll_table: (e) => line(e.name) && list(e.entries) && e.entries.every(dict),
@@ -53,7 +53,7 @@ export const rulesOn = (item) => (list(item?.effects) ? item.effects : [])
 
 const isWeapon = (item) => item.kind === 'weapon';
 /** A staff that says it is a weapon as well. */
-const AS_WEAPON = /\bwielded as a magic (?:quarterstaff|club|greatclub|mace|spear|dagger|javelin|handaxe|flail|warhammer|battleaxe|shortsword|longsword)\b/i;
+const AS_WEAPON = /\b(?:wielded|functions) as a magic (?:quarterstaff|club|greatclub|mace|spear|dagger|javelin|handaxe|flail|warhammer|battleaxe|shortsword|longsword)\b/i;
 /** A magic weapon nobody has yet said the make of: its rules have nothing to be on. */
 export const needsMaking = (item) => Boolean(item) && !isWeapon(item) && item.kind !== 'armor'
   && (/^weapon\b/i.test(item.itemKind || '') || AS_WEAPON.test(item.text || ''));
@@ -233,6 +233,33 @@ export function atDawn(hero, rollDice) {
 /* ------------------------------------------------------------------ */
 
 /**
+ * The book's magic items with their rules. The words are as printed, in a file
+ * of their own that is made anew from the book; the rules (item-effects.json)
+ * were read from them one by one. `inBook` says which entry a thing in a pack is.
+ */
+export const withBookRules = (items, rules) => items.map((m) => {
+  const curse = /(?:^|\n)(_Curse\._[\s\S]*)$/.exec(m.text || '')?.[1];
+  const effects = rules?.[m.id];
+  return { ...m, inBook: m.id, ...(curse ? { curse } : {}), ...(list(effects) && effects.length ? { effects } : {}) };
+});
+
+/** Which entry of the book a thing in a pack is, or null. One of the DM's own is none. */
+export function bookEntry(item, items) {
+  if (!item || item.from || item.homebrew) return null;
+  const book = items.filter((m) => m.inBook && !m.custom);
+  return book.find((m) => m.inBook === item.inBook) || (item.inBook ? null : book.find((m) => m.name === (item.magic || item.name))) || null;
+}
+
+/** Given out before the app knew what the book's items do: it has neither words nor rules. */
+export const isBare = (item) => (item?.kind === 'magic' || Boolean(item?.magic) || /^potion of healing\b/i.test(item?.name || '')) && !item.text && !item.effects;
+
+/** The thing in the pack with the words and rules of its entry; `told` with those of the curse too. */
+export function asInBook(item, entry, { told = false } = {}) {
+  const { text, effects, ...rest } = item;
+  return { ...rest, ...ruled({ ...entry, curseTold: told }) };
+}
+
+/**
  * What goes along from a library entry when it is given out. A curse stays
  * behind unless the DM has said it: everybody at the table can read a hero's
  * pack. `itemKind` keeps "Weapon (longsword)", since a pack's own `kind` is a code.
@@ -240,14 +267,20 @@ export function atDawn(hero, rollDice) {
 export function ruled(entry) {
   const rules = rulesOn(entry);
   // `from`: it is a copy already, as a shop has it on the shelf.
-  if (!entry?.custom && !entry?.from && !rules.length && !entry?.itemKind) return {};
+  if (!entry?.custom && !entry?.from && !entry?.inBook && !rules.length && !entry?.itemKind) return {};
   const told = !entry.curse || entry.curseTold;
-  const kind = entry.itemKind || entry.kind;
+  const plain = entry.itemKind || entry.kind;
+  // The book says "Weapon" and, beside it, "Longsword".
+  const kind = entry.qualifier && plain && !plain.includes('(') ? `${plain} (${entry.qualifier})` : plain;
+  // In a book the curse is a part of the words. In an entry of the DM's it stands apart.
+  const inside = Boolean(entry.curse) && String(entry.text || '').includes(entry.curse);
+  const words = !entry.curse || told === inside ? entry.text : told ? `${entry.text}\n${entry.curse}` : inside ? entry.text.replace(entry.curse, '').trim() : entry.text;
   return structuredClone({
     // Which entry it was, so that a change to the entry finds its copies.
     // By the id it is saved under: the list calls it "-custom" when a book has that id.
     ...(entry.from || (entry.custom && entry.id) ? { from: entry.from || entry.shadowed || entry.id } : {}),
-    ...(entry.text ? { text: told && entry.curse ? `${entry.text}\n${entry.curse}` : entry.text } : {}),
+    ...(entry.inBook && !entry.custom ? { inBook: entry.inBook } : {}),
+    ...(words ? { text: words } : {}),
     ...(entry.attunementNote ? { attunementNote: entry.attunementNote } : {}),
     ...(/^(?:weapon|armou?r)\b/i.test(kind || '') && !/^(?:weapon|armor)$/.test(kind) ? { itemKind: kind, ...(number(entry.bonus) ? { bonus: entry.bonus } : {}) } : {}),
     ...(rules.length ? { effects: rules.filter((e) => told || !e.curse) } : {}),

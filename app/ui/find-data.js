@@ -19,6 +19,7 @@ import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
+import { ruled } from '../core/items.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -237,7 +238,9 @@ function makeHeld(seat) {
     const book = new Map(magic.map((m) => [m.name, m]));
     put('items', (mine ? hero.inventory || [] : []).filter((i) => i?.name).map((i, n) => {
       const known = book.get(i.name);
-      return { ...itemEntry({ ...known, ...i, id: `${i.id || 'item'}-${n}`, text: i.text || known?.text || '' }), about: 'In your pack' };
+      // A curse of the book is not in what the hero may read.
+      const { curse, effects, ...open } = known ? { ...known, ...ruled(known) } : {};
+      return { ...itemEntry({ ...open, ...i, id: `${i.id || 'item'}-${n}`, text: i.text || open.text || '' }), about: 'In your pack' };
     }));
   });
 

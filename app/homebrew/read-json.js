@@ -7,7 +7,7 @@
  */
 
 import { rulesOn } from '../core/items.js';
-import { plainBonus, splitCurse } from './parse-content.js';
+import { plainBonus, splitCurse, plusUnder } from './parse-content.js';
 import { slug } from '../core/rules2024.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
@@ -210,13 +210,19 @@ const open5eSpell = (s) => ({ id: idFor(s.slug || s.name), name: str(s.name), le
 /** A curse is the DM's to tell. A plus in the words is the weapon's own, unless it only counts sometimes. */
 const plussed = (r) => {
   const { text, curse } = splitCurse(r.text);
-  const bonus = plainBonus(r.kind, text);
-  return { ...r, text, ...(curse ? { curse } : {}), ...(bonus ? { bonus } : {}) };
+  const bonus = plainBonus(r.kind, text) || (/^weapon\b/i.test(r.kind || '') && plusUnder(text) ? 0 : null);
+  return { ...r, text, ...(curse ? { curse } : {}), ...(bonus === null ? {} : { bonus }) };
 };
 
 /** An item somebody kept from this app: its rules and its curse come along, to be looked over. */
-const ownItem = (i) => ({ ...open5eItem(i), attunement: i.attunement === true, attunementNote: str(i.attunementNote) || null, source: str(i.source) || null,
-  ...(str(i.kind) ? { kind: str(i.kind) } : {}), ...(num(i.bonus) ? { bonus: num(i.bonus) } : {}), ...(str(i.curse) ? { curse: str(i.curse) } : {}), effects: rulesOn(i) });
+const ownItem = (i, read = open5eItem(i)) => ({ ...read, attunement: i.attunement === true, attunementNote: str(i.attunementNote) || null, source: str(i.source) || null,
+  ...(str(i.kind) ? { kind: str(i.kind) } : {}), ...(Number.isFinite(i.bonus) ? { bonus: i.bonus } : {}),
+  ...(str(i.curse) ? { curse: [str(i.curse), read.curse].filter(Boolean).join('\n') } : {}), effects: rulesOn(i) });
+
+/** The file for one item, which ownItem() reads back. Without `curse` nothing in it says that there is one. */
+export const itemFile = (r, { curse = true } = {}) => ({ name: r.name, kind: r.kind, rarity: r.rarity, attunement: Boolean(r.attunement), attunementNote: r.attunementNote || null,
+  ...(Number.isFinite(r.bonus) ? { bonus: r.bonus } : {}), text: curse ? r.text : splitCurse(r.text).text, ...(curse && r.curse ? { curse: r.curse } : {}), source: r.source || null,
+  effects: (r.effects || []).filter((e) => curse || !e.curse) });
 
 const open5eItem = (i) => plussed({ id: idFor(i.slug || i.name), name: str(i.name), kind: upper(str(i.type || i.kind || obj(i.category).name)) || 'Wondrous Item', rarity: upper(str(obj(i.rarity).name || i.rarity)) || null,
   attunement: i.requires_attunement === true || /requires/i.test(i.requires_attunement), attunementNote: null, text: str(i.desc || i.text), source: str(i.document__title) || null, custom: true });

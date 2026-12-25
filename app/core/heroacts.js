@@ -9,7 +9,7 @@
 
 import { namesFor, readRolls } from './tilts.js';
 import {
-  resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
+  applyDamage, gainTemp, resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
 } from './engine.js';
 import { roll } from './dice.js';
 import { howLong, ownPool, take, usedOne } from './items.js';
@@ -148,12 +148,27 @@ export function useAction(a, hero, d, rng) {
   // "If you expend the last charge, roll a d20. On a 1" it is gone. Said, and
   // left to the table: nobody's staff is thrown away by a button.
   const last = a.lastCharge && paid.resourceState?.[a.cost?.resource] === 0 ? roll('1d20', { rng }).total : null;
+  // Drunk or used by whoever has it. For somebody else the DM gives the points by hand.
+  let hp = null;
+  const good = [];
+  const got = [];
+  if (a.heals) {
+    const { total } = roll(a.heals, { rng });
+    const res = applyDamage({ hp: d.hp, hpMax: d.hp.max, temp: d.hp.temp }, total, { name: d.name });
+    hp = { ...hero.hp, current: res.hp };
+    good.push(...res.events);
+    got.push({ text: `${a.heals}: ${total} hit points back`, tone: 'ok' });
+  }
+  if (a.temp) {
+    hp = gainTemp({ hp: hp || hero.hp }, a.temp).hp;
+    got.push({ text: `${a.temp} temporary hit points. They do not add to others: the higher counts`, tone: 'ok' });
+  }
   const save = a.save
     ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}` : '';
   return {
-    patch: { ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...used.patch },
-    events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
-    told: [{ text: `${a.name} used${save}`, tone: 'info' }, ...used.told,
+    patch: { ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...used.patch, ...(hp ? { hp } : {}) },
+    events: [...paid.events, ...good, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
+    told: [{ text: `${a.name} used${save}`, tone: 'info' }, ...got, ...used.told,
       ...(last ? [{ text: `The last charge: a ${last} on the d20. ${last === 1 ? a.lastCharge : 'It holds'}`, tone: last === 1 ? 'bad' : 'ok' }] : [])],
   };
 }

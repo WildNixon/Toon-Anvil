@@ -451,7 +451,7 @@ export function derive(character, sources = {}) {
     saveDc: 8 + pb + modFor(ability, 'save_dc') + totalOf(byType('spell_dc')
       .filter((e) => !className || !e._from?.className || e._from.className === className)),
     attackBonus: pb + modFor(ability, 'spell_attack') + d20Penalty
-      + totalOf(laid('attack_bonus').filter((e) => !e.weapons)),
+      + totalOf([...laid('attack_bonus').filter((e) => !e.weapons), ...byType('spell_attack')]),
     leans: Object.fromEntries(['melee', 'ranged'].map((reach) => [reach,
       onAttack(null, 'spell', reach, String(className || '').toLowerCase())])),
   });

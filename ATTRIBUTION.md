@@ -8,6 +8,7 @@ the authoritative statement of what is covered by what:
 |---|---|---|
 | Source code | everything except the rows below | MIT |
 | Rules content | `app/data/compendium/` | CC-BY-4.0 (SRD 5.2.1) |
+| Rules of the official magic items | `app/data/item-effects.json` | CC-BY-4.0: our reading of the SRD 5.2.1 texts |
 | Typefaces | `app/data/fonts/` | SIL Open Font License 1.1 |
 | QR encoder | `app/ui/vendor/qrcodegen.js` | MIT (Project Nayuki) |
 | Sound effects | `app/assets/sfx/` | CC0-1.0 (Kenney.nl) - see "Sound effects" |

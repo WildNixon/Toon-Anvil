@@ -16,7 +16,7 @@ import {
   suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
-import { howLong, itemState, needsMaking, rulesOn } from '../../core/items.js';
+import { asInBook, bookEntry, howLong, isBare, itemState, needsMaking, rulesOn } from '../../core/items.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
@@ -1561,7 +1561,7 @@ function spendPanel(d) {
       t.from && t.from !== t.name ? el('small', {}, t.from) : null,
       el('div', { class: 'joined', role: 'group', 'aria-label': t.name },
         (t.options || []).map((o) => el('button', {
-          type: 'button', 'aria-pressed': String(active === o.key), onClick: () => setToggle(t.key, o.key),
+          type: 'button', 'aria-pressed': String(active === o.key), onClick: () => setToggle(t.key, o.key, `${t.name}: ${o.label}`),
           disabled: Boolean(t.blocked) && active !== o.key,
         }, o.label))),
       t.blocked ? el('small', {}, t.blocked) : null));
@@ -1601,8 +1601,8 @@ async function recover(r) {
   return true;
 }
 
-async function setToggle(key, value) {
-  if (await stand(key, value)) toast(`${key}: ${value}`);
+async function setToggle(key, value, words) {
+  if (await stand(key, value)) toast(words);
   draw();
 }
 
@@ -1901,11 +1901,24 @@ async function sayWhich(it) {
   draw();
 }
 
+/** The words and rules of its entry in the book, for a thing from before it had them. */
+async function fromTheBook(it) {
+  const entry = bookEntry(it, books?.items || []);
+  if (!entry || !await saveCharacter((c) => ({ ...c, inventory: c.inventory.map((x) => (x.id === it.id ? asInBook(x, entry) : x)) }))) return;
+  toast(`${it.name} has its words and rules`, 'ok');
+  draw();
+}
+
 /** effects.js says rules in words. Asked for with the first magic item: the first screen does not wait for it. */
 let saying = null;
 function inPlainWords(rules, shown) {
   saying ||= import('../../homebrew/effects.js').catch(() => { saying = null; });
-  saying.then((m) => m && shown(rules.map(m.describeEffect)));
+  saying.then((m) => m && shown(rules.map((e) => {
+    // One that hangs on a switch says which way it must stand.
+    const at = e.requiresToggle && rules.find((t) => t.type === 'toggle' && t.key === e.requiresToggle.key);
+    const way = at && (at.options || []).find((o) => o.key === e.requiresToggle.value);
+    return m.describeEffect(e) + (at ? `, when "${at.name}" is ${way?.label || 'on'}` : '');
+  })));
 }
 
 /** The words of a magic item, and whether its rules count now. */
@@ -1921,7 +1934,7 @@ function aboutItem(it, could) {
   const says = rules.length ? el('ul', {}) : null;
   if (says) inPlainWords(rules, (lines) => says.replaceChildren(...lines.map((l) => el('li', {}, l))));
   return el('details', { class: 'item-about', 'data-keep': `about:${it.id}` }, el('summary', { class: tone }, head),
-    it.attunementNote ? el('p', { class: 'fine' }, `Attunement by ${it.attunementNote}`) : null,
+    it.attunementNote ? el('p', { class: 'fine' }, `Attunement by ${it.attunementNote.replace(/^by /i, '')}`) : null,
     says,
     it.text ? el('div', { class: 'item-text', html: md(it.text) }) : null);
 }
@@ -1950,12 +1963,14 @@ function inventoryPanel(d) {
     } }, 'It is over')));
   }
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
-  if (!books && d.inventory.some((it) => it.kind === 'magic')) {
+  if (!books && d.inventory.some((it) => it.kind === 'magic' || isBare(it))) {
     readBooks().then((b) => { if (b && panel.isConnected) draw(); });
   }
   for (const it of d.inventory) {
     const n = it.qty || 1;
     const could = books && unmade(it, books);
+    const entry = books && bookEntry(it, books.items);
+    const old = !could && entry && isBare(it);
     panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
@@ -1963,6 +1978,7 @@ function inventoryPanel(d) {
         aboutItem(it, could)),
       could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
         could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
+      old ? el('button', { class: 'act small', 'aria-label': `Add the words and rules of ${it.name}`, onClick: () => fromTheBook(it) }, 'Add its rules') : null,
       el('label', { class: 'item-on' }, el('input', {
         type: 'checkbox', checked: Boolean(it.equipped), 'aria-label': `${it.name} equipped`,
         onChange: async () => {

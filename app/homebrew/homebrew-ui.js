@@ -18,7 +18,7 @@ import { authHeaders } from '../core/session.js';
 import { bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { understand } from './reader.js';
-import { giveItem, makerPanel } from './item-bench.js';
+import { giveItem, makerPanel, sendItem } from './item-bench.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, effectProblems } from './effects.js';
 import {
@@ -1446,6 +1446,7 @@ function ownPanel() {
         el('div', { style: 'flex:1' }, el('strong', {}, name), el('div', { class: 'mono muted', style: 'font-size:11px' }, lineOf(store, r))),
         store === 'custom-items' && !r._error ? el('button', { type: 'button', class: 'act small', 'aria-label': `Give ${name} to a hero`, onClick: () => giveItem(r) }, 'Give') : null,
         store === 'custom-items' && !r._error && !openOwn.has(r.id) ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Look at ${name} and change it`, onClick: () => lookAt(r) }, 'Look and change') : null,
+        store === 'custom-items' && !r._error ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Save ${name} as a file for a friend`, onClick: () => sendItem(r) }, 'Send') : null,
         el('button', { class: 'act ghost small', 'aria-label': `Remove ${name}`, onClick: () => removeOwn(store, r) }, 'Remove')));
       if (openOwn.has(r.id)) list.append(contentRow(openOwn.get(r.id), { draw, saved: readOwn }));
     }

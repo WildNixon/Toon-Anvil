@@ -6,9 +6,9 @@
  * be reproduced: a DM who rolls something they like before the session can
  * write down the seed and get it back at the table.
  *
- * Everything returned says where it came from. Coin bands and gem values
- * follow the SRD; art objects and flavour are authored for this tool, and the
- * UI labels them differently. A generator that presents its own inventions as
+ * Everything returned says where it came from. Magic items are the SRD's;
+ * coins, gems and art objects are authored for this tool, and the UI labels
+ * them differently. A generator that presents its own inventions as
  * official is the kind of thing that gets repeated at a table as fact.
  */
 
@@ -29,14 +29,46 @@ export function bandFor(tables, cr) {
   return bands.find((b) => cr >= b.minCr && cr <= b.maxCr) || bands[bands.length - 1];
 }
 
+/** "Ioun Stone (insight)" and its sisters are one family; "Weapon, +1" and "+2" are not. */
+const familyOf = (item) => /^(.+?) \(/.exec(item.magic || item.name || '')?.[1]?.toLowerCase() || null;
+/** Of what is drunk, read or shot, one more is welcome. */
+const isSupply = (item) => /^(?:potion|scroll)\b/i.test(item.kind || '') || /^(?:potion|spell scroll|ammunition)\b/i.test(item.name || '');
+
+/** What a party has, for rollHoard(): its heroes, and what lies in its chest. */
+export function partyHas(heroes, chest = null) {
+  const things = [...heroes, chest].flatMap((x) => (Array.isArray(x?.inventory) ? x.inventory : [])).filter((i) => i?.name);
+  return { heroes, ids: new Set(things.flatMap((i) => [i.inBook, i.from].filter(Boolean))),
+    names: new Set(things.flatMap((i) => [i.magic, i.name].filter(Boolean).map((n) => n.toLowerCase()))),
+    families: new Set(things.map(familyOf).filter(Boolean)) };
+}
+
+const owns = (party, m) => !isSupply(m) && (party.ids.has(m.inBook || m.shadowed || m.id) || party.names.has(m.name.toLowerCase()) || party.families.has(familyOf(m)));
+
+const CASTS = /^(?:bard|cleric|druid|paladin|ranger|sorcerer|warlock|wizard)$/;
+/** "By a Cleric or Paladin", and nobody is one. Only where the words name nothing but classes. */
+function nobodyCan({ heroes }, { attunement, attunementNote }) {
+  const who = String(attunementNote || '').toLowerCase().replace(/^by /, '').replace(/\ban? /g, '');
+  const names = who.split(/,\s*(?:or )?| or /).map((x) => x.trim()).filter(Boolean);
+  const classes = heroes.flatMap((h) => (h.classes || []).map((c) => String(c.class).toLowerCase()));
+  // An Eldritch Knight casts too, and so may a class that is not in the book.
+  const may = heroes.some((h) => (h.classes || []).some((c) => c.subclass || c.subclassId || !/^(?:barbarian|fighter|monk|rogue)$/i.test(c.class)));
+  if (names.includes('spellcaster') && may) return false;
+  if (!attunement || !classes.length || !names.length || !names.every((n) => n === 'spellcaster' || CASTS.test(n) || /^(?:barbarian|fighter|monk|rogue)$/.test(n))) return false;
+  return !names.some((n) => (n === 'spellcaster' ? classes.some((c) => CASTS.test(c)) : classes.includes(n)));
+}
+
 /**
  * Roll a hoard.
  *
  * `cr` is the challenge rating of the encounter the hoard belongs to, not of
  * any single monster - a pack of CR 1/4 kobolds guarding a dragon's floor is
  * still the dragon's floor.
+ *
+ * With `party` (partyHas) nothing they own comes again, and one of a family is
+ * enough; `dry` says that too little was left, and `nobody` on an item that
+ * none of them can attune to it.
  */
-export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = false }) {
+export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = false, party = null }) {
   const rng = seededRng(seed, `hoard:${cr}`);
   const band = bandFor(tables, cr);
 
@@ -51,8 +83,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
 
   const valuables = [];
   if (!individual) {
-    // Gems and art are the bulk of a hoard's value in the SRD's own bands, so
-    // a hoard that is only coins and a wand reads as oddly thin.
+    // A hoard that is only coins and a wand reads as oddly thin.
     //
     // Both a FLOOR and a ceiling. Filtering only by "no more than" let a
     // 317,000gp dragon hoard contain a 25gp set of bone dice - technically
@@ -70,7 +101,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
     const gemCount = Math.max(0, roll('1d4-1', { rng }).total);
     for (let i = 0; i < gemCount; i += 1) {
       const g = rng.pick(inBand(tables.treasure.gems.entries));
-      if (g) valuables.push({ ...g, kind: 'gem', source: 'srd' });
+      if (g) valuables.push({ ...g, kind: 'gem', source: 'authored' });
     }
 
     // Art objects are individual pieces, so two of the same one in a single
@@ -89,24 +120,32 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
   }
 
   const items = [];
+  let dry = false;
   if (!individual) {
     const want = Math.max(0, roll(band.magicItems.count, { rng }).total);
-    const pool = magicItems.filter(
+    let pool = magicItems.filter(
       (m) => mayTurnUp(m) && band.magicItems.rarities.includes(m.rarity),
     );
+    if (party) {
+      const fresh = pool.filter((m) => !owns(party, m));
+      dry = pool.length > 0 && fresh.length < want;
+      if (!dry) pool = fresh;
+    }
     // Draw without replacement: a hoard of three identical wands is a bug
     // report waiting to happen.
     const taken = new Set();
     for (let i = 0; i < want && taken.size < pool.length; i += 1) {
       let pick = rng.pick(pool);
       let guard = 0;
-      while (pick && taken.has(pick.id) && guard < 40) { pick = rng.pick(pool); guard += 1; }
-      if (pick && !taken.has(pick.id)) {
+      const again = (m) => taken.has(m.id) || (party && !dry && items.some((x) => familyOf(x) && familyOf(x) === familyOf(m)));
+      while (pick && again(pick) && guard < 40) { pick = rng.pick(pool); guard += 1; }
+      if (pick && !again(pick)) {
         taken.add(pick.id);
         items.push({
           id: pick.id, name: pick.name, rarity: pick.rarity,
           kind: pick.kind, attunement: pick.attunement, source: pick.custom ? 'homebrew' : 'srd',
           costCp: magicPrice(pick) || 0, ...ruled(pick),
+          ...(party && nobodyCan(party, pick) ? { nobody: true } : {}),
         });
       }
     }
@@ -114,7 +153,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
 
   return {
     cr, seed, band: band.id, individual,
-    coins, valuables, items,
+    coins, valuables, items, ...(dry ? { dry } : {}),
     totalGp: totalGp(coins, valuables),
   };
 }

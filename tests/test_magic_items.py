@@ -62,8 +62,8 @@ const on = { equipped: true, attuned: true };
 const out = await (async () => {"""
 
 
-class Engine(unittest.TestCase):
-    """The rules, in node."""
+class Node(unittest.TestCase):
+    """Something of the app, run in node."""
 
     def node(self, body, **given):
         if not shutil.which("node"):
@@ -72,6 +72,10 @@ class Engine(unittest.TestCase):
                               input=json.dumps(given), capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         return json.loads(done.stdout)
+
+
+class Engine(Node):
+    """The rules, in node."""
 
     def test_a_worn_thing_counts_and_a_packed_one_does_not(self):
         out = self.node("""const r = read(given.cloak);
@@ -169,7 +173,7 @@ class Engine(unittest.TestCase):
                                "You gain a +2 bonus to Constitution saving throws to maintain concentration on spells.",
                                "Your hit point maximum increases by 2 for each level you have.",
                                "If you are wearing no armor and using no shield, you gain a +2 bonus to AC and saving throws."])
-        self.assertEqual(out, [[["spell_dc", 1, ""]], [["damage_bonus", 2, "unarmed"]], [], [], [], [["hp_max", "2 * level", ""]],
+        self.assertEqual(out, [[["spell_attack", 1, ""], ["spell_dc", 1, ""]], [["damage_bonus", 2, "unarmed"]], [], [], [], [["hp_max", "2 * level", ""]],
                                [["ac_bonus", 2, "armor or shield"], ["save_bonus", 2, "armor or shield"]]])
 
     def test_numbers_that_go_by_the_hero(self):
@@ -375,6 +379,181 @@ class Engine(unittest.TestCase):
           sheet(hero([{ id: 'b', name: 'Bad', equipped: true, effects: bad }, { id: 'c', name: 'Worse', effects: 'x', equipped: true }], { taken: [null, { name: 'x' }] })); return 1;""")
 
 
+class TheBook(Node):
+    """The official items: their rules are ours, and each does on a hero what its words say."""
+
+    BOOK = """const { withBookRules, isBare, asInBook, bookEntry } = items; const { magicPrice } = await load('modes/shop/stock.js');
+      const rules = await json('item-effects.json'); const raw = await json('compendium/magic-items.json'); const book = withBookRules(raw, rules);
+      const of = (n) => book.find((i) => i.name === n); const loot = await load('modes/dm/loot.js'); const tables = await json('dm-tables.json');
+      const wear = (n, base) => { const m = of(n); const made = magic.madeOn(m, equipment); return { ...(made ? magic.forge(m, made.bases.find((b) => b.name === base) || made.bases[0], made) : inPack(m)), id: m.id, ...on }; };
+      const wizard = (inv) => sheet({ ...hero(inv), classes: [{ class: 'wizard', level: 5 }], abilities: { str: 8, dex: 14, con: 14, int: 16, wis: 10, cha: 10 } });
+      const seen = (d) => { const { inventory, attuned, carried, encumbrance, ...rest } = d; return JSON.stringify(rest); };
+    """
+
+    def test_every_item_has_rules_that_hold(self):
+        out = self.node(self.BOOK + """const bad = []; let works = 0;
+          if (JSON.stringify(Object.keys(rules).sort()) !== JSON.stringify(raw.map((i) => i.id).sort())) bad.push('not the same items');
+          for (const m of book) { for (const e of m.effects || []) if (itemProblems(e).length) bad.push([m.id, e.type, itemProblems(e)]);
+            if (items.rulesOn(m).length !== (m.effects || []).length) bad.push([m.id, 'a rule nobody hears']);
+            const pools = new Set((m.effects || []).filter((e) => e.type === 'resource').map((e) => e.name));
+            for (const e of m.effects || []) if (e.cost && !pools.has(e.cost.resource)) bad.push([m.id, 'charges it has not']);
+            for (const p of pools) if (!m.effects.some((e) => e.cost?.resource === p)) bad.push([m.id, 'charges with no button']);
+            if (/^(?:potion|elixir|philter)/i.test(m.name) && m.effects.some((e) => e.consumes && e.action === 'action')) bad.push([m.id, 'drinking is a bonus action']);
+            const made = magic.madeOn(m, equipment); const plain = made ? hero([{ ...made.bases[0], kind: made.what === 'weapon' ? 'weapon' : 'armor', id: m.id, equipped: true }]) : hero([]);
+            if (seen(sheet(plain)) !== seen(sheet(hero([wear(m.name)])))) works += 1;
+            if (!m.text) bad.push([m.id, 'no words']); }
+          return [bad, works, book.length];""")
+        self.assertEqual(out[0], [])
+        self.assertEqual(out[2], 307)
+        self.assertGreater(out[1], 250)
+
+    def test_what_they_do(self):
+        out = self.node(self.BOOK + """const n = (d) => [d.ac, d.saves.wis.mod, d.spellcasting.attackBonus, d.spellcasting.saveDc]; const bare = n(wizard([])); const less = (d) => n(d).map((x, i) => x - bare[i]);
+          const fire = wizard([wear('Staff of Fire')]); const at = (e) => sheet(hero([e])).attacks.find((a) => a.itemId === e.id); const rod = wear('Rod of Lordly Might');
+          return [less(wizard([wear('Cloak of Protection')])), less(wizard([wear('Wand of the War Mage, +2')])),
+            of('Staff of Fire').effects.filter((e) => e.cost).map((e) => e.cost.amount), at(wear('Weapon, +1', 'Longsword')).attackBonus - at({ ...equipment.weapons.find((w) => w.name === 'Longsword'), kind: 'weapon', id: 'l', equipped: true }).attackBonus,
+            at(rod).attackBonus - at({ ...rod, effects: [] }).attackBonus];""")
+        self.assertEqual(out, [[1, 1, 0, 0], [0, 0, 2, 0], [1, 3, 4], 1, 0])
+
+    def test_a_curse_waits_and_old_copies_are_asked(self):
+        out = self.node(self.BOOK + """const axe = of('Berserker Axe'); const got = wear('Berserker Axe', 'Greataxe');
+          const old = { id: 'c', name: 'Cloak of Protection', kind: 'magic', rarity: 'Uncommon', attunement: true, ...on };
+          const before = JSON.stringify(old); const calm = sheet(hero([old])).ac - sheet(hero([])).ac; const next = asInBook(old, bookEntry(old, book));
+          return [Boolean(axe.curse), /curse/i.test(JSON.stringify([got.text, (got.effects || []).filter((e) => e.curse)])), isBare(old), calm, JSON.stringify(old) === before, sheet(hero([next])).ac - sheet(hero([])).ac];""")
+        self.assertEqual(out, [True, False, True, 0, True, 1])
+
+    def test_what_was_told_and_what_was_sold_long_ago(self):
+        """A curse that was told survives the forge; an old potion can be brought up to date; an adventure's book is not told."""
+        out = self.node(self.BOOK + """const shield = of('Shield of Missile Attraction'); const pack = asInBook({ id: 's', name: shield.name, kind: 'magic' }, shield, { told: true });
+          const made = await magic.askMade(pack, { equipment, items: book }); const quiet = await magic.askMade({ ...asInBook(pack, shield), id: 's' }, { equipment, items: book });
+          const potion = { id: 'p', name: 'Potion of Healing', kind: 'gear', qty: 2 }; const fed = asInBook(potion, bookEntry(potion, book));
+          return [made.kind, made.text.includes(shield.curse), /curse/i.test(quiet.text), isBare(potion), isBare({ name: 'Rope', kind: 'gear' }), fed.qty, fed.effects.some((e) => e.heals), items.ruled({ ...of('Cloak of Protection'), custom: true, book: 'a-secret-adventure' }).book];""")
+        self.assertEqual(out[:7], ["armor", True, False, True, False, 2, True])
+        self.assertEqual(len(out), 8)
+        self.assertIsNone(out[7])
+
+    def test_a_potion_heals_who_drinks_it(self):
+        out = self.node(self.BOOK + """const drink = of('Potion of Healing').effects.find((e) => e.heals); return [drink.heals.replace(/\\s/g, ''), drink.action];""")
+        self.assertEqual(out, ["2d4+2", "bonus"])
+
+    def test_official_prices(self):
+        out = self.node(self.BOOK + """const { priceOn } = magic; const plus = of('Weapon, +1'); const made = magic.madeOn(plus, equipment); const sword = made.bases.find((b) => b.name === 'Longsword');
+          return [...['Weapon, +1', 'Ammunition, +1', 'Potion of Healing', 'Cloak of Protection', 'Spell Scroll (Level 5)'].map((x) => magicPrice(of(x)) / 100), magic.forge(plus, sword, made).costCp / 100];""")
+        self.assertEqual(out, [400, 200, 50, 400, 3000, 415])
+
+    def test_hoards_leave_out_what_they_own(self):
+        out = self.node(self.BOOK + """const twice = []; let plain = 0; const roll = (o) => loot.rollHoard({ tables, magicItems: book, cr: 8, ...o });
+          for (let c = 0; c < 150; c += 1) { let inventory = [];
+            for (let k = 0; k < 7; k += 1) { const seed = c * 100 + k; const h = roll({ seed, party: loot.partyHas([{ classes: [{ class: 'fighter' }], inventory }]) });
+              if (!h.dry) for (const i of h.items) if (inventory.some((x) => x.inBook === i.id) && !/potion|scroll|ammunition/i.test(`${i.kind} ${i.name}`)) twice.push(i.name);
+              inventory = loot.applyToCharacter({ inventory }, h).inventory; } }
+          for (let seed = 0; seed < 60; seed += 1) if (JSON.stringify(roll({ seed })) === JSON.stringify(roll({ seed, party: null }))) plain += 1;
+          return [twice, plain];""")
+        self.assertEqual(out, [[], 60])
+
+    def test_what_is_marked_as_official_is(self):
+        """Nothing in the treasure says it is from the SRD unless a book of the SRD has it."""
+        out = self.node(self.BOOK + """const h = Array.from({ length: 200 }, (_, seed) => loot.rollHoard({ tables, magicItems: book, cr: [2, 8, 14, 20][seed % 4], seed }));
+          const names = new Set(raw.map((i) => i.name)); return [...new Set(h.flatMap((x) => [...x.items, ...x.valuables]).filter((i) => i.source === 'srd' && !names.has(i.name)).map((i) => i.name))];""")
+        self.assertEqual(out, [])
+
+
+class HowGood(Node):
+    """Measured, weighed, charged and sent."""
+
+    def test_measured_as_the_dice_fall(self):
+        out = self.node("""const m = await load('homebrew/item-measure.js'); const { seededRng } = await load('core/rng.js');
+          const r = { ...read(given.blade) }; const cap = read(given.cap); const say = (x, who) => m.measure(x, m.SAMPLES[who](5), { sources, equipment });
+          const d = sheet({ ...m.SAMPLES.fighter(5) }); const rng = seededRng('m', 'x'); const off = [];
+          for (const more of [{}, { advantage: true }, { critRange: 18 }]) { const a = { ...d.attacks.find((x) => x.name === 'Longsword'), ...more }; let sum = 0; const times = 200000;
+            for (let i = 0; i < times; i += 1) { const hit = acts.rollAttack(a, d, { target: { ac: 15 }, rng }); if (hit.hit) sum += hit.total; } off.push(Math.abs(sum / times / m.perAttack(a, d, 15) - 1)); }
+          const got = say(r, 'fighter'); return [Math.max(...off) < 0.01, Math.round((got.hit[1] - got.hit[0]) * 100), got.lines.length, say(cap, 'wizard').lines];""",
+                        blade="Plain Good Sword\nWeapon (longsword), uncommon\nYou gain a +1 bonus to attack and damage rolls made with this magic weapon.",
+                        cap="Humming Cap\nWondrous item, common\nThe cap hums when it is going to rain.")
+        self.assertEqual(out, [True, 5, 1, []])
+
+    def test_a_file_keeps_what_the_item_is(self):
+        out = self.node("""const { itemFile, fromJson } = await load('homebrew/read-json.js'); const { parseMagicItem } = await load('homebrew/parse-content.js'); const back = (r, o) => fromJson(JSON.stringify(itemFile(r, o))).results[0].record;
+          const [dusk, twice] = given.cards.map((c) => parseMagicItem(c).record);
+          return [dusk.bonus, back(dusk).bonus, twice.text, twice.curse, back(twice).curse === twice.curse, JSON.stringify(itemFile(twice, { curse: false })), back(twice, { curse: false }).curse ?? null];""",
+            cards=["Dusk Blade\nWeapon (longsword), rare\nYou have a +3 bonus to attack and damage rolls made with this weapon against Dragons.",
+                   "Ember Blade\nWeapon (longsword), rare\nYou gain a +1 bonus to attack and damage rolls made with this magic weapon.\nCurse. You have Vulnerability to Fire damage.\nEmber. The blade sheds light.\nThis sword is cursed, and you are unwilling to part with it."])
+        self.assertEqual(out[:2], [0, 0])
+        self.assertIn("sheds light", out[2])
+        self.assertNotIn("unwilling", out[2])
+        self.assertIn("unwilling", out[3])
+        self.assertTrue(out[4])
+        self.assertNotRegex(out[5], "(?i)curse|unwilling")
+        self.assertIsNone(out[6])
+
+    def test_the_words_about_it_are_right(self):
+        out = self.node("""const m = await load('homebrew/item-measure.js'); const { md } = await load('core/store.js'); const { describeEffect } = await load('homebrew/effects.js');
+          const mail = { ...read(given.mail), custom: true }; const h = m.SAMPLES.fighter(8); const plate = { ...equipment.armor.find((x) => /^Plate/.test(x.name)), kind: 'armor', id: 'p', equipped: true };
+          const six = maker.makeSeveral({ form: 'staff', rarity: 'Rare', seed: 7 }); const armour = maker.makeSeveral({ form: 'armour', rarity: 'Legendary', seed: 2 });
+          return [m.measure(mail, { ...h, inventory: [...h.inventory, plate] }, { sources, equipment }).lines[0], md('cast *Fire Bolt* or 2 * 3 * 4 and **so**'), describeEffect({ type: 'hp_max', value: 'level' }),
+            six.flatMap((r) => maker.tally(r).counted).filter((x) => /^(?:Bonus )?Action: /.test(x)), armour.flatMap((r) => (r.bonus ? maker.tally(r).not : [])).filter((x) => /bonus to AC/.test(x)), six.length, armour.length];""",
+            mail="Ember Mail\nArmor (scale mail), rare\nYou have a +1 bonus to AC while wearing this armor.")
+        self.assertRegex(out[0], r"^armour class 16 instead of 15 with a plain Scale Mail \(18 as they are now\)")
+        self.assertEqual(out[1], "<p>cast <em>Fire Bolt</em> or 2 * 3 * 4 and <strong>so</strong></p>")
+        self.assertEqual(out[2:], ["+1 hit point for each level", [], [], 6, 6])
+
+    def test_an_item_they_have_is_not_worn_twice(self):
+        out = self.node("""const m = await load('homebrew/item-measure.js'); const ring = { ...read(given.ring), custom: true }; const h = { ...m.SAMPLES.fighter(5) }; const pack = [...h.inventory, { ...inPack(ring), ...on }];
+          const frozen = JSON.stringify(pack); const two = maker.turn(ring, 'value:ac_bonus', 2); const say = (r) => m.measure(r, { ...h, inventory: pack }, { sources, equipment }).lines[0];
+          return [say(ring), say(two), JSON.stringify(pack) === frozen];""", ring="Ring of Quiet Walls\nRing, rare\nWhile wearing this ring, you gain a +1 bonus to AC.")
+        self.assertRegex(out[0], "^armour class 12 instead of 11")
+        self.assertRegex(out[1], "^armour class 13 instead of 11")
+        self.assertTrue(out[2])
+
+    def test_charges_as_worked_out_by_hand(self):
+        out = self.node("""const c = await load('homebrew/charges.js'); const wand = { max: 7, regain: '1d6+1' }; const a = c.inPlay(wand); const b = c.inPlay(wand, { keep: 1 });
+          return [a.uses, a.empty, a.breaks, b.breaks, 1 - b.uses / a.uses, c.chargesSay([{ type: 'resource', name: 'C', recharge: 'dawn', ...wand }, { type: 'action_option', name: 'x', cost: { resource: 'C', amount: 0 } }]), c.chargesSay([{ type: 'resource', name: 'C', recharge: 'dawn', ...wand }, { type: 'action_option', name: 'x', cost: { resource: 'C', amount: 1 }, lastCharge: 'dust' }]).split('. ').length];""")
+        for got, want in zip(out[:5], [3.61, 0.283, 0.334, 0, 0.034]):
+            self.assertAlmostEqual(got, want, delta=0.01)
+        self.assertEqual(out[5:], [None, 2])
+
+    def test_a_harder_save_and_more_damage_weigh_more(self):
+        out = self.node("""const low = []; for (let seed = 0; seed < 300; seed += 1) { const r = maker.makeItem({ seed }); for (const k of maker.knobs(r)) if (k.key.startsWith('dc:') && !(maker.weigh(maker.turn(r, k.key, k.value + 1)).score > maker.weigh(r).score)) low.push([seed, k.key]); }
+          const mass = (t) => maker.weigh({ kind: 'Ring', rarity: 'Rare', text: '', effects: [{ type: 'action_option', name: 'x', action: 'action', save: { ability: 'wis', dc: 15 }, text: t }] }).score;
+          return [low, mass('Each creature within 60 feet must succeed on a saving throw or be charmed for 8 hours.') > mass('One creature must succeed on a saving throw or be charmed until the end of its next turn.')];""")
+        self.assertEqual(out, [[], True])
+
+    def test_the_line_says_what_it_does_not_know(self):
+        out = self.node("""const r = read(given.t); const said = maker.verdictWords(r); return [said, maker.tally({ ...r, effects: [] }).counted.length + maker.tally({ ...r, effects: [] }).not.length > 1];""", t=CLOAK + " It smells of low tide.")
+        self.assertRegex(out[0][0], r"^About \w+( \w+)?, give or take one\.$")
+        self.assertIn("Not counted: It smells of low tide.", out[0])
+        self.assertNotRegex(" ".join(out[0]), "Light for|more like")
+        self.assertTrue(out[1])
+
+    def test_the_weights_were_earned(self):
+        """Out of sample, the weights beat both always saying Rare and the length of the text."""
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        done = subprocess.run(["node", str(ROOT / "tools" / "item_scale.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        rare, length, mine = [[float(x) for x in __import__("re").findall(r"([\d.]+)%|off ([\d.]+)", line) for x in x if x] for line in done.stdout.splitlines()[1:4]]
+        self.assertTrue(mine[0] > max(rare[0], length[0]) and mine[1] > max(rare[1], length[1]) and mine[2] < min(rare[2], length[2]) and mine[3] >= length[3] + 5, done.stdout)
+
+    def test_six_of_a_wish_are_six(self):
+        out = self.node("""const few = []; const unread = []; for (const form of Object.keys(maker.FORM_NAMES)) for (const rarity of maker.RARITIES.slice(1)) { const six = maker.makeSeveral({ seed: 3, form, rarity });
+            if (new Set(six.map((r) => [...r.made.powers].sort().join())).size !== 6) few.push([form, rarity]); for (const r of six) unread.push(...suggestForItem(r).words.slice(1)); }
+          return [few, unread];""")
+        self.assertEqual(out, [[], []])
+
+    def test_as_strong_as_was_asked(self):
+        out = self.node("""const off = []; for (const form of maker.CAN_AIM) for (const rarity of maker.RARITIES.slice(1)) for (const aim of Object.keys(maker.AIMS)) { let near = 0;
+            for (let seed = 0; seed < 20; seed += 1) if (Math.abs(maker.weigh(maker.makeItem({ seed, form, rarity, aim })).score - maker.aimed(rarity, aim)) <= 0.25) near += 1; if (near < 16) off.push([form, rarity, aim, near]); }
+          return [off, maker.makeItem({ seed: 1, form: 'wand', aim: 'strong' }).made.aim || null];""")
+        self.assertEqual(out, [[], None])
+
+    def test_sent_and_read_back(self):
+        out = self.node("""const { itemFile } = await load('homebrew/read-json.js'); const back = (f) => fromJson(JSON.stringify(f)).results[0].record; const bad = [];
+          for (let seed = 0; seed < 500; seed += 1) { const r = maker.makeItem({ seed }); if (JSON.stringify(itemFile(back(itemFile(r)))) !== JSON.stringify(itemFile(r))) bad.push(seed); }
+          const r = read(given.flail); r.effects.push({ type: 'vulnerability', types: ['cold'], curse: true }); const quiet = itemFile(r, { curse: false });
+          return [bad, back(itemFile(r)).curse === r.curse, /curse/i.test(JSON.stringify(quiet))];""", flail=FLAIL)
+        self.assertEqual(out, [[], True, False])
+
+
 class OnScreen(Bench):
     """Paste, look over, save, give, wear: and the sheet says so."""
 
@@ -422,6 +601,49 @@ class OnScreen(Bench):
         self.assertEqual(about.locator("summary").inner_text(), "Working")
         self.until(sheet, "() => document.querySelectorAll('.item-about li').length === 2", None)
         self.shot(sheet, "pack")
+
+    def test_the_dm_can_tell_a_curse(self):
+        """The one button for it stands where the DM is, and the hero learns nothing before it is pressed."""
+        page = self.bench()
+        pack = page.evaluate("""async () => { const at = (p) => import(new URL(p, location.origin + '/')); const [magic, stock] = await Promise.all([at('modes/shop/magic.js'), at('modes/shop/stock.js')]);
+          const books = await magic.smithy(); const axe = books.items.find((i) => i.name === 'Berserker Axe'); return { ...stock.carry({ ...axe, itemKind: axe.kind, kind: 'magic' }, 0), id: 'axe' }; }""")
+        self.assertNotIn("curse", pack["text"].lower())
+        self.keep("characters", {**self.disk("characters", "kim"), "inventory": [pack]})
+        page = self.open("dm-world", role="dm")
+        page.get_by_role("tab", name="Treasure").first.click()
+        page.get_by_role("button", name="the curse of Berserker Axe").click()
+        self.told(page, "knows the curse of Berserker Axe now")
+        self.shot(page, "curse")
+        (axe,) = self.disk("characters", "kim")["inventory"]
+        self.assertIn("_Curse._", axe["text"])
+        self.assertEqual(page.get_by_role("button", name="the curse of Berserker Axe").count(), 0)
+
+    def test_nobody_gets_rich_on_plate(self):
+        """What an item is made of is paid for, so half of its worth is never more than its price."""
+        page = self.bench()
+        out = page.evaluate("""async () => { const at = (p) => import(new URL(p, location.origin + '/')); const [magic, stock] = await Promise.all([at('modes/shop/magic.js'), at('modes/shop/stock.js')]);
+          const books = await magic.smithy(); const armour = books.items.find((i) => i.name === 'Mithral Armor'); const asked = magic.askMade(stock.carry({ ...armour, itemKind: armour.kind, kind: 'magic' }, 60000), books, { price: (cp) => cp });
+          await new Promise((r) => setTimeout(r, 300)); const b = [...document.querySelectorAll('.action-sheet button')].find((x) => /^Plate Armor/.test(x.textContent)); const said = b.textContent; b.click(); return [said, (await asked).costCp]; }""")
+        self.assertEqual(out[1], 210000)
+        self.assertEqual(out[0], "Plate Armor, 210 PP")
+
+    def test_the_maker_offers_six(self):
+        page = self.bench()
+        panel = page.locator(".hb-maker")
+        panel.get_by_label("What").select_option("ring")
+        panel.get_by_label("How rare").select_option("Rare")
+        panel.get_by_label("How strong").select_option("strong")
+        panel.get_by_role("button", name="Six different ones").click()
+        page.wait_for_selector(".hb-six .rule-line")
+        self.assertEqual(panel.locator(".hb-six .rule-line").count(), 6)
+        self.shot(page, "six")
+        panel.get_by_role("button", name="Take ").first.click()
+        page.wait_for_selector(".item-bench:has-text('give or take one')")
+        page.wait_for_selector(".item-bench:has-text('Nearest in the official book')")
+        self.until(page, "() => document.querySelector('.item-for > .fine')?.textContent.length > 10", None)
+        self.shot(page, "strength")
+        panel.get_by_label("What").select_option("wand")
+        self.assertEqual(panel.get_by_label("How strong").count(), 0)
 
     def test_a_choice_outlives_a_new_name(self):
         page = self.bench()

@@ -8,8 +8,10 @@
 
 import { seededRng } from '../core/rng.js';
 import { slug } from '../core/rules2024.js';
+import { describeEffect } from './effects.js';
 import { suggestForItem } from './item-rules.js';
 import { plainBonus } from './parse-content.js';
+import { MODEL, sentences, strength } from './item-weights.js';
 
 export const RARITIES = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary'];
 const clone = (x) => structuredClone(x);
@@ -38,7 +40,7 @@ export function nextDice(dice, step) {
 
 const DAMAGE = '(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)';
 /** What "+1 bonus to ..." is called in the words, for each rule that is such a bonus. */
-const NAMED = { ac_bonus: '(?:AC|armou?r class)', save_bonus: 'saving throws', check_bonus: 'ability checks', initiative_bonus: 'initiative', spell_dc: '(?:the )?spell save DC' };
+const NAMED = { ac_bonus: '(?:AC|armou?r class)', save_bonus: 'saving throws', check_bonus: 'ability checks', initiative_bonus: 'initiative', spell_dc: '(?:the )?spell save DC', spell_attack: 'spell attack(?: roll)?s' };
 const allRules = (effects) => (effects || []).flatMap((e) => [e, ...(e.lays?.effects || [])]);
 
 /**
@@ -52,7 +54,7 @@ export function knobs(record) {
   const rules = allRules(record.effects);
   for (const e of rules) {
     if (e.type in NAMED && typeof e.value === 'number' && e.value > 0) {
-      add({ key: `value:${e.type}`, label: { ac_bonus: 'To armour class', save_bonus: 'To saving throws', check_bonus: 'To ability checks', initiative_bonus: 'To initiative', spell_dc: 'To spell save DC' }[e.type],
+      add({ key: `value:${e.type}`, label: { ac_bonus: 'To armour class', save_bonus: 'To saving throws', check_bonus: 'To ability checks', initiative_bonus: 'To initiative', spell_dc: 'To spell save DC', spell_attack: 'To spell attacks' }[e.type],
         kind: 'plus', value: e.value, min: 1, max: 5 });
     }
     if (e.type === 'resource' && Number(e.max) > 1) {
@@ -176,83 +178,62 @@ export function shift(record, step) {
 /* how strong                                                          */
 /* ------------------------------------------------------------------ */
 
-const worthOf = (e, pools) => {
-  const uses = (cost) => { const p = pools.get(cost?.resource); return p ? (p.regain ? Math.min(average(p.regain), Number(p.max) || 1) : p.recharge === 'days' ? 0.5 : Number(p.max) || 1) / cost.amount : null; };
-  const v = typeof e.value === 'number' ? e.value : 2;
-  switch (e.type) {
-    case 'ac_bonus': return v * (e.requiresToggle ? 1.2 : 2.2);
-    case 'save_bonus': return v * (e.abilities ? 0.8 : 2);
-    case 'check_bonus': return v * 1.2;
-    case 'spell_dc': return v * 2.2;
-    case 'attack_bonus': case 'damage_bonus': return v * (e.requiresToggle ? 0.2 : 1);
-    case 'skill_bonus': case 'initiative_bonus': return v * 0.5;
-    case 'speed_bonus': return v * 0.1;
-    case 'hp_max': return v * 0.25;
-    case 'ability_set': return Math.max(0, (v - 13) * 0.6);
-    case 'ability_change': return v * 1.2;
-    case 'resistance': return Math.min(5, (e.types || []).length * 1.8);
-    case 'immunity': return 4 * (e.types || []).length;
-    case 'condition_immunity': return 1.5 * (e.conditions || []).length;
-    case 'vulnerability': return -1.5 * (e.types || []).length;
-    case 'speed_grant': return e.mode === 'fly' ? 4.5 : 1;
-    case 'proficiency': return 0.8;
-    case 'advantage_rule': return e.mode === 'disadvantage' ? -1 : 1;
-    case 'crit_range': return (20 - e.range) * 1.5;
-    case 'unarmed_strike': return average(/^\d/.test(e.die) ? e.die : '1d6') * 0.4;
-    case 'weapon_change': return e.dice ? 1 : 0.5;
-    case 'damage_rider': { const n = uses(e.cost); return average(e.dice) * (n !== null ? Math.min(0.5, 0.12 * n) : e.when ? 0.3 : 0.8); }
-    case 'hit_save': return e.nat ? 1.2 : 3;
-    case 'action_option': {
-      const n = uses(e.cost);
-      // A spell's price in charges is about its level. One with no price is a cantrip or a trick.
-      const dice = /(\d+d\d+)(?= (?:\w+ )?damage)/.exec(e.text || '')?.[1];
-      const each = 0.7 + (e.cost?.amount > 1 ? e.cost.amount * 0.5 : 0) + (dice ? average(dice) * 0.12 : 0) + (e.save ? 0.4 : 0);
-      const gives = (e.lays?.effects || []).reduce((x, y) => x + worthOf(y, pools), 0) * 0.5;
-      return (each + gives) * (n === null ? 1 : Math.min(1.4, 0.6 + 0.2 * n)) * (e.consumes ? 0.25 : 1);
-    }
-    default: return 0;
-  }
-};
-
-/** What an item of each rarity is about worth. Set by hand beside some eighty published ones: a feel, and no law. */
-const BANDS = [[0, 2.2], [0.3, 3.4], [1, 6.5], [2.5, 9.5], [5, 18]];
-/** The same for what is gone once it is used. */
-const ONCE_ONLY = [[0, 1.2], [0.2, 1.8], [0.4, 2.6], [0.7, 4], [1.2, 8]];
-
 /**
- * How strong its rules are for its rarity:
- * {score, fits, verdict: 'fits'|'strong'|'light'|'words', why: [text, points][]}.
- * What only the words say has no weight here, and `verdict` 'words' says so.
+ * How strong it is, for its rarity: {score, fits, verdict: 'fits'|'strong'|'light'|'words'}.
+ * `score` is in steps of rarity. One step off is as near as anybody can say,
+ * so only two or more are 'strong' or 'light'. 'words': nothing on it has a size.
  */
 export function weigh(record) {
-  const effects = record.effects || [];
-  const pools = new Map(effects.filter((e) => e.type === 'resource').map((e) => [e.name, e]));
-  const why = [];
-  if (record.bonus) why.push([`+${record.bonus}`, [0, 1.8, 4, 6.5][clamp(record.bonus, 0, 3)]]);
-  // Many spells out of one pool are a choice, and not all of them at once.
-  const fromPool = new Map();
-  for (const e of effects) {
-    const points = worthOf(e, pools) * (e.curse && e.type !== 'vulnerability' ? 0.5 : 1);
-    if (e.type === 'action_option' && e.cost) fromPool.set(e.cost.resource, [...(fromPool.get(e.cost.resource) || []), points]);
-    else if (points) why.push([e.type, points]);
-  }
-  for (const [name, list] of fromPool) why.push([name, Math.max(...list) + 0.25 * (list.reduce((a, b) => a + b, 0) - Math.max(...list))]);
-  const score = Math.round((why.reduce((n, [, p]) => n + p, 0) - (record.attunement ? 0.8 : 0)) * 10) / 10;
+  const { score, rarity, sizes } = strength(record);
   const at = RARITIES.findIndex((r) => r.toLowerCase() === String(record.rarity || '').toLowerCase());
-  const uses = effects.filter((e) => e.consumes);
-  const bands = uses.length && !record.bonus && effects.every((e) => e.consumes || uses.some((u) => u.cost?.resource === e.name)) ? ONCE_ONLY : BANDS;
-  const middle = (b) => (b[0] + b[1]) / 2;
-  const fits = RARITIES[bands.reduce((best, b, i) => (Math.abs(middle(b) - score) < Math.abs(middle(bands[best]) - score) ? i : best), 0)];
-  const verdict = !why.length ? 'words' : at < 0 ? 'fits' : score > bands[at][1] ? 'strong' : score < bands[at][0] ? 'light' : 'fits';
-  return { score, fits, verdict, why };
+  const nothing = !Object.entries(sizes).some(([k, v]) => v && !['bound', 'spent', 'curse'].includes(k));
+  const verdict = nothing ? 'words' : at < 0 || Math.abs(rarity - at) < 2 ? 'fits' : rarity > at ? 'strong' : 'light';
+  return { score, fits: RARITIES[rarity], verdict };
 }
 
-export const verdictWords = (record, w = weigh(record)) => ({
-  words: 'It has no rules for the sheet yet, so there is nothing to weigh.',
-  fits: `About right for ${String(record.rarity || w.fits).toLowerCase()}.`,
-  strong: `Strong for ${String(record.rarity).toLowerCase()}. It is more like ${w.fits.toLowerCase()}.`,
-  light: `Light for ${String(record.rarity).toLowerCase()}, counting only what the sheet works out. What stays words is not weighed.`,
-}[w.verdict]);
+const inShort = (list, n) => [...list.slice(0, n), ...(list.length > n ? [`and ${list.length - n} more`] : [])].join('; ');
+const canon = (e) => JSON.stringify(Object.keys(e).sort().map((k) => [k, e[k]]));
+
+/** A rule as the tally says it. An action by its own words: its name is only that of the item. */
+function said(e) {
+  const words = e.type === 'action_option' && String(e.text || '').replace(/^As an? (?:bonus )?action, you can call on its power\.\s*/i, '').trim();
+  if (!words) return describeEffect(e);
+  return (words.length <= 170 ? words : `${words.slice(0, 170).replace(/\s+\S*$/, '')}...`).replace(/[^.]\.$/, (x) => x[0]);
+}
+
+/** What the weight holds and what it does not: {counted: words[], not: words[]}. */
+export function tally(record) {
+  const effects = record.effects || [];
+  const [counted, not] = [record.bonus ? [`+${record.bonus} from the ${/^armou?r\b/i.test(record.kind || '') ? 'armour' : 'weapon'} itself`] : [], []];
+  // A rule counts when it alone would change the score. So does a sentence.
+  const bare = { kind: record.kind, name: record.name };
+  const sized = (more) => Math.abs(strength({ ...bare, ...more }).score - strength(bare).score) > 0.001;
+  for (const e of effects) {
+    if (['resource', 'toggle'].includes(e.type)) continue;
+    (sized({ effects: [e] }) ? counted : not).push(said(e));
+  }
+  const on = new Set(effects.map(canon));
+  const { rules, words } = suggestForItem(record);
+  // A rule that is not ticked is a sentence like any other.
+  const left = rules.filter((r) => !on.has(canon(r.effect)) && !['resource', 'toggle'].includes(r.effect.type)).map((r) => r.evidence);
+  // What the reader passed over in silence is said too, after what looks like a rule.
+  const flat = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const known = flat([...rules.flatMap((r) => [r.evidence, r.effect.text]), ...effects.map((e) => e.text), ...words].filter(Boolean).join(' '));
+  const silent = sentences(record.text).filter((x) => !known.includes(flat(x)));
+  // The plus is said already.
+  const plus = (x) => Boolean(record.bonus) && plainBonus(record.kind, x) === record.bonus;
+  for (const line of new Set([...left, ...words, ...silent].filter((x) => !plus(x)).map((x) => x.replace(/[.;]$/, '')))) (sized({ text: line }) ? counted : not).push(line);
+  return { counted: [...new Set(counted)], not: [...new Set(not)] };
+}
+
+/** Said about its strength, a line each. */
+export function verdictWords(record, w = weigh(record)) {
+  const { counted, not } = tally(record);
+  return [w.verdict === 'words' ? 'Nothing on it can be weighed.' : `About ${w.fits.toLowerCase()}, give or take one.`,
+    w.verdict === 'strong' ? `Strong for ${String(record.rarity).toLowerCase()}.` : '',
+    counted.length ? `Counted: ${inShort(counted, 5)}.` : '',
+    not.length ? `Not counted: ${inShort(not, 3)}.` : counted.length ? 'Everything in its words is counted.' : ''].filter(Boolean);
+}
 
 /** The same item as another rarity: the usual bonus and DC of that rarity, the rest a step for each. */
 export function asRarity(record, rarity) {
@@ -316,7 +297,7 @@ const POWERS = {
   burst: { on: ['weapon'], from: 1, charges: true, write: (t, r) => `${holds('weapon', r)} When you hit a creature with this weapon, you can expend 1 charge to deal an extra ${['1d6', '1d6', '2d6', '3d6', '4d6'][r]} ${t.type} damage to the target.` },
   ward: { on: ['armour', 'shield', 'ring', 'worn'], from: 2, write: (t, r, f) => `You have resistance to ${t.type} damage while wearing ${THIS[f]}.` },
   guard: { on: ['ring', 'worn'], from: 2, write: (t, r, f) => `You gain a +${[1, 1, 1, 1, 2][r]} bonus to AC and saving throws while wearing ${THIS[f]}.` },
-  steady: { on: ['ring', 'worn', 'armour'], from: 1, write: (t, r, f) => `You have advantage on ${t.save} saving throws while wearing ${THIS[f]}.` },
+  steady: { on: ['ring', 'worn', 'armour', 'shield'], from: 1, write: (t, r, f) => `You have advantage on ${t.save} saving throws while wearing ${THIS[f]}.` },
   quick: { on: ['worn', 'ring'], from: 1, write: (t, r, f) => `Your speed increases by ${[5, 10, 10, 15, 20][r]} feet while wearing ${THIS[f]}.` },
   answer: { on: ['armour', 'shield'], from: 1, charges: true, write: (t, r, f) => `${holds(f === 'armour' ? 'armor' : 'shield', r)} When a creature you can see hits you with a melee attack, you can expend 1 charge as a reaction to deal ${['1d6', '1d6', '2d6', '3d6', '4d6'][r]} ${t.type} damage to the attacker.` },
   blast: { on: ['weapon', 'ring', 'worn', 'staff', 'wand', 'shield'], from: 1, write: (t, r) => `As an action, you can call on its power. Each creature of your choice within 10 feet of you must make a DC ${DC[r]} ${t.save} saving throw. On a failure, a creature takes ${['1d6', '2d6', '3d6', '4d6', '6d6'][r]} ${t.type} damage, or half as much on a success. Once this property has been used, it can't be used again until the following dawn.` },
@@ -325,53 +306,112 @@ const POWERS = {
     return `${holds(f === 'worn' ? 'item' : f, r + (f === 'staff' ? 1 : 0))} While holding or wearing it, you can expend 1 or more of its charges to cast one of the following spells from it (save DC ${DC[r]}): ${list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list.at(-1)}` : list[0]}.`;
   } },
   trick: { on: ['weapon', 'armour', 'shield', 'ring', 'worn', 'staff', 'wand'], from: 0, to: 0, write: (t) => `As a bonus action, you can make it show a harmless sign of its nature for 1 minute, such as a glow, a scent or a small sound.` },
+  hardy: { on: ['armour', 'ring', 'worn'], from: 1, write: (t, r, f) => `Your hit point maximum increases by ${[5, 5, 10, 15, 20][r]} while wearing ${THIS[f]}.` },
+  soar: { on: ['ring', 'worn'], from: 3, group: 'move', write: (t, r, f) => `You have a flying speed of ${r > 3 ? 60 : 30} feet while wearing ${THIS[f]}.` },
+  climb: { on: ['ring', 'worn', 'armour'], from: 1, group: 'move', write: (t, r, f) => `You have a climbing speed of 30 feet while wearing ${THIS[f]}.` },
+  swim: { on: ['ring', 'worn', 'armour'], from: 1, group: 'move', write: (t, r, f) => `You have a swimming speed of 40 feet while wearing ${THIS[f]}.` },
+  hush: { on: ['ring', 'worn'], from: 1, write: (t, r, f) => `You have advantage on Dexterity (Stealth) checks while wearing ${THIS[f]}.` },
+  tongue: { on: ['ring', 'worn'], from: 1, write: (t, r, f) => `You gain a +${[1, 1, 2, 3, 4][r]} bonus to Persuasion checks while wearing ${THIS[f]}.` },
+  focus: { on: ['staff', 'wand', 'ring'], from: 1, write: (t, r, f) => `You gain a +${[1, 1, 1, 2, 3][r]} bonus to your spell save DC and spell attack rolls while ${f === 'ring' ? 'wearing' : 'holding'} ${THIS[f]}.` },
+  calm: { on: ['armour', 'shield', 'ring', 'worn'], from: 2, write: (t, r, f) => `You can't be frightened while ${f === 'shield' ? 'holding' : 'wearing'} ${THIS[f]}.` },
+  might: { on: ['ring', 'worn'], from: 2, write: (t, r, f) => `Your ${t.save} score is ${[0, 17, 19, 21, 23][r]} while wearing ${THIS[f]}.` },
+  mend: { on: ['weapon', 'armour', 'shield', 'ring', 'worn', 'staff', 'wand'], from: 1, group: 'daily', write: (t, r) => `As a bonus action, you can regain ${['1d8', '2d8', '4d8', '6d8', '8d8'][r]} hit points. ${ONCE}` },
+  step: { on: ['weapon', 'armour', 'shield', 'ring', 'worn', 'staff', 'wand'], from: 2, group: 'daily', write: (t, r) => `As a bonus action, you can teleport up to ${[0, 0, 30, 60, 120][r]} feet to an unoccupied space you can see. ${ONCE}` },
+  veil: { on: ['armour', 'ring', 'worn', 'staff', 'wand'], from: 2, group: 'daily', write: () => `As a bonus action, you can become invisible until the end of your next turn. ${ONCE}` },
+  bane: { on: ['weapon'], from: 1, group: 'dice', write: (t, r) => `When you hit an undead with this weapon, the undead takes an extra ${['1d6', '1d6', '2d6', '3d6', '4d6'][r]} ${t.type} damage.` },
+  keen: { on: ['weapon'], from: 3, group: 'twenty', write: () => 'This weapon scores a critical hit on a roll of 19 or 20.' },
+  alert: { on: ['weapon', 'shield', 'ring', 'worn'], from: 1, write: (t, r, f) => `You have a +${[1, 1, 2, 3, 4][r]} bonus to initiative while ${f === 'weapon' || f === 'shield' ? 'holding' : 'wearing'} ${THIS[f]}.` },
+  seize: { on: ['staff', 'wand', 'ring', 'weapon', 'shield'], from: 1, charges: true, write: (t, r, f) => `${holds(f, r)} As an action, you can expend 1 charge to seize a creature you can see within 60 feet of you, which must succeed on a DC ${DC[r]} Strength saving throw or be restrained until the end of your next turn.` },
   meal: { on: ['eaten'], from: 0, write: (t, r) => (r < 1 ? `Eating it gives you advantage on ${t.save} saving throws for 1 hour.`
     : `When you eat it, you gain resistance to ${t.type} damage for ${['1 hour', '1 hour', '4 hours', '8 hours', '24 hours'][r]}.${r > 1 ? ` You also have advantage on ${t.save} saving throws and a +${r > 3 ? 2 : 1} bonus to AC and saving throws during that time.` : ''}${r > 2 ? ' While it lasts, you have a flying speed of 30 feet.' : ''}`) },
+  cure: { on: ['eaten'], from: 0, write: (t, r) => `When you eat it, you regain ${['2d4+2', '4d4+4', '8d4+8', '10d4+20', '20d4+20'][r]} hit points.` },
+  wings: { on: ['eaten'], from: 1, write: (t, r) => `When you eat it, you gain a flying speed of ${[0, 30, 30, 60, 60][r]} feet for ${['', '10 minutes', '1 hour', '1 hour', '8 hours'][r]}.` },
+  brawn: { on: ['eaten'], from: 1, write: (t, r) => `When you eat it, your ${t.save} score becomes ${[0, 21, 23, 25, 29][r]} for 1 hour.` },
+  heart: { on: ['eaten'], from: 1, write: (t, r) => `When you eat it, you gain ${[0, 10, 20, 30, 50][r]} temporary hit points.` },
+  shell: { on: ['eaten'], from: 1, write: (t, r) => `When you eat it, you gain a +${[0, 1, 1, 2, 3][r]} bonus to AC and saving throws for ${['', '10 minutes', '1 hour', '1 hour', '8 hours'][r]}.` },
 };
+const ONCE = "Once this property has been used, it can't be used again until the following dawn.";
 const POOL = [[2, '1d2'], [3, '1d3'], [5, '1d4+1'], [7, '1d6+1'], [10, '1d8+2'], [12, '1d10+2']];
 const holds = (what, r) => `The ${what} has ${POOL[clamp(r, 0, 5)][0]} charges and regains ${POOL[clamp(r, 0, 5)][1]} expended charges each day at dawn.`;
 
 /** How many powers of its own an item gets, besides a plain bonus. */
 const MANY = [1, 1, 2, 2, 3];
 
+/** Powers that are never together: two of one group, two that spend charges, and these. */
+const group = (k) => POWERS[k].group || { dice: 'dice', burst: 'dice', twenty: 'twenty', quick: 'move', blast: 'daily', guard: 'guard', hush: 'skill', tongue: 'skill', ward: 'ward' }[k] || k;
+const clash = (a, b) => group(a) === group(b) || Boolean(POWERS[a].charges && POWERS[b].charges);
+
+/** Where in its rarity an item is wanted. In steps of rarity, from the middle. */
+export const AIMS = { light: 'On the light side', usual: 'As usual', strong: 'On the strong side' };
+const AIM = { light: -0.35, usual: 0, strong: 0.35 };
+/** The score in the middle of a rarity. */
+const middle = (r) => (r === 0 ? MODEL.cuts[0] - 0.3 : r === 4 ? MODEL.cuts[3] + 0.4 : (MODEL.cuts[r - 1] + MODEL.cuts[r]) / 2);
+/** The kinds that can be asked for so: 80 in 100 and more come out near the aim, at every rarity from uncommon. */
+export const CAN_AIM = ['weapon', 'ring', 'worn'];
+export const aimed = (rarity, aim) => middle(RARITIES.indexOf(rarity)) + AIM[aim];
+
 /**
  * A new magic item, as the reader would have found it: the same seed and
  * choices, the same item. Anything not chosen is drawn.
  * @returns {object} a record for the library, with its rules on it
  */
-export function makeItem({ seed = 1, form = null, rarity = null, theme = null } = {}) {
+export function makeItem({ seed = 1, form = null, rarity = null, theme = null, aim: asked = null } = {}) {
   const rng = seededRng(`item ${seed}`, 'item');
   const { pick } = rng;
-  const f = FORMS[form] ? form : pick(Object.keys(FORMS));
-  const r = RARITIES.includes(rarity) ? RARITIES.indexOf(rarity) : pick([0, 1, 1, 2, 2, 3, 4]);
+  const aim = asked in AIM && rarity !== 'Common' && (!FORMS[form] || CAN_AIM.includes(form)) ? asked : null;
+  const f = FORMS[form] ? form : pick(aim ? CAN_AIM : Object.keys(FORMS));
+  const r = RARITIES.includes(rarity) ? RARITIES.indexOf(rarity) : pick(aim ? [1, 1, 2, 2, 3, 4] : [0, 1, 1, 2, 2, 3, 4]);
   const t = THEMES[THEMES[theme] ? theme : pick(Object.keys(THEMES))];
-  // Drawn again when it came out too strong, or as words alone.
   let record = null;
-  for (let n = 0; n < 12; n += 1) {
-    record = once(rng, f, r, t);
-    if (['fits', r ? '' : 'words'].includes(weigh(record).verdict)) break;
+  let off = Infinity;
+  // Drawn again when it came out too strong, or as words alone. With an aim, the nearest of many.
+  for (let n = 0; n < (aim ? 60 : 12) && off > 0.1; n += 1) {
+    const next = once(rng, f, r, t, aim);
+    const w = weigh(next);
+    const far = !['fits', r ? '' : 'words'].includes(w.verdict) ? 100 : aim ? Math.abs(w.score - aimed(RARITIES[r], aim)) : 0;
+    if (!record || far < off) { record = next; off = far; }
   }
-  return { ...record, made: { seed, form: f, theme: Object.keys(THEMES).find((k) => THEMES[k] === t) } };
+  const { powers, ...rest } = record;
+  return { ...rest, made: { seed, form: f, theme: Object.keys(THEMES).find((k) => THEMES[k] === t), powers, ...(aim ? { aim } : {}) } };
 }
 
-function once(rng, f, r, t) {
+/** `many` items of the same wish that differ in what they can do, as far as there are so many. */
+export function makeSeveral(wish, many = 6) {
+  const out = new Map();
+  for (let n = 0; n < many * 20 && out.size < many; n += 1) {
+    const item = makeItem({ ...wish, seed: (wish.seed ?? 1) + n });
+    const key = [...item.made.powers].sort().join();
+    if (!out.has(key)) out.set(key, item);
+  }
+  return [...out.values()];
+}
+
+function once(rng, f, r, t, aim) {
   const { pick } = rng;
   const base = pick(FORMS[f].bases);
   const kind = FORMS[f].kind || (f === 'weapon' ? `Weapon (${base.toLowerCase()})` : `Armor (${base.toLowerCase()})`);
+  // Each number may be a step below or above the usual when it is to be light or strong.
+  const at = (lo, hi) => clamp(r + (aim === 'light' ? pick([-1, 0]) : aim === 'strong' ? pick([0, 1]) : 0), lo, hi);
 
   const said = [];
-  const bonus = f === 'weapon' || f === 'armour' || f === 'shield' ? BONUS[r] - (r === 1 && rng.float() < 0.4 ? 1 : 0) : 0;
+  const powers = [];
+  const plain = f === 'weapon' || f === 'armour' || f === 'shield' ? BONUS[at(0, 4)] - (r === 1 && rng.float() < 0.4 ? 1 : 0) : 0;
+  const bonus = Math.max(0, plain);
   if (bonus && f === 'weapon') said.push(`You gain a +${bonus} bonus to attack and damage rolls made with this magic weapon.`);
   else if (bonus) said.push(`You have a +${bonus} bonus to AC while ${f === 'shield' ? 'holding' : 'wearing'} ${THIS[f]}.`);
 
   let left = Object.entries(POWERS).filter(([, p]) => p.on.includes(f) && r >= p.from && r <= (p.to ?? 4));
-  // A staff and a wand are for spells.
-  const own = f === 'staff' || f === 'wand' ? left.filter(([k]) => k === (r ? 'spells' : 'trick')) : [];
-  for (let n = 0; n < MANY[r] && left.length; n += 1) {
-    const [key, p] = own[n] || pick(left);
-    said.push(p.write(t, r, f));
-    // One pool of charges is enough, and a weapon has one kind of extra dice.
-    left = left.filter(([k, q]) => k !== key && !(p.charges && q.charges));
+  // A staff and a wand are for spells, or for one thing done from afar.
+  const first = (f === 'staff' || f === 'wand') ? (r ? ['spells', 'spells', 'seize', 'focus'] : ['trick']) : null;
+  const most = f === 'eaten' ? Math.min(2, MANY[r]) : MANY[r];
+  // A small staff has room for one thing more, and needs it to be more than a wand.
+  const room = first && r === 1 ? 2 : most;
+  const want = aim === 'light' ? Math.max(1, room - 1) : room;
+  for (let n = 0; n < want && left.length; n += 1) {
+    const [key, p] = !n && first ? [pick(first)].map((k) => [k, POWERS[k]])[0] : pick(left);
+    said.push(p.write(t, p.to === 0 ? 0 : at(p.from, p.to ?? 4), f));
+    powers.push(key);
+    left = left.filter(([k]) => !clash(k, key));
   }
   const name = f === 'eaten' ? `${pick(t.names)} ${base}` : rng.float() < 0.5 ? `${pick(t.names)} ${base}` : `${base} of the ${pick(t.names)}`;
   const text = [t.look, ...said].join('\n');
@@ -381,5 +421,5 @@ function once(rng, f, r, t) {
     ...(plainBonus(kind, text) ? { bonus: plainBonus(kind, text) } : {}),
   };
   record.effects = suggestForItem(record).rules.map((x) => x.effect);
-  return record;
+  return { ...record, powers };
 }

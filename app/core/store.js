@@ -114,6 +114,7 @@ export function md(text) {
       .replace(/\*\*_(.+?)\._\*\*/g, '<strong class="term">$1.</strong>')
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/_(.+?)_/g, '<em>$1</em>')
+      .replace(/(^|[^\w*])\*(?=\S)([^*\n]*[^*\s])\*(?![\w*])/g, '$1<em>$2</em>')
       .replace(/\n/g, '<br>')}</p>`)
     .join('')
     .replace(/\u0002(\d+)\u0003/g, (all, n) => links[n] ?? all);

@@ -1749,9 +1749,9 @@ export const SUITES = [
           const catalog = await stock.loadCatalog();
           const gp = (name) => catalog.filter((i) => i.name === name).map((i) => i.costCp / 100);
           c.eq(['Weapon, +1', 'Weapon, +2', 'Weapon, +3', 'Armor, +1'].map(gp),
-            [[500], [5000], [50000], [5000]], 'each version by its own rarity');
+            [[400], [4000], [40000], [4000]], 'each version by its own rarity');
           c.eq([gp('Potion of Healing'), gp('Potion of Healing (greater)'), gp('Spell Scroll (Level 1)')],
-            [[50], [500], [50]], 'the price the book prints wins, and one potion is not sold at two');
+            [[50], [200], [50]], 'the price the book prints wins, and one potion is not sold at two');
           c.eq([gp('Arrows (20)'), gp('Arrow'), gp('Arcane Focus'), gp('Arcane Focus (orb)')],
             [[1], [], [], [20]], 'arrows by the twenty, and nothing without a price');
           c.eq(catalog.filter((i) => !(i.costCp > 0)).map((i) => i.name), [], 'all of it has a price');
@@ -1774,7 +1774,7 @@ export const SUITES = [
           const kept = dm.loot.applyToCharacter({}, { coins: [], valuables: [], items: [
             { id: 'potion-of-healing', name: 'Potion of Healing', rarity: 'Common', costCp: 5000 },
             { id: 'x', name: 'From an old hoard', rarity: 'Rare' }] });
-          c.eq(kept.inventory.map((i) => i.costCp), [5000, 500000], 'and are kept at that price');
+          c.eq(kept.inventory.map((i) => i.costCp), [5000, 400000], 'and are kept at that price');
 
           const loose = [];
           for (const x of [...sources.classes, ...sources.backgrounds]) {
