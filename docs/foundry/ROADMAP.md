@@ -69,9 +69,9 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 | CAST-05 | P1 | PASS | M3 | In a fight, a second spell slot on the same turn is questioned (the 2024 rule, not the 2014 one) (G3 20261225-135137-22a9) |
 | CAST-06 | P1 | PASS | M3 | Sorcery points to slots and back, at the book's rates (G3 20261225-135137-22a9) |
 | CAST-07 | P0 | PASS | M3 | A cast reaches the DM's fight: the DM's foes are asked for the save, with the DC (G3 20261225-135137-22a9) |
-| FORGE-01 | P0 | Planned | M4 | A made item: a base, one or two properties and a quirk, priced by the rarity they add up to |
-| FORGE-02 | P0 | Planned | M4 | Made items wait where only the DM can read them, to be changed, opened in a shop, handed to one hero, or thrown away. The server does not send them to a player |
-| FORGE-03 | P1 | Planned | M4 | A thing handed over can keep its words back until the DM says what it is |
+| FORGE-01 | P0 | PASS | M4 | A made item: a base, one or two properties and a quirk, priced by the rarity they add up to (G4 20261225-175531-d961) |
+| FORGE-02 | P0 | PASS | M4 | Made items wait where only the DM can read them, to be changed, opened in a shop, handed to one hero, or thrown away. The server does not send them to a player (G4 20261225-175531-d961) |
+| FORGE-03 | P1 | PASS | M4 | A thing handed over can keep its words back until the DM says what it is (G4 20261225-175531-d961) |
 | SOC-01 | P0 | Planned | M5 | A turn in a social scene moves Interest and Patience by the settled rules, the same way for the same seed. With every extra off, one roll decides at the 2024 DC. The DM can do any of it by hand and take it back |
 | SOC-02 | P0 | Planned | M5 | What a hero did in the Story is played as a token: one that fits an objection answers it with no roll. A lie that is shown up raises Suspicion by 2 |
 | SOC-03 | P1 | Planned | M5 | In every state the person has an answer to give and a line to say it with, and no AI model is needed for it |
