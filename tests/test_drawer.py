@@ -488,13 +488,29 @@ class TheLook(unittest.TestCase):
             books.filter((m) => charges.chargeSpec(true_(m)) || charges.consumable(true_(m))).length];
           const two = [{ ...true_(books.find((m) => m.id === 'cloak-of-protection')), id: 'real' }, { ...look('Cloak of Protection'), id: 'look' }];
           out.two = items.wornEffects({ inventory: two }).map((w) => [w.from, w.counted]);
-          out.facts = JSON.stringify(describeItem(look('Cloak of Protection'), { equipment, magicItems: books }));
+          const say_ = (item) => { const d = describeItem(item, { equipment, items: books }); return [...d.facts, d.text]; };
+          out.facts = [{ ...look('Cloak of Protection'), kind: 'magic' }, look('Rope'), { ...look('A stiff coat'), base: 'Plate Armor', strength: 'Str 15', stealth: 'Disadvantage' }].map(say_);
+          out.true_ = [{ ...look('Cloak of Protection'), kind: 'magic', veil: undefined }, { ...look('Rope'), veil: undefined }].map(say_);
+          // A made armour says what its own maker wrote, and an old entry what its base says.
+          out.needs = [{ name: 'A', base: 'Plate Armor', strength: 'Str 11' }, { name: 'B', base: 'Plate Armor' }].map((i) => say_(i).filter((f) => /^Needs Str/.test(f)));
+          out.recipe = books.filter((m) => magic.unmade({ ...look(m.name), kind: 'magic' }, { equipment, items: books })).length;
+          out.recipes = books.filter((m) => magic.unmade(true_(m), { equipment, items: books })).length;
+          out.line = items.countedWords({ inventory: two });
           say(out);""")
         self.assertEqual((got["counted"], got["asks"], got["charges"]), ([], [], []))
         self.assertTrue(all(n > 10 for n in got["all"]), "and without the veil they do")
         self.assertEqual(sorted(got["two"]), [[["look"], False], [["real"], True]], "a look beside the true one takes nothing from it")
-        self.assertIn("Nobody has said what this is", got["facts"])
-        self.assertNotIn("saving throws", got["facts"])
+        cloak, rope, coat = got["facts"]
+        self.assertEqual((cloak, rope), (["Nobody has said what this is", "Magic item", ""], ["Nobody has said what this is", ""]))
+        self.assertEqual([f[0] for f in got["facts"]], ["Nobody has said what this is"] * 3)
+        self.assertNotIn("saving throws", json.dumps(got["facts"]))
+        self.assertIn("Needs Str 15", coat)
+        self.assertIn("Disadvantage on Stealth", coat)
+        self.assertIn("saving throws", got["true_"][0][-1], "and without the veil the book is read")
+        self.assertGreater(len(got["true_"][1][-1]) + len(got["true_"][1]), 2)
+        self.assertEqual(got["needs"], [["Needs Str 11"], ["Needs Str 15"]])
+        self.assertEqual((got["recipe"], got["recipes"] > 10), (0, True))
+        self.assertEqual(list(got["line"]), ["real"], "the pack says of the true one that it counts, and of the look nothing")
 
     def test_older_backups_are_read_and_a_drawer_goes_round_whole(self):
         got = self.rules("""
@@ -516,6 +532,26 @@ class TheLook(unittest.TestCase):
         self.assertEqual(got[0][:4], [[["characters", 1]], [["characters", 1]], [["characters", 1], ["chests", 1]], [["characters", 1], ["chests", 1]]], got[0][4])
         self.assertIn("newer", got[0][4])
         self.assertEqual((got[1], got[2]), (4, got[3]))
+
+
+class OnTheScreen(Screens):
+    def test_find_does_not_read_the_book_for_a_look(self):
+        """A look may bear a real thing's name. "In your pack" says no more of it than the pack does."""
+        look = {**LOOK, "name": "Ring of Protection", "text": ""}
+        true = {"id": "cloak", "name": "Cloak of Protection", "kind": "magic", "qty": 1, "attunement": True}
+        self.keep("characters", {**self.disk("characters", "kim"), "inventory": [look, true]})
+        page = self.open("sheet")
+        got = page.evaluate("""async () => { const { openFinds } = await import('/ui/find-data.js');
+          const finds = openFinds(() => {});
+          for (let n = 0; n < 200; n += 1) {
+            const mine = finds.finder.of('items').filter((r) => /In your pack/.test(r.about));
+            if (mine.length === 2) return mine.map((r) => [r.name, r.text]).sort();
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          return JSON.stringify(finds.finder.of('items')).slice(0, 900); }""")
+        self.assertIsInstance(got, list, got)
+        self.assertEqual(got[1], ["Ring of Protection", ""])
+        self.assertTrue(got[0][1], "and the thing that is known has its words")
 
 
 class AnOlderStore(Screens):

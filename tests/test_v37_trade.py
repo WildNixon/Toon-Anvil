@@ -192,6 +192,12 @@ class NobodyHasSaid(Table):
         got = self.request("GET", "/api/chests", token=self.seats["cid"]).body[0]["inventory"][0]
         self.assertEqual(got.get("veil"), RING["veil"], "the chest is a pack like a hero's, and says that nobody has said")
         self.assertEqual({got["name"], got["text"]}, {"A grey ring", "Cold."})
+        plate = {"id": "p", "name": "Plate of the Tides", "kind": "magic", "qty": 1, "base": "Plate Armor", "strength": "Str 13", "stealth": "Disadvantage", "made": {"seed": 7}}
+        self.sandbox.write_record("chests", "camp", {"id": "camp", "campaignId": "camp", "inventory": [plate], "currency": {}})
+        self.keeps = False
+        seen = self.request("GET", "/api/chests", token=self.seats["cid"]).body[0]["inventory"][0]
+        self.assertEqual({k: seen.get(k) for k in ("strength", "stealth", "made")}, {k: plate[k] for k in ("strength", "stealth", "made")},
+                         "what a made armour asks is read before it is taken out")
 
 
 class ATrade(Table):
