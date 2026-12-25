@@ -16,7 +16,7 @@ import { activeCampaign } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
-import { BACKUP_KINDS, contentsOf, countOf, keepIn } from './core/transfer.js';
+import { BACKUP_KINDS, contentsOf, countOf, keepIn, sandboxFile } from './core/transfer.js';
 import * as live from './core/live.js';
 import * as theme from './ui/theme.js';
 import { CLASSES, classOf, crest, wearClass } from './ui/classes.js';
@@ -1111,9 +1111,7 @@ async function keepSandbox() {
 async function downloadSandbox() {
   const { records, events, total } = await sandboxContents();
   if (!total) { toast('Nothing made yet', 'warn'); return; }
-  const bundle = {
-    kind: 'toon-anvil-sandbox', exported: new Date().toISOString(), ...records, events,
-  };
+  const bundle = sandboxFile({ records, events });
   saveJson(`toon-anvil-sandbox-${new Date().toISOString().slice(0, 10)}.json`, bundle);
   sandboxKept = total;
   await refreshSandboxBar();

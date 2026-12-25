@@ -1025,6 +1025,9 @@ export const SUITES = [
           c.eq((await makeBackup(bareOne)).version, 1, 'a backup with no pages still opens in an older app');
           await bareOne.put('pages', { id: 'pg-1', name: 'The Weir', parts: [] });
           c.eq((await makeBackup(bareOne)).version, 2, 'and one with pages is refused there, in words');
+          await bareOne.put('custom-items', { id: 'lamp', name: 'Lamp of Ebb', dmOnly: true });
+          const third = await makeBackup(bareOne);
+          c.eq([third.version, readFile(JSON.stringify(third)).records?.['custom-items']?.length], [3, 1], 'what 3.6.1 would show to the players it refuses, and this app reads');
           const older = readFile(JSON.stringify({ format: 'toon-anvil-backup', version: 1,
             records: { campaigns: [{ id: 'c', lore: [{ title: 'A' }] }] }, events: [] }));
           c.eq([older.error, older.records?.campaigns?.length], [undefined, 1], 'a backup from before pages still reads');
