@@ -692,3 +692,154 @@ in the app changed, and checks that it exits 0, writes every line, and that line
 ## Amendments
 
 Each one: the date and time, who wrote it, whether counted data existed, what changed, why, and what it moves.
+
+### Amendment 1: 2026-12-25T18:20+00:00, a temp (planner), builder's side, before any 3.12 code
+
+No counted data exists: there is no `foundry-gym/series/G5.json`, no collector and no line of 3.12. It answers the grader's questions Q1 to Q9, asked by
+somebody who had not seen the design. Where this amendment and the text above differ, this one holds.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.12-design.md`, which the lane does not read. No bar and no least number went down.
+`routes` goes from 124 to **160** and `posts` from 55 to **66**. New fields of a line: `routes` has `since`, `opened`, `closed`, `deleted`, `broken` and `posted`; `posts` has `same`. Lines
+marked **Least** below are least numbers beside those above. What was graded loosely for want of a word, and is exact now: Q2, Q3b, Q3d, Q3f, Q3g, Q5, Q6, Q7. The step `catch` counts for SOC-02 (Q9).
+
+**Q1. `app/data/social.json`.** One JSON object. These are the names and forms the lane may read, and they are fixed:
+
+| Path | Form |
+|---|---|
+| `tags` | object: the tag to a list of its words, each in lower case, `a` to `z` only. The order of its keys is the order of the tags |
+| `tokens.<kind>` | object with `tags`, a list of tags, and `feel`, axis to number. The five kinds |
+| `approaches.<id>.skills` | list of names of skills in lower case, with a space where there is one (`"animal handling"`). `probe` is among the six |
+| `archetypes.<id>.motivations`, `.pitfalls` | list of `{ text, approach }` |
+| `archetypes.<id>.objections` | list of `{ text, tags }`, `tags` a list |
+| `archetypes.<id>.weights` | `{ goal, feel, risk }` |
+| `archetypes.<id>.lean` | object: an answer's id to a number. One that is not there is 0 |
+| `archetypes.<id>.feels.<approach>.<result>` | axis to number, `<result>` out of `won5`, `won`, `lost`, `lost5`. What is not there is no change |
+| `moves.<id>` | `goal`, a list of three numbers (cold, open, warm); `feel`, axis to number; `cost`, a number; `says`, a list of texts. The eight, in the table's order |
+| `looks.<strongest>` | list of texts. The keys are the values of `strongest` (`"trust+"`, `"none"`). `suspicion-` is not there, since it cannot be |
+| `closes.<band>` | list of texts: `plenty`, `thin`, `last` |
+| `rumours.<deal id>` | list of texts, `{who}` in them |
+
+None of the three lists of an archetype has an `id` in its entries: an entry's id is made by its place (`opens.jsonl`). The file may hold more (`name`, `does`, `when`); the lane
+passes over it. A file laid out another way makes the run VOID, the skills' part too.
+
+**Q2. `turns.jsonl`: the answers and the line that is written down are graded.** Added to "The truth", for a line that is not refused:
+
+- **The last line of `after.turns`**: `n` is one more than the `n` of the line before it, or 1. `heroId`, `approach` and `stance` are the move's, as asked, **in a simple scene and for a token that matches too**. `result` is
+  `out.result`. `dc` and `total` are `out.dc` and `out.total`, so **both are null when `result` is `"token"`**, though a `total` off real dice was handed in. `token` is `{ id, kind, text }` of
+  the move's token, whether it matched or not, and null when there was none or the scene is simple. `moveId` is the move's `id`, or null. Lines before it are as they were. Any other field of the line is not graded.
+- **`replies`** has exactly the ids of `after.cast` as keys. For each, `move` is the first of the ranking and `cue` its line, by the truth of `replies.jsonl`, with the seed `<scene id>:<n>:<npc id>`, `n` that of the new line, and asked of
+  the scene **as it is after rule 8**, but with that person's `reply` still what it was before the turn.
+- **`people.<id>.reply`** in `after` is then `replies.<id>.move`, for everybody in the cast.
+- **The ranking reads the scene as it stands, simple or not**: an objection that stands in a simple scene makes `object` possible there too.
+- In `hands.jsonl` a step `turn` is graded the same way. `hand`, `catch` and `set` change no `reply`, and of the line that `hand` and `catch` add only `n` is graded. After a `back` every `reply` is what it was before the step that was taken back.
+
+*Worked, 1.* The fourth move of the table above, `scn-a1`, one person `npc-a`, `turns` empty, `reply` null, by `hero-a`, `id` `ev-1`. The last line: `n` 1, `heroId` `hero-a`, `approach` `deceive`, `stance` `pressing`, `result` `lost5`, `dc` 18, `total` 12, `token` null, `moveId` `ev-1`, and
+`replies` `{ "npc-a": { "move": "object", "cue": "Weighing every word. Says it again, slower, as if you had not heard, on their last scrap of patience." } }` with the words as the design has them. `reply` becomes `object`.
+*Worked, 2.* The sixth move, the `favour` at Interest 3: after it Interest 3, Patience 3, nothing stands, respect 3, trust 1.
+`agree` is possible, `object` is not, and `dc` and `total` in the line are null. The first move, the Appeal, answers `o1` and `o2` stands. *Worked, 3, for `reply`.* Interest 3, Patience 3, `o2` stands, trust 1, respect 3, the other feelings and
+suspicion 0, the oath keeper, seed `scn-a1:1:npc-a`. With `reply` null: `ask` 24, `offer` 22, `object` 20, `test` 6, `stall` 0, `warn` -12. With `reply` `ask`: `offer` 22 is first, `object` 20, `ask` 14.
+
+**Least**, `turns`: 12 where some `reply` in `scene` is not null, 4 of them where the best answer would be that same one without the 10 less; 10 with a move that has an `id` and 10 with none; 4 in a simple scene with a stance other than Sincere; 2 tokens that
+match with a `total` handed in; 6 where `scene.turns` is not empty.
+
+**Q3a. An id that was asked by its path.** The last part of `path`, when it is the id of a record, is not a secret of that line: the command leaves it out of `secrets`, and the lane does not look for it there. Only the id as a whole is let off, and only in that line. The title and every
+other word of the same record are looked for still, and rule 2 still holds the answer to that of `twin`.
+
+**Q3b. A notice, and what each case writes.** The answer of `/api/changes` is `{ run, rev, gap, changes }`. That of `/api/stream` is lines: each `data: ` line holds one JSON object, `{ type: "hello", run, rev, gap, changes }` first, then `{ type: "change", ... }` with the same four; other lines
+(`: keep-alive`) hold nothing. **`changes` is a list of notices, each `{ rev, kind, id, by, at }`**: `rev` a whole number, `kind` a text, `id` a text or null, `by` a text or null, `at` a number. *Worked:* `{ "rev": 14, "kind": "scenes", "id": null, "by": null, "at": 1766686800.5 }`. A notice "of the kind
+`scenes`" has `kind` exactly `"scenes"`. One without an id has `id` null or no `id`. Only `kind`, `id` and `rev` are graded.
+
+New fields of each line of `routes.jsonl`: `since`, the `n` of the case; `opened`, the `rev` that the server gave in its answer to the `PUT` that made the case's scene `live`; `closed`, the `rev` in its answer to the `PUT` that made it `done` or `ready` again. Null where the case has no such `PUT`.
+
+**Each case has a data folder of its own and one setting**, so nothing of another case is in it, no line of the Story either. In each of them stand, saved before `since`, the people, the campaign, one `live` scene and one `ready` one of the table's campaign; the live one there is not "the case's scene", and it is
+not saved again. Then the case writes this and no more, and only then are its requests asked:
+
+| `case` | Writes after `since` | Notices of the kind `scenes`, for every reader but `"dm"` |
+|---|---|---|
+| `live` | a scene saved `ready`, then `live` | one, at `opened` |
+| `ready` | a scene saved `ready`, and once more with another title | none |
+| `removed` | a scene saved `ready`, then deleted | none |
+| `elsewhere` | a scene of another campaign saved `ready`, then `live` | none, at `opened` neither |
+| `done` | saved `ready`, `live`, `done`; then the campaign with `talks` | two: one at `opened`, one at `closed` |
+| `put_back` | saved `ready`, `live`, `ready` | two, the same |
+| `moved` | saved `ready`, `live`; then `ann` posts one `social_move` | one, at `opened` |
+| `damaged` | saved `ready`, `live`; then its file is cut short on the disk, which no request does | one, at `opened` |
+| `gone` | saved `ready`, `live`; then one of its cast is deleted | one, at `opened` |
+| `person` | two people saved, one players may see and one hidden | none |
+
+"At" means that the notice's `rev` is that number. The `id` at `opened` is the scene's for `ann`, `bo` and `everybody` in the cases `live`, `moved` and `gone`, and null for all others and in every other case (it is asked for as the scene is now). At `closed` it is always null. **This takes the place of
+"at least one that came after the opening"** in rule 3. For the stream one thing more is saved while the stream is held open, after all of the above: a record of the kind `characters`, whose notice ends the reading. It is not in `records`.
+
+*Worked:* `done`, `since` 9: the `ready` save is 10 (a notice of the kind `pages` with no id), `opened` 11, `closed` 12, the campaign 13. `ann` has the kind `scenes` at 11 and at 12, both with `id` null, since the scene is `done` when she asks. A server that says nothing of the end lacks 12 and is wrong.
+
+**Least**, `routes`: `/api/changes` and `/api/stream`, each by `ann`, `bo`, `everybody` and `unseated`, in each of `live`, `ready`, `removed`, `elsewhere`, `done`, `put_back` and `moved`: 56 lines.
+
+**Q3c. `records` and `deleted`.** `records` holds **every record of a scene, a person and a campaign that stands when the request is asked**, those from before `since` too, each once and in the last form in which the DM saved it. By its `id`: one that starts with `scn-` is a scene; one that starts with `npc-`, or that is in
+a `cast`, is a person; any other is a campaign. The command names them so. Heroes and lines of the Story are not in it (but see `posted`). A scene or a person in the answer that is not in `records` makes a wrong unit. In the case `damaged` the record is there as it was saved before
+the cut. The field `broken` of the line holds the id of the scene that was cut, and is null in every other case. That scene is sent to nobody but the DM, though its record says `live`.
+
+**Q3d. The one who was deleted.** `deleted` is a list of the records that the case deleted, each as it last was, and empty in most cases. They are **not** in `records`. In `gone` it holds the one of the cast who was deleted, who is `"Someone"` for every reader who is sent the scene; the others are named by the rule in "What a phone is sent of a scene". In `removed`
+it holds the scene, and `secrets` has its words from there. **Least:** in `gone` the scene has two people or more, one of them still there and to be seen, and the deleted one could be seen before.
+
+**Q3e. `updatedAt`, and the DM's answers.** Accepted for `updatedAt`: the server stamps it at each save, so in any answer it is only asked that it is a text that is not blank; `records` may have another or none. The DM's answers get a truth where there is one:
+
+- `/api/scenes`, with `?light=1` and `?whole=1` too, and `/api/npcs` hold each scene or person of `records` once, and no other. Each has every field of the record with the same value, `updatedAt` apart, and no field more but `updatedAt`. `/api/scenes/<id>` and `/api/npcs/<id>` are that one record, and
+  status 404 for one that is not in `records`.
+- The scene of `broken` is only asked for by its `id` in the list, and by its id the status is 500. Rule 6 asks for its title no more, since nobody can read it.
+- For the DM's answers on every other path only the form is graded: status 200, and JSON or a stream as above.
+
+**Q3f. A move is read by who wrote it.** In the case `moved` the field `posted` holds the line as `ann` sent it (`{ id, type, characterId, payload }`), and is null in every other case. `/api/events?limit=0&type=social_move` answers `ann` and `dm` with **exactly one** line: its `id`, `type` and
+`characterId` those of `posted`, and of `payload` each field that `posted` has, the same. It answers `bo`, `everybody` and `unseated` with an empty list. No other path holds that line, but for the DM `/api/events` with `&own=*`. `ann`'s words are not in her `secrets`; in those of the other three they are.
+
+**Q3g. A device that has not joined is sent of a person what a player is sent**: the same fields of one who may be seen, and nothing of one who is hidden (`/api/npcs/<id>` then answers as for nobody). That is what the shipped server does. No `ties`. So the truth is the same for `ann`, `bo`, `everybody` and
+`unseated`.
+
+**Q4. Kept out of the cases.** No `change` holds a null, and no `scene` of a line of any file holds a field `before`. (An `after` holds one, and the next step of `hands.jsonl` starts from that.) A case that has either is a fault of the command.
+
+**Q5. A change by hand that touches two people.** `change` is taken in the order that stands above, so `suspicion` and `feel` go to the speaker from before the change, and `find` to the one after it. Then rule 8 is asked of both: of the speaker before and the speaker after, whatever the change held. Nobody else's gates are looked
+at. `find` looks only at the speaker as it is by then: an id that only another of the cast has is not there, so the whole change is refused `change`.
+*Worked:* `npc-a` speaks, with Fear 2 and a gate at Fear 3; `npc-b` has the motivation `b-m1`, not found. `{ feel: { fear: 1 }, speaker: "npc-b", find: "b-m1" }`: `npc-a` has Fear 3 and the gate is open, `npc-b` speaks and `b-m1` is found. The same with `find: "a-m1"`, which only `npc-a` has: refused `change`, and nothing moved, the
+Fear neither. **Least:** 2 where such a change opens a gate of the speaker from before; 2 where it finds something of the new one; 2 refused for a `find` that only another has.
+
+**Q6. Rule 8, one sentence more:** *gates are looked at after every turn that was not refused, whatever it was: a token that matched, a Probe, a roll that was lost, and a turn in a simple scene.* "Ends the turn here" in rule 2 is said of rules 3 to 7: rules 8, 9 and 10 follow for a token as well. *Worked:* Fear 1, a
+gate at Fear 2, a `secret` that matches: Fear 2, and the gate is open. In a simple scene no feeling moves, so only a gate whose mark is reached already opens: Fear 4, a gate at 3, `open` false: open after the first turn, won or lost. **Least:** 3 gates opened by a token that matches, 2 in a simple scene, 1 after a Probe.
+
+**Q7. `posts.jsonl`: a `why` for every line.** Beside those in the table above:
+
+| `why` | What is sent | `status` |
+|---|---|---|
+| `not_live_elsewhere` | a good move for a scene that is live, of another campaign than the table's. **`not_live` is now only a scene of the table's own campaign that is `ready` or `done`** | 403 |
+| `line_turn`, `line_end`, `line_rumour` | a player's `POST` of a `social_turn`, a `social_end`, a `rumour_heard` | 403 |
+| `put_live`, `put_ready`, `put_nobody` | a player's `PUT` of a scene that is live, that is ready, that is nobody's | 403 |
+| `delete_live`, `delete_ready`, `delete_nobody` | the same with `DELETE`, `body` null | 403 |
+| `unseated_put`, `unseated_delete` | the same of a live scene, by a device that has not joined | **401** |
+
+`unseated` stays the word for a `social_move` by a device that has not joined. Each case has one fault, the one its `why` names, and is else a good one. `not_live`, `not_live_elsewhere` and `no_scene` have the same `raw`. `same` is for a `PUT` or a `DELETE`: true when the file of the scene that `path` names is the same
+bytes after as before, or is there neither before nor after. It is null for a `POST`. The truth for the eight: `same` true, `stored` null. For the three lines: `stored` null. **Least:** 2 of every `why`, `ann` and `bo` once each where a player sends it; 8 of `good`. The two of `unseated_delete` name two live scenes, or they would be one unit; so two of the table's campaign are live there.
+
+**Q8. `ends.jsonl`, `later` and `open`.** Say `s` for `scene.speaker`. `after[s]` is `settlePerson(persons[s], out.scene, out.by[s])`. In `later`, `scene` is `done` and has a greater `liveAt` and another `id`, and `by` is -1, 0 or 1, as the case says it, one number for the speaker. Then:
+
+- `later.after` is `settlePerson(after[s], later.scene, later.by)`;
+- `later.again` is `settlePerson(later.after, out.scene, out.by[s])`: the same as `later.after`;
+- `later.late` is `settlePerson(X, out.scene, out.by[s])`, `X` being `settlePerson(persons[s], later.scene, later.by)`: **the speaker's own record in `persons`, on which the later scene was written first and the first scene never before.** `X` itself is not in the line.
+
+`later` is null when the speaker is not in `persons`. *Worked:* `persons[s]` has disposition 1, Fear 0, no `talks`. The scene went live at 19:00, ends with Fear 3 and `by` 1; `later.scene` at 20:00, Fear 1, `by` 0. `after[s]`: disposition 2, Fear 3. `later.after`: 2, Fear 1, `talks` the first, then the later. `later.late`:
+disposition 2, Fear 1, `talks` the later, then the first.
+
+`open` is a list of `{ kind, key }`, two texts. The one line of the log is `{ id, ts, type: "rumour_heard", payload: { what: out.rumour, threadKey: "rumour:" + scene.id } }`. So `open` is exactly `[{ kind: "rumour", key: "rumour:" + scene.id }]`.
+
+**Q9. A lie that is shown up counts for SOC-02.** In `hands.jsonl` the steps `catch`, refused or not, are judged for **SOC-02 and not for SOC-01**; every other step for SOC-01 and not for SOC-02. Each step is judged from the `after` that is written for the step before it, so a wrong step does not make the next one wrong. A
+line with steps of both sorts is a unit of both, and one with `app_error` is wrong in both. A line that is a unit of a requirement is a wrong one there when any step judged for it is wrong. So SOC-02 is measured in `hand.jsonl`, `tokens.jsonl` and the `catch` steps. **Least:** 40 lines with a step
+that is not `catch`, and 12 with a `catch`; 6 `catch` that are not refused, one of them at Suspicion 4, held to 5; 2 of each of its five refusals.
+
+**How the builder shows it works, more rows:**
+
+| Change in the scratch copy | File that must differ |
+|---|---|
+| `playTurn()` writes the typed `total` into the line of a token that matched | `turns` |
+| `playTurn()` ranks the answers as if every `reply` were null | `turns` |
+| `byHand()` looks only at the gates of the new speaker | `hands` |
+| `catchClaim()` adds 1 | `hands` |
+| the end of a live scene is announced as `pages` | `routes` |
+| the server gives a `social_move` to nobody but the DM | `routes` |
+| a live scene of another campaign takes a move | `posts` |
