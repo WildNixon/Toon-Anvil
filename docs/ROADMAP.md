@@ -87,10 +87,11 @@ hero has on the sheet without somebody choosing it.
 - A switch, off at the start, lets a recap go to a service the DM chose.
 - The Chrome side panel is gone.
 
-## Then: 3.7
+## Then: 3.8
 
 - **Effects from the party and the DM.** A buff is given to a hero, is listed on
-  their sheet, counts by itself, and runs out in rounds during a fight.
+  their sheet, counts by itself, and runs out in rounds during a fight. The
+  running out is built in 3.7: effects there end on a turn.
 - **Trading between heroes.** Items and coins, both sides agree, and the DM
   approves each trade (the default), only watches, or switches it off. Every
   trade is logged for the DM in all three. A party chest.

@@ -101,7 +101,7 @@ Reload any page that is still open from 3.6.0.
 ### Not yet
 - Species, backgrounds, feats and whole classes of your own are recognised, and
   cannot be used in Build.
-- An adventure is read into its parts. Its own screen comes with 3.7.
+- An adventure is read into its parts. Its own screen comes with 3.8.
 
 ## [3.6.0] - 2026-12-24
 
