@@ -30,21 +30,22 @@
  * the UI is still a number sitting in the payload.
  */
 
-import { el, getState, inWords, setState, toast } from '../../core/store.js';
+import { el, getState, inWords, setState, sign, toast } from '../../core/store.js';
 import { bringing } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
   conditionEnds, dropStances, endConcentration, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
-import { sheetPrompt } from '../../ui/kit.js';
-import { rollOwn } from '../../core/dice.js';
+import { actionSheet, sheetPrompt } from '../../ui/kit.js';
+import { addedWords, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
 import { log, logAfter, query, setContext } from '../../core/events.js';
-import { CONDITIONS, CR_XP, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
+import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
+import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
 import { changeRecord, db, CLIENT_ID } from '../../core/db.js';
 import * as session from '../../core/session.js';
@@ -109,6 +110,7 @@ export function reset() {
   state.effects = null;
   lastBands.clear();
   openRows.clear();
+  foeChecks.clear();
   typingHp = null;
   namedFor = null;
   lastActiveId = null;
@@ -2092,6 +2094,37 @@ function effectsLine(c) {
     mine.map((t) => `${t.name} ${rules3.timerWords(t, (id) => (id === c.id ? null : nameOf(id)), upId())}`).join(' · '));
 }
 
+// What a foe rolled for a skill, by row. Like its attacks it is on this screen
+// only: snapshot() sends the rows, and this is in none of them, nor in the Story.
+const foeChecks = new Map();
+
+/** What a foe with a stat block notices, and the skills the DM can roll for it. */
+function foeSkills(c, stat, redraw) {
+  const able = Object.keys(SKILLS).filter((s) => rules3.skillMod(stat, s) !== null);
+  if (!able.length) return null;
+  const go = (skill) => {
+    const own = ownRoll(c, rules3.skillMod(stat, skill), 'check', `check:${SKILLS[skill]}`, `check:${skill}`);
+    foeChecks.set(c.id, { skill, r: rollOwn(own, {}, cryptoRng('monster')) });
+    redraw();
+  };
+  const listed = able.filter((s) => String(stat.skills || '').toLowerCase().includes(s));
+  const row = el('div', { class: 'btnrow c-skills', role: 'group', 'aria-label': `Skills of ${c.name}` },
+    el('span', {}, `Passive Perception ${rules3.passiveOf(stat, 'perception')}`),
+    listed.map((s) => el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Roll ${title(s)} for ${c.name}`,
+      onClick: () => go(s) }, `${title(s)} ${sign(rules3.skillMod(stat, s))}`)),
+    el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Roll another skill for ${c.name}`, onClick: async () => {
+      const skill = await actionSheet({ title: `Which skill does ${c.name} use?`,
+        actions: able.filter((s) => !listed.includes(s)).map((s) => ({ id: s, label: `${title(s)} ${sign(rules3.skillMod(stat, s))}` })) });
+      if (skill) go(skill);
+    } }, listed.length ? 'Another skill' : 'Roll a skill'));
+  const last = foeChecks.get(c.id);
+  if (!last) return row;
+  const { skill, r } = last;
+  const how = r.advantage ? ' with advantage' : r.disadvantage ? ' with disadvantage' : '';
+  return el('div', {}, row, el('ul', { class: 'behind-list', 'aria-live': 'polite' }, el('li', {}, el('strong', { class: 'mono' }, String(r.total)),
+    ` ${title(skill)}: d20 ${r.faces.length > 1 ? `${r.faces.join(' and ')}, took ${r.nat}` : r.nat}${how}${r.mod ? ` ${sign(r.mod)}` : ''}${addedWords(r.added)}. Only you see it.`)));
+}
+
 function combatantRow(c, index, redraw, { readOnly = false, mine = null, characters = [], desk = null,
   sources = null, monsters = [] } = {}) {
   const active = state.started && index === state.turn;
@@ -2317,6 +2350,9 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
     },
   }, '×'));
   more.append(conds);
+  const stat = c.kind === 'pc' ? null : desk?.statOf(c, monsters);
+  const skills = stat && foeSkills(c, stat, redraw);
+  if (skills) more.append(skills);
   if (extra.more) more.append(...extra.more);
   if (note && !asks) more.append(note);
   if (fx && laid.length) more.append(fx.rowPanel(c, snapshot(), { rows: ownRows(), act: true, redraw: () => (isShared() ? hearFight().then(redraw) : redraw()) }) || '');
