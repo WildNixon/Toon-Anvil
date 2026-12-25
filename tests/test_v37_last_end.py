@@ -175,6 +175,29 @@ class Slips(Doors):
                 now = self.disk("characters", "bob")
                 self.assertEqual((self.on("bob"), now["toggles"]["rage"], [k for e in now["effects"] for k in e if k == "calmed"]), (["Haste"], "raging", []))
 
+    def test_who_went_down_since_does_not_rage_again(self):
+        self.down_to(0)
+
+    def test_who_was_only_hurt_does(self):
+        self.down_to(5)
+
+    def down_to(self, hurt):
+        self.fight(1, 1)
+        self.change("bob", self.dm, **RAGING, hp={"current": 20, "max": 20}, effects=[])
+        self.haste(fight=False)
+        self.fight(11, 1)
+        self.assertEqual((self.on("bob"), self.disk("characters", "bob")["toggles"]["rage"]), (["Worn out by Haste"], "calm"))
+        self.change("bob", self.dm, hp={"current": hurt, "max": 20})
+        self.fight(11, 0)
+        self.assertEqual((self.on("bob"), self.disk("characters", "bob")["toggles"]["rage"]), (["Haste"], "raging" if hurt else "calm"))
+        self.change("bob", self.dm, hp={"current": 9, "max": 20})      # healed, and still no Rage
+        self.assertEqual(self.disk("characters", "bob")["toggles"]["rage"], "raging" if hurt else "calm")
+        out = self.node("""const { stopped } = await import(`${at}/app/core/giving.js`);
+          const bob = (hp, last) => stopped({ ...hero('barbarian', 5, [{ ...lay('haste')[0], calmed: { rage: 'raging' } }]), toggles: { rage: 'calm' },
+            hp: { current: hp, max: 20 }, concentrationLast: { on: 'Bless', held: 'b', why: 'condition', by: 'e0-after', due: [] } }).hero;
+          return [bob(given.hp), stopped({ ...bob(given.hp), hp: { current: 9, max: 20 } }).hero].map((b) => [b.toggles.rage, b.concentration ?? null]);""", hp=hurt)
+        self.assertEqual(out, [["raging", "Bless"]] * 2 if hurt else [["calm", None]] * 2)
+
     def test_rage_that_ended_and_no_slip_stays_over(self):
         self.change("bob", self.dm, **RAGING)
         self.haste()
@@ -309,6 +332,38 @@ class OnThisDevice(effects.Effects):
                   return [ann.toGive, ann.concentration, (row ? lain.c1 : bob.effects).map((e) => e.name),
                     (await db.queryEvents({ type: 'concentration_broken' })).map((e) => e.payload.spell)]; }""", row)
                 self.assertEqual(out, [None, "Bane", ["Bane"], ["Bless"]])
+
+
+    def test_a_new_day_ends_it_for_the_caster_too(self):
+        for row in (False, True):
+            with self.subTest(row=row):
+                hold = {"concentration": "Bless", "concentrationId": "s", "concentrationClock": {"id": "s", "name": "Bless", "level": 1}}
+                page = self.local({**self.disk("characters", "ann"), "campaignId": "k", **hold}, {**self.disk("characters", "bob"), "campaignId": "k"})
+                out = page.evaluate("""async (row) => { const { db, changeRecord } = await import('/core/db.js'); const { hand } = await import('/core/hand.js');
+                  const rows = { fight: { fightId: 'f', started: false, round: 0, turn: 0, combatants: [{ id: 'c0', name: 'Ann', characterId: 'ann' }, { id: 'c1', name: 'Guard' }] }, keep() {} };
+                  await hand({ act: 'a-0000002', do: 'give', key: 'bless', by: 'ann', level: 1, to: [row ? { row: 'c1' } : { hero: 'bob' }] }, row ? rows : null);
+                  const before = (await db.get('characters', 'ann')).concentration;
+                  await changeRecord('campaigns', await db.get('campaigns', 'k'), (c) => ({ ...c, day: 4 }));
+                  for (let i = 0; i < 40 && (await db.get('characters', 'ann')).concentration; i += 1) await new Promise((ok) => setTimeout(ok, 50));
+                  return [before, (await db.get('characters', 'ann')).concentration]; }""", row)
+                self.assertEqual(out, ["Bless", None])
+
+
+class TheEndOfASoloFight(effects.Effects):
+    solo, haste_on_kim = effects.Alone.solo, effects.Alone.haste_on_kim
+
+    def test_it_is_told_when_nobody_has_anything_any_more(self):
+        page = self.solo("combat")
+        heard = []
+        page.on("request", lambda r: heard.append(r.post_data_json["fight"]) if r.method == "POST" and r.url.endswith("/api/give")
+                and (r.post_data_json or {}).get("do") == "clock" else None)
+        self.haste_on_kim(page)
+        self.came(lambda: any(f and f["started"] for f in heard), True)
+        page.evaluate("""async () => { const { db, changeRecord } = await import('/core/db.js'); const { getState, setState } = await import('/core/store.js');
+          for (const c of await db.list('characters')) await changeRecord('characters', c, (x) => ({ ...x, effects: [], concentration: null, concentrationId: null }));
+          setState({ characters: (await db.list('characters')).map((c) => ({ ...c, effects: [] })), encounter: { ...getState().encounter, effects: {} } }); }""")
+        page.click("main button:text-is('End encounter')")
+        self.came(lambda: bool(heard[-1] and heard[-1]["started"]), False)
 
 
 class AtATable(screens.Table):

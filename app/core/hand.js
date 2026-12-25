@@ -125,7 +125,8 @@ export function tick(by, fight, keep) {
     const heroes = (id) => characters.find((c) => c.id === id);
     await g.catalogue();
     if (fight.effects) keepRows({ fight, keep: put }, g.settleRows(fight.effects, now, heroes, was));
-    if (!characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId || c.toGive)) return false;
+    // The end of a fight is said also when nobody has anything: the server knows it from here.
+    if (shown && !characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId || c.toGive)) return false;
     // With what lies on the rows: a foe may be the only one here who has a hero's spell.
     const all = { ...now, effects: fight.effects };
     if (db.mode !== 'server') return settleLocal(all, was);
@@ -136,25 +137,32 @@ export function tick(by, fight, keep) {
 }
 
 /**
- * What an act changes for its giver: it is owed no more, and whoever plays alone
- * says how long it lasts, so the spell is held as long. (hero) => {hero, lines}.
+ * What an act changes for its giver: it is owed no more, the time of the spell
+ * they hold runs from now, and whoever plays alone says how long that is.
+ * (hero) => {hero, lines}.
  */
-const handedOver = (ask, entry, fight, bearers, day = {}) => (giver) => ({
+const handedOver = (ask, entry, fight, bearers, day) => (giver) => ({
   lines: nowOver(giver.toGive?.find?.((x) => x?.act === ask.act)).map((e) => ({ ...e, characterId: giver.id })),
-  hero: given(ask.time ? g.lasting(giver, { ...day, ...entry }, fight, bearers) : giver, ask.act),
+  hero: given(ask.time ? g.lasting(giver, { ...day, ...entry }, fight, bearers)
+    : g.started(giver, entry, fight, bearers, day), ask.act),
 });
+
+/** {day} of the campaign somebody plays in, or of their giver's. */
+async function daysOf(giver) {
+  const camps = await db.list('campaigns');
+  return (hero) => {
+    const day = camps.find((c) => c.id === (hero.campaignId || giver?.campaignId))?.day;
+    return Number.isInteger(day) ? { day } : {};
+  };
+}
 
 /** Lay it on heroes kept on this device: all that the act changes is kept, or none of it. */
 async function giveLocal(ask, fight) {
-  const camps = await db.list('campaigns');
   const was = new Map((await db.list('characters')).map((c) => [c.id, c]));
   const now = new Map(was);
   const giver = was.get(ask.by) || null;
   const { entry, spec } = await g.entryFor(ask, giver, (fight?.combatants || []).find((c) => c.id === ask.by));
-  const dayOf = (hero) => {
-    const day = camps.find((c) => c.id === (hero.campaignId || giver?.campaignId))?.day;
-    return Number.isInteger(day) ? { day } : {};
-  };
+  const dayOf = await daysOf(giver);
   const heads = ask.to.map((t) => `hero:${t.hero}`);
   let lines = [];
   if (giver) {
@@ -243,9 +251,10 @@ export async function hand(ask, rows = null) {
   if (feet.length) {
     const giver = getState().characters.find((c) => c.id === ask.by) || null;
     const { entry, spec } = await g.entryFor(ask, giver, fight?.combatants.find((c) => c.id === ask.by));
-    if (giver && (ask.time || giver.toGive?.some((x) => x.act === ask.act))) {
+    if (giver && (entry.hold || giver.toGive?.some((x) => x.act === ask.act))) {
       let lines = [];
-      await changeRecord('characters', giver, (c) => { const out = handedOver(ask, entry, fight, feet)(c); ({ lines } = out); return out.hero; });
+      const day = (await daysOf(giver))(giver);
+      await changeRecord('characters', giver, (c) => { const out = handedOver(ask, entry, fight, feet, day)(c); ({ lines } = out); return out.hero; });
       await tell(lines);
     }
     keep(g.layOnRows({ ...fight, effects }, feet, entry, spec));

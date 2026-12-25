@@ -473,8 +473,20 @@ def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=Non
     return now, told + lost
 
 
+def _nothing_back(hero) -> dict:
+    """At 0 hit points it would have ended all the same, so no turn taken back brings it."""
+    if any(e.get("calmed") for e in sound(hero.get("effects"))):
+        hero = {**hero, "effects": [{k: v for k, v in e.items() if k != "calmed"} for e in sound(hero["effects"])]}
+    last = _dict(hero.get("concentrationLast"))
+    if _line(last.get("by")) and last["by"].endswith("-after"):
+        hero = {**hero, "concentrationLast": {k: v for k, v in last.items() if k != "by"}}
+    return hero
+
+
 def _given_back(hero) -> dict:
     """A turn of nothing had broken their concentration and their Rage, and it never came: Haste is on them again."""
+    if _dict(hero.get("hp")).get("current") == 0:
+        return _nothing_back(hero)
     on = {e["id"]: e for e in sound(hero.get("effects"))}
     for eid, e in on.items():
         if e.get("calmed") and not e.get("over") and f"{eid}-after" not in on:

@@ -189,8 +189,16 @@ const line = (type, hero, e, more = {}) => ({ type, characterId: hero.id, payloa
 const letGo = (who, why, end, more) => ({ ...end.hero,
   concentrationLast: { ...end.hero.concentrationLast, id: `${who.concentrationId || who.concentration}-${why}`, ...more } });
 
+/** At 0 hit points it would have ended all the same, so no turn taken back brings it. */
+function nothingBack(hero) {
+  if (sound(hero.effects).some((e) => e.calmed)) hero = { ...hero, effects: sound(hero.effects).map(({ calmed: _, ...e }) => e) };
+  const { by, ...last } = hero.concentrationLast || {};
+  return typeof by === 'string' && by.endsWith('-after') ? { ...hero, concentrationLast: last } : hero;
+}
+
 /** A turn of nothing had broken their concentration and their Rage, and it never came: Haste is on them again. */
 function givenBack(hero) {
+  if (hero.hp?.current === 0) return nothingBack(hero);
   const all = sound(hero.effects);
   for (const { id, calmed, over } of all) if (calmed && !over && !all.some((e) => e.id === `${id}-after`)) {
     const effects = sound(hero.effects).map((e) => { if (e.id !== id) return e; const { calmed: _, ...rest } = e; return rest; });
@@ -425,14 +433,22 @@ function timedIn(entry, fight, bearer) {
   return e;
 }
 
-/** The giver after the DM said how long these have it: the spell goes on as long as the longest. */
-export function lasting(giver, entry, fight, bearers) {
+/** The giver, whose clock now has what a gift knows of it: `day` is {day} of their campaign. */
+export function started(giver, entry, fight, bearers, day) {
   const id = giver.concentrationId;
   if (!id || entry.hold?.id !== id) return giver;
   let [clock] = sound([giver.concentrationClock]);
   if (!(clock?.id === id && clock.time)) clock = newClock(giver, entry.level);
   if (!clock?.time) return giver;
-  clock = timedIn(clock, fight, running(fight) && [`hero:${giver.id}`, ...bearers].find((who) => rowAt(fight, who) >= 0));
+  return { ...giver, concentrationClock: timedIn({ ...day, ...clock }, fight,
+    running(fight) && [`hero:${giver.id}`, ...bearers].find((who) => rowAt(fight, who) >= 0)) };
+}
+
+/** The same after the DM said how long these have it: the spell goes on as long as the longest. */
+export function lasting(giver, entry, fight, bearers) {
+  giver = started(giver, entry, fight, bearers, 'day' in entry ? { day: entry.day } : {});
+  let clock = giver.concentrationClock;
+  if (!clock?.time || entry.hold?.id !== giver.concentrationId) return giver;
   for (const who of bearers) {
     const e = timedIn(entry, fight, who);
     const left = clock.ends && running(fight) && clock.ends.fight === fight.fightId

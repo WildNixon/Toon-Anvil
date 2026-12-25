@@ -56,13 +56,15 @@ function offerFor(c, model, roll) {
 }
 
 /** With no table open this screen is the clock of its own fight. */
+let clocked = false;   // the server was told of it, so its end is told too
 function runClock() {
   const some = Object.keys(enc()?.effects || {}).length || (getState().characters || []).some((c) => c.effects?.length || c.concentrationId);
-  if (!some) return;
-  if (!fx) needEffects().then(() => draw(), () => {});
+  if (!some && !clocked) return;
+  if (some && !fx) needEffects().then(() => draw(), () => {});
   import('../../core/hand.js').then(async (m) => {
     const before = JSON.stringify(enc()?.effects);
     const { fight, keep } = m.combatRows();
+    clocked = fight.started;
     if ((await m.tick('combat', fight, keep) || JSON.stringify(enc()?.effects) !== before)
       && container?.dataset.rendered === 'combat') draw();
   }).catch((err) => toast(String(err.message || err), 'bad'));

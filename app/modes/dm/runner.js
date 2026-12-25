@@ -1111,8 +1111,10 @@ const anyEffects = () => Object.keys(state.effects || {}).length > 0
   || (getState().characters || []).some((c) => c.effects?.length || c.concentrationId);
 
 /** With no table open this screen is the clock of its own fight. */
+let clocked = false;   // the server was told of it, so its end is told too
 function runClock() {
-  if (!anyEffects()) return;
+  if (!anyEffects() && !clocked) return;
+  clocked = state.started;
   import('../../core/hand.js').then(async (m) => {
     const before = JSON.stringify(state.effects);
     if (await m.tick('stage', ownRows().fight, ownRows().keep) || JSON.stringify(state.effects) !== before) redrawFight();
