@@ -288,11 +288,17 @@ export function derive(character, sources = {}) {
       .join(', ')}: all there already. The rules give no other skill instead.`;
   }
   const skillBonus = Object.fromEntries(Object.keys(checkBonus ? SKILLS : {}).map((s) => [s, checkBonus]));
-  for (const e of byType('skill_bonus')) {
-    for (const s of e.skills || []) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
+  const skillRules = byType('skill_bonus');
+  for (const e of skillRules) {
+    if (!e.ability) for (const s of e.skills || []) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
   }
+  // "A bonus to your Intelligence (Arcana or Religion) checks": with Wisdom it is not there.
+  const tied = (skill, ab) => totalOf(skillRules.filter((e) => e.ability === ab && (e.skills || []).includes(skill)));
   const jack = byType('half_proficiency').length ? Math.floor(pb / 2) : 0;
   const ordered = laid('skill_bonus').concat(laid('check_bonus')).length ? 'bonus' : 'order';
+  const loud = noisy(armorWorn) ? [armorWorn.name] : [];
+  // What can still turn a check round and is in no chance: Luck, Indomitable Might.
+  const asides = byType('chance_aside');
   // The least a d20 counts for on a check that uses a proficiency (Reliable Talent).
   const [floor] = byType('check_floor').map((e) => ({ at: amount(e), from: e._from?.name })).sort((a, b) => b.at - a.at);
   /**
@@ -306,7 +312,7 @@ export function derive(character, sources = {}) {
     // "Any ability check that uses a skill proficiency you lack and that doesn't
     // otherwise use your Proficiency Bonus": not beside a tool, not without a skill.
     const half = skill && !known ? jack : 0;
-    const bonus = skill ? skillBonus[skill] || 0 : checkBonus;
+    const bonus = skill ? (skillBonus[skill] || 0) + tied(skill, ab) : checkBonus;
     // Once, however many proficiencies fit. Expertise in the skill doubles it for
     // "an ability check with a skill proficiency in which you have Expertise",
     // and a check with a tool that uses that skill is one.
@@ -315,7 +321,10 @@ export function derive(character, sources = {}) {
     const next = forNext.filter((x) => x.keys.some((k) => keys.includes(k))).map(({ id, name }) => ({ id, name }));
     const leaning = lean(keys,
       // "If you have proficiency in a skill that's used with that check, you have Advantage on the check too."
-      tool && (prof || exp) ? [`${title(skill)} too`] : [], [...badArmour(ab), ...condition.checks]);
+      tool && (prof || exp) ? [`${title(skill)} too`] : [], [...badArmour(ab),
+        // "Disadvantage on Dexterity (Stealth) checks": a raging barbarian's Strength is not hindered.
+        ...(skill === 'stealth' && ab === 'dex' ? loud : []), ...condition.checks]);
+    const unsaid = asides.filter((e) => !e.ability || e.ability === ab).map((e) => e._from.name);
     return {
       ability: ab,
       proficient: Boolean(tool) || prof,
@@ -326,6 +335,7 @@ export function derive(character, sources = {}) {
       ...leaning,
       ...(floor && known ? { floor } : {}),
       ...(next.length ? { next } : {}),
+      ...(unsaid.length ? { unsaid } : {}),
       mod,
       // A passive score is no roll, so what is there for the next roll is not in it.
       passive: 10 + mod + 5 * (Number(leaning.tilt.up.some((n) => !next.some((x) => x.name === n))) - Number(leaning.disadvantage)),
@@ -1029,6 +1039,13 @@ function strengthNeeded(item) {
   if (said) return Number(said);
   const name = item?.base || item?.name || '';
   return /^chain mail/i.test(name) ? 13 : /^(splint|plate)/i.test(name) ? 15 : 0;
+}
+
+/** Does it give disadvantage on Stealth? As the thing says, or by its name where the pack kept no more. */
+function noisy(item) {
+  if (!item || hindersNobody(item)) return false;
+  if (item.stealth) return /disadvantage/i.test(item.stealth);
+  return /^(padded|scale mail|half plate|ring mail|chain mail|splint|plate)/i.test(item.base || item.name || '');
 }
 
 /**

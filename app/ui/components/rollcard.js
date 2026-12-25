@@ -98,6 +98,8 @@ function mount(doc) {
 /** What pushRollCard() drew on a card, so that amendCard() can draw it again and leave the rest alone. */
 const drawn = new WeakMap();    // card -> { model, parts }
 const leaving = new WeakMap();  // card -> the timer that takes it away
+const late = new WeakSet();     // cards that are only up for what can still be pressed on them
+const PRESSED = '.rc-offers button, .rc-tries button';
 
 function fill(card, model) {
   const parts = [];
@@ -148,11 +150,12 @@ function fill(card, model) {
 /** The card goes by itself, from now on counted anew. */
 function goLater(card) {
   clearTimeout(leaving.get(card));
+  late.delete(card);
   const go = (ms, mayWait) => leaving.set(card, setTimeout(() => {
     // It has asked something, and what was spent hangs on the answer.
     if (card.isConnected && 'asks' in card.dataset) go(CARD_MS, mayWait);
     // A die they may still add takes longer to decide on.
-    else if (mayWait && card.querySelector('.rc-offers button, .rc-tries button')) go(OFFER_MS, false);
+    else if (mayWait && card.querySelector(PRESSED)) { late.add(card); go(OFFER_MS, false); }
     else card.remove();
   }, ms));
   go(CARD_MS, true);
@@ -164,16 +167,37 @@ const tell = (model) => {
   }
 };
 
-/** Render a model into the stack. Returns the card element. */
+/** It has asked something, or a die is falling on it: its total is still being made. */
+const held = (card) => 'asks' in card.dataset || Boolean(card.querySelector('.rc-offers button:disabled'));
+
+/** The stack ends where the screen does. The oldest go first, but not one that is held. */
+export function fitCards(card) {
+  const host = card.parentElement;
+  while (host?.children.length > 1 && host.getBoundingClientRect().top < 8) {
+    const old = [...host.children].slice(0, -1).find((c) => !held(c));
+    if (!old) return;
+    old.remove();
+  }
+}
+
+/**
+ * Render a model into the stack. Returns the card element. The cards that are
+ * up already hear 'older': what is offered on them may be out of date.
+ */
 export function pushRollCard(model, doc = document) {
   const host = mount(doc);
   const card = el('div', { class: 'rollcard' });
   fill(card, model);
   host.append(card);
   while (host.children.length > MAX_CARDS) {
-    ([...host.children].find((c) => !('asks' in c.dataset)) || host.firstElementChild).remove();
+    ([...host.children].find((c) => !held(c)) || host.firstElementChild).remove();
+  }
+  for (const old of [...host.children].slice(0, -1)) {
+    old.dispatchEvent(new Event('older'));
+    if (late.has(old) && !old.querySelector(PRESSED)) old.remove();
   }
   goLater(card);
+  fitCards(card);
 
   history.push(model);
   while (history.length > HISTORY_MAX) history.shift();
@@ -189,6 +213,7 @@ export function amendCard(card, model) {
   const at = history.indexOf(drawn.get(card)?.model);
   fill(card, model);
   goLater(card);
+  fitCards(card);
   if (at >= 0) { history[at] = model; tell(model); }
 }
 

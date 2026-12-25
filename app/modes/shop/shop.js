@@ -387,7 +387,7 @@ async function haggleBy(way) {
     return toast(said.why === 'failed' ? `${WAYS[way]} has failed here today` : 'There is no more haggling here today', 'warn');
   }
   lastCard?.querySelector('.rc-offers')?.remove();
-  const { faces, nat, roll, dc, success, added } = said;
+  const { faces, nat, roll, dc, success, added, lifted } = said;
   const theirs = shop;
   const say = async (done) => {
     const ev = haggleEvent(theirs, characterId, done, campaign);
@@ -397,14 +397,14 @@ async function haggleBy(way) {
   };
   await say(said);
   const up = friend || own.advantage;
-  const r = { faces, nat, mod: own.mod, total: roll, added, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
+  const r = { faces, nat, mod: own.mod, total: roll, added, lifted, advantage: up && !own.disadvantage, disadvantage: !up && own.disadvantage };
   toast(`${WAYS[way]} ${fmt(r)} vs DC ${dc} - ${
     success ? 'they soften' : way === 'deception' ? 'they see through it' : 'they bristle'}`, success ? 'ok' : 'bad');
   draw();
   const because = tiltWords({ ...own.tilt, up: [...(friend ? ['a friend'] : []), ...(own.tilt?.up || [])] });
-  if (derived.offers.length || because.length || added?.length) {
+  if (derived.offers.length || because.length || added?.length || lifted) {
     const label = `Haggling (${WAYS[way]})`;
-    lastCard = pushRollCard(cardModel({ label, roll: r, extra: `DC ${dc}`, why: because.join(', ') }));
+    lastCard = pushRollCard(cardModel({ label, roll: r, kind: 'skill', floor: own.floor, extra: `DC ${dc}`, why: because.join(', ') }));
     // A die added afterwards writes the same try again with what it came to.
     offerDice(lastCard, { kind: 'skill', label, total: roll, settle: success ? null : async (total) => {
       toast(await say(addedAfter(theirs, said, total, from)) ? 'They soften after all' : 'They still bristle', 'info');

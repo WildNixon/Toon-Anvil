@@ -260,12 +260,24 @@ class TheRollIsKept(Fight):
         self.assertEqual(len([e for e in self.story("roll") if e.get("characterId") == "kim"]), 1)
 
 
+    def test_a_twenty_on_a_save_is_no_critical(self):
+        self.fight(self.dm_page, ("Ogre", 1))
+        kim = self.open("sheet", token=self.kim)
+        self.ask(failed=())
+        kim.wait_for_selector(".save-ask button:text-matches('^Roll it')")
+        kim.evaluate("async () => { (await import('/core/rng.js')).defaultRng.die = () => 20; }")
+        kim.click(".save-ask button:text-matches('^Roll it')")
+        self.shows(kim, "Natural 20", "#rollcards")
+        self.assertNotIn("Critical", kim.inner_text("#rollcards"))
+        self.came(lambda: [(e["payload"]["nat"], e["payload"]["crit"]) for e in self.story("roll") if e.get("characterId") == "kim"], [(20, False)])
+
+
 ODD = [1, -1, "x", True, [], {}, [1], [None], [[]], ["x"], {"a": 1}, {"a": [1]}, [{}], [{"id": 1, "name": {}}], 1e300,
        {"toString": 1}, [{"toString": 1}]]
 # The same for one rule of a thing or a feature, which has tables too.
 ODD_RULE = [*ODD, [[1, 2]], [[1, [None]]], [[None, 1]], {"1": [None]}, {"1": "x"}, {"1": 5}, None]
 RULES = {"save_bonus": "value", "initiative_bonus": "value", "ac_floor": "value min", "speed_grant": "value mode", "resource": "max name gives",
-         "skill_bonus": "skills value", "proficiency": "values kind", "ability_substitution": "scope with",
+         "skill_bonus": "skills value ability", "chance_aside": "ability", "proficiency": "values kind", "ability_substitution": "scope with",
          "always_prepared_spells": "byLevel", "choice": "count options from", "toggle": "options key", "resistance": "types",
          "condition_immunity": "conditions", "roll_die": "one on dice", "advantage_rule": "on when", "ac_formula": "base",
          "roll_table": "entries", "action_option": "cost", "damage_rider": "dice", "unarmed_strike": "die types"}

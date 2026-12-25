@@ -27,7 +27,9 @@
     "",
     "A 'check_floor' is the least that the d20 counts for on a check that uses",
     "a proficiency. A 'skill_ability' lets these skills be rolled with another",
-    "ability, when the player says so."
+    "ability, when the player says so. A 'skill_bonus' with an 'ability' is there",
+    "with that ability only. A 'chance_aside' is a rule that no roll and no",
+    "chance has in it: the sheet names it beside the chance."
   ],
 
   "lists": {
@@ -193,6 +195,11 @@
         ] }
       ]
     },
+    "halfling": {
+      "Luck": [
+        {"type": "chance_aside"}
+      ]
+    },
     "goliath": {
       "Giant Ancestry": [
         { "type": "choice", "key": "giant-ancestry", "name": "Giant ancestry", "options": [
@@ -255,6 +262,9 @@
     "Persistent Rage": [
       {"type": "resource", "name": "Persistent Rage", "max": "1", "recharge": "long", "gives": {"pool": "Rage", "amount": "rageUses"}}
     ],
+    "Indomitable Might": [
+      {"type": "chance_aside", "ability": "str"}
+    ],
     "Primal Champion": [
       {"type": "ability_increase", "add": {"str": 4, "con": 4}, "max": 25}
     ],
@@ -311,7 +321,7 @@
       {"type": "choice", "key": "divine-order", "name": "Divine order", "options": [
         {"key": "protector", "label": "Protector", "text": "Proficiency with Martial weapons and training with Heavy armor.",
           "effects": [{"type": "proficiency", "kind": "weapon", "values": ["martial"]}, {"type": "proficiency", "kind": "armor", "values": ["heavy"]}]},
-        {"key": "thaumaturge", "label": "Thaumaturge", "text": "One extra Cleric cantrip, and your Wisdom modifier (at least +1) on Arcana and Religion checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "religion"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Thaumaturge cantrip", "from": "spells", "lists": ["cleric"], "levels": [0]}]}
+        {"key": "thaumaturge", "label": "Thaumaturge", "text": "One extra Cleric cantrip, and your Wisdom modifier (at least +1) on Arcana and Religion checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "religion"], "ability": "int", "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Thaumaturge cantrip", "from": "spells", "lists": ["cleric"], "levels": [0]}]}
       ]}
     ],
     "Blessed Strikes": [
@@ -337,7 +347,7 @@
     ],
     "Primal Order": [
       {"type": "choice", "key": "primal-order", "name": "Primal order", "options": [
-        {"key": "magician", "label": "Magician", "text": "One extra Druid cantrip, and your Wisdom modifier (at least +1) on Arcana and Nature checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "nature"], "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Magician cantrip", "from": "spells", "lists": ["druid"], "levels": [0]}]},
+        {"key": "magician", "label": "Magician", "text": "One extra Druid cantrip, and your Wisdom modifier (at least +1) on Arcana and Nature checks.", "effects": [{"type": "skill_bonus", "skills": ["arcana", "nature"], "ability": "int", "value": "wis", "min": 1}, {"type": "choice", "key": "cantrip", "name": "Magician cantrip", "from": "spells", "lists": ["druid"], "levels": [0]}]},
         {"key": "warden", "label": "Warden", "text": "Proficiency with Martial weapons and training with Medium armor.",
           "effects": [{"type": "proficiency", "kind": "weapon", "values": ["martial"]}, {"type": "proficiency", "kind": "armor", "values": ["medium"]}]}
       ]}

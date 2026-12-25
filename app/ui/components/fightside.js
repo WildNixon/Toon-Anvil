@@ -150,10 +150,10 @@ function askCard(fight, c, redraw) {
       onClick: once(async () => {
         const r = rollOwn(save);
         const label = `${ability} save`;
-        pushRollCard(cardModel({ label, roll: r, why: tiltWords(save.tilt).join(', ') || null }));
+        pushRollCard(cardModel({ label, roll: r, kind: 'save', why: tiltWords(save.tilt).join(', ') || null }));
         // The table's dice show it like any other roll of theirs.
         log('roll', safeRollPayload({ kind: 'save', label, faces: r.faces, nat: r.nat, total: r.total,
-          advantage: r.advantage, disadvantage: r.disadvantage, crit: r.isCrit, fumble: r.isFumble }),
+          advantage: r.advantage, disadvantage: r.disadvantage, crit: false, fumble: false }),
         { characterId: c.characterId }).catch(() => {});
         keepRoll(key, { total: r.total, nat: r.nat, by: 'player' });
         redraw();

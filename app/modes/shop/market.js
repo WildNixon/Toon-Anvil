@@ -315,22 +315,22 @@ export function haggleDoor(shop, events, characterId, day = null) {
  * and rolls nothing.
  */
 export function tryHaggle(shop, events, characterId, day, way, {
-  mod = 0, dice = [], advantage = false, disadvantage = false, rng = null } = {}) {
+  mod = 0, dice = [], advantage = false, disadvantage = false, floor = null, rng = null } = {}) {
   const door = haggleDoor(shop, events, characterId, day);
   const why = own(WAYS, way) === null ? 'way' : door.why || door.ways[way].why;
   if (why) {
     return { ok: false, why, way, faces: null, nat: null, roll: null, dc: door.dc, success: null, attitude: door.attitude };
   }
-  const { faces, nat, total, added } = d20({ mod, dice, advantage: door.advantage || advantage, disadvantage, rng });
+  const { faces, nat, total, added, lifted } = d20({ mod, dice, advantage: door.advantage || advantage, disadvantage, floor, rng });
   const success = total >= door.dc;
   return { ok: true, why: null, way, faces, nat, roll: total, dc: door.dc, success,
-    attitude: haggled(door.attitude, success, nat, haggleRules(shop).most, way), ...(added ? { added } : {}) };
+    attitude: haggled(door.attitude, success, lifted?.to ?? nat, haggleRules(shop).most, way), ...(added ? { added } : {}), ...(lifted ? { lifted } : {}) };
 }
 
 /** The same try with a die added after it was lost. `from` is the attitude before it. */
 export function addedAfter(shop, said, total, from) {
   const success = total >= said.dc;
-  return { ...said, roll: total, success, again: true, attitude: haggled(from, success, said.nat, haggleRules(shop).most, said.way) };
+  return { ...said, roll: total, success, again: true, attitude: haggled(from, success, said.lifted?.to ?? said.nat, haggleRules(shop).most, said.way) };
 }
 
 /** One try as the Story keeps it. */

@@ -82,6 +82,8 @@ class Checks(Screens):
         return page.locator("button.skill", has_text=name)
 
     def odds(self, page, said):
+        if page.locator(f"{CARDS} .rc-more:visible").count():
+            page.click(f"{CARDS} .rc-more")
         page.wait_for_selector(f"{CARDS} .rc-tries p")
         self.assertEqual(page.locator(f"{CARDS} .rc-tries p").last.text_content(), said)
 
@@ -93,6 +95,7 @@ class Checks(Screens):
         folder = os.environ.get("CHECK_SHOTS")
         if not folder:
             return
+        was = page.viewport_size
         for scheme in ("light", "dark"):
             page.emulate_media(color_scheme=scheme)
             for w in (360, 1300):
@@ -102,7 +105,7 @@ class Checks(Screens):
                 page.wait_for_timeout(250)
                 page.screenshot(path=f"{folder}/{name}-{scheme}-{w}.png")
         page.emulate_media(color_scheme="light")
-        page.set_viewport_size({"width": 390, "height": 844})
+        page.set_viewport_size(was)
 
 
 class Tools(Checks):
@@ -216,6 +219,70 @@ class Chances(Checks):
 
 
 class SecondTries(Checks):
+    def sheet(self, who, **more):
+        page = super().sheet(who, **more)
+        page.set_viewport_size({"width": 1000, "height": 844})
+        return page
+
+    def test_only_the_newest_card_offers_and_a_phones_stack_stays_small(self):
+        page = self.sheet(FIGHTER, inspiration=True)
+        page.set_viewport_size({"width": 360, "height": 740})
+        for name in ("Athletics", "Nature", "Stealth", "Religion"):
+            self.skill(page, name).evaluate("(b) => b.click()")
+        self.until(page, "(w) => document.querySelectorAll(w).length === 4", CARDS)
+        shown = page.locator(f"{CARDS} button:visible")
+        self.assertEqual(shown.all_inner_texts(), ["A second try"])
+        self.assertEqual(page.locator(CARDS).last.locator("button:visible").count(), 1)
+        # Only the button takes a tap: a skill beside it can still be pressed.
+        self.assertEqual(page.evaluate("""(w) => { const card = [...document.querySelectorAll(w)].at(-1);
+          return [getComputedStyle(card.querySelector('.rc-tries')).pointerEvents, getComputedStyle(card.querySelector('.rc-tries button')).pointerEvents]; }""", CARDS), ["none", "auto"])
+        self.assertGreaterEqual(page.evaluate("() => document.querySelector('#rollcards').getBoundingClientRect().top"), 0)
+        shown.click()
+        self.assertTrue(self.disk("characters", "kim")["inspiration"], "the first press spends nothing")
+        self.assertEqual(shown.all_inner_texts(), ["Add 1d10: Tactical Mind", "Roll again: Heroic Inspiration"])
+        self.assertEqual(page.evaluate("() => document.activeElement.textContent"), "Add 1d10: Tactical Mind")
+        self.assertGreaterEqual(page.evaluate("() => document.querySelector('#rollcards').getBoundingClientRect().top"), 0)
+        page.click(f"{CARDS} button:has-text('Roll again')")
+        self.came(lambda: self.disk("characters", "kim")["inspiration"], False)
+
+    def test_what_cannot_pass_is_not_offered(self):
+        # Nature +1. A 3 against 25: neither, nor both together (20 + 1 + 10 is enough, so against 32).
+        for dc, inspired, want in ((25, True, ["Add 1d10: Tactical Mind", "Roll again: Heroic Inspiration"]), (32, True, []), (25, False, [])):
+            with self.subTest((dc, inspired)):
+                page = self.sheet(FIGHTER, inspiration=inspired)
+                page.fill("[data-keep='check:dc']", str(dc))
+                self.fall(page, 3)
+                self.skill(page, "Nature").click()
+                self.shows(page, f"Failed against DC {dc}", CARDS)
+                self.assertEqual(page.locator(f"{CARDS} button:visible").all_inner_texts(), want)
+                page.close()
+        # A 20 is on the table already: only the d10 can still lift it.
+        page = self.sheet(FIGHTER, inspiration=True)
+        page.fill("[data-keep='check:dc']", "25")
+        self.fall(page, 20)
+        self.skill(page, "Nature").click()
+        self.shows(page, "Failed against DC 25", CARDS)
+        self.assertEqual(page.locator(f"{CARDS} button:visible").all_inner_texts(), ["Add 1d10: Tactical Mind"])
+        page.close()
+        # A bard has no Tactical Mind, so 21 is the most there is.
+        page = self.sheet({**FIGHTER, "classes": [{"class": "bard", "subclass": None, "level": 1}]}, inspiration=True)
+        page.fill("[data-keep='check:dc']", "25")
+        self.fall(page, 3)
+        self.skill(page, "Nature").click()
+        self.shows(page, "Failed against DC 25", CARDS)
+        self.assertEqual(page.locator(f"{CARDS} button:visible").count(), 0)
+
+    def test_a_blow_between_the_two_tries_still_counts(self):
+        page = self.sheet(FIGHTER, hp={"current": 0, "max": 28, "temp": 0}, inspiration=True)
+        self.fall(page, 5, 15)
+        page.click(".death-panel button")
+        self.came(lambda: (self.disk("characters", "kim").get("deathSaves") or {}).get("failures"), 1)
+        rec = self.disk("characters", "kim")
+        self.keep("characters", {**rec, "deathSaves": {"successes": 0, "failures": 2}})
+        page.evaluate("async () => (await import('/core/hand.js')).readHeroes()")
+        page.click(f"{CARDS} button:has-text('Roll again')")
+        self.came(lambda: self.disk("characters", "kim")["deathSaves"], {"successes": 1, "failures": 1})
+
     def left(self):
         return self.disk("characters", "kim").get("resourceState", {}).get("Second Wind")
 
@@ -233,7 +300,7 @@ class SecondTries(Checks):
         page.evaluate("() => document.querySelector('#rollcards').replaceChildren()")
         self.fall(page, 5, 7)
         self.skill(page, "Athletics").click()
-        page.evaluate("(w) => { const b = document.querySelector(`${w} .rc-tries button`); b.click(); b.click(); }", CARDS)
+        page.evaluate("(w) => { const b = document.querySelector(`${w} .rc-tries button:not(.rc-more)`); b.click(); b.click(); }", CARDS)
         self.shows(page, "Passed against DC 15", CARDS)
         self.shows(page, "One use of Second Wind is spent", CARDS)
         self.assertEqual(self.total(page), [15])
@@ -304,7 +371,7 @@ class SecondTries(Checks):
                 self.skill(page, "Acrobatics").click()
                 self.shows(page, f"Failed against DC {dc}", CARDS)
                 self.odds(page, f"To pass: {chance} with Heroic Inspiration")
-                page.evaluate("(w) => { const b = document.querySelector(`${w} .rc-tries button`); b.click(); b.click(); }", CARDS)
+                page.evaluate("(w) => { const b = document.querySelector(`${w} .rc-tries button:not(.rc-more)`); b.click(); b.click(); }", CARDS)
                 self.shows(page, "Heroic Inspiration: the", CARDS)
                 self.came(lambda: self.disk("characters", "kim")["inspiration"], False)
                 self.assertEqual(self.total(page), [total])
@@ -357,6 +424,60 @@ class SecondTries(Checks):
                 page.close()
 
 
+class WhoseCheck(Checks):
+    def test_the_dc_and_the_ability_are_for_one_hero(self):
+        self.keep("characters", hero("ann", "Ann Reed"))
+        page = self.sheet(ROGUE)
+        dc, ability = page.locator("[data-keep='check:dc']"), page.locator("[data-keep='check:ability']")
+        page.select_option("[data-keep='check:ability']", "cha")
+        page.evaluate("() => { location.hash = 'build'; }")
+        page.wait_for_selector("main [data-rendered='build'] button:visible")
+        page.evaluate("() => { location.hash = 'sheet'; }")
+        page.wait_for_selector("main [data-rendered='sheet'] .check-line")
+        self.assertEqual(ability.input_value(), "")
+        page.select_option("[data-keep='check:ability']", "cha")
+        dc.click()
+        page.keyboard.type("18")
+        self.assertEqual(self.skill(page, "Nature").locator(".chance").text_content(), "25%, unlikely")
+        page.evaluate("async () => { await (await import('/app.js')).selectCharacter('ann'); }")
+        self.shows(page, "Ann Reed", "main")
+        self.assertEqual((dc.input_value(), ability.input_value()), ("", ""))
+        self.assertEqual(page.locator(".skill .chance:visible").count(), 0)
+
+    def test_the_focus_stays_where_the_roll_was(self):
+        page = self.sheet(ROGUE)
+        page.locator("details[data-keep=\"tool:Thieves' Tools\"] > summary").click()
+        for at in ("skill:nature", "tool:Thieves' Tools:roll", "tool:Thieves' Tools:task:0"):
+            with self.subTest(at):
+                before = len(self.rolls())
+                page.select_option("[data-keep='check:ability']", "str")
+                page.focus(f'[data-keep="{at}"]')
+                page.keyboard.press("Enter")
+                self.came(lambda: len(self.rolls()), before + 1)
+                self.until(page, "() => document.querySelector(\"[data-keep='check:ability']\").value === ''")
+                self.assertEqual(page.evaluate("() => document.activeElement.dataset.keep"), at)
+
+    def test_a_rule_that_no_chance_has_in_it_is_named(self):
+        page = self.sheet({**BARBARIAN, "classes": [{"class": "barbarian", "subclass": None, "level": 18}], "toggles": {},
+                           "abilities": {"str": 20, "dex": 12, "con": 12, "int": 10, "wis": 10, "cha": 10}})
+        line = page.locator("main p", has_text="Not counted in the chances")
+        self.assertEqual(line.filter(visible=True).count(), 0)
+        page.fill("[data-keep='check:dc']", "20")
+        self.assertEqual(line.inner_text(), "Not counted in the chances: Indomitable Might.")
+        self.fall(page, 2)
+        self.skill(page, "Athletics").click()
+        self.shows(page, "Not counted: Indomitable Might", CARDS)
+
+    def test_the_numbers_stand_in_one_line_and_help_is_under_the_skills(self):
+        self.keep("characters", hero("ann", "Ann Reed"))
+        page = self.sheet(ROGUE)
+        page.fill("[data-keep='check:dc']", "15")
+        edges = page.evaluate("""() => [...document.querySelectorAll('.skill-mod')].map((n) => { const r = document.createRange();
+          r.selectNode(n.firstChild); return Math.round(r.getBoundingClientRect().right); })""")
+        self.assertEqual(len(set(edges)), 2, edges)                                      # the two columns
+        self.assertTrue(page.evaluate("() => Boolean(document.querySelector('.skills').compareDocumentPosition(document.querySelector('.help-out')) & 4)"))
+
+
 class Hands(Checks):
     def test_a_thumb_can_hit_it_all_and_nothing_scrolls_sideways(self):
         for who, name in ((ROGUE, "rogue"), (BARBARIAN, "barbarian"), (BARD, "bard"), (MONK, "monk")):
@@ -370,6 +491,7 @@ class Hands(Checks):
                 self.fall(page, 2)
                 self.skill(page, "Nature").click()
                 page.wait_for_selector(f"{CARDS} button")
+                page.click(f"{CARDS} .rc-more")
                 for width in (360, 390, 1300):
                     page.set_viewport_size({"width": width, "height": 844})
                     small = page.evaluate("""() => [...document.querySelectorAll('.check-line :is(input, select), .skill, .skill-other, .tools :is(summary, button, select), .rc-tries button')]

@@ -278,6 +278,47 @@ say([other(d), other(who(3, 'calm')), other(who(2, 'raging')), [c.label, c.mod, 
         self.assertEqual(got[3:5], [["Intimidation with Strength", 5, True, ["Rage"]], [3, False]])
         self.assertEqual(got[5], ["armour without training", "Poisoned"])
 
+    def test_armour_that_rattles_and_what_only_dexterity_minds(self):
+        got = ask(START + """
+const wear = (name, more) => [{ name, kind: 'armor', equipped: true, ...more }];
+const who = (inventory, more) => sheet({ classes: [{ class: 'paladin', level: 5 }], skills: ['stealth'], inventory, ...more });
+const see = (d) => [d.skills.stealth.disadvantage, d.skills.stealth.tilt.down, d.skills.stealth.passive - d.skills.stealth.mod];
+const plate = who(wear('Plate Armor', { stealth: 'Disadvantage' }));
+const off = [];
+for (const a of equipment.armor) for (const it of [{ ...a, kind: 'armor' }, { name: a.name, kind: 'armor' }, { name: `Old ${a.name}`, base: a.name, kind: 'armor' }]) {
+  if (who([{ ...it, equipped: true }]).skills.stealth.tilt.down.includes(it.name) !== (a.stealth === 'Disadvantage')) off.push(it);
+}
+const rage = who(wear('Scale Mail'), { classes: [{ class: 'barbarian', level: 5 }], toggles: { rage: 'raging' } });
+say([see(plate), fight.checkChance(plate.checkFor({ skill: 'stealth' }), 15), off, see(who(wear('Plate Armor', { magic: 'Mithral Armor', stealth: 'Disadvantage' }))),
+  see(who([{ ...wear('Plate Armor')[0], equipped: false }])), rage.checkFor({ skill: 'stealth', ability: 'str' }).disadvantage, rage.skills.stealth.disadvantage,
+  plate.skills.acrobatics.disadvantage, plate.checkFor({ ability: 'dex' }).disadvantage, plate.checkFor({ skill: 'stealth', ability: 'int' }).disadvantage]);""")
+        self.assertEqual(got[0], [True, ["Plate Armor"], 5])
+        self.assertAlmostEqual(got[1], 0.3025, delta=1e-12)
+        self.assertEqual(got[2], [])
+        self.assertEqual(got[3:], [[False, [], 10], [False, [], 10], False, True, False, False, False])
+
+    def test_an_order_is_for_intelligence_alone(self):
+        got = ask(START + """
+const of = (cls, key, pick, skill) => { const d = sheet({ classes: [{ class: cls, level: 1 }], choices: { [key]: pick }, abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 18, cha: 10 } });
+  return [d.skills[skill].mod, d.skills[skill].bonus, d.checkFor({ skill, ability: 'wis' }).mod, d.checkFor({ skill, ability: 'wis' }).bonus]; };
+const key = (cls, d) => d.choices.find((c) => c.options.some((o) => ['thaumaturge', 'magician'].includes(o.key))).key;
+const [c, dr] = ['cleric', 'druid'].map((cls) => key(cls, sheet({ classes: [{ class: cls, level: 1 }] })));
+say([of('cleric', c, 'thaumaturge', 'arcana'), of('cleric', c, 'thaumaturge', 'religion'), of('druid', dr, 'magician', 'nature')]);""")
+        self.assertEqual(got, [[4, 4, 4, 0]] * 3)
+        text = " ".join(f["text"] for c in data("compendium/classes.json") for f in c["features"])
+        for said in ("Intelligence (Arcana or Religion) checks", "Intelligence (Arcana or Nature) checks"):
+            self.assertIn(said, text)
+
+    def test_what_no_chance_has_in_it_is_named(self):
+        got = ask(START + """
+const species = await read('compendium/species.json');
+const who = (cls, level, kin) => sheet({ classes: [{ class: cls, level }], species: kin }, { species });
+const see = (d) => ['athletics', 'stealth'].map((s) => d.skills[s].unsaid || null);
+say([see(who('barbarian', 18)), see(who('barbarian', 17)), see(who('bard', 1, 'halfling')), see(who('barbarian', 18, 'halfling')), who('barbarian', 18).checkFor({ skill: 'stealth', ability: 'str' }).unsaid]);""")
+        might = ["Indomitable Might"]
+        self.assertEqual(got[:3] + got[4:], [[might, None], [None, None], [["Luck"], ["Luck"]], might])
+        self.assertEqual([sorted(x) for x in got[3]], [["Indomitable Might", "Luck"], ["Luck"]])
+
     def test_the_rules_are_in_the_books_words(self):
         text = {f["name"]: f["text"] for c in data("compendium/classes.json") for f in c["features"] if f["name"] in ("Reliable Talent", "Primal Knowledge")}
         self.assertIn("one of your skill or tool proficiencies, you can treat a d20 roll of 9 or lower as a 10", text["Reliable Talent"])

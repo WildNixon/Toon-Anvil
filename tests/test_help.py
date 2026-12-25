@@ -58,6 +58,15 @@ class TheDoor(given.Table):
         self.send("/api/table/giving", {"open": False}, self.dm)
         self.help("ann", "bob", want=403)
 
+    def test_a_skill_that_something_worn_gives(self):
+        ring = {"id": "r", "name": "Ring of Ages", "equipped": True, "effects": [
+            {"type": "proficiency", "kind": "skill", "values": ["history"]}, {"type": "skill_bonus", "skills": ["nature"], "value": 5}]}
+        self.change("cid", token=self.dm, inventory=[{**ring, "equipped": False}])
+        self.help("cid", "bob", "history", want=400)
+        self.change("cid", token=self.dm, inventory=[ring])
+        self.help("cid", "bob", "history")
+        self.help("cid", "bob", "nature", want=400)               # a bonus is no proficiency
+
     def test_a_skill_that_was_picked_or_is_homebrew(self):
         self.help("cid", "bob", "history", want=400)
         self.change("cid", token=self.dm, choices={"skilled-1": "history"})
@@ -253,6 +262,26 @@ class TwoPhones(Screens):
         self.assertEqual([e["payload"]["why"] for e in self.story("effect_ended")], ["used"])
         self.assertEqual(kim.crashed, [])
 
+    def test_another_hero_picked_up_meanwhile_does_not_get_the_roll(self):
+        kim = self.open("sheet")
+        self.lend("ann", "kim")
+        self.until(kim, "async () => { await (await import('/core/hand.js')).readHeroes(); return document.querySelector('main .effects'); }")
+        held = []
+        kim.route("**/api/give", lambda r: held.append(r))
+        self.fall(kim, 4, 17)
+        self.skill(kim, "Stealth").click()
+        for _ in range(100):
+            if held:
+                break
+            kim.wait_for_timeout(50)
+        kim.evaluate("async () => { await (await import('/app.js')).selectCharacter('ann'); }")
+        self.shows(kim, "Ann Reed", "main")
+        held[0].continue_()
+        self.shows(kim, "Stealth", CARDS)
+        self.came(lambda: [e["characterId"] for e in self.story("roll")], ["kim"])
+        self.assertEqual([e["characterId"] for e in self.story("journal")], ["kim"])
+        self.assertEqual(kim.locator(f"{CARDS} button:visible").count(), 0)
+
     def test_no_answer_rolls_nothing_and_one_that_had_ended_gives_nothing(self):
         kim = self.open("sheet")
         self.lend("ann", "kim")
@@ -305,6 +334,19 @@ class TwoPhones(Screens):
         self.assertEqual(self.has(), [])
         self.came(lambda: [e["payload"]["roll"] for e in self.story("haggle")], [9])
         self.assertEqual(page.crashed, [])
+
+    def test_reliable_talent_is_in_the_shop_too(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": "rogue", "subclass": None, "level": 7}],
+                                 "abilities": {"str": 10, "dex": 14, "con": 12, "int": 10, "wis": 10, "cha": 14}, "skills": ["persuasion"], "campaignId": "c"})
+        page = self.open("shop")
+        page.click("main .shop-sign button")
+        way = page.locator("[data-way='persuasion']")
+        way.wait_for()
+        self.fall(page, 2)
+        way.click()
+        self.shows(page, "2 counts as 10: Reliable Talent", CARDS)
+        # 10 and 5 meet the 15, and the price comes down by five and one for each five on the die that counts.
+        self.came(lambda: [(e["payload"]["roll"], e["payload"]["success"], e["payload"]["attitude"]) for e in self.story("haggle")], [(15, True, 7)])
 
     def test_one_hero_alone_is_offered_nothing(self):
         (self.sandbox.data / "characters" / "ann.json").unlink()

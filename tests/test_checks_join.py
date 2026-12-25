@@ -76,10 +76,12 @@ class OneCheck(Screens):
     def test_every_second_try_reaches_the_desk(self):
         desk, phone = self.table({**BOTH, "inspiration": True, "effects": [DIE]})
         self.ask(desk, "s:stealth")
-        phone.fill("[data-keep='check:dc']", "40")
+        phone.fill("[data-keep='check:dc']", "28")
         self.fall(phone, 2, 3, 1, 12)
         phone.locator("button.skill", has_text="Stealth").click()
         self.shows(desk, "7 failed", KIM)
+        if phone.locator(f"{CARDS} .rc-more:visible").count():
+            phone.click(f"{CARDS} .rc-more")
         phone.click(f"{CARDS} button:has-text('Tactical Mind')")
         self.shows(desk, "10 failed", KIM)
         phone.click(f"{CARDS} button:has-text('Bardic Inspiration')")

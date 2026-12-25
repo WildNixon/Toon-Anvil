@@ -18,7 +18,7 @@ import { chanceWords, spread } from '../../core/fight.js';
 import { saveWorked } from '../../app.js';
 import { askFirst, payCast } from './agree.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
-import { amendCard, cardModel, dropCard, facesDecide } from '../../ui/components/rollcard.js';
+import { amendCard, cardModel, dropCard, facesDecide, fitCards } from '../../ui/components/rollcard.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import { armed, takeRollMode } from './rollmode.js';
 
@@ -149,6 +149,7 @@ const without = (r, die) => ({ ...r, total: r.total - die.n, added: r.added.filt
  * Put a roll on its card with what may still change it. `one` is:
  *   kind, label, roll, floor
  *   card      the card it is on; `said` is what cardModel() was given for it
+ *   hero      whose roll it is, when that is not who is in hand by now
  *   dc        the DC, or null when this player does not know it
  *   settle    as in offerDice(): what hung on the total
  *   passes(r) for a death save, where a 1 and a 20 are more than a number
@@ -156,9 +157,11 @@ const without = (r, die) => ({ ...r, total: r.total - die.n, added: r.added.filt
  */
 export function secondTry(one, redraw) {
   if (!TRIED.includes(one.kind)) { offerDice(one.card, { ...one, total: one.roll.total }, redraw); return; }
-  const st = { ...one, redraw, hero: getState().character?.id, names: [], lines: [], mind: null };
+  const st = { ...one, redraw, hero: one.hero ?? getState().character?.id, names: [], lines: [], mind: null };
   if (st.settle === null && !st.again) return;
   tries.add(st);
+  // Another roll has been made: a thumb on its way to a skill must not spend something here.
+  st.card.addEventListener('older', () => paintTries(st));
   show(st);
 }
 
@@ -174,7 +177,7 @@ function show(st) {
   // Dice others gave are offered anew, on the total as it is now. In a frame
   // of its own, because that file is fetched and may come after the next change.
   st.offers?.remove();
-  if (st.settle !== null && !passed(st)) {
+  if (st.settle !== null && !passed(st) && getState().character?.id === st.hero) {
     st.offers = el('div', {});
     st.card.append(st.offers);
     const given = st.roll.total;
@@ -186,15 +189,25 @@ function show(st) {
 /** With no DC, only the player hears whether that was enough. */
 const asking = (st) => Boolean(st.mind?.on && !st.mind.paid && st.dc === null && st.no !== st.roll.total);
 
+/** The dice of others that they hold for a roll like this one. */
+const lentTo = (st, d) => (st.settle === null ? []
+  : d.offers.filter((o) => !o.less && o.keys.some((k) => k.split(':')[0] === (st.kind === 'save' ? 'save' : 'check'))));
+
+/** Could it pass with everything in hand at its best? Where it cannot, nothing is offered that would be spent for nothing. */
+function hopeful(st, mind, heroic, d) {
+  if (st.dc === null) return true;
+  const r = heroic ? fallenAgain(st.roll, 20, st.floor) : st.roll;
+  const more = [...(mind ? [MIND] : []), ...lentTo(st, d)].reduce((n, x) => n + spread(x.dice).max, 0);
+  return passed(st, { ...r, total: r.total + more });
+}
+
 /** A chance to pass with each thing in hand, for a DC that is known: ["55% with Heroic Inspiration"]. */
 function odds(st, mind, heroic, d) {
   if (st.dc === null) return [];
   const die = (dice) => [...spread(dice).chances].reduce((sum, [n, p]) => sum + (passed(st, { ...st.roll, total: st.roll.total + n }) ? p : 0), 0);
-  const kind = st.kind === 'save' ? 'save' : 'check';
-  const lent = st.settle === null ? [] : d.offers.filter((o) => !o.less && o.keys.some((k) => k.split(':')[0] === kind));
   return [mind && [die(MIND.dice), MIND.name],
     heroic && [Array.from({ length: 20 }, (_, i) => passed(st, fallenAgain(st.roll, i + 1, st.floor))).filter(Boolean).length / 20, HEROIC],
-    ...lent.map((o) => [die(o.dice), o.from])].filter(Boolean).map(([p, name]) => {
+    ...lentTo(st, d).map((o) => [die(o.dice), o.from])].filter(Boolean).map(([p, name]) => {
     const { figure, words } = chanceWords(p);
     return [`${figure}`, el('span', { class: 'vh' }, ` (${words})`), ` with ${name}`];
   });
@@ -204,7 +217,8 @@ function paintTries(st) {
   const { character, derived: d } = getState();
   const had = st.area?.contains(document.activeElement) || document.activeElement === st.card;
   st.area?.remove();
-  delete st.card.dataset.asks;
+  // What was spent hangs on a card that asks, is at work or has something to count: that one stays up.
+  if (st.busy || st.unsaved) st.card.dataset.asks = ''; else delete st.card.dataset.asks;
   const mine = d && character?.id === st.hero;
   const button = (words, work) => el('button', { type: 'button', class: 'act small', disabled: Boolean(st.busy), onClick: () => press(st, work) }, words);
   let inside = [];
@@ -212,20 +226,28 @@ function paintTries(st) {
   else if (mine && asking(st)) {
     st.card.dataset.asks = '';
     inside = [el('p', {}, 'Did that make it?'), button('Yes', () => answer(st, true)), button('No', () => answer(st, false))];
-  } else if (mine && !passed(st)) {
-    const mind = st.kind !== 'save' && !st.mind?.on && hasMind(d);
-    const heroic = !st.redone && Boolean(character.inspiration);
+  } else if (mine && !passed(st) && st.card === st.card.parentElement?.lastElementChild) {
+    let mind = st.kind !== 'save' && !st.mind?.on && hasMind(d);
+    let heroic = !st.redone && Boolean(character.inspiration);
+    // A 20 that lies there already falls no better.
+    const best = fallenAgain(st.roll, 20, st.floor);
+    if (st.dc !== null && best.total <= st.roll.total && !passed(st, best)) heroic = false;
+    if (!hopeful(st, mind, heroic, d)) mind = heroic = false;
     const said = odds(st, mind, heroic, d);
     if (said.length) inside.push(el('p', {}, 'To pass: ', ...said.flatMap((x, i) => [i ? ', ' : '', ...x])));
     else if (mind) inside.push(el('p', {}, 'If that failed:'));
     if (mind) inside.push(button(`Add ${MIND.dice}: ${MIND.name}`, addMind));
     if (heroic) inside.push(button(`Roll again: ${HEROIC}`, rollAgain));
+    if (!st.open && (mind || heroic)) {
+      inside.unshift(el('button', { type: 'button', class: 'act ghost small rc-more', 'aria-expanded': 'false',
+        onClick: () => { st.open = true; paintTries(st); } }, 'A second try'));
+    }
   }
   st.area = el('div', { class: 'rc-tries' }, inside);
-  if (inside.length) st.card.append(st.area);
+  if (inside.length) { st.card.append(st.area); fitCards(st.card); }
   if (had) {
     st.card.tabIndex = -1;
-    (st.card.querySelector('.rc-tries button:enabled, .rc-offers button:enabled') || st.card).focus({ preventScroll: true });
+    ([...st.card.querySelectorAll('.rc-tries button:enabled, .rc-offers button:enabled')].find((b) => b.offsetWidth) || st.card).focus({ preventScroll: true });
   }
 }
 // Spent on another screen, or by another card: it is offered nowhere any more.

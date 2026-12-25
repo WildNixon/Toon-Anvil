@@ -1030,7 +1030,7 @@ _backgrounds: list = []
 
 
 def may_know(giver, skill, brew=None) -> bool:
-    """Is that skill on their sheet? Ticked, picked, or from the background.
+    """Is that skill on their sheet? Ticked, picked, worn, or from the background.
     The page counts it exactly; this is the bound, and homebrew is believed
     when it names the skill."""
     if not _backgrounds:
@@ -1044,6 +1044,7 @@ def may_know(giver, skill, brew=None) -> bool:
     feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
     own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
     told = [b.get("skillProficiencies") for b in _backgrounds if b.get("id") == giver.get("background")] \
+        + [r.get("values") for r in worn_rules(giver) if r.get("type") == "proficiency" and r.get("kind") == "skill"] \
         + [giver.get("customFeatures")] + [brew(i) for i in own if brew and _line(i) and i]
     return said(skill) in said(json.dumps(told))
 

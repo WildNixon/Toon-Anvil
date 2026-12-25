@@ -228,9 +228,10 @@ function askWords(ask, equipment) {
  * when no ability is known for it. `own` is what checkChance() and rollOwn()
  * take. Who is not proficient with the tool tries with the same ability and
  * whatever the skill gives, and the tool adds nothing. `names` are the rolls of
- * the sheet that are this check.
+ * the sheet that are this check. Which of two abilities is the better one goes
+ * by the `dc`, where there is one: a higher bonus reaches what advantage cannot.
  */
-export function heroCheck(d, ask, equipment) {
+export function heroCheck(d, ask, equipment, dc = null) {
   const { skill = null, tool = null, ability = '' } = ask;
   const usual = usualAbility(ask, equipment);
   let own = tool ? d.checkFor({ skill, tool, ability }) : null;
@@ -242,7 +243,8 @@ export function heroCheck(d, ask, equipment) {
   const other = !tool && !ability && d.skills[skill]?.other;
   if (other) {
     ways.push(d.checkFor({ skill, ability: other.ability }));
-    if (ways[1].passive > own.passive) [, own] = ways;
+    const worth = (w) => (dc ? checkChance(w, dc) : w.passive);
+    if (worth(ways[1]) > worth(own)) [, own] = ways;
   }
   return { own, lacks, names: ways.map((w) => ({ kind: w.tool ? 'tool' : w.skill ? 'skill' : 'check', label: w.label })) };
 }
@@ -325,6 +327,7 @@ const dcField = (then) => el('label', {}, 'DC', el('input', { type: 'text', inpu
 /** The words under a name: what is in the number, and what is not. */
 const besideName = ({ own, lacks }) => [lacks && 'not proficient with the tool, so no bonus from it', ...tiltWords(own.tilt),
   ...own.dice.map((x) => `${x.less ? '-' : '+'}${x.dice} ${x.from}`), own.floor && `${own.floor.from}: at least ${own.floor.at} on the die`,
+  own.unsaid && `not counted: ${inWords(own.unsaid)}`,
   own.skill && !check.ability && own.ability !== usualAbility(check, gear) && `with ${ABILITY_NAMES[own.ability]}`].filter(Boolean).join(', ');
 
 /** The part that follows the DC: each hero, the group, and the ladder. */
@@ -332,7 +335,7 @@ function oddsPart(setDc) {
   const box = el('div', { class: 'call-picks' });
   const paint = () => {
     const dc = dcNow();
-    const here = inIt().map((h) => ({ ...h, at: heroCheck(h.d, check, gear) }));
+    const here = inIt().map((h) => ({ ...h, at: heroCheck(h.d, check, gear, dc) }));
     const able = here.filter((h) => h.at);
     if (!able.length) {
       box.replaceChildren(el('p', { class: 'fine' }, here.length ? 'Choose an ability: no book says which one this tool uses.' : 'Nobody tries it.'));
@@ -352,7 +355,7 @@ function oddsPart(setDc) {
         chanceSaid(groupChance(able.map((h) => checkChance(h.at.own, dc))))));
     }
     parts.push(el('div', { class: 'btnrow call-who', role: 'group', 'aria-label': 'How hard it is' }, DC_LADDER.map((step) => {
-      const ps = able.map((h) => checkChance(h.at.own, step.dc));
+      const ps = able.map((h) => checkChance(heroCheck(h.d, check, gear, step.dc).own, step.dc));
       const [best, worst] = [Math.max(...ps), Math.min(...ps)].map((p) => chanceWords(p).figure);
       return el('button', { class: 'act ghost small', type: 'button', 'aria-pressed': String(step.dc === dc), onClick: () => setDc(step.dc) },
         `${step.words}, DC ${step.dc}`, el('small', {}, best === worst ? ` ${best}` : ` best ${best}, worst ${worst}`));
@@ -374,9 +377,8 @@ function curveFold() {
     // Two who have the same chances are one line: the second would hide the first.
     const curves = new Map();
     for (const h of inIt()) {
-      const at = heroCheck(h.d, check, gear);
-      if (!at) continue;
-      const points = dcs.map((dc) => ({ x: dc, y: drawnAt(checkChance(at.own, dc)) }));
+      if (!heroCheck(h.d, check, gear)) continue;
+      const points = dcs.map((dc) => ({ x: dc, y: drawnAt(checkChance(heroCheck(h.d, check, gear, dc).own, dc)) }));
       const key = points.map((p) => p.y).join();
       curves.set(key, { points, who: [...(curves.get(key)?.who || []), h] });
     }

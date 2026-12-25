@@ -66,6 +66,13 @@ const c = heroCheck(d, { skill: 'stealth' }, equipment);
 say([d.skills.stealth.other?.ability || null, c.own.ability, c.names.map((n) => n.label), heroCheck(d, { skill: 'stealth', ability: 'dex' }, equipment).names.length]);""")
         self.assertEqual(got, ["str", "str", ["Stealth", "Stealth with Strength"], 1])
 
+    def test_which_ability_is_better_goes_by_the_dc(self):
+        got = ask(START + """
+const { checkChance } = await import(app + 'core/fight.js');
+const d = sheet({ classes: [{ class: 'barbarian', level: 4 }], abilities: { str: 12, dex: 20, con: 10, int: 10, wis: 10, cha: 10 }, skills: ['stealth'], toggles: { rage: 'raging' } });
+say([undefined, 15, 20, 25].map((dc) => { const { own } = heroCheck(d, { skill: 'stealth' }, equipment, dc); return [own.ability, dc ? Math.round(checkChance(own, dc) * 1e4) / 100 : own.passive]; }));""")
+        self.assertEqual(got, [["str", 18], ["str", 69.75], ["dex", 40], ["dex", 15]])
+
     def test_which_rolls_are_the_check(self):
         got = ask(START + """
 const names = [{ kind: 'skill', label: 'Sleight of hand' }];
@@ -284,6 +291,23 @@ window.EventSource = class extends Own { constructor(...a) { super(...a); this.a
         desk.select_option("[data-keep='party:passive']", "athletics")
         self.assertIn("Ada Reed 9, Kim Ironhand 13", desk.inner_text(".party"))
         self.assertEqual(desk.crashed, [])
+
+    def test_the_ladder_and_the_table_take_the_better_ability_for_each_dc(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": "barbarian", "subclass": None, "level": 4}],
+                                 "abilities": {"str": 12, "dex": 20, "con": 12, "int": 10, "wis": 10, "cha": 10},
+                                 "skills": ["stealth"], "toggles": {"rage": "raging"}})
+        desk = self.desk()
+        desk.select_option(f"{FOLD} [data-keep='party:check:what']", "s:stealth")
+        desk.fill(f"{FOLD} [data-keep='party:check:dc']", "15")
+        row = lambda: re.sub(r"\s+", " ", desk.inner_text(f"{FOLD} tr[data-hero='kim']"))        # noqa: E731
+        self.assertRegex(row(), r"with Strength \+3 70%")
+        self.assertIn("best 15%, worst 5%", desk.inner_text(f"{FOLD} button:has-text('DC 25')"))
+        desk.fill(f"{FOLD} [data-keep='party:check:dc']", "25")
+        self.assertRegex(row(), r"\+7 15%")
+        self.assertNotIn("Strength", row())
+        desk.click(f"{FOLD} summary:text-is('The curve')")
+        desk.wait_for_selector(f"{FOLD} figure[data-chart='lines']")
+        self.assertRegex(desk.locator(f"{FOLD} figure table tr").nth(21).text_content(), r"^25515")          # DC 25: Ada 5, Kim 15
 
     def test_the_players_party_screen_has_none_of_it(self):
         phone = self.opened("table", self.kim, "player")
