@@ -26,7 +26,7 @@ import { readRolls, tiltsOf } from './tilts.js';
 import { asFeatures } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
-  applyIncreases, backgroundGifts, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, toolGrants, toolNames, toolsHeld,
+  applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
 
 /** The skills these features give outright, so that no pick offers them again. */
@@ -727,7 +727,10 @@ function resolveChoices(features, ch, sources, quiet = []) {
           .filter((y) => !had(x, y.key)).length);
       for (const c of entries) {
         // For setChoice: the class skills due, and what comes from elsewhere.
-        if (e.ticked) c.ticks = { ...skillsDue(ch, sources.classes), given: [...featSkills] };
+        if (e.ticked) {
+          c.ticks = { ...skillsDue(ch, sources.classes), given: [...featSkills],
+            keys: list.filter((x) => x.from_?.e.ticked).map((x) => x.key) };
+        }
         c.options = all.filter((o) => allowed(o.key, values) && (o.key === c.value
           || ((o.repeatable || !take(pool).has(o.key)) && !spent(o) && !had(e, o.key))));
         // A pick from before is kept and said, not taken away: with the forge
@@ -896,13 +899,13 @@ export function setChoice(character, choice, value) {
     && (character.expertise || []).length) {
     character.expertise = character.expertise.filter((s) => s.toLowerCase() !== choice.value);
   }
-  // The skill of a species is given up. Was it ticked for the class too, it is
+  // The skill of a species or of homebrew is given up. Was it ticked for the class too, it is
   // a class skill again as long as one is due; an answer only taken back ('',
   // not null) leaves the tick, and one too many is said (skillLines). Expertise
   // goes when nothing else gives the skill.
   if (choice.ticks && was && was !== value) {
-    const { n, from, given } = choice.ticks;
-    const named = Object.entries(character.choices || {}).filter(([k]) => /^species:/.test(k)).map(([, v]) => v);
+    const { n, from, given, keys } = choice.ticks;
+    const named = keys.map((k) => character.choices?.[k]);
     const ticks = new Set((character.skills || []).map((s) => s.toLowerCase()));
     const others = [...ticks].filter((s) => s !== was && !given.includes(s) && !named.includes(s)).length;
     const stays = ticks.has(was) && (!n || value === '' || (others < n && (!from.length || from.includes(was))));
@@ -1076,15 +1079,17 @@ function collectFeatures(ch, sources) {
       const brewed = (sources.homebrew || []).find((h) => h.id === entry.subclass);
       const sub = brewed || (cls.subclasses || []).find((s) => s.id === entry.subclass);
       if (sub) {
-        for (const f of sub.features || []) {
+        for (const [i, f] of (sub.features || []).entries()) {
           if (f.level > entry.level) continue;
+          const nth = sub.features.slice(0, i + 1).filter((x) => x.name === f.name).length;
           // SRD SUBCLASS features need the overlay too. Applying it only to
           // class features left every SRD subclass mechanically inert - the
           // Open Hand monk had literally zero control, which made it useless
           // as a comparison baseline. Homebrew subclasses carry their own
           // effects from ingest, so this only fills in bundled content.
           push(
-            { ...f, effects: (f.effects || []).length ? f.effects : (classEffects[f.name] || []) },
+            { ...f, effects: brewed ? brewSkills(`${sub.id}:${slug(f.name)}${nth > 1 ? `.${nth}` : ''}`, f.name, f.effects?.length ? f.effects : classEffects[f.name] || [])
+              : (f.effects || []).length ? f.effects : (classEffects[f.name] || []) },
             `${sub.name} ${f.level}`, f.level,
             { classLevel: entry.level, className: cls.name, bundled: !brewed },
           );
@@ -1094,7 +1099,7 @@ function collectFeatures(ch, sources) {
   }
 
   // Feats, the hero's old `feats` list included, come from heroFeats().
-  for (const f of ch.customFeatures || []) push(f, 'Custom', f.level);
+  for (const f of ch.customFeatures || []) push({ ...f, effects: brewSkills(`own:${slug(f.name || '')}`, f.name, f.effects || []) }, 'Custom', f.level);
 
   // A Fighting Style works the same however it was come by, and once.
   const styles = new Set();
