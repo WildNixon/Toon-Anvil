@@ -26,6 +26,24 @@ ABILITIES = ["str", "dex", "con", "int", "wis", "cha"]
 NAMES = {"str": "Strength", "dex": "Dexterity", "con": "Constitution", "int": "Intelligence",
          "wis": "Wisdom", "cha": "Charisma"}
 NODE = shutil.which("node")
+# The shipped modules in node, given a reader for their own data files.
+READER = """
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+globalThis.fetch = async (u) => { const t = await readFile(fileURLToPath(String(u)), 'utf8');
+  return { ok: true, status: 200, json: async () => JSON.parse(t) }; };
+const app = pathToFileURL(process.argv[1] + '/app/').href;
+const read = async (f) => JSON.parse(await readFile(process.argv[1] + '/app/data/' + f, 'utf8'));
+"""
+
+
+def ask(script):
+    """What a script says of the shipped modules: it logs one line of JSON."""
+    out = subprocess.run([NODE, "--input-type=module", "-e", READER + script, str(ROOT)], capture_output=True,
+                         text=True, timeout=60)
+    if out.returncode:
+        raise AssertionError(out.stderr[-800:])
+    return json.loads(out.stdout)
 
 
 def data(rel):
@@ -41,7 +59,7 @@ class TheDataFile(unittest.TestCase):
 
     def test_every_key_is_an_item_of_the_book(self):
         self.assertEqual([k for k in self.rules if k not in self.books], [])
-        self.assertEqual(len(self.rules), 25)
+        self.assertEqual(len(self.rules), 44)
 
     def test_each_rule_is_in_the_items_own_words(self):
         for key, effects in self.rules.items():
@@ -59,7 +77,7 @@ class TheDataFile(unittest.TestCase):
                         self.assertRegex(text, rf"\+{e['value']} bonus to [^.]*saving throws")
                     elif e["type"] == "ability_set":
                         name = NAMES[e["ability"]]
-                        self.assertRegex(text, rf"{name} is {e['value']} while|{name[:3]}\.: {e['value']}\b")
+                        self.assertRegex(text, rf"{name} is {e['value']} (while|unless)|{name[:3]}\.: {e['value']}\b")
                     elif e["type"] == "ability_increase":
                         ((ability, add),) = e["add"].items()
                         self.assertIn(f"{NAMES[ability]} increases by {add}, to a maximum of {e['max']}", text)
@@ -67,6 +85,25 @@ class TheDataFile(unittest.TestCase):
                         self.assertIn(f"base Armor Class is {e['base']} plus your {NAMES[e['ability']]} modifier", text)
                     elif e["type"] == "advantage_rule":
                         self.assertIn("Advantage on", text)
+                        if e["on"] == "Initiative rolls":
+                            self.assertRegex(text, r"Advantage on [^.]*Initiative rolls")
+                    elif e["type"] in ("resistance", "immunity"):
+                        said = re.search(rf"\b{e['type'].capitalize()} to ([^.]*?) damage\b", text).group(1).lower()
+                        self.assertEqual([t for t in e["types"] if t not in said], [])
+                    elif e["type"] == "condition_immunity":
+                        self.assertIn(f"Immunity to the {e['conditions'][0]} condition", text)
+                    elif e["type"] == "speed_grant":
+                        said = re.search(rf"\b{e['mode'].capitalize()} Speed (?:and a Swim Speed )?(of \d+ feet|equal to your Speed)", text)
+                        self.assertEqual(said.group(1), "equal to your Speed" if e["value"] == "equal"
+                                         else f"of {e['value']} feet")
+                    elif e["type"] == "skill_bonus":
+                        self.assertIn(f"+{e['value']} bonus to Dexterity (Sleight of Hand) checks.", text)
+                        self.assertEqual(e["skills"], ["sleight of hand"])
+                    elif e["type"] == "spell_dc":
+                        self.assertRegex(text, rf"spell save DC [^.]*increase by {e['value']}\b")
+                    elif e["type"] == "hp_bonus":
+                        self.assertIn("Hit Point maximum increases by 1 for each level", text)
+                        self.assertEqual(e["value"], "level")
                     else:
                         self.fail(f"a kind of rule this test does not know: {e['type']}")
 
@@ -77,6 +114,23 @@ class TheDataFile(unittest.TestCase):
         # Armour's own +1 (Elven Chain) is the pack entry's bonus, as any magic armour's is.
         found = {m["id"] for m in self.books.values() if plain.search(m["text"]) and m["kind"] != "Armor"}
         self.assertEqual(sorted(found - set(self.rules)), [])
+
+    def test_a_lasting_resistance_speed_or_skill_is_in_the_file_or_named_in_its_note(self):
+        whole = data("item-effects.json")
+        note = " ".join(whole["_about"])
+        gives = re.compile(r"[Yy]ou (?:also )?(?:have|gain) (?:Resistance|Immunity) to|Immunity to the \w+ condition"
+                           r"|(?:Climb|Swim|Fly) Speed (?:of|equal)|bonus to [A-Z]\w+ \([A-Z][^)]*\) checks"
+                           r"|spell save DC (?:and [^.]*)?(?:each )?increase|Strength is \d+")
+        # Mounts, vehicles, summoned things and what lasts an hour are not something worn.
+        skip = {"apparatus-of-the-crab", "carpet-of-flying", "horn-of-valhalla", "instant-fortress", "winged-boots",
+                "wings-of-flying", "broom-of-flying", "rod-of-lordly-might", "mirror-of-life-trapping"}
+        left = [m["name"] for m in self.books.values() if gives.search(m["text"]) and m["kind"] != "Potion"
+                and m["id"] not in whole["items"] and m["id"] not in skip and m["name"].split(" (")[0] not in note]
+        self.assertEqual(left, [])
+
+    def test_what_needs_attunement_is_the_books_list(self):
+        self.assertEqual(data("item-effects.json")["attunement"],
+                         sorted(k for k, m in self.books.items() if m.get("attunement")))
 
     def test_the_new_files_are_in_the_shell(self):
         shell = (ROOT / "app" / "sw.js").read_text(encoding="utf-8")
@@ -202,8 +256,11 @@ MOST = {"cube-of-force": 5, "dragon-orb": 4, "eyes-of-charming": 3, "pipes-of-th
 def charges_wrong(row, text):
     """The script of one thing with charges, against the thing's own text."""
     out = []
-    max_ = int(re.search(r"(?:has|have|starts with) (\d+) charges", text).group(1))
-    back, when = re.search(r"regains? (all|[\dd +]+?) expended charges? daily at (dawn|dusk)", text).groups()
+    if row["item"]["id"] == "robe-of-stars":                 # it counts in stars, in words of its own
+        max_, back, when = 6, re.search(r"Daily at dusk, (\d+d\d+) removed stars reappear", text).group(1), "dusk"
+    else:
+        max_ = int(re.search(r"(?:has|have|starts with) (\d+) charges", text).group(1))
+        back, when = re.search(r"regains? (all|[\dd +]+?) expended charges? daily at (dawn|dusk)", text).groups()
     back = back.replace(" ", "")
     if (row["max"], row["regain"], row["when"], row["most"]) != (max_, back, when, MOST.get(row["item"]["id"], 1)):
         out.append("the text")
@@ -506,13 +563,7 @@ class TheEngine(unittest.TestCase):
 
     def test_a_rule_carried_in_the_pack_counts_like_a_books(self):
         # A DM's own item carries its rules with it. Asked of derive() directly, with the pack as it would be.
-        script = """
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-globalThis.fetch = async (u) => { const t = await readFile(fileURLToPath(String(u)), 'utf8');
-  return { ok: true, status: 200, json: async () => JSON.parse(t) }; };
-const app = pathToFileURL(process.argv[1] + '/app/').href;
-const read = async (f) => JSON.parse(await readFile(process.argv[1] + '/app/data/' + f, 'utf8'));
+        got = ask("""
 const { derive } = await import(app + 'core/derive.js');
 const { partyRow } = await import(app + 'modes/dm/party.js');
 const sources = { classes: await read('compendium/classes.json'), species: await read('compendium/species.json'),
@@ -530,11 +581,7 @@ console.log(JSON.stringify({ bare: see([]), worn: see([sash()]), off: see([sash(
   two: see([sash(), sash({ id: 'b' })]),
   book: see([{ id: 'c', name: 'Cloak of Protection', kind: 'magic', qty: 1, equipped: true, attunement: true, attuned: true,
     effects: [{ type: 'save_bonus', value: 3 }] }]) }));
-"""
-        out = subprocess.run([NODE, "--input-type=module", "-e", script, str(ROOT)], capture_output=True,
-                             text=True, timeout=60)
-        self.assertEqual(out.returncode, 0, out.stderr[-600:])
-        got = json.loads(out.stdout)
+""")
         bare = {"ac": 12, "str": 8, "strSave": -1, "partyAc": 12, "partyStr": -1, "said": [], "feature": []}
         worn = {"ac": 14, "str": 18, "strSave": 5, "partyAc": 14, "partyStr": 5,
                 "said": [["moonlit-sash", True, "ok"]], "feature": ["item:moonlit-sash"]}
@@ -546,6 +593,117 @@ console.log(JSON.stringify({ bare: see([]), worn: see([sash()]), off: see([sash(
         self.assertEqual(got["unattuned"], {**bare, "said": [["moonlit-sash", False, "not attuned"]]})
         # What the entry carries is used in place of the book's line for that name, not on top of it.
         self.assertEqual((got["book"]["ac"], got["book"]["strSave"]), (12, 2))
+
+
+ENGINE = """
+const { derive } = await import(app + 'core/derive.js');
+const { canAttune, countedWords, setItemRules } = await import(app + 'core/items.js');
+const { carry } = await import(app + 'modes/shop/stock.js');
+const magic = await import(app + 'modes/shop/magic.js');
+const equipment = await read('compendium/equipment.json');
+const book = await read('compendium/magic-items.json');
+const sources = { classes: await read('compendium/classes.json'), species: await read('compendium/species.json'),
+  equipment, srdEffects: await read('srd-effects.json') };
+const hero = (inventory, more = {}) => ({ id: 'h', name: 'H', species: 'human',
+  classes: [{ class: 'wizard', subclass: null, level: 3 }],
+  abilities: { str: 10, dex: 14, con: 12, int: 14, wis: 10, cha: 10 }, inventory, ...more });
+const see = (inventory, more) => derive(hero(inventory, more), sources);
+const worn = (name, more = {}) => ({ id: `p-${name}`, name, kind: 'magic', qty: 1, equipped: true, attuned: true,
+  attunement: true, ...more });
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheReviewsFindings(unittest.TestCase):
+    """R45, R46, R49, R50 and R52 of the 3.8 review, and the words beside the bracers."""
+
+    def test_a_dms_own_weapon_keeps_its_rules_when_it_is_made(self):
+        got = ask(ENGINE + """
+const brand = { id: 'frostbrand', name: 'Frostbrand', kind: 'Weapon (longsword)', rarity: 'Rare', custom: true,
+  attunement: true, text: 'A cold sword.', effects: [{ type: 'resistance', types: ['cold'] }] };
+const mail = { ...brand, id: 'wardmail', name: 'Wardmail', kind: 'Armor (chain mail)',
+  effects: [{ type: 'save_bonus', value: 2 }] };
+const books = { equipment, items: [...book, brand, mail] };
+const made = async (entry) => { const it = await magic.askMade(carry({ ...entry, kind: 'magic' }), books);
+  return { it, d: see([{ ...it, equipped: true, attuned: true }]) }; };
+const a = await made(brand); const b = await made(mail);
+const plain = await magic.askMade(carry({ ...book.find((m) => m.id === 'sun-blade'), kind: 'magic' }), books);
+console.log(JSON.stringify({ kind: a.it.kind, text: a.it.text, res: a.d.resistances, damage: a.it.damage,
+  save: b.d.saves.wis.bonus, plain: [plain.text ?? null, plain.effects ?? null] }));""")
+        self.assertEqual(got, {"kind": "weapon", "text": "A cold sword.", "res": ["cold"], "damage": "1d8 Slashing",
+                               "save": 2, "plain": [None, None]})
+
+    def test_who_may_attune_is_asked_in_any_letters_and_a_free_condition_stops_nobody(self):
+        got = ask(ENGINE + """
+const say = (note, more) => { const h = hero([], more);
+  const s = canAttune(h, worn('Moot Ring', { attuned: false }), derive(h, sources), note); return [s.ok, s.reason]; };
+const dwarf = { species: 'dwarf', classes: [{ class: 'fighter', subclass: null, level: 3 }] };
+console.log(JSON.stringify({ low: say('by a dwarf', dwarf), high: say('by a Dwarf', dwarf),
+  human: say('by a dwarf', {}), good: say('by a creature of good alignment', dwarf),
+  mixed: say('by a paladin or a creature of good alignment', dwarf), wizard: say('by a WIZARD', {}),
+  fighter: say('by a wizard', dwarf), caster: say('by a spellcaster', dwarf) }));""")
+        self.assertEqual(got, {"low": [True, "ok"], "high": [True, "ok"], "human": [False, "species"],
+                               "good": [True, "ok"], "mixed": [True, "ok"], "wizard": [True, "ok"],
+                               "fighter": [False, "class"], "caster": [False, "spellcaster"]})
+
+    def test_the_lasting_bonuses_reach_the_sheet(self):
+        got = ask(ENGINE + """
+const of = (name) => see([worn(name)]);
+const bare = see([]);
+console.log(JSON.stringify({
+  str: [bare.abilities.str, of('Thunderous Greatclub').abilities.str,
+    see([worn('Thunderous Greatclub')], { abilities: { str: 22, dex: 10, con: 10, int: 10, wis: 10, cha: 10 } }).abilities.str],
+  dc: of('Robe of the Archmagi').spellcasting.saveDc - bare.spellcasting.saveDc,
+  frost: of('Staff of Frost').resistances, fire: of('Frost Brand').resistances,
+  poison: [of('Periapt of Proof against Poison').immunities, of('Periapt of Proof against Poison').conditionImmunities],
+  spider: [of('Cloak of Arachnida').resistances, of('Cloak of Arachnida').speeds.climb],
+  gloves: of('Gloves of Swimming and Climbing').speeds, ring: of('Ring of Swimming').speeds.swim,
+  thief: of('Gloves of Thievery').skills['sleight of hand'].mod - bare.skills['sleight of hand'].mod,
+  first: [bare.initiativeAdvantage, of('Sentinel Shield').initiativeAdvantage, of('Weapon of Warning').initiativeAdvantage],
+  axe: of('Berserker Axe').hp.max - bare.hp.max, off: see([worn('Staff of Frost', { attuned: false })]).resistances }));
+""")
+        self.assertEqual(got, {
+            "str": [10, 20, 22], "dc": 2, "frost": ["cold"], "fire": ["fire"], "poison": [["poison"], ["poisoned"]],
+            "spider": [["poison"], 30], "gloves": {"walk": 30, "climb": 30, "swim": 30}, "ring": 40, "thief": 5,
+            "first": [False, True, True], "axe": 3, "off": []})
+
+    def test_an_entry_that_is_only_a_name_still_needs_its_attunement(self):
+        got = ask(ENGINE + """
+const bare = { id: 'c', name: 'Cloak of Protection', equipped: true };
+const row = (it) => [see([it]).ac, countedWords(hero([it])).c || ''];
+console.log(JSON.stringify({ named: row(bare), attuned: row({ ...bare, attuned: true }),
+  own: row({ ...bare, attunement: false }), may: canAttune(hero([]), bare, see([]), '').reason,
+  key: canAttune(hero([]), { name: 'A silver key' }, see([]), '').reason }));""")
+        self.assertEqual(got, {"named": [12, "Attune to count it"], "attuned": [13, "counted"],
+                               "own": [13, "counted"], "may": "ok", "key": "no_attunement"})
+
+    def test_the_copy_that_is_worn_gives_its_rules(self):
+        got = ask(ENGINE + """
+const sash = (id, value, more) => ({ id, name: 'Moonlit Sash', kind: 'magic', qty: 1,
+  ...(value ? { effects: [{ type: 'ac_bonus', value, needsArmor: false }] } : {}), ...more });
+const on = { equipped: true };
+console.log(JSON.stringify([see([sash('a', 3), sash('b', 1, on)]).ac, see([sash('b', 1, on), sash('a', 3)]).ac,
+  see([sash('a', 3, { ...on, attunement: true }), sash('b', 1, on)]).ac, see([sash('a', 3), sash('b', 0, on)]).ac,
+  see([sash('a', 3)]).ac]));""")
+        self.assertEqual(got, [13, 13, 13, 12, 12])
+
+    def test_bracers_say_why_they_add_nothing(self):
+        got = ask(ENGINE + """
+const bracers = worn('Bracers of Defense', { id: 'b' });
+const leather = { id: 'l', name: 'Leather Armor', kind: 'armor', ac: '11 + Dex modifier', category: 'Light Armor', equipped: true };
+const shield = (name) => ({ id: 's', name, kind: 'armor', ac: '+2', equipped: true });
+const bulwark = { id: 'b', name: 'Bulwark Stud', equipped: true, effects: [{ type: 'ac_bonus', value: 2 }] };
+const say = (it, ...pack) => { const d = see([it, ...pack]);
+  return [countedWords({ inventory: d.inventory }, d.itemEffects).b, d.ac - see(pack).ac]; };
+console.log(JSON.stringify({ bare: say(bracers), armour: say(bracers, leather), shield: say(bracers, shield('Shield')),
+  magic: say(bracers, shield('Sentinel Shield')), brooch: say(bracers, { ...shield('Brooch of Shielding'), kind: 'magic' }),
+  both: say(bracers, leather, shield('Shield')), off: say(bracers, { ...leather, equipped: false }),
+  stud: say(bulwark), studOn: say(bulwark, leather), robe: say(worn('Robe of the Archmagi', { id: 'b' }), leather)[0] }));""")
+        self.assertEqual(got, {
+            "bare": ["counted", 2], "armour": ["Adds nothing with armour on", 0],
+            "shield": ["Adds nothing with a shield on", 0], "magic": ["Adds nothing with a shield on", 0],
+            "brooch": ["counted", 2], "both": ["Adds nothing with armour and a shield on", 0], "off": ["counted", 2],
+            "stud": ["Adds nothing without armour on", 0], "studOn": ["counted", 2], "robe": "counted"})
 
 
 def setUpModule():
@@ -573,6 +731,7 @@ class Screens(Browser):
             thing("gaunt", "Gauntlets of Ogre Power", equipped=True),
             thing("sword", "Holy Avenger"),
             thing("wand", "Wand of Web"),
+            {"id": "ring", "name": "Ring of Protection"},                       # only a name, as an import may be
             {"id": "key", "name": "A silver key", "kind": "gear", "qty": 1, "equipped": True}]
 
     def setUp(self):
@@ -613,6 +772,8 @@ class OnTheSheet(Screens):
         said = page.locator(".item .item-counted").all_inner_texts()
         self.assertEqual(said, ["counted", "Counted once", "Attune to count it"])
         self.assertEqual(page.locator(".item:has-text('A silver key') .item-counted").count(), 0)
+        self.assertEqual(page.locator(".item:has-text('A silver key') button:text-is('Attune')").count(), 0)
+        self.assertEqual(page.locator(".item:has-text('Ring of Protection') button:text-is('Attune')").count(), 1)
         self.assertEqual(page.crashed, [])
 
     def test_attuning_to_the_gauntlets_makes_strength_19(self):
@@ -662,7 +823,7 @@ class OnTheDesk(Screens):
         self.assertRegex(rows_[0], r"in use attuned counted\b")
         self.assertRegex(rows_[1], r"in use attuned Counted once")
         self.assertRegex(rows_[2], r"in use Attune to count it")
-        self.assertNotRegex(rows_[5], r"counted|Counted")
+        self.assertNotRegex(rows_[6], r"counted|Counted")
         self.assertEqual(page.crashed, [])
 
 

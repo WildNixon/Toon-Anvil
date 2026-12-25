@@ -920,7 +920,7 @@ export const SUITES = [
           const { partyRow } = await import('../modes/dm/party.js');
           const books = await (await import('../core/db.js')).compendium('magic-items');
           const keys = Object.keys(ITEM_RULES.items || {});
-          c.eq(keys.length, 25, 'the passive items of the SRD that are built');
+          c.eq(keys.length, 44, 'the passive items of the SRD that are built');
           c.eq(keys.filter((k) => !books.some((m) => m.id === k)), [], 'each key is an id in magic-items.json');
           c.eq(books.filter((m) => itemKey(m) !== m.id).map((m) => m.id), [], 'the key of every book item is its id');
           const pack = keys.slice(0, 3).map((k, n) => {
@@ -1819,6 +1819,12 @@ export const SUITES = [
           for (const [id, spec] of rows) {
             const text = magicItems.find((m) => m.id === id)?.text || '';
             const back = spec.regain === 'all' ? 'all' : spec.regain.replace('+', ' + ');
+            // The one that counts in stars says it in its own words.
+            if (id === 'robe-of-stars') {
+              if (!/Six stars,[^]*Daily at dusk, 1d6 removed stars reappear/.test(text)
+                || spec.max !== 6 || back !== '1d6' || spec.when !== 'dusk') wrong.push(id);
+              continue;
+            }
             if (!new RegExp(`\\b(has|have|starts with) ${spec.max} charges\\b`).test(text)
               || !new RegExp(`regains? ${back.replace(/[+]/g, '\\+')} expended charges? daily at ${spec.when}`).test(text)
               || (spec.last && !text.includes(spec.last))) wrong.push(id);

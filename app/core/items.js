@@ -21,6 +21,14 @@ export const ITEM_RULES = await dataFile('item-effects.json', {});
 /** The name an item's rules are found under: a forged weapon keeps its book name in `magic`. */
 export const itemKey = (item) => slug(item?.magic || item?.name || '');
 
+const ASKS = new Set(ITEM_RULES.attunement || []);
+
+/** Must it be attuned to? As the entry says, or as the book does where the entry is only a name. */
+export const needsAttunement = (item) => Boolean(item?.attunement ?? ASKS.has(itemKey(item)));
+
+/** Is it in use the way its rules ask: equipped, and attuned to where it needs that? */
+const inUse = (it) => Boolean(it.equipped && (!needsAttunement(it) || it.attuned));
+
 /**
  * Every named thing in the pack, once, with whether its rules count.
  *
@@ -37,20 +45,41 @@ export function wornEffects(character) {
     byKey.get(key).entries.push(it);
   }
   return [...byKey.values()].map(({ key, name, entries }) => {
-    const own = entries.find((it) => Array.isArray(it.effects) && it.effects.length);
+    // Two copies can hold different rules. The one that is worn gives its own.
+    const on = entries.filter(inUse);
+    const own = (on.length ? on : entries).find((it) => Array.isArray(it.effects) && it.effects.length);
     const effects = own ? own.effects : ITEM_RULES.items?.[key] || [];
-    const worn = entries.some((it) => it.equipped && (!it.attunement || it.attuned));
     const why = !effects.length ? 'no effect'
-      : worn ? 'ok'
+      : on.length ? 'ok'
         : entries.some((it) => it.equipped) ? 'not attuned' : 'not equipped';
     return { key, name, from: entries.map((it) => it.id), counted: why === 'ok', why, effects };
   });
 }
 
+/** A shield, by its name, as derive.js knows one: it cannot be asked here, because it reads this file. */
+const isShield = (it) => /\bshield(?=$|,|\s*[+(]|\s+(of|with)\b)/i.test(it.base || it.name || '')
+  && !/\b(amulet|brooch|potion|ring|scroll|spell|wand)\b/i.test(it.base || it.name || '');
+
+/** Why a worn thing adds nothing just now, or '' when some rule of it does. */
+function addsNothing(effects, pack) {
+  const shield = pack.some((it) => it?.equipped && isShield(it));
+  const armour = pack.some((it) => it?.equipped && it.kind === 'armor' && !isShield(it));
+  const says = effects.map((e) => {
+    if (e.type !== 'ac_bonus') return '';
+    if (e.unless === 'armor or shield' && (armour || shield)) {
+      return `Adds nothing with ${armour && shield ? 'armour and a shield' : armour ? 'armour' : 'a shield'} on`;
+    }
+    if (e.unless === 'armor' && armour) return 'Adds nothing with armour on';
+    return e.needsArmor === false || armour ? '' : 'Adds nothing without armour on';
+  });
+  return says.every(Boolean) ? says[0] || '' : '';
+}
+
 /**
  * What each pack row says beside its name, by pack id: 'counted', 'Counted
- * once' for a second one of the same name, 'Attune to count it'. A thing with
- * no rule, or one that is not equipped, says nothing.
+ * once' for a second one of the same name, 'Attune to count it', or why it
+ * adds nothing while it is worn (bracers under armour). A thing with no rule,
+ * or one that is not equipped, says nothing.
  */
 export function countedWords(character, worn = wornEffects(character)) {
   const out = {};
@@ -58,9 +87,10 @@ export function countedWords(character, worn = wornEffects(character)) {
   for (const it of character?.inventory || []) {
     const row = it?.name && worn.find((w) => w.key === itemKey(it));
     if (!row || !row.effects.length || !it.equipped) continue;
-    if (it.attunement && !it.attuned) out[it.id] = row.counted ? 'Counted once' : 'Attune to count it';
+    if (!inUse(it)) out[it.id] = row.counted ? 'Counted once' : 'Attune to count it';
     else {
-      out[it.id] = said.has(row.key) ? 'Counted once' : 'counted';
+      out[it.id] = said.has(row.key) ? 'Counted once'
+        : addsNothing(row.effects, character.inventory) || 'counted';
       said.add(row.key);
     }
   }
@@ -113,7 +143,9 @@ export function setItemRules(record, effects, more = () => []) {
 /* attunement                                                          */
 /* ------------------------------------------------------------------ */
 
-const SPECIES_WORDS = ['Dwarf', 'Elf', 'Gnome', 'Halfling', 'Human', 'Orc', 'Dragonborn', 'Goliath', 'Tiefling'];
+const SPECIES_WORDS = ['dwarf', 'elf', 'gnome', 'halfling', 'human', 'orc', 'dragonborn', 'goliath', 'tiefling'];
+const CLASS_WORDS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue',
+  'sorcerer', 'warlock', 'wizard'];
 
 /** "by a Cleric, Druid, or Paladin" -> ['Cleric', 'Druid', 'Paladin'] */
 const namesIn = (words) => String(words).replace(/^by\s+/i, '').split(/,|\bor\b/i)
@@ -126,11 +158,14 @@ const orList = (list) => (list.length < 3 ? list.join(' or ')
  * May this hero attune to this thing? `note` is the book's own words on who
  * may ("by a Paladin", "by a Spellcaster", ""). Who may is asked before how
  * many, so a hero who may not is told that and not to end another.
+ * A DM writes what they like there ("by a creature of good alignment"). Where
+ * any of it names something this file does not know, the table judges it: the
+ * words stand under the item's own, and nobody is refused.
  * Ending an attunement is never asked here.
  */
 export function canAttune(character, item, derived, note = '') {
   const name = item?.name || 'this';
-  if (!item?.attunement) {
+  if (!needsAttunement(item)) {
     return { ok: false, reason: 'no_attunement', says: `${name} needs no attunement.` };
   }
   const said = String(note || '').trim();
@@ -142,14 +177,15 @@ export function canAttune(character, item, derived, note = '') {
     // "by a Dwarf or a Creature Attuned to a Belt of Dwarvenkind"
     const [who, ...through] = said.split(/\s+or a creature attuned to\s+/i);
     const wanted = namesIn(who);
-    const met = wanted.some((w) => {
-      if (/^spellcaster$/i.test(w)) return Boolean(derived?.spellcasting);
-      if (SPECIES_WORDS.includes(w)) return species === w.toLowerCase() || species.endsWith(`-${w.toLowerCase()}`);
-      return classes.includes(w.toLowerCase());
+    const words = wanted.map((w) => w.toLowerCase());
+    const met = words.some((w) => {
+      if (w === 'spellcaster') return Boolean(derived?.spellcasting);
+      if (SPECIES_WORDS.includes(w)) return species === w || species.endsWith(`-${w}`);
+      return classes.includes(w) || !CLASS_WORDS.includes(w);
     }) || through.some((t) => attunedTo.has(slug(t.replace(/^an?\s+/i, ''))));
     if (!met) {
-      const reason = wanted.some((w) => /^spellcaster$/i.test(w)) ? 'spellcaster'
-        : wanted.some((w) => SPECIES_WORDS.includes(w)) ? 'species' : 'class';
+      const reason = words.includes('spellcaster') ? 'spellcaster'
+        : words.some((w) => SPECIES_WORDS.includes(w)) ? 'species' : 'class';
       const whom = reason === 'spellcaster' ? 'a spellcaster'
         : `a ${orList(wanted)}${through.length ? `, or someone attuned to ${through.join(' or ')}` : ''}`;
       return { ok: false, reason, says: `Only ${whom} can attune to ${name}.` };

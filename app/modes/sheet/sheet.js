@@ -24,7 +24,7 @@ import {
 import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
-import { canAttune, countedWords } from '../../core/items.js';
+import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
@@ -1778,7 +1778,7 @@ function inventoryPanel(d) {
           draw();
         },
       }), 'Equipped'),
-      it.attunement || it.attuned ? el('button', {
+      needsAttunement(it) || it.attuned ? el('button', {
         class: `act small${it.attuned ? '' : ' ghost'}`, 'aria-pressed': String(Boolean(it.attuned)),
         onClick: () => attune(it),
       }, it.attuned ? 'Attuned' : 'Attune') : null,

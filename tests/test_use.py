@@ -15,6 +15,7 @@ from pathlib import Path
 
 import tests.test_link as link
 from tests.test_link import Browser, hero
+from tests.test_items import NODE, ask
 
 ROOT = Path(__file__).resolve().parent.parent
 BOOK = ROOT / "app/data/compendium/magic-items.json"
@@ -23,6 +24,8 @@ CAMPAIGN = {"id": "c", "name": "The Drowned Bell", "active": True, "day": 12, "s
             "currentRegionId": "r1", "lore": [], "clocks": [], "factions": [],
             "regions": [{"id": "r1", "name": "Salt March", "terrain": "swamp", "priceMod": 1}]}
 WAND = {"id": "wand", "name": "Wand of Magic Missiles", "kind": "magic", "rarity": "Uncommon", "qty": 1}
+FIREBALLS = {"id": "fire", "name": "Wand of Fireballs", "kind": "magic", "rarity": "Rare", "qty": 1, "attunement": True}
+POISON = {"id": "poison", "name": "Potion of Poison", "kind": "magic", "qty": 1}
 POTION = {"id": "pot", "name": "Potion of Healing", "kind": "gear", "qty": 2, "costCp": 5000}
 ROPE = {"id": "rope", "name": "Rope", "kind": "gear", "qty": 1}
 # What says "charges" and is not counted, because its text does not say all three.
@@ -49,6 +52,8 @@ class TheNumbersAreTheTexts(unittest.TestCase):
     def test_every_count_is_in_the_items_own_words(self):
         self.assertGreaterEqual(len(self.rules["charges"]), 40)
         for name, row in self.rules["charges"].items():
+            if name == "robe-of-stars":                          # stars, not charges: below
+                continue
             with self.subTest(name):
                 text = self.book[name]["text"]
                 self.assertRegex(text, rf"\b(has|have|starts with) {row['max']} charges\b")
@@ -65,10 +70,24 @@ class TheNumbersAreTheTexts(unittest.TestCase):
                     self.assertIn(row["last"], text)
                     self.assertIn("last charge", row["last"])
 
+    def test_the_robe_of_stars_counts_its_stars(self):
+        text = self.book["robe-of-stars"]["text"]
+        self.assertIn("Six stars, ", text)
+        self.assertIn("remove one of the stars and expend it", text)
+        self.assertIn("Daily at dusk, 1d6 removed stars reappear on the robe.", text)
+        self.assertEqual(self.rules["charges"].get("robe-of-stars"),
+                         {"max": 6, "regain": "1d6", "when": "dusk", "most": None})
+
+    def test_a_potion_that_harms_has_the_books_words_for_it(self):
+        harms = {k: v["harm"] for k, v in self.rules["consumables"].items() if "harm" in v}
+        self.assertEqual(harms, {"potion-of-poison": "you take 4d6 Poison damage and must succeed on a DC 13 "
+                                 "Constitution saving throw or have the Poisoned condition for 1 hour."})
+        self.assertIn(f"If you drink this potion, {harms['potion-of-poison']}", self.book["potion-of-poison"]["text"])
+
     def test_nothing_that_says_charges_is_forgotten(self):
         says = {i for i, item in self.book.items() if re.search(r"\bcharges?\b", item["text"], re.I)}
         self.assertEqual(says - set(self.rules["charges"]), LEFT_OUT)
-        self.assertEqual(set(self.rules["charges"]) - says, set())
+        self.assertEqual(set(self.rules["charges"]) - says, {"robe-of-stars"})
 
     def test_what_one_use_may_spend_is_read_from_the_words(self):
         most = {k: v["most"] for k, v in self.rules["charges"].items()}
@@ -96,6 +115,49 @@ class TheNumbersAreTheTexts(unittest.TestCase):
         shell = (ROOT / "app/sw.js").read_text(encoding="utf-8")
         for path in ("./core/charges.js", "./modes/sheet/use.js", "./data/compendium/item-charges.json"):
             self.assertIn(f"'{path}'", shell)
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheCounting(unittest.TestCase):
+    def test_a_count_from_a_day_that_will_not_come_goes_on_from_today(self):
+        got = ask("""
+const { chargeSpec, chargesNow, recounted, spend } = await import(app + 'core/charges.js');
+const wand = { id: 'w', name: 'Wand of Web', charges: { left: 0, day: 200, campaign: 'c' } };
+const spec = chargeSpec(wand);
+const at = (day, where = 'c', it = wand) => recounted(it, day, where);
+const left = (it, day) => chargesNow(it, spec, day).left;
+const kept = at(12);
+const other = at(1, 'b', { ...wand, charges: { left: 3, day: 1, campaign: 'c' } });
+const none = at(5, null);
+const old = { ...wand, charges: { left: 0, day: 3 } };
+console.log(JSON.stringify({ stuck: [left(wand, 13), left(wand, 200)], kept: kept.charges, that: left(kept, 12),
+  next: left(kept, 13) >= 2, week: left(kept, 20), again: at(13, 'c', kept) === kept, other: other.charges,
+  otherNext: left(other, 2) > 3, none: [none.charges, left(none, 6) >= 2], old: at(4, 'c', old) === old,
+  full: recounted({ id: 'x', name: 'Wand of Web' }, 4, 'c').charges ?? null,
+  spent: [spend(old, spec, 9, 1, 'c').item.charges, spend(old, spec, 9, 1).item.charges.campaign ?? 'unsaid'] }));""")
+        self.assertEqual({k: got[k] for k in ("stuck", "kept", "that", "next", "week", "again")},
+                         {"stuck": [0, 0], "kept": {"left": 0, "day": 12, "campaign": "c"}, "that": 0, "next": True,
+                          "week": 7, "again": True})
+        self.assertEqual((got["other"], got["otherNext"]), ({"left": 3, "day": 1, "campaign": "b"}, True))
+        self.assertEqual(got["none"], [{"left": 0, "day": 5, "campaign": None}, True])
+        self.assertEqual((got["old"], got["full"]), (True, None))
+        self.assertEqual((got["spent"][0]["day"], got["spent"][0]["campaign"], got["spent"][1]), (9, "c", "unsaid"))
+
+    def test_one_builder_makes_the_storys_record(self):
+        got = ask("""
+const { drink, itemUsedEvent } = await import(app + 'core/charges.js');
+const pack = (name) => ({ id: 'p', name, qty: 1 });
+const hero = (name) => ({ id: 'kim', hp: { current: 1, max: 20 }, inventory: [pack(name)] });
+const drank = (name) => { const r = drink(hero(name), 'p', { maxHp: 20 });
+  return [itemUsedEvent(hero(name), pack(name), 4, r), r.roll?.total ?? null, r.healed]; };
+console.log(JSON.stringify([itemUsedEvent({ id: 'kim' }, { name: 'My stick', magic: 'Wand of Web' }, 12, { charges: 2, left: 0 }),
+  drank('Potion of Healing'), drank('Potion of Flying')]));""")
+        used, (heal, total, healed), (fly, _none, _zero) = got
+        self.assertEqual(used, {"type": "item_used", "characterId": "kim", "payload":
+                                {"item": "My stick", "itemKey": "wand-of-web", "day": 12, "charges": 2, "left": 0}})
+        self.assertEqual(heal["payload"], {"item": "Potion of Healing", "itemKey": "potion-of-healing", "day": 4,
+                                           "usedUp": True, "roll": {"expr": "2d4+2", "total": total}, "healed": healed})
+        self.assertEqual(fly["payload"], {"item": "Potion of Flying", "itemKey": "potion-of-flying", "day": 4, "usedUp": True})
 
 
 def setUpModule():
@@ -188,7 +250,7 @@ class AWand(Screens):
         self.assertEqual(page.locator(".action-sheet button.sheet-act").all_inner_texts(),
                          ["1 charge", "2 charges", "3 charges", "Cancel"])
         self.press(page, "2 charges", ".action-sheet")
-        self.came(lambda: self.carried("wand").get("charges"), {"left": 5, "day": 12})
+        self.came(lambda: self.carried("wand").get("charges"), {"left": 5, "day": 12, "campaign": "c"})
         self.row(page, WAND_ROW, "5 of 7 charges")
         self.came(self.story, [{"item": "Wand of Magic Missiles", "itemKey": "wand-of-magic-missiles",
                                 "day": 12, "charges": 2, "left": 5}])
@@ -217,7 +279,7 @@ class AWand(Screens):
         # A use after the dawn writes what is left, on the new day.
         page.click("button[aria-label='Use Wand of Magic Missiles']")
         self.press(page, "1 charge", ".action-sheet")
-        self.came(lambda: self.carried("wand")["charges"], {"left": back - 1, "day": 13})
+        self.came(lambda: self.carried("wand")["charges"], {"left": back - 1, "day": 13, "campaign": "c"})
         self.assertEqual(page.crashed, [])
 
     def test_the_last_charge_of_one_that_may_crumble_is_asked_for(self):
@@ -233,7 +295,7 @@ class AWand(Screens):
         self.assertEqual(self.story(), [])
         page.click("button[aria-label='Use Wand of Magic Missiles']")
         self.press(page, "Spend the last charge", ".action-sheet")
-        self.came(lambda: self.carried("wand")["charges"], {"left": 0, "day": 12})
+        self.came(lambda: self.carried("wand")["charges"], {"left": 0, "day": 12, "campaign": "c"})
         self.row(page, WAND_ROW, "No charges until dawn")
         self.came(lambda: [(p["charges"], p["left"]) for p in self.story()], [(1, 0)])
         self.assertEqual(page.crashed, [])
@@ -249,6 +311,55 @@ class AWand(Screens):
           return [said(spend(wand, spec, 12, 3)), said(spend(wand, spec, 12, 4)), said(spend(wand, spec, 12, 2)),
                   said(spend({ ...wand, charges: { left: 0, day: 12 } }, spec, 12, 1))]; }""")
         self.assertEqual(got, [[False, "empty", 2], [False, "too many", 2], [True, "ok", 0], [False, "empty", 0]])
+
+
+    def test_a_count_from_a_day_typed_wrong_is_put_right_and_dawn_brings_it_back(self):
+        self.pack([{**WAND, "charges": {"left": 0, "day": 200, "campaign": "c"}}, ROPE])
+        page = self.inventory()
+        self.row(page, WAND_ROW, "No charges until dawn")
+        self.came(lambda: self.carried("wand")["charges"], {"left": 0, "day": 12, "campaign": "c"})
+        self.keep("campaigns", {**CAMPAIGN, "day": 13})
+        page.reload()
+        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
+        self.press(page, "Inventory")
+        self.assertGreaterEqual(self.charges(page), 2)
+        self.assertEqual(self.carried("wand")["charges"], {"left": 0, "day": 12, "campaign": "c"})
+        self.assertEqual(page.crashed, [])
+
+    def test_one_that_needs_attunement_is_not_used_without_it(self):
+        self.pack([FIREBALLS, ROPE])
+        page = self.inventory()
+        use = "button[aria-label='Use Wand of Fireballs']"
+        self.row(page, ".item:has-text('Wand of Fireballs')", "Attune to use it")
+        self.assertTrue(page.is_disabled(use))
+        # Ended on another phone between the draw and the press: the save asks again.
+        page.eval_on_selector(use, "b => { b.disabled = false; b.click(); }")
+        self.press(page, "1 charge", ".action-sheet")
+        self.shows(page, "Attune to Wand of Fireballs to use it")
+        self.assertEqual((self.carried("fire").get("charges"), self.story()), (None, []))
+        self.pack([{**FIREBALLS, "attuned": True}, ROPE])
+        page = self.inventory()
+        self.row(page, ".item:has-text('Wand of Fireballs')", "7 of 7 charges")
+        self.assertTrue(page.is_enabled(use))
+        self.assertEqual(page.crashed, [])
+
+    def test_a_campaign_that_could_not_be_read_is_not_no_campaign(self):
+        self.pack([{**WAND, "charges": {"left": 2, "day": 12}}, POTION, ROPE])
+        page = self.page(last="kim")
+        lost = [True]
+        page.route("**/api/campaigns", lambda r: r.abort() if lost[0] else r.continue_())
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
+        self.press(page, "Inventory")
+        page.click("button[aria-label='Drink Potion of Healing']")
+        self.shows(page, "The campaign could not be read")
+        self.assertEqual((self.carried("pot")["qty"], self.story()), (2, []))
+        self.assertEqual(page.locator(".item-charges:has-text('of 7')").count(), 0)
+        lost[0] = False
+        page.click("button[aria-label='Drink Potion of Healing']")
+        self.came(lambda: self.carried("pot")["qty"], 1)
+        self.came(lambda: [p["day"] for p in self.story()], [12])
+        self.row(page, WAND_ROW, "2 of 7 charges")
 
 
 class APotion(Screens):
@@ -267,6 +378,8 @@ class APotion(Screens):
         self.assertTrue(4 <= told["roll"]["total"] <= 10, told)
         self.assertEqual((hp["current"], hp["max"]), (10 + told["roll"]["total"], 28))
         self.assertEqual(told["healed"], told["roll"]["total"])
+        # The chart of the evening and the deeds count the line that says healed.
+        self.came(lambda: self.story("healed"), [{"target": "Kim Ironhand", "amount": told["healed"]}])
         page.locator(POTION_ROW).filter(has_not_text="x2").first.wait_for()
         # The last of them: the entry goes, and the rest of the pack stays in its order.
         page.click("button[aria-label='Drink Potion of Healing']")
@@ -282,6 +395,16 @@ class APotion(Screens):
         page.click("button[aria-label='Drink Potion of Healing']")
         self.came(lambda: self.disk("characters", "kim")["hp"]["current"], 28)
         self.came(lambda: [p["healed"] for p in self.story()], [1])
+
+
+    def test_a_poison_says_what_it_does_to_who_drank_it(self):
+        self.pack([POISON, ROPE])
+        page = self.inventory()
+        page.click("button[aria-label='Drink Potion of Poison']")
+        self.shows(page, "It harms you: you take 4d6 Poison damage and must succeed on a DC 13 Constitution saving throw")
+        self.came(lambda: self.carried("poison"), None)
+        self.came(self.story, [{"item": "Potion of Poison", "itemKey": "potion-of-poison", "day": 12, "usedUp": True}])
+        self.assertEqual((self.disk("characters", "kim")["hp"]["current"], self.story("healed")), (10, []))
 
 
 class WithNoCampaign(Screens):

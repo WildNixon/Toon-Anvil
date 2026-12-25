@@ -1,5 +1,5 @@
 {
- "_about": "Made by tools/item_charges.py from the text of magic-items.json: do not edit by hand. charges: how many a thing holds (max), what comes back (regain: dice, a number, or all), when (dawn or dusk: once each time the campaign's day turns), the most one use may spend (most, null for 1), and the book's words for spending the last one (last, where it has any). consumables: what is used up by one use, with the dice it heals (heal) or null.",
+ "_about": "Made by tools/item_charges.py from the text of magic-items.json: do not edit by hand. charges: how many a thing holds (max), what comes back (regain: dice, a number, or all), when (dawn or dusk: once each time the campaign's day turns), the most one use may spend (most, null for 1), and the book's words for spending the last one (last, where it has any). consumables: what is used up by one use, with the dice it heals (heal) or null, and the book's words for what it does to who drinks it (harm, where it harms).",
  "charges": {
   "cloak-of-invisibility": {
    "max": 3,
@@ -107,6 +107,12 @@
    "max": 3,
    "regain": "1d3",
    "when": "dawn",
+   "most": null
+  },
+  "robe-of-stars": {
+   "max": 6,
+   "regain": "1d6",
+   "when": "dusk",
    "most": null
   },
   "rod-of-resurrection": {
@@ -360,7 +366,8 @@
    "heal": null
   },
   "potion-of-poison": {
-   "heal": null
+   "heal": null,
+   "harm": "you take 4d6 Poison damage and must succeed on a DC 13 Constitution saving throw or have the Poisoned condition for 1 hour."
   },
   "potion-of-resistance": {
    "heal": null

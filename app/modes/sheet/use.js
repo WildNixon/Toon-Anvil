@@ -11,13 +11,14 @@
  * fills up on the screen when the DM turns the day.
  */
 
-import { el, getState, toast } from '../../core/store.js';
+import { changeRecord, db } from '../../core/db.js';
+import { el, getState, setState, toast } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
 import {
-  chargeSpec, chargesNow, consumable, dayOf, drink, spend,
+  chargeSpec, chargesNow, consumable, dayOf, drink, itemUsedEvent, recounted, spend,
 } from '../../core/charges.js';
-import { slug } from '../../core/rules2024.js';
+import { needsAttunement } from '../../core/items.js';
 import * as live from '../../core/live.js';
 import { saveCharacter } from '../../app.js';
 import { actionSheet, askSheet } from '../../ui/kit.js';
@@ -26,27 +27,65 @@ import { oneAtATime } from './extras.js';
 let campaign = null;
 let known = false;        // the campaign has answered, if only to say there is none
 let reading = null;
+let following = false;
+const moved = new Set();  // the counts put on today's day already, so one is saved once
 let redraw = null;        // draws the sheet again: whatever the last row was given
 
 /** Rows of ours on the screen. None means the pack is not what is being looked at. */
 const shown = () => Boolean(document.querySelector('.item-use'));
 
+/**
+ * Asked of the server and not of listCampaigns(), which answers a lost read
+ * with an empty list. "None" would then be day 0, and a use saved on day 0 has
+ * every dawn of the campaign to come.
+ */
 function read() {
-  reading = activeCampaign().catch(() => null).then((c) => {
-    const moved = !known || (c?.id ?? null) !== (campaign?.id ?? null)
+  const mine = Promise.resolve().then(() => db.list('campaigns')).then(activeCampaign).then((c) => {
+    const turned = !known || (c?.id ?? null) !== (campaign?.id ?? null)
       || (c?.day ?? null) !== (campaign?.day ?? null);
     campaign = c;
     known = true;
-    if (moved && shown()) redraw?.();
+    if (turned && shown()) redraw?.();
+  }).catch(() => {
+    // What was known stands, and the next draw or press asks again.
+    if (reading === mine) reading = null;
   });
+  reading = mine;
   return reading;
 }
 
 /** Asked for once, and then again each time the DM changes it. */
 function follow() {
-  if (reading) return reading;
-  live.subscribe(['campaigns'], () => { read(); });
-  return read();
+  if (!following) {
+    following = true;
+    live.subscribe(['campaigns'], () => { read(); });
+  }
+  return reading || read();
+}
+
+/** Is the day known? If not, nothing is used: it would be written on a day that is a guess. */
+async function dayIsKnown() {
+  await follow();
+  if (!known) toast('The campaign could not be read, so the day is not known. Try again', 'warn');
+  return known;
+}
+
+const recount = (it, hero) => recounted(it, dayOf(campaign, hero), campaign?.id ?? null);
+
+/**
+ * Save a count that stood on a day that will not come, on today's. It has to be
+ * kept, or every later day would start it again and no dawn would ever count.
+ * Nobody asked for this save, so one that is refused is not spoken of.
+ */
+function keepCount(it) {
+  const hero = getState().character;
+  const key = `${hero?.id}/${it.id}/${campaign?.id ?? ''}/${dayOf(campaign, hero)}`;
+  if (!hero || moved.has(key)) return;
+  moved.add(key);
+  changeRecord('characters', hero, (c) => ({ ...c,
+    inventory: (c.inventory || []).map((x) => (x.id === it.id ? recount(x, c) : x)) }))
+    .then((next) => { if (getState().character?.id === next.id) setState({ character: next }); })
+    .catch(() => {});
 }
 
 const plural = (n) => (n === 1 ? '1 charge' : `${n} charges`);
@@ -62,12 +101,12 @@ async function save(patch) {
 }
 
 async function useCharges(it) {
-  await follow();
+  if (!await dayIsKnown()) return;
   const spec = chargeSpec(it);
   const hero = getState().character;
   const mine = (hero?.inventory || []).find((x) => x.id === it.id);
   if (!spec || !mine) return;
-  const { left } = chargesNow(mine, spec, dayOf(campaign, hero));
+  const { left } = chargesNow(recount(mine, hero), spec, dayOf(campaign, hero));
   if (!left) { toast(`${it.name} has no charges until ${spec.when}`, 'warn'); redraw?.(); return; }
 
   const most = Math.min(spec.most || 1, left);
@@ -95,28 +134,32 @@ async function useCharges(it) {
     const i = (c.inventory || []).findIndex((x) => x.id === it.id);
     if (i < 0) { res = null; return c; }
     day = dayOf(campaign, c);
+    const now = c.inventory[i];
     // As it is now: the day may have turned, or another hand may have used it.
-    res = spend(c.inventory[i], spec, day, n);
+    res = needsAttunement(now) && !now.attuned ? { ok: false, reason: 'not attuned' }
+      : spend(recount(now, c), spec, day, n, campaign?.id ?? null);
     if (res.ok) c.inventory[i] = res.item;
     return c;
   });
   if (!saved || !res) return;
   if (!res.ok) {
-    toast(res.reason === 'empty' ? `${it.name} has only ${plural(res.left)} left`
+    toast(res.reason === 'not attuned' ? `Attune to ${it.name} to use it`
+      : res.reason === 'empty' ? `${it.name} has only ${plural(res.left)} left`
       : `${it.name} gives no more than ${plural(spec.most || 1)} at once`, 'warn');
     redraw?.();
     return;
   }
-  await logAfter('item_used', {
-    item: it.name, itemKey: slug(it.magic || it.name), day, charges: n, left: res.left,
-  });
+  await tell(itemUsedEvent(saved, it, day, { charges: n, left: res.left }));
   toast(res.left ? `Used ${it.name}: ${plural(res.left)} left`
     : `Used ${it.name}: no charges left${spec.last && /roll 1d20/i.test(spec.last) ? '. Now roll the d20' : ''}`, 'ok');
   redraw?.();
 }
 
+/** Written in the Story as the builder has it. */
+const tell = ({ type, payload, characterId }) => logAfter(type, payload, { characterId });
+
 async function useUp(it) {
-  await follow();
+  if (!await dayIsKnown()) return;
   let res = null;
   let day = 0;
   const saved = await save((c) => {
@@ -125,12 +168,15 @@ async function useUp(it) {
     return res.character;
   });
   if (!saved || !res?.ok) return;
-  await logAfter('item_used', {
-    item: res.name, itemKey: slug(it.magic || it.name), day, usedUp: true,
-    ...(res.roll ? { roll: res.roll, healed: res.healed } : {}),
-  });
+  await tell(itemUsedEvent(saved, it, day, res));
+  // Healing is healing however it came: the charts and the deeds read this line.
+  if (res.healed > 0) {
+    await tell({ type: 'healed', characterId: saved.id, payload: { target: saved.name, amount: res.healed } });
+  }
   const did = drunk(res.name) ? 'Drank' : 'Used';
-  toast(res.roll
+  const { harm } = consumable(it) || {};
+  if (harm) toast(`${did} ${res.name}. It harms you: ${harm}`, 'bad');
+  else toast(res.roll
     ? `${did} ${res.name}: ${res.roll.expr} came to ${res.roll.total}, ${res.healed} hit ${res.healed === 1 ? 'point' : 'points'} back`
     : `${did} ${res.name}. Its words say what it does`, 'ok');
   redraw?.();
@@ -160,11 +206,15 @@ export function useRow(it, d, again = null) {
 
   // Until the campaign has said what day it is, a count would be a guess.
   if (!known) return el('span', { class: 'item-use', hidden: true });
-  const now = chargesNow(it, spec, dayOf(campaign, getState().character || d));
+  const hero = getState().character || d;
+  const mine = recount(it, hero);
+  if (mine !== it) keepCount(it);
+  const now = chargesNow(mine, spec, dayOf(campaign, hero));
+  const waits = needsAttunement(it) && !it.attuned;
   return el('span', { class: 'item-use' },
     el('span', { class: `item-charges${now.left ? '' : ' is-out'}` },
       now.left ? `${now.left} of ${plural(now.max)}` : `No charges until ${spec.when}`,
-      el('small', {}, back(spec))),
+      el('small', {}, waits ? 'Attune to use it' : back(spec))),
     el('button', { type: 'button', class: 'act small', 'aria-label': `Use ${it.name}`,
-      disabled: !now.left, onClick: press(() => useCharges(it)) }, 'Use'));
+      disabled: waits || !now.left, onClick: press(() => useCharges(it)) }, 'Use'));
 }

@@ -10,7 +10,8 @@
  * day that was true on. What it has today is worked out from that, with the
  * dice of each dawn since seeded by the thing and the day, so every phone gets
  * the same number and drawing the screen again never rolls again. No `charges`
- * field means full.
+ * field means full. The entry also keeps which `campaign` the day belongs to,
+ * because day 200 of one is no day of another: see recounted().
  *
  * Everything here is pure: a pack entry or a hero goes in, a new one comes out.
  */
@@ -29,7 +30,7 @@ const itemKey = (item) => slug(item?.magic || item?.name);
 /** What the book says of this thing's charges, or null: it has none we can count. */
 export const chargeSpec = (item) => CHARGE_RULES.charges?.[itemKey(item)] || null;
 
-/** `{ heal }` for a thing that one use uses up, or null. */
+/** `{ heal, harm }` for a thing that one use uses up, or null: its dice, or the words of what it does to the drinker. */
 export const consumable = (item) => CHARGE_RULES.consumables?.[itemKey(item)] || null;
 
 /** The day a hero is on: the campaign's, or with no campaign the long rests they have had. */
@@ -67,17 +68,37 @@ export function chargesNow(item, spec, day) {
 }
 
 /**
+ * The same thing with its count standing on a day that can go on from here.
+ * A count from a day that has not come (the DM typed 200 for 12 and put it
+ * right) or from another campaign would wait for a number that means nothing,
+ * so it is taken as counted today: what was left is left, and the next dawn
+ * brings charges back. Whoever holds the thing has to save the answer. The
+ * very item comes back when there is nothing to do; a count with no campaign
+ * on it, from before that was kept, belongs to this one.
+ */
+export function recounted(item, day, campaignId = null) {
+  const held = item?.charges;
+  if (!held) return item;
+  const today = Math.floor(Number(day) || 0);
+  const here = held.campaign === undefined || held.campaign === campaignId;
+  if (here && Math.floor(Number(held.day) || 0) <= today) return item;
+  return { ...item, charges: { left: held.left, day: today, campaign: campaignId } };
+}
+
+/**
  * Spend `n` charges. Refused with 'too many' past what one use may spend and
  * with 'empty' past what is left, and the item comes back as it was.
+ * `campaignId` (null for none) is kept beside the day when it is given.
  */
-export function spend(item, spec, day, n = 1) {
+export function spend(item, spec, day, n = 1, campaignId = undefined) {
   const { left } = chargesNow(item, spec, day);
   const refuse = (reason) => ({ ok: false, reason, item, left });
   if (!Number.isInteger(n) || n < 1) return refuse('nothing asked');
   if (n > (spec.most || 1)) return refuse('too many');
   if (n > left) return refuse('empty');
   return { ok: true, reason: 'ok', left: left - n,
-    item: { ...item, charges: { left: left - n, day: Math.floor(Number(day) || 0) } } };
+    item: { ...item, charges: { left: left - n, day: Math.floor(Number(day) || 0),
+      ...(campaignId === undefined ? {} : { campaign: campaignId }) } } };
 }
 
 /**
@@ -109,4 +130,21 @@ export function drink(character, packId, { rng = defaultRng, maxHp = null } = {}
     next.hp = { ...hp, current: now };
   }
   return { ok: true, character: next, name: entry.name, roll: rolled, healed };
+}
+
+/**
+ * The Story's record of one use, `{ type, characterId, payload }`, as it is
+ * logged. `use` is `{ charges, left }` for a thing with charges, and what
+ * drink() answered for one that was used up.
+ */
+export function itemUsedEvent(character, item, day, use) {
+  return {
+    type: 'item_used',
+    characterId: character?.id ?? null,
+    payload: {
+      item: item.name, itemKey: itemKey(item), day,
+      ...(use.charges ? { charges: use.charges, left: use.left }
+        : { usedUp: true, ...(use.roll ? { roll: use.roll, healed: use.healed } : {}) }),
+    },
+  };
 }

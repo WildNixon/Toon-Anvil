@@ -9,7 +9,10 @@ down only when its text says all three in the regular way: how many charges it
 has, how many come back, and when. A thing that says less (a ring whose three
 wishes never come back, a blade that starts with 1d3) is left out, and the
 sheet then gives it no Use button, rather than a count that was guessed.
-Every Potion is something used once; a healing one also says its dice.
+One thing counts in stars and not in charges: the Robe of Stars has six, and
+its text says how many come back at dusk.
+Every Potion is something used once; a healing one also says its dice, and one
+that harms who drinks it says the words for that.
 """
 from __future__ import annotations
 
@@ -26,11 +29,14 @@ ABOUT = ("Made by tools/item_charges.py from the text of magic-items.json: do no
          "charges: how many a thing holds (max), what comes back (regain: dice, a number, or all), when "
          "(dawn or dusk: once each time the campaign's day turns), the most one use may spend (most, null for 1), "
          "and the book's words for spending the last one (last, where it has any). "
-         "consumables: what is used up by one use, with the dice it heals (heal) or null.")
+         "consumables: what is used up by one use, with the dice it heals (heal) or null, and the book's words "
+         "for what it does to who drinks it (harm, where it harms).")
 
 HAS = re.compile(r"\b(?:has|have|starts with) (\d+) charges\b")
 BACK = re.compile(r"\bregains? (all|\d+d\d+(?: \+ \d+)?|\d+) expended charges? daily at (dawn|dusk)\b")
 LAST = re.compile(r"((?:If|When) you expend the (?:\w+'s )?last charge,[^\n]*)")
+STARS = re.compile(r"^(Six) stars, .*?\bDaily at (dawn|dusk), (\d+d\d+) removed stars reappear\b", re.M)
+HARMS = re.compile(r"^If you drink this potion, (you take \d+d\d+ [^\n]*?)\s*$", re.M)
 HEALS = re.compile(r"^HP Regained: (\d+d\d+(?: \+ \d+)?)\s*$", re.M)
 
 # Every way the text names a number of charges one use spends.
@@ -57,6 +63,8 @@ def most_of(text: str, full: int) -> int | None:
 def read_one(item: dict) -> tuple[dict | None, str]:
     """What one item's text gives, or None and the reason it is left out."""
     text = item.get("text") or ""
+    if stars := STARS.search(text):
+        return {"max": 6, "regain": stars.group(3), "when": stars.group(2), "most": None}, ""
     has, back = HAS.findall(text), BACK.findall(text)
     if len(set(has)) != 1:
         return None, "it does not say once how many charges it has"
@@ -78,7 +86,9 @@ def build(book: list[dict]) -> tuple[dict, dict]:
         if item.get("kind") == "Potion":
             heal = HEALS.search(text)
             used_once[item["id"]] = {"heal": heal.group(1).replace(" ", "") if heal else None}
-        if not re.search(r"\bcharges?\b", text, re.I):
+            if harm := HARMS.search(text):
+                used_once[item["id"]]["harm"] = harm.group(1)
+        if not re.search(r"\bcharges?\b", text, re.I) and not STARS.search(text):
             continue
         row, why = read_one(item)
         if row:

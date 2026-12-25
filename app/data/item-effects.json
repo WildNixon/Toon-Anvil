@@ -5,7 +5,13 @@
     "The key is the item's id there, which is slug(name). core/items.js reads this; an item counts when it is equipped and, where it asks, attuned to. Two of one item count once.",
     "'effects' use the vocabulary derive.js reads. ac_bonus with needsArmor false counts with no armour on; 'unless' drops it in what the text rules out. ability_set makes a score that number when it was lower.",
     "The +N of a weapon, armour or shield is not here: it is on the pack entry (bonus) and derive.js adds it.",
-    "Left out, because the engine has no rule for it yet: a bonus to ability checks (Stone of Good Luck), to spell attacks and the spell save DC (Staff of Power, Robe of the Archmagi), and what the Belt of Dwarvenkind gives only to one who is no dwarf."
+    "speed_grant with value 'equal' is a speed equal to the walk. hp_bonus 'level' is one hit point a level. spell_dc is added to every spell save DC.",
+    "'attunement' names every item of the book that needs it, for a pack entry that holds only a name; tests/test_items.py holds it to the book.",
+    "All 307 items were read for a lasting bonus to a score, Armor Class, saves, the spell save DC, speed or skills, and for resistance and immunity. What is not here gives none, or is named below.",
+    "The engine has no rule for: a bonus to spell attack rolls (Staff of Power, Staff of the Magi, Staff of the Woodlands, both Talismans, Wand of the War Mage, Robe of the Archmagi); a bonus to ability checks (Stone of Good Luck); +1 to the Proficiency Bonus (Ioun Stone of Mastery); a speed that is 30 unless it is higher (Boots of Striding and Springing); +5 to only the Athletics checks to climb or swim (the gloves of that name); a bonus with only longbows and shortbows (Bracers of Archery); Unarmed Strikes with claws (Demon Armor); darkvision (Goggles of Night, Robe of Eyes); resistance to ranged weapons only (Shield of Missile Attraction); a condition that only magic may not give (Ring of Free Action); immunity to one spell (Brooch of Shielding).",
+    "It depends on something this file cannot say: the damage type (Armor of Resistance, Armor of Vulnerability, Ring of Resistance, Dragon Scale Mail) or the plane (Ring of Elemental Command) the thing was made for; being no dwarf (the rest of the Belt of Dwarvenkind: Resistance to Poison, darkvision); a ruby left in the Helm of Brilliance; the belt or gauntlets worn with the Hammer of Thunderbolts; who attacks (Arrow-Catching Shield); dim light (Cloak of the Bat).",
+    "It lasts only for a time or after an action: potions, Boots of Speed, Winged Boots, Wings of Flying, Broom and Carpet of Flying, the Defender's moved bonus, the light of the Rod of Alertness, the shell of the Armor of Invulnerability, the ram of the Rod of Lordly Might. The manuals and tomes raise a score once, for good, on the hero's own sheet.",
+    "Advantage on a check or a save is only words so far: nothing rolls by it except on Initiative. It is written where the item has another rule too, and an item that gives nothing else is left out rather than called counted (Boots and Cloak of Elvenkind, Eyes of the Eagle, Mantle of Spell Resistance, Ring of Spell Turning, Spellguard Shield, Holy Avenger, Periapt of Health, Necklace of Adaptation, Quarterstaff of the Acrobat, Staff of the Magi, Robe of Eyes, Cloak of the Bat, Eyes of Minute Seeing, Talisman of the Sphere, Rope of Climbing)."
   ],
   "items": {
     "cloak-of-protection": [
@@ -41,6 +47,7 @@
     ],
     "robe-of-the-archmagi": [
       {"type": "ac_formula", "base": 15, "ability": "dex", "allowShield": true, "requiresNoArmor": true},
+      {"type": "spell_dc", "value": 2},
       {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells and other magical effects"}
     ],
     "gauntlets-of-ogre-power": [
@@ -88,6 +95,108 @@
     "belt-of-dwarvenkind": [
       {"type": "ability_increase", "add": {"con": 2}, "max": 20},
       {"type": "advantage_rule", "mode": "advantage", "on": "Charisma (Persuasion) checks to deal with dwarves and duergar"}
+    ],
+    "thunderous-greatclub": [
+      {"type": "ability_set", "ability": "str", "value": 20}
+    ],
+    "berserker-axe": [
+      {"type": "hp_bonus", "value": "level"}
+    ],
+    "armor-of-invulnerability": [
+      {"type": "resistance", "types": ["bludgeoning", "piercing", "slashing"]}
+    ],
+    "boots-of-the-winterlands": [
+      {"type": "resistance", "types": ["cold"]}
+    ],
+    "brooch-of-shielding": [
+      {"type": "resistance", "types": ["force"]}
+    ],
+    "frost-brand": [
+      {"type": "resistance", "types": ["fire"]}
+    ],
+    "staff-of-fire": [
+      {"type": "resistance", "types": ["fire"]}
+    ],
+    "staff-of-frost": [
+      {"type": "resistance", "types": ["cold"]}
+    ],
+    "periapt-of-proof-against-poison": [
+      {"type": "immunity", "types": ["poison"]},
+      {"type": "condition_immunity", "conditions": ["Poisoned"]}
+    ],
+    "cloak-of-arachnida": [
+      {"type": "resistance", "types": ["poison"]},
+      {"type": "speed_grant", "mode": "climb", "value": "equal"}
+    ],
+    "slippers-of-spider-climbing": [
+      {"type": "speed_grant", "mode": "climb", "value": "equal"}
+    ],
+    "gloves-of-swimming-and-climbing": [
+      {"type": "speed_grant", "mode": "climb", "value": "equal"},
+      {"type": "speed_grant", "mode": "swim", "value": "equal"}
+    ],
+    "cloak-of-the-manta-ray": [
+      {"type": "speed_grant", "mode": "swim", "value": 60}
+    ],
+    "ring-of-swimming": [
+      {"type": "speed_grant", "mode": "swim", "value": 40}
+    ],
+    "gloves-of-thievery": [
+      {"type": "skill_bonus", "skills": ["sleight of hand"], "value": 5}
+    ],
+    "ioun-stone-awareness": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Initiative rolls"},
+      {"type": "advantage_rule", "mode": "advantage", "on": "Wisdom (Perception) checks"}
+    ],
+    "rod-of-alertness": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Initiative rolls"},
+      {"type": "advantage_rule", "mode": "advantage", "on": "Wisdom (Perception) checks"}
+    ],
+    "sentinel-shield": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Initiative rolls"},
+      {"type": "advantage_rule", "mode": "advantage", "on": "Wisdom (Perception) checks"}
+    ],
+    "weapon-of-warning": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Initiative rolls"}
     ]
-  }
+  },
+  "attunement": [
+    "amulet-of-health", "amulet-of-proof-against-detection-and-location", "amulet-of-the-planes", "animated-shield",
+    "armor-of-invulnerability", "armor-of-resistance", "armor-of-vulnerability", "arrow-catching-shield",
+    "belt-of-dwarvenkind", "belt-of-giant-strength-cloud", "belt-of-giant-strength-fire",
+    "belt-of-giant-strength-frost-or-stone", "belt-of-giant-strength-hill", "belt-of-giant-strength-storm",
+    "berserker-axe", "boots-of-levitation", "boots-of-speed", "boots-of-striding-and-springing",
+    "boots-of-the-winterlands", "bracers-of-archery", "bracers-of-defense", "brooch-of-shielding", "broom-of-flying",
+    "candle-of-invocation", "cloak-of-arachnida", "cloak-of-displacement", "cloak-of-elvenkind",
+    "cloak-of-invisibility", "cloak-of-protection", "cloak-of-the-bat", "cloak-of-the-manta-ray", "crystal-ball",
+    "crystal-ball-of-mind-reading", "crystal-ball-of-telepathy", "crystal-ball-of-true-seeing", "cube-of-force",
+    "dancing-sword", "defender", "demon-armor", "dragon-orb", "dragon-scale-mail", "dwarven-thrower", "energy-bow",
+    "eyes-of-charming", "flame-tongue", "frost-brand", "gauntlets-of-ogre-power", "gem-of-seeing",
+    "gloves-of-missile-snaring", "gloves-of-swimming-and-climbing", "hammer-of-thunderbolts", "hat-of-disguise",
+    "hat-of-many-spells", "headband-of-intellect", "helm-of-brilliance", "helm-of-telepathy", "helm-of-teleportation",
+    "holy-avenger", "instant-fortress", "ioun-stone-absorption", "ioun-stone-agility", "ioun-stone-awareness",
+    "ioun-stone-fortitude", "ioun-stone-greater-absorption", "ioun-stone-insight", "ioun-stone-intellect",
+    "ioun-stone-leadership", "ioun-stone-mastery", "ioun-stone-protection", "ioun-stone-regeneration",
+    "ioun-stone-reserve", "ioun-stone-strength", "ioun-stone-sustenance", "luck-blade", "mace-of-disruption",
+    "mace-of-terror", "mantle-of-spell-resistance", "medallion-of-thoughts", "necklace-of-adaptation",
+    "necklace-of-prayer-beads", "nine-lives-stealer", "oathbow", "pearl-of-power", "periapt-of-health",
+    "periapt-of-proof-against-poison", "periapt-of-wound-closure", "pipes-of-the-sewers",
+    "plate-armor-of-etherealness", "quarterstaff-of-the-acrobat", "ring-of-djinni-summoning",
+    "ring-of-elemental-command", "ring-of-evasion", "ring-of-feather-falling", "ring-of-free-action",
+    "ring-of-invisibility", "ring-of-jumping", "ring-of-mind-shielding", "ring-of-protection", "ring-of-regeneration",
+    "ring-of-shooting-stars", "ring-of-spell-storing", "ring-of-spell-turning", "ring-of-telekinesis",
+    "ring-of-the-ram", "ring-of-warmth", "ring-of-x-ray-vision", "robe-of-eyes", "robe-of-scintillating-colors",
+    "robe-of-stars", "robe-of-the-archmagi", "rod-of-absorption", "rod-of-alertness", "rod-of-lordly-might",
+    "rod-of-resurrection", "rod-of-rulership", "scarab-of-protection", "scimitar-of-speed",
+    "shield-of-missile-attraction", "shield-of-the-cavalier", "slippers-of-spider-climbing", "spellguard-shield",
+    "staff-of-charming", "staff-of-fire", "staff-of-frost", "staff-of-healing", "staff-of-power", "staff-of-striking",
+    "staff-of-swarming-insects", "staff-of-the-magi", "staff-of-the-python", "staff-of-the-woodlands",
+    "staff-of-thunder-and-lightning", "staff-of-withering", "stone-of-good-luck-luckstone", "sun-blade",
+    "sword-of-life-stealing", "sword-of-sharpness", "sword-of-wounding", "talisman-of-pure-good",
+    "talisman-of-the-sphere", "talisman-of-ultimate-evil", "thunderous-greatclub", "trident-of-fish-command",
+    "vorpal-sword", "wand-of-binding", "wand-of-enemy-detection", "wand-of-fear", "wand-of-fireballs",
+    "wand-of-lightning-bolts", "wand-of-paralysis", "wand-of-polymorph", "wand-of-the-war-mage-1",
+    "wand-of-the-war-mage-2", "wand-of-the-war-mage-3", "wand-of-web", "wand-of-wonder", "weapon-of-warning",
+    "winged-boots", "wings-of-flying"
+  ]
 }
