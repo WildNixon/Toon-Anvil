@@ -199,7 +199,7 @@ function carts(shop) {
     : el('p', { class: 'muted', 'data-carts': '' }, `Goods come in every ${tradeOf(shop).every} days, next on day ${next}.`);
 }
 
-/** A shop from before 3.7, whose prices the DM may have worked out again: one tap, no question. */
+/** A shop from before 3.8, whose prices the DM may have worked out again: one tap, no question. */
 function pricedBefore(shop, redraw) {
   if (!wasPricedBefore(shop)) return null;
   return el('div', { class: 'btnrow', 'data-price-again': '' },
