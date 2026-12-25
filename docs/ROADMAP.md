@@ -40,7 +40,7 @@ hero has on the sheet without somebody choosing it.
 - A switch, off at the start, lets a recap go to a service the DM chose.
 - The Chrome side panel is gone.
 
-## Then: 3.7
+## 3.7
 
 - **Effects from the party and the DM.** A buff is given to a hero, is listed on
   their sheet, counts by itself, and runs out in rounds during a fight.
@@ -49,6 +49,7 @@ hero has on the sheet without somebody choosing it.
   trade is logged for the DM in all three. A party chest.
 - **Adventures.** A PDF becomes pages in the World book, monsters, items and
   people, and only the DM sees them until they are shown.
+- **Skills from a species** are a question of their own in Build.
 
 ## After 3.6
 

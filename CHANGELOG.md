@@ -15,6 +15,46 @@ and are left as they are.
 
 ## [Unreleased]
 
+What others do for a hero now counts on that hero's sheet, heroes can trade, and
+an adventure opens from its PDF. Reload any page that is still open from 3.6.1.
+
+### Added
+- **Effects from the party and the DM.** Cast Bless, or use a feature such as
+  Bardic Inspiration, and choose who gets it. It is listed on their sheet and
+  counts by itself in AC, saves, attacks and the rest. The DM can give anything
+  on the list, or an effect of their own, to heroes and to foes.
+- **Effects run out.** In a fight they count down in rounds and end with the
+  giver's concentration. Outside one they last until a rest or a new day. A turn
+  taken back brings them back. The DM can set another time, and can turn giving
+  off for players.
+- **A cast that is called off costs nothing**: the slot comes back, and so does
+  the spell that was held before it.
+- **Trading between heroes.** Items and coins, and both sides have to agree. The
+  DM approves each trade, which is how it starts, lets them trade freely, or turns
+  it off. The DM has a log of every trade in all three.
+- **A party chest** for what the party owns together. Loot can go into it.
+- **Open this adventure.** An adventure's PDF becomes pages in the World book,
+  monsters, magic items and people. The DM looks each over first, players see
+  none of it until it is shown, and "Take it all back" keeps what the DM added.
+- **Skills from a species.** Build asks a human for the skill of their choice and
+  an elf for Insight, Perception or Survival, and the sheet says where a skill is
+  from. A homebrew subclass that gives skills of your choice asks for them too.
+
+### Changed
+- Build says when a hero has a class skill too many, and which skill was taken
+  twice. Nothing is taken away. If you had ticked your species' skill among the
+  class skills, name it in the new question and that tick is free again.
+- A bard, ranger or rogue taken as a second class gives the one skill the rules
+  say. Such a hero may read "1 more skill".
+- A backup holds trades, party chests and what lies on somebody in a fight.
+
+### Fixed
+- Haggling in the shop follows conditions that give disadvantage.
+
+### Not yet
+- A magic weapon spell counts on every weapon of the hero, and the temporary hit
+  points of Heroism are a reminder each turn.
+
 ## [3.6.1] - 2026-12-24
 
 Your own homebrew comes in, and the sheet applies rules it only used to show.
