@@ -488,6 +488,26 @@ class WhatLeaves(base.Table):
         self.sandbox.write_record("trades", t["id"], {**self.disk("trades", t["id"]), "campaignId": "other"})
         self.way("free")
         self.ask("yes", "ann", 403, trade=t["id"], rev=2)
+        self.ask("change", "ann", 403, trade=t["id"], rev=2, sides={"ann": sold([("arr", 1)])})
+        # But it can be called off, or it would count among their open offers for good.
+        self.assertEqual(self.ask("no", "ann", trade=t["id"])["state"], "off")
+
+    def test_loot_goes_into_the_chest_the_table_has(self):
+        """Whatever campaign the DM's page is looking at, or it would lie where nobody can open it."""
+        self.keeps = False
+        self.sandbox.write_record("campaigns", "other", {"id": "other", "name": "Other"})
+        self.ask("loot", "dm", items=[{"name": "Crown"}], campaign="other")
+        self.assertEqual((self.has("camp", "chests")[0], self.disk("chests", "other")), ({"Crown": 1}, None))
+        self.send("/api/table/close", {}, self.dm)
+        self.dm = None
+        self.ask("loot", "dm", items=[{"name": "Orb"}], campaign="other")
+        self.assertEqual(self.has("other", "chests")[0], {"Orb": 1}, "with no table it is the one that is named")
+        code = self.send("/api/table/open", {"name": "Dee"})
+        self.dm = code["token"]
+        self.ask("loot", "dm", items=[{"name": "Bell"}], campaign="camp")
+        self.assertEqual((self.has("party", "chests")[0], self.has("camp", "chests")[0]), ({"Bell": 1}, {"Crown": 1}))
+        ann = self.send("/api/table/join", {"code": code["code"], "name": "Ann"})["token"]
+        self.assertEqual([c["id"] for c in self.call("GET", "/api/chests", token=ann)[1]], ["party"])
 
 
 class SmallerThings(base.Table):
