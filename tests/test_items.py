@@ -156,6 +156,165 @@ def rows(folder, name):
     return [json.loads(line) for line in (Path(folder) / name).read_text(encoding="utf-8").splitlines()]
 
 
+def moves(row):
+    return truth(row)[:3] != truth({**row, "items": []})[:3]
+
+
+# Each check below reads one row as the contract does and says what is wrong with it: [] is a right row.
+DICE = re.compile(r"(\d+)d(\d+)(?:\+(\d+))?")
+
+
+def span(dice):
+    """The least and the most a throw can give; a plain number is both."""
+    if re.fullmatch(r"\d+", dice):
+        return int(dice), int(dice)
+    n, faces, more = (int(x or 0) for x in DICE.fullmatch(dice).groups())
+    return n + more, n * faces + more
+
+
+def effects_wrong(row):
+    scores, ac, saves, counted = truth(row)
+    got = row["derived"]
+    return [w for w, ok in (("scores", got["scores"] == scores), ("ac", got["ac"] == ac), ("saves", got["saves"] == saves),
+                            ("party", row["party"] == {"ac": ac, "saves": saves}),
+                            ("counted", sorted(got["counted"]) == counted)) if not ok]
+
+
+def custom_wrong(row):
+    def good(e):
+        whole = type(e.get("value")) is int
+        if e["type"] in ("ac_bonus", "save_bonus"):
+            return whole and 1 <= e["value"] <= 5
+        return e["type"] == "ability_set" and whole and 1 <= e["value"] <= 30 and e.get("ability") in ABILITIES
+    want = all(good(e) for e in row["asked"])
+    return [w for w, ok in (("accepted", row["accepted"] == want), ("problems", bool(row["problems"]) != want),
+                            ("kept", row["kept"] == (row["asked"] if want else row["item"]["rules"]))) if not ok]
+
+
+# The most charges one use may spend, read from each text by hand. Anything not named here: 1.
+MOST = {"cube-of-force": 5, "dragon-orb": 4, "eyes-of-charming": 3, "pipes-of-the-sewers": 3,
+        "ring-of-elemental-command": 5, "ring-of-shooting-stars": 3, "ring-of-the-ram": 3, "rod-of-resurrection": 5,
+        "staff-of-fire": 4, "staff-of-frost": 5, "staff-of-healing": 5, "staff-of-power": 6, "staff-of-striking": 3,
+        "staff-of-swarming-insects": 5, "staff-of-the-magi": 7, "staff-of-the-woodlands": 6, "wand-of-binding": 5,
+        "wand-of-fear": 3, "wand-of-fireballs": 3, "wand-of-lightning-bolts": 3, "wand-of-magic-missiles": 3}
+
+
+def charges_wrong(row, text):
+    """The script of one thing with charges, against the thing's own text."""
+    out = []
+    max_ = int(re.search(r"(?:has|have|starts with) (\d+) charges", text).group(1))
+    back, when = re.search(r"regains? (all|[\dd +]+?) expended charges? daily at (dawn|dusk)", text).groups()
+    back = back.replace(" ", "")
+    if (row["max"], row["regain"], row["when"], row["most"]) != (max_, back, when, MOST.get(row["item"]["id"], 1)):
+        out.append("the text")
+    day, left = row["steps"][0]["day"], max_
+    for n, step in enumerate(row["steps"]):
+        if step["do"] == "use":
+            ok = step["spend"] <= min(left, row["most"])
+            left -= step["spend"] if ok else 0
+            if step["accepted"] != ok:
+                out.append(f"step {n}: accepted")
+        elif step["do"] == "dawn":
+            day += 1
+            low, high = (max_, max_) if back == "all" else span(back)
+            if step["roll"] is None or not low <= step["roll"] <= high:
+                out.append(f"step {n}: roll")
+            left = min(max_, left + (step["roll"] or 0))
+        if (step["day"], step["left"]) != (day, left):
+            out.append(f"step {n}: day or left")
+    return out
+
+
+def potion_wrong(row, text):
+    said = re.search(r"^HP Regained: (.+)$", text, re.M)
+    heals = said.group(1).replace(" ", "") if said else None
+    name, was, now = row["potion"]["name"], row["hp_before"], row["hp_after"]
+    pack = [{**i, "qty": i["qty"] - (i["name"] == name)} for i in row["pack_before"]]
+    hp = was["current"]
+    out = [] if row["heals"] == heals else ["heals"]
+    if heals:
+        low, high = span(heals)
+        if row["roll"]["expr"] != heals or not low <= row["roll"]["total"] <= high:
+            out.append("roll")
+        hp = min(was["max"], hp + row["roll"]["total"])
+    elif row["roll"] is not None:
+        out.append("roll")
+    if now != {"current": hp, "max": was["max"]}:
+        out.append("hp")
+    if row["pack_after"] != [i for i in pack if i["qty"]]:
+        out.append("pack")
+    if (row["event"]["type"], row["event"]["payload"]["item"]) != ("item_used", name):
+        out.append("event")
+    return out
+
+
+def held_back(shelf):
+    """D3: the dearest few of six rows or more, a half rounded up."""
+    n = max(1, (len(shelf) * 15 + 50) // 100) if len(shelf) >= 6 else 0
+    kept = {r["key"] for r in sorted(shelf, key=lambda r: -r["priceCp"])[:n]}
+    return [{**r, "reserve": r["key"] in kept} for r in shelf]
+
+
+def shelf_wrong(row, books):
+    out = [] if row["before"] == held_back(row["before"]) and row["hold_back_before"] is True else ["before"]
+    shelf = row["before"]
+    for n, op in enumerate(row["ops"]):
+        has = any(r["key"] == op.get("key") for r in shelf)
+        change = lambda **to: [{**r, **to} if r["key"] == op["key"] else r for r in shelf]  # noqa: E731
+        kind, ok = op["op"], has
+        if kind == "price":
+            ok = has and type(op["priceCp"]) is int and op["priceCp"] >= 1
+            want = change(priceCp=op["priceCp"])
+        elif kind == "count":
+            ok = has and type(op["qty"]) is int and 1 <= op["qty"] <= 99
+            want = change(qty=op["qty"])
+        elif kind == "reserve":
+            want = change(reserve=op["on"])
+        elif kind == "remove":
+            want = [r for r in shelf if r["key"] != op["key"]]
+        elif kind == "add":
+            name = op["name"].strip().lower()
+            ok = name in books
+            new = op["shelf"][-1] if op["shelf"] else {}
+            want = [*shelf, {"key": new.get("key"), "name": books.get(name), "kind": new.get("kind"),
+                             "priceCp": op["priceCp"], "qty": op["qty"], "reserve": False}]
+            if ok and new.get("key") in {r["key"] for r in shelf}:
+                out.append(f"op {n}: a key twice")
+        else:
+            ok = True
+            want = held_back(shelf) if op["on"] else [{**r, "reserve": False} for r in shelf]
+        want = want if ok else shelf
+        if op["accepted"] != ok or op["shelf"] != want:
+            out.append(f"op {n}: {kind}")
+        shelf = want
+    if row["after"] != shelf:
+        out.append("after")
+    every = [r["key"] for r in shelf]
+    if row["sent"] != {"dm": every, "friend": every, "stranger": [r["key"] for r in shelf if not r["reserve"]]}:
+        out.append("sent")
+    return out
+
+
+def give_wrong(row):
+    give, to = row["give"], row["give"]["to"]
+    heroes = [{**h, "pack": [*h["pack"], {"name": give["name"], "qty": 1}]} if h["id"] == to else h
+              for h in row["heroes_before"]]
+    out = [] if row["heroes_after"] == heroes else ["heroes"]
+    if give["from"] != "name":
+        left = json.loads(json.dumps(row["hoard_before"]))
+        if left[give["from"]].pop(give["index"])["name"] != give["name"]:
+            out.append("name")
+        if row["hoard_after"] != left:
+            out.append("hoard")
+    elif (row["hoard_before"], row["hoard_after"], give["index"]) != (None, None, None):
+        out.append("hoard")
+    said = row["event"]
+    if (said["type"], said["characterId"], said["payload"]["items"], said["payload"]["given"]) != (
+            "item_gained", to, [give["name"]], True):
+        out.append("event")
+    return out
+
+
 @unittest.skipUnless(NODE, "node is not installed")
 class TheEngine(unittest.TestCase):
     """derive(), partyRow(), setItemRules() and canAttune(), asked through the collector."""
@@ -172,8 +331,6 @@ class TheEngine(unittest.TestCase):
 
     def book_rows(self):
         self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-600:])
-        self.assertNotIn("error", self.effects[0], self.effects[0])
-        # A DM's own item reaches a pack with its rules through carry() in stock.js, which is another test's.
         return [r for r in self.effects if not any(i["custom"] for i in r["items"])]
 
     def test_it_writes_every_file_and_the_same_rows_twice(self):
@@ -202,6 +359,42 @@ class TheEngine(unittest.TestCase):
                 self.assertEqual(sorted(row["derived"]["counted"]), counted)
                 checked += 1
         self.assertGreaterEqual(checked, 64)
+
+    def wrong(self, folder, name):
+        """The rows of one file that are not what the text and the rules say: [(id, what)]."""
+        texts = {m["id"]: m["text"] for m in data("compendium/magic-items.json")}
+        gear = data("compendium/equipment.json")
+        books = {e["name"].lower(): e["name"] for part in (gear["weapons"], gear["armor"], gear["gear"],
+                                                           data("compendium/magic-items.json")) for e in part}
+        check = {"effects": effects_wrong, "custom": custom_wrong, "give": give_wrong,
+                 "charges": lambda r: charges_wrong(r, texts[r["item"]["id"]]),
+                 "potions": lambda r: potion_wrong(r, texts[r["potion"]["id"]]),
+                 "shelf": lambda r: shelf_wrong(r, books)}[name]
+        return [(r["id"], w) for r in rows(folder, f"{name}.jsonl") for w in [check(r)] if w]
+
+    def test_every_row_is_what_the_text_and_the_rules_say(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-600:])
+        for name in ("effects", "custom", "charges", "potions", "shelf", "give"):
+            with self.subTest(file=name):
+                self.assertEqual(self.wrong(self.dir / "run", name), [])
+
+    def test_the_cases_hold_what_the_grader_asks(self):
+        # G1-grader-notes.md, B1 to B5, counted here from the rows and not by the collector.
+        own = [r for r in self.effects if any(i["custom"] for i in r["items"])]
+        self.assertGreaterEqual(sum(moves(r) for r in self.book_rows()), 32)
+        self.assertGreaterEqual(sum(moves(r) for r in own), 4)
+        kept = [r["accepted"] for r in rows(self.dir / "run", "custom.jsonl")]
+        self.assertGreaterEqual(min(kept.count(True), kept.count(False)), 6)
+        for row_id, most in (("potion-of-healing", 10), ("potion-of-healing-greater", 20),
+                             ("potion-of-healing-superior", 40), ("potion-of-healing-supreme", 60)):
+            self.assertTrue(any(r["potion"]["id"] == row_id and r["hp_before"]["max"] - r["hp_before"]["current"] >= most
+                                for r in rows(self.dir / "run", "potions.jsonl")), row_id)
+        shelves = rows(self.dir / "run", "shelf.jsonl")
+        self.assertGreaterEqual(sum(any(x["reserve"] for x in r["after"]) for r in shelves), 12)
+        hoards = [r["hoard_before"] for r in rows(self.dir / "run", "give.jsonl") if r["hoard_before"]]
+        self.assertGreaterEqual(sum(bool(h["coins"]) and len(h["items"] + h["valuables"]) >= 2 for h in hoards), 12)
+        # Nobody is attuned to a thing that asks for no attunement.
+        self.assertEqual([r["id"] for r in self.effects for i in r["items"] if i["attuned"] and not i["needs_attunement"]], [])
 
     def test_the_cases_move_the_numbers(self):
         # A reading that agreed with an engine that ignored every item would prove nothing.
@@ -283,16 +476,30 @@ class TheEngine(unittest.TestCase):
             self.assertEqual(noted - {r["item"]["id"] for r in asked if r["answer"] == answer}, set(), answer)
 
     def test_a_run_broken_on_purpose_is_seen(self):
-        broken = collect(self.dir / "broken", "effects")
-        self.assertEqual(broken.returncode, 0, broken.stderr[-600:])
-        self.assertEqual(json.loads((self.dir / "broken" / "manifest.json").read_text())["break"], "effects")
-        wrong = [r["id"] for r in rows(self.dir / "broken", "effects.jsonl")
-                 if not any(i["custom"] for i in r["items"]) and (r["derived"]["scores"], r["derived"]["ac"],
-                                                                 r["derived"]["saves"]) != truth(r)[:3]]
-        self.assertGreaterEqual(len(wrong), 40)
-        lied = rows(self.dir / "broken-attune", "attune.jsonl") if collect(
-            self.dir / "broken-attune", "attune").returncode == 0 else []
-        self.assertTrue(lied and all(r["answer"] == "accepted" for r in lied))
+        """Each of the six words makes rows of its own requirement wrong, on the same cases."""
+        cases = {"effects": ("hero", "armor", "shield", "items"), "custom": ("item", "asked"),
+                 "attune": ("hero", "attuned_before", "item"), "charges": ("item",),
+                 "potions": ("potion", "hp_before", "pack_before"), "shelf": ("shop", "before"),
+                 "give": ("hoard_before", "give", "heroes_before")}
+        least = {"effects": [("effects", 40)], "custom": [("custom", 6), ("effects", 4)], "attune": [("attune", 20)],
+                 "charges": [("charges", 43), ("potions", 24)], "shelf": [("shelf", 24)], "give": [("give", 24)]}
+        for word, files in least.items():
+            with self.subTest(broken=word):
+                folder = self.dir / f"broken-{word}"
+                ran = collect(folder, word)
+                self.assertEqual(ran.returncode, 0, ran.stderr[-600:])
+                self.assertEqual(json.loads((folder / "manifest.json").read_text())["break"], word)
+                for name, fields in cases.items():
+                    self.assertEqual([[r[f] for f in fields] for r in rows(folder, f"{name}.jsonl")],
+                                     [[r[f] for f in fields] for r in rows(self.dir / "run", f"{name}.jsonl")], name)
+                for name, n in files:
+                    if name == "attune":
+                        said = rows(folder, "attune.jsonl")
+                        self.assertTrue(all(r["answer"] == "accepted" for r in said))
+                        wrong = [r for r in rows(self.dir / "run", "attune.jsonl") if r["answer"] == "refused"]
+                    else:
+                        wrong = self.wrong(folder, name)
+                    self.assertGreaterEqual(len(wrong), n, name)
         odd = collect(self.dir / "odd", "everything")
         self.assertNotEqual(odd.returncode, 0)
         self.assertFalse((self.dir / "odd").exists())

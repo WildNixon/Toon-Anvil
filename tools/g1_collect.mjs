@@ -12,9 +12,11 @@
  * purpose, between the case and the shipped code or between the code and the
  * file, so a lane can be seen to fail. Such a run is never a counted run.
  *
- * A module that is not in this tree (the three parts of 3.8 are built on three
- * branches) gives its artifact one row with an "error" field, and the rest is
- * still written.
+ * A pack, a party and the Story's record of a use or a gift are put together
+ * here, as the screens do it: the contract's first amendment lists each one.
+ *
+ * When a function it needs is not there, or the cases hold less than the
+ * contract says, it writes nothing, says why, and ends with an error.
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -88,7 +90,11 @@ const eventsJs = await load('core/events.js');
 const rngJs = await load('core/rng.js');
 
 const files = {};
-const fail = (file, prefix, error) => { files[file] = [{ id: num(prefix, 0), error }]; };
+/** No artifact is written with a hole in it: the run ends here, before anything is on disk. */
+const fail = (file, error) => {
+  console.error(`g1_collect: ${file} could not be collected: ${error}. Nothing was written.`);
+  process.exit(1);
+};
 
 /* ------------------------------------------------------------------ */
 /* heroes and packs                                                    */
@@ -162,6 +168,7 @@ const SETS = ['gauntlets-of-ogre-power', 'amulet-of-health', 'headband-of-intell
 const PLAIN = ['bag-of-holding', 'rope-of-climbing', 'wand-of-magic-missiles', 'immovable-rod'];
 
 // A worn thing in a case: [item id, 'EA' equipped and attuned | 'E' | 'A' | '-'].
+// A thing that asks for no attunement is never attuned to, whatever the case says.
 const on = (id) => [id, 'EA'];
 // A DM's own item in a case: { custom: name, attune, rules, how }.
 const own = (name, rules, how = 'EA', attune = false) => ({ custom: name, rules, how, attune });
@@ -241,13 +248,26 @@ function effectCases() {
     'EA', true)]);
   add(H.druid, [own('Lucky Ribbon', [{ type: 'save_bonus', value: 2 }]), on('cloak-of-protection')]);
   add(H.paladin, [own('Lucky Ribbon', [{ type: 'save_bonus', value: 2 }], '-')]);
+
+  // 9. A score that is both set and raised (the grader's Q1).
+  add(H.sorcerer, [on('amulet-of-health'), on('ioun-stone-fortitude')]);
+  add(H.wizard, [on('headband-of-intellect'), on('ioun-stone-intellect')]);
+  add(H.fighter, [on('ioun-stone-strength'), on('gauntlets-of-ogre-power')], { scores: [18, 12, 14, 10, 10, 8] });
+  add(H.cleric, [own('Circlet of the Cat', [{ type: 'ability_set', ability: 'dex', value: 18 }]), on('ioun-stone-agility')]);
+  // 10. A bonus that needs armour, with a shield and no body armour (Q2).
+  add({ ...H.cleric, armor: undefined }, [own('Bulwark Stud', [{ type: 'ac_bonus', value: 2, needsArmor: true }])]);
+  add({ ...H.fighter, armor: undefined }, [own('Bulwark Stud', [{ type: 'ac_bonus', value: 1, needsArmor: true }]),
+    on('ring-of-protection')]);
   return out;
 }
+
+/** The rows of effects.jsonl whose numbers are not the bare hero's, as the engine has both. */
+const moved = new Set();
 
 function effectRows() {
   const need = lacking(derive, ['derive']) || lacking(items, ['wornEffects', 'setItemRules'])
     || lacking(party, ['partyRow']) || lacking(stock, ['carry']);
-  if (need) return fail('effects.jsonl', 'E', need);
+  if (need) fail('effects.jsonl', need);
   const rows = effectCases().map((c, n) => {
     const h = c.hero;
     const plain = heroOf(h);
@@ -260,10 +280,11 @@ function effectRows() {
       if (Array.isArray(t)) {
         const [id, how] = t;
         const entry = book(id);
+        const attuned = how.includes('A') && Boolean(entry.attunement);
         hero.inventory.push(inPack({ ...entry, kind: 'magic' },
-          { equipped: how.includes('E'), ...(how.includes('A') ? { attuned: true } : {}) }));
+          { equipped: how.includes('E'), ...(attuned ? { attuned: true } : {}) }));
         said.push({ id, name: entry.name, equipped: how.includes('E'), needs_attunement: Boolean(entry.attunement),
-          attuned: how.includes('A'), custom: null });
+          attuned, custom: null });
       } else {
         // As the DM makes one: a record of their own, rules kept by the editor, then carried.
         const record = { id: `custom-${t.custom}`, name: t.custom, kind: 'Wondrous Item', rarity: 'Rare',
@@ -285,6 +306,8 @@ function effectRows() {
     const row = party.partyRow(hero, sources);
     const idOf = (w) => said.find((s) => items.itemKey({ name: s.name }) === w.key)?.id;
     const worn = (d.itemEffects || []).filter((w) => idOf(w));
+    const unworn = derive.derive(wear(plain, armor, shield), sources);
+    if (!same([d.abilities, d.ac, d.saves], [unworn.abilities, unworn.ac, unworn.saves])) moved.add(num('E', n));
     return {
       id: num('E', n),
       hero: { class: h.cls, level: h.level, species: speciesName(h.sp), scores: before.abilities,
@@ -325,6 +348,9 @@ const CUSTOM_CASES = [
   ['Thinking Cap', false, [AC1], [{ type: 'ability_set', ability: 'int', value: 1 }]],
   ['Saint\'s Knuckle', true, [], [{ type: 'save_bonus', value: 5 }]],
   ['Three-fold Charm', false, [], [AC1, SAVE2, { type: 'ability_set', ability: 'cha', value: 20 }]],
+  // No word on armour is "needs armour" (Q5), and no rule at all is how the last one is taken off.
+  ['Bulwark Stud', false, [], [{ type: 'ac_bonus', value: 1 }]],
+  ['Lucky Ribbon', false, [SAVE2], []],
   // And what must not be kept.
   ['Warding Band', false, [], [{ type: 'ac_bonus', value: 0, needsArmor: false }]],
   ['Warding Band', false, [AC1], [{ type: 'ac_bonus', value: 6, needsArmor: false }]],
@@ -344,7 +370,7 @@ const CUSTOM_CASES = [
 
 function customRows() {
   const need = lacking(items, ['setItemRules']);
-  if (need) return fail('custom.jsonl', 'C', need);
+  if (need) fail('custom.jsonl', need);
   files['custom.jsonl'] = CUSTOM_CASES.map(([name, attune, had, asked], n) => {
     const record = { id: `custom-${name}`, name, kind: 'Wondrous Item', rarity: 'Rare', attunement: attune,
       custom: true, ...(had.length ? { effects: copy(had) } : {}) };
@@ -418,7 +444,7 @@ function attuneCases() {
 
 function attuneRows() {
   const need = lacking(derive, ['derive']) || lacking(items, ['canAttune']) || lacking(stock, ['carry']);
-  if (need) return fail('attune.jsonl', 'A', need);
+  if (need) fail('attune.jsonl', need);
   files['attune.jsonl'] = attuneCases().map((c, n) => {
     const entry = book(c.id);
     const hero = heroOf(c.hero);
@@ -452,29 +478,30 @@ function attuneRows() {
 /* charges.jsonl and potions.jsonl                                     */
 /* ------------------------------------------------------------------ */
 
-async function chargeSpec() {
-  try { return await json('app/data/compendium/item-charges.json'); } catch (err) {
-    return { _error: `data/compendium/item-charges.json: ${err.message}` };
-  }
-}
-
-function chargeRows(spec) {
-  const need = spec._error || lacking(charges, ['chargesNow', 'spend']) || lacking(stock, ['carry']);
-  if (need) return fail('charges.jsonl', 'W', need);
-  files['charges.jsonl'] = Object.keys(spec.charges || {}).sort().map((id, n) => {
-    const entry = book(id);
-    const s = spec.charges[id];
-    const most = s.most || 1;
-    const fresh = { ...stock.carry({ ...entry, kind: 'magic' }), id: `g1-charged-${id}` };
+function chargeRows() {
+  const need = lacking(charges, ['chargeSpec', 'chargesNow', 'spend', 'dayOf']) || lacking(stock, ['carry']);
+  if (need) fail('charges.jsonl', need);
+  // The things the app itself counts, asked of it by the thing as a pack holds it.
+  const counted = magicItems.map((entry) => ({ id: entry.id, name: entry.name,
+    item: { ...stock.carry({ ...entry, kind: 'magic' }), id: `g1-charged-${entry.id}` } }))
+    .filter((x) => charges.chargeSpec(x.item)).sort((a, b) => (a.id < b.id ? -1 : 1));
+  files['charges.jsonl'] = counted.map(({ id, name, item: fresh }, n) => {
+    const s = charges.chargeSpec(fresh);
     let item = fresh;
-    let day = 1;
+    const campaign = { id: 'g1', day: 1 };
+    let day = charges.dayOf(campaign, null);
+    const { max } = charges.chargesNow(fresh, s, day);
+    // What the app read of the text, where nothing means 1. Never asked of spend(): a spend() that
+    // refused nothing would then be measured against itself.
+    const most = s.most || 1;
     const steps = [];
     const look = () => charges.chargesNow(item, s, day);
     const step = (what) => {
       if (what === 'look') {
         steps.push({ do: 'look', day, accepted: true, roll: null, left: look().left });
       } else if (what === 'dawn') {
-        day += 1;
+        campaign.day += 1;
+        day = charges.dayOf(campaign, null);
         const now = look();
         const dawn = (now.dawns || []).find((x) => x.day === day);
         steps.push({ do: 'dawn', day, accepted: true, roll: dawn ? dawn.roll : null, left: now.left });
@@ -490,39 +517,47 @@ function chargeRows(spec) {
     step('look'); step(1); step(1); step('dawn');
     // Until none are left: no thing here holds more than a few dozen.
     for (let i = 0; i < 200 && look().left > 0 && BREAK !== 'charges'; i += 1) step(1);
-    if (BREAK === 'charges') for (let i = 0; i < s.max; i += 1) step(1);
+    if (BREAK === 'charges') for (let i = 0; i < max; i += 1) step(1);
     step(1);
     step('dawn');
     step(most + 1);
     for (let i = 0; i < 6; i += 1) step('dawn');
     step('look');
-    return { id: num('W', n), item: { id, name: entry.name }, max: s.max, regain: String(s.regain),
+    return { id: num('W', n), item: { id, name }, max, regain: String(s.regain),
       when: s.when, most, steps };
   });
   return null;
 }
 
+/** An event's type, when the Story knows it. */
+const storyType = (type) => (eventsJs.EVENT_TYPES?.[type] ? type : `${type} is unknown to the Story`);
+
 const HEALING = ['potion-of-healing', 'potion-of-healing-greater', 'potion-of-healing-superior',
   'potion-of-healing-supreme'];
 
-function potionRows(spec) {
-  const need = spec._error || lacking(charges, ['drink']) || lacking(derive, ['derive'])
+// Potions that are drunk and heal nothing: not an oil, which is not drunk, and not
+// Potion of Poison, whose text takes hit points away (Q10).
+const HEALS_NOTHING = ['elixir-of-health', 'philter-of-love', 'potion-of-climbing', 'potion-of-invisibility',
+  'potion-of-water-breathing', 'potion-of-flying'];
+
+function potionRows() {
+  const need = lacking(charges, ['drink', 'consumable', 'dayOf']) || lacking(derive, ['derive'])
     || lacking(stock, ['carry']) || lacking(rngJs, ['seededRng']);
-  if (need) return fail('potions.jsonl', 'P', need);
+  if (need) fail('potions.jsonl', need);
   const cases = [];
   for (const id of HEALING) {
     for (const qty of [1, 2, 5]) for (const short of ['far', 'one']) cases.push({ id, qty, short });
   }
-  const plain = Object.keys(spec.consumables || {}).filter((id) => !spec.consumables[id]?.heal).sort().slice(0, 4);
-  plain.forEach((id, i) => cases.push({ id, qty: [1, 3, 1, 2][i], short: i % 2 ? 'one' : 'far' }));
-  const known = eventsJs.EVENT_TYPES || eventsJs.TYPES || null;
+  HEALS_NOTHING.forEach((id, i) => cases.push({ id, qty: [1, 3, 1, 2, 5, 1][i], short: i % 2 ? 'one' : 'far' }));
   files['potions.jsonl'] = cases.map((c, n) => {
     const entry = book(c.id);
-    const heals = spec.consumables?.[c.id]?.heal || null;
-    const hero = heroOf(n % 2 ? H.fighter : H.cleric);
+    // From a stack, somebody of a high level and nearly down: no roll can fill them, so the roll is what shows.
+    const far = c.short === 'far' && c.qty > 1;
+    const hero = heroOf(far ? { ...H.fighter, level: 15 } : n % 2 ? H.fighter : H.cleric);
     const maxHp = derive.derive(hero, sources).hp.max;
     hero.hp = { current: c.short === 'one' ? maxHp - 1 : 3, temp: 0 };
     const potion = { ...stock.carry({ ...entry, kind: 'magic' }), id: `g1-potion-${n}`, qty: c.qty };
+    const heals = charges.consumable(potion)?.heal || null;
     hero.inventory = [
       { ...stock.carry(equipment.gear.find((g) => g.id === 'rope')), id: `g1-rope-${n}`, qty: 2 },
       potion,
@@ -531,9 +566,9 @@ function potionRows(spec) {
     const packOf = (h) => (h.inventory || []).map((i) => ({ name: i.name, qty: i.qty || 1 }));
     const r = charges.drink(hero, potion.id, { rng: rngJs.seededRng(`g1:${c.id}:${n}`, 'drink'), maxHp });
     const after = r.character || hero;
-    // The sheet logs this after the save. The words of the payload are the design's; the type is asked of the Story.
-    const payload = { item: r.name, itemKey: items.itemKey ? items.itemKey({ name: r.name }) : undefined, day: 0,
-      usedUp: true, ...(r.roll ? { roll: r.roll, healed: r.healed } : {}) };
+    // The sheet logs this after the save (useUp in app/modes/sheet/use.js, which needs a screen): put together
+    // here from what drink() answered, with the same fields. The type is asked of the Story.
+    const payload = { item: r.name, itemKey: items.itemKey(potion), day: charges.dayOf(null, hero), usedUp: true, ...(r.roll ? { roll: r.roll, healed: r.healed } : {}) };
     return {
       id: num('P', n),
       potion: { id: c.id, name: entry.name },
@@ -543,7 +578,7 @@ function potionRows(spec) {
       pack_before: packOf(hero),
       pack_after: BREAK === 'charges' ? packOf(hero) : packOf(after),
       roll: r.roll || null,
-      event: { type: !known || known.item_used ? 'item_used' : 'unknown to the Story', payload },
+      event: { type: storyType('item_used'), payload },
     };
   });
   return null;
@@ -561,7 +596,7 @@ const NOT_IN_A_BOOK = ['Vorpal Spoon of Nowhere', 'Sack of Wishes', 'Left-handed
 
 function shelfRows(catalog) {
   const need = lacking(stock, ['makeShop', 'editShelf', 'findInCatalog']) || lacking(rngJs, ['seededRng']);
-  if (need) return fail('shelf.jsonl', 'S', need);
+  if (need) fail('shelf.jsonl', need);
   const cases = [];
   for (const type of Object.keys(stock.SHOP_TYPES)) {
     for (const size of Object.keys(stock.SETTLEMENT)) cases.push({ type, size, seed: 11 });
@@ -571,54 +606,59 @@ function shelfRows(catalog) {
     for (const seed of [23, 37]) cases.push({ type, size: 'hamlet', seed });
     cases.push({ type, size: 'village', seed: 41 });
   }
+  // A dealer in magic in a hamlet has four things at most: a shelf too short to keep anything back.
+  for (const seed of [41, 53, 67]) cases.push({ type: 'arcane', size: 'hamlet', seed });
   const opened = [];
   const rows = cases.map((c, n) => {
     const rng = rngJs.seededRng(`g1:shelf:${c.type}:${c.size}:${c.seed}`, 'shelf');
-    let shop = { ...stock.makeShop(catalog, c.type, c.size, { campaignId: 'g1', random: () => rng.float() }),
+    const draft = { ...stock.makeShop(catalog, c.type, c.size, { campaignId: 'g1', random: () => rng.float() }),
       id: `g1-shop-${n}` };
+    let shop = draft;
     const before = shelfOf(shop);
     const ops = [];
     const edit = (said, op) => {
+      // A name no book has never reaches the shelf: the desk says so and stops there.
       const next = op ? stock.editShelf(shop, op) : shop;
-      const accepted = Boolean(op) && !same(next, shop);
+      // The same shop back is how the app says no: the DM's screen asks it this way too.
+      const accepted = next !== shop;
       const was = shelfOf(shop);
       shop = next;
       ops.push({ ...said, accepted, shelf: BREAK === 'shelf' ? was : shelfOf(shop) });
     };
     const row = (i) => shop.stock[Math.min(i, shop.stock.length - 1)];
     const by = (op, said = op) => edit(said, op);
-    if (shop.stock.length) {
-      let r = row(0);
-      by({ op: 'price', key: r.key, priceCp: r.priceCp + 37 + n });
-      r = row(1);
-      by({ op: 'count', key: r.key, qty: r.qty === 7 ? 8 : 7 });
-      by({ op: 'price', key: 'no-such-row', priceCp: 500 });
-      by({ op: 'count', key: row(0).key, qty: n % 2 ? 0 : 100 });
-      r = row(2);
-      by({ op: 'reserve', key: r.key, on: !r.reserve });
-      if (n % 3 === 0) by({ op: 'price', key: row(0).key, priceCp: n % 2 ? 0 : 2.5 });
-      if (n % 4 === 1) by({ op: 'reserve', key: 'no-such-row', on: true });
-    }
+    let r = row(0);
+    by({ op: 'price', key: r.key, priceCp: r.priceCp + 37 + n });
+    r = row(1);
+    by({ op: 'count', key: r.key, qty: r.qty === 7 ? 8 : 7 });
+    by({ op: 'price', key: 'no-such-row', priceCp: 500 });
+    by({ op: 'count', key: row(0).key, qty: n % 2 ? 0 : 100 });
+    r = row(2);
+    by({ op: 'reserve', key: r.key, on: !r.reserve });
+    if (n % 3 === 0) by({ op: 'price', key: row(0).key, priceCp: n % 2 ? 0 : 2.5 });
+    if (n % 4 === 1) by({ op: 'reserve', key: 'no-such-row', on: true });
     for (const name of [ADDS[n % ADDS.length], NOT_IN_A_BOOK[n % NOT_IN_A_BOOK.length]]) {
       const item = stock.findInCatalog(catalog, name);
       const priceCp = 150 + 25 * n;
       const qty = 1 + (n % 4);
       edit({ op: 'add', name, priceCp, qty }, item ? { op: 'add', item, priceCp, qty } : null);
     }
-    if (shop.stock.length > 1) {
-      by({ op: 'remove', key: row(shop.stock.length - 2).key });
-      if (n % 2) by({ op: 'remove', key: 'no-such-row' });
-    }
+    by({ op: 'remove', key: row(shop.stock.length - 2).key });
+    if (n % 2) by({ op: 'remove', key: 'no-such-row' });
     edit({ op: 'hold_back', on: false }, { op: 'holdBack', on: false });
     if (n % 2 === 0) edit({ op: 'hold_back', on: true }, { op: 'holdBack', on: true });
-    opened.push(shop);
-    return { id: num('S', n), shop: c, before, hold_back_before: before.length ? shopFlag(catalog, c) : true,
+    // Or one thing kept back by hand after the box is unticked: the last word is a tick on a row.
+    else if (n % 4 === 1) by({ op: 'reserve', key: row(n % 3).key, on: true });
+    // Opened as the desk opens it: the tick is not part of a kept shop.
+    const { holdBack, ...kept } = shop;
+    opened.push(kept);
+    return { id: num('S', n), shop: c, before, hold_back_before: draft.holdBack,
       ops, after: shelfOf(shop) };
   });
   // What each reader is sent is the server's to say.
   const py = spawnSync('python3', [path.join(ROOT, 'tools', 'g1_collect.py')],
     { input: JSON.stringify(opened), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (py.status !== 0) return fail('shelf.jsonl', 'S', `tools/g1_collect.py: ${(py.stderr || py.error?.message || '').trim().slice(-300)}`);
+  if (py.status !== 0) fail('shelf.jsonl', `tools/g1_collect.py: ${(py.stderr || py.error?.message || '').trim().slice(-300)}`);
   const sent = JSON.parse(py.stdout);
   rows.forEach((r, i) => {
     r.sent = BREAK === 'shelf' ? { ...sent[i], stranger: sent[i].dm } : sent[i];
@@ -627,24 +667,18 @@ function shelfRows(catalog) {
   return null;
 }
 
-/** Whether a new draft of this shop has "keep the dearest back" ticked. */
-function shopFlag(catalog, c) {
-  const rng = rngJs.seededRng(`g1:shelf:${c.type}:${c.size}:${c.seed}`, 'shelf');
-  return stock.makeShop(catalog, c.type, c.size, { campaignId: 'g1', random: () => rng.float() }).holdBack === true;
-}
-
 /* ------------------------------------------------------------------ */
 /* give.jsonl                                                          */
 /* ------------------------------------------------------------------ */
 
-const NAMED = ['Rope of Climbing', 'Longsword', 'Potion of Healing', 'Cloak of Protection'];
+// The last two are things the hero they go to has already (Q13).
+const NAMED = ['Rope of Climbing', 'Longsword', 'Potion of Healing', 'Cloak of Protection', 'rope', 'bag of holding'];
 
 function giveRows(catalog) {
   const need = lacking(loot, ['rollHoard', 'giveOne', 'giveNamed', 'applyToCharacter'])
-    || lacking(stock, ['findInCatalog', 'carry']);
-  if (need) return fail('give.jsonl', 'G', need);
+    || lacking(stock, ['findInCatalog', 'carry']) || lacking(campaignJs, ['stampDay']);
+  if (need) fail('give.jsonl', need);
   const campaign = { id: 'g1', day: 9 };
-  const stamp = campaignJs.stampDay || ((p) => p);
   const two = (n) => {
     const a = heroOf(H.fighter, 'hero-a', 'Asha');
     const b = heroOf(H.wizard, 'hero-b', 'Bren');
@@ -685,7 +719,7 @@ function giveRows(catalog) {
     let name = c.name;
     if (c.from === 'name') {
       const entry = stock.findInCatalog(catalog, c.name);
-      name = entry?.name || c.name;
+      name = entry.name;
       heroes[to] = BREAK === 'give' ? heroes[to] : loot.giveNamed(heroes[to], entry);
     } else {
       const hoard = loot.rollHoard({ tables, magicItems, cr: c.cr, seed: c.seed });
@@ -699,7 +733,7 @@ function giveRows(catalog) {
         const r = loot.giveOne(hoard, c.from, c.index, heroes[to]);
         heroes[to] = r.character;
         hoardAfter = hoardSeen(r.hoard);
-        name = r.given?.name ?? name;
+        name = r.given.name;
       }
     }
     return {
@@ -709,9 +743,10 @@ function giveRows(catalog) {
       give: { from: c.from, index: c.from === 'name' ? null : c.index, name, to: heroes[to].id },
       heroes_before: before,
       heroes_after: heroes.map(seen),
-      // The desk logs this after the save: the design's one event for one thing.
-      event: { type: 'item_gained', characterId: heroes[to].id,
-        payload: stamp({ items: [name], given: true }, campaign) },
+      // The desk logs this after the save (handOne in app/modes/dm/panels.js, which needs a screen): put
+      // together here with the same fields.
+      event: { type: storyType('item_gained'), characterId: heroes[to].id,
+        payload: campaignJs.stampDay({ items: [name], given: true }, campaign) },
     };
   });
   return null;
@@ -725,13 +760,11 @@ function giveRows(catalog) {
 function shortOf() {
   const out = [];
   const least = (file, n, what, test) => {
-    const rows = files[file] || [];
-    if (rows.some((r) => r.error)) return;
-    const have = rows.filter(test).length;
+    const have = files[file].filter(test).length;
     if (have < n) out.push(`${file}: ${have} rows ${what}, and the contract says ${n}`);
   };
   const units = (file, pick) => {
-    const rows = (files[file] || []).filter((r) => !r.error);
+    const rows = files[file];
     if (new Set(rows.map((r) => JSON.stringify(pick(r)))).size !== rows.length) out.push(`${file}: two rows are one unit`);
   };
   const all = () => true;
@@ -751,7 +784,6 @@ function shortOf() {
   units('give.jsonl', (r) => [r.hoard_before, r.give, r.heroes_before]);
 
   const worn = (i) => i.equipped && (!i.needs_attunement || i.attuned);
-  const ids = (r) => r.items.map((i) => i.id);
   const E = 'effects.jsonl';
   least(E, 8, 'with no item, or only items of no effect', (r) => r.items.every((i) => PLAIN.includes(i.id)));
   least(E, 6, 'with two of one named item, both worn', (r) => r.items.some((i, n) => worn(i)
@@ -765,10 +797,51 @@ function shortOf() {
   least(E, 8, 'where an item sets a score', (r) => r.items.some((i) => worn(i) && SETS.includes(i.id)));
   least(E, 6, 'with an item of the DM\'s own', (r) => r.items.some((i) => i.custom));
   for (const id of PROMISED) least(E, 1, `where ${id} is worn`, (r) => r.items.some((i) => i.id === id && worn(i)));
-  if (!(files[E] || []).some((r) => r.error) && !BREAK) {
+  if (!BREAK) {
     for (const id of PROMISED) least(E, 1, `where ${id} is counted`, (r) => r.derived.counted.includes(id));
+    // A setter that counts beside no other item, and the score is what it was: as high already, or higher.
+    least(E, 3, 'where an item sets a score that was as high already', (r) => r.items.length === 1
+      && SETS.includes(r.derived.counted[0]) && same(r.derived.scores, r.hero.scores));
+    // The grader's B1.
+    const own = (r) => r.items.some((i) => i.custom);
+    least(E, 32, 'of book items that move the numbers', (r) => !own(r) && moved.has(r.id));
+    least(E, 4, 'of a DM\'s own item that move the numbers', (r) => own(r) && moved.has(r.id));
   }
+  const C = 'custom.jsonl';
+  const bonus = (e) => e.type === 'ac_bonus' || e.type === 'save_bonus';
+  const asks = (test) => (r) => r.asked.some(test);
+  if (!BREAK) {
+    least(C, 6, 'kept', (r) => r.accepted);
+    least(C, 6, 'refused', (r) => !r.accepted);
+  }
+  least(C, 1, 'with a value under 1', asks((e) => e.value < 1));
+  least(C, 1, 'with a value over the most', asks((e) => e.value > (bonus(e) ? 5 : 30)));
+  least(C, 1, 'with a number that is not whole', asks((e) => typeof e.value === 'number' && !Number.isInteger(e.value)));
+  least(C, 1, 'with text for a number', asks((e) => typeof e.value === 'string'));
+  least(C, 1, 'with an ability that is not one', asks((e) => e.type === 'ability_set' && !ABILITIES.includes(e.ability)));
+  least(C, 1, 'with a type no item may have', asks((e) => !items.ITEM_RULE_KINDS.includes(e.type)));
+  const P = 'potions.jsonl';
+  const short = (r) => r.hp_before.max - r.hp_before.current;
+  const stack = (r) => r.pack_before.find((i) => i.name === r.potion.name).qty;
+  HEALING.forEach((id, i) => {
+    for (const qty of [1, 2, 5]) {
+      least(P, 1, `of ${id} from ${qty}, far from full`, (r) => r.potion.id === id && stack(r) === qty && short(r) >= 2);
+      least(P, 1, `of ${id} from ${qty}, one short`, (r) => r.potion.id === id && stack(r) === qty && short(r) === 1);
+    }
+    // The grader's B3: too hurt for any roll to fill.
+    least(P, 1, `of ${id} by a hero no roll can fill`, (r) => r.potion.id === id && short(r) >= [10, 20, 40, 60][i]);
+  });
+  least(P, 4, 'of a potion that heals nothing', (r) => r.heals === null);
   least('shelf.jsonl', 4, 'with fewer than six rows', (r) => r.before.length < 6);
+  for (const type of Object.keys(stock.SHOP_TYPES)) least('shelf.jsonl', 1, `of the type ${type}`, (r) => r.shop.type === type);
+  for (const size of Object.keys(stock.SETTLEMENT)) least('shelf.jsonl', 1, `of the size ${size}`, (r) => r.shop.size === size);
+  const did = (r, op, more = () => true) => r.ops.some((o) => o.op === op && more(o));
+  least('shelf.jsonl', files['shelf.jsonl'].length, 'with every kind of edit, a hold_back off and two refused', (r) =>
+    ['price', 'count', 'reserve', 'remove', 'add'].every((op) => did(r, op)) && did(r, 'hold_back', (o) => !o.on)
+    && r.ops.filter((o) => !o.accepted).length >= 2);
+  least('shelf.jsonl', 12, 'opened with a thing kept back', (r) => r.after.some((x) => x.reserve));   // B4
+  least('give.jsonl', 12, 'from a hoard of two things or more, with coins', (r) => r.hoard_before          // B5
+    && r.hoard_before.items.length + r.hoard_before.valuables.length >= 2 && r.hoard_before.coins.length);
   least('give.jsonl', 16, 'from items', (r) => r.give.from === 'items');
   least('give.jsonl', 4, 'from valuables', (r) => r.give.from === 'valuables');
   least('give.jsonl', 4, 'by name', (r) => r.give.from === 'name');
@@ -777,20 +850,23 @@ function shortOf() {
     for (const [why, n] of [['class', 12], ['spellcaster', 4], ['species', 1], ['limit', 3]]) {
       least(At, n, `refused for ${why}`, (r) => r.answer === 'refused' && r.reason === why);
     }
+    for (const m of magicItems.filter((x) => x.attunement && x.attunementNote)) {
+      least(At, 1, `where ${m.id} is accepted`, (r) => r.item.id === m.id && r.answer === 'accepted');
+      least(At, 1, `where ${m.id} is refused to one who may not`, (r) => r.item.id === m.id && r.answer === 'refused'
+        && r.reason !== 'limit');
+    }
     least(At, 12, 'accepted with a note', (r) => r.answer === 'accepted' && r.item.note);
   }
-  void ids;
   return out;
 }
 
 async function main() {
   const catalog = typeof stock.loadCatalog === 'function' ? await stock.loadCatalog() : [];
-  const spec = await chargeSpec();
   effectRows();
   customRows();
   attuneRows();
-  chargeRows(spec);
-  potionRows(spec);
+  chargeRows();
+  potionRows();
   shelfRows(catalog);
   giveRows(catalog);
 
@@ -804,10 +880,9 @@ async function main() {
     'shelf.jsonl', 'give.jsonl'];
   const rows = {};
   for (const name of names) {
-    const lines = files[name] || [{ id: 'X001', error: 'not written' }];
+    const lines = files[name];
     rows[name] = lines.length;
     await writeFile(path.join(RUN, name), `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
-    if (lines.some((l) => l.error)) console.error(`g1_collect: ${name} could not be collected: ${lines[0].error}`);
   }
   const version = (await readFile(path.join(ROOT, 'VERSION'), 'utf8')).trim();
   await writeFile(path.join(RUN, 'manifest.json'), `${JSON.stringify({

@@ -329,3 +329,98 @@ command stop with an error and write nothing.
 ## Amendments
 
 None yet. Each one: the date and time, who wrote it, whether counted data existed, what changed and why.
+
+### Amendment 1: 2026-12-25T00:19+00:00, TMP-04 (fixer), on the joined 3.8 tree
+
+No counted data existed: `foundry-gym/series/G1.json` has no point. Written after the three parts of 3.8 were
+joined (commit `53763da`), where the command ran against the real modules for the first time and stopped at
+"3 rows with fewer than six rows, and the contract says 4". It answers `G1-grader-notes.md`. "None yet" above is
+from before this amendment. Where this amendment and the text above differ, this one holds.
+
+**What this moves.** `tools/g1_collect.mjs` (cases and checks), this file, and `tests/test_items.py` (the
+project's own test, which the lane does not read). `tools/g1_collect.py` and everything under `app/` are as they
+were at `53763da`.
+
+**The command.**
+
+- Every module it needs is now in the tree. If one is missing, or the cases hold less than a least number above,
+  the command writes nothing and does not exit 0. It never writes a row with an `error` field.
+- It checks before it writes: every least number of "What a unit is", and the notes' bars B1 to B5. Checks that
+  read the app's answers are skipped in a run broken on purpose.
+- Rows now: `effects` 92, `custom` 26, `attune` 58, `charges` 43, `potions` 30, `shelf` 31, `give` 26.
+- An item that needs no attunement is never `attuned` in a row. (Before, a few rows said it was.)
+
+**The grader's added bars, all met by the cases:** B1: 50 rows of book items only and 8 with a DM's own item whose
+true numbers differ from the bare hero's. B2: 12 asks to keep, 14 to refuse, all six kinds of bad rule. B3: each
+Potion of Healing twice at 121 points short, more than any of them can give. B4: 20 shelves opened with a row kept
+for friends (a `hold_back` on, or one `reserve` on, after the `hold_back` off). B5: 20 rows from a hoard of two
+things or more with coins.
+
+**What the command builds itself.** The app does these steps in a screen's own code, which needs a browser, so the
+command puts the records together. A fault in the screen's own step would not show here.
+
+| In the rows | Built by the command | From the shipped code |
+|---|---|---|
+| Heroes (every file) | the record: class, level, species, scores, purse, hit points now | every number derived: `derive()`; the party's: `partyRow()` |
+| Pack entries (every file) | the entry's `id`, and the marks `equipped`, `attuned`, `bonus` and `qty` | the entry: `carry()` in `stock.js` |
+| A DM's own item | the bare record: name, text, whether it asks for attunement | its rules: `setItemRules()`; into the pack: `carry()` |
+| `attune.jsonl` | on `ok`, the mark `attuned` | `canAttune()`: `answer`, `reason`, `says` |
+| `charges.jsonl` | a campaign of an id and a day; a dawn is its day plus one | `dayOf()`, `chargeSpec()`, `chargesNow()`, `spend()` |
+| `potions.jsonl` | the pack of three entries, a fixed seed for the dice, and **the Story record `event`**, with the fields `use.js` gives it, filled from what `drink()` answered. The app's Story knows the type | `drink()`, `consumable()` |
+| `shelf.jsonl` | the seed; the shop as opened (the draft less its `holdBack` tick, as the desk does); the two readers and the regard 0 or 2. An op's name `hold_back` is the app's `holdBack`; `accepted` is false when the app gives the same shop back, or finds no such name | `makeShop()`, `editShelf()`, `findInCatalog()`, `redact_shop()` |
+| `give.jsonl` | both heroes, the campaign's day, and **the Story record `event`**, with the fields `panels.js` gives it. The app's Story knows the type | `rollHoard()`, `giveOne()`, `giveNamed()`, `stampDay()` |
+
+So `event` shows that the name the app answered reaches a record of the right form; it does not show that the screen
+writes one. No screen calls `giveNamed()` today: the six rows by `"name"` ask a function no button reaches.
+
+**The questions.**
+
+- **Q1. Set and raised: 19.** Every rise is applied first (each to 20 at most), then an item that sets the score
+  makes it that number if it is lower. "Your Strength is 19" states the score, and "without them" is the score
+  with everything else on, so the rise is part of what is compared and never lands on top of the 19. Strength 10
+  with the stone and the gauntlets: 12, then 19. Strength 18: 20, and the gauntlets do nothing. The same for
+  Constitution, Intelligence and a DM's own `ability_set`. Rows hold each of these.
+- **Q2. No.** A Shield is not armour for `needsArmor: true`: the rule needs body armour on. (The book parts the
+  two in the same way: "no armor and using no Shield".) Two rows hold it; the rule adds nothing in them.
+- **Q3. One meaning only.** `counted` holds every item that is worn as it asks and has a rule, also when the rule
+  moves nothing in that row (a higher score, Bracers over armour, the Robe over armour, a lower setter).
+  `"no effect"` means the app has no rule for the item, and it is said first, so an item with no rule that is
+  also not equipped says `"no effect"`. `"not attuned"`: equipped, and one it needs is missing. `"not equipped"`: no
+  entry of that name is equipped.
+- **Q4. The number of attuned entries.** Each one takes one of the three places, so two attuned entries of one
+  named item are 2, though their rules count once.
+- **Q5.** A whole number written `2.0` is that number, and is kept; JSON does not part them, and no row
+  shows it. An `ac_bonus` with no `needsArmor` is kept as asked and means `needsArmor: true` (one row). An ask with
+  no rule in it is kept, and `kept` is then the empty list: it is how the last rule is taken off (one row).
+  A `needsArmor` that is neither true nor false is refused; no row has one.
+- **Q6. No row has one.** The very entry the hero is attuned to is never asked for: its button ends the
+  attunement. A second copy of a named thing the hero is attuned to is a real ask, and the right answer is
+  `"refused"`: the 2024 rules let nobody be attuned to two copies of one item. The app does not do this at `53763da`:
+  it answers `"accepted"`. That is a defect of the app, reported to the manager. It has no row because `reason` has no
+  word for it; when the app refuses it, a further amendment brings the word and the rows. Until then a PASS of
+  this lane says nothing about a second copy.
+- **Q7. Yes, please check it.** `most` is the highest number of charges the text lets one use spend: the highest
+  of "expend N charges", "expend N to M", "up to N", "no more than N" and the numbers of its table of spell
+  costs; `max` for "1 or more"; never more than `max`; and 1 when it names no higher number. By that: 7 for
+  `staff-of-the-magi`; 6 for `staff-of-power`, `staff-of-the-woodlands`; 5 for `cube-of-force`,
+  `ring-of-elemental-command`, `rod-of-resurrection`, `staff-of-frost`, `staff-of-healing`,
+  `staff-of-swarming-insects`, `wand-of-binding`; 4 for `dragon-orb`, `staff-of-fire`; 3 for `eyes-of-charming`,
+  `pipes-of-the-sewers`, `ring-of-shooting-stars`, `ring-of-the-ram`, `staff-of-striking`, `wand-of-fear`,
+  `wand-of-fireballs`, `wand-of-lightning-bolts`, `wand-of-magic-missiles`; 1 for the rest. A line that is only
+  held to its own `most` would pass an app that let a use spend anything.
+- **Q8. 43, all of them in the rows.** Your 44 less `robe-of-stars`: its text speaks of stars and not of charges,
+  and the app gives it no count and no Use. By the book it should have one (6, `1d6`, dusk), so that is a gap in
+  the app, reported; no row has `when` `"dusk"`. The seven you name, and the manuals and tomes, have no row.
+  `regain` is written as you say, and with `"all"` `roll` is to be ignored.
+- **Q9.** The first `look` is on day 1 in every row, a new campaign's first day. Any whole number would do.
+- **Q10. As you read it.** The rows that heal nothing hold `elixir-of-health`, `philter-of-love`,
+  `potion-of-climbing`, `potion-of-flying`, `potion-of-invisibility` and `potion-of-water-breathing`. No oil and
+  no `potion-of-poison`. The potion is in the pack once, by the book's name.
+- **Q11. A half is rounded up:** 30 rows keep 5, 70 keep 11. Only that neighbour is right. `on` is true or
+  false in every row.
+- **Q12. As you hold it.** `Potion of Healing` is the one name in two books; it comes as `"gear"`, and either is
+  right. The app also finds a name typed with other marks between its words (`chain-mail`); that is a kindness
+  this contract does not promise, and no row has one.
+- **Q13. A new entry with `qty` 1, never a raised count,** also when the hero has one already: an entry holds
+  whether that one thing is worn, attuned or used. Two rows by name hold it.
+- **Q14. As you expect.** `effects` takes a DM's own items off too, so units of ITEM-02 are wrong as well.
