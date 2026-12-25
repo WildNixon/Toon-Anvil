@@ -358,3 +358,7 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
   :where([data-seat='player']) .rb-adjust:has(select) ~ .rb-conds .rb-word { display: none; }
   :where([data-seat='player']) .rb-sound { margin-left: auto; }
 }
+.rest-over { border: 0; padding: 0; margin: 8px 0; }
+.rest-over legend { font-weight: 700; padding: 0; }
+.rest-over label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.rest-over input { flex: none; width: 22px; height: 22px; margin: 0; }

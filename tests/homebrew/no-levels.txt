@@ -1,0 +1,12 @@
+The Tax Collector
+
+A roguish archetype for people who are always right about money.
+
+Audit
+You gain proficiency in the Investigation skill if you don't already have it.
+
+Surcharge
+When you deal Sneak Attack damage, you can also take 1d6 coins from the target.
+
+Final Notice
+You can cast command on a creature that owes you.

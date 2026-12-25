@@ -11,11 +11,12 @@ import { carry } from '../shop/stock.js';
 import { askMade, byName, smithy, unmade } from '../shop/magic.js';
 import { d20, fmt } from '../../core/dice.js';
 import {
-  shortRest as engineShortRest, longRest as engineLongRest,
+  shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
   suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
+import { readRolls, tiltWords } from '../../core/tilts.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
@@ -47,10 +48,10 @@ let unsubscribe = null;
 // tests rely on (every frozen string lives there).
 let tab = 'overview';
 
-/** The armed mode, and the disadvantage untrained armour puts on some rolls. */
-function rollMode(hampered = false) {
+/** The armed mode, and what the hero's own rules say of this roll. */
+function rollMode(own = {}) {
   const mode = takeRollMode();
-  return { ...mode, disadvantage: mode.disadvantage || Boolean(hampered) };
+  return { advantage: mode.advantage || Boolean(own.advantage), disadvantage: mode.disadvantage || Boolean(own.disadvantage) };
 }
 
 /**
@@ -58,8 +59,8 @@ function rollMode(hampered = false) {
  * the Chronicle, and a `roll` event for the shared dice rail - allow-listed,
  * because the event stream reaches every seat at the table.
  */
-function tellTable(kind, label, r, extra = null, why = null) {
-  showCard(cardModel({ label, roll: r, extra, why }));
+function tellTable(kind, label, r, extra = null, why = null, because = []) {
+  showCard(cardModel({ label, roll: r, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null }));
   log('roll', safeRollPayload({
     kind,
     label,
@@ -247,9 +248,11 @@ function paint() {
     if (undecided) main.append(undecided);
     if (!roomy) main.append(tonightFold(derived));
   } else if (tab === 'spells') {
+    // A feat that brings spells brings none until they are picked.
+    const asked = choicesPanel({ choices: derived.choices.filter((c) => SPELL_PICK.test(c.key)) });
+    if (asked) main.append(asked);
     if (derived.spellcasting) main.append(spellPanel(derived));
-    else if (derived.grantedSpells.length) main.append(grantedPanel(derived));
-    else {
+    else if (!asked) {
       main.append(el('div', { class: 'empty' },
         'No spells here: this hero gets by without them.'));
     }
@@ -381,7 +384,7 @@ function heroPanel(d) {
   // The maximum in force is a table's rolled number, not the rules' - said
   // out loud, since every other figure on this screen is derived.
   if (!d.hp.derived) hp.append(el('span', { class: 'chip accent' }, 'rolled'));
-  const speed = figure('Speed', `${d.speeds.walk}`, d.slowed.length ? 'feet, slowed' : 'feet', { cls: 'is-speed' });
+  const speed = figure('Speed', `${d.speeds.walk}`, d.condition.stop.length ? d.condition.stop[0].toLowerCase() : d.slowed.length ? 'feet, slowed' : 'feet', { cls: 'is-speed' });
   for (const other of otherSpeeds(d)) speed.append(el('div', { class: 'sub' }, other));
   const tilt = Number(d.initiativeAdvantage) - Number(d.initiativeDisadvantage);
   vitals.append(ac,
@@ -389,11 +392,9 @@ function heroPanel(d) {
     figure('Initiative', sign(d.initiative), tilt ? (tilt > 0 ? 'advantage' : 'disadvantage') : 'tap to roll', {
       cls: 'is-init',
       onClick: () => {
-        const mode = rollMode(d.initiativeDisadvantage);
-        const r = d20({ mod: d.initiative, ...mode,
-          advantage: mode.advantage || d.initiativeAdvantage });
+        const r = d20({ mod: d.initiative, ...rollMode({ advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage }) });
         log('initiative', { total: r.total, nat: r.nat });
-        tellTable('initiative', 'Initiative', r);
+        tellTable('initiative', 'Initiative', r, null, null, tiltWords(d.initiativeTilt));
       },
     }),
     figure('Passive', d.passivePerception, 'perception', { cls: 'is-passive' }),
@@ -448,6 +449,9 @@ function heroPanel(d) {
       + [d.hampered.length ? 'disadvantage on Strength and Dexterity rolls, and no spells' : '',
         d.shieldWorn && d.untrained.some((n) => /shield/i.test(n)) ? 'the shield adds nothing' : '',
       ].filter(Boolean).join('. ')));
+  }
+  for (const { name, text } of d.condition.lines) {
+    hands.append(el('p', { class: 'hero-note is-bad condition-note' }, el('strong', {}, `${name}: `), text));
   }
   hands.append(conditionsFold(d), rareFold(d, ch));
   body.append(hands);
@@ -622,11 +626,23 @@ async function dropTemp() {
  * "How many dice?", each class with its own. Resolves {fighter: 2}, or null
  * when the rest is called off. Not asked when there is nothing to gain by it.
  */
-function askHitDice(d) {
-  const pools = d.hitDice.pools.filter((p) => p.left > 0);
-  if (!pools.length || d.hp.current >= d.hp.max) return Promise.resolve({});
-  const pick = suggestHitDice(d);
-  return askSheet('Short rest', (done) => {
+/**
+ * What a rest cannot know by itself: how many Hit Dice, and which conditions are
+ * over. Asked only when there is something to ask. Null is "not now".
+ */
+function askRest(kind, d) {
+  const long = kind === 'long';
+  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
+  const over = new Set(long ? d.conditions.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
+  if (!pools.length && !d.conditions.length) return Promise.resolve({ dice: {}, over: [] });
+  const pick = pools.length ? suggestHitDice(d) : {};
+  const fades = () => (d.conditions.length ? el('fieldset', { class: 'rest-over' },
+    el('legend', {}, long ? 'These are over by morning' : 'Is one of these over after an hour?'),
+    d.conditions.map((c) => el('label', {}, el('input', { type: 'checkbox', checked: over.has(c),
+      onChange: (ev) => { if (ev.target.checked) over.add(c); else over.delete(c); } }), ` ${c}`)),
+    el('p', { class: 'fine' }, long ? 'Untick what lasts longer, such as a curse. Exhaustion eases by one level.'
+      : 'A short rest ends no condition by itself. Tick what has run out.')) : null);
+  return askSheet(long ? 'Long rest' : 'Short rest', (done) => {
     const rows = el('div', { class: 'rest-dice' });
     const said = el('p', { class: 'fine' });
     const paint = () => {
@@ -647,21 +663,30 @@ function askHitDice(d) {
         (back.disabled ? rows.querySelector('button:enabled') : back)?.focus();
       }
     };
-    paint();
-    return [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`),
-      rows, said,
-      el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(pick) }, 'Take the rest')];
+    if (pools.length) paint();
+    return [...(pools.length
+      ? [el('p', {}, `Hit dice: how many do you spend? You are ${d.hp.max - d.hp.current} hit points down.`), rows, said] : []),
+      fades(),
+      el('button', { type: 'button', class: 'act sheet-act', onClick: () => done({ dice: pick, over: [...over] }) },
+        'Take the rest')].filter(Boolean);
   });
+}
+
+/** Has the spell they hold run out after an hour? One nobody knows is left alone. */
+function goneInAnHour(d) {
+  const known = allSpells || getState().compendium?.spells || [];
+  const lasts = d.concentration && known.find((s) => s.name === d.concentration)?.duration;
+  return /\b(rounds?|minutes?|1 hour)\b/i.test(lasts || '');
 }
 
 async function rest(kind) {
   const { derived } = getState();
   // Said before anybody counts dice. The save below looks again.
-  const dice = kind === 'short' && derived.hp.current > 0 ? await askHitDice(derived) : {};
-  if (!dice) return;
+  const said = derived.hp.current > 0 ? await askRest(kind, derived) : { dice: {}, over: [] };
+  if (!said) return;
   let res;
   const saved = await saveWorked((c, d) => {
-    res = kind === 'long' ? engineLongRest(c, d) : engineShortRest(c, d, { dice });
+    res = kind === 'long' ? engineLongRest(c, d, said) : engineShortRest(c, d, { ...said, spellOver: goneInAnHour(d) });
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
     // A Human wakes up inspired.
@@ -675,6 +700,10 @@ async function rest(kind) {
   for (const ev of res.events) await log(ev.type, ev.payload);
   toast(res.rolled?.length ? `Short rest taken: ${res.rolled.map((x) => x.face).join(' + ')} on the dice, ${res.healed} hit points back`
     : `${kind === 'long' ? 'Long' : 'Short'} rest taken`, 'ok');
+  // Arcane Recovery and its kind belong to the end of a short rest.
+  const ready = kind === 'short' ? getState().derived.resources.filter((r) => r.gives && r.current > 0
+    && /finish(?:es)? a Short Rest/i.test(getState().derived.features.find((f) => f.name === r.name)?.text || '')) : [];
+  if (ready.length) toast(`You can use ${ready.map((r) => r.name).join(' and ')} now`, 'ok');
   draw();
 }
 
@@ -755,16 +784,17 @@ function deathPanel(d) {
     wrap.append(el('p', { class: 'death-word' },
       'Stable - unconscious, but the dice are done with you.'));
   } else {
+    const edge = acts.deathEdge(d);
     wrap.append(el('button', {
       class: 'act', onClick: () => rollDeathSave(),
-    }, 'Death save'));
+    }, `Death save${edge.advantage === edge.disadvantage ? '' : edge.advantage ? ', with advantage' : ', with disadvantage'}`));
   }
   return wrap;
 }
 
 async function rollDeathSave() {
-  const res = acts.rollDeathSave(getState().derived);
-  tellTable('save', 'Death save', res.roll);
+  const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)));
   let counted = false;
   await saveCharacter((c) => {
     const out = acts.takeDeathSave(c, res);
@@ -803,25 +833,32 @@ function abilitiesPanel(d) {
     const mod = d.mods[ab] + (d.d20Penalty || 0);
     rows.append(el('button', {
       type: 'button', class: 'stat clickable ability-check', onClick: () => {
-        const r = d20({ mod, ...rollMode(d.hampered.includes(ab)) });
+        const r = d20({ mod, ...rollMode(d.checks[ab]) });
         log('journal', { text: `${ABILITY_NAMES[ab]} check: ${fmt(r)}` });
         tellTable('check', `${ABILITY_NAMES[ab]} check`, r, null, breakdown([
           { n: d.mods[ab], what: ab.toUpperCase() },
           { n: d.d20Penalty, what: 'exhausted' },
-        ]));
+        ]), tiltWords(d.checks[ab].tilt));
       },
-    }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, 'check'),
+    }, el('span', { class: 'k' }, ab.toUpperCase()), el('span', { class: 'sub' }, leaning(d.checks[ab]) || 'check'),
     el('span', { class: 'v' }, sign(mod))),
     el('button', {
       type: 'button', class: `stat clickable ability-save${save.proficient ? ' is-prof' : ''}`,
-      'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}`,
+      'aria-label': `${ABILITY_NAMES[ab]} saving throw, ${sign(save.mod)}${save.proficient ? ', proficient' : ''}${leaning(save) && `, with ${leaning(save)}`}`,
       title: saveWhy || null,
       onClick: () => {
-        const r = d20({ mod: save.mod, ...rollMode(save.disadvantage) });
+        if (save.fails) {
+          const why = `${ABILITY_NAMES[ab]} save fails: ${d.condition.fails.join(' and ')}`;
+          log('journal', { text: why });
+          toast(why, 'bad');
+          return;
+        }
+        const r = d20({ mod: save.mod, ...rollMode(save) });
         log('journal', { text: `${ABILITY_NAMES[ab]} save: ${fmt(r)}` });
-        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy);
+        tellTable('save', `${ab.toUpperCase()} save`, r, null, saveWhy, tiltWords(save.tilt));
       },
-    }, el('span', { class: 'sub' }, save.proficient ? 'save, prof' : 'save'),
+    }, el('span', { class: 'sub' }, save.fails ? 'save fails'
+      : [save.proficient ? 'save, prof' : 'save', leaning(save)].filter(Boolean).join(', ')),
     el('span', { class: 'v' }, sign(save.mod))));
   }
   side.append(rows);
@@ -835,6 +872,9 @@ function abilitiesPanel(d) {
   }
   return panel;
 }
+
+/** Which way a roll leans by the hero's own rules, or ''. */
+const leaning = (x) => (x.advantage === x.disadvantage ? '' : x.advantage ? 'advantage' : 'disadvantage');
 
 function skillsPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
@@ -858,11 +898,12 @@ function skillsPanel(d) {
       type: 'button',
       class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
       onClick: () => {
-        const r = d20({ mod: info.mod, ...rollMode(info.disadvantage) });
+        const r = d20({ mod: info.mod, ...rollMode(info) });
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
-        tellTable('skill', cap(skill), r, null, why);
+        tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
       },
-    }, el('span', { class: 'skill-name' }, cap(skill), why ? el('small', {}, why) : null),
+    }, el('span', { class: 'skill-name' }, cap(skill), why || leaning(info)
+      ? el('small', {}, [why, leaning(info)].filter(Boolean).join(' · ')) : null),
     el('span', { class: 'skill-mod' }, sign(info.mod))));
   }
   panel.append(list);
@@ -946,8 +987,10 @@ function readinessPanel(d) {
   for (const [way, list] of tilts) {
     panel.append(el('h3', {}, `You roll with ${way} on`));
     for (const a of list) {
-      panel.append(el('div', { class: 'line' }, a.on || a.scope || a.name || 'a roll',
-        a.from ? el('span', { class: 'muted' }, ` ${a.from}`) : null));
+      panel.append(el('div', { class: 'line' }, [a.on || a.scope || a.name || 'a roll', a.when].filter(Boolean).join(' '),
+        a.from ? el('span', { class: 'muted' }, ` ${a.from}`) : null,
+        // The rest wants somebody who knows what is going on.
+        !a.when && readRolls(a.on) ? el('span', { class: 'feature-counted' }, 'counted') : null));
     }
   }
   return panel;
@@ -1170,7 +1213,7 @@ async function rollAttack(atk, d) {
       ? parts.map((p) => `${p.amount} ${p.type} (${p.source})`).join(' + ')
       : '',
   ].filter(Boolean).join(' · ');
-  tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why);
+  tellTable('attack', `${atk.name} to hit`, res.roll, `${res.total} damage`, why, tiltWords(atk.tilt));
   await tell({ events: [], told: res.told });
   // The boxes that were used are empty again, and so is the slot.
   if (res.usedUp) draw();
@@ -1198,18 +1241,8 @@ function attackWhy(atk, d) {
   return sum === atk.attackBonus ? breakdown(parts) : '';
 }
 
-/* ------------------------------------------------------------------ */
-
-/** Spells a lineage gives somebody whose class casts none. */
-function grantedPanel(d) {
-  const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('h3', {}, 'Spells'));
-  panel.append(el('div', { class: 'btnrow' }, ...d.grantedSpells.map((s) => el('span', {
-    class: 'chip accent', title: `from ${s.from}` }, s.name))));
-  panel.append(el('p', { class: 'fine' },
-    'From who they are, not from a class. The Features tab says how often.'));
-  return panel;
-}
+/** The picks Magic Initiate asks for: its list, its ability, its three spells. */
+const SPELL_PICK = /:(list|ability|cantrip-\d|spell)$/;
 
 /** One pick, drawn as a list to choose from with its rules text below. */
 function choiceField(c, d, onPick) {
@@ -1498,14 +1531,17 @@ function spellPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Spellcasting'));
   const casters = d.saveDcs.filter((x) => x.spells);
-  for (const x of casters.length ? casters : [{ ...sc, name: '' }]) {
-    if (casters.length > 1) panel.append(el('div', { class: 'eyebrow' }, x.name));
+  // What a feat gives goes by its own ability, beside the class's or alone.
+  const blocks = [...casters, ...(sc.gifts || []).filter((g) => !casters.some((x) => x.ability === g.ability))
+    .map((g) => ({ ...g, name: g.from }))];
+  for (const x of blocks.length ? blocks : [{ ...sc, name: '' }]) {
+    if (blocks.length > 1) panel.append(el('div', { class: 'eyebrow' }, x.name));
     panel.append(el('div', { class: 'spell-facts' },
       figure('Save DC', x.saveDc), figure('To hit', sign(x.attackBonus)),
       figure('Cast with', x.ability.toUpperCase())));
   }
   // With two DCs on the page, each spell says which one is its own.
-  const dcChip = (s) => (casters.length > 1
+  const dcChip = (s) => (blocks.length > 1
     ? el('span', { class: 'chip' }, `DC ${acts.castingFor(d, s).saveDc}`) : null);
   if (sc.slots.some(Boolean) || sc.pact) panel.append(slotHead(sc), slotStones(sc, 'spell-slots'));
 
@@ -1549,14 +1585,14 @@ function spellPanel(d) {
   const granted = new Map(sc.alwaysPrepared.map((s) => [s.name, s]));
   section('Cantrips', named(sc.known), granted);
   section('Prepared', named(sc.prepared), granted);
-  if (!sc.known.length && !sc.prepared.length) {
+  if (casters.length && !sc.known.length && !sc.prepared.length) {
     panel.append(el('p', { class: 'muted' },
       'No spells chosen yet - pick them in Build, under Spellbook.'));
   }
 
   // Prepared by a feature rather than picked. Castable like any other: they
   // were a row of names nobody could cast from.
-  section('Always prepared', [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
+  section(casters.length ? 'Always prepared' : `From ${[...new Set(sc.alwaysPrepared.map((s) => s.from))].join(' and ')}`, [...granted.keys()].map((n) => byName.get(n)).filter(Boolean), granted);
   if (lost.length && allSpells?.partial) {
     panel.append(el('p', { class: 'muted' }, 'Your homebrew spells could not be read just now, so '
       + `${lost.length === 1 ? 'one is' : `${lost.length} are`} missing from this list. They are still in your book.`),
@@ -1673,6 +1709,7 @@ async function castSpell(spell, how = {}) {
   toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
   if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
   // Said, not refused: the table may have trained them some way we cannot read.
+  if (now.condition.idle.length) toast(`${now.condition.idle[0]}: by the rules you can take no action`, 'warn');
   if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
   draw();
 }

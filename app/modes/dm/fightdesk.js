@@ -176,11 +176,14 @@ function callPanel({ characters, sources, monsters, redraw }) {
       const hero = heroOf(c, characters);
       const save = hero ? derive(hero, sources).saves?.[call.ability] : null;
       const mod = hero ? save?.mod : saveMod(statOf(c, monsters), call.ability);
-      if (Number.isFinite(mod)) {
+      if (save?.fails) {
+        acts.append(el('span', { class: 'muted fine' }, 'cannot make this save'));
+      } else if (Number.isFinite(mod)) {
         acts.append(el('button', { class: 'act small', type: 'button', 'aria-label': `Roll for ${c.name}`,
           onClick: () => {
-            const edge = saveEdge(c.conditions, call.ability);
-            const r = d20({ mod, disadvantage: Boolean(save?.disadvantage || edge.disadvantage), rng: cryptoRng('save') });
+            // A hero's sheet has counted their conditions and their rules already.
+            const edge = save || saveEdge(c.conditions, call.ability);
+            const r = d20({ mod, advantage: Boolean(edge.advantage), disadvantage: Boolean(edge.disadvantage), rng: cryptoRng('save') });
             runner.answerCall(id, { total: r.total, nat: r.nat, by: 'app' });
             redraw();
           } }, `Roll ${sign(mod)}`));

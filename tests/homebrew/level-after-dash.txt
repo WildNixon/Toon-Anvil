@@ -1,0 +1,14 @@
+The Rust Prince
+Otherworldly Patron for the Warlock
+
+Red Touch - 1st Level Feature
+You rust metal you touch.
+
+Flaking Skin - 6th Level Feature
+When you take damage you can use your reaction to halve it.
+
+Old Iron - 10th Level Feature
+You have resistance to slashing damage.
+
+Scrap Heap - 14th Level Feature
+You bury a creature in scrap for 8d8 damage.

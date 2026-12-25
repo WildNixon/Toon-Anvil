@@ -132,7 +132,7 @@ class FromTheFolder(Screens):
     PAGE = "<h1>Path of the Wire</h1><h2>3rd-level: Spark</h2><p>You gain a +1 bonus to AC.</p>"
 
     def test_the_folder_is_read_from_the_server_in_use(self):
-        """An extension's page is not on the server's address, so nothing may ask the page's own."""
+        """The list and the files come from serverBase(), and one that is gone does not stop the rest."""
         page = self.page(role="dm", last="kim")
         page.route("**/api/**", lambda r: r.abort())
         page.route("**/samples/**", lambda r: r.abort())

@@ -28,6 +28,7 @@ import * as heroacts from '../core/heroacts.js';
 import { byName, entriesNamed, forge, madeOn, unmade } from '../modes/shop/magic.js';
 import * as spellcast from '../core/spellcast.js';
 import { derive, setChoice } from '../core/derive.js';
+import { attacksAgainst, conditionRules } from '../core/conditions.js';
 import * as feats from '../core/feats.js';
 import * as levelup from '../core/levelup.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
@@ -1319,7 +1320,7 @@ export const SUITES = [
           const strong = d('fighter', 4, { abilityMethod: 'array', choices: grab, abilityBonuses: {},
             abilities: { str: 15, dex: 15, con: 10, int: 10, wis: 10, cha: 10 } });
           c.ok(strong.choices.some((x) => x.key === 'feat:fighter:4:increase'), 'Grappler asks which score goes up');
-          const none = d('rogue', 1, { skills: [] });
+          const none = d('rogue', 1, { skills: [], background: '' });
           c.ok(!none.choices.some((x) => /expertise/.test(x.key)), 'expertise waits for a skill');
           c.ok(d('rogue', 1, { skills: ['stealth'] }).choices.some((x) => /expertise/.test(x.key)), 'and then asks');
 
@@ -1844,38 +1845,6 @@ export const SUITES = [
             'item_lost', 'attuned', 'quest_step', 'quest_complete', 'gold_change']) {
             c.ok(!/undefined|NaN/.test(events.describe(t, {})), `${t} reads as words with nothing filled in`, events.describe(t, {}));
           }
-        },
-      },
-      {
-        id: 'server_address_is_checked',
-        title: 'A server address is tidied, and kept only when it answers',
-        why: 'WIRING-12: the app would use another address, and no screen could set one.',
-        async run(c) {
-          c.feature('storage');
-          const d = await import('../core/db.js');
-          for (const [typed, want] of [['192.168.1.20:7801', 'http://192.168.1.20:7801'],
-            [' http://192.168.1.20 ', 'http://192.168.1.20:7801'], ['https://anvil.example/app/', 'https://anvil.example'],
-            ['localhost', 'http://localhost:7801'], ['http://anvil:80/', 'http://anvil']]) {
-            c.eq(d.cleanServerAddress(typed), want, `"${typed}" is understood`);
-          }
-          for (const bad of ['', 'ftp://x', 'javascript:alert(1)//', 'http://me:pw@host', 'a b']) {
-            let said = '';
-            try { d.cleanServerAddress(bad); } catch (err) { said = err.message; }
-            c.ok(said, `"${bad}" is refused with a reason`);
-          }
-          const key = 'toonanvil.serverBase';
-          const was = localStorage.getItem(key);
-          try {
-            localStorage.setItem(key, 'http://before:7801');
-            let said = '';
-            try { await d.setServerBase('127.0.0.1:9'); } catch (err) { said = err.message; }
-            c.ok(/did not answer/.test(said), 'nobody there is said out loud');
-            c.eq(localStorage.getItem(key), 'http://before:7801', 'and the old address stays');
-            await d.setServerBase(location.host);
-            c.eq(localStorage.getItem(key), location.origin, 'one that answers is kept');
-            await d.setServerBase('');
-            c.eq(localStorage.getItem(key), null, 'and empty goes back to this computer');
-          } finally { if (was) localStorage.setItem(key, was); else localStorage.removeItem(key); }
         },
       },
       {
@@ -2475,7 +2444,7 @@ export const SUITES = [
           c.eq([init('advantage'), init('disadvantage'), init('advantage', 'disadvantage')], [[true, false], [false, true], [true, true]], 'and Initiative is rolled that way');
           c.eq(init(undefined), [true, false], 'an older rule that does not say is advantage');
           c.eq(['initiative rolls', 'Initiative roll', ' your Initiative checks ', 'Dexterity checks', 'saves after initiative'].map((on) => hero('fighter', [rule('advantage', on)]).initiativeAdvantage),
-            [true, true, true, false, false], 'however Initiative is written, and nothing else');
+            [true, true, true, true, false], 'however Initiative is written, and as the Dexterity check it is');
         },
       },
       {
@@ -3007,11 +2976,223 @@ export const SUITES = [
             conditions: ['Petrified', 'Poisoned'] };
           const long = engine.longRest(ch, sheet(ch)).patch;
           c.eq(sheet({ ...ch, ...long }).hitDice.remaining, 5, 'a long rest brings every one back');
-          c.eq(long.conditions, ['Petrified', 'Poisoned'], 'and cures nobody of being petrified');
+          c.eq(long.conditions, ['Petrified'], 'the poison is over by morning, and nobody is cured of being petrified');
+          const cursed = engine.longRest(ch, sheet(ch), { over: ['Petrified'] });
+          c.eq([cursed.patch.conditions, cursed.events.map((e) => e.payload.condition).filter(Boolean)],
+            [['Poisoned'], ['Petrified']], 'the player has the last word');
+
+          const spent = makeChar({ classes: [{ class: 'barbarian', level: 5 }], toggles: { rage: 'raging', mine: 'on' },
+            conditions: ['Poisoned', 'Prone'], concentration: 'Bless', hp: { current: 9, temp: 4 } });
+          const hour = engine.shortRest(spent, sheet(spent));
+          c.eq([hour.patch.toggles, hour.patch.conditions, 'concentration' in hour.patch, hour.patch.hp.temp],
+            [{ rage: 'calm', mine: 'on' }, undefined, false, 4], 'an hour ends Rage, and no condition by itself');
+          const told = engine.shortRest(spent, sheet(spent), { over: ['Prone'], spellOver: true });
+          c.eq([told.patch.conditions, told.patch.concentration, told.events.map((e) => e.type)],
+            [['Poisoned'], null, ['rest_short', 'condition_cleared', 'concentration_broken']], 'it ends what it is told to');
+          c.eq(engine.longRest(spent, sheet(spent)).patch.toggles.rage, 'calm', 'and so does a night');
 
           const down = makeChar({ hp: { current: 0 } });
           c.ok(/0 hit points/.test(rest(down, {}).error), 'nobody rests at 0 hit points');
           c.ok(engine.longRest(down, sheet(down)).error, 'nor the whole night');
+        },
+      },
+      {
+        id: 'a_background_gives_its_skills',
+        title: 'The two skills of a background count without a tick',
+        why: 'Its tools and its feat were theirs at once, and its skills were left for the player to tick by hand.',
+        run(c, { sources }) {
+          c.feature('characters', 'backgrounds', 'skills');
+          const at = (background, skills = [], more = {}) => derive(makeChar({ classes: [{ class: 'fighter', level: 1 }],
+            species: 'orc', background, skills, ...more }), sources);
+          const has = (d) => Object.entries(d.skills).filter(([, s]) => s.proficient).map(([k]) => k).sort();
+          c.eq(['acolyte', 'criminal', 'sage', 'soldier'].map((b) => has(at(b))),
+            [['insight', 'religion'], ['sleight of hand', 'stealth'], ['arcana', 'history'], ['athletics', 'intimidation']], 'each of the four');
+          const one = at('soldier').skills.athletics;
+          c.eq([one.mod, at('soldier', ['athletics']).skills.athletics.mod], [5, 5], 'Strength 3 and proficiency 2, once, ticked or not');
+          c.eq(has(at('')), [], 'none without a background');
+          const owed = (skills) => {
+            const ch = makeChar({ classes: [{ class: 'fighter', level: 1 }], species: 'orc', background: 'soldier', skills });
+            return levelup.openQuestions(ch, derive(ch, sources), { ...sources, spells: [] }).find((q) => q.key === 'skills')?.text;
+          };
+          c.eq([owed([]), owed(['perception', 'insight']), owed(['athletics', 'perception'])],
+            ['2 more skills', undefined, '1 more skill'], 'and a class pick spent on one of them is still owed');
+        },
+      },
+      {
+        id: 'a_feat_makes_a_caster',
+        title: 'A feat that brings spells brings a spell list',
+        why: 'A fighter with Magic Initiate saw three names, and could cast none of them.',
+        async run(c, { sources }) {
+          c.feature('characters', 'feats', 'spells');
+          const picks = { 'feat:background': 'magic-initiate', 'feat:background:list': 'list-wizard',
+            'feat:background:ability': 'int', 'feat:background:cantrip-1': 'Fire Bolt',
+            'feat:background:cantrip-2': 'Light', 'feat:background:spell': 'Magic Missile' };
+          const at = (id, level, more = {}) => derive(makeChar({ classes: [{ class: id, level }], background: 'sage',
+            abilities: { str: 16, dex: 12, con: 14, int: 14, wis: 10, cha: 18 }, choices: picks, ...more }), sources);
+          const bolt = { id: 'fire-bolt', name: 'Fire Bolt', level: 0, classes: ['Sorcerer', 'Wizard'] };
+          const f = at('fighter', 1);
+          c.eq(f.spellcasting?.alwaysPrepared.map((s) => s.name), ['Fire Bolt', 'Light', 'Magic Missile'], 'a fighter has the three');
+          c.eq([f.spellcasting.ability, f.spellcasting.saveDc], ['int', 8 + f.proficiencyBonus + f.mods.int], 'by the ability picked, and not the best');
+          c.eq([f.spellcasting.slots.some(Boolean), f.spellcasting.pact], [false, null], 'and no slots');
+          c.eq(f.resources.find((r) => /Magic Missile/.test(r.name))?.current, 1, 'one casting a day');
+          c.eq(derive(makeChar({ classes: [{ class: 'fighter', level: 1 }], choices: {} }), sources).spellcasting, null, 'a fighter without it has none');
+          const s = at('sorcerer', 1);
+          c.eq([s.spellcasting.ability, heroacts.castingFor(s, bolt).ability], ['cha', 'int'], 'a sorcerer casts the spells of the feat by its own ability');
+          c.eq(heroacts.castingFor(at('sorcerer', 1, { spells: { known: ['fire-bolt'], prepared: [] } }), bolt).ability, 'cha',
+            'unless they learned it too');
+        },
+      },
+      {
+        id: 'rage_ends_with_whoever_rages',
+        title: 'Nobody rages who can take no action',
+        why: 'A barbarian at 0 hit points kept the resistances of Rage.',
+        async run(c, { sources, engine }) {
+          c.feature('combat', 'conditions', 'rage');
+          const { strikeHero } = await import('../modes/dm/runner.js');
+          const at = (level, more = {}) => makeChar({ classes: [{ class: 'barbarian', level }], toggles: { rage: 'raging', land: 'arid' }, ...more });
+          const after = (name, level = 5) => engine.conditionEnds(at(level), name).hero.toggles;
+          c.eq(['Stunned', 'Unconscious', 'Poisoned', 'Prone'].map((x) => after(x).rage), ['calm', 'calm', 'raging', 'raging'], 'what ends it');
+          c.eq([after('Stunned', 15).rage, after('Unconscious', 15).rage], ['raging', 'calm'], 'Persistent Rage lasts until Unconscious');
+          c.eq(after('Stunned').land, 'arid', 'a choice that is no stance stays');
+          const hit = (n) => strikeHero(at(5, { hp: { current: 9 } }), sources, -n).hero;
+          c.eq([hit(3).toggles.rage, hit(200).toggles.rage], ['raging', 'calm'], 'and dropping to 0 ends it');
+        },
+      },
+      {
+        id: 'homebrew_advantage_keeps_its_limits',
+        title: 'Advantage that homebrew gives sometimes is not given always',
+        why: 'The import cut "Stealth checks in dim light" to "Stealth", and the sheet rolls by those words.',
+        async run(c) {
+          c.feature('homebrew', 'mapping');
+          const { suggestForFeature } = await import('../homebrew/mapping.js');
+          const { readRolls } = await import('../core/tilts.js');
+          const counted = (text) => {
+            const e = suggestForFeature({ name: 'X', level: 3, text }, { class: 'fighter' })
+              .map((x) => x.effect || x).find((x) => x.type === 'advantage_rule');
+            c.ok(!!e, `a rule comes of: ${text}`);
+            return e && !e.when ? readRolls(e.on) : null;
+          };
+          for (const [text, want] of [
+            ['You have advantage on Stealth checks.', ['check:stealth']],
+            ['You feel calm. You gain advantage on Insight checks and Wisdom saving throws.', ['check:insight', 'save:wis']],
+            ['You have advantage on Strength checks and Strength saving throws.', ['check:str', 'save:str']],
+            ['You have advantage on Stealth checks made in dim light.', null],
+            ['While raging, you have advantage on Athletics checks.', null],
+            ['If you are bloodied, you have advantage on attack rolls.', null],
+            ['Once per turn you can gain advantage on attack rolls.', null],
+            ['As a bonus action, you gain advantage on Strength checks.', null],
+            ['You have advantage on Strength saving throws while your blade burns.', null],
+          ]) c.eq(counted(text), want, text);
+          c.eq(readRolls('Stealth'), null, 'what an older import cut short stays a reminder');
+        },
+      },
+      {
+        id: 'conditions_apply',
+        title: 'A condition changes the rolls, and not only the label',
+        why: 'All but Exhaustion were a tag: a poisoned hero attacked as if nothing were wrong.',
+        run(c, { sources }) {
+          c.feature('combat', 'conditions');
+          const at = (...conditions) => derive(makeChar({ classes: [{ class: 'fighter', level: 5 }], conditions }), sources);
+          const says = (d) => ({
+            attack: d.attacks.every((a) => a.advantage) ? 'adv' : d.attacks.every((a) => a.disadvantage) ? 'dis' : '',
+            check: d.condition.checks.length && Object.values(d.skills).every((s) => s.disadvantage) ? 'dis' : '',
+            dex: d.saves.dex.fails ? 'fail' : d.saves.dex.disadvantage ? 'dis' : '',
+            str: d.saves.str.fails ? 'fail' : d.saves.str.disadvantage ? 'dis' : '',
+            wis: d.saves.wis.fails || d.saves.wis.disadvantage ? 'bad' : '',
+            init: (d.initiativeAdvantage ? 'adv' : '') + (d.initiativeDisadvantage ? 'dis' : ''),
+            stop: d.speeds.walk === 0, idle: d.condition.idle.length > 0 });
+          const none = { attack: '', check: '', dex: '', str: '', wis: '', init: '', stop: false, idle: false };
+          const out = { dex: 'fail', str: 'fail', init: 'dis', idle: true };
+          for (const [name, want] of Object.entries({
+            Blinded: { attack: 'dis' }, Charmed: {}, Deafened: {},
+            Frightened: { attack: 'dis', check: 'dis', init: 'dis' }, Grappled: { stop: true },
+            Incapacitated: { idle: true, init: 'dis' }, Invisible: { attack: 'adv', init: 'adv' },
+            Paralyzed: { ...out, stop: true }, Petrified: { ...out, stop: true },
+            Poisoned: { attack: 'dis', check: 'dis', init: 'dis' }, Prone: { attack: 'dis' },
+            Restrained: { attack: 'dis', dex: 'dis', stop: true }, Stunned: out,
+            Unconscious: { ...out, attack: 'dis', stop: true },
+          })) {
+            const d = at(name);
+            c.eq(says(d), { ...none, ...want }, `${name} does what the rules say`);
+            c.ok(d.condition.lines[0].text.length > 10, `${name} is explained`);
+          }
+          c.eq(says(at()), none, 'and without one nothing is changed');
+          c.eq(at('Poisoned').passivePerception, at().passivePerception - 5, 'disadvantage is 5 off a passive score');
+          c.eq(at('Petrified').resistances.length, 13, 'stone resists everything');
+          c.eq(says(at('Petrified', 'Poisoned')).attack, '', 'and is not poisoned');
+
+          const two = (...faces) => ({ die: (n) => (n === 20 ? faces.shift() : 1) });
+          const hit = (d, more, ...f) => heroacts.rollAttack(d.attacks[0], d, { ...more, rng: two(...f) }).roll;
+          c.eq([hit(at('Poisoned'), {}, 15, 4).nat, hit(at(), {}, 15, 4).nat, hit(at('Invisible'), {}, 4, 15).nat],
+            [4, 15, 15], 'the dice follow');
+          c.eq(hit(at('Poisoned'), { advantage: true }, 15, 4).faces.length, 1, 'one of each is neither');
+          c.eq(hit(at('Poisoned', 'Invisible'), {}, 15, 4).faces.length, 1, 'also when both are conditions');
+
+          const wizard = derive(makeChar({ classes: [{ class: 'wizard', level: 5 }], conditions: ['Restrained'] }), sources);
+          const bolt = { name: 'Fire Bolt', kind: 'attack', toHit: 5, dice: '1d10', type: 'fire', times: 1 };
+          c.eq(spellcast.rollSpell(bolt, wizard, { rng: two(15, 4) }).rolls[0].d20.nat, 4, 'a spell that attacks is an attack');
+
+          c.eq([attacksAgainst(['Prone']), attacksAgainst(['Prone', 'Restrained']), attacksAgainst(['Unconscious'])],
+            [{ near: 'advantage', far: 'disadvantage', crit: false }, { near: 'advantage', far: '', crit: false },
+              { near: 'advantage', far: '', crit: true }], 'and so do the attacks against them');
+          const warded = conditionRules(['Poisoned', 'Prone'], ['poisoned']);
+          c.eq([warded.checks, warded.attacks], [[], ['Prone']], 'whoever is immune feels nothing of it');
+        },
+      },
+      {
+        id: 'advantage_that_is_written_counts',
+        title: 'A rule that gives advantage is rolled, and one the app cannot be sure of is only told',
+        why: 'Danger Sense, Rage and a Champion stood on the sheet as a line, and the dice knew nothing of them.',
+        async run(c, { sources, mechanics, spells }) {
+          c.feature('combat', 'advantage');
+          const { readRolls, tiltWords } = await import('../core/tilts.js');
+          const read = (words) => (readRolls(words) || ['?']).join(' ');
+          for (const [words, want] of Object.entries({
+            'Strength checks and saves': 'check:str save:str', 'Strength checks and Strength saving throws': 'check:str save:str',
+            'Dexterity saving throws': 'save:dex', 'Athletics checks': 'check:athletics', 'Stealth checks': 'check:stealth',
+            'Wisdom (Perception) checks': 'check:perception', 'Sleight of Hand checks': 'check:sleight of hand',
+            'Intelligence, Wisdom, and Charisma saving throws': 'save:int save:wis save:cha',
+            'Wisdom saves and Death saving throws': 'save:wis death', 'attack rolls, ability checks, and saving throws': 'attack check save',
+            'ability checks and saving throws': 'check save', 'D20 Tests': 'check save attack', 'melee weapon attack rolls': 'attack:melee:weapon',
+            'Sorcerer spell attacks': 'attack:spell:sorcerer', 'Initiative rolls': 'initiative',
+            // Not sure, so not counted.
+            'saves against poison': '?', 'Deception checks to appear harmless': '?', 'Perception checks that rely on smell': '?',
+            "attacks against your Hunter's Mark target": '?', 'your next attack': '?', Dexterity: '?', '': '?',
+            'Strength checks and attack rolls': '?', 'Stealth checks and saving throws': '?', 'Animal Handling checks with horses': '?',
+          })) c.eq(read(words), want, `"${words}"`);
+
+          const at = (id, level, more = {}, own = []) => derive(makeChar({ classes: [{ class: id, level, subclass: more.subclass }], ...more }),
+            own.length ? { ...sources, srdEffects: { ...sources.srdEffects, [id]: { ...sources.srdEffects[id],
+              [Object.keys(sources.srdEffects[id])[0]]: own } } } : sources);
+          const up = (list) => Object.entries(list).filter(([, x]) => x.advantage).map(([k]) => k);
+          const sense = at('barbarian', 2);
+          c.eq([up(sense.saves), sense.saves.dex.tilt.up], [['dex'], ['Danger Sense']], 'Danger Sense is Dexterity saves, and is named');
+          c.eq(up(at('barbarian', 2, { conditions: ['Incapacitated'] }).saves), [], 'and not for whoever is Incapacitated');
+          const rage = at('barbarian', 2, { toggles: { rage: 'raging' } });
+          c.eq([up(rage.checks), up(rage.saves), up(rage.skills)], [['str'], ['str', 'dex'], ['athletics']], 'Rage: a Strength check is Athletics too');
+          c.eq(rage.attacks.some((a) => a.advantage), false, 'and no attack');
+          const champion = at('fighter', 3, { subclass: 'champion' });
+          c.eq([up(champion.skills), up(champion.checks), champion.initiativeAdvantage], [['athletics'], [], true], 'a Champion: Athletics, and not every Strength check');
+          c.eq(tiltWords(champion.skills.athletics.tilt), ['Remarkable Athlete'], 'which the card says');
+          const sick = at('fighter', 3, { subclass: 'champion', conditions: ['Poisoned'] }).skills.athletics;
+          c.eq([sick.advantage, sick.disadvantage, tiltWords(sick.tilt).join(', ')], [true, true, 'Remarkable Athlete (advantage), Poisoned (disadvantage)'],
+            'one of each is neither, and the card says why');
+
+          const wise = (on, mode = 'advantage', when) => at('cleric', 5, {}, [{ type: 'advantage_rule', mode, on, when }]);
+          c.eq(up(wise('Wisdom saving throws').saves), ['wis'], 'one save');
+          c.eq([up(wise('saving throws').saves).length, heroacts.deathEdge(wise('saving throws')).advantage], [6, true], 'every save, the death save too');
+          c.eq(wise('Perception checks').passivePerception - wise('Stealth checks').passivePerception, 5, 'advantage is 5 on a passive score');
+          c.eq([up(wise('saves against poison').saves), wise('saves against poison').advantages.length], [[], 1], 'a doubt stays a line');
+          c.eq(wise('attack rolls', 'advantage', 'against a creature Grappled by you').attacks[0].advantage, false, 'and so does one with a condition of its own');
+          c.eq([wise('attack rolls', 'disadvantage').attacks[0].disadvantage, wise('ranged attack rolls').attacks[0].advantage], [true, false], 'attacks, near and far');
+
+          const two = (...faces) => ({ die: (n) => (n === 20 ? faces.shift() : 1) });
+          const sorcery = (on) => at('sorcerer', 3, { toggles: { 'innate-sorcery': on } });
+          const bolt = spells.find((x) => x.name === 'Fire Bolt');
+          const mech = mechanics[bolt.id];
+          const cast = (d) => spellcast.rollSpell(spellcast.planSpell(bolt, mech, d), d, { rng: two(4, 15) }).rolls[0];
+          c.eq([cast(sorcery('on')).d20.nat, cast(sorcery('off')).d20.nat], [15, 4], 'a sorcerer\'s own spell attacks');
+          c.ok(cast(sorcery('on')).why.includes('Innate Sorcery'), 'with its name', cast(sorcery('on')).why);
         },
       },
       {
@@ -3038,6 +3219,26 @@ export const SUITES = [
 
           c.eq(heroacts.rollDeathSave(worn, { die: () => 12 }).successes, 0, 'a death save is a d20 roll too');
           c.eq(heroacts.rollDeathSave(fresh, { die: () => 12 }).successes, 1, 'which 12 would have made');
+
+          // Two dice, as they come: the first misses, the second makes it.
+          const two = (...faces) => ({ die: () => faces.shift() });
+          const roll = (d, mode, ...faces) => heroacts.rollDeathSave(d, two(...faces), mode);
+          c.eq([roll(fresh, {}, 4, 15).outcome, roll(fresh, { advantage: true }, 4, 15).outcome,
+            roll(fresh, { disadvantage: true }, 15, 4).outcome,
+            roll(fresh, { advantage: true, disadvantage: true }, 4, 15).outcome],
+          ['failure', 'success', 'failure', 'failure'], 'a death save is rolled with advantage or disadvantage when asked');
+          const champion = derive(makeChar({ classes: [{ class: 'fighter', level: 18, subclass: 'champion' }] }), sources);
+          c.eq(heroacts.deathEdge(champion), { advantage: true, disadvantage: false, twenty: 18 }, 'Survivor speaks of death saves');
+          c.eq([roll(champion, {}, 4, 15).outcome, roll(champion, { disadvantage: true }, 4, 15).outcome],
+            ['success', 'failure'], 'so theirs has advantage by itself, and one of each is neither');
+          c.eq([roll(champion, {}, 4, 18).outcome, roll(fresh, { advantage: true }, 4, 18).outcome],
+            ['revive', 'success'], 'and 18 is a 20 for them alone');
+          const cursed = { ...fresh, disadvantages: [{ mode: 'disadvantage', on: 'Death Saving Throws' }] };
+          c.eq(roll(cursed, {}, 15, 4).outcome, 'failure', 'a rule can make it harder too');
+          c.eq(heroacts.deathEdge({ ...fresh, advantages: [{ on: 'Dexterity saving throws' }] }).advantage, false,
+            'another save is not this one');
+          const warded = { ...fresh, saves: { ...fresh.saves, con: { ...fresh.saves.con, bonus: 2 } } };
+          c.eq(heroacts.rollDeathSave(warded, { die: () => 8 }).outcome, 'success', 'what is added to every save is added here');
 
           let hero = engine.gainTemp(makeChar({ hp: { current: 20 } }), 8);
           hero = engine.gainTemp(hero, 5);
@@ -5010,7 +5211,9 @@ export const SUITES = [
             // carrying your writing AND offered on ElevenLabs, because there
             // is no local voice model. The rule did not bend - the row moved
             // to the not-offered list, where it says why.
-            if (cap.contentClass === 'user') {
+            // The recap alone has a switch, and the server lists nobody else
+            // for it while that is off.
+            if (cap.contentClass === 'user' && !(cap.id === 'session_recap' && caps.recapAway === true)) {
               c.same(cap.providers, ['ollama'],
                 `${cap.id} carries the user's writing, so it is local-only`);
             }
@@ -5483,6 +5686,7 @@ export const SUITES = [
           c.eq(moments.momentFor({ type: 'crit', payload: {} }), null,
             'the separate crit event is silent, or an attack crit would ring twice');
           const revive = moments.momentFor({ type: 'death_save', payload: { roll: 20 } });
+          c.eq(moments.momentFor({ type: 'death_save', payload: { roll: 18, result: 'revive' } })?.sting, 'revive', 'and so is an 18 for a Champion');
           c.eq(revive?.sting, 'revive', 'a twenty on a death save is the revive');
           c.ok(!!revive?.title, 'and it is a moment with a card');
           c.eq(moments.momentFor({ type: 'death_save', payload: { roll: 11 } })?.sting,

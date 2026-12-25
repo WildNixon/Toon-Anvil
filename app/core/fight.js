@@ -12,6 +12,7 @@
  * marker and nothing else, and every screen would have grown its own answer.
  */
 
+import { conditionRules } from './conditions.js';
 import { d20, parse } from './dice.js';
 import { defaultRng } from './rng.js';
 
@@ -451,10 +452,9 @@ export function stepLines(did, nameOf = (id) => id) {
  * { disadvantage } when it is harder. Strength and Dexterity only.
  */
 export function saveEdge(conditions, ability) {
-  if (ability !== 'str' && ability !== 'dex') return {};
-  const has = (name) => (conditions || []).includes(name);
-  if (['Paralyzed', 'Petrified', 'Stunned', 'Unconscious'].some(has)) return { fails: true };
-  return ability === 'dex' && has('Restrained') ? { disadvantage: true } : {};
+  const does = conditionRules(conditions);
+  if ((ability === 'str' || ability === 'dex') && does.fails.length) return { fails: true };
+  return ability === 'dex' && does.dexSave.length ? { disadvantage: true } : {};
 }
 
 /**

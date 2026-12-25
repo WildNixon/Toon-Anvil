@@ -247,6 +247,7 @@ function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
     down: `${lost} at 0 hit points`,
     condition: `${lost}: ${condition}`,
     dead: `${lost} by dying`,
+    rest: `${spell} ran out during a rest`,
     'let go': `Let go of ${spell}`,
     changed: `Stopped concentrating on ${spell}, now on ${to}`,
     cast: to === spell ? `The first ${spell} ended when it was cast again` : `Stopped concentrating on ${spell} to cast ${to}`,

@@ -19,8 +19,8 @@ enforcing who may see and change what.
 It runs entirely on your machine. No account, no upload, no network beyond
 your own wifi. Writing help, portraits and sound are optional connectors,
 priced and explained before you commit a key. Your own writing never leaves the
-machine, with one exception you confirm each time: the words for a portrait
-drawn by a paid service.
+machine, with two exceptions you confirm each time: the words for a portrait
+drawn by a paid service, and a recap, if you turn that on in Settings.
 
 **On Windows:** [download the ZIP](https://github.com/WildNixon/Toon-Anvil/archive/refs/heads/main.zip),
 extract it, and double-click **1-INSTALL-Toon-Anvil**. On macOS and Linux:
@@ -65,7 +65,7 @@ raw JSON, and a play guide — every line tagged with where it came from:
 
 ---
 
-## Status: v3.6.0 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
+## Status: v3.6.1 (see [CHANGELOG.md](https://github.com/WildNixon/Toon-Anvil/blob/main/CHANGELOG.md))
 
 3.0 is the one that is ready for a table. Heroes follow the 2024 rules from
 level 1 to 20, every class has its own look, and the DM has a chart board. Bad
@@ -84,10 +84,10 @@ the connectors — is in the changelog, one dated entry per epic.
 
 | Area | What was verified |
 |---|---|
-| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text. Balance verdict, auto-balance, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
+| **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies. |
-| **Play** | AC, HP, proficiency, initiative, passive Perception, all 13 conditions, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. |
+| **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
@@ -352,11 +352,12 @@ Three rules the server enforces rather than promises:
   open the machine running the server may spend, so solo play needs nothing.
   Each paid call names the service, the model and the price that was shown, and
   the server refuses it when any of them is no longer the DM's choice.
-- **Writing jobs that carry your own words go to a local model only.** Homebrew
-  prose, book extracts, campaign lore and session chronicles are marked
+- **Writing jobs that carry your own words go to a local model.** Homebrew
+  prose, book extracts, campaign lore and session recaps are marked
   `contentClass: 'user'` in the catalogue and are routed to Ollama. With no
   local model running, those capabilities *refuse with a reason* — they never
-  quietly fall back to a hosted provider. The promise elsewhere in this README
+  quietly fall back to a hosted provider. Only the recap has a switch, off at
+  the start, that lets a service you choose do it. The promise elsewhere in this README
   that your homebrew is never uploaded anywhere stays literally true.
 - **Completion length is clamped.** An unclamped integer from a request body
   is how one call becomes a hundred dollars.

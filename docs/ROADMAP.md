@@ -77,6 +77,26 @@ A person has listened to the six ambient sounds: each sounds like its name.
 **Not in 3.6.** New screens, new rules, and anything that changes what an older
 hero has on the sheet without somebody choosing it.
 
+## 3.6.1
+
+- Bringing in your own homebrew works for ordinary files: web pages, Markdown,
+  text, JSON and PDF, dropped or pasted, with everything correctable before it
+  is saved.
+- Conditions change the rolls, and death saves can have advantage.
+- Rules that give advantage count in the roll and are not only listed.
+- A switch, off at the start, lets a recap go to a service the DM chose.
+- The Chrome side panel is gone.
+
+## Then: 3.7
+
+- **Effects from the party and the DM.** A buff is given to a hero, is listed on
+  their sheet, counts by itself, and runs out in rounds during a fight.
+- **Trading between heroes.** Items and coins, both sides agree, and the DM
+  approves each trade (the default), only watches, or switches it off. Every
+  trade is logged for the DM in all three. A party chest.
+- **Adventures.** A PDF becomes pages in the World book, monsters, items and
+  people, and only the DM sees them until they are shown.
+
 ## After 3.6
 
 - A real evening on real phones. Only simulated ones have been played.
@@ -88,5 +108,3 @@ hero has on the sheet without somebody choosing it.
   forgets the cost of a paid call when it is closed in the middle of one; a
   player's phone is sent the saves other heroes owe, with their DC.
 - Paid services were tried against stand-ins only, never with a real key.
-- To decide: whether a recap may go to a paid service. Today it may not.
-- To decide: whether the Chrome side panel stays.

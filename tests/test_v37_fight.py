@@ -300,6 +300,23 @@ class TheSave(Table):
         self.came(lambda: self.shared().get("call"), None)
         self.assertEqual(self.disk("characters", "kim")["hp"]["current"], 28)
 
+    def test_a_save_on_the_phone_goes_by_the_sheets_rules(self):
+        """Rage gives advantage on a Strength save, and nobody Paralyzed makes one."""
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "toggles": {"rage": "raging"},
+                                 "classes": [{"class": "barbarian", "level": 3, "subclass": None}]})
+        self.keep("characters", {**hero("ann", "Ann Ashdown"), "conditions": ["Paralyzed"]})
+        dm = self.desk()
+        self.fight(dm, ("Goblin Warrior", 1))
+        kim, ann = self.open("sheet", token=self.kim), self.open("table", token=self.ann)
+        self.ask(dm, ability="Str", dc="12", damage="", who="Every hero and ally")
+        self.shows(kim, "with advantage", ".save-ask")
+        self.shows(ann, "By the rules this one fails: Paralyzed", ".save-ask")
+        self.assertEqual(ann.locator(".save-ask button:text-matches('^Roll')").count(), 0)
+        self.sees(dm.locator(".call-open li:has-text('Ann Ashdown')"), "cannot make this save")
+        kim.click(".save-ask button:text-matches('^Roll it')")
+        self.came(lambda: [(e["payload"]["advantage"], len(e["payload"]["faces"])) for e in self.story("roll")], [(True, 2)])
+        self.assertEqual(dm.crashed + kim.crashed + ann.crashed, [])
+
     def test_a_player_cannot_answer_for_somebody_else(self):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))

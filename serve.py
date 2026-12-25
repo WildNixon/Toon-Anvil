@@ -3,9 +3,8 @@
     python serve.py [--port 7801] [--host 127.0.0.1]
 
 Serves app/ as a PWA (correct MIME types, no-cache on source so edits show up
-on reload) and exposes a small JSON API so the installed PWA and the Chrome
-side-panel extension - which live on different origins and therefore cannot
-share IndexedDB - can read and write ONE dataset.
+on reload) and exposes a small JSON API, so that every browser and phone at the
+table reads and writes ONE dataset.
 
 Records are stored as readable JSON on disk under data/, so characters are
 diffable, backup-able and directly handable to a DM. The event log is JSON
@@ -183,60 +182,105 @@ def write_manifest(man: dict) -> None:
     shelf_mod.write_manifest(man, {"manifest": MANIFEST})
 
 
-def autosplit_inbox() -> list[dict]:
+_hashes: dict[tuple, str] = {}
+
+
+def inbox_hash(path: Path) -> str | None:
+    """The hash of a file in the inbox, worked out once for each version of it."""
+    try:
+        st = path.stat()
+        key = (str(path), st.st_size, st.st_mtime_ns)
+        if key not in _hashes:
+            _hashes[key] = file_hash(path)
+        return _hashes[key]
+    except OSError:
+        return None
+
+
+def autosplit_inbox() -> list[str]:
     """Split any PDF in the inbox that we have not already processed.
 
     Keyed by file HASH rather than name, so re-dropping the same document is a
     no-op and renaming it is not. Output goes to library/extracted/<document>/,
-    never back into the inbox.
+    never back into the inbox. One that was refused is known too, and only a
+    person has it tried again.
     """
-    if not INBOX.exists():
+    tools_on_path()
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    from extras import READ_PDF, missing                       # noqa: PLC0415
+    # Without the packages nothing is recorded, so the files are split on the
+    # first visit after they are installed.
+    if missing(READ_PDF):
         return []
-    done = read_manifest().get("processed", {})
-    results = []
-    fresh = {}
-
-    for path in sorted(INBOX.iterdir()):
+    names = []
+    for path in sorted(INBOX.iterdir()) if INBOX.exists() else []:
         if not path.is_file() or path.suffix.lower() != ".pdf":
             continue
-        try:
-            digest = file_hash(path)
-        except OSError:
+        digest = inbox_hash(path)
+        if not digest or digest in read_manifest().get("processed", {}):
             continue
-        if digest in done or digest in fresh:
-            continue
-        try:
-            tools_on_path()
-            from split_pdf import split as split_pdf_file      # noqa: PLC0415
-            report = split_pdf_file(path)
-            fresh[digest] = {
-                "file": path.name,
-                "at": now_iso(),
-                "outputDir": report.get("outputDir"),
-                "written": report.get("written", {}),
-            }
-            results.append(report)
-        except ImportError:
-            # No PDF packages. Not recorded as done, so the file is split on
-            # the first visit after they are installed.
-            break
-        except Exception as exc:                               # noqa: BLE001
-            fresh[digest] = {"file": path.name, "at": now_iso(),
-                             "error": f"{type(exc).__name__}: {exc}"}
-            results.append({"file": path.name, "error": str(exc)})
+        with shelf_mod.one_at_a_time(digest):
+            if digest in read_manifest().get("processed", {}):
+                continue                                       # dropped on the page meanwhile
+            try:
+                new = shelf_mod.read_book(path, digest, {"file": path.name, "at": now_iso()}, _shelf_paths())
+            except ImportError:
+                break
+            # Every manifest writer takes the one lock, and only after a change.
+            with shelf_mod.MANIFEST_LOCK:
+                man = read_manifest()
+                man.setdefault("processed", {})[digest] = new
+                write_manifest(man)
+        names.append(path.name)
+        _split_now.append(path.name)
+    if read_manifest().get("processed"):
+        shelf_mod.refresh_small(_shelf_paths(), INBOX)
+    return names
 
-    # Write only when something actually changed - this used to rewrite the
-    # manifest on EVERY /api/library call, which would clobber entries a CLI
-    # organise wrote in between our read and our write. And take the shelf's
-    # lock: every manifest writer shares the one lock or none of them count.
-    if fresh:
-        tools_on_path()
-        from shelf import MANIFEST_LOCK                        # noqa: PLC0415
-        with MANIFEST_LOCK:
-            man = read_manifest()
-            man.setdefault("processed", {}).update(fresh)
-            write_manifest(man)
-    return results
+
+# The reading of the inbox goes on beside the page that asked for the list.
+_split_now: list[str] = []
+_inbox_reader: threading.Thread | None = None
+_inbox_lock = threading.Lock()
+INBOX_WAIT = 1.5        # a small file is done by then, and is in the first answer
+
+
+def read_inbox() -> list[str]:
+    """Start reading what is new in the inbox, if nobody does. The names of the
+    files that were finished since the last call."""
+    global _inbox_reader
+    started = None
+    with _inbox_lock:
+        if not (_inbox_reader and _inbox_reader.is_alive()):
+            _inbox_reader = started = threading.Thread(target=autosplit_inbox, daemon=True)
+            started.start()
+    if started:
+        started.join(INBOX_WAIT)
+    names = _split_now[:]
+    del _split_now[:len(names)]
+    return names
+
+
+def book_answer(entry: dict, digest: str) -> dict:
+    """What the page is told after a book was read."""
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    return {
+        "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
+        "name": entry.get("file"), "hash": entry.get("hash", digest),
+        "category": entry.get("category"),
+        "confidence": entry.get("confidence"),
+        "evidence": entry.get("evidence", []),
+        "slug": shelf_mod.folder_name(entry),
+        "written": entry.get("written", {}),
+        "pages": entry.get("pages"),
+        "error": entry.get("error"),
+        **shelf_mod.found_in(entry),
+    }
+
+
+def _shelf_paths() -> dict:
+    return {"shelf": SHELF, "extracted": EXTRACTED, "manifest": MANIFEST}
+
 
 # --------------------------------------------------------------------------
 # change feed
@@ -561,6 +605,10 @@ def safe_name(raw: str) -> bool:
     return bool(NAME_RE.fullmatch(raw))
 
 
+# Files whose bare text was refused too, so that asking again costs nothing.
+_no_text: dict[str, str] = {}
+
+
 def extract_pdf_text(path) -> tuple[str, str | None]:
     """Pull text out of a PDF.
 
@@ -569,21 +617,28 @@ def extract_pdf_text(path) -> tuple[str, str | None]:
     recovers glyphs in layout order, which interleaves columns. We return what
     we get and flag it rather than pretending it is clean.
     """
+    tools_on_path()
+    import pdf_guard                                           # noqa: PLC0415
+    import shelf as shelf_mod                                  # noqa: PLC0415
+    from extras import READ_PDF, require                       # noqa: PLC0415
     try:
-        tools_on_path()
-        from extras import READ_PDF, require
         require(READ_PDF[:1], "Reading PDFs")
-        from pypdf import PdfReader
+        digest = file_hash(path)
+        with shelf_mod.one_at_a_time(digest):
+            entry = read_manifest().get("processed", {}).get(digest) or {}
+            say = entry.get("say") if entry.get("why") in ("heavy", "stopped") else _no_text.get(digest)
+            if say:
+                return "", say
+            return pdf_guard.run("text", {"path": str(path)}, digest, path.name), None
     except ImportError as exc:
         return "", str(exc)
-    try:
-        reader = PdfReader(str(path))
-        pages = []
-        for page in reader.pages:
-            pages.append(page.extract_text() or "")
-        return "\n\n".join(pages), None
+    except pdf_guard.Heavy as exc:
+        _no_text[digest] = shelf_mod.why_unread(exc)[0]
+        return "", _no_text[digest]
+    except pdf_guard.Stopped as exc:
+        return "", shelf_mod.why_unread(exc)[0]
     except Exception as exc:                      # noqa: BLE001 - report, don't crash
-        return "", f"{type(exc).__name__}: {exc}"
+        return "", f"{getattr(exc, 'kind', type(exc).__name__)}: {exc}"
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
@@ -1102,16 +1157,28 @@ class Handler(SimpleHTTPRequestHandler):
         self._as = None                        # see _look_as
         if ok and self.command not in ("GET", "HEAD", "OPTIONS") and "as" in parse_qs(
                 urlparse(self.path).query, keep_blank_values=True):
-            self._drain()
-            self.close_connection = True       # it may have been too much to read
+            self.close_connection = True
+            self._drop_body()
             self._send_json({"error": "nothing is changed while you look as somebody else"}, 403)
             return False
         if ok and self._from_elsewhere():
-            self._drain()
-            self.close_connection = True       # it may have been too much to read
+            self.close_connection = True
+            self._drop_body()
             self._send_json({"error": "that request came from another website"}, 403)
             return False
         return ok
+
+    def _drop_body(self, most: int = 1024 * 1024) -> None:
+        """Read what came with a request that is refused before its route. With
+        something unread, closing the line can take the answer with it: Windows
+        then tells the page of a lost connection, and not of the refusal."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if 0 < n <= most:
+                self.connection.settimeout(2)      # it is closed after this
+                self.rfile.read(n)
+        except (ValueError, OSError):
+            pass
 
     def _from_elsewhere(self) -> bool:
         """Was this sent by a web page that is not this app?
@@ -1127,7 +1194,7 @@ class Handler(SimpleHTTPRequestHandler):
         if host and not own_name(host):
             return True
         origin = (self.headers.get("Origin") or "").strip().lower()
-        if not origin or origin.startswith("chrome-extension://"):
+        if not origin:
             return False
         there = origin.partition("://")[2]
         return there != host and not (is_loopback(there) and is_loopback(host)
@@ -1137,19 +1204,6 @@ class Handler(SimpleHTTPRequestHandler):
         if getattr(self, "_quiet", False):
             return
         sys.stderr.write(f"  {self.address_string()} - {fmt % args}\n")
-
-    def _cors(self) -> None:
-        # The extension runs on chrome-extension://<id>; let it talk to us, and
-        # nobody else: "*" let any web page read the join code.
-        origin = self.headers.get("Origin") or ""
-        if not origin.lower().startswith("chrome-extension://"):
-            return
-        self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers",
-                 "Content-Type,Authorization,X-Toon-Token,"
-                 "X-Toon-Client,X-Filename")
 
     def _send_json(self, payload, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1163,7 +1217,6 @@ class Handler(SimpleHTTPRequestHandler):
                 body = gzip.compress(body, 1)
                 self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -1212,7 +1265,7 @@ class Handler(SimpleHTTPRequestHandler):
           wifi can give such a name to 127.0.0.1. Only the loopback names and
           the very address the call came in on will do;
         - a browser always says where a POST comes from, so no Origin, another
-          port or an extension's (any of them, not only ours) is a no;
+          port or a browser extension's is a no;
         - at an open table it takes the DM's token: a player may be using a
           browser on this computer.
         """
@@ -1504,17 +1557,6 @@ class Handler(SimpleHTTPRequestHandler):
         raw = self.rfile.read(n)
         return raw if len(raw) == n else None
 
-    def _drain(self) -> None:
-        """Read the body of a request that is refused, and forget it.
-
-        Closing on an unread body resets the connection, and Windows then
-        throws away the refusal the caller was about to read. Kept open, the
-        body is taken for the next request. Up to 1 MB: what is longer is not
-        worth reading to say no to, and then the connection is closed.
-        """
-        if self.headers.get("Content-Length") and self._read_bytes(1024 * 1024) is None:
-            self.close_connection = True
-
     def _shelf_guard(self):
         """(allowed, response_tuple). The forge posture exactly: with no table
         open the door is open - solo must not grow a login - and the moment a
@@ -1674,12 +1716,6 @@ class Handler(SimpleHTTPRequestHandler):
             f.close()
             raise
 
-    def do_OPTIONS(self) -> None:
-        self.send_response(204)
-        self._cors()
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-
     # ---- routing -------------------------------------------------------
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -1699,14 +1735,12 @@ class Handler(SimpleHTTPRequestHandler):
     def do_PUT(self) -> None:
         parsed = urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
+        payload = self._read_json()              # drain before judging
         if len(parts) != 3 or parts[0] != "api" or parts[1] not in KINDS:
-            self._drain()
             return self._send_json({"error": "unknown endpoint"}, 404)
         rid = safe_id(parts[2])
         if not rid:
-            self._drain()
             return self._send_json({"error": "bad id"}, 400)
-        payload = self._read_json()
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
         payload["id"] = rid       # the address decides, so no hero poses as another
@@ -1923,8 +1957,10 @@ class Handler(SimpleHTTPRequestHandler):
             allowed, err = self._shelf_guard()
             if not allowed:
                 return self._send_json(*err)
-            name = (self.headers.get("X-Filename") or "").strip()
-            if not safe_name(name) or not name.lower().endswith(".pdf"):
+            q = parse_qs(parsed.query)
+            name = self.headers.get("X-Filename") or ""
+            name = (unquote(name) if self.headers.get("X-Filename-Encoded") else name).strip()
+            if not name.lower().endswith(".pdf") or re.search(r"[/\\\x00-\x1f]|\.\.", name):
                 return self._send_json(
                     {"error": "X-Filename must be a .pdf file name"}, 400)
             if raw is None:
@@ -1935,7 +1971,7 @@ class Handler(SimpleHTTPRequestHandler):
 
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
-            q = parse_qs(parsed.query)
+            name = shelf_mod.clean_name(name)
             category = (q.get("category") or [None])[0]
             if category is not None and category not in shelf_mod.CATEGORIES:
                 return self._send_json({"error": "unknown category"}, 400)
@@ -1952,25 +1988,17 @@ class Handler(SimpleHTTPRequestHandler):
                 incoming.mkdir(parents=True, exist_ok=True)
                 tmp = incoming / f"{digest}-{name}"
                 tmp.write_bytes(raw)
-                entry = shelf_mod.shelve_file(tmp, category, origin="upload",
+                entry = shelf_mod.shelve_file(tmp, category, origin="upload", paths=_shelf_paths(),
                                               name=name)
                 # alreadyKnown returns early without moving; drop the temp.
                 if tmp.exists():
                     patiently(tmp.unlink)
-                return self._send_json({
-                    "ok": True, "alreadyKnown": entry.get("alreadyKnown", False),
-                    "name": entry.get("file"), "hash": entry.get("hash", digest),
-                    "category": entry.get("category"),
-                    "confidence": entry.get("confidence"),
-                    "evidence": entry.get("evidence", []),
-                    "slug": shelf_mod.slug_for(entry.get("file", name)),
-                    "written": entry.get("written", {}),
-                    "pages": entry.get("pages"),
-                    "error": entry.get("error"),
-                })
+                return self._send_json(book_answer(entry, digest))
             except ImportError as exc:
                 tmp.unlink(missing_ok=True)
-                return self._send_json({"error": str(exc)}, 501)
+                import extras                                  # noqa: PLC0415
+                return self._send_json({"error": " ".join([str(exc).split(". ")[0] + ".", *extras.how_to()]), "why": "packages",
+                                        "fix": extras.how_to()}, 501)
             except Exception as exc:                           # noqa: BLE001
                 return self._send_json(
                     {"error": f"{type(exc).__name__}: {exc}"}, 500)
@@ -2018,6 +2046,28 @@ class Handler(SimpleHTTPRequestHandler):
                 write_manifest(man)
             return self._send_json({"ok": True, "hash": digest,
                                     "category": category})
+
+        if parsed.path in ("/api/shelf/stop", "/api/shelf/retry"):
+            # {hash}: end the reading of a book, or read a refused one again.
+            payload = self._read_json()          # drain before judging
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            if payload is None:
+                return self._send_json({"error": "bad json body"}, 400)
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            import shelf as shelf_mod                          # noqa: PLC0415
+            digest = str(payload.get("hash") or "")
+            if parsed.path.endswith("stop"):
+                return self._send_json({"ok": True, "stopped": pdf_guard.stop(digest)})
+            if any(r["hash"] == digest for r in pdf_guard.reading()):
+                return self._send_json({"busy": True, "error": "that book is being read already"}, 409)
+            _no_text.pop(digest, None)
+            entry = shelf_mod.refresh(digest, _shelf_paths(), INBOX, asked=True)
+            if not entry:
+                return self._send_json({"error": "no such book in the library"}, 404)
+            return self._send_json(book_answer(entry, digest))
 
         if parsed.path == "/api/shelf/remove":
             # Undo an accidental drop. ONLY for uploads: an uploaded file's
@@ -2130,7 +2180,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Disposition",
                              f'attachment; filename="{path.name}"')
             self.send_header("Content-Length", str(len(body)))
-            self._cors()
             self.end_headers()
             self.wfile.write(body)
             return None
@@ -2292,7 +2341,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "bad json body"}, 400)
             import connectors                              # noqa: PLC0415
             try:
-                if "job" in payload:
+                if "recapAway" in payload:
+                    connectors.save_recap_away(payload["recapAway"])
+                elif "job" in payload:
                     connectors.save_job(payload["job"], payload.get("service"), payload.get("model"))
                 else:
                     connectors.save_secret(payload.get("name"), payload.get("value"),
@@ -2366,13 +2417,16 @@ class Handler(SimpleHTTPRequestHandler):
             system = str(payload["system"]) if payload.get("system") else None
             # CLAMPED. An unclamped integer out of a request body is how one
             # call becomes a hundred dollars.
-            max_tokens = int(_clamp(payload.get("maxTokens"), 1, 2000, 400))
+            # A recap comes back as long as it went, so it may have more.
+            max_tokens = int(_clamp(payload.get("maxTokens"), 1, 6000 if cap_id == connectors.RECAP else 2000, 400))
             seconds = _clamp(payload.get("seconds"), 0.5, 22, 4)
 
             # Who does it NOW. A page can be hours old, and the choice made on
             # another device since: words and money go only to the service and
             # model, at the price, that the page says it showed.
-            now = connectors.plan(cap_id, how, payload.get("provider"), seconds)
+            now = connectors.plan(
+                cap_id, how, payload.get("provider"), seconds,
+                letters=len(f"{system or ''}{prompt}".encode("utf-8", "surrogatepass")))
             if now.get("refusal"):
                 return self._send_json({"ok": False, "capability": cap_id, "error": now["refusal"]}, 502)
             said = payload.get("agreed")
@@ -2629,7 +2683,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -2653,7 +2706,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("Connection", "close")
-            self._cors()
             self.end_headers()
             # No Content-Length, so the body is delimited by the close. Telling
             # the base class not to reuse this connection keeps it honest.
@@ -2749,7 +2801,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
-        self._cors()
         if same:
             self.end_headers()
             return None
@@ -2842,7 +2893,8 @@ class Handler(SimpleHTTPRequestHandler):
                         pass
                 cats.setdefault(e["category"], []).append({
                     "name": e.get("file"), "hash": digest,
-                    "slug": shelf_mod.slug_for(e.get("file", "")),
+                    "slug": shelf_mod.folder_name(e),
+                    "document": Path(out_dir).name if out_dir else None,
                     "category": e["category"],
                     "confidence": e.get("confidence"),
                     "evidence": e.get("evidence", []),
@@ -2852,11 +2904,21 @@ class Handler(SimpleHTTPRequestHandler):
                     "present": bool(sp and Path(sp).exists()),
                     "extractedOk": bool(e.get("outputDir")) and not e.get("error"),
                     "error": e.get("error"),
+                    "say": e.get("say"), "why": e.get("why"),
                     "at": e.get("at"),
                 })
             for rows in cats.values():
                 rows.sort(key=lambda r: (r.get("name") or "").lower())
             return self._send_json({"shelfDir": str(SHELF), "categories": cats})
+
+        if parts == ["api", "shelf", "reading"]:
+            # What is being read now: hash, name, pages done, seconds.
+            allowed, err = self._shelf_guard()
+            if not allowed:
+                return self._send_json(*err)
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            return self._send_json({"reading": pdf_guard.reading()})
 
         if len(parts) == 4 and parts[:3] == ["api", "shelf", "sections"]:
             # A shelved book in reading order, ready for the Deck's review
@@ -2868,7 +2930,8 @@ class Handler(SimpleHTTPRequestHandler):
             tools_on_path()
             import shelf as shelf_mod                          # noqa: PLC0415
             include_all = (parse_qs(parsed.query).get("all") or ["0"])[0] == "1"
-            rows = shelf_mod.sections_for(slug, include_all=include_all)
+            shelf_mod.refresh_folder(slug, _shelf_paths(), INBOX)
+            rows = shelf_mod.sections_for(slug, include_all=include_all, paths=_shelf_paths())
             return self._send_json({"slug": slug, "total": len(rows),
                                     "sections": rows})
 
@@ -2876,8 +2939,11 @@ class Handler(SimpleHTTPRequestHandler):
             # One structured view of everything the app can see, grouped by
             # where it came from. The old flat list mixed 118 generated files
             # in with the corpus and whatever the user had dropped.
-            split_reports = autosplit_inbox()
+            just_split = read_inbox()
 
+            tools_on_path()
+            import pdf_guard                                   # noqa: PLC0415
+            known = read_manifest().get("processed", {})
             inbox_files = []
             if INBOX.exists():
                 for p in sorted(INBOX.iterdir()):
@@ -2893,11 +2959,22 @@ class Handler(SimpleHTTPRequestHandler):
                         "kind": p.suffix.lower().lstrip("."),
                         "url": f"/library/inbox/{p.name}",
                     })
+                    if p.suffix.lower() == ".pdf":
+                        digest = inbox_hash(p)
+                        e = known.get(digest) or {}
+                        inbox_files[-1].update(hash=digest, say=e.get("say"), why=e.get("why"))
 
             # Which shelf category (if any) each extraction belongs to, so the
             # workshop can badge a document without a second request.
+            tools_on_path()
+            import shelf as shelf_mod                          # noqa: PLC0415
             cat_by_doc = {}
+            # Books whose PDF is still here, so that they can be read again.
+            kept = set()
             for e in read_manifest().get("processed", {}).values():
+                if e.get("outputDir") and (Path(e["shelfPath"]).exists() if e.get("shelfPath")
+                                           else (INBOX / e.get("file", "")).is_file()):
+                    kept.add(Path(e["outputDir"]).name)
                 if e.get("category") and e.get("outputDir"):
                     cat_by_doc[Path(e["outputDir"]).name] = e["category"]
 
@@ -2944,13 +3021,16 @@ class Handler(SimpleHTTPRequestHandler):
                                 for r in rows
                             ]
 
+                    seen = shelf_mod.found_in({"outputDir": str(d)})
                     documents.append({
+                        **{k: seen[k] for k in ("say", "why", "scanned", "ocr", "kinds", "adventure")},
+                        "stale": report.get("splitter", 0) < shelf_mod.VERSION and d.name in kept,
                         "document": d.name,
                         "source": report.get("file", d.name),
                         "pages": report.get("pages"),
                         "category": cat_by_doc.get(d.name),
                         "contents": contents,
-                        "subclasses": report.get("subclasses", []),
+                        "subclasses": seen["subclasses"],
                         "other": other,
                         "url": f"/library/extracted/{d.name}",
                     })
@@ -2975,7 +3055,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "inbox": inbox_files,
                 "documents": documents,
                 "corpus": corpus_files,
-                "justSplit": [r.get("file") for r in split_reports if r.get("file")],
+                "justSplit": just_split,
+                "reading": pdf_guard.reading(),
                 # Kept so older callers keep working during the transition.
                 "files": (
                     [{**f, "origin": "inbox"} for f in inbox_files]
@@ -3041,14 +3122,16 @@ class Handler(SimpleHTTPRequestHandler):
                 # other caller takes the cached one, which is what keeps this
                 # endpoint off the critical path of both the screen and of
                 # every model call that has to pick a provider.
-                fresh = parse_qs(urlparse(self.path).query).get("fresh", ["0"])[0]
-                said = connectors.describe(fresh=fresh not in ("0", "", "false"))
+                asked = parse_qs(urlparse(self.path).query)
+                fresh = asked.get("fresh", ["0"])[0]
+                said = connectors.describe(fresh=fresh not in ("0", "", "false"),
+                                           letters=int(_clamp(asked.get("letters", ["0"])[0], 0, 10**7, 0)))
                 why = self._no_keys(writing=False)
                 # Whether THIS reader may add a key, and if not, why.
                 said["keys"] = {"mayChange": why is None, "why": why}
                 me = self._viewer()
                 if me is not None and me.get("role") != "dm":
-                    for name in ("jobs", "willDo", "tries"):
+                    for name in ("jobs", "willDo", "tries", "recapAway"):
                         said.pop(name, None)
                 return self._send_json(said)
             except Exception as exc:                       # noqa: BLE001
@@ -3112,6 +3195,9 @@ class Handler(SimpleHTTPRequestHandler):
             doc, name = parts[2], parts[3]
             if not safe_name(doc) or not safe_name(name):
                 return self._send_json({"error": "bad path"}, 400)
+            tools_on_path()
+            import shelf as shelf_mod                          # noqa: PLC0415
+            shelf_mod.refresh_folder(doc, _shelf_paths(), INBOX)
             path = EXTRACTED / doc / name
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)

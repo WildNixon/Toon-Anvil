@@ -20,6 +20,7 @@ import { log } from '../../core/events.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { ABILITY_NAMES, askedOf, nextUp } from '../../core/fight.js';
+import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 import { safeRollPayload } from './dicerail.js';
 
@@ -114,18 +115,21 @@ function askCard(fight, c, redraw) {
     try { await work(); } finally { going = false; }
   };
   const row = el('div', { class: 'btnrow' });
-  if (save) {
+  if (save?.fails) {
+    box.append(el('p', { class: 'fine' }, `By the rules this one fails: ${d.condition.fails.join(' and ')}. The DM decides.`));
+  } else if (save) {
+    const leans = save.advantage === save.disadvantage ? '' : save.advantage ? ', with advantage' : ', with disadvantage';
     row.append(el('button', { class: 'act', type: 'button',
       onClick: once(async () => {
-        const r = d20({ mod: save.mod, disadvantage: Boolean(save.disadvantage) });
+        const r = d20({ mod: save.mod, advantage: Boolean(save.advantage), disadvantage: Boolean(save.disadvantage) });
         const label = `${ability} save`;
-        pushRollCard(cardModel({ label, roll: r }));
+        pushRollCard(cardModel({ label, roll: r, why: tiltWords(save.tilt).join(', ') || null }));
         // The table's dice show it like any other roll of theirs.
         log('roll', safeRollPayload({ kind: 'save', label, faces: r.faces, nat: r.nat, total: r.total,
           advantage: r.advantage, disadvantage: r.disadvantage, crit: r.isCrit, fumble: r.isFumble }),
         { characterId: c.characterId }).catch(() => {});
         await send(fight, c, { total: r.total, nat: r.nat, by: 'player' }, redraw);
-      }) }, `Roll it ${sign(save.mod)}${save.disadvantage ? ', with disadvantage' : ''}`));
+      }) }, `Roll it ${sign(save.mod)}${leans}`));
   }
   const typed = el('input', { type: 'number', inputmode: 'numeric', placeholder: 'Your total',
     'data-keep': `save-total:${sentKey(call, c)}`, 'aria-label': `What ${c.name}'s real dice came to, with the bonus` });

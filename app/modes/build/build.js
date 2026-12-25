@@ -15,6 +15,7 @@ import {
 } from '../../core/rules2024.js';
 import { rollAbilityScores } from '../../core/dice.js';
 import { setChoice } from '../../core/derive.js';
+import { backgroundGifts } from '../../core/feats.js';
 import {
   forget, levelChanges, openQuestions, pickBackground,
 } from '../../core/levelup.js';
@@ -312,7 +313,16 @@ function spellsPanel(ch, compendium) {
   // What a subclass, a lineage or a Book of Shadows brings is on top.
   const granted = new Set((getState().derived?.grantedSpells || []).map((s) => s.name));
   const problems = spellbookProblems(ch, compendium.classes || [], spells, [...granted]);
-  if (!problems.caster) return null;   // martials: zero DOM change
+  if (!problems.caster) {
+    if (!granted.size) return null;    // nobody who casts nothing sees a spellbook
+    // A feat or a species brought these. There is nothing to pick here.
+    const given = el('div', { class: 'panel rivets' }, el('h3', {}, 'Spellbook'),
+      el('p', {}, [...granted].sort().join(', ')),
+      el('p', { class: 'fine' }, `From ${[...new Set(getState().derived.grantedSpells.map((s) => s.from))].join(' and ')}. `
+        + 'Cast them on Play, under Spells. Those of a feat are picked above, under Feats.'));
+    given.dataset.choice = 'spells';
+    return given;
+  }
   if (spellPool === null) {
     spellPool = compendium.spells || [];
     compendiumWithCustom('spells').then((p) => { spellPool = p; draw(); });
@@ -1139,6 +1149,11 @@ function skillsPanel(ch, compendium) {
   if (cls?.skillChoices) {
     panel.append(el('p', { class: 'muted' }, cls.skillChoices));
   }
+  const bg = (compendium.backgrounds || []).find((b) => b.id === ch.background);
+  const fromBg = backgroundGifts(bg).skills;
+  if (fromBg.length) {
+    panel.append(el('p', { class: 'muted' }, `${bg.name} gives ${fromBg.join(' and ')}. Pick others for your class.`));
+  }
 
   const chosen = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const { derived } = getState();
@@ -1147,12 +1162,12 @@ function skillsPanel(ch, compendium) {
   for (const [skill, ab] of Object.entries(SKILLS)) {
     const prof = chosen.has(skill);
     const exp = Boolean(derived?.skills?.[skill]?.expertise);
-    // A skill that came with a feat is theirs without a tick here.
+    // A skill that came with the background or a feat is theirs without a tick here.
     const given = !prof && derived?.skills?.[skill]?.proficient;
     const mod = derived?.skills?.[skill]?.mod ?? abilityMod(ch.abilities?.[ab] ?? 10);
     const row = el('label', { class: `skill-pick${prof || given ? ' is-on' : ''}` });
     row.append(el('input', {
-      type: 'checkbox', checked: prof,
+      type: 'checkbox', checked: Boolean(prof || given), disabled: Boolean(given),
       onChange: () => update((c) => {
         const set = new Set((c.skills || []).map((s) => s.toLowerCase()));
         if (set.has(skill)) set.delete(skill); else set.add(skill);
