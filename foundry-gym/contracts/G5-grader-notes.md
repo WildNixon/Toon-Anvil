@@ -106,3 +106,29 @@ people, the gates, the two talks, the notices of `done`. Its counts agree too: 1
 
 **Seen, and not graded:** in what words a player's `PUT` or `DELETE` is refused. One that says "that talk is not live" for a ready scene and "no such talk" for nobody's tells that a talk is being made ready. The contract asks for one `raw` only of the
 three moves. *Settle it:* the same `raw` for `put_live`, `put_ready` and `put_nobody`, and for the three of `DELETE`, once each id is replaced.
+
+## Amendment 2, read and pinned
+
+Written 2026-12-25 by EMP-17, before any 3.12 code and before any data. The contract at sha256 `cbee7f4c9eb045cb5bb303d13c8ce0fa9c03c4aab614ba8d72f9aaf5366ac990`.
+All seven points are taken, and one reading of them is refused (R2). R1, F10, F11 and "Seen, and not graded" above are settled by it.
+
+**For the builder, before the command is written.** Every line of `routes.jsonl` has `sceneId` and `told`, and every line of `posts.jsonl` has `twin`, null where the contract says null: a line without the field is a wrong unit.
+One line of coverage is mine again, and one is raised:
+
+- **B8.** `routes`: 12 lines where Amendment 2 shows. In `moved`, `/api/events?limit=0` and the same with `&own=*`, by `ann`, `bo`, `everybody` and `unseated`: 8. In `put_back`, `/api/events?limit=0` by `ann` and `dm`: 2. In `elsewhere`, by `ann`, `/api/npcs/<id>` of a
+  person of the other campaign who may be seen, and of one of it who is hidden: 2.
+- **B6, raised.** 144 lines of `routes` that an app that does nothing gets wrong (it was 120).
+
+**How it is read where it leaves room:**
+
+- **F15.** A null that was posted (`characterId`) is there as null, in the whole line and in the cut one. A server that leaves the field out is wrong.
+- **F16.** `sceneId` is held to the state its case leaves the scene in. Where two of one state stand (`live`, `ready`, `put_back`, `moved`, `gone`), that it is the one the case saved is the command's word.
+- **F17.** The notices of the two posts are not graded, but the turn's id is a secret on every path of `done`. So a notice may be there, and may not name `ev-...` of the turn to anyone but the DM. In `moved` no notice names the id of ann's move, to ann neither (P4).
+- **F18.** Of the "sound scene" in the body of a `PUT` the `id`, a `title`, a `state` and a first one of the `cast` are looked at. The ids start with `scn-`. A `twin` is the same path but for the id.
+
+**Refused:**
+
+- **R2. P4 against P5, in `put_back`.** P4 says that for the DM exactly six askings of `/api/events` have a truth beyond the form, none in `put_back`. P5 says that there is no `social_end` there, for nobody. I hold to P5: an end in the DM's log of `put_back` is wrong. *Settle it:* add those askings to
+  the sentence in P4. Nothing hangs on it for a server that does as P5 says.
+
+**Not mine to check:** P7 says that the shipped server sends people by `shown` alone. I may not open the server, so I take the contract's word, and the honest grade says each time that this is not a fault here.

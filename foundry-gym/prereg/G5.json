@@ -343,7 +343,7 @@
  ],
  "contract": {
   "path": "foundry-gym/contracts/G5-artifacts.md",
-  "sha256": "8461c6b9982a50db23890c3d7fbc3d2bd4fb471a1f28ce07602f7c1a477d1ba6",
+  "sha256": "cbee7f4c9eb045cb5bb303d13c8ce0fa9c03c4aab614ba8d72f9aaf5366ac990",
   "commit": "5a17181e4fb35c7f44fee3187a17e9f537d7422c",
   "blob": "f23dc240390b08e7ad3233ab00f62b94d87b42ff",
   "comment": "Read and pinned by EMP-16 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -452,6 +452,67 @@
      "the line of a turn and the answers in play.jsonl (F9)",
      "which of two live scenes the case `live` opened (F10)",
      "in what words a player's PUT or DELETE is refused: a refusal that tells a ready scene from nobody's is not graded"
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "at": "2026-12-25T18:51+00:00",
+   "by": "EMP-17 (g5-grader-2): the lane's independent grader, after EMP-16. Not the planner who wrote the contract and its amendments, not a builder. Read the contract, the grader's own files and the project's rules and look; did not open the design note, the research, the reviews, app/core, app/modes, tools/ or tests/.",
+   "counted_data_existed": false,
+   "written_before": "foundry-gym/series/G5.json did not exist at commit 36223bbfdebdd82c46378fcca301736aceb9db9a, which is merged into this branch; nor did app/data/social.json, app/core/social.js or the command tools/g5_collect.mjs. No 3.12 code had been written, so no run, counted or dev, had produced an artifact.",
+   "why": "The contract gained its Amendment 2 (2026-12-25T18:43+00:00), which answers what the grader's Amendment 1 left open: R1, F10, F11 and the words of a refusal. This pins it and brings the lane into line.",
+   "contract_sha256_before": "8461c6b9982a50db23890c3d7fbc3d2bd4fb471a1f28ce07602f7c1a477d1ba6",
+   "contract_sha256": "cbee7f4c9eb045cb5bb303d13c8ce0fa9c03c4aab614ba8d72f9aaf5366ac990",
+   "contract_commit": "36223bbfdebdd82c46378fcca301736aceb9db9a",
+   "contract_blob": "366e09f0915c7a14bc3844fd224051ff1c2ba173",
+   "grader_version": "g5-social-v3 (was g5-social-v2; no series point under v1 or v2)",
+   "bars_moved": "none lowered. The six ship bars, their threshold, the band and its tolerance, the guards, the vetoes, the controls and the order of the words stand. Least numbers rise and coverage lines are added; none goes down.",
+   "min_n_raised": {
+    "units": 1610,
+    "per_file": {
+     "routes.jsonl": 184
+    },
+    "coverage": {
+     "routes: units the null gets wrong": 144
+    }
+   },
+   "coverage_added": {
+    "routes: the lines of a turn and of an end, asked four ways by every reader (of 20)": 20,
+    "routes: the people, asked by each but the DM while another campaign has a talk (of 4)": 4,
+    "routes: what Amendment 2 made exact, asked where it shows (of 12)": 12
+   },
+   "coverage_comment": "The line (of 12) and the raised one are this prereg's own (the notes, B8). The lines (of 20) and (of 4) are the contract's Amendment 2. The least number of routes, 184, can hold them all: a choice of 169 of the planted lines meets every line of coverage of the file.",
+   "null_now": "1.7% of the units of the planted honest run in the lane's selftest, and still FAIL on all six requirements when it is the candidate.",
+   "answers": {
+    "P1": "taken: R1 of Amendment 1 is settled. In the case `done` the four askings of the log have a truth for every reader, and the asking for moves is empty: the DM gets both lines whole, everybody else the end alone, cut. `told` is held to its form. The turn's id and summary, the end's summary and a hidden person's id are looked for in every answer of the case to anyone but the DM, whether the line's `secrets` lists them or not. In every other case neither line may be sent to them.",
+    "P2": "taken: F10 is settled. The notice of the opening names `sceneId` and no other. `sceneId` is held to the state that its case leaves the scene in.",
+    "P3": "taken: the words of a refusal are graded, each line from itself and its `twin`.",
+    "P4": "taken: F11 is settled. In `moved` neither the posted line's id nor the word `social_move` is in any answer to anyone but the DM, but in ann's own asking by the type. This is a looser reading in one place: the DM's asking for moves has a truth in `moved` and `done` alone, and only a form in the other cases, where nobody posted one.",
+    "P5": "taken: two ends in the case `done` are wrong, for every reader. In `put_back` none, for nobody.",
+    "P6": "taken; the lane already graded so.",
+    "P7": "taken; the lane already sent people by `shown` alone. The texts of the `tokens` of a scene that is ready, removed or elsewhere are looked for now too. That the shipped server sends people so is the contract's word: this grader may not open the server."
+   },
+   "refused": {
+    "R2": "P4 says that for the DM exactly six askings of /api/events have a truth beyond the form, none of them in the case `put_back`; P5 says that in `put_back` there is no `social_end`, for nobody. Read by the letter, P4 would let a server write an end of its own into the DM's log when a talk is put back. Refused as that reading: the lane looks for such a line in the DM's answers of `put_back` as well. A server that does what P5 says passes either way."
+   },
+   "own": {
+    "F15": "a field of a posted line whose value is null (`characterId`) is there, as null, in the whole line and in the cut one.",
+    "F16": "`sceneId` can be checked against the state of the scenes that stand, and not against the order of the saves: where two of one state stand, that it is the one the case saved is the command's word.",
+    "F17": "P1 does not grade what the notices of the two posts are, and says too that the turn's id is a secret on every path of the case. Read together: a notice may be there, and may not name that id to anyone but the DM. By P4 the same goes for the id of ann's move in `moved`, for ann too.",
+    "F18": "of a sound scene in the body of a PUT the `id`, a `title`, a `state` and a first one of the `cast` are looked at. That the three bodies of one reader are one same scene is not."
+   },
+   "what_the_lane_cannot_see_changes": {
+    "no_longer": [
+     "what the server does with a `social_turn` or a `social_end` line (R1)",
+     "which of two live scenes the case `live` opened (F10)",
+     "in what words a player's PUT or DELETE is refused"
+    ],
+    "also": [
+     "that `sceneId` names the scene the case saved, where two of one state stand (F16)",
+     "whether the DM's whole log holds a posted move (P4)",
+     "that a table is sent the people of another campaign who may be seen: as it was before 3.12, and no fault by the contract (P7)",
+     "whether a device that has not joined is told by its 401 that a scene is there: those lines have no twin"
     ]
    }
   }
