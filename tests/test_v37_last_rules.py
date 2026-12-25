@@ -140,6 +140,72 @@ class AloneAtThisComputer(Last):
         self.assertEqual((self.on("bob"), self.holds("eve")), (["Haste"], "Haste"))
 
 
+class ATurnTakenBack(Last):
+    """Ann's Haste is on Bob, who holds Bless on Cid."""
+
+    def hasted(self, bless_at=1):
+        self.be("ann", classes=WIZARD)
+        self.fight(1, 1)
+        self.holding("ann", "Haste", "h-1")
+        self.give("ann", "haste", "bob")
+        self.fight(bless_at, 1)
+        self.holding("bob", "Bless", "b-9")
+        self.give("bob", "bless", "cid")
+
+    def test_what_worn_out_broke_comes_back_with_haste(self, bless_at=5):
+        self.hasted(bless_at)
+        self.fight(11, 1)
+        self.assertEqual((self.on("bob"), self.holds("bob"), self.on("cid")), (["Worn out by Haste"], None, []))
+        told = len(self.broken())
+        self.fight(11, 0)
+        self.assertEqual((self.on("bob"), self.holds("bob"), self.on("cid")), (["Haste"], "Bless", ["Bless"]))
+        self.assertEqual(len(self.broken()), told, "and nobody is told that it broke once more")
+
+    def test_also_when_his_own_minute_was_over_in_the_same_turn(self):
+        self.test_what_worn_out_broke_comes_back_with_haste(bless_at=1)
+
+    def broken(self):
+        return [x for x in serve.EVENT_LOG.read_text("utf-8").splitlines() if "concentration_broken" in x]
+
+    def test_also_for_a_foe(self):
+        self.be("ann", classes=WIZARD)
+        self.fight(1, 1)
+        self.holding("ann", "Haste", "h-1")
+        self.dm_gives("ann", "haste", "c4")
+        self.foe_holds("c4", "Hold Person", "g-1")
+        self.dm_gives("c4", "hold-person", "bob")
+        self.fight(11, 1, combatants=self.disk("encounters", "current")["combatants"])
+        self.assertEqual((self.row("c4")["concentrating"], self.on("bob")), (None, []))
+        self.fight(11, 0, combatants=self.disk("encounters", "current")["combatants"])
+        self.assertEqual((self.row("c4")["concentrating"], self.on("bob")), ("Hold Person", ["Hold Person"]))
+
+    def test_what_they_cast_since_stays(self):
+        self.hasted(5)
+        self.fight(11, 1)
+        self.fight(11, 3)
+        self.holding("bob", "Bane", "n-1")
+        self.fight(11, 0)
+        self.assertEqual(self.holds("bob"), "Bane")
+
+    def test_after_the_note_was_read(self):
+        self.fight(1, 1)
+        self.bless("bob")
+        self.fight(11, 1)
+        self.note("ann", "OK")
+        self.fight(11, 2)
+        self.fight(11, 0)
+        self.assertEqual((self.on("bob"), self.holds("ann")), (["Bless"], "Bless"))
+
+    def test_but_not_what_was_lost_before_its_time(self):
+        self.fight(1, 1)
+        self.bless("bob")
+        self.let_go("ann", "Bless", "b-1")
+        self.fight(11, 1)
+        self.note("ann", "OK")
+        self.fight(11, 0)
+        self.assertEqual((self.on("bob"), self.holds("ann")), ([], None))
+
+
 class OddTimes(Last):
     def test_an_odd_effect_stops_no_gift(self):
         self.fight(1, 1)
@@ -198,6 +264,16 @@ class WithoutAServer(unittest.TestCase):
             await give('bless', 'ann', 'bob', null); settle(fight(1, 0, ids)); settle(fight(11, 0, ids)); got.push(all.ann.concentration); }
           return got;""")
         self.assertEqual(out, ["Bless", None])
+
+    def test_a_turn_taken_back(self):
+        out = self.node(self.SETUP + """const got = [];
+          for (const order of [['ann', 'bob', 'cid'], ['bob', 'cid', 'ann']]) {
+            for (const id of order) { delete all[id]; put(id, id === 'ann' ? holding('Haste', 'h') : id === 'bob' ? holding('Bless', 'b') : {}); }
+            was = null; settle(fight(1)); await give('haste', 'ann', 'bob', fight(1)); await give('bless', 'bob', 'cid', fight(1));
+            settle(fight(11)); got.push([on('bob'), all.bob.concentration, on('cid')]);
+            all.ann = { ...all.ann, concentrationLast: null }; settle(fight(11, 1)); settle(fight(10)); got.push([on('bob'), all.bob.concentration, on('cid')]);
+          } return got;""")
+        self.assertEqual(out, [[["Worn out by Haste"], None, []], [["Haste"], "Bless", ["Bless"]]] * 2)
 
 
 if __name__ == "__main__":

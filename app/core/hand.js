@@ -77,13 +77,14 @@ async function settleLocal(fight, was, day = null, timed = true) {
   const all = await db.list('characters');
   const heroes = (id) => all.find((c) => c.id === id);
   let moved = false;
-  for (const hero of all) {
+  // Twice: what is on somebody may be about to go, when its giver is settled.
+  for (const stop of [false, true]) for (const [i, hero] of all.entries()) {
     if (day && hero.campaignId && hero.campaignId !== day.campaign) continue;
-    if (!g.settleHero(hero, fight, heroes, was, day?.day ?? null, timed).hero) continue;
+    if (!g.settleHero(hero, fight, heroes, was, day?.day ?? null, timed, stop).hero) continue;
     let lines = [];
     // eslint-disable-next-line no-await-in-loop
-    await changeRecord('characters', hero, (c) => {
-      const s = g.settleHero(c, fight, heroes, was, day?.day ?? null, timed);
+    all[i] = await changeRecord('characters', hero, (c) => {
+      const s = g.settleHero(c, fight, heroes, was, day?.day ?? null, timed, stop);
       lines = s.lines;
       return s.hero || c;
     });

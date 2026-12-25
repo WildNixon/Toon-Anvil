@@ -328,10 +328,11 @@ def _minutes(e) -> float:
     return FOREVER
 
 
-def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=None) -> tuple:
+def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=None, stop=True) -> tuple:
     """(hero as they are now or None when nothing moved, lines for the Story).
     `playing`: the fight on the one screen that plays with no table, as it last
-    said, for when this is not the clock."""
+    said, for when this is not the clock. Without `stop` nobody lets go yet by
+    what is on them: it may be about to go, when the giver is settled."""
     if not hero.get("effects") and not hero.get("concentration") and not hero.get("concentrationClock"):
         return None, []
     ident = hero.get("id")
@@ -343,16 +344,29 @@ def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=Non
         keep_hp(now, hp_given(hero["effects"]), ended, back)
         told = [line("effect_ended", hero, e, why=e["over"]["why"]) for e in ended] \
             + [line("effect_back", hero, e) for e in back] + told
-    now, lost = stopped(now)
+    now, lost = stopped(now) if stop else (now, [])
     if now == hero:
         return None, []
     return now, told + lost
 
 
+def _given_back(hero) -> dict:
+    """A turn of nothing had broken their concentration, and it never came: Haste is on them again."""
+    last = _dict(hero.get("concentrationLast"))
+    by, spell, due = last.get("by"), last.get("on"), last.get("due")
+    if hero.get("concentration") or not spell or not _line(by) or not by.endswith("-after") or _clock_of(hero).get("over"):
+        return hero
+    on = {e["id"]: e for e in sound(hero.get("effects"))}
+    if by in on or on.get(by[:-6], {"over": 1}).get("over"):
+        return hero
+    return {**hero, "concentration": spell, "concentrationId": last.get("held"), "concentrationLast": None,
+            "concentrationSaves": {"on": spell, "due": due} if due and isinstance(due, list) else None}
+
+
 def stopped(hero) -> tuple:
     """Who can take no action by what is on them keeps no concentration and no
     Rage, whoever brought it: conditionEnds() in engine.js. (hero, lines)"""
-    lines = []
+    hero, lines = _given_back(hero), []
     for down in conditions_now(hero.get("effects")):
         if down not in IDLE:
             continue
@@ -365,7 +379,8 @@ def stopped(hero) -> tuple:
             hero = {**hero, "toggles": {**toggles, **over}}
         spell = hero.get("concentration")
         if spell:
-            hero = _let_go(hero, "condition", condition=down)
+            by = next(e["id"] for e in counting(hero["effects"]) for r in e.get("rules") or [] if r.get("condition") == down)
+            hero = _let_go(hero, "condition", condition=down, by=by)
             lines.append({"type": "concentration_broken", "characterId": hero.get("id"),
                           "payload": {"spell": spell, "why": "condition", "condition": down}})
     return hero, lines
@@ -397,16 +412,22 @@ def _timed_by(hero, ident, fight, heroes):
     return None
 
 
+def _clock_of(hero) -> dict:
+    return (sound([hero.get("concentrationClock")]) or [{}])[0]
+
+
 def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     """A spell of a minute is over after a minute, also for its caster: then
-    there is nothing left to give. (hero, lines)"""
+    there is nothing left to give. The clock that ended it says so (`ended`), and
+    stays when the note of it was read: a turn taken back gives it back. (hero, lines)"""
     spell, ident = hero.get("concentration"), hero.get("concentrationId")
     last = _dict(hero.get("concentrationLast"))
-    clock = (sound([hero.get("concentrationClock")]) or [{}])[0]
+    clock = _clock_of(hero)
     if _line(spell) and _line(ident) and spell and ident and not (
             clock.get("id") == ident and clock.get("name") == spell and "time" in clock):
         clock = new_clock(hero, clock.get("level") if (clock.get("id"), clock.get("name")) == (ident, spell) else None)
-    elif not clock.get("id") or clock["id"] != (ident if spell else last.get("held")):
+    elif not clock.get("id") or clock["id"] != (
+            ident if spell else last.get("held") if last else clock.get("ended") and clock["id"]):
         clock = {}
     now, _, back = settle([clock] if "time" in clock else [], _timed_by(hero, clock.get("id"), fight, heroes),
                           fight, lambda _: None, was, day, timed)
@@ -416,9 +437,9 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     elif "concentrationClock" in hero:
         hero = {k: v for k, v in hero.items() if k != "concentrationClock"}
     if spell and clock.get("over"):
-        return _let_go(hero, "time"), [{"type": "concentration_broken", "characterId": hero.get("id"),
+        return _let_go({**hero, "concentrationClock": {**clock, "ended": True}}, "time"), [{"type": "concentration_broken", "characterId": hero.get("id"),
                                         "payload": {"spell": spell, "why": "time"}}]
-    if back and not spell and last.get("why") == "time":
+    if back and not spell and clock.pop("ended", None) and last.get("why", "time") == "time":
         return {**hero, "concentration": clock["name"], "concentrationId": clock["id"], "concentrationLast": None}, []
     return hero, []
 
@@ -443,7 +464,7 @@ def clock_from_page(hero, was) -> None:
 
 def casting(hero, spec) -> dict:
     """The clock of the casting they concentrate on, when it is of this spell."""
-    clock = (sound([hero.get("concentrationClock")]) or [{}])[0]
+    clock = _clock_of(hero)
     return clock if spec.get("concentration") and hero.get("concentration") == spec["name"] == clock.get("name") \
         and clock.get("id") == hero.get("concentrationId") else {}
 
@@ -486,10 +507,10 @@ def stop_rows(fight) -> dict:
     lain = _dict(_dict(fight).get("effects"))
     rows = []
     for c in _rows(fight):
-        if c.get("concentrating") and _line(c.get("id")) and lain.get(c["id"]):
-            now, _ = stopped({**c, "effects": lain[c["id"]], "concentration": c["concentrating"], "toggles": None})
-            if not now["concentration"]:
-                c = {**c, "concentrating": None, **{k: now[k] for k in ("concentrationId", "concentrationSaves", "concentrationLast")}}
+        if (c.get("concentrating") or c.get("concentrationLast")) and _line(c.get("id")) and lain.get(c["id"]):
+            now, _ = stopped({**c, "effects": lain[c["id"]], "concentration": c.get("concentrating"), "toggles": None})
+            if now["concentration"] != c.get("concentrating"):
+                c = {**c, "concentrating": now["concentration"], **{k: now.get(k) for k in ("concentrationId", "concentrationSaves", "concentrationLast")}}
         rows.append(c)
     return {**fight, "combatants": rows} if lain and rows != _rows(fight) else fight
 
@@ -499,14 +520,14 @@ def settle_all(heroes, fight, was=None, day=None, timed=True, playing=None) -> t
     then it ends for others. ({id: hero} of those that changed, the fight,
     lines). `day` is (campaign, its day)."""
     now, changed, lines = dict(heroes), {}, []
-    find = now.get
-    for _ in range(len(now) + 3):
+    find, stop = now.get, False
+    for _ in range(2 * len(now) + 6):
         moved = False
         for hid, hero in list(now.items()):
             if hero is UNREAD or day and hero.get("campaignId") not in (None, day[0]):
                 continue
             try:
-                new, told = settle_hero({**hero, "id": hid}, fight, find, was, day and day[1], timed, playing)
+                new, told = settle_hero({**hero, "id": hid}, fight, find, was, day and day[1], timed, playing, stop)
             except Exception as err:   # noqa: BLE001  one odd record is no reason for the table to stand still
                 sys.stderr.write(f"  effects of {hid} not settled: {err!r}\n")
                 continue
@@ -516,11 +537,13 @@ def settle_all(heroes, fight, was=None, day=None, timed=True, playing=None) -> t
                 moved = True
         if isinstance(fight, dict) and fight.get("effects"):
             rows = settle_rows(fight["effects"], fight, find, was)
-            new = stop_rows({**fight, "effects": rows})
+            new = {**fight, "effects": rows}
+            new = stop_rows(new) if stop else new
             if new != fight:
                 fight, moved = new, True
-        if not moved:
+        if stop and not moved:
             break
+        stop = not moved
     return changed, fight, lines
 
 

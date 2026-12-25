@@ -10,7 +10,7 @@
 import { dataFile } from './db.js';
 import { asHolder, fromHolder } from './combatant.js';
 import { conditionEnds, endConcentration } from './engine.js';
-import { conditionsNow, counting, rulesNow, sound } from './given.js';
+import { bringing, conditionsNow, counting, rulesNow, sound } from './given.js';
 
 export { conditionsNow, counting, rulesNow };
 
@@ -167,15 +167,27 @@ function aftermath(effects, ended, back, fight, bearer) {
 
 const line = (type, hero, e, more = {}) => ({ type, characterId: hero.id, payload: { name: e.name, from: e.from?.name, ...more } });
 
-const letGo = (who, why, end) => ({ ...end.hero,
-  concentrationLast: { ...end.hero.concentrationLast, id: `${who.concentrationId || who.concentration}-${why}` } });
+const letGo = (who, why, end, more) => ({ ...end.hero,
+  concentrationLast: { ...end.hero.concentrationLast, id: `${who.concentrationId || who.concentration}-${why}`, ...more } });
+
+/** A turn of nothing had broken their concentration, and it never came: Haste is on them again. */
+function givenBack(hero) {
+  const { by, on: spell, held, due } = hero.concentrationLast || {};
+  if (hero.concentration || !spell || typeof by !== 'string' || !by.endsWith('-after') || sound([hero.concentrationClock])[0]?.over) return hero;
+  const lies = (id) => sound(hero.effects).find((e) => e.id === id);
+  const cause = lies(by.slice(0, -6));
+  if (lies(by) || !cause || cause.over) return hero;
+  return { ...hero, concentration: spell, concentrationId: held ?? null, concentrationLast: null,
+    concentrationSaves: due?.length ? { on: spell, due } : null };
+}
 
 /** Who can take no action by what is on them keeps no concentration and no Rage, whoever brought it. */
 export function stopped(hero) {
+  hero = givenBack(hero);
   const lines = [];
   for (const down of conditionsNow(hero.effects).filter((c) => IDLE.includes(c))) {
     const end = conditionEnds(hero, down);
-    hero = end.events.length ? letGo(hero, 'condition', end) : end.hero;
+    hero = end.events.length ? letGo(hero, 'condition', end, { by: bringing(hero.effects, down)[0]?.id }) : end.hero;
     lines.push(...end.events.map((e) => ({ ...e, characterId: hero.id })));
   }
   return { hero, lines };
@@ -196,22 +208,27 @@ const timedBy = (hero, id, fight, heroes) => (running(fight) ? fight.combatants 
   || sound((c.characterId && heroes(c.characterId)?.effects) || fight.effects?.[c.id])
     .some((e) => e.hold?.by === `hero:${hero.id}` && e.hold.id === id))?.id;
 
-/** A spell of a minute is over after a minute, also for its caster: then there is nothing left to give. */
+/**
+ * A spell of a minute is over after a minute, also for its caster: then there
+ * is nothing left to give. The clock that ended it says so (`ended`), and stays
+ * when the note of it was read: a turn taken back gives it back.
+ */
 function spellTime(hero, fight, was, day, timed, heroes) {
   const { concentration: spell, concentrationId: id } = hero;
-  const last = hero.concentrationLast || {};
+  const last = hero.concentrationLast;
   let [clock] = sound([hero.concentrationClock]);
   if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) clock = newClock(hero, clock?.id === id && clock.name === spell ? clock.level : undefined);
-  else if (!clock || clock.id !== (spell ? id : last.held)) clock = null;
+  else if (!clock || clock.id !== (spell ? id : last ? last.held : clock.ended && clock.id)) clock = null;
   const { out, back } = settle(clock?.time ? [clock] : [], timedBy(hero, clock?.id, fight, heroes), fight, () => null, was, day, timed);
   [clock] = out;
   if (clock) hero = { ...hero, concentrationClock: clock };
   else if ('concentrationClock' in hero) { hero = { ...hero }; delete hero.concentrationClock; }
   if (spell && clock?.over) {
     const end = endConcentration(hero, 'time');
-    return { hero: letGo(hero, 'time', end), lines: end.events.map((e) => ({ ...e, characterId: hero.id })) };
+    return { hero: { ...letGo(hero, 'time', end), concentrationClock: { ...clock, ended: true } }, lines: end.events.map((e) => ({ ...e, characterId: hero.id })) };
   }
-  if (back.length && !spell && last.why === 'time') {
+  if (back.length && !spell && clock.ended && (last?.why ?? 'time') === 'time') {
+    delete clock.ended;
     return { hero: { ...hero, concentration: clock.name, concentrationId: clock.id, concentrationLast: null }, lines: [] };
   }
   return { hero, lines: [] };
@@ -221,8 +238,9 @@ function spellTime(hero, fight, was, day, timed, heroes) {
 const casting = (hero, spec) => (spec.concentration && hero?.concentration === spec.name && hero.concentrationClock?.name === spec.name
   && hero.concentrationClock.id === hero.concentrationId ? hero.concentrationClock : null);
 
-/** { hero, lines }, or hero null when nothing moved. */
-export function settleHero(hero, fight, heroes, was = null, day = null, timed = true) {
+/** { hero, lines }, or hero null when nothing moved. Without `stop` nobody lets go
+ *  yet by what is on them: it may be about to go, when the giver is settled. */
+export function settleHero(hero, fight, heroes, was = null, day = null, timed = true, stop = true) {
   if (!hero.effects?.length && !hero.concentration && !hero.concentrationClock) return { hero: null, lines: [] };
   const bearer = `hero:${hero.id}`;
   let { hero: now, lines } = spellTime(hero, fight, was, day, timed, heroes);
@@ -234,7 +252,7 @@ export function settleHero(hero, fight, heroes, was = null, day = null, timed = 
     lines = [...ended.map((e) => line('effect_ended', hero, e, { why: e.over.why })),
       ...back.map((e) => line('effect_back', hero, e)), ...lines];
   }
-  const end = stopped(now);
+  const end = stop ? stopped(now) : { hero: now, lines: [] };
   if (JSON.stringify(end.hero) === JSON.stringify(hero)) return { hero: null, lines: [] };
   return { hero: end.hero, lines: [...lines, ...end.lines] };
 }
@@ -254,9 +272,9 @@ export function settleRows(rows, fight, heroes, was = null) {
 export function stopRows(fight) {
   const out = {};
   for (const c of fight.combatants || []) {
-    if (!c.concentrating || !fight.effects?.[c.id]) continue;
+    if (!(c.concentrating || c.concentrationLast) || !fight.effects?.[c.id]) continue;
     const { hero } = stopped({ ...asHolder(c), effects: fight.effects[c.id] });
-    if (!hero.concentration) out[c.id] = fromHolder(hero);
+    if ((hero.concentration || null) !== (c.concentrating || null)) out[c.id] = fromHolder(hero);
   }
   return out;
 }
