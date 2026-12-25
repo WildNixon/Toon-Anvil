@@ -141,8 +141,9 @@ export function swapHere(sides, bags, mark) {
   return [[a, b], [toB, toA]];
 }
 
+/** As look() in tools/trading.py has it. */
 const sameThing = (a, b) => {
-  const bare = ({ qty, equipped, attuned, ...rest }) => JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+  const bare = ({ qty, equipped, attuned, note, ...rest }) => JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
   return bare(a) === bare(b);
 };
 

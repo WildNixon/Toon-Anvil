@@ -103,8 +103,8 @@ def things(bag) -> list:
 
 
 def look(item) -> str:
-    """What makes it that thing. How many, and whether it is worn, do not."""
-    rest = {k: v for k, v in item.items() if k not in ("qty", "equipped", "attuned")}
+    """What makes it that thing. How many, whether it is worn, and what its holder wrote on it, do not."""
+    rest = {k: v for k, v in item.items() if k not in ("qty", "equipped", "attuned", "note")}
     return hashlib.sha256(json.dumps(rest, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 

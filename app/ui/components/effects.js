@@ -205,6 +205,12 @@ export async function gift(what, giver, live = null, rows = null) {
 export const lastsAlone = (spell, level) => Object.values(list).some((s) => s.spell === spell && s.concentration && !g.isHeld(s, level));
 export { combatRows, counted, newAct, nowOver, owe };
 export const release = (one) => { if (one) inHand.delete(one.act); };
+/** It was paid for under another act: this one goes on as that. */
+export function goOnAs(one, act) {
+  release(one);
+  one.act = act;
+  inHand.add(act);
+}
 
 /**
  * Ask who gets it. What to send; or 'off' when it was called off, and then

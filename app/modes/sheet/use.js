@@ -84,7 +84,12 @@ async function dayIsKnown({ now = false } = {}) {
   return sure;
 }
 
-const recount = (it, hero) => recounted(it, dayOf(campaign, hero), campaign?.id ?? null);
+function recount(it, hero) {
+  // With no campaign: whose nights it counted, if somebody handed it over.
+  const from = !campaign && it.charges?.hero && getState().characters?.find((c) => c.id === it.charges.hero);
+  return recounted(it, dayOf(campaign, hero), campaign?.id ?? null,
+    { heroId: hero?.id ?? null, gone: from ? dayOf(null, from) : null });
+}
 
 /**
  * Save a count that stood on a day that will not come, on today's. It has to be
@@ -158,7 +163,7 @@ async function useCharges(it) {
     const now = c.inventory[i];
     // As it is now: the day may have turned, or another hand may have used it.
     res = needsAttunement(now) && !now.attuned ? { ok: false, reason: 'not attuned' }
-      : spend(recount(now, c), spec, day, n, campaign?.id ?? null);
+      : spend(recount(now, c), spec, day, n, campaign?.id ?? null, c.id);
     if (res.ok) c.inventory[i] = res.item;
     return c;
   });

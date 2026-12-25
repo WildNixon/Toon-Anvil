@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 import tests._harness  # noqa: F401  (the folder of tools)
+import giving
 import table
 import trading
 from tests import test_casting as casting
@@ -175,6 +176,18 @@ class OneSheet(unittest.TestCase):
         self.assertEqual([[r[0] - base[0], r[1] - base[1], r[2] - base[2]] for r in got],
                          [[0, 0, 0], [1, 1, 0], [2, 0, 0], [3, 1, 0], [3, 1, 0], [1, 1, 10]])
 
+    def test_the_server_reckons_a_charisma_that_is_worn_as_the_sheet_does(self):
+        stone = {"id": "s", "name": "Ioun Stone (leadership)", "equipped": True, "attuned": True}
+        mask = {"id": "m", "name": "My mask", "equipped": True, "effects": [{"type": "ability_set", "ability": "cha", "value": 23}]}
+        packs = [[], [stone], [{**stone, "attuned": False}], [{**stone, "equipped": False}], [{**stone, "name": "My stone", "magic": "Ioun Stone (leadership)"}],
+                 [stone, {**stone, "id": "s2"}], [{**stone, "attunement": False, "attuned": False}], [mask], [mask, stone], [{**mask, "attunement": True}],
+                 [{**stone, "effects": mask["effects"]}]]
+        scores = [{"cha": n} for n in (8, 16, 19, 20, 24)]
+        rows = [{"abilities": a, "inventory": p} for a in scores for p in packs]
+        got = rules(f"say({json.dumps(rows)}.map((x) => sheet(hero('paladin', 6, x)).mods.cha));")
+        self.assertEqual([giving.ability_mod({**x, "classes": [{"class": "paladin", "level": 6}]}, "cha") for x in rows], got)
+        self.assertEqual((got[len(packs)], got[len(packs) + 1]), (3, 4))
+
     def test_one_aura_of_protection(self):
         got = rules("""
           const aura = (n) => ({ id: `a${n}`, key: 'aura-of-protection', name: 'Aura of Protection', from: { name: 'Bob' }, rules: [{ type: 'save_bonus', value: n }] });
@@ -308,6 +321,72 @@ class OnThePhone(screens.Table):
         self.came(lambda: self.has("bob"), ["Bless"])
         self.assertEqual(self.spent(), {"1": 1})
         self.came(lambda: self.disk("characters", "ann").get("toGive"), None)
+
+    def pressed_again(self, first, second):
+        """The look after the lost answer is lost too: the page has the old hero, so the second press
+        is a new act. What is given is what the first one paid for."""
+        self.table()
+        self.keep("characters", {**self.disk("characters", "ann"), "spells": {"known": ["longstrider"], "prepared": ["longstrider"]},
+                                 "slotState": {}, "toGive": None})
+        self.keep("characters", {**self.disk("characters", "bob"), "effects": []})
+        ann = self.phone("ann", self.ann)
+        ann.wait_for_timeout(500)
+        lost = {"on": True, "put": 0}
+
+        def lose(route):
+            if not lost["on"]:
+                return route.fallback()
+            if route.request.method == "PUT":
+                lost["put"] += 1
+                if lost["put"] == 1:
+                    route.fetch()
+            return route.abort()
+        ann.route("**/api/characters/ann*", lose)
+        self.cast(ann, "Longstrider")
+        self.level(ann, first)
+        self.pick(ann, "Bob")
+        self.came(self.spent, {str(first): 1})
+        ann.wait_for_selector(".action-sheet", state="detached")
+        ann.wait_for_timeout(2500)
+        self.assertEqual((len(self.disk("characters", "ann")["toGive"]), self.has("bob")), (1, []))
+        self.assertFalse(ann.evaluate("async () => (await import('/core/store.js')).getState().character.toGive"), "the page has not heard")
+        lost["on"] = False
+        self.cast(ann, "Longstrider")
+        self.level(ann, second)
+        self.pick(ann, "Bob")
+        if first != second:                     # paid from another slot: who gets that is asked again
+            self.told(ann, "paid for the first time you pressed")
+            self.pick(ann, "Bob")
+        self.came(lambda: self.has("bob"), ["Longstrider"])
+        self.came(lambda: self.disk("characters", "ann").get("toGive"), None)
+        self.assertEqual((self.spent(), self.disk("characters", "bob")["effects"][0]["level"]), ({str(first): 1}, first))
+        self.overview(ann)
+        self.assertEqual(ann.locator("button:text-is('Take it back')").count(), 0)
+
+    def test_the_look_after_a_lost_answer_is_lost_too(self):
+        self.pressed_again(1, 1)
+
+    def test_and_another_slot_is_chosen_the_second_time(self):
+        self.pressed_again(2, 1)
+
+    def test_what_waits_on_the_desk_is_not_crowded_out_by_the_journal(self):
+        self.table()
+        dm = self.desk()
+        got = dm.evaluate("""async () => {
+          const runner = await import('/modes/dm/runner.js'); const { db } = await import('/core/db.js');
+          const fight = (await db.get('encounters', 'current')).fightId;
+          const at = (n) => new Date(Date.now() + n).toISOString();
+          const cast = (n, act) => ({ id: `e-${act}`, ts: at(n), type: 'spell_cast', characterId: 'ann', fightId: fight, campaignId: 'c',
+            payload: { spell: 'Hold Person', act, ask: { save: 'wis', dc: 13, half: false, damage: [], targets: 1, spellId: 'hold-person' } } });
+          const line = (n, more = {}) => ({ id: `j-${n}`, ts: at(n), type: 'journal', characterId: 'ann', campaignId: 'c', payload: { text: 'A check', ...more } });
+          const waits = async () => { await runner.hearCasts(); return runner.castsWaiting().map((x) => x.id); };
+          const out = [];
+          await db.appendEvents([cast(0, 'stays'), cast(1, 'back'), line(2, { back: 'back' })]);
+          out.push(await waits());
+          await db.appendEvents(Array.from({ length: 90 }, (_, i) => line(10 + i)));
+          out.push(await waits());
+          return out; }""")
+        self.assertEqual(got, [["e-stays"], ["e-stays"]])
 
     def test_the_dm_is_not_asked_for_a_spell_that_was_taken_back(self):
         self.table()

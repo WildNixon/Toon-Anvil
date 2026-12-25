@@ -11,7 +11,8 @@
  * dice of each dawn since seeded by the thing and the day, so every phone gets
  * the same number and drawing the screen again never rolls again. No `charges`
  * field means full. The entry also keeps which `campaign` the day belongs to,
- * because day 200 of one is no day of another: see recounted().
+ * because day 200 of one is no day of another: see recounted(). With no campaign
+ * the days are the hero's own nights, so then it keeps which `hero`.
  *
  * Everything here is pure: a pack entry or a hero goes in, a new one comes out.
  */
@@ -67,6 +68,9 @@ export function chargesNow(item, spec, day) {
   return { left, max, dawns };
 }
 
+/** Whose day a count stands on: the campaign's, or with none the hero's own. */
+const whose = (campaignId, heroId) => ({ campaign: campaignId, ...(!campaignId && heroId ? { hero: heroId } : {}) });
+
 /**
  * The same thing with its count standing on a day that can go on from here.
  * A count from a day that has not come (the DM typed 200 for 12 and put it
@@ -75,22 +79,29 @@ export function chargesNow(item, spec, day) {
  * brings charges back. Whoever holds the thing has to save the answer. The
  * very item comes back when there is nothing to do; a count with no campaign
  * on it, from before that was kept, belongs to this one.
+ *
+ * With no campaign it is the same between two heroes, whose nights are not each
+ * other's: `heroId` holds it now, and `gone` is the day of the hero whose count
+ * it has, when they are here. It comes with what it had on that day.
  */
-export function recounted(item, day, campaignId = null) {
+export function recounted(item, day, campaignId = null, { heroId = null, gone = null } = {}) {
   const held = item?.charges;
   if (!held) return item;
   const today = Math.floor(Number(day) || 0);
-  const here = held.campaign === undefined || held.campaign === campaignId;
+  const passed = !campaignId && !held.campaign && Boolean(held.hero && heroId) && held.hero !== heroId;
+  const here = !passed && (held.campaign === undefined || held.campaign === campaignId);
   if (here && Math.floor(Number(held.day) || 0) <= today) return item;
-  return { ...item, charges: { left: held.left, day: today, campaign: campaignId } };
+  const spec = passed && gone !== null && chargeSpec(item);
+  return { ...item, charges: { left: spec ? chargesNow(item, spec, gone).left : held.left, day: today,
+    ...whose(campaignId, heroId) } };
 }
 
 /**
  * Spend `n` charges. Refused with 'too many' past what one use may spend and
  * with 'empty' past what is left, and the item comes back as it was.
- * `campaignId` (null for none) is kept beside the day when it is given.
+ * `campaignId` (null for none) is kept beside the day when it is given, and with none the hero.
  */
-export function spend(item, spec, day, n = 1, campaignId = undefined) {
+export function spend(item, spec, day, n = 1, campaignId = undefined, heroId = null) {
   const { left } = chargesNow(item, spec, day);
   const refuse = (reason) => ({ ok: false, reason, item, left });
   if (!Number.isInteger(n) || n < 1) return refuse('nothing asked');
@@ -98,7 +109,7 @@ export function spend(item, spec, day, n = 1, campaignId = undefined) {
   if (n > left) return refuse('empty');
   return { ok: true, reason: 'ok', left: left - n,
     item: { ...item, charges: { left: left - n, day: Math.floor(Number(day) || 0),
-      ...(campaignId === undefined ? {} : { campaign: campaignId }) } } };
+      ...(campaignId === undefined ? {} : whose(campaignId, heroId)) } } };
 }
 
 /**

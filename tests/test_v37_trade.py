@@ -182,6 +182,19 @@ class ATrade(Table):
         self.assertEqual((kept["state"], [s["yes"] for s in kept["sides"]], kept["gone"]), ("open", [False, False], ["Ann: Arrow (12 left)"]))
         self.assertEqual(self.has("bob")[0], {"Lamp": 1, "Red arrow": 3})
 
+    def test_the_holders_own_note_does_not_make_it_another_thing(self):
+        def noted(words):
+            ann = self.disk("characters", "ann")
+            self.sandbox.write_record("characters", "ann", {**ann, "inventory": [{**i, "note": words} for i in ann["inventory"]]})
+        t = self.offer("ann", "bob", sold(["sw", ("arr", 5)]))
+        t = self.ask("yes", "bob", trade=t["id"], rev=t["rev"])
+        noted("For Bob")
+        self.assertEqual(self.ask("approve", "dm", trade=t["id"], rev=t["rev"])["state"], "done")
+        # Taken back, the arrows go on their stack, which keeps the words it has.
+        noted("Fifteen left")
+        self.ask("back", "dm", trade=t["id"])
+        self.assertEqual([(i["qty"], i.get("note")) for i in self.disk("characters", "ann")["inventory"] if i["name"] == "Arrow"], [(20, "Fifteen left")])
+
     def test_another_thing_under_the_same_id_is_not_the_thing(self):
         t = self.offer("ann", "bob", sold(["sw"]), sold(gp=5))
         ann = self.disk("characters", "ann")

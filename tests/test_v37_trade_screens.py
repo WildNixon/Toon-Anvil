@@ -273,6 +273,24 @@ class Alone(Screens):
           await t.restore(db, await t.planRestore(db, { events: [], records: { encounters: [fight] } })); }""", fight)
         self.assertEqual(self.disk("encounters", "current")["effects"], lain)
 
+    def test_the_first_things_in_a_chest_on_this_device(self):
+        page = self.page(role="player", last="ann")
+        page.add_init_script("localStorage.setItem('toonanvil.dataSource', 'local')")
+        page.goto(f"{self.base}/#sheet")
+        page.wait_for_selector("main button:visible")
+        got = page.evaluate("""async ([c, ann]) => { const { db } = await import('/core/db.js'); const { trade, CHEST } = await import('/core/trade.js');
+          const { clashFor } = await import('/core/transfer.js');
+          await db.put('campaigns', c); await db.put('characters', ann);
+          const none = [await db.get('chests', 'nobody') === undefined, await clashFor(db, { id: 'nobody' })];
+          const said = [];
+          for (const [what, body] of [['offer', { from: 'ann', to: CHEST, give: { items: [{ id: ann.inventory[0].id, qty: 1 }], coins: {} }, want: {} }],
+            ['loot', { items: [{ name: 'Garnet', qty: 1 }], coins: { gp: 2 }, campaign: c.id }]]) {
+            said.push(await trade(what, body).then((t) => t.state, (err) => err.message));
+          }
+          const [chest] = await db.list('chests');
+          return [db.mode, none, said, chest?.inventory.map((i) => i.name), chest?.currency.gp]; }""", [CAMPAIGN, ANN])
+        self.assertEqual(got, ["local", [True, None], ["done", "done"], [ANN["inventory"][0]["name"], "Garnet"], 2])
+
     def test_two_heroes_of_one_person(self):
         """On the server's computer with no table, and in the browser's own storage."""
         for local in (False, True):

@@ -99,6 +99,15 @@ async function castOnce(spell, how, screen) {
       : spell.concentration && alone(level) && { act, name: spell.name });
     const done = await castIt(spell, pay, mech, yes, { numbers, screen, how, alone, owes });
     if (!done) return false;
+    // The last press had paid after all, and only the save could tell. What it
+    // wrote down as owed is given, and from the slot that it took.
+    if (one && done.owed && done.owed !== one.act) {
+      fx.goOnAs(one, done.owed);
+      if (said?.act) {
+        const took = Math.max(one.spec.level || 0, done.level || 0);
+        said = said.level === undefined || said.level === took ? { ...said, act: done.owed } : null;
+      }
+    }
     if (one && (said !== 'nobody' || done.owed)) await fx.finish(one, said || await fx.choose(one, done.level));
     return true;
   } finally { fx?.release(one); screen.draw(); }

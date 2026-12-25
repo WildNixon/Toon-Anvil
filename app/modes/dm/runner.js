@@ -1425,8 +1425,14 @@ export function takeCasts(events) {
 /** Read them, for the DM or with no table, fight or no fight. */
 export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
-  const events = await query({ type: ['spell_cast', 'journal'], limit: 80 }).catch(() => null);
-  return Boolean(events) && takeCasts(events);
+  const casts = await query({ type: 'spell_cast', limit: 60 }).catch(() => null);
+  if (!casts) return false;
+  // Was one of those that wait taken back? The journal is read from the oldest
+  // of them on, and whole: a limit would lose the line, or crowd out the casts.
+  const waits = new Set(rules3.openAsks(casts, { ...state, call: null }).map((x) => x.id));
+  const [since] = casts.filter((ev) => waits.has(ev.id)).map((ev) => ev.ts).sort();
+  const back = since ? await query({ type: 'journal', since }).catch(() => null) : [];
+  return Boolean(back) && takeCasts([...casts, ...back]);
 }
 
 /* ---------- what the players say into the fight ---------- */

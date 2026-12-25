@@ -100,7 +100,8 @@ function tx(db, store, mode, fn) {
     const s = t.objectStore([].concat(store)[0]);
     let out;
     try { out = fn(s, t); } catch (err) { reject(err); return; }
-    t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
+    // A record that is not there is undefined, and not the request that asked for it.
+    t.oncomplete = () => resolve(out instanceof IDBRequest ? out.result : out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
   });

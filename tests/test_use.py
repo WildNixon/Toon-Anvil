@@ -143,6 +143,20 @@ console.log(JSON.stringify({ stuck: [left(wand, 13), left(wand, 200)], kept: kep
         self.assertEqual((got["old"], got["full"]), (True, None))
         self.assertEqual((got["spent"][0]["day"], got["spent"][0]["campaign"], got["spent"][1]), (9, "c", "unsaid"))
 
+    def test_with_no_campaign_another_heros_nights_are_not_ones_own(self):
+        got = ask("""
+const { chargeSpec, chargesNow, recounted, spend } = await import(app + 'core/charges.js');
+const spec = chargeSpec({ name: 'Wand of Magic Missiles' });
+const empty = [1, 2, 3].reduce((it, n) => spend(it, spec, 3, [3, 3, 1][n - 1], null, 'ann').item, { id: 'w', name: 'Wand of Magic Missiles' });
+const left = (it, day) => chargesNow(it, spec, day).left;
+const bobs = (more) => recounted(empty, 50, null, { heroId: 'bob', ...more });
+const kept = bobs({ gone: 3 });
+console.log(JSON.stringify([empty.charges, kept.charges, left(kept, 51) >= 2, recounted(kept, 51, null, { heroId: 'bob' }) === kept,
+  bobs({}).charges.left, bobs({ gone: 30 }).charges.left, recounted(empty, 9, null, { heroId: 'ann', gone: 9 }) === empty,
+  recounted(empty, 12, 'c', { heroId: 'bob', gone: 3 }).charges]));""")
+        self.assertEqual(got, [{"left": 0, "day": 3, "campaign": None, "hero": "ann"}, {"left": 0, "day": 50, "campaign": None, "hero": "bob"},
+                               True, True, 0, 7, True, {"left": 0, "day": 12, "campaign": "c"}])
+
     def test_one_builder_makes_the_storys_record(self):
         got = ask("""
 const { drink, itemUsedEvent } = await import(app + 'core/charges.js');
@@ -232,6 +246,20 @@ class Screens(Browser):
         while (got := ask()) != want and link.time.monotonic() < end:
             self.contexts[-1].pages[0].wait_for_timeout(50)
         self.assertEqual(got, want)
+
+
+class NoCampaign(Screens):
+    campaign = None
+
+    def test_a_wand_from_a_hero_with_fewer_nights(self):
+        """Ann emptied it on her third night and is there still. Kim has slept fifty."""
+        self.keep("characters", {**hero("ann", "Ann"), "restDay": 3})
+        self.pack([{**WAND, "charges": {"left": 0, "day": 3, "campaign": None, "hero": "ann"}}, ROPE])
+        self.keep("characters", {**self.disk("characters", "kim"), "restDay": 50})
+        page = self.inventory()
+        self.row(page, WAND_ROW, "No charges until dawn")
+        self.came(lambda: self.carried("wand")["charges"], {"left": 0, "day": 50, "campaign": None, "hero": "kim"})
+        self.assertEqual(page.crashed, [])
 
 
 WAND_ROW = ".item:has-text('Wand of Magic Missiles')"
