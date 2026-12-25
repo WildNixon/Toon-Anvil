@@ -19,7 +19,8 @@ import { bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { understand } from './reader.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
-import { EFFECT_TYPES, effectProblems } from './effects.js';
+import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
+import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
 import {
   anyChange, balancedNumbers, fingerprint, finished, goneBack, hasMore, isChanged, isTouched, keysOf, mergedInto, reopen, same, settle, stage,
   withBalance, withClashes, withOwnNumbers,
@@ -1370,6 +1371,66 @@ function libraryPanel() {
 /* ------------------------------------------------------------------ */
 
 let own = [];   // [{ store, rows }], only the kinds there are any of
+let itemRules = null;   // { id, picking, form }: the item whose rules are open, and the rule being written
+
+// An item has no pools, stances or tables of its own for a rule to lean on.
+const ITEM_HAS = { classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
+  weapons: [], spells: new Set() };
+
+/**
+ * One change to an item's rules, `change(rules) -> rules`, made to the item as
+ * it is NOW: another screen may have changed its words or its rules since this
+ * list was drawn. All of the rules are kept or none, and the reason in words.
+ * `what` names the change: the same one pressed twice is one press, another waits its turn.
+ */
+const changeItemRules = (row, what, change) => saving(async () => {
+  const { custom, shadowed, ...stored } = row;
+  let wrong = null;
+  let record;
+  try {
+    record = await changeRecord('custom-items', { ...stored, id: shadowed || row.id }, (now) => {
+      const made = setItemRules(now, change(now.effects || []));
+      wrong = made.problems[0] || null;
+      return made.record;
+    }, { read: async () => (await db.get('custom-items', shadowed || row.id)) ?? { ...stored, id: shadowed || row.id } });
+  } catch (err) { toast(notSaved(err), 'bad'); return; }
+  if (wrong) { toast(wrong, 'bad'); return; }
+  itemRules = { id: row.id };
+  const { length } = record.effects || [];
+  toast(`${row.name || row.id}: ${length ? countRules(length) : 'no rules now'}`, 'ok');
+  await readOwn();
+}, `rules:${row.id}:${what}`);
+/** The list without one rule like this one. One that is gone already takes nothing else with it. */
+const without = (rules, rule) => {
+  const at = rules.findIndex((r) => same(r, rule));
+  return at < 0 ? rules : rules.filter((_, i) => i !== at);
+};
+const countRules = (n) => `${n} rule${n === 1 ? '' : 's'}`;
+
+/** The rules of one item of the DM's own, with the form the subclasses use, cut to what an item may have. */
+function itemRulesBox(row) {
+  const rules = row.effects || [];
+  const box = el('div', { class: 'own-rules', role: 'group', 'aria-label': `Rules of ${row.name || row.id}` });
+  box.append(el('p', { class: 'muted fine' }, rules.length
+    ? 'These count while the thing is equipped and, if it asks for it, attuned to. A pack that holds it already keeps the rules it came with.'
+    : 'It has no rules: the sheet shows its words and counts nothing. Add one for it to count while it is worn.'));
+  rules.forEach((e) => box.append(el('div', { class: 'rule-line' }, el('span', {}, describeEffect(e)),
+    el('button', { class: 'act ghost small', 'aria-label': `Remove the rule: ${describeEffect(e)}`,
+      onClick: () => changeItemRules(row, `less ${JSON.stringify(e)}`, (now) => without(now, e)) }, 'Remove'))));
+  if (itemRules.form) {
+    box.append(ruleForm(itemRules.form, { id: `item:${row.id}`, have: ITEM_HAS, isNew: true,
+      done: (effect) => changeItemRules(row, 'more', (now) => [...now, effect]),
+      cancel: () => { itemRules = { id: row.id }; draw(); } }));
+  } else if (itemRules.picking) {
+    box.append(kindPicker((type) => {
+      itemRules = type ? { id: row.id, form: begin(type, { name: row.name || row.id }, ITEM_HAS) } : { id: row.id };
+      draw();
+    }, ITEM_RULE_KINDS));
+  } else {
+    box.append(el('button', { class: 'act small', onClick: () => { itemRules = { id: row.id, picking: true }; draw(); } }, 'Add a rule'));
+  }
+  return box;
+}
 
 async function readOwn() {
   const lists = await Promise.all(Object.entries(CUSTOM_KINDS).map(async ([store, name]) => {
@@ -1418,7 +1479,12 @@ function ownPanel() {
       const name = r.name || r.id;
       list.append(el('div', { class: 'own-row', style: 'display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--etch)' },
         el('div', { style: 'flex:1' }, el('strong', {}, name), el('div', { class: 'mono muted', style: 'font-size:11px' }, lineOf(store, r))),
+        store === 'custom-items' && !r._error ? el('button', { class: 'act ghost small', 'aria-label': `Rules of ${name}`,
+          'aria-expanded': String(itemRules?.id === r.id),
+          onClick: () => { itemRules = itemRules?.id === r.id ? null : { id: r.id }; draw(); } },
+        (r.effects || []).length ? `Rules (${r.effects.length})` : 'Rules') : null,
         el('button', { class: 'act ghost small', 'aria-label': `Remove ${name}`, onClick: () => removeOwn(store, r) }, 'Remove')));
+      if (store === 'custom-items' && itemRules?.id === r.id) list.append(itemRulesBox(r));
     }
     panel.append(list);
   }

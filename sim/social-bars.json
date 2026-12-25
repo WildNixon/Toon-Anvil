@@ -1,0 +1,27 @@
+{
+  "_comment": [
+    "Written before the first graded run.",
+    "",
+    "What a social scene must come to when app/sim/social.js plays it with the engine that ships.",
+    "The band is docs/foundry/research/3.12-band.md, committed before any solver or engine and never edited since.",
+    "The numbers are exact, worked out and not played: docs/foundry/research/3.12-numbers.md.",
+    "A number that is out is a fault of the engine, or a case for the manager. These bars are not moved to fit it.",
+    "The bars of the classes are in bars.json, apart from these."
+  ],
+  "version": 1,
+  "setOn": "2026-12-25",
+  "band": "69b5f35c72c1fd528f6e94eb7eb57f6d0139de7a",
+  "scenes": 10000,
+  "distance": 2.0,
+  "_distance": "Points of wins in 100 a case may lie from its exact number at that many scenes. One standard error is half a point at most.",
+  "tokenAbovePlain": 15,
+  "probeAboveRandom": 10,
+  "pressAboveProbe": 0,
+  "rollsAtMost": 6,
+  "exact": {
+    "strong-1": {"plain": 45.6, "token": 66.6, "probe": 52.9, "random": 29.6, "press": 29.3},
+    "strong-5": {"plain": 59.7, "token": 79.0, "probe": 68.6, "random": 41.5, "press": 39.2},
+    "none-1": {"plain": 26.3, "token": 45.4, "probe": 36.1, "random": 15.1, "press": 17.5},
+    "none-5": {"plain": 32.5, "token": 52.7, "probe": 44.3, "random": 19.9, "press": 21.0}
+  }
+}

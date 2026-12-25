@@ -28,6 +28,7 @@ import { DAMAGE_TYPES } from './engine.js';
 import {
   applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
+import { hindersNobody, wornEffects } from './items.js';
 
 /** The skills these features give outright, so that no pick offers them again. */
 const givenSkills = (features) => features.flatMap((f) => (f.effects || [])
@@ -46,7 +47,9 @@ export function derive(character, sources = {}) {
   const pb = proficiencyBonus(totalLevel);
 
   /* ---- 1. gather every contributing feature ------------------------ */
-  const features = collectFeatures(ch, sources);
+  // What is worn gives its rules as a feature does. Each named thing once.
+  const itemEffects = wornEffects(ch);
+  const features = collectFeatures(ch, sources, itemEffects);
   const kits = toolGrants(ch, sources, features);
   const picks = resolveChoices(features, ch, sources, kits);
   const tools = (more = () => []) => toolsHeld([...features, ...kits]
@@ -101,6 +104,12 @@ export function derive(character, sources = {}) {
   }
   const grown = capstones(ch, byType('ability_increase'), scores);
   applyIncreases(scores, grown.effects);
+  // "Your Strength is 19 while you wear these": the score becomes that number
+  // when it was lower, and a higher one is left alone. After every increase,
+  // and before any modifier is read, so it reaches saves, skills, AC and attacks.
+  for (const e of byType('ability_set')) {
+    if (ABILITIES.includes(e.ability)) scores[e.ability] = Math.max(scores[e.ability], Number(e.value) || 0);
+  }
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])]));
   for (const f of features) if (f.castWith) f.text += castingNote(f.castWith, mods, pb);
 
@@ -178,9 +187,11 @@ export function derive(character, sources = {}) {
                      shield: e.allowShield !== false });
   }
   const best = acOptions.reduce((a, b) => (b.value > a.value ? b : a));
-  // A feature's bonus is for armour that is worn (Defense). A spell's is not.
+  // A bonus to armour (Defense) needs armour on. A spell's does not, nor does
+  // one that says so (a cloak, a ring), unless what is worn rules it out.
+  const counts = (e) => (armorWorn || e.needsArmor === false || e._from.given) && !burdened[e.unless];
   const ac = Math.max(best.value + (shieldCounts && best.shield ? 2 + shieldBonus : 0)
-    + totalOf(armorWorn ? byType('ac_bonus') : laid('ac_bonus'))
+    + totalOf(byType('ac_bonus').filter(counts))
     + Number(ch.acBonus || 0), ...byType('ac_floor').map((e) => amount(e)));
 
   /* ---- 4. hit points, speed, senses -------------------------------- */
@@ -222,7 +233,7 @@ export function derive(character, sources = {}) {
   const rulesOn = tiltsOf(advantages, disadvantages);
   // Dice that others added to a roll. One that is spent by it is offered, and in no roll by itself.
   const thrown = byType('roll_die').map((e) => ({ from: e._from.name, dice: e.dice, less: Boolean(e.less),
-    one: e.one ? e._from.given.id : null, keys: readRolls(e.on) || [] }));
+    one: (e.one && e._from.given?.id) || null, keys: readRolls(e.on) || [] }));
   const dice = thrown.filter((x) => !x.one);
   const NO_ARMOUR = ['armour without training'];
   const lean = (keys, up = [], down = []) => {
@@ -275,7 +286,7 @@ export function derive(character, sources = {}) {
   }
   const skillBonus = Object.fromEntries(Object.keys(checkBonus ? SKILLS : {}).map((s) => [s, checkBonus]));
   for (const e of byType('skill_bonus')) {
-    for (const s of e.skills) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
+    for (const s of e.skills || []) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
   }
   const jack = byType('half_proficiency').length ? Math.floor(pb / 2) : 0;
   const skills = Object.fromEntries(Object.entries(SKILLS).map(([skill, ab]) => {
@@ -439,7 +450,17 @@ export function derive(character, sources = {}) {
   let casting = saveDcs.find((x) => x.spells)
     || (ch.spellcastingAbility ? numbersFor(null, null, ch.spellcastingAbility) : null);
 
-  const slots = spellSlotsFor(ch.classes || []);
+  // Slots made of Sorcery Points stand beside the class's own (core/sorcery.js).
+  // The list is copied: spellSlotsFor() hands out the shared table.
+  const slots = [...spellSlotsFor(ch.classes || [])];
+  const made = {};
+  for (let lvl = 1; lvl <= 5; lvl += 1) {
+    const n = ch.madeSlots?.[lvl];
+    if (!Number.isInteger(n) || n < 1) continue;
+    made[lvl] = n;
+    while (slots.length < lvl) slots.push(0);
+    slots[lvl - 1] += n;
+  }
   const warlockLevel = (ch.classes || [])
     .filter((c) => String(c.class).toLowerCase() === 'warlock')
     .reduce((n, c) => n + c.level, 0);
@@ -456,8 +477,10 @@ export function derive(character, sources = {}) {
       if ((e._from?.classLevel ?? totalLevel) >= Number(lvl)) {
         // Whatever capitals an import gave them.
         for (const n of names.map(spellName)) {
-          // Free at will, or free while its pool lasts; otherwise a slot.
-          const free = { ...(e.atWill ? { atWill: true } : {}), ...(e.pool ? { pool: e.pool } : {}) };
+          // Free at will, or free while its pool lasts; otherwise a slot. The
+          // free casting may take another time, and a feature may waive the materials.
+          const free = { ...(e.atWill ? { atWill: true } : {}), ...(e.pool ? { pool: e.pool } : {}),
+            ...(e.castingTime ? { castingTime: e.castingTime } : {}), ...(e.noMaterial ? { noMaterial: true } : {}) };
           const had = alwaysPrepared.find((s) => s.name === n);
           if (had) Object.assign(had, free);
           else alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl), ...free,
@@ -594,6 +617,7 @@ export function derive(character, sources = {}) {
       leans: casting.leans,
       gifts,
       slots,
+      made,
       slotState: ch.slotState || {},
       pact,
       damageBonuses: spellDamage,
@@ -636,6 +660,7 @@ export function derive(character, sources = {}) {
     encumbrance: encumbrance(scores.str, carried, carriesAs),
     attuned: attuned.length,
     attunementLimit: Math.max(ATTUNEMENT_LIMIT, ...byType('attunement').map((e) => e.value)),
+    itemEffects,
 
     // Anything the ingest could not map still reaches the sheet as prose.
     unmappedFeatures: features.filter(
@@ -937,6 +962,7 @@ function isShield(item) {
 
 /** The Strength heavy armour asks for. A pack keeps only the armour's name. */
 function strengthNeeded(item) {
+  if (hindersNobody(item)) return 0;
   const said = /(\d+)/.exec(item?.strength || '')?.[1];
   if (said) return Number(said);
   const name = item?.base || item?.name || '';
@@ -1026,7 +1052,7 @@ function biggerDie(a, b) {
 /* sources                                                             */
 /* ------------------------------------------------------------------ */
 
-function collectFeatures(ch, sources) {
+function collectFeatures(ch, sources, worn = []) {
   const out = [];
   const overlay = sources.srdEffects || {};
   const push = (f, origin, level, extra = {}) => {
@@ -1099,6 +1125,9 @@ function collectFeatures(ch, sources) {
 
   // Feats, the hero's old `feats` list included, come from heroFeats().
   (ch.customFeatures || []).forEach((f, i, all) => push({ ...f, effects: brewSkills('own', all, i, f.effects || []) }, 'Custom', f.level));
+  for (const w of worn) {
+    if (w.counted) out.push({ id: `item:${w.key}`, name: w.name, origin: 'Item', level: 1, effects: w.effects, text: '' });
+  }
 
   // A Fighting Style works the same however it was come by, and once.
   const styles = new Set();

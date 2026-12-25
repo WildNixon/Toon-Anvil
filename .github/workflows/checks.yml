@@ -61,7 +61,8 @@ jobs:
       - run: pip install -r requirements.txt playwright
       - run: playwright install --with-deps chromium
       - name: Python tests
-        run: python -m unittest discover -s tests -t . -v
+        # Two at a time: some tests measure how long a thing takes, and four browsers at once get in their way.
+        run: python tools/run_tests.py --jobs 2
       - name: Setup check
         run: python run.py --check
       - name: Gym, logic tier

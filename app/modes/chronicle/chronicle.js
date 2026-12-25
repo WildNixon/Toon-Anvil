@@ -76,12 +76,31 @@ export async function render(root) {
     if (left()) { stop(); return; }
     if (!await readNotes() || left()) return;
     draw();
-    // The line that says so is written a moment after the page, and nothing
-    // announces it, because that would tell the others.
-    clearTimeout(again);
-    again = setTimeout(() => { if (!left() && unsubscribe === stop) reload().catch(() => {}); }, 1500);
+    readLine(() => left() || unsubscribe !== stop);
   });
   unsubscribe = stop;
+}
+
+// The line that says so is written a moment after the page, and nothing
+// announces it, because that would tell the others. On slow wifi the moment is
+// long, so it is looked for again, and the story moves only when one has come.
+// Every look is taken: the first line to come may be that of the page before.
+const LINE_AFTER = [1500, 3000, 6000, 12000];
+const told = (log) => log.filter((e) => e.type === 'note_shown').map((e) => `${e.id}|${e.ts}`);
+
+function readLine(left, n = 0) {
+  clearTimeout(again);
+  const mine = setTimeout(async () => {
+    if (left()) return;
+    const had = new Set(told(whole));
+    const came = (log) => told(log).some((line) => !had.has(line));
+    try {
+      const own = session.isDm() ? null : getState().characterId;
+      if (!n || came(await wholeLog({ own }))) await reload();
+    } catch { /* the next look may be answered */ }
+    if (again === mine && !left() && n + 1 < LINE_AFTER.length) readLine(left, n + 1);
+  }, LINE_AFTER[n]);
+  again = mine;
 }
 
 async function reload() {
@@ -229,7 +248,7 @@ function deedsPanel() {
 
 /* ------------------------------------------------------------------ */
 
-const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', npc: 'npc_met' };
+const THREAD_MARK = { promise: 'promise_made', secret: 'secret_learned', quest: 'quest_step', rumour: 'dialogue_beat', npc: 'npc_met' };
 
 function threadsPanel() {
   const threads = openThreads(events, quests);

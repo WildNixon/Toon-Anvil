@@ -57,6 +57,11 @@ TAP = """async (label) => { for (let i = 0; i < 80; i += 1) {
   const b = [...document.querySelectorAll('main button')].find((x) => x.textContent === label);
   if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 20)); }
   throw new Error('no button: ' + label); }"""
+# How many gifts the DM's screen has said are done, counted from the first call.
+GIFTS = """() => { if (window.gifts === undefined) { window.gifts = 0;
+  new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => {
+    if (n.textContent.includes(' gp of loot to ')) window.gifts += 1; }))).observe(document.body, { childList: true, subtree: true }); }
+  return window.gifts; }"""
 # A hero's row in the order of a fight, as whoever is looking sees it.
 ROW = """(name) => { const row = [...document.querySelectorAll('main .combatant')]
   .find((r) => r.querySelector('strong')?.textContent.replace(' - you', '')
@@ -154,6 +159,17 @@ class Night:
                 self.dm.evaluate(TAP, f"+ {hid.title()}")
             self.dm.evaluate(TAP, "Roll initiative & start")
             self.dm.wait_for_timeout(500)
+        if self.scene == "fight":
+            # The night starts when every phone shows the fight. Eight nights open
+            # their browsers in the same moment, and a first tap in that rush
+            # timed the opening of the screens and not the play.
+            end = time.time() + 20
+            for hid, page in self.phones.items():
+                while (page.evaluate(ROW, hid.title()) or {}).get("hp") != HP_MAX:
+                    if time.time() > end:
+                        raise RuntimeError(f"{hid}'s phone never showed the fight")
+                    page.wait_for_timeout(50)
+            self.dm.wait_for_timeout(1000)
 
     def open(self, token, mode, **context):
         page = self.browser.new_context(**context).new_page()
@@ -187,6 +203,10 @@ class Night:
 
     def hp(self, hid) -> int:
         return self.disk(hid)["hp"]["current"]
+
+    def pack(self, hid) -> tuple:
+        now = self.disk(hid)
+        return now["currency"], now["inventory"]
 
     def told(self) -> int:
         """How many hits and heals the Story tells of."""
@@ -278,6 +298,7 @@ class Night:
             page.evaluate(TAP, "Heal")
             self.taps += 1
             page.wait_for_timeout(500)
+        gifts = self.dm.evaluate(GIFTS)
         was, n = self.disk(hid), self.rng.randint(1, 6)
         gap = self.rng.choice((0, 30, 60, 75, 600))
         self.type(page, str(n))
@@ -290,12 +311,19 @@ class Night:
         self.taps += 1
         self.faults["at once"] += 1
         want = was["hp"]["current"] - n
-        got = self.settle(page, hid, {want})
+        # Late is not wrong: wait for both, then see that both stay.
+        end = time.time() + 10
+        while time.time() < end and (self.hp(hid) != want or self.pack(hid) == (was["currency"], was["inventory"])):
+            page.wait_for_timeout(40)
         page.wait_for_timeout(350)
-        now = self.disk(hid)
+        # The next gift is refused, and the DM told so, until this one is all written.
+        end = time.time() + 10
+        while time.time() < end and self.dm.evaluate("window.gifts") == gifts:
+            page.wait_for_timeout(40)
+        now, got = self.disk(hid), self.hp(hid)
         if now["hp"]["current"] != want:
             self.wrong.append(f"{hid}: {was['hp']['current']} -{n} should be {want}, is {got} ({gap} ms apart)")
-        if (now["currency"], now["inventory"]) == (was["currency"], was["inventory"]):
+        if self.pack(hid) == (was["currency"], was["inventory"]):
             self.wrong.append(f"{hid}: the loot is gone ({gap} ms apart)")
 
     def blows(self, hid):
@@ -348,7 +376,8 @@ class Night:
             return {"disk": (disk["hp"]["current"], sorted(disk.get("conditions") or [])),
                     "DM's row": (row["hp"], row["conditions"]), "Story": told,
                     "phone": page.evaluate(MARKED)}
-        due, end = (want, sorted(marks)), time.time() + 2.5
+        # Late is not wrong: a phone with a quarter of the speed takes 4 s for two marks at once.
+        due, end = (want, sorted(marks)), time.time() + 10
         right = {"disk": due, "DM's row": due, "Story": self.taps, "phone": due[1]}
         while (seen := look()) != right and time.time() < end:
             page.wait_for_timeout(50)

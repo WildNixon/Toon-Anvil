@@ -147,9 +147,10 @@ const cancel = (done, words = 'Cancel') => choice(words, () => done(null), 'ghos
 
 /**
  * A question of our own making: `fill(done)` returns what goes in the sheet,
- * and calls done(answer). Resolves null when it is called off.
+ * and calls done(answer). Resolves null when it is called off, which is what
+ * the last button does: `no` is its word.
  */
-export const askSheet = (title, fill, shut) => openSheet(title, (done) => [fill(done), cancel(done, shut)].flat());
+export const askSheet = (title, fill, no) => openSheet(title, (done) => [fill(done), cancel(done, no)].flat());
 
 /** Something to read, with one way out. */
 export const showSheet = (title, fill) => openSheet(title, (done) => [fill(done), choice('Close', () => done(null), 'ghost ')].flat());

@@ -178,6 +178,7 @@ class AtTheTable(Held, Screens):
         self.hits(dm, 60)
         self.shows(kim, "Lost Concentration on Fly at 0 hit points", NOTE)
         self.assertEqual(kim.locator(f"{NOTE} button:text-is('I still have it')").count(), 0)
+        self.came(lambda: len(self.ended()), 2)
         kim.wait_for_timeout(500)
         self.assertEqual(self.ended()[1:], ["Lost Concentration on Fly at 0 hit points"])
         self.assertEqual((dm.crashed, kim.crashed), ([], []))
@@ -229,6 +230,8 @@ class OnTheSheet(Held, Screens):
         # A thumb that bounces lets go, and does not take that back.
         page.evaluate("""async (w) => { const at = (t) => [...document.querySelectorAll(w + ' button')].find((b) => b.textContent === t);
           at('Let it go').click(); await new Promise((r) => { setTimeout(r, 600); }); at('I still have it')?.click(); }""", NOTE)
+        self.came(self.ended, ["Let go of Bless"])
+        self.shows(page, "I still have it", NOTE)
         page.wait_for_timeout(600)
         self.assertEqual((self.spell(), self.ended(), self.story("concentration_back")), (None, ["Let go of Bless"], []))
 
@@ -262,8 +265,7 @@ class OnTheSheet(Held, Screens):
         page.focus(f"{NOTE} button:has-text('Roll it')")
         page.keyboard.press("Enter")
         self.told(page, "You keep Bless")
-        rolls = self.story("roll")
-        self.assertEqual([(r["payload"]["label"], r["payload"]["advantage"]) for r in rolls], [("Save to keep Bless", True)])
+        self.came(lambda: [(r["payload"]["label"], r["payload"]["advantage"]) for r in self.story("roll")], [("Save to keep Bless", True)])
         self.assertIsNone(page.evaluate("async () => (await import('/modes/sheet/rollmode.js')).armed()"), "spent")
 
     def test_another_spell_takes_its_place(self):
@@ -271,7 +273,12 @@ class OnTheSheet(Held, Screens):
                    concentrationSaves={"on": "Bless", "due": [{"id": "a", "dc": 12}]})
         page = self.open("sheet")
         page.click("main .tabs >> text=Spells")
+        before = self.disk("characters", "kim")
         page.locator("main button:text-is('Cast'):visible").first.click()
+        yes = page.locator(".action-sheet button:text-is('Cast it, and let Bless go')")
+        yes.wait_for()
+        self.assertEqual((self.disk("characters", "kim"), self.story()), (before, []), "asked first, and nothing is written")
+        yes.click()
         # Asked first, and nothing is paid or given up until that is answered.
         page.wait_for_selector(".give-who")
         self.assertEqual(self.spell(), "Bless")

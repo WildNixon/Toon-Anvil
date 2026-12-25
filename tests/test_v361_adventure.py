@@ -260,6 +260,8 @@ class PutRight(Mill):
         page.get_by_text("Its place in the adventure").click()
         page.get_by_role("button", name="Move up").click()
         self.came(self.pages, [TREE[0], TREE[1], TREE[3], TREE[2], TREE[4]])
+        # Both numbers are saved, and the page knows: what comes before is another now.
+        page.get_by_role("button", name="Next: 1. The Traitor's Yard").wait_for()
         self.turn(page, "1. The Traitor's Yard")
         page.get_by_text("Its place in the adventure").click()
         page.get_by_role("button", name="Join with the one before").click()

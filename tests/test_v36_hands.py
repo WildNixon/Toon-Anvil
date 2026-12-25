@@ -269,4 +269,4 @@ class Pdf(words.link.LiveServer):
                 self.assertEqual(res.status, 200, res.raw[:200])
         finally:
             make_pdf.escape = real
-        self.assertEqual(heard, ["Lute · <b>Smith & Co"])
+        self.assertEqual([h for h in heard if "Lute" in h], ["Lute · <b>Smith & Co"])

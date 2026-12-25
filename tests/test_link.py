@@ -646,6 +646,70 @@ class OpenForHours(Browser):
           return [window.gone, n.value, document.activeElement === n, document.querySelector('#view').children.length]; }"""),
           [0, "7", True, 1])
 
+    def test_a_mark_shows_while_the_fight_beside_it_is_still_read(self):
+        # The phone marks one thing and the DM another. The hero with both was
+        # in hand, and the sheet waited for the side panels before it said so.
+        page = self.sheet()
+        marked = "() => [...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort().join()"
+        held = []
+        page.route("**/api/encounters/current", lambda r: held.append(r))
+        page.evaluate("() => [...document.querySelectorAll('main button.chip')]"
+                      ".find((b) => b.textContent === 'Stunned').click()")
+        self.until(page, f"() => ({marked})() === 'Stunned'")
+        rec = self.get("/api/characters/kim", token=self.dm).body
+        rec["conditions"].append("Frightened")
+        self.assertEqual(self.put("/api/characters/kim?changed=conditions", rec, token=self.dm).status, 200)
+        self.until(page, "async () => (await import('/core/store.js')).getState().character.conditions.length === 2")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        self.assertTrue(held, "the fight was not read, so this proved nothing")
+        page.wait_for_timeout(1000)
+        shown = page.evaluate(marked)
+        page.unroute("**/api/encounters/current")
+        for r in held:
+            r.fallback()
+        self.until(page, f"() => ({marked})() === 'Frightened,Stunned'")     # it did heal
+        self.assertEqual(shown, "Frightened,Stunned", "on the screen while the fight was still being read")
+
+    def test_a_refusal_that_comes_late_does_not_bring_the_old_hero_back(self):
+        # Both mark Stunned and the DM is first, so the phone's save is refused
+        # with the hero as they then were. The DM marks Frightened before that
+        # answer arrives, and the phone has read it.
+        page = self.sheet()
+
+        def dm_marks(*what):
+            rec = {**self.get("/api/characters/kim", token=self.dm).body, "conditions": list(what)}
+            self.assertEqual(self.put("/api/characters/kim?changed=conditions", rec, token=self.dm).status, 200)
+        refused = []
+
+        def late(route):
+            if route.request.method != "PUT" or refused:
+                route.fallback()
+                return
+            dm_marks("Stunned")
+            answer = route.fetch()
+            refused.append(answer.status)
+            dm_marks("Stunned", "Frightened")
+            self.until(page, "async () => (await import('/core/store.js')).getState().character.conditions?.length === 2")
+            page.wait_for_timeout(300)
+            route.fulfill(response=answer)
+        page.route("**/api/characters/kim?*", late)
+        page.evaluate("() => { [...document.querySelectorAll('main button.chip')]"
+                      ".find((b) => b.textContent === 'Stunned').click(); }")
+        for _ in range(200):
+            if refused:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(refused, [409])
+        self.heard_all(page)
+        page.wait_for_timeout(5000)                     # twenty seconds, by the page's clock
+        self.assertEqual(page.evaluate("async () => (await import('/core/store.js')).getState().character.conditions"),
+                         ["Stunned", "Frightened"])
+        self.assertEqual(page.evaluate("() => [...document.querySelectorAll('main button.chip.bad')].map((b) => b.textContent).sort()"),
+                         ["Frightened", "Stunned"])
+
     def test_another_heros_sheet_is_not_left_to_be_pressed(self):
         # A press goes to the hero in hand. Ada took the damage typed for Kim.
         self.sandbox.write_record("characters", "ada", hero("ada", "Ada Vance"))

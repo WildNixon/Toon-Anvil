@@ -59,6 +59,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("only", nargs="*", help="files to run: `table` is tests/test_table.py")
     ap.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")      # Windows prints in an old code page, and a red file is printed whole
     files = test_files()
     if args.only:
         files = [p for p in files if p.stem in {f"test_{n}" for n in args.only}]

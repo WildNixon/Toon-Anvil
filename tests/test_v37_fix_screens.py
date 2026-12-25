@@ -89,6 +89,7 @@ class SoloFight(Table):
             page.wait_for_timeout(700)
             self.cast(page, "Bane")
             self.level(page, 1)
+            self.anyway(page)
             page.wait_for_selector(".give-who")
             page.wait_for_timeout(500)
             self.assertEqual((self.has("kim"), self.has("ann")), (["Bless"], ["Bless"]))
@@ -204,6 +205,7 @@ class Giving(Table):
         ann = self.phone("ann", self.ann)
         self.cast(ann)
         self.level(ann, 3)
+        self.anyway(ann)
         self.shows(ann, "Up to 5", ".give-who")
         ann.keyboard.press("Escape")
         ann.wait_for_timeout(400)
@@ -213,6 +215,7 @@ class Giving(Table):
         # For somebody the app does not know: cast, paid for, and nobody asked again.
         self.cast(ann)
         self.level(ann, 3)
+        self.anyway(ann)
         ann.click(".action-sheet button:text-is('Cast it for nobody here')")
         self.came(self.spent, {"3": 1})
         self.overview(ann)
@@ -228,6 +231,7 @@ class Giving(Table):
         ann = self.phone("ann", self.ann)
         self.cast(ann, "Bane")
         self.level(ann, 2)
+        self.anyway(ann)
         ann.wait_for_selector(".give-who")
         self.assertEqual(self.spent(), {"2": 1}, "it is rolled for, so it is paid for")
         ann.keyboard.press("Escape")
@@ -299,7 +303,8 @@ class Giving(Table):
                 ann.wait_for_timeout(300)
         self.until(ann, "() => [...document.querySelectorAll('.give-at')].some((b) => b.disabled)")
         self.shows(ann, "No Bardic Inspiration left", "details.feature[open]")
-        self.assertEqual(len(self.story("effect_given")), 2)
+        # The hero is written first and the Story's line after, so it may be on its way.
+        self.came(lambda: len(self.story("effect_given")), 2)
 
     def test_with_no_foe_it_says_when(self):                                           # joins-12
         self.host()
@@ -391,7 +396,7 @@ class Rolls(Table):
         page.click("main .shop-sign button")
         self.shows(page, "+1d4, with disadvantage", ".haggle")
         self.falls(page, 0.3)
-        self.press(page, "Haggle")
+        page.click(".haggle button[data-way='persuasion']")
         self.until(page, "() => window.said.some((s) => s.includes('+2 Guidance: Persuasion'))")
         self.assertEqual(page.locator("#rollcards .rc-faces .face").count(), 2)
         self.shows(page, "bristled", ".haggle")
@@ -399,7 +404,9 @@ class Rolls(Table):
         page.click("#rollcards button:has-text('Add 1d8')")
         self.shows(page, "softened", ".haggle")
         self.shows(page, "% off for you", ".haggle")
-        self.assertEqual([e["payload"]["success"] for e in self.story("haggle")], [False, True])
+        self.assertEqual([(e["payload"]["success"], e["payload"].get("again")) for e in self.story("haggle")], [(False, None), (True, True)])
+        self.shows(page, "2 tries left today", ".haggle")                              # one try, told twice
+        self.assertTrue(page.locator(".haggle button[data-way='persuasion']").is_enabled(), "and it was not lost")
 
     def test_the_dms_foe_saves_with_what_lies_on_it(self):                             # joins-11
         self.table()

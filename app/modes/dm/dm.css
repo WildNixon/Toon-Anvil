@@ -186,6 +186,11 @@
 :where([data-seat='dm']) .clock-tools { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 :root[data-seat='dm'] .clock-tools button.act.small { padding-inline: 7px; }
 :where([data-seat='dm']) .faction-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+:where([data-seat='dm']) .faction-step { margin-left: 8px; color: var(--muted); font: 500 14px/1.3 var(--ui); white-space: nowrap; }
+/* What a changed standing would do to those tied to it: asked, never done by itself. */
+:where([data-seat='dm']) .ripples:not([hidden]) { margin: 0 0 12px; padding: 2px 10px; border-left: 4px solid var(--accent-2); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+:where([data-seat='dm']) .ripple-row .grow { overflow-wrap: anywhere; }
+:where([data-seat='dm']) .ripple-row .btnrow { margin: 0; }
 :where([data-seat='dm']) .region-row .chip { margin-left: 8px; }
 :where([data-seat='dm']) .region-row .is-wide { margin-top: -2px; }
 :where([data-seat='dm']) .shelf { margin-top: 14px; }
@@ -325,6 +330,9 @@
   :where([data-seat='dm']) .builder-pair > :last-child { order: -1; }
   :where([data-seat='dm']) .faction-row { gap: 6px; }
   :where([data-seat='dm']) .faction-row strong { flex: 1 1 60px; }
+  :where([data-seat='dm']) .faction-step { display: block; margin-left: 0; }
+  :where([data-seat='dm']) .ripple-row > * { flex: 1 1 100%; }
+  :root[data-seat='dm'] .ripple-row .btnrow button.act.small { min-height: 44px; flex: 1 1 120px; }
 }
 :where([data-seat='dm']) .check-row .act { white-space: nowrap; }
 @media (max-width: 720px) { :where([data-seat='dm']) .check-row .btnrow { justify-content: flex-start; } }
@@ -357,6 +365,8 @@
 :where([data-seat='dm']) .book-field { margin-top: 16px; max-width: 74ch; }
 :where([data-seat='dm']) .book-field > textarea { display: block; min-height: 62px; line-height: 1.5; field-sizing: content; }
 :where([data-seat='dm']) .book-field > textarea + .act, :where([data-seat='dm']) .book-field > .book-waits + .act, :where([data-seat='dm']) .book-field > .link-more + .act { margin-top: 6px; }
+:where([data-seat='dm']) .book-stand { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+:where([data-seat='dm']) .book-step { font: 600 15px/1.3 var(--ui); }
 :where([data-seat='dm']) .book-part { margin-top: 6px; }
 :where([data-seat='dm']) .book-part select { width: auto; max-width: 100%; }
 :where([data-seat='dm']) .book-label { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; margin-bottom: 4px; }
@@ -545,6 +555,138 @@
 :where([data-seat='dm']) .next-form input { width: 100%; }
 @media (pointer: coarse), (max-width: 720px) { :where([data-seat='dm']) .prep-tick { min-width: 44px; min-height: 44px; } }
 
+/* A shop's rules: how it regards the party, and how far haggling goes. */
+:where([data-seat='dm']) .shop-rules { display: grid; gap: 10px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 6px; }
+:where([data-seat='dm']) .shop-rule { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
+:where([data-seat='dm']) .shop-rule input[type='number'] { width: 7ch; }
+:where([data-seat='dm']) .shop-rule .check { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--ui); }
+:where([data-seat='dm']) .shop-says { flex: 1 1 100%; margin: 0; font-size: 14px; color: var(--muted); }
+:where([data-seat='dm']) .shop-says strong { color: var(--ink); }
+:where([data-seat='dm']) .shop-haggled { margin: 0 0 10px; padding-left: 18px; font-size: 14px; color: var(--muted); }
+:where([data-seat='dm']) .shop-shelf td { vertical-align: top; }
+:where([data-seat='dm']) .shop-shelf td:first-child { min-width: 200px; }
+:where([data-seat='dm']) .shelf-kept { display: block; font-size: 13px; color: var(--muted); }
+/* One line of a hoard, and the gift by name: the name, then who gets it. It wraps on a phone. */
+:where([data-seat='dm']) .loot-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .loot-name { flex: 1 1 180px; font-size: 14px; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .loot-give { display: flex; gap: 8px; min-width: 0; }
+:where([data-seat='dm']) .loot-give select { flex: 1 1 110px; max-width: 200px; min-width: 0; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .loot-give button { flex: none; min-width: 64px; min-height: 44px; }
+:where([data-seat='dm']) .loot-gift { margin-top: 18px; }
+:where([data-seat='dm']) .loot-gift .loot-line { align-items: end; border-bottom: 0; }
+:where([data-seat='dm']) .loot-gift .loot-line > label { flex: 1 1 220px; }
+:where([data-seat='dm']) .loot-gift input { width: 100%; min-height: 44px; }
+/* A shelf that is not open yet: every row has boxes to change it by. */
+:where([data-seat='dm']) .shelf-draft label.shelf-kept { display: flex; align-items: center; gap: 8px; min-height: 44px; font-family: var(--ui); }
+:where([data-seat='dm']) .shelf-draft input[type='number'] { width: 9ch; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .shelf-draft input[aria-label^='How many'] { width: 6ch; }
+:where([data-seat='dm']) .shelf-draft button { min-height: 44px; }
+:where([data-seat='dm']) :is(.shelf-draft label.shelf-kept, .loot-one) input { flex: none; width: 20px; height: 20px; }
+/* On a phone a row of it is a card: no box and no Remove past the edge of the screen. */
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .shelf-draft tr:first-child { display: none; }
+  :where([data-seat='dm']) .shelf-draft tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 10px; padding: 10px 0; border-bottom: 1px solid var(--etch); }
+  :where([data-seat='dm']) .shelf-draft td { grid-column: span 2; padding: 4px 0; border: 0; }
+  :where([data-seat='dm']) .shelf-draft td:first-child { grid-column: 1 / -1; min-width: 0; }
+  :where([data-seat='dm']) .shelf-draft td:is(:nth-child(2), :nth-child(3)) { grid-column: span 3; }
+  :where([data-seat='dm']) .shelf-draft td:last-child { grid-column: 1 / -1; }
+  :where([data-seat='dm']) .shelf-draft td[data-head]::before { content: attr(data-head); display: block; font-family: var(--ui); font-size: 13px; color: var(--muted); }
+  :where([data-seat='dm']) .shelf-draft input[type='number'] { width: 100%; }
+}
+:where([data-seat='dm']) [data-shelf-desk] input[type='text'] { min-width: min(260px, 70vw); }
+:where([data-seat='dm']) .party-packs h4 { margin: 12px 0 4px; font-size: 16px; }
+:where([data-seat='dm']) .party-packs h4 small { font-weight: 400; color: var(--muted); }
+:where([data-seat='dm']) .party-pack { margin: 0; padding: 0; list-style: none; }
+:where([data-seat='dm']) .party-pack li { padding: 4px 0; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .party-pack li small { color: var(--muted); }
+
+/* ---------- the fight: what the DM alone has (modes/dm/fightdesk.js) ---------- */
+
+/* What the last step of the turn did. */
+:where([data-seat='dm']) .turn-notes { list-style: none; margin: 10px 0 0; padding: 7px 12px; border-left: 4px solid var(--accent-2); background: var(--paper); font: 500 15px/1.4 var(--ui); }
+:where([data-seat='dm']) .turn-notes li + li { margin-top: 2px; }
+
+/* A player calls a reaction: it stays until it is answered. */
+:where([data-seat='dm']) .react-call { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: 10px; padding: 8px 12px; border: 2px solid var(--accent); border-radius: 5px; background: var(--paper); font: 500 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .react-call strong { font-size: 16px; }
+:where([data-seat='dm']) .react-call .btnrow { margin-left: auto; }
+/* A cast that waits, and a Ritual: the words wrap and the buttons go under them. */
+:where([data-seat='dm']) .cast-call { border-width: 1px; border-left-width: 4px; }
+:where([data-seat='dm']) .cast-said { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .cast-said small { color: var(--muted); font-size: 14px; }
+:where([data-seat='dm']) .ritual-note { flex-wrap: wrap; margin-bottom: 10px; }
+
+/* A save asked of many. */
+:where([data-seat='dm']) .call-start { margin-top: 10px; }
+:where([data-seat='dm']) .call { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); }
+:where([data-seat='dm']) .call h4 { margin: 0 0 6px; font: 700 17px/1.3 var(--ui); }
+:where([data-seat='dm']) .call .fine { margin: 0 0 8px; }
+:where([data-seat='dm']) .call-line { display: flex; align-items: flex-end; gap: 8px 14px; flex-wrap: wrap; margin-top: 10px; }
+:where([data-seat='dm']) .call-line label { font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .call-line label > :is(input, select) { display: block; }
+:where([data-seat='dm']) .call-line input[type='number'] { width: 84px; }
+:where([data-seat='dm']) .call-line .check { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); font-size: 15px; }
+:where([data-seat='dm']) .call-line .check input { display: inline; width: auto; flex: none; margin: 0; }
+:where([data-seat='dm']) .call-ability button { min-width: 52px; }
+:where([data-seat='dm']) .call-picks, :where([data-seat='dm']) .call-who { margin-top: 10px; align-items: center; gap: 6px; }
+:where([data-seat='dm']) .call-ask { color: var(--muted); font: 500 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .call-who + .btnrow, :where([data-seat='dm']) .call-list + .btnrow { margin-top: 12px; align-items: center; }
+:where([data-seat='dm']) .call-list { list-style: none; margin: 0; padding: 0; }
+:where([data-seat='dm']) .call-one { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 6px 0 6px 10px; border-top: 1px solid var(--etch); border-left: 4px solid var(--line); font: 400 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .call-one.is-made { border-left-color: var(--ok); }
+:where([data-seat='dm']) .call-one.is-failed { border-left-color: var(--bad); }
+:where([data-seat='dm']) .call-one strong { min-width: 110px; }
+:where([data-seat='dm']) .call-one .call-said { flex: 1 1 150px; }
+:where([data-seat='dm']) .call-one.is-waiting .call-said { color: var(--muted); }
+:where([data-seat='dm']) .call-takes { font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+:where([data-seat='dm']) .call-one .btnrow { gap: 6px; }
+:where([data-seat='dm']) .call-yours { flex: 1 1 100%; color: var(--muted); font-size: 14px; }
+
+/* What a monster does, on its line. */
+:where([data-seat='dm']) .c-now, :where([data-seat='dm']) .c-more > :is(.acts, .effects, .hand-row) { margin-top: 8px; }
+:where([data-seat='dm']) .c-now { grid-column: 3 / -1; }
+:where([data-seat='dm']) .c-now > * + * { margin-top: 8px; }
+:where([data-seat='dm']) .acts-aim { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+:where([data-seat='dm']) .acts-aim label { font: 500 14px/1.3 var(--ui); color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+:where([data-seat='dm']) .acts-aim select { max-width: 220px; }
+:where([data-seat='dm']) .acts-list { margin-top: 8px; gap: 6px; }
+:where([data-seat='dm']) .acts-odds { font-weight: 400; opacity: .85; }
+:where([data-seat='dm']) .swings { list-style: none; margin: 8px 0 0; padding: 0; }
+:where([data-seat='dm']) .swing { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 6px 0 6px 10px; border-top: 1px solid var(--etch); border-left: 4px solid var(--ok); font: 400 15px/1.35 var(--ui); }
+:where([data-seat='dm']) .swing.is-miss { border-left-color: var(--line); color: var(--muted); }
+:where([data-seat='dm']) .swing.is-crit { border-left-color: var(--accent); }
+:where([data-seat='dm']) .swing.is-done { border-left-color: var(--line); }
+:where([data-seat='dm']) .swing .btnrow { gap: 6px; align-items: center; }
+:where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) { margin-top: 8px; }
+:where([data-seat='dm']) :is(.acts-all, .behind, .quick-foes) > summary { cursor: pointer; min-height: 30px; font: 500 14px/1.3 var(--ui); color: var(--link, var(--accent-2)); }
+:where([data-seat='dm']) .acts-all p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-line; }
+:where([data-seat='dm']) :is(.behind, .quick-foes) { border-top: 1px solid var(--etch); padding-top: 8px; margin-top: 12px; }
+:where([data-seat='dm']) :is(.behind, .quick-foes) .fine { margin: 4px 0 8px; }
+:where([data-seat='dm']) .behind-list { list-style: none; margin: 8px 0 0; padding: 0; font: 400 15px/1.5 var(--ui); }
+:where([data-seat='dm']) .behind-list strong { display: inline-block; min-width: 28px; font-size: 17px; }
+
+/* What a boss has left. */
+:where([data-seat='dm']) .uses { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; font: 500 14px/1.3 var(--ui); }
+:where([data-seat='dm']) .uses-one { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+:where([data-seat='dm']) .pips { display: inline-flex; gap: 4px; }
+:where([data-seat='dm']) .pip { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--accent); }
+:where([data-seat='dm']) .pip.is-left { background: var(--accent); }
+
+/* Effects that end, and the order by hand. */
+:where([data-seat='dm']) .effects-add { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font: 500 14px/1.3 var(--ui); color: var(--muted); }
+:where([data-seat='dm']) .effects-add input { width: 150px; }
+:where([data-seat='dm']) .effects-add select { max-width: 230px; }
+:where([data-seat='dm']) .effects-list { list-style: none; margin: 6px 0 0; padding: 0; font: 400 15px/1.3 var(--ui); }
+:where([data-seat='dm']) .effects-list li { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+:where([data-seat='dm']) .hand-row > span { color: var(--muted); font: 500 14px/1.3 var(--ui); }
+
+@media (max-width: 720px) {
+  :where([data-seat='dm']) .c-now { grid-column: 1 / -1; }
+  :where([data-seat='dm']) .call-one strong { min-width: 0; flex-basis: 100%; }
+  :where([data-seat='dm']) .effects-add input, :where([data-seat='dm']) .effects-add select { flex: 1 1 130px; max-width: none; }
+  :where([data-seat='dm']) .acts-aim select { max-width: none; flex: 1 1 130px; }
+}
+
 /* ---------- an adventure: adventure.js and adventure-pages.js ---------- */
 
 :where([data-seat='dm']) .adv-rows, .adv-contents ul { list-style: none; margin: 0 0 14px; padding: 0; }
@@ -575,4 +717,72 @@
 @media (max-width: 720px) {
   :where([data-seat='dm']) .adv-tick, :where([data-seat='dm']) .adv-contents .book-link, :where([data-seat='dm']) .adv-fight .book-link { min-height: 44px; }
   :where([data-seat='dm']) .adv-row { padding-left: calc(var(--in, 0) * 10px); }
+}
+/* The drawer: one card for each thing, never a table. The buttons wrap on a phone. */
+:where([data-seat='dm']) .drawer { display: grid; gap: 16px; }
+:where([data-seat='dm']) .drawer > * { min-width: 0; margin: 0; }
+:where([data-seat='dm']) .drawer-make :is(select, input, textarea) { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .drawer-roll { display: flex; gap: 8px 12px; align-items: end; flex-wrap: wrap; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--etch); }
+:where([data-seat='dm']) .drawer-roll > div { flex: 1 1 160px; min-width: 0; }
+:where([data-seat='dm']) .drawer-does { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0 12px; }
+:where([data-seat='dm']) .drawer-does > div { min-width: 0; }
+.drawer-wrong { margin: 4px 0 0; color: var(--bad, var(--accent)); font: 600 14px/1.4 var(--ui); }
+.drawer-wrong:empty { display: none; }
+:where([data-seat='dm']) .drawer-comes { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--etch); border-radius: 6px; }
+:where([data-seat='dm']) .drawer-comes p { margin: 0 0 4px; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .drawer-list { list-style: none; margin: 0; padding: 0; }
+:where([data-seat='dm']) .drawer-thing { padding: 12px 0; border-top: 1px solid var(--etch); }
+:where([data-seat='dm']) .drawer-thing h4 { margin: 0; font: 600 17px/1.3 var(--ui); overflow-wrap: anywhere; }
+:where([data-seat='dm']) .drawer-thing p { margin: 2px 0; overflow-wrap: anywhere; }
+:where([data-seat='dm']) .drawer-thing :is(.loot-give, .btnrow) { margin-top: 8px; }
+:where([data-seat='dm']) .loot-give { flex-wrap: wrap; }
+:where([data-seat='dm']) .drawer .act, :where([data-seat='dm']) .drawer summary { min-height: 44px; }
+:where([data-seat='dm']) .drawer summary { display: flex; align-items: center; }
+:where([data-seat='dm']) [data-out-of-drawer] :is(select, input, button) { min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) [data-out-of-drawer] > div { min-width: 0; max-width: 100%; }
+:where([data-seat='dm']) [data-out-of-drawer] select { max-width: 100%; }
+:where([data-seat='dm']) .shop-rule[data-out-of-drawer] input[type='number'] { width: 11ch; }
+
+/* ---------- a talk (modes/dm/social.js) ---------------------------------- */
+.talk-host { min-width: 0; overflow-wrap: anywhere; }
+.talk-panel :is(h3, h4) { margin: 0 0 6px; }
+.talk-panel ul, .talk-sheet ul { margin: 4px 0; padding: 0; list-style: none; }
+.talk-panel :is(.talk-notes, .talk-turns) { padding-left: 22px; list-style: revert; }
+.talk-notes li, .talk-turns li { margin: 6px 0; }
+.talk-turns small { display: block; color: var(--muted); }
+.talk-who { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.talk-who small { margin-left: 6px; }
+.talk-clocks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 4px 0; }
+.talk-clocks strong { font-size: 17px; }
+.talk-cue { margin: 8px 0 4px; font-size: 18px; line-height: 1.4; }
+.talk-feel { margin: 0 0 6px; color: var(--muted); }
+.talk-might { align-items: center; }
+.talk-said ol { margin: 4px 0 8px; padding: 0; list-style: none; }
+.talk-panel .talk-said li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 0; border-bottom: 1px solid var(--etch); }
+.talk-panel .talk-said li .grow { flex: 1 1 180px; min-width: 0; }
+.talk-said .is-held { border-left: 3px dashed var(--line); padding-left: 10px; }
+.talk-move { margin: 12px 0; padding: 10px 12px; border: 2px solid var(--accent); border-radius: var(--btn-radius); }
+.talk-move p { margin: 4px 0; }
+.talk-words { font-style: italic; }
+.talk-result { font-size: 17px; }
+.talk-no { font-weight: 700; }
+.talk-over { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; font-size: 18px; }
+.talk-pair { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 10px; }
+.talk-pair > .talk-line { flex: 1 1 170px; min-width: 0; }
+.talk-pair > .act { margin-bottom: 8px; }
+.talk-panel .talk-go { align-items: flex-end; }
+.talk-go .talk-line { flex: 0 1 110px; margin: 0; }
+.talk-hand > .btnrow { margin: 0; }
+.talk-panel .talk-give { display: block; }
+.talk-clock { display: inline-flex; align-items: center; gap: 6px; }
+.talk-clock strong { min-width: 1ch; text-align: center; }
+.talk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.talk-panel .act[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.talk-panel .act[aria-pressed='true']::after { content: ' \2713'; }
+.talk-objection { padding: 4px 0 8px; border-bottom: 1px solid var(--etch); }
+.talk-veil { max-width: min(92vw, 420px); color: var(--ink); }
+.talk-host .strip .grow { min-width: 0; }
+@media (max-width: 640px) {
+  .talk-host .talk-tags .act, .talk-clock .act { min-width: 44px; }
+  .talk-panel .desk-fold > summary, .talk-panel > summary { min-height: 44px; }
 }

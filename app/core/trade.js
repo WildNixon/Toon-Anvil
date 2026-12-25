@@ -15,6 +15,7 @@ import { authHeaders, CLIENT_ID, db, notSaved, serverBase } from './db.js';
 import { describe } from './events.js';
 import { COIN_CP } from './rules2024.js';
 import { inWords } from './store.js';
+import { isVeiled } from './veil.js';
 
 // Sides that are no hero. No record can have such an id; tools/trading.py says the same.
 export const CHEST = ':chest';
@@ -132,7 +133,8 @@ export function swapHere(sides, bags, mark) {
       const was = thing.id;
       if (split || inv.some((x) => x?.id === was)) thing.id = `it-${mark}-${name}-${i}`;
       inv.push(thing);
-      return { id: thing.id, was, name: String(thing.name || 'Something').slice(0, 200), qty: thing.qty };
+      return { id: thing.id, was, name: String(thing.name || 'Something').slice(0, 200), qty: thing.qty,
+        ...(isVeiled(thing) ? { veil: true } : {}) };
     });
     return [{ ...bag, inventory: inv, ...(copperOf(coins) ? { currency: receive(bag.currency, coins) } : {}) }, moved];
   };
@@ -141,8 +143,9 @@ export function swapHere(sides, bags, mark) {
   return [[a, b], [toB, toA]];
 }
 
+/** As look() in tools/trading.py has it. */
 const sameThing = (a, b) => {
-  const bare = ({ qty, equipped, attuned, ...rest }) => JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+  const bare = ({ qty, equipped, attuned, note, ...rest }) => JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
   return bare(a) === bare(b);
 };
 
@@ -157,7 +160,9 @@ export function backHere(sides, moved, was) {
     if (!bags[away]) { missing.push(...sideWords(sides[home]).map((w) => `${w} (${name} is gone)`)); return; }
     const inv = [...thingsOf(bags[away])];
     for (const ref of moved[home]) {
-      const at = inv.findIndex((x) => x?.id === ref.id && String(x.name || 'Something').slice(0, 200) === ref.name);
+      const at = inv.findIndex((x) => x?.id === ref.id
+        // Told what it is since, it goes by its own name now.
+        && (ref.veil || String(x.name || 'Something').slice(0, 200) === ref.name));
       const n = at < 0 ? 0 : Math.min(ref.qty, countOf(inv[at]));
       if (n < ref.qty) missing.push(ref.qty > 1 ? `${ref.qty - n} x ${ref.name}` : ref.name);
       if (!n) continue;
@@ -210,7 +215,7 @@ async function hereNow(what, body) {
     const items = (part?.items || []).map(({ id: tid, qty }) => {
       const there = thingsOf(bag).find((x) => x?.id === tid);
       if (!there || !Number.isInteger(qty) || qty < 1 || qty > countOf(there)) throw new Error(`${name} does not have that many any more.`);
-      return { id: tid, name: String(there.name || 'Something').slice(0, 200), qty, worth: worthOf(there) * qty };
+      return { id: tid, name: String(there.name || 'Something').slice(0, 200), qty, worth: worthOf(there) * qty, ...(isVeiled(there) ? { veiled: true } : {}) };
     });
     const coins = Object.fromEntries(Object.entries(part?.coins || {}).filter(([, n]) => n));
     if (Object.entries(coins).some(([c, n]) => !COINS.includes(c) || !Number.isInteger(n) || n < 0)) throw new Error('Coins are whole numbers, and none of them below nothing.');

@@ -216,7 +216,7 @@ class Days(Screens):
         self.clock(advanceOnDay=True)
         page, other = self.desk(), self.desk()
         plan = page.locator(".strike-plan").inner_text()
-        for says in ("The Veil: standing -20, from 1 to -10", "The light: failed", "The gates are shut"):
+        for says in ("The Veil: standing -20, from Neutral (+1) to Hostile (-10)", "The light: failed", "The gates are shut"):
             self.assertIn(says, plan)
         for screen in (page, other):
             screen.get_by_text("Advance the day").first.dispatch_event("click")
@@ -227,9 +227,9 @@ class Days(Screens):
         self.assertEqual([e["payload"]["value"] for e in self.story("faction_standing")], [-10])
         self.assertNotIn("k1", json.dumps(self.story("faction_standing")))
         self.shows(page, "The gates are shut", ".due-strip")
-        self.shows(other, "It struck.", ".strike-did")
+        self.shows(other, "It struck. The Veil: standing -11, to Hostile (-10)", ".strike-did")
         story = self.desk("dm-story")
-        self.shows(story, "The siege did its work: The Veil -11, now -10; The light: failed; a reminder", "main")
+        self.shows(story, "The siege did its work: The Veil -11, now Hostile (-10); The light: failed; a reminder", "main")
         page.get_by_role("button", name="Take back what The siege did").dispatch_event("click")
         other.get_by_role("button", name="Take back what The siege did").dispatch_event("click")
         self.came(self.did, (1, "open", 0, 3))
@@ -367,7 +367,7 @@ class Days(Screens):
         page.get_by_label("By how much").fill("-3")
         page.locator(".strike-add").get_by_role("button", name="Add").click()
         self.came(lambda: [(s["kind"], s["factionId"], s["by"]) for s in self.now()["clocks"][0].get("strikes", [])], [("standing", "f1", -3)])
-        self.shows(page, "The Veil: standing -3, from 1 to -2", ".strike-plan")
+        self.shows(page, "The Veil: standing -3, from Neutral (+1) to Unfriendly (-2)", ".strike-plan")
         page.get_by_label("The day The siege strikes").fill("in 3 days")
         page.keyboard.press("Tab")
         self.came(lambda: self.now()["clocks"][0].get("dueDay"), 15)

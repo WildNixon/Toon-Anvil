@@ -20,6 +20,7 @@ import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
 import { derive } from '../../core/derive.js';
 import { currentRegion } from '../../core/campaign.js';
+import { standingTone, standingWords } from '../../core/regard.js';
 import { nextPanel, readAnswers } from './next.js';
 import { timelinePanel, todayWords } from './timeline.js';
 import { weatherFor } from '../../core/weather.js';
@@ -37,7 +38,7 @@ import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from '
 // too - see components/liveside.js.
 import {
   LIVE_KINDS, refreshLive, liveMap, liveRecord, liveCampaign, turnBanner,
-  fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId,
+  fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId, fightAsks, talkPanel,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Table';
@@ -48,21 +49,15 @@ let unsubscribe = null;
 let events = [];
 let skies = null;
 
+let drawn = null;           // the last root render() finished drawing
+let wanted = null;          // a pin or note to open, until a render has opened it
+
 export async function render(root) {
   container = root;
-  const want = wantedOnTable();
-  await refresh();
-  if (want?.map) {
-    await lookAt(want.map).catch(() => {});
-    openPin(`table:${want.map}`, want.pin || null);
-    tab = 'map';
-  }
-  draw();
-  if (want) showWanted(want);
-
   // Re-read when the DM changes the fight. Subscribing on every render would
   // stack listeners - each mode is re-rendered on mode switches and on live
-  // updates - so the previous one is dropped first.
+  // updates - so the previous one is dropped first. And before the first read:
+  // what changed while this one read was told to nobody (see sheet.js).
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe([...LIVE_KINDS, 'pages', 'notes'],
     async (news) => {
@@ -77,7 +72,10 @@ export async function render(root) {
       await refreshBoard();
       return;
     }
-    if (news.changes.length && news.changes.every((c) => c.kind === 'notes')) { draw(); return; }
+    if (news.changes.length && news.changes.every((c) => c.kind === 'notes')) {
+      if (container === drawn) draw();
+      return;
+    }
     // The DM writes in a hidden page and every phone hears that pages changed.
     if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
       if (!await readNotes()) return;
@@ -85,8 +83,23 @@ export async function render(root) {
       await readLog();
     } else await refresh(news);
     await mapIdle();
-    if (container.dataset.rendered === 'table') draw();
+    // A render still on its way draws this itself.
+    if (container === drawn && container.dataset.rendered === 'table') draw();
   });
+
+  wanted = wantedOnTable() || wanted;
+  await refresh();
+  if (container !== root) return;        // a newer render took over
+  const want = wanted;
+  wanted = null;
+  if (want?.map) {
+    await lookAt(want.map).catch(() => {});
+    openPin(`table:${want.map}`, want.pin || null);
+    tab = 'map';
+  }
+  draw();
+  drawn = root;
+  if (want) showWanted(want);
 }
 
 async function refresh(news = null) {
@@ -135,9 +148,15 @@ function paint() {
   const banner = turnBanner();
   const up = banner ? null : upNow();
   if (banner || up) container.append(banner || up);
+  // A save the DM asks for, and "you are next": here too, for whoever is
+  // looking at the party and not at their own sheet.
+  // The banner above already says who is next: the buzz is kept, the words are not said twice.
+  container.append(...fightAsks(draw).filter((n) => !n.classList.contains('on-deck')));
 
   // While it lasts the fight comes before the heroes: on a phone the order of
   // turns is what everybody is waiting on. A wide screen shows both at once.
+  const talk = talkPanel(draw);
+  if (talk) container.append(talk);
   const cols = el('div', { class: 'party-cols' });
   const heroes = heroesPanel();
   const side = el('div', { class: 'party-side' }, sidePanels());
@@ -192,9 +211,8 @@ function worldPanel() {
   const factions = campaign.factions || [];
   if (factions.length) {
     box.append(el('ul', { class: 'world-factions', 'aria-label': 'How they regard the party' }, factions.map((f) => {
-      const n = Number(f.standing) || 0;
-      return el('li', { class: n > 2 ? 'is-ok' : n < -2 ? 'is-bad' : '' }, `${f.name} `,
-        el('strong', {}, `${n >= 0 ? '+' : ''}${n}`));
+      const tone = standingTone(f.standing);
+      return el('li', { class: tone && `is-${tone}` }, `${f.name}: `, el('strong', {}, standingWords(f.standing)));
     })));
   }
   return box;

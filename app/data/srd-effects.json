@@ -107,7 +107,7 @@
       "Otherworldly Leap": [{"type": "always_prepared_spells", "byLevel": {"1": ["Jump"]}, "atWill": true}],
       "Visions of Distant Realms": [{"type": "always_prepared_spells", "byLevel": {"1": ["Arcane Eye"]}, "atWill": true}],
       "Whispers of the Grave": [{"type": "always_prepared_spells", "byLevel": {"1": ["Speak with Dead"]}, "atWill": true}],
-      "Pact of the Chain": [{"type": "always_prepared_spells", "byLevel": {"1": ["Find Familiar"]}, "atWill": true}],
+      "Pact of the Chain": [{"type": "always_prepared_spells", "byLevel": {"1": ["Find Familiar"]}, "atWill": true, "castingTime": "Action"}],
       "Eldritch Mind": [{"type": "advantage_rule", "mode": "advantage", "on": "Constitution saves to keep Concentration"}],
       "Gift of the Depths": [
         {"type": "speed_grant", "mode": "swim", "value": "equal"},
@@ -599,7 +599,7 @@
     ],
     "Dragon Companion": [
       {"type": "resource", "name": "Free Summon Dragon", "max": "1", "recharge": "long"},
-      {"type": "always_prepared_spells", "byLevel": {"18": ["Summon Dragon"]}, "pool": "Free Summon Dragon"}
+      {"type": "always_prepared_spells", "byLevel": {"18": ["Summon Dragon"]}, "pool": "Free Summon Dragon", "noMaterial": true}
     ],
     "Elemental Affinity": [
       { "type": "choice", "key": "elemental-affinity", "name": "Elemental affinity", "options": [

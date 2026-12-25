@@ -182,7 +182,7 @@ export function mitigate(amount, damageType, opts = {}) {
 export function applyDamage(state, delta, opts = {}) {
   const {
     source = null, damageType = null, name = null,
-    resistances = [], immunities = [], vulnerabilities = [],
+    resistances = [], immunities = [], vulnerabilities = [], parts = null,
   } = opts;
   const max = Number(state.hpMax ?? state.hp?.max ?? 0);
   let hp = Number(state.hp?.current ?? state.hp ?? 0);
@@ -196,9 +196,12 @@ export function applyDamage(state, delta, opts = {}) {
     // derive() has always computed these lists, but nothing consumed them, so
     // every mapped resistance was inert - a homebrew could grant Resistance to
     // all damage and measure identically to one that granted nothing.
-    const mitigation = mitigate(-delta, damageType, {
-      resistances, immunities, vulnerabilities,
-    });
+    // One blow of two kinds (`parts`: [{ amount, type }]) is resisted kind by
+    // kind and lands at once: one save to concentrate, one failed death save.
+    const each = (parts || [{ amount: -delta, type: damageType }])
+      .map((p) => mitigate(p.amount, p.type, { resistances, immunities, vulnerabilities }));
+    const mitigation = { amount: each.reduce((n, m) => n + m.amount, 0),
+      applied: each.every((m) => m.applied === each[0].applied) ? each[0].applied : null };
     const incoming = mitigation.amount;
     taken = incoming;
     const absorbed = Math.min(temp, incoming);
@@ -641,6 +644,8 @@ export function longRest(character, derived, { over = null, spellOver = true } =
     patch: {
       hp: { ...character.hp, current: derived.hp.max, temp: 0 },
       slotState: {},
+      // A slot made of Sorcery Points is gone in the morning, spent or not.
+      ...(character.madeSlots ? { madeSlots: null } : {}),
       ...(character.pactUsed ? { pactUsed: 0 } : {}),
       resourceState: {},
       ...easeExhaustion(character, derived),

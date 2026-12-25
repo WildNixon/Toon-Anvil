@@ -232,7 +232,7 @@ function adder(campaign) {
 
 /* ---- what the players wrote down ---- */
 
-const KIND = { quest: 'Quest', promise: 'Promise', secret: 'Secret' };
+const KIND = { quest: 'Quest', promise: 'Promise', secret: 'Secret', rumour: 'Rumour' };
 
 /** Open threads that are no quest yet and that the DM has not left. */
 export function offered(events, campaign) {
@@ -309,7 +309,8 @@ function offers(campaign, events, open, onCampaign) {
   };
   return el('details', { class: 'desk-fold quest-offers', 'data-keep': 'quest:offers', 'data-opened': 'false' },
     el('summary', {}, `From the players' notes: ${list.length}`),
-    quests.map(row), others.length && quests.length ? el('h4', { class: 'eyebrow' }, 'Promises and secrets') : null, others.map(row));
+    quests.map(row), others.length && quests.length ? el('h4', { class: 'eyebrow' },
+      others.some((t) => t.kind === 'rumour') ? 'Promises, secrets and rumours' : 'Promises and secrets') : null, others.map(row));
 }
 
 /* ------------------------------------------------------------------ */

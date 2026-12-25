@@ -6,40 +6,47 @@
  */
 
 import { cap, getState, el, inWords, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
-import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
+import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
-import { askMade, byName, smithy, unmade } from '../shop/magic.js';
+import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
+import { aboutItem } from '../shop/describe.js';
 import { fmt, rollOwn } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
-  suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
+  suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
-import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
-import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
+import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
+import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
+import { isVeiled, UNSAID } from '../../core/veil.js';
 import { skillLines } from '../../core/feats.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tradesOf } from '../../ui/trade.js';
-import { actionSheet, tabs, askSheet } from '../../ui/kit.js';
+import { tabs, askSheet } from '../../ui/kit.js';
 import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/index.js';
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
+import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
-import { addedDice, deathAfterAll, extrasBar, newTap, offerDice, oneAtATime, secondTap, stand, swing } from './extras.js';
+import { giveSlotBack } from '../../core/casting.js';
+import { forgetTry } from './agree.js';
+import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
+import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from './extras.js';
+import { useRow } from './use.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
-  LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord,
+  LIVE_KINDS, refreshLive, refreshFeeds, railPanels, isMyTurn, liveRecord, fightWantsYou,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Play';
@@ -104,22 +111,17 @@ let redrawRail = null;      // renews the side panels and leaves the hero alone
 
 export async function render(root) {
   container = root;
-  // The rail needs the table before it can draw it. Solo play skips the
-  // fetch entirely - there is nothing to ask the server about.
-  if (session.isOpen() && !session.isDm()) {
-    await refreshLive().catch(() => { /* the rail simply stays empty */ });
-    // A newer render took over while this one read. Carrying on marked the
-    // wrong root as drawn, and the side panels then never moved again.
-    if (container !== root) return;
-  }
-  await readOwnSpells();
-  if (container !== root) return;
-  draw();
-  drawn = root;
+  // The sheet is up already, and the hero in hand may be newer than it. The
+  // side panels are read below, and a mark or a wound does not wait for them.
+  if (drawn?.isConnected) { draw(); drawn = root; }
 
   // Redraw when the DM moves the fight on. Drop the previous listener
   // first: this mode is re-rendered on every mode switch, and stacking
   // them paints this screen over whatever replaced it.
+  //
+  // Before the first read, not after the drawing. The last listener may have
+  // let go already, and what changed while this one read was then told to
+  // nobody: a save that was asked never came, and one that was settled stayed.
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(LIVE_KINDS, async (news) => {
     if (container?.dataset.rendered !== 'sheet') {
@@ -134,6 +136,19 @@ export async function render(root) {
     // in that moment took 5 damage instead of the number typed.
     if (container === drawn) { (redrawRail || draw)(); if (redrawRail) countDown(); }
   });
+
+  // The rail needs the table before it can draw it. Solo play skips the
+  // fetch entirely - there is nothing to ask the server about.
+  if (session.isOpen() && !session.isDm()) {
+    await refreshLive().catch(() => { /* the rail simply stays empty */ });
+    // A newer render took over while this one read. Carrying on marked the
+    // wrong root as drawn, and the side panels then never moved again.
+    if (container !== root) return;
+  }
+  await readOwnSpells();
+  if (container !== root) return;
+  draw();
+  drawn = root;
 }
 
 /** The rules' spells with this table's own behind them, once a hero needs one. */
@@ -143,8 +158,7 @@ let allSpells = null;
  * The spells of this hero: {byId, byName, lost}. A name two spells share is the
  * rules' own, and `lost` is what is written in the book and is nowhere to be found.
  */
-function spellsOf({ spellcasting: sc }) {
-  const list = allSpells || getState().compendium?.spells || [];
+function spellsOf({ spellcasting: sc }, list = allSpells || getState().compendium?.spells || []) {
   const byId = new Map(list.map((s) => [s.id, s]));
   const byName = new Map([...list].reverse().map((s) => [s.name, s]));
   return { byId, byName, lost: [...sc.known, ...sc.prepared].filter((id) => !byId.has(id)),
@@ -154,10 +168,11 @@ function spellsOf({ spellcasting: sc }) {
 /** Homebrew spells are asked for only when the rules do not know one: most heroes wait for nothing. */
 async function readOwnSpells() {
   const { derived } = getState();
-  allSpells = null;
-  if (!derived?.spellcasting) return;
-  const { lost, missing } = spellsOf(derived);
-  if (lost.length || missing) allSpells = await compendiumWithCustom('spells');
+  if (!derived?.spellcasting) { allSpells = null; return; }
+  const { lost, missing } = spellsOf(derived, getState().compendium?.spells || []);
+  // The old list stands until the new one is here: a draw in between would
+  // say that a spell of this table's own is not found.
+  allSpells = lost.length || missing ? await compendiumWithCustom('spells') : null;
 }
 
 /**
@@ -292,7 +307,8 @@ function paint() {
     if (roomy) rail.append(tonightFold(getState().derived, true));
     // On a narrow screen the rail paints above the character while the turn
     // is yours - see .cockpit.turn-first. Still after it in the document.
-    cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && isMyTurn());
+    // So does a save the DM asks for: the whole table is waiting on that too.
+    cockpit.classList.toggle('turn-first', session.isOpen() && !session.isDm() && fightWantsYou());
   };
   fillRail();
   redrawRail = () => keeping(rail, fillRail);
@@ -413,7 +429,11 @@ function heroPanel(d) {
     'data-keep': `${getState().characterId}:amount`,
   });
   // Used is used: the next hit is typed fresh, not repeated by accident.
-  const take = () => {
+  // The box goes back to 5 at once, so a second tap of a thumb that bounced would
+  // be 5 more. Null is for such a tap; one with a number of its own is meant.
+  amount.addEventListener('input', () => ['damage', 'heal', 'temp'].forEach((what) => newTap(`hp:${ch.id}:${what}`)));
+  const take = (what) => {
+    if (secondTap(`hp:${ch.id}:${what}`) && amount.value === '5') return null;
     const n = Math.abs(+amount.value || 0);
     amount.value = '5';
     return n;
@@ -426,12 +446,14 @@ function heroPanel(d) {
       el('button', {
         class: 'act', onClick: () => {
           const type = kind?.value || null;
+          const n = take('damage');
+          if (n === null) return;
           if (kind) kind.value = '';
-          adjustHp(-take(), type);
+          adjustHp(-n, type);
         },
       }, 'Damage'),
-      el('button', { class: 'act ghost', onClick: () => adjustHp(take()) }, 'Heal'),
-      el('button', { class: 'act ghost', title: 'Temporary hit points', onClick: () => giveTemp(take()) }, 'Temp')),
+      el('button', { class: 'act ghost', onClick: () => adjustHp(take('heal')) }, 'Heal'),
+      el('button', { class: 'act ghost', title: 'Temporary hit points', onClick: () => giveTemp(take('temp')) }, 'Temp')),
     el('div', { class: 'hero-rests' },
       el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest'),
       el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
@@ -510,12 +532,14 @@ async function useFeature(feature, cost) {
     const said = one ? await fx.choose(one) : 'nobody';
     if (said === 'off') return false;
     if (cost) {
+      forgetTry();
       const saved = await saveWorked((c, d) => {
         const r = d.resources.find((x) => x.name === cost.name);
         if (!r || r.current < cost.n) throw new Error(`No ${cost.name} left`);
         c.resourceState = { ...(c.resourceState || {}), [r.name]: r.current - cost.n };
         if (said !== 'nobody') Object.assign(c, fx.owe(c, { act: one.act, name: one.spec.name, feature, took: { use: r.name, n: cost.n, of: r.max } }));
       });
+      forgetTry();
       if (!saved) return false;
       await log('resource_spent', { resource: cost.name, amount: cost.n });
       draw();
@@ -762,6 +786,8 @@ async function rest(kind) {
     res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
+    // With no campaign to turn the day, a night's sleep is the dawn a wand waits for.
+    if (kind === 'long') c.restDay = (Number(c.restDay) || 0) + 1;
     over?.from(c);
     // Whom to give a spell to is not still open an hour later, and its price may be back already.
     if (c.toGive) {
@@ -871,7 +897,7 @@ function deathPanel(d) {
   } else {
     const edge = acts.deathEdge(d);
     wrap.append(el('button', {
-      class: 'act', onClick: () => rollDeathSave(),
+      class: 'act', onClick: () => { if (!secondTap('death')) oneAtATime('death', rollDeathSave); },
     }, `Death save${edge.advantage === edge.disadvantage ? '' : edge.advantage ? ', with advantage' : ', with disadvantage'}`));
   }
   return wrap;
@@ -1204,7 +1230,7 @@ function wordsUnder(atk, nth, d) {
  * twice, mid-turn, with four people waiting.
  *
  * Everything here is a shortcut to a control that already exists - the same
- * rollAttack and castSpell the sheet calls - so there is one implementation
+ * rollAttack and cast() the sheet calls - so there is one implementation
  * of an attack and one of a cast, and this cannot drift from them.
  *
  * End turn does NOT advance the initiative order. The server refuses a
@@ -1243,7 +1269,7 @@ function actBar() {
 
   // Spells you could actually cast right now. Cantrips are always here;
   // a levelled spell only appears while a slot IT COULD USE remains - the
-  // same upcast rule castSpell applies, asked per spell rather than as a
+  // same upcast rule casting applies, asked per spell rather than as a
   // blanket "any slot free". Offering Fireball with only a level 1 slot
   // left would be a button whose whole job is to answer "no".
   const sc = d.spellcasting;
@@ -1261,7 +1287,7 @@ function actBar() {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
           // The free casting first: it is there to save a slot.
-          onClick: () => castSpell(s, (s.level && freeCast(d, s.name)) || {}),
+          onClick: () => cast(s, (s.level && freeCast(d, s.name)) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
@@ -1512,7 +1538,8 @@ function stones(id, items, cls = '') {
 function slotStones(sc, id) {
   const items = sc.slots.map((max, i) => {
     const lvl = i + 1;
-    return { id: `slot-${lvl}`, label: `Level ${lvl}`, left: max - (sc.slotState[lvl] || 0), max,
+    const made = Number(sc.made?.[lvl]) || 0;
+    return { id: `slot-${lvl}`, label: `Level ${lvl}`, note: made ? `${made} made, until a Long Rest` : null, left: max - (sc.slotState[lvl] || 0), max,
       cut: 1, colour: '--accent-2', spend: () => spendSlot(lvl, false), back: () => slotBack(lvl) };
   }).filter((it) => it.max > 0);
   if (sc.pact) {
@@ -1545,6 +1572,7 @@ function spendPanel(d) {
       spend: () => (r.gives ? recover(r) : spendResource(r, 1)),
       back: () => spendResource(r, -1),
     }))));
+    panel.append(fontButton(d, draw) || '');
   }
   if (slots) panel.append(slotHead(sc), slotStones(sc, 'play-slots'));
 
@@ -1568,6 +1596,7 @@ function spendPanel(d) {
 
 async function spendResource(r, amount) {
   if (amount > 0) return useFeature(r.name, { name: r.name, n: amount });
+  forgetTry();
   await saveCharacter((c) => {
     const state = { ...(c.resourceState || {}) };
     const cur = state[r.name] ?? r.max;
@@ -1575,6 +1604,7 @@ async function spendResource(r, amount) {
     c.resourceState = state;
     return c;
   });
+  forgetTry();          // and again: a cast before it in the queue may only have failed now
   draw();
   return true;
 }
@@ -1611,6 +1641,8 @@ function spellName(s) {
     if (!box.open || box.children.length > 1) return;
     box.append(el('div', { class: 'spell-text' },
       el('p', { class: 'fine' }, [s.castingTime, s.range, s.duration].filter(Boolean).join(' · ')),
+      otherTime(s) ? el('p', { class: 'fine' }, otherTime(s)) : null,
+      s.material ? el('p', { class: 'fine' }, `Materials: ${s.material}`) : null,
       el('div', { html: md(s.text || 'No text came with this spell.') }),
       s.higherLevel ? el('div', { html: md(`_At higher levels:_ ${s.higherLevel}`) }) : null));
   });
@@ -1650,7 +1682,7 @@ function spellPanel(d) {
   // slot and either will do, so when both would the choice is theirs.
   const castButtons = (s, granted) => {
     const add = (label, how, quiet = false) => el('button', {
-      class: `act small${quiet ? ' ghost' : ''}`, 'data-keep': `cast:${s.id}:${label}`, onClick: () => castSpell(s, how),
+      class: `act small${quiet ? ' ghost' : ''}`, 'data-keep': `cast:${s.id}:${label}`, onClick: () => cast(s, how),
       // Said plainly rather than left to fail: there is no slot for it.
       disabled: label === 'Cast' && s.level > 0 && !pickSlot(sc, s.level),
     }, label);
@@ -1671,7 +1703,7 @@ function spellPanel(d) {
     for (const s of [...list].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))) {
       // The buttons stand in the row itself: the row is what names them.
       panel.append(el('div', { class: 'spell' }, spellName(s), dcChip(s), damageChip(s),
-        castButtons(s, granted.get(s.name))));
+        castButtons(s, granted.get(s.name)), ritualButton(d, s, cast)));
     }
   };
   const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
@@ -1707,134 +1739,33 @@ function freeCast(d, name) {
 
 /** A tap on a slot's stones: it is spent on something unnamed. */
 async function spendSlot(level, pact) {
+  forgetTry();
   const saved = await saveWorked((c, d) => {
     const { error, events, ...spent } = engineUseSlot(c, d, level, { pact });
     if (error) throw new Error(error);
     Object.assign(c, spent);
   });
+  forgetTry();
   if (!saved) return false;
   await log('spell_cast', { level, slotUsed: true });
   draw();
   return true;
 }
 
-/** The slip of a thumb, undone: one slot of this level back, or a pact slot. */
+/**
+ * The slip of a thumb, undone: one slot of this level back, or a pact slot.
+ * The casting was no casting, so this turn has not had its slot either.
+ */
 async function slotBack(level) {
-  await saveCharacter((c) => {
-    if (level === null) c.pactUsed = Math.max(0, (c.pactUsed || 0) - 1);
-    else c.slotState = { ...(c.slotState || {}), [level]: Math.max(0, (c.slotState?.[level] || 0) - 1) };
-    return c;
-  });
+  forgetTry();
+  await saveCharacter((c) => giveSlotBack(c, level));
+  forgetTry();
   draw();
 }
 
-/**
- * What the spells do in numbers. A big file that only casting needs, so it is
- * asked for when there is something to cast and not when the page opens. When
- * it cannot be had, a spell is cast as its text and nothing is rolled.
- */
-let mechanics = null;
-function spellNumbers() {
-  mechanics ||= dataFile('spell-mechanics.json').then((x) => x.mechanics)
-    .catch(() => { mechanics = null; return null; });
-  return mechanics;
-}
-
-/**
- * Cast a CHOSEN spell: pays for it, names it in the chronicle (which used to
- * read "Cast undefined"), takes up concentration when the spell asks for it,
- * and rolls what the caster rolls.
- *
- * `how` is empty for "whatever fits", {pact: true|false} for one kind of
- * slot, {pool} for a feature's own free casting, {free} for at will. When a
- * bigger slot is there and does more, the player says which.
- */
-async function castSpell(spell, how = {}) {
-  const tap = `cast:${spell.id}`;     // another spell right after is another spell
-  if (secondTap(tap)) return;
-  const numbers = await spellNumbers();
-  const mech = numbers?.[spell.id];
-  let pay = how;
-  if (spell.level > 0 && !how.free && !how.pool) {
-    const { derived: d } = getState();
-    const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
-    if (slots.length > 1) {
-      const pick = await actionSheet({ title: `${spell.name}: which slot?`,
-        actions: slots.map((slot, i) => ({ id: String(i), label: [`Level ${slot.level}${slot.pact ? ' pact' : ''}`,
-          planWords(planSpell(spell, mech, d, { slotLevel: slot.level }))].filter(Boolean).join(': ') })) });
-      newTap(tap);
-      if (pick === null) return;
-      pay = { slot: slots[Number(pick)] };
-    }
-  }
-  // Who gets it is asked before anything is paid, unless the dice come first:
-  // a spell against a foe has to hit it, or it saves.
-  const one = await giftOf({ spell: spell.id });
-  let said = one ? null : 'nobody';
-  try {
-    if (one && !one.harm) {
-      const { character: c, derived: d } = getState();
-      const would = payFor(c, d, spell, pay);
-      if (!would.error) said = await fx.choose(one, would.level);
-      newTap(tap);
-      if (said === 'off') return;
-    }
-    await castIt(spell, pay, mech, { numbers, tap, one, said });
-  } finally { fx?.release(one); draw(); }
-}
-
-/** Pay, roll, tell, and hand it over. `said` is what fx.choose() answered, or null when that comes after the dice. */
-async function castIt(spell, pay, mech, { numbers, tap, one, said }) {
-  let lvl;
-  let hampered = false;
-  let now;
-  let ended = [];
-  // Nothing is rolled until the slot is paid for: a refused casting that left
-  // its dice on the screen would be played.
-  const saved = await oneAtATime(tap, () => saveWorked((c, d) => {
-    const paid = payFor(c, d, spell, pay);
-    if (paid.error) throw new Error(paid.error);
-    now = d;
-    lvl = paid.level;
-    hampered = d.hampered.length > 0;
-    const alone = Boolean(spell.concentration && fx?.lastsAlone(spell.id, lvl));
-    // Until it is given, the spell before it only waits to end. With nobody here to
-    // get it, and no concentration to give it from later, it is owed as well.
-    const owes = one ? said !== 'nobody' && { act: one.act, name: one.spec.name } : alone && { act: fx.newAct(), name: spell.name };
-    const holds = spell.concentration && !alone;
-    const before = owes && fx.before(c, pay, paid, d);
-    Object.assign(c, paid.patch);
-    ended = [];
-    if (holds) {
-      const held = startConcentration(c, spell.name, 'cast', lvl);
-      ended = owes ? [] : held.events;
-      Object.assign(c, held.hero);
-    }
-    if (owes) {
-      Object.assign(c, fx.owe(c, { ...owes, spell: spell.id, level: lvl, took: before.took,
-        ...(holds ? { was: before.was, held: c.concentrationId } : {}) }));
-    }
-  }));
-  if (!saved) return;
-  const plan = planSpell(spell, mech, now, { slotLevel: lvl });
-  const res = plan && rollSpell(plan, now, plan.kind === 'attack' ? takeRollMode() : {});
-  const payload = { spell: spell.name, level: lvl };
-  await logAfter('spell_cast', res ? { ...payload, result: res.line } : payload,
-    res ? { summary: `${describe('spell_cast', payload)}: ${res.line}` } : {});
-  for (const ev of ended) await logAfter(ev.type, ev.payload);
-  if (res) {
-    for (const one of res.rolls) tellSpell(one);
-    for (const ev of res.events) await logAfter(ev.type, ev.payload);
-    await tell({ events: [], told: res.told });
-  }
-  toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
-  if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
-  // Said, not refused: the table may have trained them some way we cannot read.
-  if (now.condition.idle.length) toast(`${now.condition.idle[0]}: by the rules you can take no action`, 'warn');
-  if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
-  draw();
-  if (one && said !== 'nobody') await fx.finish(one, said || await fx.choose(one, lvl));
-}
+/** Every Cast button there is: see cast.js. */
+const cast = (spell, how = {}) => castSpell(spell, how, {
+  rollMode: takeRollMode, rolled: tellSpell, tell, draw, gift: giftOf, fx: () => fx });
 
 /** One thing a spell rolled, on the card and in the table's dice. */
 function tellSpell(one) {
@@ -1897,6 +1828,8 @@ async function sayWhich(it) {
 function inventoryPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Inventory'));
+  // Which worn things are in the numbers above, said beside each name.
+  const counts = countedWords({ inventory: d.inventory }, d.itemEffects);
   const full = d.capacity > 0 ? Math.min(1, d.carried / d.capacity) : 0;
   const load = el('span', { class: `load${full > 0.66 ? ' is-heavy' : ''}`, 'aria-hidden': 'true' }, el('span', {}));
   load.firstChild.style.width = `${(full * 100).toFixed(0)}%`;
@@ -1909,7 +1842,8 @@ function inventoryPanel(d) {
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
-  if (!books && d.inventory.some((it) => it.kind === 'magic')) {
+  // The books say what each thing is, and what a magic one is made on.
+  if (!books && d.inventory.length) {
     readBooks().then((b) => { if (b && panel.isConnected) draw(); });
   }
   for (const it of d.inventory) {
@@ -1918,7 +1852,9 @@ function inventoryPanel(d) {
     panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
-        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null),
+        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null,
+        counts[it.id] ? el('small', { class: 'item-counted' }, counts[it.id]) : null,
+        isVeiled(it) ? el('small', { class: 'item-unsaid' }, `${UNSAID}.`) : null),
       could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
         could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
       el('label', { class: 'item-on' }, el('input', {
@@ -1932,16 +1868,30 @@ function inventoryPanel(d) {
           draw();
         },
       }), 'Equipped'),
-      it.attunement || it.attuned ? el('button', {
+      needsAttunement(it) || it.attuned ? el('button', {
         class: `act small${it.attuned ? '' : ' ghost'}`, 'aria-pressed': String(Boolean(it.attuned)),
         onClick: () => attune(it),
       }, it.attuned ? 'Attuned' : 'Attune') : null,
+      useRow(it, d, draw),
       el('button', {
         class: 'act ghost small', 'aria-label': `Drop ${it.name}`, onClick: () => dropItem(it),
-      }, 'Drop')));
+      }, 'Drop'),
+      aboutItem(`pack:${it.id}`, it, books, { onNote: (words) => noteItem(it, words) })));
   }
   panel.append(findRow());
   return panel;
+}
+
+/** What the holder knows of a thing, in their own words. Empty takes the note away. */
+async function noteItem(it, words) {
+  await saveCharacter((c) => {
+    const mine = (c.inventory || []).find((x) => x.id === it.id);
+    if (!mine) return c;
+    if (words) mine.note = words.slice(0, 600); else delete mine.note;
+    return c;
+  });
+  toast(words ? `Your note on ${it.name} is kept` : `Your note on ${it.name} is gone`, 'ok');
+  draw();
 }
 
 /** Something found, given or looted, that no shop sold. */
@@ -2027,13 +1977,17 @@ function tonightFold(d, open = false) {
 
 async function attune(it) {
   const had = Boolean(it.attuned);
+  // The books say who may attune to a thing ("by a Paladin"). Ending one asks nobody.
+  const read = had ? null : books || await readBooks();
+  const note = read ? entriesNamed(it.magic || it.name, read.items)[0]?.attunementNote || '' : '';
   let moved = false;
   const saved = await saveWorked((c, d) => {
     const item = c.inventory.find((x) => x.id === it.id);
     moved = Boolean(item) && Boolean(item.attuned) === had;
     if (!moved) return;
-    if (!had && d.attuned >= d.attunementLimit) {
-      throw new Error(`Attuned to ${d.attuned} things already. End one first.`);
+    if (!had) {
+      const may = canAttune(c, item, d, note);
+      if (!may.ok) throw new Error(may.says);
     }
     item.attuned = !had;
   });

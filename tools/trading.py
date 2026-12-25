@@ -11,8 +11,9 @@ it did, and it stays when it is over. No page writes one.
     sides           two of {hero, name, items, coins, yes, worth}. `hero` is an id,
                     or CHEST, or DM for loot. items: {id, name, qty, print, worth}
     gone            why it could not be done, until it is changed
-    moved           [[{id, was, name, qty}], ...] what went from each side, for
-                    taking it back
+    moved           [[{id, was, name, qty, veil?}], ...] what went from each side,
+                    for taking it back. `veil` is true when nobody had said what
+                    it is: it may have its own name by then
     endedBy         who turned it down or called it off: "The DM", or "Kim (Bob)",
                     a player and their hero
     log             [{at, day, who, seat, hero, what, said, note}]. `who` is what the
@@ -79,6 +80,11 @@ def count(item) -> int:
     return max(1, int(held(item.get("qty"))))
 
 
+def veiled(item) -> bool:
+    """Has nobody said what it is yet? isVeiled() in app/core/veil.js."""
+    return isinstance(item.get("veil"), str) and bool(item["veil"])
+
+
 def worth(item) -> int:
     """One of it, in copper."""
     return round(held(item.get("valueGp")) * 100 or held(item.get("costCp")))
@@ -103,8 +109,8 @@ def things(bag) -> list:
 
 
 def look(item) -> str:
-    """What makes it that thing. How many, and whether it is worn, do not."""
-    rest = {k: v for k, v in item.items() if k not in ("qty", "equipped", "attuned")}
+    """What makes it that thing. How many, whether it is worn, and what its holder wrote on it, do not."""
+    rest = {k: v for k, v in item.items() if k not in ("qty", "equipped", "attuned", "note")}
     return hashlib.sha256(json.dumps(rest, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
@@ -154,6 +160,7 @@ def offer(ask, bag, name: str) -> dict:
             raise Refused(f"{name} has only {count(there)} of {there.get('name') or 'that'}.")
         items.append({"id": tid, "name": str(there.get("name") or "Something")[:200], "qty": n,
                       "print": look(there), "worth": worth(there) * n,
+                      **({"veiled": True} if veiled(there) else {}),
                       **({"attunement": True} if there.get("attunement") else {}),
                       **({"worn": True} if there.get("equipped") or there.get("attuned") else {})})
     coins = {}
@@ -208,7 +215,8 @@ def put(bag, arrived, coins, mark: str) -> tuple:
         if thing.pop("_split", False) or any(isinstance(x, dict) and x.get("id") == was for x in now):
             thing["id"] = f"it-{mark}-{i}"
         now.append(thing)
-        moved.append({"id": thing["id"], "was": was, "name": str(thing.get("name") or "Something")[:200], "qty": thing["qty"]})
+        moved.append({"id": thing["id"], "was": was, "name": str(thing.get("name") or "Something")[:200], "qty": thing["qty"],
+                      **({"veil": True} if veiled(thing) else {})})
     return {**bag, "inventory": now, **({"currency": get_coins(bag.get("currency"), coins)} if coins else {})}, moved
 
 
@@ -239,7 +247,7 @@ def give_back(sides, moved, bags) -> tuple:
         inv = list(bags[away].get("inventory") or [])
         for ref in moved[i]:
             at = next((k for k, x in enumerate(inv) if isinstance(x, dict) and x.get("id") == ref["id"]
-                       and str(x.get("name") or "Something")[:200] == ref["name"]), None)
+                       and (ref.get("veil") or str(x.get("name") or "Something")[:200] == ref["name"])), None)
             n = min(ref["qty"], count(inv[at])) if at is not None else 0
             if n < ref["qty"]:
                 missing.append(f"{ref['qty'] - n} x {ref['name']}" if ref["qty"] > 1 else ref["name"])
@@ -608,13 +616,13 @@ class Desk:
 # into a trade or a thing later on.
 TRADE_FIELDS = ("id", "kind", "state", "rev", "by", "campaignId", "startedAt", "ended", "endedBy", "note", "gone", "updatedAt")
 SIDE_FIELDS = ("hero", "name", "coins", "yes")
-OFFERED_FIELDS = ("id", "name", "qty", "attunement", "worn")
+OFFERED_FIELDS = ("id", "name", "qty", "attunement", "worn", "veiled")
 CHEST_FIELDS = ("id", "campaignId", "currency", "updatedAt")
 # As carry() in stock.js, loot.js and the sheet write a thing. Taken out of the
 # chest it is whole again, for that is read from the disk.
 THING_FIELDS = ("id", "name", "customName", "kind", "category", "qty", "weight", "damage", "properties", "mastery", "ac",
                 "armorClass", "base", "bonus", "rarity", "magical", "attunement", "attunementNote", "equipped", "attuned",
-                "charges", "valueGp", "costCp", "notes", "text", "homebrew")
+                "charges", "valueGp", "costCp", "notes", "text", "homebrew", "veil", "strength", "stealth", "made")
 
 
 def _only(record, fields) -> dict:

@@ -14,11 +14,14 @@
 import { getState, plainLinks, refs, sources, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
-import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
+import { CATEGORIES, describe, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
 import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
+import { QUICK_FOES } from '../core/fight.js';
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
+import { standingWords } from '../core/regard.js';
+import { isVeiled } from '../core/veil.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -167,14 +170,14 @@ function makeHeld(seat) {
     put('places', some(c?.regions).map((r) => ({ id: r.id, name: said(r.name) || 'No name', about: cap(r.terrain),
       text: () => plainLinks(words(r.terrain, dm ? r.note : '')), record: dm ? r : { ...r, note: '' } })));
     put('factions', some(c?.factions).filter((f) => dm || f.public).map((f) => ({ id: f.id, name: said(f.name) || 'No name',
-      about: `Standing ${Number(f.standing) || 0}`, hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
+      about: standingWords(f.standing), hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
       record: dm ? f : { ...f, agenda: '' } })));
     put('fights', dm ? some(c?.encounterTemplates).map((t) => ({ id: t.id, name: said(t.name) || 'No name',
       about: fightLine(t), text: () => fightLine(t), record: t })) : []);
   }
 
   const fightLine = (t) => (t.monsters || []).map((m) => `${m.count} x ${
-    me.record('monsters', m.monsterId)?.name || m.monsterId}`).join(', ');
+    (me.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId))?.name || m.monsterId}`).join(', ');
 
   function drawMaps() {
     const nameOf = (map) => said(map.name) || 'The map';
@@ -236,7 +239,8 @@ function makeHeld(seat) {
     put('spells', spells.filter((s) => has.has(s.id) || given.has(s.name)).map(spellEntry));
     const book = new Map(magic.map((m) => [m.name, m]));
     put('items', (mine ? hero.inventory || [] : []).filter((i) => i?.name).map((i, n) => {
-      const known = book.get(i.name);
+      // A veiled thing is not the book's thing of that name.
+      const known = isVeiled(i) ? null : book.get(i.name);
       return { ...itemEntry({ ...known, ...i, id: `${i.id || 'item'}-${n}`, text: i.text || known?.text || '' }), about: 'In your pack' };
     }));
   });
@@ -247,16 +251,23 @@ function makeHeld(seat) {
     const p = ev.payload || {};
     const find = (list, id) => some(me.campaign?.[list]).find((x) => x.id === id);
     if (ev.type === 'clock_advanced' && find('clocks', p.clockId)) return `${find('clocks', p.clockId).label} struck`;
-    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: standing ${p.value}`;
+    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: ${standingWords(p.value)}`;
     return said(ev.summary) || EVENT_TYPES[ev.type]?.label || said(ev.type);
   }
 
   /** On the owner's own computer, what the server would have kept from a player. */
   function openToPlayers(ev) {
-    if (ev.type === 'section_filed' || ev.type === 'clock_effect') return false;
+    if (['section_filed', 'clock_effect', 'social_turn'].includes(ev.type)) return false;
     const list = { clock_advanced: 'clocks', faction_standing: 'factions' }[ev.type];
     return !list || some(me.campaign?.[list]).some((x) => x.public
       && x.id === (list === 'clocks' ? ev.payload?.clockId : ev.payload?.factionId));
+  }
+
+  /** And of a line that they do get, what the server would have cut: a talk is over, but not how it ended. */
+  function asPlayersGet(ev) {
+    if (ev.type !== 'social_end') return ev;
+    const payload = { sceneId: ev.payload?.sceneId, title: ev.payload?.title };
+    return { ...ev, payload, summary: describe(ev.type, payload) };
   }
 
   async function takeLog(all) {
@@ -269,8 +280,9 @@ function makeHeld(seat) {
     const fresh = [];
     for (let i = next.n; i < all.length; i += 4000) {
       const some_ = all.slice(i, i + 4000);
-      for (const ev of me.campaign ? forCampaign(some_, me.campaign.id).events : some_) {
-        if (trim && !openToPlayers(ev)) continue;
+      for (const kept of me.campaign ? forCampaign(some_, me.campaign.id).events : some_) {
+        if (trim && !openToPlayers(kept)) continue;
+        const ev = trim ? asPlayersGet(kept) : kept;
         const hero = who.get(ev.characterId) || '';
         const line = lineOf(ev);
         const more = said(ev.payload?.text);

@@ -201,7 +201,7 @@ let saves = 0;
  * back what was typed (giveBack in store.js).
  */
 export async function saveCharacter(patch, { failed = null } = {}) {
-  const { character } = getState();
+  const { character, mode } = getState();
   if (!character) return null;
   let next;
   try {
@@ -237,6 +237,10 @@ export async function saveCharacter(patch, { failed = null } = {}) {
   const { characters = [] } = getState();
   setState({ characters: characters.some((c) => c.id === next.id)
     ? characters.map((c) => (c.id === next.id ? next : c)) : [...characters, next] });
+  // Who saved draws their own screen. One opened while this was on its way was
+  // drawn from the hero as they were, and hears no news of our own saves.
+  const now = getState().mode;
+  if (now !== mode && HERO_SCREENS.includes(now) && getState().character?.id === next.id) renderMode();
   return next;
 }
 

@@ -81,3 +81,9 @@ desktop.ini
 # What the overnight run, gone since 3.5.1, may have left on a machine.
 # night/bench.json holds join tokens and keys may lie beside it.
 night/
+# Shiro Foundry: the crew office, built pages, run folders and crew worktrees
+/out/foundry/
+/out/flow/
+/.claude/worktrees/
+/out/sweeps/
+/out/gym/

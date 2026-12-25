@@ -147,12 +147,15 @@ export function planWords(p) {
  * faces, crit, extra, why}. `line` says it all in one sentence. `events` are
  * the ones an attack brings with it (a critical hit, a natural 1, homebrew);
  * the casting itself is the caller's to log, since a slot was paid for it.
+ * `asked` is the damage that the save is for, [{amount, type}], one for each
+ * kind, with a null type for one the player still has to choose.
  */
 export function rollSpell(p, d, { advantage = false, disadvantage = false, rng } = {}) {
   const rolls = [];
   const events = [];
   const told = [];
   const amounts = [];
+  const asked = [];
 
   if (p.kind === 'attack') {
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
@@ -181,6 +184,11 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
       faces.push(...r.rolls.flatMap((g) => g.values));
     }
     const total = parts.reduce((n, x) => n + x.n, 0);
+    for (const x of p.save ? parts : []) {
+      const type = x.type || null;
+      const same = asked.find((a) => a.type === type);
+      if (same) same.amount += x.n; else asked.push({ amount: x.n, type });
+    }
     amounts.push(total);
     const what = p.kind === 'healing' ? 'healed' : p.kind === 'temp' ? 'temporary hit points' : typeWords(p);
     rolls.push({ label: p.save ? `${p.name}, ${saveWords(p)}` : p.name, d20: null, total, faces,
@@ -198,8 +206,9 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     rolls.push(...next.rolls);
     line += `, then ${next.line}`;
     sum += next.sum;
+    asked.push(...next.asked);
   }
-  return { rolls, events, told, sum, line };
+  return { rolls, events, told, sum, line, asked };
 }
 
 /** Does a bigger slot do anything? Then which one is the player's to say. */
@@ -225,9 +234,11 @@ export function slotChoices(sc, spell, pact = null) {
 /**
  * Pay for a casting on the hero as they are now. `how` is {free}, {pool} for a
  * feature's own casting, {slot: {level, pact}} for the one that was picked, or
- * {pact} for the lowest that fits. Returns {patch, level} or {error}.
+ * {pact} for the lowest that fits. {ritual} spends no slot and is always at the
+ * spell's own level. Returns {patch, level} or {error}.
  */
 export function payFor(hero, d, spell, how = {}) {
+  if (how.ritual) return { level: spell.level, patch: {} };
   if (how.pool) {
     const left = d.resources.find((r) => r.name === how.pool)?.current || 0;
     if (left < 1) return { error: `${how.pool} is used up` };

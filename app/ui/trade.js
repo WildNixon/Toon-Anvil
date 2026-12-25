@@ -14,6 +14,7 @@ import { fromCopper } from '../core/rules2024.js';
 import { activeCampaign } from '../core/campaign.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
+import { isVeiled, UNSAID } from '../core/veil.js';
 import { askSheet, atTheFoot, giveBack, holdFocus } from './kit.js';
 import { CHEST, DM, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, worthOf } from '../core/trade.js';
 
@@ -109,9 +110,13 @@ function stateWords(t) {
     refused: `Turned down${by ? ` by ${by}` : ''}.`, off: `Called off${by ? ` by ${by}` : ''}.`, back: 'Taken back.' }[t.state] || '';
 }
 
+/** What nobody has said yet of the things on one side, by name when there are more of them than one. */
+const unsaid = (s) => s.items.filter((i) => i.veiled)
+  .map((i) => el('small', { class: 'trade-unsaid' }, ` ${s.items.length > 1 ? `${i.name}: ` : ''}${UNSAID}.`));
+
 /** What one side puts in; with its worth where the server gave that, which is to the DM. */
 const sideLine = (s, verb) => el('p', { class: 'trade-side' }, el('strong', {}, `${verb}: `), sideSays(s),
-  s.worth && s.items.length ? el('small', {}, ` (worth ${fromCopper(s.worth)})`) : null);
+  s.worth && s.items.length ? el('small', {}, ` (worth ${fromCopper(s.worth)})`) : null, unsaid(s));
 
 /** Who would be slowed by it: ["Bob: encumbered"]. The things are looked at as they are now. */
 export function slowed(sides, bags) {
@@ -244,6 +249,7 @@ function picker(id, bag, name, had, changed) {
     } });
     box.append(el('div', { class: 'trade-thing' }, el('label', {}, tick, el('span', {}, it.name || 'Something', has > 1 ? ` x${has}` : '',
       lost ? el('small', {}, ' Not there any more. Untick it to take it out.') : null,
+      isVeiled(it) || it.veiled ? el('small', {}, ` ${UNSAID}.`) : null,
       worn ? el('small', {}, ` ${worn[0].toUpperCase()}${worn.slice(1)}. It arrives neither worn nor attuned.`) : null,
       !lost && seat() !== 'player' && worthOf(it) ? el('small', {}, ` ${fromCopper(worthOf(it))}${has > 1 ? ' each' : ''}`) : null)), n));
   }

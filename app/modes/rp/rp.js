@@ -51,8 +51,9 @@ export async function render(root) {
   });
 }
 
-// All this screen draws. The dice of two years stay on the server.
-const BEATS = Object.keys(EVENT_TYPES).filter((t) => EVENT_TYPES[t].cat === 'rp');
+// All this screen draws. The dice of two years stay on the server. A rumour is
+// the world's and nobody's own, and it is a loose end of every hero.
+const BEATS = [...Object.keys(EVENT_TYPES).filter((t) => EVENT_TYPES[t].cat === 'rp'), 'rumour_heard'];
 
 /**
  * This campaign's people, without those the party has not met. At a table the
@@ -70,7 +71,8 @@ async function reload() {
   campaign = now;
   quests = await shownQuests(campaign).catch(() => quests);
   npcs = met(people);
-  events = characterId ? all.filter((e) => e.characterId === characterId) : all;
+  const heard = (e) => e.type === 'rumour_heard' && (!campaign || !e.campaignId || e.campaignId === campaign.id);
+  events = all.filter((e) => (e.type === 'rumour_heard' ? heard(e) : !characterId || e.characterId === characterId));
   draw();
 }
 
@@ -621,6 +623,8 @@ const COLUMNS = [
   { kind: 'promise', head: 'Promises', type: 'promise_made', act: 'Settle it', close: keptPromise, none: 'You owe nobody your word.' },
   { kind: 'secret', head: 'Secrets', type: 'secret_learned', act: 'Used it', close: usedSecret, none: 'Nothing you should not know.' },
   { kind: 'quest', head: 'Quests', type: 'quest_step', act: 'Finish it', close: questDone, none: 'No quest under way.' },
+  // Nothing to press: it is over when the DM says so, or makes a quest of it.
+  { kind: 'rumour', head: 'Rumours', type: 'dialogue_beat', none: 'Nobody is talking about you yet.' },
 ];
 
 function threadPanel() {
@@ -642,7 +646,7 @@ function threadPanel() {
         const readers = kind === 'secret' && READERS.find(([id]) => id === (t.for || 'party'))[1];
         return el('li', {}, el('div', {}, el('strong', {}, what),
           el('small', {}, [more, day(t.since), readers].filter(Boolean).join(' · '))),
-        el('button', { class: 'act ghost small', onClick: () => close(t.key) }, act));
+        close ? el('button', { class: 'act ghost small', onClick: () => close(t.key) }, act) : null);
       })));
     } else col.append(el('p', { class: 'muted' }, none));
     if (done.length) {

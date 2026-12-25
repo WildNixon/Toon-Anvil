@@ -959,9 +959,35 @@ def cast_as_high_as(giver) -> tuple:
     return max(slots), most
 
 
+_items: dict = {}
+
+
+def item_rules() -> dict:
+    """What the book's items do while they are worn, and which ask for attunement."""
+    if not _items:
+        _items.update(json.loads(LIST.with_name("item-effects.json").read_text(encoding="utf-8")))
+    return _items
+
+
+def worn_rules(hero) -> list:
+    """The rules of what they wear, each named thing once: wornEffects() in items.js."""
+    book, by_key = item_rules(), {}
+    for it in hero.get("inventory") if isinstance(hero.get("inventory"), list) else []:
+        name = next((x for x in (_dict(it).get("magic"), _dict(it).get("name")) if x and _line(x)), "")
+        key = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        asks = _dict(it).get("attunement")
+        if key and it.get("equipped") and (it.get("attuned") or not (key in book["attunement"] if asks is None else asks)):
+            by_key.setdefault(key, []).append(it.get("effects"))
+    out = []
+    for key, own in by_key.items():
+        out += next((e for e in own if isinstance(e, list) and e), book["items"].get(key, []))
+    return [r for r in out if isinstance(r, dict)]
+
+
 def ability_mod(giver, ability) -> int:
-    """The most their sheet can make of it: the scores, and what was chosen or
-    written by hand on top. The page counts it exactly; this is the bound."""
+    """The most their sheet can make of it: the scores, what was chosen or
+    written by hand on top, and what they wear. The page counts it exactly;
+    this is the bound."""
     def add(x):
         return _whole(_dict(x).get(ability))
     score = was = add(giver.get("abilities")) or 10
@@ -973,7 +999,15 @@ def ability_mod(giver, ability) -> int:
             score += add(_dict(e).get("add")) if _dict(e).get("type") == "ability_increase" else 0
     # "Up to a maximum of 20", and only a boon of level 19 goes on to 30.
     most = 30 if sum(_whole(c.get("level")) for c in _classes(giver)) >= 19 else 20
-    return (max(was, min(most, score)) - 10) // 2
+    worn = worn_rules(giver)
+    more = [(_whole(r.get("max")) or 20, add(r.get("add"))) for r in worn if r.get("type") == "ability_increase"]
+    score = max(was, min(most, score + sum(n for top, n in more if top <= 20)))
+    for top, n in more:
+        score = max(score, min(top, 30, score + n)) if top > 20 else score
+    # "Your score is 19 while you wear it": after every increase, and never lower.
+    score = max([score, *(min(30, _whole(r.get("value"))) for r in worn
+                          if r.get("type") == "ability_set" and r.get("ability") == ability)])
+    return (score - 10) // 2
 
 
 def has_feature(giver, spec, brew=None) -> bool:

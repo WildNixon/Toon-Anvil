@@ -13,7 +13,9 @@
 
 import { changeRecord, db } from './db.js';
 import { logAfter, setContext } from './events.js';
+import { rippling } from './ripples.js';
 import * as session from './session.js';
+import { clampRepute } from '../modes/shop/pricing.js';
 
 /** The Deck's last-viewed campaign on THIS browser (a hint, not authority). */
 export const CAMPAIGN_KEY = 'toonanvil.campaign';
@@ -62,9 +64,38 @@ export async function saveCampaign(c) {
  * DM has a laptop and a tablet, and a whole record from either one undid what
  * the other had just done. `change` works from the campaign it is given, which
  * may be newer than the one on screen, and may run more than once. It changes
- * that one, or returns another.
+ * that one, or returns another. A standing it moves is written down for the
+ * factions tied to it (ripples.js), so give an answer to one of those here as
+ * it is, not inside another function.
  */
-export const changeCampaign = (c, change) => changeRecord('campaigns', c, (now) => change(now) ?? now);
+export async function changeCampaign(c, change) {
+  const whole = rippling(change);
+  const saved = await changeRecord('campaigns', c, (now) => whole(now) ?? now);
+  await shopsFollow(c, saved);
+  return saved;
+}
+
+/**
+ * A shop may follow a faction: it regards the party as the faction does. The
+ * number is kept on the shop as well, because a player's phone works a price
+ * out from the shop alone and may not be told the faction exists. So when a
+ * standing has moved, by the Deck, the World book or a clock that struck, the
+ * shops that follow it are moved too. A shop that could not be written is put
+ * right the next time the DM opens the shops.
+ */
+async function shopsFollow(before, after) {
+  const was = new Map((before?.factions || []).map((f) => [f.id, clampRepute(f.standing)]));
+  const moved = (after?.factions || []).filter((f) => was.has(f.id) && was.get(f.id) !== clampRepute(f.standing));
+  if (!moved.length) return;
+  try {
+    const shops = await db.list('shops');
+    await Promise.all(shops.map((shop) => {
+      const f = shop.campaignId === after.id && moved.find((m) => m.id === shop.factionId);
+      const to = f && clampRepute(f.standing);
+      return f && shop.standing !== to ? changeRecord('shops', shop, (s) => ({ ...s, standing: to })) : null;
+    }));
+  } catch { /* the shops panel puts it right */ }
+}
 
 /* ------------------------------------------------------------------ */
 /* people                                                              */
@@ -385,12 +416,18 @@ export function newFaction(name, index = 0) {
 }
 
 /**
- * The Deck's chart of standings over the days is drawn from this line.
+ * The Story's record of a standing that changed. The Deck's chart of standings
+ * over the days is drawn from it.
  *
  * The id carries the standing; the NAME does not travel. A faction the DM has
  * not made public is absent from redact_campaign entirely, so writing its name
  * here would publish the one thing that redaction exists to hide - that it
  * exists at all.
  */
-export const logStanding = (campaign, f, value) => logAfter('faction_standing',
-  { factionId: f.id, public: !!f.public, value, day: campaign.day }, { campaignId: campaign.id });
+export const standingEvent = (campaign, f, value) => ({ type: 'faction_standing', characterId: null,
+  payload: { factionId: f.id, public: !!f.public, value, day: campaign.day } });
+
+export function logStanding(campaign, f, value) {
+  const { type, payload, characterId } = standingEvent(campaign, f, value);
+  return logAfter(type, payload, { campaignId: campaign.id, characterId });
+}

@@ -49,23 +49,59 @@ class Rules(unittest.TestCase):
             "effect on a hero": ({"characters": [{**hero, "effects": [{"id": "e", "key": "bless"}]}]}, 3),
             "effect in a fight": ({"encounters": [{"id": "current", "effects": {"r1": [{"id": "e"}]}}]}, 3),
             "secret monster": ({"custom-monsters": [{"id": "m", "dmOnly": True}]}, 3), "secret item": ({"custom-items": [{"id": "m", "dmOnly": True}]}, 3),
+            # 3.10 has no such kind, and would leave it out without a word.
+            "drawer": ({"drawer": [{"id": "mk-1", "state": "waiting", "thing": {"name": "Ring of Tides"}}]}, 4),
+            "drawer and a chest": ({"drawer": [{"id": "mk-1"}], "chests": [{"id": "party"}], "pages": [{"id": "pg-1"}]}, 4),
+            # 3.11 has no talks, and would hand their lines to every phone. What a person feels is in no list of 3.6.1's either.
+            "talk": ({"scenes": [{"id": "scn-1", "title": "At the mill", "state": "done"}]}, 5),
+            "talk and the drawer": ({"scenes": [{"id": "scn-1"}], "drawer": [{"id": "mk-1"}]}, 5),
+            "what a person feels": ({"npcs": [{"id": "n", "name": "Maren", "social": {"trust": 1}}]}, 3),
+            "a person": ({"npcs": [{"id": "n", "name": "Maren"}]}, 1),
+            "a turn's line": ({}, 5, "social_turn"), "a move's line": ({}, 5, "social_move"), "an end's line": ({}, 5, "social_end"),
+            "a rumour's line": ({}, 1, "rumour_heard"),
         }
         got = self.node("""
           const out = {};
-          for (const [name, records] of Object.entries(given)) {
+          for (const [name, [records, type]] of Object.entries(given)) {
             const store = new MemoryAdapter();
+            const events = type ? [{ id: 'e1', ts: '2026-12-24T10:00:00.000Z', type, payload: {} }] : [];
+            await store.appendEvents(events);
             for (const [kind, rows] of Object.entries(records)) for (const r of rows) await store.put(kind, r);
             const file = await t.makeBackup(store);
             // A sandbox's file has no number at all, so it is a backup where one is needed.
-            const box = t.sandboxFile?.({ records, events: [] }) || {};
+            const box = t.sandboxFile?.({ records, events }) || {};
             out[name] = [file.version, box.version || 0, box.format || box.kind, t.readFile(JSON.stringify(box)).records];
           }
           console.log(JSON.stringify(out));
-        """, {name: records for name, (records, _) in cases.items()})
-        self.assertEqual({name: row[0] for name, row in got.items()}, {name: want for name, (_, want) in cases.items()})
-        self.assertEqual({name: row[1:3] for name, row in got.items()}, {name: [3, "toon-anvil-backup"] if want == 3 else [0, "toon-anvil-sandbox"]
-                                                                          for name, (_, want) in cases.items()})
+        """, {name: [case[0], case[2] if len(case) > 2 else None] for name, case in cases.items()})
+        self.assertEqual({name: row[0] for name, row in got.items()}, {name: case[1] for name, case in cases.items()})
+        self.assertEqual({name: row[1:3] for name, row in got.items()}, {
+            name: [case[1], "toon-anvil-backup"] if case[1] > 2 else [0, "toon-anvil-sandbox"] for name, case in cases.items()})
         self.assertEqual([len(got["chest"][3][k]) for k in ("pages", "chests")], [1, 1], "and this app reads it back")
+        self.assertEqual([r["thing"] for r in got["drawer"][3]["drawer"]], [{"name": "Ring of Tides"}])
+        self.assertEqual([r["title"] for r in got["talk"][3]["scenes"]], ["At the mill"])
+
+    def test_a_talk_out_of_a_sandbox(self):
+        """It is kept with its people, under an id of its own where that one is taken, and is on at nobody's table."""
+        got = self.node(self.KEEP + """
+          const talk = (more) => ({ id: 'scn-1', campaignId: 'cbox', title: 'At the mill', state: 'live', cast: ['npc-1'], speaker: 'npc-1', after: 'npc-1',
+            people: { 'npc-1': { name: 'Vex', trust: 1 } }, claims: [{ id: 'c1', npcId: 'npc-1', text: 'ann' }],
+            tokens: [{ id: 't1', heroId: 'ann', kind: 'prep', text: 'ann' }], turns: [{ n: 1, heroId: 'ann', token: null, moveId: null }], ...more });
+          await real.put('npcs', { id: 'npc-1', name: 'Somebody else' });
+          await real.put('scenes', { id: 'scn-1', title: 'Another' });
+          await box.put('scenes', talk());
+          await box.put('scenes', talk({ id: 'scn-2', state: 'done' }));
+          await box.appendEvents([{ id: 'scn-1:end', ts: '2026-12-24T10:00:00.000Z', type: 'social_end', payload: { sceneId: 'scn-1', npcIds: ['npc-1'] } }]);
+          await save(); await save();
+          const kept = await bare(real, 'scenes');
+          const vex = (await real.list('npcs')).find((n) => n.name.startsWith('Vex')).id;
+          const mine = kept.find((s) => s.title === 'At the mill (copy)');
+          console.log(JSON.stringify([kept.map((s) => [s.title, s.state]), vex !== 'npc-1', mine.cast[0] === vex, mine.speaker === vex,
+            Object.keys(mine.people)[0] === vex, mine.claims[0].npcId === vex, mine.claims[0].text, mine.after, mine.tokens[0].text, mine.id !== 'scn-1',
+            (await real.queryEvents({ limit: 0 })).filter((e) => e.type === 'social_end').map((e) => [e.payload.sceneId === mine.id, e.payload.npcIds[0] === vex])]));
+        """)
+        self.assertEqual(got, [[["Another", None], ["At the mill (copy)", "ready"], ["At the mill", "done"]], True, True, True, True, True,
+                               "ann", "npc-1", "ann", True, [[True, True]]])
 
     KEEP = """
       const [real, box] = [new MemoryAdapter(), new MemoryAdapter()];
@@ -113,6 +149,24 @@ class Rules(unittest.TestCase):
             (await real.get('pages', 'pg-1')).parts[0].who, (await real.get('npcs', 'npc-1')).facts[0].who]));
         """)
         self.assertEqual(got, [{"things": {"Rope": 1, "Oil": 1, "Crown": 1, "Acid": 3}, "coins": {"gp": 905}}, ["party"], [6, 0], "party", "party"])
+
+    def test_what_lies_in_the_drawer_goes_along_and_is_called_by_no_new_name(self):
+        """Its name is the thing's. "Something (copy)" would be a thing nobody made."""
+        got = self.node(self.KEEP + """
+          const rec = { id: 'mk-1', campaignId: 'cbox', state: 'veiled', thing: { name: 'Ring of Tides' }, cover: { name: 'A ring' }, veil: 'u-1' };
+          await box.put('drawer', { ...rec });
+          const first = await save(); const second = await save();
+          const same = await bare(real, 'drawer');
+          // The same id with another thing in it here, and the campaign's id taken as well.
+          const other = new MemoryAdapter();
+          await other.put('drawer', { id: 'mk-1', campaignId: 'mine', state: 'waiting', thing: { name: 'Rope of Climbing' } });
+          await other.put('campaigns', { id: 'cbox', name: 'Another' });
+          await t.keepIn(other, await t.contentsOf(box, kinds), new Map());
+          const moved = (await other.list('campaigns')).find((c) => c.id !== 'cbox').id;
+          console.log(JSON.stringify([same, rec, second.records, (await bare(other, 'drawer')).map((r) => [r.id === 'mk-1', r.campaignId === moved, r.name ?? null, r.thing.name, r.veil ?? null])]));
+        """)
+        self.assertEqual((got[0], got[2]), ([got[1]], 0))
+        self.assertEqual(sorted(got[3]), [[False, True, None, "Ring of Tides", "u-1"], [True, False, None, "Rope of Climbing", None]])
 
     def test_a_chest_goes_with_a_campaign_that_had_to_move(self):
         got = self.node(self.KEEP + """

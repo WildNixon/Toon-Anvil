@@ -18,6 +18,7 @@ import {
   forCampaign, isUntracked, numberSessions, heldBack,
 } from '../../core/events.js';
 import { activeCampaign } from '../../core/campaign.js';
+import { standingWords } from '../../core/regard.js';
 import { db, listTogether } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
@@ -142,7 +143,7 @@ function storyLine(ev) {
   }
   if (ev.type === 'faction_standing' && p.factionId) {
     const f = find('factions', p.factionId);
-    if (f) return `${f.name}: standing ${p.value}`;
+    if (f) return `${f.name}: ${standingWords(p.value)}`;
   }
   if (ev.type === 'note_shown') {
     return `Told ${ev.for === 'party' ? 'everybody' : inWords([].concat(ev.for || []).map((id) => heroName(id, p)))}: ${p.name || 'a note'}`;

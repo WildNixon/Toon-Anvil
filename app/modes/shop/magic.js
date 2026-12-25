@@ -9,6 +9,8 @@
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
 import { slug } from '../../core/rules2024.js';
+import { hindersNobody } from '../../core/items.js';
+import { isVeiled } from '../../core/veil.js';
 import { actionSheet } from '../../ui/kit.js';
 import { carry, magicPrice } from './stock.js';
 
@@ -62,11 +64,16 @@ export function forge(entry, base, { bonus }, costCp = magicPrice(entry) || 0) {
   const alone = entry.name.toLowerCase().includes(base.name.toLowerCase())
     || (entry.qualifier || '').toLowerCase() === base.name.toLowerCase() || WIELDED.test(text);
   const deals = /\bdeals ([A-Z][a-z]+) damage instead of/.exec(text)?.[1];
+  // The mithral version has neither field, so that nothing says it hinders.
+  const { strength, stealth, ...light } = base;
   return {
-    ...carry({ ...base, name: plain ? `${base.name}, ${plain[2]}` : alone ? entry.name : `${entry.name} (${base.name})`,
+    ...carry({ ...(hindersNobody({ magic: entry.name }) ? light : base), name: plain ? `${base.name}, ${plain[2]}` : alone ? entry.name : `${entry.name} (${base.name})`,
       damage: base.damage && deals ? base.damage.replace(/[A-Za-z]+$/, deals) : base.damage,
       properties: /with the Finesse property/.test(text) ? `Finesse, ${base.properties}` : base.properties,
       rarity: entry.rarity, attunement: entry.attunement }, costCp),
+    // A DM's own weapon keeps its words and its rules, as carry() keeps any own item's.
+    ...(entry.custom && entry.text ? { text: entry.text } : {}),
+    ...(entry.custom && entry.effects?.length ? { effects: entry.effects } : {}),
     base: base.name, bonus, magical: true, magic: entry.name,
   };
 }
@@ -87,8 +94,9 @@ export function entriesNamed(name, items) {
   return hit ? [hit] : items.filter((m) => m.replaces && m.replaces === id);
 }
 
-/** What a thing in a pack could be put to use as, or null. */
+/** What a thing in a pack could be put to use as, or null. Never asked of a veiled one: its name is only a look. */
 export function unmade(item, { equipment, items }) {
+  if (isVeiled(item)) return null;
   if (item.base || item.kind === 'weapon' || item.kind === 'armor') return null;
   const entries = entriesNamed(item.name, items);
   const made = entries[0] && madeOn(entries[0], equipment);

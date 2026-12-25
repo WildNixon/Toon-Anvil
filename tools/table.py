@@ -24,6 +24,7 @@ import errno
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -660,7 +661,7 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
 SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
-                "trades", "chests", "custom-monsters", "custom-items", "custom-spells"}
+                "trades", "chests", "drawer", "scenes", "custom-monsters", "custom-items", "custom-spells"}
 
 # Words that no hero has for an id. In a trade the chest and the DM go by
 # ":chest" and ":dm" (trading.py), which cannot be an id at all; these two are
@@ -711,7 +712,8 @@ def what_decides(path: Path) -> dict | None:
             rec = read_record(path)
             if not isinstance(rec, dict):
                 return None
-            brief = {k: rec[k] for k in ("id", "name", "shown", "kind", "pictureWho", "dmOnly") if k in rec}
+            brief = {k: rec[k] for k in ("id", "name", "shown", "kind", "pictureWho", "dmOnly",
+                                       "state", "campaignId") if k in rec}      # the last two for a talk
             # Whether a handout is there for a reader is in who reads what is on it.
             parts = rec.get("parts")
             brief["parts"] = [{"id": "", "text": "x" if _says(x["text"]) else "", "who": x.get("who")}
@@ -721,7 +723,7 @@ def what_decides(path: Path) -> dict | None:
                 brief["picture"] = {}
             if isinstance(rec.get("sides"), list):         # a trade is its two heroes'
                 brief.update(sides=[{"hero": s.get("hero")} for s in rec["sides"] if isinstance(s, dict)],
-                             state=rec.get("state"), ended=rec.get("ended"))
+                             ended=rec.get("ended"))
             for key in _LINK_LISTS.values():
                 rows = rec.get(key)
                 brief[key] = [{k: x.get(k) for k in ("id", "name", "public")}
@@ -822,6 +824,27 @@ def hp_band(hp: float, hp_max: float) -> str:
     return "unhurt"
 
 
+def _player_call(call: dict, heroes: set) -> dict:
+    """A save the DM asked for, as a player may know it.
+
+    Which heroes are asked, and what they answered: that is said at the table.
+    What the foes rolled is not, nor how much it hurts. The DC is the DM's
+    until they choose to say it, and until then neither is who made it: a
+    total beside "made it" is the DC, give or take.
+    """
+    said = bool(call.get("showDc"))
+    out = {k: call.get(k) for k in ("id", "ability", "label") if call.get(k) is not None}
+    out["showDc"] = said
+    if said:
+        out["dc"] = call.get("dc")
+    out["targets"] = [t for t in call.get("targets") or [] if t in heroes]
+    keep = ("total", "nat", "by", "pass") if said else ("total", "nat", "by")
+    answers = call.get("answers") if isinstance(call.get("answers"), dict) else {}
+    out["answers"] = {cid: {k: a[k] for k in keep if k in a}
+                      for cid, a in answers.items() if cid in heroes and isinstance(a, dict)}
+    return out
+
+
 @reads_links
 def redact_encounter(record: dict, profile: dict | None) -> dict:
     """Strip monster hit points unless the DM chose to show them.
@@ -844,13 +867,29 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         # A hero's defences are on the hero's own sheet. A foe's are for the
         # players to find out, and so are the saves it owes: the DC of one is
         # half of what it was hit for.
+        # What a foe has left to do with - legendary actions, a breath that is
+        # or is not back, its reaction - is the DM's to know as well.
         return ("xp",) if c.get("kind") == "pc" else (
             "xp", "resistances", "immunities", "vulnerabilities",
-            "conSave", "concentrationSaves", "concentrationLast", "given")
+            "conSave", "concentrationSaves", "concentrationLast", "given",
+            "legendary", "recharge", "reacted")
 
     # What the fight is worth is how hard the DM made it - never a player's,
-    # whatever is decided about hit points.
-    record = {k: v for k, v in record.items() if k != "gone"}
+    # whatever is decided about hit points. Nor is what the DM was told at the
+    # start of a turn: a recharge is rolled there.
+    # Which casts the DM has asked a save for says that a foe was asked.
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked", "heard")}
+    heroes = {c.get("id") for c in record.get("combatants") or []
+              if isinstance(c, dict) and c.get("kind") == "pc"}
+    if isinstance(record.get("call"), dict):
+        record["call"] = _player_call(record["call"], heroes)
+    elif "call" in record:
+        record.pop("call")
+    # An effect on a hero is said aloud. One on a foe may be the DM's secret;
+    # its conditions are in its line already.
+    if "timers" in record:
+        record["timers"] = [t for t in record.get("timers") or []
+                            if isinstance(t, dict) and t.get("on") in heroes]
     def place(c):
         # Where a token stands on a map the players cannot see is not theirs.
         return ("x", "y", "mapId") if hidden_map(c.get("mapId"), profile) else ()
@@ -1243,6 +1282,11 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     out.pop("timbres", None)
     # Threads the DM will not make quests of. A thread's key is its words.
     out.pop("questsLeft", None)
+    # What a change of standing suggests for the factions tied to it. It names
+    # factions, and ties between them, that nobody has met.
+    out.pop("ripples", None)
+    # Which talks have moved which faction: that would say whose friend somebody is.
+    out.pop("talks", None)
     # The board is the DM's until an entry says it is shown.
     if "board" in record:
         out["board"] = player_board(record)
@@ -1393,7 +1437,7 @@ def _add_quest(out: dict, record: dict, profile: dict, mine: list) -> None:
 
     `threads` is what lets a phone see that its own open thread is this quest.
     The key of a thread is its words, so a secret's goes only to the hero who
-    wrote it; a promise and a quest are lines the whole party reads.
+    wrote it; a promise, a quest and a rumour are lines the whole party reads.
     """
     out.pop("regionId", None)
     told = record.get("told")
@@ -1427,7 +1471,7 @@ def _add_quest(out: dict, record: dict, profile: dict, mine: list) -> None:
     threads = record.get("threads")
     threads = [t for t in (threads if isinstance(threads, list) else [])
                if isinstance(t, dict) and isinstance(t.get("key"), str)
-               and (t.get("kind") in ("quest", "promise")
+               and (t.get("kind") in ("quest", "promise", "rumour")
                     or (t.get("kind") == "secret" and t.get("characterId") in mine))]
     # One that is a step they may not see is theirs again only when the whole
     # quest is over, and then without a word of the step.
@@ -1674,6 +1718,176 @@ def redact_prep(record: dict, profile: dict | None) -> dict | None:
     return record if profile is None or profile.get("role") == "dm" else None
 
 
+def redact_drawer(record: dict, profile: dict | None) -> dict | None:
+    """What lies in the DM's drawer (app/modes/dm/drawer.js) is the DM's, and
+    the only place that says what a veiled thing is. FAILS CLOSED, as above."""
+    return record if profile is None or profile.get("role") == "dm" else None
+
+
+# The kinds with things in them that every player may read.
+PACKS = {"characters", "chests"}
+# All that may be known of a thing until the DM says what it is. VEIL_KEYS in
+# app/core/veil.js is the same list, and says what the token `veil` is.
+VEIL_KEYS = ("id", "name", "kind", "qty", "category", "weight", "damage", "properties", "mastery", "ac",
+             "strength", "stealth", "base", "equipped", "costCp", "text", "note", "veil")
+
+
+def plain_veils(record: dict) -> dict:
+    """The hero or the chest as it may be written: a veiled thing keeps what it
+    looks like and its token, and nothing else, whoever sent it.
+
+    The second lock and not the first: the desk builds such a thing out of its
+    look and never sends more. What makes no sense here is left as it is.
+    """
+    pack = record.get("inventory") if isinstance(record, dict) else None
+    if not isinstance(pack, list):
+        return record
+
+    def plain(it):
+        if not isinstance(it, dict) or "veil" not in it:
+            return it
+        if not isinstance(it["veil"], str) or not it["veil"]:
+            return {k: v for k, v in it.items() if k != "veil"}
+        return {k: v for k, v in it.items()
+                if k in VEIL_KEYS and (v is None or isinstance(v, (str, int, float)))}
+
+    return {**record, "inventory": [plain(it) for it in pack]}
+
+
+# From this regard up a shop shows friends what it keeps under the counter.
+# The same number as `friendly` in REPUTE, app/modes/shop/pricing.js;
+# tests/test_market.py holds the two together.
+SHOP_FRIENDLY_FROM = 2
+# Below this the keeper will not hear an offer; pricing.js has the same steps.
+SHOP_HAGGLES_FROM = -1
+# As haggled() and haggleRules() in pricing.js have them: a loss never leaves
+# a hero more than fifteen dearer, and no DM allows more than thirty off.
+HAGGLE_LOWEST, HAGGLE_USUAL, HAGGLE_MOST = -15, 20, 30
+# `ways` of haggling, as WAYS in app/modes/shop/market.js has them, and the
+# bounds a DM's DC is held to.
+HAGGLE_WAYS = ("persuasion", "intimidation", "deception")
+HAGGLE_DC = (5, 30)
+# What the party spends in a shop, in copper, before good custom raises its
+# regard: `custom` of TRADE in app/modes/shop/market.js. A size nobody knows is
+# a town. tests/test_counter.py holds the two together.
+SHOP_MARK = {"hamlet": 2500, "village": 10000, "town": 50000, "city": 200000}
+# The most a counter could ask is under this many times the price on the shelf:
+# the dearest region (2), an unfriendly keeper (1.1), haggling lost (1.15) and
+# everybody buying it (1.5).
+SHOP_DEAREST = 4
+
+
+def shop_standing(record: dict) -> int:
+    """The regard the DM set, -10 to 10, as the app reads it.
+
+    A number and nothing else: no "3", no true, no infinity out of a file
+    somebody mended by hand. Those are neutral.
+    """
+    said = record.get("standing")
+    if type(said) is int:
+        return max(-10, min(10, said))
+    if type(said) is float and math.isfinite(said):
+        return math.floor(max(-10.0, min(10.0, said)) + 0.5)       # as Math.round does
+    return 0
+
+
+def _is_number(said) -> bool:
+    """A number as the app has them: not "3", not true, and not one too long for it."""
+    try:
+        return type(said) in (int, float) and math.isfinite(said)
+    except OverflowError:
+        return False
+
+
+def _copper(said) -> float:
+    """A sum of money out of a line or a record: a number, or 0."""
+    return said if _is_number(said) else 0
+
+
+def shop_regard(record: dict, spent: float) -> int:
+    """The regard in effect, for prices and for haggling: good custom raises
+    the one the DM set by a step, and by no more. regardNow() in
+    app/modes/shop/market.js does the same sum for the DM's desk.
+
+    `spent` is all the copper that ever went over this counter. What is kept
+    for friends does not go by this but by shop_standing: a line in the Story
+    may be made up, so none of them may open a secret.
+    """
+    now = shop_standing(record)
+    custom = record.get("custom")
+    custom = custom if isinstance(custom, dict) else {}
+    if custom.get("on") is False or record.get("factionId"):
+        return now
+    size = record.get("size")
+    mark = SHOP_MARK.get(size if isinstance(size, str) else "", SHOP_MARK["town"])
+    if spent - _copper(custom.get("from")) < mark:
+        return now
+    # Hostile sells nothing, and above revered there is nothing.
+    for upto, raised in ((-6, now), (-2, -1), (1, SHOP_FRIENDLY_FROM), (5, 6)):
+        if now <= upto:
+            return raised
+    return now
+
+
+def shop_spent(shop_id) -> float:
+    """The copper spent in a shop since good custom is counted. Nothing until
+    somebody who has read the Story says otherwise: serve.py puts its own here."""
+    return 0
+
+
+def spent_by(ev: dict) -> tuple | None:
+    """(shop, copper) when this line counts as good custom, or None. A purchase
+    from before 3.9 has no `good`, and counts for none."""
+    said = ev.get("payload")
+    if ev.get("type") != "purchase" or not isinstance(said, dict) \
+            or not isinstance(said.get("good"), str) or not isinstance(said.get("shopId"), str):
+        return None
+    return said["shopId"], _copper(said.get("priceCp"))
+
+
+def haggle_limits(record: dict) -> tuple[bool, int]:
+    """Whether a shop haggles at all, and the most it takes off.
+
+    Where the DM's number is one the app would have to guess at, this is the
+    widest a shop can be: the app holds the price to its own reading anyway,
+    and nothing a player's own screen writes is refused by mistake.
+    """
+    rules = record.get("haggle")
+    rules = rules if isinstance(rules, dict) else {}
+    most = rules.get("most")
+    if most is None or most == "":
+        most = HAGGLE_USUAL
+    elif type(most) is int:
+        most = max(0, min(HAGGLE_MOST, most))
+    elif type(most) is float and math.isfinite(most):
+        most = math.floor(max(0.0, min(float(HAGGLE_MOST), most)) + 0.5)
+    else:
+        most = HAGGLE_MOST
+    return rules.get("on") is not False, most
+
+
+@reads_links
+def redact_shop(record: dict, profile: dict | None) -> dict:
+    """A shop as a player may read it: the shelf, the prices, the DM's limits
+    on haggling and how the keeper regards the party.
+
+    Not the goods kept back for friends while the party is not one: a name on
+    a list that is not drawn is still a name somebody can read. And never the
+    faction the shop follows. An id is made out of a name, and the faction may
+    be one the players have not heard of; the regard is on the shop itself,
+    which is all a price needs. Nor `custom`: it holds what the party had spent
+    when the DM last spoke, and whether the DM lets that count. `regard`, the
+    one in effect, is sent in its place, for every shop.
+    """
+    if not isinstance(record, dict) or profile is None or profile.get("role") == "dm":
+        return record
+    out = {k: v for k, v in record.items() if k not in ("factionId", "custom")}
+    out["regard"] = shop_regard(record, shop_spent(record.get("id")))
+    if shop_standing(record) < SHOP_FRIENDLY_FROM and isinstance(record.get("stock"), list):
+        out["stock"] = [i for i in record["stock"] if not (isinstance(i, dict) and i.get("reserve"))]
+    return out
+
+
 @reads_links
 def redact_trade(record: dict, profile: dict | None) -> dict | None:
     """A trade is its two players' and the DM's, and the log in it the DM's."""
@@ -1710,6 +1924,194 @@ def redact_custom(record: dict, profile: dict | None) -> dict | None:
     return record if isinstance(record, dict) and not record.get("dmOnly") else None
 
 
+# --------------------------------------------------------------------------
+# a talk
+# --------------------------------------------------------------------------
+#
+# A talk (`scenes`, app/core/scenes.js) is the DM's: what the person feels, the
+# DC, what they object to and have not said, what would move them. A phone is
+# sent the few things below while the talk is on, and hears nothing of one that
+# is only prepared. The list is the contract's, foundry-gym/contracts/G5-artifacts.md.
+#
+# What a player's move may hold. The words are those of app/data/social.json,
+# and tests/test_social.py holds the two together.
+APPROACH_SKILLS = {
+    "appeal": ("persuasion", "performance", "animal handling"), "bargain": ("persuasion",), "threaten": ("intimidation",),
+    "deceive": ("deception",), "evidence": ("persuasion", "investigation"), "probe": ("insight",)}
+STANCES = ("guarded", "sincere", "pressing")
+FINDS = ("motivation", "pitfall", "objection")
+TOKEN_KINDS = ("evidence", "favour", "secret", "force", "prep")
+PREPARE = "prepare"                # "I prepared for this": words for the DM, and no roll
+SOCIAL_MOVE = "social_move"
+MOVE_LONG = 200                    # a claim, what is said, a token, and what the added dice were
+THROW_LONG = 40
+LEAN_MOST, LEAN_LONG = 8, 60
+MOVES_WAITING = 10                 # of one hero's in one talk, before the DM has seen any
+TALK_OVER = "This talk is over."
+MOVE_USED = "The DM used that already."
+MOVES_ENOUGH = "The DM has enough moves of yours to look at for now. Send this one later."
+
+
+def _dicts(value) -> list:
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def live_here(record, data: dict | None = None) -> bool:
+    """Is this a talk the open table is having? One left open by another
+    campaign's table is not, and with no table open there is none."""
+    if not isinstance(record, dict) or record.get("state") != "live":
+        return False
+    data = read() if data is None else data
+    return bool(data.get("open")) and (record.get("campaignId") or None) == (data.get("campaignId") or None)
+
+
+@reads_links
+def redact_scene(record: dict, profile: dict | None) -> dict | None:
+    """A talk as this player may know it, or None: there is none.
+
+    FAILS CLOSED, and a new object out of a list: a field somebody adds to a
+    talk is the DM's until it is written here. An objection has no id and no
+    number, or a gap would say that one is held back. Somebody of the cast whom
+    this reader may not see is "Someone".
+    """
+    if profile is None or profile.get("role") == "dm":
+        return record
+    if profile.get("role") != "player" or not live_here(record):
+        return None
+    mine = [h for h in profile.get("characterIds") or [] if isinstance(h, str)]
+
+    def ours(key: str) -> list:
+        return [x for x in _dicts(record.get(key)) if isinstance(x.get("heroId"), str) and x["heroId"] in mine]
+
+    def texts(x: dict, *keys: str) -> dict:
+        return {k: x[k] for k in keys if isinstance(x.get(k), str)}
+
+    out = texts(record, "id", "state", "title", "campaignId", "updatedAt", "liveAt")
+    if not out.get("updatedAt", "").strip():
+        out["updatedAt"] = "0"
+    speaker, people, cast = record.get("speaker"), record.get("people"), record.get("cast")
+    names = [(npc, _link_name("people", npc, profile) if isinstance(npc, str) else GAP)
+             for npc in (cast if isinstance(cast, list) else [])]
+    out["cast"] = [{"name": "Someone" if name == GAP else name, "speaking": npc == speaker} for npc, name in names]
+    if _whole(record.get("patience"), 0, 5):
+        out["patienceBand"] = "plenty" if record["patience"] >= 3 else "thin" if record["patience"] == 2 else "last"
+    out["objections"] = [{**texts(o, "text"), "answered": o.get("answered") is True}
+                         for o in _dicts(record.get("objections")) if o.get("shown") is True]
+    person = people.get(speaker) if isinstance(people, dict) and isinstance(speaker, str) else None
+    person = person if isinstance(person, dict) else {}
+    out["found"] = [{"kind": kind, **texts(x, "approach", "text")}
+                    for kind, key in (("motivation", "motivations"), ("pitfall", "pitfalls"))
+                    for x in _dicts(person.get(key)) if x.get("found") is True]
+    out["helped"], out["simple"] = record.get("helped") is True, record.get("simple") is True
+    out["tokens"] = [texts(t, "id", "kind", "text") for t in ours("tokens")]
+    out["played"] = [t["token"]["id"] for t in ours("turns")
+                     if isinstance(t.get("token"), dict) and isinstance(t["token"].get("id"), str)]
+    out["heard"] = [texts(h, "id", "what") for h in ours("heard")]
+    if record.get("showInterest") is True and _whole(record.get("interest"), 0, 5):
+        out["interest"] = record["interest"]
+    return out
+
+
+def _refuse_social_move(ev: dict, profile: dict | None) -> str | None:
+    """Why a player may not send the DM this move, or None. What hangs on the
+    talk itself is asked by refuse_talk(), later and under the lock."""
+    said, hero = ev.get("payload"), ev.get("characterId")
+    if profile is None or profile.get("role") != "player":
+        return "a move in a talk is from a player at the table"
+    if not isinstance(hero, str) or hero not in (profile.get("characterIds") or []):
+        return "only the player of that hero can speak for them"
+    if not isinstance(said, dict) or not all(isinstance(x, str) and _LINK_ID.match(x) for x in (hero, ev.get("id"))) \
+            or not isinstance(ev.get("ts"), str) or len(ev["ts"]) > 40:
+        return "that is no move of a talk"
+
+    def text(value, most: int = MOVE_LONG) -> bool:
+        return isinstance(value, str) and bool(value.strip()) and len(value) <= most
+
+    way, token, throw, lean = (said.get(k) for k in ("approach", "token", "throw", "lean"))
+    if token is not None and not (
+            isinstance(token, dict) and isinstance(token.get("kind"), str) and token["kind"] in TOKEN_KINDS
+            and text(token.get("text"))
+            and (token.get("id") is None or isinstance(token["id"], str) and len(token["id"]) <= 128)):
+        return "that cannot be played in a talk"
+    if any(not isinstance(said.get(k), (str, type(None))) or len(said.get(k) or "") > MOVE_LONG for k in ("claim", "say", "from")):
+        return f"that is too long: {MOVE_LONG} letters is the most"
+    if way == PREPARE:
+        if token is None or token["kind"] != "prep":
+            return "write what you prepared"
+        if any(said.get(k) is not None for k in
+               ("stance", "find", "skill", "bonus", "dice", "total", "lean", "added", "from", "throw")):
+            return "something prepared is not rolled for"
+        return None
+    if not isinstance(way, str) or way not in APPROACH_SKILLS:
+        return "that is no way to go about a talk"
+    if said.get("stance") not in STANCES:
+        return "that is no manner to say it in"
+    if said.get("find") not in FINDS and (way == "probe" or said.get("find") is not None):
+        return "that does not say what the Probe is after"
+    if said.get("skill") not in APPROACH_SKILLS[way]:
+        return "that is not a skill for it"
+    total = said.get("total")
+    if not _whole(said.get("bonus"), -10, 30) or total is not None and not _whole(total, -10, 60) \
+            or said.get("added") is not None and not _whole(said["added"], -40, 60) \
+            or total is None and not _two_dice(said.get("dice")):
+        return "that is not a roll"
+    if throw is not None and not text(throw, THROW_LONG):
+        return "that does not say which throw it was"
+    if lean is not None and not (isinstance(lean, dict) and all(
+            isinstance(lean.get(k), list) and len(lean[k]) <= LEAN_MOST and all(text(x, LEAN_LONG) for x in lean[k])
+            for k in ("up", "down"))):
+        return "that does not say what helps or hinders the roll"
+    return None
+
+
+def _two_dice(dice) -> bool:
+    return isinstance(dice, list) and len(dice) == 2 and all(_whole(d, 1, 20) for d in dice)
+
+
+def plain_move(ev: dict) -> dict:
+    """The line with what is known here and nothing else a browser put in it.
+    What was not said is null. How the person stands to the hero is the DM's to
+    say, so `attitude` is no field of it."""
+    if ev.get("type") != SOCIAL_MOVE:
+        return ev
+    said = ev["payload"]
+
+    def trimmed(key: str):
+        return said[key].strip() if isinstance(said.get(key), str) else None
+
+    out = {k: trimmed(k) for k in ("sceneId", "approach", "stance", "find", "skill", "claim", "say", "from", "throw")}
+    out.update({k: said.get(k) for k in ("bonus", "total", "added")})
+    out["help"] = None if said.get("help") is None else said["help"] is True
+    out["dice"] = list(said["dice"]) if _two_dice(said.get("dice")) else None
+    token, lean = said.get("token"), said.get("lean")
+    out["token"] = {k: token[k].strip() for k in ("id", "kind", "text") if isinstance(token.get(k), str)} if token else None
+    out["lean"] = {k: [x.strip() for x in lean[k]] for k in ("up", "down")} if lean else None
+    line = {k: ev[k] for k in ("id", "ts", "type", "characterId")}
+    if isinstance(ev.get("campaignId"), str):
+        line["campaignId"] = ev["campaignId"][:128]
+    return {**line, "cat": "social", "v": 2, "payload": out}
+
+
+def refuse_talk(ev: dict) -> str | None:
+    """Why the talk this move is for does not take it, or None. One that is not
+    there, one that is not on and one of another table are the same answer."""
+    said = ev["payload"]
+    record = _read_by_id("scenes", said["sceneId"])
+    if not live_here(record):
+        return TALK_OVER
+    done = [h for h in _dicts(record.get("heard")) if h.get("heroId") == ev["characterId"] and h.get("what") == "done"]
+    return MOVE_USED if said["throw"] and any(h.get("throw") == said["throw"] for h in done) else None
+
+
+def moves_waiting(ev: dict, sent: dict) -> int:
+    """How many moves of this hero the DM has not looked at yet in the talk this
+    one is for. `sent` is what serve.py found in the log, by hero and id."""
+    record = _read_by_id("scenes", ev["payload"]["sceneId"]) or {}
+    heard = {h.get("id") for h in _dicts(record.get("heard")) if isinstance(h.get("id"), str)}
+    return sum(1 for (hero, line), said in sent.items() if hero == ev["characterId"] and line not in heard
+               and said.get("sceneId") == ev["payload"]["sceneId"])
+
+
 # Somebody at the table who plays nobody: what they may read, every player may.
 # A recap is drafted from that (GET /api/events?as=p-everybody), and seat_of knows it.
 EVERYBODY = {"id": "p-everybody", "name": "Everybody", "role": "player", "colour": None, "characterIds": []}
@@ -1721,11 +2123,13 @@ PLAYER_SEES = {
     "npcs": redact_npc,
     "pages": redact_page,
     "preps": redact_prep,
+    "drawer": redact_drawer,
     "trades": redact_trade,
     "chests": redact_chest,
     "maps": redact_map,
     "encounters": redact_encounter,
-    "shops": OPEN,               # what is on the shelf, and what it costs
+    "scenes": redact_scene,      # a talk that is on, and little of it
+    "shops": redact_shop,        # the shelf and its prices, less what is kept for friends
     "homebrew": OPEN,            # the rules everybody plays by
     "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
     "custom-items": redact_custom,
@@ -1734,9 +2138,10 @@ PLAYER_SEES = {
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "custom-monsters", "custom-items"}
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "scenes", "custom-monsters",
+               "custom-items"}
 # Kinds no player hears of at all, not even that one was saved.
-DMS_OWN = {"preps"}
+DMS_OWN = {"preps", "drawer"}
 
 
 def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
@@ -1762,7 +2167,8 @@ def hidden_map(rid, profile: dict | None) -> bool:
 # their promises - and redacting that would take the Chronicle away from the
 # people whose story it is.
 # Why a standing moved is the DM's to tell: the clock may be a secret one.
-_WORLD_ONLY = {"section_filed", "clock_effect"}
+# What a talk's turn came to, with its DC, is the DM's too.
+_WORLD_ONLY = {"section_filed", "clock_effect", "social_turn"}
 _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 
 # What the DM alone may author. Named HERE rather than read from the event's
@@ -1772,7 +2178,8 @@ _WORLD_GATED = {"clock_advanced": "clocks", "faction_standing": "factions"}
 WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
     "campaign_founded", "section_filed", "price_changed", "quest_state",
-    "clock_effect", "note_shown", "traded",
+    "clock_effect", "note_shown", "traded", "item_known",
+    "social_turn", "social_end", "rumour_heard",
 }
 
 
@@ -1905,7 +2312,7 @@ SUGGESTED = ("suggestion", "suggestion_answered")
 SUGGESTION_LONG = 600
 SUGGESTIONS_WAITING = 10          # of one seat's, before the DM has seen any
 # All that is said to the DM like that, beside the Story.
-ASIDES = (*SUGGESTED, SESSION_ANSWER)
+ASIDES = (*SUGGESTED, SESSION_ANSWER, SOCIAL_MOVE)
 # What a hero says and does in the Story. A player writes these for their own
 # hero only. Dice, blows and coin are left alone: they are arithmetic, and the
 # fight writes some of them about somebody else.
@@ -1952,6 +2359,142 @@ def may_read_line(ev: dict, profile: dict | None, changed: dict, own: str = "") 
     return isinstance(hero, str) and hero in (profile.get("characterIds") or [])
 
 
+# What a player says into the fight: the total of a save the DM asked for, and
+# "I react". The DM's screen acts on both, so each is for the hero of the
+# player who sends it and for nobody else's, and is small.
+FIGHT_WORDS = ("save_rolled", "reaction_called")
+FIGHT_WORD_LONG = 60
+
+
+def _refuse_fight_word(ev: dict, profile: dict) -> str | None:
+    """Why a player may not write this line into the fight, or None."""
+    if ev.get("characterId") not in (profile.get("characterIds") or []):
+        return "only the player of that hero answers for them"
+    said = ev.get("payload")
+    if not isinstance(said, dict):
+        return "that does not say what was rolled"
+    if ev["type"] == "save_rolled":
+        total, nat = said.get("total"), said.get("nat")
+        if not isinstance(said.get("call"), str) or isinstance(total, bool) \
+                or not isinstance(total, int) or not -20 <= total <= 99:
+            return "a save is a whole number, for the save that was asked"
+        if nat is not None and (isinstance(nat, bool) or not isinstance(nat, int) or not 1 <= nat <= 20):
+            return "a d20 shows 1 to 20"
+        if said.get("by") not in ("player", "hand"):
+            return "a save is rolled here or typed from real dice"
+    for key in ("who", "what"):
+        word = said.get(key)
+        if word is not None and (not isinstance(word, str) or len(word) > FIGHT_WORD_LONG):
+            return "that is too long to call across a table"
+    return None
+
+
+# What a cast says to the DM: `ask` on a "spell_cast" line. The DM's fight makes
+# a save of it, so it is small, whole, and from the player of that hero.
+ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
+DAMAGE_TYPES = ("acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing",
+                "poison", "psychic", "radiant", "slashing", "thunder")
+ASK_PARTS = 3
+_SPELL_ID = re.compile(r"[a-z0-9-]{1,60}\Z")
+
+
+def _whole(said, low: int, high: int) -> bool:
+    """A whole number as it was written: 15.0, "15" and true are none."""
+    return isinstance(said, int) and not isinstance(said, bool) and low <= said <= high
+
+
+def _asked(ev: dict) -> dict | None:
+    """The `ask` of a cast with what is known and nothing else, or None."""
+    line = ev.get("payload")
+    ask = line.get("ask") if isinstance(line, dict) else None
+    if not isinstance(ask, dict) or not isinstance(ask.get("save"), str) or ask["save"] not in ABILITIES \
+            or not _whole(ask.get("dc"), 1, 40):
+        return None
+    sent = ask.get("damage")
+    damage = [{"amount": p["amount"], "type": p.get("type")} for p in (sent if isinstance(sent, list) else [])[:ASK_PARTS]
+              if isinstance(p, dict) and _whole(p.get("amount"), 0, 999)
+              and (p.get("type") is None or (isinstance(p["type"], str) and p["type"] in DAMAGE_TYPES))]
+    out = {"save": ask["save"], "dc": ask["dc"], "half": ask.get("half") is True, "damage": damage}
+    if _whole(ask.get("targets"), 1, 20):
+        out["targets"] = ask["targets"]
+    if isinstance(ask.get("spellId"), str) and _SPELL_ID.match(ask["spellId"]):
+        out["spellId"] = ask["spellId"]
+    return out
+
+
+def plain_ask(ev: dict) -> dict:
+    """A cast with its `ask` made plain. One that is not sound is taken off,
+    and the line stays: the cast did happen."""
+    line = ev.get("payload")
+    if ev.get("type") != "spell_cast" or not isinstance(line, dict) or "ask" not in line:
+        return ev
+    ask = _asked(ev)
+    return dict(ev, payload={**{k: v for k, v in line.items() if k != "ask"}, **({"ask": ask} if ask else {})})
+
+
+_DC_RULES = re.compile(r'"type"\s*:\s*"(?:spell_dc|ability_set|ability_increase)"')
+
+
+def _own_rules_reach_a_dc() -> bool:
+    """Does any homebrew here change a save DC or a score? Then nobody here
+    can say what a DC is at most."""
+    for path in (ROOT / "data" / "homebrew").glob("*.json"):
+        try:
+            if _DC_RULES.search(path.read_text(encoding="utf-8")):
+                return True
+        except (OSError, UnicodeDecodeError):
+            return True
+    return False
+
+
+def dc_range(hero) -> tuple[int, int] | None:
+    """The lowest and the highest spell save DC this hero could have, or None
+    when that cannot be told.
+
+    The sheet's own number is worked out in the browser (derive.js), from more
+    than is known here: feats, the background, what is worn. So this is a range,
+    and an honest cast is always in it. The DM's screen has the sheet and says
+    when the two differ.
+    """
+    if not isinstance(hero, dict) or odd_level(hero):
+        return None
+    scores = []
+    for part in ("abilities", "abilityBonuses"):
+        if not isinstance(hero.get(part) or {}, dict):
+            return None
+    for ab in ABILITIES:
+        base, more = (hero.get("abilities") or {}).get(ab, 10), (hero.get("abilityBonuses") or {}).get(ab, 0)
+        if not _is_number(base) or not _is_number(more):
+            return None
+        scores.append(base + more)
+    level = max(1, min(20, total_level(hero)))
+    ten = 8 + 2 + (level - 1) // 4
+    # What the background and every Ability Score Improvement up to here could
+    # add to one score, 20 at most; an epic boon and a capstone go over that.
+    grown = 1 + level // 4 + (level >= 6) + 2 * (level >= 10)
+    best = max(max(scores), min(20, max(scores) + 2 * grown)) + (5 if level >= 19 else 0)
+    rows = hero.get("inventory")
+    rows = [i for i in rows if isinstance(i, dict)] if isinstance(rows, list) else []
+    more = 1 if any(str(c.get("class")).lower() == "sorcerer" for c in hero.get("classes") or []) else 0
+    if any(i.get("attuned") or i.get("effects") or i.get("attunement") is False for i in rows):
+        best, more = max(best, 30), more + 2            # a score that an item sets, and the Robe of the Archmagi
+    return ten + math.floor((min(scores) - 10) / 2), ten + math.floor((best - 10) / 2) + more
+
+
+def _refuse_ask(ev: dict, others: set) -> str | None:
+    """Why a player may not ask the DM for this save, or None."""
+    hero = ev.get("characterId")
+    if not isinstance(hero, str) or not hero:
+        return "choose your hero first, so that the cast has a caster"
+    if hero in others:
+        return "only the player of that hero asks the DM for a save"
+    ask = _asked(ev)
+    span = dc_range(_read_by_id("characters", hero)) if ask else None
+    if span and not span[0] <= ask["dc"] <= span[1] and not _own_rules_reach_a_dc():
+        return "that is not a save DC this hero could have"
+    return None
+
+
 def refuse_readers(events: list, profile: dict | None) -> str | None:
     """Why these new events may not be written like this, or None.
 
@@ -1972,12 +2515,31 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
                 return "that does not say who was told"
             continue
         if ev.get("type") in ASIDES:
-            why = (_refuse_answer if ev["type"] == SESSION_ANSWER else _refuse_suggestion)(ev, profile)
+            why = {SESSION_ANSWER: _refuse_answer, SOCIAL_MOVE: _refuse_social_move}.get(
+                ev["type"], _refuse_suggestion)(ev, profile)
             if why:
                 return why
             continue
         if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
             return "that hero has another player, and only they write their lines"
+        if ev.get("type") == "npc_relationship" and str(ev.get("id")).startswith("scn-") \
+                and profile is not None and profile.get("role") != "dm":
+            # The end of a talk writes its lines under ids made of the talk's, and
+            # leaves out what is there already: this would stand in place of the DM's.
+            return "how a talk ended is the DM's to write"
+        if ev.get("type") in FIGHT_WORDS and profile is not None and profile.get("role") != "dm":
+            why = _refuse_fight_word(ev, profile)
+            if why:
+                return why
+        # The DM's screen says a Ritual aloud, fight or no fight, so it is held to its caster.
+        if ev.get("type") == "spell_cast" and isinstance(ev.get("payload"), dict) and ev["payload"].get("ritual") \
+                and str(ev.get("characterId")) in others:
+            return "only the player of that hero says that they cast a Ritual"
+        if ev.get("type") == "spell_cast" and isinstance(ev.get("payload"), dict) and ev["payload"].get("ask") \
+                and profile is not None and profile.get("role") != "dm":
+            why = _refuse_ask(ev, others)
+            if why:
+                return why
         if ev.get("type") == READERS_CHANGED:
             line = ev.get("payload")
             if not isinstance(line, dict) or line.get("for") not in READERS \
@@ -1989,10 +2551,109 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             return "only a secret or a journal line can be private"
         elif ev["for"] not in READERS:
             return "a line is for me, for the DM or for the party"
+        if ev.get("type") == "secret_used" and ev["for"] in ("dm", "party") and profile is not None \
+                and profile.get("role") == "dm" and isinstance(ev.get("characterId"), str) and ev["characterId"]:
+            # A secret that was played in a talk: the DM's screen ends the talk
+            # and says so for the hero, to those who read the secret itself.
+            continue
         if profile is not None and not ev.get("characterId"):
             return "choose your hero first, so that the line has a writer"
         if profile is not None and ev.get("characterId") not in (profile.get("characterIds") or []):
             return "only the player of that hero decides who reads the line"
+    return None
+
+
+COUNTER = ("purchase", "haggle")
+
+
+def _is_whole(said) -> bool:
+    return _is_number(said) and said == math.floor(said)
+
+
+def _refuse_purchase(said: dict, shelf) -> str | None:
+    """Why this is no purchase off that shelf, or None.
+
+    The coin counts: it raises the shop's regard. So a price is one that a
+    counter could have asked. The very price is not held to, because the DM may
+    have moved it while the coin was on the table. An old line may say none.
+    """
+    rows = [i for i in shelf if isinstance(i, dict)] if isinstance(shelf, list) else []
+    row = next((i for i in rows if isinstance(said.get("stockKey"), str) and i.get("key") == said["stockKey"]), None)
+    if row is None:
+        return "that is not on the shelf of this shop"
+    if "priceCp" in said:
+        paid = said["priceCp"]
+        # Nothing is sold for less than a copper, whatever the shelf says.
+        if not _is_whole(paid) or not 0 <= paid <= max(1, SHOP_DEAREST * _copper(row.get("priceCp"))):
+            return "that is not a price this shop could ask"
+    return None
+
+
+def _refuse_haggle(said: dict, record: dict, regard: int) -> str | None:
+    """Why this is no haggling with that keeper, or None.
+
+    A line without a `way` is from a phone that still runs an older app, and
+    was Persuasion. What it does say has to agree with itself: a way that
+    failed is shut for the day, so a loss is not called a win.
+    """
+    on, most = haggle_limits(record)
+    if not on or regard < SHOP_HAGGLES_FROM:
+        return "the keeper of this shop does not haggle"
+    won = said.get("attitude")
+    if not _is_number(won) or not HAGGLE_LOWEST <= won <= most:
+        return "that is further than the keeper of this shop goes"
+    if "way" not in said:
+        return None
+    if said["way"] not in HAGGLE_WAYS:
+        return "nobody haggles in that way"
+    dc, roll, success = said.get("dc"), said.get("roll"), said.get("success")
+    if not _is_whole(dc) or not HAGGLE_DC[0] <= dc <= HAGGLE_DC[1] or not _is_whole(roll) \
+            or success is not (roll >= dc):
+        return "that does not say how the haggling went"
+    return None
+
+
+def refuse_counter(events: list, profile: dict | None) -> str | None:
+    """Why a player may not write these purchases or this haggling, or None.
+
+    A shelf and a price are worked out from these lines (standing() in
+    stock.js), so one that is made up is a thing sold that nobody bought, or a
+    price nobody won. A hero buys and haggles for themselves only; what is
+    bought is on the shelf this player is shown, at a price it could have; and
+    haggling ends where the DM and the regard in effect say. The die itself was
+    rolled on the player's own screen, and nobody here saw it.
+
+    A shop that is not kept is one player's own stall and no business of
+    anybody else's. With NO TABLE OPEN there is no profile and nothing is
+    asked; the DM writes what they like.
+    """
+    if profile is None or profile.get("role") == "dm":
+        return None
+    mine = profile.get("characterIds") or []
+    shops: dict = {}
+    spent: dict = {}                    # with what these very lines spend, in their order
+    for ev in events:
+        if ev.get("type") not in COUNTER:
+            continue
+        if not isinstance(ev.get("characterId"), str) or ev["characterId"] not in mine:
+            return "only the player of that hero buys and haggles for them"
+        said = ev.get("payload")
+        sid = said.get("shopId") if isinstance(said, dict) else None
+        if not isinstance(sid, str):
+            continue                    # no shop's shelf or price is worked out from it
+        if sid not in shops:
+            shops[sid] = _read_by_id("shops", sid)
+            spent[sid] = shop_spent(sid)
+        shop = shops[sid]
+        if not isinstance(shop, dict):
+            continue
+        if ev["type"] == "purchase":
+            why = _refuse_purchase(said, redact_shop(shop, profile).get("stock"))
+            spent[sid] += (spent_by(ev) or (sid, 0))[1]
+        else:
+            why = _refuse_haggle(said, shop, shop_regard(shop, spent[sid]))
+        if why:
+            return why
     return None
 
 
@@ -2138,6 +2799,20 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     return True
 
 
+_SAVE_DC = re.compile(r"(\bsave) DC \d+")
+
+
+def _cast_heard(ev: dict) -> dict:
+    """A cast, or the dice of one, as the other players hear of it: what it is
+    and what was rolled, and not the save the DM is asked for. Whether the DC is
+    said is the DM's."""
+    line = ev.get("payload")
+    if isinstance(line, dict):
+        line = {k: _SAVE_DC.sub(r"\1", v) if isinstance(v, str) else v for k, v in line.items() if k != "ask"}
+    said = ev.get("summary")
+    return dict(ev, payload=line, **({"summary": _SAVE_DC.sub(r"\1", said)} if isinstance(said, str) else {}))
+
+
 def redact_events(events: list, profile: dict | None) -> list:
     """Strip the DM's prep out of the shared event log.
 
@@ -2199,6 +2874,16 @@ def redact_events(events: list, profile: dict | None) -> list:
                     ev.pop("summary", None)
             out.append(ev)
             continue
+        if kind == "social_end":
+            # That a talk is over, and which. How it ended and who was in it is
+            # the DM's: they say it aloud. A new object, as redact_scene makes one.
+            said = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+            out.append({**{k: ev[k] for k in ("id", "ts", "type", "cat", "v", "characterId", "campaignId", "sessionId", "fightId")
+                           if k in ev},
+                        "payload": {k: said[k] for k in ("sceneId", "title") if isinstance(said.get(k), str)}})
+            continue
+        if kind in ("spell_cast", "roll") and ev.get("characterId") not in (profile.get("characterIds") or []):
+            ev = _cast_heard(ev)
 
         out.append(ev)
     names: dict = {}

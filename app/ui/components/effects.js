@@ -5,7 +5,7 @@
  */
 
 import { el, getState, inWords, sign, toast, watch } from '../../core/store.js';
-import { log, logAfter } from '../../core/events.js';
+import { logAfter } from '../../core/events.js';
 import { roll } from '../../core/dice.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
 import { CONDITIONS } from '../../core/rules2024.js';
@@ -14,7 +14,7 @@ import * as g from '../../core/giving.js';
 import { bringing } from '../../core/given.js';
 import { counted } from '../../core/laid.js';
 import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../../core/hand.js';
-import { given, giveBack, heldNow, nowOver, owe, priceOf } from '../../core/owed.js';
+import { given, giveBack, nowOver, owe } from '../../core/owed.js';
 import { db } from '../../core/db.js';
 import { saveWorked } from '../../app.js';
 import { askSheet, holdFocus, keepFocus, loadSheet } from '../kit.js';
@@ -203,10 +203,14 @@ export async function gift(what, giver, live = null, rows = null) {
 }
 /** Does it need no concentration when cast from this slot? Bestow Curse from level 5. */
 export const lastsAlone = (spell, level) => Object.values(list).some((s) => s.spell === spell && s.concentration && !g.isHeld(s, level));
-/** Before a price is paid: what it takes, and what they hold until then. Then `owe` writes it down. */
-export const before = (hero, how, paid, d) => ({ took: priceOf(how, paid, d), was: heldNow(hero) });
 export { combatRows, counted, newAct, nowOver, owe };
 export const release = (one) => { if (one) inHand.delete(one.act); };
+/** It was paid for under another act: this one goes on as that. */
+export function goOnAs(one, act) {
+  release(one);
+  one.act = act;
+  inHand.add(act);
+}
 
 /**
  * Ask who gets it. What to send; or 'off' when it was called off, and then
@@ -269,7 +273,7 @@ const unknown = (name) => toast(`Nobody knows if ${name} arrived. Look under Eff
 async function undo(act, why = '') {
   let out;
   if (!await saveWorked((c) => { out = giveBack(c, act); Object.assign(c, out.hero); })) return;
-  if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back` });
+  if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back`, back: act });
   const said = [why.replace(/\.?$/, why && '.'), out.back?.took ? `What ${out.back.name} cost is back.` : ''].filter(Boolean).join(' ');
   if (said) toast(said, why ? 'bad' : 'ok');
 }
@@ -565,7 +569,8 @@ export async function useOne(on, e, { first = null, rows } = {}) {
   const total = (first ? first.total : 0) + (die.less ? -r.total : r.total);
   pushRollCard({ ...cardModel({ label, roll: { total }, extra: first ? `${first.total} ${die.less ? '-' : '+'} ${r.total} (${die.dice})` : `Add it to your roll (${die.dice})` }),
     faces: r.rolls.flatMap((x) => x.values).map((v) => ({ v, used: true })) });
-  await log('roll', safeRollPayload({ kind: 'effect', label, total }));
+  // The die is spent: it counts whether or not the Story hears of it, and does not wait for that.
+  logAfter('roll', safeRollPayload({ kind: 'effect', label, total }));
   return total;
 }
 

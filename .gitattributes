@@ -9,6 +9,9 @@
 /.gitignore                export-ignore
 /.github                   export-ignore
 /.claude                   export-ignore
+/.foundry                  export-ignore
+/foundry-gym               export-ignore
+/scripts                   export-ignore
 /docs                      export-ignore
 /tests                     export-ignore
 /sim                       export-ignore
@@ -26,6 +29,7 @@
 /tools/giving.py     -export-ignore
 /tools/make_pdf.py   -export-ignore
 /tools/setup_app.py  -export-ignore
+/tools/shape.py      -export-ignore
 /tools/shelf.py      -export-ignore
 /tools/spend.py      -export-ignore
 /tools/pdf_book.py   -export-ignore

@@ -107,7 +107,7 @@ function showing(page, { host, names }) {
       el('button', { class: 'act', disabled: empty, 'data-keep': 'handout:show', onClick: () => ask(page, host) }, out ? 'Show it again' : 'Show it now'),
       el('button', { class: 'act ghost', disabled: empty, 'aria-pressed': String(page.tonight === true), 'data-keep': 'handout:tonight',
         'aria-label': 'Ready for tonight: this handout', title: 'Puts it on the "Ready to reveal" list on the Stage and the Deck',
-        onClick: () => host.act(() => changePage(page, (n) => ({ ...n, tonight: n.tonight !== true }))) }, 'Ready for tonight'),
+        onClick: () => host.act(() => changePage(page, (n) => ({ ...n, tonight: n.tonight !== true })), `${page.id}:pin`) }, 'Ready for tonight'),
       shownTo(page).length || shownTo(page) === true ? el('button', { class: 'act ghost', onClick: () => takeBack(page, host) }, 'Take it back') : null),
     el('p', { class: 'fine' }, empty ? 'Add a picture or write its text first.'
       : '"Show it now" opens it on their phones. "Reveal", under a text, only puts that in their notes.'));

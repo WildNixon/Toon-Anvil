@@ -1217,6 +1217,8 @@ export const FLOWS = [
         c.ok(/Fireball, DEX save DC 15/.test(boom) && /fire damage/.test(boom), 'the card has the DC and the damage', boom);
         c.eq(left(), { 5: 1 }, 'and the slot picked is the one spent');
 
+        // For half a second after a casting its button takes no tap: that is an impatient thumb.
+        await new Promise((r) => { setTimeout(r, 600); });
         press('Fireball');
         await waitFor(() => doc.querySelector('.action-sheet'));
         button(doc.querySelector('.action-sheet'), 'Cancel')?.click();
@@ -1272,6 +1274,78 @@ export const FLOWS = [
         tick('Rage')?.click();
         c.ok(await waitFor(() => (getState().character.toggles?.rage === 'calm' ? true : null)), 'and can be ended');
         c.eq(getState().character.resourceState.Rage, 2, 'which gives none back');
+      } finally {
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
+        await tab('Overview');
+      }
+    },
+  },
+
+  {
+    id: 'cast_asked_ritual_font',
+    title: 'A casting asks first, a Ritual takes no slot, and points become a slot',
+    why: 'A tap on Fly ended Bless without a word, and a spell with the Ritual tag cost a slot every time.',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'play', 'spells', 'cast-questions', 'rituals', 'font-of-magic');
+      const app = await win.eval("import('/app.js')");
+      const { getState } = await win.eval("import('/core/store.js')");
+      const was = JSON.parse(JSON.stringify(getState().character));
+      const now = () => getState().character;
+      const become = async (more) => {
+        const next = { ...was, resourceState: {}, slotState: {}, toggles: {}, choices: {}, concentration: null, conditions: [],
+          abilities: { str: 10, dex: 12, con: 14, int: 16, wis: 12, cha: 16 }, abilityBonuses: {}, inventory: [], ...more };
+        await app.saveCharacter(() => win.JSON.parse(JSON.stringify(next)));
+        await goToMode(doc, 'Build', 'Roster');
+        c.ok(await goToMode(doc, 'Play', (d = doc) => !!d.querySelector('main [role=tab]')), 'Play opens');
+      };
+      const tab = async (name) => { button(doc, name)?.click(); await waitUntilSettled(doc); };
+      const row = (name) => [...doc.querySelectorAll('main .spell')]
+        .find((r) => r.querySelector('summary strong')?.textContent === name);
+      const press = (name) => [...row(name).querySelectorAll('button')].find((b) => b.textContent === 'Cast')?.click();
+      const sheet = () => waitFor(() => doc.querySelector('.action-sheet'), { timeout: 6000 });
+      const answer = async (words) => {
+        [...(await sheet()).querySelectorAll('button')].find((b) => b.textContent.startsWith(words))?.click();
+        await waitUntilSettled(doc);
+      };
+      try {
+        await become({ classes: [{ class: 'wizard', level: 5, subclass: null }], concentration: 'Bless',
+          spells: { known: [], prepared: ['fly', 'detect-magic'] } });
+        await tab('Spells');
+        const before = JSON.stringify(now());
+        press('Fly');
+        const said = (await sheet())?.textContent || '';
+        c.ok(/concentrating on Bless/.test(said), 'the sheet says what would end', said);
+        await answer('Not now');
+        c.eq(JSON.stringify(now()), before, 'Not now leaves the hero as they were');
+        press('Fly');
+        await answer('Cast it, and let Bless go');
+        // And who gets it: the caster, when others are at the table too.
+        const give = await waitFor(() => [...doc.querySelectorAll('.action-sheet button')].find((b) => b.textContent === 'Give it'));
+        c.ok(!!give, 'then it asks who gets it');
+        c.eq({ ...now().slotState }, {}, 'and is not paid for until that is said');
+        if (give?.disabled) doc.querySelector('.action-sheet input[type=checkbox]')?.click();
+        give?.click();
+        c.ok(await waitFor(() => (now().concentration === 'Fly' ? true : null)), 'a yes casts it');
+        c.eq({ ...now().slotState }, { 3: 1 }, 'for one slot');
+
+        row('Detect Magic').querySelector('.cast-ritual')?.click();
+        await answer('Cast it, and let Fly go');
+        c.ok(await waitFor(() => (now().concentration === 'Detect Magic' ? true : null)), 'the Ritual is cast');
+        c.eq({ ...now().slotState }, { 3: 1 }, 'and took no slot');
+
+        await become({ classes: [{ class: 'sorcerer', level: 5, subclass: null }] });
+        await tab('Overview');
+        const third = () => getState().derived.spellcasting.slots[2];
+        const had = third();
+        button(doc, 'Font of Magic')?.click();
+        await answer('Make a level 3 slot');
+        c.ok(await waitFor(() => (third() === had + 1 ? true : null)), 'five points are one more level 3 slot');
+        c.ok(/1 made, until a Long Rest/.test(mainText(doc)), 'and the stones say so');
+        // A thumb that bounced is not a second exchange, so this waits for it to be over.
+        await new Promise((r) => { setTimeout(r, 500); });
+        button(doc, 'Font of Magic')?.click();
+        await answer('Level 1 slot into 1 point');
+        c.ok(await waitFor(() => (now().resourceState?.['Sorcery Points'] === 1 ? true : null)), 'and a slot is points again');
       } finally {
         await app.saveCharacter(() => win.JSON.parse(JSON.stringify(was)));
         await tab('Overview');
@@ -2685,6 +2759,108 @@ export const FLOWS = [
   },
 
   {
+    id: 'a_veiled_gift',
+    title: 'The DM makes a thing, gives it veiled, and says what it is',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'drawer', 'veil', 'inventory');
+      const TRUE = 'Watchful Ring of the Gecko';
+      const worldTab = async (label) => {
+        await ensureSeat(doc, 'dm');
+        await goToMode(doc, 'World');
+        button(doc, label)?.click();
+      };
+      const card = () => [...doc.querySelectorAll('main .drawer-thing')].find((li) => li.textContent.includes(TRUE));
+      c.ok(await ensureSeat(doc, 'player') && await goToMode(doc, 'Play', 'Adjust HP'), 'a hero is at hand');
+      const ac = async () => {
+        button(doc, 'Overview')?.click();
+        const text = await waitFor(() => doc.querySelector('main .is-ac')?.textContent);
+        const n = Number(/\d+/.exec(text || '')?.[0]);
+        button(doc, 'Inventory')?.click();
+        await waitFor(() => doc.querySelector('main input[aria-label="Something you found"]'));
+        return n;
+      };
+      const was = await ac();
+
+      await worldTab('The drawer');
+      const pick = async (label, value) => {
+        const box = await waitFor(() => doc.querySelector(`main select[aria-label="${label}"]`));
+        box.value = value;
+        box.dispatchEvent(new win.Event('change', { bubbles: true }));
+      };
+      await pick('What it is', 'ring');
+      await pick('What it does', 'ward-1');
+      await pick('And', 'climb');
+      await pick('Its quirk', 'hums');
+      c.eq(doc.querySelector('main [data-worth]')?.textContent, 'Rare, 4,000 GP, asks for attunement.', 'the desk says what it comes to');
+      button(doc, 'Put it in the drawer')?.click();
+      const mine = await waitFor(card);
+      c.ok(!!mine, 'and it lies in the drawer');
+      if (!mine) return;
+
+      // The narrowest phone, with a thing in the drawer and the maker open.
+      const frame = win.frameElement;
+      const wide = frame.style.width;
+      frame.style.width = '360px';
+      await waitUntilSettled(doc);
+      c.ok(doc.documentElement.scrollWidth <= 361, 'at 360 pixels nothing scrolls sideways', `${doc.documentElement.scrollWidth}px`);
+      const small = [...doc.querySelectorAll('main .drawer button, main .drawer select, main .drawer input, main .drawer summary')]
+        .filter((b) => b.offsetWidth && b.getBoundingClientRect().height < 43.5);
+      c.eq(small.map((b) => b.getAttribute('aria-label') || b.textContent), [], 'and everything a thumb presses is 44 high');
+      frame.style.width = wide;
+      await waitUntilSettled(doc);
+
+      const who = card().querySelector('select');
+      who.value = [...who.options].find((o) => o.textContent === 'Gym Recruit')?.value || '';
+      who.dispatchEvent(new win.Event('change', { bubbles: true }));
+      button(card(), 'Give veiled')?.click();
+      const sheet = await waitFor(() => doc.querySelector('.action-sheet'));
+      c.eq(sheet?.querySelector('input')?.value, 'Ring', 'veiled, the desk offers the plain thing it is made on');
+      setField(sheet.querySelector('input'), 'The watchful ring of the gecko');
+      c.ok(button(sheet, 'Give it as this')?.disabled, 'and does not let the true name be the look');
+      setField(sheet.querySelector('input'), 'Scratched grey band');
+      setField(sheet.querySelector('textarea'), 'It is cold to the touch.');
+      button(sheet, 'Give it as this')?.click();
+      c.ok(!!await waitFor(() => /Out in the world \(\d+\)/.test(mainText(doc))
+        && /Veiled: Gym Recruit has "Scratched grey band"/.test(mainText(doc))), 'it has left the drawer, and the desk says who has what');
+
+      // The toast on the DM's own screen is not the player's: it goes first.
+      await waitFor(() => (doc.querySelector('#toast')?.hidden === false ? null : true), { timeout: 9000 });
+      const openPack = async () => {
+        await ensureSeat(doc, 'player');
+        await goToMode(doc, 'Play', 'Adjust HP');
+        button(doc, 'Inventory')?.click();
+      };
+      await openPack();
+      const look = await waitFor(() => doc.querySelector('main input[aria-label="Scratched grey band equipped"]'));
+      c.ok(!!look && /cold to the touch/.test(mainText(doc)), 'the player has the look of it, in the DM\'s words');
+      const page = doc.documentElement.outerHTML;
+      c.eq(['Watchful', 'Gecko', 'ward-1', 'climb speed', 'low note', 'ac_bonus'].filter((w) => page.toLowerCase().includes(w.toLowerCase())), [],
+        'and the page holds none of the true words');
+      look?.click();
+      await waitFor(() => doc.querySelector('main input[aria-label="Scratched grey band equipped"]')?.checked);
+      c.eq(await ac(), was, 'worn, it does nothing that the player could read off the sheet');
+
+      await worldTab('The drawer');
+      const fold = await waitFor(() => [...doc.querySelectorAll('main summary')].find((x) => /Out in the world/.test(x.textContent)));
+      if (fold && !fold.parentNode.open) fold.click();
+      button(card(), 'Say what it is')?.click();
+      c.ok(!!await waitFor(() => /Said what it is/.test(card()?.textContent || '')), 'the DM says what it is');
+
+      await openPack();
+      const told = await waitFor(() => doc.querySelector(`main input[aria-label="${TRUE} equipped"]`));
+      c.ok(!!told?.checked, 'and the player has the thing in its place, still worn');
+      button(doc.querySelector('main'), 'Attune')?.click();
+      await waitFor(() => button(doc.querySelector('main'), 'Attuned'));
+      c.eq(await ac(), was + 1, 'attuned to, the sheet counts it');
+      doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`)?.click();
+      await waitFor(() => !doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`));
+      button(doc, 'Overview')?.click();
+      await worldTab('Bestiary');
+      await ensureSeat(doc, 'player');
+    },
+  },
+
+  {
     id: 'deck_shelf_ingest',
     title: 'A shelved book is one click from the Deck review rows',
     async run(c, { doc }) {
@@ -3469,8 +3645,12 @@ export const FLOWS = [
         let parsed = null;
         try { parsed = JSON.parse(captured); } catch { /* leave null */ }
         c.ok(!!parsed, 'the bundle is valid JSON');
-        c.eq(parsed?.kind, 'toon-anvil-sandbox', 'the bundle identifies itself');
-        c.ok((parsed?.characters || []).length > 0,
+        // With a thing in the drawer, left there by a_veiled_gift, it goes out as a
+        // backup with a number: an older app would drop the drawer without a word.
+        const made = parsed?.records || parsed || {};
+        c.eq([parsed?.kind || parsed?.format, parsed?.version],
+          made.drawer?.length ? ['toon-anvil-backup', 4] : ['toon-anvil-sandbox', undefined], 'the bundle identifies itself');
+        c.ok((made.characters || []).length > 0,
           'the bundle carries the characters made here');
       }
     },
@@ -3617,6 +3797,92 @@ export const FLOWS = [
       c.ok(/· Toon Anvil$/.test(doc.title),
         'the browser tab is named for the screen', doc.title);
       await ensureSeat(doc, 'player');
+    },
+  },
+  {
+    id: 'dm_runs_a_talk',
+    title: 'The DM opens a talk, plays two turns, takes one back, and ends it',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'dm', 'social', 'world');
+      c.ok(await ensureSeat(doc, 'dm'), 'the DM is in their seat');
+      const { db } = await win.eval("import('/core/db.js')");
+      const { writePerson } = await win.eval("import('/core/campaign.js')");
+      const tom = await writePerson({ name: 'Gym Toll Keeper' }, { shown: true,
+        social: { archetype: 'keeper', gates: [{ id: 'gym-gate', axis: 'fear', at: 1, text: 'opens the gate' }] } });
+      const panel = () => doc.querySelector('.talk-panel');
+      const words = () => panel()?.textContent || '';
+      const tap = (label, within = '.talk-panel') => {
+        const b = [...doc.querySelectorAll(`${within} button`)].find((x) => x.textContent.trim() === label && !x.disabled);
+        b?.click();
+        return Boolean(b);
+      };
+      const talks = async () => (await db.list('scenes')).filter((s) => s.title === 'The gym toll');
+      const until = (test) => waitForAsync(async () => { try { return await test(); } catch { return false; } });
+      try {
+        // Away and back: the person was written behind the Stage's back.
+        await goToMode(doc, 'Deck');
+        c.ok(await goToMode(doc, 'Stage', 'Encounter'), 'the Stage opens');
+        c.ok(!!(await waitFor(panel)), 'and has a place for a talk');
+        const first = doc.querySelector('main input[type=number]');
+        c.ok(!first || !panel().contains(first), 'the first number field is still the runner\'s');
+        panel().open = true;
+        c.ok(tap('New talk'), 'a new talk can be made');
+        const who = await waitFor(() => doc.querySelector('.talk-form select[data-keep$=":who"]'));
+        who.value = tom.id;
+        who.dispatchEvent(new Event('change', { bubbles: true }));
+        setField(await waitFor(() => doc.querySelector('.talk-form input[data-keep$=":title"]')), 'The gym toll');
+        tap('Get it ready');
+        c.ok(await until(async () => (await talks())[0]?.state === 'ready'), 'two answers get it ready');
+        await waitFor(() => doc.querySelector('[data-talk-ready]'));
+        tap('Open it');
+        await waitFor(() => doc.querySelector('.talk-ask'));
+        tap('Open it', '.talk-ask');
+        c.ok(await until(async () => (await talks())[0]?.state === 'live'), 'and one more press opens it');
+        c.ok(!!(await waitFor(() => /Interest 2 of 5/.test(words()))), 'with the clocks on screen', words().slice(0, 120));
+
+        const total = async (n, turns) => {
+          await sleep(500);                 // longer than a thumb bounces
+          setField(doc.querySelector('.talk-go input'), String(n));
+          tap('Use the total');
+          return until(async () => (await talks())[0].turns.length === turns);
+        };
+        c.ok(await total(17, 1), 'a total typed is a turn');
+        c.ok(!!(await waitFor(() => doc.querySelector('[data-talk-cue]')?.textContent.trim())), 'and a line says how they take it');
+        c.ok(await total(2, 2), 'and a second one');
+        const patience = (await talks())[0].patience;
+        await sleep(500);
+        c.ok(tap('Take the last one back'), 'the last one can be taken back');
+        c.ok(await until(async () => (await talks())[0].turns.length === 1), 'and is gone');
+        c.ok((await talks())[0].patience > patience, 'with the patience it cost');
+
+        const short = () => doc.querySelector('.talk-panel input[data-keep$=":short"]');
+        setField(short(), '+token evidence stolen ledger');
+        short().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        c.ok(await until(async () => (await talks())[0].tokens.some((x) => x.text === 'stolen ledger')), 'something is handed over by one typed line');
+        setField(short(), 'afraid');
+        short().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        c.ok(!!(await waitFor(() => /opens the gate/.test(doc.querySelector('.talk-gate')?.textContent || ''))), 'what they do when afraid is said when it comes to that');
+        c.ok(!/\b(trust|respect|fear|affection|suspicion)\b\W{0,3}[+-]?\d/i.test(words()), 'and no feeling is a number', words().slice(0, 200));
+
+        const regard = (await db.get('npcs', tom.id)).disposition;
+        await sleep(500);
+        tap('End the talk');
+        await waitFor(() => doc.querySelector('.talk-end'));
+        [...doc.querySelectorAll('.talk-end .talk-pick')].at(-1)?.click();
+        c.ok(!!(await waitFor(() => /thinks better of the party: \+1/.test(doc.querySelector('.talk-end')?.textContent || ''))), 'the end says what goes with it');
+        const end = await waitFor(() => [...doc.querySelectorAll('.talk-end button')].find((b) => b.textContent.trim() === 'End it'));
+        end?.click();
+        end?.click();
+        c.ok(await until(async () => { const s = (await talks())[0]; return s.state === 'done' && !s.due; }), 'and it is over, all of it written down');
+        c.eq((await db.get('npcs', tom.id)).disposition, regard + 1, 'their regard moved once');
+        const { query } = await win.eval("import('/core/events.js')");
+        const lines = (await query({ type: 'social_end' })).filter((e) => e.payload.title === 'The gym toll');
+        c.eq(lines.length, 1, 'and the Story has it once');
+      } finally {
+        for (const s of await talks().catch(() => [])) await db.del('scenes', s.id).catch(() => {});
+        await db.del('npcs', tom.id).catch(() => {});
+        await ensureSeat(doc, 'player');
+      }
     },
   },
 ];
@@ -5720,6 +5986,143 @@ export async function runPhoneLayout(CheckClass) {
  * Each closes the table it opens and deletes what it saves, so any of them can
  * run without the ones before it.
  */
+/**
+ * A talk over two seats: the phone rolls and sends, the DM's panel shows it by
+ * itself, the DM uses it, and the band on the phone changes. What the DM keeps
+ * back is in nothing the phone was sent.
+ */
+export async function runTalkAcrossSeats(CheckClass) {
+  const check = new CheckClass('talk_across_seats');
+  const t0 = performance.now();
+  let error = null;
+  const frames = [];
+  let dmToken = null;
+  const parked = [];
+  const as = (token) => ({ 'Content-Type': 'application/json', 'X-Toon-Token': token });
+  const put = (kind, record) => api(`/api/${kind}/${record.id}`, { method: 'PUT', headers: as(dmToken), body: JSON.stringify(record) });
+  // Every frame here has one token slot. Each is booted with its own in it, and
+  // from then on reads it from itself: this window is two devices.
+  const seat = async (token, width, hash, more = {}) => {
+    const frame = document.createElement('iframe');
+    frame.src = '/index.html';
+    frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:800px;border:0`;
+    document.body.append(frame);
+    frames.push(frame);
+    await new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
+    const { localStorage: kept, location: at } = frame.contentWindow;
+    kept.setItem('toonanvil.token', token);
+    for (const [k, v] of Object.entries(more)) kept.setItem(k, v);
+    at.hash = hash;
+    at.reload();
+    await new Promise((r) => { frame.onload = r; setTimeout(r, 15000); });
+    const win = frame.contentWindow;
+    const real = win.Storage.prototype.getItem;
+    win.Storage.prototype.getItem = function get(k) { return k === 'toonanvil.token' ? token : real.call(this, k); };
+    await waitFor(() => (win.document.querySelector('main') && button(win.document, 'Play') ? true : win.document.querySelector('[data-rendered="dm-stage"]')), { timeout: 15000 });
+    return { win, doc: win.document };
+  };
+  try {
+    check.feature('ui', 'table', 'social', 'permissions');
+    const reachable = await api('/api/changes?since=0');
+    check.ok(reachable.status === 200, 'the shared server is reachable', `HTTP ${reachable.status}`);
+    if (reachable.status !== 200) throw new Error('no server: no table to sit at');
+    await api('/api/table/close', { method: 'POST' });
+    const opened = await api('/api/table/open', { method: 'POST', body: JSON.stringify({ name: 'Gym DM', campaignId: 'gym-talk-camp' }) });
+    dmToken = opened.body.token;
+    const camps = await api('/api/campaigns', { headers: as(dmToken) });
+    for (const rc of Array.isArray(camps.body) ? camps.body : []) {
+      if (rc.active && rc.id !== 'gym-talk-camp') { parked.push(rc); await put('campaigns', { ...rc, active: false }); }
+    }
+    await put('campaigns', { id: 'gym-talk-camp', name: 'Talk Realm', active: true, day: 1, seed: 7, currentRegionId: null, regions: [], factions: [], lore: [], clocks: [] });
+    await put('npcs', { id: 'gym-talk-npc', name: 'Gym Warden', shown: true, campaignId: 'gym-talk-camp', disposition: 0, notes: [],
+      social: { archetype: 'keeper', motivations: [{ id: 'gm', text: 'PLANTEDWISH', approach: 'evidence', found: false }] } });
+    const joined = await api('/api/table/join', { method: 'POST', body: JSON.stringify({ code: opened.body.code, name: 'Gym Talker' }) });
+    const token = joined.body.token;
+    check.ok(!!token, 'a player joined');
+    await api('/api/characters/gym-talk-pc', { method: 'PUT', headers: as(token), body: JSON.stringify({ id: 'gym-talk-pc', name: 'Gym Talker',
+      classes: [{ class: 'rogue', subclass: null, level: 2 }], abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 10, cha: 14 } }) });
+    await api('/api/table/claim', { method: 'POST', headers: as(token), body: JSON.stringify({ characterId: 'gym-talk-pc' }) });
+    await api('/api/table/start', { method: 'POST', headers: as(dmToken), body: JSON.stringify({ started: true }) });
+    const session = (await api('/api/table', { headers: as(dmToken) })).body;
+
+    const talk = { id: 'scn-gymtalkaaa', campaignId: session.campaignId ?? null, title: 'The gym gate', state: 'live', cast: ['gym-talk-npc'], speaker: 'gym-talk-npc',
+      after: 'PLANTEDAIM', interest: 2, patience: 3, flat: false, simple: false, showInterest: false, helped: false,
+      objections: [{ id: 'oa', text: 'I gave my word', tags: ['honour'], shown: true, answered: false }, { id: 'ob', text: 'PLANTEDDOUBT', tags: ['money'], shown: false, answered: false }],
+      people: { 'gym-talk-npc': { name: 'Gym Warden', archetype: 'keeper', int: 10, trust: 0, respect: 0, fear: 0, affection: 0, suspicion: 0, start: 0,
+        motivations: [{ id: 'gm', text: 'PLANTEDWISH', approach: 'evidence', found: false }], pitfalls: [], gates: [], reply: null } },
+      facts: [], claims: [], tokens: [], heard: [], turns: [], before: null, rev: 1, acts: [], leans: {}, liveAt: new Date().toISOString(), sessionId: session.sessionId ?? null };
+    check.eq((await put('scenes', talk)).status, 200, 'a talk is on');
+    await put('encounters', { id: 'current', started: true, round: 1, turn: 1, fightId: 'gym-talk-fight', combatants: [
+      { id: 'c1', kind: 'pc', characterId: 'gym-talk-pc', name: 'Gym Talker', ac: 14, hp: 15, hpMax: 15, init: 18, conditions: [], side: 'ally' },
+      { id: 'c2', kind: 'monster', name: 'Gym Rat', ac: 10, hp: 5, hpMax: 5, init: 9, conditions: [], side: 'enemy' }] });
+
+    const dm = await seat(dmToken, 1280, '#dm-stage');
+    const shown = await waitFor(() => dm.doc.querySelector('.talk-panel.is-on'), { timeout: 15000 });
+    check.ok(!!shown, 'the DM\'s Stage has the talk open', mainText(dm.doc).slice(0, 120));
+    const phone = await seat(token, 360, '#sheet', { 'toonanvil.lastCharacter': 'gym-talk-pc' });
+    const { doc, win } = phone;
+    // Everything the phone is sent from here on, as it came.
+    const sent = [];
+    const real = win.fetch;
+    win.fetch = async (...args) => { const r = await real.apply(win, args); r.clone().text().then((x) => sent.push(x), () => {}); return r; };
+    const card = await waitFor(() => doc.querySelector('.talk-card'), { timeout: 15000 });
+    check.ok(!!card, 'the phone has the talk');
+    if (!card) throw new Error('no card on the phone');
+    check.ok(!card.open, 'one line of it, while a fight is on');
+    const next = doc.querySelector('.on-deck');
+    check.ok(!!next && next.getBoundingClientRect().top < card.getBoundingClientRect().top, 'and "You are next" stands above it');
+    const tap = (label) => { const b = [...doc.querySelectorAll('.talk-card button')].find((x) => x.textContent.trim().startsWith(label)); b?.click(); return b; };
+    doc.querySelector('.talk-card > summary').click();
+    check.ok(!!tap('Appeal'), 'a way can be picked');
+    const send = tap('Roll and send');
+    send?.click();
+    const began = performance.now();
+    const came = await waitFor(() => dm.doc.querySelector('[data-talk-move]'), { timeout: 12000 });
+    check.ok(!!came, 'the move comes up at the DM\'s with nothing pressed', `${Math.round(performance.now() - began)} ms`);
+    check.ok(performance.now() - began < 10000, 'and not by the slow question every 15 seconds');
+    await sleep(500);
+    const lines = async () => (await api('/api/events?limit=0&type=social_move', { headers: as(dmToken) })).body;
+    const mine = (await lines()).filter((e) => e.payload?.sceneId === talk.id);
+    check.eq(mine.length, 1, 'two taps on the phone are one move');
+    check.ok(/Sent\. The DM has it\./.test(doc.querySelector('.talk-card').textContent), 'and the phone says that it is there');
+    const over = [...doc.querySelectorAll('.talk-card, .talk-card *')].filter((n) => n.getBoundingClientRect().right > 361);
+    check.eq(over.length, 0, 'nothing goes sideways at 360 px', over[0]?.className);
+
+    check.ok(sent.length > 0 && !sent.some((x) => x.includes('PLANTED')), 'nothing the DM keeps back is in what the phone was sent', `${sent.length} answers`);
+
+    const use = dm.doc.querySelector('[data-talk-move] button[data-keep^="talk:use:"]');
+    use?.click();
+    use?.click();
+    const stored = async () => (await api(`/api/scenes/${talk.id}`, { headers: as(dmToken) })).body;
+    check.ok(await waitForAsync(async () => (await stored()).turns?.length === 1), 'the DM uses it with one press');
+    check.ok(!!(await waitFor(() => /Patience wearing thin|Last chance|Plenty of patience/.test(doc.querySelector('.talk-band')?.textContent || '')
+      && /The DM used it/.test(doc.querySelector('.talk-card').textContent), { timeout: 10000 })), 'the phone says so');
+    const { patience, turns } = await stored();
+    check.eq(turns.length, 1, 'two taps on it are one turn');
+    const band = patience >= 3 ? 'Plenty of patience' : patience === 2 ? 'Patience wearing thin' : 'Last chance';
+    check.ok(!!(await waitFor(() => (doc.querySelector('.talk-band')?.textContent || '').includes(band), { timeout: 8000 })), 'and shows the patience that is left', band);
+    await sleep(300);
+    // A bad failure lets the doubt slip out. What moves them and what the party is after never do.
+    check.ok(!sent.some((x) => /PLANTED(WISH|AIM)/.test(x)), 'nor is it after the turn');
+  } catch (err) {
+    error = `${err.name}: ${err.message}`;
+  } finally {
+    for (const f of frames) drainFrom(f);
+    for (const f of frames) f.remove();
+    try {
+      if (dmToken) {
+        for (const at of ['scenes/scn-gymtalkaaa', 'encounters/current', 'npcs/gym-talk-npc', 'characters/gym-talk-pc', 'campaigns/gym-talk-camp']) {
+          await api(`/api/${at}`, { method: 'DELETE', headers: as(dmToken) });
+        }
+        for (const rc of parked) await put('campaigns', rc);
+      }
+      localStorage.removeItem('toonanvil.token');
+      await api('/api/table/close', { method: 'POST' });
+    } catch { /* the server went away; nothing more we can do */ }
+  }
+  return flowResult(check, { id: 'talk_across_seats', title: 'A talk over two seats: sent, used, and nothing given away', error, t0 });
+}
+
 const TABLE_FLOWS = [
   ['role_gate', runRoleGate],
   ['join_gate', runJoinGate],
@@ -5727,6 +6130,7 @@ const TABLE_FLOWS = [
   ['dm_sets_the_table', runDmSetsTheTable],
   ['two_clients_stay_in_step', runTwoClient],
   ['player_sees_a_players_table', runPlayerView],
+  ['talk_across_seats', runTalkAcrossSeats],
   ['chart_board_across_seats', runChartBoard],
   ['join_deeplink', runJoinDeeplink],
   ['quick_party', runQuickParty],

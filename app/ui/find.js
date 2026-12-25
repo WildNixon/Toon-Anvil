@@ -11,6 +11,7 @@
  */
 
 import { stepsOf } from '../core/quests.js';
+import { QUICK_FOES } from '../core/fight.js';
 import { captureFields, el, FOCUS, getState, linked, md, plainLinks, refocus, toast, watch } from '../core/store.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
@@ -388,7 +389,7 @@ function actionsFor(e) {
     case 'events': return [{ label: 'Open in the Story', main: leaveTo((s) => s.openInStory(record.ev)) }];
     case 'fights':
       return [walk('Go to the Stage', 'dm-stage'), { label: 'Add to the fight', main: () => toFight((record.monsters || [])
-        .map((m) => ({ monster: box.finds.record('monsters', m.monsterId), count: m.count })), record.name) }];
+        .map((m) => ({ monster: box.finds.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId), count: m.count })), record.name) }];
     case 'heroes': return [walk('Go to the Stage', 'dm-stage')];
     case 'maps': {
       const kind = LINKS[record.pin?.linkKind];

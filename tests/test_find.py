@@ -304,6 +304,23 @@ class Finding(Screens):
         self.nothing_of_the_dms(page)
         self.assertIn("Dockmaster Ilse", self.find(page, "ilse"))
 
+    def test_how_a_talk_went_is_not_told_with_no_table_open(self):
+        turn = "Talk, turn 1: appeal, sincere. 14 against DC 19, it did not work"
+        self.log([line(610, type="social_turn", cat="world", summary=turn, payload={"sceneId": "scn-a", "n": 1, "dc": 19, "total": 14}),
+                  line(611, type="social_end", cat="world", summary="The talk is over: The mill. Yes, at a price",
+                       payload={"sceneId": "scn-a", "title": "The mill", "npcIds": ["npc-vex"], "deal": 3, "how": "over", "turns": 1})])
+        page = self.desk()
+        self.assertIn(turn, self.find(page, "talk"))
+        self.assertIn("The talk is over: The mill. Yes, at a price", self.find(page, "talk"))
+        page.keyboard.press("Escape")
+        page.click("#seat")
+        self.until(page, "async () => !(await import('/core/session.js')).isDm()")
+        got = self.find(page, "talk")
+        self.assertIn("The talk is over: The mill", got)
+        for said in (*got, page.inner_text(".find")):
+            self.assertNotRegex(said, r"DC 19|at a price")
+        self.assertEqual(self.find(page, "price"), [])
+
     def test_the_seat_changes_while_the_dms_answers_are_on_their_way(self):
         self.host()
         kim = self.seat("Kim", "kim")
