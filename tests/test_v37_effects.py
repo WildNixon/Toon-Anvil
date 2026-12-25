@@ -218,18 +218,52 @@ class AtTheTable(Effects):
         self.until(bob, "(w) => !document.querySelector(w)", PANEL)
 
     def test_a_feature_for_the_others_is_given_from_its_text(self):
-        self.keep("characters", {**hero("ann", "Ann"), "classes": [{"class": "paladin", "level": 6}], "hp": {"current": 20, "max": 38, "temp": 0}})
+        self.keep("characters", {**hero("ann", "Ann"), "classes": [{"class": "paladin", "level": 6}],
+                                 "abilities": {**hero("ann", "Ann")["abilities"], "cha": 16}, "hp": {"current": 20, "max": 38, "temp": 0}})
         self.table()
         ann, bob = self.phone("ann", self.ann), self.phone("bob", self.bob)
         ann.click("main .tabs button:text-is('Features')")
         ann.locator("main summary", has_text="Aura of Protection").click()
         ann.click("main button:text-is('Give Aura of Protection')")
         self.assertEqual(ann.locator(".action-sheet .give-one", has_text="Ann").count(), 0, "her own is counted already")
-        ann.select_option(".action-sheet .give-field select", "3")
+        self.assertEqual(ann.locator(".action-sheet .give-field select").count(), 0, "her Charisma says how much")
         self.pick(ann, "Bob")
         self.told(bob, "Aura of Protection from Ann")
         self.assertRegex(bob.locator("main button[aria-label^='Wisdom saving throw']").inner_text(), r"\+3")
         self.came(lambda: [(e["amount"], e["time"]) for e in self.disk("characters", "bob")["effects"]], [(3, {})])
+
+    def test_a_foe_who_is_held_holds_nobody(self):
+        self.table()
+        fight = self.disk("encounters", "current")
+        fight["combatants"][0].update(concentrating="Hold Person", concentrationId="g-1")
+        self.keep("encounters", fight)
+        dm = self.desk()
+        goblin = fight["combatants"][0]["id"]
+        for act, by, to in (("act-held-1", goblin, {"hero": "bob"}), ("act-held-2", None, {"row": goblin})):
+            out = self.post("/api/give", {"act": act, "do": "give", "key": "hold-person", "level": 2, "by": by, "to": [to]}, token=self.dm)
+            self.assertEqual(out.status, 200, out.body)
+        self.seen(dm, "Goblin 1", "Paralyzed")
+        self.next(dm, 2)
+        self.came(lambda: self.has("bob"), [])
+        self.assertIsNone(self.disk("encounters", "current")["combatants"][0]["concentrating"])
+        self.assertEqual(dm.locator(".combatant", has_text="Goblin 1").filter(has_text="conc:").count(), 0)
+
+    def test_after_its_minute_there_is_nothing_left_to_give(self):
+        self.table()
+        ann, dm = self.phone("ann", self.ann), self.desk()
+        self.cast(ann)
+        ann.click(".action-sheet button:has-text('Level 3')")
+        ann.wait_for_selector(".action-sheet .give-one")
+        ann.click(".action-sheet button:text-is('Cancel')")          # to nobody yet
+        ann.click("main .tabs button:text-is('Overview')")
+        ann.click(f"{PANEL} button:text-is('Give it')")
+        self.pick(ann, "Bob")
+        self.came(lambda: [(e["name"], e["level"]) for e in self.disk("characters", "bob").get("effects") or []], [("Bless", 3)])
+        self.next(dm, 50)
+        self.came(lambda: self.has("bob"), [])
+        self.came(lambda: self.disk("characters", "ann")["concentration"], None)
+        self.shows(ann, "The time of Bless is over", "main .focus-note")
+        self.assertEqual(ann.locator("button:text-is('Give it'), button:text-is('I still have it')").count(), 0)
 
     def test_the_dm_turns_it_off_for_players(self):
         self.table()
@@ -305,6 +339,41 @@ class Alone(Effects):
             self.came(lambda: self.has("bob"), left)
             self.told(page, over)
             page.wait_for_timeout(500)
+
+    def alone(self, kind, *who):
+        """This device's own storage, with these heroes in it."""
+        page = self.page(role="player")
+        page.set_viewport_size({"width": 1300, "height": 900})
+        page.goto(f"{self.base}/?storage={kind}#combat")
+        page.wait_for_selector("main button:text-is('New encounter')")
+        page.evaluate("""async (heroes) => {
+          const { db } = await import('/core/db.js');
+          if (db.mode !== 'memory') throw new Error(db.mode);
+          await db.put('campaigns', { id: 'camp', name: 'Camp', day: 4 });
+          for (const h of heroes) await db.put('characters', h);
+          (await import('/core/store.js')).setState({ characters: await db.list('characters') });
+        }""", list(who))
+        return page
+
+    def test_a_short_rest_ends_what_others_have_from_it(self):
+        ann = {**self.disk("characters", "ann"), "concentration": "Bless", "concentrationId": "b-1"}
+        page = self.alone("memory", ann, {**self.disk("characters", "bob"), "campaignId": "camp"})
+        has = """async () => { const { db } = await import('/core/db.js');
+          return (await db.get('characters', 'bob')).effects.map((e) => [e.name, e.day, e.over?.why || null]); }"""
+        page.evaluate("""async () => { const { hand } = await import('/core/hand.js');
+          await hand({ do: 'give', key: 'bless', by: 'ann', level: 1, to: [{ hero: 'bob' }] }); }""")
+        self.assertEqual(page.evaluate(has), [["Bless", 4, None]], "and it knows the day it was given")
+        page.evaluate("""async () => {
+          const { db, changeRecord } = await import('/core/db.js');
+          const { shortRest } = await import('/core/engine.js');
+          const { derive } = await import('/core/derive.js');
+          const { sources } = await import('/core/store.js');
+          await changeRecord('characters', await db.get('characters', 'ann'), (c) => ({ ...c,
+            ...shortRest(c, derive(c, sources()), { spellOver: true }).patch }));
+        }""")
+        page.wait_for_timeout(500)
+        self.assertEqual([x for x in page.evaluate(has) if not x[2]], [])
+        self.assertIsNone(page.evaluate("async () => (await (await import('/core/db.js')).db.get('characters', 'ann')).concentrationId"))
 
     def test_without_a_server_it_is_the_same(self):
         for kind in ("memory", "local"):

@@ -389,6 +389,7 @@ class ServerAdapter {
       headers: {
         'Content-Type': 'application/json',
         'X-Toon-Client': CLIENT_ID,
+        'X-Toon-App': '3.7',       // it knows what others lay on a hero: hp_from_old_page() in giving.py
         ...authHeaders(),
       },
       ...(wait ? { signal: endsAfter(wait) } : {}),

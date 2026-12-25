@@ -48,11 +48,13 @@ const effectsOf = (c) => (c.hero ? c.hero.effects : enc()?.effects?.[c.id]) || [
 /** This fight as the clock and the door know one. */
 const asFight = (e) => ({ fightId: e?.id, started: Boolean(e?.started), round: e?.round || 0, turn: e?.turn || 0,
   combatants: e?.combatants || [], effects: e?.effects });
-const ownRows = () => ({ fight: asFight(enc()), keep(effects) { if (enc()) setState({ encounter: { ...enc(), effects } }); } });
+const ownRows = () => ({ fight: asFight(enc()), keep(effects, rows = {}) {
+  if (enc()) setState({ encounter: { ...enc(), effects, combatants: enc().combatants.map((c) => (rows[c.id] ? { ...c, ...rows[c.id] } : c)) } });
+} });
 
 /** With no table open this screen is the clock of its own fight. */
 function runClock() {
-  const some = Object.keys(enc()?.effects || {}).length || (getState().characters || []).some((c) => c.effects?.length);
+  const some = Object.keys(enc()?.effects || {}).length || (getState().characters || []).some((c) => c.effects?.length || c.concentrationId);
   if (!some) return;
   if (!fx) needEffects().then(() => draw(), () => {});
   import('../../core/hand.js').then(async (m) => {
@@ -81,9 +83,9 @@ function now(c) {
   if (!hero) {
     if (!fx) return c;
     fx.rowHp(c, enc()?.effects?.[c.id]);
-    const { ac, conditions, resistances } = fx.counted(c, enc()?.effects?.[c.id]);
+    const { ac, conditions, resistances, immunities } = fx.counted(c, enc()?.effects?.[c.id]);
     const own = (name) => (c.conditions || []).find((x) => (x.name || x) === name);
-    return { ...c, ac, resistances, conditions: conditions.map((name) => own(name) || { name, rounds: null }) };
+    return { ...c, ac, resistances, immunities, conditions: conditions.map((name) => own(name) || { name, rounds: null }) };
   }
   const d = derive(hero, sources());
   const left = (name) => (c.conditions || []).find((x) => x.name === name)?.rounds;

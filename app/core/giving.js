@@ -8,10 +8,11 @@
  */
 
 import { dataFile } from './db.js';
-import { asHolder } from './combatant.js';
-import { counting } from './given.js';
+import { asHolder, fromHolder } from './combatant.js';
+import { conditionEnds, endConcentration } from './engine.js';
+import { conditionsNow, counting, rulesNow, sound } from './given.js';
 
-export { counting };
+export { conditionsNow, counting, rulesNow };
 
 const whole = (n, least = 0) => (Number.isFinite(n) ? Math.max(least, Math.trunc(n)) : least);
 const no = (words) => { throw Object.assign(new Error(words), { refused: true }); };
@@ -88,13 +89,14 @@ function keepHp(hero, before, ended, back) {
 
 /** Does the giver still keep it? Null: they may yet say "I still have it". */
 function holds(hold, heroes, fight) {
-  const by = String(hold.by || '');
-  const row = by.startsWith('hero:') ? null : (fight?.combatants || []).find((c) => c.id === by);
-  const who = by.startsWith('hero:') ? heroes(by.slice(5)) : row && asHolder(row);
+  const row = hold.by.startsWith('hero:') ? null : (fight?.combatants || []).find((c) => c.id === hold.by);
+  const who = hold.by.startsWith('hero:') ? heroes(hold.by.slice(5)) : row && asHolder(row);
   if (!who) return false;
-  if (who.concentration && (who.concentrationId || who.concentration) === hold.id) return true;
+  const spell = who.concentration;
+  // A page from before 3.7 casts the next spell and leaves the id of the last.
+  if (spell) return (who.concentrationId || spell) === hold.id && (hold.spell ?? spell) === spell;
   const last = who.concentrationLast || {};
-  return !who.concentration && (last.held || last.on) === hold.id ? null : false;
+  return (last.held || last.on) === hold.id ? null : false;
 }
 
 export function minutes({ time = {} }) {
@@ -106,7 +108,7 @@ function settle(effects, bearer, fight, heroes, was = null, day = null, timed = 
   const out = [];
   const ended = [];
   const back = [];
-  for (const one of effects || []) {
+  for (const one of sound(effects)) {
     const e = structuredClone(one);
     const had = e.over;
     let { ends } = e;
@@ -124,13 +126,12 @@ function settle(effects, bearer, fight, heroes, was = null, day = null, timed = 
       ends = anchor(e, fight, bearer);
       if (ends) { e.ends = ends; delete e.left; }
     }
-    let why = null;
+    let why = ends && (timed ? past(fight, ends) : had?.why === 'time') ? 'time' : null;
     if (e.hold) {
       const held = holds(e.hold, heroes, fight);
       if (held === false && had?.why === 'concentration') continue;
-      if (!held) why = 'concentration';
+      if (!held) why ||= 'concentration';
     }
-    if (!why && ends && (timed ? past(fight, ends) : had?.why === 'time')) why = 'time';
     if (!why && day !== null && Number.isInteger(e.day)) {
       const gone = (day - e.day) * 1440;
       if (gone > 0 && gone >= minutes(e)) {
@@ -152,11 +153,13 @@ function settle(effects, bearer, fight, heroes, was = null, day = null, timed = 
 function aftermath(effects, ended, back, fight, bearer) {
   const gone = new Set(back.map((e) => `${e.id}-after`));
   const out = effects.filter((e) => !gone.has(e.id));
+  // A turn of nothing is a turn of a fight: with none, it is over before anybody asks.
+  if (!running(fight) || rowAt(fight, bearer) < 0) return out;
   for (const e of ended) {
     const spec = list?.[e.after];
     if (!spec || out.some((x) => x.id === `${e.id}-after`)) continue;
     const one = { ...fromList(e.after, spec, {}), id: `${e.id}-after`, from: e.from || {}, at: e.at };
-    if (running(fight) && rowAt(fight, bearer) >= 0) one.ends = anchor(one, fight, bearer);
+    one.ends = anchor(one, fight, bearer);
     out.push(one);
   }
   return out;
@@ -164,16 +167,70 @@ function aftermath(effects, ended, back, fight, bearer) {
 
 const line = (type, hero, e, more = {}) => ({ type, characterId: hero.id, payload: { name: e.name, from: e.from?.name, ...more } });
 
+const letGo = (who, why, end) => ({ ...end.hero,
+  concentrationLast: { ...end.hero.concentrationLast, id: `${who.concentrationId || who.concentration}-${why}` } });
+
+/** Who can take no action by what is on them keeps no concentration and no Rage, whoever brought it. */
+export function stopped(hero) {
+  const lines = [];
+  for (const down of conditionsNow(hero.effects).filter((c) => IDLE.includes(c))) {
+    const end = conditionEnds(hero, down);
+    hero = end.events.length ? letGo(hero, 'condition', end) : end.hero;
+    lines.push(...end.events.map((e) => ({ ...e, characterId: hero.id })));
+  }
+  return { hero, lines };
+}
+
+/** The time of the spell they concentrate on, from now, or null when the list does not say it. */
+function newClock(hero, level) {
+  const name = hero.concentration;
+  const [key, spec] = Object.entries(list || {}).find(([, s]) => s.name === name && s.concentration) || [];
+  if (!spec || !isHeld(spec, level)) return null;
+  const time = (spec.longer || []).findLast(([at]) => whole(level) >= at)?.[1] || spec.time || {};
+  return { id: hero.concentrationId, name, key, ...(level ? { level } : {}), time: { ...time } };
+}
+
+/** A spell of a minute is over after a minute, also for its caster: then there is nothing left to give. */
+function spellTime(hero, fight, was, day, timed) {
+  const { concentration: spell, concentrationId: id } = hero;
+  const last = hero.concentrationLast || {};
+  let [clock] = sound([hero.concentrationClock]);
+  if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) clock = newClock(hero, clock?.id === id && clock.name === spell ? clock.level : undefined);
+  else if (!clock || clock.id !== (spell ? id : last.held)) clock = null;
+  const { out, back } = settle(clock?.time ? [clock] : [], fight?.combatants?.[0]?.id, fight, () => null, was, day, timed);
+  [clock] = out;
+  if (clock) hero = { ...hero, concentrationClock: clock };
+  else if ('concentrationClock' in hero) { hero = { ...hero }; delete hero.concentrationClock; }
+  if (spell && clock?.over) {
+    const end = endConcentration(hero, 'time');
+    return { hero: letGo(hero, 'time', end), lines: end.events.map((e) => ({ ...e, characterId: hero.id })) };
+  }
+  if (back.length && !spell && last.why === 'time') {
+    return { hero: { ...hero, concentration: clock.name, concentrationId: clock.id, concentrationLast: null }, lines: [] };
+  }
+  return { hero, lines: [] };
+}
+
+/** The casting they concentrate on, when it is of this spell and the time of it is known. */
+const casting = (hero, spec) => (spec.concentration && hero?.concentration === spec.name && hero.concentrationClock?.name === spec.name
+  && hero.concentrationClock.id === hero.concentrationId ? hero.concentrationClock : null);
+
 /** { hero, lines }, or hero null when nothing moved. */
 export function settleHero(hero, fight, heroes, was = null, day = null, timed = true) {
-  if (!hero.effects?.length) return { hero: null, lines: [] };
+  if (!hero.effects?.length && !hero.concentration && !hero.concentrationClock) return { hero: null, lines: [] };
   const bearer = `hero:${hero.id}`;
-  const { out, ended, back } = settle(hero.effects, bearer, fight, heroes, was, day, timed);
-  const now = { ...hero, effects: aftermath(out, ended, back, fight, bearer) };
-  if (!ended.length && JSON.stringify(now.effects) === JSON.stringify(hero.effects)) return { hero: null, lines: [] };
-  keepHp(now, hpGiven(hero.effects), ended, back);
-  return { hero: now, lines: [...ended.map((e) => line('effect_ended', hero, e, { why: e.over.why })),
-    ...back.map((e) => line('effect_back', hero, e))] };
+  let { hero: now, lines } = spellTime(hero, fight, was, day, timed);
+  if (hero.effects?.length) {
+    const self = now;
+    const { out, ended, back } = settle(hero.effects, bearer, fight, (id) => (id === hero.id ? self : heroes(id)), was, day, timed);
+    now = { ...now, effects: aftermath(out, ended, back, fight, bearer) };
+    keepHp(now, hpGiven(hero.effects), ended, back);
+    lines = [...ended.map((e) => line('effect_ended', hero, e, { why: e.over.why })),
+      ...back.map((e) => line('effect_back', hero, e)), ...lines];
+  }
+  const end = stopped(now);
+  if (JSON.stringify(end.hero) === JSON.stringify(hero)) return { hero: null, lines: [] };
+  return { hero: end.hero, lines: [...lines, ...end.lines] };
 }
 
 export function settleRows(rows, fight, heroes, was = null) {
@@ -183,6 +240,17 @@ export function settleRows(rows, fight, heroes, was = null) {
     const s = settle(effects, id, fight, heroes, was);
     const now = aftermath(s.out, s.ended, s.back, fight, id);
     if (now.length) out[id] = now;
+  }
+  return out;
+}
+
+/** stopped() for the rows of a fight: {row id: what changes on it}. */
+export function stopRows(fight) {
+  const out = {};
+  for (const c of fight.combatants || []) {
+    if (!c.concentrating || !fight.effects?.[c.id]) continue;
+    const { hero } = stopped({ ...asHolder(c), effects: fight.effects[c.id] });
+    if (!hero.concentration) out[c.id] = fromHolder(hero);
   }
   return out;
 }
@@ -211,7 +279,8 @@ export function fromList(key, spec, ask) {
     says: (pick?.says || spec.says || '').replace('{amount}', String(amount)) };
   if (least) out.level = level;
   if (span) out.amount = amount;
-  for (const k of ['harm', 'one', 'after']) if (spec[k]) out[k] = spec[k];
+  for (const k of ['harm', 'one', 'after', 'group', 'free']) if (spec[k]) out[k] = spec[k];
+  if (spec.spell || spec.magic) out.magic = true;
   return out;
 }
 
@@ -226,7 +295,55 @@ export const isHeld = (spec, level) => Boolean(spec.concentration) && !(spec.fre
 
 export const mostTargets = (spec, level) => valueOf(spec.targets || 1, whole(level)) + whole(spec.perSlot) * Math.max(0, whole(level) - whole(spec.level));
 
-const lay = (effects, e) => [...(effects || []).filter((x) => !(x.key === e.key && giverOf(x) === giverOf(e) && x.from?.name === e.from.name)), e];
+const STRENGTH = ['name', 'says', 'rules', 'level', 'amount', 'from'];
+const LENGTH = ['time', 'ends', 'left', 'day'];
+
+/** About how many minutes it has. */
+const span = ({ time = {}, left }) => (left || time.rounds ? (left || time.rounds) * 0.1
+  : { short: 60, long: 480 }[time.rest] || (time.turn ? 0.1 : time.minutes || Infinity));
+
+function later(old, e) {
+  if (old.ends && e.ends && old.ends.fight === e.ends.fight) {
+    const by = [old.ends.round - e.ends.round, whole(old.ends.place) - whole(e.ends.place), (old.ends.when === 'end') - (e.ends.when === 'end')];
+    return (by.find(Boolean) || 0) > 0;
+  }
+  const gone = old.day !== undefined && e.day !== undefined ? (e.day - old.day) * 1440 : 0;
+  return span(old) - gone > span(e);
+}
+
+/** The same spell again: the stronger of the two, and the later end. */
+function better(old, e) {
+  if (old.over || old.name !== e.name || e.key.startsWith('own:') || old.hold?.id !== e.hold?.id) return e;
+  const power = (whole(old.level) - whole(e.level)) || (whole(old.amount) - whole(e.amount));
+  const keep = [...(power > 0 ? STRENGTH : []), ...(later(old, e) ? LENGTH : [])];
+  return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !keep.includes(k))),
+    ...Object.fromEntries(keep.filter((k) => k in old).map((k) => [k, old[k]])) };
+}
+
+/** One from the same giver takes its place, and any other of which they can have only one. */
+function lay(effects, e) {
+  const twin = (x) => x.key === e.key && (Boolean(e.one) || (giverOf(x) === giverOf(e) && x.from?.name === e.from.name));
+  const all = sound(effects);
+  const now = all.filter(twin).reduce((one, old) => better(old, one), e);
+  return [...all.filter((x) => !twin(x)), now];
+}
+
+/** It ends at a moment of this fight, if the bearer is in one. What comes with its end keeps that. */
+function timedIn(entry, fight, bearer) {
+  const e = structuredClone(entry);
+  if (e.ends && !(running(fight) && fight.fightId === e.ends.fight)) delete e.ends;
+  const ends = running(fight) && !e.ends && rowAt(fight, bearer) >= 0 ? anchor(e, fight, bearer) : null;
+  if (ends) { e.ends = ends; delete e.left; }
+  return e;
+}
+
+/** Which effects on others a new casting ends: (bearer, e) => bool, or null. See ends_others() in giving.py. */
+export function endsOthers(entry, spec, targets) {
+  const giver = giverOf(entry);
+  if (!spec.single || !giver) return null;
+  return (bearer, e) => e.key === entry.key && !(targets.includes(bearer) && giverOf(e) === giver)
+    && (spec.single === 'pair' ? targets.includes(bearer) || targets.includes(giverOf(e)) : giverOf(e) === giver);
+}
 
 /**
  * The entry for what was asked, from this giver: {entry, spec}. Whoever plays
@@ -237,6 +354,9 @@ export async function entryFor(ask, giver, row) {
   const all = await catalogue();
   const spec = ask.own ? { targets: 60 } : all[ask.key];
   if (!spec) no('No effect has that name.');
+  const clock = casting(giver, spec);
+  if (clock?.over) no(`The time of ${spec.name} has run out. Cast it again to give it.`);
+  if (clock?.level) ask = { ...ask, level: clock.level };
   const grown = byLevel(spec, giver);
   if (grown !== null) ask = { ...ask, amount: grown };
   const entry = ask.own ? { ...ask.own, key: `own:${ask.own.name.trim().toLowerCase()}`, rules: ask.own.rules || [] }
@@ -247,41 +367,45 @@ export async function entryFor(ask, giver, row) {
   entry.from = giver ? { name: giver.name || 'somebody', hero: giver.id } : row ? { name: row.name, row: row.id } : { name: 'the DM', dm: true };
   const holder = giver || (row && asHolder(row));
   if (isHeld(spec, entry.level) && holder?.concentration === spec.name) {
-    entry.hold = { by: giver ? `hero:${giver.id}` : row.id, id: holder.concentrationId || spec.name };
+    entry.hold = { by: giver ? `hero:${giver.id}` : row.id, id: holder.concentrationId || spec.name, spell: spec.name };
+    // Whoever gets it later has it as long as the first.
+    if (clock && !ask.time) for (const k of LENGTH) if (clock[k] !== undefined) entry[k] = clock[k];
   }
   return { entry, spec };
 }
 
 /** The fight's effects with this one laid on these rows. */
-export function layOnRows(fight, ids, entry) {
-  const out = { ...(fight.effects || {}) };
-  ids.forEach((id, i) => {
-    const one = { ...structuredClone(entry), id: `${entry.id}-r${i}` };
-    const ends = running(fight) ? anchor(one, fight, id) : null;
-    out[id] = lay(out[id], ends ? { ...one, ends } : one);
-  });
+export function layOnRows(fight, ids, entry, spec = {}) {
+  const gone = endsOthers(entry, spec, ids) || (() => false);
+  const out = Object.fromEntries(Object.entries(fight.effects || {}).map(([id, list_]) => [id, sound(list_).filter((e) => !gone(id, e))]));
+  ids.forEach((id, i) => { out[id] = lay(out[id], timedIn({ ...entry, id: `${entry.id}-r${i}` }, fight, id)); });
   return out;
 }
 
 export function layOnHero(hero, entry, fight) {
-  const bearer = `hero:${hero.id}`;
-  const e = structuredClone(entry);
-  const ends = running(fight) && rowAt(fight, bearer) >= 0 ? anchor(e, fight, bearer) : null;
-  if (ends) e.ends = ends;
+  const e = timedIn(entry, fight, `hero:${hero.id}`);
   const now = { ...hero, effects: lay(hero.effects, e) };
   keepHp(now, hpGiven(hero.effects), [], []);
   for (const r of e.rules) if (r.type === 'temp_hp') now.hp = { ...now.hp, temp: Math.max(whole(now.hp?.temp), whole(r.value)) };
   return now;
 }
 
-/** Held or stunned by it, they lose what they concentrate on themselves. */
-export const knocksOut = (entry) => entry.rules.find((r) => r.type === 'condition' && IDLE.includes(r.condition))?.condition;
-
-/** Without these entries, and with hit points as they are then. For a rest, and "Take it off". */
-export function without(hero, gone) {
-  const off = (hero.effects || []).filter(gone).map((e) => ({ ...e, over: { why: 'hand' } }));
-  if (!off.length) return { hero, off };
-  const now = { ...hero, effects: hero.effects.filter((e) => !gone(e)) };
-  keepHp(now, hpGiven(hero.effects), off, []);
+/**
+ * Without these entries, and with hit points as they are then. For a rest, and
+ * "Take it off". `off` are those that counted: of one that had ended already
+ * that was said. In a fight what follows them comes: a turn of nothing after Haste.
+ */
+export function without(hero, gone, fight = null) {
+  const all = sound(hero.effects);
+  const off = all.filter((e) => gone(e) && !e.over).map((e) => ({ ...e, over: { why: 'hand' } }));
+  if (!all.some(gone)) return { hero, off };
+  const now = { ...hero, effects: aftermath(all.filter((e) => !gone(e)), off, [], fight, `hero:${hero.id}`) };
+  keepHp(now, hpGiven(all), off, []);
   return { hero: now, off };
+}
+
+/** The same on a row. */
+export function rowWithout(effects, id, fight, row) {
+  const all = sound(effects);
+  return aftermath(all.filter((e) => e.id !== id), all.filter((e) => e.id === id && !e.over), [], fight, row);
 }

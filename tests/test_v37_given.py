@@ -154,6 +154,8 @@ class Counting(Table):
 
     def test_the_stronger_counts_once(self):
         self.give("ann", "aid", "bob")
+        # A hero gives no more than their sheet has: Cid needs the slot.
+        self.change("cid", classes=[{"class": "cleric", "level": 7}])
         self.give("cid", "aid", "bob", level=4)
         self.assertEqual(self.disk("characters", "bob")["hp"]["max"], 28 + 15)
 
@@ -168,7 +170,7 @@ class Counting(Table):
 
     def test_after_haste_comes_a_turn_of_nothing(self):
         self.fight(1, 1)
-        self.change("ann", concentration="Haste", concentrationId="h")
+        self.change("ann", concentration="Haste", concentrationId="h", classes=[{"class": "wizard", "level": 5}])
         self.give("ann", "haste", "bob")
         self.fight(3, 0)
         self.change("ann", concentration=None, concentrationId=None, concentrationLast={"id": "1", "on": "Haste", "held": "h", "why": "save"})
@@ -355,7 +357,8 @@ class TwoLanguages(unittest.TestCase):
         stories = []
         for _ in range(300):
             fights = []
-            rows = [fighter(1), fighter(2, "ann"), fighter(3, "bob"), fighter(4)]
+            rows = [fighter(1), fighter(2, "ann"), fighter(3, "bob"),
+                    fighter(4, concentrating=rng.choice([None, "Bane"]), concentrationId="r1")]
             f = {"fightId": "f1", "started": True, "round": rng.randint(1, 3), "turn": rng.randint(0, 3), "combatants": rows}
             for _step in range(6):
                 f = {**f, "round": max(1, f["round"] + rng.choice([-1, 0, 1, 1, 5])), "turn": rng.randint(0, 3)}
@@ -375,25 +378,40 @@ class TwoLanguages(unittest.TestCase):
                     ask["choice"] = rng.choice(spec["choices"])["key"]
                 time = rng.choice([None, None, {"rounds": rng.randint(1, 4)}, {"turn": rng.choice(["start", "end"]), "of": rng.choice(["giver", "bearer", "this"])}])
                 entries.append({"key": key, "ask": ask, "time": time, "id": f"e{i}", "day": 1,
-                                "hold": rng.choice([None, {"by": "hero:ann", "id": "h1"}, {"by": "c1", "id": "h1"}])})
+                                "from": rng.choice([{"name": "Ann", "hero": "ann"}] * 3 + [{"name": "Cid", "hero": "cid"}, {"name": "Goblin", "row": "c1"}, {"name": "the DM", "dm": True}]),
+                                "hold": rng.choice([None, {"by": "hero:ann", "id": "h1"}, {"by": "c1", "id": "h1"}, {"by": "hero:ann", "id": "h1", "spell": "X"},
+                                                    {"by": "hero:ann", "id": "h1", "spell": "Z"}])})
             holds = [rng.choice([{"concentration": "X", "concentrationId": "h1"}] * 4 + [
                 {"concentration": None, "concentrationLast": {"held": "h1"}}, {"concentration": "Y", "concentrationId": "h2"}]) for _ in range(6)]
-            stories.append({"entries": entries, "fights": fights, "holds": holds, "hp": {"max": 20, "current": rng.randint(0, 20)},
+            bob = {"id": "bob", "name": "Bob", "toggles": rng.choice([None, {"rage": "raging"}]),
+                   "classes": [{"class": rng.choice(["barbarian", "fighter"]), "level": rng.choice([5, 16])}],
+                   **rng.choice([{}, {"concentration": "Bless", "concentrationId": "own"}, {"concentration": "Fly", "concentrationId": "own",
+                                      "concentrationClock": {"id": "own", "name": "Fly", "level": 4}}])}
+            if rng.random() < .5:             # the same again, from anybody
+                entries.append({**rng.choice(entries), "id": "again", "from": {"name": "Cid", "hero": "cid"}})
+            stories.append({"bob": bob, "off": rng.choice(entries)["id"], "entries": entries, "fights": fights, "holds": holds, "hp": {"max": 20, "current": rng.randint(0, 20)},
                             "days": [rng.choice([None, 1, 1, 2]) for _ in range(6)], "timed": [rng.random() > .1 for _ in range(6)]})
 
         def told(st):
-            hero, out, was = {"id": "bob", "name": "Bob", "hp": st["hp"]}, [], None
+            hero, out, was = {**st["bob"], "hp": st["hp"]}, [], None
             for x in st["entries"]:
                 e = giving._from_spec(x["key"], giving.catalogue()[x["key"]], x["ask"])
-                e.update({"id": x["id"], "at": "", "day": x["day"], "from": {"name": "Ann", "hero": "ann"}},
+                e.update({"id": x["id"], "at": "", "day": x["day"], "from": x["from"]},
                          **({"time": x["time"]} if x["time"] else {}), **({"hold": x["hold"]} if x["hold"] else {}))
+                gone = giving.ends_others(e, giving.catalogue()[x["key"]], {"hero:bob"})
+                out.append([[gone(b, o) for b in ("hero:bob", "hero:cid") for o in hero.get("effects") or []] if gone else None])
                 hero = giving.lay_on_hero(hero, e, st["fights"][0])
             for f, hold, day, timed in zip(st["fights"], st["holds"], st["days"], st["timed"]):
                 heroes = {"ann": {"id": "ann", **hold}}
                 now, lines = giving.settle_hero(hero, f, heroes.get, was, day, timed)
                 hero = now or hero
-                out.append([hero["effects"], hero["hp"], lines, giving.settle_rows({"c4": hero["effects"]}, f, heroes.get, was)])
+                lain = giving.settle_rows({"c4": hero["effects"]}, f, heroes.get, was)
+                held = [c.get("concentrating") for c in (giving.stop_rows({**f, "effects": lain}) if f else {}).get("combatants", [])]
+                out.append([hero, lines, lain, held, [e["id"] for e in giving.counting(hero["effects"])], giving.rules_now(hero["effects"]),
+                            giving.conditions_now(hero["effects"])])
                 was = f
+            now, off = giving.without(hero, lambda e: e["id"] == st["off"], was)
+            out.append([now, [e["id"] for e in off], giving.row_without(hero["effects"], st["off"], was, "c4")])
             return out
 
         js = """
@@ -403,20 +421,27 @@ class TwoLanguages(unittest.TestCase):
           const all = await g.catalogue();
           const text = await new Promise((r) => { let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => r(s)); });
           process.stdout.write(JSON.stringify(JSON.parse(text).map((st) => {
-            let hero = { id: 'bob', name: 'Bob', hp: st.hp }; let was = null; const out = [];
+            let hero = { ...st.bob, hp: st.hp }; let was = null; const out = [];
             for (const x of st.entries) {
-              const e = { ...g.fromList(x.key, all[x.key], x.ask), id: x.id, at: '', day: x.day, from: { name: 'Ann', hero: 'ann' } };
+              const e = { ...g.fromList(x.key, all[x.key], x.ask), id: x.id, at: '', day: x.day, from: x.from };
               if (x.time) e.time = x.time;
               if (x.hold) e.hold = x.hold;
+              const gone = g.endsOthers(e, all[x.key], ['hero:bob']);
+              out.push([gone ? ['hero:bob', 'hero:cid'].flatMap((b) => (hero.effects || []).map((o) => gone(b, o))) : null]);
               hero = g.layOnHero(hero, e, st.fights[0]);
             }
             st.fights.forEach((f, i) => {
               const heroes = (id) => (id === 'ann' ? { id, ...st.holds[i] } : undefined);
               const s = g.settleHero(hero, f, heroes, was, st.days[i], st.timed[i]);
               hero = s.hero || hero;
-              out.push([hero.effects, hero.hp, s.lines, g.settleRows({ c4: hero.effects }, f, heroes, was)]);
+              const lain = g.settleRows({ c4: hero.effects }, f, heroes, was);
+              const lost = f ? g.stopRows({ ...f, effects: lain }) : {};
+              const held = (f?.combatants || []).map((c) => ({ ...c, ...lost[c.id] }).concentrating ?? null);
+              out.push([hero, s.lines, lain, held, g.counting(hero.effects).map((e) => e.id), g.rulesNow(hero.effects), g.conditionsNow(hero.effects)]);
               was = f;
             });
+            const { hero: now, off } = g.without(hero, (e) => e.id === st.off, was);
+            out.push([now, off.map((e) => e.id), g.rowWithout(hero.effects, st.off, was, 'c4')]);
             return out;
           })));"""
         done = subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT / "app/core/giving.js")],

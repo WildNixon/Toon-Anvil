@@ -951,6 +951,7 @@ export function prevTurn() {
 export function applyTo(id, delta, damageType = null) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return null;
+  const has = fx ? fx.counted(c, state.effects?.[id]) : c;
   const res = applyDamage(
     // concentrating rides along: the engine already computes the save DC
     // (max of 10 and half the raw damage), and the runner stripping this
@@ -959,7 +960,7 @@ export function applyTo(id, delta, damageType = null) {
       concentrating: c.concentrating },
     delta,
     { name: c.name, damageType,
-      resistances: fx ? fx.counted(c, state.effects?.[id]).resistances : c.resistances, immunities: c.immunities,
+      resistances: has.resistances, immunities: has.immunities,
       vulnerabilities: c.vulnerabilities },
   );
   c.hp = res.hp;
@@ -1101,9 +1102,12 @@ let redrawFight = () => {};
 const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
 
 /** The fight for the door, when it is only on this screen. */
-const ownRows = () => (isShared() ? null : { fight: snapshot(), keep(effects) { state.effects = effects; } });
+const ownRows = () => (isShared() ? null : { fight: snapshot(), keep(effects, rows = {}) {
+  state.effects = effects;
+  for (const c of state.combatants) Object.assign(c, rows[c.id]);
+} });
 const anyEffects = () => Object.keys(state.effects || {}).length > 0
-  || (getState().characters || []).some((c) => c.effects?.length);
+  || (getState().characters || []).some((c) => c.effects?.length || c.concentrationId);
 
 /** With no table open this screen is the clock of its own fight. */
 function runClock() {
@@ -1789,7 +1793,7 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   // guess: the defences live in the statblock, which is not on this screen.
   const defences = [];
   if (now.resistances?.length) defences.push(`resists ${now.resistances.join(', ')}`);
-  if (c.immunities?.length) defences.push(`immune to ${c.immunities.join(', ')}`);
+  if (now.immunities?.length) defences.push(`immune to ${now.immunities.join(', ')}`);
   if (c.vulnerabilities?.length) defences.push(`vulnerable to ${c.vulnerabilities.join(', ')}`);
   if (defences.length) who.append(el('div', { class: 'muted c-defs' }, defences.join(' · ')));
   return row;

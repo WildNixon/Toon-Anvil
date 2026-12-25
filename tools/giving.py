@@ -9,8 +9,12 @@ app/data/effects.json. A page sends a name out of that list, never a rule.
     time     as the rules say it: {rounds}, {minutes}, {turn, of}, {rest}, {}
     ends     in a fight: {fight, round, of, when, place}, a moment in the order
     left     rounds left over from a fight that is done
-    hold     {by, id}: it lasts while that one keeps that concentration
+    hold     {by, id, spell}: it lasts while that one keeps that concentration
     over     {why, ...}: it does not count now, and may come back
+
+A hero who concentrates on a spell of the list has a `concentrationClock`
+{id, name, key, level, time, ends, ...}: when that casting is over, for
+everybody who has it or gets it later.
 
 Whether an effect is over is never counted down. It is asked, each time the
 fight or a giver's concentration changes: is that moment past, is it still
@@ -24,14 +28,59 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from pathlib import Path
 
 from together import Refused
 
 MOST = 60                       # on one creature: more is a mistake or a prank
-IDLE = {"Incapacitated", "Paralyzed", "Petrified", "Stunned", "Unconscious"}
+IDLE = ("Incapacitated", "Paralyzed", "Petrified", "Stunned", "Unconscious")
+# Stances that are over once somebody can take no action: dropStances() in engine.js.
+NEEDS_YOU_AWAKE = {"rage": "calm", "superior-defense": "off", "draconic-flight": "off"}
 ROUND_MINUTES = 0.1
 FOREVER = float("inf")
+
+
+# --------------------------------------------------------------------------
+# records as they are found
+# --------------------------------------------------------------------------
+
+def _dict(x) -> dict:
+    return x if isinstance(x, dict) else {}
+
+
+def _count(n) -> bool:
+    """A number that can be reckoned with."""
+    return isinstance(n, (int, float)) and not isinstance(n, bool) and abs(n) < 1e9
+
+
+def _line(x) -> bool:
+    return isinstance(x, str)
+
+
+_FITS = {
+    **dict.fromkeys(("key", "name", "says", "at", "after", "group"), _line),
+    **dict.fromkeys(("level", "amount", "left", "day"), lambda n: _count(n) and n == int(n)),
+    "from": lambda x: isinstance(x, dict) and all(k not in x or _line(x[k]) for k in ("name", "hero", "row")),
+    "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more")),
+    "ends": lambda x: isinstance(x, dict) and _line(x.get("fight")) and _count(x.get("round")),
+    "hold": lambda x: isinstance(x, dict) and _line(x.get("by")) and _line(x.get("id")),
+    "over": lambda x: isinstance(x, dict) and _line(x.get("why")) and ("day" not in x or _count(x["day"])),
+    "rules": lambda x: isinstance(x, list) and all(isinstance(r, dict) and _line(r.get("type")) for r in x),
+}
+
+
+def sound(effects) -> list:
+    """The entries that can be read, and of one that is odd what can be. A hero
+    may come from anywhere: a file, a restored copy, a request made by hand.
+    One of them must not stop the clock for the whole table."""
+    out = []
+    for e in effects if isinstance(effects, list) else []:
+        if not isinstance(e, dict) or not _line(e.get("id")):
+            continue
+        odd = [k for k, fits in _FITS.items() if k in e and not fits(e[k])]
+        out.append({k: v for k, v in e.items() if k not in odd} if odd else e)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -115,19 +164,45 @@ def giver_of(effect) -> str | None:
 # --------------------------------------------------------------------------
 
 def counting(effects) -> list:
-    """Those that count now: the same one twice does not add up. The stronger
-    counts, and of two alike the later."""
+    """Those that count now: the same one twice does not add up, and neither do
+    two that give the same thing (`group`: Half Cover). The stronger counts,
+    and of two alike the later."""
     best: dict = {}
-    for e in effects or []:
-        if isinstance(e, dict) and not e.get("over"):
-            had = best.get(e.get("key"))
+    for e in sound(effects):
+        if not e.get("over"):
+            what = e.get("group") or e.get("key")
+            had = best.get(what)
             if had is None or _power(e) >= _power(had):
-                best[e.get("key")] = e
+                best[what] = e
     return list(best.values())
 
 
 def _power(e) -> tuple:
     return _whole(e.get("level")), _whole(e.get("amount"))
+
+
+def rules_now(effects) -> list:
+    """What they do together. Under Freedom of Movement no other magic slows,
+    paralyzes or restrains."""
+    now = counting(effects)
+    free = any(e.get("free") for e in now)
+    return [r for e in now for r in e.get("rules") or [] if not (free and e.get("magic") and _binds(r))]
+
+
+def _binds(r) -> bool:
+    n = r.get("value")
+    return r["type"] == "condition" and r.get("condition") in ("Paralyzed", "Restrained") \
+        or r["type"] == "speed_times" and _count(n) and n < 1 \
+        or r["type"] == "speed_bonus" and _count(n) and n < 0
+
+
+def conditions_now(effects) -> list:
+    """The conditions they bring, without those that one of them keeps off."""
+    rules = rules_now(effects)
+    off = {str(c).lower() for r in rules if r["type"] == "condition_immunity" and isinstance(r.get("conditions"), list)
+           for c in r["conditions"]}
+    return list(dict.fromkeys(r["condition"] for r in rules if r["type"] == "condition"
+                              and _line(r.get("condition")) and r["condition"].lower() not in off))
 
 
 def hp_given(effects) -> int:
@@ -143,14 +218,14 @@ def keep_hp(hero, before, ended, back) -> None:
         return
     hp = hero["hp"] = dict(hero["hp"])
     now = _whole(hp.get("current"))
-    if isinstance(hp.get("max"), (int, float)):
+    if _count(hp.get("max")):
         hp["max"] = max(1, hp["max"] + more)
     if more > 0:
-        hp["current"] = now + (sum(_whole((e.get("over") or {}).get("lost")) for e in back) if back else more)
+        hp["current"] = now + (sum(_whole(_dict(e.get("over")).get("lost")) for e in back) if back else more)
         if now <= 0 < hp["current"]:
             hero["deathSaves"] = {"successes": 0, "failures": 0}
     else:
-        top = hp["max"] if isinstance(hp.get("max"), (int, float)) else now
+        top = hp["max"] if _count(hp.get("max")) else now
         hp["current"] = min(now, top)
         for e in ended:
             if any(r.get("type") == "hp_max" for r in e.get("rules") or []):
@@ -162,21 +237,31 @@ def keep_hp(hero, before, ended, back) -> None:
 # is it over?
 # --------------------------------------------------------------------------
 
+UNREAD = object()                # a hero whose file is there and cannot be read
+
+
 def _holds(hold, heroes, fight) -> bool | None:
     """Does the giver still keep it? None: they may yet say "I still have it"."""
-    by = str(hold.get("by") or "")
+    by = hold["by"]
     if by.startswith("hero:"):
         who = heroes(by[5:])
-        spell = (who or {}).get("concentration")
+        if who is UNREAD:
+            return True               # nobody knows, so nothing ends
+        who = _dict(who)
+        spell = who.get("concentration")
     else:
-        who = next((c for c in (fight or {}).get("combatants") or [] if isinstance(c, dict) and c.get("id") == by), None)
-        spell = (who or {}).get("concentrating")
-    if not who:
-        return False
-    if spell and (who.get("concentrationId") or spell) == hold.get("id"):
-        return True
-    last = who.get("concentrationLast") or {}
-    return None if not spell and (last.get("held") or last.get("on")) == hold.get("id") else False
+        who = next((c for c in _rows(fight) if c.get("id") == by), {})
+        spell = who.get("concentrating")
+    if spell:
+        # A page from before 3.7 casts the next spell and leaves the id of the last.
+        return (who.get("concentrationId") or spell) == hold["id"] and hold.get("spell") in (None, spell)
+    last = _dict(who.get("concentrationLast"))
+    return None if (last.get("held") or last.get("on")) == hold["id"] else False
+
+
+def _rows(fight) -> list:
+    rows = _dict(fight).get("combatants")
+    return [c for c in rows if isinstance(c, dict)] if isinstance(rows, list) else []
 
 
 def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tuple:
@@ -185,9 +270,7 @@ def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tu
     nobody here knows the fight: it is on one screen, with no table open.
     Copies are returned."""
     out, ended, back = [], [], []
-    for one in effects or []:
-        if not isinstance(one, dict):
-            continue
+    for one in sound(effects):
         e = copy.deepcopy(one)
         had = e.get("over")
         ends = e.get("ends")
@@ -209,15 +292,13 @@ def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tu
             if ends:
                 e["ends"] = ends
                 e.pop("left", None)
-        why = None
+        why = "time" if ends and (past(fight, ends) if timed else (had or {}).get("why") == "time") else None
         if e.get("hold"):
             held = _holds(e["hold"], heroes, fight)
             if held is False and had and had.get("why") == "concentration":
                 continue                       # nobody can take that back now
             if not held:
-                why = "concentration"
-        if not why and ends and (past(fight, ends) if timed else (had or {}).get("why") == "time"):
-            why = "time"
+                why = why or "concentration"
         if not why and day is not None and isinstance(e.get("day"), int):
             gone = (day - e["day"]) * 1440
             if gone > 0 and gone >= _minutes(e):
@@ -246,27 +327,125 @@ def _minutes(e) -> float:
     return FOREVER
 
 
-def settle_hero(hero, fight, heroes, was=None, day=None, timed=True) -> tuple:
-    """(hero as they are now or None when nothing moved, lines for the Story)."""
-    if not hero.get("effects"):
+def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=False) -> tuple:
+    """(hero as they are now or None when nothing moved, lines for the Story).
+    `playing`: a fight is on, on a screen nobody here can see."""
+    if not hero.get("effects") and not hero.get("concentration") and not hero.get("concentrationClock"):
         return None, []
-    now = dict(hero)
-    bearer = f"hero:{hero.get('id')}"
-    now["effects"], ended, back = settle(hero["effects"], bearer, fight, heroes, was, day, timed)
-    now["effects"] = _aftermath(now["effects"], ended, back, fight, bearer)
-    if now["effects"] == hero["effects"] and not ended:
+    ident = hero.get("id")
+    bearer = f"hero:{ident}"
+    now, told = _spell_time(dict(hero), fight, was, day, timed)
+    if isinstance(hero.get("effects"), list) and hero["effects"]:
+        effects, ended, back = settle(hero["effects"], bearer, fight, lambda i: now if i == ident else heroes(i), was, day, timed)
+        now["effects"] = _aftermath(effects, ended, back, fight, bearer, playing and not timed)
+        keep_hp(now, hp_given(hero["effects"]), ended, back)
+        told = [line("effect_ended", hero, e, why=e["over"]["why"]) for e in ended] \
+            + [line("effect_back", hero, e) for e in back] + told
+    now, lost = stopped(now)
+    if now == hero:
         return None, []
-    keep_hp(now, hp_given(hero["effects"]), ended, back)
-    return now, [line("effect_ended", hero, e, why=e["over"]["why"]) for e in ended] \
-        + [line("effect_back", hero, e) for e in back]
+    return now, told + lost
+
+
+def stopped(hero) -> tuple:
+    """Who can take no action by what is on them keeps no concentration and no
+    Rage, whoever brought it: conditionEnds() in engine.js. (hero, lines)"""
+    lines = []
+    for down in conditions_now(hero.get("effects")):
+        if down not in IDLE:
+            continue
+        toggles = _dict(hero.get("toggles"))
+        still_mad = down != "Unconscious" and any(
+            str(c.get("class")).lower() == "barbarian" and _whole(c.get("level")) >= 15 for c in _classes(hero))
+        over = {k: v for k, v in NEEDS_YOU_AWAKE.items()
+                if toggles.get(k) and toggles[k] != v and not (k == "rage" and still_mad)}
+        if over:
+            hero = {**hero, "toggles": {**toggles, **over}}
+        spell = hero.get("concentration")
+        if spell:
+            hero = _let_go(hero, "condition", condition=down)
+            lines.append({"type": "concentration_broken", "characterId": hero.get("id"),
+                          "payload": {"spell": spell, "why": "condition", "condition": down}})
+    return hero, lines
+
+
+def _classes(hero) -> list:
+    all_ = hero.get("classes")
+    return [c for c in all_ if isinstance(c, dict)] if isinstance(all_, list) else []
+
+
+def _let_go(who, why, **more) -> dict:
+    """endConcentration() in engine.js."""
+    spell, held, owed = who.get("concentration"), who.get("concentrationId"), _dict(who.get("concentrationSaves"))
+    due = owed.get("due") if owed.get("on") == spell else None
+    return {**who, "concentration": None, "concentrationId": None, "concentrationSaves": None,
+            "concentrationLast": {"id": f"{held or spell}-{why}", "on": spell, "why": why,
+                                  "due": due if isinstance(due, list) else [], **({"held": held} if held else {}), **more}}
+
+
+def _spell_time(hero, fight, was, day, timed) -> tuple:
+    """A spell of a minute is over after a minute, also for its caster: then
+    there is nothing left to give. (hero, lines)"""
+    spell, ident = hero.get("concentration"), hero.get("concentrationId")
+    last = _dict(hero.get("concentrationLast"))
+    clock = (sound([hero.get("concentrationClock")]) or [{}])[0]
+    if _line(spell) and _line(ident) and spell and ident and not (
+            clock.get("id") == ident and clock.get("name") == spell and clock.get("time")):
+        clock = new_clock(hero, clock.get("level") if (clock.get("id"), clock.get("name")) == (ident, spell) else None)
+    elif not clock.get("id") or clock["id"] != (ident if spell else last.get("held")):
+        clock = {}
+    rows = _rows(fight)
+    now, _, back = settle([clock] if clock.get("time") else [], rows[0].get("id") if rows else None,
+                              fight, lambda _: None, was, day, timed)
+    clock = now[0] if now else {}
+    if clock:
+        hero = {**hero, "concentrationClock": clock}
+    elif "concentrationClock" in hero:
+        hero = {k: v for k, v in hero.items() if k != "concentrationClock"}
+    if spell and clock.get("over"):
+        return _let_go(hero, "time"), [{"type": "concentration_broken", "characterId": hero.get("id"),
+                                        "payload": {"spell": spell, "why": "time"}}]
+    if back and not spell and last.get("why") == "time":
+        return {**hero, "concentration": clock["name"], "concentrationId": clock["id"], "concentrationLast": None}, []
+    return hero, []
+
+
+def new_clock(hero, level=None) -> dict:
+    """The time of the spell they concentrate on, from now. Empty when the list does not say it."""
+    spell = hero["concentration"]
+    key, spec = next(((k, s) for k, s in catalogue().items() if s["name"] == spell and s.get("concentration")), (None, None))
+    if not spec or not is_held(spec, level):
+        return {}
+    time = next((t for at, t in reversed(spec.get("longer") or []) if _whole(level) >= at), spec.get("time") or {})
+    return {"id": hero["concentrationId"], "name": spell, "key": key, **({"level": level} if level else {}), "time": dict(time)}
+
+
+def clock_from_page(hero, was) -> None:
+    """A player's page says what was cast and from which slot. How long that
+    lasts, and since when, is the server's to say."""
+    clock = hero.get("concentrationClock")
+    if clock and clock != _dict(was).get("concentrationClock"):
+        hero["concentrationClock"] = {k: v for k, v in _dict(clock).items() if k in ("id", "name", "level")}
+
+
+def casting(hero, spec) -> dict:
+    """The clock of the casting they concentrate on, when it is of this spell."""
+    clock = (sound([hero.get("concentrationClock")]) or [{}])[0]
+    return clock if spec.get("concentration") and hero.get("concentration") == spec["name"] == clock.get("name") \
+        and clock.get("id") == hero.get("concentrationId") else {}
+
+
+def started(clock, fight, level, day) -> dict:
+    """The clock with what the first gift knows of it."""
+    rows = _rows(fight)
+    clock = {**({"level": level} if level else {}), **day, **clock}
+    return _timed(clock, fight, rows[0].get("id") if rows else None)
 
 
 def settle_rows(rows, fight, heroes, was=None) -> dict:
     out = {}
-    if not running(fight) and not (fight or {}).get("combatants"):
-        return out
-    here = {c.get("id") for c in fight["combatants"] if isinstance(c, dict)}
-    for rid, effects in (rows or {}).items():
+    here = {c.get("id") for c in _rows(fight) if _line(c.get("id"))}
+    for rid, effects in _dict(rows).items():
         if rid in here:
             now, ended, back = settle(effects, rid, fight, heroes, was)
             now = _aftermath(now, ended, back, fight, rid)
@@ -275,16 +454,61 @@ def settle_rows(rows, fight, heroes, was=None) -> dict:
     return out
 
 
-def _aftermath(effects, ended, back, fight, bearer) -> list:
-    """What the end of one brings: after Haste comes a turn of nothing."""
+def stop_rows(fight) -> dict:
+    """stopped() for those without a sheet. The same fight when nobody lost anything."""
+    lain = _dict(_dict(fight).get("effects"))
+    rows = []
+    for c in _rows(fight):
+        if c.get("concentrating") and _line(c.get("id")) and lain.get(c["id"]):
+            now, _ = stopped({**c, "effects": lain[c["id"]], "concentration": c["concentrating"], "toggles": None})
+            if not now["concentration"]:
+                c = {**c, "concentrating": None, **{k: now[k] for k in ("concentrationId", "concentrationSaves", "concentrationLast")}}
+        rows.append(c)
+    return {**fight, "combatants": rows} if lain and rows != _rows(fight) else fight
+
+
+def settle_all(heroes, fight, was=None, day=None, timed=True, playing=False) -> tuple:
+    """Everybody, until nothing moves: who is stunned lets go of a spell, and
+    then it ends for others. ({id: hero} of those that changed, the fight,
+    lines). `day` is (campaign, its day)."""
+    now, changed, lines = dict(heroes), {}, []
+    find = now.get
+    for _ in range(len(now) + 3):
+        moved = False
+        for hid, hero in list(now.items()):
+            if hero is UNREAD or day and hero.get("campaignId") not in (None, day[0]):
+                continue
+            try:
+                new, told = settle_hero({**hero, "id": hid}, fight, find, was, day and day[1], timed, playing)
+            except Exception as err:   # noqa: BLE001  one odd record is no reason for the table to stand still
+                sys.stderr.write(f"  effects of {hid} not settled: {err!r}\n")
+                continue
+            if new:
+                now[hid] = changed[hid] = new
+                lines += told
+                moved = True
+        if isinstance(fight, dict) and fight.get("effects"):
+            rows = settle_rows(fight["effects"], fight, find, was)
+            new = stop_rows({**fight, "effects": rows})
+            if new != fight:
+                fight, moved = new, True
+        if not moved:
+            break
+    return changed, fight, lines
+
+
+def _aftermath(effects, ended, back, fight, bearer, playing=False) -> list:
+    """What the end of one brings: after Haste comes a turn of nothing. It is a
+    turn of a fight: with none, the six seconds are over before anybody asks."""
     gone = {f"{e['id']}-after" for e in back}
     out = [e for e in effects if e.get("id") not in gone]
+    here = running(fight) and _row_at(fight, bearer) is not None
     for e in ended:
         spec = catalogue().get(e.get("after") or "")
-        if spec and not any(x.get("id") == f"{e['id']}-after" for x in out):
+        if spec and (here or playing) and not any(x.get("id") == f"{e['id']}-after" for x in out):
             new = {**_from_spec(e["after"], spec, {}), "id": f"{e['id']}-after",
                    "from": e.get("from") or {}, "at": e.get("at")}
-            if running(fight) and _row_at(fight, bearer) is not None:
+            if here:
                 new["ends"] = anchor(new, fight, bearer)
             out.append(new)
     return out
@@ -292,7 +516,7 @@ def _aftermath(effects, ended, back, fight, bearer) -> list:
 
 def line(kind, hero, e, **more) -> dict:
     return {"type": kind, "characterId": hero.get("id"),
-            "payload": {"name": e.get("name"), "from": (e.get("from") or {}).get("name"), **more}}
+            "payload": {"name": e.get("name"), "from": _dict(e.get("from")).get("name"), **more}}
 
 
 # --------------------------------------------------------------------------
@@ -353,9 +577,11 @@ def _from_spec(key, spec, ask) -> dict:
         out["level"] = level
     if span:
         out["amount"] = amount
-    for k in ("harm", "one", "after"):
+    for k in ("harm", "one", "after", "group", "free"):
         if spec.get(k):
             out[k] = spec[k]
+    if spec.get("spell") or spec.get("magic"):
+        out["magic"] = True
     return out
 
 
@@ -449,16 +675,104 @@ def plain_time(raw) -> dict:
 def by_level(spec, giver):
     """The die or number the giver's class level gives. None: not theirs to say."""
     grows = spec.get("byLevel")
-    if not grows:
-        return None
-    for c in (giver or {}).get("classes") or []:
-        if isinstance(c, dict) and c.get("class") == grows["class"] and _whole(c.get("level")) >= 1:
-            return _value(grows["steps"], _whole(c["level"]), None)
-    return None
+    n = class_level(giver, grows["class"]) if grows else 0
+    return _value(grows["steps"], n, None) if n else None
 
 
-def build(ask, dm, giver=None) -> tuple:
-    """(entry, spec) for what was asked. Only the DM may make one up, or time it."""
+def class_level(giver, name) -> int:
+    return max([_whole(c.get("level")) for c in _classes(_dict(giver)) if str(c.get("class")).lower() == name] or [0])
+
+
+# What a class adds to the caster level, as CASTER_PROGRESSION in rules2024.js,
+# and the subclass the rules have for each class. Any other is homebrew.
+CASTS = {"bard": 1, "cleric": 1, "druid": 1, "sorcerer": 1, "wizard": 1, "paladin": 0.5, "ranger": 0.5}
+SUBCLASSES = {"barbarian": "path-of-the-berserker", "bard": "college-of-lore", "cleric": "life-domain",
+              "druid": "circle-of-the-land", "fighter": "champion", "monk": "warrior-of-the-open-hand",
+              "paladin": "oath-of-devotion", "ranger": "hunter", "rogue": "thief", "sorcerer": "draconic-sorcery",
+              "warlock": "fiend-patron", "wizard": "evoker"}
+
+
+def _brewed(giver) -> bool:
+    """Is there something on this sheet that the rules here do not know?"""
+    return bool(giver.get("customFeatures")) or any(
+        str(c.get("class")).lower() not in SUBCLASSES
+        or c.get("subclass") not in (None, "", SUBCLASSES[str(c["class"]).lower()]) for c in _classes(giver))
+
+
+def cast_as_high_as(giver) -> tuple:
+    """(the highest slot of theirs, the highest level of any spell of theirs).
+    Nobody has a spell of more than half their level, whether it is from a
+    class, a feat, a species or a warlock's Arcanum; and nobody casts it from
+    a higher slot than they have. Homebrew may have given slots."""
+    levels = [(str(c.get("class")).lower(), min(20, _whole(c.get("level")))) for c in _classes(giver)]
+    most = min(9, (max(1, sum(n for _, n in levels)) + 1) // 2)
+    if _brewed(giver):
+        return most, most
+    # Half the levels of a paladin or a ranger, rounded up, as spellSlotsFor().
+    caster = sum(-int(-n * CASTS.get(c, 0) // 1) for c, n in levels)
+    slots = [min(9, (caster + 1) // 2)] + [min(5, (n + 1) // 2) for c, n in levels if c == "warlock"]
+    return max(slots), most
+
+
+def ability_mod(giver, ability) -> int:
+    """The most their sheet can make of it: the scores, and what was chosen or
+    written by hand on top. The page counts it exactly; this is the bound."""
+    def add(x):
+        return _whole(_dict(x).get(ability))
+    score = was = add(giver.get("abilities")) or 10
+    score += add(giver.get("abilityBonuses"))
+    for v in _dict(giver.get("choices")).values():
+        score += sum(int(n) for n in re.findall(rf"\b{ability}\+(\d)\b", v)) if _line(v) else 0
+    for f in giver.get("customFeatures") if isinstance(giver.get("customFeatures"), list) else []:
+        for e in _dict(f).get("effects") if isinstance(_dict(f).get("effects"), list) else []:
+            score += add(_dict(e).get("add")) if _dict(e).get("type") == "ability_increase" else 0
+    # "Up to a maximum of 20", and only a boon of level 19 goes on to 30.
+    most = 30 if sum(_whole(c.get("level")) for c in _classes(giver)) >= 19 else 20
+    return (max(was, min(most, score)) - 10) // 2
+
+
+def has_feature(giver, spec, brew=None) -> bool:
+    """Is it on their sheet? By their level in its class, or by homebrew that
+    has a feature of that name. `brew(id)` reads a homebrew subclass."""
+    if class_level(giver, spec["class"]) >= spec["since"]:
+        return True
+    def named(features, level):
+        return isinstance(features, list) and any(
+            _dict(f).get("name") == spec["feature"] and _whole(_dict(f).get("level")) <= level for f in features)
+    return named(giver.get("customFeatures"), 20) or any(
+        _line(c.get("subclass")) and brew and named(_dict(brew(c["subclass"])).get("features"), _whole(c.get("level")))
+        for c in _classes(giver))
+
+
+def within(ask, spec, giver, brew=None) -> dict:
+    """What a player asked for, no stronger than the giver's sheet allows."""
+    name = str(giver.get("name") or "Your hero")[:60]
+    if spec.get("feature") and not has_feature(giver, spec, brew):
+        raise Refused(f"{name} does not have {spec['feature']}.", 400)
+    level = ask.get("level", spec.get("level") or 0)
+    if spec.get("level") and _count(level):
+        slot, most = cast_as_high_as(giver)
+        if spec["level"] > most:
+            raise Refused(f"{name} is not of a level to have {spec['name']}. The DM can give it.", 400)
+        if level > max(slot, spec["level"]):
+            raise Refused(f"{name} has no slot of level {level}.", 400)
+    if spec.get("byAbility"):
+        most = max(1, ability_mod(giver, spec["byAbility"]))
+        amount = ask.get("amount", most)
+        if _count(amount) and amount > most:
+            raise Refused(f"{name} gives {most} at most.", 400)
+        return {**ask, "amount": min(amount, spec["amount"][1]) if _count(amount) else amount}
+    if spec.get("byLevel") and by_level(spec, giver) is None:
+        # Homebrew gave it to somebody of another class: the die of their level.
+        most = _value(spec["byLevel"]["steps"], sum(_whole(c.get("level")) for c in _classes(giver)), None)
+        if _count(ask.get("amount")) and ask["amount"] > most:
+            raise Refused(f"{name} gives a d{most} at most.", 400)
+    return ask
+
+
+def build(ask, dm, giver=None, brew=None) -> tuple:
+    """(entry, spec) for what was asked. Only the DM may make one up, or time it,
+    or give more than the giver's sheet has."""
     if not isinstance(ask, dict):
         raise Refused("That could not be read.", 400)
     if ask.get("own") is not None:
@@ -470,6 +784,8 @@ def build(ask, dm, giver=None) -> tuple:
         spec = catalogue().get(key) if isinstance(key, str) else None
         if not spec or spec.get("hidden"):
             raise Refused("No effect has that name.", 404)
+        if not dm and giver:
+            ask = within(ask, spec, giver, brew)
         grown = by_level(spec, giver)
         entry = _from_spec(key, spec, ask if grown is None else {**ask, "amount": grown})
     if "time" in ask or ask.get("own") is not None:
@@ -480,70 +796,147 @@ def build(ask, dm, giver=None) -> tuple:
 
 
 def lay(effects, entry) -> list:
-    """Put it on. One from the same giver by the same name takes its place."""
-    out = [e for e in effects or [] if not (isinstance(e, dict) and e.get("key") == entry["key"]
-                                            and giver_of(e) == giver_of(entry)
-                                            and (e.get("from") or {}).get("name") == entry["from"].get("name"))]
+    """Put it on. One from the same giver by the same name takes its place, and
+    so does any other of which they can have only one (a bard's die)."""
+    def twin(e):
+        return e.get("key") == entry["key"] and (bool(entry.get("one")) or giver_of(e) == giver_of(entry)
+                                                 and _dict(e.get("from")).get("name") == entry["from"].get("name"))
+    out = []
+    for e in sound(effects):
+        if twin(e):
+            entry = _the_better(e, entry)
+        else:
+            out.append(e)
     if len(out) >= MOST:
         raise Refused("There is too much on them already. Take something off first.")
     return [*out, entry]
 
 
-def lay_on_hero(hero, entry, fight) -> dict:
-    now = dict(hero)
-    before = hp_given(hero.get("effects"))
+_STRENGTH = ("name", "says", "rules", "level", "amount", "from")
+_LENGTH = ("time", "ends", "left", "day")
+
+
+def _the_better(old, new) -> dict:
+    """The same spell again: the stronger of the two, and the later end. What
+    the DM made up, or another choice of the same spell, is simply the new one."""
+    if old.get("over") or old.get("name") != new.get("name") or str(new.get("key")).startswith("own:") \
+            or _dict(old.get("hold")).get("id") != _dict(new.get("hold")).get("id"):
+        return new
+    keep = (_STRENGTH if _power(old) > _power(new) else ()) + (_LENGTH if _later(old, new) else ())
+    return {**{k: v for k, v in new.items() if k not in keep}, **{k: old[k] for k in keep if k in old}}
+
+
+def _later(old, new) -> bool:
+    a, b = _dict(old.get("ends")), _dict(new.get("ends"))
+    if a and b and a["fight"] == b["fight"]:
+        return (a["round"], _whole(a.get("place")), a.get("when") == "end") > (b["round"], _whole(b.get("place")), b.get("when") == "end")
+    gone = (new["day"] - old["day"]) * 1440 if "day" in old and "day" in new else 0
+    return _span(old) - gone > _span(new)
+
+
+def _span(e) -> float:
+    """About how many minutes it has."""
+    time = e.get("time") or {}
+    if e.get("left") or time.get("rounds"):
+        return (e.get("left") or time["rounds"]) * ROUND_MINUTES
+    return {"short": 60, "long": 480}.get(time.get("rest")) or (ROUND_MINUTES if time.get("turn") else time.get("minutes") or FOREVER)
+
+
+def _timed(entry, fight, bearer) -> dict:
+    """It ends at a moment of this fight, if the bearer is in one. An entry
+    that comes with its end (from the casting it belongs to) keeps that."""
     entry = copy.deepcopy(entry)
-    bearer = f"hero:{hero.get('id')}"
-    if running(fight) and _row_at(fight, bearer) is not None:
+    if entry.get("ends") and not (running(fight) and fight["fightId"] == entry["ends"].get("fight")):
+        entry.pop("ends")          # settle() has made `left` of it, or will of the first one's
+    if running(fight) and not entry.get("ends") and _row_at(fight, bearer) is not None:
         ends = anchor(entry, fight, bearer)
         if ends:
             entry["ends"] = ends
+            entry.pop("left", None)
+    return entry
+
+
+def hp_from_old_page(hero, was) -> None:
+    """A page from before 3.7 does not know what lies on a hero, and saves hit
+    points without Aid's. What it took off or healed counts; the maximum stays."""
+    more, hp, had = hp_given(was.get("effects")), _dict(hero.get("hp")), _dict(was.get("hp"))
+    if not more or hero.get("effects") != was.get("effects") or not all(
+            _count(x.get(k)) for x in (hp, had) for k in ("max", "current")) or hp["max"] != had["max"] - more:
+        return
+    seen = min(had["current"], hp["max"])
+    hero["hp"] = {**hp, "max": had["max"], "current": max(0, min(had["max"], had["current"] + hp["current"] - seen))}
+
+
+def lay_on_hero(hero, entry, fight) -> dict:
+    now = dict(hero)
+    before = hp_given(hero.get("effects"))
+    entry = _timed(entry, fight, f"hero:{hero.get('id')}")
     now["effects"] = lay(hero.get("effects"), entry)
     keep_hp(now, before, [], [])
     for r in entry["rules"]:
         if r["type"] == "temp_hp":
-            hp = now["hp"] = dict(now.get("hp") or {})
+            hp = now["hp"] = dict(_dict(now.get("hp")))
             hp["temp"] = max(_whole(hp.get("temp")), _whole(r.get("value")))
     return now
 
 
-def loses_hold(hero, entry, ident) -> dict | None:
-    """Held or stunned by it, they lose what they concentrate on themselves."""
-    down = next((r["condition"] for r in entry["rules"]
-                 if r["type"] == "condition" and r["condition"] in IDLE), None)
-    if not down or not hero.get("concentration"):
+def lay_on_row(effects, entry, fight, rid) -> list:
+    return lay(effects, _timed(entry, fight, rid))
+
+
+def row_without(effects, eid, fight, rid) -> list:
+    all_ = sound(effects)
+    return _aftermath([e for e in all_ if e["id"] != eid], [e for e in all_ if e["id"] == eid and not e.get("over")], [], fight, rid)
+
+
+def ends_others(entry, spec, targets):
+    """Which effects on others a new casting ends: "The spell ends early if you
+    cast it again", or for Warding Bond "if the spell is cast again on either
+    of the connected creatures". (bearer, e) -> bool, or None for no such."""
+    how, giver = spec.get("single"), giver_of(entry)
+    if not how or not giver:
         return None
-    owed = hero.get("concentrationSaves") or {}
-    return {**hero, "concentration": None, "concentrationId": None, "concentrationSaves": None,
-            "concentrationLast": {"id": f"{ident}-c", "on": hero["concentration"], "why": "condition",
-                                  "condition": down, "held": hero.get("concentrationId"),
-                                  "due": owed.get("due") or [] if owed.get("on") == hero["concentration"] else []}}
+    def over(bearer, e):
+        if e.get("key") != entry["key"] or bearer in targets and giver_of(e) == giver:
+            return False
+        return giver_of(e) == giver if how != "pair" else bearer in targets or giver_of(e) in targets
+    return over
+
+
+def without(hero, gone, fight=None) -> tuple:
+    """(hero without the effects for which gone(e), those that counted). In a
+    fight what follows them comes: a turn of nothing after Haste."""
+    all_ = sound(hero.get("effects"))
+    off = [{**e, "over": {"why": "hand"}} for e in all_ if gone(e) and not e.get("over")]
+    now = {**hero, "effects": _aftermath([e for e in all_ if not gone(e)], off, [], fight, f"hero:{hero.get('id')}")}
+    keep_hp(now, hp_given(all_), off, [])
+    return now, off
 
 
 def take_off(holder, eid) -> tuple:
     """(effects without it, the entry) or a refusal when it is gone already."""
-    one = next((e for e in holder or [] if isinstance(e, dict) and e.get("id") == eid and not e.get("over")), None)
+    one = next((e for e in sound(holder) if e["id"] == eid and not e.get("over")), None)
     if not one:
         raise Refused("That has ended already.")
-    return [e for e in holder if e is not one], one
+    return [e for e in sound(holder) if e is not one], one
 
 
 def only_ended(now, was) -> bool:
     """May a player's own page save these effects over those? Only to end some:
     what an effect does is the server's to say."""
-    had = {e["id"]: e for e in was or [] if isinstance(e, dict) and e.get("id")}
-    return now is None or isinstance(now, list) and len(now) <= len(was or []) and all(
-        isinstance(e, dict) and had.get(e.get("id")) == e for e in now)
+    if now is None or now == was:
+        return True
+    was = was if isinstance(was, list) else []
+    return isinstance(now, list) and len(now) <= len(was) and all(isinstance(e, dict) and e in was for e in now)
 
 
 def for_players(rows) -> dict:
     """What the players see on somebody who is no hero: what a hero laid on
     them. What the DM did is the DM's to tell."""
-    keep = ("id", "key", "name", "from", "time", "ends", "over", "harm")
+    keep = ("id", "key", "name", "from", "time", "ends", "over", "harm", "hold")
     out = {}
-    for rid, effects in (rows or {}).items():
-        mine = [{k: e[k] for k in keep if k in e} for e in effects or []
-                if isinstance(e, dict) and (e.get("from") or {}).get("hero")]
+    for rid, effects in _dict(rows).items():
+        mine = [{k: e[k] for k in keep if k in e} for e in sound(effects) if _dict(e.get("from")).get("hero")]
         if mine:
             out[rid] = mine
     return out
