@@ -157,3 +157,58 @@ class SpeciesSkills(Screens):
         self.came(lambda: self.kim().get("choices"), {"species:skillful": "survival"})
         self.assertEqual(self.kim()["skills"], ["perception", "insight", "survival"])
         self.assertEqual(page.crashed, [])
+
+    def lines(self, page):
+        page.wait_for_selector("#still-to-choose", state="attached")
+        return page.locator("#still-to-choose .owed").all_text_contents()
+
+    def test_taken_back_when_the_class_is_full(self):
+        page = self.build(skills=["perception", "insight", "survival"], choices={"species:skillful": "perception"})
+        page.wait_for_selector(HUMAN)
+        self.assertNotIn("too many", self.guide(page))
+        page.select_option(HUMAN, "")
+        page.wait_for_selector("#level-guide button:text-is('1 class skill too many')")
+        self.assertEqual(self.kim()["skills"], ["perception", "insight", "survival"])
+        self.shoot(page, "too-many", "#level-guide")
+        page.select_option(HUMAN, "acrobatics")
+        self.until(page, "() => !/Skill from/.test(document.querySelector('#level-guide').innerText)")
+        self.assertIn("1 class skill too many", self.guide(page))
+        page.click("#level-guide button:text-is('1 class skill too many')")
+        self.assertTrue(page.evaluate("() => Boolean(document.activeElement.closest('[data-choice=skills]'))"))
+        page.locator(".skill-pick", has_text="Survival").locator("input").uncheck()
+        self.until(page, "() => !/too many/.test(document.querySelector('#level-guide')?.innerText || '')")
+        self.assertEqual(page.crashed, [])
+
+    def test_skilled_and_the_background_give_the_same(self):
+        page = self.build(classes=[{"class": "cleric", "level": 1, "subclass": None}], skills=["medicine", "persuasion"],
+                          choices={"species:skillful": "survival", "feat:species": "skilled", "feat:species:pick-1": "Religion",
+                                   "feat:species:pick-2": "Stealth", "feat:species:pick-3": "Arcana"})
+        page.wait_for_selector(HUMAN)
+        self.assertNotIn("taken twice", page.locator("main").inner_text())
+        page.select_option("[data-choice=background] select", "acolyte")
+        page.wait_for_selector("#level-guide button:text-is('Religion is taken twice (Skilled: skill or tool 1)')")
+        page.wait_for_selector("[data-choice='feat:species:pick-1']:has-text('Religion is taken twice. It counts once.')")
+        self.shoot(page, "twice", "#level-guide")
+        page.click("nav button:text-is('Play')")
+        self.assertEqual(self.lines(page), ["Religion is taken twice (Skilled: skill or tool 1)"])
+        self.shoot(page, "twice-play", "#still-to-choose .owed")
+
+    def test_play_says_what_build_owes_with_the_forge_closed(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "species": "elf", "background": "acolyte",
+                                 "classes": [{"class": "ranger", "level": 1, "subclass": None}],
+                                 "skills": ["perception", "stealth", "survival"]})
+        self.host()
+        token = self.seat("Ann", claim="kim")
+        self.post("/api/table/forge", {"open": False}, token=self.dm)
+        page = self.open("sheet", token=token)
+        pick = page.locator("select[aria-label='Skill from Elf']")
+        pick.wait_for(state="attached")
+        self.assertEqual(self.lines(page), [])
+        page.evaluate("() => document.querySelectorAll('details').forEach((d) => { d.open = true; })")
+        pick.select_option("perception")
+        page.locator(".choice", has=pick).locator("button:text-is('Choose')").click()
+        page.wait_for_selector("#still-to-choose .owed:text-is('1 more skill')")
+        self.assertIn("Build does this when the DM opens it.", page.locator("#still-to-choose").inner_text())
+        self.assertEqual(page.locator("nav button:text-is('Build')").count(), 0)
+        self.shoot(page, "play-owed", "#still-to-choose .owed")
+        self.assertEqual(page.crashed, [])

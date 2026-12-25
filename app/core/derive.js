@@ -26,7 +26,7 @@ import { readRolls, tiltsOf } from './tilts.js';
 import { asFeatures } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
-  applyIncreases, backgroundGifts, capstones, castingNote, classSkills, heroFeats, rulesHere, skillTrait, toolGrants, toolNames, toolsHeld,
+  applyIncreases, backgroundGifts, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
 
 /** The skills these features give outright, so that no pick offers them again. */
@@ -53,8 +53,8 @@ export function derive(character, sources = {}) {
     .flatMap((f) => [...(f.effects || []), ...more(f)]), sources.equipment);
   // Feats and the background's gifts, with whatever they still ask.
   const feats = heroFeats(ch, sources, totalLevel,
-    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...givenSkills(features), ...tools(picks.effectsOf)
-      .map((t) => t.name.toLowerCase())]);
+    features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...tools(picks.effectsOf).map((t) => t.name.toLowerCase())],
+    [...givenSkills(features), ...tools().map((t) => t.name.toLowerCase())]);
   features.push(...feats.features);
   picks.settleOptions(feats.holds, new Set([...feats.skills, ...givenSkills(features)]), new Set(tools().map((t) => slug(t.name))));
 
@@ -713,13 +713,14 @@ function resolveChoices(features, ch, sources, quiet = []) {
           .filter((y) => !had(x, y.key)).length);
       for (const c of entries) {
         // For setChoice: the class skills due, and what comes from elsewhere.
-        if (e.ticked) c.ticks = { ...classSkills((sources.classes || []).find((k) => k.id === String(ch.classes?.[0]?.class).toLowerCase())), given: [...featSkills] };
+        if (e.ticked) c.ticks = { ...skillsDue(ch, sources.classes), given: [...featSkills] };
         c.options = all.filter((o) => allowed(o.key, values) && (o.key === c.value
           || ((o.repeatable || !take(pool).has(o.key)) && !spent(o) && !had(e, o.key))));
         // A pick from before is kept and said, not taken away: with the forge
         // closed nobody could put another in its place.
         if (c.value && e.from !== 'styles' && had(e, c.value)) {
-          c.problem = `${known.get(c.value).label} is taken twice. It counts once.`;
+          c.twice = known.get(c.value).label;
+          c.problem = `${c.twice} is taken twice. It counts once.`;
         }
       }
     });
@@ -799,7 +800,7 @@ function choiceOptions(e, f, ch, sources) {
       return [...Object.keys(SKILLS)
         .filter((s) => (!e.only || e.only.includes(s)) && (e.ticked || !have.has(s)))
         .map((s) => ({ key: s, label: capital(s), ...(have.has(s) ? { note: 'already ticked',
-          text: 'You ticked this for your class. Named here, that tick is free again: Build says when another skill is due.' } : {}),
+          text: 'You ticked this for your class. Named here, that tick is free again, and another class skill may be due.' } : {}),
           effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] })),
       ...(e.tools ? choiceOptions({ from: 'tools' }, f, ch, sources) : [])];
     }
@@ -883,14 +884,14 @@ export function setChoice(character, choice, value) {
   }
   // The skill of a species is given up. Was it ticked for the class too, it is
   // a class skill again as long as one is due; an answer only taken back ('',
-  // not null) leaves the tick, which may be that answer. Expertise goes when
-  // nothing else gives the skill.
+  // not null) leaves the tick, and one too many is said (skillLines). Expertise
+  // goes when nothing else gives the skill.
   if (choice.ticks && was && was !== value) {
     const { n, from, given } = choice.ticks;
     const named = Object.entries(character.choices || {}).filter(([k]) => /^species:/.test(k)).map(([, v]) => v);
     const ticks = new Set((character.skills || []).map((s) => s.toLowerCase()));
     const others = [...ticks].filter((s) => s !== was && !given.includes(s) && !named.includes(s)).length;
-    const stays = ticks.has(was) && (!n || (value === '' ? others <= n : others < n && (!from.length || from.includes(was))));
+    const stays = ticks.has(was) && (!n || value === '' || (others < n && (!from.length || from.includes(was))));
     const without = (list) => (list || []).filter((s) => s.toLowerCase() !== was);
     if (!stays) character.skills = without(character.skills);
     if (!stays && !given.includes(was)) character.expertise = without(character.expertise);

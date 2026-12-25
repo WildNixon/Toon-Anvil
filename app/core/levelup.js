@@ -5,7 +5,7 @@
  */
 
 import { setChoice } from './derive.js';
-import { backgroundGifts, classSkills } from './feats.js';
+import { backgroundGifts, skillLines } from './feats.js';
 import { spellbookProblems } from './rules2024.js';
 
 /** Answers that belonged to an answer being changed. */
@@ -85,11 +85,8 @@ export function openQuestions(ch, derived, compendium) {
       out.push({ key: `subclass:${i}`, text: `${cls.name} subclass` });
     }
   });
-  // A species' skill that the background gives too is one short: another may be named.
-  for (const c of derived?.choices || []) if (!c.value || (c.ticks && c.problem)) out.push({ key: c.key, text: c.name });
-
-  const skills = skillsOwed(ch, derived, compendium);
-  if (skills) out.push({ key: 'skills', text: skills });
+  for (const c of derived?.choices || []) if (!c.value) out.push({ key: c.key, text: c.name });
+  out.push(...skillLines(ch, derived, compendium.classes));
 
   const book = spellbookProblems(ch, compendium.classes || [], compendium.spells || [],
     (derived?.grantedSpells || []).map((s) => s.name));
@@ -99,22 +96,4 @@ export function openQuestions(ch, derived, compendium) {
     left(book.budget.prepared - book.count.prepared, 'prepared spell', 'prepared spells');
   }
   return out;
-}
-
-/**
- * The class skills a hero is short of, in words, or null when all are ticked.
- * One ticked that the background, the species or a feat gives as well is not one of
- * them: by the rules another is picked in its place. The species' own skill
- * is a question by itself.
- */
-function skillsOwed(ch, derived, compendium) {
-  const cls = (compendium.classes || []).find((c) => c.id === String(ch.classes?.[0]?.class).toLowerCase());
-  const given = new Set([
-    ...(derived?.choices || []).filter((c) => /^species:/.test(c.key)).map((c) => c.value),
-    ...(derived?.features || []).filter((f) => /^feat:/.test(f.id) || /^(Species|Background)\b/.test(f.origin))
-      .flatMap((f) => (f.effects || []).filter((e) => e.type === 'proficiency' && e.kind === 'skill'))
-      .flatMap((e) => (e.values || []).map((s) => s.toLowerCase()))]);
-  const own = new Set((ch.skills || []).map((s) => s.toLowerCase()).filter((s) => !given.has(s)));
-  const short = classSkills(cls).n - own.size;
-  return short > 0 ? `${short} more ${short === 1 ? 'skill' : 'skills'}` : null;
 }
