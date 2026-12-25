@@ -119,3 +119,28 @@ reasons are in the prereg's amendment A2.
   of the cases, and give the buyer enough money.
 - **Q11. A thing whose `text` is `""`.** "Null when it has none" can mean it. **Graded: `words` is `thing.text`**, so `""`. Keep it out of the cases.
 - **Q12. Two copies in one case.** `sent` is no part of "same unit", so two `POST` lines of one reader in one `case` about two records are one unit.
+
+## After the contract's Amendments 3 and 4
+
+Written 2026-12-25T14:33+00:00 by EMP-15 (the lane's grader, fourth round), before any 3.11 code and before any data, from the contract at sha256
+`76aec504a337ce833b01b68ed5d2d0b706a1d7c86cd17ed84938bad2436ecf29`. What follows holds where it differs from the text above. The numbers and the
+reasons are in the prereg's amendment A3.
+
+- **R2 is closed.** A count the command deals is not a place. How the app deals its keys is not seen.
+- **Q9 to Q12 are closed.** The `twin` says what it was sent: for a `PUT` and a `POST` the line's own `sent`, letter for letter, with an id that is
+  nobody's in the place of the record's; for the rest null. A stocked row with `qty` 0 or `priceCp` 0, a thing whose `text` is `""`, and two `POST` lines of
+  one reader in one `case` about two records make a wrong unit.
+- **`listCp`.** A thing bought for less than its `costCp` keeps that number as `listCp`. At the same price, for more, or with no `costCp`, the field is absent, and null is wrong.
+- **`held` of a `known` thing** is asked as of a veiled one. A line with a known thing taken back and no `held` was right before and is wrong now.
+- **`kept.jsonl`.** An entry that is no object, a `name` or `damage` that is not text, a `qty` that is a list or an object, one of the six keys at any
+  depth, or a `](` in any text makes the line a wrong unit.
+- **The chest.** In `hands`, `veil` and `said` neither a hero's `id` nor the record's `to` is `:chest`.
+- **B5, coverage lines of this prereg's own.** The contract gives no least number for these, and a rule nobody asks shows nothing. `shelf`, counting lines with such a
+  thing in `drawn`: 4 where it goes for less than its `costCp`, 4 for that or more, 1 for just that. `moves`: 1 line where a thing is given or handed over veiled to `:chest`. `routes`:
+  `/api/trades?whole=1` and `/api/chests?whole=1` by each of `player`, `other`, `unseated` and `as_player`, 8 in all.
+
+### Open, for the contract's owner
+
+- **Q13. A veiled thing in the party chest or in a trade.** Amendment 4 lets a thing go veiled to `:chest`, and `held` counts the chest's tokens. But `kept.jsonl` and `said.jsonl` are
+  about heroes only. No line shows that the server takes the extra keys off a veiled entry in a chest or in a trade, that the DM can say what it is while it lies
+  there, or that the count is right. **Graded: nothing of it.** A chest's lines in `kept` and in `said` would show it; until then a PASS does not speak of it, and the honest grade says so.

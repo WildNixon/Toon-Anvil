@@ -230,7 +230,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G4-artifacts.md",
-    "sha256": "bb9ee0e68278a2279a88575afcc2e2ecfd7983a1c81752f9e68abc388182617b",
+    "sha256": "76aec504a337ce833b01b68ed5d2d0b706a1d7c86cd17ed84938bad2436ecf29",
     "commit": "a84ca29db121930f57ee2d921b375ab45b9459a6",
     "blob": "cacb411dc42d3ac7713d1c4a9673b0231e4fd370",
     "comment": "Read and pinned by EMP-06 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -370,6 +370,61 @@
           "what body the request for nobody's id (`twin`) was sent with: a line has only its status and its answer",
           "whether a shelf's key is its row's place (R2)",
           "what the buyer in `counter` has in the purse, and why the server refused"
+        ]
+      }
+    },
+    {
+      "id": "A3",
+      "at": "2026-12-25T14:33+00:00",
+      "by": "EMP-15 (g4-grader-4): the lane's independent grader, fourth round. Not the builders who wrote the contract or its amendments. Read the contract, the grader's own files, docs/foundry/ROADMAP.md's rows, the gym's runner and the rules data; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G4.json did not exist at commit a0a27d012bd5c620cc86c210fbce83a6aec4a11e, the commit this branch was cut from. By the contract's own Amendment 4 no 3.11 code and no collector had been written, so no run, counted or dev, had produced an artifact.",
+      "why": "The contract gained its Amendment 3 (2026-12-25T04:24+00:00), which answers the grader's R2 and Q9 to Q12, and its Amendment 4 (2026-12-25, no time given), which fits it to the joined code: the book's price kept beside a lower one, who holds a known thing, and what a case may hold. This pins both and brings the lane into line where it is right.",
+      "contract_sha256_before": "bb9ee0e68278a2279a88575afcc2e2ecfd7983a1c81752f9e68abc388182617b",
+      "contract_sha256": "76aec504a337ce833b01b68ed5d2d0b706a1d7c86cd17ed84938bad2436ecf29",
+      "contract_commit": "31587f826755d476cb2b8e72cbb498ded7f17764",
+      "contract_blob": "37f28cbf6c6bb75cecb0a85dafb51414e258996c",
+      "grader_version": "g4-forge-v4 (was g4-forge-v3; no series point under v1, v2 or v3)",
+      "bars_moved": "none lowered. The threshold, the vetoes, the controls, the decision rule and every least number stand. Eleven coverage lines are added. The lane's selftest fails if an amendment lowers a number.",
+      "coverage_added": {
+        "moves: a known thing refused for who holds it": 4,
+        "moves: the same, by back": 2,
+        "moves: the same, by throw": 2,
+        "moves: the same, held given and left out, by each (of 4)": 4,
+        "moves: a known thing taken back or thrown away at held 0": 2,
+        "moves: the same, by each (of 2)": 2,
+        "moves: a thing handed to the party chest": 1,
+        "shelf: a thing bought for less than its price": 4,
+        "shelf: a thing bought for its price or more": 4,
+        "shelf: a thing bought for just its price": 1,
+        "routes: trades and chests read whole, by each reader who can ask (of 8)": 8
+      },
+      "coverage_comment": "The first six are the contract's Amendment 4. The last five are this prereg's own (notes, B5): a rule that no case asks shows nothing. They sit inside the least numbers of lines.",
+      "answers": {
+        "R2": "taken, and closed: a count that the command deals is not a place. The form, that no two rows share a key, and that a key holds no piece of the record's id or the thing's name are graded as before. How the app itself deals the keys is not in an artifact.",
+        "Q9": "taken: `twin` has `sent`. It is null for a GET and a DELETE. For a PUT and a POST it must be, letter for letter, the line's `sent` with another id in the place of the record's; that id has the form of a record's id and is not the id of any secret the lane knows of in the line or in the DM's list of that case. Anything else is a broken promise and a wrong unit.",
+        "Q10, Q11, Q12": "taken: a stocked row with `qty` 0 or `priceCp` 0, a record's thing with a `text` of \"\", and two POST lines of one reader in one case about two records are broken promises and wrong units. What the buyer has in the purse is not in a line.",
+        "removed and counter": "taken; the lane already graded so.",
+        "listCp": "taken: a bought thing has `listCp`, the thing's own `costCp`, when the row's price is lower, and no such field when it is not or when the thing has no price. By the SRD a costly material is asked for by what it is worth, and a bargain does not change that. A bought entry without it was right before and is wrong now. A case whose thing has a `listCp` is a broken promise.",
+        "what `sent` may hold": "taken as promises of the cases: a line of kept.jsonl that breaks one is a wrong unit. The truth of what is kept does not change, and neither does a least number.",
+        "held": "taken, and stricter: a known thing is taken back or thrown away only at `held` 0, as a veiled one is. Such a move with `held` left out or over 0 was right before and is wrong now. Without it the last one who holds the token could never be told.",
+        "to, and the party chest": "taken: `:chest` is text and not empty, so the moves already took it. A line of hands, veil or said whose hero or whose record's `to` is the chest is a wrong unit.",
+        "the kinds of the server": "taken: `trades` and `chests` are read whole by each of the four readers and hold no secret."
+      },
+      "refused": {
+        "nothing is refused outright": "No answer of the two amendments is against the rules or makes the lane weaker. One hole is named and left to the contract's owner: Q13.",
+        "Q13": "Amendment 4 lets a thing be veiled into the party chest and counts the chest's tokens in `held`, but kept.jsonl is about heroes, said.jsonl is about heroes, and no line shows a veiled thing in a chest or in a trade. So no line shows that the server takes the keys away there, that the DM can say what it is there, or that the count is right. The lane does not guess at a truth. A PASS does not speak of it, and the honest grade says so."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "what body the request for nobody's id (`twin`) was sent with",
+          "whether a shelf's key is its row's place, as a question of form (R2): the contract calls a dealt count no place"
+        ],
+        "also": [
+          "whether the app deals a shelf's key at random",
+          "whether `held` is counted right, in the packs and in the party chests: it is a number the case gives",
+          "a veiled thing in a party chest or in a trade (Q13)",
+          "that the server refuses a hero no screen can open, and cuts a link a player may not follow: no line may ask it"
         ]
       }
     }
