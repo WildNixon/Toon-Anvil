@@ -326,6 +326,35 @@ class AWand(Screens):
         self.assertEqual(self.carried("wand")["charges"], {"left": 0, "day": 12, "campaign": "c"})
         self.assertEqual(page.crashed, [])
 
+    def test_a_phone_that_wakes_behind_does_not_fill_a_wand_emptied_today(self):
+        self.pack([{**WAND, "charges": {"left": 3, "day": 12, "campaign": "c"}}, ROPE])
+        page = self.inventory()
+        self.row(page, WAND_ROW, "3 of 7 charges")
+        page.route("**/api/campaigns", lambda r: r.abort())
+        spent = {"left": 0, "day": 13, "campaign": "c"}
+        # The other device, saved through the server, so that this page is told of it.
+        page.evaluate("""async (spent) => {
+          const put = async (kind, id, change) => {
+            const was = await (await fetch(`/api/${kind}/${id}`)).json();
+            const res = await fetch(`/api/${kind}/${id}`, { method: 'PUT',
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...was, ...change(was) }) });
+            if (!res.ok) throw new Error(`${kind}: ${res.status} ${await res.text()}`);
+          };
+          await put('characters', 'kim', (c) => ({ inventory: c.inventory.map((x) => (
+            x.id === 'wand' ? { ...x, charges: spent } : x)) }));
+        }""", spent)
+        self.keep("campaigns", {**CAMPAIGN, "day": 13})
+        self.row(page, WAND_ROW, "No charges until dawn")
+        page.wait_for_timeout(700)
+        self.assertEqual(self.carried("wand")["charges"], spent)
+        page.unroute("**/api/campaigns")
+        page.reload()
+        page.wait_for_selector("main [data-rendered='sheet'] button:visible")
+        self.press(page, "Inventory")
+        self.row(page, WAND_ROW, "No charges until dawn")
+        self.assertEqual(self.carried("wand")["charges"], spent)
+        self.assertEqual(page.crashed, [])
+
     def test_one_that_needs_attunement_is_not_used_without_it(self):
         self.pack([FIREBALLS, ROPE])
         page = self.inventory()

@@ -459,6 +459,14 @@ class ADraftShelf(Screens):
         self.assertEqual((first["key"], first["priceCp"], first["qty"]), (before[0]["key"], 1234, 7))
         self.assertEqual(page.crashed, [])
 
+    def test_the_first_press_after_typing_a_regard_counts(self):
+        page = self.stocked()
+        page.fill("input[aria-label='Regard for the party']", "7")
+        self.slow_press(page, "button:text-is('Open this shop')")
+        self.came(lambda: bool(self.opened()), True)
+        self.assertEqual(self.opened()["standing"], 7)
+        self.assertEqual(page.crashed, [])
+
 
 class OneThingToOneHero(Screens):
     """One thing out of a hoard, to one hero (ITEM-06). The buttons are in app/modes/dm/panels.js."""

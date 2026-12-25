@@ -314,6 +314,15 @@ class ItemRulesOnTwoScreens(Bench):
         self.shows(page, "Rules (1)", ".own-row")
         self.assertEqual(page.crashed, [])
 
+    def test_two_rules_removed_quickly_are_both_gone(self):
+        self.SASH = {**self.SASH, "effects": [*self.SASH["effects"], {"type": "save_bonus", "value": 1}, self.STRONG]}
+        page = self.opened_rules()
+        page.evaluate("""() => { for (const w of ['Armor Class', 'saving throw']) {
+          const b = [...document.querySelectorAll('.own-rules button')].find((x) => (x.getAttribute('aria-label') || '').includes('Remove the rule') && x.getAttribute('aria-label').includes(w));
+          b.click(); b.click(); } }""")
+        self.came(self.rules, [self.STRONG])
+        self.assertEqual(page.crashed, [])
+
 
 class KeepThisVersion(Bench):
     def keep_it(self, page):

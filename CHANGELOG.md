@@ -25,6 +25,7 @@ drunk from the pack, and the DM works a shelf before opening it.
   raises Armor Class and saves, on the sheet and on the DM's party table.
   Gauntlets of Ogre Power set Strength to 19. Two of the same thing count once.
   Each item in the pack says whether it counts, and if not, why.
+  44 of the SRD's magic items do this. The rest say what they do in words.
 - **Rules for the DM's own items.** Setup has a Rules button on every item the
   DM made: a bonus to Armor Class or saves, a score set to a number, and the
   rest, from a list in plain words. The rules go with the thing when it is
@@ -40,13 +41,18 @@ drunk from the pack, and the DM works a shelf before opening it.
 - **The DM works the shelf first.** Before a shop is opened, change a price or a
   count, take a thing off, add one by name, and choose what is kept for friends.
   The dearest few are still kept back at first, and one tick lets them all go.
-- **Give one thing.** Hand one item of a hoard to one hero, and keep the rest.
+- **Give one thing.** Hand one item of a hoard to one hero, and keep the rest. Or
+  give any thing in the books by its name, with no hoard at all.
 
 ### Changed
 - **Heroes made before 3.8 may see their numbers move.** An item that was ticked
   Equipped did nothing until now. If you had typed its bonus in by hand, take
   that out, or it counts twice.
 - A bonus to Armor Class from a ring or a cloak counts with no armour on.
+
+### Fixed
+- A press on a button straight after typing in a box of a shop is no longer lost.
+- An item of the DM's own keeps its words when it is bought or handed out.
 
 ## [3.7.0] - 2026-12-24
 

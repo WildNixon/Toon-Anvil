@@ -28,7 +28,7 @@ let campaign = null;
 let known = false;        // the campaign has answered, if only to say there is none
 let reading = null;
 let following = false;
-const moved = new Set();  // the counts put on today's day already, so one is saved once
+const keeping = new Set();  // the counts being put on today's day, so one is saved once
 let redraw = null;        // draws the sheet again: whatever the last row was given
 
 /** Rows of ours on the screen. None means the pack is not what is being looked at. */
@@ -37,7 +37,8 @@ const shown = () => Boolean(document.querySelector('.item-use'));
 /**
  * Asked of the server and not of listCampaigns(), which answers a lost read
  * with an empty list. "None" would then be day 0, and a use saved on day 0 has
- * every dawn of the campaign to come.
+ * every dawn of the campaign to come. Resolves true if this very read worked:
+ * `known` only says that one did, once.
  */
 function read() {
   const mine = Promise.resolve().then(() => db.list('campaigns')).then(activeCampaign).then((c) => {
@@ -46,9 +47,11 @@ function read() {
     campaign = c;
     known = true;
     if (turned && shown()) redraw?.();
+    return true;
   }).catch(() => {
     // What was known stands, and the next draw or press asks again.
     if (reading === mine) reading = null;
+    return false;
   });
   reading = mine;
   return reading;
@@ -63,11 +66,16 @@ function follow() {
   return reading || read();
 }
 
-/** Is the day known? If not, nothing is used: it would be written on a day that is a guess. */
-async function dayIsKnown() {
-  await follow();
-  if (!known) toast('The campaign could not be read, so the day is not known. Try again', 'warn');
-  return known;
+/**
+ * Is the day known? If not, nothing is used: it would be written on a day that
+ * is a guess. `now` asks afresh: a phone that slept through a dawn holds a day
+ * that is over, and a count written on it would fill again at the next look.
+ */
+async function dayIsKnown({ now = false } = {}) {
+  follow();
+  const sure = now ? await read() : (await reading, known);
+  if (!sure) toast('The campaign could not be read, so the day is not known. Try again', 'warn');
+  return sure;
 }
 
 const recount = (it, hero) => recounted(it, dayOf(campaign, hero), campaign?.id ?? null);
@@ -75,17 +83,24 @@ const recount = (it, hero) => recounted(it, dayOf(campaign, hero), campaign?.id 
 /**
  * Save a count that stood on a day that will not come, on today's. It has to be
  * kept, or every later day would start it again and no dawn would ever count.
+ * The day is asked for again first: the count may be right and this screen
+ * behind, as a phone is that has just woken.
  * Nobody asked for this save, so one that is refused is not spoken of.
  */
-function keepCount(it) {
-  const hero = getState().character;
-  const key = `${hero?.id}/${it.id}/${campaign?.id ?? ''}/${dayOf(campaign, hero)}`;
-  if (!hero || moved.has(key)) return;
-  moved.add(key);
-  changeRecord('characters', hero, (c) => ({ ...c,
-    inventory: (c.inventory || []).map((x) => (x.id === it.id ? recount(x, c) : x)) }))
-    .then((next) => { if (getState().character?.id === next.id) setState({ character: next }); })
-    .catch(() => {});
+async function keepCount(it) {
+  const id = getState().character?.id;
+  const key = `${id}/${it.id}`;
+  if (!id || keeping.has(key)) return;
+  keeping.add(key);
+  try {
+    if (!await read()) return;
+    const hero = getState().character;
+    const mine = hero?.id === id && (hero.inventory || []).find((x) => x.id === it.id);
+    if (!mine || recount(mine, hero) === mine) return;
+    const next = await changeRecord('characters', hero, (c) => ({ ...c,
+      inventory: (c.inventory || []).map((x) => (x.id === it.id ? recount(x, c) : x)) }));
+    if (getState().character?.id === next.id) setState({ character: next });
+  } catch { /* the next draw asks again */ } finally { keeping.delete(key); }
 }
 
 const plural = (n) => (n === 1 ? '1 charge' : `${n} charges`);
@@ -101,7 +116,7 @@ async function save(patch) {
 }
 
 async function useCharges(it) {
-  if (!await dayIsKnown()) return;
+  if (!await dayIsKnown({ now: true })) return;
   const spec = chargeSpec(it);
   const hero = getState().character;
   const mine = (hero?.inventory || []).find((x) => x.id === it.id);

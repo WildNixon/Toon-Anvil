@@ -1379,8 +1379,9 @@ const ITEM_HAS = { classPools: [], pools: [], toggles: [], unarmoured: new Set()
  * One change to an item's rules, `change(rules) -> rules`, made to the item as
  * it is NOW: another screen may have changed its words or its rules since this
  * list was drawn. All of the rules are kept or none, and the reason in words.
+ * `what` names the change: the same one pressed twice is one press, another waits its turn.
  */
-const changeItemRules = (row, change) => saving(async () => {
+const changeItemRules = (row, what, change) => saving(async () => {
   const { custom, shadowed, ...stored } = row;
   let wrong = null;
   let record;
@@ -1396,7 +1397,7 @@ const changeItemRules = (row, change) => saving(async () => {
   const { length } = record.effects || [];
   toast(`${row.name || row.id}: ${length ? countRules(length) : 'no rules now'}`, 'ok');
   await readOwn();
-}, `rules:${row.id}`);
+}, `rules:${row.id}:${what}`);
 /** The list without one rule like this one. One that is gone already takes nothing else with it. */
 const without = (rules, rule) => {
   const at = rules.findIndex((r) => same(r, rule));
@@ -1413,10 +1414,10 @@ function itemRulesBox(row) {
     : 'It has no rules: the sheet shows its words and counts nothing. Add one for it to count while it is worn.'));
   rules.forEach((e) => box.append(el('div', { class: 'rule-line' }, el('span', {}, describeEffect(e)),
     el('button', { class: 'act ghost small', 'aria-label': `Remove the rule: ${describeEffect(e)}`,
-      onClick: () => changeItemRules(row, (now) => without(now, e)) }, 'Remove'))));
+      onClick: () => changeItemRules(row, `less ${JSON.stringify(e)}`, (now) => without(now, e)) }, 'Remove'))));
   if (itemRules.form) {
     box.append(ruleForm(itemRules.form, { id: `item:${row.id}`, have: ITEM_HAS, isNew: true,
-      done: (effect) => changeItemRules(row, (now) => [...now, effect]),
+      done: (effect) => changeItemRules(row, 'more', (now) => [...now, effect]),
       cancel: () => { itemRules = { id: row.id }; draw(); } }));
   } else if (itemRules.picking) {
     box.append(kindPicker((type) => {

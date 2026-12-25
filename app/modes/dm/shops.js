@@ -258,6 +258,20 @@ function haggledHere(shop) {
   }));
 }
 
+/**
+ * Run `fn` when the press that is under way has landed. A box is left at the
+ * start of a press on something else: drawn again there and then, the button
+ * under the finger is a new one and the press falls on nothing.
+ */
+let pressed = false;
+document.addEventListener('pointerdown', () => { pressed = true; }, true);
+for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { pressed = false; }, true);
+function afterPress(fn) {
+  const soon = () => setTimeout(() => (pressed ? afterPress(fn) : fn()), 0);
+  if (!pressed) { soon(); return; }
+  document.addEventListener('pointerup', soon, { once: true, capture: true });
+}
+
 export function shopsPanel(draw) {
   const panel = el('div', { class: 'panel rivets' });
   // Drawn again, a fold the DM opened stays open and a box keeps what is in it.
@@ -314,7 +328,7 @@ export function shopsPanel(draw) {
           redraw();
         },
       }, 'Open this shop')));
-    panel.append(rulesOf(draft, (fn) => { draft = fn(draft); redraw(); }));
+    panel.append(rulesOf(draft, (fn) => { draft = fn(draft); afterPress(redraw); }));
     panel.append(whyAsked(draft));
     panel.append(shelfDesk(draft, edit));
     panel.append(shelves(draft, edit, note));
@@ -329,7 +343,7 @@ export function shopsPanel(draw) {
         toast(String(err.message || err), 'bad'); return;
       }
       await readShops();
-      redraw();
+      afterPress(redraw);
     }));
     fold.append(haggledHere(shop) || '');
     fold.append(whyAsked(shop));
