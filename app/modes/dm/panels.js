@@ -312,7 +312,7 @@ function hoardPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
       line.append(sourceChip(v.source));
       if (heroes.length) {
         // Who was chosen for the other lines is still chosen when one line goes.
-        line.append(giveTo(v.name, chosen.get(v), (id) => chosen.set(v, id), 
+        line.append(giveTo(v.name, chosen.get(v), (id) => chosen.set(v, id),
           (id) => (id === CHEST ? chestOne(v) : handOne(from, v, id)),
           { 'data-give': `${from}:${index}`, ...(from === 'items' ? { chest: true, veil: (id) => veilOne(v, id) } : {}) }));
       }
