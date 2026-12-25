@@ -1650,7 +1650,7 @@ class Handler(SimpleHTTPRequestHandler):
         """A save that moves the fight, a concentration or the day may end
         effects on others. Under _write_lock, once it is written."""
         def held(rec):
-            return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")] + giving.waiting(rec or {})
+            return [(rec or {}).get(k) for k in ("concentration", "concentrationId", "concentrationLast")] + giving.behind(rec or {})
 
         mod = self._table()
         table = bool(mod and mod.read().get("open"))
@@ -1766,6 +1766,9 @@ class Handler(SimpleHTTPRequestHandler):
         giver = heroes.get(by) if isinstance(by, str) else None
         if giver and not dm and by not in (who.get("characterIds") or []):
             raise Refused("You can only give from your own hero.", 403)
+        owed = giving.owes(giver, ident) if giver else None
+        if owed and owed.get("held") and owed["held"] != giver.get("concentrationId"):
+            raise Refused(f"You are not concentrating on {owed.get('name')} any more.")
         spell = giving.catalogue().get(ask["key"]) if isinstance(ask.get("key"), str) else None
         clock = giving.casting(giver, spell) if giver and spell else {}
         if clock.get("over") or clock.get("ends") and giving.running(fight) \
