@@ -1149,7 +1149,7 @@ async function ingestPdf(f) {
   if (res.status !== 200) { toast(verdictLine(res), 'bad'); return; }
   toast(verdictLine(res), 'ok');
   shelfListing = null;
-  await openBook(res.document || res.slug, res.name || f.name, holdsAdventure(res));
+  await openBook(res.document || res.slug, res.name || f.name, holdsAdventure(res) && res.category !== 'settings');
 }
 
 /** The reader found an adventure in it, wherever it was filed, or somebody filed it under Adventures. */

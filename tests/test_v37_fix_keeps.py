@@ -399,15 +399,25 @@ class Unsorted(Mill):
         self.shelf["categories"][category].append(book)
         return book
 
+    def drop(self, book):
+        page = self.desk()
+        page.route("**/api/shelf/sections/**", lambda r: r.fulfill(json={"sections": [{"title": "Adventure Hooks", "body": "The mill stands still."}]}))
+        page.route("**/api/shelf", lambda r: r.fulfill(json={**book, "ok": True, "adventure": self.library["documents"][0]["adventure"]})
+                   if r.request.method == "POST" else r.fallback())
+        page.locator("input[type=file][accept*=pdf]").last.set_input_files({"name": "Drowned_Mill.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"})
+        return page
+
     def test_it_opens_from_the_shelf_and_from_the_drop(self):
         book = self.filed("unsorted")
         page = self.review()
         page.close()
-        page = self.desk()
-        page.route("**/api/shelf", lambda r: r.fulfill(json={**book, "ok": True, "adventure": self.library["documents"][0]["adventure"]})
-                   if r.request.method == "POST" else r.fallback())
-        page.locator("input[type=file][accept*=pdf]").last.set_input_files({"name": "Drowned_Mill.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"})
-        page.locator(".adv-rows").first.wait_for()
+        self.drop(book).locator(".adv-rows").first.wait_for()
+
+    def test_a_setting_that_is_dropped_gives_its_sections(self):
+        """A few adventure hooks in it are enough for the reader to see an adventure."""
+        page = self.drop(self.filed("settings"))
+        page.locator(".file-row, .adv-rows").first.wait_for()
+        self.assertEqual((page.locator(".adv-rows").count(), page.locator(".file-row strong").all_inner_texts()), (0, ["Adventure Hooks"]))
 
     def test_a_setting_can_be_read_both_ways(self):
         self.filed("settings")
