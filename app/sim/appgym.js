@@ -12414,6 +12414,8 @@ export const SUITES = [
             }
           }
           c.eq(wrong, [], 'the DC is 15 or their Intelligence, the first die decides, and it is a yes or a no');
+          const all = talk.resolve(gymTalk({ int: 8, suspicion: 4 }), gymMove('threaten'), gymRoll(10, 20, 3), { rules });
+          c.ok(all.dc !== 15, 'and with them on it is another DC', `${all.dc}`);
         },
       },
       {

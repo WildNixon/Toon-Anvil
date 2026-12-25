@@ -242,12 +242,12 @@ function body(at) {
     f.kind === 'pitfall' ? 'puts them off' : 'works on them'}: `), stop(text(f.text))));
   const heard = scene.objections || [];
   return [
-    who || rest.length ? el('p', { class: 'talk-who' }, who ? ['You are talking to ', el('strong', {}, who.name), '.'] : null,
+    who || rest.length ? el('p', { class: 'talk-people' }, who ? ['You are talking to ', el('strong', {}, who.name), '.'] : null,
       rest.length ? ` ${cap(inWords(rest))} listen${rest.length === 1 ? 's' : ''}.` : null) : null,
     patience(scene),
     heard.length ? el('h4', {}, 'What they said') : null,
     heard.length ? el('ul', { class: 'talk-said' }, heard.map((o) => el('li', { class: o.answered ? 'is-answered' : null },
-      o.answered ? el('s', {}, text(o.text)) : text(o.text), o.answered ? el('span', { class: 'chip ok' }, 'Answered') : null))) : null,
+      o.answered ? el('s', {}, text(o.text)) : text(o.text), o.answered ? ' ' : null, o.answered ? el('span', { class: 'chip ok' }, 'Answered') : null))) : null,
     found.length ? el('h4', {}, 'What you know') : null,
     found.length ? el('ul', { class: 'talk-known' }, found) : null,
     ...(hero ? yourTurn(at) : []),

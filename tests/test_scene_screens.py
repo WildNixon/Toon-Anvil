@@ -502,6 +502,15 @@ class TheDmDecides(Evening):
         self.came(lambda: [t["result"] for t in self.scene()["turns"]], ["token"])
         self.shows(page, "Answered", ".talk-said")
 
+    def test_a_secret_learned_during_the_talk_can_be_played_for_them(self):
+        dm = self.opened()
+        dm.click(".talk-panel summary:text-is('Play something')")
+        self.shows(dm, "has nothing to play yet.", ".talk-panel")
+        self.post("/api/events", [{"id": "ev-late", "ts": "2026-12-25T10:00:00.000Z", "type": "secret_learned", "characterId": "kim",
+                                   "for": "party", "payload": {"what": "The toll was never lawful"}}], token=self.dm)
+        self.press(dm, "No roll: it works")
+        self.shows(dm, "The toll was never lawful", ".talk-panel")
+
     def test_the_rumour_goes_round_as_the_dm_wrote_it(self):
         dm = self.opened()
         self.press(dm, "End the talk")

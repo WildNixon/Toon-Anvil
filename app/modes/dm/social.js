@@ -92,6 +92,7 @@ function take(scene) {
   const now = scene._error ? scene : soundScene(scene);
   rows = rows.some((s) => s.id === now.id) ? rows.map((s) => (s.id === now.id ? now : s)) : [...rows, now];
   settleMarks();
+  if (bag?.list) fillBag();
 }
 
 /**
@@ -125,6 +126,7 @@ async function readOnce() {
     logOf(['social_move']).then((all) => { moves = all; }, () => {}),
     people.length ? null : db.list('npcs').then((all) => { people = all; }, () => {}),
     home && !camp ? db.get('campaigns', home).then((c) => { camp = c || null; }, () => {}) : null,
+    bag?.list ? fillBag() : null,
   ]);
   // Not waited for: it asks other programs whether they are there.
   capabilities().then((c) => {
@@ -628,7 +630,7 @@ function anotherWay(scene, t, npc, mine, feel) {
 function theySay(scene) {
   if (scene.simple) return null;
   const row = (o) => el('li', { class: o.answered ? 'is-answered' : null }, el('span', { class: 'grow' }, el('b', {}, `${scene.objections.indexOf(o) + 1}. `),
-    o.answered ? el('s', {}, o.text) : o.text, o.answered ? el('span', { class: 'chip ok' }, 'Answered') : null),
+    o.answered ? el('s', {}, o.text) : o.text, o.answered ? ' ' : null, o.answered ? el('span', { class: 'chip ok' }, 'Answered') : null),
   o.answered ? null : btn('Answered', () => objection(scene, { answer: o.id }), { name: `Answered: ${o.text}` }),
   o.answered || o.shown ? null : btn('Say it now', () => objection(scene, { say: o.id }), { name: `Say it now: ${o.text}` }));
   const out = scene.objections.filter((o) => o.shown || o.answered);
@@ -654,7 +656,7 @@ function dcWords(seen) {
 
 /** "Interest +1, Patience -1. It answers "I gave my word"." */
 function onWords(scene, on) {
-  const say = (id) => scene.objections.find((o) => o.id === id)?.text;
+  const say = (id) => (scene.objections.find((o) => o.id === id)?.text || '').replace(/\.$/, '');
   const clocks = [on.interest ? `Interest ${sign(on.interest)}` : '', on.patience ? `Patience ${sign(on.patience)}` : ''].filter(Boolean).join(', ');
   return [clocks ? `${clocks}.` : 'No clock moves.', on.answers ? `It answers "${say(on.answers)}".` : '', on.says ? `Then they say "${say(on.says)}".` : '',
     on.suspicion ? 'They will suspect you more.' : ''].filter(Boolean).join(' ');
@@ -926,14 +928,24 @@ function emptyDraft(id) {
 
 /* ---- what a hero holds, and what the DM hands out ---- */
 
-let bag = null;             // { hero, list }: the hand as last read
+let bag = null;             // { key, list, events, pages }: the hand as last read
+
+/** What was learned or handed out since is in it too: read again with every step of the talk. */
+async function fillBag() {
+  const mine = bag;
+  const was = JSON.stringify([mine.events, mine.pages]);      // before the read: the log is one list, and grows in place
+  try {
+    const [events, pages] = await Promise.all([logOf(OF_HAND), db.list('pages')]);
+    Object.assign(mine, { events, pages, list: true });
+    if (bag === mine && was !== JSON.stringify([events, pages])) paintTalks();
+  } catch { if (bag === mine && !mine.list) bag = null; }
+}
 
 function hand(scene, d, spent, set) {
   const key = `${scene.id}:${d.hero}`;
   if (bag?.key !== key) {
     bag = { key, list: null };
-    Promise.all([logOf(OF_HAND), db.list('pages')]).then(([events, pages]) => { if (bag?.key === key) { bag.events = events; bag.pages = pages; bag.list = true; paintTalks(); } },
-      () => { if (bag?.key === key) bag = null; });
+    fillBag();
   }
   const given = scene.tokens.filter((t) => t.heroId === d.hero);
   const list = bag?.list ? handOf({ events: bag.events, pages: bag.pages, heroId: d.hero, given, played: [...spent] }).filter((t) => !spent.has(t.id)) : [];
