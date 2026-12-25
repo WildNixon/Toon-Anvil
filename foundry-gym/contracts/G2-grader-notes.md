@@ -193,3 +193,51 @@ two different rarities among them. One of the thirteen does not count as "a poti
 `editShelf` draw a key at random, and what `refuse_counter` turns away. For that last one, by the contract's own rules the
 dearest price a counter can ask is four times the shelf's price exactly (a row of 2 copper asks 8, at a region of 2, an attitude of -15, an Unfriendly keeper
 and the most demand). "More than four times" lets it through; "four times or more" would not.
+
+## After Amendment 3
+
+Written 2026-12-25T04:11+00:00 by EMP-11 (g2-grader-4), from the contract at sha256
+`7f70d29d5ec5bedca5d05089c59b27144773e4f9a2c564e6e00117b73689af0c`, after two dev runs that I did not see, and before any counted data.
+Where this part and the text above differ, this one holds. The prereg's amendment A3 has the pin and the list of changes.
+
+**Settled: S6 and Q9.** I read the book's own text of the six things.
+
+- Elemental Gem (200 GP), Manual of Golems and Candle of Invocation (20,000 GP each) cost half, before the shop's `markup`. That is right by the SRD.
+- Necklace of Fireballs, Bag of Beans (4,000 GP each) and Deck of Illusions (400 GP) cost all of it. The SRD's text does not say which they are, so I take it as
+  **this app's own choice**, as the contract calls it. The reason it gives, many uses, does not part them cleanly from what is halved: glue,
+  solvent and dust of dryness hold many uses too, and the bag of beans is no longer magical when empty.
+
+**Refused: S7, one more thing that is used up and is priced whole.** `marvelous-pigments`: 1d4 pots, and each painting expends one. That is the same case as
+Sovereign Glue, ounce by ounce, which is halved. A `price_again` line with it is **ungraded**, and a run with one cannot say PASS: keep it out of the cases. To
+have it graded, a dated amendment says if it is half or whole, and why. I would halve it. The Robe of Useful Items, the Efreeti Bottle and the Chime of
+Opening hold many uses, and I grade them whole by the choice above.
+
+**`good` of a name in another script (R188): how I read it.**
+
+- "A letter outside a to z": big letters A to Z are inside. A letter is what Unicode calls one (its categories L). So a curly apostrophe, a star or a digit
+  of another script is none, and "Smith’s Tools" keeps the rule it had.
+- One such letter keeps the whole name: "Épée du Roi +1" gives "épée du roi +1", with its spaces and its plus sign.
+- The rule holds for the `good` of every record, in all four files that have purchases, and not in `demand.jsonl` alone.
+
+**N1. Ungraded: names where the contract's words can be read two ways.** Keep them out of the cases, or say the rule in an amendment:
+
+- No letter of another script, but a mark set on a letter ("é" written as "e" and an accent), a letter number (Ⅳ) or a ringed letter (Ⓐ).
+- A letter that is outside a to z only until it is made small (the Kelvin sign, and the Turkish big I with a dot).
+- A name in another script with a sign at one end that not every language's own cut takes for a space (U+FEFF, U+0085, U+001C to U+001F).
+
+**A hole that stays.** A name with no letter and no digit of a to z and 0 to 9 ("★", "⚔") still gives an empty `good`, so two such
+names are one thing in the market. The contract says so ("every other name keeps the rule it had"), and it is graded so. And "é" as
+one sign and as two are two names: the rule does not bring them together.
+
+**Another campaign's sales (R189).** This lane does not see the rule. A line whose record, payload or entry of `bought` has a `campaignId` is a wrong unit, for
+the contract says no line of this lane carries one. If the shipped `purchaseEvent()` writes it, say so by an amendment before the run.
+
+**How the new least numbers are read.**
+
+| Line | At least | Counted when |
+|---|---|---|
+| `price_again`: each of the three that join | 3 kinds | the shop is offered; one line may hold all three. They do not count as "one of the thirteen" |
+| `price_again`: one of the three that stay whole | 1 | the shop is offered |
+| `demand`: two things named in another script, one of which counts | 1 | the asked thing and both bought ones have such a letter, both were bought in the region zero to nine days ago, and the rule from before would take the two for one thing and ask for another factor. "炎の剣" and "氷の剣" do; "Épée" and "Étui" do not |
+
+**Still open:** Q8 (a `cut` or a `remove` of a faction that is not there), S7 and N1.
