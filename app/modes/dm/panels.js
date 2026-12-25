@@ -169,6 +169,7 @@ function hoardPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   row.append(field('Seed', seedIn));
 
   const indivWrap = el('label', {
+    class: 'loot-one',
     style: 'display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:6px',
   });
   indivWrap.append(indiv);

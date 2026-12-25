@@ -92,7 +92,7 @@ function shelves(shop, edit = null, note = null) {
   };
   for (const item of shop.stock) {
     const ask = (cp) => asPrice(unitPrice(cp, 0, priceModFor(campaign), regard));
-    const asked = el('td', { class: 'mono' }, ask(item.priceCp));
+    const asked = el('td', { class: 'mono', 'data-head': 'Asked' }, ask(item.priceCp));
     const kind = [KINDS[item.kind] || item.kind, item.rarity || (item.kind === 'magic' ? 'no rarity' : null)]
       .filter(Boolean).join(', ');
     if (!edit) {
@@ -113,13 +113,13 @@ function shelves(shop, edit = null, note = null) {
           onChange: (e) => edit({ op: 'reserve', key: item.key, on: e.target.checked }),
         }), ' Kept for friends'),
         aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
-      el('td', {}, kind),
-      el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
-      el('td', {}, box(`Price of ${item.name}, in GP`, item.key, item.priceCp,
+      el('td', { 'data-head': 'Kind' }, kind),
+      el('td', { class: 'mono', 'data-head': 'Book price' }, item.costCp ? asPrice(item.costCp) : 'none'),
+      el('td', { 'data-head': 'Its price, in GP' }, box(`Price of ${item.name}, in GP`, item.key, item.priceCp,
         { what: 'price', min: '0.01', step: '0.01', shown: (cp) => cp / 100, kept: (cp) => { asked.textContent = ask(cp); } },
         (v) => Math.round(Number(v) * 100), (cp) => ({ op: 'price', key: item.key, priceCp: cp }))),
       asked,
-      el('td', {}, box(`How many of ${item.name}`, item.key, item.qty,
+      el('td', { 'data-head': 'Count' }, box(`How many of ${item.name}`, item.key, item.qty,
         { what: 'count', min: '1', max: '99', step: '1', shown: (n) => n },
         (v) => Math.min(99, Math.max(1, Math.round(Number(v)) || 0)),
         (qty) => ({ op: 'count', key: item.key, qty }))),

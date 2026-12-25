@@ -434,6 +434,16 @@ class ADraftShelf(Screens):
         page.wait_for_timeout(80)
         page.mouse.up()
 
+    def test_a_row_of_the_shelf_fits_a_phone(self):
+        page = self.stocked()
+        for width in (390, 360):
+            page.set_viewport_size({"width": width, "height": 800})
+            out = page.evaluate("""(w) => [...document.querySelectorAll('.shelf-draft tr[data-row] :is(input, button)')]
+              .map((n) => [n.getAttribute('aria-label'), n.getBoundingClientRect(), n.type])
+              .filter(([, r, type]) => r.left < 0 || r.right > w - 8 || (type === 'checkbox' ? r.width > 30 : r.height < 44)).map(([l, r]) => [l, r.right, r.width])""", width)
+            self.assertEqual(out, [], width)
+            self.assertLessEqual(page.evaluate("() => { const w = document.querySelector('.shelf-draft').parentNode; return w.scrollWidth - w.clientWidth; }"), 0)
+
     def test_the_first_press_after_typing_in_a_box_counts(self):
         page = self.stocked()
         before = self.rows(page)
