@@ -11719,6 +11719,127 @@ export const SUITES = [
       },
     ],
   },
+  /* ---------------- a thing nobody has named -------------------------- */
+  {
+    id: 'veil',
+    title: 'A thing nobody has named yet',
+    why: 'The DM hands over a grey ring. Until they say what it is, no number, no word '
+       + 'and no field on anybody\'s screen may tell more than what it looks like.',
+    scenarios: [
+      {
+        id: 'only_its_look_is_in_the_pack',
+        title: 'The entry is made of the look, and a field nobody has heard of cannot come along',
+        async run(c) {
+          c.feature('inventory', 'magic-items');
+          const { VEIL_KEYS, isVeiled, canVeil, veiledEntry } = await import('../core/veil.js');
+          const equipment = await (await import('../core/db.js')).compendium('equipment');
+          const thing = { name: 'Aegis of the Tides', kind: 'magic', rarity: 'rare', attunement: true, magical: true, bonus: 1, charges: { now: 3, max: 3 },
+            effects: [{ type: 'ac_bonus', value: 1 }], text: 'It pulls at the sea.', costCp: 990000, someday: { tells: 'all' } };
+          const of = (more = {}) => veiledEntry({ ...thing, ...more }, { name: ' A  grey thing ', text: 'Cold.' }, equipment, 'u-1');
+          const bare = of();
+          c.eq([Object.keys(bare).filter((k) => !VEIL_KEYS.includes(k)), bare.name, bare.costCp, bare.veil, isVeiled(bare)], [[], 'A grey thing', 0, 'u-1', true], 'its look and its token');
+          const asks = (base, more) => { const e = of({ base, ...more }); return [e.base, e.strength ?? null, e.stealth ?? null, Object.keys(e).filter((k) => !VEIL_KEYS.includes(k)).length]; };
+          c.eq([asks('Plate Armor', { strength: '--', stealth: '--' }), asks('Padded Armor'), asks('Shield', { stealth: 'Disadvantage' }), asks('Longsword', { strength: 'Str 19' })],
+            [['Plate Armor', 'Str 15', 'Disadvantage', 0], ['Padded Armor', null, 'Disadvantage', 0], ['Shield', null, null, 0], ['Longsword', null, null, 0]],
+            'plate, padded armour and a shield say what their plain base asks, and never what the thing does');
+          c.ok(!JSON.stringify([bare, of({ base: 'Longsword' })]).match(/Tides|sea|990000|tells/), 'nothing of the thing is in it');
+          c.eq([canVeil(thing), canVeil({ name: 'Rope', kind: 'gear' }), canVeil(null)], [true, false, false], 'a plain rope has nothing to keep back');
+        },
+      },
+      {
+        id: 'a_cover_that_tells',
+        title: 'A cover with the true name in it is refused, and says why',
+        async run(c) {
+          c.feature('magic-items');
+          const { coverProblems, COVER_WORDS } = await import('../core/veil.js');
+          const thing = { name: 'Longsword +1', magic: 'Flame Tongue', kind: 'magic', rarity: 'rare' };
+          const p = (name, text) => coverProblems(thing, { name, text });
+          c.eq([p('An old blade', 'Warm to the hand.'), p('A FLAME-tongue!'), p('A blade', 'Some call it flame tongue.'), p('Flame tongues'), p('!?'), p('x'.repeat(81)), p('A blade', 'y'.repeat(601))],
+            [[], ['tells'], ['tells'], [], ['name'], ['name'], ['text']], 'its name, or the magic in it, in the name or in the words');
+          c.eq(coverProblems({ name: 'Rope' }, { name: 'Rope' }), ['plain', 'tells'], 'every fault at once');
+          c.ok(p('Flame tongue').every((k) => COVER_WORDS[k]?.length > 10), 'each has words for the screen');
+        },
+      },
+      {
+        id: 'on_the_sheet_it_does_nothing',
+        title: 'No attunement, charge, rule or recipe comes of a look, whatever it is called',
+        async run(c, { sources }) {
+          c.feature('inventory', 'attunement', 'item-effects', 'item-charges');
+          const { wornEffects, needsAttunement, canAttune, countedWords } = await import('../core/items.js');
+          const { chargeSpec, consumable } = await import('../core/charges.js');
+          const { describeItem } = await import('../modes/shop/describe.js');
+          const { compendium } = await import('../core/db.js');
+          const [magicItems, equipment] = await Promise.all([compendium('magic-items'), compendium('equipment')]);
+          const look = (name, more = {}) => ({ id: 'look', name, kind: 'gear', qty: 1, equipped: true, veil: 'u-1', ...more });
+          const real = { id: 'real', name: 'Cloak of Protection', kind: 'magic', attunement: true, equipped: true, attuned: true };
+          const ac = (...inventory) => derive(makeChar({ inventory }), sources).ac;
+          c.eq([ac(look('Cloak of Protection', { attuned: true })) - ac(), ac(real) - ac(), ac(real, look('Cloak of Protection')) - ac()], [0, 1, 1],
+            'a look with a real name adds nothing, and takes nothing from the real one beside it');
+          c.eq(wornEffects({ inventory: [real, look('Cloak of Protection')] }).map((w) => [w.from, w.counted]).sort(), [[['look'], false], [['real'], true]], 'each has a line of its own');
+          c.ok(!countedWords({ inventory: [look('Cloak of Protection')] }).look, 'the pack says nothing of numbers beside it');
+          c.eq(magicItems.filter((m) => needsAttunement(look(m.name)) || chargeSpec(look(m.name)) || consumable(look(m.name)) || unmade(look(m.name, { kind: 'magic' }), { items: magicItems, equipment })).map((m) => m.name), [],
+            'no name in the book gives it an Attune button, a charge, a Drink button or a choice of base');
+          c.ok(!canAttune(makeChar({ inventory: [look('Cloak of Protection', { equipped: false })] }), 'look').ok, 'and it cannot be attuned to by hand');
+          const facts = JSON.stringify(describeItem(look('Cloak of Protection', { kind: 'magic', text: 'Grey wool.' }), { items: magicItems, equipment }));
+          c.ok(/Nobody has said what this is/.test(facts) && /Grey wool/.test(facts) && !/saving throws/.test(facts), 'its words are the DM\'s, not the book\'s', facts.slice(0, 200));
+        },
+      },
+      {
+        id: 'it_is_not_used_up_by_a_spell',
+        title: 'A look called a diamond is not eaten by a spell, and may be shown for one',
+        async run(c) {
+          c.feature('inventory', 'cast-questions');
+          const { findMaterial, loadMaterials, materialsFor } = await import('../core/materials.js');
+          await loadMaterials();
+          const has = (id, name, more) => Boolean(findMaterial([{ id: 'x', name, kind: 'gem', qty: 1, valueGp: 5000, ...more }], materialsFor({ id })[0]));
+          c.eq([has('revivify', 'Diamond', {}), has('revivify', 'Diamond', { veil: 'u-1' }), has('identify', 'Pearl', { veil: 'u-1' })], [true, false, true], 'used up, and only shown');
+        },
+      },
+      {
+        id: 'said_in_its_place',
+        title: 'Said, it becomes the thing where it lies, and the Story joins the two names',
+        async run(c, { sources }) {
+          c.feature('inventory', 'events');
+          const { sayWhatItIs, itemKnownEvent } = await import('../core/veil.js');
+          const { describe } = await import('../core/events.js');
+          const look = { id: 'a', name: 'A grey cloak', kind: 'gear', qty: 1, equipped: true, note: 'from the well', veil: 'u-1' };
+          const record = { state: 'veiled', veil: 'u-1', cover: { name: 'A grey cloak' },
+            thing: { name: 'Cloak of Protection', kind: 'magic', attunement: true, rarity: 'uncommon' } };
+          const hero = makeChar({ inventory: [{ id: 'r', name: 'Rope' }, look, { ...look, id: 'b', veil: 'u-2' }] });
+          const { character, said } = sayWhatItIs(hero, record);
+          c.eq([said, character.inventory.map((i) => i.name)], [['a'], ['Rope', 'Cloak of Protection', 'A grey cloak']], 'the one with its token, in its place, and not the one that only looks like it');
+          c.eq([character.inventory[1].note, character.inventory[1].equipped, character.inventory[1].veil ?? null], ['from the well', true, null], 'the holder\'s note stays and the token goes');
+          c.eq(derive({ ...character, inventory: character.inventory.map((i) => ({ ...i, attuned: i.id === 'a' })) }, sources).ac - derive(hero, sources).ac, 1, 'and now it counts');
+          c.ok(sayWhatItIs(hero, { ...record, state: 'waiting' }).character === hero, 'one that was not handed over veiled changes nothing');
+          c.eq([12, '3', 2.5, null, undefined].map((day) => itemKnownEvent('kim', record, { day }).payload.day ?? null), [12, null, null, null, null], 'a day that is no whole number is left out');
+          c.ok(/A grey cloak is Cloak of Protection/.test(describe('item_known', itemKnownEvent('kim', record, null).payload)), 'the Story says both names');
+        },
+      },
+      {
+        id: 'a_drawer_goes_round_in_a_backup',
+        title: 'A backup holds the drawer whole, and an older app refuses it in words',
+        async run(c) {
+          c.feature('storage', 'backup');
+          const { MemoryAdapter } = await import('../core/db.js');
+          const { makeBackup, planRestore, readFile, restore } = await import('../core/transfer.js');
+          const record = { id: 'mk-1', campaignId: 'c', state: 'veiled', veil: 'u-1', cover: { name: 'A grey ring', text: '' }, thing: { name: 'Ring of Tides', effects: [{ type: 'ac_bonus', value: 1 }] } };
+          const look = { id: 'a', name: 'A grey ring', veil: 'u-1' };
+          const a = new MemoryAdapter();
+          await a.put('drawer', { ...record });
+          await a.put('characters', makeChar({ id: 'kim', inventory: [look] }));
+          const file = await makeBackup(a);
+          c.eq(file.version, 4, '3.10 reads up to 3, and would leave the drawer out without a word');
+          const b = new MemoryAdapter();
+          await restore(b, await planRestore(b, readFile(JSON.stringify(file))));
+          const { updatedAt, ...back } = await b.get('drawer', 'mk-1');
+          c.eq(back, record, 'the thing, its cover and its token');
+          c.eq((await b.get('characters', 'kim')).inventory, [look], 'and the hero has only its look');
+          await a.del('drawer', 'mk-1');
+          c.ok((await makeBackup(a)).version < 4, 'with nothing in the drawer an older app still opens it');
+        },
+      },
+    ],
+  },
   /* ---------------- a made thing ---------------------------------- */
   {
     id: 'making',

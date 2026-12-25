@@ -795,7 +795,7 @@ Two harnesses run in the browser once the server is up:
 | Page | Asks |
 |---|---|
 | `/sim/sim.html` | **Is this subclass balanced?** Campaigns, ablation, auto-tune. |
-| `/sim/gym.html` | **Does the app work?** Graded integration tests across 45 suites. |
+| `/sim/gym.html` | **Does the app work?** Graded integration tests across 46 suites. |
 
 ### The application gym
 
