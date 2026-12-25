@@ -331,6 +331,16 @@ async function atATalk(ctx, play) {
   } finally { await initDb({ inject: shared }); }
 }
 
+/** A talk with one person in it, who is nothing to anybody yet. `person` and `more` are laid over them. */
+function gymTalk(person = {}, more = {}) {
+  return { id: 'gym-talk', state: 'live', cast: ['npc'], speaker: 'npc', interest: 2, patience: 3, helped: false, flat: false, simple: false,
+    objections: [], facts: [], claims: [], turns: [],
+    people: { npc: { name: 'Tamsin', archetype: 'keeper', int: 10, trust: 0, respect: 0, fear: 0, affection: 0, suspicion: 0, start: 0, motivations: [], pitfalls: [], gates: [], reply: null, ...person } }, ...more };
+}
+
+const gymMove = (approach, more = {}) => ({ id: null, heroId: 'gym-mira', approach, stance: 'sincere', find: null, help: false, token: null, claim: null, lean: null, attitude: null, ...more });
+const gymRoll = (a, b, skill, more = {}) => ({ dice: [a, b], skill, total: null, added: null, ...more });
+
 const TALK_ONLY = 'TALKONLYTHEDMSEES';
 const TALK_KEYS = ['id', 'state', 'title', 'campaignId', 'updatedAt', 'liveAt', 'cast', 'patienceBand', 'objections', 'found', 'helped', 'simple',
   'tokens', 'played', 'heard', 'interest'];
@@ -12339,6 +12349,89 @@ export const SUITES = [
           c.eq([one.mode, one.nat], ['flat', 4], 'two reasons for and one against are one plain die');
           const better = social.playTurn(start(), move('appeal', 'sincere', { lean: { up: ['Enhance Ability'], down: [] } }), dice(4, 19, 5), rules);
           c.eq([better.mode, better.nat], ['advantage', 19], 'and a reason for alone is the better of two');
+        },
+      },
+      {
+        id: 'turns_by_the_rules',
+        title: 'A turn moves the clocks by the rules, and one that is refused moves nothing',
+        async run(c, ctx) {
+          c.feature('social.engine');
+          const { social: talk, rules } = await talkParts(ctx);
+          const play = (s, m, d) => talk.playTurn(s, m, d, rules);
+          const read = (x) => [x.refused, x.result, x.dc, x.mode, x.scene.interest, x.scene.patience];
+          const appeal = { id: 'm1', text: 'x', approach: 'appeal', found: true };
+          const money = { id: 'o1', text: 'x', tags: ['money'], shown: true, answered: false };
+
+          c.eq(read(play(gymTalk(), gymMove('bargain'), gymRoll(10, 1, 5))), [null, 'won', 15, 'flat', 3, 2], 'made exactly: one Interest for one Patience');
+          c.eq(read(play(gymTalk(), gymMove('bargain'), gymRoll(15, 1, 5))), [null, 'won5', 15, 'flat', 3, 3], 'five over with nothing in the way costs nothing');
+          c.eq(read(play(gymTalk(), gymMove('bargain'), gymRoll(5, 1, 5))), [null, 'lost5', 15, 'flat', 1, 2], 'five under with nothing left to say: Interest goes as well');
+          c.eq(read(play(gymTalk(), gymMove('bargain', { stance: 'pressing' }), gymRoll(12, 1, 5))), [null, 'won', 15, 'flat', 3, 2], 'pressing gains one, like any other, when nobody knows what moves them');
+          c.eq(read(play(gymTalk({ motivations: [appeal] }), gymMove('appeal', { stance: 'pressing' }), gymRoll(6, 1, 5))), [null, 'won', 10, 'flat', 4, 2], 'and two when it is known');
+          c.eq(read(play(gymTalk(), gymMove('bargain', { stance: 'pressing' }), gymRoll(9, 1, 5))), [null, 'lost', 15, 'flat', 2, 1], 'a press that fails costs two');
+          c.eq(read(play(gymTalk({ suspicion: 2 }, { objections: [money] }), gymMove('bargain'), gymRoll(9, 1, 5))), [null, 'lost5', 19, 'flat', 1, 2], 'Suspicion and what stands in the way are on the DC');
+
+          const card = { id: 'tok', kind: 'evidence', text: 'The bill', tags: ['money'], answers: null };
+          const shown = play(gymTalk({}, { objections: [money] }), gymMove('appeal', { token: card }), null);
+          c.eq([shown.result, shown.dc, shown.scene.interest, shown.scene.patience, shown.scene.objections[0].answered], ['token', null, 3, 3, true], 'what answers them needs no roll and costs nothing');
+          c.eq(play(shown.scene, gymMove('appeal', { token: card }), gymRoll(9, 9, 5)).refused, 'token_spent', 'and is played once');
+
+          for (const [why, s, m] of [['over', gymTalk({}, { patience: 0 }), gymMove('appeal')], ['approach', gymTalk(), gymMove('beg')], ['nothing_left', gymTalk(), gymMove('probe', { find: 'motivation' })], ['dice', gymTalk(), gymMove('appeal')]]) {
+            const out = play(s, m, gymRoll(0, 21, 5));
+            c.ok(out.refused === why && out.scene === s, `refused for "${why}", and nothing moved`, String(out.refused));
+          }
+        },
+      },
+      {
+        id: 'one_die',
+        title: 'For and against at once is one die, and what others gave is on the total',
+        async run(c, ctx) {
+          c.feature('social.engine');
+          const { social: talk, rules } = await talkParts(ctx);
+          const die = (person, more, dice = gymRoll(4, 17, 5)) => { const x = talk.playTurn(gymTalk(person), gymMove('bargain', more), dice, rules); return [x.mode, x.nat, x.total]; };
+          c.eq(die({}, { help: true }), ['advantage', 17, 22], 'Help: the higher of two');
+          c.eq(die({ trust: -3 }, {}), ['disadvantage', 4, 9], 'Hostile: the lower');
+          c.eq(die({ trust: -3 }, { help: true, lean: { up: [], down: ['Frightened'] } }), ['flat', 4, 9], 'two against and one for is one plain die, the first');
+          c.eq(die({ trust: -3 }, { attitude: 'friendly' }), ['advantage', 17, 22], 'how they stand to this hero goes before how they feel');
+          c.eq(die({}, {}, gymRoll(4, 17, 5, { added: 3 })), ['flat', 4, 12], 'Guidance is on the total');
+          c.eq(die({}, {}, { dice: null, skill: null, total: 12, added: 3 }), ['flat', null, 12], 'and in a total that was typed it is already');
+        },
+      },
+      {
+        id: 'one_roll_of_2024',
+        title: 'With every extra off, one roll decides at the 2024 DC',
+        async run(c, ctx) {
+          c.feature('social.engine');
+          const { social: talk, rules } = await talkParts(ctx);
+          const { EXTRAS } = await import('./social.js');
+          const wrong = [];
+          for (const int of [8, 15, 16, 20]) {
+            const s = gymTalk({ int, suspicion: 4, trust: 4, pitfalls: [{ id: 'p1', text: 'x', approach: 'threaten', found: false }] }, { objections: [{ id: 'o1', text: 'x', tags: ['law'], shown: true, answered: false }] });
+            for (let d = 1; d <= 20; d += 1) {
+              const x = talk.resolve(s, gymMove('threaten', { stance: 'pressing' }), gymRoll(d, 20, 3), { rules, off: [...EXTRAS] });
+              const dc = Math.max(15, int);
+              const won = d + 3 >= dc;
+              if (x.dc !== dc || x.mode !== 'flat' || x.result !== (won ? 'won' : 'lost') || x.scene.interest !== (won ? 3 : 2) || x.scene.patience !== 2) wrong.push([int, d, x.dc, x.result]);
+            }
+          }
+          c.eq(wrong, [], 'the DC is 15 or their Intelligence, the first die decides, and it is a yes or a no');
+        },
+      },
+      {
+        id: 'a_lie_shown_up',
+        title: 'A lie that held is caught by what is shown after it, and a step can be taken back',
+        async run(c, ctx) {
+          c.feature('social.engine');
+          const { social: talk, rules } = await talkParts(ctx);
+          const lied = talk.playTurn(gymTalk({}, { objections: [{ id: 'o1', text: 'x', tags: ['truth'], shown: true, answered: false }] }), gymMove('deceive', { claim: 'We were sent' }), gymRoll(18, 1, 5), rules).scene;
+          c.eq([lied.claims.length, lied.people.npc.suspicion], [1, 0], 'a lie that holds is written down, and nobody suspects');
+          const told = talk.playTurn({ ...lied, objections: [{ id: 'o2', text: 'x', tags: ['truth'], shown: true, answered: false }] },
+            gymMove('evidence', { token: { id: 'tok', kind: 'evidence', text: 'A letter', tags: ['truth'], answers: null } }), null, rules).scene;
+          const caught = talk.catchClaim(told, lied.claims[0].id, told.facts[0].id, rules);
+          c.eq([caught.refused, caught.scene.people.npc.suspicion, caught.scene.claims[0].caught], [null, 2, true], 'a fact shown after it: two Suspicion');
+          c.eq(talk.catchClaim(caught.scene, lied.claims[0].id, told.facts[0].id, rules).refused, 'caught', 'and once only');
+          const back = talk.takeBack(caught.scene).scene;
+          c.eq([back.people, back.claims, back.turns], [told.people, told.claims, told.turns], 'taken back, it is as it was');
+          c.eq(talk.takeBack(back).refused, 'nothing_before', 'one step, and no further');
         },
       },
       {

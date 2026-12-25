@@ -461,10 +461,13 @@ class TheDmDecides(Evening):
         self.shows(dm, "So the better of two dice.", card)
         self.came(lambda: self.scene()["leans"]["kim"]["off"], ["Frightened"])
         dm.fill(f"{card} [data-keep='talk:ev-one:total']", "30")
-        self.press(dm, "Work it out", card)
+        # Before anything is pressed it says what that comes to, and another manner does not lose it.
         self.shows(dm, "That is 30: a great success.", card)
+        dm.select_option(f"{card} [data-keep='talk:ev-one:stance']", "pressing")
+        self.shows(dm, "That is 30: a great success.", card)
+        dm.fill(f"{card} [data-keep='talk:ev-one:total']", "31")
         self.press(dm, "Use it", card)
-        self.came(lambda: [t["total"] for t in self.scene()["turns"]], [30])
+        self.came(lambda: [(t["total"], t["stance"]) for t in self.scene()["turns"]], [(31, "pressing")])
         self.assertEqual(self.scene()["heard"][0]["what"], "done")
 
     def test_put_aside_changes_nothing_but_that(self):
@@ -498,6 +501,23 @@ class TheDmDecides(Evening):
         self.press(dm, "Use it", "[data-talk-move]")
         self.came(lambda: [t["result"] for t in self.scene()["turns"]], ["token"])
         self.shows(page, "Answered", ".talk-said")
+
+    def test_the_rumour_goes_round_as_the_dm_wrote_it(self):
+        dm = self.opened()
+        self.press(dm, "End the talk")
+        dm.fill(".talk-end [data-keep$=':rumour']", "Somebody paid at the bridge.")
+        self.press(dm, "End it", ".talk-end")
+        self.came(lambda: [e["payload"]["what"] for e in self.story("rumour_heard")], ["Somebody paid at the bridge."])
+
+    def test_no_roll_it_works_goes_by_the_dc_of_that_moment(self):
+        dm = self.opened()
+        # Suspicion by hand is still being gathered when the button is pressed: it makes the DC 2 higher.
+        dm.fill(f"[data-keep='talk:{TALK['id']}:short']", "suspicion 2")
+        dm.evaluate("""() => {
+          const f = document.querySelector('.talk-panel [data-keep$=":short"]');
+          f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          [...document.querySelectorAll('.talk-go button')].find((x) => x.textContent === 'No roll: it works').click(); }""")
+        self.came(lambda: [t.get("result") for t in self.scene()["turns"]], [None, "won"])
 
     def test_a_faction_players_would_learn_of_is_not_ticked(self):
         self.keep("campaigns", {**words.CAMPAIGN, "factions": [{"id": "f1", "name": "The Harbour Watch", "standing": 2, "public": True}]})

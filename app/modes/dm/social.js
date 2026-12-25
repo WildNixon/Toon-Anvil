@@ -58,6 +58,7 @@ const REFUSED = {
 
 const randomText = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const held = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const isTotal = (n) => Number.isInteger(n) && n >= -10 && n <= 60;
 const clean = (s) => String(s ?? '').trim();
 const sessionNow = () => getContext().sessionId || session.current()?.sessionId || null;
 
@@ -134,6 +135,12 @@ async function readOnce() {
 
 const paintTalks = () => repaint('data-talk');
 
+/** An end changes the people and a faction. This window is not told of what it saved itself. */
+async function lookAgainAtPeople() {
+  await Promise.all([db.list('npcs').then((all) => { people = all; }, () => {}),
+    home ? db.get('campaigns', home).then((c) => { camp = c || camp; }, () => {}) : null]);
+}
+
 /* ------------------------------------------------------------------ */
 /* a press                                                             */
 /* ------------------------------------------------------------------ */
@@ -145,7 +152,10 @@ const busy = new Set();       // the talks something is being saved for
 /** A press that is in the stored talk after all is done: the next one like it is a new one. */
 function settleMarks() {
   for (const [what, m] of marks) {
-    if (talk(m.scene)?.acts?.includes(m.act)) { marks.delete(what); failed.delete(what); }
+    if (!talk(m.scene)?.acts?.includes(m.act)) continue;
+    marks.delete(what);
+    // It said "Not saved", and it was: what it was made of is not to be played once more by the same thumb.
+    if (failed.delete(what) && m.fell) { emptyDraft(m.scene); toast('That turn was saved after all.', 'ok'); }
   }
 }
 
@@ -168,12 +178,14 @@ async function press(id, what, work, { tap = `talk:${id}`, first = {} } = {}) {
       const scene = out && 'scene' in out ? out.scene : out;
       marks.delete(key);
       if (scene) take(scene);
+      if (scene?.state === 'done') await lookAgainAtPeople();
       const no = out?.refused || mark.refused;
       if (out?.gone?.length) toast(`${listed(out.gone)} ${out.gone.length > 1 ? 'were' : 'was'} removed. How they feel is not kept.`, 'warn');
       if (no) toast(REFUSED[no] || 'That does not go now.', 'warn');
       good = !no;
     } catch (err) {
       if (err.stored) take(err.stored);
+      if (err.stored?.state === 'done') await lookAgainAtPeople();
       if (err.status === 404) { rows = rows.filter((s) => s.id !== id); toast('That talk is gone.', 'warn'); marks.delete(key); }
       // It may be in all the same. The mark stays, so the same press again does nothing twice.
       else failed.set(key, { scene: id, words: !err.why && !err.status && /written down/.test(err.message) ? err.message : NOT_SAVED, again: run });
@@ -233,8 +245,10 @@ async function sendGathered(id) {
   const by = Object.fromEntries(Object.entries(g.change).filter(([, v]) => (typeof v === 'object' ? Object.values(v).some(Boolean) : v)));
   if (!Object.keys(by).length) { paintTalks(); return; }
   flying.set(id, by);
-  await change(id, `hand:${JSON.stringify(by)}`, (now) => byHand(now, by, rules), { tap: `talk:${id}:hand` });
+  const done = await change(id, `hand:${JSON.stringify(by)}`, (now) => byHand(now, by, rules), { tap: `talk:${id}:hand` });
   flying.delete(id);
+  // Turned away, for something else of the DM's hand was being saved: they wait for it.
+  if (done === null) gather(id, by);
   paintTalks();
 }
 
@@ -286,7 +300,8 @@ const view = { open: false, opening: null, form: null, ending: null, goOn: null,
 /** The whole of it, for stage.js. It draws itself again. */
 export function socialPanel({ campaign } = {}) {
   home = homeOf(campaign);
-  if (campaign?.id === home) camp = campaign;
+  // The Stage's own copy may be from before the last end.
+  if (campaign?.id === home && !(camp?.id === home && String(camp.updatedAt || '') > String(campaign.updatedAt || ''))) camp = campaign;
   return selfPainting('data-talk', paint, { class: 'talk-host' });
 }
 
@@ -695,7 +710,10 @@ const turnOn = (id, move, dice, what) => async (mark) => {
   let done = null;
   mark.refused = null;
   const scene = await changeScene(talk(id), (now) => {
-    const out = playTurn(now, moveFor(now, move), dice, rules);
+    const by = moveFor(now, move);
+    // "No roll: it works" is true of the DC as it is now, and not as it was when the button was drawn.
+    const counts = dice.works === undefined ? dice : { total: preview(now, by, rules).dc - (dice.works ? 0 : 1) };
+    const out = playTurn(now, by, counts, rules);
     mark.refused = out.refused;
     done = out.refused ? null : out;
     return out.refused ? now : out.scene;
@@ -715,25 +733,41 @@ function waitingFor(scene) {
 function moveCard(scene, { line: sent, move: raw }) {
   const { id } = raw;
   const edit = view.edits.get(id) || {};
-  const set = (patch) => { view.edits.set(id, { ...edit, ...patch }); paintTalks(); };
+  // On what is there by now: a total may have been typed since this was drawn.
+  const set = (patch) => { view.edits.set(id, { ...view.edits.get(id), ...patch }); paintTalks(); };
   const who = heroName(raw.heroId);
   const approach = edit.approach || raw.approach;
   const token = approach === 'probe' ? null : tokenFor(scene, raw.token, edit.fits);
   const move = moveFor(scene, { ...raw, approach, stance: edit.stance || raw.stance, find: approach === 'probe' ? edit.find || raw.find || 'motivation' : null, token });
-  const typed = clean(edit.total);
-  const total = typed ? Number(typed) : raw.total ?? null;
-  const dice = total !== null ? { total } : { dice: raw.dice, skill: raw.bonus || 0, added: raw.added || 0 };
+  /** The roll as it counts now: the total the DM typed, or what the phone sent. Null for a total that is none. */
+  const rollNow = () => {
+    const typed = clean(view.edits.get(id)?.total);
+    const total = typed ? Number(typed) : raw.total ?? null;
+    if (total === null) return { dice: raw.dice, skill: raw.bonus || 0, added: raw.added || 0 };
+    return !typed || isTotal(total) ? { total } : null;
+  };
   const seen = preview(scene, move, rules);
-  const out = seen.refused || (typed && !Number.isInteger(total)) ? null : playTurn(scene, move, dice, rules);
+  const comesTo = el('div', {});
+  /** What it comes to, said again for each letter of another total. The field itself is not drawn anew. */
+  const sayWhat = () => {
+    const dice = seen.refused ? null : rollNow();
+    const out = dice && playTurn(scene, move, dice, rules);
+    comesTo.replaceChildren(...(out && !out.refused ? [el('p', { class: 'talk-result', 'data-talk-result': out.result },
+      el('strong', {}, out.result === 'token' ? 'No roll needed.' : `That is ${out.total}: ${RESULTS[out.result]}.`), ' ',
+      onWords(scene, out.result === 'token' ? seen.on.token : seen.on[out.result]))] : []));
+  };
+  sayWhat();
   const saving = busy.has(scene.id);
   const way = rules.approaches[approach]?.name.toLowerCase() || 'something';
   const use = async () => {
-    if (typed && !Number.isInteger(total)) { toast(REFUSED.dice, 'warn'); return; }
+    const counts = rollNow();
+    if (!counts) { toast(REFUSED.dice, 'warn'); return; }
+    if (gathered.has(scene.id)) await sendGathered(scene.id);
     await press(scene.id, `use:${id}`, async (mark) => {
       let done = null;
       mark.refused = null;
       const got = await useMove(talk(scene.id), sent, (now) => {
-        const step = playTurn(now, { ...moveFor(now, { ...raw, approach: move.approach, stance: move.stance, find: move.find, token }), id }, dice, rules);
+        const step = playTurn(now, { ...moveFor(now, { ...raw, approach: move.approach, stance: move.stance, find: move.find, token }), id }, counts, rules);
         mark.refused = step.refused;
         done = step.refused ? null : step;
         return step.refused ? now : step.scene;
@@ -752,8 +786,7 @@ function moveCard(scene, { line: sent, move: raw }) {
     raw.claim ? fine(`What is not so: "${raw.claim}"`) : null,
     token ? fitPicker(scene, id, token, edit.fits, (v) => set({ fits: v })) : null,
     seen.refused ? el('p', { class: 'talk-no' }, REFUSED[seen.refused]) : seen.dc === null ? null : el('p', { class: 'fine' }, dcWords(seen)),
-    out && !out.refused ? el('p', { class: 'talk-result', 'data-talk-result': out.result }, el('strong', {}, out.result === 'token' ? 'No roll needed.' : `That is ${out.total}: ${RESULTS[out.result]}.`), ' ',
-      onWords(scene, out.result === 'token' ? seen.on.token : seen.on[out.result])) : null,
+    comesTo,
     seen.refused || seen.dc === null ? null : el('p', { class: 'fine' }, leanWords(scene, move, seen, raw.added ? { n: raw.added, from: raw.from } : null)),
     el('div', { class: 'btnrow' }, btn(saving ? 'Saving' : 'Use it', use, { kind: 'small', keep: `talk:use:${id}`, name: `Use it: ${who}`, off: saving || Boolean(seen.refused) }),
       btn('Put aside', () => press(scene.id, `pass:${id}`, (mark) => passMove(talk(scene.id), sent, { act: mark.act }), { tap: `talk:${id}` }), { name: `Put aside: ${who}`, off: saving })),
@@ -762,8 +795,10 @@ function moveCard(scene, { line: sent, move: raw }) {
         pick(`${id}:approach`, 'The way', Object.entries(rules.approaches).filter(([a]) => !(scene.simple && a === 'probe')).map(([a, w]) => [a, w.name]), approach, (v) => set({ approach: v })),
         scene.simple ? null : pick(`${id}:stance`, 'The manner', Object.entries(rules.stances).map(([s, w]) => [s, w.name]), move.stance, (v) => set({ stance: v }))),
       approach === 'probe' ? pick(`${id}:find`, 'After what', FINDS, move.find, (v) => set({ find: v })) : null,
-      line(`${id}:total`, 'Another total', edit.total || '', (v) => { view.edits.set(id, { ...view.edits.get(id), total: v }); }, { numeric: true, long: 4, enter: () => paintTalks(), hint: String(out?.total ?? '') }),
-      btn('Work it out', () => paintTalks(), { name: 'Work it out with that total' }),
+      line(`${id}:total`, 'Another total', edit.total || '', (v) => {
+        view.edits.set(id, { ...view.edits.get(id), total: v });
+        sayWhat();
+      }, { numeric: true, long: 4 }),
       leanTicks(scene, raw.heroId, [...(raw.lean?.up || []), ...(raw.lean?.down || [])])]));
 }
 
@@ -847,7 +882,7 @@ function atTable(scene) {
       : el('div', { class: 'btnrow talk-go' }, own ? btn(saving ? 'Saving' : 'Roll', () => tableTurn(scene, null), { kind: 'small', off: saving, keep: `talk:roll:${key}` }) : null,
         line(`${key}:total`, 'Or a total', d.total, (v) => { d.total = v; }, { numeric: true, long: 4, enter: () => typedTurn(scene) }),
         btn('Use the total', () => typedTurn(scene), { off: saving }),
-        btn('No roll: it works', () => tableTurn(scene, { total: seen.dc }), { off: saving }), btn('No roll: it does not', () => tableTurn(scene, { total: seen.dc - 1 }), { off: saving })),
+        btn('No roll: it works', () => tableTurn(scene, { works: true }), { off: saving }), btn('No roll: it does not', () => tableTurn(scene, { works: false }), { off: saving })),
     scene.simple || d.approach === 'probe' || !all.length ? null : fold(`${key}:hand`, 'Play something', hand(scene, d, spent, set)),
     d.hero ? fold(`${key}:leans`, `What lies on ${heroName(d.hero)}`, [leanTicks(scene, d.hero, [...(own?.up || []), ...(own?.down || [])])]) : null,
   ];
@@ -856,7 +891,7 @@ function atTable(scene) {
 function typedTurn(scene) {
   const text = clean(draftFor(scene).total);
   const n = Number(text);
-  if (!text || !Number.isInteger(n) || n < -10 || n > 60) { toast('Type what the dice came to, bonus and all', 'warn'); return; }
+  if (!text || !isTotal(n)) { toast('Type what the dice came to, bonus and all', 'warn'); return; }
   tableTurn(scene, { total: n });
 }
 
@@ -868,17 +903,25 @@ async function tableTurn(scene, dice, patch = {}) {
   const d = { ...draftFor(scene), ...patch };
   const own = ownOf(d);
   const move = moveOf(scene, d, own);
-  const what = `turn:${JSON.stringify([d.hero, d.approach, d.stance, d.find, d.help, d.claim, d.token?.id, d.fits, dice])}`;
+  const what = `turn:${JSON.stringify([d.hero, d.approach, d.stance, d.find, d.skill, d.help, d.claim, d.token?.id, d.fits, dice])}`;
   const rng = cryptoRng('talk');
   const fell = marks.get(`${scene.id}|${what}`)?.fell || dice || { dice: [rng.die(20), rng.die(20)], skill: own?.mod || 0,
     added: (own?.dice || []).reduce((sum, x) => sum + (x.less ? -1 : 1) * roll(x.dice, { rng }).total, 0) };
   const good = await press(scene.id, what, turnOn(scene.id, move, fell, d.hero ? heroName(d.hero) : 'That'), { tap, first: { fell } });
   if (!good) return;
-  Object.assign(draftFor(scene), { total: '', help: false, token: null, fits: undefined, claim: '' });
-  // The field keeps what is in it through a draw, so it is emptied by hand.
-  const field = document.querySelector(`[data-keep="talk:${CSS.escape(scene.id)}:total"]`);
-  if (field) field.value = '';
+  emptyDraft(scene.id);
   paintTalks();
+}
+
+/** The turn is played: the next one is put together anew. */
+function emptyDraft(id) {
+  const d = view.drafts.get(id);
+  if (d) Object.assign(d, { total: '', help: false, token: null, fits: undefined, claim: '' });
+  // A field keeps what is in it through a draw, so it is emptied by hand.
+  for (const part of ['total', 'claim']) {
+    const field = document.querySelector(`[data-keep="talk:${CSS.escape(id)}:${part}"]`);
+    if (field) field.value = '';
+  }
 }
 
 /* ---- what a hero holds, and what the DM hands out ---- */
@@ -1063,7 +1106,7 @@ function endCard(scene) {
   // Told to everybody, it would tell them of the person, or of the tie, and how it ended.
   const factionOn = e.factionOn ?? !(pickd?.f.public && !pickd.seen);
   const saving = busy.has(scene.id);
-  const end = () => press(scene.id, 'end', (mark) => finish(talk(scene.id), { how, deal: e.deal, faction: out.faction && factionOn ? out.faction.id : null, rumour: cap(clean(rumour)), tell: e.tell && Boolean(clean(rumour)),
+  const end = () => press(scene.id, 'end', (mark) => finish(talk(scene.id), { how, deal: e.deal, faction: out.faction && factionOn ? out.faction.id : null, rumour: cap(clean(e.rumour ?? rumour)), tell: e.tell && Boolean(clean(e.rumour ?? rumour)),
     people: Object.fromEntries(scene.cast.map((id) => [id, !e.off.has(id)])) }, { act: mark.act, rules })).then((good) => { if (good || talk(scene.id)?.state === 'done') { view.ending = null; paintTalks(); } });
   return el('div', { class: 'talk-end', 'data-talk-end': scene.id }, el('h3', { tabindex: '-1' }, 'End the talk'), el('p', {}, el('strong', {}, scene.title)),
     el('div', { class: 'talk-ways', role: 'group', 'aria-label': 'How it ends' }, rules.deals.map((x, i) => (scene.simple && ![1, 4].includes(i) ? null : el('button', { type: 'button', class: 'talk-pick', 'aria-pressed': String(i === e.deal),
@@ -1101,8 +1144,6 @@ const gateChoices = Object.entries(SIDES).flatMap(([axis, sides]) => sides.flatM
 export function personFields(who, save) {
   let now = who;
   const keep = (part) => `people:${who.id}:talk:${part}`;
-  const host = selfPainting('data-talk-person', () => (rules ? fields() : [fine(noWords ? NO_WORDS : 'Looking.')]), { class: 'talk-sheet' });
-  if (!rules) dataFile('social.json', null).then((r) => { rules = r; noWords = !r; host.paint(); }, () => { noWords = true; host.paint(); });
   const write = async (fn) => { now = await save((n) => ({ ...n, social: fn({ ...(n.social && typeof n.social === 'object' ? n.social : {}) }) })); host.paint(); };
   const put = (fn) => write(fn).catch((err) => { toast(err.message || NOT_SAVED, 'bad'); host.paint(); });
   const text = (key, label, value, set, { hint = '', long = LONG } = {}) => {
@@ -1153,5 +1194,8 @@ export function personFields(who, save) {
       s.suspicion > 0 ? el('div', { class: 'desk-row' }, el('span', { class: 'grow' }, `They suspect the party${strength(s.suspicion) ? `, ${strength(s.suspicion)}` : ''}.`),
         btn('Forget it', () => put((soc) => ({ ...soc, suspicion: 0 })), { name: 'They forget what they suspect' })) : null)];
   }
+  // Made last: it draws at once, out of all that stands above.
+  const host = selfPainting('data-talk-person', () => (rules ? fields() : [fine(noWords ? NO_WORDS : 'Looking.')]), { class: 'talk-sheet' });
+  if (!rules) dataFile('social.json', null).then((r) => { rules = r; noWords = !r; host.paint(); }, () => { noWords = true; host.paint(); });
   return host;
 }

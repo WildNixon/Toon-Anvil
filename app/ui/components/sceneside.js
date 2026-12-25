@@ -173,7 +173,7 @@ async function send(key, scene, move, hero, thrown) {
     if (err.status) live.wake('scenes');
     return false;
   }
-  keep(key, { ...thrown, late: null, sent: [...thrown.sent, line].slice(-40) });
+  keep(key, { ...thrown, late: null, move, sent: [...thrown.sent, line].slice(-40) });
   return true;
 }
 
@@ -194,6 +194,11 @@ export function scenePanel(scene, redraw, { fight = false } = {}) {
   const now = hero ? [fate(kept[key], scene), fate(kept[prepKey(key)], scene)].join() : '';
   // Used or put aside while it was shut: that is news, so it opens.
   if (said.has(key) && said.get(key) !== now && /used|older|aside/.test(now)) opened.set(scene.id, true);
+  // Said and done: the same words do not go with the next turn too.
+  if (said.has(key) && said.get(key) !== now && fate(kept[key], scene) === 'used') {
+    const draft = draftOf(key);
+    for (const part of ['say', 'claim']) if (draft[part].trim() && draft[part].trim() === kept[key].move?.[part]) draft[part] = '';
+  }
   said.set(key, now);
   const { updatedAt, ...told } = scene;
   const sig = JSON.stringify([told, key, heroesHere().map((h) => [h.id, h.name]), fight, opened.get(scene.id), d && [d.skills, (d.offers || []).map((o) => o.one)]]);
@@ -322,7 +327,7 @@ function rolling(at, d) {
     await oneAtATime(tap, async () => {
       const now = throwFor(key, scene, own, typed?.() ?? null);
       at.paint();
-      if (await send(key, scene, moveOf(scene, draft, own, skill, now), hero, now)) draft.help = false;
+      await send(key, scene, moveOf(scene, draft, own, skill, now), hero, now);
     });
     newTap(tap);
     at.paint();
@@ -374,8 +379,10 @@ function ownDice(at, go) {
 function offers(at, box, { lies, own, skill, d }) {
   if (!d?.offers?.length || lies.die) return;
   const { scene, hero, key } = at;
-  const was = addedBy(lies, own).n;
-  const total = lies.dice[0] + own.mod + was;
+  // With the way it was sent, not what was picked since and not sent.
+  const sent = lies.move || moveOf(scene, draftOf(key), own, skill, lies);
+  const was = sent.added || 0;
+  const total = lies.dice[0] + sent.bonus + was;
   const host = el('div', { class: 'talk-offer' });
   let looked = false;
   host.addEventListener('click', async (e) => {
@@ -392,13 +399,12 @@ function offers(at, box, { lies, own, skill, d }) {
   }, true);
   box.append(host);
   const die = d.offers.length === 1 ? String(d.offers[0].dice).replace(/^1d/, 'd') : 'extra die';
-  import('../../modes/sheet/extras.js').then((m) => m.offerDice(host, { kind: 'skill', label: `A talk (${cap(skill)})`, total, settle: async (to) => {
+  import('../../modes/sheet/extras.js').then((m) => m.offerDice(host, { kind: 'skill', label: `A talk (${cap(sent.skill)})`, total, settle: async (to) => {
     const mine = lying(key, scene) || kept[key];
     const now = { ...mine, die: { n: to - total, what: die, from: d.offers[0]?.from || 'a die' } };
     keep(key, now);
-    // The way it was sent with, not what was changed since.
-    const move = { ...(mine.move || moveOf(scene, draftOf(key), own, skill, now)) };
-    const took = await send(key, scene, { ...move, added: was + now.die.n, from: addedBy(now, own).from }, hero, now);
+    const from = [...new Set([sent.from, now.die.from].filter(Boolean))].join(', ').slice(0, LONG);
+    const took = await send(key, scene, { ...sent, added: was + now.die.n, from }, hero, now);
     at.paint();
     return took;
   } }, at.redraw, { character: hero, derived: d })).catch(() => {});
