@@ -674,3 +674,13 @@ row of `opened` with `reserve` false, and false for every other. It is an answer
 - `routes.jsonl`: each of the four requests in the table at least once by each of `player`, `other` and `unseated`, and `DELETE` the same: 15 lines, inside the 80.
 - `shelf.jsonl`, inside the 22: 4 lines with a made thing that is `reserved`, and 4 with one `removed`, so that the counter says no; and 2 with a put of a `veiled` record. Among `drawn`, in 4 lines,
   a thing that was not made here: in 2 a DM's own with both `text` and `effects`, and in 2 a book's with `magic` and `base`, one of them with a `bonus` over 0.
+
+### Amendment 3: 2026-12-25T04:24+00:00, MGR-1 (manager), before any 3.11 code
+
+No counted data exists. It answers the grader's R2 and Q9 to Q12. No bar moves.
+
+- **R2.** A shelf key says nothing of the thing's place **as the app deals it**. The command deals the random part as a count so that two runs agree, and a count dealt by the command is not a place. What the lane holds is the form, that
+  no two rows share a key, and that it holds no piece of the record's id or the thing's name, as the notes read it.
+- **Q9.** `twin` has one more field, `sent`: the body that was sent with it, in the form of the line's own `sent`, or null for a `GET` and a `DELETE`. It is the line's `sent` with the twin's id in the place of the record's, and nothing else changed.
+- **Q10, Q11, Q12** stand as the grader reads them, and are promises of the cases: the buyer has enough money; no stocked row has `qty` 0 or `priceCp` 0; no thing has a `text` of `""`; no case has two `POST` lines of one reader about two records.
+- "One `removed`" is a made thing that is removed. The answers of `counter` for rows that were taken off come in any order.

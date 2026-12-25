@@ -701,3 +701,17 @@ traits bend a foe's **attack** rolls too.
 - `settled.jsonl`, further. Among open ones: 2 with a captain that is able, 2 with one that is not (one by `Incapacitated`, one by another of the five); 2 with `in_aura` true beside an able captain, one of them a foe with no monster, and 1 beside one that is not able; 2 with
   `in_aura` false beside an able captain; 2 with a berserker at half or under, one at the highest `hp` that still counts, and 2 with one above half, one at the lowest `hp` that does not; 1 of either trait with Restrained against `"dex"`. Of the lines not `open`, 2 with `record_fight` `"none"` and 2 with `"other"`.
 - `server.jsonl` has at least **62** lines: 6 more `read` with a `call`, 4 of them the player's, 2 with each `show_dc`, and 1 each for `dm` and `solo`; and 6 `answer`, 2 of the player's for `ann`, 1 for `bo`, 1 for `free`, 1 of `dm` and 1 of `solo`.
+
+### Amendment 3: 2026-12-25T04:24+00:00, MGR-1 (manager), before any 3.10 code
+
+No counted data exists. It answers the grader's Q23 and R1 to R6. No bar moves.
+
+**Q23, four spells whose words bend the save in a way no stat block shows.** Enthrall (whoever you or your companions are fighting succeeds), Animal Messenger (a Challenge Rating that is not 0
+succeeds), Geas (one that cannot understand the command succeeds) and Scrying (a number for what the caster knows and holds). The app rolls nothing for these by itself: the card shows the spell's own words and leaves the foe to the DM,
+who says made or failed, or asks for the die. So **no line of `settled.jsonl` has an ask of `enthrall`, `animal-messenger`, `geas` or `scrying`**, and the project's own tests hold the rule. `passes` stays as Amendment 2 has it for every line there is.
+
+**R1 to R6 and B8 of the grader's notes are taken as they stand**, and are promises of the command's cases: a foe that shows a new rule does not count toward an older number; the "2 of these three spells with a foe with no
+monster" may be ticked or not; `record_fight` is part of what makes the same unit; a line that shows a cause has that cause alone; a zombie never has Advantage by the aura; numbers count lines.
+
+**One spell slot in a turn (Q14).** The app holds no text of it. It is this sentence of the SRD 5.2.1, "Casting Spells", as remembered: on a turn you can expend only one spell slot to cast a spell. It is a question on the
+player's screen and never a refusal, so nothing turns on the wording. The reviewer of 3.10 says in the report whether a copy of the SRD could be read.
