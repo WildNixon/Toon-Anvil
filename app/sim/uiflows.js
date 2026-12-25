@@ -2759,6 +2759,108 @@ export const FLOWS = [
   },
 
   {
+    id: 'a_veiled_gift',
+    title: 'The DM makes a thing, gives it veiled, and says what it is',
+    async run(c, { doc, win }) {
+      c.feature('ui', 'drawer', 'veil', 'inventory');
+      const TRUE = 'Watchful Ring of the Gecko';
+      const worldTab = async (label) => {
+        await ensureSeat(doc, 'dm');
+        await goToMode(doc, 'World');
+        button(doc, label)?.click();
+      };
+      const card = () => [...doc.querySelectorAll('main .drawer-thing')].find((li) => li.textContent.includes(TRUE));
+      c.ok(await ensureSeat(doc, 'player') && await goToMode(doc, 'Play', 'Adjust HP'), 'a hero is at hand');
+      const ac = async () => {
+        button(doc, 'Overview')?.click();
+        const text = await waitFor(() => doc.querySelector('main .is-ac')?.textContent);
+        const n = Number(/\d+/.exec(text || '')?.[0]);
+        button(doc, 'Inventory')?.click();
+        await waitFor(() => doc.querySelector('main input[aria-label="Something you found"]'));
+        return n;
+      };
+      const was = await ac();
+
+      await worldTab('The drawer');
+      const pick = async (label, value) => {
+        const box = await waitFor(() => doc.querySelector(`main select[aria-label="${label}"]`));
+        box.value = value;
+        box.dispatchEvent(new win.Event('change', { bubbles: true }));
+      };
+      await pick('What it is', 'ring');
+      await pick('What it does', 'ward-1');
+      await pick('And', 'climb');
+      await pick('Its quirk', 'hums');
+      c.eq(doc.querySelector('main [data-worth]')?.textContent, 'Rare, 4,000 GP, asks for attunement.', 'the desk says what it comes to');
+      button(doc, 'Put it in the drawer')?.click();
+      const mine = await waitFor(card);
+      c.ok(!!mine, 'and it lies in the drawer');
+      if (!mine) return;
+
+      // The narrowest phone, with a thing in the drawer and the maker open.
+      const frame = win.frameElement;
+      const wide = frame.style.width;
+      frame.style.width = '360px';
+      await waitUntilSettled(doc);
+      c.ok(doc.documentElement.scrollWidth <= 361, 'at 360 pixels nothing scrolls sideways', `${doc.documentElement.scrollWidth}px`);
+      const small = [...doc.querySelectorAll('main .drawer button, main .drawer select, main .drawer input, main .drawer summary')]
+        .filter((b) => b.offsetWidth && b.getBoundingClientRect().height < 43.5);
+      c.eq(small.map((b) => b.getAttribute('aria-label') || b.textContent), [], 'and everything a thumb presses is 44 high');
+      frame.style.width = wide;
+      await waitUntilSettled(doc);
+
+      const who = card().querySelector('select');
+      who.value = [...who.options].find((o) => o.textContent === 'Gym Recruit')?.value || '';
+      who.dispatchEvent(new win.Event('change', { bubbles: true }));
+      button(card(), 'Give veiled')?.click();
+      const sheet = await waitFor(() => doc.querySelector('.action-sheet'));
+      c.eq(sheet?.querySelector('input')?.value, 'Ring', 'veiled, the desk offers the plain thing it is made on');
+      setField(sheet.querySelector('input'), 'The watchful ring of the gecko');
+      c.ok(button(sheet, 'Give it as this')?.disabled, 'and does not let the true name be the look');
+      setField(sheet.querySelector('input'), 'Scratched grey band');
+      setField(sheet.querySelector('textarea'), 'It is cold to the touch.');
+      button(sheet, 'Give it as this')?.click();
+      c.ok(!!await waitFor(() => /Out in the world \(\d+\)/.test(mainText(doc))
+        && /Veiled: Gym Recruit has "Scratched grey band"/.test(mainText(doc))), 'it has left the drawer, and the desk says who has what');
+
+      // The toast on the DM's own screen is not the player's: it goes first.
+      await waitFor(() => (doc.querySelector('#toast')?.hidden === false ? null : true), { timeout: 9000 });
+      const openPack = async () => {
+        await ensureSeat(doc, 'player');
+        await goToMode(doc, 'Play', 'Adjust HP');
+        button(doc, 'Inventory')?.click();
+      };
+      await openPack();
+      const look = await waitFor(() => doc.querySelector('main input[aria-label="Scratched grey band equipped"]'));
+      c.ok(!!look && /cold to the touch/.test(mainText(doc)), 'the player has the look of it, in the DM\'s words');
+      const page = doc.documentElement.outerHTML;
+      c.eq(['Watchful', 'Gecko', 'ward-1', 'climb speed', 'low note', 'ac_bonus'].filter((w) => page.toLowerCase().includes(w.toLowerCase())), [],
+        'and the page holds none of the true words');
+      look?.click();
+      await waitFor(() => doc.querySelector('main input[aria-label="Scratched grey band equipped"]')?.checked);
+      c.eq(await ac(), was, 'worn, it does nothing that the player could read off the sheet');
+
+      await worldTab('The drawer');
+      const fold = await waitFor(() => [...doc.querySelectorAll('main summary')].find((x) => /Out in the world/.test(x.textContent)));
+      if (fold && !fold.parentNode.open) fold.click();
+      button(card(), 'Say what it is')?.click();
+      c.ok(!!await waitFor(() => /Said what it is/.test(card()?.textContent || '')), 'the DM says what it is');
+
+      await openPack();
+      const told = await waitFor(() => doc.querySelector(`main input[aria-label="${TRUE} equipped"]`));
+      c.ok(!!told?.checked, 'and the player has the thing in its place, still worn');
+      button(doc.querySelector('main'), 'Attune')?.click();
+      await waitFor(() => button(doc.querySelector('main'), 'Attuned'));
+      c.eq(await ac(), was + 1, 'attuned to, the sheet counts it');
+      doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`)?.click();
+      await waitFor(() => !doc.querySelector(`main button[aria-label="Drop ${TRUE}"]`));
+      button(doc, 'Overview')?.click();
+      await worldTab('Bestiary');
+      await ensureSeat(doc, 'player');
+    },
+  },
+
+  {
     id: 'deck_shelf_ingest',
     title: 'A shelved book is one click from the Deck review rows',
     async run(c, { doc }) {
