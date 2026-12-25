@@ -578,5 +578,220 @@ class TheDmDecides(Evening):
         self.came(lambda: self.scene()["state"], "ready")
 
 
+BESS = {**OLD_TOM, "id": "npc-bess", "name": "Bess", "social": {"archetype": "keeper", "int": 10}}
+
+
+class WhatTheStoreSaidLast(Evening):
+    """Late answers, two windows and quick thumbs: the panel shows, and changes, what is so."""
+
+    line = TheDmDecides.line
+    BACK = "Take the last one back"
+
+    def feelings(self):
+        return [self.scene()["people"][i]["affection"] for i in ("npc-old-tom", "npc-bess")]
+
+    def played(self, dm, *totals):
+        """Each total as a turn, one after the other, and the panel ready for the next press."""
+        for n in totals:
+            before = len(self.scene()["turns"])
+            self.total(dm, n)
+            self.came(lambda b=before: len(self.scene()["turns"]), before + 1)
+            self.ready_for_more(dm)
+
+    def ready_for_more(self, dm):
+        # The app's own guard against a second tap is a stopwatch of 450 ms.
+        dm.wait_for_function("() => ![...document.querySelectorAll('.talk-panel button')].some((b) => b.textContent === 'Saving')")
+        dm.wait_for_timeout(500)
+
+    def test_an_older_list_does_not_undo_the_last_turn(self):
+        dm = self.opened()
+        held = []
+        dm.route("**/api/scenes", lambda r: held.append((r, r.fetch())) if r.request.method == "GET" and not held else r.fallback())
+        self.line("ev-one")
+        self.came(lambda: len(held), 1)
+        self.played(dm, 15)
+        now = self.scene()
+        clocks = f"Interest {now['interest']} of 5"
+        self.shows(dm, clocks, ".talk-clocks")
+        self.assertNotEqual((now["interest"], now["patience"]), (2, 3))
+        with dm.expect_response(lambda r: r.url.endswith("/api/scenes") and r.request.method == "GET"):
+            held[0][0].fulfill(response=held[0][1])
+        # The line of the phone came with that same read: when it is there, the answer has been taken.
+        dm.wait_for_selector("[data-talk-move='ev-one']")
+        dm.wait_for_timeout(300)
+        self.assertIn(clocks, dm.inner_text(".talk-clocks"))
+        self.assertIn(f"Patience {now['patience']} of 5", dm.inner_text(".talk-clocks"))
+        self.assertIn("Turn by turn (1)", dm.inner_text(".talk-panel"))
+
+    def test_try_again_takes_no_other_turn_back(self):
+        dm = self.opened()
+        self.played(dm, 15)
+        self.cut(dm)
+        self.press(dm, self.BACK)
+        self.shows(dm, "Not saved. Try again.", ".talk-panel")
+        self.mend(dm)
+        self.played(dm, 25)
+        self.press(dm, "Try again", ".talk-panel")
+        self.told(dm, "Another turn came since. Nothing was taken back.")
+        self.assertEqual([t["total"] for t in self.scene()["turns"]], [15, 25])
+        dm.wait_for_selector(".talk-panel .is-trouble", state="detached")
+        # And pressed for the one that is last, it goes.
+        self.ready_for_more(dm)
+        self.press(dm, self.BACK)
+        self.came(lambda: [t["total"] for t in self.scene()["turns"]], [15])
+
+    def test_what_was_not_saved_can_be_left(self):
+        dm = self.opened()
+        self.played(dm, 15)
+        self.cut(dm)
+        self.press(dm, self.BACK)
+        self.shows(dm, "Not saved. Try again.", ".talk-panel")
+        self.press(dm, "Leave it", ".talk-panel")
+        dm.wait_for_selector(".talk-panel .is-trouble", state="detached")
+        self.mend(dm)
+        self.ready_for_more(dm)
+        self.press(dm, self.BACK)
+        self.came(lambda: self.scene()["turns"], [])
+
+    def test_a_window_that_has_not_heard_takes_back_only_what_it_shows(self):
+        dm = self.opened()
+        self.played(dm, 15)
+        dm.route("**/api/scenes", lambda r: r.abort())
+        other = self.desk()
+        other.wait_for_selector(".talk-panel.is-on")
+        self.shows(other, "Turn by turn (1)", ".talk-panel")
+        self.played(other, 25)
+        self.assertIn("Turn by turn (1)", dm.inner_text(".talk-panel"))
+        self.press(dm, self.BACK)
+        self.told(dm, "Another turn came since. Nothing was taken back.")
+        self.assertEqual([t["total"] for t in self.scene()["turns"]], [15, 25])
+        # What came with the answer is drawn, and now it is the one that is pressed.
+        self.shows(dm, "Turn by turn (2)", ".talk-panel")
+
+    def test_what_is_spent_can_be_left_out_of_a_move(self):
+        dm = self.opened(helped=True, tokens=[{"id": "tok-1", "heroId": "kim", "kind": "evidence", "text": "The ledger", "tags": ["truth"]}],
+                         turns=[{"n": 1, "heroId": "kim", "approach": "appeal", "stance": "sincere", "result": "lost", "dc": 17, "total": 13, "moveId": None,
+                                 "token": {"id": "tok-1", "kind": "evidence", "text": "The ledger"}, "replies": {}}])
+        self.line("ev-one", help=True, token={"id": "tok-1", "kind": "evidence", "text": "The ledger"})
+        card = "[data-talk-move='ev-one']"
+        dm.wait_for_selector(card)
+        self.shows(dm, "That was played already.", card)
+        dm.click(f"{card} summary:has-text('Change it first')")
+        dm.click(f"{card} .talk-tick:has-text('Without what is played')")
+        self.shows(dm, "Somebody has helped already.", card)
+        dm.click(f"{card} .talk-tick:has-text('Without the help')")
+        # Two dice were thrown, 10 and 4. With the help gone the first one counts.
+        self.shows(dm, "10 on the die", card)
+        self.shows(dm, "That is 12", card)
+        dm.set_viewport_size({"width": 360, "height": 800})
+        dm.wait_for_timeout(150)
+        self.assertEqual(dm.evaluate(WIDE, card) + dm.evaluate(SMALL, card), [])
+        self.press(dm, "Use it", card)
+        self.came(lambda: [(t["total"], (t["token"] or {}).get("id")) for t in self.scene()["turns"]], [(13, "tok-1"), (12, None)])
+        self.assertEqual([h["what"] for h in self.scene()["heard"]], ["done"])
+
+    def test_the_help_of_a_move_can_be_taken_off_while_it_is_there_to_have(self):
+        dm = self.opened()
+        self.line("ev-one", help=True)
+        card = "[data-talk-move='ev-one']"
+        self.shows(dm, "10 and 4 on the dice", card)
+        dm.click(f"{card} summary:has-text('Change it first')")
+        dm.click(f"{card} .talk-tick:has-text('Without the help')")
+        self.shows(dm, "10 on the die", card)
+        self.press(dm, "Use it", card)
+        self.came(lambda: len(self.scene()["turns"]), 1)
+        self.assertFalse(self.scene()["helped"])
+
+    def two(self):
+        self.keep("npcs", BESS)
+        return self.opened(cast=["npc-old-tom", "npc-bess"])
+
+    QUICK = """(ms) => { const at = (t) => [...document.querySelectorAll('.talk-panel button')].find((b) => b.firstChild?.textContent === t);
+      at('Warmer').click(); setTimeout(() => at('Talk to Bess').click(), ms); }"""
+
+    def test_a_feeling_goes_to_the_one_who_was_spoken_to(self):
+        dm = self.two()
+        dm.evaluate(self.QUICK, 100)
+        self.came(lambda: self.scene()["speaker"], "npc-bess")
+        dm.wait_for_timeout(700)
+        self.assertEqual(self.feelings(), [1, 0])
+        self.assertEqual([list(t["hand"]) for t in self.scene()["turns"]], [["feel"], ["speaker"]])
+        # And the next one is for Bess.
+        self.press(dm, "Warmer", ".talk-panel")
+        self.came(self.feelings, [1, 1])
+
+    def test_one_tapped_while_another_is_being_saved_goes_there_too(self):
+        dm = self.two()
+        held = []
+        dm.route("**/api/scenes/**", lambda r: held.append(r) if r.request.method == "PUT" and not held else r.fallback())
+        self.press(dm, "Warmer", ".talk-panel")
+        self.came(lambda: len(held), 1)
+        dm.evaluate(self.QUICK, 100)
+        dm.wait_for_timeout(1300)
+        self.assertEqual(self.scene()["speaker"], "npc-old-tom", "it waits for the taps before it")
+        held[0].continue_()
+        self.came(lambda: self.scene()["speaker"], "npc-bess")
+        dm.wait_for_timeout(500)
+        self.assertEqual(self.feelings(), [2, 0])
+
+    def test_a_feeling_tried_again_does_not_change_hands(self):
+        dm = self.two()
+        self.cut(dm)
+        self.press(dm, "Warmer", ".talk-panel")
+        self.shows(dm, "Not saved. Try again.", ".talk-panel")
+        self.mend(dm)
+        self.press(dm, "Talk to Bess", ".talk-panel")
+        self.came(lambda: self.scene()["speaker"], "npc-bess")
+        self.shows(dm, "Not saved. Try again.", ".talk-panel")
+        self.ready_for_more(dm)
+        self.press(dm, "Try again", ".talk-panel")
+        self.told(dm, "You are talking to somebody else by now. Nothing was changed.")
+        self.assertEqual(self.feelings(), [0, 0])
+
+    def test_put_back_and_changed_it_keeps_what_was_said_and_answered(self):
+        dm = self.opened()
+        said = [{**TALK["objections"][0], "answered": True}, {**TALK["objections"][1], "shown": True}]
+        self.keep("scenes", {**self.scene(), "sessionId": "some-older-one", "interest": 3, "objections": said})
+        dm.reload()
+        self.shows(dm, "This talk is still open since last time.", ".talk-panel")
+        self.press(dm, "Put it back", ".talk-panel")
+        self.came(lambda: self.scene()["state"], "ready")
+        self.ready_for_more(dm)
+        if not dm.locator("[data-talk-ready]").is_visible():
+            dm.click(".talk-panel > summary")
+        self.press(dm, "Change", "[data-talk-ready]")
+        dm.fill(".talk-form [data-keep$=':title']", "The toll, once more")
+        self.press(dm, "Keep it", ".talk-form")
+        self.came(lambda: self.scene()["title"], "The toll, once more")
+        self.assertEqual([(o["id"], o["shown"], o["answered"]) for o in self.scene()["objections"]], [("oa", True, True), ("ob", True, False)])
+        # With the one that was said taken out, the next is what they say at once.
+        self.keep("scenes", TALK)
+        dm.reload()
+        dm.wait_for_selector(".talk-panel")
+        if not dm.locator("[data-talk-ready]").is_visible():
+            dm.click(".talk-panel > summary")
+        self.press(dm, "Change", "[data-talk-ready]")
+        dm.click(".talk-form summary:text-is('More')")
+        dm.click(".talk-form [aria-label='Take out objection 1']")
+        self.press(dm, "Keep it", ".talk-form")
+        self.came(lambda: [(o["id"], o["shown"]) for o in self.scene()["objections"]], [("ob", True)])
+
+
+class ALongSecret(Evening):
+    def test_one_that_is_cut_at_an_emoji_can_be_played(self):
+        res = self.post("/api/events", [{"id": "ev-long", "ts": "2026-12-25T10:00:00.000Z", "type": "secret_learned", "characterId": "kim",
+                                         "payload": {"what": "x" * 199 + "\U0001f5dd is the key"}}], token=self.kim)
+        self.assertEqual(res.status, 200, res.raw)
+        self.opened()
+        page = self.phone()
+        page.wait_for_selector(".talk-card")
+        page.click(".talk-card .talk-pick:has-text('Appeal')")
+        page.click(".talk-card summary:has-text('Play something')")
+        page.click(".talk-card .talk-hand .talk-pick:has-text('is the key')")
+        self.press(page, "Roll and send", ".talk-card")
+        self.shows(page, "Sent. The DM has it.", ".talk-card")
+        self.assertEqual([e["payload"]["token"]["text"] for e in self.story("social_move")], ["x" * 199])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -498,9 +498,11 @@ one move: a way to go on, a manner, and one throw of the dice that stays as it
 fell. The DM's panel says what it comes to, with the DC taken apart, and the DM
 uses it, changes it or puts it aside. Nothing moves by itself, and the last
 step can be taken back. At the end the DM ticks what stays: the person's
-regard, a faction's standing, a rumour. The DC, how the person feels and what
-nobody has said yet never leave the server. Each person's own side of it is in
-the World book, under "In a talk".
+regard, a faction's standing, a rumour. The DC, how the person feels and what the
+DM wrote that nobody has said yet never leave the server. For a field left empty
+the app has lines of its own, one set for each of six kinds of person. Those come
+with the app, so a player can look them up; what must stay a secret, write
+yourself. Each person's own side of it is in the World book, under "In a talk".
 
 **The world reaches the players — minus the secrets.** The day and the
 weather are always shared (in-world facts, computed client-side from the

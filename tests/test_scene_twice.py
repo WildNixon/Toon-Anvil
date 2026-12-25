@@ -385,6 +385,7 @@ class TheEnd(Node):
                    "payload": {"what": "Her brother owes", "threadKey": "k1"}})
         self.send({"id": "s2", "ts": AT, "type": "secret_learned", "characterId": "ann", "campaignId": "camp-x", "v": 2, "for": "me",
                    "payload": {"what": "MINEALONE"}})
+        self.learned = [json.loads(x) for x in (self.sandbox.data / "events.jsonl").read_text(encoding="utf-8").splitlines()]
         self.keep("scenes", ready(state="live", liveAt=AT, interest=5, people={
             "npc-maren": {"name": "Maren", **FEEL, "trust": 3, "affection": 1, "start": 0},
             "npc-odo": {"name": "Odo", **FEEL, "trust": -3, "affection": 0, "start": 0}}, turns=[
@@ -420,6 +421,31 @@ class TheEnd(Node):
         # What the other player is sent of it.
         self.assertNotIn(b"MINEALONE", self.get("/api/events?limit=0", token=self.bo).raw)
         self.assertNotIn("talks", self.get("/api/campaigns/camp-x", token=self.bo).body)
+
+    def test_the_secrets_are_those_of_the_talk_as_it_is_stored(self):
+        """Another window played one, or took it back, and this one had not heard of it."""
+        whole = self.disk("scenes", "scn-a")
+        for name, held, stored, want in (("played since", [], whole["turns"], ["scn-a:s1", "scn-a:s2"]), ("taken back since", whole["turns"], [], [])):
+            with self.subTest(name):
+                self.keep("scenes", {**whole, "turns": held, "rev": 1})
+                old = self.disk("scenes", "scn-a")
+                self.keep("scenes", {**whole, "turns": stored, "rev": 2, "acts": ["elsewhere"]})
+                (self.sandbox.data / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in self.learned), encoding="utf-8")
+                got = self.node(f"""const out = await t.finish(given.old, {self.END}, {{ rules }});
+                  const hand = t.handOf({{ events: await db.queryEvents({{ limit: 0, own: '*' }}), heroId: 'ann' }}).map((x) => x.id);
+                  say([out.refused, out.scene.turns.length, (await lines('secret_used')).map((e) => e.id).sort(), hand.includes('s1')]);""", old=old)
+                self.assertEqual(got, [None, len(stored), want, not want])
+
+    def test_nobody_uses_up_another_heros_secret(self):
+        # Bo's secret under an id of its own, and another under the id that one of Ann's has.
+        for rid, key in (("s7", "k7"), ("s1", "k8")):
+            self.send({"id": rid, "ts": AT, "type": "secret_learned", "characterId": "bo", "campaignId": "camp-x", "v": 2, "for": "party",
+                       "payload": {"what": "The abbot is dead", "threadKey": key}}, token=self.bo)
+        turns = [{"n": n, "heroId": "ann", "token": {"id": rid, "kind": "secret", "text": "I have seen the ledger"}, "moveId": f"mv-{n}", "replies": {}}
+                 for n, rid in ((1, "s7"), (2, "s1"))]
+        self.keep("scenes", {**self.disk("scenes", "scn-a"), "turns": turns})
+        got = self.node(f"await t.finish(await scene(), {self.END}, {{ rules }}); say(await lines('secret_used'));")
+        self.assertEqual([(e["id"], e["hero"], e["what"], e["threadKey"]) for e in got], [("scn-a:s2", "ann", "Her brother owes", "k1")])
 
     def test_each_save_lost_and_pressed_again(self):
         """The answer lost, or the request, at every one of them; gone on in the same window, or in one that has only the talk."""

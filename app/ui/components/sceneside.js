@@ -134,10 +134,12 @@ function throwFor(key, scene, own, typed) {
 function addedBy(thrown, own) {
   const parts = own.dice.map((x) => ({ from: x.from, n: thrown.added[dieKey(x)] || 0 }));
   if (thrown.die) parts.push({ from: thrown.die.from, n: thrown.die.n });
-  return { parts, n: parts.reduce((a, p) => a + p.n, 0), from: [...new Set(parts.map((p) => p.from))].join(', ').slice(0, LONG) };
+  return { parts, n: parts.reduce((a, p) => a + p.n, 0), from: cut([...new Set(parts.map((p) => p.from))].join(', ')) };
 }
 
-const names = (list) => (list || []).slice(0, 8).map((n) => String(n).slice(0, 60)).filter((n) => n.trim());
+/** The first `n` letters, and never half of a sign that takes two (an emoji): the server reads no such text. */
+const cut = (s, n = LONG) => String(s).slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
+const names = (list) => (list || []).slice(0, 8).map((n) => cut(n, 60)).filter((n) => n.trim());
 
 /** The move as the DM is sent it. `thrown` is null for something prepared. */
 function moveOf(scene, draft, own, skill, thrown) {
@@ -149,7 +151,7 @@ function moveOf(scene, draft, own, skill, thrown) {
   return {
     sceneId: scene.id, approach: draft.approach, stance: scene.simple ? 'sincere' : draft.stance, find: probe ? draft.find : null,
     help: draft.help && !scene.helped, skill, bonus: own.mod, dice: byHand ? null : thrown.dice, total: thrown.total,
-    token: token && !probe && !scene.simple ? { id: token.id, kind: token.kind, text: token.text.slice(0, LONG) } : null,
+    token: token && !probe && !scene.simple ? { id: token.id, kind: token.kind, text: cut(token.text) } : null,
     claim: draft.approach === 'deceive' && draft.claim.trim() ? draft.claim.trim() : null, say: draft.say.trim() || null,
     lean: lean.up.length || lean.down.length ? lean : null,
     added: added.parts.length ? added.n : null, from: added.parts.length ? added.from : null, throw: thrown.throw,
@@ -403,7 +405,7 @@ function offers(at, box, { lies, own, skill, d }) {
     const mine = lying(key, scene) || kept[key];
     const now = { ...mine, die: { n: to - total, what: die, from: d.offers[0]?.from || 'a die' } };
     keep(key, now);
-    const from = [...new Set([sent.from, now.die.from].filter(Boolean))].join(', ').slice(0, LONG);
+    const from = cut([...new Set([sent.from, now.die.from].filter(Boolean))].join(', '));
     const took = await send(key, scene, { ...sent, added: was + now.die.n, from }, hero, now);
     at.paint();
     return took;
@@ -459,7 +461,7 @@ function prepared(at) {
     if (!what) { toast('Write what you prepared', 'warn'); return; }
     if (secondTap(tap)) return;
     await oneAtATime(tap, async () => {
-      const move = { sceneId: scene.id, approach: 'prepare', token: { kind: 'prep', text: what.slice(0, LONG) } };
+      const move = { sceneId: scene.id, approach: 'prepare', token: { kind: 'prep', text: cut(what) } };
       if (await send(mine, scene, move, hero, { sent: [], ...thrown })) draft.prep = '';
     });
     newTap(tap);

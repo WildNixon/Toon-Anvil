@@ -2522,6 +2522,11 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             continue
         if ev.get("type") in OWN_WORDS and str(ev.get("characterId")) in others:
             return "that hero has another player, and only they write their lines"
+        if ev.get("type") == "npc_relationship" and str(ev.get("id")).startswith("scn-") \
+                and profile is not None and profile.get("role") != "dm":
+            # The end of a talk writes its lines under ids made of the talk's, and
+            # leaves out what is there already: this would stand in place of the DM's.
+            return "how a talk ended is the DM's to write"
         if ev.get("type") in FIGHT_WORDS and profile is not None and profile.get("role") != "dm":
             why = _refuse_fight_word(ev, profile)
             if why:

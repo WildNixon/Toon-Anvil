@@ -486,6 +486,15 @@ class WhatItLeaves(Talks):
             self.assertEqual(self.send({**ev, "characterId": "ann"}).status, 403, kind)
             self.assertEqual(self.send(ev, token=self.dm).status, 200, kind)
 
+    def test_no_player_writes_the_line_of_an_end_first(self):
+        line = {"id": "scn-abc:r0", "ts": AT, "type": "npc_relationship", "characterId": None, "payload": {"name": "Maren", "delta": -3, "disposition": -4}}
+        for forged in (line, {**line, "characterId": "ann"}):
+            self.assertEqual(self.send(forged).status, 403)
+        self.assertEqual(self.send({**line, "id": "ev-mine", "characterId": "ann"}).status, 200, "as Roleplay writes it")
+        self.taken({**line, "payload": {"name": "Maren", "delta": 1, "disposition": 2}}, token=self.dm)
+        rows = self.get("/api/events?limit=0&type=npc_relationship", token=self.bo).body
+        self.assertEqual([(e["id"], e["payload"]["delta"]) for e in rows if e["id"] == "scn-abc:r0"], [("scn-abc:r0", 1)])
+
     def test_that_it_is_over_and_no_more(self):
         self.taken({"id": "scn-abc:end", "ts": AT, "type": "social_end", "summary": SECRET, "payload": {
             "sceneId": "scn-abc", "title": "The mill", "npcIds": ["npc-vex"], "deal": 3, "how": "party", "turns": 4}},

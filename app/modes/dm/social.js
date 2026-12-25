@@ -53,6 +53,7 @@ const REFUSED = {
   dice: 'That is no total.', change: 'That does not go now.', nothing_before: 'There is nothing to take back.', nobody: 'Nobody in this talk is there any more.',
   not_ready: 'This talk is on already, or over.', caught: 'That has come out already.', no_claim: 'That is not in this talk.', no_fact: 'That is not in this talk.',
   other_live: 'Another talk is on. End that one first.', due: 'The last talk is not all written down. Try that again first, or leave it.',
+  other_turn: 'Another turn came since. Nothing was taken back.', other_speaker: 'You are talking to somebody else by now. Nothing was changed.',
   earlier_fact: 'That was shown before the claim.', used: 'The other screen used that already.', newer: 'They have changed it. Look again.',
 };
 
@@ -76,6 +77,7 @@ let camp = null;              // that campaign's record
 let local = false;            // a model on this computer that writes
 let reading = null;
 let again = false;
+let saves = 0;                // how often a save has told of a talk: a list asked for before that is an older one
 
 const ours = () => rows.filter((s) => !s._error && (s.campaignId || null) === home);
 const talk = (id) => rows.find((s) => s.id === id);
@@ -89,10 +91,17 @@ const heroName = (id) => heroes().find((c) => c.id === id)?.name || 'A hero who 
 /** A talk as it is saved now, in place of the one there was. */
 function take(scene) {
   if (!scene?.id) return;
+  saves += 1;
   const now = scene._error ? scene : soundScene(scene);
   rows = rows.some((s) => s.id === now.id) ? rows.map((s) => (s.id === now.id ? now : s)) : [...rows, now];
   settleMarks();
   if (bag?.list) fillBag();
+}
+
+/** One that is there no more. */
+function drop(id) {
+  saves += 1;
+  rows = rows.filter((s) => s.id !== id);
 }
 
 /**
@@ -120,9 +129,15 @@ export function readTalks(campaign, everybody = null) {
 const said = () => JSON.stringify([rows, moves, home, noWords, Boolean(rules), people.map((p) => [p.id, p.name, p.shown, p.updatedAt])]);
 
 async function readOnce() {
+  const before = saves;
   await Promise.all([
     rules ? null : dataFile('social.json', null).then((r) => { rules = r; noWords = !r; }, () => { noWords = true; }),
-    db.list('scenes').then((all) => { rows = all.map((s) => (s._error ? s : soundScene(s))); settleMarks(); }, () => {}),
+    db.list('scenes').then((all) => {
+      // Something was saved since it was asked for: this window is not told of that again, so it asks once more.
+      if (saves !== before) { again = true; return; }
+      rows = all.map((s) => (s._error ? s : soundScene(s)));
+      settleMarks();
+    }, () => {}),
     logOf(['social_move']).then((all) => { moves = all; }, () => {}),
     people.length ? null : db.list('npcs').then((all) => { people = all; }, () => {}),
     home && !camp ? db.get('campaigns', home).then((c) => { camp = c || null; }, () => {}) : null,
@@ -188,7 +203,7 @@ async function press(id, what, work, { tap = `talk:${id}`, first = {} } = {}) {
     } catch (err) {
       if (err.stored) take(err.stored);
       if (err.stored?.state === 'done') await lookAgainAtPeople();
-      if (err.status === 404) { rows = rows.filter((s) => s.id !== id); toast('That talk is gone.', 'warn'); marks.delete(key); }
+      if (err.status === 404) { drop(id); toast('That talk is gone.', 'warn'); marks.delete(key); }
       // It may be in all the same. The mark stays, so the same press again does nothing twice.
       else failed.set(key, { scene: id, words: !err.why && !err.status && /written down/.test(err.message) ? err.message : NOT_SAVED, again: run });
     } finally { busy.delete(id); }
@@ -223,12 +238,17 @@ function tellTurn(scene, t) {
 
 /* ---- the clocks: quick taps are one change ---- */
 
-const gathered = new Map();   // talk id -> { change, timer }
-const flying = new Map();     // talk id -> the change that is being saved
+const gathered = new Map();   // talk id -> { change, timer, speaker }
+const flying = new Map();     // talk id -> { by, done }: the change that is being saved
+const turning = new Set();    // the talks in which the DM is turning to somebody else
 
-function gather(id, by) {
+/** What is of the one who speaks, and not of the clocks. */
+const isTheirs = (by) => 'feel' in by || 'suspicion' in by;
+
+function gather(id, by, speaker = talk(id)?.speaker) {
   const g = gathered.get(id) || { change: {} };
   clearTimeout(g.timer);
+  if (isTheirs(by)) g.speaker = speaker;
   for (const [k, v] of Object.entries(by)) {
     if (k === 'feel') g.change.feel = Object.fromEntries([...new Set([...Object.keys(g.change.feel || {}), ...Object.keys(v)])].map((a) => [a, (g.change.feel?.[a] || 0) + (v[a] || 0)]));
     else g.change[k] = (g.change[k] || 0) + v;
@@ -238,24 +258,53 @@ function gather(id, by) {
   paintTalks();
 }
 
+/** True when they are in, false when that is not known, null when they wait on. */
 async function sendGathered(id) {
   const g = gathered.get(id);
-  if (!g) return;
-  if (flying.has(id)) { g.timer = setTimeout(() => sendGathered(id), GATHER_MS); return; }
+  if (!g) return true;
+  if (flying.has(id)) { g.timer = setTimeout(() => sendGathered(id), GATHER_MS); return null; }
   clearTimeout(g.timer);
   gathered.delete(id);
   const by = Object.fromEntries(Object.entries(g.change).filter(([, v]) => (typeof v === 'object' ? Object.values(v).some(Boolean) : v)));
-  if (!Object.keys(by).length) { paintTalks(); return; }
-  flying.set(id, by);
-  const done = await change(id, `hand:${JSON.stringify(by)}`, (now) => byHand(now, by, rules), { tap: `talk:${id}:hand` });
+  if (!Object.keys(by).length) { paintTalks(); return true; }
+  const who = isTheirs(by) ? g.speaker : null;
+  const flight = { by };
+  flying.set(id, flight);
+  // Tried again after the DM has turned to somebody else, a feeling would be the wrong person's.
+  flight.done = change(id, `hand:${who || ''}:${JSON.stringify(by)}`, (now) => (who && now.speaker !== who ? { scene: now, refused: 'other_speaker' } : byHand(now, by, rules)),
+    { tap: `talk:${id}:hand` });
+  const good = await flight.done;
   flying.delete(id);
   // Turned away, for something else of the DM's hand was being saved: they wait for it.
-  if (done === null) gather(id, by);
+  if (good === null) gather(id, by, who || undefined);
   paintTalks();
+  return good;
+}
+
+/** Wait until no tap is left to save, neither gathered nor on its way. False when one of them was not saved. */
+async function handIn(id) {
+  let good = true;
+  while (gathered.has(id) || flying.has(id)) {
+    // eslint-disable-next-line no-await-in-loop
+    if ((await (flying.get(id)?.done || sendGathered(id))) === false) good = false;
+    // eslint-disable-next-line no-await-in-loop
+    if (gathered.has(id)) await new Promise((go) => { setTimeout(go, 50); });
+  }
+  return good;
+}
+
+/** Talk to somebody else. What was tapped before is for the one who speaks now, so it goes in first. */
+async function talkTo(id, who) {
+  if (turning.has(id) || talk(id)?.speaker === who) return;
+  turning.add(id);
+  paintTalks();
+  try {
+    if (await handIn(id)) await change(id, `speaker:${who}`, (now) => byHand(now, { speaker: who }, rules), { tap: `talk:${id}:turn` });
+  } finally { turning.delete(id); paintTalks(); }
 }
 
 /** A clock as it will be once the taps are in. */
-const shownClock = (scene, name) => held(scene[name] + (flying.get(scene.id)?.[name] || 0) + (gathered.get(scene.id)?.change[name] || 0), 0, 5);
+const shownClock = (scene, name) => held(scene[name] + (flying.get(scene.id)?.by[name] || 0) + (gathered.get(scene.id)?.change[name] || 0), 0, 5);
 
 /* ------------------------------------------------------------------ */
 /* the pieces a screen is made of                                      */
@@ -328,9 +377,10 @@ function paint() {
     view.form ? form(view.form) : el('div', { class: 'btnrow' }, btn('New talk', () => { view.form = blankForm(); paintTalks(); }, { keep: 'talk:new' })))];
 }
 
-/** What was not saved, for as long as it is so. */
-const troubles = (id) => [...failed.values()].filter((f) => f.scene === id).map((f) => el('div', { class: 'strip is-trouble', role: 'alert' },
-  el('span', { class: 'grow' }, f.words), btn('Try again', f.again, { keep: `talk:again:${id}` })));
+/** What was not saved, until it is, or the DM puts it away. Its mark stays: the same press later is still the same one. */
+const troubles = (id) => [...failed].filter(([, f]) => f.scene === id).map(([key, f]) => el('div', { class: 'strip is-trouble', role: 'alert' },
+  el('span', { class: 'grow' }, f.words), btn('Try again', f.again, { keep: `talk:again:${id}` }),
+  btn('Leave it', () => { failed.delete(key); paintTalks(); }, { name: 'Leave it: do not try that again' })));
 
 const damaged = (s) => el('div', { class: 'desk-row' }, el('span', { class: 'grow' }, 'This talk cannot be read'),
   btn('Remove', () => remove(s, 'Remove this talk? Its file is damaged, and a daily copy may have it whole.'), { name: 'Remove the talk that cannot be read' }));
@@ -338,7 +388,7 @@ const damaged = (s) => el('div', { class: 'desk-row' }, el('span', { class: 'gro
 async function remove(s, ask) {
   if (!window.confirm(ask)) return;
   await oneAtATime(`talk:${s.id}`, async () => {
-    try { await db.del('scenes', s.id); rows = rows.filter((x) => x.id !== s.id); } catch (err) { toast(err.message || NOT_SAVED, 'bad'); }
+    try { await db.del('scenes', s.id); drop(s.id); } catch (err) { toast(err.message || NOT_SAVED, 'bad'); }
   });
   paintTalks();
 }
@@ -400,7 +450,7 @@ function form(f) {
     fold(`${id}:more`, 'More', [
       line(`${id}:after`, 'What the party is after', f.after, (v) => { f.after = v; }, { tail: el('small', {}, 'Only you see this.') }),
       f.simple ? null : el('div', { class: 'talk-objections' }, el('span', { class: 'eyebrow' }, 'What they object to'),
-        fine('Left empty, they say what somebody of their kind would.'),
+        fine('Left empty, they say what somebody of their kind would. Those words come with the app, so a player could look them up.'),
         f.objections.map((o, i) => objectionField(f, o, i, set)),
         f.objections.length < 6 ? btn('Another', () => set({ objections: [...f.objections, blankObjection()] }), { name: 'Another objection' }) : null),
       f.simple ? null : el('div', { class: 'talk-pair' }, clock('interest', 'Interest to begin with'), clock('patience', 'Patience to begin with')),
@@ -444,7 +494,9 @@ async function addSomebody(f) {
 async function saveForm(f) {
   if (!f.cast.length) { toast('Pick who it is with', 'warn'); return; }
   if (!clean(f.title)) { toast('Say what it is about', 'warn'); return; }
-  const objections = f.objections.filter((o) => clean(o.text)).map((o, i) => ({ id: o.id, text: clean(o.text), tags: o.tags, shown: i === 0, answered: false }));
+  const objections = f.objections.filter((o) => clean(o.text)).map((o) => ({ id: o.id, text: clean(o.text), tags: o.tags, shown: o.shown === true, answered: o.answered === true }));
+  // One that was put back keeps what was said and answered. Else the first is what they say at once.
+  if (objections.length && !objections.some((o) => o.shown)) objections[0].shown = true;
   const fields = { title: clean(f.title), cast: f.cast, speaker: f.cast.includes(f.made.speaker) ? f.made.speaker : f.cast[0], after: clean(f.after), objections,
     interest: f.interest, patience: f.patience, flat: f.flat, simple: f.simple, showInterest: f.showInterest };
   const { id } = f.made;
@@ -566,7 +618,7 @@ function head(scene) {
   return el('div', { class: 'talk-head' }, el('h3', { tabindex: '-1', 'data-keep': 'talk:head' }, scene.title || 'A talk'),
     scene.cast.length > 1 ? el('div', { class: 'talk-who', role: 'group', 'aria-label': 'Who is being talked to' }, scene.cast.map((id) => btn(
       [`Talk to ${nameOf(scene, id)}`, was?.[id] && now?.[id] && was[id].move !== now[id].move ? el('small', {}, 'Thinks again') : null],
-      () => id !== scene.speaker && change(scene.id, `speaker:${id}`, (s) => byHand(s, { speaker: id }, rules), { tap: `talk:${scene.id}:turn` }), { pressed: id === scene.speaker })))
+      () => talkTo(scene.id, id), { pressed: id === scene.speaker })))
       : el('p', {}, 'With ', el('strong', {}, nameOf(scene, scene.speaker))),
     scene.simple ? fine('One roll decides this one.') : el('p', { class: 'talk-clocks' }, el('strong', { 'data-talk-interest': interest }, `Interest ${interest} of 5`),
       el('strong', { 'data-talk-patience': patience }, `Patience ${patience} of 5`), ` ${bandOf(patience, rules).name.toLowerCase()}`));
@@ -739,8 +791,10 @@ function moveCard(scene, { line: sent, move: raw }) {
   const set = (patch) => { view.edits.set(id, { ...view.edits.get(id), ...patch }); paintTalks(); };
   const who = heroName(raw.heroId);
   const approach = edit.approach || raw.approach;
-  const token = approach === 'probe' ? null : tokenFor(scene, raw.token, edit.fits);
-  const move = moveFor(scene, { ...raw, approach, stance: edit.stance || raw.stance, find: approach === 'probe' ? edit.find || raw.find || 'motivation' : null, token });
+  // What is spent by now would shut the DM out of the roll: so it can be left out. The dice stay as they fell.
+  const asked = { ...raw, help: raw.help === true && !edit.noHelp, token: edit.noToken ? null : raw.token };
+  const token = approach === 'probe' ? null : tokenFor(scene, asked.token, edit.fits);
+  const move = moveFor(scene, { ...asked, approach, stance: edit.stance || raw.stance, find: approach === 'probe' ? edit.find || raw.find || 'motivation' : null, token });
   /** The roll as it counts now: the total the DM typed, or what the phone sent. Null for a total that is none. */
   const rollNow = () => {
     const typed = clean(view.edits.get(id)?.total);
@@ -769,7 +823,7 @@ function moveCard(scene, { line: sent, move: raw }) {
       let done = null;
       mark.refused = null;
       const got = await useMove(talk(scene.id), sent, (now) => {
-        const step = playTurn(now, { ...moveFor(now, { ...raw, approach: move.approach, stance: move.stance, find: move.find, token }), id }, counts, rules);
+        const step = playTurn(now, { ...moveFor(now, { ...asked, approach: move.approach, stance: move.stance, find: move.find, token }), id }, counts, rules);
         mark.refused = step.refused;
         done = step.refused ? null : step;
         return step.refused ? now : step.scene;
@@ -797,6 +851,8 @@ function moveCard(scene, { line: sent, move: raw }) {
         pick(`${id}:approach`, 'The way', Object.entries(rules.approaches).filter(([a]) => !(scene.simple && a === 'probe')).map(([a, w]) => [a, w.name]), approach, (v) => set({ approach: v })),
         scene.simple ? null : pick(`${id}:stance`, 'The manner', Object.entries(rules.stances).map(([s, w]) => [s, w.name]), move.stance, (v) => set({ stance: v }))),
       approach === 'probe' ? pick(`${id}:find`, 'After what', FINDS, move.find, (v) => set({ find: v })) : null,
+      raw.help ? tick(`${id}:noHelp`, 'Without the help', Boolean(edit.noHelp), (on) => set({ noHelp: on })) : null,
+      raw.token?.text && approach !== 'probe' && !scene.simple ? tick(`${id}:noToken`, 'Without what is played', Boolean(edit.noToken), (on) => set({ noToken: on }), raw.token.text) : null,
       line(`${id}:total`, 'Another total', edit.total || '', (v) => {
         view.edits.set(id, { ...view.edits.get(id), total: v });
         sayWhat();
@@ -999,7 +1055,7 @@ function askVeil(words) {
 /* ---- the row for the hand ---- */
 
 function byTheHand(scene) {
-  const nudge = (words, by) => btn(words, () => gather(scene.id, by), { keep: `talk:nudge:${words}` });
+  const nudge = (words, by) => btn(words, () => gather(scene.id, by), { keep: `talk:nudge:${words}`, off: turning.has(scene.id) });
   const clock = (name, words) => el('span', { class: 'talk-clock' }, el('span', { class: 'eyebrow' }, words),
     btn('−', () => gather(scene.id, { [name]: -1 }), { name: `${words} down`, keep: `talk:${name}:down` }), el('strong', {}, String(shownClock(scene, name))),
     btn('+', () => gather(scene.id, { [name]: 1 }), { name: `${words} up`, keep: `talk:${name}:up` }));
@@ -1011,12 +1067,18 @@ function byTheHand(scene) {
     line(`${scene.id}:short`, 'Or type it', view.short, (v) => { view.short = v; }, { hint: 'appeal 17, patience -1, back', enter }));
 }
 
+/** A turn, to tell it from another: its number comes again after a step back, and other words may be kept for it. */
+const turnText = (t) => JSON.stringify(t, (k, v) => (k === 'replies' ? undefined : v));
+
+/** The last turn on this screen, and no other: one that came since is not what was pressed. */
 async function stepBack(scene) {
   const tap = `talk:${scene.id}:back`;
   if (secondTap(tap)) return;
-  if (gathered.has(scene.id)) await sendGathered(scene.id);
-  const n = talk(scene.id)?.turns.at(-1)?.n;
-  const good = await change(scene.id, `back:${n}`, (now) => takeBack(now), { tap });
+  if (!(await handIn(scene.id))) return;
+  const last = talk(scene.id)?.turns.at(-1);
+  const n = last?.n;
+  const good = await change(scene.id, `back:${n}`, (now) => (turnText(now.turns.at(-1)) === turnText(last) ? takeBack(now)
+    : { scene: now, refused: 'other_turn' }), { tap });
   if (good) logAfter('social_turn', { sceneId: scene.id, n, back: true }, { characterId: null, campaignId: scene.campaignId });
 }
 

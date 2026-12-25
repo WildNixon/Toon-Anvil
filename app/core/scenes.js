@@ -360,19 +360,20 @@ export function sendMove(scene, move, hero) {
 /**
  * The secrets that were played: { n, heroId, what, threadKey, for }. One that
  * only its hero reads is in no line the DM has. Its words came with the move,
- * and the DM knows it now.
+ * and the DM knows it now. `learned`: the `secret_learned` lines of everybody.
  */
-async function secretsOf(scene) {
+function secretsIn(scene, learned) {
   const played = scene.turns.filter((t) => t.heroId && t.token?.kind === 'secret' && t.token.id);
-  if (!played.length) return [];
-  const lines = new Map((await db.queryEvents({ type: 'secret_learned', limit: 0 })).map((e) => [e.id, e]));
   const own = new Set(scene.tokens.map((t) => t.id));
   return played.flatMap((t) => {
-    const line = lines.get(t.token.id);
+    const same = learned.filter((e) => e.id === t.token.id);
+    const line = same.find((e) => e.characterId === t.heroId);
+    // Another hero's secret is not theirs to use up: no hand holds it, so it came by no honest way.
+    if (!line && same.length) return [];
     // One the DM made up on the spot is in nobody's Story.
     if (!line && (!t.moveId || own.has(t.token.id))) return [];
     const what = said(line?.payload?.what) ? line.payload.what : t.token.text;
-    return [{ n: t.n, heroId: line?.characterId || t.heroId, what, threadKey: line?.payload?.threadKey || what,
+    return [{ n: t.n, heroId: t.heroId, what, threadKey: line?.payload?.threadKey || what,
       for: line && line.for !== 'dm' && line.for !== 'me' ? 'party' : 'dm' }];
   });
 }
@@ -504,7 +505,7 @@ export async function finish(scene, choices = {}, { act = letters(10), rules = n
     const now = await storedOf(scene);
     return now.state === 'done' && now.due ? writeDown(now, social) : { scene: now, refused: null, gone: [] };
   }
-  const [words, everybody, secrets] = await Promise.all([rulesOf(rules), db.list('npcs'), secretsOf(soundScene(scene))]);
+  const [words, everybody, learned] = await Promise.all([rulesOf(rules), db.list('npcs'), db.queryEvents({ type: 'secret_learned', limit: 0 })]);
   const regard = new Map(everybody.filter((p) => !p._error).map((p) => [p.id, Number(p.disposition) || 0]));
   const { scene: over, refused } = await step(scene, (now, no) => {
     if (now.state !== 'live') return no('not_live');
@@ -514,7 +515,9 @@ export async function finish(scene, choices = {}, { act = letters(10), rules = n
     const moves = (id) => people?.[id] !== false && !(out.by[id] > 0 ? regard.get(id) >= 5 : regard.get(id) <= -5);
     const line = rumour === undefined ? out.rumour : rumour;
     return { ...out.scene, due: { people: now.cast.map((id) => ({ id, by: moves(id) ? out.by[id] : 0 })), faction: out.faction,
-      rumour: tell && said(line) ? line.trim() : null, end: true, secrets } };
+      rumour: tell && said(line) ? line.trim() : null, end: true,
+      // Out of the talk as it is stored: the copy in this window may be from before a turn, or from before it was taken back.
+      secrets: secretsIn(now, learned) } };
   }, act);
   if (refused) return { scene: over, refused, gone: [] };
   return over.due ? writeDown(over, social) : { scene: over, refused: null, gone: [] };
