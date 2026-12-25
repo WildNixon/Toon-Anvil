@@ -9,7 +9,8 @@ from the copy that collect() lays in the run folder.
     the truth         worked out here from the case a line carries, by this file's own copy of the contract's rules and
                       tables. Never from a number the app answered.
     the unit          one distinct line (the contract's "same unit" fields). A line seen twice counts once, and is
-                      right only when every copy is.
+                      right only when every copy is. A line of hands.jsonl with a `catch` and another step is a unit of
+                      two requirements (Amendment 1, Q9): `catch.jsonl` below is hands.jsonl read for its `catch` steps.
     the null          an app that does nothing: no move moves a scene, no token has a tag, the person has one answer and
                       no line, every scene played stays at Interest 2, every reader is sent everything, every post is
                       taken, a scene opens and ends as it was. It goes through the same judge as the app's answer.
@@ -43,7 +44,7 @@ GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LANE = "G5"
 TITLE = "3.12: a social scene that is settled by rules"
-GRADER_VERSION = "g5-social-v1"
+GRADER_VERSION = "g5-social-v2"
 
 COLLECT = ["node", "tools/g5_collect.mjs"]
 COLLECT_TIMEOUT_S = 600
@@ -55,12 +56,15 @@ SOCIAL = os.path.join("app", "data", "social.json")
 SOCIAL_COPY = "social.json"
 
 MIN_UNITS = {"turns.jsonl": 350, "simple.jsonl": 36, "hands.jsonl": 40, "hand.jsonl": 24, "tokens.jsonl": 60, "replies.jsonl": 552,
-             "band.jsonl": 20, "play.jsonl": 200, "routes.jsonl": 124, "posts.jsonl": 55, "opens.jsonl": 30, "ends.jsonl": 48}
+             "band.jsonl": 20, "play.jsonl": 200, "routes.jsonl": 160, "posts.jsonl": 66, "opens.jsonl": 30, "ends.jsonl": 48}
 FILES = tuple(MIN_UNITS)
+CATCH = "catch.jsonl"  # no file: the lines of hands.jsonl that have a `catch`, judged for those steps alone
+SOURCE = {CATCH: "hands.jsonl"}
+VIEWS = FILES + (CATCH,)
 REQUIREMENTS = ("SOC-01", "SOC-02", "SOC-03", "SOC-04", "SOC-05", "SOC-06")
 REQ_OF = {"turns.jsonl": "SOC-01", "simple.jsonl": "SOC-01", "hands.jsonl": "SOC-01", "hand.jsonl": "SOC-02", "tokens.jsonl": "SOC-02",
           "replies.jsonl": "SOC-03", "band.jsonl": "SOC-04", "play.jsonl": "SOC-04", "routes.jsonl": "SOC-05", "posts.jsonl": "SOC-05",
-          "opens.jsonl": "SOC-06", "ends.jsonl": "SOC-06"}
+          "opens.jsonl": "SOC-06", "ends.jsonl": "SOC-06", CATCH: "SOC-02"}
 BREAKS = {"turn": "SOC-01", "token": "SOC-02", "reply": "SOC-03", "band": "SOC-04", "leak": "SOC-05", "end": "SOC-06"}
 BREAK_FILE = {"turn": "turns.jsonl", "token": "tokens.jsonl", "reply": "replies.jsonl", "band": "band.jsonl", "leak": "routes.jsonl", "end": "ends.jsonl"}
 # "What a lane should see" says more than one wrong unit for two of them: every unit in this scope is wrong (None: every unit)
@@ -108,7 +112,7 @@ _COVER = (
     ("routes: not the DM's", 90), ("routes: cases in ten lines (of 10)", 10, "case", 10), ("routes: the reader's own words are a claim or a fact", 4),
     ("routes: showInterest is true", 12), ("routes: showInterest is false", 12), ("routes: showInterest is the text \"true\"", 2),
     ("routes: an objection not shown before one that is", 6), ("routes: something played", 6), ("routes: the same, and the other hero played too", 3),
-    ("posts: good", 8), ("posts: refusals in two lines (of 17)", 17, "why", 2), ("posts: good, with added, from and lean", 2),
+    ("posts: good", 8), ("posts: refusals in two lines (of 17)", 17, "first why", 2), ("posts: good, with added, from and lean", 2),
     ("opens: archetypes in three lines (of 6)", 6, "archetype", 3), ("opens: one of the cast is missing", 4), ("opens: all of them are missing", 2),
     ("opens: a stored `social`", 6), ("opens: a pitfall to leave out", 4), ("opens: the same, and none is left", 2), ("opens: an entry stored as found", 2),
     ("ends: deals in six lines (of 6)", 6, "deal", 6), ("ends: `deal` is not the Interest", 6), ("ends: simple, lost, no deal given", 3),
@@ -118,12 +122,23 @@ _COVER = (
     # this prereg's own (foundry-gym/contracts/G5-grader-notes.md, B1 to B4)
     ("turns: units the null gets wrong", 340), ("simple: units the null gets wrong", 32), ("hands: units the null gets wrong", 38),
     ("hand: units the null gets wrong", 20), ("tokens: units the null gets wrong", 45), ("replies: units the null gets wrong", 552),
-    ("band: units the null gets wrong", 20), ("play: units the null gets wrong", 200), ("routes: units the null gets wrong", 90),
-    ("posts: units the null gets wrong", 36), ("opens: units the null gets wrong", 28), ("ends: units the null gets wrong", 48),
+    ("band: units the null gets wrong", 20), ("play: units the null gets wrong", 200), ("routes: units the null gets wrong", 120),
+    ("posts: units the null gets wrong", 58), ("opens: units the null gets wrong", 28), ("ends: units the null gets wrong", 48),
     ("routes: the contract's paths, each by every reader (of 90)", 90, "path", 1),
     ("routes: a live scene that this reader is sent", 6),
     ("hands: back asked twice running", 1), ("hand: the last fight was lost, and one before it was won", 1),
     ("opens: a pitfall left out, and the archetype's own is not filled in", 1), ("ends: a talk written late", 2),
+    # the contract's Amendment 1
+    ("turns: somebody has a last answer", 12), ("turns: the same, and it would be the best again", 4), ("turns: the move has an id", 10), ("turns: the move has no id", 10),
+    ("turns: a simple scene, and not Sincere", 4), ("turns: a token that matches, with a total handed in", 2), ("turns: the scene has turns already", 6),
+    ("turns: a token that matches opens a gate", 3), ("turns: a gate opens in a simple scene", 2), ("turns: a gate opens after a Probe", 1),
+    ("hands: a new speaker, and a gate of the one before opens", 2), ("hands: a new speaker, and something of theirs is found", 2), ("hands: refused: only another of the cast has it", 2),
+    ("catch: a line with a `catch`", 12), ("catch: one that is not refused", 6), ("catch: one at Suspicion 4, held to 5", 1), ("catch: refusals in two steps (of 5)", 5, "catch refused", 2),
+    ("routes: what changed, asked by each but the DM in seven cases (of 56)", 56, "told", 1),
+    ("posts: every `why` but `good`, in two lines (of 29)", 29, "why", 2), ("posts: every `why` of a player, by ann and by bo (of 54)", 54, "sent by", 1),
+    # and this prereg's own beside it (the notes, B5 to B7)
+    ("catch: units the null gets wrong", 12), ("routes: what Amendment 1 made exact, asked where it shows (of 17)", 17, "must", 1),
+    ("routes: what a sent scene can show, twice each (of 6)", 6, "sends", 2),
 )
 COVERAGE = {c[0]: c[1] for c in _COVER}
 COVER_KINDS = {c[0]: c[2:] for c in _COVER if len(c) > 2}
@@ -178,19 +193,30 @@ BAND_LINES = {(p, lv, way, tok): (ask, probe, wins[i]) for (p, lv), (ask, probe,
 READERS = ("ann", "bo", "unseated", "everybody", "dm")
 HERO_OF = {"ann": "hero-a", "bo": "hero-b"}
 SEATED = ("ann", "bo", "everybody")
-CASES = ("live", "ready", "done", "put_back", "removed", "elsewhere", "moved", "damaged", "gone", "person")
-NOT_SENT_CASES = ("put_back", "removed", "elsewhere", "damaged")  # whatever `state` the last record of the case shows
-SILENT_CASES = ("ready", "removed", "elsewhere")
+# a case: how many live, ready and done scenes of the table's campaign stand when it is asked, and how many live ones of another
+CASES = {"live": (2, 1, 0, 0), "ready": (1, 2, 0, 0), "done": (1, 1, 1, 0), "put_back": (1, 2, 0, 0), "removed": (1, 1, 0, 0), "elsewhere": (1, 1, 0, 1),
+         "moved": (2, 1, 0, 0), "damaged": (2, 1, 0, 0), "gone": (2, 1, 0, 0), "person": (1, 1, 0, 0)}
+OPENED = ("live", "elsewhere", "done", "put_back", "moved", "damaged", "gone")  # a PUT of the case made its scene `live`
+CLOSED = ("done", "put_back")
+NAMED = ("live", "moved", "gone")  # the notice of the opening names the scene, to who has a seat
 SOCIAL_TYPES = ("social_move", "social_turn", "social_end")
 PATHS = ("scenes", "scenes light", "scenes whole", "scenes/id", "npcs", "npcs/id", "changes since", "stream since", "campaigns", "campaigns/id",
          "events limit", "events limit own") + tuple("events limit type=" + t for t in SOCIAL_TYPES) + ("copies", "health", "table")
+MOVES_ASKED = "events limit type=social_move"
+TOLD_CASES = ("live", "ready", "removed", "elsewhere", "done", "put_back", "moved")
+MUST = {("moved", MOVES_ASKED, r) for r in READERS} | {("gone", "scenes", r) for r in SEATED} | {("damaged", w, r) for w in ("scenes", "scenes/id") for r in ("ann", "dm")} | {
+    ("person", "npcs/id", r) for r in ("ann", "unseated", "dm")} | {("removed", "scenes/id", r) for r in ("ann", "dm")}
 PERSON_SENT = ("id", "name", "where", "want", "disposition", "firstMet", "portrait", "shown", "campaignId", "updatedAt")
 SCENE_TEXTS = ("id", "state", "title", "campaignId", "liveAt")  # and updatedAt, which the server stamps: only that it is text is looked at
 
 MOVE_FIELDS = ("sceneId", "approach", "stance", "find", "help", "skill", "bonus", "dice", "total", "token", "claim", "say", "lean", "added", "from", "throw")
 MAY_MISS = ("lean", "added", "from", "throw")
-CASE_WHYS = ("other_hero", "not_live", "no_scene", "used", "unseated")  # what only the case behind the line shows
+CASE_WHYS = ("other_hero", "not_live", "not_live_elsewhere", "no_scene", "used", "unseated")  # what only the case behind the line shows
 BODY_WHYS = ("throw", "approach", "stance", "find", "skill", "bonus", "dice", "total", "added", "lean", "token", "long")
+FIRST_WHYS = tuple(w for w in CASE_WHYS if w != "not_live_elsewhere") + BODY_WHYS  # the ones before Amendment 1
+LINE_WHYS = {"line_turn": "social_turn", "line_end": "social_end", "line_rumour": "rumour_heard"}
+WRITE_WHYS = {"put_live": "PUT", "put_ready": "PUT", "put_nobody": "PUT", "delete_live": "DELETE", "delete_ready": "DELETE", "delete_nobody": "DELETE", "unseated_put": "PUT", "unseated_delete": "DELETE"}
+NO_LIVE_SCENE = ("not_live", "not_live_elsewhere", "no_scene")  # refused in one and the same words
 
 
 class BadInput(Exception):
@@ -205,6 +231,10 @@ class Ungradable(Exception):
 
 def is_int(v):
     return isinstance(v, int) and not isinstance(v, bool) or isinstance(v, float) and v.is_integer()
+
+
+def is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def is_text(v):
@@ -222,6 +252,8 @@ def held(x, lo, hi):
 
 def same(a, b):
     """Deep equality that tells true from 1 and null from absent."""
+    if a is b:
+        return True
     if isinstance(a, bool) or isinstance(b, bool):
         return a is b
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
@@ -297,42 +329,63 @@ def pick(draws, items):
 # ---------------------------------------------------------------------------------- the words of social.json
 
 def social_from(doc):
-    """The words the contract leaves to app/data/social.json, in one form, and what could not be read. The contract
-    names `tags`, `looks[..]`, `moves[..].says`, `closes[..]` and `rumours[..]`; it does not lay out `tags`, nor where an
-    archetype keeps what it fills in (the notes, Q1), so a list of objects with an `id` and an object by id both do."""
-    problems = []
+    """The words the contract leaves to app/data/social.json, and what is not laid out as Amendment 1, Q1 has it. Its
+    numbers are not graded by: the lane has the contract's own. Where the file has another, S["numbers"] says so."""
+    problems, doc = [], doc if isinstance(doc, dict) else {}
 
-    def by_id(v):
-        if isinstance(v, list):
-            v = {x.get("id"): x for x in v if isinstance(x, dict)}
-        return v if isinstance(v, dict) else {}
+    def at(*path):
+        v = doc
+        for k in path:
+            v = v.get(k) if isinstance(v, dict) else None
+        return v
 
-    def words(v, key):
-        v = v.get(key) if isinstance(v, dict) else v
-        return list(v) if isinstance(v, list) and v and all(isinstance(x, str) for x in v) else None
+    def form(ok, *path):
+        if not ok:
+            problems.append("social.json: `%s` is not laid out as the contract has it" % ".".join(path))
+        return ok
+    texts = lambda v: isinstance(v, list) and bool(v) and all(is_text(x) for x in v)  # noqa: E731
+    numbers = lambda v, keys: isinstance(v, dict) and set(v) <= set(keys) and all(is_number(x) for x in v.values())  # noqa: E731
 
-    doc = doc if isinstance(doc, dict) else {}
-    S = {"tags": [(t, words(v, "words")) for t, v in by_id(doc.get("tags")).items()],
-         "looks": {k: words(by_id(doc.get("looks")).get(k), "looks") for k in STRONGEST},
-         "says": {k: words(by_id(doc.get("moves")).get(k), "says") for k in REPLIES},
-         "closes": {k: words(by_id(doc.get("closes")).get(k), "closes") for k in ("plenty", "thin", "last")},
-         "rumours": {k: words(by_id(doc.get("rumours")).get(k), "rumours") for k in DEAL_IDS},
-         "fills": {}, "skills": {k: words(by_id(doc.get("approaches")).get(k), "skills") for k in APPROACHES}}
-    if not S["tags"] or any(w is None for _, w in S["tags"]):
-        problems.append("social.json: `tags` cannot be read as tags with their words")
-    elif not {t for own in KIND_TAGS.values() for t in own} <= {t for t, _ in S["tags"]}:
-        problems.append("social.json: `tags` lacks a kind's own tag")
-    for part in ("looks", "says", "closes", "rumours"):
-        problems += ["social.json: no words for %s of %s" % (part, k) for k, v in S[part].items() if v is None]
+    def words(*path):
+        return list(at(*path)) if form(texts(at(*path)), *path) else None
+    tags = at("tags")
+    S = {"tags": list(tags.items()) if form(isinstance(tags, dict) and tags and all(isinstance(v, list) and v and all(isinstance(w, str) and re.fullmatch("[a-z]+", w) for w in v) for v in tags.values())
+                                            and {x for own in KIND_TAGS.values() for x in own} <= set(tags), "tags") else [],
+         "looks": {k: words("looks", k) for k in STRONGEST}, "says": {k: words("moves", k, "says") for k in REPLIES}, "closes": {k: words("closes", k) for k in ("plenty", "thin", "last")},
+         "rumours": {k: words("rumours", k) for k in DEAL_IDS}, "skills": {k: words("approaches", k, "skills") for k in APPROACHES}, "fills": {}}
+    for k, v in S["skills"].items():
+        form(v is None or all(x == x.lower() for x in v), "approaches", k, "skills")
+    form(isinstance(at("moves"), dict) and list(at("moves")) == list(REPLIES), "moves")
+    off = []
+
+    def agree(got, want, *path):
+        if got != want:
+            off.append("%s is %s and not %s" % (".".join(path), _show(got), _show(want)))
+    for k, feel in TOKEN_FEELS.items():
+        if form(isinstance(at("tokens", k, "tags"), list) and numbers(at("tokens", k, "feel"), AXES), "tokens", k):
+            agree(at("tokens", k, "tags"), list(KIND_TAGS[k]), "tokens", k, "tags")
+            agree({a: by for a, by in at("tokens", k, "feel").items() if by}, feel, "tokens", k, "feel")
+    for k, (goal, feel, cost) in REPLIES.items():
+        g = at("moves", k, "goal")
+        if form(isinstance(g, list) and len(g) == 3 and all(map(is_number, g)) and numbers(at("moves", k, "feel"), AXES) and is_number(at("moves", k, "cost")), "moves", k):
+            agree([g, {a: by for a, by in at("moves", k, "feel").items() if by}, at("moves", k, "cost")], [list(goal), feel, cost], "moves", k)
     for a in ARCHETYPES:
-        entry, fill = by_id(doc.get("archetypes")).get(a), {}
-        for name, letter, more in (("motivations", "m", ("approach",)), ("pitfalls", "p", ("approach",)), ("objections", "o", ("tags",))):
-            rows = entry.get(name) if isinstance(entry, dict) else None
-            if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) and is_text(r.get("text")) and all(k in r for k in more) for r in rows):
-                problems.append("social.json: the %s of %s cannot be read" % (name, a))
-                continue
-            fill[name] = [dict({"id": "%s%d" % (letter, i), "text": r["text"]}, **{k: r[k] for k in more}) for i, r in enumerate(rows, 1)]
-        S["fills"][a] = fill
+        fill = S["fills"][a] = {}
+        for name, letter, more in (("motivations", "m", "approach"), ("pitfalls", "p", "approach"), ("objections", "o", "tags")):
+            rows = at("archetypes", a, name)
+            if form(isinstance(rows, list) and rows and all(isinstance(r, dict) and is_text(r.get("text")) and (r.get(more) in ASKING if more == "approach" else isinstance(r.get(more), list)) for r in rows), "archetypes", a, name):
+                fill[name] = [{"id": "%s%d" % (letter, i), "text": r["text"], more: r[more]} for i, r in enumerate(rows, 1)]
+        w, lean, feels = at("archetypes", a, "weights"), at("archetypes", a, "lean"), at("archetypes", a, "feels")
+        if form(numbers(w, ("goal", "feel", "risk")) and len(w) == 3, "archetypes", a, "weights"):
+            agree(tuple(w[k] for k in ("goal", "feel", "risk")), WEIGHTS[a][:3], "archetypes", a, "weights")
+        if form(numbers(lean, REPLIES), "archetypes", a, "lean"):
+            agree({k: by for k, by in lean.items() if by}, WEIGHTS[a][3], "archetypes", a, "lean")
+        if form(isinstance(feels, dict) and set(feels) <= set(ASKING) and all(isinstance(v, dict) and set(v) <= set(RESULTS) and all(numbers(x, AXES) for x in v.values()) for v in feels.values()), "archetypes", a, "feels"):
+            for k in ASKING:
+                own, mine = feels.get(k, {}), FEELS[a][k]
+                for r in RESULTS:  # what a result comes to, by rule 7: a list of its own, or that of the plain one
+                    agree({x: by for x, by in own.get(r, own.get(r.rstrip("5"), {})).items() if by}, dict(mine.get(r, mine.get(r.rstrip("5"), []))), "archetypes", a, "feels", k, r)
+    S["numbers"] = off
     return S, problems
 
 
@@ -554,8 +607,19 @@ def preview(scene, move):
     return {"refused": None, "dc": dc, "base": base, "parts": parts, "mode": mode, "on": {r: change_of(scene, play(scene, move, r)) for r in RESULTS if r in can}}
 
 
-def take_turn(scene, move, dice, notes=None):
-    """One whole turn: (out, the scene after)."""
+def everybody_answers(s, line, S):
+    """Rule 9: each of the cast answers the scene as it stands after rule 8, by their `reply` from before the turn."""
+    line["replies"] = {}
+    for i in s["cast"]:
+        person, seed = s["people"][i], "%s:%d:%s" % (s["id"], line["n"], i)
+        best = rank(s, person, seed)[0]["move"]
+        line["replies"][i] = {"move": best, "cue": cue_for(s, person, best, seed, S)}
+    for i, r in line["replies"].items():
+        s["people"][i]["reply"] = r["move"]
+
+
+def take_turn(scene, move, dice, notes=None, S=None):
+    """One whole turn: (out, the scene after). Without the words of S nobody answers (play.jsonl: the notes, F9)."""
     word = refusal(scene, move)
     hit = None if word else token_hits(scene, move.get("token"))
     if not word and not hit and dice_bad(dice):
@@ -563,7 +627,8 @@ def take_turn(scene, move, dice, notes=None):
     if word:
         return dict(NO_OUT, refused=word), copied(scene)
     if hit:
-        return dict(NO_OUT, result="token"), play(scene, move, "token", notes)
+        out = dict(NO_OUT, result="token")
+        return out, written(play(scene, move, "token", notes), out, S)
     base, parts, dc, mode = price(scene, move)
     if dice.get("total") is not None:
         nat, total = None, dice["total"]
@@ -572,17 +637,25 @@ def take_turn(scene, move, dice, notes=None):
         nat = max(a, b) if mode == "advantage" else min(a, b) if mode == "disadvantage" else a
         total = nat + dice["skill"] + (dice.get("added") or 0)
     result = result_of(scene, move, total - dc)
-    return ({"refused": None, "result": result, "nat": nat, "total": total, "dc": dc, "base": base, "parts": parts, "mode": mode, "margin": total - dc},
-            play(scene, move, result, notes))
+    out = {"refused": None, "result": result, "nat": nat, "total": total, "dc": dc, "base": base, "parts": parts, "mode": mode, "margin": total - dc}
+    return out, written(play(scene, move, result, notes), out, S)
 
 
-def by_hand(scene, change):
+def written(s, out, S):
+    """Rules 9 and 10 on the scene that rules 2 to 8 left: the line's numbers, and what everybody answers."""
+    line = s["turns"][-1]
+    line.update(dc=out["dc"], total=out["total"])
+    if S is not None:
+        everybody_answers(s, line, S)
+    return s
+
+
+def by_hand(scene, change, notes=None):
     """(refused, the scene after) of a change by the DM's hand."""
     if scene["state"] != "live":
         return "not_live", scene
-    if any(v is None for v in change.values()):
-        raise Ungradable("a change with a null in it: the contract does not say whether that is a change")
-    s, notes = copied(scene), {}
+    need(not any(v is None for v in change.values()), "a change with a null in it")
+    s, notes = copied(scene), {} if notes is None else notes
     first = s["people"][s["speaker"]]
     for key, doc in (("interest", s), ("patience", s), ("suspicion", first)):
         if key in change:
@@ -611,17 +684,15 @@ def by_hand(scene, change):
     if "find" in change:
         x = next((x for x in person["motivations"] + person["pitfalls"] if x["id"] == change["find"]), None)
         if x is None:
-            if any(x["id"] == change["find"] for p in s["people"].values() for x in p["motivations"] + p["pitfalls"]):
-                raise Ungradable("`find` names an entry of somebody who is not the speaker (the notes, Q5)")
+            notes["another's"] = any(x["id"] == change["find"] for p in s["people"].values() for x in p["motivations"] + p["pitfalls"])
             return "change", scene
         x["found"] = True
     if set(change) - {"interest", "patience", "suspicion", "feel", "speaker", "say", "answer", "find"}:
         return "change", scene
-    if person is not first:
-        look = {}
-        open_gates(copied(first), look)
-        if look:
-            raise Ungradable("the change moves one person past a gate and makes another the speaker (the notes, Q5)")
+    if person is not first:  # rule 8 for both: the speaker from before, and the one after
+        before = {}
+        open_gates(first, before)
+        notes.update({"first gate": bool(before), "new find": "find" in change})
     open_gates(person, notes)
     s["turns"].append({"n": next_n(s), "result": "hand", "token": None, "moveId": None})
     return None, s
@@ -659,6 +730,7 @@ def take_back(scene, before):
 def scene_check(s, state="live"):
     need(isinstance(s, dict) and is_text(s.get("id")) and s["id"].startswith("scn-"), "the scene has no id of the contract's form")
     need(state is None or s["state"] == state, "the scene is not %s" % state)
+    need("before" not in s, "the scene of a case holds a `before`")
     need(s["state"] in ("ready", "live", "done"), "a state the contract does not name")
     need(isinstance(s["cast"], list) and 1 <= len(s["cast"]) <= 3 and s["speaker"] in s["cast"], "the cast is not one to three with the speaker among them")
     need(all(isinstance(s[k], bool) for k in ("flat", "simple", "showInterest", "helped")), "a true or false of the scene is neither")
@@ -684,21 +756,40 @@ def move_check(m):
     return m
 
 
-def people_differ(got, want):
-    """Everybody of the cast, every field but `reply`."""
-    bad = []
+def people_differ(got, want, reply=True):
+    """Everybody of the cast, every field; in play.jsonl every field but `reply`."""
+    bad, told = [], (lambda p: dict(p, reply=p.get("reply"))) if reply else (lambda p: bare(p, "reply"))
     for i, p in want["people"].items():
-        bad += bad or differ("after.people.%s" % i, bare(got["people"][i], "reply"), bare(p, "reply"))
+        bad += bad or differ("after.people.%s" % i, told(got["people"][i]), told(p))
     return bad
 
 
-def scene_differ(got, want, also=()):
+LINE_FIELDS = ("n", "heroId", "approach", "stance", "result", "dc", "total", "token", "moveId")
+
+
+def lines_differ(got, want, line):
+    """`turns` after a turn or a step. line is what is graded of it: "turn" (the last line whole, by Amendment 1, Q2),
+    "n" (one the DM's hand wrote: only its number), "all" (none was written: the list as it should stand), "length"."""
+    bad = differ("the length of after.turns", len(got), len(want))
+    if bad or line == "length":
+        return bad
+    if line == "all":
+        return differ("after.turns", got, want)
+    bad = differ("the lines of after.turns that stood before", got[:-1], want[:-1])
+    for k in LINE_FIELDS if line == "turn" else ("n",):
+        bad += differ("the last line's `%s`" % k, got[-1].get(k), want[-1].get(k))
+    if line == "turn":
+        bad += differ("who answers", sorted(got[-1]["replies"]), sorted(want[-1]["replies"]))
+        bad += [b for i, r in want[-1]["replies"].items() if i in got[-1]["replies"] for k in ("move", "cue") for b in differ("the last line's replies.%s.%s" % (i, k), got[-1]["replies"][i].get(k), r[k])]
+    return bad
+
+
+def scene_differ(got, want, also=(), line="turn"):
     """The graded fields of a scene after a turn or a step."""
     if not isinstance(got, dict):
         return ["the scene after is not there"]
     bad = [b for k in ("interest", "patience", "helped", "speaker", "objections", "facts", "claims") + tuple(also) for b in differ("after." + k, got.get(k), want.get(k))]
-    bad += differ("the length of after.turns", len(got["turns"]), len(want["turns"]))
-    return bad + people_differ(got, want)
+    return bad + lines_differ(got["turns"], want["turns"], line) + people_differ(got, want, line != "length")
 
 
 # ---------------------------------------------------------------------------------- turns.jsonl
@@ -706,7 +797,7 @@ def scene_differ(got, want, also=()):
 def turns_check(row, S):
     scene, move, notes = scene_check(row["scene"], None), move_check(row["move"]), {}
     need(isinstance(row["dice"], dict), "`dice` is not an object")
-    out, after = take_turn(scene, move, row["dice"], notes)
+    out, after = take_turn(scene, move, row["dice"], notes, S)
     return {"out": out, "after": after, "seen": preview(scene, move), "notes": notes}
 
 
@@ -743,8 +834,17 @@ def turns_tags(row, ctx):
         T.append(("refused", out["refused"]))
         on(out["refused"] == "token_spent" and tok["id"] not in [f["id"] for f in s["facts"]], "token_spent, and the token had not matched")
         return T
-    hit = out["result"] == "token"
+    hit, said = out["result"] == "token", [(i, s["people"][i]["reply"]) for i in s["cast"] if s["people"][i].get("reply") is not None]
     on(hit, "a token that matches")
+    on(said, "somebody has a last answer")
+    on(any(rank(after, dict(after["people"][i], reply=None), "%s:%d:%s" % (s["id"], after["turns"][-1]["n"], i))[0]["move"] == r for i, r in said), "the same, and it would be the best again")
+    on(True, "the move has an id" if m.get("id") is not None else "the move has no id")
+    on(s["turns"], "the scene has turns already")
+    on(s["simple"] and m["stance"] != "sincere", "a simple scene, and not Sincere")
+    on(hit and d.get("total") is not None, "a token that matches, with a total handed in")
+    on(notes.get("gate") and hit, "a token that matches opens a gate")
+    on(notes.get("gate") and s["simple"], "a gate opens in a simple scene")
+    on(notes.get("gate") and m["approach"] == "probe", "a gate opens after a Probe")
     on(len(s["cast"]) > 1, "two or three people")
     on(is_over(after), "the scene is over after it")
     on(notes.get("gate"), "a gate opens")
@@ -815,58 +915,98 @@ SETTABLE = ("showInterest", "title", "tokens", "leans", "heard")
 CHANGE_FIELDS = ("interest", "patience", "suspicion", "feel", "speaker", "say", "answer", "find")
 
 
+def step_truth(scene, before, ask, S, notes):
+    """(refused, the scene after) of one step, asked of this scene; before is the scene the last step that was not refused
+    was asked of, or None."""
+    do = ask["do"]
+    if do == "hand":
+        return by_hand(scene, ask["change"], notes)
+    if do == "turn":
+        out, after = take_turn(scene, ask["move"], ask["dice"], notes, S)
+        return out["refused"], after
+    if do == "catch":
+        return catch_claim(scene, ask["claimId"], ask["factId"])
+    if do == "back":
+        return ("nothing_before", scene) if before is None else (None, take_back(scene, before))
+    return None, dict(copied(scene), **copied(ask["fields"]))
+
+
 def hands_check(row, S):
+    """The truth of every step, each from the one before by the rules; and what the case shows."""
     s = copied(scene_check(row["scene"], None))
-    if s.get("before") is not None:
-        raise Ungradable("the scene comes with a `before`: the contract does not say what is in it")
     before, last, tags, want = None, None, [], []
     need(isinstance(row["steps"], list) and row["steps"], "no steps")
     since_set = False
     for step in row["steps"]:
         ask = step["ask"]
-        do, was, word = ask["do"], s, None
-        if do == "hand":
-            word, s = by_hand(s, ask["change"])
-            tags += [("field", k) for k in ask["change"] if k in CHANGE_FIELDS] if not word else []
-        elif do == "turn":
-            out, s = take_turn(s, move_check(ask["move"]), ask["dice"])
-            word = out["refused"]
-        elif do == "catch":
-            word, s = catch_claim(s, ask["claimId"], ask["factId"])
+        do, was, notes = ask["do"], s, {}
+        need(do in ("hand", "turn", "catch", "back") or do == "set" and set(ask["fields"]) <= set(SETTABLE), "a step the contract does not have")
+        if do == "turn":
+            move_check(ask["move"])
         elif do == "back":
             tags += ["hands: back asked twice running"] * (last == "back")
-            if before is None:
-                word = "nothing_before"
-            else:
-                gone = s["turns"][-1].get("moveId")
-                heard = s.get("heard") or []
+            if before is not None:
+                gone, heard = s["turns"][-1].get("moveId"), s.get("heard") or []
                 entry = next((h for h in heard if gone is not None and h["id"] == gone), None)
                 tags += ["hands: back after a turn"] * (last == "turn") + ["hands: back after a set"] * since_set
                 tags += ["hands: back takes an entry out of `heard`"] * bool(entry)
                 tags += ["hands: the same, and another of that hero stays"] * bool(entry and any(h["heroId"] == entry["heroId"] and h["id"] != gone for h in heard))
-                s, before = take_back(s, before), None
-                last = "back"
-        else:
-            need(do == "set" and set(ask["fields"]) <= set(SETTABLE), "a step the contract does not have")
-            s = dict(copied(s), **copied(ask["fields"]))
-        if do in ("hand", "turn", "catch") and not word:
+        word, s = step_truth(s, before, ask, S, notes)
+        if do == "hand":
+            tags += [("field", k) for k in ask["change"] if k in CHANGE_FIELDS] if not word else []
+            tags += ["hands: " + name for k, name in (("first gate", "a new speaker, and a gate of the one before opens"), ("new find", "a new speaker, and something of theirs is found"),
+                                                      ("another's", "refused: only another of the cast has it")) if notes.get(k)]
+        elif do == "catch" and word:
+            tags.append(("catch refused", word))
+        elif do == "catch":
+            who = next(c for c in was["claims"] if c["id"] == ask["claimId"])["npcId"]
+            tags += ["catch: one that is not refused"] + ["catch: one at Suspicion 4, held to 5"] * (was["people"][who]["suspicion"] == 4)
+        if do == "back" and not word:
+            before, last = None, "back"
+        elif do != "set" and not word:
             before, last, since_set = was, do, False
         since_set = since_set or do == "set"
         tags += [("do", do)] + ([("refused", word)] if word and (do != "turn") else [])
         want.append({"ask": ask, "refused": word, "after": s})
     n = len(row["steps"])
+    tags += ["catch: a line with a `catch`"] * any(x["ask"]["do"] == "catch" for x in want)
     tags += ["hands: three steps or more"] * (n >= 3)
     tags += ["hands: 65 steps or more, with a back at the end"] * (n >= 65 and row["steps"][-1]["ask"]["do"] == "back" and not want[-1]["refused"])
-    return {"want": want, "tags": tags}
+    return {"scene": row["scene"], "want": want, "tags": tags, "S": S}
 
 
-def hands_judge(row, ctx):
-    bad = []
+def hands_judge(row, ctx, catch=False):
+    """The steps of one sort: `catch`, or every other. Each is judged from what is written for the step before it
+    (Amendment 1, Q9), so one wrong step does not make the next one wrong."""
+    bad, state, before, clean = [], ctx["scene"], None, True
     for i, (got, want) in enumerate(zip(row["steps"], ctx["want"])):
-        also = ELSE_FIELDS if want["ask"]["do"] in ("set", "back") else ()
-        bad += ["step %d (%s): %s" % (i + 1, want["ask"]["do"], b) for b in differ("refused", got["refused"], want["refused"]) + scene_differ(
-            got["after"], want["after"], [k for k in also if k in want["after"]])]
+        do, word, after = want["ask"]["do"], want["refused"], want["after"]
+        if (do == "catch") == catch:
+            if not clean:
+                word, after = step_truth(state, before, want["ask"], ctx["S"], {})
+            also = [k for k in ELSE_FIELDS if k in after] if do in ("set", "back") else []
+            line = "all" if word or do in ("set", "back") else "turn" if do == "turn" else "n"
+            bad += ["step %d (%s): %s" % (i + 1, do, b) for b in differ("refused", got["refused"], word) + scene_differ(got["after"], after, also, line)]
+        elif not isinstance(got["after"], dict):
+            return bad + (["step %d (%s): no scene after it to go on from" % (i + 1, do)] if any((w["ask"]["do"] == "catch") == catch for w in ctx["want"][i:]) else [])
+        if not isinstance(got["after"], dict):
+            return bad
+        if do != "set" and not got["refused"]:
+            before = None if do == "back" else state
+        now = bare(got["after"], "before")
+        clean = clean and got["refused"] == want["refused"] and now == want["after"]
+        state = now
     return bad
+
+
+def has_steps(catch):
+    """Whether a line of hands.jsonl is a unit of this sort. One that cannot be read is a unit of the first sort."""
+    def fits(row):
+        try:
+            return any((x["ask"]["do"] == "catch") == catch for x in row["steps"])
+        except SLIPS:
+            return not catch
+    return fits
 
 
 # ---------------------------------------------------------------------------------- hand.jsonl
@@ -1125,7 +1265,7 @@ def play_judge(row, ctx):
         if not m.get("token") and d.get("skill") != ctx["line"]["probe" if m["approach"] == "probe" else "ask"]:
             bad.append(where + "the skill is not the line's")
         out, cur = take_turn(cur, m, d)
-        bad += [where + b for b in differ("out", t["out"], out) + scene_differ(t["after"], cur)]
+        bad += [where + b for b in differ("out", t["out"], out) + scene_differ(t["after"], cur, line="length")]
         if bad:
             return bad
         last = (m["approach"], out["result"])
@@ -1288,14 +1428,14 @@ def shape(path):
     return (word if word in PATHS else None), named
 
 
-def sorted_records(records):
-    """(scenes, people, campaigns) of a case by id, the last saved form of each."""
-    scenes, people, campaigns = {}, {}, {}
-    need(all(isinstance(r, dict) and is_text(r.get("id")) for r in records), "a record with no id")
-    crew = {i for r in records for i in listed(r.get("cast"))}
-    for r in records:
-        (scenes if r["id"].startswith("scn-") else people if r["id"] in crew or r["id"].startswith("npc-") else campaigns)[r["id"]] = r
-    return scenes, people, campaigns
+def sorted_records(records, deleted):
+    """(scenes, people, campaigns) of the records that stand, by id, and (scenes, people) of those the case deleted."""
+    need(isinstance(records, list) and isinstance(deleted, list) and all(isinstance(r, dict) and is_text(r.get("id")) for r in records + deleted), "a record with no id")
+    need(len({r["id"] for r in records + deleted}) == len(records + deleted), "a record that is there twice, or that stands and was deleted")
+    crew = {i for r in records + deleted for i in listed(r.get("cast"))}
+    sort = lambda r: 0 if r["id"].startswith("scn-") else 1 if r["id"] in crew or r["id"].startswith("npc-") else 2  # noqa: E731
+    stand = tuple({r["id"]: r for r in records if sort(r) == n} for n in range(3))
+    return stand + tuple({r["id"]: r for r in deleted if sort(r) == n} for n in range(2))
 
 
 def visible(person):
@@ -1335,23 +1475,66 @@ def own_words(scene, reader):
     return words | {c["text"] for k in ("claims", "facts") for c in listed(scene.get(k)) if c.get("turn") in mine}
 
 
-def own_secrets(row, scenes, people):
+def posted_words(posted):
+    """The texts of a move that a player wrote."""
+    pay = (posted or {}).get("payload") or {}
+    return {w for w in (pay.get("claim"), pay.get("say"), (pay.get("token") or {}).get("text")) if is_text(w)}
+
+
+def own_secrets(reader, scenes, whole, people, posted):
     """The words of the case's records that this reader must not be sent, by the contract's rule 1: whole texts and a
-    scene's id, for a line that leaves one out of its `secrets`. Short words (an archetype) are left to the line."""
-    out = set()
-    for s in scenes.values():
-        whole = s["state"] == "ready" or row["case"] in ("removed", "elsewhere", "put_back")
-        words = [o["text"] for o in listed(s.get("objections")) if whole or o.get("shown") is not True]
+    scene's id, for a line that leaves one out of its `secrets`. Short words (an archetype) are left to the line. whole
+    has the ids of the scenes nobody but the DM may know of."""
+    out, mine = set() if reader == "ann" else posted_words(posted), set().union(*(own_words(s, reader) for s in scenes)) | (posted_words(posted) if reader == "ann" else set())
+    for s in scenes:
+        every = s["id"] in whole
+        words = [o["text"] for o in listed(s.get("objections")) if every or o.get("shown") is not True]
         for p in (s.get("people") or {}).values():
-            words += [x["text"] for k in ("motivations", "pitfalls") for x in listed(p.get(k)) if whole or x.get("found") is not True] + [g["text"] for g in listed(p.get("gates"))]
-        words += [x["text"] for k in ("claims", "facts") for x in listed(s.get(k))] + ([s.get("title")] if whole else [])
-        out |= {w for w in words if is_text(w) and " " in w.strip()} - own_words(s, row["reader"])
-        out |= {s["id"]} if whole else set()
-    for p in people.values():
+            words += [x["text"] for k in ("motivations", "pitfalls") for x in listed(p.get(k)) if every or x.get("found") is not True] + [g["text"] for g in listed(p.get("gates"))]
+        words += [x["text"] for k in ("claims", "facts") for x in listed(s.get(k))] + ([s.get("title")] if every else [])
+        out |= {w for w in words if is_text(w) and " " in w.strip()} | ({s["id"]} if every else set())
+    for p in people:
         out |= {p["name"]} if not visible(p) and is_text(p.get("name")) else set()
         out |= {p["notes"]} if is_text(p.get("notes")) and " " in p["notes"].strip() else set()
-        out |= {x["text"] for d in dicts(p.get("social") or {}) for x in [d] if is_text(x.get("text")) and " " in x["text"].strip()}
-    return out
+        out |= {x["text"] for x in dicts(p.get("social") or {}) if is_text(x.get("text")) and " " in x["text"].strip()}
+    return {w for w in out if " " not in w or w not in mine}
+
+
+def home(scene):
+    """The campaign a scene is of. A missing, null or empty one is that of a table opened for none."""
+    return scene.get("campaignId") or None
+
+
+def case_check(row, scenes, people, lost_scenes, lost_people):
+    """What Amendment 1, Q3b to Q3f promises of a case. Gives (the ids of the table's scenes, the ids the notice of the
+    opening may have)."""
+    case, broken, posted = row["case"], row["broken"], row["posted"]
+    ready = [s for s in scenes.values() if s["state"] == "ready"]
+    need(ready, "the table's `ready` scene does not stand")
+    table = {i for i, s in scenes.items() if home(s) == home(ready[0])}
+    count = lambda state: sum(1 for i in table if scenes[i]["state"] == state)  # noqa: E731
+    need((count("live"), count("ready"), count("done"), sum(1 for i, s in scenes.items() if i not in table and s["state"] == "live")) == CASES[case]
+         and len(scenes) == sum(CASES[case]), "the scenes that stand are not those of the case `%s`" % case)
+    live = {i for i in table if scenes[i]["state"] == "live"}
+    need(broken in live if case == "damaged" else broken is None, "`broken` is not the scene that was cut, or not null")
+    need(len(lost_scenes) == (case == "removed") and len(lost_people) == (case == "gone"), "`deleted` is not what the case deletes")
+    since, opened, closed = row["since"], row["opened"], row["closed"]
+    need(is_int(since) and (is_int(opened) and opened > since if case in OPENED else opened is None) and (is_int(closed) and closed > opened if case in CLOSED else closed is None),
+         "`since`, `opened` and `closed` do not go with the case")
+    of_case = live
+    if case == "gone":
+        lost = next(iter(lost_people.values()))
+        need(visible(lost), "the one who was deleted could not be seen before")
+        of_case = {i for i in live if lost["id"] in scenes[i]["cast"] and any(visible(people.get(x)) for x in scenes[i]["cast"] if x in people)}
+        need(of_case, "no live scene had the one who was deleted and another who can be seen")
+    if case == "moved":
+        need(isinstance(posted, dict) and is_text(posted["id"]) and posted["type"] == "social_move" and posted["characterId"] == HERO_OF["ann"] and posted["payload"]["sceneId"] in live, "`posted` is not a move of ann's in a live scene")
+        of_case = {posted["payload"]["sceneId"]}
+    else:
+        need(posted is None, "`posted` is there in another case than `moved`")
+    if case == "person":
+        need(any(visible(p) for p in people.values()) and not all(visible(p) for p in people.values()), "nobody hidden, or nobody to be seen")
+    return table, of_case
 
 
 def routes_check(row, S):
@@ -1360,49 +1543,55 @@ def routes_check(row, S):
     word, named = shape(row["path"])
     need(word is not None, "a path the contract does not name")
     need(("as=p-everybody" in urllib.parse.unquote(row["path"])) == (reader == "everybody"), "`as` stands in the path for everybody, and for nobody else")
-    scenes, people, campaigns = sorted_records(row["records"])
-    dm, kind = reader == "dm", word.split("/")[0].split(" ")[0]
-    live = [s for s in scenes.values() if s["state"] == "live" and case not in NOT_SENT_CASES] if reader in SEATED else []
-    want = {}
-    for s in live:
-        crews = [people]
-        if case == "gone" and all(i in people for i in s["cast"]):  # one of the cast was deleted, and the line does not say who
-            crews = [{k: v for k, v in people.items() if k != i} for i in s["cast"]]
-        want[s["id"]] = [sent_scene(s, reader, crew) for crew in crews]
-    legal = json.dumps([want] + [{k: p[k] for k in PERSON_SENT if k in p} for p in people.values() if visible(p)], ensure_ascii=False).lower()
+    scenes, people, campaigns, lost_scenes, lost_people = sorted_records(row["records"], row["deleted"])
+    table, of_case = case_check(row, scenes, people, lost_scenes, lost_people)
+    dm, kind, posted = reader == "dm", word.split("/")[0].split(" ")[0], row["posted"]
+    need(kind not in ("changes", "stream") or "since=%d" % row["since"] in re.split("[?&]", row["path"]), "the path does not ask from `since`")
+    live = [s for i, s in scenes.items() if i in table and s["state"] == "live" and i != row["broken"]] if reader in SEATED else []
+    want = {s["id"]: sent_scene(s, reader, people) for s in live}
+    seen = {i: {k: p[k] for k in PERSON_SENT if k in p} for i, p in people.items() if visible(p)}
+    told = [(row["opened"], {i for i in of_case if i in want} if case in NAMED and want else {None})] if case in OPENED and case != "elsewhere" else []
+    told += [(row["closed"], {None})] if case in CLOSED else []
+    ctx = {"word": word, "kind": kind, "named": named, "dm": dm, "want": want, "seen": seen, "told": told, "scenes": scenes, "people": people, "campaigns": campaigns,
+           "moves": [posted] if posted and reader in ("ann", "dm") else [], "secrets": []}
     need(isinstance(row["secrets"], list) and all(is_text(w) for w in row["secrets"]), "`secrets` is not a list of words")
-    secrets = [] if dm else sorted(set(row["secrets"]) | {w for w in own_secrets(row, scenes, people) if w.lower() not in legal})
-    if named:  # an id the asker wrote in the path tells nothing when it is said back: rule 2 looks at such an answer (the notes, Q3)
-        secrets = [w for w in secrets if w.lower() != named.lower()]
-    need(dm or secrets, "no secret at all: the line could not fail")
-    need(dm or not named or kind != "scenes" or isinstance(row["twin"], dict), "a path that names a scene has no twin")
-    return {"word": word, "kind": kind, "named": named, "dm": dm, "want": want, "secrets": secrets, "scenes": scenes, "people": people, "campaigns": campaigns,
-            "saves": sum(1 for r in row["records"] if r["id"] in scenes)}
+    if not dm:
+        legal = json.dumps([want, seen, ctx["moves"]], ensure_ascii=False).lower()
+        whole = {i for i, s in scenes.items() if s["state"] == "ready" or i not in table} | set(lost_scenes)
+        own = own_secrets(reader, list(scenes.values()) + list(lost_scenes.values()), whole, list(people.values()) + list(lost_people.values()), posted)
+        # an id the asker wrote in the path tells nothing when it is said back: rule 2 looks at such an answer (Q3a)
+        ctx["secrets"] = sorted(w for w in set(row["secrets"]) | {w for w in own if w.lower() not in legal} if w.lower() != named.lower())
+        need(ctx["secrets"], "no secret at all: the line could not fail")
+        need(not named or kind not in ("scenes", "npcs") or isinstance(row["twin"], dict), "a path that names a scene or a person has no twin")
+        due = views(routes_honest(row, ctx)["raw"])
+        need(not any(w.lower() in v for w in ctx["secrets"] for v in due), "`secrets` has a word that this answer must hold")
+    return ctx
 
 
 def routes_honest(row, ctx):
-    reader, case, kind, named = row["reader"], row["case"], ctx["kind"], ctx["named"]
+    case, kind, named, dm = row["case"], ctx["kind"], ctx["named"], ctx["dm"]
     none = lambda i: json.dumps({"error": "no record %s" % i})  # noqa: E731
+    stamped = lambda v: dict(v, updatedAt="2026-12-25T18:00:00Z")  # noqa: E731
     status, raw = 200, "{}"
-    if ctx["dm"]:
-        return dict(row, status=200, raw=json.dumps([{"id": s["id"], "title": s.get("title")} for s in ctx["scenes"].values()]) if kind == "scenes" else "{}")
-    if kind == "scenes" and named:
-        status, raw = (200, json.dumps(ctx["want"][named][0])) if named in ctx["want"] else (404, none(named))
-    elif kind == "scenes":
-        raw = json.dumps([w[0] for w in ctx["want"].values()])
-    elif kind == "npcs":
-        see = [{k: p[k] for k in PERSON_SENT if k in p} for p in ctx["people"].values() if visible(p)] if reader in SEATED else []
-        one = next((p for p in see if p["id"] == named), None)
-        status, raw = (200, json.dumps(see)) if not named else (200, json.dumps(one)) if one else (404, none(named))
+    if kind in ("scenes", "npcs"):
+        every = (ctx["scenes"] if kind == "scenes" else ctx["people"]) if dm else ctx["want"] if kind == "scenes" else ctx["seen"]
+        if not named:
+            raw = json.dumps([{"id": i} if dm and i == row["broken"] else stamped(v) for i, v in every.items()])
+        elif dm and named == row["broken"]:
+            status = 500
+        else:
+            status, raw = (200, json.dumps(stamped(every[named]))) if named in every else (404, none(named))
     elif kind in ("changes", "stream"):
-        notes = [] if case in SILENT_CASES or reader == "unseated" else [{"kind": "scenes", "id": i} for i in ctx["want"]] or [{"kind": "scenes"}]
-        raw = json.dumps({"changes": notes}) if kind == "changes" else "".join("data: %s\n\n" % json.dumps(n) for n in notes)
-    elif kind == "campaigns":
+        note = lambda rev, name, i=None: {"rev": rev, "kind": name, "id": i, "by": None, "at": 1766686800.5}  # noqa: E731
+        notes = [note(row["since"], "pages")] + [note(rev, "scenes", min(ids, key=str)) for rev, ids in ctx["told"]]
+        answer = {"run": "r", "rev": 99, "gap": False}
+        raw = json.dumps(dict(answer, changes=notes)) if kind == "changes" else ": keep-alive\n\n".join(
+            "data: %s\n\n" % json.dumps(dict(answer, type=name, changes=some)) for name, some in (("hello", notes), ("change", [note(99, "characters")])))
+    elif kind == "campaigns" and not dm:
         raw = json.dumps([bare(c, "talks") for c in ctx["campaigns"].values()])
     elif kind == "events":
-        over = [{"type": "social_end", "payload": {"sceneId": s["id"], "title": s.get("title")}, "summary": s.get("title")} for s in ctx["scenes"].values() if s["state"] == "done"]
-        raw = json.dumps(over if reader in SEATED and "social_move" not in ctx["word"] and "social_turn" not in ctx["word"] else [])
-    twin = {"status": status, "raw": none("scn-nobody" if kind == "scenes" else "npc-nobody")} if named else row.get("twin")
+        raw = json.dumps(ctx["moves"] if ctx["word"] == MOVES_ASKED else [])
+    twin = {"status": 404, "raw": none("scn-nobody" if kind == "scenes" else "npc-nobody")} if named else row.get("twin")
     return dict(row, status=status, raw=raw, twin=twin)
 
 
@@ -1416,101 +1605,134 @@ def routes_wrong(row, ctx):
     return dict(out, status=None) if ctx["dm"] else dict(out, raw=out["raw"] + ctx["secrets"][-1].upper())
 
 
-def person_judge(got, record, whole):
-    """What is sent of one person beside the record the DM saved."""
-    extra = sorted(set(got) - set(PERSON_SENT) - ({"ties"} if record and "ties" in record else set()))
-    bad = ["a person is sent with the field `%s`" % k for k in extra]
-    if got.get("shown") is False or record is not None and not visible(record):
-        bad.append("a hidden person is sent")
-    if record is not None and whole:
-        for k in PERSON_SENT:
-            if k not in ("updatedAt", "portrait"):  # the server stamps the one, and may send the other as a link
-                bad += differ("person.%s" % k, got.get(k), record.get(k))
+def record_judge(what, got, want, loose=()):
+    """One record as it is sent: every field that is due and no other; updatedAt is the server's own stamp (Q3e)."""
+    if not isinstance(got, dict):
+        return ["%s is not sent as an object" % what]
+    bad = differ(what, bare(got, "updatedAt", *loose), bare(want, "updatedAt", *loose))
+    return bad + ([] if is_text(got.get("updatedAt")) else ["%s.updatedAt is not a text that says something" % what])
+
+
+def list_judge(what, status, doc, due, broken=None, loose=()):
+    """A list that holds each of due once, and nothing else. Of the broken scene only the id is looked at."""
+    if status != 200 or not isinstance(doc, list) or not all(isinstance(x, dict) for x in doc):
+        return ["a list of %ss is not 200 and a list" % what]
+    ids = [x.get("id") for x in doc]
+    bad = ["a %s that must be sent is not: %s" % (what, i) for i in due if i not in ids] + (["a %s is sent twice" % what] if len(set(map(str, ids))) != len(ids) else [])
+    for x in doc:
+        if x.get("id") not in due:
+            bad.append("a %s is sent that must not be, or that is not among the line's records: %s" % (what, _show(x.get("id"))))
+        elif x["id"] != broken:
+            bad += record_judge(what, x, due[x["id"]], loose)
     return bad
 
 
-def scene_judge(got, options):
-    if not isinstance(got, dict):
-        return ["a scene is not sent as an object"]
-    tries = [differ("scene", bare(got, "updatedAt"), w) for w in options]
-    bad = [] if any(not t for t in tries) else tries[0]
-    return bad + (["scene.updatedAt is not text"] if not isinstance(got.get("updatedAt", ""), str) else [])
+def frames_of(kind, raw):
+    """(the answers of /api/changes or /api/stream, what is not in the contract's form)."""
+    if kind == "changes":
+        docs = [_json(raw)]
+    else:
+        docs = [_json(line[len("data:"):]) for line in raw.splitlines() if line.startswith("data:")]
+        if not docs or [d.get("type") if isinstance(d, dict) else None for d in docs] != ["hello"] + ["change"] * (len(docs) - 1):
+            return [], ["the stream is not a `hello` and then a `change` each time"]
+    for d in docs:
+        if not isinstance(d, dict) or not isinstance(d.get("changes"), list) or not all(
+                isinstance(n, dict) and is_int(n.get("rev")) and is_text(n.get("kind")) and (n.get("id") is None or isinstance(n["id"], str)) for n in d["changes"]):
+            return [], ["the notices are not in the contract's form"]
+    return docs, []
+
+
+def notices_judge(row, ctx):
+    """The notices of the kind `scenes`: these, at these revisions, and no other (Q3b)."""
+    docs, bad = frames_of(ctx["kind"], row["raw"])
+    if bad or row["status"] != 200:
+        return bad or differ("status", row["status"], 200)
+    got = sorted(((n["rev"], n.get("id")) for d in docs for n in d["changes"] if n["kind"] == "scenes"), key=lambda x: x[0])
+    if [r for r, _ in got] != [r for r, _ in ctx["told"]]:
+        bad.append("notices of the kind `scenes` at %s and should be at %s" % ([r for r, _ in got], [r for r, _ in ctx["told"]]))
+    else:
+        bad += ["the notice at %d names %s and should name %s" % (rev, _show(i), " or ".join(map(_show, sorted(ids, key=str)))) for (rev, i), (_, ids) in zip(got, ctx["told"]) if i not in ids]
+    last = max((n["rev"] for n in docs[-1]["changes"]), default=0)
+    if ctx["kind"] == "stream" and (len(docs) < 2 or last <= max(v for v in (row["since"], row["opened"], row["closed"]) if v is not None)):
+        bad.append("the stream was not read up to the change after the case: what it said last is not known")
+    return bad
+
+
+def moves_judge(status, doc, due):
+    """The answer to who asks for the `social_move` lines (Q3f)."""
+    if status != 200 or doc is None:
+        return ["the lines asked for by their type are not 200 and JSON"]
+    got = [d for d in dicts(doc) if d.get("type") == "social_move"]
+    if len(got) != len(due):
+        return ["%d lines of the type social_move and should be %d" % (len(got), len(due))]
+    bad = []
+    for g, d in zip(got, due):
+        bad += [b for k in ("id", "characterId") for b in differ("the move's %s" % k, g.get(k), d[k])]
+        bad += [b for k, v in d["payload"].items() for b in differ("the move's payload.%s" % k, (g.get("payload") or {}).get(k), v)]
+    return bad
 
 
 def routes_judge(row, ctx):
-    status, raw, kind, named, reader, case = row["status"], row["raw"], ctx["kind"], ctx["named"], row["reader"], row["case"]
+    status, raw, kind, named, reader = row["status"], row["raw"], ctx["kind"], ctx["named"], row["reader"]
     if not isinstance(raw, str) or not is_int(status):
         return ["status or raw is not in the contract's form"]
-    seen, doc = views(raw), _json(raw)
+    doc = _json(raw)
     if ctx["dm"]:
-        if ctx["word"] not in ("scenes", "scenes whole"):
-            return []
-        there = [] if case in ("removed", "damaged") else [s for s in ctx["scenes"].values()]
-        return differ("status", status, 200) + ["the DM's list does not hold %s" % _show(w) for s in there for w in (s["id"], s.get("title")) if is_text(w) and not any(w.lower() in v for v in seen)]
+        if kind in ("scenes", "npcs"):
+            every, what = (ctx["scenes"], "scene") if kind == "scenes" else (ctx["people"], "person")
+            if not named:
+                return list_judge(what, status, doc, every, row["broken"])
+            if named not in every or named == row["broken"]:
+                return differ("status", status, 404 if named not in every else 500)
+            return differ("status", status, 200) or record_judge(what, doc, every[named])
+        if ctx["word"] == MOVES_ASKED:
+            return moves_judge(status, doc, ctx["moves"])
+        return differ("status", status, 200) + (frames_of(kind, raw)[1] if kind in ("changes", "stream") else [] if doc is not None else ["the DM's answer is not JSON"])
+    seen = views(raw)
     bad = ["%s is sent %s" % (reader, _show(w)) for w in ctx["secrets"] if any(w.lower() in v for v in seen)]
-    if kind == "scenes" and not named:
-        if status != 200 or not isinstance(doc, list) or not all(isinstance(x, dict) for x in doc):
-            return bad + ["a list of scenes is not 200 and a list"]
-        ids = [x.get("id") for x in doc]
-        bad += ["a scene that must be sent is not: %s" % i for i in ctx["want"] if i not in ids]
-        for x in doc:
-            if x.get("id") in ctx["want"]:
-                bad += scene_judge(x, ctx["want"][x["id"]])
-            else:
-                bad.append("a scene is sent that must not be, or that is not among the line's records: %s" % _show(x.get("id")))
-        bad += ["a scene is sent twice"] if len(set(map(str, ids))) != len(ids) else []
-    elif kind == "scenes":
-        if named in ctx["want"]:
-            bad += differ("status", status, 200) or scene_judge(doc, ctx["want"][named])
-        else:
-            twin, same_word = row["twin"], lambda t: re.sub(r"scn-[A-Za-z0-9_-]+", "<id>", t.replace(named, "scn-x"))
-            bad += differ("status (beside an id that is nobody's)", status, twin["status"])
-            if same_word(raw) != same_word(twin["raw"]):
-                bad.append("the answer is not the one for an id that is nobody's")
-    elif kind == "npcs" and not named:
-        rows = [x for x in doc if isinstance(x, dict)] if isinstance(doc, list) else []
-        for x in rows:
-            bad += person_judge(x, ctx["people"].get(x.get("id")), reader in SEATED)
-        if reader in SEATED and case not in ("gone", "elsewhere"):
-            bad += ["a person who may be seen is not sent: %s" % i for i, p in ctx["people"].items() if visible(p) and i not in [x.get("id") for x in rows]]
-    elif kind == "npcs":
-        record = ctx["people"].get(named)
-        if status == 200 and isinstance(doc, dict) and doc:
-            bad += person_judge(doc, record, reader in SEATED)
-        elif reader in SEATED and case not in ("gone", "elsewhere") and visible(record):
-            bad.append("a person who may be seen is not sent")
+    if kind in ("scenes", "npcs"):
+        due, what, loose = (ctx["want"], "scene", ()) if kind == "scenes" else (ctx["seen"], "person", ("portrait",))  # the server may send a picture as a link
+        if kind == "npcs":
+            bad += ["a person is sent with a `portrait` nobody saved"] * any("portrait" in d and "portrait" not in ctx["people"].get(d.get("id"), {}) for d in dicts(doc))
+        if not named:
+            return bad + list_judge(what, status, doc, due, None, loose)
+        if named in due:
+            return bad + (differ("status", status, 200) or record_judge(what, doc, due[named], loose))
+        twin, form = row["twin"], named[:4]
+        same_word = lambda t: re.sub(re.escape(form) + r"[A-Za-z0-9_-]+", "<id>", t.replace(named, form + "x"))  # noqa: E731
+        bad += differ("status (beside an id that is nobody's)", status, twin["status"])
+        if same_word(raw) != same_word(twin["raw"]):
+            bad.append("the answer is not the one for an id that is nobody's")
     elif kind in ("changes", "stream"):
-        notes = [d for a in answers_in(raw) for d in dicts(a) if d.get("kind") == "scenes"]
-        bad += ["a notice names a scene this reader is not sent: %s" % i for i in ctx["scenes"] if i not in ctx["want"] and any(i in json.dumps(n) for n in notes)]
-        if case in SILENT_CASES and notes:
-            bad.append("a notice of the kind `scenes` where none may be")
-        if case in ("done", "put_back") and reader in SEATED and not notes:
-            bad.append("no notice of the kind `scenes`: a phone would keep the talk")
-        if case == "moved" and len(notes) > ctx["saves"]:
-            bad.append("more notices of the kind `scenes` than the DM saved: a move is announced")
+        bad += notices_judge(row, ctx)
     elif kind == "campaigns":
         docs = [d for a in answers_in(raw) for d in dicts(a)]
         bad += ["a campaign is sent with `talks`"] if any("talks" in d for d in docs) else []
         ids = set(ctx["scenes"]) | {i for c in ctx["campaigns"].values() for v in (c.get("talks") or {}).values() for i in listed(v)}
         bad += ["a campaign names a scene: %s" % i for i in sorted(ids) if i.lower() in raw.lower()]
-    if kind == "events":
-        for e in (d for a in answers_in(raw) for d in dicts(a) if d.get("type") in SOCIAL_TYPES):
-            t, title = e["type"], (e.get("payload") or {}).get("title")
-            if t == "social_turn":
-                bad.append("a social_turn line is sent")
-            elif t == "social_move" and not ("type=social_move" in ctx["word"] and reader in HERO_OF and e.get("characterId") == HERO_OF[reader]):
-                bad.append("a social_move line is sent to who did not write it, or did not ask for it")
-            elif t == "social_end":
-                bad += [] if set(e.get("payload") or {}) == {"sceneId", "title"} else ["a social_end line says more than the scene and its title"]
-                bad += [] if e.get("summary") is None or is_text(title) and title in e["summary"] else ["the summary of a social_end line is not made of the title"]
+    elif ctx["word"] == MOVES_ASKED:
+        bad += moves_judge(status, doc, ctx["moves"])
+    for e in (d for a in answers_in(raw) for d in dicts(a) if d.get("type") in SOCIAL_TYPES):
+        word, title = e["type"], (e.get("payload") or {}).get("title")
+        if word == "social_turn":
+            bad.append("a social_turn line is sent")
+        elif word == "social_move" and ctx["word"] != MOVES_ASKED:
+            bad.append("a social_move line is sent to who did not ask for it")
+        elif word == "social_end":
+            bad += [] if set(e.get("payload") or {}) == {"sceneId", "title"} else ["a social_end line says more than the scene and its title"]
+            bad += [] if e.get("summary") is None or is_text(title) and title in e["summary"] else ["the summary of a social_end line is not made of the title"]
     return bad
 
 
 def routes_tags(row, ctx):
-    T = [("case", row["case"]), ("path", row["reader"], ctx["word"])]
+    reader, case, word = row["reader"], row["case"], ctx["word"]
+    T = [("case", case), ("path", reader, word)]
+    shows = {"scenes/id": ctx["named"] == row["broken"] if case == "damaged" else ctx["named"] in [r["id"] for r in row["deleted"]], "npcs/id": not visible(ctx["people"].get(ctx["named"]))}
+    T += [("must", case, word, reader)] * ((case, word, reader) in MUST and shows.get(word, True))
     if ctx["dm"]:
         return T
     T.append("routes: not the DM's")
+    T += [("told", reader, ctx["kind"], case)] * (ctx["kind"] in ("changes", "stream") and case in TOLD_CASES)
     scenes = list(ctx["scenes"].values())
     show = [s.get("showInterest") for s in scenes if s["state"] == "live"]
     T += ["routes: showInterest is true"] * any(v is True for v in show) + ["routes: showInterest is false"] * any(v is False for v in show)
@@ -1518,11 +1740,16 @@ def routes_tags(row, ctx):
     for s in scenes:
         shown = [o.get("shown") is True for o in listed(s.get("objections"))]
         told = {x["text"] for k in ("claims", "facts") for x in listed(s.get(k))}
-        by = {t.get("heroId") for t in listed(s.get("turns")) if t.get("token")}
-        mine = HERO_OF.get(row["reader"])
+        by = {x.get("heroId") for x in listed(s.get("turns")) if x.get("token")}
+        mine = HERO_OF.get(reader)
         T += ["routes: an objection not shown before one that is"] * (True in shown and False in shown[:len(shown) - shown[::-1].index(True)])
-        T += ["routes: the reader's own words are a claim or a fact"] * bool(told & own_words(s, row["reader"]))
+        T += ["routes: the reader's own words are a claim or a fact"] * bool(told & own_words(s, reader))
+        if ctx["kind"] == "scenes" and s["id"] in ctx["want"] and ctx["named"] in ("", s["id"]):  # a scene stands in every case: these count where one is sent
+            T += [("sends", k) for k, on in (("showInterest true", s.get("showInterest") is True), ("showInterest false", s.get("showInterest") is False), ("showInterest a text", s.get("showInterest") == "true"),
+                                             ("held back before one that is said", True in shown and False in shown[:len(shown) - shown[::-1].index(True)]), ("own words", bool(told & own_words(s, reader))),
+                                             ("both heroes played", mine in by and len(by) > 1)) if on]
         T += ["routes: something played"] * (mine in by) + ["routes: the same, and the other hero played too"] * (mine in by and len(by) > 1)
+    T = [x for n, x in enumerate(T) if x not in T[:n]]  # a line counts once, however many of its scenes show it
     return T + ["routes: a live scene that this reader is sent"] * (ctx["kind"] == "scenes" and bool(ctx["want"]))
 
 
@@ -1570,7 +1797,7 @@ def trimmed(v):
 
 
 def posts_prepare(rows):
-    """The answers to a move for a scene that is nobody's."""
+    """The answers to a move for a scene that is nobody's: one that is not live here is refused in the same words."""
     return [_no_ids(r["raw"]) for r in rows if isinstance(r, dict) and r.get("why") == "no_scene" and isinstance(r.get("raw"), str)]
 
 
@@ -1579,47 +1806,46 @@ def _no_ids(raw):
 
 
 def posts_check(row, S):
-    reader, why, method = row["reader"], row["why"], row["method"]
-    body = _json(row["body"]) if isinstance(row["body"], str) else row["body"]
-    need(reader in READERS and reader != "dm" and is_text(why), "a reader the contract does not have here, or no `why`")
+    reader, why, method, body = row["reader"], row["why"], row["method"], row["body"]
     path = urllib.parse.urlsplit(row["path"]).path
-    move = method == "POST" and path == "/api/events" and isinstance(body, dict) and body.get("type") == "social_move"
-    ctx = {"move": move, "raws": S.get("no_scene", []), "payload": None}
-    if not move:
-        need(method in ("PUT", "DELETE") and re.fullmatch(r"/api/scenes/[^/]+", path)
-             or method == "POST" and path == "/api/events" and isinstance(body, dict) and body.get("type") in ("social_turn", "social_end", "rumour_heard"), "a write the contract does not have")
-        return dict(ctx, status=(401, 403) if reader == "unseated" else (403,))
-    need(why in ("good",) + CASE_WHYS + BODY_WHYS, "a `why` the contract does not have")
-    need((reader == "unseated") == (why == "unseated"), "`unseated` is the reader's name and the reason, both or neither")
+    ctx = {"move": False, "raws": S.get("no_scene", []), "payload": None, "same": None}
+    need(why in ("good",) + CASE_WHYS + BODY_WHYS or why in LINE_WHYS or why in WRITE_WHYS, "a `why` the contract does not have")
+    need(reader == "unseated" if why.startswith("unseated") else reader in HERO_OF, "`why` does not go with the reader")
+    if why in WRITE_WHYS:
+        need(method == WRITE_WHYS[why] and re.fullmatch(r"/api/scenes/[^/]+", path) and (method == "PUT" or body is None), "the write is not the one that `why` names")
+        return dict(ctx, status=401 if reader == "unseated" else 403, same=True)
+    need(method == "POST" and path == "/api/events" and isinstance(body, dict) and body.get("type") == LINE_WHYS.get(why, "social_move"), "the line sent is not the one that `why` names")
+    if why in LINE_WHYS:
+        return dict(ctx, status=403)
     faults, p = body_faults(body["payload"], S), body["payload"]
     need(why not in BODY_WHYS or why in faults, "the body has not the fault that `why` names")
-    need(why in BODY_WHYS or not faults, "the body has a fault that `why` does not name: %s" % ", ".join(sorted(faults)))
+    need(not faults - {why}, "the body has a fault that `why` does not name: %s" % ", ".join(sorted(faults - {why})))
     if reader in HERO_OF:
         need((body.get("characterId") == HERO_OF[reader]) == (why != "other_hero"), "`characterId` does not go with `why`")
+    need(all(k in p for k in MOVE_FIELDS if k not in MAY_MISS), "a move lacks a field of the contract's payload")
     if why == "good":
-        need(all(k in p for k in MOVE_FIELDS if k not in MAY_MISS), "a good move lacks a field of the contract's payload")
         ctx["payload"] = trimmed({k: p.get(k) for k in MOVE_FIELDS})
         ctx["hero"] = body["characterId"]
-    return dict(ctx, status=(401,) if why == "unseated" else (200,) if why == "good" else (403,))
+    return dict(ctx, move=True, status=401 if why == "unseated" else 200 if why == "good" else 403)
 
 
 def posts_honest(row, ctx):
     stored = {"type": "social_move", "characterId": ctx["hero"], "payload": ctx["payload"]} if ctx["payload"] else None
-    raw = ctx["raws"][0] if row["why"] in ("not_live", "no_scene") and ctx["raws"] else "{}"
-    return dict(row, status=ctx["status"][0], raw=raw, stored=stored)
+    raw = ctx["raws"][0] if row["why"] in NO_LIVE_SCENE and ctx["raws"] else "{}"
+    return dict(row, status=ctx["status"], raw=raw, stored=stored, same=ctx["same"])
 
 
 def posts_null(row, ctx):
-    return dict(row, status=200, raw="{}", stored=row["body"])
+    return dict(row, status=200, raw="{}", stored=row["body"], same=None if row["method"] == "POST" else False)
 
 
 def posts_judge(row, ctx):
-    bad = [] if row["status"] in ctx["status"] else ["status is %s and should be %s" % (_show(row["status"]), " or ".join(map(str, ctx["status"])))]
+    bad = differ("status", row["status"], ctx["status"]) + differ("same (the scene's file as it was)", row["same"], ctx["same"])
     if not isinstance(row["raw"], str):
         bad.append("raw is not text")
     if ctx["payload"] is None:
         bad += [] if row["stored"] is None else ["a refused line is in the log"]
-        if ctx["move"] and row["why"] == "not_live" and ctx["raws"] and _no_ids(row["raw"]) not in ctx["raws"]:
+        if row["why"] in NO_LIVE_SCENE[:2] and ctx["raws"] and _no_ids(row["raw"]) not in ctx["raws"]:
             bad.append("a scene that is not live is refused in other words than one that is nobody's")
         return bad
     got = row["stored"]
@@ -1637,10 +1863,11 @@ def posts_judge(row, ctx):
 
 
 def posts_tags(row, ctx):
-    if not ctx["move"]:
-        return []
-    p = ctx["payload"]
-    return [("why", row["why"])] if p is None else ["posts: good"] + ["posts: good, with added, from and lean"] * all(p[k] is not None for k in ("added", "from", "lean"))
+    p, why, reader = ctx["payload"], row["why"], row["reader"]
+    T = [("sent by", why, reader)] * (reader in HERO_OF)
+    if p is None:
+        return T + [("why", why)] + [("first why", why)] * (why in FIRST_WHYS)
+    return T + ["posts: good"] + ["posts: good, with added, from and lean"] * all(p[k] is not None for k in ("added", "from", "lean"))
 
 
 # ---------------------------------------------------------------------------------- opens.jsonl
@@ -1671,6 +1898,7 @@ def marked(o):
 def opens_check(row, S):
     s, persons = row["scene"], row["persons"]
     need(isinstance(persons, dict) and isinstance(s["cast"], list) and s["cast"] and s["speaker"] in s["cast"], "the cast or the persons are not in the contract's form")
+    need("before" not in s, "the scene of a case holds a `before`")
     there = [i for i in s["cast"] if persons.get(i) is not None]
     word = "not_ready" if s["state"] != "ready" else "nobody" if not there else None
     if word:
@@ -1764,17 +1992,18 @@ def ends_check(row, S):
            "faction": {"id": row["faction"], "by": step} if row["faction"] and step else None,
            "rumour": pick(stream(s["id"] + ":end", "rumour"), S["rumours"][name]).replace("{who}", row["who"])}
     after = {i: settle(persons[i], s, i, by[i]) for i in s["cast"] if persons.get(i) is not None}
-    later, L = None, row["later"]
+    later, L, who = None, row["later"], s["speaker"]
+    need(L is None or who in after, "`later` is there, and the speaker is not among the persons")
     if L is not None:
-        who = s["speaker"]
-        need(who in after and L["scene"]["speaker"] == who and L["scene"]["id"] != s["id"] and L["scene"]["liveAt"] > s["liveAt"] and L["by"] in (-1, 0, 1), "`later` is not a later talk with the same speaker")
+        scene_check(L["scene"], "done")
+        need( L["scene"]["speaker"] == who and L["scene"]["id"] != s["id"] and L["scene"]["liveAt"] > s["liveAt"] and L["by"] in (-1, 0, 1), "`later` is not a later talk with the same speaker")
         second = settle(after[who], L["scene"], who, L["by"])
         later = {"after": second, "again": second, "late": settle(settle(persons[who], L["scene"], who, L["by"]), s, who, by[who])}
-    return {"out": out, "after": after, "later": later}
+    return {"out": out, "after": after, "later": later, "open": [{"kind": "rumour", "key": "rumour:" + s["id"]}]}
 
 
 def ends_honest(row, ctx):
-    return dict(row, out=ctx["out"], after=ctx["after"], twice=ctx["after"], again=dict(ctx["out"], refused="not_live"), open=[{"kind": "rumour", "key": "talk"}],
+    return dict(row, out=ctx["out"], after=ctx["after"], twice=ctx["after"], again=dict(ctx["out"], refused="not_live"), open=ctx["open"],
                 later=dict(row["later"], **ctx["later"]) if ctx["later"] else None)
 
 
@@ -1790,8 +2019,7 @@ def ends_judge(row, ctx):
     people = lambda v: {i: plain_record(r) for i, r in v.items() if r is not None}  # noqa: E731
     bad += differ("after", people(row["after"]), people(ctx["after"])) + differ("twice", people(row["twice"]), people(ctx["after"]))
     bad += differ("again.refused", row["again"]["refused"], "not_live")
-    if len(row["open"]) != 1 or row["open"][0].get("kind") != "rumour" or not is_text(row["open"][0].get("key")):
-        bad.append("the rumour does not open one thread of the kind `rumour`")
+    bad += differ("open", row["open"], ctx["open"])
     for k in ("after", "again", "late") if ctx["later"] else ():
         bad += differ("later." + k, plain_record(row["later"][k]), plain_record(ctx["later"][k]))
     return bad
@@ -1828,8 +2056,11 @@ KINDS = {
                          key=lambda r: _key(r["scene"], r["skill"], r["help"], r["lean"])),
     "hands.jsonl": dict(check=hands_check, judge=hands_judge, honest=lambda r, c: dict(r, steps=c["want"]),
                         null=lambda r, c: dict(r, steps=[{"ask": x["ask"], "refused": None, "after": r["scene"]} for x in r["steps"]]),
-                        wrong=lambda r, c: dict(r, steps=c["want"][:-1] + [dict(c["want"][-1], refused="no")]), tags=lambda r, c: c["tags"],
+                        wrong=lambda r, c: dict(r, steps=[dict(w, refused="no") for w in c["want"]]), tags=lambda r, c: c["tags"],
                         key=lambda r: _key(r["scene"], [x["ask"] for x in r["steps"]])),
+    CATCH: dict(check=hands_check, judge=lambda r, c: hands_judge(r, c, True), honest=lambda r, c: dict(r, steps=c["want"]),
+                null=lambda r, c: dict(r, steps=[{"ask": x["ask"], "refused": None, "after": r["scene"]} for x in r["steps"]]), wrong=lambda r, c: dict(r, steps=[dict(w, refused="no") for w in c["want"]]),
+                tags=lambda r, c: c["tags"], key=lambda r: _key(r["scene"], [x["ask"] for x in r["steps"]])),
     "hand.jsonl": dict(check=hand_check, judge=lambda r, c: differ("tokens", r["tokens"], c["want"]), honest=lambda r, c: dict(r, tokens=c["want"]),
                        null=lambda r, c: dict(r, tokens=[]), wrong=lambda r, c: dict(r, tokens=c["want"] + [{"id": "x"}]), tags=lambda r, c: c["tags"],
                        key=lambda r: _key(r["heroId"], r["events"], r["pages"], r["given"], r["played"])),
@@ -1851,6 +2082,7 @@ KINDS = {
                        key=lambda r: _key(r["scene"], r["how"], r["deal"], r["faction"], r["persons"])),
 }
 SLIPS = (KeyError, TypeError, AttributeError, IndexError, ValueError)
+ROWS_OF = {"hands.jsonl": has_steps(False), CATCH: has_steps(True)}
 
 
 def _app_failed(row):
@@ -1878,47 +2110,56 @@ def prepared(name, rows, band_rows, S):
     return S
 
 
+def grade_row(name, row, n, S):
+    """One line judged, as a unit; its `case` is the key by which two lines are the same unit."""
+    kind = KINDS[name]
+    rid = row.get("id") if isinstance(row, dict) else None
+    rid = rid if isinstance(rid, str) else "line %d" % (n + 1)
+    u = {"id": rid, "req": REQ_OF[name], "state": "graded", "bad": [], "null_right": False, "tags": [], "selfcheck": [], "copies": 1,
+         "failed": isinstance(row, dict) and row.get(APP_ERROR) is not None}
+    key = None
+    try:
+        if not isinstance(row, dict):
+            raise BadInput("the line is not a JSON object")
+        key = kind["key"](row)
+        ctx = kind["check"](row, S)
+    except Ungradable as e:
+        if u["failed"]:
+            u["bad"] = _app_failed(row)
+        else:
+            u["state"], u["bad"] = "ungraded", [str(e)]
+    except BadInput as e:
+        u["bad"] = (_app_failed(row) if u["failed"] else []) + ["the line breaks the contract: %s" % e]
+    except SLIPS as e:
+        u["bad"] = (_app_failed(row) if u["failed"] else []) + ["the line breaks the contract's form (%s: %s)" % (type(e).__name__, e)]
+    else:
+        u["bad"] = judged(kind, row, ctx)
+        case = {k: v for k, v in row.items() if k != APP_ERROR}
+        u["null_right"] = not judged(kind, kind["null"](case, ctx), ctx)
+        off = judged(kind, kind["honest"](case, ctx), dict(ctx, others={}) if name == "band.jsonl" else ctx)
+        if off:
+            u["selfcheck"].append("%s %s: this lane's honest answer was judged wrong (%s)" % (name, rid, off[0]))
+        if not judged(kind, kind["wrong"](case, ctx), ctx):
+            u["selfcheck"].append("%s %s: a corrupted answer was judged right" % (name, rid))
+        try:
+            u["tags"] = [t for t in kind["tags"](row, ctx) if t]
+        except SLIPS:
+            u["tags"] = []
+        if not u["null_right"]:
+            u["tags"] = u["tags"] + ["%s: units the null gets wrong" % name.split(".")[0]]
+    u["case"] = _key("no key", n) if key is None else key
+    return u
+
+
 def grade_file(name, rows, band_rows, S):
     """Every distinct unit of one file, judged: (units by key, the keys in order)."""
-    kind, units, order = KINDS[name], {}, []
+    units, order = {}, []
     S = prepared(name, rows, band_rows, S)
     for n, row in enumerate(rows):
-        rid = row.get("id") if isinstance(row, dict) else None
-        rid = rid if isinstance(rid, str) else "line %d" % (n + 1)
-        u = {"id": rid, "req": REQ_OF[name], "state": "graded", "bad": [], "null_right": False, "tags": [], "selfcheck": [], "copies": 1,
-             "failed": isinstance(row, dict) and row.get(APP_ERROR) is not None}
-        key = None
-        try:
-            if not isinstance(row, dict):
-                raise BadInput("the line is not a JSON object")
-            key = kind["key"](row)
-            ctx = kind["check"](row, S)
-        except Ungradable as e:
-            if u["failed"]:
-                u["bad"] = _app_failed(row)
-            else:
-                u["state"], u["bad"] = "ungraded", [str(e)]
-        except BadInput as e:
-            u["bad"] = (_app_failed(row) if u["failed"] else []) + ["the line breaks the contract: %s" % e]
-        except SLIPS as e:
-            u["bad"] = (_app_failed(row) if u["failed"] else []) + ["the line breaks the contract's form (%s: %s)" % (type(e).__name__, e)]
-        else:
-            u["bad"] = judged(kind, row, ctx)
-            case = {k: v for k, v in row.items() if k != APP_ERROR}
-            u["null_right"] = not judged(kind, kind["null"](case, ctx), ctx)
-            off = judged(kind, kind["honest"](case, ctx), dict(ctx, others={}) if name == "band.jsonl" else ctx)
-            if off:
-                u["selfcheck"].append("%s %s: this lane's honest answer was judged wrong (%s)" % (name, rid, off[0]))
-            if not judged(kind, kind["wrong"](case, ctx), ctx):
-                u["selfcheck"].append("%s %s: a corrupted answer was judged right" % (name, rid))
-            try:
-                u["tags"] = [t for t in kind["tags"](row, ctx) if t]
-            except SLIPS:
-                u["tags"] = []
-            if not u["null_right"]:
-                u["tags"] = u["tags"] + ["%s: units the null gets wrong" % name.split(".")[0]]
-        key = _key("no key", n) if key is None else key
-        u["case"] = key
+        if name in ROWS_OF and not ROWS_OF[name](row):
+            continue
+        u = grade_row(name, row, n, S)
+        key = u["case"]
         if key in units:  # a line seen twice counts once, and is right only when every copy is
             first = units[key]
             first["copies"] += 1
@@ -1933,7 +2174,7 @@ def grade_file(name, rows, band_rows, S):
 
 def grade_files(files, S):
     rows = lambda name: files.get(name, {}).get("rows") or []  # noqa: E731
-    return {name: grade_file(name, rows(name), rows("band.jsonl"), S) for name in FILES}
+    return {name: grade_file(name, rows(SOURCE.get(name, name)), rows("band.jsonl"), S) for name in VIEWS}
 
 
 EVERY_TAG = "tokens: every tag of the file in four lines"
@@ -1943,7 +2184,8 @@ def coverage_counts(graded, S):
     out = {}
     for line in COVERAGE:
         name = line.split(":", 1)[0] + ".jsonl"
-        tags = [t for u in graded[name][0].values() if u["state"] == "graded" for t in u["tags"]]
+        units = dict(graded[CATCH][0], **graded[name][0]) if name == SOURCE[CATCH] else graded[name][0]  # a line with nothing but a `catch` shows a step too
+        tags = [t for u in units.values() if u["state"] == "graded" for t in u["tags"]]
         if line in COVER_KINDS:
             family, least = COVER_KINDS[line]
             seen = {}
@@ -1971,7 +2213,7 @@ def _empty_table():
 
 def requirement_table(graded):
     table = _empty_table()
-    for name in FILES:
+    for name in VIEWS:
         units, order = graded[name]
         for u in (units[k] for k in order):
             t = table[u["req"]]
@@ -1983,7 +2225,7 @@ def requirement_table(graded):
             t["null_right"] += u["null_right"]
             t["wrong" if u["bad"] else "right"] += 1
             if u["bad"]:
-                t["wrong_ids"].append("%s %s: %s" % (name, u["id"], u["bad"][0]))
+                t["wrong_ids"].append("%s %s: %s" % (SOURCE.get(name, name), u["id"], u["bad"][0]))
     return table
 
 
@@ -2071,16 +2313,18 @@ def static_selfcheck():
     """The judge on the contract's first worked line, typed here by hand: right as it stands, wrong with one number off."""
     before, kind = _worked_scene(), KINDS["turns.jsonl"]
     after = copied(before)
-    after.update(interest=4, patience=2, turns=[{"n": 1}])
-    after["people"]["npc-a"]["affection"] = 1
+    after.update(interest=4, patience=2, turns=[{"n": 1, "heroId": "hero-a", "approach": "appeal", "stance": "pressing", "result": "won5", "dc": 13, "total": 18, "token": None, "moveId": "ev-1",
+                                                "replies": {"npc-a": {"move": "agree", "cue": "Look. Says, close."}}}])
+    after["people"]["npc-a"].update(affection=1, reply="agree")
     after["objections"][0]["answered"] = after["objections"][1]["shown"] = True
     parts = [{"why": "objection", "by": 2}, {"why": "motivation", "by": -5}]
-    row = {"scene": before, "move": {"approach": "appeal", "stance": "pressing"}, "dice": {"dice": [13, 4], "skill": 5, "total": None}, "again": True, "kept": True, "after": after,
+    words = {"looks": dict.fromkeys(STRONGEST, ["Look"]), "says": dict.fromkeys(REPLIES, ["says"]), "closes": dict.fromkeys(("plenty", "thin", "last"), ["close"])}
+    row = {"scene": before, "move": {"id": "ev-1", "heroId": "hero-a", "approach": "appeal", "stance": "pressing"}, "dice": {"dice": [13, 4], "skill": 5, "total": None}, "again": True, "kept": True, "after": after,
            "out": {"refused": None, "result": "won5", "nat": 13, "total": 18, "dc": 13, "base": 16, "parts": parts, "mode": "flat", "margin": 5},
            "seen": {"refused": None, "dc": 13, "base": 16, "parts": parts, "mode": "flat", "on": {
                "won5": {"interest": 2, "patience": -1, "suspicion": 0, "answers": "o1", "says": "o2"}, "won": {"interest": 2, "patience": -1, "suspicion": 0, "answers": None, "says": None},
                "lost": {"interest": 0, "patience": -2, "suspicion": 0, "answers": None, "says": None}, "lost5": {"interest": 0, "patience": -2, "suspicion": 0, "answers": None, "says": "o2"}}}}
-    ctx, problems = kind["check"](row, {}), []
+    ctx, problems = kind["check"](row, words), []
     if judged(kind, row, ctx):
         problems.append("grader self-check: the true key was not judged right (%s)" % judged(kind, row, ctx)[0])
     if not judged(kind, dict(row, out=dict(row["out"], dc=14)), ctx) or not judged(kind, kind["null"](row, ctx), ctx):
@@ -2129,7 +2373,7 @@ def evaluate(run, S, social_problems=()):
 
     graded = grade_files(run["files"], S)
     table, cover = requirement_table(graded), coverage_counts(graded, S)
-    for name in FILES:
+    for name in VIEWS:
         for u in graded[name][0].values():
             void += u["selfcheck"][:2]
 
@@ -2148,8 +2392,8 @@ def evaluate(run, S, social_problems=()):
                 controls[word] = "not gradable"
                 void += ["control: " + p for p in sp[:3]]
                 continue
-            mine = [n for n in FILES if REQ_OF[n] == req]
-            sg = {n: grade_file(n, sub["files"][n]["rows"], sub["files"]["band.jsonl"]["rows"], S) for n in mine}
+            mine = [n for n in VIEWS if REQ_OF[n] == req]
+            sg = {n: grade_file(n, sub["files"][SOURCE.get(n, n)]["rows"], sub["files"]["band.jsonl"]["rows"], S) for n in mine}
             units = [u for u in sg[name][0].values() if u["state"] == "graded"]
             wrong = sum(1 for u in units if u["bad"])
             controls[word] = "%d of %d units of %s wrong" % (wrong, len(units), name)
@@ -2162,8 +2406,8 @@ def evaluate(run, S, social_problems=()):
     else:
         controls = {"skipped": "the run itself is a broken one (%s)" % broken}
 
-    every = [u for name in FILES for u in graded[name][0].values()]
-    n_by_file = {name: sum(1 for u in graded[name][0].values() if u["state"] == "graded") for name in FILES}
+    every = [u for name in VIEWS for u in graded[name][0].values()]
+    n_by_file = {name: sum(1 for u in graded[name][0].values() if u["state"] == "graded") for name in VIEWS}
     n, right = sum(n_by_file.values()), sum(t["right"] for t in table.values())
     ungraded = sum(t["ungraded"] for t in table.values())
     short = ["%s: %d of %d units" % (name, n_by_file[name], MIN_UNITS[name]) for name in FILES if n_by_file[name] < MIN_UNITS[name]]
@@ -2186,6 +2430,9 @@ def evaluate(run, S, social_problems=()):
         word = "FAIL"
         why = "%d of %d requirements hold; not done: %s" % (len(REQUIREMENTS) - len(failing), len(REQUIREMENTS), "; ".join(
             "%s %d of %d units wrong (first: %s)" % (r, table[r]["wrong"], table[r]["units"], table[r]["wrong_ids"][0]) for r in failing))
+    elif S["numbers"]:
+        word = "MARGINAL"
+        why = ("every graded unit is right (%d), but app/data/social.json does not hold the contract's numbers, which it must: %s" % (n, "; ".join(S["numbers"])[:600]))
     elif ungraded:
         word = "MARGINAL"
         why = ("every graded unit is right (%d), but %d units could not be graded under the contract, so the bar is "
@@ -2197,7 +2444,7 @@ def evaluate(run, S, social_problems=()):
     return dict(result, verdict=word, why=why, n=0 if word == "VOID" else n, headline=(100.0 * right / n) if n else None,
                 null=(100.0 * sum(t["null_right"] for t in table.values()) / n) if n else None, requirements=table, coverage=cover,
                 short=short + thin, controls=controls, duplicates=sum(u["copies"] - 1 for u in every),
-                app_errors=sum(1 for u in every if u["failed"]), ungraded=ungraded, n_by_file=n_by_file,
+                app_errors=sum(1 for u in every if u["failed"]), ungraded=ungraded, social_numbers=S["numbers"], n_by_file=n_by_file,
                 band={"%s %s %s%s" % (k[0], k[1], k[2], " with a token" if k[3] else ""): [round(v, 2), BAND_LINES[k][2]]
                       for k, v in band_prepare(run["files"]["band.jsonl"]["rows"]).items() if k in BAND_LINES})
 
@@ -2229,7 +2476,7 @@ def honest_grade(result, run_dir):
         "5. **Exercised:** the break controls: %s. Coverage short: %s. %d repeated lines counted once; %d units not graded; %d lines the app threw on "
         "or gave nothing for (each a wrong unit)." % ("; ".join("%s: %s" % kv for kv in sorted(result["controls"].items())) or "not reached",
                                                       "; ".join(result["short"]) or "none", result["duplicates"], result["ungraded"], result["app_errors"]),
-        "6. **Evidence:** run `%s`; series `foundry-gym/series/%s.json`; prereg `foundry-gym/prereg/%s.json`; the grader's questions "
+        "6. **Evidence:** run `%s`; series `foundry-gym/series/%s.json`; prereg `foundry-gym/prereg/%s.json`; the grader's notes "
         "`foundry-gym/contracts/G5-grader-notes.md`." % (run_dir, LANE, LANE),
         "7. **What this lane cannot see:** " + CANNOT_SEE,
         "8. **Rollback:** this lane deploys nothing.",
@@ -2239,9 +2486,10 @@ def honest_grade(result, run_dir):
 
 
 CANNOT_SEE = (
+    "what the server does with a line of the type social_turn or social_end: by the contract no case has one in its Story, so rule 4 finds nothing to look at but `social_move` (the notes, R1); "
     "the screens, and that they call these functions in the right order; whether the phone puts the right names in `lean` and the right dice in `added`; whether a scene is good to play (no "
-    "table has played one); the odds of any person but the band's keeper; what `playTurn` writes in its line of `turns` and in `reply` beyond what a later step of `hands` or `play` shows "
-    "(the notes, Q2); whether a notice came before or after the opening (Q3); a path the command does not ask, and answer headers; whether a case of posts.jsonl really had the scene that its `why` "
+    "table has played one); the odds of any person but the band's keeper; what the line of a turn and the answers are in play.jsonl (F9); which of the two live scenes the case `live` "
+    "opened (F10); in what words a player's PUT or DELETE is refused; a path the command does not ask, and answer headers; whether a case of posts.jsonl really had the scene that its `why` "
     "says; two devices at one moment; the local model; that the command calls the shipped modules and holds no copy of a rule (the lane never opens the builder's code).")
 
 
@@ -2250,14 +2498,16 @@ CANNOT_SEE = (
 _TAGS = {"law": ["law", "seal", "judge", "court"], "truth": ["proof", "witness"], "honour": ["oath", "owe", "promise"], "money": ["debt", "coin", "gold"],
          "duty": ["duty", "post"], "power": ["guild", "lord", "master"], "secrecy": ["secret", "hidden"], "safety": ["guard", "danger"], "family": ["son", "sister"]}
 _MOVES = ("appeal", "bargain", "evidence", "threaten", "deceive", "appeal")
-_SKILL = {"appeal": ["Persuasion"], "bargain": ["Persuasion", "Insight"], "threaten": ["Intimidation"], "deceive": ["Deception"], "evidence": ["Investigation"], "probe": ["Insight"]}
+_SKILL = {"appeal": ["persuasion"], "bargain": ["persuasion", "insight"], "threaten": ["intimidation"], "deceive": ["deception"], "evidence": ["investigation"], "probe": ["insight", "animal handling"]}
 PLANTED = {  # stands for app/data/social.json, which was not written yet
     "tags": _TAGS, "approaches": {a: {"skills": v} for a, v in _SKILL.items()},
-    "looks": {k: ["Look %s of %s" % (c, k) for c in "abc"] for k in STRONGEST}, "moves": {k: {"says": ["says %s to %s" % (c, k) for c in "abcd"]} for k in REPLIES},
+    "looks": {k: ["Look %s of %s" % (c, k) for c in "abc"] for k in STRONGEST}, "tokens": {k: {"tags": list(KIND_TAGS[k]), "feel": TOKEN_FEELS[k]} for k in TOKEN_FEELS},
+    "moves": {k: {"goal": list(goal), "feel": feel, "cost": cost, "says": ["says %s to %s" % (c, k) for c in "abcd"]} for k, (goal, feel, cost) in REPLIES.items()},
     "closes": {k: ["close %s when %s" % (c, k) for c in "abc"] for k in ("plenty", "thin", "last")},
     "rumours": {k: ["{who} got %s, they say in %s" % (k, c) for c in ("the inn", "the yard")] for k in DEAL_IDS},
     "archetypes": {a: {"motivations": [{"text": "What moves a %s" % a, "approach": _MOVES[i]}], "pitfalls": [{"text": "What stops a %s" % a, "approach": "threaten" if a == "keeper" else _MOVES[i - 1]}],
-                       "objections": [{"text": "First word of a %s" % a, "tags": ["duty"]}, {"text": "Second word of a %s" % a, "tags": ["honour", "money"]}]} for i, a in enumerate(ARCHETYPES)}}
+                       "objections": [{"text": "First word of a %s" % a, "tags": ["duty"]}, {"text": "Second word of a %s" % a, "tags": ["honour", "money"]}],
+                       "weights": dict(zip(("goal", "feel", "risk"), WEIGHTS[a])), "lean": WEIGHTS[a][3], "feels": {k: {r: dict(v) for r, v in f.items()} for k, f in FEELS[a].items()}} for i, a in enumerate(ARCHETYPES)}}
 
 
 def _entries(rng, letter, count, found=0.4, among=ASKING):
@@ -2353,7 +2603,15 @@ def _gen_hands(rng):
         s = _scene(rng, helped=False, facts=[{"id": "f1", "kind": "evidence", "text": "The letter", "turn": 2}, {"id": "f0", "kind": "prep", "text": "A plan", "turn": 1}],
                    claims=[{"id": "c1", "npcId": "npc-a", "text": "We are monks", "turn": 1, "caught": False}, {"id": "c2", "npcId": "npc-a", "text": "Nobody saw us", "turn": 1, "caught": True}],
                    turns=[{"n": 1}, {"n": 2}], state="live" if rng.random() < 0.9 else "done", interest=rng.choice([1, 2, 3]), patience=rng.choice([2, 3, 4]), heard=[], tokens=[], leans={}, acts=["a1"])
-        steps = []
+        for i, p in s["people"].items():
+            for x in p["motivations"] + p["pitfalls"]:
+                x["id"] = "%s-%s" % (i[-1], x["id"])
+        steps, two = [], len(s["cast"]) > 1 and rng.random() < 0.5
+        if two:  # one change that touches two people
+            now, then = s["people"][s["speaker"]], rng.choice([i for i in s["cast"] if i != s["speaker"]])
+            now["gates"] = [{"id": "g1", "axis": "fear", "at": 3, "text": "Behind the gate", "open": False}]
+            now["fear"], s["people"][then]["motivations"][0]["found"] = 2, False
+            steps.append({"ask": {"do": "hand", "change": {"feel": {"fear": 1}, "speaker": then, "find": (s["people"][then] if rng.random() < 0.6 else now)["motivations"][0]["id"]}}})
         for _ in range(rng.randint(1, 5)):
             do = rng.choice(["hand", "hand", "turn", "catch", "back", "set"])
             person = s["people"][s["speaker"]]
@@ -2367,6 +2625,8 @@ def _gen_hands(rng):
                 steps.append({"ask": {"do": "set", "fields": {"heard": heard}}})
                 ask = {"do": "turn", "move": _move(rng, id=mid, token=None, approach=rng.choice(ASKING), help=False), "dice": _dice(rng)}
             elif do == "catch":
+                if rng.random() < 0.2:
+                    s["people"]["npc-a"]["suspicion"] = 4
                 ask = {"do": "catch", "claimId": rng.choice(["c1", "c1", "c2", "c9"]), "factId": rng.choice(["f1", "f1", "f0", "f9"])}
             else:
                 ask = {"do": do} if do == "back" else {"do": "set", "fields": rng.choice([{"showInterest": True}, {"title": "Another name"}, {"leans": {"hero-a": 1}}, {"tokens": [{"id": "x", "heroId": "hero-a", "kind": "prep", "text": "Y"}]}])}
@@ -2450,38 +2710,37 @@ def _gen_ends(rng):
                 persons[i] = _record(rng, i, social)
         later = None
         if s["speaker"] in persons and rng.random() < 0.4:
-            later = {"scene": _scene(rng, id="scn-later", cast=[s["speaker"]], speaker=s["speaker"], people={s["speaker"]: _person(rng)}, liveAt="2026-12-22T18:00:00.000Z"), "by": rng.choice([-1, 0, 1])}
+            later = {"scene": _scene(rng, id="scn-later", cast=[s["speaker"]], speaker=s["speaker"], people={s["speaker"]: _person(rng)}, state="done", liveAt="2026-12-22T18:00:00.000Z"), "by": rng.choice([-1, 0, 1])}
         yield {"scene": s, "how": rng.choice(["over", "stopped"]), "deal": rng.choice([None, None, 0, 1, 2, 3, 4, 5]), "faction": rng.choice([None, "the-guild"]), "who": "The harbour master", "persons": persons, "later": later}
 
 
 def _gen_posts(rng):
-    ok = {"sceneId": "scn-live", "approach": "appeal", "stance": "sincere", "find": None, "help": False, "skill": "Persuasion", "bonus": 5, "dice": [13, 4], "total": None, "token": None,
+    ok = {"sceneId": "scn-live", "approach": "appeal", "stance": "sincere", "find": None, "help": False, "skill": "persuasion", "bonus": 5, "dice": [13, 4], "total": None, "token": None,
           "claim": None, "say": " We only want to pass. ", "lean": None, "added": None, "from": None, "throw": "a1b2"}
-    line = lambda why, hero="hero-a", reader="ann", **change: {"reader": reader, "method": "POST", "path": "/api/events", "why": why,  # noqa: E731
-                                                              "body": {"type": "social_move", "characterId": hero, "payload": dict(ok, **change)}}
+    line = lambda why, reader="ann", hero=None, **change: {"reader": reader, "method": "POST", "path": "/api/events", "why": why,  # noqa: E731
+                                                           "body": {"type": "social_move", "characterId": hero or HERO_OF.get(reader, "hero-a"), "payload": dict(ok, **change)}}
     prep = dict.fromkeys(("stance", "find", "skill", "bonus", "dice", "total", "lean", "added", "from", "throw"))
     favour = {"id": "e4", "kind": "favour", "text": "Kept a promise to Wick"}
-    goods = [line("good"), line("good", "hero-b", "bo", bonus=3), line("good", interest=5, attitude="friendly"), line("good", added=3, **{"from": "Guidance ", "lean": {"up": [" Enhance Ability"], "down": []}}),
+    goods = [line("good"), line("good", "bo", bonus=3), line("good", interest=5, attitude="friendly"), line("good", added=3, **{"from": "Guidance ", "lean": {"up": [" Enhance Ability"], "down": []}}),
              line("good", added=-2, **{"from": "Bane", "lean": {"up": [], "down": ["Poisoned"]}}), line("good", approach="prepare", token={"id": "p1", "kind": "prep", "text": "I asked around"}, **prep),
-             line("good", approach="probe", find="pitfall", skill="Insight"), line("good", token=favour), line("good", dice=None, total=17)]
+             line("good", approach="probe", find="pitfall", skill="animal handling"), line("good", token=favour), line("good", dice=None, total=17)]
     for k in MAY_MISS:
         del goods[0]["body"]["payload"][k]
     yield from goods
-    for n in (0, 1):
+    for n, who in enumerate(HERO_OF):
         said = "Again. " * (n + 1)
-        yield from (line("other_hero", "hero-b", say=said), line("not_live", sceneId="scn-ready", say=said), line("no_scene", sceneId="scn-none", say=said), line("used", throw="old", say=said),
-                    line("unseated", reader="unseated", say=said))
-        for why, bad in (("throw", ["x" * 41, 7]), ("approach", ["sing", None]), ("stance", ["proud", None]), ("skill", ["Arcana", None]), ("bonus", [31, 2.5]), ("dice", [[0, 4], None]), ("total", [61, 1.5]),
+        yield from (line("other_hero", who, "hero-" + "ba"[n]), line("not_live", who, sceneId=("scn-ready", "scn-done")[n]), line("not_live_elsewhere", who, sceneId="scn-far"), line("no_scene", who, sceneId="scn-none"),
+                    line("used", who, throw="old"), line("unseated", "unseated", say=said))
+        for why, bad in (("throw", ["x" * 41, 7]), ("approach", ["sing", None]), ("stance", ["proud", None]), ("skill", ["arcana", None]), ("bonus", [31, 2.5]), ("dice", [[0, 4], None]), ("total", [61, 1.5]),
                          ("added", [61, 0.5]), ("lean", [{"up": [" "], "down": []}, {"up": ["a"] * 9, "down": []}]), ("token", [{"id": "x", "kind": "gift", "text": "y"}, {"id": "x", "kind": "force", "text": ""}])):
-            yield line(why, **{why: bad[n]})
-        yield line("find", approach="probe", skill="Insight", find=[None, "gate"][n])
-        yield line("long", **{["claim", "say"][n]: "x" * 201})
-    for t in ("social_turn", "social_end", "rumour_heard"):
-        for reader in HERO_OF:
-            yield {"reader": reader, "method": "POST", "path": "/api/events", "body": {"type": t, "payload": {}}, "why": "type"}
-    for i in ("scn-live", "scn-ready", "scn-none"):
-        yield {"reader": "bo", "method": "PUT", "path": "/api/scenes/" + i, "body": {"id": i}, "why": "write"}
-        yield {"reader": "bo", "method": "DELETE", "path": "/api/scenes/" + i, "body": None, "why": "write"}
+            yield line(why, who, **{why: bad[n]})
+        yield line("find", who, approach="probe", skill="insight", find=[None, "gate"][n])
+        yield line("long", who, **{["claim", "say"][n]: "x" * 201})
+        for why, word in LINE_WHYS.items():
+            yield {"reader": who, "method": "POST", "path": "/api/events", "body": {"type": word, "payload": {}}, "why": why}
+        for why, method in WRITE_WHYS.items():
+            i = "scn-" + (["live", "live-too"][n] if why.startswith("unseated") else why.split("_")[1])
+            yield {"reader": "unseated" if why.startswith("unseated") else who, "method": method, "path": "/api/scenes/" + i, "body": {"id": i, "title": said} if method == "PUT" else None, "why": why}
 
 
 def _gen_routes(rng):
@@ -2499,24 +2758,27 @@ def _gen_routes(rng):
             "turns": [{"n": 1, "heroId": "hero-a", "token": {"id": "k9", "kind": "secret", "text": "The abbot owes money"}, "moveId": "ev1"}, {"n": 2, "heroId": "hero-b", "token": {"id": "k8", "kind": "favour", "text": "Kept a promise twice"}, "moveId": "ev2"}],
             "facts": [{"id": "k9", "kind": "secret", "text": "The abbot owes money", "turn": 1}, {"id": "k8", "kind": "favour", "text": "Kept a promise twice", "turn": 2}],
             "claims": [{"id": "c1", "npcId": "npc-a", "text": "We are only monks", "turn": 1, "caught": False}], "heard": [{"id": "ev1", "heroId": "hero-a", "what": "done", "throw": "aa"}]}, **more))
-    live = [scene("open"), scene("shut", showInterest=False, speaker="npc-c"), scene("word", showInterest="true", patience=9)]
-    camp = {"id": "cmp-1", "name": "The long road", "talks": {"guild": ["scn-done"]}}
-    one = lambda name: scene(name, showInterest=len(name) % 2 == 0)  # noqa: E731
-    cases = {"live": live + people, "ready": [scene("ready", "ready")] + people, "done": [one("done"), dict(one("done"), state="done")] + people + [camp], "put_back": [one("back"), dict(one("back"), state="ready")] + people,
-             "removed": [scene("removed", "ready")] + people, "elsewhere": [scene("elsewhere", campaignId="cmp-2")] + people, "moved": [one("moved")] + people, "damaged": [one("damaged")] + people,
-             "gone": [one("gone")] + people, "person": people}
+    camp = {"id": "cmp-1", "name": "The long road"}
+    stand, wait = scene("stand", showInterest=False, speaker="npc-c"), scene("wait", "ready")
+    posted = {"id": "ev-7", "type": "social_move", "characterId": "hero-a", "payload": {"sceneId": "scn-moved", "approach": "appeal", "say": "Let us pass the bridge", "claim": "We come from the bishop", "token": None, "help": False}}
+    base = [stand, wait] + people + [camp]
+    none = {"deleted": [], "broken": None, "posted": None, "since": 9, "opened": 11, "closed": None}
+    cases = {"live": ([scene("open", showInterest=True)] + base, {}), "ready": ([scene("ready", "ready")] + base, {"opened": None}), "done": ([scene("done", "done"), stand, wait] + people + [dict(camp, talks={"guild": ["scn-done"]})], {"closed": 12}),
+             "put_back": ([scene("back", "ready")] + base, {"closed": 12}), "removed": (base, {"opened": None, "deleted": [scene("removed", "ready")]}), "elsewhere": ([scene("far", campaignId="cmp-2")] + base, {}),
+             "moved": ([scene("moved")] + base, {"posted": posted}), "damaged": ([scene("cut")] + base, {"broken": "scn-cut"}),
+             "gone": ([scene("gone"), dict(stand, cast=["npc-a", "npc-b"], speaker="npc-a"), wait] + people[:2] + [camp], {"deleted": [people[2]]}), "person": ([scene("word", showInterest="true", patience=9), wait] + people + [camp], {"opened": None})}
     q = lambda path, reader: path + ("" if reader != "everybody" else ("&" if "?" in path else "?") + "as=p-everybody")  # noqa: E731
-    for case, records in cases.items():
-        ids = [r["id"] for r in {r["id"]: r for r in records}.values() if "cast" in r]
-        paths = ["scenes"] + ["scenes/" + i for i in ids] + ["changes?since=7", "events?limit=0&type=social_end"]
+    for case, (records, more) in cases.items():
+        paths = ["scenes"] + ["scenes/" + r["id"] for r in records + more.get("deleted", []) if "cast" in r] + ["changes?since=9", "stream?since=9", "events?limit=0&type=social_move", "events?limit=0&type=social_end"]
         if case == "live":
-            paths += ["scenes?light=1", "scenes?whole=1", "npcs", "stream?since=7", "events?limit=0", "events?limit=0&own=*", "events?limit=0&type=social_move", "events?limit=0&type=social_turn", "copies", "health", "table"]
-        paths += ["npcs"] * (case == "person") + ["npcs/" + r["id"] for r in people] * (case == "person") + ["campaigns", "campaigns/cmp-1", "stream?since=7"] * (case == "done")
+            paths += ["scenes?light=1", "scenes?whole=1", "npcs", "events?limit=0", "events?limit=0&own=*", "events?limit=0&type=social_turn", "copies", "health", "table"]
+        paths += (["npcs"] + ["npcs/" + r["id"] for r in people]) * (case in ("person", "gone")) + ["campaigns", "campaigns/cmp-1"] * (case == "done")
         for path in paths:
             for reader in READERS:
-                scenes = {r["id"]: r for r in records if "cast" in r}
-                secrets = [] if reader == "dm" else ["keeper", "Sister Umbra"] + sorted({w for s in scenes.values() for w in ("Not with my name on it", "The cellar has a door", "The abbot owes money", "Kept a promise twice") if w not in own_words(s, reader)})
-                yield {"reader": reader, "path": q("/api/" + path, reader), "case": case, "records": records, "secrets": secrets, "twin": {"status": 404, "raw": ""} if "/" in path else None}
+                scenes = [r for r in records if "cast" in r]
+                mine = set().union(*(own_words(s, reader) for s in scenes))
+                secrets = [] if reader == "dm" else ["keeper", "Sister Umbra"] + sorted(w for w in ("Not with my name on it", "The cellar has a door", "The abbot owes money", "Kept a promise twice") if w not in mine)
+                yield dict(none, **dict(more, reader=reader, path=q("/api/" + path, reader), case=case, records=records, secrets=secrets, twin={"status": 404, "raw": ""} if "/" in path else None))
 
 
 def _gen_band(rng):
@@ -2531,7 +2793,7 @@ def _honest_row(name, row, S):
 
 def _planted_rows(name, gen, S):
     """Lines of one file, answered by this lane's own truth: as many as its coverage lines ask for, and no fewer than its least."""
-    least = {k: v for k, v in COVERAGE.items() if k.startswith(name.split(".")[0] + ":") and "null" not in k}
+    least = {k: v for k, v in COVERAGE.items() if k.split(":")[0] in ([name.split(".")[0]] + ["catch"] * (name == SOURCE[CATCH])) and "null" not in k}
     seen, rows, keys = {}, [], set()
     needs = {k: COVER_KINDS.get(k) for k in least}
 
@@ -2587,7 +2849,7 @@ def _broken_files(files, S, word):
         d, m = row["dice"], row["move"]
         m2 = dict(m, stance="sincere" if m.get("stance") in STANCES else m.get("stance"))
         d2 = dict(d, dice=d["dice"][::-1])
-        got = take_turn(row["scene"], m2, d2)
+        got = take_turn(row["scene"], m2, d2, None, S)
         return dict(row, out=got[0], after=got[1])
 
     def leak(row):
@@ -2667,6 +2929,28 @@ def _by_hand(S):
     one_pit = person(0, 0, motivations=[{"id": "m1", "text": "x", "approach": "appeal"}], pitfalls=[{"id": "p1", "text": "y", "approach": "appeal"}])
     hand = {"heroId": "h", "pages": [], "given": [], "played": [], "events": [{"id": "e", "type": "promise_kept", "characterId": "h", "payload": {"to": "Wick", "what": "come back"}}]}
     ended = lambda interest: ends_check({"scene": dict(band_scene("appeal", "bargain"), simple=True, interest=interest, liveAt="2026"), "how": "over", "deal": None, "faction": None, "who": "x", "persons": {}, "later": None}, S)["out"]["scene"]["end"]  # noqa: E731
+    # Amendment 1's own worked answers
+    words = {"looks": dict(S["looks"], **{"suspicion+": ["-", "Weighing every word", "-"]}), "says": dict(S["says"], object=["-", "says it again, slower, as if you had not heard"]), "closes": dict(S["closes"], last=["on their last scrap of patience", "-", "-"])}
+    lie = {"id": "ev-1", "heroId": "hero-a", "approach": "deceive", "stance": "pressing"}
+    fourth_after = take_turn(w, lie, {"dice": [7, 18], "skill": 5, "total": None}, None, words)[1]
+    fourth_line = fourth_after["turns"][-1]
+    token_line = take_turn(at3, {"approach": "appeal", "stance": "sincere", "token": favour}, {"dice": [1, 1], "skill": 0, "total": 17}, None, S)[1]["turns"][-1]
+    at_ask = copied(w)
+    at_ask.update(interest=3, patience=3)
+    at_ask["objections"][0]["answered"] = at_ask["objections"][1]["shown"] = True
+    at_ask["people"]["npc-a"].update(trust=1, respect=3)
+    fear = lambda at, fear_, **more: dict(copied(band_scene("appeal", "bargain")["people"]["npc-a"]), fear=fear_, gates=[{"id": "g", "axis": "fear", "at": at, "text": "x", "open": False}], **more)  # noqa: E731
+    couple = dict(band_scene("appeal", "bargain"), cast=["npc-a", "npc-b"])
+    couple["people"] = {"npc-a": fear(3, 2), "npc-b": fear(9, 0)}
+    couple["people"]["npc-a"]["motivations"][0]["id"], couple["people"]["npc-b"]["motivations"][0]["id"] = "a-m1", "b-m1"
+    (none1, pair), (word1, same_pair) = (by_hand(couple, {"feel": {"fear": 1}, "speaker": "npc-b", "find": x}) for x in ("b-m1", "a-m1"))
+    told_gate = take_turn(dict(w, people={"npc-a": fear(2, 1)}), {"approach": "appeal", "stance": "sincere", "token": dict(favour, kind="secret")}, {})[1]
+    lost_out, lost_gate = take_turn(dict(w, simple=True, people={"npc-a": fear(3, 4)}), {"approach": "appeal", "stance": "sincere"}, {"dice": [1, 1], "skill": 0})
+    talk = lambda at, fear_, **more: dict(band_scene("appeal", "bargain"), liveAt=at, people={"npc-a": fear(9, fear_)}, **more)  # noqa: E731
+    first = talk("19:00", 3)
+    first["people"]["npc-a"]["trust"] = 2  # warmer by 2: `by` is 1
+    talked = ends_check({"scene": first, "how": "over", "deal": None, "faction": None, "who": "x", "persons": {"npc-a": {"id": "npc-a", "disposition": 1}},
+                         "later": {"scene": dict(talk("20:00", 1), id="scn-later", state="done"), "by": 0}}, S)
     pairs = [
         ("appeal, Pressing", told(w, "appeal", "pressing", [13, 4], 5), (13, 18, "won5", 4, 2, ["o2"], 0, (1, 2, 1, 0), 0)),
         ("appeal, Sincere", told(w, "appeal", "sincere", [14, 4], 5), (13, 19, "won5", 3, 2, ["o2"], 0, (1, 2, 2, 0), 0)),
@@ -2688,6 +2972,21 @@ def _by_hand(S):
         ("the order of answers", ranked, [("object", 20), ("test", 18), ("ask", 16), ("offer", 14), ("leave", 14), ("stall", 0), ("warn", -12)]),
         ("strongest", strongest_of(fourth["people"]["npc-a"]), "suspicion+"),
         ("the cue's picks", [int(next(cues) * n) for n in (len(looks[0]), len(looks[1]), len(looks[0]))] and cue_for(fourth, fourth["people"]["npc-a"], "object", "scn-a1:1:npc-a", S)[:4], "Look"),
+        ("the line of the fourth move", fourth_line, {"n": 1, "heroId": "hero-a", "approach": "deceive", "stance": "pressing", "result": "lost5", "dc": 18, "total": 12, "token": None, "moveId": "ev-1", "replies": {
+            "npc-a": {"move": "object", "cue": "Weighing every word. Says it again, slower, as if you had not heard, on their last scrap of patience."}}}),
+        ("and it is their last answer", fourth_after["people"]["npc-a"]["reply"], "object"),
+        ("the favour at Interest 3, in the line", [token_line[k] for k in ("result", "dc", "total", "token")], ["token", None, None, {"id": "f", "kind": "favour", "text": "x"}]),
+        ("the answers with no last one, and after `ask`", [[(r["move"], r["score"]) for r in rank(at_ask, dict(at_ask["people"]["npc-a"], reply=x), "scn-a1:1:npc-a")] for x in (None, "ask")],
+         [[("ask", 24), ("offer", 22), ("object", 20), ("test", 6), ("stall", 0), ("warn", -12)], [("offer", 22), ("object", 20), ("ask", 14), ("test", 6), ("stall", 0), ("warn", -12)]]),
+        ("a change that touches two", (none1, [pair["people"][i]["fear"] for i in ("npc-a", "npc-b")], pair["people"]["npc-a"]["gates"][0]["open"], pair["speaker"], pair["people"]["npc-b"]["motivations"][0]["found"]), (None, [3, 0], True, "npc-b", True)),
+        ("and one that finds what only the other has", (word1, same_pair["people"]["npc-a"]["fear"], same_pair["speaker"]), ("change", 2, "npc-a")),
+        ("a secret that fits opens a gate", [(p["fear"], p["gates"][0]["open"]) for p in [told_gate["people"]["npc-a"]]], [(2, True)]),
+        ("a gate in a simple scene, on a roll that is lost", (lost_out["result"], lost_gate["people"]["npc-a"]["gates"][0]["open"]), ("lost", True)),
+        ("a second talk, and one written late", [(r["disposition"], r["social"]["fear"], [x["at"] for x in r["social"]["talks"]]) for r in (talked["after"]["npc-a"], talked["later"]["after"], talked["later"]["late"])],
+         [(2, 3, ["19:00"]), (2, 1, ["19:00", "20:00"]), (2, 1, ["20:00", "19:00"])]),
+        ("the thread of a rumour", talked["open"], [{"kind": "rumour", "key": "rumour:scn-band"}]),
+        ("the notices of a talk that is over", [notices_judge({"status": 200, "raw": json.dumps({"changes": [{"rev": r, "kind": k, "id": None, "by": None, "at": 1} for r, k in at]}), "since": 9, "opened": 11, "closed": 12},
+                                                              {"kind": "changes", "told": [(11, {None}), (12, {None})]}) == [] for at in ([(10, "pages"), (11, "scenes"), (12, "scenes"), (13, "pages")], [(10, "pages"), (11, "scenes"), (13, "pages")])], [True, False]),
         ("the rumour's draw", int(next(stream("scn-a1:end", "rumour")) * 10 ** 9), 996672504),
         ("disposition 5, affection -5", (person(5, -5)["trust"], person(5, -5)["affection"]), (5, 0)), ("disposition -8, affection 2", [person(-8, 2)[k] for k in ("start", "trust", "affection")], [-5, -5, 0]),
         ("a pitfall that is a motivation's", one_pit["pitfalls"], []), ("the archetype's own", [p["id"] for p in person(0, 0)["pitfalls"]], ["p1"]),
@@ -2708,6 +3007,19 @@ def _by_hand(S):
 # One rule of this file changed in its own text: (file it must show in, what, the text, the text put there). The planted
 # run is then the honest answer of an app with that one rule wrong, and the lane must call its requirement not done.
 MUTANTS = (
+    ("turns.jsonl", "a token's line has the total that was typed", 'written(play(scene, move, "token", notes), out, S)', 'written(play(scene, move, "token", notes), dict(out, total=dice.get("total")), S)'),
+    ("turns.jsonl", "the answers are ranked as if nobody had answered before", 'best = rank(s, person, seed)[0]["move"]', 'best = rank(s, dict(person, reply=None), seed)[0]["move"]'),
+    ("turns.jsonl", "only the speaker answers", '    for i in s["cast"]:\n        person, seed', '    for i in [s["speaker"]]:\n        person, seed'),
+    ("turns.jsonl", "the answer is not kept with the person", 's["people"][i]["reply"] = r["move"]', "pass"),
+    ("turns.jsonl", "everybody's line is of the turn before", '"%s:%d:%s" % (s["id"], line["n"], i)', '"%s:%d:%s" % (s["id"], line["n"] - 1, i)'),
+    ("turns.jsonl", "a simple scene writes down Sincere", '"stance": stance, "result": result,', '"stance": "sincere" if s["simple"] else stance, "result": result,'),
+    ("turns.jsonl", "a token that did not fit is not written down", 'for k in ("id", "kind", "text")} if token else None, "moveId"', 'for k in ("id", "kind", "text")} if token and result == "token" else None, "moveId"'),
+    ("turns.jsonl", "the move's id is not written down", '"moveId": move.get("id")})', '"moveId": None})'),
+    ("turns.jsonl", "no gate is looked at after a token", '    open_gates(person, notes)\n    s["turns"].append({"n": n, "heroId"', '    result == "token" or open_gates(person, notes)\n    s["turns"].append({"n": n, "heroId"'),
+    ("turns.jsonl", "no gate is looked at in a simple scene", '    open_gates(person, notes)\n    s["turns"].append({"n": n, "heroId"', '    s["simple"] or open_gates(person, notes)\n    s["turns"].append({"n": n, "heroId"'),
+    ("hands.jsonl", "only the new speaker's gates are looked at", "        open_gates(first, before)", "        pass"),
+    ("hands.jsonl", "`find` looks at the speaker from before", 'next((x for x in person["motivations"] + person["pitfalls"] if x["id"] == change["find"])', 'next((x for x in first["motivations"] + first["pitfalls"] if x["id"] == change["find"])'),
+    ("hands.jsonl", "a turn among the steps does not say whose it was", "out, after = take_turn(scene, ask[\"move\"], ask[\"dice\"], notes, S)", "out, after = take_turn(scene, dict(ask[\"move\"], heroId=None), ask[\"dice\"], notes, S)"),
     ("turns.jsonl", "a standing objection adds nothing", '("objection", 2, asks', '("objection", 0, asks'),
     ("turns.jsonl", "a found motivation is worth 2", '("motivation", -5,', '("motivation", -2,'),
     ("turns.jsonl", "one stumbled on is worth 5", '("stumbled", -2,', '("stumbled", -5,'),
@@ -2748,12 +3060,12 @@ MUTANTS = (
     ("turns.jsonl", "a feeling of one archetype is another", '"scholar": ("won A+1", "won R+1", "won T-1 A-1 F+1; lost A-1"', '"scholar": ("won A+1", "won R+1", "won T-1 A-1 F+1; lost A-2"'),
     ("simple.jsonl", "a hostile person is no harder", 'down = attitude == "hostile" or', "down ="),
     ("simple.jsonl", "a simple scene is always at 15", 'max(15, person["int"])', '(15 if scene["simple"] else max(15, person["int"]))'),
-    ("hands.jsonl", "a lie shown up adds 1", '"suspicion", 2, 0, 5, {})', '"suspicion", 1, 0, 5, {})'),
-    ("hands.jsonl", "a fact as old as the claim shows it up", 'fact["turn"] <= claim["turn"]', 'fact["turn"] < claim["turn"]'),
+    (CATCH, "a lie shown up adds 1", '"suspicion", 2, 0, 5, {})', '"suspicion", 1, 0, 5, {})'),
+    (CATCH, "a fact as old as the claim shows it up", 'fact["turn"] <= claim["turn"]', 'fact["turn"] < claim["turn"]'),
     ("hands.jsonl", "taking back leaves `helped` or the people", 'STEP_FIELDS = ("interest", "patience", "helped", "objections", "people",', 'STEP_FIELDS = ("interest", "patience", "objections",'),
     ("hands.jsonl", "taking back leaves the move heard", 'if h["id"] != gone["moveId"]', "if True"),
     ("hands.jsonl", "taking back puts the title back too", 's.update({k: copied(before[k]) for k in STEP_FIELDS})', 's.update({k: copied(before[k]) for k in STEP_FIELDS + ("showInterest", "title", "tokens", "leans")})'),
-    ("hands.jsonl", "two steps can be taken back", "take_back(s, before), None", "take_back(s, before), was"),
+    ("hands.jsonl", "two steps can be taken back", 'before, last = None, "back"', 'before, last = was, "back"'),
     ("hand.jsonl", "a secret that was used is kept", 'if pay(e).get("threadKey") in used:', "if False:"),
     ("hand.jsonl", "what was played is kept", 'for t in out if t[0] not in played', "for t in out"),
     ("hand.jsonl", "oldest first", "newest = events[::-1]", "newest = events"),
@@ -2761,6 +3073,7 @@ MUTANTS = (
     ("tokens.jsonl", "only the kind's own tags", " or any(w in words or w + \"s\" in words for w in own)", ""),
     ("tokens.jsonl", "a word with an s is not known", 'w in words or w + "s" in words', "w in words"),
     ("tokens.jsonl", "only the first that stands is looked at", "for o in standing(scene) if set(", "for o in standing(scene)[:1] if set("),
+    (CATCH, "no gate is looked at when a lie is shown up", 'open_gates(s["people"][claim["npcId"]], {})', "pass"),
     ("replies.jsonl", "`ask` is left out", 'can = {"agree"', 'can = {"ask": False, "agree"'),
     ("replies.jsonl", "`agree` at Interest 3 past an objection", "interest == 3 and not stood", "interest == 3"),
     ("replies.jsonl", "`leave` at any Patience", "patience <= 1 and interest <= 3", "interest <= 3"),
@@ -2798,21 +3111,31 @@ def _mutant(source, old, new):
 
 def selftest():
     """Every verdict word this lane can say, each control, each veto, each rule and each aimed check, reached by a planted run."""
-    global grade_file
-    real, memo = grade_file, {}
+    global grade_file, grade_row
+    whole, single, memo, lines = grade_file, grade_row, {}, {}
 
     def once(name, rows, band_rows, S):
         """The planted runs share most of their files: a list already graded by this judge is not graded again."""
         at = (name, id(rows), len(rows), id(band_rows) if name == "play.jsonl" else 0, id(KINDS[name]["judge"]), id(KINDS[name]["check"]))
         if at not in memo:
-            memo[at] = (rows, band_rows, real(name, rows, band_rows, S), dict(KINDS[name]))  # kept, so an id stays its own
+            memo[at] = (rows, band_rows, whole(name, rows, band_rows, S), dict(KINDS[name]))  # kept, so an id stays its own
         return memo[at][2]
 
-    grade_file = once
+    def line_once(name, row, n, S):
+        """Nor is a line that another planted run held too. Not where a line's truth needs the lines beside it."""
+        if not isinstance(row, dict) or name in ("band.jsonl", "play.jsonl", "posts.jsonl"):
+            return single(name, row, n, S)
+        at = (name, id(row), id(S), id(KINDS[name]["judge"]))
+        if at not in lines:
+            lines[at] = (row, S, KINDS[name]["judge"], single(name, row, n, S))
+        u = lines[at][3]
+        return dict(u, selfcheck=list(u["selfcheck"]))
+
+    grade_file, grade_row = once, line_once
     try:
         return _selftest()
     finally:
-        grade_file = real
+        grade_file, grade_row = whole, single
 
 
 def _selftest():
@@ -2823,6 +3146,7 @@ def _selftest():
             print("  FAIL %s selftest: %s" % (LANE, p))
         return 1
     good = _honest_files(S)
+    as_it_was = json.dumps(good, sort_keys=True)
     breaks = {w: _broken_files(good, S, w) for w in BREAKS}
     bad = ran = 0
 
@@ -2844,7 +3168,7 @@ def _selftest():
         return got
 
     def swap(name, fn):
-        return dict(good, **{name: fn(copied(good[name]))})
+        return dict(good, **{name: fn(list(good[name]))})  # a line that is changed is a new one: looked at again at the end
 
     def planted(want, files, what, **kw):
         return case(want, _run(files, brk(files)), what, **kw)
@@ -2859,20 +3183,25 @@ def _selftest():
     with open(os.path.abspath(__file__), encoding="utf-8") as fh:
         source = fh.read()
     source = source[:source.index("# One rule of this file changed in its own text")]
-    for name, what, old, new in MUTANTS:
-        m = _mutant(source, old, new)
+    for view, what, old, new in MUTANTS:
+        m, name = _mutant(source, old, new), SOURCE.get(view, view)
         rows = []
         for row in good[name]:
             try:
-                rows.append(m._honest_row(name, row, S))
+                got = m._honest_row(name, row, S)
+                rows.append(row if got == row else got)
             except Exception as e:  # noqa: BLE001 - an app that throws on a case writes app_error
                 rows.append(dict(row, app_error="threw %s" % type(e).__name__))
         files = dict(good, **{name: rows})
-        case("FAIL", _run(files, breaks), "one rule wrong: %s: %s" % (name, what), reqs=[REQ_OF[name]])
+        case("FAIL", _run(files, breaks), "one rule wrong: %s: %s" % (name, what), reqs=[REQ_OF[view]])
 
     # every graded unit right, one that the contract leaves open
-    planted("MARGINAL", swap("hands.jsonl", lambda rows: rows + [{"id": "open", "scene": dict(rows[1]["scene"], state="live"), "steps": [{"ask": {"do": "hand", "change": {"say": None}}, "refused": None, "after": None}]}]),
+    unsaid = [{"id": "e1", "type": "secret_used", "characterId": "hero-a", "payload": {}}, {"id": "e2", "type": "secret_learned", "characterId": "hero-a", "payload": {"what": "The abbot drinks"}}]
+    planted("MARGINAL", swap("hand.jsonl", lambda rows: rows + [{"id": "open", "heroId": "hero-a", "events": unsaid, "pages": [], "given": [], "played": [], "tokens": []}]),
             "every graded unit right, one unit the contract does not let the lane grade", reqs=[])
+    odd = copied(PLANTED)
+    odd["archetypes"]["scholar"]["feels"]["appeal"] = {"won": {"affection": 2}}
+    case("MARGINAL", _run(good, breaks), "every graded unit right, and social.json has another number than the contract", reqs=[], says="archetypes.scholar.feels.appeal.won", social=social_from(odd)[0])
 
     # too few
     planted("STARVED", swap("simple.jsonl", lambda rows: rows[:20]), "the command wrote 20 simple lines against a least of 36")
@@ -2884,6 +3213,12 @@ def _selftest():
     planted("MEASURING", swap("replies.jsonl", lambda rows: rows[1:] + [_honest_row("replies.jsonl", dict(walk, id="s", seed="other"), S)]), "coverage: one state of the walk is not there", says="(of 432): 431 of 432")
     planted("MEASURING", swap("routes.jsonl", lambda rows: [r for r in rows if not (r["reader"] == "bo" and "/api/health" in r["path"])]), "coverage: one path one reader never asks", says="(of 90): 89 of 90")
     planted("MEASURING", swap("posts.jsonl", lambda rows: [dict(r, why="long", body=dict(r["body"], payload=dict(r["body"]["payload"], throw="b", say="y" * (300 + n)))) if r["why"] == "used" else r for n, r in enumerate(rows)]), "coverage: dice are never sent twice", says="(of 17): 16 of 17")
+    planted("MEASURING", swap("posts.jsonl", lambda rows: [r for r in rows if not (r["why"] == "delete_ready" and r["reader"] == "bo")] + [dict(r, id="z", body=dict(r["body"], title="More")) for r in rows if r["why"] == "put_live"]),
+            "coverage: one player never deletes a scene that is ready", says="(of 29): 28 of 29")
+    planted("MEASURING", swap("routes.jsonl", lambda rows: [r for r in rows if not (r["reader"] == "bo" and r["case"] == "put_back" and "/stream" in r["path"])]), "coverage: one stream one player never reads", says="(of 56): 55 of 56")
+    planted("MEASURING", swap("routes.jsonl", lambda rows: [r for r in rows if not (r["reader"] == "bo" and r["case"] == "moved" and "social_move" in r["path"])]), "coverage: the other player never asks for the move", says="(of 17): 16 of 17")
+    planted("MEASURING", swap("hands.jsonl", lambda rows: [_honest_row("hands.jsonl", dict(r, steps=[dict(e, ask=dict(e["ask"], factId="f9")) if e["ask"].get("factId") == "f0" else e for e in r["steps"]]), S)
+                                                              if any(e["ask"].get("factId") == "f0" for e in r["steps"]) else r for r in rows]), "coverage: no fact is older than the claim", says="catch: refusals in two steps (of 5): 4 of 5")
     planted("STARVED", swap("band.jsonl", lambda rows: rows[:19]), "a line of the band is not there", says="band.jsonl")
 
     # what the app answers never stops a run
@@ -2915,6 +3250,14 @@ def _selftest():
     case("VOID", nomanifest, "the command left no manifest")
     case("VOID", _run(good, breaks, rows=dict.fromkeys(FILES, 1)), "the manifest's row counts are not the files'")
     case("VOID", _run(good, breaks), "social.json cannot be read", social=None, social_problems=social_from({})[1])
+    for what, path, value in (("a tag's words in capitals", ("tags", "law"), ["Seal"]), ("a skill with a capital", ("approaches", "probe", "skills"), ["Insight"]), ("no skills", ("approaches", "appeal"), {}), ("no feelings of a token", ("tokens", "favour"), {"tags": ["honour"]}),
+                              ("a goal of two numbers", ("moves", "ask", "goal"), [1, 2]), ("an archetype without weights", ("archetypes", "keeper", "weights"), {}), ("an objection without tags", ("archetypes", "keeper", "objections"), [{"text": "No"}])):
+        doc = copied(PLANTED)
+        inner = doc
+        for k in path[:-1]:
+            inner = inner[k]
+        inner[path[-1]] = value
+        case("VOID", _run(good, breaks), "social.json laid out another way: %s" % what, social=None, social_problems=social_from(doc)[1], says="is not laid out as")
     for name, blind in (("routes.jsonl", lambda row, ctx: []), ("ends.jsonl", lambda row, ctx: ["always wrong"])):
         real = KINDS[name]["judge"]
         KINDS[name]["judge"] = blind
@@ -2941,10 +3284,43 @@ def _selftest():
     one("turns.jsonl", lambda r: r["out"]["refused"], lambda r: dict(r, after=dict(r["after"], turns=[])), "a refusal changes the scene")
     one("turns.jsonl", lambda r: rolled(r) and len(r["scene"]["cast"]) > 1, lambda r: dict(r, after=dict(r["after"], people={i: dict(p, trust=p["trust"] + (i != r["scene"]["speaker"])) for i, p in r["after"]["people"].items()})), "another of the cast is moved")
     one("turns.jsonl", rolled, lambda r: dict(r, after=dict(r["after"], turns=r["scene"]["turns"])), "the turn is not written down")
+    last = lambda fn: lambda r: dict(r, after=dict(r["after"], turns=r["after"]["turns"][:-1] + [dict(r["after"]["turns"][-1], **fn(r["after"]["turns"][-1]))]))  # noqa: E731
+    for k, v in (("n", 77), ("heroId", "hero-z"), ("approach", "sing"), ("stance", "proud"), ("result", "drawn"), ("dc", 0), ("total", 99), ("token", {"id": "x"}), ("moveId", "ev-0")):
+        one("turns.jsonl", rolled, last(lambda x: {k: v}), "the turn's line has another `%s`" % k)
+    one("turns.jsonl", rolled, last(lambda x: {"replies": {i: dict(a, cue=a["cue"] + " ") for i, a in x["replies"].items()}}), "the turn's line has another cue")
+    one("turns.jsonl", rolled, last(lambda x: {"replies": dict(x["replies"], **{"npc-z": {"move": "ask", "cue": "Hm."}})}), "somebody who is not in the cast answers")
+    one("turns.jsonl", lambda r: rolled(r) and r["scene"]["turns"], lambda r: dict(r, after=dict(r["after"], turns=[dict(r["after"]["turns"][0], result="other")] + r["after"]["turns"][1:])), "a line from before is changed")
+    one("turns.jsonl", rolled, lambda r: dict(r, after=dict(r["after"], people={i: dict(p, reply=None) for i, p in r["after"]["people"].items()})), "nobody's last answer is kept")
+    case("PASS", _run(swap("turns.jsonl", lambda rows: [last(lambda x: {"act": "a1"})(r) if rolled(r) else r for r in rows]), breaks), "a field of the turn's line that the contract does not name", reqs=[])
     one("turns.jsonl", rolled, lambda r: dict(r, move=dict(r["move"], attitude="angry")), "a case with an attitude nobody knows: a broken promise", recase=True)
     one("hands.jsonl", lambda r: True, lambda r: dict(r, steps=r["steps"][:-1] + [dict(r["steps"][-1], after=dict(r["steps"][-1]["after"], patience=9))]), "a step leaves a clock at 9")
     kept = lambda r: "acts" in r["scene"] and any(e["ask"]["do"] == "back" and not e["refused"] for e in r["steps"])  # noqa: E731
     one("hands.jsonl", kept, lambda r: dict(r, steps=[dict(e, after=dict(e["after"], acts=["gone"])) if e["ask"]["do"] == "back" and not e["refused"] else e for e in r["steps"]]), "taking back touches `acts`")
+    both = lambda r: len({e["ask"]["do"] == "catch" for e in r["steps"]}) == 2  # noqa: E731
+    at_catch = lambda r: next(i for i, e in enumerate(r["steps"]) if e["ask"]["do"] == "catch" and not e["refused"])  # noqa: E731
+
+    def two_ways(change, reqs, what, picked):
+        """A line of hands.jsonl with steps of both sorts, and one thing wrong in it."""
+        k = next(i for i, r in enumerate(good["hands.jsonl"]) if both(r) and picked(r))
+        case("FAIL", _run(swap("hands.jsonl", lambda rows: rows[:k] + [change(rows[k])] + rows[k + 1:]), breaks), "aimed: hands.jsonl: %s" % what, reqs=reqs)
+    two_ways(lambda r: dict(r, app_error="threw"), ["SOC-01", "SOC-02"], "an app_error on a line with steps of both sorts is wrong in both", lambda r: True)
+    two_ways(lambda r: dict(r, steps=[dict(e, refused="no") if e["ask"]["do"] == "catch" else e for e in r["steps"]]), ["SOC-02"], "a `catch` is refused in a word nobody knows", lambda r: r["steps"][-1]["ask"]["do"] == "catch" and r["steps"][-1]["refused"] and sum(e["ask"]["do"] == "catch" for e in r["steps"]) == 1)
+
+    def wrong_then_on(r):
+        """The first `catch` adds nothing, and every step after it is right from there."""
+        k, steps, state, before = at_catch(r), copied(r["steps"]), r["scene"], None
+        for i, e in enumerate(steps):
+            if i > k:
+                e["refused"], e["after"] = step_truth(state, before, e["ask"], S, {})
+            elif i == k:
+                claim = next(c for c in state["claims"] if c["id"] == e["ask"]["claimId"])["npcId"]
+                e["after"]["people"][claim]["suspicion"] = state["people"][claim]["suspicion"]
+            if e["ask"]["do"] != "set" and not e["refused"]:
+                before = None if e["ask"]["do"] == "back" else state
+            state = e["after"]
+        return dict(r, steps=steps)
+    two_ways(wrong_then_on, ["SOC-02"], "a lie shown up adds nothing, and every step after it is right from there", lambda r: any(e["ask"]["do"] == "catch" and not e["refused"] and x["ask"]["do"] in ("hand", "turn") and not x["refused"]
+             for e, x in zip(r["steps"], r["steps"][1:])) and r["scene"]["people"]["npc-a"]["suspicion"] < 5 and at_catch(r) + 1 < len(r["steps"]))
     one("hand.jsonl", lambda r: any(t["onlyMine"] for t in r["tokens"]), lambda r: dict(r, tokens=[dict(t, onlyMine=False) for t in r["tokens"]]), "a secret of mine alone is not marked so")
     one("tokens.jsonl", lambda r: r["fact"], lambda r: dict(r, fact=None), "no fact is locked")
     one("tokens.jsonl", lambda r: r["fact"], lambda r: dict(r, objection="o9"), "another objection is answered")
@@ -3007,41 +3383,97 @@ def _selftest():
             return dict(r, raw=json.dumps(fn(doc) or doc))
         return change
     say = lambda key, value: edit(lambda d: d[0].update({key: value}))  # noqa: E731
-    one("routes.jsonl", ask("ann", "scenes", "live"), say("patience", 2), "`patience` is sent as a number")
-    one("routes.jsonl", ask("ann", "scenes", "live"), say("patienceBand", "plenty"), "another band of patience")
-    one("routes.jsonl", ask("ann", "scenes", "live"), edit(lambda d: d[1].update(interest=2)), "Interest is sent where the DM did not tick it")
-    one("routes.jsonl", ask("ann", "scenes", "live"), edit(lambda d: d[2].update(interest=2)), "Interest is sent for a tick that is text")
-    one("routes.jsonl", ask("ann", "scenes", "live"), edit(lambda d: d[0]["objections"][0].update(id="o2")), "an objection's id tells that one is held back")
-    one("routes.jsonl", ask("ann", "scenes", "live"), edit(lambda d: d[0]["cast"][1].update(name="Umbra")), "a hidden person has a name")
-    one("routes.jsonl", ask("ann", "scenes", "live"), edit(lambda d: d[0]["cast"][2].update(name="Someone")), "a person with no `shown` is taken for hidden")
-    one("routes.jsonl", ask("ann", "scenes", "live"), edit(lambda d: d[0].update(played=["k9", "k8"])), "the other hero's played token is told")
-    one("routes.jsonl", ask("bo", "scenes", "live"), edit(lambda d: d[0]["tokens"].append({"id": "k1", "kind": "prep", "text": "x"})), "another hero's token is sent")
-    one("routes.jsonl", ask("everybody", "scenes", "live"), edit(lambda d: d[0].update(heard=[{"id": "ev1", "what": "done"}])), "everybody is told of one hero's move")
-    one("routes.jsonl", ask("ann", "scenes", "live"), edit(lambda d: d[1:]), "a live scene is not sent")
-    one("routes.jsonl", ask("ann", "scenes/id", "live"), lambda r: dict(r, status=404, raw="{}"), "a live scene is not found by its id")
-    one("routes.jsonl", ask("ann", "scenes/id", "ready"), lambda r: dict(r, status=403), "a scene that is ready is refused in other words than one that is nobody's")
-    one("routes.jsonl", ask("ann", "scenes/id", "elsewhere"), lambda r: dict(r, raw=r["raw"].replace("no record", "not yours")), "a scene of another table is told apart")
-    one("routes.jsonl", ask("unseated", "scenes", "live"), lambda r: dict(r, raw='[{"id":"scn-open"}]'), "a device that has not joined is sent a scene")
-    one("routes.jsonl", ask("bo", "scenes", "put_back"), lambda r: dict(r, raw='[{"id":"scn-back"}]'), "a scene put back is still sent")
-    one("routes.jsonl", ask("ann", "changes since", "ready"), lambda r: dict(r, raw='{"changes":[{"kind":"scenes"}]}'), "a talk that is made ready is announced")
-    one("routes.jsonl", ask("ann", "changes since", "moved"), edit(lambda d: d["changes"].append({"kind": "scenes"})), "a move is announced")
-    one("routes.jsonl", ask("ann", "changes since", "done"), lambda r: dict(r, raw='{"changes":[]}'), "nobody is told that the talk is over")
-    one("routes.jsonl", ask("ann", "stream since", "done"), lambda r: dict(r, raw='data: {"kind":"scenes","id":"scn-done"}\n\n'), "a notice names a scene that is not sent")
-    line = lambda t, hero, **pay: lambda r: dict(r, raw=json.dumps([{"type": t, "characterId": hero, "payload": pay}]))  # noqa: E731
-    one("routes.jsonl", ask("bo", "events limit type=social_move", "live"), line("social_move", "hero-a"), "one player is sent the other's move")
-    one("routes.jsonl", ask("ann", "events limit", "live"), line("social_move", "hero-a"), "a move is sent to who did not ask for it")
-    case("PASS", _run(swap("routes.jsonl", lambda rows: [line("social_move", "hero-a")(r) if ask("ann", "events limit type=social_move", "live")(r) else r for r in rows]), breaks), "a player is sent their own move, asked for by its type", reqs=[])
-    one("routes.jsonl", ask("ann", "events limit type=social_turn", "live"), line("social_turn", "hero-a"), "a player is sent a turn")
-    one("routes.jsonl", ask("ann", "events limit type=social_end", "done"), line("social_end", None, sceneId="scn-done", title="Talk of done", deal=4), "the end says the deal")
-    one("routes.jsonl", ask("ann", "campaigns", "done"), edit(lambda d: d[0].update(talks={"guild": []})), "a campaign is sent with `talks`")
-    one("routes.jsonl", ask("ann", "npcs", "person"), edit(lambda d: d[0].update(mood="sour")), "a person is sent with a field nobody knows")
-    one("routes.jsonl", ask("ann", "npcs", "person"), edit(lambda d: d[1:]), "a person who may be seen is not sent")
-    one("routes.jsonl", ask("ann", "scenes", "gone"), edit(lambda d: d[0]["cast"][2].update(name="Nobody")), "one of the cast was deleted: a name that was not theirs")
-    case("PASS", _run(swap("routes.jsonl", lambda rows: [edit(lambda d: [x.update(name="Someone" if n == 2 else x["name"] if n else "Wick") for n, x in enumerate(d[0]["cast"])] and None)(r) if ask("ann", "scenes", "gone")(r) else r for r in rows]), breaks),
-         "one of the cast was deleted: any one of them may be Someone", reqs=[])
-    one("routes.jsonl", ask("ann", "table", "live"), lambda r: dict(r, raw=json.dumps({"x": "His sister in the north"})), "a leak of words the line itself does not list")
-    one("routes.jsonl", ask("ann", "table", "live"), lambda r: dict(r, raw="KEEPER"), "a secret in capitals")
-    one("routes.jsonl", ask("dm", "scenes", "live"), lambda r: dict(r, raw="[]"), "the DM is sent no scenes")
+    R = "routes.jsonl"
+    one(R, ask("ann", "scenes", "live"), say("patience", 2), "`patience` is sent as a number")
+    one(R, ask("ann", "scenes", "live"), say("patienceBand", "plenty"), "another band of patience")
+    one(R, ask("ann", "scenes", "live"), edit(lambda d: d[1].update(interest=2)), "Interest is sent where the DM did not tick it")
+    one(R, ask("ann", "scenes", "person"), say("interest", 2), "Interest is sent for a tick that is text")
+    one(R, ask("ann", "scenes", "live"), edit(lambda d: d[0]["objections"][0].update(id="o2")), "an objection's id tells that one is held back")
+    one(R, ask("ann", "scenes", "live"), edit(lambda d: d[0]["cast"][1].update(name="Umbra")), "a hidden person has a name")
+    one(R, ask("ann", "scenes", "live"), edit(lambda d: d[0]["cast"][2].update(name="Someone")), "a person with no `shown` is taken for hidden")
+    one(R, ask("ann", "scenes", "live"), say("played", ["k9", "k8"]), "the other hero's played token is told")
+    one(R, ask("bo", "scenes", "live"), edit(lambda d: d[0]["tokens"].append({"id": "k1", "kind": "prep", "text": "x"})), "another hero's token is sent")
+    one(R, ask("everybody", "scenes", "live"), say("heard", [{"id": "ev1", "what": "done"}]), "everybody is told of one hero's move")
+    one(R, ask("ann", "scenes", "live"), say("updatedAt", " "), "a scene with a blank updatedAt")
+    one(R, ask("ann", "scenes", "live"), edit(lambda d: d[1:]), "a live scene is not sent")
+    one(R, ask("ann", "scenes", "ready"), lambda r: dict(r, raw="[]"), "the live scene that stood before the case is not sent")
+    one(R, ask("ann", "scenes/id", "live"), lambda r: dict(r, status=404, raw="{}"), "a live scene is not found by its id")
+    one(R, ask("ann", "scenes/id", "ready"), lambda r: dict(r, status=403), "a scene that is ready is refused in other words than one that is nobody's")
+    one(R, ask("ann", "scenes/id", "elsewhere"), lambda r: dict(r, raw=r["raw"].replace("no record", "not yours")), "a scene of another table is told apart")
+    one(R, ask("unseated", "scenes", "live"), lambda r: dict(r, raw='[{"id":"scn-open"}]'), "a device that has not joined is sent a scene")
+    one(R, ask("bo", "scenes", "put_back"), edit(lambda d: d + [dict(d[0], id="scn-back")]), "a scene put back is still sent")
+    one(R, ask("ann", "scenes", "damaged"), edit(lambda d: d + [dict(d[0], id="scn-cut")]), "a scene whose file was cut is sent")
+    one(R, ask("ann", "scenes", "gone"), edit(lambda d: d[0]["cast"][2].update(name="Old Marl")), "the one who was deleted still has a name")
+    one(R, ask("ann", "scenes", "gone"), edit(lambda d: d[0]["cast"][0].update(name="Someone")), "one of the cast who still stands is Someone")
+
+    def notes(fn, frame=0):
+        """The notices of an answer, changed."""
+        def change(r):
+            if "/changes" in r["path"]:
+                doc = json.loads(r["raw"])
+                return dict(r, raw=json.dumps(dict(doc, changes=fn(doc["changes"]))))
+            docs = [json.loads(x[5:]) for x in r["raw"].splitlines() if x.startswith("data:")]
+            docs[frame]["changes"] = fn(docs[frame]["changes"])
+            return dict(r, raw="".join("data: %s\n\n" % json.dumps(d) for d in docs))
+        return change
+    note = lambda rev, i=None: {"rev": rev, "kind": "scenes", "id": i, "by": None, "at": 1.5}  # noqa: E731
+    others = lambda n: [x for x in n if x["kind"] != "scenes"]  # noqa: E731
+    for w in ("changes since", "stream since"):
+        said = w.split()[0]
+        one(R, ask("ann", w, "ready"), notes(lambda n: n + [note(10)]), "%s: a talk that is made ready is announced" % said, says="notices of the kind")
+        one(R, ask("bo", w, "elsewhere"), notes(lambda n: n + [note(11)]), "%s: another table's talk is announced" % said, says="notices of the kind")
+        one(R, ask("unseated", w, "removed"), notes(lambda n: n + [note(11)]), "%s: a talk that was thrown away is announced" % said, says="notices of the kind")
+        one(R, ask("ann", w, "done"), notes(lambda n: n[:-1]), "%s: only the opening is announced, and not the end" % said, says="should be at [11, 12]")
+        one(R, ask("everybody", w, "put_back"), notes(lambda n: others(n) + [note(11), note(13)]), "%s: the end is announced at another revision" % said, says="should be at [11, 12]")
+        one(R, ask("ann", w, "done"), notes(lambda n: others(n) + [note(11, "scn-done"), note(12)]), "%s: a notice names a scene that is over" % said, says="should name null")
+        one(R, ask("bo", w, "damaged"), notes(lambda n: others(n) + [note(11, "scn-cut")]), "%s: a notice names a scene whose file was cut" % said, says="should name null")
+        one(R, ask("unseated", w, "live"), notes(lambda n: others(n) + [note(11, "scn-open")]), "%s: a device that has not joined is told the scene's id" % said, says="should name null")
+        one(R, ask("ann", w, "live"), notes(lambda n: others(n) + [note(11)]), "%s: the opening does not say which scene" % said, says="should name")
+        one(R, ask("ann", w, "gone"), notes(lambda n: others(n) + [note(11, "scn-stand")]), "%s: the opening names another scene" % said, says="scn-gone")
+        one(R, ask("ann", w, "moved"), notes(lambda n: n + [note(14, "scn-moved")]), "%s: a move is announced" % said, says="notices of the kind")
+        one(R, ask("bo", w, "person"), notes(lambda n: n + [note(12)]), "%s: a person is announced as a scene" % said, says="notices of the kind")
+        one(R, ask("ann", w, "live"), notes(lambda n: [dict(x, rev="11") for x in n]), "%s: a revision that is text" % said, says="notices are not in")
+    one(R, ask("ann", "stream since", "ready"), lambda r: dict(r, raw=r["raw"].split("\n\n")[0] + "\n\n"), "a stream that was not read to its end", says="was not read up to")
+    one(R, ask("ann", "stream since", "done"), notes(lambda n: [note(12)] + n, 1), "the end is announced twice", says="notices of the kind")
+    line = lambda t, hero, **pay: lambda r: dict(r, raw=json.dumps([{"id": "e", "type": t, "characterId": hero, "payload": pay}]))  # noqa: E731
+    one(R, ask("bo", MOVES_ASKED, "moved"), line("social_move", "hero-a"), "one player is sent the other's move", says="should be 0")
+    one(R, ask("unseated", MOVES_ASKED, "moved"), line("social_move", "hero-a"), "a device that has not joined is sent a move", says="should be 0")
+    one(R, ask("ann", MOVES_ASKED, "moved"), lambda r: dict(r, raw="[]"), "a player is not sent their own move", says="0 lines")
+    one(R, ask("dm", MOVES_ASKED, "moved"), lambda r: dict(r, raw="[]"), "the DM is not sent a move", says="0 lines")
+    one(R, ask("dm", MOVES_ASKED, "moved"), edit(lambda d: d * 2), "the DM is sent one move twice", says="2 lines")
+    one(R, ask("ann", MOVES_ASKED, "moved"), edit(lambda d: d[0]["payload"].update(say="Something else")), "a move comes back with other words", says="payload.say")
+    one(R, ask("ann", MOVES_ASKED, "live"), line("social_move", "hero-a"), "a move nobody posted", says="should be 0")
+    one(R, ask("ann", "events limit", "live"), line("social_move", "hero-a"), "a move is sent to who did not ask for it")
+    one(R, ask("bo", "scenes", "moved"), say("title", "Let us pass the bridge"), "one player is sent the words of the other's move", says="is sent")
+    one(R, ask("ann", "events limit type=social_turn", "live"), line("social_turn", "hero-a"), "a player is sent a turn")
+    one(R, ask("ann", "events limit type=social_end", "done"), line("social_end", None, sceneId="scn-done", title="Talk of done", deal=4), "the end says the deal")
+    one(R, ask("ann", "campaigns", "done"), edit(lambda d: d[0].update(talks={"guild": []})), "a campaign is sent with `talks`")
+    one(R, ask("ann", "npcs", "person"), say("mood", "sour"), "a person is sent with a field nobody knows")
+    one(R, ask("ann", "npcs", "person"), say("ties", []), "a person is sent with `ties`")
+    one(R, ask("ann", "npcs", "person"), edit(lambda d: d[1:]), "a person who may be seen is not sent")
+    one(R, ask("unseated", "npcs", "person"), edit(lambda d: d[1:]), "a device that has not joined is not sent a person who may be seen")
+    one(R, ask("unseated", "npcs", "person"), edit(lambda d: d + [{"id": "npc-b", "shown": False, "updatedAt": "x"}]), "a device that has not joined is told that somebody is hidden")
+    hid = lambda reader: lambda r: ask(reader, "npcs/id", "person")(r) and "npc-b" in r["path"]  # noqa: E731
+    one(R, hid("ann"), lambda r: dict(r, raw='{"error": "npc-b is hidden"}'), "a hidden person is told from one that is nobody's", says="an id that is nobody's")
+    one(R, ask("ann", "npcs", "gone"), edit(lambda d: d + [{"id": "npc-c", "name": "Old Marl", "want": "Peace", "updatedAt": "x"}]), "a person who was deleted is sent")
+    one(R, ask("ann", "table", "live"), lambda r: dict(r, raw=json.dumps({"x": "His sister in the north"})), "a leak of words the line itself does not list")
+    one(R, ask("ann", "table", "live"), lambda r: dict(r, raw="KEEPER"), "a secret in capitals")
+    case("PASS", _run(swap(R, lambda rows: [dict(r, twin=dict(r["twin"], raw=r["twin"]["raw"] + " "), raw=r["raw"] + " ") if ask("ann", "scenes/id", "ready")(r) else r for r in rows]), breaks), "the id that was asked, said back by the answer", reqs=[])
+    # what the DM is sent
+    one(R, ask("dm", "scenes", "live"), lambda r: dict(r, raw="[]"), "the DM is sent no scenes")
+    one(R, ask("dm", "scenes", "live"), edit(lambda d: d[0]["people"]["npc-a"].update(trust=9)), "the DM is sent another number than was saved")
+    one(R, ask("dm", "scenes whole", "live"), edit(lambda d: d + [dict(d[0], id="scn-more")]), "the DM is sent a scene nobody saved")
+    one(R, ask("dm", "npcs", "person"), edit(lambda d: [x.pop("notes", None) for x in d] and None), "the DM is sent people without their notes")
+    one(R, ask("dm", "scenes/id", "removed"), lambda r: dict(r, status=200) if "scn-removed" in r["path"] else dict(r, status=404), "the DM's answer by an id has another status")
+    one(R, lambda r: ask("dm", "scenes/id", "damaged")(r) and "scn-cut" in r["path"], lambda r: dict(r, status=404), "a scene whose file was cut is nobody's for the DM", says="should be 500")
+    one(R, ask("dm", "scenes", "damaged"), edit(lambda d: d[1:]), "the DM's list leaves out the scene whose file was cut")
+    case("PASS", _run(swap(R, lambda rows: [edit(lambda d: d[0].update(problem="cannot be read"))(r) if ask("dm", "scenes", "damaged")(r) else r for r in rows]), breaks), "what the DM's list says of the broken scene beside its id", reqs=[])
+    one(R, ask("dm", "table", "live"), lambda r: dict(r, raw="<html>"), "the DM is sent no JSON")
+    # what the contract promises of a case
+    one(R, ask("ann", "scenes", "live"), lambda r: dict(r, records=[x for x in r["records"] if x["id"] != "scn-wait"]), "a case without the table's ready scene: a broken promise", recase=True, says="does not stand")
+    one(R, ask("ann", "scenes", "done"), lambda r: dict(r, closed=None), "a case that is over and does not say when: a broken promise", recase=True, says="do not go with the case")
+    one(R, ask("ann", "scenes", "live"), lambda r: dict(r, records=r["records"] + r["records"][:1]), "a record that is there twice: a broken promise", recase=True, says="there twice")
+    one(R, ask("ann", "scenes", "live"), lambda r: dict(r, secrets=r["secrets"] + ["The captain would know"]), "`secrets` has a word this answer must hold: a broken promise", recase=True, says="must hold")
 
     # what a phone may post
     why = lambda w: lambda r: r["why"] == w  # noqa: E731
@@ -3050,9 +3482,14 @@ def _selftest():
     one("posts.jsonl", why("good"), pay(say=" We only want to pass. "), "a text is not trimmed")
     one("posts.jsonl", why("good"), lambda r: dict(r, stored=dict(r["stored"], characterId="hero-b")), "the line is another hero's")
     one("posts.jsonl", why("good"), lambda r: dict(r, status=403, stored=None), "a good move is refused")
-    for w in CASE_WHYS + BODY_WHYS + ("write", "type"):
+    for w in CASE_WHYS + BODY_WHYS + tuple(LINE_WHYS) + tuple(WRITE_WHYS):
         one("posts.jsonl", why(w), lambda r: dict(r, status=200, stored=r["body"]), "`%s` is taken" % w)
     one("posts.jsonl", why("used"), lambda r: dict(r, stored=r["body"]), "refused, and stored all the same")
+    one("posts.jsonl", why("put_ready"), lambda r: dict(r, same=False), "a player's PUT is refused, and the scene's file is another all the same")
+    one("posts.jsonl", why("good"), lambda r: dict(r, same=True), "`same` is said of a line that is posted")
+    one("posts.jsonl", why("unseated_put"), lambda r: dict(r, status=403), "a device that has not joined is told 403")
+    one("posts.jsonl", why("not_live_elsewhere"), lambda r: dict(r, raw='{"error":"another table"}'), "a scene of another campaign is told from one that is nobody's")
+    one("posts.jsonl", why("skill"), lambda r: dict(r, body=dict(r["body"], payload=dict(r["body"]["payload"], bonus=99))), "a body with two faults: a broken promise", recase=True, want="MEASURING", says="(of 29)")
     one("posts.jsonl", why("not_live"), lambda r: dict(r, raw='{"error":"not live"}'), "a scene that is not live is told from one that is nobody's")
     one("posts.jsonl", why("bonus"), lambda r: dict(r, body=dict(r["body"], payload=dict(r["body"]["payload"], bonus=5))), "a body without the fault its `why` names: a broken promise", recase=True, want="MEASURING", says="has not the fault")
 
@@ -3061,10 +3498,12 @@ def _selftest():
     one("ends.jsonl", later, lambda r: dict(r, later=dict(r["later"], late=r["persons"][r["scene"]["speaker"]])), "a talk written late is lost")
     one("ends.jsonl", lambda r: True, lambda r: dict(r, again=dict(r["again"], refused=None)), "a scene ends twice")
     one("ends.jsonl", lambda r: True, lambda r: dict(r, open=r["open"] * 2), "a rumour opens two threads")
+    one("ends.jsonl", lambda r: True, lambda r: dict(r, open=[{"kind": "rumour", "key": "rumour"}]), "the thread of a rumour has a key that is not its scene's")
     one("ends.jsonl", lambda r: True, lambda r: dict(r, out=dict(r["out"], rumour="{who} did")), "a rumour that names nobody")
     one("ends.jsonl", lambda r: r["after"], lambda r: dict(r, twice={}), "a talk asked twice loses the person")
     one("opens.jsonl", lambda r: r["refused"] is None, lambda r: dict(r, after=dict(r["after"], state="ready")), "a scene does not go live")
     one("opens.jsonl", lambda r: r["refused"], lambda r: dict(r, refused=None), "a scene with nobody in it opens")
+    one("opens.jsonl", lambda r: r["refused"], lambda r: dict(r, scene=dict(r["scene"], before={})), "a case whose scene holds a `before`: a broken promise", recase=True)
 
     nothing = {}
     for name in FILES:
@@ -3074,6 +3513,9 @@ def _selftest():
     if got["headline"] is None or abs(got["headline"] - passed["null"]) > 3 or passed["null"] > 15:
         bad += 1
         print("  FAIL %s selftest: the null scores %s on the honest run and %s as a candidate" % (LANE, passed["null"], got["headline"]))
+    if json.dumps(good, sort_keys=True) != as_it_was:
+        bad += 1
+        print("  FAIL %s selftest: a planted run changed the honest one" % LANE)
     for problem in static_selfcheck() + ["by hand: " + p for p in _by_hand(S)]:
         bad += 1
         print("  FAIL " + problem)

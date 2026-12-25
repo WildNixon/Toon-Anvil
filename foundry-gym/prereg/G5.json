@@ -343,7 +343,7 @@
  ],
  "contract": {
   "path": "foundry-gym/contracts/G5-artifacts.md",
-  "sha256": "b3c754e73eacf51fccf502fbd2ead0520a43fc4662691185daeff8a5003e1923",
+  "sha256": "8461c6b9982a50db23890c3d7fbc3d2bd4fb471a1f28ce07602f7c1a477d1ba6",
   "commit": "5a17181e4fb35c7f44fee3187a17e9f537d7422c",
   "blob": "f23dc240390b08e7ad3233ab00f62b94d87b42ff",
   "comment": "Read and pinned by EMP-16 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -357,5 +357,103 @@
   "MIN_UNITS (per file) and COVERAGE as min_n above, and the band's table as band.table above (the lane's selftest fails when they differ)",
   "FEELS, REPLIES, WEIGHTS and the rows of the DC: the contract's tables, typed again by the grader"
  ],
- "amendments": []
+ "amendments": [
+  {
+   "id": "A1",
+   "at": "2026-12-25T18:35+00:00",
+   "by": "EMP-16 (g5-grader): the lane's independent grader. Not the planner who wrote the contract and its Amendment 1, not a builder. Read the contract, the grader's own files, docs/foundry/research/3.12-band.md and 3.12-numbers.md and lane G4 as a pattern; did not open the design note, the reviews, app/core, app/modes, tools/ or tests/.",
+   "counted_data_existed": false,
+   "written_before": "foundry-gym/series/G5.json did not exist at commit fa90ac95940401278cc4b59879bcbadf38675a75, which is merged into this branch; nor did app/data/social.json, app/core/social.js or the command tools/g5_collect.mjs. No 3.12 code had been written, so no run, counted or dev, had produced an artifact.",
+   "why": "The contract gained its Amendment 1 (2026-12-25T18:20+00:00), which answers the grader's questions Q1 to Q9. This pins it and brings the lane into line where it is right.",
+   "contract_sha256_before": "b3c754e73eacf51fccf502fbd2ead0520a43fc4662691185daeff8a5003e1923",
+   "contract_sha256": "8461c6b9982a50db23890c3d7fbc3d2bd4fb471a1f28ce07602f7c1a477d1ba6",
+   "contract_commit": "fa90ac95940401278cc4b59879bcbadf38675a75",
+   "contract_blob": "59727fe29ebf1628c4d011cd4ce799f0b4a4f94a",
+   "grader_version": "g5-social-v2 (was g5-social-v1; no series point under v1)",
+   "bars_moved": "none lowered. The six ship bars, their threshold, the band and its tolerance, the vetoes, the controls and the order of the words stand. Least numbers rise and coverage lines are added; none goes down. The lane's selftest reads min_n above together with this amendment, and fails if an amendment lowers a number. Two things change which requirement or word a fault meets: a wrong `catch` fails SOC-02 and no longer SOC-01 (Q9), and numbers of social.json that are not the contract's now keep a run from PASS (Q1, b9 below).",
+   "min_n_raised": {
+    "units": 1586,
+    "per_file": {
+     "routes.jsonl": 160,
+     "posts.jsonl": 66
+    },
+    "coverage": {
+     "routes: units the null gets wrong": 120,
+     "posts: units the null gets wrong": 58
+    }
+   },
+   "coverage_added": {
+    "turns: somebody has a last answer": 12,
+    "turns: the same, and it would be the best again": 4,
+    "turns: the move has an id": 10,
+    "turns: the move has no id": 10,
+    "turns: a simple scene, and not Sincere": 4,
+    "turns: a token that matches, with a total handed in": 2,
+    "turns: the scene has turns already": 6,
+    "turns: a token that matches opens a gate": 3,
+    "turns: a gate opens in a simple scene": 2,
+    "turns: a gate opens after a Probe": 1,
+    "hands: a new speaker, and a gate of the one before opens": 2,
+    "hands: a new speaker, and something of theirs is found": 2,
+    "hands: refused: only another of the cast has it": 2,
+    "catch: a line with a `catch`": 12,
+    "catch: one that is not refused": 6,
+    "catch: one at Suspicion 4, held to 5": 1,
+    "catch: refusals in two steps (of 5)": 5,
+    "routes: what changed, asked by each but the DM in seven cases (of 56)": 56,
+    "posts: every `why` but `good`, in two lines (of 29)": 29,
+    "posts: every `why` of a player, by ann and by bo (of 54)": 54,
+    "catch: units the null gets wrong": 12,
+    "routes: what Amendment 1 made exact, asked where it shows (of 17)": 17,
+    "routes: what a sent scene can show, twice each (of 6)": 6
+   },
+   "coverage_comment": "The two lines `catch: units the null gets wrong` and the `routes:` lines (of 17) and (of 6) are this prereg's own (the notes, B5 to B7), and so are the two raised ones. The rest is the contract's Amendment 1.",
+   "bar_added": {
+    "id": "b9",
+    "what": "the numbers of app/data/social.json are those of the contract's tables, which says that the file must hold them",
+    "kind": "guard: PASS needs it; its failure alone is MARGINAL"
+   },
+   "unit": "A line of hands.jsonl with a `catch` and with another step is a unit of SOC-01 and a unit of SOC-02, as the contract says, so it counts twice in n and in the headline. The least number of hands.jsonl (40) counts the lines with a step that is not `catch`; `catch: a line with a `catch`` (12) counts the others.",
+   "null_now": "1.6% of the units of the planted honest run in the lane's selftest (it was 3.2%), and still FAIL on all six requirements when it is the candidate.",
+   "answers": {
+    "Q1": "taken, and stricter: only the layout of the contract's table is read, where three others were read before. Another layout, of any row of the table, is VOID by the control `social_words`. The numbers are compared with the contract's tables and never graded by (b9).",
+    "Q2": "taken: the last line of `turns`, everybody's `reply`, `replies` with move and cue, and that the lines before are as they were. In `hands.jsonl` a `turn` the same; of `hand` and `catch` the `n`. In play.jsonl the length alone, as before (F9).",
+    "Q3a": "taken; the lane already graded so.",
+    "Q3b": "taken, and stricter: exactly the notices of the table, at exactly those revisions, for every reader but the DM. A stream has to hold a change after the case's last one, or it was not read to its end. What a case writes is held to the table: other scenes than those make the line a wrong unit.",
+    "Q3c": "taken. That a record stands is now read from `records`, and what was deleted from `deleted`.",
+    "Q3d": "taken, and stricter: only the one who was deleted is Someone; any one of the cast did before.",
+    "Q3e": "taken, and stricter: the DM's lists and single records have a truth, and the other answers a form. This is a looser reading in one place: the DM's list need not hold the title of the scene whose file was cut, which the lane let off before too.",
+    "Q3f": "taken, and stricter: ann's line must come, whole, once, to her and to the DM.",
+    "Q3g": "taken, and stricter: a device that has not joined must be sent the people a player is sent, and a hidden one is as nobody.",
+    "Q4": "taken, and stricter: a line that was left ungraded is a wrong unit now.",
+    "Q5": "taken: both cases that were left ungraded have a truth now.",
+    "Q6": "taken; the lane already graded so.",
+    "Q7": "taken, and stricter: every `why` is held to the reader, the method and the body it names, and a body may have that fault alone; `same`; 401 and nothing else for a device that has not joined.",
+    "Q8": "taken; the lane already settled so. The key of the thread is graded now.",
+    "Q9": "taken: each step from the `after` that is written for the step before it; `catch` for SOC-02, every other step for SOC-01."
+   },
+   "refused": {
+    "R1": "Q3b's 'this and no more', with a data folder of its own for each case and 'no line of the Story either'. Then no case has a `social_turn` or a `social_end` line in its Story, and rule 4 has nothing to look at: a server that sends every player each turn with its DC, and the end with its deal, passes. SOC-05 asks for 'the allowed fields and no others, by any route', and rule 1 leaves the title and the id of an ended scene out of `secrets` because 'they are in the line that says it is over', a line that no case writes. Refused as a reading of SOC-05. Graded by the contract's table all the same, because what a case writes is the contract's to give and a guess at another would be a second contract. So a PASS does not say that these two lines are kept from a phone, and the honest grade says so each time (its point 7). The contract's owner should let the case `done` write one `social_turn` line and one `social_end` line, posted by the DM, with the lines in a field of their own (as `posted` is); say what each reader is answered for them; and give a least number. The grader then pins that."
+   },
+   "own": {
+    "F9": "play.jsonl: Amendment 1 names turns.jsonl and hands.jsonl only, so what a line of `turns` holds and who answers what is not graded in play.jsonl. Were it asked for, the band's 200,000 scenes would each have to rank answers nobody reads.",
+    "F10": "the case `live` has two live scenes and no field that says which one it opened: a notice may name either. In `moved` it is the one of `posted`, in `gone` one that had the deleted person in its cast.",
+    "F11": "the DM's answer to `/api/events` without `&own=*` is graded for its form only: Q3e says so, Q3f says that no other path holds ann's line, and to the DM it is no secret.",
+    "F12": "a `secrets` word that the truth of that very answer holds is a broken promise of the case: a wrong unit, not VOID."
+   },
+   "what_the_lane_cannot_see_changes": {
+    "no_longer": [
+     "what `playTurn` writes in its line of `turns` and in `reply`",
+     "whether a notice came before or after the opening",
+     "what the DM is sent of a scene and of a person, beyond the id and the title"
+    ],
+    "also": [
+     "what the server does with a `social_turn` or a `social_end` line (R1)",
+     "the line of a turn and the answers in play.jsonl (F9)",
+     "which of two live scenes the case `live` opened (F10)",
+     "in what words a player's PUT or DELETE is refused: a refusal that tells a ready scene from nobody's is not graded"
+    ]
+   }
+  }
+ ]
 }

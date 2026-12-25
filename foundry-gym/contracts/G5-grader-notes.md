@@ -35,6 +35,8 @@ describes them, every one agrees to a tenth of a point.
 
 ## Questions, with how I graded and how I would settle each
 
+**All nine are answered** by the contract's Amendment 1. What I wrote then stands below as it was; how it is graded now is under "Amendment 1" at the end.
+
 An amendment can answer otherwise; I then read it and pin it again. **Q1 to Q3 should be answered before the command is written:** a builder
 who reads them another way gets VOID or a false FAIL.
 
@@ -69,3 +71,38 @@ who reads them another way gets VOID or a false FAIL.
   checked. *Settle it:* a `why` of its own, `not_live_elsewhere`. Of a stored `token` the `id`, `kind` and `text` are graded, and that nothing is there that nobody sent.
 - **Q8. `late` in `ends.jsonl`** does not say which record `later.scene` was written to. **Read as** the speaker's own in `persons`: first `later.scene` with `later.by`, then the first scene with its own `by`. `open` is read as a list of `{ kind, key }`.
 - **Q9. A lie shown up is a SOC-02 rule** and is only measured in `hands.jsonl`, which is SOC-01's. **Graded:** a wrong `catch` fails SOC-01. Nothing is lost, since all six must hold, but the word will name the wrong row.
+
+## Amendment 1, read and pinned
+
+Written 2026-12-25 by EMP-16, before any 3.12 code and before any data. The contract at sha256 `8461c6b9982a50db23890c3d7fbc3d2bd4fb471a1f28ce07602f7c1a477d1ba6`.
+All nine answers are taken. Every worked answer in it comes out of the lane's own engine: the line and the reply of the fourth move, the six scores with `reply` null and `ask`, the change that touches two
+people, the gates, the two talks, the notices of `done`. Its counts agree too: 160 lines of `routes` can hold what is asked, and 66 is the sum of the `posts` lines. One thing is refused, R1.
+
+**For the builder, before the command is written.** These lines of coverage are mine and stand in the prereg. Without them a run says MEASURING:
+
+- **B5.** `routes`: 17 lines where Amendment 1 shows. In `moved`, `/api/events?limit=0&type=social_move` by all five readers. In `gone`, `/api/scenes` by `ann`, `bo`, `everybody`. In `damaged`, `/api/scenes` and `/api/scenes/<the cut
+  one>` by `ann` and `dm`. In `person`, `/api/npcs/<the hidden one>` by `ann`, `unseated`, `dm`. In `removed`, `/api/scenes/<the deleted one>` by `ann` and `dm`.
+- **B6.** `catch`: 12 lines that an app that does nothing gets wrong. For `routes` that number is 120 now, and for `posts` 58.
+- **B7.** `routes`: a live scene stands in every case now, so "12 with `showInterest` true" would be met by lines that send no scene at all. So these six are asked twice each on a path that sends the reader that scene: `showInterest` true, false
+  and `"true"`; an objection held back before one that is said; the reader's own words as a claim or a fact; both heroes played something.
+
+**How it is read where it leaves room:**
+
+- **F8.** The numbers of `social.json` are compared with the contract's tables and never graded by. One that differs keeps the run from PASS (MARGINAL when all else is right). What counts for a feeling is what a result comes to: `won5` with no
+  list of its own has that of `won`.
+- **F9.** `play.jsonl`: the amendment names `turns.jsonl` and `hands.jsonl` alone. So the line of a turn and the answers are not graded there, only that `turns` grew by one.
+- **F10.** `live` has two live scenes, and nothing says which one the case opened. A notice may name either. In `moved` it is the one of `posted`; in `gone` one that had the deleted person in its cast. *Settle it:* a field with the id.
+- **F11.** Q3e says that the DM's `/api/events` is graded for its form; Q3f says that ann's line is in no answer but the ones it names. Read as: held for the players, and form alone for the DM. To the DM the line is no secret.
+- **F12.** A word of `secrets` that this very answer has to hold is a broken promise of the case, so a wrong unit.
+- **F13.** `updatedAt` must be there wherever a scene or a person is sent, since the server stamps each save. A person's `portrait` is still not compared, only that one was saved.
+- **F14.** In `hands.jsonl` a step is a step "that was not refused" by what is written for it, since the next one goes on from there. A step with no scene after it leaves the later ones wrong: there is nothing to judge them from.
+
+**Refused:**
+
+- **R1. "This and no more" (Q3b).** With a data folder for each case and "no line of the Story either", no case has a `social_turn` or a `social_end` line in its Story. Then rule 4 of `routes.jsonl` has nothing to look at: a server that sends every
+  player each turn with its DC, and the end with its deal, passes. SOC-05 asks for the allowed fields "by any route". Rule 1 even leaves the title and the id of an ended scene out of `secrets` because "they are in the line that says it is over", and no
+  case writes that line. *Graded* by the contract's table all the same, since what a case writes is the contract's to give. So **a PASS does not say that these two lines are kept from a phone**, and the honest grade says so each time. *Settle it:* let `done` hold one `social_turn` and
+  one `social_end` line, posted by the DM, with the two lines in a field of their own as `posted` is; say what each reader is answered; give a least number. I then pin that.
+
+**Seen, and not graded:** in what words a player's `PUT` or `DELETE` is refused. One that says "that talk is not live" for a ready scene and "no such talk" for nobody's tells that a talk is being made ready. The contract asks for one `raw` only of the
+three moves. *Settle it:* the same `raw` for `put_live`, `put_ready` and `put_nobody`, and for the three of `DELETE`, once each id is replaced.
