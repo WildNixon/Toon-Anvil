@@ -5,7 +5,7 @@
  */
 
 import { el, getState, inWords, sign, toast, watch } from '../../core/store.js';
-import { log, logAfter } from '../../core/events.js';
+import { logAfter } from '../../core/events.js';
 import { roll } from '../../core/dice.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
 import { CONDITIONS } from '../../core/rules2024.js';
@@ -569,7 +569,8 @@ export async function useOne(on, e, { first = null, rows } = {}) {
   const total = (first ? first.total : 0) + (die.less ? -r.total : r.total);
   pushRollCard({ ...cardModel({ label, roll: { total }, extra: first ? `${first.total} ${die.less ? '-' : '+'} ${r.total} (${die.dice})` : `Add it to your roll (${die.dice})` }),
     faces: r.rolls.flatMap((x) => x.values).map((v) => ({ v, used: true })) });
-  await log('roll', safeRollPayload({ kind: 'effect', label, total }));
+  // The die is spent: it counts whether or not the Story hears of it, and does not wait for that.
+  logAfter('roll', safeRollPayload({ kind: 'effect', label, total }));
   return total;
 }
 
