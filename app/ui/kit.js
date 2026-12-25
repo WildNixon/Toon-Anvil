@@ -50,18 +50,19 @@ function openSheet(title, fill, first = '.sheet-act') {
     });
     backdrop.append(sheet);
     document.body.append(backdrop);
-    sheet.querySelector(first)?.focus();
+    sheet.querySelector(`${first}:not(:disabled)`)?.focus();
   });
 }
 
 const choice = (words, onClick, look = '') => el('button', { type: 'button', class: `act ${look}sheet-act`, onClick }, words);
-const cancel = (done) => choice('Cancel', () => done(null), 'ghost ');
+const cancel = (done, words = 'Cancel') => choice(words, () => done(null), 'ghost ');
 
 /**
  * A question of our own making: `fill(done)` returns what goes in the sheet,
- * and calls done(answer). Resolves null when it is called off.
+ * and calls done(answer). Resolves null when it is called off, which is what
+ * the last button does: `no` is its word.
  */
-export const askSheet = (title, fill) => openSheet(title, (done) => [fill(done), cancel(done)].flat());
+export const askSheet = (title, fill, { no } = {}) => openSheet(title, (done) => [fill(done), cancel(done, no)].flat());
 
 /**
  * A bottom action sheet - the phone-sized replacement for window.prompt

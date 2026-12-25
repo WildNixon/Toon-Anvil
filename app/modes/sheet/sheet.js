@@ -6,7 +6,7 @@
  */
 
 import { cap, getState, el, sign, md, toast, keeping, whenTyped } from '../../core/store.js';
-import { describe, log, logAfter, newFeatures, getContext } from '../../core/events.js';
+import { log, logAfter, newFeatures, getContext } from '../../core/events.js';
 import { carry } from '../shop/stock.js';
 import { askMade, byName, entriesNamed, smithy, unmade } from '../shop/magic.js';
 import { aboutItem } from '../shop/describe.js';
@@ -14,15 +14,14 @@ import { d20, fmt } from '../../core/dice.js';
 import {
   shortRest as engineShortRest, longRest as engineLongRest, OUTLASTS_A_NIGHT,
   useSlot as engineUseSlot, slotForSpell, pickSlot, pactLeft, useRecovery,
-  suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
+  suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
-import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
 import {
   ABILITIES, ABILITY_NAMES, fromCopper, CONDITIONS, isExhaustion,
 } from '../../core/rules2024.js';
-import { compendiumWithCustom, dataFile, db } from '../../core/db.js';
+import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
@@ -34,7 +33,9 @@ import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
-import { addedDice, extrasBar, newTap, oneAtATime, secondTap, stand, swing } from './extras.js';
+import { giveSlotBack } from '../../core/casting.js';
+import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
+import { addedDice, extrasBar, stand, swing } from './extras.js';
 import { useRow } from './use.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
@@ -1130,7 +1131,7 @@ function wordsUnder(atk, nth, d) {
  * twice, mid-turn, with four people waiting.
  *
  * Everything here is a shortcut to a control that already exists - the same
- * rollAttack and castSpell the sheet calls - so there is one implementation
+ * rollAttack and cast() the sheet calls - so there is one implementation
  * of an attack and one of a cast, and this cannot drift from them.
  *
  * End turn does NOT advance the initiative order. The server refuses a
@@ -1169,7 +1170,7 @@ function actBar() {
 
   // Spells you could actually cast right now. Cantrips are always here;
   // a levelled spell only appears while a slot IT COULD USE remains - the
-  // same upcast rule castSpell applies, asked per spell rather than as a
+  // same upcast rule casting applies, asked per spell rather than as a
   // blanket "any slot free". Offering Fireball with only a level 1 slot
   // left would be a button whose whole job is to answer "no".
   const sc = d.spellcasting;
@@ -1187,7 +1188,7 @@ function actBar() {
           class: 'act ghost small',
           title: s.concentration ? 'Concentration' : null,
           // The free casting first: it is there to save a slot.
-          onClick: () => castSpell(s, (s.level && freeCast(d, s.name)) || {}),
+          onClick: () => cast(s, (s.level && freeCast(d, s.name)) || {}),
         }, s.level === 0 ? s.name : `${s.name} L${s.level}`));
       }
     }
@@ -1432,7 +1433,8 @@ function stones(id, items, cls = '') {
 function slotStones(sc, id) {
   const items = sc.slots.map((max, i) => {
     const lvl = i + 1;
-    return { id: `slot-${lvl}`, label: `Level ${lvl}`, left: max - (sc.slotState[lvl] || 0), max,
+    const made = Number(sc.made?.[lvl]) || 0;
+    return { id: `slot-${lvl}`, label: `Level ${lvl}`, note: made ? `${made} made, until a Long Rest` : null, left: max - (sc.slotState[lvl] || 0), max,
       cut: 1, colour: '--accent-2', spend: () => spendSlot(lvl, false), back: () => slotBack(lvl) };
   }).filter((it) => it.max > 0);
   if (sc.pact) {
@@ -1465,6 +1467,7 @@ function spendPanel(d) {
       spend: () => (r.gives ? recover(r) : spendResource(r, 1)),
       back: () => spendResource(r, -1),
     }))));
+    panel.append(fontButton(d, draw) || '');
   }
   if (slots) panel.append(slotHead(sc), slotStones(sc, 'play-slots'));
 
@@ -1531,6 +1534,8 @@ function spellName(s) {
     if (!box.open || box.children.length > 1) return;
     box.append(el('div', { class: 'spell-text' },
       el('p', { class: 'fine' }, [s.castingTime, s.range, s.duration].filter(Boolean).join(' · ')),
+      otherTime(s) ? el('p', { class: 'fine' }, otherTime(s)) : null,
+      s.material ? el('p', { class: 'fine' }, `Materials: ${s.material}`) : null,
       el('div', { html: md(s.text || 'No text came with this spell.') }),
       s.higherLevel ? el('div', { html: md(`_At higher levels:_ ${s.higherLevel}`) }) : null));
   });
@@ -1570,7 +1575,7 @@ function spellPanel(d) {
   // slot and either will do, so when both would the choice is theirs.
   const castButtons = (s, granted) => {
     const add = (label, how, quiet = false) => el('button', {
-      class: `act small${quiet ? ' ghost' : ''}`, onClick: () => castSpell(s, how),
+      class: `act small${quiet ? ' ghost' : ''}`, onClick: () => cast(s, how),
       // Said plainly rather than left to fail: there is no slot for it.
       disabled: label === 'Cast' && s.level > 0 && !pickSlot(sc, s.level),
     }, label);
@@ -1591,7 +1596,7 @@ function spellPanel(d) {
     for (const s of [...list].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))) {
       // The buttons stand in the row itself: the row is what names them.
       panel.append(el('div', { class: 'spell' }, spellName(s), dcChip(s), damageChip(s),
-        castButtons(s, granted.get(s.name))));
+        castButtons(s, granted.get(s.name)), ritualButton(d, s, cast)));
     }
   };
   const named = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
@@ -1638,94 +1643,17 @@ async function spendSlot(level, pact) {
   return true;
 }
 
-/** The slip of a thumb, undone: one slot of this level back, or a pact slot. */
+/**
+ * The slip of a thumb, undone: one slot of this level back, or a pact slot.
+ * The casting was no casting, so this turn has not had its slot either.
+ */
 async function slotBack(level) {
-  await saveCharacter((c) => {
-    if (level === null) c.pactUsed = Math.max(0, (c.pactUsed || 0) - 1);
-    else c.slotState = { ...(c.slotState || {}), [level]: Math.max(0, (c.slotState?.[level] || 0) - 1) };
-    return c;
-  });
+  await saveCharacter((c) => giveSlotBack(c, level));
   draw();
 }
 
-/**
- * What the spells do in numbers. A big file that only casting needs, so it is
- * asked for when there is something to cast and not when the page opens. When
- * it cannot be had, a spell is cast as its text and nothing is rolled.
- */
-let mechanics = null;
-function spellNumbers() {
-  mechanics ||= dataFile('spell-mechanics.json').then((x) => x.mechanics)
-    .catch(() => { mechanics = null; return null; });
-  return mechanics;
-}
-
-/**
- * Cast a CHOSEN spell: pays for it, names it in the chronicle (which used to
- * read "Cast undefined"), takes up concentration when the spell asks for it,
- * and rolls what the caster rolls.
- *
- * `how` is empty for "whatever fits", {pact: true|false} for one kind of
- * slot, {pool} for a feature's own free casting, {free} for at will. When a
- * bigger slot is there and does more, the player says which.
- */
-async function castSpell(spell, how = {}) {
-  const tap = `cast:${spell.id}`;     // another spell right after is another spell
-  if (secondTap(tap)) return;
-  const numbers = await spellNumbers();
-  const mech = numbers?.[spell.id];
-  let pay = how;
-  if (spell.level > 0 && !how.free && !how.pool) {
-    const { derived: d } = getState();
-    const slots = slotChoices(d.spellcasting, spell, how.pact ?? null);
-    if (slots.length > 1) {
-      const pick = await actionSheet({ title: `${spell.name}: which slot?`,
-        actions: slots.map((slot, i) => ({ id: String(i), label: [`Level ${slot.level}${slot.pact ? ' pact' : ''}`,
-          planWords(planSpell(spell, mech, d, { slotLevel: slot.level }))].filter(Boolean).join(': ') })) });
-      newTap(tap);
-      if (pick === null) return;
-      pay = { slot: slots[Number(pick)] };
-    }
-  }
-  let lvl;
-  let hampered = false;
-  let now;
-  let ended = [];
-  // Nothing is rolled until the slot is paid for: a refused casting that left
-  // its dice on the screen would be played.
-  const saved = await oneAtATime(tap, () => saveWorked((c, d) => {
-    const paid = payFor(c, d, spell, pay);
-    if (paid.error) throw new Error(paid.error);
-    now = d;
-    lvl = paid.level;
-    hampered = d.hampered.length > 0;
-    Object.assign(c, paid.patch);
-    ended = [];
-    if (spell.concentration) {
-      const held = startConcentration(c, spell.name);
-      ended = held.events;
-      Object.assign(c, held.hero);
-    }
-  }));
-  if (!saved) return;
-  const plan = planSpell(spell, mech, now, { slotLevel: lvl });
-  const res = plan && rollSpell(plan, now, plan.kind === 'attack' ? rollMode() : {});
-  const payload = { spell: spell.name, level: lvl };
-  await logAfter('spell_cast', res ? { ...payload, result: res.line } : payload,
-    res ? { summary: `${describe('spell_cast', payload)}: ${res.line}` } : {});
-  for (const ev of ended) await logAfter(ev.type, ev.payload);
-  if (res) {
-    for (const one of res.rolls) tellSpell(one);
-    for (const ev of res.events) await logAfter(ev.type, ev.payload);
-    await tell({ events: [], told: res.told });
-  }
-  toast(lvl ? `${spell.name} cast at level ${lvl}` : `${spell.name} cast`, 'ok');
-  if (!numbers) toast('The app could not load what this spell rolls. Roll it by hand from its text.', 'warn');
-  // Said, not refused: the table may have trained them some way we cannot read.
-  if (now.condition.idle.length) toast(`${now.condition.idle[0]}: by the rules you can take no action`, 'warn');
-  if (hampered) toast('By the rules nobody casts in armour they are not trained in', 'warn');
-  draw();
-}
+/** Every Cast button there is: see cast.js. */
+const cast = (spell, how = {}) => castSpell(spell, how, { rollMode, rolled: tellSpell, tell, draw });
 
 /** One thing a spell rolled, on the card and in the table's dice. */
 function tellSpell(one) {

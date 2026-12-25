@@ -1,0 +1,418 @@
+"""What a casting asks before it is paid for (3.10), on the player's own screen.
+
+One sheet holds every question, and until each has its yes nothing is saved,
+rolled or written. One tap is one casting, however slow the phone. A Ritual, a
+costly material, the slot of this turn, a smite and the Font of Magic are each
+pressed here as a player presses them, against a real server.
+"""
+from __future__ import annotations
+
+import os
+import re
+
+import tests.test_words as words
+from tests.test_link import hero
+from tests.test_words import Screens
+
+setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
+
+SHEET = ".action-sheet"
+TURN = "f1|1|c1"
+FIGHT = {"id": "current", "started": True, "round": 1, "turn": 0, "edit": 1, "by": "x", "fightId": "f1", "combatants": [
+    {"id": "c1", "kind": "pc", "characterId": "kim", "name": "Kim Ironhand", "side": "ally", "ac": 12, "hp": 28, "hpMax": 28,
+     "temp": 0, "init": 20, "conditions": []},
+    {"id": "c2", "kind": "monster", "name": "Cultist", "side": "enemy", "ac": 12, "hp": 60, "hpMax": 60, "temp": 0, "init": 9,
+     "conditions": []}]}
+FALLS = """(x) => { Math.random = () => x; crypto.getRandomValues = (a) => a.fill(
+    Math.floor(x * (2 ** (8 * a.BYTES_PER_ELEMENT) - 1))); }"""
+
+
+def shoot(page, name, sizes=(390, 360)):
+    """A picture at each width, when CAST_SHOTS names a folder."""
+    if os.environ.get("CAST_SHOTS"):
+        for w in sizes:
+            page.set_viewport_size({"width": w, "height": 844})
+            page.wait_for_timeout(200)
+            page.screenshot(path=f"{os.environ['CAST_SHOTS']}/{name}-{w}.png")
+
+
+class Casting(Screens):
+    def caster(self, cls, level, prepared, **more):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "classes": [{"class": cls, "subclass": None, "level": level}],
+                                 "abilities": {"str": 16, "dex": 10, "con": 14, "int": 16, "wis": 16, "cha": 16},
+                                 "spells": {"known": [], "prepared": prepared}, **more})
+
+    def kim(self):
+        return self.disk("characters", "kim")
+
+    def book(self, token=None, tab="Spells"):
+        """The sheet, once it has saved what a first look at a hero saves."""
+        page = self.open("sheet", token=token)
+        page.evaluate(FALLS, 0.6)
+        if tab:
+            page.click(f"main .tabs button:text-is('{tab}')")
+        page.wait_for_timeout(300)
+        return page
+
+    def table(self):
+        self.host()
+        token = self.seat("Kim", "kim")
+        self.keep("encounters", FIGHT)
+        return token
+
+    def row(self, page, spell):
+        return page.locator("main .spell", has=page.locator(f"summary strong:text-is('{spell}')"))
+
+    def cast(self, page, spell, button="Cast"):
+        self.row(page, spell).locator(f"button:text-is('{button}')").click()
+
+    def asked(self, page):
+        page.wait_for_selector(f"{SHEET} .cast-asks")
+        return page.locator(f"{SHEET} .cast-asks li").all_inner_texts()
+
+    def answer(self, page, text):
+        page.click(f"{SHEET} button:text-is(\"{text}\")")
+        page.wait_for_selector(SHEET, state="detached")
+
+    def spells(self):
+        return [e["payload"] for e in self.story("spell_cast")]
+
+    def fits(self, page, where):
+        """Nothing sideways at 360 and 390, and every button under a thumb."""
+        for w in (390, 360):
+            page.set_viewport_size({"width": w, "height": 844})
+            page.wait_for_timeout(100)
+            self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), w)
+            wide, low = page.evaluate("""(at) => { const all = [...document.querySelectorAll(at)].flatMap((n) => [n, ...n.querySelectorAll('*')])
+                .filter((n) => n.checkVisibility()); const says = (n) => `${n.tagName} ${n.innerText?.slice(0, 40)}`;
+              return [all.filter((n) => n.getBoundingClientRect().right > innerWidth + 0.5 || n.scrollWidth > n.clientWidth + 1 && n.clientWidth).map(says),
+                all.filter((n) => n.matches('button') && n.getBoundingClientRect().height < 43.5).map(says)]; }""", where)
+            self.assertEqual((wide, low), ([], []), f"{where} at {w}")
+
+
+class Asked(Casting):
+    def test_three_questions_are_one_sheet_and_not_now_is_nothing(self):
+        self.caster("cleric", 11, ["find-the-path"], concentration="Bless", slotTurn={"turn": TURN, "spells": ["Guiding Bolt"]})
+        page = self.book(self.table())
+        before, fight = self.kim(), self.disk("encounters", "current")
+        self.cast(page, "Find the Path")
+        said = self.asked(page)
+        self.assertEqual(len(said), 3, said)
+        for part in ("concentrating on Bless", "Guiding Bolt with a slot this turn", "100"):
+            self.assertIn(part, " ".join(said))
+        self.assertEqual(page.locator(f"{SHEET} button").all_inner_texts(),
+                         ["Cast it anyway, and let Bless go", "I have it: do not ask again, and cast it", "Not now"])
+        shoot(page, "three-questions")
+        self.fits(page, SHEET)
+        self.answer(page, "Not now")
+        page.wait_for_timeout(500)
+        self.assertEqual((self.kim(), self.story(), self.disk("encounters", "current")), (before, [], fight))
+        self.assertEqual(page.locator("#rollcards .rollcard").count(), 0)
+        # Called off, the next tap asks again; and one yes answers all three.
+        self.cast(page, "Find the Path")
+        self.asked(page)
+        self.answer(page, "Cast it anyway, and let Bless go")
+        self.came(lambda: self.kim().get("concentration"), "Find the Path")
+        self.assertEqual(self.kim()["slotState"], {"6": 1})
+        self.assertEqual(self.kim()["slotTurn"], {"turn": TURN, "spells": ["Guiding Bolt", "Find the Path"]})
+        self.came(lambda: [e["type"] for e in self.story()], ["spell_cast", "concentration_broken"])
+        self.assertEqual(page.crashed, [])
+
+    def test_nothing_to_ask_asks_nothing(self):
+        self.caster("cleric", 5, ["cure-wounds", "bless"], concentration="Bless")
+        page = self.book()
+        self.cast(page, "Cure Wounds")
+        page.click(f"{SHEET} button:has-text('Level 1')")
+        self.came(lambda: [p["spell"] for p in self.spells()], ["Cure Wounds"])
+        self.assertEqual((page.locator(SHEET).count(), self.kim()["concentration"]), (0, "Bless"))
+
+    def test_the_same_spell_again_says_that_the_first_one_ends(self):
+        self.caster("wizard", 3, ["detect-magic"], concentration="Detect Magic")
+        page = self.book()
+        self.cast(page, "Detect Magic")
+        self.asked(page)
+        self.answer(page, "Cast it, and let the first one go")
+        self.came(lambda: [e["payload"]["to"] for e in self.story("concentration_broken")], ["Detect Magic"])
+
+    def test_another_device_between_the_question_and_the_yes(self):
+        self.caster("wizard", 5, ["fly"], concentration="Bless")
+        page = self.book()
+        self.cast(page, "Fly")
+        self.assertIn("Bless", self.asked(page)[0])
+        # Kept from this screen, as on a phone that has lost touch for a moment.
+        page.route("**/api/characters*", lambda r: r.abort() if r.request.method == "GET" else r.fallback())
+        self.keep("characters", {**self.kim(), "concentration": "Haste"})
+        before = self.kim()
+        page.click(f"{SHEET} button:has-text('let Bless go')")
+        page.wait_for_selector(f"{SHEET} :text('Something changed')")
+        self.assertIn("Haste", self.asked(page)[0])
+        self.assertEqual((self.kim(), self.story()), (before, []))
+        self.answer(page, "Cast it, and let Haste go")
+        self.came(lambda: [e["payload"]["spell"] for e in self.story("concentration_broken")], ["Haste"])
+        self.assertEqual((self.kim()["concentration"], self.kim()["slotState"]), ("Fly", {"3": 1}))
+
+
+class SlowPhone(Casting):
+    """A tap that seems to do nothing is pressed again. It is one casting."""
+
+    def test_every_part_of_it_slow_and_pressed_five_times(self):
+        self.caster("wizard", 5, ["fireball"])
+        page = self.book()
+
+        def late(route):
+            page.wait_for_timeout(700)
+            route.fallback()
+        for path in ("**/spell-mechanics.json*", "**/api/characters/kim*", "**/api/events"):
+            page.route(path, late)
+        page.evaluate("""async () => { const at = () => [...document.querySelectorAll('main .spell button')].find((b) => b.textContent === 'Cast');
+          for (let i = 0; i < 5; i += 1) { at().click(); await new Promise((r) => { setTimeout(r, 500); }); } }""")
+        self.until(page, "() => window.said.some((t) => t.includes('Fireball cast at level 3'))")
+        page.wait_for_timeout(1500)
+        self.assertEqual(self.kim()["slotState"], {"3": 1})
+        self.assertEqual(len(self.spells()), 1)
+        self.assertIn("Still casting Fireball", page.evaluate("() => window.said"))
+
+    def test_saved_and_never_told_so_it_is_not_paid_again(self):
+        self.caster("wizard", 5, ["fireball"])
+        page = self.book()
+        lost = [True]
+
+        def silence(route):
+            if not lost[0]:
+                return route.fallback()
+            if route.request.method == "PUT":
+                route.fetch()                    # it reaches the server
+            return route.abort()                 # and neither the answer nor the look after it comes back
+        page.route("**/api/characters/kim*", silence)
+        self.cast(page, "Fireball")
+        self.until(page, "() => window.said.some((t) => t.startsWith('Not saved'))")
+        self.assertEqual((self.kim()["slotState"], self.spells()), ({"3": 1}, []), "paid, and this phone does not know")
+        lost[0] = False
+        self.heard_all(page)
+        self.cast(page, "Fireball")
+        self.came(lambda: [p["level"] for p in self.spells()], [3])
+        self.assertEqual(self.kim()["slotState"], {"3": 1})
+        # The one after it is a new one.
+        page.wait_for_timeout(600)
+        self.cast(page, "Fireball")
+        self.came(lambda: len(self.spells()), 2)
+        self.assertEqual(self.kim()["slotState"], {"3": 2})
+
+
+class Rituals(Casting):
+    def test_with_no_slot_left(self):
+        self.caster("wizard", 3, ["detect-magic", "find-familiar", "magic-missile"], slotState={"1": 4, "2": 2})
+        page = self.book()
+        row = self.row(page, "Detect Magic")
+        self.assertTrue(row.locator("button:text-is('Cast')").is_disabled())
+        self.assertIn("no slot, 10 minutes", row.locator(".cast-ritual").inner_text())
+        self.assertIn("70 minutes", self.row(page, "Find Familiar").locator(".cast-ritual").inner_text())
+        self.assertEqual(self.row(page, "Magic Missile").locator(".cast-ritual").count(), 0)
+        shoot(page, "ritual")
+        self.fits(page, "main .spell")
+        row.locator(".cast-ritual").click()
+        self.told(page, "Detect Magic cast as a Ritual, 10 minutes")
+        self.came(lambda: [(p["spell"], p["level"], p["ritual"], p["minutes"]) for p in self.spells()], [("Detect Magic", 1, True, 10)])
+        self.assertEqual((self.kim()["slotState"], self.kim()["concentration"]), ({"1": 4, "2": 2}, "Detect Magic"))
+
+    def test_a_long_casting_ends_what_is_held(self):
+        self.caster("wizard", 3, ["identify"], concentration="Bless", hasMaterials=["identify"])
+        page = self.book()
+        self.row(page, "Identify").locator(".cast-ritual").click()
+        self.assertEqual(len(self.asked(page)), 1)
+        self.answer(page, "Cast it, and let Bless go")
+        self.came(lambda: self.kim()["concentration"], None)
+
+    def test_plant_growth_says_what_its_other_way_needs(self):
+        self.caster("druid", 5, ["plant-growth"])
+        page = self.book()
+        self.row(page, "Plant Growth").locator("summary").click()
+        self.shows(page, "Its 8 hours need Concentration", "main")
+
+
+class Said(Casting):
+    def test_the_slots_say_how_many_targets(self):
+        self.caster("wizard", 5, ["hold-person", "fly"])
+        page = self.book()
+        self.cast(page, "Hold Person")
+        page.wait_for_selector(SHEET)
+        self.assertEqual(page.locator(f"{SHEET} button").all_inner_texts()[:2],
+                         ["Level 2: 1 target, WIS save DC 14", "Level 3: 2 targets, WIS save DC 14"])
+        shoot(page, "targets")
+        page.click(f"{SHEET} button:has-text('Level 3')")
+        # Nobody runs a fight, so the player says it.
+        self.told(page, "Hold Person cast at level 3. Tell the DM: WIS save DC 14, 2 targets")
+        self.assertEqual((self.spells()[0]["targets"], self.spells()[0]["ask"]["save"]), (2, "wis"))
+        # One slot fits, so there was no choice to read it from.
+        self.cast(page, "Fly")
+        self.asked(page)
+        self.answer(page, "Cast it, and let Hold Person go")
+        self.told(page, "Fly cast at level 3, 1 target")
+
+    def test_in_a_fight_the_dm_is_asked_or_the_player_is_told_he_was_not(self):
+        self.caster("wizard", 5, ["fireball"])
+        page = self.book(self.table())
+        fight = self.disk("encounters", "current")
+        self.cast(page, "Fireball")
+        self.told(page, "The DM is asked: DEX save DC 14")
+        self.assertEqual(self.spells()[0]["ask"]["dc"], 14)
+        self.assertEqual(self.disk("encounters", "current"), fight, "a phone writes no fight")
+        page.wait_for_timeout(600)
+        page.route("**/api/events", lambda r: r.abort() if r.request.method == "POST" else r.fallback())
+        self.cast(page, "Fireball")
+        self.asked(page)
+        self.answer(page, "Cast anyway")
+        self.until(page, "() => window.said.some((t) => t.includes('The DM was not told. Say it: DEX save DC 14'))")
+
+
+class Materials(Casting):
+    GEMS = [{"id": "big", "name": "Diamond", "kind": "gem", "qty": 1, "valueGp": 5000},
+            {"id": "fit", "name": "Diamond", "kind": "gem", "qty": 1, "valueGp": 300}]
+
+    def sells(self, page):
+        """On another device: the whole pack is gone."""
+        self.assertEqual(self.put("/api/characters/kim", {**self.kim(), "inventory": []}).status, 200)
+        self.heard_all(page)
+
+    def test_a_diamond_is_asked_for_and_used_up(self):
+        self.caster("cleric", 5, ["revivify"], inventory=self.GEMS)
+        page = self.book()
+        before = self.kim()
+        self.cast(page, "Revivify")
+        self.assertIn("uses up", self.asked(page)[0])
+        self.answer(page, "Not now")
+        self.assertEqual((self.kim(), self.story()), (before, []))
+        self.cast(page, "Revivify")
+        self.asked(page)
+        self.answer(page, "Cast it")
+        self.came(lambda: len(self.spells()), 1)
+        self.assertEqual([x["id"] for x in self.kim()["inventory"]], ["big"], "the cheapest that will do")
+        self.assertEqual(self.spells()[0]["used"], [{"name": "Diamond", "qty": 1}])
+        # The next one has the dear one; and with none, it warns and goes on.
+        page.wait_for_timeout(600)
+        self.sells(page)
+        self.cast(page, "Revivify")
+        self.assertIn("300", self.asked(page)[0])
+        self.assertEqual(page.locator(f"{SHEET} button").all_inner_texts(), ["Cast anyway", "Not now"])
+        self.answer(page, "Cast anyway")
+        self.came(lambda: len(self.spells()), 2)
+        self.assertEqual(len(self.spells()[1]["without"]), 1)
+
+    def test_a_pearl_is_asked_about_once(self):
+        self.caster("wizard", 5, ["identify"])
+        page = self.book()
+        self.row(page, "Identify").locator(".cast-ritual").click()
+        self.asked(page)
+        shoot(page, "pearl")
+        self.answer(page, "I have it: do not ask again")
+        self.came(lambda: self.kim().get("hasMaterials"), ["identify"])
+        self.came(lambda: len(self.spells()), 1)
+        page.wait_for_timeout(600)
+        self.row(page, "Identify").locator(".cast-ritual").click()
+        self.came(lambda: len(self.spells()), 2)
+        self.assertEqual(page.locator(SHEET).count(), 0)
+        self.assertNotIn("without", self.spells()[1])
+
+
+class OneSlotATurn(Casting):
+    def test_the_bar_says_it_the_second_asks_and_one_back_forgets(self):
+        self.caster("wizard", 5, ["fireball", "magic-missile"])
+        page = self.book(self.table(), tab=None)
+        self.shows(page, "Used", ".left-bar")
+        self.assertEqual(page.locator(".left-slot").count(), 0)
+        page.click(".act-bar button:has-text('Fireball')")
+        self.shows(page, "Spell slot: used on Fireball", ".left-bar")
+        shoot(page, "slot-of-the-turn")
+        self.fits(page, ".left-bar")
+        page.click(".act-bar button:has-text('Magic Missile')")
+        page.click(f"{SHEET} button:has-text('Level 2')")
+        self.assertIn("Fireball", self.asked(page)[0])
+        self.answer(page, "Not now")
+        self.assertEqual((self.kim()["slotState"], len(self.spells())), ({"3": 1}, 1))
+        # The slot given back was a slip, so this turn has had none.
+        page.locator("main .stone-line", has_text="Level 3").locator(".stone-back").click()
+        page.wait_for_selector(".left-slot", state="detached")
+        page.click(".act-bar button:has-text('Magic Missile')")
+        page.click(f"{SHEET} button:has-text('Level 2')")
+        self.shows(page, "Spell slot: used on Magic Missile", ".left-bar")
+        # The next round is another turn.
+        self.assertEqual(self.put("/api/encounters/current", {**FIGHT, "round": 2}, token=self.dm).status, 200)
+        page.wait_for_selector(".left-slot", state="detached")
+
+    def smite(self, page):
+        page.locator("main .play-columns .extra", has_text="Divine Smite").locator("input").check()
+        page.locator("main .attack", has_text="Unarmed Strike").locator("button").last.click()
+
+    def test_a_smite_is_asked_about_before_the_dice(self):
+        self.caster("paladin", 5, ["divine-smite"], resourceState={"Free Divine Smite": 0},
+                    slotTurn={"turn": TURN, "spells": ["Bless"]})
+        page = self.book(self.table(), tab=None)
+        before = self.kim()
+        self.smite(page)
+        self.assertIn("Bless", self.asked(page)[0])
+        self.assertEqual(page.locator("#rollcards .rollcard").count(), 0, "no die has fallen")
+        self.answer(page, "Not now")
+        page.wait_for_timeout(400)
+        self.assertEqual((self.kim(), self.story(), page.locator("#rollcards .rollcard").count()), (before, [], 0))
+        self.smite(page)
+        self.asked(page)
+        self.answer(page, "Cast anyway")
+        self.shows(page, "Unarmed Strike to hit")
+        self.assertEqual((self.kim()["slotState"], self.kim()["slotTurn"]["spells"]), ({"1": 1}, ["Bless", "Divine Smite"]))
+        self.assertEqual([p["spell"] for p in self.spells()], ["Divine Smite"])
+
+    def test_a_smite_that_misses_costs_nothing_and_counts_for_nothing(self):
+        self.caster("paladin", 5, ["divine-smite"], resourceState={"Free Divine Smite": 0})
+        page = self.book(self.table(), tab=None)
+        page.evaluate(FALLS, 0)
+        before = self.kim()
+        self.smite(page)
+        self.told(page, "A miss, so no slot was spent")
+        self.assertEqual((self.kim(), self.spells()), (before, []))
+
+
+class FontOfMagic(Casting):
+    def test_there_and_back(self):
+        self.caster("sorcerer", 7, ["shield"], resourceState={"Sorcery Points": 5}, slotState={"4": 0})
+        page = self.book(tab=None)
+        slots = lambda: page.locator("main .stone-line", has_text="Level 3").inner_text()  # noqa: E731
+        was = slots()
+        before = self.kim()
+        self.press(page, "Font of Magic")
+        page.wait_for_selector(SHEET)
+        shoot(page, "font-of-magic")
+        self.fits(page, SHEET)
+        offers = page.locator(f"{SHEET} button").all_inner_texts()
+        self.assertIn("Level 2 slot into 2 points", offers)
+        self.assertIn("Level 3 slot into 2 points (1 is lost: 7 is your most)", offers)
+        self.assertIn("Make a level 3 slot: 5 points, a Bonus Action", offers)
+        dear = page.locator(f"{SHEET} button", has_text="Make a level 4 slot")
+        self.assertTrue(dear.is_disabled())
+        self.assertIn("you have 5", dear.inner_text())
+        self.assertIn("from sorcerer level 9", page.locator(f"{SHEET} button", has_text="Make a level 5 slot").inner_text())
+        self.answer(page, "Not now")
+        self.assertEqual((self.kim(), self.story()), (before, []))
+
+        self.press(page, "Font of Magic")
+        self.answer(page, "Make a level 3 slot: 5 points, a Bonus Action")
+        self.came(lambda: (self.kim()["resourceState"]["Sorcery Points"], self.kim().get("madeSlots")), (0, {"3": 1}))
+        self.shows(page, "1 made, until a Long Rest", "main")
+        self.assertNotEqual(slots(), was)
+        self.press(page, "Font of Magic")
+        self.answer(page, "Level 2 slot into 2 points")
+        self.came(lambda: self.kim()["resourceState"]["Sorcery Points"], 2)
+        self.came(lambda: [(e["payload"]["from"], e["payload"]["level"], e["payload"]["points"]) for e in self.story("magic_converted")],
+                  [("points", 3, 5), ("slot", 2, 2)])
+        self.assertEqual(self.kim()["slotState"].get("2"), 1)
+        self.assertEqual(page.crashed, [])
+
+    def test_only_for_who_has_the_points(self):
+        self.caster("wizard", 7, ["shield"])
+        page = self.book(tab=None)
+        self.assertEqual(page.locator("text=Font of Magic").count(), 0)
+        self.assertFalse(re.search("Sorcery", page.inner_text("main")))
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

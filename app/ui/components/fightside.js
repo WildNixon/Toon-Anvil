@@ -13,13 +13,13 @@
  * say.
  */
 
-import { el, getState, sign, sources, toast } from '../../core/store.js';
+import { el, getState, inWords, sign, sources, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { d20 } from '../../core/dice.js';
 import { log } from '../../core/events.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
-import { ABILITY_NAMES, askedOf, nextUp } from '../../core/fight.js';
+import { ABILITY_NAMES, askedOf, nextUp, turnKeyOf } from '../../core/fight.js';
 import { tiltWords } from '../../core/tilts.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 import { safeRollPayload } from './dicerail.js';
@@ -198,6 +198,18 @@ function leftFor(fight, c) {
 
 const PARTS = [['action', 'Action'], ['bonus', 'Bonus action'], ['move', 'Movement'], ['reaction', 'Reaction']];
 
+/**
+ * The spells this hero has cast from a slot this turn, for the bar to say. It
+ * is what the hero's own record holds (core/casting.js), so it is told on every
+ * device of theirs, and there is nothing to tap: "+1 back" on the slot undoes it.
+ */
+function slotSaid(fight, c) {
+  const { character, characters } = getState();
+  const { slotTurn } = [character, ...(characters || [])].find((x) => x?.id === c.characterId) || {};
+  const spells = slotTurn && slotTurn.turn === turnKeyOf(fight) ? slotTurn.spells || [] : [];
+  return spells.length ? el('span', { class: 'left-slot' }, `Spell slot: used on ${inWords(spells)}`) : null;
+}
+
 /** What is left of this turn, to tap as it is spent. */
 export function leftPanel(fight, redraw) {
   const c = myRow(fight);
@@ -206,7 +218,8 @@ export function leftPanel(fight, redraw) {
   return el('div', { class: 'left-bar', role: 'group', 'aria-label': 'Used this turn' },
     el('span', { class: 'left-ask' }, 'Used'),
     PARTS.map(([id, words]) => el('button', { class: 'left-one', type: 'button', 'aria-pressed': String(used.has(id)),
-      onClick: () => { if (used.has(id)) used.delete(id); else used.add(id); redraw(); } }, words)));
+      onClick: () => { if (used.has(id)) used.delete(id); else used.add(id); redraw(); } }, words)),
+    slotSaid(fight, c));
 }
 
 let calledAt = 0;

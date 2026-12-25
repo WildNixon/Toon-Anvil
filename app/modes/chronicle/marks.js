@@ -41,6 +41,7 @@ const OF = {
   crit: 'burst', fumble: 'torn', damage_dealt: 'sword', damage_taken: 'drop', healed: 'heart',
   kill: 'crown', downed: 'fallen', death_save: 'glass', spell_cast: 'spark', resource_spent: 'gem',
   condition_gained: 'haze', condition_cleared: 'haze', concentration_broken: 'haze', concentration_back: 'haze',
+  magic_converted: 'gem',
   homebrew_trigger: 'spark', turn_done: 'glass', save_rolled: 'die', reaction_called: 'burst',
   purchase: 'coin', sale: 'coin', haggle: 'speech', gold_change: 'coin', item_gained: 'bag', item_lost: 'bag',
   attuned: 'gem',

@@ -1084,6 +1084,10 @@ button.chip { cursor: pointer; }
   display: block; width: 100%; min-height: 46px; margin-top: 8px;
   text-align: left;
 }
+.action-sheet .sheet-act:disabled { opacity: .7; }
+.cast-asks { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.cast-asks li { margin: 6px 0; }
+.cast-asks li:only-child { margin-left: -20px; list-style: none; }
 .action-sheet .btnrow .sheet-act { display: inline-block; width: auto; }
 
 /* ---------- the command Stage: one lens, whole fight ------------------- */
@@ -1192,6 +1196,7 @@ button.chip { cursor: pointer; }
   min-height: 36px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 18px;
   background: none; color: var(--ink); font: 500 14px/1.2 var(--ui); cursor: pointer;
 }
+.left-slot { flex-basis: 100%; font: 500 14px/1.3 var(--ui); color: var(--ink); }
 .left-one[aria-pressed='true'] { background: var(--etch); color: var(--muted); text-decoration: line-through; }
 .react-bar .act.react { flex: 1 1 140px; min-height: 48px; font-size: 17px; }
 .react-bar .fine { flex-basis: 100%; margin: 0; }
