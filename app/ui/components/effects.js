@@ -45,7 +45,7 @@ export function timeLeft(e, fight) {
   if (e.left) return `${some(e.left, 'round')} left`;
   if (time.rounds) return time.rounds % 10 === 0 ? lasting(time.rounds / 10) : some(time.rounds, 'round');
   if (time.minutes) return lasting(time.minutes);
-  if (time.turn) return 'about one round';
+  if (time.turn) return time.wait > 0 ? `for ${lasting(time.wait)}` : 'about one round';
   if (time.rest) return `until a ${time.rest} rest`;
   return 'until it is taken off';
 }
@@ -218,7 +218,7 @@ export function goOnAs(one, act) {
  * not know, or for nobody after all. That is only offered with `alone`.
  */
 export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key}`, async () => {
-  const { key, spec, all, act, giver, what } = one;
+  const { key, spec, all, act, giver, what, note } = one;
   const ask = { act, do: 'give', key, by: giver.id, to: [{ hero: giver.id }], ...(spec.level ? { level: Math.max(spec.level, level || 0) } : {}) };
   if (!all) {
     if (!spec.choices) return ask;
@@ -238,8 +238,8 @@ export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key
     const says = el('p', { class: 'fine' });
     const tell = () => { says.textContent = does(g.fromList(key, spec, { ...ask, amount: own ?? ask.amount })); };
     tell();
-    return [says,
-      spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; tell(); })) : null,
+    return [says, note ? el('p', { class: 'fine' }, note) : null,
+      spec.choices ? field(spec.bySkill ? 'With which skill?' : 'Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; tell(); })) : null,
       ask.amount && !aura ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
       whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go,
       alone ? el('button', { type: 'button', class: 'act ghost sheet-act', onClick: () => done('nobody') },
@@ -316,6 +316,56 @@ const giveNow = (what, hero, live, level, owed) => once(`now:${what.spell || wha
     if (said !== 'off') await finish(one, said);
   } finally { release(one); }
 });
+
+/** Help from this hero, with a skill of theirs, to another. Anybody can, so it is under no feature. */
+export const giveHelp = (hero, d, live) => keepFocus(async () => {
+  await ready();
+  const known = list.help.choices.filter((c) => { const s = d.skills[c.label.toLowerCase()]; return s.proficient || s.expertise; });
+  const spec = { ...list.help, choices: known };
+  const all = takers(spec, hero, live || shownFight()).filter((p) => p.to.hero);
+  if (!known.length || !all.length) { toast(known.length ? nobodyHere(spec) : 'You can only help with a skill you are proficient in', 'warn'); return; }
+  const one = { key: 'help', spec, all, act: newAct(), giver: hero, what: {},
+    note: `In a fight it takes your action, and is gone at the start of your next turn. Outside a fight it is there for ${lasting(spec.time.wait)}. The DM says whether you are near enough, and whether it helps.` };
+  const said = await choose(one, null, { alone: false });
+  if (said !== 'off') await finish(one, said);
+});
+
+/**
+ * `own` as it is rolled when a Help on this hero is for that check: the Help is
+ * used up first, and only then the dice fall. Without its advantage when it had
+ * ended meanwhile. Null when nobody can say, and then nothing is rolled.
+ */
+export const withHelp = (hero, own) => once(`next:${hero}`, async () => {
+  const used = [];
+  for (const x of own.next) {
+    // eslint-disable-next-line no-await-in-loop
+    const { done, lost } = await sent({ do: 'use', on: { hero }, effect: x.id });
+    if (done) used.push(x.name);
+    if (lost && !used.length) { toast(`Not rolled: nobody knows if ${x.name} was used up`, 'bad'); return null; }
+  }
+  if (!used.length) await readHeroes();
+  const up = own.tilt.up.filter((n) => used.includes(n) || !own.next.some((x) => x.name === n));
+  return { ...own, next: [], tilt: { ...own.tilt, up }, advantage: up.length > 0 };
+});
+
+const MINUTE = 60000;
+const timers = new Map();        // effect -> the clock that ends it
+/**
+ * Where no turn ends a Help, minutes do, and the bearer's own page counts them.
+ * At least one from when it is first seen here: a phone's clock may be ahead.
+ */
+function runOut(hero) {
+  for (const { id, at, time, ends, over } of hero.effects || []) {
+    if (!(time?.wait > 0) || ends || over || timers.has(id)) continue;
+    const gone = Math.max(0, Date.now() - Date.parse(at)) || 0;
+    timers.set(id, setTimeout(async () => {
+      timers.delete(id);
+      const e = getState().characters.find((c) => c.id === hero.id)?.effects?.find((x) => x.id === id);
+      // Not reached, or used up just now: the next redraw counts again if it is still there.
+      if (e && !e.ends && !e.over) await hand({ do: 'end', on: { hero: hero.id }, effect: id }).catch(() => {});
+    }, Math.max(MINUTE, time.wait * MINUTE - gone)));
+  }
+}
 
 /** Before what is owed is given or taken back: another page of theirs may have done it. True when there is nothing more to do. */
 async function settled(x, live) {
@@ -538,6 +588,7 @@ export function heroPanel(hero, live, redraw) {
 
 /** The panel in its frame on the sheet, again with each turn. */
 export function fill(at, hero, live, redraw) {
+  runOut(hero);
   const back = holdFocus();
   at.replaceChildren(heroPanel(hero, live, redraw) || '');
   back();

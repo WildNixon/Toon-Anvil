@@ -376,6 +376,7 @@ export function fromList(key, spec, ask) {
   if (least) out.level = level;
   if (span) out.amount = amount;
   for (const k of ['harm', 'one', 'after', 'group', 'free']) if (spec[k]) out[k] = spec[k];
+  if (pick?.group) out.group = pick.group;
   if (spec.spell || spec.magic) out.magic = true;
   return out;
 }

@@ -1046,7 +1046,12 @@ function showChances() {
 onArmed(showChances);
 
 /** Roll what checkFor() gave. The Story and the table hear of the total, and never of the DC. */
-function rollCheck(own, dc = dcNow()) {
+async function rollCheck(own, dc = dcNow()) {
+  if (own.next) {
+    // Somebody helps with this one. It is used up before the dice fall.
+    try { own = await (await needEffects()).withHelp(getState().character.id, own); } catch (err) { toast(String(err.message || err), 'bad'); return; }
+    if (!own) return;
+  }
   const r = rollNow(own);
   log('journal', { text: `${own.label}: ${fmt(r)}` });
   tellTable(own.tool ? 'tool' : 'skill', own.label, r, null, breakdown(own.parts), tiltWords(own.tilt), undefined, { dc, floor: own.floor });
@@ -1069,6 +1074,11 @@ function skillsPanel(d) {
   spots = [];
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Skills'), checkLine());
+  if (getState().characters.length > 1) {
+    panel.append(el('button', { type: 'button', class: 'act ghost help-out', 'data-keep': 'check:help',
+      onClick: () => needEffects().then((m) => m.giveHelp(getState().character, getState().derived, fightNow())).then(draw)
+        .catch((err) => toast(String(err.message || err), 'bad')) }, 'Help another hero'));
+  }
   const list = el('div', { class: 'skills' });
   for (const [skill, info] of Object.entries(d.skills)) {
     const own = d.checkFor({ skill, ability: instead });

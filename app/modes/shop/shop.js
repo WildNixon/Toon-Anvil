@@ -374,7 +374,12 @@ async function haggleBy(way) {
   const at = shop.id;
   await readShops();
   if (shop?.id !== at) { draw(); return toast('That shop has closed', 'warn'); }
-  const own = derived.skills[way];
+  let own = derived.skills[way];
+  if (own.next && door().ways[way].open) {
+    // Somebody helps with this one, and it is used up before the dice fall.
+    own = await import('../../ui/components/effects.js').then((m) => m.withHelp(characterId, own)).catch((err) => { toast(String(err.message || err), 'bad'); });
+    if (!own) return null;
+  }
   const { attitude: from, advantage: friend } = door();
   const said = tryHaggle(shop, events, characterId, hereOf(campaign).day, way, own);
   if (!said.ok) {

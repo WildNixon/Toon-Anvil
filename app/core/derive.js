@@ -23,7 +23,7 @@ import {
 import { isActive, resolveFormula } from './formula.js';
 import { conditionRules } from './conditions.js';
 import { readRolls, tiltsOf } from './tilts.js';
-import { asFeatures } from './given.js';
+import { asFeatures, sound } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
   applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, title, toolFacts, toolGrants, toolNames, toolsHeld,
@@ -235,6 +235,9 @@ export function derive(character, sources = {}) {
   const thrown = byType('roll_die').map((e) => ({ from: e._from.name, dice: e.dice, less: Boolean(e.less),
     one: (e.one && e._from.given?.id) || null, keys: readRolls(e.on) || [] }));
   const dice = thrown.filter((x) => !x.one);
+  // Help is for one check. Whatever fits it goes with it, also a second Help that adds nothing.
+  const forNext = sound(ch.effects).filter((e) => !e.over).flatMap((e) => (e.rules || []).filter((r) => r.next)
+    .map((r) => ({ id: e.id, name: e.name, keys: readRolls(r.on) || [] })));
   const NO_ARMOUR = ['armour without training'];
   const lean = (keys, up = [], down = []) => {
     const said = rulesOn(...keys);
@@ -308,7 +311,9 @@ export function derive(character, sources = {}) {
     // "an ability check with a skill proficiency in which you have Expertise",
     // and a check with a tool that uses that skill is one.
     const mod = mods[ab] + (exp ? pb * 2 : known ? pb : half) + bonus + d20Penalty;
-    const leaning = lean(['check', `check:${ab}`, ...(skill ? [`check:${skill}`] : [])],
+    const keys = ['check', `check:${ab}`, ...(skill ? [`check:${skill}`] : [])];
+    const next = forNext.filter((x) => x.keys.some((k) => keys.includes(k))).map(({ id, name }) => ({ id, name }));
+    const leaning = lean(keys,
       // "If you have proficiency in a skill that's used with that check, you have Advantage on the check too."
       tool && (prof || exp) ? [`${title(skill)} too`] : [], [...badArmour(ab), ...condition.checks]);
     return {
@@ -320,8 +325,10 @@ export function derive(character, sources = {}) {
       bonusFrom: skill ? ordered : 'bonus',
       ...leaning,
       ...(floor && known ? { floor } : {}),
+      ...(next.length ? { next } : {}),
       mod,
-      passive: 10 + mod + 5 * (Number(leaning.advantage) - Number(leaning.disadvantage)),
+      // A passive score is no roll, so what is there for the next roll is not in it.
+      passive: 10 + mod + 5 * (Number(leaning.tilt.up.some((n) => !next.some((x) => x.name === n))) - Number(leaning.disadvantage)),
     };
   };
   // Skills that may be rolled with another ability, such as a raging barbarian's.

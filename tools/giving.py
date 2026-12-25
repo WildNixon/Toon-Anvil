@@ -15,6 +15,10 @@ app/data/effects.json. A page sends a name out of that list, never a rule.
     longer   the time that had run out when its caster said it was extended
     calmed   {stance: how it stood}: what the turn of nothing after it ended
 
+A rule with `next` counts for one roll: the page uses the effect up before the
+dice fall. `wait` in a time is the minutes it has where no turn ends it, and
+the bearer's page takes it off then (Help).
+
 A hero who concentrates on a spell of the list has a `concentrationClock`
 {id, name, key, level, time, ends, ...}: when that casting is over, for
 everybody who has it or gets it later.
@@ -808,8 +812,7 @@ def _from_spec(key, spec, ask) -> dict:
             raise Refused(f"Say which for {name}.", 400)
         rules += pick.get("rules") or []
         name, says = f"{name}: {pick['label']}", pick.get("says") or says
-        if "time" in pick:
-            spec = {**spec, "time": pick["time"]}
+        spec = {**spec, **{k: pick[k] for k in ("time", "group") if k in pick}}
     out = {"key": key, "name": name, "time": dict(spec.get("time") or {}),
            "rules": [{k: _value(v, level, amount) if k in ("value", "base") else
                       str(v).replace("amount", str(amount)) if k == "dice" else v
@@ -1023,11 +1026,35 @@ def has_feature(giver, spec, brew=None) -> bool:
         for c in _classes(giver))
 
 
+_backgrounds: list = []
+
+
+def may_know(giver, skill, brew=None) -> bool:
+    """Is that skill on their sheet? Ticked, picked, or from the background.
+    The page counts it exactly; this is the bound, and homebrew is believed
+    when it names the skill."""
+    if not _backgrounds:
+        _backgrounds.extend(json.loads((LIST.parent / "compendium" / "backgrounds.json").read_text(encoding="utf-8")))
+    def said(x):
+        return x.lower().replace("-", " ").strip() if _line(x) else ""
+    picks = [x for k in ("choices", "toggles") for x in _dict(giver.get(k)).values()]
+    ticks = [x for k in ("skills", "expertise") if isinstance(giver.get(k), list) for x in giver[k]]
+    if said(skill) in map(said, [*ticks, *picks]):
+        return True
+    feats = giver.get("feats") if isinstance(giver.get("feats"), list) else []
+    own = [giver.get("background"), giver.get("species"), *feats, *(c.get("subclass") for c in _classes(giver))]
+    told = [b.get("skillProficiencies") for b in _backgrounds if b.get("id") == giver.get("background")] \
+        + [giver.get("customFeatures")] + [brew(i) for i in own if brew and _line(i) and i]
+    return said(skill) in said(json.dumps(told))
+
+
 def within(ask, spec, giver, brew=None) -> dict:
     """What a player asked for, no stronger than the giver's sheet allows."""
     name = str(giver.get("name") or "Your hero")[:60]
     if spec.get("feature") and not has_feature(giver, spec, brew):
         raise Refused(f"{name} does not have {spec['feature']}.", 400)
+    if spec.get("bySkill") and _line(ask.get("choice")) and not may_know(giver, ask["choice"], brew):
+        raise Refused(f"{name} is not proficient in that skill.", 400)
     level = ask.get("level", spec.get("level") or 0)
     if spec.get("level") and _count(level):
         slot, most = cast_as_high_as(giver)
