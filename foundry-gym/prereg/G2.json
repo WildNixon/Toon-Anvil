@@ -302,7 +302,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G2-artifacts.md",
-    "sha256": "910a862694b0cb210be89e47b93107984af5e89f204dd8109569bc2277dc0c94",
+    "sha256": "7f70d29d5ec5bedca5d05089c59b27144773e4f9a2c564e6e00117b73689af0c",
     "commit": "396170d3df8c8bf355bb242114efc3f5517e6624",
     "blob": "80a495326fcf14775556fabb320a6c5b241dce4f",
     "comment": "Read and pinned by EMP-04 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -384,6 +384,40 @@
       "bars_and_decision_rule": "Not changed. b1 to b5 stay at 100 percent, b6 and b7 stay.",
       "supersedes_in_text": "The veto `ungraded` now names Q8 and S6. To what_the_lane_cannot_see is added: the prices of a new shelf made by the app (only price_again.jsonl asks the book's price), that makeShop and editShelf draw their keys at random, and what the server refuses.",
       "still_open": "Q8, as in A1.",
+      "selftest": "python3 foundry-gym/lanes/g2_market.py"
+    },
+    {
+      "id": "A3",
+      "at": "2026-12-25T04:11+00:00",
+      "by": "EMP-11 (g2-grader-4): the lane's independent grader from this amendment on. Not a builder of 3.9 or of its contract (TMP-11, TMP-15), not the manager who wrote Amendment 3 (MGR-1). Wrote this from the contract, this lane's own files and app/data/compendium; did not open docs/foundry/research, docs/foundry/reviews, app/core, app/modes, app/homebrew, tools/ or tests/, nor any run folder.",
+      "data_existed": "No counted data: foundry-gym/series/G2.json and any G2 file in foundry-gym/grades do not exist at the commit this branch was cut from (9db9dc2b8aed677c17d154d99d215d450c25842c). Unlike at A1 and A2, 3.9 code and the command exist, and the contract says two dev runs were made. I saw neither run, nor any number of theirs.",
+      "why": "The contract gained its Amendment 3: three more things cost half, the `good` of a name in another script, and another campaign's sales.",
+      "contract_sha256_before": "910a862694b0cb210be89e47b93107984af5e89f204dd8109569bc2277dc0c94",
+      "contract_sha256_after": "7f70d29d5ec5bedca5d05089c59b27144773e4f9a2c564e6e00117b73689af0c",
+      "contract_commit": "aecb61397b6831ddc13cf348cfdb99aec95033cc",
+      "contract_blob": "8da660eee87ca4ad4b1df5f34d556e0e1763f89d",
+      "changed_in_place": "contract.sha256 only, as in A1 and A2.",
+      "grader_version": "g2-market-v3 to g2-market-v4",
+      "rules_changed": [
+        "S6: elemental-gem, manual-of-golems and candle-of-invocation (JOINED in the lane) cost half of their rarity's price in price_again.jsonl; necklace-of-fireballs, bag-of-beans and deck-of-illusions (STAYS_WHOLE) cost all of it. All six are graded. (Before: ungraded.) The first three are right by the SRD, by the book's own text of each.",
+        "R188: where a name holds a letter outside a to z, big or small, its `good` is the name cut of its outer spaces and made small; every other name keeps its rule. It holds wherever the lane asks for a `good`: the factor and the price in demand.jsonl, and each purchase's record in shelf_days, demand, round_trip and regard. (Before: the letters of another script were dropped, so two names of nothing else were one thing.)",
+        "R189: no purchase's record has a `campaignId`, on the record or in its payload, and no entry of `bought` has one: the contract says no line of this lane carries one. A line with one is wrong. (Before: ignored.)"
+      ],
+      "refused": [
+        "S7, that the sixteen are all there is. marvelous-pigments is used up pot by pot (1d4 pots, each expended for one painting), as sovereign-glue and universal-solvent are ounce by ounce and dust-of-dryness pinch by pinch, and those are halved. The contract prices it whole and says nothing of it. By the SRD's note a consumable other than a Spell Scroll is worth half (the grader's own knowledge of SRD 5.2.1). A price_again line with it (USED_UP_UNLISTED in the lane) is NOT GRADED, and by b7 keeps the run from PASS. No bar and no least number asks for such a line. The graders of A1 and A2 missed it."
+      ],
+      "accepted_as_the_apps_own_choice": "That a thing of many uses stays whole. The SRD's text does not say of the necklace, the beans and the deck which they are. The reason given, many uses, does not part them cleanly from what is halved: glue, solvent and dust of dryness hold many uses too, and the bag of beans loses its magic when it is empty. So a PASS shows that the app does what the contract says, not that the SRD has it so. By the same choice robe-of-useful-items (patches), efreeti-bottle (up to four openings) and chime-of-opening (ten uses) are graded whole, as they were.",
+      "not_graded": "N1: a name whose `good` hangs on a word the contract does not define. It holds no letter of another script but a mark set on a letter, a letter number or a ringed letter; or its only such letter becomes one of a to z when made small; or a sign stands at its end that is a space by one count and not by another. By b7 such a line keeps the run from PASS.",
+      "min_n_coverage_added": {
+        "price_again: the three that join the thirteen (kinds)": 3,
+        "price_again: a thing of many uses that stays whole": 1,
+        "demand: two things named in another script, and one of them counts": 1
+      },
+      "min_n_comment": "Every number of min_n, A1 and A2 stands; none is lower. The three that join do NOT count toward `one of the thirteen things that are used up` (3) or its rarities (2). The lane's COVERAGE is min_n.coverage, A1's, A2's and these. The two of price_again count offered shops only; one line may hold all three that join. The line of demand counts only when the rule from before would have taken the two names for one thing and asked for another factor.",
+      "bars_and_decision_rule": "Not changed. b1 to b5 stay at 100 percent, b6 and b7 stay.",
+      "supersedes_in_text": "The veto `ungraded` now names Q8, S7 and N1. To what_the_lane_cannot_see is added: that another campaign's sales make nothing dearer (R189), which the project's own tests hold.",
+      "settled": "S6 and Q9.",
+      "still_open": "Q8, as in A1; S7 and N1, above.",
       "selftest": "python3 foundry-gym/lanes/g2_market.py"
     }
   ]

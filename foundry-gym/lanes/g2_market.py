@@ -1,5 +1,5 @@
 """G2: 3.9, a market that moves. Prereg: foundry-gym/prereg/G2.json.
-Contract: foundry-gym/contracts/G2-artifacts.md (pinned in the prereg by sha256), with its Amendments 1 and 2.
+Contract: foundry-gym/contracts/G2-artifacts.md (pinned in the prereg by sha256), with its Amendments 1 to 3.
 
 Written by the lane's independent grader from the contract alone, before any 3.9 code existed. It imports nothing
 from the project. It reads the run folder, and the SRD rules data under app/data/compendium (pinned below by sha256)
@@ -42,12 +42,13 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 
 GYM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 LANE = "G2"
 TITLE = "3.9: a market that moves"
-GRADER_VERSION = "g2-market-v3"  # v3: the contract's Amendment 2 (prereg amendment A2); v2: its Amendment 1 (A1)
+GRADER_VERSION = "g2-market-v4"  # v4: the contract's Amendment 3 (prereg amendment A3); v3: its Amendment 2 (A2); v2: its Amendment 1 (A1)
 
 COLLECT = ["node", "tools/g2_collect.mjs"]
 COLLECT_TIMEOUT_S = 600
@@ -96,6 +97,8 @@ COVERAGE = {
     "price_again: a potion or ammunition": 4,
     "price_again: one of the thirteen things that are used up": 3,
     "price_again: rarities of the thirteen (kinds)": 2,
+    "price_again: the three that join the thirteen (kinds)": 3,
+    "price_again: a thing of many uses that stays whole": 1,
     "price_again: a Spell Scroll": 2,
     "price_again: a thing sold by the bundle": 2,
     "demand: dearer by the rules": 24,
@@ -114,6 +117,7 @@ COVERAGE = {
     "demand: steps of regard (kinds)": 4,
     "demand: an attitude that is not 0": 8,
     "demand: a counted purchase spelled another way": 2,
+    "demand: two things named in another script, and one of them counts": 1,
     "round_trip: sold at 2": 8,
     "round_trip: bought at 0.5, sold at 2": 4,
     "round_trip: five or more bought": 8,
@@ -198,13 +202,17 @@ WAYS = ("persuasion", "intimidation", "deception")
 RAISED_TO = {"Unfriendly": -1, "Neutral": 2, "Friendly": 6}
 KEPT_BACK = {"factionId", "custom"}  # fields of a shop's record that no player is sent (Amendment 1, Q4)
 SHOP_FIELDS = {"id", "size", "standing", "stock"}  # fields of every shop's record: the case names them
-# The contract's thirteen things that are used up and are no potion, ammunition or scroll (Amendment 2): half price.
-USED_UP = {"bead-of-force", "bead-of-nourishment", "dust-of-disappearance", "dust-of-dryness", "dust-of-sneezing-and-choking",
-           "feather-token-anchor", "feather-token-bird", "feather-token-fan", "feather-token-swan-boat", "feather-token-tree",
-           "feather-token-whip", "sovereign-glue", "universal-solvent"}
-# Things the book's own text says are gone, or lose their magic, by being used, with no charges, and which the contract
-# still prices whole. The SRD halves what is used up, so the lane does not call that right: such a line is not graded (S6).
-USED_UP_UNLISTED = {"elemental-gem", "manual-of-golems", "candle-of-invocation", "necklace-of-fireballs", "bag-of-beans", "deck-of-illusions"}
+# The contract's things that are used up and are no potion, ammunition or scroll: half price. Thirteen by Amendment 2, and
+# three that join them by Amendment 3. They are kept apart, so that the least number of the thirteen stays what it was.
+THIRTEEN = {"bead-of-force", "bead-of-nourishment", "dust-of-disappearance", "dust-of-dryness", "dust-of-sneezing-and-choking",
+            "feather-token-anchor", "feather-token-bird", "feather-token-fan", "feather-token-swan-boat", "feather-token-tree",
+            "feather-token-whip", "sovereign-glue", "universal-solvent"}
+JOINED = {"elemental-gem", "manual-of-golems", "candle-of-invocation"}
+USED_UP = THIRTEEN | JOINED
+# Things that hold many uses: whole, by the app's own choice (Amendment 3).
+STAYS_WHOLE = {"necklace-of-fireballs", "bag-of-beans", "deck-of-illusions"}
+# Used up pot by pot, as sovereign glue is ounce by ounce, and neither list of the contract has it: such a line is not graded (S7).
+USED_UP_UNLISTED = {"marvelous-pigments"}
 
 
 class BadInput(Exception):
@@ -284,6 +292,32 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
+def other_script(name):
+    """Whether the name holds a letter outside a to z, big or small (Amendment 3). A letter is what Unicode calls one."""
+    return any(ch.isalpha() and not ch.isascii() for ch in name)
+
+
+def good_of(name):
+    """The `good` of a name."""
+    return name.strip().lower() if other_script(name) else slug(name)
+
+
+def clear_name(name):
+    """Refuses a name whose `good` hangs on what the contract does not say: what a letter is, and what a space is."""
+    if name.isascii():
+        return
+    # a sign that is a letter by one count and not by another: a mark set on a letter, a letter number, a ringed letter
+    # (an emoji's variation sign is none), a sign this Unicode does not know
+    odd = any(not ch.isalpha() and (unicodedata.category(ch) in ("Mn", "Mc", "Nl", "Cn", "Co", "Cs") or ch.lower() != ch.upper())
+              and not 0xFE00 <= ord(ch) <= 0xFE0F for ch in name)
+    if odd and not other_script(name):
+        raise Ungradable("N1: whether %r holds a letter outside a to z hangs on what a letter is" % name)
+    if other_script(name) and not other_script(name.lower()):
+        raise Ungradable("N1: %r holds a letter outside a to z only until its letters are made small" % name)
+    if other_script(name) and re.search(r"^[\x1c-\x1f\x85\ufeff]|[\x1c-\x1f\x85\ufeff]$", name):
+        raise Ungradable("N1: %r has a sign at one end that may or may not be a space" % name)
+
+
 def signed(n):
     return "0" if n == 0 else "%+d" % n
 
@@ -320,7 +354,7 @@ def load_rules(root=None):
     for book, e in entries:
         entry = {"id": e["id"], "name": e["name"], "cost": book_price(book, e), "bundle": bool(e.get("bundle")),
                  "half": book == "magic" and potion_or_ammunition(e), "rarity": str(e.get("rarity")).strip().lower(),
-                 "used_up": e["id"] in USED_UP,
+                 "used_up": e["id"] in THIRTEEN, "stays_whole": e["id"] in STAYS_WHOLE,
                  "scroll": e["name"].startswith("Spell Scroll")}
         ids.setdefault(e["id"], entry)
         names.setdefault(e["name"].strip().lower(), entry)
@@ -482,13 +516,16 @@ def lay(case, answer):
 
 def purchase(name, key, shop, price, day, region, old, hero=None):
     """What the record of one purchase must hold. day and region are ABSENT, a value, or None (the case does not say)."""
-    good = ABSENT if old else (slug(name) if isinstance(name, str) else TEXT)
+    if not old and isinstance(name, str):
+        clear_name(name)
+    good = ABSENT if old else (good_of(name) if isinstance(name, str) else TEXT)
     p = {"item": name, "priceCp": price, "shopId": shop, "stockKey": key, "good": good}
     if day is not None:
         p["day"] = day
     if old or region is not None:
         p["regionId"] = ABSENT if old else region
-    rec = {"type": "purchase", "payload": p}
+    # no line of this lane carries a campaign's id (Amendment 3), on the record or in its payload
+    rec = {"type": "purchase", "payload": dict(p, campaignId=ABSENT), "campaignId": ABSENT}
     if hero is not None:
         rec["characterId"] = hero
     return rec
@@ -690,7 +727,7 @@ def price_truth(case, R):
         new = {f: r[f] for f in ROW_FIELDS}
         entry, _ = find_entry(r, R)
         if entry is not None and entry["id"] in USED_UP_UNLISTED:
-            raise Ungradable("%s is used up by its own text and the contract prices it whole (S6)" % entry["id"])
+            raise Ungradable("%s is used up by its own text and the contract prices it whole (S7)" % entry["id"])
         if entry is None:
             unknown += 1
         else:
@@ -724,11 +761,14 @@ def price_tags(case, want, R):
         if how != "id":
             tags.add("a thing found by name or by replaces")
         for field, tag in (("half", "a potion or ammunition"), ("scroll", "a Spell Scroll"),
-                           ("used_up", "one of the thirteen things that are used up"), ("bundle", "a thing sold by the bundle")):
+                           ("used_up", "one of the thirteen things that are used up"),
+                           ("stays_whole", "a thing of many uses that stays whole"), ("bundle", "a thing sold by the bundle")):
             if entry[field]:
                 tags.add(tag)
         if entry["used_up"]:
             tags.add(("rarities of the thirteen (kinds)", entry["rarity"]))
+        if entry["id"] in JOINED:
+            tags.add(("the three that join the thirteen (kinds)", entry["id"]))
     return tags
 
 
@@ -750,16 +790,16 @@ def seller_ok(case):
     need(is_int(case["row"]["priceCp"]) and case["row"]["priceCp"] >= 1, "a price that is not whole copper")
 
 
-def same_good(case, b):
-    return slug(b["name"]) == slug(case["row"]["name"])
+def same_good(case, b, good=good_of):
+    return good(b["name"]) == good(case["row"]["name"])
 
 
-def steps_bought(case):
+def steps_bought(case, good=good_of):
     c = case["campaign"]
     if c is None or c["region"] is None:
         return 0
     return sum(max(0, 10 - (c["day"] - b["day"])) for b in case["bought"]
-               if is_int(b["day"]) and not b["old"] and same_good(case, b) and b["region"] == c["region"] and c["day"] - b["day"] >= 0)
+               if is_int(b["day"]) and not b["old"] and same_good(case, b, good) and b["region"] == c["region"] and c["day"] - b["day"] >= 0)
 
 
 def demand_truth(case, R):
@@ -768,8 +808,10 @@ def demand_truth(case, R):
     if c is not None:
         region_ok(c)
         need(is_int(c["day"]), "a campaign with no day")
+    clear_name(case["row"]["name"])
     log = []
     for b in case["bought"]:
+        need("campaignId" not in b, "a purchase with a campaign's id: no line of this lane has one")
         need(isinstance(b["old"], bool), "`old` is not true or false")
         day = ABSENT if b["day"] is None else b["day"] if c is not None else None
         log.append(purchase(b["name"], TEXT, b["shop"], PRICE, day, ABSENT if b["region"] is None else b["region"], b["old"]))
@@ -803,6 +845,11 @@ def demand_tags(case, want, R):
         return tags | {"a campaign with no region"}
     if steps_bought(case) > 100:
         tags.add("at the most")
+    near = [b for b in case["bought"] if other_script(b["name"]) and not b["old"] and b["region"] == c["region"] and is_int(b["day"]) and 0 <= c["day"] - b["day"] < 10]
+    # it shows the rule only when the rule from before takes the two for one thing, and so asks for another factor
+    if (other_script(case["row"]["name"]) and {True, False} <= {same_good(case, b) for b in near if same_good(case, b, slug)}
+            and min(100, steps_bought(case)) != min(100, steps_bought(case, slug))):
+        tags.add("two things named in another script, and one of them counts")
     for b in case["bought"]:
         day = b["day"] if is_int(b["day"]) else read_loosely(b["day"])
         age = 0 if day is None else c["day"] - math.floor(day)
@@ -988,7 +1035,7 @@ def regard_extra(row, case, want):
         out.append("player.fields: %s" % "; ".join("%s: %s" % (what, ", ".join(sorted(f))) for what, f in (("sent and should not be", sent - due), ("not sent", due - sent)) if f))
     for i, rec in enumerate(row["log"]):
         p = rec["payload"]
-        if p.get("good") is not None and p["good"] != slug(p["item"]):
+        if p.get("good") is not None and p["good"] != good_of(p["item"]):
             out.append("log[%d]: good %r is not %r's" % (i, p["good"], p["item"]))
     return out
 
@@ -1356,7 +1403,7 @@ def line_of(name, case, want):
     if name == "regard.jsonl":  # a planted record's `good` goes with its planted item
         for rec in row["log"]:
             if "good" in rec["payload"]:
-                rec["payload"]["good"] = slug(rec["payload"]["item"])
+                rec["payload"]["good"] = good_of(rec["payload"]["item"])
     return row
 
 
@@ -1730,7 +1777,7 @@ def honest_grade(result, run_dir):
         "7. **What this lane cannot see:** the screens (no browser is opened), and so whether every place that shows a "
         "standing uses the words: only the Story, two charts and the web of ties are sampled; that a screen saves what "
         "these functions answer; what a player is sent inside a field (only the fields' names, the regard and the shelf's keys are seen); which goods "
-        "a new shop has; whether a purchase in the Story really happened; two devices at once; whether the prices, the "
+        "a new shop has; whether a purchase in the Story really happened; two devices at once; that another campaign's sales make nothing dearer; whether the prices, the "
         "cart days and the marks make a good game; that the command calls the shipped modules and holds no copy of a "
         "rule (the lane never opens the builder's code).",
         "8. **Rollback:** this lane deploys nothing.",
@@ -1786,6 +1833,9 @@ def _fx_price():
                   "reserve": j == 2} for j, (name, tail, kind) in enumerate(lines)]
         if i < 20 and i % 4 == 1:
             stock.append({"key": used[i // 4 % 4][1], "name": used[i // 4 % 4][0], "kind": "magic", "priceCp": 9, "costCp": 5, "qty": 1, "reserve": False})
+        if i < 15 and i % 4 == 2:
+            tail = ("elemental-gem", "manual-of-golems", "candle-of-invocation", ("bag-of-beans", "deck-of-illusions", "necklace-of-fireballs"))[i // 4]
+            stock += [{"key": "9-" + t, "name": "Thing", "kind": "magic", "priceCp": 9, "costCp": 5, "qty": 1, "reserve": False} for t in ([tail] if isinstance(tail, str) else tail)]
         out.append({"id": "P%d" % i, "shop": {"type": list(MARKUP)[(i // 4 + i) % 4], "size": "town", "has": list(has), "stock": stock}})
     return out
 
@@ -1815,6 +1865,10 @@ def _fx_demand():
     add([{"day": 2.5, "region": None}, {"day": 7, "region": None}, {"day": "soon"}], campaign=False)
     add([], campaign=False)
     add([{"day": None, "region": None}], campaign=False, attitude=5)
+    add([{"name": "炎の剣"}, {"name": "氷の剣"}])  # two things in another script (Amendment 3): one good by the rule from before
+    out[-1]["row"]["name"] = "炎の剣"
+    add([{"name": " ÉPÉE du Roi "}, {"name": "Épée du roi", "day": 28}])
+    out[-1]["row"]["name"] = "épée du roi"
     return out
 
 
@@ -1998,7 +2052,7 @@ def _run(files, breaks, mode="dev", broken=None, clean=True, stand_in=False, exi
 
 
 def _by_hand(R):
-    """The answers of Amendments 1 and 2 on small cases worked out by hand from its text, not by this file's rules: (what, what the
+    """The answers of Amendments 1 to 3 on small cases worked out by hand from its text, not by this file's rules: (what, what the
     rules give, what the text gives)."""
     shop = {"id": "shop-a1", "size": "town"}  # carts on days 2, 6, 10
     rope = {"key": "0-rope", "kind": "gear", "rarity": None, "qty": 6}
@@ -2028,6 +2082,17 @@ def _by_hand(R):
             return [r["priceCp"] / 100 for r in price_truth({"shop": {"type": type, "size": "town", "has": [], "stock": rows}}, R)["after"]]
         except Ungradable:
             return "not graded"
+
+    def named(*names, by=good_of):
+        """Bought today, one of each; the first is asked for."""
+        return steps_bought({"campaign": {"day": 3, "region": "r"}, "row": {"name": names[0]}, "bought": [dict(pot, name=n, day=3) for n in names]}, by)
+
+    def clear(name):
+        try:
+            clear_name(name)
+        except Ungradable:
+            return False
+        return True
     return [
         ("Q0: all three ways lost is `caught`, with tries left and with none", [refused(lost), refused(lost, tries=9)], ["caught"] * 2),
         ("Q1: five sales, of days 1, null, 2.5, text, true and -3: two count on a dated look, all with no day", [left_on(shop, rope, sold, d) for d in (1, 2, None)], [4, 6, 0]),
@@ -2048,7 +2113,16 @@ def _by_hand(R):
         ("S4: a bead of force at a dealer in magic is 2,300 GP", priced("bead-of-force", type="arcane"), [2300]),
         ("S4: scrolls are not halved; a potion and ammunition are, as before", priced("spell-scroll-level-3", "spell-scroll-cantrip", "potion-of-climbing", "ammunition-2"), [300, 30, 50, 2000]),
         ("S4: a thing that is not used up is whole", priced("bag-of-holding", "gem-of-brightness", "ring-of-three-wishes"), [400, 400, 200000]),
-        ("S6: what the contract's list leaves out is not graded", [priced(i) for i in sorted(USED_UP_UNLISTED)], ["not graded"] * 6),
+        ("S6: the three that join are half: a gem 200, the manual and the candle 20,000", priced("elemental-gem", "manual-of-golems", "candle-of-invocation"), [200, 20000, 20000]),
+        ("S6: the three of many uses are whole", priced("necklace-of-fireballs", "bag-of-beans", "deck-of-illusions"), [4000, 4000, 400]),
+        ("S7: the pigments, on neither list, are not graded", priced("marvelous-pigments"), "not graded"),
+        ("R188: a name with a letter of another script is kept, cut and made small", [good_of(n) for n in ("  Épée du Roi +1 ", "炎の剣", "МЕЧ-2", "Ænd's  Bow")],
+         ["épée du roi +1", "炎の剣", "меч-2", "ænd's  bow"]),
+        ("R188: every other name keeps the rule it had", [good_of(n) for n in ("  Iron  POT ", "Smith\u2019s Tools", "+1 Dagger \u2605", "\u2694\ufe0f", "10\u20442 Rope")],
+         ["iron-pot", "smith-s-tools", "1-dagger", "", "10-2-rope"]),
+        ("R188: two swords in another script are two things, and were one", [named("炎の剣", "氷の剣", "炎の剣 "), named("炎の剣", "氷の剣", "炎の剣 ", by=slug)], [20, 30]),
+        ("N1: a name whose letters are in doubt is not graded", [clear(n) for n in ("e\u0301pe\u0301e", "Ring \u2163", "\u24b6 Bow", "\u212anife", "\ufeffÉpée", "Épée", "\u2694\ufe0f Bow", "Bow \u2605")],
+         [False] * 5 + [True] * 3),
     ]
 
 
@@ -2095,8 +2169,14 @@ def selftest():
     gone_twice["steps"].append({"do": "remove", "faction": "dove", "standings": {}, "suggested": [], "done": None, "event": None})
     planted("MARGINAL", swap("ripples.jsonl", lambda rows: rows + [gone_twice]), "every graded unit right, and one the contract does not let the lane grade", reqs=[], says="Q8")
     gem = copy.deepcopy(good["price_again.jsonl"][0])
-    gem["shop"]["stock"].append(dict(gem["shop"]["stock"][0], key="9-elemental-gem", name="Elemental Gem", kind="magic"))
-    planted("MARGINAL", swap("price_again.jsonl", lambda rows: rows + [gem]), "a thing that is used up and is not on the contract's list", reqs=[], says="S6")
+    gem["shop"]["stock"].append(dict(gem["shop"]["stock"][0], key="9-marvelous-pigments", name="Marvelous Pigments", kind="magic"))
+    planted("MARGINAL", swap("price_again.jsonl", lambda rows: rows + [gem]), "a thing that is used up and is on neither list of the contract", reqs=[], says="S7")
+    mark = copy.deepcopy(good["demand.jsonl"][0])
+    mark["row"]["name"] = "E\u0301pe\u0301e"
+    planted("MARGINAL", swap("demand.jsonl", lambda rows: rows + [mark]), "a name whose letters are in doubt", reqs=[], says="N1")
+    theirs = copy.deepcopy(good["demand.jsonl"][0])
+    theirs["bought"][0]["campaignId"] = "c2"
+    planted("FAIL", swap("demand.jsonl", lambda rows: rows + [theirs]), "a case with another campaign's sale, which no line has", reqs=["MKT-02"])
     badkey = copy.deepcopy(good["price_again.jsonl"][0])
     badkey["shop"]["stock"][0]["key"] = badkey["after"][0]["key"] = "ninechars-dagger"
     planted("FAIL", swap("price_again.jsonl", lambda rows: rows + [badkey]), "a key of nine characters before the dash", reqs=["MKT-01"])
@@ -2117,9 +2197,12 @@ def selftest():
     planted("MEASURING", swap("regard.jsonl", lambda rows: [r for r in rows if r["shop"]["standing"] > -6]), "coverage: no Hostile shop",
             says="Hostile with the mark spent: 0 of 3")
     planted("MEASURING", swap("steps.jsonl", lambda rows: [r for r in rows if r["value"] != 7]), "coverage: one whole number has no line")
-    thirteen = lambda r, *but: any(k["key"].endswith(tuple(USED_UP | {"old-jar"})) and not k["key"].endswith(but) for k in r["shop"]["stock"])  # noqa: E731
+    thirteen = lambda r, *but: any(k["key"].endswith(tuple(THIRTEEN | {"old-jar"})) and not k["key"].endswith(but) for k in r["shop"]["stock"])  # noqa: E731
     for name, line, drop in (("price_again.jsonl", "price_again: one of the thirteen things that are used up: 0 of 3", thirteen),
                              ("price_again.jsonl", "price_again: rarities of the thirteen (kinds): 1 of 2", lambda r: thirteen(r, "dryness", "anchor")),
+                             ("price_again.jsonl", "price_again: the three that join the thirteen (kinds): 2 of 3", lambda r: "manual-of-golems" in json.dumps(r["shop"])),
+                             ("price_again.jsonl", "price_again: a thing of many uses that stays whole: 0 of 1", lambda r: "bag-of-beans" in json.dumps(r["shop"])),
+                             ("demand.jsonl", "demand: two things named in another script, and one of them counts: 0 of 1", lambda r: r["row"]["name"] == "炎の剣"),
                              ("steps.jsonl", "steps: a text that reads as a number: 0 of 1", lambda r: r["value"] == "3"),
                              ("demand.jsonl", "demand: a purchase whose day is no whole number: 0 of 2", lambda r: r["campaign"] and any(not is_int(b["day"]) for b in r["bought"])),
                              ("ripples.jsonl", "ripples: a value past 10 or below -10: 0 of 2", lambda r: any(abs(s.get("value", 0)) > 10 for s in r["steps"])),
@@ -2238,6 +2321,10 @@ def selftest():
         return how
     ruled("price_again.jsonl", priced_as(USED_UP, 2), "a thing that is used up is priced whole (S4)")
     ruled("price_again.jsonl", priced_as({"sovereign-glue"}, 2), "one of the thirteen alone is priced whole (S4)")
+    for thing in sorted(JOINED):
+        ruled("price_again.jsonl", priced_as({thing}, 2), "%s is priced whole (S6)" % thing)
+    for thing in sorted(STAYS_WHOLE):
+        ruled("price_again.jsonl", priced_as({thing}, 0.5), "%s is priced at half (S6)" % thing)
     ruled("price_again.jsonl", priced_as({"spell-scroll-level-3"}, 0.5), "a Spell Scroll is halved with what is used up (S4)")
     dear = lambda r: r["answer"]["demand"] > 1  # noqa: E731
     one("demand.jsonl", dear, put("answer", "priceCp", lambda v: v + 1), "a price one copper out")
@@ -2253,6 +2340,25 @@ def selftest():
             return math.floor(read_loosely(b["day"]) or 0)
         return dict(want, answer=demand_truth(dict(case_, bought=[dict(b, day=day(b)) for b in case_["bought"]]), R)["answer"])
     ruled("demand.jsonl", floors, "a purchase of half a day, or of a day that is text, makes a thing dearer (Q1)")
+
+    def named_by(good, log=False):
+        """The app makes `good` of a name by another rule: in the price alone, or in the record alone."""
+        def how(case_, want):
+            steps = min(100, steps_bought(case_, good))
+            if log:
+                return dict(want, log=[dict(e, payload=dict(e["payload"], good=good(b["name"]))) if not b["old"] else e for e, b in zip(want["log"], case_["bought"])]
+                            + want["log"][len(case_["bought"]):])
+            c = case_["campaign"]
+            return dict(want, answer=dict(want["answer"], demand=(200 + steps) / 200,
+                                          priceCp=price_of(case_["row"]["priceCp"], c and c["regionMod"], case_["attitude"], case_["shop"]["standing"], (200 + steps) / 200)))
+        return how
+    ruled("demand.jsonl", named_by(slug), "two things in another script are taken for one (R188)")
+    ruled("demand.jsonl", named_by(lambda n: n.strip() if other_script(n) else slug(n)), "a name in another script is not made small (R188)")
+    ruled("demand.jsonl", named_by(lambda n: n.lower() if other_script(n) else slug(n)), "the spaces round a name in another script are not cut (R188)")
+    ruled("demand.jsonl", named_by(lambda n: n.strip().lower()), "every name is kept as it is written, an English one too (R188)")
+    ruled("demand.jsonl", named_by(slug, log=True), "the record holds the good of the rule from before (R188)")
+    one("demand.jsonl", lambda r: r["log"], put("log", 0, "campaignId", "c1"), "a record carries a campaign's id, which no line has (R189)")
+    one("round_trip.jsonl", yes, put("log", -1, "payload", "campaignId", "c1"), "a record's payload carries a campaign's id (R189)")
     one("round_trip.jsonl", lambda r: r["n"] > 1, put("offers", 1, lambda v: v * 5), "a thing sells for more than it cost")
     one("round_trip.jsonl", yes, put("log", -1, "payload", "priceCp", lambda v: v + 1), "the purse pays another price than the record")
     raised = lambda r: r["steps"][-1]["raised"]  # noqa: E731
