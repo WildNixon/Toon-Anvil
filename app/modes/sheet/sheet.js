@@ -1645,7 +1645,7 @@ function spellPanel(d) {
   // slot and either will do, so when both would the choice is theirs.
   const castButtons = (s, granted) => {
     const add = (label, how, quiet = false) => el('button', {
-      class: `act small${quiet ? ' ghost' : ''}`, onClick: () => castSpell(s, how),
+      class: `act small${quiet ? ' ghost' : ''}`, 'data-keep': `cast:${s.id}:${label}`, onClick: () => castSpell(s, how),
       // Said plainly rather than left to fail: there is no slot for it.
       disabled: label === 'Cast' && s.level > 0 && !pickSlot(sc, s.level),
     }, label);

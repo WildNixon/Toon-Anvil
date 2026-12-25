@@ -7,9 +7,14 @@ import unittest
 
 import tests.test_v37_fix_screens as fix
 import tests.test_v37_trade_screens as trades
-from tests.test_v37_fix_screens import FOCUS
+from tests.test_link import hero
+from tests.test_v37_effects import PANEL
+from tests.test_v37_fix_screens import DIE, FOCUS, VENOM
 
 setUpModule, tearDownModule = fix.setUpModule, fix.tearDownModule
+
+SPELL = "() => document.activeElement.closest('.spell')?.querySelector('strong').textContent + '/' + document.activeElement.textContent"
+
 
 class Trades(trades.Trading):
     ask = fix.Phones.ask
@@ -56,6 +61,57 @@ class Trades(trades.Trading):
         self.shows(bob, "3 GP", ".trades")
         self.twice(bob, ".trades", "Yes, trade")
         self.assertEqual(self.states(), ["open", "open", "waiting"])
+
+
+class Keys(fix.Table):
+    def test_cast_goes_back_to_the_same_spell(self):
+        self.table()
+        ann = self.phone("ann", self.ann)
+        ann.click("main .tabs button:text-is('Spells')")
+        last = ann.locator("main button:text-is('Cast')").last
+        last.focus()
+        mine = ann.evaluate(SPELL)
+        self.assertNotEqual(mine, ann.locator("main button:text-is('Cast')").first.evaluate(
+            "(b) => b.closest('.spell').querySelector('strong').textContent + '/Cast'"))
+        for how in ("Escape", "Enter"):
+            ann.locator("main button:text-is('Cast')").last.focus()
+            ann.keyboard.press("Enter")
+            ann.wait_for_selector(".action-sheet")
+            ann.keyboard.press("Enter")
+            ann.wait_for_selector(".give-who")
+            if how == "Enter":
+                ann.keyboard.press("Space")
+                ann.focus(".action-sheet button:text-is('Give it')")
+            ann.keyboard.press(how)
+            ann.wait_for_timeout(1200)
+            self.assertEqual((ann.locator(".action-sheet").count(), ann.evaluate(SPELL)), (0, mine), how)
+
+    def test_a_feature_keeps_its_button(self):
+        kin = hero("ann", "Ann")
+        self.keep("characters", {**kin, "abilities": {**kin["abilities"], "wis": 16}, "classes": [{"class": "monk", "level": 5}]})
+        self.table()
+        ann = self.phone("ann", self.ann)
+        ann.click("main .tabs button:text-is('Features')")
+        ann.locator("details.feature summary", has_text="Stunning Strike").first.click()
+        ann.focus(".give-at")
+        ann.keyboard.press("Enter")
+        ann.wait_for_selector(".give-who")
+        ann.focus(".action-sheet button:text-is('Nobody: it missed, or they saved')")
+        ann.keyboard.press("Enter")
+        self.shows(ann, "4 left", ".give-cost")
+        ann.wait_for_timeout(300)
+        self.assertEqual(ann.evaluate(FOCUS), "Give Stunning Strike")
+
+    def test_the_panel_keeps_the_focus(self):
+        self.table()
+        self.give("bob", DIE, VENOM)
+        bob = self.phone("bob", self.bob)
+        for words_, left, at in (("Use it", ["Venom"], "Effects"), ("Take it off", [], "Bob")):
+            bob.locator(f"{PANEL} button:text-is('{words_}')").last.focus()
+            bob.keyboard.press("Enter")
+            self.came(lambda: self.has("bob"), left)
+            bob.wait_for_timeout(900)
+            self.assertIn(at, bob.evaluate(FOCUS))
 
 
 if __name__ == "__main__":

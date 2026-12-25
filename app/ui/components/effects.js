@@ -17,7 +17,7 @@ import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../.
 import { given, giveBack, heldNow, owe, priceOf } from '../../core/owed.js';
 import { db } from '../../core/db.js';
 import { saveWorked } from '../../app.js';
-import { askSheet, holdFocus, loadSheet } from '../kit.js';
+import { askSheet, holdFocus, keepFocus, loadSheet } from '../kit.js';
 import { safeRollPayload } from './dicerail.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 
@@ -311,7 +311,7 @@ export async function giveAt(at, feature, live, press) {
   if (!spec.self && !takers(spec, character, live || shownFight()).length) { at.append(el('p', { class: 'fine give-at' }, nobodyHere(spec))); return; }
   const cost = costOf(feature, derived);
   const off = Boolean(cost) && cost.left < cost.n;
-  at.append(...[el('button', { type: 'button', class: 'act small give-at', 'data-keep': `give-at:${feature}`, disabled: off, onClick: press }, `Give ${spec.name}`),
+  at.append(...[el('button', { type: 'button', class: 'act small give-at', 'data-keep': `give-at:${feature}`, disabled: off, onClick: () => keepFocus(press) }, `Give ${spec.name}`),
     cost ? el('small', { class: 'give-cost' }, off ? ` No ${cost.name} left` : ` Costs ${cost.n} ${cost.name}, ${cost.left} left`) : null].filter(Boolean));
 }
 
@@ -469,20 +469,21 @@ export function heroPanel(hero, live, redraw) {
   const owed = (hero.toGive || []).filter((x) => !inHand.has(x.act));
   if (!has.length && !holds && !owed.length) return null;
   const fight = live || shownFight();
-  const panel = el('section', { class: 'panel rivets effects', 'aria-label': 'Effects' }, el('h3', {}, 'Effects'));
+  const panel = el('section', { class: 'panel rivets effects', 'aria-label': 'Effects' }, el('h3', { tabindex: '-1', 'data-keep': 'effects:head' }, 'Effects'));
   if (has.length) {
-    panel.append(lines(has, fight, async (what, e) => {
+    panel.append(lines(has, fight, (what, e) => keepFocus(async () => {
       if (what === 'use') await useOne({ hero: hero.id }, e); else await lift('end', { hero: hero.id }, e);
       redraw();
-    }));
+    })));
   }
   for (const x of owed) {
-    const button = (words, onClick, ghost = '') => el('button', { type: 'button', class: `act${ghost} small`, onClick }, words);
+    const button = (words, press, ghost = '') => el('button', { type: 'button', class: `act${ghost} small`, 'data-keep': `owed:${x.act}:${words}`,
+      onClick: () => keepFocus(() => press().then(redraw)) }, words);
     panel.append(el('div', { class: 'given-mine' }, el('p', {}, `${x.name} is paid for, and nobody has it yet.`),
-      gone(x, hero, fight) ? null : button('Give it', () => giveNow({ spell: x.spell, feature: x.feature, act: x.act }, hero, live, x.level, true).then(redraw)),
+      gone(x, hero, fight) ? null : button('Give it', () => giveNow({ spell: x.spell, feature: x.feature, act: x.act }, hero, live, x.level, true)),
       button('Take it back', () => once(`back:${x.act}`, async () => {
         if (await landed(x.act).catch(() => null)) await closed(hero, x.act); else await undo(x.act);
-      }).then(redraw), ' ghost')));
+      }), ' ghost')));
   }
   if (holds && !(hero.toGive || []).some((x) => x.name === hero.concentration)) {
     const mine = hero.concentrationId || hero.concentration;
@@ -494,8 +495,8 @@ export function heroPanel(hero, live, redraw) {
     const cast = hero.concentrationClock;         // which slot it was, for how many it is for
     panel.append(el('div', { class: 'given-mine' }, el('p', {}, on.length ? `Your ${hero.concentration} is on ${inWords(on)}.`
       : `Nobody has your ${hero.concentration} yet.${some_ ? '' : ` ${nobodyHere(spec)}`}`),
-    on.length || !some_ ? null : el('button', { type: 'button', class: 'act small', onClick: () => giveNow({ spell: spec.spell }, hero, live,
-      cast?.id === mine ? cast.level ?? null : null, false).then(redraw) }, 'Give it')));
+    on.length || !some_ ? null : el('button', { type: 'button', class: 'act small', 'data-keep': 'give:held', onClick: () => keepFocus(() => giveNow({ spell: spec.spell }, hero, live,
+      cast?.id === mine ? cast.level ?? null : null, false).then(redraw)) }, 'Give it')));
   }
   return panel;
 }
@@ -564,11 +565,11 @@ export function rowPanel(c, fight, { rows = null, act = false, redraw } = {}) {
   const hero = isHero(c) && getState().characters.find((x) => x.id === c.characterId);
   const effects = (hero ? hero.effects : fight?.effects?.[c.id]) || [];
   if (!effects.some((e) => !e.over)) return null;
-  return lines(effects, fight, act ? async (what, e) => {
+  return lines(effects, fight, act ? (what, e) => keepFocus(async () => {
     const on = hero ? { hero: hero.id } : { row: c.id };
     if (what === 'use') await useOne(on, e, { rows }); else await lift(what, on, e, rows);
     redraw();
-  } : null);
+  }) : null);
 }
 
 /** "Bless 7 rounds left", for a row that has no room for more. */

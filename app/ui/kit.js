@@ -76,6 +76,12 @@ export function giveBack(back) {
   eyes.observe(document.body, { childList: true, subtree: true });
 }
 
+/** Do what a button is for, which may redraw what it stands in, and leave the focus with it. */
+export async function keepFocus(work) {
+  const back = holdFocus();
+  try { return await work(); } finally { giveBack(back); }
+}
+
 /** What is redrawn in a sheet does not lose the focus. */
 function keepsFocus(sheet) {
   let at = null;
