@@ -122,6 +122,31 @@ class Collector(unittest.TestCase):
         self.assertEqual(said["rows"], {f"{n}.jsonl": len(self.sound[n]) for n in LINES})
         self.assertEqual([r for n in LINES for r in self.sound[n] if "app_error" in r], [])
 
+    def test_every_line_has_the_fields_the_contract_names(self):
+        stands = {"id", "size", "standing"}
+        lines = {
+            "shelf_days": {"shop", "sales", "looks", "record_same", "log"},
+            "price_again": {"shop", "offered", "after", "changed", "unknown", "offered_after", "twice_same"},
+            "demand": {"campaign", "shop", "row", "bought", "attitude", "answer", "log"},
+            "round_trip": {"shop", "attitude", "row", "buy_at", "n", "sell_at", "paid", "cost", "offers", "log"},
+            "regard": {"shop", "steps", "player", "record_fields", "log"},
+            "haggle": {"shop", "day", "past", "ask", "door", "result", "event", "after", "log"},
+            "ripples": {"factions", "day", "steps", "player_told"},
+            "steps": {"value", "words", "story", "chart_dm", "chart_player", "tie"},
+        }
+        shops = {
+            "shelf_days": {"id", "size", "campaignId", "stock"}, "price_again": {"type", "size", "has", "stock"},
+            "demand": stands, "round_trip": stands | {"stock"}, "regard": stands | {"made", "stock"},
+            "haggle": {"id", "standing", "haggle"},
+        }
+        for name in LINES:
+            for r in self.sound[name]:
+                self.assertEqual(({"id"} | lines[name]) - set(r), set(), f"{name} {r['id']}")
+                self.assertEqual(shops.get(name, set()) - set(r.get("shop", {})), set(), f"{name} {r['id']}: shop")
+        for r in self.sound["round_trip"]:
+            (row,) = r["shop"]["stock"]
+            self.assertEqual(({k: row[k] for k in r["row"]}, row["qty"]), (r["row"], 12), r["id"])
+
     def test_two_runs_write_the_same_bytes(self):
         collect(self.tree, self.top / "again")
         for n in LINES:

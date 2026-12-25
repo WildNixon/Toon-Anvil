@@ -445,7 +445,7 @@ function demandRows() {
 function tripCases() {
   const out = [];
   const add = (what, n, bought_, sold, { standing = 0, attitude = 0, size = 'town' } = {}, ...asks) => out.push({ asks,
-    shop: { id: 'shop-g2', size, standing }, attitude, row: what,
+    shop: { id: 'shop-g2', size, standing, stock: [{ ...what, kind: 'gear', qty: 12 }] }, attitude, row: what,
     buy_at: { day: bought_[0], region: VALE, regionMod: bought_[1] },
     n, sell_at: { day: sold[0], region: sold[2] || VALE, regionMod: sold[1] } });
   const best = { standing: 10, attitude: 20 };
@@ -487,8 +487,8 @@ function tripRows() {
   built['round_trip.jsonl'] = cases;
   files['round_trip.jsonl'] = cases.map((c, n) => {
     const q = asking();
-    const shelf = { ...c.row, kind: 'gear', qty: 12 };
-    const shop = shopOf({ ...c.shop, custom: OFF, stock: [shelf] });
+    const shop = shopOf({ ...c.shop, custom: OFF });
+    const [shelf] = shop.stock;
     const log = haggledTo(q, shop, c.attitude, c.buy_at.day);
     const at = hereIn(q, c.buy_at);
     const pack = [];
