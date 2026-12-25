@@ -616,13 +616,16 @@ const isSound = (ask) => Boolean(ask) && Object.hasOwn(ABILITY_NAMES, ask.save) 
 /**
  * The casts of this fight that ask for a save and that the DM has not seen
  * to: [{ id, characterId, spell, ask }], oldest first. One that is being asked
- * now is not among them.
+ * now is not among them, nor one whose caster took it back since: nobody got
+ * that spell, and it cost nothing.
  */
 export function openAsks(events, fight) {
   if (!fight?.started || !fight.fightId) return [];
   const done = new Set(fight.asked || []);
   const now = fight.call?.from?.event;
-  return (events || []).filter((ev) => ev?.type === 'spell_cast' && ev.fightId === fight.fightId
+  const back = new Set((events || []).filter((ev) => ev?.type === 'journal' && typeof ev.payload?.back === 'string')
+    .map((ev) => `${ev.characterId} ${ev.payload.back}`));
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && !(ev.payload?.act && back.has(`${ev.characterId} ${ev.payload.act}`)) && ev.fightId === fight.fightId
     && typeof ev.id === 'string' && ev.id && !done.has(ev.id) && ev.id !== now && isSound(ev.payload?.ask))
     .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
       spell: String(ev.payload.spell || 'a spell').slice(0, 60), ask: ev.payload.ask }));

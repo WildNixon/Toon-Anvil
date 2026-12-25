@@ -267,7 +267,7 @@ const unknown = (name) => toast(`Nobody knows if ${name} arrived. Look under Eff
 async function undo(act, why = '') {
   let out;
   if (!await saveWorked((c) => { out = giveBack(c, act); Object.assign(c, out.hero); })) return;
-  if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back` });
+  if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back`, back: act });
   const said = [why.replace(/\.?$/, why && '.'), out.back?.took ? `What ${out.back.name} cost is back.` : ''].filter(Boolean).join(' ');
   if (said) toast(said, why ? 'bad' : 'ok');
 }

@@ -115,7 +115,7 @@ class Asked(Casting):
         self.came(lambda: self.kim().get("concentration"), "Find the Path")
         self.assertEqual(self.kim()["slotState"], {"6": 1})
         self.assertEqual(self.kim()["slotTurn"], {"turn": TURN, "spells": ["Guiding Bolt", "Find the Path"]})
-        self.came(lambda: [e["type"] for e in self.story()], ["spell_cast", "concentration_broken"])
+        self.came(lambda: [e["type"] for e in self.story()], ["spell_cast", "effect_given", "concentration_broken"])
         self.assertEqual(page.crashed, [])
 
     def test_nothing_to_ask_asks_nothing(self):
@@ -144,6 +144,7 @@ class Asked(Casting):
         self.keep("characters", {**self.kim(), "concentration": "Haste"})
         before = self.kim()
         page.click(f"{SHEET} button:has-text('let Bless go')")
+        page.click(f"{SHEET} button:text-is('Give it')")       # only Kim is here, and ticked
         page.wait_for_selector(f"{SHEET} :text('Something changed')")
         self.assertIn("Haste", self.asked(page)[0])
         self.assertEqual((self.kim(), self.story()), (before, []))
@@ -324,7 +325,8 @@ class Said(Casting):
         # One slot fits, so there was no choice to read it from.
         self.cast(page, "Fly")
         self.asked(page)
-        self.answer(page, "Cast it, and let Hold Person go")
+        page.click(f"{SHEET} button:has-text('let Hold Person go')")
+        page.click(f"{SHEET} button:text-is('Give it')")       # only Kim is here, and ticked
         self.told(page, "Fly cast at level 3, 1 target")
 
     def test_in_a_fight_the_dm_is_asked_or_the_player_is_told_he_was_not(self):

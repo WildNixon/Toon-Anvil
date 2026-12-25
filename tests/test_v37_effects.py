@@ -27,7 +27,7 @@ class Effects(Screens):
     def setUp(self):
         super().setUp()
         self.keep("characters", {**hero("ann", "Ann"), "classes": [{"class": "cleric", "level": 5}],
-                                 "spells": {"known": [], "prepared": ["bless", "bane", "aid"]}, "hp": {"current": 20, "max": 38, "temp": 0}})
+                                 "spells": {"known": [], "prepared": ["bless", "bane", "aid"]}, "hasMaterials": ["bless"], "hp": {"current": 20, "max": 38, "temp": 0}})
         self.keep("characters", hero("bob", "Bob"))
         self.keep("characters", hero("kim", "Kim"))
 
@@ -71,6 +71,10 @@ class Effects(Screens):
     def cast(self, page, spell="Bless"):
         page.click("main .tabs button:text-is('Spells')")
         page.locator("main .spell-row, main li, main .panel div", has_text=spell).locator("button:text-is('Cast')").last.click()
+
+    def anyway(self, page):
+        """Yes to what a cast asks first: the spell they hold, and a second slot in one turn."""
+        page.locator(".action-sheet:has(.cast-asks) button").first.click()
 
     def pick(self, page, *names):
         for n in names:

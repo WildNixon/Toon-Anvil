@@ -765,6 +765,8 @@ class FromTheSheet(Table):
         self.press(dm, "Ask for the save")                       # two foes stand, so both are ticked
         self.assertEqual(dm.locator(".call-form [aria-label='Who makes the save'] [aria-pressed='true']").count(), 2)
         shoot(dm, "whole-desk-second")
+        # Who is held is asked too. The DM has not said yet, so nobody is for now.
+        self.press(kim, "Nobody: it missed, or they saved", ".action-sheet")
         # A Ritual on the phone is a note on the desk.
         kim.evaluate(FALLS, HIGH)
         kim.locator("main .spell", has=kim.locator("summary strong:text-is('Detect Magic')")).locator(".cast-ritual").click()

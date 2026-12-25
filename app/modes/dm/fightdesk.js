@@ -24,6 +24,7 @@ import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { conditionRules } from '../../core/conditions.js';
+import { bends } from '../../core/laid.js';
 import {
   ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, foeEdge, heroEvades,
   hitChance, leftToDm, multiattack, readActions, rollEdge, saveMod, spread, timerWords, traitEdge, usualDamage,

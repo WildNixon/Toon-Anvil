@@ -261,6 +261,7 @@ class AtATable(screens.Table):
             ann.wait_for_timeout(700)
             self.cast(ann, "Hold Person")
             self.level(ann, 2)
+            self.anyway(ann)
             ann.wait_for_selector(".give-who")
             self.assertEqual(self.has("bob"), ["Haste"], "it only waits to end")
             if off:

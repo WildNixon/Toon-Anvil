@@ -228,5 +228,7 @@ export function castEvent(hero, spell, done, { res = null, ask = null } = {}) {
     ...(done.without?.length ? { without: done.without } : {}),
     ...(res ? { result: res.line } : {}),
     ...(ask ? { ask } : {}),
+    // Its caster may still take it back, and then the DM is asked nothing.
+    ...(ask && done.owed ? { act: done.owed } : {}),
   } };
 }

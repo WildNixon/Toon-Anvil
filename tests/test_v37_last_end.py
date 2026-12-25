@@ -428,6 +428,7 @@ class AtATable(screens.Table):
             ann.wait_for_timeout(700)
             self.cast(ann, spell)
             self.level(ann, level)
+            self.anyway(ann)
             ann.wait_for_selector(".give-who")
             ann.reload()
             ann.wait_for_selector("main .hero")

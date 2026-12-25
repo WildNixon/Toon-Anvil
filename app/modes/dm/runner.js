@@ -1411,7 +1411,7 @@ export const ritualsHeard = () => (castLines || []).filter((ev) => ev.payload?.r
 
 export function ritualSeen(id) { seenRituals.add(id); }
 
-/** Take the casts in. True when what waits, or a Ritual to tell of, is not what it was. */
+/** Take the casts in, and the lines of those that were taken back. True when what waits, or a Ritual to tell of, is not what it was. */
 export function takeCasts(events) {
   const key = () => JSON.stringify([castsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id)]);
   const was = key();
@@ -1425,7 +1425,7 @@ export function takeCasts(events) {
 /** Read them, for the DM or with no table, fight or no fight. */
 export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
-  const events = await query({ type: 'spell_cast', limit: 60 }).catch(() => null);
+  const events = await query({ type: ['spell_cast', 'journal'], limit: 80 }).catch(() => null);
   return Boolean(events) && takeCasts(events);
 }
 
