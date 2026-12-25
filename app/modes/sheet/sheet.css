@@ -172,6 +172,9 @@
 .extra select { width: calc(100% - 24px); min-width: 0; margin: 0 12px 10px; }
 /* Ten dice of a Fireball take two lines on the card. */
 .rollcard .rc-faces { flex-wrap: wrap; }
+/* Nor do three added dice stand beside each other. */
+.rollcard .rc-detail { flex-wrap: wrap; }
+.rollcard .rc-added { white-space: nowrap; }
 :where([data-seat='player']) .attack {
   display: grid; align-items: center; gap: 2px 14px; padding: 10px 0;
   grid-template-columns: minmax(0, 1fr) auto; border-top: 1px solid var(--etch);
@@ -188,8 +191,41 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 .goods tr:has(+ .goods-words), .goods tr:has(+ .goods-words) td { border-bottom: 0; }
 @media (max-width: 720px) { .weapon-word { min-height: 44px; min-width: 44px; } }
 .tools { margin: 0; padding: 0; }
-.tools li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 4px 0; }
-.tools small { color: var(--muted); }
+.tools li { list-style: none; }
+.tools small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.tool > summary .tool-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-roll { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tool-roll .act { min-height: 48px; min-width: 96px; }
+.tool .in-hand { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 6px 0 0; font-weight: 400; }
+.tool .in-hand[hidden] { display: none; }
+.tool-skill { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; }
+.tool-skill select { flex: 1; min-width: 0; min-height: 44px; }
+.tool-tasks { margin-top: 10px; }
+.tool-task {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 2px;
+  border: 0; border-top: 1px solid var(--etch); background: none; color: var(--ink); cursor: pointer; font: inherit; line-height: 1.25; text-align: left;
+}
+.tool-task:hover { background: var(--etch); }
+.tool-dc { flex: none; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.makes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 12px; margin: 8px 0 0; font-size: 15px; }
+.makes > * { margin: 0; padding: 6px 0; border-top: 1px solid var(--etch); overflow-wrap: anywhere; }
+.makes dd { color: var(--muted); }
+
+/* What a check is up against, and the chance it leaves. */
+.check-line { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; font-size: 15px; }
+.check-line label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.check-line label:last-child { flex: 1 1 140px; min-width: 0; }
+.check-line input { width: 56px; min-height: 44px; font-size: 16px; text-align: center; }
+.check-line select { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
+.chance { font-size: 14px; font-weight: 600; color: var(--accent-text); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; position: relative; }
+
+/* What may still change a roll, under it on its card. */
+.rc-tries { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.rc-tries:empty { display: none; }
+.rc-tries p { flex: 1 0 100%; margin: 0; font-size: 14px; }
+.rc-tries button { min-height: 44px; min-width: 64px; }
+.rc-flag.is-passed { color: var(--ok); }
+.rc-flag.is-failed { color: var(--bad-text); }
 :where([data-seat='player']) .attack:first-of-type { border-top: 0; }
 :where([data-seat='player']) .attack-name { grid-area: name; overflow-wrap: anywhere; }
 :where([data-seat='player']) .attack-name strong { font-size: 18px; }
@@ -282,6 +318,15 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 :where([data-seat='player']) .skill-name { flex: 1; min-width: 0; font-weight: 500; line-height: 1.25; }
 :where([data-seat='player']) .skill:is(.is-prof, .is-expert) .skill-name { font-weight: 700; }
 :where([data-seat='player']) .skill-name small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+:where([data-seat='player']) .skill-mod .chance { display: block; text-align: right; }
+:where([data-seat='player']) .skill-mod .chance[hidden] { display: none; }
+:where([data-seat='player']) .skill-two { display: grid; align-content: start; }
+:where([data-seat='player']) .skill-two .skill { border-bottom: 0; }
+:where([data-seat='player']) .skill-other {
+  min-height: 44px; padding: 4px 2px 4px 21px; border: 0; border-bottom: 1px solid var(--etch); background: none;
+  color: var(--accent-text); cursor: pointer; font: 600 14px/1.25 var(--ui); text-align: left;
+}
+:where([data-seat='player']) .skill-other:hover { background: var(--etch); }
 :where([data-seat='player']) .skill-mod { font-size: 18px; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
 
 /* ---------- spells, features, the pack ---------- */

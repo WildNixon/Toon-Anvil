@@ -25,9 +25,10 @@ import {
 import { compendiumWithCustom, db } from '../../core/db.js';
 import { buildMetric } from '../../core/chartdata.js';
 import { otherSpeeds, setChoice } from '../../core/derive.js';
+import { chanceWords, checkChance } from '../../core/fight.js';
 import { canAttune, countedWords, needsAttunement } from '../../core/items.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
-import { skillLines } from '../../core/feats.js';
+import { craftsOf, skillLines, title as titled, toolFacts } from '../../core/feats.js';
 import { saveCharacter, saveWorked, adjustHp as shellAdjustHp, go } from '../../app.js';
 import * as session from '../../core/session.js';
 import { tradesOf } from '../../ui/trade.js';
@@ -37,11 +38,11 @@ import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
-import { armed, rollModeBar, takeRollMode } from './rollmode.js';
+import { armed, onArmed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
 import { forgetTry } from './agree.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
-import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from './extras.js';
+import { addedDice, deathAfterAll, extrasBar, hasMind, rollPayload, secondTry, stand, swing } from './extras.js';
 import { useRow } from './use.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
@@ -66,21 +67,17 @@ const rollNow = (own) => rollOwn(own, takeRollMode());
  * the Chronicle, and a `roll` event for the shared dice rail - allow-listed,
  * because the event stream reaches every seat at the table. `settle` puts
  * right what hung on the total when a die is added to it, see offerDice().
+ *
+ * `more` is for this screen alone, and for secondTry(): the `dc` this player
+ * knows, whose `floor` lifted the die, and what a death save does by itself
+ * (`death`). None of it goes into an event.
  */
-function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined) {
-  const card = showCard(cardModel({ label, roll: r, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null }));
-  offerDice(card, { kind, label, total: r.total, settle }, draw);
-  log('roll', safeRollPayload({
-    kind,
-    label,
-    faces: r.faces,
-    nat: r.nat,
-    total: r.total,
-    advantage: r.advantage,
-    disadvantage: r.disadvantage,
-    crit: r.isCrit,
-    fumble: r.isFumble,
-  }));
+function tellTable(kind, label, r, extra = null, why = null, because = [], settle = undefined, { dc = null, floor = null, death = null } = {}) {
+  const as = death ? 'death' : kind;
+  const said = { label, extra, why: [why, because.join(', ')].filter(Boolean).join(' · ') || null, kind: as, dc: death ? null : dc, floor };
+  const card = showCard(cardModel({ ...said, roll: r }));
+  secondTry({ card, kind, label, roll: r, settle, dc, floor, said, ...death }, draw);
+  log('roll', rollPayload(kind, label, r, as));
 }
 
 function showCard(model) {
@@ -573,8 +570,8 @@ async function answerFocus(kind, id, roll) {
     change: focusChange });
   if (out?.rolled && out.counted) {
     takeRollMode();
-    tellTable('save', `Save to keep ${out.spell}`, out.rolled, `DC ${out.dc}`, null, [],
-      out.kept ? null : focus.saveAfterAll(out, focusChange));
+    tellTable('save', `Save to keep ${out.spell}`, out.rolled, null, null, [],
+      out.kept ? null : focus.saveAfterAll(out, focusChange), { dc: out.dc });
   }
   draw();
 }
@@ -905,10 +902,15 @@ function deathPanel(d) {
 
 async function rollDeathSave() {
   const res = acts.rollDeathSave(getState().derived, undefined, takeRollMode());
-  const settle = deathAfterAll(res, (edit) => saveWorked((c) => Object.assign(c, edit(c))));
-  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), settle);
+  const change = (edit) => saveWorked((c) => Object.assign(c, edit(c)));
+  const { twenty } = acts.deathEdge(getState().derived);
+  let before = null;       // the circles as they were when it was counted
+  tellTable('save', 'Death save', res.roll, null, null, tiltWords(acts.deathTilt(getState().derived)), deathAfterAll(res, change), { dc: 10,
+    death: { passes: (r) => r.nat !== 1 && (r.nat >= twenty || r.total >= 10),
+      again: res.failures ? (r) => deathAgain(r, twenty, before, change) : null } });
   let counted = false;
   await saveCharacter((c) => {
+    before = c.deathSaves || {};
     const out = acts.takeDeathSave(c, res);
     counted = out.counted;
     return out.hero;
@@ -916,6 +918,28 @@ async function rollDeathSave() {
   if (counted) for (const ev of res.events) await log(ev.type, ev.payload);
   else toast('Already back up: that death save does not count', 'ok');
   draw();
+}
+
+/**
+ * A failed death save that was rolled again: the first is taken back, and the
+ * new one counts in its place. Gives what a die added now would do, as
+ * deathAfterAll() does, or false when it was not saved.
+ */
+async function deathAgain(r, twenty, before, change) {
+  const [outcome, successes, failures] = r.nat >= twenty ? ['revive', 0, 0] : r.nat === 1 ? ['critical failure', 0, 2]
+    : r.total >= 10 ? ['success', 1, 0] : ['failure', 0, 1];
+  const res = { outcome, successes, failures, roll: r };
+  let counted = false;
+  if (!await change((hero) => {
+    // Healed in the meantime, there is nothing to save from any more.
+    if (!before || !(hero.deathSaves?.failures > 0)) return hero;
+    const out = acts.takeDeathSave({ ...hero, deathSaves: { ...hero.deathSaves, failures: before.failures || 0 } }, res);
+    counted = out.counted;
+    return out.hero;
+  })) return false;
+  if (counted) await logAfter('death_save', { roll: r.nat, result: outcome });
+  else toast('There is nothing to save from any more', 'ok');
+  return counted ? deathAfterAll(res, change) : null;
 }
 
 function abilitiesPanel(d) {
@@ -989,38 +1013,85 @@ function abilitiesPanel(d) {
 /** Which way a roll leans by the hero's own rules, or ''. */
 const leaning = (x) => (x.advantage === x.disadvantage ? '' : x.advantage ? 'advantage' : 'disadvantage');
 
+/* A check, weighed. What is chosen here is for this page: nothing is saved, and no DC is sent. */
+let against = '';           // the DC typed over the skills
+let instead = '';           // another ability, for the next check only
+const beside = new Map();   // tool -> the skill used with it
+let spots = [];             // where a chance is shown: { at, own, dc, inHand }
+
+const dcNow = () => (/^[1-9]\d?$/.test(against.trim()) ? Number(against) : null);
+
+/** The place for a chance: against `dc`, or else against the one that is typed. */
+function chance(own, dc = null, more = {}) {
+  const at = el('span', { class: 'chance' });
+  spots.push({ at, own, dc, ...more });
+  return at;
+}
+
+/** Fill them in place: the DC is being typed, and a redraw would be in the way. */
+function showChances() {
+  const mode = { advantage: armed() === 'adv', disadvantage: armed() === 'dis' };
+  const typed = dcNow();
+  for (const { at, own, dc: fixed, inHand } of spots) {
+    const dc = fixed ?? typed;
+    const of = (dice = []) => {
+      const { figure, words } = chanceWords(checkChance({ ...own, dice: [...own.dice, ...dice] }, dc, mode));
+      return [figure, el('span', { class: 'vh' }, `, ${words}`)];
+    };
+    at.hidden = dc === null;
+    at.replaceChildren(...(dc === null ? [] : inHand
+      ? inHand.flatMap((x) => [el('span', {}, `With ${x.from} `, ...of([x])), ' ']) : of()));
+  }
+}
+onArmed(showChances);
+
+/** Roll what checkFor() gave. The Story and the table hear of the total, and never of the DC. */
+function rollCheck(own, dc = dcNow()) {
+  const r = rollNow(own);
+  log('journal', { text: `${own.label}: ${fmt(r)}` });
+  tellTable(own.tool ? 'tool' : 'skill', own.label, r, null, breakdown(own.parts), tiltWords(own.tilt), undefined, { dc, floor: own.floor });
+  // The DM allowed it for this one.
+  if (instead) { instead = ''; draw(); }
+}
+
+/** "What are my chances", and an ability other than the usual one. */
+function checkLine() {
+  return el('div', { class: 'check-line' },
+    el('label', {}, 'Against DC', el('input', { type: 'text', inputmode: 'numeric', maxlength: '2', autocomplete: 'off', value: against,
+      'data-keep': 'check:dc', onInput: (e) => { against = e.target.value; showChances(); } })),
+    el('label', {}, 'With', el('select', { 'aria-label': 'With another ability', 'data-keep': 'check:ability',
+      onChange: (e) => { instead = e.target.value; draw(); } },
+    el('option', { value: '', selected: !instead }, 'usual ability'),
+    ABILITIES.map((ab) => el('option', { value: ab, selected: instead === ab }, ABILITY_NAMES[ab])))));
+}
+
 function skillsPanel(d) {
+  spots = [];
   const panel = el('div', { class: 'panel rivets' });
-  panel.append(el('h3', {}, 'Skills'));
+  panel.append(el('h3', {}, 'Skills'), checkLine());
   const list = el('div', { class: 'skills' });
   for (const [skill, info] of Object.entries(d.skills)) {
+    const own = d.checkFor({ skill, ability: instead });
     // The sum, spelled out. An opaque +9 becomes something a player can
-    // check against the DM's number without asking anyone. Computed before
-    // the row because the roll card wants the same sentence the row shows -
-    // one source, so the card can never disagree with the sheet.
-    const why = breakdown([
-      { n: d.mods[info.ability], what: (info.ability || '').toUpperCase() },
-      { n: info.expertise ? d.proficiencyBonus * 2
-        : info.proficient ? d.proficiencyBonus : 0,
-      what: info.expertise ? 'expertise' : 'prof' },
-      { n: info.half, what: 'half prof' },
-      { n: info.bonus, what: info.bonusFrom },
-      { n: d.d20Penalty, what: 'exhausted' },
-    ]);
-    list.append(el('button', {
+    // check against the DM's number without asking anyone. The roll card says
+    // the same sentence, so the card can never disagree with the sheet.
+    const why = breakdown(own.parts);
+    const row = el('button', {
       type: 'button',
       class: `skill${info.expertise ? ' is-expert' : info.proficient ? ' is-prof' : ''}`,
-      onClick: () => {
-        const r = rollNow(info);
-        log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
-        tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
-      },
-    }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(info)
-      ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(info)].filter(Boolean).join(' · ')) : null),
-    el('span', { class: 'skill-mod' }, sign(info.mod))));
+      onClick: () => rollCheck(own),
+    }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(own)
+      ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(own)].filter(Boolean).join(' · ')) : null),
+    el('span', { class: 'skill-mod' }, sign(own.mod), chance(own)));
+    // "You can make it as a Strength check": theirs to choose at every roll.
+    const other = !instead && info.other && d.checkFor({ skill, ability: info.other.ability });
+    list.append(other ? el('div', { class: 'skill-two' }, row, el('button', { type: 'button', class: 'skill-other',
+      title: info.other.from, 'aria-label': `${other.label}, ${sign(other.mod)}${leaning(other) && ` with ${leaning(other)}`}, from ${info.other.from}`, onClick: () => rollCheck(other) },
+    `as ${ABILITY_NAMES[info.other.ability]} `, el('strong', {}, sign(other.mod)), leaning(other) && ` ${leaning(other)} `, ' ', chance(other))) : row);
   }
   panel.append(list);
   panel.append(...toolLines(d));
+  showChances();
   return panel;
 }
 
@@ -1028,11 +1099,69 @@ function toolLines(d) {
   const open = grouped(d.choices.filter((c) => c.tool && !c.value));
   if (!d.tools.length && !open.length) return [];
   return [el('h4', { class: 'sub-head' }, 'Tools'),
-    d.tools.length ? el('ul', { class: 'tools' }, d.tools.map((t) => el('li', {}, t.name,
-      el('small', {}, t.from.join(', '))))) : null,
+    d.tools.length ? el('ul', { class: 'tools' }, d.tools.map((t) => el('li', {}, toolFold(d, t)))) : null,
     ...open.map((g) => el('p', { class: 'fine' },
       `Still to choose: ${g[0].groupName.toLowerCase()}${g.length > 1 ? ` (${g.length} more)` : ''}, from ${g[0].from}.`)),
   ].filter(Boolean);
+}
+
+/** One tool: what it rolls, what the book does with it, and what it makes. */
+function toolFold(d, t) {
+  const { equipment } = getState().compendium || {};
+  const facts = toolFacts(t.name, equipment);
+  const skill = beside.get(t.name) || '';
+  const own = d.checkFor({ tool: t.name, skill, ability: instead });
+  const known = skill && (d.skills[skill].proficient || d.skills[skill].expertise);
+  const fold = el('details', { class: 'fold tool', 'data-keep': `tool:${t.name}`, 'data-opened': 'false' },
+    el('summary', {}, el('span', { class: 'tool-name' }, t.name, el('small', {}, t.from.join(', '))), own ? chance(own) : null));
+
+  const pick = el('label', { class: 'tool-skill' }, 'With a skill', el('select', { 'data-keep': `tool:${t.name}:skill`,
+    onChange: (e) => { beside.set(t.name, e.target.value); draw(); } },
+  el('option', { value: '', selected: !skill }, 'none'),
+  Object.entries(d.skills).map(([s, x]) => el('option', { value: s, selected: s === skill },
+    `${titled(s)}${x.proficient || x.expertise ? ', gives advantage' : ''}`))));
+  const says = skill ? el('p', { class: 'fine' }, known
+    ? `Advantage, because you are proficient in ${titled(skill)} too. The DM says if the skill fits.`
+    : `No advantage: you are not proficient in ${titled(skill)}.`) : null;
+
+  if (!own) {
+    fold.append(el('p', { class: 'fine' }, 'The book has no such tool, so it does not say which ability it takes. Choose an ability above the skills, or a skill here.'), pick);
+    return fold;
+  }
+  const sum = breakdown(own.parts);
+  const hand = [...d.offers.filter((o) => !o.less && o.keys.some((k) => k.split(':')[0] === 'check')),
+    ...(hasMind(d) ? [{ from: 'Tactical Mind', dice: '1d10' }] : [])];
+  fold.append(el('div', { class: 'tool-roll' },
+    el('div', {}, el('strong', {}, ABILITY_NAMES[own.ability]), el('small', {}, [sum, leaning(own)].filter(Boolean).join(' · '))),
+    el('button', { type: 'button', class: 'act', 'aria-label': `Roll ${own.label}`, onClick: () => rollCheck(own) }, `Roll ${sign(own.mod)}`)));
+  if (hand.length) {
+    const more = chance(own, null, { inHand: hand });
+    more.classList.add('in-hand');
+    fold.append(more);
+  }
+  fold.append(pick, says || '');
+  if (facts?.tasks.length) {
+    fold.append(el('div', { class: 'tool-tasks', role: 'group', 'aria-label': `What the book does with ${t.name}` }, facts.tasks.map((x) => el('button',
+      { type: 'button', class: 'tool-task', onClick: () => rollCheck(own, x.dc) },
+      el('span', {}, x.what), el('span', { class: 'tool-dc' }, `DC ${x.dc} `, chance(own, x.dc))))));
+  }
+  const made = makes(t.name, equipment);
+  if (made.length) {
+    fold.append(el('details', { class: 'fold tool-makes', 'data-keep': `tool:${t.name}:makes`, 'data-opened': 'false' },
+      el('summary', {}, `What it can make (${made.length})`),
+      el('p', { class: 'fine' }, 'Materials cost half the price. A day is 8 hours of work. One helper who is proficient with it too halves the time.'),
+      el('dl', { class: 'makes' }, made.flatMap((x) => [el('dt', {}, x.name), el('dd', {}, [x.days
+        ? `${fromCopper(x.materialsCp)} of materials, ${x.days} ${x.days === 1 ? 'day' : 'days'}` : null, x.note].filter(Boolean).join('. '))]))));
+  }
+  return fold;
+}
+
+/** craftsOf() goes through the whole price list, and this screen is drawn at every tap. */
+let made = { from: null, by: new Map() };
+function makes(name, equipment) {
+  if (made.from !== equipment) made = { from: equipment, by: new Map() };
+  if (!made.by.has(name)) made.by.set(name, craftsOf(name, equipment));
+  return made.by.get(name);
 }
 
 /* ------------------------------------------------------------------ */

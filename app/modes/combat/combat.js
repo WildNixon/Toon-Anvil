@@ -156,7 +156,7 @@ function heldNote(c) {
     if (yours && out?.rolled && out.counted) takeRollMode();
     if (out?.rolled && out.kept === false) {
       const label = `${c.name}: save to keep ${out.spell}`;
-      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}` }),
+      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}`, kind: 'save' }),
         { kind: 'save', label, total: out.rolled.total, settle: saveAfterAll(out, (work) => changeHeld(c, work)) });
     }
     draw();
@@ -244,7 +244,7 @@ async function startEncounter() {
   draw();
   for (const [c, r] of rolled) {
     const label = `${c.name}: initiative`;
-    offerFor(c, cardModel({ label, roll: r }), { kind: 'initiative', label, total: r.total, settle: (total) => moveUp(c.id, total) });
+    offerFor(c, cardModel({ label, roll: r, kind: 'initiative' }), { kind: 'initiative', label, total: r.total, settle: (total) => moveUp(c.id, total) });
   }
 }
 
@@ -540,7 +540,7 @@ async function editCombatant(index) {
     toast(`${seen.name} death save: ${res.roll.total} - ${res.outcome}`,
       res.successes || res.outcome === 'revive' ? 'ok' : 'bad');
     const label = `${seen.name}: death save`;
-    offerFor(seen, cardModel({ label, roll: res.roll }), { kind: 'save', label, total: res.roll.total,
+    offerFor(seen, cardModel({ label, roll: res.roll, kind: 'death' }), { kind: 'save', label, total: res.roll.total,
       settle: deathAfterAll(res, (edit) => changeHero(c, edit), { characterId: c.characterId }) });
   } else if (choice === 'remove') {
     e.combatants.splice(index, 1);
