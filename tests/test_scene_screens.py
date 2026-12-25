@@ -331,6 +331,7 @@ class ThePhone(Evening):
         self.shows(page, "Plenty of patience", ".talk-card")
         page.evaluate(FALLS, 0.6)
         page.click(".talk-card .talk-pick:has-text('Appeal')")
+        page.check(".talk-card [data-keep^='talk:help:']")
         page.evaluate("() => { const b = document.querySelector('.talk-send'); b.click(); b.click(); }")
         self.shows(page, "Sent. The DM has it.", ".talk-card")
         self.came(lambda: len(self.moves()), 1)
@@ -347,6 +348,7 @@ class ThePhone(Evening):
         page.click(".talk-card .talk-pick:has-text('Appeal')")
         self.press(page, "Send this instead")
         self.came(lambda: len(self.moves()), 3)
+        self.assertEqual([m["help"] for m in self.moves()[:2]], [True, True], "who helps is still there with another way")
         first, second, third = self.moves()
         self.assertEqual(first["dice"], second["dice"])
         self.assertEqual(first["dice"], third["dice"])
@@ -506,8 +508,9 @@ class TheDmDecides(Evening):
         dm = self.opened()
         dm.click(".talk-panel summary:text-is('Play something')")
         self.shows(dm, "has nothing to play yet.", ".talk-panel")
-        self.post("/api/events", [{"id": "ev-late", "ts": "2026-12-25T10:00:00.000Z", "type": "secret_learned", "characterId": "kim",
-                                   "for": "party", "payload": {"what": "The toll was never lawful"}}], token=self.dm)
+        res = self.post("/api/events", [{"id": "ev-late", "ts": "2026-12-25T10:00:00.000Z", "type": "secret_learned", "characterId": "kim",
+                                         "payload": {"what": "The toll was never lawful"}}], token=self.dm)
+        self.assertEqual(res.status, 200, res.raw)
         self.press(dm, "No roll: it works")
         self.shows(dm, "The toll was never lawful", ".talk-panel")
 
