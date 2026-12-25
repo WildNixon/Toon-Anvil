@@ -1,0 +1,81 @@
+"""What a saved hero has to look like, so that every screen can open them.
+
+A joined player saves their own hero, and the DM's app reads every hero at the
+table. One `inventory: [null]`, sent by hand, stopped the DM's app before it
+drew anything. So a hero whose parts are of the wrong kind is refused here, at
+the door, and soundHero() in app/core/db.js leaves such parts out of one that
+was saved before this was asked. The two lists are the same list, but for what
+others laid on a hero (`effects`): the server writes that itself, and takes it
+out of a hero a player brings.
+
+Only kinds are judged: whether a level or a score is allowed by the rules is
+for others to say. What is missing or null is always fine.
+"""
+from __future__ import annotations
+
+WORD, PLAIN, ANY = "word", "plain", "any"        # text; text, a number or a yes/no; anything but null
+PLAINS = {"": PLAIN}                             # an object that holds plain values only
+TABLE, STEPS = "table", "steps"                  # [[level, value], ...] with a row in it; a plain value or that
+
+# One rule of a thing or a feature: only the fields that are read as a list,
+# an object or a table, since anything else of a rule is read as it comes.
+RULE = {
+    "value": STEPS, "max": STEPS, "count": TABLE, "byLevel": {"": [WORD]}, "options": [{}],
+    "skills": [WORD], "values": [WORD], "types": [WORD], "conditions": [WORD], "abilities": [WORD], "scope": [WORD],
+}
+
+HERO = {
+    "name": WORD, "speed": PLAIN, "acBonus": PLAIN, "initiativeBonus": PLAIN, "exhaustion": PLAIN,
+    "spellcastingAbility": PLAIN,
+    "classes": [{"class": WORD, "subclass": WORD, "level": PLAIN}],
+    "skills": [WORD], "expertise": [WORD], "savingThrows": [WORD], "conditions": [WORD], "feats": [ANY],
+    "inventory": [{"name": WORD, "damage": WORD, "qty": PLAIN, "effects": [RULE]}],
+    "customFeatures": [{"name": WORD, "text": WORD, "effects": [RULE]}],
+    "hp": PLAINS, "currency": PLAINS, "abilities": PLAINS, "abilityBonuses": PLAINS, "deathSaves": PLAINS,
+    "spells": {"prepared": [ANY], "known": [ANY]},
+    "slotState": {}, "resourceState": {}, "toggles": {}, "choices": {},
+}
+# Names a browser asks every value for: one of these stops it anywhere.
+NOT_NAMES = {"toString", "valueOf", "toJSON", "__proto__", "constructor", "hasOwnProperty"}
+MOST = 1e9
+
+
+def _is(value, kind) -> bool:
+    if value is None:
+        return True
+    if isinstance(kind, str):
+        if kind == ANY:
+            return True
+        if kind in (TABLE, STEPS) and isinstance(value, list):
+            return bool(value) and all(isinstance(row, list) and _is(row, [PLAIN]) for row in value)
+        if kind == TABLE:
+            return False
+        if isinstance(value, str):
+            return True
+        return kind in (PLAIN, STEPS) and isinstance(value, (bool, int, float)) and abs(value) <= MOST
+    if isinstance(kind, list):
+        return isinstance(value, list) and all(v is not None and _is(v, kind[0]) for v in value)
+    if not isinstance(value, dict):
+        return False
+    if "" in kind:
+        return all(_is(v, kind[""]) for v in value.values())
+    return all(_is(value.get(k), k_kind) for k, k_kind in kind.items())
+
+
+def wrong_in_hero(hero: dict, keys=None) -> str | None:
+    """The first field that cannot be, or None. `keys`: only those are new."""
+    for key in (HERO if keys is None else [k for k in keys if k in HERO]):
+        if not _is(hero.get(key), HERO[key]):
+            return key
+    # Walked with a list of its own: how deep it goes is up to whoever sent it.
+    left = [hero.get(k) for k in keys] if keys is not None else [hero]
+    while left:
+        here = left.pop()
+        if isinstance(here, dict):
+            for name in here:
+                if name in NOT_NAMES:
+                    return name
+            left.extend(here.values())
+        elif isinstance(here, list):
+            left.extend(here)
+    return None

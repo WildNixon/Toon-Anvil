@@ -69,6 +69,19 @@ const sent = new Map();
 let wasAsked = false;
 const sentKey = (call, c) => `${call.id}|${c.id}`;
 
+// The app's roll for a save, from the moment it falls until it is sent. It is
+// their roll: when it cannot be sent it is sent again, and not rolled again,
+// also after the page was loaded anew.
+const KEPT = 'toonanvil.saveroll';
+const kept = new Map();
+try { for (const [k, v] of JSON.parse(sessionStorage.getItem(KEPT) || '[]')) kept.set(k, v); } catch { /* none */ }
+const keepRoll = (key, roll) => {
+  if (roll) kept.set(key, roll); else kept.delete(key);
+  for (const k of [...kept.keys()]) if (k.split('|')[0] !== key.split('|')[0]) kept.delete(k);
+  try { sessionStorage.setItem(KEPT, JSON.stringify([...kept])); } catch { /* this page remembers */ }
+};
+const sending = new Set();
+
 /** The heroes of this seat who still owe an answer. */
 function owing(fight) {
   const call = fight?.call;
@@ -90,7 +103,7 @@ async function send(fight, c, { total, nat = null, by }, redraw) {
   try {
     await log('save_rolled', { call: call.id, total, nat, by, who: c.name }, { characterId: c.characterId });
   } catch (err) {
-    toast(`Not sent: ${err.message || err}. Try again.`, 'bad');
+    toast(`Not sent: ${err.why || err.message || err}. Try again.`, 'bad');
     return;
   }
   sent.set(sentKey(call, c), total);
@@ -108,12 +121,25 @@ function askCard(fight, c, redraw) {
   if (call.label) box.append(el('p', { class: 'fine' }, `Against ${call.label}.`));
 
   // One answer, however it is tapped: a second total would be a second try.
-  let going = false;
+  const key = sentKey(call, c);
   const once = (work) => async () => {
-    if (going) return;
-    going = true;
-    try { await work(); } finally { going = false; }
+    if (sending.has(key)) return;
+    sending.add(key);
+    try { await work(); } finally { sending.delete(key); }
+    redraw();
   };
+  const sendRoll = async () => {
+    await send(fight, c, kept.get(key), redraw);
+    if (sent.has(key)) keepRoll(key, null);
+  };
+  if (kept.has(key)) {
+    const busy = sending.has(key);
+    box.append(el('p', {}, `${c.name} rolled `, el('strong', {}, String(kept.get(key).total)),
+      busy ? '. On its way to the DM.' : '. It has not reached the DM yet.'),
+    el('div', { class: 'btnrow' }, el('button', { class: 'act', type: 'button', disabled: busy,
+      onClick: once(sendRoll) }, 'Send it again')));
+    return box;
+  }
   const row = el('div', { class: 'btnrow' });
   if (save?.fails) {
     box.append(el('p', { class: 'fine' }, `By the rules this one fails: ${d.condition.fails.join(' and ')}. The DM decides.`));
@@ -128,7 +154,9 @@ function askCard(fight, c, redraw) {
         log('roll', safeRollPayload({ kind: 'save', label, faces: r.faces, nat: r.nat, total: r.total,
           advantage: r.advantage, disadvantage: r.disadvantage, crit: r.isCrit, fumble: r.isFumble }),
         { characterId: c.characterId }).catch(() => {});
-        await send(fight, c, { total: r.total, nat: r.nat, by: 'player' }, redraw);
+        keepRoll(key, { total: r.total, nat: r.nat, by: 'player' });
+        redraw();
+        await sendRoll();
       }) }, `Roll it ${sign(save.mod)}${(save.dice || []).map((x) => ` ${x.less ? '-' : '+'}${x.dice}`).join('')}${leans}`));
   }
   const typed = el('input', { type: 'number', inputmode: 'numeric', placeholder: 'Your total',

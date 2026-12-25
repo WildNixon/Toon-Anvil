@@ -345,7 +345,7 @@ const rows = [typed('Mage', { concentrating: 'Bless', temp: 5 }), typed('Low', {
   typed('Friend', { side: 'ally', kind: 'pc', characterId: null, hp: 3 }), { ...typed('Kim', { side: 'ally', kind: 'pc', characterId: 'kim' }) }, typed('Late')];
 const c = call('fireball', [{ amount: 24, type: 'fire' }, { amount: 6, type: 'cold' }], rows.map((r) => r.id));
 for (const r of rows.slice(0, 5)) f.decideCall(c, r.id, false);
-const fight = { fightId: 'f1', started: true, combatants: rows, call: c, asked: [...Array(60).keys()].map(String) };
+const fight = { fightId: 'f1', started: true, combatants: rows, call: c, asked: [...Array(200).keys()].map(String) };
 const was = JSON.stringify(fight);
 const done = f.settleCall(c, rows, { rng: always(5) });
 const did = f.landCall(fight, done, { linked: (r) => r.characterId === 'kim', by: 'ann' });
@@ -367,7 +367,7 @@ out.by = [by.events[0].characterId, 'asked' in by.fight];
         self.assertEqual((by_name["Low"][0], by_name["Low"][2], by_name["troll"][0], by_name["Friend"][0]), (0, None, 0, 0))
         self.assertEqual((by_name["Kim"][0], by_name["Late"][0]), (40, 40))     # the runner's, and one who has not answered
         self.assertEqual(got["owes"], 15)
-        self.assertEqual((got["call"], got["asked"]), (["Late"], [60, "e1", "1"]))
+        self.assertEqual((got["call"], got["asked"]), (["Late"], [200, "e1", "1"]))
         self.assertEqual(got["events"], [
             ["damage_dealt", "kim", "Mage", 30], ["damage_dealt", "kim", "Low", 30], ["kill", "kim", "Low", None],
             ["damage_dealt", "kim", "troll", 30], ["damage_taken", None, "Friend", 30], ["downed", None, "Friend", None]])
@@ -400,8 +400,8 @@ class TheDesk(Table):
         # Fireball gives no number of targets, so nobody is ticked.
         dm.click("button[aria-label='Ask for the save against Fireball, cast by Kim Ironhand']")
         dm.wait_for_selector(".call-form")
-        self.assertEqual(dm.input_value("[data-keep='call:dc']"), "13")
-        self.assertEqual([dm.input_value(f"[data-keep='call:{k}']") for k in ("damage", "type", "damage1", "type1")],
+        self.assertEqual(dm.input_value("[data-keep^='call:dc:']"), "13")
+        self.assertEqual([dm.input_value(f"[data-keep^='call:{k}:']") for k in ("damage", "type", "damage1", "type1")],
                          ["13", "fire", "9", "cold"])
         self.assertEqual(dm.locator(".call-form [aria-label='Who makes the save'] [aria-pressed='true']").count(), 0)
         self.assertTrue(dm.is_disabled(".cast-call button:text-is('Ask for the save')"))
@@ -512,8 +512,8 @@ class TheDesk(Table):
         self.fight(dm, ("Zombie", 1), ("Stone Golem", 1))
         self.press(dm, "Call for a save")
         dm.click(".call-form button.pick:text-is('Con')")
-        dm.fill("[data-keep='call:dc']", "30")
-        dm.fill("[data-keep='call:damage']", "15")
+        dm.fill("[data-keep^='call:dc:']", "30")
+        dm.fill("[data-keep^='call:damage:']", "15")
         dm.click(".call-picks button:text-is('Every foe')")
         dm.click(".call-form button:text-is('Ask 2')")
         golem = dm.locator(".call-open li:has-text('Stone Golem')").inner_text()
@@ -532,10 +532,34 @@ class TheDesk(Table):
         self.press(dm, "Next turn")
         dm.click("button[aria-label='Constrict: ask for the save']")
         dm.wait_for_selector(".call-form")
-        self.assertEqual([dm.input_value(f"[data-keep='call:type{k}']") for k in ("", "1")], ["bludgeoning", "fire"])
+        self.assertEqual([dm.input_value(f"[data-keep^='call:type{k}:']") for k in ("", "1")], ["bludgeoning", "fire"])
         dm.click(".call-form button:text-is('Ask 2')")
         self.came(lambda: [p["type"] for p in ((self.shared().get("call") or {}).get("parts") or [])], ["bludgeoning", "fire"])
         self.assertNotIn("from", self.shared()["call"])
+
+    def test_a_cast_that_hurt_them_is_seen_to_when_another_windows_fight_comes(self):
+        dm = self.desk()
+        dm.evaluate(FALLS, LOW)
+        self.fight(dm, ("Ogre", 1))
+        event = self.cast("Fireball", BALL)
+        self.shows(dm, "Fireball", ".cast-call")
+        self.press(dm, "Ask for the save")
+        dm.click(".call-who button:text-is('Ann Ashdown')")
+        dm.click(".call-form button:text-is('Ask 1')")
+        dm.click("button[aria-label='Ann Ashdown failed']")
+        self.came(lambda: len(self.shared()["call"]["answers"]), 1)
+        was, away = self.shared(), "**/api/encounters/**"
+        before = self.disk("characters", "ann")["hp"]["current"]
+        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else r.abort())
+        dm.click(".call-open button:text-matches('^Apply')")
+        self.came(lambda: self.disk("characters", "ann")["hp"]["current"] < before, True)
+        hurt = self.disk("characters", "ann")["hp"]["current"]
+        # Another window's fight, in which she is still asked, takes the place of this one.
+        self.assertEqual(self.put("/api/encounters/current", {**was, "edit": was["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
+        dm.unroute(away)
+        self.came(lambda: (self.shared().get("call"), self.shared().get("asked")), (None, [event]))
+        self.assertEqual(dm.locator(".cast-call").count(), 0)
+        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], hurt)
 
     def test_two_windows_and_one_blow(self):
         dm = self.desk()
@@ -584,6 +608,63 @@ class TheDesk(Table):
         dm.click(".call-open button:text-is('Apply to 1')")
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 18)
         self.assertEqual({c["name"]: c["hp"] for c in self.shared()["combatants"]}["Ogre"], 58)
+
+    def test_the_button_says_applying_and_a_second_press_does_nothing(self):
+        dm = self.desk()
+        dm.evaluate(FALLS, LOW)
+        self.fight(dm, ("Ogre", 1))
+        self.cast("Fireball", {**BALL, "damage": [{"amount": 10, "type": "fire"}]})
+        self.shows(dm, "Fireball", ".cast-call")
+        self.press(dm, "Ask for the save")
+        dm.click(".call-picks button:text-is('Everyone')")
+        dm.click(".call-form button:text-is('Ask 3')")
+        dm.click("button[aria-label='Ann Ashdown failed']")
+        self.came(lambda: len(((self.shared().get("call") or {}).get("answers")) or {}), 2)
+        held, slow = [], [True]
+        dm.route("**/api/encounters/**", lambda r: r.fallback() if r.request.method == "GET" or not slow[0] else held.append(r))
+        dm.click(".call-open button:text-is('Apply to 2')")
+        self.shows(dm, "Applying", ".call-open")
+        self.assertTrue(dm.is_disabled(".call-open button:text-is('Applying')"))
+        self.assertTrue(dm.is_disabled(".call-open button:text-is('Drop it')"))
+        again = "() => import('/modes/dm/runner.js').then((m) => m.applyCall())"
+        self.assertIsNone(dm.evaluate(again))
+        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], 28)        # the table first
+        slow[0] = False
+        for r in held:
+            r.continue_()
+        self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 18)
+        self.shows(dm, "Apply to 0", ".call-open")                  # Kim has not answered
+        self.assertEqual({c["name"]: c["hp"] for c in self.shared()["combatants"]}["Ogre"], 58)
+        self.assertEqual(dm.crashed, [])
+
+    def test_a_fight_read_again_in_the_middle_hurts_nobody_twice(self):
+        """The sheet was saved and the fight was not, and another window's fight took its place."""
+        dm = self.desk()
+        dm.evaluate(FALLS, LOW)
+        self.fight(dm, ("Ogre", 1))
+        self.cast("Fireball", {**BALL, "damage": [{"amount": 10, "type": "fire"}]})
+        self.shows(dm, "Fireball", ".cast-call")
+        self.press(dm, "Ask for the save")
+        dm.click(".call-who button:text-is('Ogre')")
+        dm.click(".call-who button:text-is('Ann Ashdown')")
+        dm.click(".call-form button:text-is('Ask 2')")
+        dm.click("button[aria-label='Ann Ashdown failed']")
+        self.came(lambda: len(((self.shared().get("call") or {}).get("answers")) or {}), 2)
+        away = "**/api/encounters/**"
+        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else r.abort())
+        dm.click(".call-open button:text-is('Apply to 2')")
+        self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 18)
+        shown = self.shared()
+        self.assertEqual(len(shown["call"]["targets"]), 2)
+        self.assertEqual(self.put("/api/encounters/current", {**shown, "edit": shown["edit"] + 1, "by": "other"}, token=self.dm).status // 100, 2)
+        dm.unroute(away)
+        self.shows(dm, "Apply to 1", ".call-open")                  # the ogre's blow was in the fight that was lost
+        self.assertNotIn("Ann Ashdown", dm.inner_text(".call-open"))
+        dm.click(".call-open button:text-is('Apply to 1')")
+        self.came(lambda: self.shared().get("call"), None)
+        self.assertEqual({c["name"]: c["hp"] for c in self.shared()["combatants"]}["Ogre"], 58)
+        self.assertEqual(self.disk("characters", "ann")["hp"]["current"], 18)
+        self.assertEqual(dm.crashed, [])
 
     def test_a_hero_missed_while_another_save_is_open(self):
         """The next save was asked before the sheet's own save failed: the DM is told what to put on by hand."""
@@ -730,8 +811,8 @@ class FromTheSheet(Table):
         self.assertNotIn("sheet says", dm.inner_text(".cast-call"))
         shoot(dm, "whole-desk-waits")
         self.press(dm, "Ask for the save")
-        self.assertEqual((dm.input_value("[data-keep='call:dc']"), dm.input_value("[data-keep='call:damage']"),
-                          dm.input_value("[data-keep='call:type']")), ("14", "32", "fire"))
+        self.assertEqual((dm.input_value("[data-keep^='call:dc:']"), dm.input_value("[data-keep^='call:damage:']"),
+                          dm.input_value("[data-keep^='call:type:']")), ("14", "32", "fire"))
         dm.click(".call-picks button:text-is('Every foe')")
         shoot(dm, "whole-desk-form")
         dm.click(".call-form button:text-is('Ask 3')")

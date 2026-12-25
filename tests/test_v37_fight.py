@@ -70,6 +70,8 @@ class Table(Screens):
             self.press(dm, "OK", ".action-sheet")
         self.press(dm, "Roll initiative & start")
         self.shows(dm, f"{first[0]}'s turn", ".fight-now")
+        # On the screen it has begun. On a slow machine it is saved a while later.
+        self.came(lambda: (self.sandbox.data / "encounters/current.json").exists() and self.shared().get("started"), True)
 
     def more(self, dm, who):
         row = self.line(dm, who).first
@@ -237,8 +239,8 @@ class TheSave(Table):
     def ask(self, dm, ability="Dex", dc="15", damage="28", who="Everyone", say=False):
         self.press(dm, "Call for a save")
         dm.click(f".call-form button.pick:text-is('{ability}')")
-        dm.fill("[data-keep='call:dc']", dc)
-        dm.fill("[data-keep='call:damage']", damage)
+        dm.fill("[data-keep^='call:dc']", dc)
+        dm.fill("[data-keep^='call:damage']", damage)
         if say:
             dm.check("[data-call='said']")
         dm.click(f".call-picks button:text-is('{who}')")
@@ -316,6 +318,7 @@ class TheSave(Table):
         self.sees(dm.locator(".call-open li:has-text('Ann Ashdown')"), "cannot make this save")
         kim.click(".save-ask button:text-matches('^Roll it')")
         self.came(lambda: [(e["payload"]["advantage"], len(e["payload"]["faces"])) for e in self.story("roll")], [(True, 2)])
+        self.came(lambda: len(self.story("save_rolled")), 1)     # or it falls into the next test
         self.assertEqual(dm.crashed + kim.crashed + ann.crashed, [])
 
     def test_what_others_laid_on_them_counts(self):
@@ -334,7 +337,7 @@ class TheSave(Table):
         kim = self.open("sheet", token=self.kim)
         kim.evaluate(FALLS, MID)
         self.ask(dm, damage="", who="Everyone")
-        self.came(lambda: self.shared()["call"]["answers"].get(goblin["id"], {}).get("total"), 11 + 2 - 3)
+        self.came(lambda: ((self.shared().get("call") or {}).get("answers") or {}).get(goblin["id"], {}).get("total"), 11 + 2 - 3)
         kim.click(".save-ask button:text-matches('^Roll it')")
         self.came(lambda: [e["payload"]["total"] - e["payload"]["nat"] for e in self.story("save_rolled")], [self.dex() + 3])
         self.press(dm, "Drop it")
@@ -397,6 +400,7 @@ class TheSave(Table):
         dm = self.desk()
         self.fight(dm, ("Goblin Warrior", 1))
         self.ask(dm)
+        self.came(lambda: bool(self.shared().get("call")), True)
         call = self.shared()["call"]["id"]
         lie = {"type": "save_rolled", "characterId": "ann",
                "payload": {"call": call, "total": 30, "by": "hand", "who": "Ann Ashdown"}}
@@ -473,8 +477,8 @@ class TheDesk(Table):
         self.press(dm, "Next turn")
         self.shows(dm, "Adult Red Dragon has its legendary actions back", ".turn-notes")
         self.shows(dm, "Fire Breath is back", ".turn-notes")
-        dragon = self.shared()["combatants"][2]
-        self.assertEqual((dragon["legendary"]["left"], dragon["recharge"][0]["ready"]), (3, True))
+        dragon = lambda: self.shared()["combatants"][2]          # noqa: E731
+        self.came(lambda: (dragon()["legendary"]["left"], dragon()["recharge"][0]["ready"]), (3, True))
         self.assertNotIn("is back", kim.evaluate("""async () => (await (await fetch('/api/encounters/current',
           { headers: { 'X-Toon-Token': localStorage.getItem('toonanvil.token') } })).text())"""))
 

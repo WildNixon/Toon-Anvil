@@ -374,34 +374,13 @@ export function timerWords(t, nameOf, up = null) {
 }
 
 /**
- * Next turn, as one step. In order: what ends at the end of this turn ends;
- * the marker moves on, past foes who are down, and round the end of the list
- * into a new round; then for the one who is now up, what ends at the start of
- * their turn ends, their legendary actions and their reaction come back, and
- * each thing they have that recharges is rolled for.
- *
- * Changes `fight` in place and answers what it did:
- *   { from, to, round, ended: [timer], recharged: [{ name, roll, ready }],
- *     legendary, undo }
- * `undo` given to stepBack() puts everything as it was.
+ * The turn of `to` begins: what ends at its start ends, their legendary
+ * actions and their reaction come back, and each thing they have that
+ * recharges is rolled for. `had` is what stepBack() needs of before.
  */
-export function step(fight, { rng = defaultRng } = {}) {
-  const list = fight.combatants || [];
-  if (!list.length) return null;
-  const undo = { turn: fight.turn, round: fight.round, timers: structuredClone(fight.timers || []),
-    rows: list.map((c) => ({ id: c.id, conditions: [...(c.conditions || [])],
-      legendary: c.legendary ? { ...c.legendary } : undefined,
-      recharge: c.recharge ? structuredClone(c.recharge) : undefined, reacted: c.reacted })) };
-
-  const from = list[fight.turn] || null;
-  const ended = from ? expire(fight, 'end', from.id) : [];
-  const at = placeAfter(list, fight.turn);
-  const round = at <= fight.turn;
-  fight.turn = at;
-  if (round) fight.round += 1;
-
-  const to = list[at];
-  ended.push(...expire(fight, 'start', to.id));
+function begin(fight, to, rng) {
+  const had = { left: to.legendary?.left, reacted: Boolean(to.reacted) };
+  const ended = expire(fight, 'start', to.id);
   let legendary = false;
   if (to.legendary && to.legendary.left < to.legendary.max) {
     to.legendary = { ...to.legendary, left: to.legendary.max };
@@ -417,22 +396,100 @@ export function step(fight, { rng = defaultRng } = {}) {
       return { ...r, ready: roll >= r.min };
     });
   }
-  return { from, to, round, ended, recharged, legendary, undo };
+  return { ended, legendary, recharged, had };
 }
 
-/** Put back what step() changed. */
+/**
+ * Next turn, as one step. In order: what ends at the end of this turn ends;
+ * the marker moves on, past foes who are down, and round the end of the list
+ * into a new round; then the turn of the one who is now up begins.
+ *
+ * Changes `fight` in place and answers what it did:
+ *   { from, to, round, ended: [timer], recharged: [{ name, roll, ready }],
+ *     legendary, undo }
+ * `undo` given to stepBack() takes the step back.
+ */
+export function step(fight, { rng = defaultRng } = {}) {
+  const list = fight.combatants || [];
+  if (!list.length) return null;
+  const from = list[fight.turn] || null;
+  const was = fight.round;
+  const ended = from ? expire(fight, 'end', from.id) : [];
+  const at = placeAfter(list, fight.turn);
+  const round = at <= fight.turn;
+  fight.turn = at;
+  if (round) fight.round += 1;
+
+  const to = list[at];
+  const began = begin(fight, to, rng);
+  ended.push(...began.ended);
+  const { legendary, recharged, had } = began;
+  return { from, to, round, ended, recharged, legendary,
+    undo: { from: from?.id ?? null, to: to.id, round: was, ended, recharged, legendary, had } };
+}
+
+/**
+ * Take a step back, and nothing that was done since: a condition given, a
+ * legendary action spent, a place changed by hand all stay. Answers the
+ * effects that are on again.
+ */
 export function stepBack(fight, undo) {
-  fight.turn = undo.turn;
+  const list = fight.combatants || [];
+  const at = list.findIndex((c) => c.id === undo.from);
+  if (at >= 0) fight.turn = at;
   fight.round = undo.round;
-  fight.timers = undo.timers;
-  for (const was of undo.rows) {
-    const c = fight.combatants.find((x) => x.id === was.id);
-    if (!c) continue;
-    c.conditions = was.conditions;
-    for (const k of ['legendary', 'recharge', 'reacted']) {
-      if (was[k] === undefined) delete c[k]; else c[k] = was[k];
+  // What the step counted is to come again, also for an effect begun since.
+  const now = (fight.timers || []).map((t) => ((t.at === 'end' && t.whose === undo.from)
+    || (t.at === 'start' && t.whose === undo.to) ? { ...t, turns: t.turns + 1 } : t));
+  const back = undo.ended.filter((t) => list.some((c) => c.id === t.on)
+    && !now.some((x) => x.on === t.on && x.name === t.name));
+  fight.timers = [...back, ...now];
+  for (const t of back) {
+    const c = t.cond && list.find((x) => x.id === t.on);
+    if (c && !(c.conditions || []).includes(t.name)) c.conditions = [...(c.conditions || []), t.name];
+  }
+  const to = list.find((c) => c.id === undo.to);
+  if (!to) return back;
+  if (undo.legendary && to.legendary) {
+    const spent = to.legendary.max - to.legendary.left;
+    to.legendary = { ...to.legendary, left: Math.max(0, undo.had.left - spent) };
+  }
+  if (undo.had.reacted) to.reacted = true;
+  const rolled = undo.recharged.filter((r) => r.ready).map((r) => r.name);
+  if (rolled.length && to.recharge) {
+    to.recharge = to.recharge.map((r) => (rolled.includes(r.name) ? { ...r, ready: false } : r));
+  }
+  return back;
+}
+
+/**
+ * Somebody leaves the fight. The marker stays on whoever is up. When that is
+ * the one who left, the next in the order is up and their turn begins, in a
+ * new round when the list came round. Answers what that did, as step() does,
+ * or null when nobody's turn began.
+ */
+export function leave(fight, id, { rng = defaultRng } = {}) {
+  const at = fight.combatants.findIndex((c) => c.id === id);
+  if (at < 0) return null;
+  const up = fight.combatants[fight.turn]?.id ?? null;
+  const list = fight.combatants.filter((c) => c.id !== id);
+  fight.combatants = list;
+  fight.timers = (fight.timers || []).filter((t) => t.on !== id);
+  let did = null;
+  if (up !== id || !fight.started || !list.length) {
+    fight.turn = Math.max(0, list.findIndex((c) => c.id === up));
+  } else {
+    const next = placeAfter(list, at - 1);
+    const to = list[next];
+    fight.turn = to ? next : 0;
+    if (to && !passesFor(to)) {
+      const round = next < at;
+      if (round) fight.round += 1;
+      did = { from: null, to, round, ...begin(fight, to, rng) };
     }
   }
+  timersWithout(fight, id);
+  return did;
 }
 
 /** One turn back and nothing else: the marker, past foes who are down. */
@@ -784,8 +841,8 @@ export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng, lain
   });
 }
 
-/** How many settled casts a fight remembers. */
-export const ASKED_KEPT = 60;
+/** How many casts the desk reads, and how many settled ones a fight remembers: with fewer, a settled one would wait again. */
+export const ASKED_KEPT = 200;
 
 /**
  * The other half: { fight, events }, the fight after `done` (what

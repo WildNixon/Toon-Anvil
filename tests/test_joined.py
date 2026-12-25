@@ -472,8 +472,8 @@ class OnThePhone(screens.Table):
         # The DM's Fireball.
         self.press(dm, "Call for a save")
         dm.click(".call-form button.pick:text-is('Dex')")
-        dm.fill("[data-keep='call:dc']", "15")
-        dm.fill("[data-keep='call:damage']", "12")
+        dm.fill("[data-keep^='call:dc:']", "15")
+        dm.fill("[data-keep^='call:damage:']", "12")
         dm.click(".call-picks button:text-is('Everyone')")
         dm.click(".call-form button:text-matches('^Ask ')")
         self.shows(bob, "Dexterity save", ".save-ask")
@@ -498,7 +498,7 @@ class OnThePhone(screens.Table):
         self.picture(ann, "5-ann-keeps-it-or-not")
         ann.click(".focus-note button:has-text('Roll it')")
         self.came(lambda: self.has("bob"), [])
-        self.assertEqual(len([e for e in self.story("concentration_broken")]), 1)
+        self.came(lambda: len(self.story("concentration_broken")), 1)
         self.came(lambda: len(self.story("effect_ended")), 1)
         # Bob's wand goes to Ann.
         bob.click("main .tabs button:text-is('Inventory')")

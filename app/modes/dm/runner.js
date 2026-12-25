@@ -349,6 +349,8 @@ function settle(record) {
   base = record && structuredClone(record);
   if (record) adopt(record); else reset();
   settled = record && structuredClone(snapshot());
+  // After that line, so that who is out of the call goes to the server too.
+  outOfCall(paid.get(state.call?.id) || []);
 }
 
 function settleAndTell(record) {
@@ -885,10 +887,11 @@ export function remove(id) {
   if (state.started && c && (c.kind === 'pc' || c.hp < c.hpMax)) {
     state.gone.push({ side: c.side, kind: c.kind, level: c.level, xp: c.xp, hp: c.hp });
   }
-  keepTurn(() => {
-    state.combatants = state.combatants.filter((c) => c.id !== id);
-  });
-  rules3.timersWithout(state, id);
+  // A condition the fight was counting has nobody to count it now.
+  const theirs = timedOn(state.timers.filter((t) => t.on === id));
+  const did = rules3.leave(state, id, { rng: cryptoRng('turn') });
+  noteStep(did);
+  tellSheets([...theirs, ...timedOn(did?.ended || [])], false);
   if (state.call) {
     state.call.targets = state.call.targets.filter((x) => x !== id);
     delete state.call.answers[id];
@@ -957,6 +960,10 @@ export function endFight() {
     log('encounter_end', fightReport(), { characterId: null }).catch(() => {
       toast('How the fight ended could not be saved to the Story', 'bad');
     });
+    // Rounds pass after a fight too, and nobody counts them any more.
+    const over = timedOn(state.timers);
+    if (over.length) toast(`Over with the fight: ${over.map(([t, c]) => `${t.name} on ${c.name}`).join(', ')}`, 'ok');
+    tellSheets(over, false);
   }
   return clearShared();
 }
@@ -972,9 +979,37 @@ export function moveInOrder(id, by) {
 
 // The last Next, so that Back straight after it puts everything as it was.
 let lastStep = null;
-const placeKey = () => `${state.fightId}|${state.round}|${state.turn}|${state.combatants.length}`;
+const placeKey = () => `${state.fightId}|${state.round}|${upId()}|${state.combatants.length}`;
 const nameOf = (id) => state.combatants.find((c) => c.id === id)?.name || null;
 const upId = () => (state.started ? state.combatants[state.turn]?.id ?? null : null);
+
+/** What the top of the fight says about the turn that just began. */
+function noteStep(did) {
+  const lines = did ? rules3.stepLines(did, nameOf) : [];
+  state.notes = lines.length ? { round: state.round, id: did.to.id, lines } : null;
+}
+
+/** The conditions among these effects that are on a hero's sheet: [timer, row]. */
+const timedOn = (timers) => timers.filter((t) => t.cond)
+  .map((t) => [t, state.combatants.find((c) => c.id === t.on)])
+  .filter(([, c]) => c && isLinked(c));
+
+/**
+ * Tell the sheets what the turns did. One after another: Back pressed right
+ * after Next must reach the sheet after it as well.
+ */
+let telling = Promise.resolve();
+function tellSheets(pairs, on) {
+  telling = telling.then(async () => {
+    for (const [t, c] of pairs) {
+      // eslint-disable-next-line no-await-in-loop
+      try { await heroCondition(c, t.name, on); } catch (err) {
+        toast(`${t.name} ${on ? 'is back' : 'ended'} on ${c.name}, and their sheet could not be told: ${err.message || err}`, 'bad');
+      }
+    }
+  });
+  return telling;
+}
 
 /**
  * Next turn: the one loop in core/fight.js. Answers what it did, and what it
@@ -985,26 +1020,21 @@ export function nextTurn() {
   if (!state.combatants.length) return null;
   const did = rules3.step(state, { rng: cryptoRng('turn') });
   if (!did) return null;
-  const lines = rules3.stepLines(did, nameOf);
-  state.notes = lines.length ? { round: state.round, id: did.to.id, lines } : null;
-  lastStep = { at: placeKey(), undo: did.undo, ended: did.ended };
+  noteStep(did);
+  lastStep = { at: placeKey(), undo: did.undo };
   return did;
 }
 
 /**
- * Back. Straight after Next it undoes that step whole, and answers the
- * effects that are on again. Otherwise it moves the marker and nothing else.
+ * Back. Straight after Next it takes that step back, and answers the effects
+ * that are on again. Otherwise it moves the marker and nothing else.
  */
 export function prevTurn() {
   if (!state.combatants.length) return null;
   state.notes = null;
-  if (lastStep?.at === placeKey()) {
-    const { undo, ended } = lastStep;
-    lastStep = null;
-    rules3.stepBack(state, undo);
-    return { back: ended };
-  }
+  const last = lastStep;
   lastStep = null;
+  if (last?.at === placeKey()) return { back: rules3.stepBack(state, last.undo) };
   rules3.markerBack(state);
   return { back: [] };
 }
@@ -1015,14 +1045,7 @@ export function prevTurn() {
  */
 export async function turn(by = 1) {
   const did = by > 0 ? nextTurn() : prevTurn();
-  const list = (by > 0 ? did?.ended : did?.back) || [];
-  for (const t of list) {
-    const c = t.cond && state.combatants.find((x) => x.id === t.on);
-    if (!c || !isLinked(c)) continue;
-    try { await setHeroCondition(c.id, t.name, by < 0); } catch (err) {
-      toast(`${t.name} ${by > 0 ? 'ended' : 'is back'} on ${c.name}, and their sheet could not be told: ${err.message || err}`, 'bad');
-    }
-  }
+  await tellSheets(timedOn((by > 0 ? did?.ended : did?.back) || []), by < 0);
   return did;
 }
 
@@ -1126,10 +1149,8 @@ export async function applyToHero(id, delta, damageType = null) {
   return outcome(res, delta);
 }
 
-/** Give or take one condition, whichever the DM saw when they pressed. */
-export async function setHeroCondition(id, condition, on) {
-  const c = state.combatants.find((x) => x.id === id);
-  if (!c) return;
+/** Give or take one condition on the sheet of a row. */
+async function heroCondition(c, condition, on) {
   let moved = false;
   let ended = [];
   await changeHero(c, (hero) => {
@@ -1139,12 +1160,21 @@ export async function setHeroCondition(id, condition, on) {
     ended = out.events;
     return out.hero;
   });
-  if (!on) rules3.dropTimers(state, (t) => t.on === id && t.name === condition);
   if (moved) {
     await log(on ? 'condition_gained' : 'condition_cleared', { condition },
       { characterId: c.characterId });
     await tellEnds(c, ended);
   }
+}
+
+/** The same from a button, whichever the DM saw when they pressed. */
+export async function setHeroCondition(id, condition, on) {
+  const c = state.combatants.find((x) => x.id === id);
+  if (!c) return;
+  // The timers of now: one begun while the sheet is being saved is another.
+  const its = on ? [] : state.timers.filter((t) => t.on === id && t.name === condition).map((t) => t.id);
+  await heroCondition(c, condition, on);
+  rules3.dropTimers(state, (t) => its.includes(t.id));
 }
 
 /** One level of exhaustion more or less, on the hero. Resolves to the level. */
@@ -1291,20 +1321,50 @@ export function decideCall(id, pass) { if (state.call) rules3.decideCall(state.c
 /** A total for one of them, rolled here or read off real dice by the DM. */
 export function answerCall(id, answer) { return Boolean(state.call) && rules3.answerCall(state.call, id, answer); }
 
+// The heroes who had what a save left them, by the id of the call: a fight read
+// again from the server may still have them waiting for it.
+const paid = new Map();
+// The saves being applied, by id: the call while it is on its way to the
+// table, and null once the table has it and the sheets are being written.
+const applying = new Map();
+
+/** The save on the DM's desk: the open one, or the one on its way to the table. */
+export const callShown = () => [...applying.values()].find(Boolean) || state.call;
+
+/** Is that one being applied at this moment? */
+export const isApplying = () => applying.has(callShown()?.id);
+
+/** They have had theirs: the call is about the others from here on, and the cast that asked for it is seen to. */
+function outOfCall(ids) {
+  if (!state.call) return;
+  const targets = state.call.targets.filter((x) => !ids.includes(x));
+  if (targets.length === state.call.targets.length) return;
+  if (state.call.from?.event) answerCast(state.call.from.event);
+  state.call = targets.length ? { ...state.call, targets } : null;
+}
+
 /**
  * Everybody who has answered takes what the save leaves them, as one press.
- * Whoever has not answered stays asked. Resolves to what was done:
- * [{ id, name, pass, amount, healed, stays, downed }].
+ * Whoever has not answered stays asked, and so does whoever's sheet could not
+ * be saved. Resolves to what was done:
+ * [{ id, name, pass, amount, healed, stays, downed }], or to null when this
+ * save is being applied already: a second press is no second blow.
  *
- * The fight goes to the table first. Two windows of one DM may both press:
- * the server takes one of them, and the other does nothing more, or a hero
- * would be hurt twice.
+ * The fight goes to the table first, and `atTable` is called when it is there.
+ * Two windows of one DM may both press: the server takes one of them, and the
+ * other does nothing more, or a hero would be hurt twice.
  */
-export async function applyCall(statOf = (c) => c.stat || null) {
-  const call = state.call;
+export async function applyCall(statOf = (c) => c.stat || null, atTable = () => {}) {
+  const call = callShown();
   if (!call) return [];
+  if (applying.has(call.id)) return null;
   const settled = rules3.settleCall(call, state.combatants, { statOf, rng: cryptoRng('save'), lain });
   if (!settled.length) return [];
+  applying.set(call.id, call);
+  try { return await landAll(call, settled, atTable); } finally { applying.delete(call.id); }
+}
+
+async function landAll(call, settled, atTable) {
   const heroes = settled.filter((d) => isLinked(find(d.id)));
   const did = rules3.landCall(state, settled, { linked: isLinked, by: creditedHero() });
   // In the rows that are there: the screen holds them.
@@ -1314,6 +1374,8 @@ export async function applyCall(statOf = (c) => c.stat || null) {
   if ((await publish({ quiet: true })).moved) {
     throw new Error('The fight was changed in another window and is shown as it is now. Nothing was applied from here.');
   }
+  applying.set(call.id, null);
+  atTable();
   const done = settled.filter((d) => !heroes.includes(d)).map((d) => ({ ...d, downed: d.falls }));
   for (const ev of did.events) {
     // eslint-disable-next-line no-await-in-loop
@@ -1325,11 +1387,11 @@ export async function applyCall(statOf = (c) => c.stat || null) {
     try {
       // eslint-disable-next-line no-await-in-loop
       done.push({ ...d, ...await landOnHero(c, call) });
-    } catch { missed.push(d); }
+    } catch (err) { missed.push({ ...d, why: String(err.why || err.message || err) }); }
   }
   if (missed.length) {
     const back = askAgain(call, missed.map((d) => d.id));
-    toast(`${missed.map((d) => d.name).join(' and ')}: the sheet could not be saved, so nothing landed on them. ${back
+    toast(`${missed.map((d) => d.name).join(' and ')}: the sheet could not be saved (${missed[0].why}), so nothing landed on them. ${back
       ? 'They are still in the save. Press Apply again.'
       : `Another save is open by now, so put it on by hand with Hit: ${missed.map((d) => `${d.name} ${leftWords(call, d.id)}`).join('; ')}.`}`, 'bad');
   }
@@ -1360,6 +1422,9 @@ async function landOnHero(c, call) {
     res = out.res;
     return out.hero;
   });
+  // From the moment it is saved. The fight may have been read again meanwhile.
+  paid.set(call.id, [...(paid.get(call.id) || []), c.id]);
+  if (state.call?.id === call.id) outOfCall([c.id]);
   if (!res) return { amount: 0, downed: false };
   const { landed, downed, ended } = outcome(res, 0);
   const who = { characterId: c.characterId || null };
@@ -1425,7 +1490,7 @@ export function takeCasts(events) {
 /** Read them, for the DM or with no table, fight or no fight. */
 export async function hearCasts() {
   if (isShared() && !session.isDm()) return false;
-  const casts = await query({ type: 'spell_cast', limit: 60 }).catch(() => null);
+  const casts = await query({ type: 'spell_cast', limit: rules3.ASKED_KEPT }).catch(() => null);
   if (!casts) return false;
   // Was one of those that wait taken back? The journal is read from the oldest
   // of them on, and whole: a limit would lose the line, or crowd out the casts.

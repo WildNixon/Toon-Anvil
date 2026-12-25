@@ -1,13 +1,21 @@
 # Roadmap
 
+## 3.10: casting, checked
+
+**Built and released as 3.10.0.** A casting asks before it is paid for, Rituals
+and Font of Magic are on the sheet, and a spell that asks for a save reaches the
+DM's fight. Main's 3.7.0 (effects, trading, adventures) is joined in here. The
+design is `docs/foundry/research/3.10-design.md`; the rows are CAST-01 to 07 in
+`docs/foundry/ROADMAP.md`.
+
+**Next:** 3.11 a forge for items, 3.12 social scenes (`docs/ACTION-PLAN-3.12.md`).
+
 ## 3.9: a market that moves
 
 **Built and released as 3.9.0.** Shelves fill again, what is bought up gets dearer, good
 custom counts, haggling goes three ways, and a faction's standing ripples when
 the DM says so. Planned in `docs/ACTION-PLAN-3.7.md`; the rows are MKT-01 to 05
 in `docs/foundry/ROADMAP.md`.
-
-**Next:** 3.10 casting checked, 3.11 a forge for items.
 
 ## 3.9: the fight keeps the turn
 

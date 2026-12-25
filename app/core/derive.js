@@ -233,7 +233,7 @@ export function derive(character, sources = {}) {
   const rulesOn = tiltsOf(advantages, disadvantages);
   // Dice that others added to a roll. One that is spent by it is offered, and in no roll by itself.
   const thrown = byType('roll_die').map((e) => ({ from: e._from.name, dice: e.dice, less: Boolean(e.less),
-    one: e.one ? e._from.given.id : null, keys: readRolls(e.on) || [] }));
+    one: (e.one && e._from.given?.id) || null, keys: readRolls(e.on) || [] }));
   const dice = thrown.filter((x) => !x.one);
   const NO_ARMOUR = ['armour without training'];
   const lean = (keys, up = [], down = []) => {
@@ -286,7 +286,7 @@ export function derive(character, sources = {}) {
   }
   const skillBonus = Object.fromEntries(Object.keys(checkBonus ? SKILLS : {}).map((s) => [s, checkBonus]));
   for (const e of byType('skill_bonus')) {
-    for (const s of e.skills) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
+    for (const s of e.skills || []) skillBonus[s] = (skillBonus[s] || 0) + amount(e);
   }
   const jack = byType('half_proficiency').length ? Math.floor(pb / 2) : 0;
   const skills = Object.fromEntries(Object.entries(SKILLS).map(([skill, ab]) => {

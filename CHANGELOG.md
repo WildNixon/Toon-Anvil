@@ -15,6 +15,68 @@ and are left as they are.
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-25
+
+A casting is checked before it is paid for, and reaches the DM's fight. This
+release also joins 3.7.0's effects, trading and adventures with the market, the
+fight and the items of 3.8 and 3.9. Reload any page that is still open.
+
+### Added: casting
+- **It asks first.** One sheet asks before a casting ends the spell you
+  concentrate on, uses up a costly material, goes on without one, or is the
+  second spell slot on your turn. "Not now" changes nothing.
+- **Rituals.** A prepared spell with the Ritual tag has a button of its own: no
+  slot, ten minutes longer. The DM's fight says so until it is put away.
+- **Costly materials.** The app looks for the diamond in your pack and says when
+  it is not there. It never refuses. What the spell uses up is taken after your
+  yes.
+- **How many targets.** Each slot you can choose says how many it reaches.
+- **Font of Magic.** A sorcerer turns slots into Sorcery Points and points into
+  slots. A slot that was made says so and is gone after a Long Rest.
+- **A cast reaches the fight.** A spell that asks for a save waits on the DM's
+  screen with its DC and damage. One press asks the foes and heroes for it. Out
+  of a fight, the player is told what to say.
+
+### Changed
+- **A monster's own rules count in its saves**: Evasion, Magic Resistance,
+  absorption, Undead Fortitude, Bloodied Frenzy and Aura of Authority, also when
+  the DM calls the save by hand. What the app does not settle is named on the
+  foe's line. A hero's Evasion counts as well.
+- **Damage of several kinds** is halved and resisted kind by kind, and lands as
+  one blow.
+- **Ask, then who, then pay.** Casting asks its questions, then who gets the
+  spell, and is paid for once. A cast that is called off gives back the slot, the
+  material, the turn's one slot and the spell you held.
+- **Bless, Bane and the like count** in every save the DM calls or a spell asks
+  for, for heroes and foes, and Guidance counts in all three ways to haggle. The
+  phone's button names the dice that are added.
+- **Things keep what they are in a trade** and in the party chest: charges, and
+  what they do. They arrive neither worn nor attuned.
+- Other players no longer read the save DC of somebody else's cast.
+
+### Fixed
+- **A hero nobody can open is not saved.** One sent by hand, with an item that is
+  no item or a rule that is no rule, stopped the DM's app for good. It is
+  refused now, and one that was saved before is opened without the broken part.
+- **The words on a hero are only words in the PDF.** A joined player could write
+  a name that put a picture from the DM's computer into their own PDF, or find
+  out whether a file is there. Both were possible in 3.7.0.
+- **Apply is one blow.** A second press while a save is being applied does
+  nothing, and a hero whose sheet could not be saved stays asked, with the reason.
+- Pressing Cast again on a slow phone never pays twice.
+- The party chest works when the app keeps its data on this device.
+- With no campaign, a wand handed to another hero no longer fills up from that
+  hero's nights.
+- Your own note on a thing no longer breaks a trade both sides agreed to.
+- What the DM typed in the next save's form stays when another save comes back.
+
+### Not yet
+- A failed save does not set the condition by itself, and the DM says who stands
+  near a Hobgoblin Captain.
+- A cast made while no fight runs is not kept for a later one.
+- Several small stacks of one material are not added together.
+- No table of people has played a night on this version yet.
+
 ## [3.9.0] - 2026-12-25
 
 A market that moves, and a fight that keeps the turn. The fight's plan and its
@@ -69,7 +131,8 @@ reasons are in `docs/COMBAT.md`; the market's are in `docs/ACTION-PLAN-3.7.md`.
 
 ### Changed
 - **Next turn does the turn.** It ends what ends, starts the round, and gives
-  back reactions and legendary actions. Back undoes that one step whole.
+  back reactions and legendary actions. Back takes that step back, and nothing
+  you did since.
 - **What others laid on somebody counts in the fight's own rolls**: Bless on a
   save from the phone, Bane on a goblin's save and on its attacks.
 - **A foe at 0 hit points gets no turn.** A hero at 0 still does: death saves.
