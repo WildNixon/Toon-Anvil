@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-24T23:35:13+00:00",
+ "updated": "2026-12-25T00:12:11+00:00",
  "now": {
   "headline": "Toon Anvil: no shift planned yet.",
   "position": "The state was just started; the manager writes the first shift plan.",
@@ -200,7 +200,73 @@
    "note": "3.8: an item that is worn does what it says"
   }
  ],
- "failures": [],
+ "failures": [
+  {
+   "id": "F001",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "the README's count of gym suites was behind",
+   "plan": "MGR-1: README.md says 40",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R18",
+   "shift": "start"
+  },
+  {
+   "id": "F002",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "ITEM-06's screen was outside its builder's badge",
+   "plan": "MGR-1: the patch is applied on claude/m1-join",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R19",
+   "shift": "start"
+  },
+  {
+   "id": "F003",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "ITEM-02's editor was outside its builder's badge",
+   "plan": "MGR-1: the patch is applied on claude/m1-join",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R29",
+   "shift": "start"
+  },
+  {
+   "id": "F004",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "the download held the Foundry's folders since the founding commit 18c7a92..5f86a54",
+   "plan": "MGR-1: .gitattributes leaves .foundry, foundry-gym and scripts out",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R33",
+   "shift": "start"
+  },
+  {
+   "id": "F005",
+   "at": "2026-12-25",
+   "lane": null,
+   "run_id": null,
+   "verdict": null,
+   "what": "G1's first dev run was VOID: no collector existed yet",
+   "plan": "expected; a dev run on the joined tree follows",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R34",
+   "shift": "start"
+  }
+ ],
  "notes": [
   {
    "at": "2026-12-24T23:35+00:00",
