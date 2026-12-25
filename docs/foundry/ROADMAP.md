@@ -54,11 +54,11 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 | ITEM-04 | P0 | PASS | M1 | A wand counts its charges and gets them back at dawn. A potion is drunk from the pack (G1 20261225-031759-bb84) |
 | ITEM-05 | P0 | PASS | M1 | The DM changes price, count and "kept for friends" on a draft shelf, and removes or adds a thing by name (G1 20261225-031759-bb84) |
 | ITEM-06 | P1 | PASS | M1 | The DM hands one item to one hero, not a whole hoard (G1 20261225-031759-bb84) |
-| MKT-01 | P0 | Planned | M2 | A shop's shelf fills again as days pass, by settlement size, and no shop record is rewritten to do it. The DM can price a shop opened before 3.7 again with one tap (D6) |
-| MKT-02 | P0 | Planned | M2 | What the party buys up gets dearer in that region and eases back. Buying then selling never makes coin. Good custom raises a shop's regard by a step at most, unless the DM switches that off for the shop (D4) |
-| MKT-03 | P1 | Planned | M2 | Haggling by Persuasion, Intimidation or Deception, with the keeper's stubbornness set by the DM |
-| MKT-04 | P0 | Planned | M2 | A standing change suggests changes to tied factions, one hop, which the DM accepts or not |
-| MKT-05 | P1 | Planned | M2 | A faction's standing says Hostile to Revered wherever it is shown |
+| MKT-01 | P0 | PASS | M2 | A shop's shelf fills again as days pass, by settlement size, and no shop record is rewritten to do it. The DM can price a shop opened before 3.7 again with one tap (D6) (G2 20261225-044303-f26a) |
+| MKT-02 | P0 | PASS | M2 | What the party buys up gets dearer in that region and eases back. Buying then selling never makes coin. Good custom raises a shop's regard by a step at most, unless the DM switches that off for the shop (D4) (G2 20261225-044303-f26a) |
+| MKT-03 | P1 | PASS | M2 | Haggling by Persuasion, Intimidation or Deception, with the keeper's stubbornness set by the DM (G2 20261225-044303-f26a) |
+| MKT-04 | P0 | PASS | M2 | A standing change suggests changes to tied factions, one hop, which the DM accepts or not (G2 20261225-044303-f26a) |
+| MKT-05 | P1 | PASS | M2 | A faction's standing says Hostile to Revered wherever it is shown (G2 20261225-044303-f26a) |
 | CAST-01 | P0 | Planned | M3 | A second concentration spell asks before the first is dropped |
 | CAST-02 | P1 | Planned | M3 | A ritual is cast with no slot, and the DM is told ten minutes pass |
 | CAST-03 | P1 | Planned | M3 | Hold Person at 3rd level says two targets |
@@ -91,8 +91,10 @@ order, is D2.
 | D4 | Should buying change a shop's regard by itself (MKT-02) | **Decided:** "Yes, a little, DM can override": good custom raises a shop's regard by a step at most, and the DM can set it or switch this off for a shop | the user | — |
 | D5 | Regard for the party, or for each hero (MKT-04) | **Decided:** "The party, as now" | the user | — |
 | D6 | A "price it again" button for shops opened before 3.7 (MKT-01) | **Decided:** "Yes, add the button" | the user | — |
+| D7 | The social update: its version, whether players see Interest, which rules, and Composure | **Decided:** "go with those four, keep going through 3.12". It ships as 3.12; players see Interest only where the DM ticks it for that scene; the 2024 rules; Composure stays out | the user | — |
 
 ## Change log
 
 - 2026-12-24: first draft, from `docs/ACTION-PLAN-3.7.md` section 4.
 - 2026-12-24: D1 and D3 to D6 answered by the user, each picked from a list in the founding session; the words quoted are the user's. MKT-01 and MKT-02 gained what D6 and D4 ask for. My reading, not the user's words: "a little" in D4 is one step of the five at most.
+- 2026-12-25: D7, on the user's words. 3.12 follows 3.11; its milestone and rows are written when its plan is.

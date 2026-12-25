@@ -2,7 +2,7 @@
 
 ## 3.9: a market that moves
 
-**Built as 3.9.0.** Shelves fill again, what is bought up gets dearer, good
+**Built and released as 3.9.0.** Shelves fill again, what is bought up gets dearer, good
 custom counts, haggling goes three ways, and a faction's standing ripples when
 the DM says so. Planned in `docs/ACTION-PLAN-3.7.md`; the rows are MKT-01 to 05
 in `docs/foundry/ROADMAP.md`.
