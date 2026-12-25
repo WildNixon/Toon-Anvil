@@ -242,11 +242,20 @@ export function handOf({ events = [], pages = [], heroId, given = [], played = [
   return out.filter((t) => !played.includes(t.id));
 }
 
-/** What a hero's own sheet brings to a roll of this skill: the number, the names of what helps and hinders, and the dice others gave. */
+/**
+ * What a hero's own sheet brings to a roll of this skill: the number, the names of what helps and
+ * hinders, the dice others gave, and the least its d20 counts as. A Help for the next check
+ * (`next`) stays out and is not used up: a talk has a help of its own, once.
+ */
 export function ownRoll(derived, skill) {
   const own = derived?.skills?.[skill];
-  return { mod: own?.mod || 0, up: [...list(own?.tilt?.up)], down: [...list(own?.tilt?.down)], dice: list(own?.dice).map((d) => ({ ...d })) };
+  const later = list(own?.next).map((x) => x.name);
+  return { mod: own?.mod || 0, up: list(own?.tilt?.up).filter((n) => !later.includes(n)), down: [...list(own?.tilt?.down)],
+    dice: list(own?.dice).map((d) => ({ ...d })), ...(own?.floor ? { floor: own.floor } : {}) };
 }
+
+/** Dice as they count for `own`: Reliable Talent lifts a low one. Lifting each lifts the one that is taken. */
+export const lift = (dice, own) => dice.map((n) => Math.max(n, own?.floor?.at || 0));
 
 /**
  * A move as the rules take it: what the phone or the panel said, with what the

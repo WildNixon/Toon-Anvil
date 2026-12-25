@@ -31,7 +31,7 @@ import {
   readShort, standing, tagsOf, takeBack, bandOf,
 } from '../../core/social.js';
 import {
-  changeScene, finish, goLive, handOf, mayPrepare, moveFor, newScene, ownRoll, passMove, soundScene, useMove, waiting,
+  changeScene, finish, goLive, handOf, lift, mayPrepare, moveFor, newScene, ownRoll, passMove, soundScene, useMove, waiting,
 } from '../../core/scenes.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { homeOf } from './trades.js';
@@ -966,7 +966,7 @@ async function tableTurn(scene, dice, patch = {}) {
   const move = moveOf(scene, d, own);
   const what = `turn:${JSON.stringify([d.hero, d.approach, d.stance, d.find, d.skill, d.help, d.claim, d.token?.id, d.fits, dice])}`;
   const rng = cryptoRng('talk');
-  const fell = marks.get(`${scene.id}|${what}`)?.fell || dice || { dice: [rng.die(20), rng.die(20)], skill: own?.mod || 0,
+  const fell = marks.get(`${scene.id}|${what}`)?.fell || dice || { dice: lift([rng.die(20), rng.die(20)], own), skill: own?.mod || 0,
     added: (own?.dice || []).reduce((sum, x) => sum + (x.less ? -1 : 1) * roll(x.dice, { rng }).total, 0) };
   const good = await press(scene.id, what, turnOn(scene.id, move, fell, d.hero ? heroName(d.hero) : 'That'), { tap, first: { fell } });
   if (!good) return;

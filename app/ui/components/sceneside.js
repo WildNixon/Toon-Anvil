@@ -26,7 +26,7 @@ import { logOf } from '../../core/events.js';
 import * as live from '../../core/live.js';
 import { cryptoRng } from '../../core/rng.js';
 import * as session from '../../core/session.js';
-import { handOf, ownRoll, sendMove } from '../../core/scenes.js';
+import { handOf, lift, ownRoll, sendMove } from '../../core/scenes.js';
 import { newTap, oneAtATime, secondTap } from '../taps.js';
 
 let rules = null;
@@ -150,7 +150,7 @@ function moveOf(scene, draft, own, skill, thrown) {
   const { token } = draft;
   return {
     sceneId: scene.id, approach: draft.approach, stance: scene.simple ? 'sincere' : draft.stance, find: probe ? draft.find : null,
-    help: draft.help && !scene.helped, skill, bonus: own.mod, dice: byHand ? null : thrown.dice, total: thrown.total,
+    help: draft.help && !scene.helped, skill, bonus: own.mod, dice: byHand ? null : lift(thrown.dice, own), total: thrown.total,
     token: token && !probe && !scene.simple ? { id: token.id, kind: token.kind, text: cut(token.text) } : null,
     claim: draft.approach === 'deceive' && draft.claim.trim() ? draft.claim.trim() : null, say: draft.say.trim() || null,
     lean: lean.up.length || lean.down.length ? lean : null,
@@ -337,9 +337,12 @@ function rolling(at, d) {
 
   if (lies) {
     const added = addedBy(lies, own);
+    const low = lies.dice ? lies.dice.filter((n) => n < (own.floor?.at || 0)) : [];
+    const counts = lies.dice ? lift(lies.dice, own) : [];
     box.append(el('p', { class: 'talk-dice' }, lies.total !== null ? ['You rolled ', el('strong', {}, String(lies.total)), ' with your own dice.']
-      : [el('strong', {}, String(lies.dice[0])), `, and ${lies.dice[1]} if the DM asks for a second. ${sign(own.mod)}`,
+      : [el('strong', {}, String(counts[0])), `, and ${counts[1]} if the DM asks for a second. ${sign(own.mod)}`,
         added.parts.filter((p) => p.n).map((p) => `, and ${p.n} from ${p.from}`).join(''), '.']));
+    if (low.length && lies.total === null) box.append(el('p', { class: 'fine' }, `${[...new Set(low)].join(' and ')} counts as ${own.floor.at}: ${own.floor.from}.`));
   }
   const older = how === 'older' && ['The DM used the one before your last change.', thrown.die ? `Your ${thrown.die.what} was not in it.` : ''].filter(Boolean).join(' ');
   const note = older || SAYS[how];
@@ -384,7 +387,7 @@ function offers(at, box, { lies, own, skill, d }) {
   // With the way it was sent, not what was picked since and not sent.
   const sent = lies.move || moveOf(scene, draftOf(key), own, skill, lies);
   const was = sent.added || 0;
-  const total = lies.dice[0] + sent.bonus + was;
+  const total = lift(lies.dice, ownRoll(d, sent.skill))[0] + sent.bonus + was;
   const host = el('div', { class: 'talk-offer' });
   let looked = false;
   host.addEventListener('click', async (e) => {
