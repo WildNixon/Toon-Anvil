@@ -369,10 +369,18 @@ def _span_of(e) -> dict:
 
 def _extended(e, heroes) -> dict:
     """The new time of one that was over, when its caster said that the spell
-    was extended. Only for one that had it as long as the spell."""
+    was extended: `longer` is the time that had run out. Only for one that had it
+    as long as the spell, and once: laid later or extended already, it says `longer` too."""
     hold = _dict(e.get("hold"))
     clock = _clock_of(_dict(heroes(hold["by"][5:]))) if str(hold.get("by")).startswith("hero:") else {}
-    return _span_of(clock) if clock.get("id") == hold.get("id") and "time" in clock and clock.get("longer") == _span_of(e) else {}
+    longer = clock.get("longer")
+    if not longer or clock.get("id") != hold.get("id") or "time" not in clock or longer == e.get("longer") \
+            or e["over"]["why"] != "concentration" and _later(sound([{**longer, "id": "x"}])[0], e):
+        return {}
+    # The day is the bearer's own, and it goes on from the one it ended on.
+    day = e["over"].get("day", e.get("day"))
+    return {**{k: clock[k] for k in ("time", "ends", "left") if k in clock}, "longer": longer,
+            **({"day": day} if day is not None else {})}
 
 
 def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tuple:
@@ -543,7 +551,8 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
         same = clock if (clock.get("id"), clock.get("name")) == (ident, spell) else {}
         clock = new_clock(hero, same.get("level"))
         if "time" in clock and "longer" in same:
-            clock["longer"] = same["longer"]
+            # Its time once more, also when that was the DM's.
+            clock.update(time=dict(_dict(same["longer"].get("time")) or clock["time"]), longer=same["longer"])
     elif not clock.get("id") or clock["id"] != (
             ident if spell else last.get("held") if last else clock.get("ended") and clock["id"]):
         clock = {}
@@ -625,7 +634,7 @@ def clock_from_page(hero, was) -> None:
         hero["concentrationClock"] = {k: v for k, v in clock.items() if k in ("id", "name", "level")}
         longer = {k: v for k, v in _dict(clock.get("longer")).items() if k != "n"}
         if old.get("over") and old.get("id") == clock.get("id") and longer == _span_of(old):
-            hero["concentrationClock"]["longer"] = longer
+            hero["concentrationClock"]["longer"] = {**longer, "n": _whole(_dict(old.get("longer")).get("n")) + 1}
 
 
 def casting(hero, spec) -> dict:

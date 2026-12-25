@@ -41,8 +41,8 @@ export function takeBack(who, id) {
       concentrationSaves: last.due?.length ? { on: last.on, due: last.due } : null,
       // Extended: its time once more, from now, for all who had it to the end. core/giving.js counts it.
       ...(last.why === 'time' && last.held ? { concentrationClock: { id: last.held, name: last.on,
-        ...(clock?.id === last.held ? { ...(clock.level ? { level: clock.level } : {}), longer: Object.fromEntries(
-          ['time', 'ends', 'left', 'day'].filter((k) => k in clock).map((k) => [k, clock[k]])) } : {}) } } : {}) } };
+        ...(clock?.id === last.held ? { ...(clock.level ? { level: clock.level } : {}), longer: { ...Object.fromEntries(
+          ['time', 'ends', 'left', 'day'].filter((k) => k in clock).map((k) => [k, clock[k]])), n: (clock.longer?.n || 0) + 1 } } : {}) } } : {}) } };
 }
 
 /** The DM typed what it is now. Nothing is: they let it go. */

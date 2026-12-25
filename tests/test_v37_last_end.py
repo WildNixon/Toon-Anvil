@@ -168,6 +168,69 @@ class Times(last.Last):
         self.give("ann", "bless", "bob")
         self.assertEqual(self.ends("bob", "Bless"), 13, "the same casting once more says nothing about its time")
 
+    def extend(self, *who, day=None):
+        self.fight(11, 1)
+        self.assertEqual([self.on(h) for h in who], [[]] * len(who))
+        self.note("ann", "extended")
+        self.assertEqual([self.on(h) for h in who], [["Bless"]] * len(who))
+
+    def test_extended_with_a_campaign_day_and_outside_the_fight(self):
+        self.sandbox.write_record("campaigns", "k", {"id": "k", "name": "K", "day": 3})
+        self.change("bob", self.dm, campaignId="k")
+        self.holding("ann", "Bless", "b-1")
+        self.dm_gives("ann", "bless", "eve")                  # before the fight, and in none
+        self.fight(1, 1)
+        self.give("ann", "bless", "bob", "cid")
+        self.dm_gives("ann", "bless", "c4", time={"rounds": 2})
+        self.assertEqual((self.only("bob", "Bless")["day"], "ends" in self.only("eve", "Bless")), (3, False))
+        self.extend("bob", "cid", "eve")
+        self.assertEqual((self.only("bob", "Bless")["day"], self.ends("bob", "Bless"), self.ends("cid", "Bless")), (3, 21, 21))
+        self.assertTrue(self.disk("encounters", "current")["effects"]["c4"][0]["over"], "not who had it for less")
+        self.fight(20, 1)
+        self.assertEqual(self.on("bob"), ["Bless"])
+        self.fight(21, 1)
+        self.assertEqual([self.on(h) for h in ("bob", "cid", "eve")], [[]] * 3)
+        self.note("ann", "extended")
+        self.assertEqual([self.on(h) for h in ("bob", "cid", "eve")], [["Bless"]] * 3, "and once more")
+
+    def test_who_got_it_after_that_for_less_has_less(self):
+        self.fight(1, 1)
+        self.holding("ann", "Bless", "b-1")
+        self.give("ann", "bless", "bob")
+        self.extend("bob")
+        self.fight(12, 1)
+        self.dm_gives("ann", "bless", "cid", time={"rounds": 3})
+        self.fight(15, 1)
+        self.assertEqual((self.on("bob"), self.on("cid")), (["Bless"], []))
+        self.fight(15, 2)
+        self.assertEqual(self.on("cid"), [])
+
+    def test_the_dms_time_is_what_goes_on(self):
+        self.fight(1, 1)
+        self.holding("ann", "Bless", "b-1")
+        self.dm_gives("ann", "bless", "bob", time={"rounds": 20})
+        self.fight(21, 1)
+        self.note("ann", "extended")
+        self.assertEqual(self.ends("bob", "Bless"), 41)
+
+
+class BothTheSame(unittest.TestCase):
+    """The same numbers from giving.py and giving.js for what is new."""
+    node, SETUP = rules.TheSheet.node, last.WithoutAServer.SETUP
+
+    def test_extended_with_a_day_and_a_shorter_time(self):
+        out = self.node(self.SETUP + """globalThis.document = { addEventListener() {}, documentElement: {} };
+          const { takeBack } = await import(`${at}/app/modes/combat/focus.js`);
+          put('ann', holding('Bless', 'b')); put('bob'); put('cid'); put('eve');
+          await give('bless', 'ann', 'eve', null); settle(fight(1)); await give('bless', 'ann', 'bob', fight(1)); await give('bless', 'ann', 'cid', fight(1), { rounds: 3 });
+          all.bob.effects[0].day = 3;
+          settle(fight(4)); settle(fight(11)); const got = [];
+          for (const r of [11, 21]) { all.ann = takeBack(all.ann, all.ann.concentrationLast.id).hero; settle(fight(r));
+            got.push([on('bob'), on('cid'), on('eve'), all.bob.effects[0].day]); settle(fight(r + 10)); }
+          put('kim'); const f = fight(1, 0, ['ann', 'kim']); await give('bless', 'ann', 'kim', f, { rounds: 20 }); await give('bless', 'ann', 'kim', f, { rounds: 12 });
+          got.push(all.kim.effects[0].ends.round); return got;""")
+        self.assertEqual(out, [[["Bless"], [], ["Bless"], 3]] * 2 + [13])
+
 
 class AtATable(screens.Table):
     def test_the_dms_time_lasts_over_a_rest(self):

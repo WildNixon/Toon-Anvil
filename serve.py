@@ -1786,7 +1786,7 @@ class Handler(SimpleHTTPRequestHandler):
             source = {"name": str(giver.get("name") or "somebody")[:60], "hero": by}
         elif not dm:
             raise Refused("Say which hero gives it.", 400)
-        entry.update(id=ident, at=now_iso(), **{"from": source})
+        entry.update(id=ident, at=now_iso(), **{"from": source}, **({"longer": clock["longer"]} if clock.get("longer") else {}))
 
         to = ask.get("to")
         if not isinstance(to, list) or not to or len(to) > giving.MOST \

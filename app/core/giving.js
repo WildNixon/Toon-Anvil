@@ -102,15 +102,18 @@ function holds(hold, heroes, fight) {
 }
 
 const LENGTH = ['time', 'ends', 'left', 'day'];
-const spanOf = (e) => Object.fromEntries(LENGTH.filter((k) => k in e).map((k) => [k, e[k]]));
-
-/** The new time of one that was over, when its caster said that the spell was
- *  extended, or null. Only for one that had it as long as the spell. */
+/** The new time of one that was over, when its caster said that the spell was extended, or
+ *  null. Only for one that had it as long as the spell, and once: _extended() in giving.py. */
 function extended(e, heroes) {
   if (!e.hold?.by.startsWith('hero:')) return null;
   const [clock] = sound([heroes(e.hold.by.slice(5))?.concentrationClock]);
-  return clock?.id === e.hold.id && clock.time && clock.longer
-    && JSON.stringify(spanOf(clock.longer)) === JSON.stringify(spanOf(e)) ? spanOf(clock) : null;
+  const longer = clock?.longer;
+  if (!longer || clock.id !== e.hold.id || !clock.time || JSON.stringify(longer) === JSON.stringify(e.longer)
+    || (e.over.why !== 'concentration' && later(longer, e))) return null;
+  // The day is the bearer's own, and it goes on from the one it ended on.
+  const day = e.over.day ?? e.day;
+  return { ...Object.fromEntries(['time', 'ends', 'left'].filter((k) => k in clock).map((k) => [k, clock[k]])), longer,
+    ...(day === undefined ? {} : { day }) };
 }
 
 export function minutes({ time = {} }) {
@@ -238,7 +241,8 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) {
     const same = clock?.id === id && clock.name === spell ? clock : {};
     clock = newClock(hero, same.level);
-    if (clock?.time && same.longer) clock.longer = same.longer;
+    // Its time once more, also when that was the DM's.
+    if (clock?.time && same.longer) Object.assign(clock, { time: { ...(same.longer.time || clock.time) }, longer: same.longer });
   } else if (!clock || clock.id !== (spell ? id : last ? last.held : clock.ended && clock.id)) clock = null;
   const untimed = clock?.time ? null : clock;
   const { out, back } = settle(clock?.time ? [clock] : [], timedBy(hero, clock?.id, fight, heroes), fight, () => null, was, day, timed);
