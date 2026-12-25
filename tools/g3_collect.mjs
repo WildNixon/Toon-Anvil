@@ -65,7 +65,9 @@ const num = (prefix, n) => `${prefix}${String(n + 1).padStart(3, '0')}`;
 /** A module of the app. One that cannot be read has no functions, and each row that asks it says so. */
 async function load(rel) {
   try { return await import(APP + rel); } catch (err) {
-    return new Proxy({}, { get: (_, name) => () => { throw new Error(`${rel} could not be read, for ${String(name)}(): ${err.message}`); } });
+    // `then` is what an await asks of anything it is handed, and this is no promise.
+    return new Proxy({}, { get: (_, name) => (name === 'then' ? undefined
+      : () => { throw new Error(`${rel} could not be read, for ${String(name)}(): ${err.message}`); }) });
   }
 }
 const [casting, sorcery, materials, spellcast, engine, deriveJs, eventsJs, fightJs] = await Promise.all(
@@ -92,6 +94,12 @@ const built = {};
 function whole(x, at = '') {
   if (x === undefined || Number.isNaN(x)) throw new Error(`the app gave nothing for ${at || 'the answer'}`);
   if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) whole(v, at ? `${at}.${k}` : k);
+  return x;
+}
+
+/** What a function gave that others go on with. Null can be an answer; nothing at all cannot. */
+function given(name, x) {
+  if (x === undefined) throw new Error(`${name}() gave nothing`);
   return x;
 }
 
@@ -174,7 +182,7 @@ function castWhole(hero, spell, how, dice = 'low') {
   const d = deriveOf(hero);
   const mech = numbers.mechanics[spell.id];
   const plan = spellcast.planSpell(spell, mech, d, { slotLevel: done.level });
-  const res = plan ? spellcast.rollSpell(plan, d, { rng: DICE[dice] }) : null;
+  const res = plan ? given('rollSpell', spellcast.rollSpell(plan, d, { rng: DICE[dice] })) : null;
   return casting.castEvent(done.hero, spell, done, { res, ask: casting.askOf(spell, mech, plan, res, { d, targets: done.targets }) });
 }
 
@@ -557,12 +565,12 @@ function turnRows() {
     let last = null;
     return { id: num('U', n), hero: c.hero, ...script(c.steps, (s) => (s.do === 'undo' ? nothing('slots') : nothing('asked', 'ok', 'slots')), (s) => {
       if (s.do === 'undo') {
-        hero = casting.giveSlotBack(hero, last.paid === 'pact' ? null : last.level);
+        hero = given('giveSlotBack', casting.giveSlotBack(hero, last.paid === 'pact' ? null : last.level));
         return { slots: slotsLeft(hero) };
       }
       const spell = spellOf(s.spell);
       const turn = s.turn && BREAK !== 'turn'
-        ? fightJs.turnKeyOf({ fightId: s.turn.fight, started: s.turn.started, round: s.turn.round, turn: 0, combatants: [{ id: s.turn.up }] }) : null;
+        ? given('turnKeyOf', fightJs.turnKeyOf({ fightId: s.turn.fight, started: s.turn.started, round: s.turn.round, turn: 0, combatants: [{ id: s.turn.up }] })) : null;
       let got = cast(hero, spell, HOW[s.pay], { turn, agreed: s.reuse ? yes : [] });
       const asked = asksFor(got, 'slot')?.spells ?? [];
       if (got.reason === 'ask' && s.say === 'yes') {
@@ -949,7 +957,7 @@ function settledRows() {
       const rows = foes.map((f) => {
         const m = f.monster && beast(f.monster);
         return { id: f.row, name: f.name, side: 'enemy', kind: m ? 'monster' : 'custom', hp: f.hp, hpMax: f.hp_max, temp: 0, conditions: [...f.conditions],
-          stat: m || null, ...Object.fromEntries(['resistances', 'immunities', 'vulnerabilities'].map((k) => [k, fightJs.parseDefences(m?.[k])])) };
+          stat: m || null, ...Object.fromEntries(['resistances', 'immunities', 'vulnerabilities'].map((k) => [k, given('parseDefences', fightJs.parseDefences(m?.[k]))])) };
       });
       const fight = { id: 'current', fightId: 'fight-g3', started: c.started, round: 1, turn: 0, combatants: rows, asked: c.answered ? [line.id] : [], call: null };
       const [open] = fightJs.openAsks([line], fight);
