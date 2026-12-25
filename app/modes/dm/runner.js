@@ -78,6 +78,8 @@ export const state = {
   timers: [],
   call: null,
   notes: null,
+  // Calls for a reaction the DM has answered: no other window asks again.
+  heard: [],
   // What lies on whoever has no sheet, by row. At a table the server writes it.
   effects: null,
 };
@@ -98,7 +100,8 @@ export function reset() {
   state.timers = [];
   state.call = null;
   state.notes = null;
-  lastStep = null;
+  state.heard = [];
+  steps = [];
   lastHp.clear();
   state.effects = null;
   lastBands.clear();
@@ -178,6 +181,7 @@ export function snapshot() {
     timers: state.timers,
     call: state.call,
     notes: state.notes,
+    heard: state.heard,
     ...(state.effects ? { effects: state.effects } : {}),
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
@@ -197,6 +201,7 @@ export function adopt(record) {
   state.call = record.call && Array.isArray(record.call.targets)
     ? { ...record.call, answers: record.call.answers || {} } : null;
   state.notes = record.notes || null;
+  state.heard = Array.isArray(record.heard) ? record.heard : [];
   state.effects = record.effects || null;
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
@@ -753,12 +758,12 @@ export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
  * sheet, the ribbon and the DM's Hit all come through here, so resistance is
  * applied once whoever pressed the button. Returns { hero, res }.
  */
-export function strikeHero(hero, sources, delta, damageType = null) {
+export function strikeHero(hero, sources, delta, damageType = null, parts = null) {
   const d = derive(hero, sources);
   const res = applyDamage(
     { hp: d.hp, hpMax: d.hp.max, temp: d.hp.temp, concentrating: d.concentration },
     delta,
-    { name: d.name, damageType, resistances: d.resistances, immunities: d.immunities },
+    { name: d.name, damageType, parts, resistances: d.resistances, immunities: d.immunities },
   );
   let next = { ...hero, hp: { ...hero.hp, current: res.hp, temp: res.temp } };
   if (res.hp === 0) {
@@ -831,6 +836,10 @@ export function addMonsters(monster, count = 1) {
   const group = count > 1 ? `g${nextId()}` : null;
   const legendary = rules3.legendaryUses(monster);
   const recharge = rules3.recharges(monster);
+  // Counted on from those of its name who are here: two "Goblin 1" cannot be told apart.
+  const same = state.combatants.map((c) => (c.name === monster.name ? 1
+    : c.name?.startsWith(`${monster.name} `) ? Number(c.name.slice(monster.name.length + 1)) || 0 : 0));
+  const from = Math.max(0, ...same);
   for (let i = 0; i < count; i += 1) {
     const m = instantiate(monster, i, rng);
     admit({
@@ -844,7 +853,7 @@ export function addMonsters(monster, count = 1) {
       // Number from the BASE name. instantiate() already appends an index for
       // everything past the first, so reusing its name gave "Goblin Warrior 3 3"
       // - and left the first one unnumbered while its siblings were numbered.
-      name: count > 1 ? `${monster.name} ${i + 1}` : monster.name,
+      name: count > 1 || from ? `${monster.name} ${from + i + 1}` : monster.name,
       side: 'enemy',
       concentrating: null,
       conSave: monster.abilities?.con?.save ?? monster.abilities?.con?.mod ?? null,
@@ -899,7 +908,7 @@ export function remove(id) {
     delete state.call.answers[id];
     if (!state.call.targets.length) state.call = null;
   }
-  lastStep = null;
+  steps = [];
 }
 
 /**
@@ -915,6 +924,7 @@ export function rollInitiative() {
     if (c.init === null) c.init = initFor(c, rng);
   }
   rolled = new Map();   // they were for this fight
+  state.heard = [];
   sort();
   state.round = 1;
   state.turn = 0;
@@ -922,7 +932,7 @@ export function rollInitiative() {
   state.fightId = `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   state.gone = [];
   state.notes = null;
-  lastStep = null;
+  steps = [];
   syncFightMood();
 }
 
@@ -978,16 +988,24 @@ export function moveInOrder(id, by) {
   return moved;
 }
 
-// The last Next, so that Back straight after it puts everything as it was.
-let lastStep = null;
+// The last turns, so that each Back takes one of them back as it was.
+let steps = [];
+const STEPS_KEPT = 20;
 const placeKey = () => `${state.fightId}|${state.round}|${upId()}|${state.combatants.length}`;
 const nameOf = (id) => state.combatants.find((c) => c.id === id)?.name || null;
 const upId = () => (state.started ? state.combatants[state.turn]?.id ?? null : null);
 
 /** What the top of the fight says about the turn that just began. */
 function noteStep(did) {
-  const lines = did ? rules3.stepLines(did, nameOf) : [];
+  const lines = did ? rules3.stepLines(did, nameOf, stillFrom) : [];
   state.notes = lines.length ? { round: state.round, id: did.to.id, lines } : null;
+}
+
+/** What else keeps that condition on them: "Venom", or nothing. */
+function stillFrom(t) {
+  const c = find(t.on);
+  const hero = c?.characterId && (getState().characters || []).find((x) => x.id === c.characterId);
+  return inWords(bringing((hero ? hero.effects : state.effects?.[t.on]) || [], t.name).map((e) => e.name)) || null;
 }
 
 /** The conditions among these effects that are on a hero's sheet: [timer, row]. */
@@ -1000,7 +1018,9 @@ const timedOn = (timers) => timers.filter((t) => t.cond)
  * after Next must reach the sheet after it as well.
  */
 let telling = Promise.resolve();
+let tellings = 0;
 function tellSheets(pairs, on) {
+  tellings += 1;
   telling = telling.then(async () => {
     for (const [t, c] of pairs) {
       // eslint-disable-next-line no-await-in-loop
@@ -1008,7 +1028,7 @@ function tellSheets(pairs, on) {
         toast(`${t.name} ${on ? 'is back' : 'ended'} on ${c.name}, and their sheet could not be told: ${err.message || err}`, 'bad');
       }
     }
-  });
+  }).finally(() => { tellings -= 1; });
   return telling;
 }
 
@@ -1019,23 +1039,32 @@ function tellSheets(pairs, on) {
  */
 export function nextTurn() {
   if (!state.combatants.length) return null;
+  // A condition a player took off on their own sheet is over. Left here, its end
+  // would take off the next one like it.
+  if (!tellings) rules3.dropTimers(state, isLeftover);
   const did = rules3.step(state, { rng: cryptoRng('turn') });
   if (!did) return null;
   noteStep(did);
-  lastStep = { at: placeKey(), undo: did.undo };
+  steps = [...steps, { at: placeKey(), undo: did.undo }].slice(-STEPS_KEPT);
   return did;
 }
 
+/** Does this count the end of a condition their sheet does not have any more? */
+export function isLeftover(t) {
+  const c = t.cond && find(t.on);
+  return Boolean(c && isLinked(c) && !c.conditions.includes(t.name));
+}
+
 /**
- * Back. Straight after Next it takes that step back, and answers the effects
- * that are on again. Otherwise it moves the marker and nothing else.
+ * Back. It takes back the turns this screen took, one a press, and answers the
+ * effects that are on again. Before those it moves the marker and nothing else.
  */
 export function prevTurn() {
   if (!state.combatants.length) return null;
   state.notes = null;
-  const last = lastStep;
-  lastStep = null;
+  const last = steps.pop();
   if (last?.at === placeKey()) return { back: rules3.stepBack(state, last.undo) };
+  steps = [];
   rules3.markerBack(state);
   return { back: [] };
 }
@@ -1056,7 +1085,7 @@ export async function turn(by = 1) {
  * Routed through the engine so temporary HP is spent first and resistance is
  * halved - by hand, both are routinely missed.
  */
-export function applyTo(id, delta, damageType = null) {
+export function applyTo(id, delta, damageType = null, parts = null) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return null;
   const has = fx ? fx.counted(c, state.effects?.[id]) : c;
@@ -1067,7 +1096,7 @@ export function applyTo(id, delta, damageType = null) {
     { hp: { current: c.hp }, hpMax: c.hpMax, temp: c.temp,
       concentrating: c.concentrating },
     delta,
-    { name: c.name, damageType,
+    { name: c.name, damageType, parts,
       resistances: has.resistances, immunities: has.immunities,
       vulnerabilities: c.vulnerabilities },
   );
@@ -1100,15 +1129,15 @@ function outcome(res, delta) {
  * One blow or one healing on anybody in the fight: saved, said and written in
  * the Story. Hit and Heal, the bar, a monster's attack and a save for many
  * all come through here. `quiet` leaves the saying to the caller, who has
- * several to say at once.
+ * several to say at once. `parts` is one blow of several kinds of damage.
  */
-export async function blow(id, delta, type = null, { quiet = false } = {}) {
+export async function blow(id, delta, type = null, { quiet = false, parts = null } = {}) {
   const c = find(id);
   if (!c || !delta) return null;
   // Read before the save: by the time it lands the turn may have moved on.
   const by = creditedHero();
   const linked = isLinked(c);
-  const res = linked ? await applyToHero(id, delta, type) : applyTo(id, delta, type);
+  const res = linked ? await applyToHero(id, delta, type, parts) : applyTo(id, delta, type, parts);
   if (!quiet) {
     if (res?.mitigation) {
       toast(`${c.name} is ${res.mitigation.replace('+', ' and ')} — took ${res.landed}`, 'ok');
@@ -1138,12 +1167,12 @@ export async function blow(id, delta, type = null, { quiet = false } = {}) {
 }
 
 /** applyTo() for a hero with a record: resolves once the record is saved. */
-export async function applyToHero(id, delta, damageType = null) {
+export async function applyToHero(id, delta, damageType = null, parts = null) {
   const c = state.combatants.find((x) => x.id === id);
   if (!c) return null;
   let res = null;
   await changeHero(c, (hero) => {
-    const out = strikeHero(hero, rules, delta, damageType);
+    const out = strikeHero(hero, rules, delta, damageType, parts);
     res = out.res;
     return out.hero;
   });
@@ -1234,12 +1263,16 @@ const find = (id) => state.combatants.find((x) => x.id === id) || null;
  */
 export async function addEffect(id, name, ends = null) {
   const c = find(id);
-  const what = String(name || '').trim();
-  if (!c || !what) return;
+  const said = String(name || '').trim();
+  if (!c || !said) return;
+  // "stunned" is Stunned, with all it does.
+  const what = (CONDITIONS || []).find((x) => x.toLowerCase() === said.toLowerCase()) || said;
+  if (what === 'Exhaustion' && isLinked(c)) { await changeHeroExhaustion(id, 1); return; }
   const cond = (CONDITIONS || []).includes(what) && what !== 'Exhaustion';
-  if (cond && !c.conditions.includes(what)) {
-    if (isLinked(c)) await setHeroCondition(id, what, true); else toggleCondition(id, what);
-  }
+  // A hero may have it from an effect already. By hand it is a second one, on
+  // their sheet, that stays when the effect goes.
+  if (cond && isLinked(c)) await setHeroCondition(id, what, true);
+  else if (cond && !c.conditions.includes(what)) toggleCondition(id, what);
   if (ends) {
     // "The end of their next turn", said while they are up, is not the end
     // of this one: that end is counted and passed.
@@ -1354,7 +1387,7 @@ export async function applyCall() {
       let res = null;
       try {
         // eslint-disable-next-line no-await-in-loop
-        if (amount) res = await blow(id, -amount, call.type, { quiet: true });
+        if (amount) res = await blow(id, -amount, null, { quiet: true, parts: rules3.callParts(call, id).filter((p) => p.amount) });
       } catch (err) {
         missed.push({ id, name: c.name, why: String(err.why || err.message || err) });
         continue;
@@ -1380,6 +1413,7 @@ export const reactionCalls = () => reactions;
 /** The DM has heard that one. */
 export function answerReaction(key) {
   answered.add(key);
+  state.heard = [...state.heard, key].slice(-30);
   reactions = reactions.filter((r) => r.key !== key);
 }
 
@@ -1400,7 +1434,7 @@ export function takeWords(events, now = Date.now()) {
     }
     const key = `${ev.characterId}|${ev.ts}`;
     if (ev.type === 'reaction_called' && state.started && ev.fightId === state.fightId
-      && !answered.has(key) && now - Date.parse(ev.ts) < CALL_KEEPS_MS) {
+      && !answered.has(key) && !state.heard.includes(key) && now - Date.parse(ev.ts) < CALL_KEEPS_MS) {
       calls.push({ key, id: row.id, who: row.name, what: String(said.what || '').slice(0, 60) });
     }
   }
@@ -1649,8 +1683,8 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
   if (state.started) {
     say.append(el('h3', {},
       `Round ${state.round}${current ? ` — ${current.name}'s turn` : ''}`));
-    const after = state.combatants[(state.turn + 1) % state.combatants.length];
-    if (after && after !== current) say.append(el('p', { class: 'muted fine' }, `Then ${after.name}`));
+    const after = rules3.nextUp(state);
+    if (after) say.append(el('p', { class: 'muted fine' }, `Then ${after.name}`));
   } else if (empty) {
     say.append(el('h3', {}, 'No fight yet'));
     say.append(el('p', { class: 'muted fine' },
@@ -1930,7 +1964,7 @@ function floatDelta(c) {
 
 /** The effects on one of them that end by themselves, in words. */
 function effectsLine(c) {
-  const mine = state.timers.filter((t) => t.on === c.id);
+  const mine = state.timers.filter((t) => t.on === c.id && !isLeftover(t));
   if (!mine.length) return null;
   return el('div', { class: 'muted c-effects' },
     mine.map((t) => `${t.name} ${rules3.timerWords(t, (id) => (id === c.id ? null : nameOf(id)), upId())}`).join(' · '));

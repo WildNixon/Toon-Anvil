@@ -202,8 +202,7 @@ function preparedPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Prepared'));
   const templates = campaign.encounterTemplates || [];
-  const monsterName = (id) => (ctx.monsters || [])
-    .find((x) => x.id === id)?.name || id;
+  const monsterName = (id) => desk.monsterOf(id, ctx.monsters)?.name || id;
 
   if (!templates.length) {
     panel.append(el('p', { class: 'muted fine' },
@@ -267,7 +266,7 @@ function preparedPanel() {
 function deploy(t) {
   let landed = 0;
   for (const m of t.monsters || []) {
-    const mon = (ctx.monsters || []).find((x) => x.id === m.monsterId);
+    const mon = desk.monsterOf(m.monsterId, ctx.monsters);
     if (mon) { addMonsters(mon, m.count); landed += m.count; }
   }
   toast(landed

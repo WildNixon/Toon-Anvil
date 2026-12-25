@@ -339,11 +339,9 @@ export function railPanels(redraw, { act = null } = {}) {
       if (left) out.push(left);
       const bar = act();
       if (bar) out.push(bar);
-    } else if (fightIsOn()) {
-      // Between turns: the one thing a player may want to do is react.
-      const react = fightside.betweenTurns(record, redraw);
-      if (react) out.push(react);
     }
+    // Between turns: the one thing a player may want to do is react.
+    if (fightIsOn()) out.push(...fightside.betweenTurns(record, redraw));
     const world = worldStrip();
     if (world) out.push(fold('The world', world, false));
     if (fightIsOn()) {

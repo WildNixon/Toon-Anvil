@@ -396,21 +396,28 @@ def parse_event(line: bytes) -> dict | None:
     return ev if isinstance(ev, dict) else None
 
 
-def read_events(want, limit: int) -> list[dict]:
+def read_events(want, limit: int, types: tuple = ()) -> list[dict]:
     """The newest `limit` events that `want` accepts, oldest first; every one
     of them when limit is 0. The limit counts MATCHES. It used to cut the log
     first and filter after, so a chart of purchases lost its early days to
-    whatever dice had been rolled since."""
+    whatever dice had been rolled since.
+
+    With `types` a line that does not have one of them in it is not taken
+    apart. A rare type was looked for through the whole log, on every hit."""
+    names = [json.dumps(t).encode() for t in types]
+
+    def read(lines):
+        return map(parse_event, (ln for ln in lines if any(n in ln for n in names)) if names else lines)
+
     if limit <= 0:
         out = []
         for path in event_files():
             with path.open("rb") as fh:
-                out += [ev for ev in map(parse_event, fh) if ev and want(ev)]
+                out += [ev for ev in read(fh) if ev and want(ev)]
         return out
     out = []
     for path in reversed(event_files()):
-        for line in lines_back(path):
-            ev = parse_event(line)
+        for ev in read(lines_back(path)):
             if ev and want(ev):
                 out.append(ev)
                 if len(out) >= limit:
@@ -3895,7 +3902,7 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 limit = 2000
 
-            out = read_events(want, limit)
+            out = read_events(want, limit, types)
             # The kind routes have redacted since the beginning. This one
             # never did, and it sits ABOVE them in the dispatch, so it was
             # never going to inherit it - which is how a secret clock's

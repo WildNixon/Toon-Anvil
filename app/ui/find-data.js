@@ -16,6 +16,7 @@ import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
 import { CATEGORIES, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
 import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages.js';
+import { QUICK_FOES } from '../core/fight.js';
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
@@ -174,7 +175,7 @@ function makeHeld(seat) {
   }
 
   const fightLine = (t) => (t.monsters || []).map((m) => `${m.count} x ${
-    me.record('monsters', m.monsterId)?.name || m.monsterId}`).join(', ');
+    (me.record('monsters', m.monsterId) || QUICK_FOES.find((q) => q.id === m.monsterId))?.name || m.monsterId}`).join(', ');
 
   function drawMaps() {
     const nameOf = (map) => said(map.name) || 'The map';

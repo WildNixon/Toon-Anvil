@@ -34,8 +34,9 @@ import { abilityShape, bars, draw as chart, flask, gems } from '../../ui/charts/
 import { classOf, crest, otherClasses } from '../../ui/classes.js';
 import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
+import { newTap, oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
-import { addedDice, deathAfterAll, extrasBar, newTap, offerDice, oneAtATime, secondTap, stand, swing } from './extras.js';
+import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from './extras.js';
 import { safeRollPayload } from '../../ui/components/dicerail.js';
 import * as live from '../../core/live.js';
 import {
@@ -418,7 +419,11 @@ function heroPanel(d) {
     'data-keep': `${getState().characterId}:amount`,
   });
   // Used is used: the next hit is typed fresh, not repeated by accident.
-  const take = () => {
+  // The box goes back to 5 at once, so a second tap of a thumb that bounced would
+  // be 5 more. Null is for such a tap; one with a number of its own is meant.
+  amount.addEventListener('input', () => ['damage', 'heal', 'temp'].forEach((what) => newTap(`hp:${ch.id}:${what}`)));
+  const take = (what) => {
+    if (secondTap(`hp:${ch.id}:${what}`) && amount.value === '5') return null;
     const n = Math.abs(+amount.value || 0);
     amount.value = '5';
     return n;
@@ -431,12 +436,14 @@ function heroPanel(d) {
       el('button', {
         class: 'act', onClick: () => {
           const type = kind?.value || null;
+          const n = take('damage');
+          if (n === null) return;
           if (kind) kind.value = '';
-          adjustHp(-take(), type);
+          adjustHp(-n, type);
         },
       }, 'Damage'),
-      el('button', { class: 'act ghost', onClick: () => adjustHp(take()) }, 'Heal'),
-      el('button', { class: 'act ghost', title: 'Temporary hit points', onClick: () => giveTemp(take()) }, 'Temp')),
+      el('button', { class: 'act ghost', onClick: () => adjustHp(take('heal')) }, 'Heal'),
+      el('button', { class: 'act ghost', title: 'Temporary hit points', onClick: () => giveTemp(take('temp')) }, 'Temp')),
     el('div', { class: 'hero-rests' },
       el('button', { class: 'act ghost', onClick: () => rest('short') }, 'Short rest'),
       el('button', { class: 'act ghost', onClick: () => rest('long') }, 'Long rest')));
@@ -876,7 +883,7 @@ function deathPanel(d) {
   } else {
     const edge = acts.deathEdge(d);
     wrap.append(el('button', {
-      class: 'act', onClick: () => rollDeathSave(),
+      class: 'act', onClick: () => { if (!secondTap('death')) oneAtATime('death', rollDeathSave); },
     }, `Death save${edge.advantage === edge.disadvantage ? '' : edge.advantage ? ', with advantage' : ', with disadvantage'}`));
   }
   return wrap;

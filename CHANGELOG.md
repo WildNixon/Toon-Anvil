@@ -27,7 +27,7 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
   real dice.
 - **A monster's actions on its line.** Its attacks with the chance to hit and
   the usual damage against the target you chose. One tap rolls, Multiattack
-  rolls together, and you press to apply. A breath or a spell fills in the save.
+  rolls together, and you press to apply. A breath fills in the save.
 - **Effects that end.** Give a condition or a named effect an end: the start or
   end of somebody's turn, or a minute. It goes at that moment and the fight
   says so.
@@ -38,7 +38,7 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
 - **A tell.** Write what a foe is about to do, and every phone shows it.
 - **Quick foes.** Six ready shapes, from a weak one to a champion, in two taps.
 - **Behind the screen.** A d20 that no phone and no Story sees.
-- **You are next.** The phone says so a turn early.
+- **You are next.** The phone says so a turn early, at the top of Play.
 - **Reaction!** A button on the phone between turns. It shows on the DM's
   screen until answered.
 - **What you have left.** Action, bonus action, movement and reaction, to tap
@@ -47,8 +47,8 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
 
 ### Changed
 - **Next turn does the turn.** It ends what ends, starts the round, and gives
-  back reactions and legendary actions. Back takes that step back, and nothing
-  you did since.
+  back reactions and legendary actions. Back takes the turns back one at a time,
+  and nothing you did since.
 - **What others laid on somebody counts in the fight's own rolls**: Bless on a
   save from the phone, Bane on a goblin's save and on its attacks.
 - **A foe at 0 hit points gets no turn.** A hero at 0 still does: death saves.
@@ -59,7 +59,12 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
 - **A phone misses nothing while it draws itself again.** What the DM did in
   that moment was told to nobody, so Play and Party could go on showing the
   fight as it was: a save that never came, or one already settled.
-
+- **Solo Combat is still there after a reload.** A phone drops a tab it does not
+  show, and the fight went with it. It is kept on the device for a day.
+- **A double tap is one press** on Damage, Heal, Temp and Death save. It could make
+  two death saves, or take the number and 5 more.
+- **The fight stays quick in a long campaign.** Each hit and turn made the server
+  read the whole Story through. It now looks only at the lines it wants.
 - **A hero nobody can open is not saved.** One sent by hand, with an item that is
   no item, stopped the DM's app for good. It is refused now, and one that was
   saved before is opened without the broken part.

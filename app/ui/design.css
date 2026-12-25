@@ -1118,7 +1118,15 @@ button.chip { cursor: pointer; }
      first `main input[type=number]` as the damage field and the sheet has
      to keep it, so the rail stays after the character in the DOM and only
      paints above it. */
-  .cockpit.turn-first .cockpit-rail { order: -1; }
+  .cockpit-rail { display: contents; }
+  .cockpit-rail > * { order: 1; min-width: 0; }
+  .cockpit.turn-first .cockpit-rail > * { order: -1; }
+
+  /* "You are next" and "Reaction!" are said above the hero on every turn:
+     they were four screens down, where nobody saw them in time. */
+  .cockpit-rail > .rail-now { order: -1; margin-bottom: 0; }
+  .react-bar.rail-now { padding: 8px 10px; }
+  .react-bar.rail-now:not(.is-spent) .fine { display: none; }
 }
 
 /* ---------- clocks: pressure that fills --------------------------------- */

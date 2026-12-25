@@ -51,6 +51,8 @@ export function damageKind(derived, keep) {
   ...immune.map((t) => el('option', { value: t }, `${t}, none`)));
 }
 
+let used = null;     // the last typed number that was used up: { mult, at }
+
 export function mount(hostEl, dependencies) {
   host = hostEl;
   deps = dependencies;
@@ -164,9 +166,14 @@ function paint() {
     'data-keep': `ribbon:${character.id}`,
   });
   const kind = damageKind(derived, `ribbon-kind:${character.id}`);
+  amount.addEventListener('input', () => { used = null; });
   const adjust = async (mult) => {
     const n = Math.abs(Number(amount.value) || 0);
     if (!n) return;
+    // Tap by tap, 1 at a time, is how this is used. A bounce after a typed
+    // number is not one more.
+    if (n === 1 && used?.mult === mult && performance.now() - used.at < 450) return;
+    used = n === 1 ? null : { mult, at: performance.now() };
     amount.value = '1';
     const type = (mult < 0 && kind?.value) || null;
     if (kind) kind.value = '';

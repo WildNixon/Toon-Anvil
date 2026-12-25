@@ -91,6 +91,7 @@ const SHELL = [
   './core/spellcast.js',
   './modes/sheet/rollmode.js',
   './modes/sheet/extras.js',
+  './ui/taps.js',
   './modes/sheet/words.js',
   './core/session.js',
   './core/live.js',

@@ -12,34 +12,13 @@ import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, payFor, smites } from '../../core/spellcast.js';
 import { saveWorked } from '../../app.js';
+import { oneAtATime, secondTap } from '../../ui/taps.js';
 import { armed, takeRollMode } from './rollmode.js';
 
 const SMITING = 'smite';
 let ticked = new Set();
 let smiteWith = null;       // the key of the slot picked for it
 let whose = null;
-
-/**
- * A thumb that bounces is one tap, not two slots. `secondTap` is true for a tap
- * on the same thing within half a second, or while the first is being saved.
- */
-const BOUNCE_MS = 450;
-const lastTap = new Map();
-const saving = new Set();
-export function secondTap(what) {
-  const now = performance.now();
-  if (saving.has(what) || now - (lastTap.get(what) ?? -BOUNCE_MS) < BOUNCE_MS) return true;
-  lastTap.set(what, now);
-  return false;
-}
-/** Something was asked and answered since: the next tap is a new one. */
-export const newTap = (what) => lastTap.delete(what);
-/** Run `fn` with every other tap on `what` turned away until it is done. */
-export async function oneAtATime(what, fn) {
-  if (saving.has(what)) return null;
-  saving.add(what);
-  try { return await fn(); } finally { saving.delete(what); }
-}
 
 /** Another hero in hand starts with nothing ticked. */
 function own(d) {

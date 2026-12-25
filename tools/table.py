@@ -875,7 +875,7 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points. Nor is what the DM was told at the
     # start of a turn: a recharge is rolled there.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes")}
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "heard")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):

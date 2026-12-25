@@ -486,14 +486,23 @@ export function markerBack(fight) {
   const list = fight.combatants || [];
   if (!list.length) return;
   const at = placeAfter(list, fight.turn, -1);
-  if (at >= fight.turn) fight.round = Math.max(1, fight.round - 1);
+  if (at >= fight.turn) {
+    if (fight.round <= 1) return;        // nobody was up before the first
+    fight.round -= 1;
+  }
   fight.turn = at;
 }
 
-/** What the top of the fight says about a step, in plain lines. */
-export function stepLines(did, nameOf = (id) => id) {
+/**
+ * What the top of the fight says about a step, in plain lines. `still(t)` names
+ * what else keeps the condition on them, if anything does.
+ */
+export function stepLines(did, nameOf = (id) => id, still = () => null) {
   const lines = [];
-  for (const t of did.ended) lines.push(`${t.name} ends on ${nameOf(t.on)}`);
+  for (const t of did.ended) {
+    const by = t.cond && still(t);
+    lines.push(by ? `${t.name} ends on ${nameOf(t.on)}, who still has it from ${by}` : `${t.name} ends on ${nameOf(t.on)}`);
+  }
   if (did.legendary) lines.push(`${did.to.name} has its legendary actions back`);
   for (const r of did.recharged) {
     lines.push(r.ready ? `${r.name} is back (rolled ${r.roll})` : `${r.name} is not back yet (rolled ${r.roll})`);
@@ -517,15 +526,18 @@ export function saveEdge(conditions, ability) {
 
 /**
  * One save for many: { id, ability, dc, label, showDc, damage, type, half,
+ * also: [{ amount, type }] when it hurts in more ways than one,
  * targets: [combatant id], answers: { id: { total, nat, by, pass } } }.
  * `by` is who gave the answer: 'app' (rolled here), 'player' (their phone
  * rolled), 'hand' (real dice, typed) or 'dm' (decided, with no total).
  */
-export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true }) {
+export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true, also = [] }) {
   const n = Math.floor(Number(damage));
+  const more = also.map((p) => ({ amount: Math.floor(Number(p.amount)), type: p.type || null })).filter((p) => p.amount > 0);
   return { id: `s${newId()}`, ability, dc: Math.max(1, Math.min(40, Math.floor(Number(dc) || 10))),
     label: String(label || '').trim().slice(0, 60), showDc: Boolean(showDc),
     damage: Number.isFinite(n) && n > 0 ? n : null, type: type || null, half: Boolean(half),
+    ...(more.length ? { also: more } : {}),
     targets: [...new Set(targets)], answers: {} };
 }
 
@@ -564,10 +576,26 @@ export const callWaiting = (call) => call.targets.filter((id) => !call.answers[i
 
 /** What each one takes: all of it, half of it or none. Null with no damage. */
 export function callDamage(call, id) {
+  const parts = callParts(call, id);
+  return parts && parts.reduce((n, p) => n + p.amount, 0);
+}
+
+/** Every kind of damage this call does on a failure: [{ amount, type }]. */
+export const callHurts = (call) => [{ amount: call.damage || 0, type: call.type || null }, ...(call.also || [])]
+  .filter((p) => p.amount > 0);
+
+/** The same for one of them, by how they did. Half is half of the whole. */
+export function callParts(call, id) {
   const a = call.answers[id];
-  if (!call.damage || !a) return null;
-  if (!a.pass) return call.damage;
-  return call.half ? Math.floor(call.damage / 2) : 0;
+  const all = callHurts(call);
+  if (!all.length || !a) return null;
+  if (!a.pass) return all;
+  let left = call.half ? Math.floor(all.reduce((n, p) => n + p.amount, 0) / 2) : 0;
+  return all.map((p, i) => {
+    const amount = i === all.length - 1 ? left : Math.min(left, Math.floor(p.amount / 2));
+    left -= amount;
+    return { ...p, amount };
+  });
 }
 
 /**
