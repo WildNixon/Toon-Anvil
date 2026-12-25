@@ -333,11 +333,11 @@ class Screens(Shown):
         super().setUp()
         self.keep("characters", {**hero("kim", "Kim Ironhand"), "currency": {"gp": 5000}, "inventory": []})
 
-    def says(self, *lines):
+    def says(self, *lines, token=None):
         """Lines another screen wrote, through the app's own server."""
         for n, (kind, payload) in enumerate(lines):
             self.post("/api/events", {"id": f"e-{kind}-{n}-{len(self.story(kind))}", "type": kind, "cat": "shop", "v": 2,
-                                      "characterId": "bo", "campaignId": "c", "payload": {"shopId": "s1", "day": 12, **payload}})
+                                      "characterId": "bo", "campaignId": "c", "payload": {"shopId": "s1", "day": 12, **payload}}, token=token)
 
     def desk(self):
         page = self.open("dm-world", role="dm")
@@ -426,6 +426,27 @@ class Screens(Shown):
         self.came(lambda: self.disk("shops", "s1")["custom"], {"on": False, "from": 50000})
         self.shows(desk, "the regard stays as you set it", self.FOLD)
         self.assertEqual((page.crashed, desk.crashed), ([], []))
+
+    def test_at_an_open_table_the_phone_reads_the_raise_and_nothing_kept_back(self):
+        self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 31000}))
+        self.host()
+        kim = self.seat("Kim", claim="kim")
+        page = self.page(token=kim, last="kim")
+        sent = []
+        page.on("response", lambda r: sent.append(r) if "/api/shops" in r.url else None)
+        page.goto(f"{self.base}/#shop")
+        self.press(page, "Wick's")
+        page.wait_for_selector(".stall")
+        self.assertEqual(page.locator(".stall-regard").count(), 0)
+        # The shop's record is the same: only the Story moved.
+        self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 19000}), token=self.dm)
+        self.shows(page, "Friendly: Tobias takes a twentieth off, for good custom.", ".stall-regard")
+        self.shows(page, "9 SP, 5 CP", ".goods")
+        self.assertNotIn("Cloak of Protection", page.inner_text(".goods"))
+        self.assertTrue(sent)
+        self.assertNotIn("Cloak of Protection", " ".join(r.text() for r in sent))
+        page.click("button[aria-label='Buy Rope for 9 SP, 5 CP']")
+        self.came(lambda: [e["payload"]["priceCp"] for e in self.story("purchase")][2:], [95])
 
     def test_the_dms_typed_number_stands_and_what_was_spent_meanwhile_is_behind_it(self):
         desk = self.desk()
