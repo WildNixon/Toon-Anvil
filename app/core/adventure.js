@@ -12,7 +12,7 @@
  *     order       its place in the book; `depth`, how far in it stands
  *     adventure   which import it came with, `book` which book
  *     holds       the sections it was made of, by their titles
- *     made        what it said when it came, to know whether the DM wrote in it
+ *     made        what it said when it came: see wasChanged()
  *     foes        the stat blocks printed with it
  *     boxOf       on a handout: the box to read aloud it was made of
  *   and on a part `as`: 'read' for a box to read aloud, 'side' for an aside
@@ -243,8 +243,19 @@ export function foesOn(page) {
 /* ------------------------------------------------------------------ */
 
 const words = (page) => longHash(JSON.stringify([page.name, partsOf(page).map((p) => p.text)]));
-/** Has the DM written in it since it came? */
-export const wasChanged = (rec) => rec.made !== undefined && rec.made !== (Array.isArray(rec.parts) ? words(rec) : stamp(rec));
+// What bringIn() and showBox() write on a page, and then what showing it and moving it do.
+const CAME = new Set(['id', 'campaignId', 'kind', 'name', 'parts', 'source', 'within', 'adventure', 'book', 'holds', 'made', 'foes', 'boxOf', 'bookPage',
+  'createdAt', 'updatedAt', 'shown', 'names', 'given', 'tonight', 'pictureWho', 'order', 'depth']);
+const holdsSomething = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '' && v !== false);
+/**
+ * Has the DM done anything to it since it came? On a page that is its name and
+ * its words, the kind it is, and whatever is on it that did not come with it:
+ * steps, a reward, a picture, a region, a day. Who can read it and where it
+ * stands is not work that would be lost with it.
+ */
+export const wasChanged = (rec) => (Array.isArray(rec.parts)
+  ? rec.made !== words(rec) || rec.kind !== (rec.boxOf ? 'handout' : 'lore') || Object.keys(rec).some((k) => !CAME.has(k) && holdsSomething(rec[k]))
+  : rec.made !== stamp(rec) || Boolean(rec.portrait));
 const stamp = (rec) => {
   const { made, updatedAt, createdAt, portrait, custom, shadowed, ...rest } = rec;
   return longHash(JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]])));
@@ -340,9 +351,10 @@ export async function bringIn(review, campaign, step = () => {}) {
 }
 
 /**
- * Take an import back: all that came with it and the DM has not written in
- * since. The adventure's page goes last, so that a press that was cut off can
- * be pressed again. Resolves { gone, kept }.
+ * Take an import back: all that came with it and the DM has not changed since.
+ * The adventure's page goes last, so that a press that was cut off can be
+ * pressed again. Resolves { gone, kept, needed }: how many went, and the names
+ * of what stayed because it was changed or because a prepared fight needs it.
  */
 export async function takeBack(root) {
   const [pages, people, monsters, items, campaigns] = await Promise.all(['pages', 'npcs', 'custom-monsters', 'custom-items', 'campaigns'].map((k) => db.list(k)));
@@ -350,14 +362,19 @@ export async function takeBack(root) {
   const elsewhere = pages.some((p) => p.book === root.book && !p.within && p.adventure && p.adventure !== root.adventure);
   // A stat block the DM's own prepared fight needs stays with it.
   const used = new Set(campaigns.flatMap((c) => list(c.encounterTemplates)).flatMap((t) => list(t?.monsters).map((m) => m.monsterId)));
-  const ofBook = (all) => (elsewhere ? [] : all.filter((r) => r.book === root.book && r.dmOnly && !used.has(r.id)));
+  const ofBook = (rows) => (elsewhere ? [] : rows.filter((r) => r.book === root.book && r.dmOnly));
   const all = [...mine(pages).map((r) => ['pages', r]), ...mine(people).map((r) => ['npcs', r]),
     ...ofBook(monsters).map((r) => ['custom-monsters', r]), ...ofBook(items).map((r) => ['custom-items', r])];
-  const go = all.filter(([, r]) => !wasChanged(r));
+  const kept = all.filter(([, r]) => wasChanged(r));
+  const needed = all.filter(([kind, r]) => kind === 'custom-monsters' && used.has(r.id) && !wasChanged(r));
+  const go = all.filter((x) => !kept.includes(x) && !needed.includes(x));
   await each(go, ([kind, r]) => db.del(kind, r.id));
-  const keepRoot = wasChanged(root);
-  if (!keepRoot) await db.del('pages', root.id);
-  return { gone: go.length + (keepRoot ? 0 : 1), kept: all.length - go.length + (keepRoot ? 1 : 0) };
+  // As it is now: whoever asks may hold it as it came, and have written on it since.
+  const top = pages.find((p) => p.id === root.id) || root;
+  const keepRoot = wasChanged(top);
+  if (!keepRoot) await db.del('pages', top.id);
+  const names = (rows) => rows.map(([, r]) => r.name || 'No name');
+  return { gone: go.length + (keepRoot ? 0 : 1), kept: [...(keepRoot ? [top.name || 'No name'] : []), ...names(kept)], needed: names(needed) };
 }
 
 /* ------------------------------------------------------------------ */
