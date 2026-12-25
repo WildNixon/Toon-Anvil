@@ -65,3 +65,29 @@ An amendment to the contract can answer otherwise; I then read it and pin it aga
 - **Q7. A server that says the drawer is empty.** `GET /api/drawer` is 200 and `[]` for `unseated` too, where another path may say 401.
   **Graded: by the letter**, the JSON list itself and not an object around it.
 - **Q8. One recipe for every seed.** The contract does not promise that two seeds differ. The lane does not ask, and says so.
+
+## After the contract's Amendment 1
+
+Written 2026-12-25T02:25+00:00 by EMP-09 (the lane's grader, second round), before any 3.11 code and before any data, from the contract at sha256
+`879917694758c3ce95130b3d5d1d33ded17f4a4402e9a568c964cfe4a78f71d2`. What follows holds where it differs from the text above. The numbers and
+the reasons are in the prereg's amendment A1.
+
+- **No question of Q1 to Q8 is left ungraded.** Each has a truth now. The word MARGINAL is left for a form nobody thought of.
+- **Stricter than before:** two shields worn, more than three made things with `attuned` true, or a request of the DM's that the
+  contract does not have, is a wrong unit (these were left ungraded). A cover in a record is null, or a name and a text.
+- **F5 now.** A secret that stands in `path` or in `sent` is not looked for in that line. In `sent` only the id of the record the path
+  names may stand (where the path names none, one id): a name, a word of the thing or another id makes the line a wrong unit.
+- **F7, new, not in the contract.** A `PUT` or a `POST` of `routes.jsonl` has a body: with `sent` null it could be refused for that alone, and
+  the line is a wrong unit. `DELETE` may have none.
+- **Seeds.** "Earlier" is by the order of the lines in the file. A listed line written twice is one line. A `type` on a property other than
+  `proof` does not make two recipes different.
+- **`later`** has a number for every row of `drawn`; only those of made things are graded.
+
+### Refused
+
+- **R1. Veiled armour does not say that it hinders Stealth or asks a Strength.** Amendment 1 gives both to made armour and leaves them out of the
+  veiled entry, since the entry "names its `base`, which every player's book has". By the SRD both hold whether or not the wearer knows what
+  else the armour does, the two tell nothing that `base` does not, and the same reason would have excused made armour. **Graded: by the
+  contract's table,** so the entry has neither field; this is not the lane saying the rule is right. **Open, for the contract's owner:** add
+  `strength` and `stealth` to the veiled entry of armour and to the keys `kept.jsonl` lets stay, or say where the sheet finds them. Until then a
+  PASS says nothing about it, and the honest grade says that.

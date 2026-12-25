@@ -230,7 +230,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G4-artifacts.md",
-    "sha256": "948cc09dc9b4b2c3fc77c747606aa37e5a96338ee2b882716c0b89bec401a54b",
+    "sha256": "879917694758c3ce95130b3d5d1d33ded17f4a4402e9a568c964cfe4a78f71d2",
     "commit": "a84ca29db121930f57ee2d921b375ab45b9459a6",
     "blob": "cacb411dc42d3ac7713d1c4a9673b0231e4fd370",
     "comment": "Read and pinned by EMP-06 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -247,5 +247,68 @@
     "MIN_UNITS (per file) and COVERAGE as min_n above; RULES_PINS as rules_pins above (the lane's selftest fails when they differ)",
     "PROPS (27), QUIRKS (16), WORN (8), VALUE_CP: the contract's tables, typed again by the grader"
   ],
-  "amendments": []
+  "amendments": [
+    {
+      "id": "A1",
+      "at": "2026-12-25T02:25+00:00",
+      "by": "EMP-09 (g4-grader-2): the lane's independent grader, second round. Not the builders who wrote the contract (TMP-13) and its amendment (TMP-15). Read the contract, the grader's own files, docs/foundry/ROADMAP.md's rows and the rules data; did not open the design note, app/core, app/modes, app/homebrew, tools/ or tests/.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G4.json and foundry-gym/grades did not exist at commit 9233a364e880f572d692d1772c3d6061f19f7f2a, the commit this branch was cut from. No 3.11 code and no collector had been written, so no run, counted or dev, had produced an artifact.",
+      "why": "The contract gained its Amendment 1 (2026-12-25T02:19+00:00), which answers the grader's questions Q1 to Q8. This pins it and brings the lane into line where it is right.",
+      "contract_sha256_before": "948cc09dc9b4b2c3fc77c747606aa37e5a96338ee2b882716c0b89bec401a54b",
+      "contract_sha256": "879917694758c3ce95130b3d5d1d33ded17f4a4402e9a568c964cfe4a78f71d2",
+      "contract_commit": "9233a364e880f572d692d1772c3d6061f19f7f2a",
+      "contract_blob": "000fe7595f74f554a7cf14f1284e9b4683851768",
+      "grader_version": "g4-forge-v2 (was g4-forge-v1; no series point under v1)",
+      "bars_moved": "none lowered. The threshold, the vetoes, the controls and the decision rule stand. Three least numbers rise and seven coverage lines are added. The lane's selftest reads min_n above together with this amendment, and fails if an amendment lowers a number.",
+      "min_n_raised": {
+        "units": 402,
+        "per_file": {
+          "rolls.jsonl": 36
+        },
+        "coverage": {
+          "rolls: units the null gets wrong": 30
+        }
+      },
+      "coverage_added": {
+        "made: armour with Disadvantage on Stealth": 4,
+        "made: armour with that and a Strength it asks": 2,
+        "made: armour or a shield with neither": 2,
+        "rolls: the listed seeds (of 12)": 12,
+        "shelf: a made thing in the opened shop": 8,
+        "shelf: a made weapon, armour or shield in the opened shop": 3,
+        "shelf: a made thing of rarity Common in the opened shop": 3
+      },
+      "answers": {
+        "Q1": "taken for the thing: by the SRD magic armour keeps the Strength it asks and its Disadvantage on Stealth (Mithral Armor has to say that it does not). A made armour without them was right before and is wrong now. Not taken for the veiled entry: see refused, R1.",
+        "Q2": "taken; the lane already graded so.",
+        "Q3": "taken: every form that was left ungraded has a truth now. A name that is neither text nor null has the code `name`; a quirk with a null id is taken by its words; a campaign's day that is no whole number gives null in the record and no `day` in the Story; a record with no cover gives `was` null.",
+        "Q4": "taken, and stricter: a request of the DM's other than the three lists and the one record was left ungraded, and is a wrong unit now, because the contract promises none.",
+        "Q5": "taken, and stricter: two shields worn, or more than three made things with `attuned` true, was left ungraded, and is a wrong unit now. The SRD allows neither.",
+        "Q6": "taken: a secret that stands in the path or in `sent` is not looked for in that line. This is the one place where an answer that was wrong before can be right now, and it is the contract's own answer to a question the grader asked. It is fenced: a `sent` that holds a name, a word of the thing or another record's id is a wrong unit, so is a line of which no secret of its own is left to look for, and the twin must still be alike.",
+        "Q7": "taken; the lane already graded so.",
+        "Q8": "taken: 12 listed seeds, 8 different recipes at least, else each repeat is a wrong unit. A `type` on any property but proof does not make two recipes different, since the contract ignores it there."
+      },
+      "later": "taken: a made thing is 0 on day 365. No rule of the SRD speaks of it; it is the contract's own. For a thing not made here the number is not graded, only that `later` has one for each drawn row.",
+      "own": {
+        "F7": "a PUT or a POST of routes.jsonl with `sent` null is a wrong unit: a server may refuse it for having no body, and such a refusal shows nothing. The contract promises 'PUT of it whole' and does not say this outright."
+      },
+      "refused": {
+        "R1": "the veiled entry of armour leaves out `strength` and `stealth`. By the SRD armour hinders Stealth and asks its Strength whether or not its wearer knows what else it does, and the entry says `base`, `ac` and `weight` all the same, so the two would tell nothing. 'It names its base, which every player's book has' was as true of the made armour that Q1 mends. Refused as a reading of the rules. Graded by the contract's table all the same (the entry holds no such field, and kept.jsonl's list of keys takes them away), because the record's form is the contract's to give and a guess at another would be a second contract. So a PASS does not say that veiled armour follows the rules, and the honest grade says so each time. The contract's owner should add both fields to the veiled entry and to the list of kept keys, or show that the sheet finds them by `base`; the grader then pins that."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "that different seeds roll different things, for the twelve listed seeds",
+          "Stealth and the Strength asked by armour made here: the record is graded",
+          "a made thing that comes back to a shelf"
+        ],
+        "also": [
+          "whether the sheet minds the `strength` and `stealth` it is given: worn.jsonl has no hero without the Strength, and no Stealth check",
+          "veiled armour's Stealth and Strength (R1)",
+          "whether a thing that was not made here comes back to a shelf as 3.9's rule says",
+          "a second thing's name or word that the asker wrote in the path itself (Q6): it is not looked for in that line"
+        ]
+      }
+    }
+  ]
 }
