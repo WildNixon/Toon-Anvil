@@ -15,6 +15,7 @@ import json
 import re
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests._harness import LiveServer, serve, table
@@ -99,6 +100,26 @@ class NobodyReadsIt(Seated):
             self.assertEqual([(r["id"], r.get("_error")) for r in got], [(ID, "unreadable" if broken else None)], "the DM's own list")
         self.keep(RECORD)
         self.assertEqual(self.get("/api/drawer", token=self.dm).body, [RECORD])
+
+    def test_a_file_that_is_in_use_is_named_to_nobody_but_the_dm(self):
+        """A virus scanner holds it for longer than the server waits. Of the kinds that are hidden whole, /api/npcs has the name in the id."""
+        self.sandbox.write_record("npcs", "npc-baron-vex", {"id": "npc-baron-vex", "name": "Baron Vex", "hidden": True})
+        read = Path.read_text
+
+        def held(path, *args, **kw):
+            if path.parent.name in ("drawer", "npcs"):
+                raise PermissionError(13, "in use", str(path))
+            return read(path, *args, **kw)
+        with mock.patch.object(Path, "read_text", held), mock.patch("time.sleep"):
+            for who, token, more in self.readers():
+                for path in (*self.LISTS, "/api/npcs"):
+                    with self.subTest(who, path=path):
+                        res = self.ask(path, token, more)
+                        self.assertEqual((res.status, res.raw), (200, b"[]"))
+                there, none = (self.ask(f"/api/drawer/{i}", token, more) for i in (ID, NOBODY))
+                self.assertEqual((there.status, there.raw), (404, none.raw), who)
+            for kind, rid in (("drawer", ID), ("npcs", "npc-baron-vex")):
+                self.assertEqual([(r["id"], r["_error"]) for r in self.get(f"/api/{kind}", token=self.dm).body], [(rid, "unreadable")])
 
     def test_one_record_is_answered_as_one_that_never_was(self):
         for broken in (False, True):

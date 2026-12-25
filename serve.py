@@ -4009,6 +4009,9 @@ class Handler(SimpleHTTPRequestHandler):
                     except FileNotFoundError:
                         continue                           # deleted this moment
                     except (Damaged, OSError):
+                        # One that is in use cannot be asked whether it is this reader's.
+                        if mod and mod.hidden_from(me, parts[1], None):
+                            continue
                         records.append({"id": p.stem, "name": f"{p.stem} (damaged file)",
                                         "_error": "unreadable"})
                 if parts[1] == "pages" and query.get("tonight") == ["1"]:
