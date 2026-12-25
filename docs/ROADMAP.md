@@ -18,11 +18,6 @@ Three notes from people who used the app. All are built.
 **Next:** 3.8 items that do things, 3.9 a market that moves, 3.10 casting
 checked, 3.11 a forge for items.
 
-**Proposed after those, not yet agreed:** 3.12 a check, weighed, and 3.13
-checks together: skill and tool checks with their chances, for the player and
-for the DM. The plan is `docs/ACTION-PLAN-3.12.md` and its pictures are
-`docs/CHECKS-WIRING.html`.
-
 ## 3.6: finish what was begun, and a place for keys
 
 **Built, reviewed, and released as 3.6.0.**

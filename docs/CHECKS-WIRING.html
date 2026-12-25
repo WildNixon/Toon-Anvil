@@ -54,14 +54,14 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 
 <header>
 <h1>Tools and skills: what joins to what</h1>
-<p>The plan in <code>docs/ACTION-PLAN-3.12.md</code>, drawn. Two new files in the core, one new screen part for the DM, and one new kind of message. Nothing here is built yet.</p>
+<p>The plan in <code>docs/ACTION-PLAN-3.13.md</code>, drawn against 3.11.0. One new file in the core and one new screen part for the DM. The call that asks a phone to roll is the one a save in a fight already uses. Nothing here is built yet.</p>
 </header>
 
 <div class="land"><section>
 <h2>The wiring</h2>
 <figure>
 <div class="scroll">
-<svg viewBox="0 0 1100 620" role="img" aria-label="The player's sheet and the DM's desk both read one new description of a check, which asks one new table of chances. A call for a check goes from the DM through the server, which drops a secret DC, to the phones, and each roll comes back the same way.">
+<svg viewBox="0 0 1100 620" role="img" aria-label="The player's sheet and the DM's desk both ask one new file for the chance of a check. It reads the description of a roll the dice already use. A call for a check goes from the DM through the server, which keeps back a DC that was not said, to the phones, and each roll comes back the same way.">
 <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
 
 <text class="head" x="40" y="24">Player's phone</text>
@@ -72,22 +72,22 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 
 <!-- core -->
 <g class="b"><rect x="330" y="50" width="200" height="40"/><text x="430" y="75" text-anchor="middle">equipment.json: 25 tools</text></g>
-<g class="b chg"><rect x="570" y="50" width="200" height="40"/><text x="670" y="75" text-anchor="middle">srd-effects.json</text></g>
-<g class="b chg"><rect x="450" y="130" width="200" height="40"/><text x="550" y="155" text-anchor="middle">derive.js</text></g>
-<g class="b new"><rect x="450" y="210" width="200" height="40"/><text x="550" y="235" text-anchor="middle">check.js: one description</text></g>
-<g class="b new"><rect x="330" y="290" width="200" height="40"/><text x="430" y="315" text-anchor="middle">odds.js: table of chances</text></g>
+<g class="b"><rect x="570" y="50" width="200" height="40"/><text x="670" y="75" text-anchor="middle">tilts.js: reads advantage</text></g>
+<g class="b chg"><rect x="450" y="130" width="200" height="40"/><text x="550" y="155" text-anchor="middle">derive.js: a tool's roll</text></g>
+<g class="b new"><rect x="450" y="210" width="200" height="40"/><text x="550" y="235" text-anchor="middle">odds.js: chance of a check</text></g>
+<g class="b"><rect x="330" y="290" width="200" height="40"/><text x="430" y="315" text-anchor="middle">fight.js: spread()</text></g>
 <g class="b chg"><rect x="570" y="290" width="200" height="40"/><text x="670" y="315" text-anchor="middle">dice.js: takes a floor</text></g>
 
 <path class="w" marker-end="url(#a1)" d="M430 90 520 130"/><text class="lbl" x="456" y="118" text-anchor="end">ability, tasks, DCs</text>
 <path class="w" marker-end="url(#a1)" d="M670 90 580 130"/><text class="lbl" x="644" y="118">who gets advantage</text>
-<path class="w" marker-end="url(#a1)" d="M550 170V210"/><text class="lbl" x="558" y="195">modifiers</text>
-<path class="w" marker-end="url(#a1)" d="M500 250 430 290"/><text class="lbl" x="446" y="272" text-anchor="end">the chance</text>
-<path class="w" marker-end="url(#a1)" d="M600 250 670 290"/><text class="lbl" x="654" y="272">the roll</text>
+<path class="w" marker-end="url(#a1)" d="M550 170V210"/><text class="lbl" x="558" y="195">the roll, described</text>
+<path class="w" marker-end="url(#a1)" d="M430 290 500 250"/><text class="lbl" x="446" y="272" text-anchor="end">added dice, laid over</text>
+<path class="w" marker-end="url(#a1)" d="M600 250 670 290"/><text class="lbl" x="654" y="272">same roll, thrown</text>
 
 <!-- server -->
-<g class="b chg"><rect x="450" y="404" width="200" height="40"/><text x="550" y="429" text-anchor="middle">events.js: check_called</text></g>
+<g class="b chg"><rect x="450" y="404" width="200" height="40"/><text x="550" y="429" text-anchor="middle">events.js: check_rolled</text></g>
 <g class="b chg"><rect x="330" y="478" width="200" height="40"/><text x="430" y="503" text-anchor="middle">serve.py: only the DM calls</text></g>
-<g class="b chg"><rect x="570" y="478" width="200" height="40"/><text x="670" y="503" text-anchor="middle">table.py: drops a secret DC</text></g>
+<g class="b chg"><rect x="570" y="478" width="200" height="40"/><text x="670" y="503" text-anchor="middle">table.py: keeps a DC back</text></g>
 <g class="b"><rect x="450" y="552" width="200" height="40"/><text x="550" y="577" text-anchor="middle">live.js: tells both sides</text></g>
 <path class="w" marker-end="url(#a1)" d="M500 444 430 478"/>
 <path class="w" marker-end="url(#a1)" d="M600 444 670 478"/>
@@ -96,9 +96,9 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 
 <!-- player -->
 <g class="b chg"><rect x="40" y="130" width="200" height="40"/><text x="140" y="155" text-anchor="middle">Play: sheet.js</text></g>
-<g class="b chg"><rect x="40" y="190" width="200" height="40"/><text x="140" y="215" text-anchor="middle">rollmode.js: arms by itself</text></g>
+<g class="b chg"><rect x="40" y="190" width="200" height="40"/><text x="140" y="215" text-anchor="middle">fightside.js: asked to roll</text></g>
 <g class="b chg"><rect x="40" y="250" width="200" height="40"/><text x="140" y="275" text-anchor="middle">rollcard.js: passed, failed</text></g>
-<g class="b chg later"><rect x="40" y="310" width="200" height="40"/><text x="140" y="335" text-anchor="middle">shop.js: Influence</text></g>
+<g class="b chg later"><rect x="40" y="310" width="200" height="40"/><text x="140" y="335" text-anchor="middle">combat.js: a hidden total</text></g>
 
 <!-- dm -->
 <g class="b chg"><rect x="860" y="130" width="200" height="40"/><text x="960" y="155" text-anchor="middle">Deck: deck.js</text></g>
@@ -108,21 +108,21 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 <g class="b later"><rect x="860" y="370" width="200" height="40"/><text x="960" y="395" text-anchor="middle">ui/charts: the curve</text></g>
 
 <!-- across -->
-<path class="w" marker-end="url(#a1)" d="M240 144H290V230H450"/><text class="lbl" x="298" y="224">describes each roll</text>
+<path class="w" marker-end="url(#a1)" d="M240 144H290V230H450"/><text class="lbl" x="298" y="224">asks the chance</text>
 <path class="w" marker-end="url(#a1)" d="M860 204H810V230H650"/><text class="lbl" x="802" y="224" text-anchor="end">each hero's chance</text>
 <path class="w" marker-end="url(#a1)" d="M240 160H270V424H450"/><text class="lbl" x="278" y="418">a roll, answering a call</text>
 <path class="w" marker-end="url(#a1)" d="M860 220H830V424H650"/><text class="lbl" x="822" y="418" text-anchor="end">a call for a check</text>
-<path class="w" marker-end="url(#a1)" d="M450 572H20V150H40"/><text class="lbl" x="34" y="566">the call, less a secret DC</text>
+<path class="w" marker-end="url(#a1)" d="M450 572H20V150H40"/><text class="lbl" x="34" y="566">the call, less a kept DC</text>
 <path class="w" marker-end="url(#a1)" d="M650 572H1080V150H1060"/><text class="lbl" x="1066" y="566" text-anchor="end">every total, and who passed</text>
 </svg>
 </div>
-<figcaption>The sheet and the DM's desk both read one description of a check, so the chance a screen shows cannot differ from the dice it rolls. A call travels from the desk through the server to the phones, and the server drops a secret DC on the way.</figcaption>
+<figcaption>The chance is worked out from the same description of a roll the dice are thrown from, so a screen cannot show one thing and roll another. A call travels from the desk through the server to the phones, and the server keeps back a DC the DM has not said.</figcaption>
 </figure>
 <ul class="key">
 <li><i class="new"></i>New file</li>
 <li><i class="chg"></i>Changed</li>
 <li><i></i>As it is, read for the first time or used as now</li>
-<li><i class="later"></i>Dashed: touched in 3.13, not 3.12</li>
+<li><i class="later"></i>Dashed: touched in 3.14, not 3.13</li>
 </ul>
 </section></div>
 
@@ -139,7 +139,7 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 
 <!-- DM lane -->
 <g class="b"><rect x="100" y="296" width="180" height="64"/><text x="190" y="322" text-anchor="middle">Deck: the party's</text><text x="190" y="340" text-anchor="middle">chances at DC 15</text></g>
-<g class="b new"><rect x="300" y="296" width="180" height="64"/><text x="390" y="322" text-anchor="middle">Deck: calls Stealth,</text><text x="390" y="340" text-anchor="middle">DC 15, kept secret</text></g>
+<g class="b new"><rect x="300" y="296" width="180" height="64"/><text x="390" y="322" text-anchor="middle">Deck: calls Stealth,</text><text x="390" y="340" text-anchor="middle">DC 15, not said</text></g>
 <g class="b new"><rect x="700" y="296" width="180" height="64"/><text x="790" y="322" text-anchor="middle">Deck: each total,</text><text x="790" y="340" text-anchor="middle">passed or failed</text></g>
 <g class="b"><rect x="900" y="296" width="180" height="64"/><text x="990" y="322" text-anchor="middle">Story: the check</text><text x="990" y="340" text-anchor="middle">is told</text></g>
 <!-- server lane -->
@@ -147,7 +147,7 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 <g class="b chg"><rect x="500" y="186" width="180" height="44"/><text x="590" y="213" text-anchor="middle">Sends it with no DC</text></g>
 <g class="b"><rect x="700" y="186" width="180" height="44"/><text x="790" y="213" text-anchor="middle">Keeps each roll</text></g>
 <!-- player lane -->
-<g class="b new"><rect x="500" y="56" width="180" height="64"/><text x="590" y="82" text-anchor="middle">Play: asked for Stealth.</text><text x="590" y="100" text-anchor="middle">No chance is shown</text></g>
+<g class="b chg"><rect x="500" y="56" width="180" height="64"/><text x="590" y="82" text-anchor="middle">Play: asked for Stealth.</text><text x="590" y="100" text-anchor="middle">No chance is shown</text></g>
 <g class="b chg"><rect x="700" y="56" width="180" height="64"/><text x="790" y="74" text-anchor="middle">Rolls. Guidance and</text><text x="790" y="92" text-anchor="middle">Reliable Talent count.</text><text x="790" y="110" text-anchor="middle">A miss offers a die</text></g>
 <g class="b chg"><rect x="900" y="56" width="180" height="64"/><text x="990" y="82" text-anchor="middle">Card: the total,</text><text x="990" y="100" text-anchor="middle">and no verdict</text></g>
 
@@ -169,7 +169,7 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 <g class="num"><circle cx="700" cy="296" r="11"/><text x="700" y="300" text-anchor="middle">6</text></g>
 </svg>
 </div>
-<figcaption>A secret check. The DC never reaches a phone, so the phone can show neither a chance nor a verdict, and the desk says who passed. With an open DC, step 4 shows the chance and the card at the end says passed or failed.</figcaption>
+<figcaption>A check with the DC kept. This is the road a save in a fight has taken since 3.10; the update lets a skill or tool check take it, with or without a fight. The DC never reaches a phone, so the phone shows neither a chance nor a verdict. With the DC said, step 4 shows the chance and the card says passed or failed.</figcaption>
 </figure>
 </section>
 
@@ -179,19 +179,18 @@ code{font:600 14px ui-monospace,Menlo,Consolas,monospace}
 <thead><tr><th>Screen</th><th>Today</th><th>Gains</th><th>Plan</th></tr></thead>
 <tbody>
 <tr><th colspan="4">Player's side</th></tr>
-<tr><td>Play, the skills panel</td><td>A skill rolls with its modifier. Advantage is armed by hand</td><td>The chance against a DC. Advantage armed by a rule, with the reason. Guidance, Reliable Talent, a die after a miss, Heroic Inspiration that rolls again</td><td class="id">CHK-02, 04, 05</td></tr>
-<tr><td>Play, the tools list</td><td>Names only</td><td>Each tool opens to its ability, the book's tasks and DCs, and a roll. Later, what it can craft</td><td class="id">CHK-03, 15</td></tr>
-<tr><td>Play, the roll card</td><td>A total. A natural 20 on a check is called a critical</td><td>Passed or failed when the DC is open. No critical on a check</td><td class="id">CHK-04, 06</td></tr>
-<tr><td>Play, a prompt</td><td>Nothing: the DM asks aloud</td><td>"The DM asks for Stealth", one tap to roll. Lending Help to another hero</td><td class="id">CHK-06, 11</td></tr>
-<tr><td>Combat</td><td>Shares the armed roll with Play</td><td>A Stealth total kept as the DC to find the hero</td><td class="id">CHK-10</td></tr>
-<tr><td>Shop counter</td><td>Haggling by its own Persuasion check</td><td>The Influence rule, with the keeper's regard as advantage or disadvantage</td><td class="id">CHK-13</td></tr>
-<tr><td>Story</td><td>Rolls, with no word on what for</td><td>What was asked, and how it went</td><td class="id">CHK-06</td></tr>
+<tr><td>Play, the skills panel</td><td>A skill rolls with its modifier. Rules arm advantage and say why. Guidance and Bardic Inspiration add their die</td><td>The chance against a DC. Reliable Talent, Tactical Mind after a miss, Heroic Inspiration that rolls again</td><td class="id">CHK-03, 04</td></tr>
+<tr><td>Play, the tools list</td><td>Names only</td><td>Each tool opens to its ability, the book's tasks and DCs, and a roll. Later, what it can craft</td><td class="id">CHK-02, 13</td></tr>
+<tr><td>Play, the roll card</td><td>A total. A natural 20 on a check is called a critical</td><td>Passed or failed when the DC is said. No critical on a check</td><td class="id">CHK-03, 05</td></tr>
+<tr><td>Play, asked to roll</td><td>Only a save, and only in a fight</td><td>"The DM asks for Stealth", one tap to roll, anywhere. Lending Help to another hero</td><td class="id">CHK-05, 10</td></tr>
+<tr><td>Combat</td><td>Shares the armed roll with Play</td><td>A Stealth total kept as the DC to find the hero</td><td class="id">CHK-09</td></tr>
+<tr><td>Story</td><td>Rolls, with no word on what for</td><td>What was asked, and how it went</td><td class="id">CHK-05</td></tr>
 <tr><th colspan="4">DM's side</th></tr>
-<tr><td>Deck, the party panel</td><td>Armour class and three passive scores</td><td>Passive scores with the +5 and -5. Any skill. Each hero's chance at a DC. The curve</td><td class="id">CHK-07, 08, 14</td></tr>
-<tr><td>Deck, a new part</td><td>Nothing</td><td>Call for a check: who, what, DC, open or secret. Totals as they come. A group check</td><td class="id">CHK-06, 09</td></tr>
-<tr><td>Deck, the generators</td><td>A trap with a save DC to read out</td><td>A button that calls it</td><td class="id">CHK-12</td></tr>
-<tr><td>Stage, the fight</td><td>Foes' skills are words nobody reads</td><td>A foe's Perception against a hidden hero</td><td class="id">CHK-10</td></tr>
-<tr><td>Homebrew, the effect editor</td><td>An advantage rule is a sentence</td><td>It names the skills, abilities or tools it covers, so the sheet can act on it</td><td class="id">CHK-02</td></tr>
+<tr><td>Deck, the party panel</td><td>Armour class and three passive scores. Only Perception has the +5 and -5</td><td>Any skill, with the +5 and -5. Each hero's chance at a DC. The curve</td><td class="id">CHK-06, 07, 12</td></tr>
+<tr><td>Deck, a new part</td><td>Nothing</td><td>Call for a check: who, what, DC, said or kept. Totals as they come. A group check</td><td class="id">CHK-05, 08</td></tr>
+<tr><td>Deck, the generators</td><td>A trap with a save DC to read out</td><td>A button that calls it</td><td class="id">CHK-11</td></tr>
+<tr><td>Stage, the fight</td><td>The DM calls a save and the phones answer. Foes' skills are words nobody reads</td><td>The same call for a skill or a tool. A foe's Perception against a hidden hero</td><td class="id">CHK-05, 09</td></tr>
+<tr><td>Stage, a talk (3.12)</td><td>Being built: its own rolls and its own Help</td><td>Nothing. It is left as it is</td><td class="id"></td></tr>
 </tbody></table></div>
 </section></div>
 
