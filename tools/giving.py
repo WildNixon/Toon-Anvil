@@ -74,7 +74,7 @@ _FITS = {
     "from": lambda x: isinstance(x, dict) and all(k not in x or _line(x[k]) for k in ("name", "hero", "row")),
     "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more"))
     and all(k not in t or _line(t[k]) for k in ("turn", "of", "rest")),
-    "longer": lambda x: isinstance(x, dict),
+    **dict.fromkeys(("longer", "calmed"), lambda x: isinstance(x, dict)),
     "ends": lambda x: isinstance(x, dict) and _line(x.get("fight")) and _count(x.get("round")),
     "hold": lambda x: isinstance(x, dict) and _line(x.get("by")) and _line(x.get("id")),
     "over": lambda x: isinstance(x, dict) and _line(x.get("why")) and ("day" not in x or _count(x["day"])),
@@ -474,12 +474,17 @@ def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=Non
 
 
 def _given_back(hero) -> dict:
-    """A turn of nothing had broken their concentration, and it never came: Haste is on them again."""
+    """A turn of nothing had broken their concentration and their Rage, and it never came: Haste is on them again."""
+    on = {e["id"]: e for e in sound(hero.get("effects"))}
+    for eid, e in on.items():
+        if e.get("calmed") and not e.get("over") and f"{eid}-after" not in on:
+            toggles = _dict(hero.get("toggles"))
+            hero = {**hero, "toggles": {**toggles, **{k: v for k, v in e["calmed"].items() if toggles.get(k) == NEEDS_YOU_AWAKE.get(k)}},
+                    "effects": [{k: v for k, v in x.items() if k != "calmed"} if x["id"] == eid else x for x in sound(hero["effects"])]}
     last = _dict(hero.get("concentrationLast"))
     by, spell, due = last.get("by"), last.get("on"), last.get("due")
     if hero.get("concentration") or not spell or not _line(by) or not by.endswith("-after") or _clock_of(hero).get("over"):
         return hero
-    on = {e["id"]: e for e in sound(hero.get("effects"))}
     if by in on or on.get(by[:-6], {"over": 1}).get("over"):
         return hero
     return {**hero, "concentration": spell, "concentrationId": last.get("held"), "concentrationLast": None,
@@ -493,16 +498,18 @@ def stopped(hero) -> tuple:
     for down in conditions_now(hero.get("effects")):
         if down not in IDLE:
             continue
+        by = next(e["id"] for e in counting(hero["effects"]) for r in e.get("rules") or [] if r.get("condition") == down)
         toggles = _dict(hero.get("toggles"))
         still_mad = down != "Unconscious" and any(
             str(c.get("class")).lower() == "barbarian" and _whole(c.get("level")) >= 15 for c in _classes(hero))
         over = {k: v for k, v in NEEDS_YOU_AWAKE.items()
                 if toggles.get(k) and toggles[k] != v and not (k == "rage" and still_mad)}
         if over:
-            hero = {**hero, "toggles": {**toggles, **over}}
+            # What a turn of nothing ended is written on Haste: it comes back with it.
+            hero = {**hero, "toggles": {**toggles, **over}, "effects": [
+                {**e, "calmed": {k: toggles[k] for k in over}} if by == f"{e['id']}-after" else e for e in sound(hero["effects"])]}
         spell = hero.get("concentration")
         if spell:
-            by = next(e["id"] for e in counting(hero["effects"]) for r in e.get("rules") or [] if r.get("condition") == down)
             hero = _let_go(hero, "condition", condition=down, by=by)
             lines.append({"type": "concentration_broken", "characterId": hero.get("id"),
                           "payload": {"spell": spell, "why": "condition", "condition": down}})

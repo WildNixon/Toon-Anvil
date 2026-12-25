@@ -9,7 +9,7 @@
 
 import { dataFile } from './db.js';
 import { asHolder, fromHolder } from './combatant.js';
-import { conditionEnds, endConcentration } from './engine.js';
+import { conditionEnds, endConcentration, NEEDS_YOU_AWAKE } from './engine.js';
 import { bringing, conditionsNow, counting, rulesNow, sound } from './given.js';
 import { before, behind, head, nowOver } from './owed.js';
 
@@ -189,11 +189,17 @@ const line = (type, hero, e, more = {}) => ({ type, characterId: hero.id, payloa
 const letGo = (who, why, end, more) => ({ ...end.hero,
   concentrationLast: { ...end.hero.concentrationLast, id: `${who.concentrationId || who.concentration}-${why}`, ...more } });
 
-/** A turn of nothing had broken their concentration, and it never came: Haste is on them again. */
+/** A turn of nothing had broken their concentration and their Rage, and it never came: Haste is on them again. */
 function givenBack(hero) {
+  const all = sound(hero.effects);
+  for (const { id, calmed, over } of all) if (calmed && !over && !all.some((e) => e.id === `${id}-after`)) {
+    const effects = sound(hero.effects).map((e) => { if (e.id !== id) return e; const { calmed: _, ...rest } = e; return rest; });
+    const still = Object.fromEntries(Object.entries(calmed).filter(([k]) => hero.toggles?.[k] === NEEDS_YOU_AWAKE[k]));
+    hero = { ...hero, effects, toggles: { ...hero.toggles, ...still } };
+  }
   const { by, on: spell, held, due } = hero.concentrationLast || {};
   if (hero.concentration || !spell || typeof by !== 'string' || !by.endsWith('-after') || sound([hero.concentrationClock])[0]?.over) return hero;
-  const lies = (id) => sound(hero.effects).find((e) => e.id === id);
+  const lies = (id) => all.find((e) => e.id === id);
   const cause = lies(by.slice(0, -6));
   if (lies(by) || !cause || cause.over) return hero;
   return { ...hero, concentration: spell, concentrationId: held ?? null, concentrationLast: null,
@@ -206,7 +212,11 @@ export function stopped(hero) {
   const lines = [];
   for (const down of conditionsNow(hero.effects).filter((c) => IDLE.includes(c))) {
     const end = conditionEnds(hero, down);
-    hero = end.events.length ? letGo(hero, 'condition', end, { by: bringing(hero.effects, down)[0]?.id }) : end.hero;
+    const by = bringing(hero.effects, down)[0]?.id;
+    const calmed = Object.fromEntries(Object.entries(hero.toggles || {}).filter(([k, v]) => end.hero.toggles[k] !== v));
+    hero = end.events.length ? letGo(hero, 'condition', end, { by }) : end.hero;
+    // What a turn of nothing ended is written on Haste: it comes back with it.
+    if (Object.keys(calmed).length) hero = { ...hero, effects: sound(hero.effects).map((e) => (by === `${e.id}-after` ? { ...e, calmed } : e)) };
     lines.push(...end.events.map((e) => ({ ...e, characterId: hero.id })));
   }
   return { hero, lines };

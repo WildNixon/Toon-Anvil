@@ -265,7 +265,7 @@ export function startConcentration(who, spell, why = 'cast', level = null) {
 }
 
 /** The stances that are over once somebody can take no action, and how they stand then. */
-const NEEDS_YOU_AWAKE = { rage: 'calm', 'superior-defense': 'off', 'draconic-flight': 'off' };
+export const NEEDS_YOU_AWAKE = { rage: 'calm', 'superior-defense': 'off', 'draconic-flight': 'off' };
 
 /** Whoever drops, or can take no action, is no longer raging. From level 15 a barbarian is until Unconscious. */
 export function dropStances(who, unconscious) {

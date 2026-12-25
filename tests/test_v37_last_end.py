@@ -157,6 +157,31 @@ class Slips(Doors):
         self.assertEqual({"was", "late", "since"} & set(one), set())
         self.assertEqual([x for x in self.ended() if x[0] == "concentration_broken"], [("concentration_broken", "ann", "Haste")], "told once")
 
+    def test_rage_comes_back_with_haste(self):
+        for how in ("a turn", "let go"):
+            with self.subTest(how):
+                self.fight(1, 1, fightId=f"f-{how}")
+                self.change("bob", self.dm, **RAGING)
+                self.haste(fight=False)
+                if how == "a turn":
+                    self.fight(11, 1)
+                else:
+                    self.let_go("ann")
+                self.assertEqual((self.on("bob"), self.disk("characters", "bob")["toggles"]["rage"]), (["Worn out by Haste"], "calm"))
+                if how == "a turn":
+                    self.fight(11, 0)
+                else:
+                    self.still("ann")
+                now = self.disk("characters", "bob")
+                self.assertEqual((self.on("bob"), now["toggles"]["rage"], [k for e in now["effects"] for k in e if k == "calmed"]), (["Haste"], "raging", []))
+
+    def test_rage_that_ended_and_no_slip_stays_over(self):
+        self.change("bob", self.dm, **RAGING)
+        self.haste()
+        self.fight(11, 1)
+        self.fight(12, 1)
+        self.assertEqual((self.on("bob"), self.disk("characters", "bob")["toggles"]["rage"]), ([], "calm"))
+
 
 class Times(last.Last):
     def test_a_shorter_time_for_who_has_it_already(self):
@@ -217,6 +242,24 @@ class Times(last.Last):
 class BothTheSame(unittest.TestCase):
     """The same numbers from giving.py and giving.js for what is new."""
     node, SETUP = rules.TheSheet.node, last.WithoutAServer.SETUP
+
+    def test_owed_in_any_order_and_slips(self):
+        out = self.node(self.SETUP + """
+          const { giveBack, heldNow } = await import(`${at}/app/core/owed.js`);
+          const got = [];
+          const start = async () => { for (const id of Object.keys(all)) delete all[id];
+            put('ann', holding('Haste', 'h')); put('bob', { classes: [{ class: 'barbarian', level: 5 }], toggles: { rage: 'raging' } });
+            was = null; settle(fight(1)); await give('haste', 'ann', 'bob', fight(1)); };
+          const cast = (spell, id) => { all.ann = { ...all.ann, ...holding(spell, id), concentrationClock: { id, name: spell, level: 1 },
+            toGive: [...(all.ann.toGive || []), { act: id, name: spell, held: id, was: heldNow(all.ann) }] }; settle(fight(1)); };
+          const back = (id) => { all.ann = giveBack(all.ann, id).hero; settle(was); };
+          const say = () => got.push([on('bob'), all.bob.toggles.rage, all.ann.concentration]);
+          for (const order of ['pb', 'bp']) { await start(); cast('Hold Person', 'p'); cast('Bane', 'b'); for (const id of order) { back(id); say(); } }
+          await start(); cast('Hold Person', 'p'); settle(fight(1, 1)); say(); settle(fight(1)); say(); back('p'); say();
+          return got;""")
+        haste = [["Haste"], "raging", "Haste"]
+        self.assertEqual(out, [[["Haste"], "raging", "Bane"], haste, [["Haste"], "raging", "Hold Person"], haste,
+                               [["Worn out by Haste"], "calm", "Hold Person"], [["Haste"], "raging", "Hold Person"], haste])
 
     def test_extended_with_a_day_and_a_shorter_time(self):
         out = self.node(self.SETUP + """globalThis.document = { addEventListener() {}, documentElement: {} };
