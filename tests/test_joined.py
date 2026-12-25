@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -18,6 +19,7 @@ import trading
 from tests import test_casting as casting
 from tests import test_v37_fix_screens as screens
 from tests import test_v37_trade as trades
+from tests import test_v37_effects as effects
 from tests.test_items import NODE
 
 setUpModule, tearDownModule = screens.setUpModule, screens.tearDownModule
@@ -325,6 +327,83 @@ class OnThePhone(screens.Table):
         bob.click(".save-ask button:has-text('Roll it')")
         self.shows(bob, "Bane", "#rollcards")
         self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 - 3])
+
+    def picture(self, page, name):
+        if os.environ.get("JOIN_SHOTS"):
+            page.wait_for_timeout(400)
+            page.screenshot(path=f"{os.environ['JOIN_SHOTS']}/{name}.png")
+
+    def fits(self, page):
+        self.assertLessEqual(page.evaluate("() => document.documentElement.scrollWidth"), 390)
+
+    def test_an_evening(self):
+        """Bless on a friend, the save the DM calls against a Fireball, what the fire ends, and a wand that changes hands."""
+        super().table()
+        self.keep("encounters", {**self.disk("encounters", "current"), "edit": 5})
+        self.keep("characters", {**self.disk("characters", "bob"), "inventory": [{**WAND, "effects": [], "attunement": True}]})
+        ann, bob, dm = self.phone("ann", self.ann), self.phone("bob", self.bob), self.desk()
+        self.cast(ann)
+        self.level(ann, 1)
+        ann.wait_for_selector(".give-who")
+        self.picture(ann, "1-ann-gives-bless")
+        self.fits(ann)
+        self.pick(ann, "Bob")
+        self.told(ann, "Bless given")
+        self.shows(bob, "Bless", effects.PANEL)
+        # The DM's Fireball.
+        self.press(dm, "Call for a save")
+        dm.click(".call-form button.pick:text-is('Dex')")
+        dm.fill("[data-keep='call:dc']", "15")
+        dm.fill("[data-keep='call:damage']", "12")
+        dm.click(".call-picks button:text-is('Everyone')")
+        dm.click(".call-form button:text-matches('^Ask ')")
+        self.shows(bob, "Dexterity save", ".save-ask")
+        self.shows(bob, "Roll it +1 +1d4", ".save-ask")
+        self.picture(bob, "2-bob-is-asked")
+        self.fits(bob)
+        self.falls(bob, 0.52)                                   # an 11, and a 3 of Bless
+        bob.click(".save-ask button:has-text('Roll it')")
+        self.shows(bob, "Bless", "#rollcards")
+        self.picture(bob, "3-bob-rolled")
+        self.came(lambda: [e["payload"]["total"] for e in self.story("save_rolled")], [11 + 1 + 3])
+        ann.fill(".save-ask input", "4")
+        ann.click(".save-ask button:text-is('Send')")
+        dm.wait_for_function("() => /passed|saved|made/i.test(document.querySelector('.call-open')?.innerText || '')")
+        self.picture(dm, "4-desk-has-the-answers")
+        dm.click(".call-open button:text-matches('^Apply to ')")
+        self.came(lambda: [self.disk("characters", w)["hp"]["current"] for w in ("ann", "bob")], [20 - 12, 28 - 6])
+        # The fire hit Ann, who holds Bless: one save, and with it Bless leaves Bob.
+        self.overview(ann)
+        self.falls(ann, 0.06)
+        ann.locator(".focus-note").scroll_into_view_if_needed()
+        self.picture(ann, "5-ann-keeps-it-or-not")
+        ann.click(".focus-note button:has-text('Roll it')")
+        self.came(lambda: self.has("bob"), [])
+        self.assertEqual(len([e for e in self.story("concentration_broken")]), 1)
+        self.came(lambda: len(self.story("effect_ended")), 1)
+        # Bob's wand goes to Ann.
+        bob.click("main .tabs button:text-is('Inventory')")
+        self.press(bob, "Trade or give")
+        bob.select_option(".trade-whos select", "ann")
+        bob.click(".trade-thing label:has-text('Wand of Fireballs')")
+        self.picture(bob, "6-bob-offers")
+        self.fits(bob)
+        self.press(bob, "Offer this gift")
+        self.press(ann, "Look")
+        self.picture(ann, "7-ann-is-asked")
+        self.fits(ann)
+        ann.click(".trade-one button:text-matches('^Yes')")
+        self.press(dm, "Look")
+        self.press(dm, "Approve")
+        self.came(lambda: [i["name"] for i in self.disk("characters", "ann").get("inventory") or []], [WAND["name"]])
+        its = self.disk("characters", "ann")["inventory"][0]
+        self.assertEqual((its["charges"], its["attuned"], its["listCp"]), (WAND["charges"], False, WAND["listCp"]))
+        ann.click("main .tabs button:text-is('Inventory')")
+        self.until(ann, "() => [...document.querySelectorAll('.item-name')].some((n) => n.innerText.includes('Wand of Fireballs'))")
+        ann.evaluate("() => document.querySelector('.item-name').scrollIntoView({ block: 'center' })")
+        self.picture(ann, "8-ann-has-the-wand")
+        self.fits(ann)
+        self.assertEqual((ann.crashed, bob.crashed, dm.crashed), ([], [], []))
 
 
 class Hidden(unittest.TestCase):

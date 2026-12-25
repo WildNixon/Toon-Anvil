@@ -129,7 +129,7 @@ function askCard(fight, c, redraw) {
           advantage: r.advantage, disadvantage: r.disadvantage, crit: r.isCrit, fumble: r.isFumble }),
         { characterId: c.characterId }).catch(() => {});
         await send(fight, c, { total: r.total, nat: r.nat, by: 'player' }, redraw);
-      }) }, `Roll it ${sign(save.mod)}${leans}`));
+      }) }, `Roll it ${sign(save.mod)}${(save.dice || []).map((x) => ` ${x.less ? '-' : '+'}${x.dice}`).join('')}${leans}`));
   }
   const typed = el('input', { type: 'number', inputmode: 'numeric', placeholder: 'Your total',
     'data-keep': `save-total:${sentKey(call, c)}`, 'aria-label': `What ${c.name}'s real dice came to, with the bonus` });
