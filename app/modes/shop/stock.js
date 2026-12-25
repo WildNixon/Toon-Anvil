@@ -96,10 +96,16 @@ function shuffle(arr, random) {
   return a;
 }
 
+/**
+ * May chance put it before the players? What an adventure brought in is the
+ * DM's alone (`dmOnly`), and its name on a shelf or in a hoard would tell it.
+ */
+export const mayTurnUp = (item) => !item.dmOnly;
+
 export function makeShop(catalog, typeKey, sizeKey, { campaignId = null, random = Math.random } = {}) {
   const type = SHOP_TYPES[typeKey];
   const size = SETTLEMENT[sizeKey];
-  let pool = catalog.filter((i) => type.kinds.includes(i.kind));
+  let pool = catalog.filter((i) => type.kinds.includes(i.kind) && mayTurnUp(i));
   if (type.filter) pool = pool.filter((i) => type.filter.test(i.name));
   // Cheap things are common; a hamlet does not stock plate armour.
   const affordable = pool.filter((i) => (i.costCp || 0) <= size.ceiling);
