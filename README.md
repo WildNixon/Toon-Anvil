@@ -807,7 +807,7 @@ Two harnesses run in the browser once the server is up:
 | Page | Asks |
 |---|---|
 | `/sim/sim.html` | **Is this subclass balanced?** Campaigns, ablation, auto-tune. |
-| `/sim/gym.html` | **Does the app work?** Graded integration tests across 46 suites. |
+| `/sim/gym.html` | **Does the app work?** Graded integration tests across 47 suites. |
 
 ### The application gym
 
@@ -864,7 +864,7 @@ suite gets ignored, and an ignored suite is worse than none.
 across runs.
 
 **Mutation check** answers the question a green suite cannot answer about
-itself: *would it notice if something broke?* It injects 51 mutations, each a
+itself: *would it notice if something broke?* It injects 57 mutations, each a
 known defect — resistance that stops halving, hit points allowed to go
 negative, resource pools that never refuse, roll tables that pick an index
 instead of rolling the die, encounters that ignore the monster cap, a change

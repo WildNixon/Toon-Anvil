@@ -36,6 +36,7 @@ import { serverBase } from '../core/db.js';
 import { STANDARD_ARRAY } from '../core/rules2024.js';
 import * as drawerMoves from '../modes/dm/drawer.js';
 import { basesOf, makeItem } from '../modes/shop/making.js';
+import * as SOCIAL_RULES from '../core/social.js';
 
 /**
  * Render a monster to conventional statblock text.
@@ -281,6 +282,59 @@ async function atTheDrawer(ctx, play) {
     setState(was);
   }
 }
+
+/** core/scenes.js and core/social.js, with what a mutation puts in front of them. */
+async function talkParts(ctx) {
+  const [scenes, social, rules] = await Promise.all([import('../core/scenes.js'), import('../core/social.js'),
+    fetch(new URL('../data/social.json', import.meta.url)).then((r) => r.json())]);
+  const engine = { ...social, ...ctx.talkEngine };
+  return { scenes: { ...scenes, ...ctx.scenes }, social: engine, rules };
+}
+
+/** Two people, a campaign and a talk that is on, in a store of their own. `lose` takes the answer of saves of one kind. */
+async function atATalk(ctx, play) {
+  const { db, initDb, MemoryAdapter } = await import('../core/db.js');
+  const { scenes, social, rules } = await talkParts(ctx);
+  const shared = await db.init();
+  const store = new MemoryAdapter();
+  await initDb({ inject: store });
+  const how = { rules, engine: social };
+  /** `times` saves of `kind` land and nobody answers; with `never` they do not land. */
+  const lose = async (kind, work, { never = false, times = 1 } = {}) => {
+    let left = times;
+    const name = kind === 'events' ? 'appendEvents' : 'put';
+    store[name] = async (...args) => {
+      const hit = left > 0 && (kind === 'events' || args[0] === kind);
+      if (hit) left -= 1;
+      if (hit && never) throw new Error('nobody answered');
+      const out = await MemoryAdapter.prototype[name].apply(store, args);
+      if (hit) throw new Error('nobody answered');
+      return out;
+    };
+    try { return await work().catch((err) => ({ failed: err.message })); } finally { delete store[name]; }
+  };
+  try {
+    await db.put('campaigns', { id: 'gym-talk', name: 'Gym talk', active: true, day: 1, factions: [{ id: 'f1', name: 'The mill', standing: 0, public: true }] });
+    for (const name of ['Maren', 'Odo']) await db.put('npcs', { id: `npc-${name.toLowerCase()}`, name, shown: true, campaignId: 'gym-talk', disposition: 0 });
+    const ready = async (more = {}) => (await db.add('scenes', { ...scenes.newScene({ campaignId: 'gym-talk', title: 'At the mill', cast: ['npc-maren', 'npc-odo'] }), ...more })).record;
+    const first = await ready();
+    const { scene } = await scenes.goLive(first, how);
+    await play({
+      db, store, scenes, social, rules, how, lose, ready, scene,
+      stored: (id = scene.id) => db.get('scenes', id),
+      person: (name) => db.get('npcs', `npc-${name}`),
+      campaign: () => db.get('campaigns', 'gym-talk'),
+      lines: (type) => store.events.filter((e) => e.type === type),
+      turn: (now, more = {}, total = 30) => social.playTurn(now, { id: null, heroId: 'mira', approach: 'appeal', stance: 'sincere', find: null, token: null,
+        help: false, claim: null, lean: null, attitude: null, ...more }, { total }, rules).scene,
+    });
+  } finally { await initDb({ inject: shared }); }
+}
+
+const TALK_ONLY = 'TALKONLYTHEDMSEES';
+const TALK_KEYS = ['id', 'state', 'title', 'campaignId', 'updatedAt', 'liveAt', 'cast', 'patienceBand', 'objections', 'found', 'helped', 'simple',
+  'tokens', 'played', 'heard', 'interest'];
+const TALK_INSIDE = { cast: ['name', 'speaking'], objections: ['text', 'answered'], found: ['kind', 'approach', 'text'], tokens: ['id', 'kind', 'text'], heard: ['id', 'what'] };
 
 export const SUITES = [
 
@@ -6184,7 +6238,7 @@ export const SUITES = [
           // module actually asks for it by name.
           const SOURCES = ['/modes/dm/panels.js', '/modes/settings/settings.js',
             '/modes/sheet/sheet.js', '/modes/dm/deck.js',
-            '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js'];
+            '/core/portraits.js', '/core/providers.js', '/modes/dm/soundboard.js', '/modes/dm/prep.js', '/modes/dm/social.js'];
           const src = (await Promise.all(SOURCES.map((u) => fetch(u)
             .then((r) => (r.ok ? r.text() : '')).catch(() => '')))).join(' ');
           for (const cap of cat.filter((x) => x.status === 'built')) {
@@ -12248,6 +12302,211 @@ export const SUITES = [
       },
     ],
   },
+  {
+    id: 'social',
+    title: 'A talk with somebody',
+    scenarios: [
+      {
+        id: 'the_turns_worked_out_by_hand',
+        title: 'A turn comes to what was worked out by hand',
+        async run(c, ctx) {
+          c.feature('social.engine');
+          const { social, rules } = await talkParts(ctx);
+          const said = (id, tags, shown) => ({ id, text: id, tags, shown, answered: false });
+          const start = (more = {}, who = {}) => ({ id: 'scn-gym', state: 'live', cast: ['npc-a'], speaker: 'npc-a', interest: 2, patience: 3, helped: false, facts: [], claims: [], turns: [],
+            objections: [said('o1', ['honour', 'duty'], true), said('o2', [], false)],
+            people: { 'npc-a': { name: 'A', archetype: 'oathkeeper', int: 16, trust: 1, respect: 2, fear: 0, affection: 0, suspicion: 0, start: 0, gates: [], reply: null,
+              motivations: [{ id: 'm', text: 'm', approach: 'appeal', found: true }], pitfalls: [{ id: 'p', text: 'p', approach: 'bargain', found: false }], ...who } }, ...more });
+          const move = (approach, stance = 'sincere', more = {}) => ({ id: null, heroId: 'h', approach, stance, find: null, help: false, token: null, claim: null, lean: null, attitude: null, ...more });
+          const dice = (a, b, skill) => ({ dice: [a, b], skill, total: null, added: 0 });
+          const at = (out) => { const s = out.scene; return [out.dc, out.result, s.interest, s.patience, s.objections[0].answered, s.objections[1].shown]; };
+          const feels = (out) => { const p = out.scene.people['npc-a']; return [p.trust, p.respect, p.affection, p.suspicion]; };
+          for (const [name, m, d, comes, felt] of [
+            ['what moves them, pressing', move('appeal', 'pressing'), dice(13, 4, 5), [13, 'won5', 4, 2, true, true], [1, 2, 1, 0]],
+            ['the same, sincere', move('appeal'), dice(14, 4, 5), [13, 'won5', 3, 2, true, true], [1, 2, 2, 0]],
+            ['what puts them off', move('bargain'), dice(3, 18, 5), [20, 'lost5', 2, 2, false, true], [1, 1, -1, 0]],
+            ['a lie that failed, pressing', move('deceive', 'pressing'), dice(7, 18, 5), [18, 'lost5', 2, 1, false, true], [-1, 2, 0, 2]],
+          ]) {
+            const out = social.playTurn(start(), m, d, rules);
+            c.eq([at(out), feels(out)], [comes, felt], name);
+          }
+          const probe = social.playTurn(start({}, { motivations: [{ id: 'm', text: 'm', approach: 'appeal', found: false }] }), move('probe', 'guarded', { find: 'motivation' }), dice(13, 4, 3), rules);
+          c.eq([at(probe), probe.scene.people['npc-a'].motivations[0].found], [[14, 'won', 2, 3, false, false], true], 'a probe finds what moves them, and nothing else moves');
+          const lucky = social.playTurn(start({}, { motivations: [], pitfalls: [] }), move('evidence', 'pressing'), { total: 18 }, rules);
+          c.eq([lucky.result, lucky.scene.interest], ['won', 3], 'pressing takes them two steps only where it is known to move them');
+          const lean = { up: ['Enhance Ability', 'Guidance of the guild'], down: ['Frightened'] };
+          const one = social.playTurn(start(), move('appeal', 'sincere', { lean }), dice(4, 19, 5), rules);
+          c.eq([one.mode, one.nat], ['flat', 4], 'two reasons for and one against are one plain die');
+          const better = social.playTurn(start(), move('appeal', 'sincere', { lean: { up: ['Enhance Ability'], down: [] } }), dice(4, 19, 5), rules);
+          c.eq([better.mode, better.nat], ['advantage', 19], 'and a reason for alone is the better of two');
+        },
+      },
+      {
+        id: 'somebody_always_answers',
+        title: 'Everybody in every state has an answer and a line, and the same one again',
+        async run(c, ctx) {
+          c.feature('social.replies');
+          const { social, rules } = await talkParts(ctx);
+          let [asked, bad, other] = [0, [], 0];
+          for (const archetype of Object.keys(rules.archetypes)) for (const axis of [...social.AXES, 'suspicion']) for (const by of [-4, 0, 4]) {
+            for (let interest = 0; interest <= 5; interest += 1) for (let patience = 0; patience <= 5; patience += 1) {
+              const scene = { id: 'scn-gym', state: 'live', cast: ['npc-a'], speaker: 'npc-a', interest, patience, facts: [], claims: [], turns: [],
+                objections: [{ id: 'o', text: 'o', tags: [], shown: patience % 2 === 0, answered: false }],
+                people: { 'npc-a': { name: 'A', archetype, trust: 0, respect: 0, fear: 0, affection: 0, suspicion: 0, reply: null, [axis]: axis === 'suspicion' ? Math.max(0, by) : by } } };
+              const seed = `${interest}${patience}`;
+              const [first] = social.rankReplies(scene, 'npc-a', seed, rules);
+              const line = first && social.cueFor(scene, 'npc-a', first.move, seed, rules);
+              asked += 1;
+              if (!first || !/^[A-Z].*\.$/.test(line) || /\d|undefined/.test(line)) bad.push(`${archetype} ${axis}${by} ${interest}/${patience}: ${line}`);
+              if (social.rankReplies(scene, 'npc-a', seed, rules)[0]?.move !== first?.move) other += 1;
+            }
+          }
+          c.eq([asked, bad.slice(0, 3), other], [3240, [], 0], 'an answer, a line without a number, and the same twice');
+        },
+      },
+      {
+        id: 'plain_play_is_in_its_band',
+        title: 'Two thousand talks of plain play win as often as was worked out',
+        async run(c, ctx) {
+          c.feature('social.band');
+          const { rules } = await talkParts(ctx);
+          const { runCase } = await import('./social.js');
+          const { wins, n } = runCase({ n: 2000, seed: 'gym', party: 'strong-1', policy: 'plain', rules });
+          const pct = (100 * wins) / n;
+          c.ok(n === 2000 && pct >= 40 && pct <= 51, '40 to 51 in 100 for a good talker at level 1', `${pct}`);
+          c.metric('talks_won', pct, { unit: '%' });
+        },
+      },
+      {
+        id: 'what_a_hero_can_play',
+        title: 'What a hero found out is a card in a talk, once',
+        async run(c, ctx) {
+          c.feature('social.tokens');
+          const { scenes, social, rules } = await talkParts(ctx);
+          const ev = (id, type, payload, more = {}) => ({ id, type, characterId: 'mira', for: 'party', payload, ...more });
+          const events = [ev('s1', 'secret_learned', { what: 'The miller owes money', threadKey: 'k' }), ev('s2', 'secret_learned', { what: 'The bridge is false' }, { for: 'me' }),
+            ev('s3', 'secret_learned', { what: 'Not hers' }, { characterId: 'bo' }), ev('p1', 'promise_kept', { to: 'Odo' }), ev('w1', 'encounter_end', { outcome: 'won' }, { characterId: null })];
+          const hand = scenes.handOf({ events, pages: [{ id: 'h1', kind: 'handout', name: 'A letter' }], heroId: 'mira' });
+          c.eq(hand.map((t) => [t.id, t.kind, t.onlyMine]), [['s2', 'secret', true], ['s1', 'secret', false], ['h1', 'evidence', false], ['p1', 'favour', false], ['w1', 'force', false]],
+            'secrets, handouts, a kept promise and a won fight, and nothing of another hero');
+          c.eq(scenes.handOf({ events: [...events, ev('u', 'secret_used', { what: 'x', threadKey: 'k' })], heroId: 'mira', played: ['w1'] }).map((t) => t.id), ['s2', 'p1'],
+            'one that was used, or played, is in no hand');
+          await atATalk(ctx, async ({ scene, scenes: s, turn }) => {
+            const open = { ...scene, objections: [{ id: 'o1', text: 'Who pays?', tags: ['money'], shown: true, answered: false }] };
+            const move = (tags) => s.moveFor(open, { heroId: 'mira', id: 'mv', approach: 'appeal', stance: 'sincere', token: { kind: 'evidence', text: 'A letter', tags } });
+            const fits = social.playTurn(open, move(['money']), {}, rules);
+            const other = social.playTurn(open, move(['law']), { total: 30 }, rules);
+            c.eq([fits.result, fits.scene.objections[0].answered], ['token', true], 'one that fits answers them with no roll');
+            c.ok(other.result.startsWith('won') && other.scene.facts.length === 0, 'one that does not is rolled for', other.result);
+            c.eq(social.playTurn(fits.scene, move(['money']), { total: 30 }, rules).refused, 'token_spent', 'and none is played twice');
+            c.ok(turn(open).turns.length === 1, 'a turn without one is a turn');
+          });
+        },
+      },
+      {
+        id: 'what_a_phone_is_sent_of_a_talk',
+        title: 'A phone is sent the list, and none of what the DM keeps back',
+        async run(c, { table }) {
+          c.feature('social.secrecy');
+          await table.close();
+          const dm = await table.open('Gym DM');
+          const kim = await table.join(dm.code, 'Kim');
+          if (!kim.ok) { c.ok(false, 'the player joined'); return; }
+          const X = TALK_ONLY;
+          const inside = { name: 'Maren', archetype: X, int: 17, trust: 2, suspicion: 4, reply: X,
+            motivations: [{ id: 'm1', text: 'Her mill', approach: 'appeal', found: true }, { id: 'm2', text: X, approach: 'bargain', found: false }],
+            pitfalls: [{ id: 'p1', text: X, approach: 'threaten', found: false }], gates: [{ id: 'g', axis: 'trust', at: 3, text: X, open: false }] };
+          const talk = (state) => ({ id: 'gym-scene', campaignId: null, title: 'At the mill', state, after: X, cast: ['npc-gym-maren', 'npc-gym-vex'], speaker: 'npc-gym-maren',
+            interest: 4, patience: 2, objections: [{ id: X, text: 'Who pays?', tags: [X], shown: true, answered: false }, { id: 'o2', text: X, tags: [], shown: false, answered: false }],
+            people: { 'npc-gym-maren': inside, 'npc-gym-vex': { ...inside, name: X } }, facts: [{ id: 'f', kind: 'slip', text: X, turn: 1 }], tokens: [{ id: 't', heroId: 'x', kind: 'prep', text: X }],
+            heard: [{ id: X, heroId: 'x', what: 'done', throw: X }], turns: [], claims: [], rev: 3, acts: [X], leans: {} });
+          const person = { id: 'npc-gym-maren', name: 'Maren', shown: true, disposition: 1, social: { archetype: X, trust: 4, motivations: [{ id: 'm1', text: X, approach: 'appeal', found: false }] } };
+          await table.put('npcs', person.id, person, dm.token);
+          await table.put('npcs', 'npc-gym-vex', { ...person, id: 'npc-gym-vex', name: X, shown: false }, dm.token);
+          for (const state of ['ready', 'live', 'done']) {
+            await table.put('scenes', 'gym-scene', talk(state), dm.token);
+            const got = await table.get('scenes', 'gym-scene', kim.token);
+            const said = JSON.stringify([got, await table.get('npcs', person.id, kim.token)]);
+            c.ok(!said.includes(X) && !said.includes('npc-gym-vex') && !said.includes('"social"'), `${state}: nothing the DM keeps back`, said.slice(0, 200));
+            if (state !== 'live') { c.ok(got?.state === undefined, `${state}: it is not there at all`, JSON.stringify(got)); continue; }
+            c.eq(Object.keys(got).filter((k) => !TALK_KEYS.includes(k)), [], 'every key is on the list');
+            for (const [key, keys] of Object.entries(TALK_INSIDE)) c.eq(got[key].flatMap((x) => Object.keys(x)).filter((k) => !keys.includes(k)), [], `and inside ${key} too`);
+            c.eq([got.cast.map((x) => x.name), got.objections.map((o) => o.text), got.patienceBand, 'interest' in got], [['Maren', 'Someone'], ['Who pays?'], 'thin', false],
+              'who is there, what they said, and how patient they look');
+            c.ok(JSON.stringify(await table.get('scenes', 'gym-scene', dm.token)).includes(X), 'while the DM has all of it');
+          }
+          await table.del('scenes', 'gym-scene', dm.token);
+          for (const id of ['npc-gym-maren', 'npc-gym-vex']) await table.del('npcs', id, dm.token);
+          await table.close();
+        },
+      },
+      {
+        id: 'the_end_is_written_once',
+        title: 'Each thing a talk leaves behind is there once, wherever it was cut off',
+        async run(c, ctx) {
+          c.feature('social.end');
+          const choices = { how: 'party', deal: 5, faction: 'f1', rumour: 'Word is out', tell: true, people: { 'npc-odo': false } };
+          for (const [kind, never] of [[null, false], ['npcs', false], ['npcs', true], ['campaigns', false], ['campaigns', true], ['events', false], ['events', true], ['scenes', false]]) {
+            // eslint-disable-next-line no-await-in-loop
+            await atATalk(ctx, async ({ scene, scenes, how, lose, turn, person, campaign, lines, stored }) => {
+              const what = kind ? `${kind}, ${never ? 'not saved' : 'the answer lost'}` : 'nothing lost';
+              await scenes.changeScene(scene, (now) => turn(now));
+              const end = () => scenes.finish(scene, choices, { act: 'end', ...how });
+              await (kind ? lose(kind, end, { never }) : end());
+              await scenes.finish({ id: scene.id }, {}, how);      // from a window that has only the talk
+              await end();                                         // and pressed again
+              const now = await stored();
+              c.eq([now.state, now.due ?? null], ['done', null], `${what}: it is over, and nothing is left to write`);
+              c.eq([(await person('maren')).disposition, (await person('odo')).disposition, (await campaign()).factions[0].standing > 0], [1, 0, true], `${what}: one regard moved once, the other not, and the standing`);
+              c.eq(['npc_relationship', 'faction_standing', 'rumour_heard', 'social_end'].map((t) => lines(t).length), [1, 1, 1, 1], `${what}: one line of each`);
+            });
+          }
+        },
+      },
+      {
+        id: 'a_press_is_one_step',
+        title: 'A press whose answer is lost, two windows, and a late talk',
+        async run(c, ctx) {
+          c.feature('social.twice');
+          await atATalk(ctx, async ({ scene, scenes, social, turn, lose, stored }) => {
+            const steps = { 'a turn': (now) => turn(now), 'a step back': (now) => social.takeBack(now).scene, 'a hand': (now) => social.byHand(now, { patience: 1 }).scene };
+            for (const [name, fn] of Object.entries(steps)) {
+              const was = (await stored()).rev;
+              const out = await lose('scenes', () => scenes.changeScene(scene, fn, { act: name }));
+              c.ok(!out.failed, `${name}: it is in, and nobody says that it is not`, out.failed);
+              await scenes.changeScene(scene, fn, { act: name });
+              c.eq((await stored()).rev - was, 1, `${name}: pressed again it is one step`);
+            }
+            const line = { id: 'mv-1', characterId: 'mira', payload: { sceneId: scene.id, approach: 'appeal', stance: 'sincere', throw: 'r1' } };
+            const both = await Promise.all(['one', 'two'].map((act) => scenes.useMove(scene, line, (now) => turn(now, { id: line.id }), { act })));
+            c.eq(both.map((x) => x.refused), [null, 'used'], 'two windows use one move, and it is used once');
+          });
+          await atATalk(ctx, async ({ scene, scenes, social, how, lose, ready, person, stored }) => {
+            const choices = { how: 'party', deal: 5, faction: null, tell: false, people: {} };
+            await lose('npcs', () => scenes.finish(scene, choices, how), { never: true, times: 9 });
+            const later = await ready({ state: 'live', liveAt: '2999-01-01T00:00:00.000Z', cast: ['npc-maren'], speaker: 'npc-maren', interest: 5,
+              people: { 'npc-maren': { ...(await stored()).people['npc-maren'], trust: 4 } } });
+            c.eq((await scenes.goLive(await ready(), how)).refused, 'other_live', 'one talk at a time');
+            await scenes.finish(later, choices, how);
+            for (let i = 0; i < 2; i += 1) {
+              // eslint-disable-next-line no-await-in-loop
+              await scenes.changeScene({ id: scene.id }, (now) => ({ ...now, due: now.due || { people: [{ id: 'npc-maren', by: 1 }], faction: null, rumour: null, secrets: [], end: false } }));
+              // eslint-disable-next-line no-await-in-loop
+              await scenes.finish({ id: scene.id }, {}, how);
+            }
+            const maren = await person('maren');
+            c.eq([maren.disposition, maren.social.talks.length, maren.social.trust], [2, 2, 4], 'the late talk counts once, and how she feels is the newer talk\'s');
+            await scenes.changeScene(later, (now) => ({ ...now, due: { people: [{ id: 'npc-maren', by: 1 }], faction: null, rumour: null, secrets: [], end: false } }));
+            await scenes.finish({ id: later.id }, {}, how);
+            c.eq((await person('maren')).disposition, 2, 'and neither does the newer one, after the late one was written');
+            for (const [name, talk] of Object.entries({ late: await stored(), newer: await stored(later.id) })) {
+              c.eq(social.settlePerson(maren, talk, 1), maren, `the ${name} one changes nothing in her record, whichever of them was written last`);
+            }
+          });
+        },
+      },
+    ],
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -12353,7 +12612,8 @@ export const BARS = {
   // client, the store, effect shapes, founding, the charts and the map
   // into the logic tier.
   // And again (70 -> 73) with a thing made, the drawer and the veil.
-  minFeaturesCovered: 73,
+  // And again (73 -> 80) with a talk: its rules, its answers, its band and its end.
+  minFeaturesCovered: 80,
   // The mutation check used to sit beside the gate: a green board with a
   // mutation that escaped was still reported as a pass. A mutation that
   // survives is a defect class the gym cannot see, so it is a bar now, and
@@ -13011,6 +13271,61 @@ export const MUTATIONS = [
         if (!out.ok || !more?.cover) return out;
         const entry = { ...record.thing, ...out.entry };
         return { ...out, entry, hero: { ...out.hero, inventory: [...out.hero.inventory.slice(0, -1), entry] } };
+      } } }),
+  },
+  {
+    id: 'pressing_always_two',
+    what: 'pressing takes somebody two steps, known to move them or not',
+    patch: () => ({ talkEngine: {
+      playTurn: (scene, move, dice, rules) => {
+        const out = SOCIAL_RULES.playTurn(scene, move, dice, rules);
+        return move.stance === 'pressing' && String(out.result).startsWith('won')
+          ? { ...out, scene: { ...out.scene, interest: Math.min(5, scene.interest + 2) } } : out;
+      } } }),
+  },
+  {
+    id: 'both_ways_by_count',
+    what: 'more reasons for a roll than against it are the better of two dice',
+    patch: () => ({ talkEngine: {
+      playTurn: (scene, move, dice, rules) => {
+        const [up, down] = [move.lean?.up || [], move.lean?.down || []];
+        const lean = { up: up.length > down.length ? up : [], down: down.length > up.length ? down : [] };
+        return SOCIAL_RULES.playTurn(scene, { ...move, lean }, dice, rules);
+      } } }),
+  },
+  {
+    id: 'scene_leak',
+    what: 'a phone is given the whole talk that is on',
+    patch: (ctx) => ({ table: { ...ctx.table,
+      get: async (kind, id, token) => {
+        const r = await ctx.table.get(kind, id, token);
+        return kind === 'scenes' && r?.state === 'live' && !r.people ? { ...r, interest: 4, dc: 17, people: { x: { suspicion: 4 } } } : r;
+      } } }),
+  },
+  {
+    id: 'person_social_leak',
+    what: 'a phone is given what a person feels and what would move them',
+    patch: (ctx) => ({ table: { ...ctx.table,
+      get: async (kind, id, token) => {
+        const r = await ctx.table.get(kind, id, token);
+        return kind === 'npcs' && r?.name && !r.social ? { ...r, social: { trust: 4 } } : r;
+      } } }),
+  },
+  {
+    id: 'act_forgotten',
+    what: 'changeScene() does not look whether this press is in already',
+    patch: () => ({ scenes: {
+      changeScene: async (scene, fn) => (await import('../core/scenes.js')).changeScene(scene, fn) } }),
+  },
+  {
+    id: 'last_talk_only',
+    what: 'settlePerson() looks only at the last talk that was written to somebody',
+    patch: () => ({ talkEngine: {
+      settlePerson: (record, scene, by) => {
+        const talks = record.social?.talks || [];
+        if (talks.at(-1)?.id === scene.id) return record;
+        const others = talks.filter((t) => t.id !== scene.id);
+        return SOCIAL_RULES.settlePerson({ ...record, social: { ...record.social, talks: others } }, scene, by);
       } } }),
   },
 ];
