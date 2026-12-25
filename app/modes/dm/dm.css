@@ -330,6 +330,7 @@
   :where([data-seat='dm']) .builder-pair > :last-child { order: -1; }
   :where([data-seat='dm']) .faction-row { gap: 6px; }
   :where([data-seat='dm']) .faction-row strong { flex: 1 1 60px; }
+  :where([data-seat='dm']) .faction-step { display: block; margin-left: 0; }
   :where([data-seat='dm']) .ripple-row > * { flex: 1 1 100%; }
   :root[data-seat='dm'] .ripple-row .btnrow button.act.small { min-height: 44px; flex: 1 1 120px; }
 }

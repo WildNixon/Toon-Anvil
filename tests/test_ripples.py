@@ -12,7 +12,7 @@ import unittest
 import tests.test_words as words
 from tests._harness import table
 from tests.test_items import NODE, ask
-from tests.test_link import hero
+from tests.test_map import a_map, pin
 from tests.test_words import CAMPAIGN, SHOP, Screens
 
 setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
@@ -190,11 +190,39 @@ class OnTheDeck(Screens):
         self.assertNotIn(KNIVES, seat.inner_text("body"))
         self.assertEqual((page.crashed, seat.crashed), ([], []))
 
+    def test_the_map_find_the_web_and_the_story_say_it_too(self):
+        self.world(factions=[faction("salt", SALT, 4, public=True), faction("watch", WATCH, -7, public=True)], mapId="map-c")
+        self.keep("maps", a_map(pins=[pin("p1", label="The gate", kind="location", linkKind="faction", linkId="watch")]))
+        self.host()
+        self.post("/api/events", [{"id": "e1", "type": "faction_standing", "campaignId": "c", "v": 2, "ts": "2026-12-24T10:00:00Z",
+                                   "payload": {"factionId": "watch", "public": True, "value": -7, "day": 3}}], token=self.dm)
+        kim = self.seat("Kim", claim="kim")
+        seat = self.open("table", token=kim)
+        seat.locator("button:text-is('The map')").first.click()
+        seat.locator(".map-pin").first.press("Enter")
+        self.shows(seat, "Regard for the party: Hostile (-7)")
+        sheet = self.open("sheet", token=kim)
+        sheet.set_viewport_size({"width": 1300, "height": 900})
+        self.until(sheet, "() => document.body.textContent.includes('Salt Guild: Friendly (+4)')")
+        desk = self.open("dm-story", role="dm", token=self.dm)
+        self.shows(desk, "Harbour Watch: Hostile (-7)", ".feed-row")
+        desk.keyboard.press("Control+k")
+        desk.fill(".find input", SALT)
+        self.until(desk, "() => /Friendly \\(\\+4\\)/.test(document.querySelector('.find')?.innerText || '')")
+        book = self.open("dm-book", role="dm", token=self.dm)
+        self.shows(book, "Hostile (-7)", ".book-list")
+        book.locator(".book-list button", has_text=WATCH).first.click()
+        self.press(book, "Who they know")
+        self.shows(book, "Harbour Watch stands at Hostile (-7) with The party", ".web-list")
+        self.assertEqual([p.crashed for p in (seat, sheet, desk, book)], [[], [], [], []])
+
     def test_on_a_phone_nothing_is_cut_and_a_thumb_can_press(self):
         long = "The Honourable Company of Saltwrights and Ropemakers"
         self.world(factions=[{**WORLD[0], "standing": 4, "name": long}, {**WORLD[1], "standing": -2}, WORLD[2]],
                    ripples=[{"id": "salt>watch", "from": "salt", "to": "watch", "moved": 4},
-                            {"id": "salt>knives", "from": "salt", "to": "knives", "moved": 4}])
+                            {"id": "salt>knives", "from": "salt", "to": "knives", "moved": 4}],
+                   clocks=[{"id": "k1", "label": "The siege", "size": 4, "filled": 3, "advanceOnDay": True, "public": False,
+                            "strikes": [{"id": "s1", "kind": "standing", "factionId": "salt", "by": -9}]}])
         self.host()
         desk, seat = self.open("dm-deck", role="dm", token=self.dm), self.open("table", token=self.seat("Kim", claim="kim"))
         book = self.open("dm-book", role="dm", token=self.dm)
@@ -216,6 +244,12 @@ class OnTheDeck(Screens):
                 box = b.bounding_box()
                 self.assertGreaterEqual(min(box["width"], box["height"]), 44)
                 self.assertLessEqual(box["x"] + box["width"], width)
+            desk.locator(".strike-plan").first.scroll_into_view_if_needed()
+            desk.wait_for_timeout(300)
+            if os.environ.get("RIPPLE_SHOTS"):
+                desk.screenshot(path=f"{os.environ['RIPPLE_SHOTS']}/clocks-{width}.png")
+                desk.locator(".faction-row").first.scroll_into_view_if_needed()
+                desk.screenshot(path=f"{os.environ['RIPPLE_SHOTS']}/rows-{width}.png")
 
 
 if __name__ == "__main__":
