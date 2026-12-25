@@ -266,6 +266,44 @@ export function parseStatblock(text, meta = {}) {
 
 const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'];
 
+const upper = (r) => r.replace(/\b\w/g, (ch) => ch.toUpperCase());
+/** The rarities a line names, in its own order: some items have two. */
+const raritiesIn = (words) => [...String(words).matchAll(/\b(very rare|uncommon|common|rare|legendary|artifact)\b/gi)].map((m) => upper(m[1].toLowerCase()));
+
+/** "Weapon (crossbow, hand), rare" cut at the comma that stands outside the brackets. */
+const beforeComma = (l) => /^(?:\([^)]*\)|[^,(])*/.exec(l)[0].replace(/(\))\s*(?:very rare|uncommon|common|rare|legendary|artifact)\b.*$/i, '$1').trim();
+
+/** What a star on the type line stands for, said below it: "* A greataxe, greatsword, lance, or maul". */
+function starred(kind, body) {
+  if (!/\(\s*\*\s*\)/.test(kind)) return kind;
+  const note = /^\*\s*(?!requires)([^\n]+)$/im.exec(body)?.[1]
+    || /\(\s*\*\s*\)\s*(any [^.]*?weapon|an? [^.]*?weapon|any [^.]*?armou?r)/i.exec(body)?.[1]
+    || /\(\s*\*\s*\)\s*([a-z][a-z ,]{2,50}?)\s+(?:is|was|has|can|requires|deals|gives|grants)\b/i.exec(body)?.[1];
+  return kind.replace(/\s*\(\s*\*\s*\)/, note ? ` (${note.replace(/^an?\s+/i, '').replace(/\.$/, '')})` : '');
+}
+
+const PLAIN_PLUS = /\+([1-3]) bonus to (?:the )?attack (?:rolls )?and damage rolls (?:made with|you make with) (?:this|it|these|the)\b([^.]*)/i;
+/** "against dragons", "while you hold one in each hand": then it does not always count. */
+const UNDER = /^[^,]*\b(?:against|if|when|until|during|while (?!(?:wearing|holding|wielding|attuned)\b))\b/i;
+
+/** What a weapon's plus asks for, when it does not always count: {value, when}, or null. */
+export function plusUnder(text) {
+  const said = PLAIN_PLUS.exec(String(text || ''));
+  if (!said || !UNDER.test(said[2])) return null;
+  return { value: Number(said[1]), when: /\b(?:against|if|when|until|during|while)\b[^,]*/i.exec(said[2])[0].trim() };
+}
+
+/** +1, +2 or +3 of the weapon or armour itself. Under a condition it is a rule, not this. */
+export function plainBonus(kind, text) {
+  if (/^weapon\b/i.test(kind || '')) {
+    const said = PLAIN_PLUS.exec(text);
+    return said && !UNDER.test(said[2]) ? Number(said[1]) : 0;
+  }
+  if (!/^armou?r\b/i.test(kind || '')) return null;
+  const said = /[^.]*\+([1-3]) bonus to (?:your )?(?:AC|armou?r class)\b([^.]*)/i.exec(text);
+  return said && !/\b(?:against|between|instead|if|when|until|during|for \d)\b/i.test(said[0]) ? Number(said[1]) : 0;
+}
+
 export function parseMagicItem(text, meta = {}) {
   const src = String(text || '').replace(/\r/g, '');
   const lines = src.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -274,38 +312,50 @@ export function parseMagicItem(text, meta = {}) {
 
   // The type line: "Wondrous item, rare (requires attunement by a wizard)".
   const typeLine = lines.slice(0, 4)
-    .find((l) => RARITIES.some((r) => l.toLowerCase().includes(r))) || '';
+    .find((l) => RARITIES.some((r) => l.toLowerCase().includes(r)) || /,\s*rarity varies\b/i.test(l)) || lines.slice(1, 4).find((l) => /,\s*(?:rarity )?varies\b/i.test(l)) || '';
+  const body = lines.slice(typeLine ? lines.indexOf(typeLine) + 1 : 1);
 
-  const rarity = RARITIES
-    .slice()
-    .sort((a, b) => b.length - a.length)
-    .find((r) => typeLine.toLowerCase().includes(r)) || null;
+  const rarities = [...new Set(raritiesIn(typeLine))];
+  const rarity = rarities[0] || null;
 
-  const attuneMatch = /requires attunement(?:\s+by\s+([^)]+))?/i.exec(src);
+  // On the type line, or in a note to a star there. Elsewhere it is about something else.
+  const attuneMatch = /requires attunement(?:\s+by\s+([^)*]+))?/i.exec(typeLine || src)
+    || (/\*/.test(typeLine) && /^\*\s*requires attunement\b/im.exec(body.join('\n')));
+  const byWhom = attuneMatch?.[1] || (/\*/.test(typeLine) && /^\*\s*requires attunement by ([^\n]+?)\.?$/im.exec(body.join('\n'))?.[1]);
 
-  const kind = typeLine
-    ? cap(clean(typeLine.split(',')[0])) : null;
+  const said = typeLine ? beforeComma(clean(typeLine)) : '';
+  const kind = said ? cap(starred(said === said.toUpperCase() ? said.toLowerCase() : said, body.join('\n'))) : null;
 
   if (!rarity) missing.push('rarity');
   if (!kind) missing.push('kind');
 
-  const body = lines.slice(typeLine ? lines.indexOf(typeLine) + 1 : 1).join('\n');
-  if (!clean(body)) missing.push('description');
+  // The notes to a star are read already.
+  const words = body.filter((l) => !/^\*\s*\S/.test(l) || !/\*/.test(typeLine));
+  const cursed = words.findIndex((l) => /^\**(?:curse|cursed)\b\**[.:]/i.test(l));
+  const [curse] = cursed < 0 ? [null] : words.splice(cursed, 1);
+  const told = clean(words.join('\n'));
+  if (!told) missing.push('description');
+  const bonus = plainBonus(kind, told);
+  const choices = rarities.length > 1 ? rarities : /varies/i.test(typeLine) ? [...new Set(raritiesIn(told))] : [];
 
   const required = 3;
   return {
-    ok: Boolean(rarity || kind) && Boolean(clean(body)),
+    ok: Boolean(rarity || kind) && Boolean(told),
     kind: 'magic-item',
     record: {
       id: slug(name),
       name,
       kind,
-      rarity: rarity ? rarity.replace(/\b\w/g, (ch) => ch.toUpperCase()) : null,
+      rarity,
       attunement: Boolean(attuneMatch),
-      attunementNote: attuneMatch?.[1] ? clean(attuneMatch[1]) : null,
-      text: clean(body),
+      attunementNote: byWhom ? clean(byWhom).toLowerCase() === clean(byWhom) || byWhom !== byWhom.toUpperCase() ? clean(byWhom) : clean(byWhom).toLowerCase() : null,
+      text: told,
       source: meta.source || null,
       custom: true,
+      // A plus that only counts sometimes is said as nought, or the forge would read it out of the words.
+      ...(bonus || (/^weapon\b/i.test(kind || '') && plusUnder(told)) ? { bonus } : {}),
+      ...(curse ? { curse: clean(curse) } : {}),
+      ...(choices.length > 1 ? { rarities: choices } : {}),
     },
     coverage: (required - missing.length) / required,
     missing,
@@ -425,7 +475,7 @@ const HEADING_TITLE = new RegExp(
 const ANCHORS = {
   monster: /Armor Class\s*\d+/gi,
   spell: /Casting Time\s*:/gi,
-  'magic-item': /requires attunement/gi,
+  'magic-item': /^(?:wondrous item|weapon|armou?r|ring|potion|rod|staff|wand|scroll)\b[^.\n]*,[^.\n]*\b(?:common|uncommon|rare|legendary|artifact)\b[^.\n]*$/gim,
 };
 
 export function containerCheck(kind, text, name) {

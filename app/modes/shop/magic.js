@@ -9,6 +9,7 @@
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
 import { slug } from '../../core/rules2024.js';
+import { ruled } from '../../core/items.js';
 import { actionSheet } from '../../ui/kit.js';
 import { carry, magicPrice } from './stock.js';
 
@@ -37,13 +38,14 @@ export function madeOn(entry, { weapons = [], armor = [] } = {}) {
     return bases.length ? { what: 'weapon', bases, bonus: Number(staff[2]) } : null;
   }
   const kind = /^(weapon|armou?r)\b/i.exec(entry.kind || '')?.[0].toLowerCase();
-  if (!kind || /ammunition/i.test(said)) return null;
+  if (!kind || /\b(?:ammunition|arrow|bolt|bullet|needle)s?\b/i.test(said)) return null;
   const weapon = kind === 'weapon';
   const all = weapon ? weapons.map((w) => ({ ...w, kind: 'weapon' })) : armor.map((a) => ({ ...a, kind: 'armor' }));
   const bonus = Number(entry.bonus ?? (weapon ? TO_HIT : TO_AC).exec(text)?.[1]) || 0;
   const [rule, not] = said.split(/,?\s+except\s+/i);
-  const names = said.split(/,\s*(?:or\s+)?|\s+or\s+/i).map((n) => n.trim().toLowerCase());
-  let bases = all.filter((b) => names.includes(b.name.toLowerCase()));
+  // "Crossbow, hand" is how the older books sort a hand crossbow.
+  const names = said.replace(/\b(crossbow),\s*(hand|light|heavy)\b/i, '$2 $1').split(/,\s*(?:or\s+)?|\s+or\s+/i).map((n) => n.trim().toLowerCase());
+  let bases = all.filter((b) => names.some((n) => [n, `${n} armor`].includes(b.name.toLowerCase())));
   if (!bases.length) {
     const family = Object.keys(FAMILIES).find((f) => new RegExp(`\\b${f}s?\\b`, 'i').test(rule));
     const wants = ['light', 'medium', 'heavy', 'melee', 'ranged', 'simple', 'martial']
@@ -63,7 +65,7 @@ export function forge(entry, base, { bonus }, costCp = magicPrice(entry) || 0) {
     || (entry.qualifier || '').toLowerCase() === base.name.toLowerCase() || WIELDED.test(text);
   const deals = /\bdeals ([A-Z][a-z]+) damage instead of/.exec(text)?.[1];
   return {
-    ...carry({ ...base, name: plain ? `${base.name}, ${plain[2]}` : alone ? entry.name : `${entry.name} (${base.name})`,
+    ...ruled(entry), ...carry({ ...base, name: plain ? `${base.name}, ${plain[2]}` : alone ? entry.name : `${entry.name} (${base.name})`,
       damage: base.damage && deals ? base.damage.replace(/[A-Za-z]+$/, deals) : base.damage,
       properties: /with the Finesse property/.test(text) ? `Finesse, ${base.properties}` : base.properties,
       rarity: entry.rarity, attunement: entry.attunement }, costCp),

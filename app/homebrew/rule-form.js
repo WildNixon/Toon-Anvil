@@ -5,15 +5,18 @@
  * boxes, so a redraw of the screen loses nothing. `have` is what a hero of this
  * subclass has to point at: pools, stances and tables, worked out by the sheet
  * itself, so a list never offers what the sheet does not know.
+ *
+ * A magic item's rules are written in the same form: then `have.item` is true.
  */
 
 import { el, cap, inWords } from '../core/store.js';
 import { derive } from '../core/derive.js';
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, slug, spellName } from '../core/rules2024.js';
 import {
-  ACTION_TYPES, EFFECT_TYPES, SUBSTITUTION_SCOPES, describeEffect, effectProblems,
+  ACTION_TYPES, EFFECT_TYPES, SUBSTITUTION_SCOPES, UNLESS, describeEffect, effectProblems, itemProblems, typeOf,
 } from './effects.js';
 import { settleNumbers } from './rules.js';
+import { readGiven } from './item-rules.js';
 
 const DAMAGE = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing',
   'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
@@ -39,9 +42,12 @@ const LABELS = {
   expectedDamage: 'Damage on average', dice: 'Dice', damageType: 'Type of damage', oncePerTurn: 'Only once a turn',
   trigger: 'It counts on', range: 'Critical from', mode: 'Way of moving', value: 'Feet', kind: 'In', values: 'Which ones',
   on: 'On', natRange: 'When the d20 shows', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
-  rollTable: 'Table', response: 'What it does',
+  rollTable: 'Table', response: 'What it does', unless: 'When it counts', abilities: 'Only for', skills: 'Skills',
+  limit: 'Up to, or down to', properties: 'Properties it gains', proficient: 'The hero counts as trained with it', nat: 'When the d20 shows at least',
+  dc: 'Save DC', regain: 'How many come back', consumes: 'Using it uses it up', lays: 'What it gives for a time', attacks: 'Counts for', when: 'Only when, in words',
 };
-const labelOf = (field, kind) => (kind === 'rollMode' ? 'The hero rolls with' : LABELS[field]);
+const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with' : kind === 'actionDc' ? 'Its save DC'
+  : field === 'value' && type === 'ability_set' ? 'The score' : field === 'value' && !['speed_grant', 'speed_bonus'].includes(type) ? 'How much' : LABELS[field]);
 const HELP = {
   max: 'A number, or level, pb (proficiency bonus), str to cha, with + - * /',
   die: 'Such as 1d8. Write 1 to leave the die as it is', dice: 'Such as 1d6',
@@ -49,14 +55,27 @@ const HELP = {
   options: 'One on each line. A hero starts with the first',
   byLevel: 'One level on each line, such as 3: Magic Missile, Shield',
   natRange: 'One number, or some with a comma between them', on: 'Such as Stealth checks',
+  regain: 'Dice such as 1d3. Empty means all of them', nat: 'Such as 20. Empty means at every hit', limit: 'Empty means no limit',
+  dc: 'A number, or spell for the save DC of the hero', properties: 'Such as Finesse, Thrown', when: 'Then it is a box to tick. Such as: against undead',
+  lays: 'One on each line, such as: resistance to fire damage',
   range: '19 means on 19 and 20', cost: 'Using it takes this from the pool',
 };
 const WIDE = new Set(['damageTypes', 'conditions', 'conditionsLower', 'scopeList', 'profValues', 'text', 'spellTable',
-  'tableEntries', 'toggleOptions']);
+  'tableEntries', 'toggleOptions', 'skills', 'abilities', 'lays']);
 
 /* ------------------------------------------------------------------ */
 /* what this subclass has                                              */
 /* ------------------------------------------------------------------ */
+
+/** The same for a magic item: only what stands on the item itself. */
+export function whatItemHas(effects, sources) {
+  const of = (type) => effects.filter((e) => e.type === type);
+  return { item: true, classPools: [], pools: of('resource').map((r) => r.name), toggles: of('toggle'), unarmoured: new Set(),
+    tables: of('roll_table').map((t) => t.name),
+    tools: [...(sources?.equipment?.gear || []).filter((g) => g.category === 'Tools'
+      && !/^(gaming set|musical instrument|artisan)/i.test(g.name)).map((g) => g.name), ...INSTRUMENTS],
+    weapons: (sources?.srdEffects?.lists?.weapons || []).map((w) => w.name), spells: new Set() };
+}
 
 /** Pools, stances, tables and spells a hero of `brew` (rules accepted) has by level 20. */
 export function whatItHas(brew, sources) {
@@ -97,8 +116,8 @@ export function ruleLine(effect, have) {
 
 /** What the sheet does not do with this rule, in words, or null. */
 export function idleWords(e, have) {
-  if (!EFFECT_TYPES[e.type]) return 'This kind of rule cannot be changed here';
-  if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return 'It waits for a stance that this subclass does not have, so it does nothing';
+  if (!(have.item ? typeOf(e.type) : EFFECT_TYPES[e.type])) return 'This kind of rule cannot be changed here';
+  if (e.requiresToggle && !stanceWords(e.requiresToggle, have)) return `It waits for a stance that this ${have.item ? 'item' : 'subclass'} does not have, so it does nothing`;
   switch (e.type) {
     case 'proficiency': {
       if (e.kind === 'tool' && have.tools) return null;
@@ -132,18 +151,18 @@ export function idleWords(e, have) {
 /* ------------------------------------------------------------------ */
 
 /** The list of kinds. `pick(type)` or `pick(null)` when it is called off. */
-export function kindPicker(pick) {
+export function kindPicker(pick, types = EFFECT_TYPES) {
   return el('div', { class: 'rule-form', role: 'group', 'aria-label': 'Choose a kind of rule' },
     el('h4', {}, 'What should the sheet do?'),
-    el('div', { class: 'rule-kinds' }, Object.entries(EFFECT_TYPES).filter(([type]) => type !== 'narrative_only')
+    el('div', { class: 'rule-kinds' }, Object.entries(types).filter(([type]) => type !== 'narrative_only')
       .map(([type, t]) => el('button', { type: 'button', onClick: () => pick(type) }, el('strong', {}, t.label), el('small', {}, t.hint)))),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', onClick: () => pick(null) }, 'Cancel')));
 }
 
 /** A new rule of a kind, begun from its example and named for its feature. */
 export function begin(type, feature, have) {
-  const effect = { type, ...structuredClone(EFFECT_TYPES[type].example) };
-  if ('name' in effect) effect.name = feature.name;
+  const effect = { type, ...structuredClone((have.item ? typeOf(type) : EFFECT_TYPES[type]).example) };
+  if ('name' in effect && !(have.item && type === 'resource')) effect.name = feature.name;
   if (type === 'action_option') effect.cost = null;
   if (type === 'action_option' || type === 'reaction_option') {
     effect.text = '';
@@ -151,7 +170,7 @@ export function begin(type, feature, have) {
     if (type === 'action_option') effect.save = null;
   }
   if (type === 'ability_substitution') effect.scope = ['save_dc'];
-  if (type === 'resource') Object.assign(effect, { max: 'pb' });
+  if (type === 'resource' && !have.item) Object.assign(effect, { max: 'pb' });
   if (type === 'trigger') effect.rollTable = have.tables[0] || null;
   if (type === 'toggle') {
     // A stance is remembered by its key, so no two may share one.
@@ -195,7 +214,7 @@ export function readNumbers(text) {
  */
 export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const e = form.effect;
-  const spec = EFFECT_TYPES[e.type];
+  const spec = have.item ? typeOf(e.type) : EFFECT_TYPES[e.type];
   const typed = form.typed;
   const slots = new Map();       // field -> { control, note }
   const box = el('form', { class: 'rule-form', novalidate: true, 'aria-label': spec.label });
@@ -204,7 +223,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
 
   const wrongs = () => {
     const out = new Map(Object.entries(typed.wrong || {}));
-    for (const p of effectProblems(e)) if (!out.has(p.field)) out.set(p.field, p.say);
+    for (const p of have.item ? itemProblems(e) : effectProblems(e)) if (!out.has(p.field)) out.set(p.field, p.say);
     if (e.type === 'toggle' && !String(e.name || '').trim()) out.set('name', 'Give it a name');
     if (e.type === 'roll_table' && !String(e.name || '').trim()) out.set('name', 'Give it a name');
     if (e.type === 'toggle' && e.options.length === 1) out.set('options', 'Write at least two ways it can stand');
@@ -231,7 +250,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const select = (options, value, onPick, attrs = {}) => {
     const known = options.some(([k]) => k === (value ?? ''));
     return el('select', { ...attrs, onChange: (ev) => onPick(ev.target.value) },
-      (known ? options : [...options, [value, `${value} (not in this subclass)`]])
+      (known ? options : [...options, [value, `${value} (not in this ${have.item ? 'item' : 'subclass'})`]])
         .map(([k, label]) => el('option', { value: k, selected: k === (value ?? '') }, label)));
   };
   const input = (attrs, onType) => el('input', { type: 'text', autocomplete: 'off', ...attrs,
@@ -268,6 +287,36 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
     const opt = (list, none = null, then = null) => select([...(none ? [['', none]] : []), ...list], e[field],
       (v) => { set(field, v || null); then?.(v); });
     switch (kind) {
+      case 'amount': return input({ value: e[field] ?? '', autocapitalize: 'off' }, (v) => set(field, /^\s*[+-]?\d+\s*$/.test(v) ? Number(v) : v.trim() || undefined));
+      case 'signed': return number(e[field], (v) => set(field, v ?? undefined));
+      case 'dc': return input({ value: e[field] ?? '', autocapitalize: 'off' }, (v) => set(field, /^\s*\d+\s*$/.test(v) ? Number(v) : v.trim().toLowerCase() || undefined));
+      case 'actionDc': return input({ value: e.save?.dc ?? '', autocapitalize: 'off' }, (v) => {
+        typed.dc = /^\s*\d+\s*$/.test(v) ? Number(v) : v.trim().toLowerCase() || 'spell';
+        if (e.save) e.save = { ...e.save, dc: typed.dc };
+        check();
+      });
+      case 'dice?': return input({ value: e[field] ?? '', autocapitalize: 'off', spellcheck: 'false' }, (v) => set(field, v.trim() || undefined));
+      case 'unless': return opt(Object.entries(UNLESS), 'Always');
+      case 'attacks': return opt([['unarmed', 'Unarmed strikes only']], 'Every attack it is for');
+      case 'itemRecharge': return opt([['dawn', 'Dawn, which is a long rest'], ['short', 'A short or long rest'], ['long', 'A long rest'], ['days', 'Put back by hand']]);
+      case 'abilities': return checks(ABILITY, e.abilities, (v) => set('abilities', v.length ? v : undefined), 'Only for these. None ticked means all of them');
+      case 'skills': return checks(pairs(Object.keys(SKILLS)), e.skills, (v) => set('skills', v), LABELS.skills);
+      case 'lays': {
+        const line = (x) => describeEffect(x);
+        const had = e.lays?.effects || [];
+        const minutes = number(e.lays?.minutes, (v) => { typed.minutes = v; give(); }, { min: 1, id: `rule:${id}:lays-lays`, 'aria-label': 'For how many minutes', 'data-keep': `rule:${id}:lays-minutes` });
+        const what = el('textarea', { rows: 3, 'aria-label': 'What it gives, one on each line', 'data-keep': `rule:${id}:lays-what`,
+          onInput: (ev) => { typed.lays = ev.target.value; give(); } }, typed.lays ?? had.map(line).join('\n'));
+        const give = () => {
+          const rows = lines(what.value);
+          const kept = rows.map((r) => had.find((x) => line(x) === r)).filter(Boolean);
+          const got = readGiven(rows.filter((r) => !had.some((x) => line(x) === r)).join('\n'));
+          typed.wrong = got.odd.length ? { lays: `Not understood: ${inWords(got.odd)}. Write it the way a book does, such as: resistance to fire damage` } : undefined;
+          const effects = [...kept, ...got.effects];
+          set('lays', effects.length || typed.minutes ? { ...e.lays, minutes: typed.minutes ?? e.lays?.minutes ?? 60, effects } : undefined);
+        };
+        return el('div', { class: 'rule-lays' }, el('div', { class: 'rule-pair is-feet' }, minutes, el('span', {}, 'minutes')), what);
+      }
       case 'number': case 'number?': return number(e[field], (v) => set(field, v ?? undefined), { min: 0 });
       case 'ability': return opt(ABILITY, e[field] ? null : 'Choose one');
       case 'ability?': return opt(ABILITY, field === 'ability' ? 'The best the hero has' : 'None');
@@ -315,7 +364,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
         return input({ value: e[field] ?? '', autocapitalize: 'off', spellcheck: 'false' }, (v) => set(field, v.trim()));
       case 'text': return el('textarea', { rows: 3, onInput: (ev) => set(field, ev.target.value) }, e[field] || '');
       case 'save': return select([['', 'Nothing'], ...ABILITY], e.save?.ability,
-        (v) => set('save', v ? { dc: 'spell', ...(e.save || {}), ability: v } : null));
+        (v) => set('save', v ? { dc: typed.dc || 'spell', ...(e.save || {}), ability: v } : null));
       case 'cost': {
         const amount = number(e.cost?.amount, (v) => { if (e.cost) { e.cost = { ...e.cost, amount: v }; check(); } },
           { min: 1, 'aria-label': 'How many it costs', 'data-keep': `rule:${id}:cost-amount`, disabled: !e.cost });
@@ -389,7 +438,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       if (!ctl.dataset.keep) ctl.dataset.keep = key;
       ctl.id = key;
       ctl.setAttribute('aria-describedby', note.id);
-      return el('div', { class: wide }, el('label', { class: 'field', for: key }, labelOf(field, kind)), ctl, note);
+      return el('div', { class: wide }, el('label', { class: 'field', for: key }, labelOf(field, kind, e.type)), ctl, note);
     }
     return el('div', { class: wide }, ctl.matches('fieldset') ? null : el('label', { class: 'field', for: ctl.querySelector('[id]').id }, LABELS[field]), ctl, note);
   };
@@ -401,9 +450,9 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
   const fields = el('div', { class: 'rule-fields' }, Object.entries(spec.fields).map(([f, kind]) => place(f, kind)));
   if (!spec.always && (have.toggles.length || e.requiresToggle)) {
     const waits = have.toggles.flatMap((t) => (t.options || []).map((o) => [`${t.key}:${o.key}`, `Only while ${t.name} stands on ${o.label}`]));
-    fields.append(el('div', {}, el('label', { class: 'field', for: `rule:${id}:when` }, 'When it counts'),
+    fields.append(el('div', {}, el('label', { class: 'field', for: `rule:${id}:stance` }, 'When it counts'),
       select([['', 'Always'], ...waits], e.requiresToggle, (v) => set('requiresToggle', v || undefined),
-        { id: `rule:${id}:when`, 'data-keep': `rule:${id}:when` })));
+        { id: `rule:${id}:stance`, 'data-keep': `rule:${id}:stance` })));
   }
   box.append(el('h4', {}, spec.label), el('p', { class: 'muted fine' }, spec.hint), fields);
   if (spec.measured) {
@@ -426,7 +475,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       (target || box).focus();
       return;
     }
-    done(form.before ? settleNumbers(form.before, e) : e);
+    done(form.before && !have.item ? settleNumbers(form.before, e) : e);
   });
   check();
   return box;

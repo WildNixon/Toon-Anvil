@@ -1704,10 +1704,18 @@ def redact_chest(record: dict, profile: dict | None) -> dict | None:
 @reads_links
 def redact_custom(record: dict, profile: dict | None) -> dict | None:
     """The DM's own monsters and items are everybody's to look up, but for those
-    an adventure brought in (`dmOnly`): their names alone tell the story."""
+    an adventure brought in (`dmOnly`): their names alone tell the story. A
+    curse stays with the DM until they say it is known."""
     if profile is None or profile.get("role") == "dm":
         return record
-    return record if isinstance(record, dict) and not record.get("dmOnly") else None
+    if not isinstance(record, dict) or record.get("dmOnly"):
+        return None
+    if record.get("curseTold"):
+        return record
+    seen = {k: v for k, v in record.items() if k != "curse"}
+    if isinstance(seen.get("effects"), list):
+        seen["effects"] = [e for e in seen["effects"] if not (isinstance(e, dict) and e.get("curse"))]
+    return seen
 
 
 # Somebody at the table who plays nobody: what they may read, every player may.

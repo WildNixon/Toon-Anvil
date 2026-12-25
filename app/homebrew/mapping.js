@@ -366,7 +366,7 @@ export function suggestForFeature(feature, brew = {}) {
     add({ type: 'crit_range', range: low }, 0.9, critM[0]);
   }
 
-  const advM = /Advantage on\s+([^.]{3,80})/i.exec(text);
+  const advM = /\bAdvantage on\s+([^.]{3,80})/i.exec(text);
   if (advM) {
     // The sheet rolls by these words, so what limits them has to come along:
     // "While raging, ..." and "... made in dim light" are not always.

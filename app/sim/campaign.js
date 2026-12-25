@@ -492,7 +492,9 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
     // damage_rider showed as "present but never fired" and why the Rogue's
     // output was a third of what it should be.
     const riders = (derived.damageRiders || []).filter(
-      (r) => (r.trigger === 'unarmed_hit'
+      // Dice with words or a price are a choice, and those of a weapon are its own.
+      (r) => (r.itemId === undefined || (!r.when && !r.cost && (!r.itemId || r.itemId === action.attack.itemId)))
+        && (r.trigger === 'unarmed_hit'
         ? action.attack.kind === 'unarmed'
         : r.trigger === 'on_hit')
         // once-per-turn riders only apply on the first swing of the turn
@@ -502,7 +504,7 @@ function executePcAction(action, state, enemies, rng, cov, opts = {}) {
       rng, target: action.target, attackerName: derived.name,
       // Honour an expanded crit range, or Improved Critical is a claim with no
       // mechanism behind it.
-      critRange: derived.critRange || 20,
+      critRange: Math.min(derived.critRange || 20, action.attack.critRange || 20),
       extraDamage: riders.map((r) => ({
         dice: r.dice, type: r.damageType, source: r.source,
       })),

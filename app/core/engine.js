@@ -18,6 +18,7 @@
 import { d20, roll } from './dice.js';
 import { defaultRng } from './rng.js';
 import { atSteps, isExhaustion } from './rules2024.js';
+import { atDawn, later } from './items.js';
 
 /* ------------------------------------------------------------------ */
 /* attacks                                                             */
@@ -588,6 +589,7 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
   return {
     patch: {
       resourceState,
+      ...(character.taken ? { taken: later(character, 60) } : {}),
       hp: { ...character.hp, current: hp },
       hitDice: { ...(character.hitDice || {}), ...(pools[0] ? { die: pools[0].die } : {}), spent,
         remaining: pools.reduce((n, p) => n + p.left, 0) - rolled.length },
@@ -633,8 +635,9 @@ function easeExhaustion(character, derived) {
  * hours, so they go. The sheet asks first, and `over` names those that do.
  * `spellOver` is false for a spell that the DM lets last longer than that.
  */
-export function longRest(character, derived, { over = null, spellOver = true } = {}) {
+export function longRest(character, derived, { over = null, spellOver = true, rng = defaultRng } = {}) {
   if (!(derived.hp.current > 0)) return cannotRest();
+  const dawn = atDawn(character, (dice) => roll(dice, { rng }).total);
   const passed = whatPasses(character, derived,
     over || (character.conditions || []).filter((c) => !OUTLASTS_A_NIGHT.includes(c)));
   return {
@@ -642,7 +645,8 @@ export function longRest(character, derived, { over = null, spellOver = true } =
       hp: { ...character.hp, current: derived.hp.max, temp: 0 },
       slotState: {},
       ...(character.pactUsed ? { pactUsed: 0 } : {}),
-      resourceState: {},
+      resourceState: dawn.state,
+      ...(character.taken ? { taken: later(character, 480) } : {}),
       ...easeExhaustion(character, derived),
       deathSaves: { successes: 0, failures: 0 },
       ...(character.concentration && !spellOver ? {} : { concentration: null,

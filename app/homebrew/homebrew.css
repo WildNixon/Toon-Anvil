@@ -85,3 +85,18 @@
   .hb-left summary { min-height: 44px; }
   :is(.hb-door, .hb-review) :is(button, select, input[type='text']) { min-height: 44px; }
 }
+
+/* the bench of a magic item */
+.item-bench h4 { margin: 14px 0 4px; }
+.item-is { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 6px; }
+.item-dials { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 6px 20px; margin: 8px 0; }
+.item-dial { display: flex; align-items: center; gap: 8px; }
+.item-dial > span { flex: 1; min-width: 0; font-family: var(--ui); }
+.item-dial strong { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+.item-dial button { min-width: 40px; }
+.item-bench > .btnrow select { width: auto; min-height: 40px; }
+.item-bench ul { margin: 4px 0; padding-left: 20px; }
+.rule-lays { display: grid; gap: 8px; }
+.rule-lays .rule-pair { align-items: center; }
+.own-row { flex-wrap: wrap; }
+@media (max-width: 980px) { .item-bench :is(button, select, summary) { min-height: 44px; } .item-dial button { min-width: 44px; } }

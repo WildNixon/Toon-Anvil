@@ -4,6 +4,8 @@
  * sandbox of scraper.js.
  */
 
+import { cardsIn } from './item-cards.js';
+import { parseMagicItem } from './parse-content.js';
 import { decode, fromMarkdown, fromPage, fromText, plain } from './blocks.js';
 import { findClass, understand, whyNothing } from './reader.js';
 import { fromJson } from './read-json.js';
@@ -69,6 +71,13 @@ function ours(brew, doc) {
   return { kind: 'subclass', brew: { ...brew, kind: 'subclass', class: got.class, adapter: 'html', _classSure: got.sure } };
 }
 
+/** One card as understand() gives a found thing, with its text to read again as another kind. */
+function itemOf(card, meta) {
+  const text = [card.name, card.typeLine, ...card.body].join('\n');
+  const { record, missing, ok } = parseMagicItem(text, { name: card.name, source: meta.filename ? { document: meta.filename } : null });
+  return { kind: 'magic-item', name: record.name, record, missing, ok, _part: { blocks: fromText(text), meta } };
+}
+
 /**
  * @param {string} name  the file's name, or '' for pasted words
  * @param {string|ArrayBuffer} content
@@ -101,8 +110,9 @@ export async function readBrought(name, content) {
       if (boxed?.features.length) got = { ...got, results: [ours(boxed, doc)] };
     }
   } else {
-    const blocks = kind === 'markdown' ? fromMarkdown(raw) : fromText(raw);
-    got = { blocks, results: understand(blocks, meta) };
+    const { cards, before } = kind === 'text' ? cardsIn(raw) : { cards: [], before: raw };
+    const blocks = !before ? [] : kind === 'markdown' ? fromMarkdown(before) : fromText(before);
+    got = { blocks, results: [...(blocks.length && (!cards.length || before.length > 400) ? understand(blocks, meta) : []), ...cards.map((c) => itemOf(c, meta))] };
   }
   const results = got.results || [];
   for (const r of results) if (r.brew && !r.brew.sourceFile) r.brew.sourceFile = name || 'pasted text';

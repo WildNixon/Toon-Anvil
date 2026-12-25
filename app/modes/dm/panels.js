@@ -33,6 +33,7 @@ function field(label, control) {
 
 /** SRD or mine - shown on every generated result. */
 function sourceChip(source) {
+  if (source === 'homebrew') return el('span', { class: 'chip', title: 'From your own library' }, 'yours');
   return el('span', {
     class: 'chip',
     style: source === 'srd' ? '' : 'background:rgba(154,106,18,.25)',
@@ -142,6 +143,16 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
       line.append(el('span', { style: 'flex:1;font-size:14px' },
         v.name + (v.rarity ? ` — ${v.rarity}` : '')));
       if (v.gp) line.append(el('span', { class: 'mono' }, `${v.gp} gp`));
+      // "Weapon (any sword)": the DM says which, and the hero gets it ready to swing.
+      if (v.made) line.append(el('span', { class: 'chip ok' }, v.made.name));
+      else if (/^(?:weapon|armou?r)\b/i.test(v.kind || '')) {
+        line.append(el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Say what ${v.name} is`, onClick: async () => {
+          const { askMade, smithy } = await import('../shop/magic.js');
+          const { id, ...thing } = applyToCharacter({}, { coins: [], valuables: [], items: [v] }).inventory[0];
+          const made = await askMade(thing, await smithy()).catch(() => null);
+          if (made && made !== thing) { v.made = made; redraw(); } else if (made) toast('The books have no weapon or armour to make it from', 'info');
+        } }, 'Say which'));
+      }
       line.append(sourceChip(v.source));
       panel.append(line);
     }

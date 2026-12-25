@@ -1,0 +1,478 @@
+/**
+ * From the words of a magic item to rules the sheet can act on.
+ *
+ * It only suggests. The DM ticks what is right, and until then the item is
+ * words. So a rule that would be wrong is worse than one that is missing: a
+ * sentence with a condition ("against fey", "for 1 minute") never becomes
+ * something that always counts. It becomes a box to tick, a switch, a button,
+ * or stays words.
+ */
+
+import { ABILITY_NAMES, SKILLS } from '../core/rules2024.js';
+import { itemProblems } from './effects.js';
+import { plusUnder } from './parse-content.js';
+
+const TYPE = 'acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder';
+const AB = Object.fromEntries(Object.entries(ABILITY_NAMES).map(([k, v]) => [v.toLowerCase(), k]));
+const ABILITY = Object.keys(AB).join('|');
+const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, ten: 10 };
+const count = (w) => Number(w) || WORDS[String(w).toLowerCase()] || 1;
+const rx = (s, f = 'i') => new RegExp(s, f);
+const DICE = '\\d*d\\d+(?:\\s*\\+\\s*\\d+)?';
+const tidy = (dice) => dice.replace(/\s+/g, '').replace(/^d/, '1d');
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** "ice storm" -> "Ice Storm", "wall of stone" -> "Wall of Stone" */
+const title = (s) => s.split(' ').map((w, i) => (i && /^(?:of|the|and|or|to|in|from|with)$/.test(w) ? w : cap(w))).join(' ');
+const typesIn = (s) => [...new Set((s.toLowerCase().match(rx(`\\b(?:${TYPE})\\b`, 'g')) || []))];
+
+/** While it only says that the thing is worn, held or attuned to, it is no condition. */
+const ALWAYS = /\b(?:while|when|as long as|once)\s+(?:you(?:['\u2019]re| are)?\s+)?(?:(?:wearing|holding|wielding|carrying|attuned(?: to)?|wear|hold|wield|carry|bearing)\b(?: (?:and|or) (?:are )?(?:attuned to|holding|wearing|carrying))?(?:\s+(?:this|the|it|to|your|these|an?)\b)*(?:\s+[\w'\u2019-]+){0,4}?)(?=[,.;]|\s+you\b|\s+your\b|$)|\b(?:you have on|worn on [\w ]+?)(?=[,.])/gi;
+const IF = /\b(?:if|as long as|caused by|the first|when|whenever|while|until|unless|during|between|against|except|instead of|only|once|first|after|before|as an? (?:bonus )?action|for (?:up to |the next )?(?:\d+|an?|one) ?(?:minute|hour|day|round|turn)s?)\b/i;
+export const isPlain = (s) => !IF.test(s.replace(/\(unless [^)]*\)/gi, '').replace(/\bwhile (?:you(?:'re| are) )?cursed\b/gi, '').replace(ALWAYS, ' '));
+
+export const sentencesOf = (text) => String(text || '').replace(/\u2019/g, "'").split('\n').map((p) => p.trim()).filter(Boolean)
+  .map((p) => (/ \| /.test(p) ? [p] : p.split(/(?<=[.!?]["\u201d)]?)\s+(?=["\u201c(]?[A-Z0-9])/)).map((s) => s.trim()).filter(Boolean));
+
+/** "Geomancy." at the head of a paragraph names what follows. */
+const HEAD = /^\**((?!.*\b(?:has|have|is|are|[Yy]ou|can)\b)[A-Z0-9][\w' -]{2,40})\.\**$/;
+
+const ONCE = /\b(?:can(?:'|\/)?t|cannot|can not)\b[^.]*?\b(?:again|used again)\b[^.]*?\b(?:until|for|before)\b([^.]*)|\bonce (?:per|a|each) (day|dawn)\b/i;
+function backWhen(words) {
+  if (/dawn|dusk|\bday\b(?!s)|24 hours|long rest(?!.*short)/i.test(words) && !/short/i.test(words)) return 'dawn';
+  if (/short/i.test(words)) return 'short';
+  return 'days';
+}
+
+/** The save it asks for: {ability, dc}, dc a number, a formula, or 'spell' for the hero's own. */
+function saveIn(s, all) {
+  const m = rx(`(?:DC (\\d+) )?\\b(${ABILITY})\\b(?: or (${ABILITY}))? (?:saving throw|save)\\b`).exec(s);
+  if (!m) return null;
+  const made = rx(`DC [^.]{0,60}?equal to 8 \\+ your proficiency bonus \\+ your (${ABILITY}) modifier`).exec(all);
+  const spent = /\bDC [^.]{0,60}?equal to 8 \+ your proficiency bonus \+ the number of charges/i.test(all) && rx('\\bexpend (\\d+)').exec(all);
+  const dc = m[1] ? Number(m[1]) : spent ? `8 + pb + ${spent[1]}` : made ? `8 + pb + ${AB[made[1].toLowerCase()]}` : Number(/\bDC (?:of )?(\d+)/i.exec(all)?.[1]) || 'spell';
+  return { ability: AB[m[2].toLowerCase()], dc };
+}
+
+const minutesIn = (s) => {
+  const m = /\bfor (?:up to |the next )?(\d+|an?|one) (minute|hour|day)s?\b/i.exec(s) || /\blasts? (?:for )?(?:up to )?(\d+|an?|one) (minute|hour|day)s?\b/i.exec(s);
+  return m ? count(m[1]) * { minute: 1, hour: 60, day: 1440 }[m[2].toLowerCase()] : null;
+};
+
+/* ------------------------------------------------------------------ */
+/* what simply counts                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Rules in one sentence that count as long as it is worn, as if it had no condition. */
+function standing(s, { weapon, armour }) {
+  const out = [];
+  const add = (e) => out.push(e);
+  let m;
+  const plus = /([+-]\d+) (?:magical )?(?:bonus|penalty) to ([^.;]*)/gi;
+  while ((m = plus.exec(s))) {
+    const value = Number(m[1]);
+    const to = m[2].toLowerCase();
+    if (/\b(?:ac|armou?r class)\b/.test(to) && !armour) add({ type: 'ac_bonus', value });
+    if (/\bsaving throws?\b|\bsaves\b/.test(to)) {
+      const only = [...to.matchAll(rx(`\\b(${ABILITY})\\b`, 'g'))].map((x) => AB[x[1]]);
+      add({ type: 'save_bonus', value, ...(only.length ? { abilities: only } : {}) });
+    }
+    const skills = Object.keys(SKILLS).filter((k) => rx(`\\b${k}\\b`).test(to));
+    if (skills.length && /checks?/.test(to) && !/\b(?:it|they|the creature) makes?\b/.test(to)) add({ type: 'skill_bonus', value, skills });
+    else if (/\bability checks\b/.test(to)) add({ type: 'check_bonus', value });
+    if (/\binitiative\b/.test(to)) add({ type: 'initiative_bonus', value });
+    if (/\bspell save dc\b|\bsave dc of your\b/.test(to)) add({ type: 'spell_dc', value });
+    if (/\battack (?:rolls )?and damage rolls\b/.test(to) && !weapon && !/\bspell\b/.test(to)) add({ type: 'attack_bonus', value }, add({ type: 'damage_bonus', value }));
+    else if (/\bdamage rolls\b/.test(to) && !/attack/.test(to) && !weapon) add({ type: 'damage_bonus', value });
+  }
+  if ((m = rx(`\\bresistan(?:ce|t) to ((?:(?:${TYPE})\\b[, ]*(?:and |or )?)+)`).exec(s))) add({ type: 'resistance', types: typesIn(m[1]) });
+  if ((m = rx(`\\bimmun(?:e|ity) to (?:the )?((?:(?:${TYPE})\\b[, ]*(?:and |or )?)+)damage`).exec(s))) add({ type: 'immunity', types: typesIn(m[1]) });
+  if ((m = rx(`\\bvulnerab(?:le|ility) to ((?:(?:${TYPE})\\b[, ]*(?:and |or )?)+)`).exec(s))) add({ type: 'vulnerability', types: typesIn(m[1]) });
+  if ((m = /\byou (?:can't|cannot) be ((?:(?:blinded|charmed|deafened|frightened|paralyzed|petrified|poisoned|stunned)[, ]*(?:and |or )?)+)|\bimmun(?:e|ity) to (?:being |the )?((?:(?:blinded|charmed|deafened|frightened|paralyzed|petrified|poisoned|stunned)[, ]*(?:and |or )?)+)/i.exec(s))) {
+    add({ type: 'condition_immunity', conditions: (m[1] || m[2]).toLowerCase().match(/blinded|charmed|deafened|frightened|paralyzed|petrified|poisoned|stunned/g).map(cap) });
+  }
+  const WAYS = { flying: 'fly', fly: 'fly', climbing: 'climb', climb: 'climb', swimming: 'swim', swim: 'swim', burrowing: 'burrow', burrow: 'burrow', walking: 'walk' };
+  for (const x of s.matchAll(/\b(?:you (?:also |magically |then )*(?:gain|have)|gives? you|grants? you)\b[^.]*?\b(flying|fly|climbing|climb|swimming|swim|burrowing|burrow|walking) speed (?:of (\d+) feet|equal to your)/gi)) {
+    add({ type: 'speed_grant', mode: WAYS[x[1].toLowerCase()], value: Number(x[2]) || 'equal' });
+  }
+  if ((m = /\bspeed (?:is )?(increases?|increased|reduced|decreases?|decreased) by (\d+) feet/i.exec(s)) && /\byour\b/i.test(s)) add({ type: 'speed_bonus', value: /^inc/i.test(m[1]) ? Number(m[2]) : -m[2] });
+  if ((m = /\bincreases? your (?:movement |walking )?speed by (\d+) feet/i.exec(s))) add({ type: 'speed_bonus', value: Number(m[1]) });
+  if ((m = rx(`\\byour (${ABILITY})(?: score)? (?:is|becomes) (\\d+)\\b`).exec(s))) add({ type: 'ability_set', ability: AB[m[1].toLowerCase()], value: Number(m[2]) });
+  if ((m = rx(`\\byour (${ABILITY})(?: score)? (?:is )?(increase[sd]?|reduced|decrease[sd]?) by (\\d+)(?:[^.]*?\\b(?:maximum|minimum|up to|max|min)(?: of)? (\\d+))?`).exec(s))) {
+    add({ type: 'ability_change', ability: AB[m[1].toLowerCase()], value: /^inc/i.test(m[2]) ? Number(m[3]) : -m[3], ...(m[4] ? { limit: Number(m[4]) } : {}) });
+  }
+  if ((m = /\bhit point maximum (?:increases|is increased) by (\d+)/i.exec(s))) add({ type: 'hp_max', value: Number(m[1]) });
+  if ((m = /\b(?:gain|have) proficiency (?:in|with) (?:the )?([^.]*)/i.exec(s))) {
+    const values = Object.keys(SKILLS).filter((k) => rx(`\\b${k}\\b`).test(m[1])).map(title);
+    if (values.length) add({ type: 'proficiency', kind: 'skill', values });
+  }
+  for (const x of s.matchAll(/(?<!\b(?:from|of|to|than|near|against) )\b(?:you (?:also |then )?(?:have|gain)|a creature that (?:eats|drinks)[\w ]* gains) (advantage|disadvantage) on ((?:any |all )?[^.;]*?\b(?:checks?|saving throws?|saves?|rolls?|initiative)\b[^.;]*)/gi)) {
+    add({ type: 'advantage_rule', mode: x[1].toLowerCase(), on: cap(x[2].replace(/^(?:any|all) /i, '').replace(/\bcheck you make$/, 'checks').trim()).slice(0, 118) });
+  }
+  if ((m = rx(`\\bunarmed (?:attacks|strikes)\\b[^.]*?\\bdeals? (${DICE}) (${TYPE}) damage(?: in place| instead)`).exec(s))) add({ type: 'unarmed_strike', die: tidy(m[1]), types: [m[2]], magical: /magical/i.test(s) });
+  if ((m = rx(`\\bincreases? your unarmed (?:strike )?damage to (${DICE})`).exec(s))) add({ type: 'unarmed_strike', die: tidy(m[1]) });
+  return out;
+}
+
+const unlessIn = (s) => (/\bif you (?:are|'re) (?:wearing|using) no armor and (?:using |wielding )?no shield|\bnot wearing armor or (?:wielding|using) a shield/i.test(s) ? 'armor or shield'
+  : /\bif you (?:are|'re) (?:wearing no|not wearing(?: any)?) armor\b|\bwhile unarmou?red\b/i.test(s) ? 'armor' : null);
+
+/* ------------------------------------------------------------------ */
+/* all of it                                                           */
+/* ------------------------------------------------------------------ */
+
+/** Short words for when extra dice count, from the sentence that gives them. */
+function whenIn(s) {
+  const each = /\bfor each charge\b/i.test(s) ? 'for each charge' : '';
+  const said = s.replace(/^(?:when|whenever|if) you hit (?:a |any )?(?:creature|target)(?: with (?:this|the|a|an) [\w ]+)?,?\s*(?=you\b)/i, '');
+  // "Creatures made of stone that are hit by it", "to any construct hit by it": whom it is for.
+  const whom = /^(?:any |an? )?((?:creatures?|targets?|objects?)\b[^,]*?) (?:that (?:are|is) )?hit (?:by|with)\b/i.exec(s)?.[1] || /\bto any ([^,.]*?) hit by (?:it|this|the)\b/i.exec(s)?.[1];
+  if (whom && !/^(?:creatures?|targets?|objects?)(?: (?:or|and) (?:creatures?|targets?|objects?))?$/i.test(whom)) return `against ${/^(?:creature|target|object)/i.test(whom) ? '' : 'any '}${whom.toLowerCase()}`.slice(0, 90);
+  const both = /^(?:in addition, )?if you hit (the same target with [^,]*)/i.exec(s)?.[1];
+  if (both) return `on hitting ${both}`.slice(0, 90);
+  const m = /\b(?:if|as long as|when|whenever|while|against|the first (?:\w+ )?(?:time|target|creature)|once|after)\b[^,.;:]*/i.exec(said.replace(rx(`^.*?\\btargets? hit by\\b[^,]*?\\btake`), ''));
+  const words = m && !/^(?:when|whenever|if) you (?:hit|make|channel)\b[^,]*$/i.test(m[0]) ? m[0].toLowerCase().replace(/ takes? an? (?:extra|additional) .*$/, '').replace(/\bon your turn with this weapon with\b/, 'a turn with') : '';
+  if (/^when you do$/.test(words)) return each;
+  return [words.replace(/^(?:when|if|whenever) (?:you hit )/, 'on hitting '), each].filter(Boolean).join(', ').slice(0, 90);
+}
+
+/**
+ * What an item's words could be as rules.
+ * @returns {{ rules: {effect, evidence, sure, note?}[], words: string[] }}
+ *   `sure` false for one the DM should read twice; `words` are the sentences
+ *   that say something for the game and became no rule.
+ */
+export function suggestForItem(record) {
+  const kind = String(record?.kind || '');
+  const at = { kind, weapon: /^weapon\b/i.test(kind) || (/^staff\b/i.test(kind) && /\bmagic quarterstaff\b/i.test(record.text || '')), armour: /^armou?r\b/i.test(kind) };
+  const plain = read(record?.text, at, record, false);
+  const curse = record?.curse ? read(record.curse, at, record, true) : { rules: [], words: [] };
+  return { rules: [...plain.rules, ...curse.rules], words: [...plain.words, ...curse.words] };
+}
+
+function read(text, at, record, cursed) {
+  const { kind } = at;
+  const rules = [];
+  const words = [];
+  const known = new Set();
+  const all = String(text || '').replace(/\u2019/g, "'");
+  const add = (effect, evidence, { sure = true, note } = {}) => {
+    const e = cursed ? { ...effect, curse: true } : effect;
+    const key = JSON.stringify(e);
+    if (known.has(key) || itemProblems(e).length) return null;
+    known.add(key);
+    rules.push({ effect: e, evidence, sure, ...(note ? { note } : {}) });
+    return e;
+  };
+
+  const covered = new Set();          // said already, by the rule before it
+
+  /* ---- what there is to spend ---- */
+  let pool = null;
+  const holds = /\b(?:has|have|holds?|contains?|total of|hold up to) (?:a total of |up to )?(\d+) (?:magical )?(charges?|uses?)\b/i.exec(all);
+  if (holds) {
+    const back = /\b(?:regains?|recharges?|recovers?)\b ((?:all|\d*d\d+(?:\s*\+\s*\d+)?|\d+))?[^.]*?\b(?:charges|uses|them|all|expended)\b[^.]*/i.exec(all);
+    const dice = back?.[1] && /d/i.test(back[1]) ? tidy(back[1]) : null;
+    const flat = back?.[1] && /^\d+$/.test(back[1]) ? Number(back[1]) : null;
+    pool = add({ type: 'resource', name: /use/i.test(holds[2]) ? 'Uses' : 'Charges', max: Number(holds[1]), recharge: back ? backWhen(back[0]) : 'days',
+      ...(dice ? { regain: dice } : flat && flat < holds[1] ? { regain: `${flat}d1` } : {}) }, back && back.index > holds.index + 200 ? `${holds[0]} ... ${back[0]}` : sentenceAt(all, holds.index),
+    { note: back ? null : 'The words do not say when they come back, so they are put back by hand' });
+  }
+  /** "Can't be used again until dawn": a pool of one, under a name nothing here has yet. */
+  const oneUse = (name, once) => {
+    const has = (n) => rules.some((r) => r.effect.type === 'resource' && r.effect.name === n);
+    let called = name;
+    for (let n = 2; has(called); n += 1) called = `${name} ${n}`;
+    covered.add(once.input);
+    return add({ type: 'resource', name: called, max: 1, recharge: backWhen(once[1] || once[2] || '') }, once.input);
+  };
+  const price = (s) => {
+    if (!pool) return null;
+    // "Using 1 use takes a minute" and "expend 1 or more": the least it takes.
+    const m = /\b(?:expend(?:ing)?|spend(?:ing)?|us(?:e|ing))\b (?:up to |any number |another )?(a|an|one|two|three|\d+|)(?:, \d+)*(?:,? or \d+)?(?: or more)? ?(?:of (?:the |its |your )?(?:[\w'-]+ ){0,3}?)?(?:additional |second )?(?:charges?|uses?)\b/i.exec(s);
+    return m ? { resource: pool.name, amount: /up to|any number/i.test(m[0]) ? 1 : count(m[1] || 1) } : null;
+  };
+
+  const parts = sentencesOf(text);
+  const table = eatenTable(parts, record, at);
+  for (const x of table) add(x.effect, x.evidence, { sure: false, note: 'One row of the table. Give the hero the ones that were rolled' });
+  for (const [at4, paragraph] of parts.entries()) {
+    const first = HEAD.exec(paragraph[0])?.[1];
+    const heading = first && !/^curse/i.test(first) ? first : null;
+    let last = null;                 // the button this paragraph has made
+    let i = heading || /^\**curse/i.test(paragraph[0]) ? 1 : 0;
+    const start = i;
+    for (; i < paragraph.length; i += 1) {
+      let s = paragraph[i];
+      if (covered.has(s) || table.some((x) => x.evidence === s || x.by === s)) continue;
+      // Another table: its rows hold for one roll or one choice, so they stay words.
+      if (/ \| /.test(s)) { if (GAME.test(s)) words.push(s); continue; }
+      // "You can expend a charge. It deals an extra 1d4 for each": one thing in two sentences.
+      if (at.weapon && price(s) && !/\bextra\b/.test(s) && !saveIn(s, all) && /\bextra \d*d\d/.test(paragraph[i + 1] || '')) { covered.add(paragraph[i + 1]); s = `${s} ${paragraph[i + 1]}`; }
+      const rest = paragraph.slice(i).join(' ');
+      const before = rules.length;
+      const name = (what) => heading || what || cap(String(record.name || 'Use it'));
+      if (pool && sentenceAt(all, all.indexOf(holds[0])).includes(s) && !/\byou can\b/i.test(s)) continue;
+
+      /* spells out of it */
+      const cast = spellsIn(s, pool);
+      const next = parts[at4 + 1] || [];
+      const once = paragraph.slice(i, i + 6).map((x) => ONCE.exec(x)).find(Boolean)
+        // "Once this property has been used" may stand in a paragraph of its own.
+        || (next.some((x) => PRESS.test(x) || /\bcast\b|\bDC \d|\bhit(?:s|ting)?\b/i.test(x)) ? null : next.map((x) => /\bthis (?:property|effect|feature)\b/i.test(x) && ONCE.exec(x)).find(Boolean));
+      if (cast.length) {
+        const dc = Number(/\bDC (?:of )?(\d+)/i.exec(all)?.[1]) || null;
+        const as = /\bas an? (bonus action|reaction)|using an? (bonus action|reaction)|\b(reaction|bonus action) to cast\b/i.exec(s);
+        const action = /reaction/i.test(as?.[0] || '') ? 'reaction' : /bonus/i.test(as?.[0] || '') ? 'bonus' : 'action';
+        const back = cast.every((c) => !c.cost) && once;
+        // "It can't be used to cast that spell again" is one use of each; otherwise one for them all.
+        const shared = back && cast.filter((c) => !c.free).length > 1 && !/\bthat spell\b|\bthe same spell\b|\beach spell\b/i.test(once.input) ? oneUse(name(null), once) : null;
+        for (const c of cast) {
+          const uses = shared && !c.free ? shared : back && !c.free ? oneUse(title(c.name), once) : null;
+          const extra = [heading && /^[^a-z]*[A-Z][\w' -]* \(\d+ charges?\)/.test(s) && `with ${heading}`, c.level && `at level ${c.level}`, dc && `save DC ${dc}`].filter(Boolean).join(', ');
+          add({ type: 'action_option', name: `Cast ${title(c.name)}`, action, cost: c.cost || (uses ? { resource: uses.name, amount: 1 } : null), save: null,
+            text: `${title(c.name)}${extra ? `, ${extra}` : ''}.${paragraph.slice(i).filter((x) => x !== s && /last charge/i.test(x)).join(' ')}`, ...lastOf(all, c.cost) }, s, { sure: !/\bfollowing spells\b/i.test(s) || Boolean(c.cost) });
+        }
+        continue;
+      }
+
+      if (/\bone of the following spells\b/i.test(s)) continue;      // the list comes after it
+
+      /* what follows a hit */
+      const hit = at.weapon && /\bhit(?:s|ting)?\b|\broll(?:s)? (?:of |an? )?(?:19|20|natural 20)\b|\bcritical hit\b/i.test(s) || /\bunarmed (?:strike|attack)/i.test(s);
+      const dieRule = rx(`\\b(?:extra|additional) (${DICE}) (?:(${TYPE})(?: or \\d*d\\d+ (${TYPE}))?|necrotic|(?:(?:${TYPE}),? (?:or )?){2,})? ?damage(?: of the ([^.]*types?[^.]*))?|\\btakes? both (fire) and (cold)`).exec(s);
+      const extra = dieRule || rx(`\\bdeals? (${DICE}) (${TYPE}) damage to the target in addition`).exec(s);
+      const cost = price(s);
+      const twenty = /\b(?:roll(?:s|ed)? (?:of )?an? (?:natural )?20 (?:on|for)|on a (?:natural )?20\b|(?:score|land) a critical hit|roll of 20)\b/i.exec(s) && !/\b19\b/.test(s);
+      const save = saveIn(s, all);
+      if (extra?.[1] && !/\bon a failed save\b/i.test(s) && (at.weapon || /unarmed|\bfist/i.test(s) || /\bweapon attacks?\b/i.test(s))) {
+        if (!extra[2] && extra[4] && /correspond/i.test(s)) {
+          // One of each type a day, as runes on a handle.
+          const types = typesIn(paragraph.find((x) => /damage types?:/i.test(x)) || '');
+          for (const t of types) {
+            const one = add({ type: 'resource', name: cap(t), max: 1, recharge: 'dawn' }, s);
+            if (one) add({ type: 'damage_rider', trigger: 'on_hit', dice: tidy(extra[1]), damageType: t, cost: { resource: one.name, amount: 1 } }, s);
+          }
+          continue;
+        }
+        const dice = { type: 'damage_rider', trigger: /unarmed|\bfist/i.test(rest) && !at.weapon ? 'unarmed_hit' : 'on_hit', dice: tidy(extra[1]), damageType: extra[2] || null };
+        if (dice.trigger === 'unarmed_hit') dice.attacks = 'unarmed';
+        const more = rx(`,? or (\\d*d\\d+)(?: (?:${TYPE}))? if ([^.]*)`).exec(s);
+        const two = extra[3];
+        let when = more ? '' : last?.type === 'action_option' && last.action === 'reaction' && /^if you hit, the attack\b/i.test(s) ? `with the attack ${last.name} gives` : whenIn(s);
+        if (save) when = `on a failed ${ABILITY_NAMES[save.ability]} save, DC ${save.dc}`;
+        else if (/\bbecomes? shrouded|\bthird charge\b/i.test(s) || (/\b(?:that|the) creature\b/i.test(s) && /^if\b/i.test(s))) when = whenIn(s);
+        if (/\branged attack\b/i.test(s) && !/ranged/.test(when)) when = [when, 'with a ranged attack'].filter(Boolean).join(', ');
+        const upTo = Number(/\bup to (\d+) charges\b/i.exec(s)?.[1]) || null;
+        if (cost && /for each charge/i.test(s)) when = `for each charge${upTo ? `, up to ${upTo}` : ''}`;
+        add({ ...dice, ...(when ? { when } : {}), ...(cost ? { cost } : {}), ...(/^the first time\b/i.test(when) || /once (?:per|a|each) turn|\bthe first (?:\w+ )?(?:time|target|creature)\b[^.]*\bturns?\b/i.test(s) ? { oncePerTurn: true } : {}) }, s,
+          !dice.damageType ? { sure: false, note: 'The words do not name the type. Choose it' }
+            : cost && /for each charge/i.test(s) ? { sure: false, note: 'The box spends one charge. For more, roll the rest by hand and take them off the pool' } : {});
+        if (two) add({ ...dice, dice: tidy(/ or (\d*d\d+)/i.exec(s)[1]), damageType: two, ...(when ? { when } : {}) }, s);
+        if (more) add({ ...dice, dice: moreThan(more[1], extra[1]), when: `more if ${more[2]}`.slice(0, 90) }, s, { note: 'Ticked, this comes on top of the usual extra dice' });
+        if (save && !cost) add({ type: 'hit_save', ...save, text: rest.slice(rest.search(/\bor\b|\bon a fail/i)) }, s, { sure: false });
+        continue;
+      }
+      if (at.weapon) {
+        let m = rx(`\\bdeals? (?:only )?(${TYPE}) damage instead of (?:its normal |the normal |the usual |the weapon's normal )?(?:${TYPE}|damage)`).exec(s);
+        if (m && isPlain(s.replace(/\binstead of\b/, '').replace(/^(?:when|once) fired,/i, ''))) add({ type: 'weapon_change', damageType: m[1].toLowerCase() }, s);
+        m = rx(`\\bdeals? (${DICE}) (?:(${TYPE}) )?damage instead of`).exec(s);
+        // "This greatsword deals", on a lance that folds into one, is not about the lance.
+        const other = /\bthis ([a-z]+) deals?\b/i.exec(s)?.[1];
+        if (m && (!other || /weapon/i.test(other) || rx(`\\b${other}\\b`).test(kind))) add({ type: 'weapon_change', dice: tidy(m[1]), ...(m[2] ? { damageType: m[2].toLowerCase() } : {}) }, s);
+        const under = plusUnder(s);
+        if (under) {
+          const key = `${record.id || 'item'}-plus`;
+          add({ type: 'toggle', name: `${record.name}: +${under.value} ${under.when}`.slice(0, 118), key, options: [{ key: 'no', label: 'No' }, { key: 'yes', label: 'Yes' }], default: 'no' }, s, { note: 'The app cannot see this for itself, so it is a switch' });
+          for (const type of ['attack_bonus', 'damage_bonus']) add({ type, value: under.value, requiresToggle: `${key}:yes` }, s);
+        }
+        m = /\bhas the ((?:(?:two-handed|heavy|reach|light|finesse|thrown|versatile|loading|returning)\b(?: \(range [\d/]+\))?[, ]*(?:and )?)+)propert(?:y|ies)/i.exec(s);
+        if (m) add({ type: 'weapon_change', properties: m[1].split(/,| and /).map((x) => x.replace(/^and /, '').trim()).filter(Boolean).map(cap).join(', ') }, s);
+        m = rx(`\\bcan use (?:their|your) (${ABILITY}) modifier for[^.]*\\battack and damage rolls`).exec(s);
+        const skilled = /\b(?:are|you're|you are)(?: nevertheless)? proficient with (?:the|this|it)\b/i.test(s);
+        if (m || skilled) {
+          const who = /\b(druids?|clerics?|bards?|monks?|rogues?|wizards?|warlocks?|sorcerers?|paladins?|rangers?|fighters?|barbarians?)\b/i.exec(s)?.[1];
+          add({ type: 'weapon_change', ...(m ? { ability: AB[m[1].toLowerCase()] } : {}), ...(skilled ? { proficient: true } : {}) }, s,
+            who ? { sure: false, note: `Only for a ${who.toLowerCase().replace(/s$/, '')}. The sheet does not check that, so take it only for one` } : {});
+        }
+        m = /\b(?:score a critical hit|critical hit)s? on a (?:roll of )?(1[5-9])\b/i.exec(s);
+        if (m && !/\bagainst\b/i.test(s)) add({ type: 'crit_range', range: Number(m[1]) }, s);
+        m = /\bbonus to attack and damage rolls [^.]*?\bequal to the number of charges\b/i.exec(s);
+        const most = Number(/\bmaximum of (\d) charges\b/i.exec(all)?.[1]);
+        if (m && most) {
+          const options = Array.from({ length: Math.min(3, most) + 1 }, (_, n) => ({ key: `c${n}`, label: String(n) }));
+          add({ type: 'toggle', name: `${record.name}: charges`, key: `${record.id || 'item'}-charges`, options, default: 'c0' }, s);
+          for (let n = 1; n < options.length; n += 1) for (const t of ['attack_bonus', 'damage_bonus']) add({ type: t, value: n, requiresToggle: `${record.id || 'item'}-charges:c${n}` }, s);
+        }
+      }
+      if (hit && (twenty || /\bwhen(?:ever)? you hit\b|\bafter hitting\b|\bhits a creature\b/i.test(s)) && (save || (twenty && !extra)) && !/\bcritical hit\b[^.]*doesn't/i.test(s)) {
+        const next = [s, ...followers(paragraph, i)].join(' ');
+        const whom = /\bagainst (an? [^,]*? creature)\b/i.exec(s)?.[1];
+        const then = save ? `${whom ? `${cap(whom)}: ` : ''}${cap(next.slice(next.search(/\bor (?:be|take|have|fall|suffer|its)\b|\bon a fail/i) + (/\bor (?:be|take|have|fall|suffer|its)\b/i.test(next) && next.search(/\bor (?:be|take)/i) >= 0 ? 3 : 0)))}` : next;
+        if (cost) {
+          last = add({ type: 'action_option', name: name(null), action: 'free', cost, save, text: next }, s);
+        } else if (twenty) add({ type: 'hit_save', nat: 20, ...(save || {}), text: then }, s);
+        else if (once) {
+          const uses = oneUse(name(null), once);
+          last = add({ type: 'action_option', name: name(null), action: 'free', cost: uses ? { resource: uses.name, amount: 1 } : null, save, text: next }, s);
+        } else add({ type: 'hit_save', ...save, text: then }, s, { sure: false });
+        if (rules.length > before) { for (const x of followers(paragraph, i)) covered.add(x); continue; }
+      }
+
+      /* what simply counts, and what counts only at night */
+      const steady = standing(s, at);
+      const unless = unlessIn(s);
+      const night = /\bbetween dusk and dawn\b|\bat night\b|\bduring the night\b/i.test(s);
+      if (steady.length && (unless || isPlain(s))) {
+        for (const e of steady) add(unless && ['ac_bonus', 'speed_bonus'].includes(e.type) ? { ...e, unless } : e, s);
+      } else if (steady.length && night) {
+        const key = `${record.id || 'item'}-night`;
+        add({ type: 'toggle', name: 'Night', key, options: [{ key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], default: 'day' }, s, { note: 'The app does not know the hour, so this is a switch' });
+        for (const e of [...steady, ...(at.armour ? standing(s, { ...at, armour: false }) : [])]) add({ ...e, requiresToggle: `${key}:night` }, s);
+      } else if (at.armour && night && /\+(\d) bonus to (?:your )?AC/i.test(s)) {
+        const key = `${record.id || 'item'}-night`;
+        add({ type: 'toggle', name: 'Night', key, options: [{ key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], default: 'day' }, s, { note: 'The app does not know the hour, so this is a switch' });
+        add({ type: 'ac_bonus', value: Number(/\+(\d) bonus to (?:your )?AC/i.exec(s)[1]), requiresToggle: `${key}:night` }, s);
+      } else if (steady.length && !minutesIn(s)) {
+        // Advantage with a condition is a reminder on the sheet, and says the condition.
+        for (const e of steady.filter((x) => x.type === 'advantage_rule')) {
+          const cond = /^(?:while|when|if)\b[^,]*/i.exec(s)?.[0];
+          add(cond && !isPlain(s) ? { ...e, on: `${e.on} ${cond.toLowerCase()}`.slice(0, 118) } : e, s);
+        }
+      }
+      if (at.armour && /\+1 bonus to your armor class instead of a shield's normal bonus/i.test(s)) add({ type: 'ac_bonus', value: -1 }, s, { note: 'A shield gives 2 of itself, so this takes one off' });
+      if (/\bproficient with all musical instruments\b/i.test(s)) {
+        add({ type: 'proficiency', kind: 'tool', values: ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan Flute', 'Shawm', 'Viol'] }, s);
+      }
+      if (rules.length > before && !/\bas an? (?:bonus )?action\b/i.test(s)) continue;
+
+      /* a button to press */
+      const press = /\b(?:as|use|uses|using|take|takes) (?:an?|your|another) (bonus action|reaction|action|magic action)\b(?! that\b)|\bas a reaction\b|\bimmediately use your (reaction)\b/i.exec(s)
+        || (cost && [null, 'free']) || (i === start && EATEN.test(s) && [null, 'action']);
+      const theirs = /\b(?:affected|restrained|unwilling|target or another|adjacent) (?:creature|target|ally)\b[^.]*\b(?:can use|must use)\b[^.]*\baction\b/i.test(s);
+      if (press && !theirs && !/\b(?:can't|cannot) use\b/i.test(s) && !/\b(?:extinguish|dismiss|end (?:it|this)[\w ]* early|return to your back)\b/i.test(s)) {
+        const act = String(press[1] || press[2] || (/as a reaction/i.test(press[0] || '') ? 'reaction' : 'action')).toLowerCase();
+        const all4 = [s, ...followers(paragraph, i, true, at.weapon)];
+        const body = all4.join(' ');
+        const eaten = EATEN.test(body) && !/\bchew\b/i.test(body);
+        const minutes = minutesIn(body);
+        // What it gives for a time: every standing rule in these sentences.
+        const paid = cost || (pool?.name === 'Uses' && !once ? { resource: 'Uses', amount: 1 } : null);
+        const lasting = minutes ? all4.flatMap((x) => standing(x.replace(IF, ' '), at).filter((e) => !['hp_max'].includes(e.type))) : [];
+        const uses = !paid && !eaten && once ? oneUse(name(null), once) : null;
+        const saves = all4.map((x) => saveIn(x, all)).find(Boolean) || null;
+        const nth = rules.filter((r) => r.effect.type === 'action_option' && r.effect.name.startsWith(name(null))).length;
+        last = add({ type: 'action_option', name: nth ? `${name(null)} ${nth + 1}` : name(null), action: /bonus/.test(act) ? 'bonus' : /reaction/.test(act) ? 'reaction' : act === 'free' ? 'free' : 'action',
+          cost: paid || (uses ? { resource: uses.name, amount: 1 } : null), save: saves, text: body, ...lastOf(all, cost), ...(eaten ? { consumes: true } : {}),
+          ...(lasting.length ? { lays: { minutes, effects: lasting } } : {}) }, s, { sure: !lasting.length });
+        if (last) { i += all4.length - 1; continue; }
+      }
+      /* "Eating one gives ... for an hour", "you gain a flying speed for a minute" */
+      const minutes = minutesIn(s) || (EATEN.test(s) && minutesIn(rest));
+      const given = minutes && !press ? standing(s.replace(IF, ' '), at) : [];
+      if (given.length) {
+        const eaten = EATEN.test(s);
+        const uses = once && !eaten ? oneUse(name(null), once) : null;
+        last = add({ type: 'action_option', name: name(null), action: 'action', cost: uses ? { resource: uses.name, amount: 1 } : null, save: null, text: rest,
+          ...(eaten ? { consumes: true } : {}), lays: { minutes, effects: given, ...(/\beach additional\b[^.]*\bincreases the duration\b/i.test(rest) ? { adds: true } : {}) } }, s, { sure: false });
+        if (last) continue;
+      }
+      if (/\blast charge, roll a d20|^The (?:save )?DC for|^The save DC\b/i.test(s)) continue;
+      if (rules.length === before && GAME.test(s) && !(pool && /\b(?:has|holds?|contains?|regains?)\b[^.]*\bcharges\b/i.test(s) && !/\b(?:you|when|if)\b/i.test(s)) && !(last && ONCE.test(s)) && !(at.weapon ? /\+\d bonus to attack and damage rolls (?:made with|you make with)/i : at.armour ? /\+\d bonus to (?:your )?(?:AC|armou?r class)\b/i : /$^/).test(s)) words.push(s);
+    }
+  }
+  return { rules, words };
+}
+
+const PRESS = /\bas an? (?:bonus )?action\b|\buse (?:an?|your) (?:bonus action|reaction|action)\b/i;
+const EATEN = /\b(?:you|can|action to) (?:can )?(?:eat|drink|swallow|crush|consume|ingest)\b|^(?:Eating|Drinking|Swallowing)\b|\bcreature that (?:eats|drinks)\b|\b(?:when|once|after|can be) (?:eaten|drunk|swallowed|ingested)\b/i;
+/** Words that mean a sentence says something for the game, and is not there for its beauty. */
+const GAME = /\b(?:advantage|disadvantage|DC|saving throw|damage|actions?|speed|hit points?|AC|bonus|charges?|attacks?|wielded|resistance|immun\w+|cast|spells?|checks?|exhaustion|feet|proficien\w+|darkvision|rest|breathe)\b/;
+
+/** The sentences after this one that still speak of it: up to the next button or the next bonus. */
+function followers(paragraph, i, press = false, weapon = false) {
+  const out = [];
+  for (const s of paragraph.slice(i + 1)) {
+    if (weapon && press && /\b(?:it|weapon|attacks?) deals? an? (?:extra|additional) \d*d\d/i.test(s)) break;
+    if (/^(?:In addition|Alternatively|Additionally)\b/.test(s) || (press && /^(?:When(?:ever)?|Immediately after|If) you (?:hit|make|roll)|^Immediately after/.test(s)) || (press && /\b(?:as an? (?:bonus )?action|use an? (?:bonus )?action|using a bonus action)\b/i.test(s) && !/\b(?:target|creature|end|dismiss)\b/i.test(s))) break;
+    if (ONCE.test(s) || /\blast charge\b/i.test(s)) continue;
+    out.push(s);
+  }
+  return out;
+}
+
+function sentenceAt(text, i) {
+  const from = Math.max(text.lastIndexOf('. ', i) + 2, text.lastIndexOf('\n', i) + 1, 0);
+  const to = text.slice(i).search(/\.(?:\s|$)/);
+  return text.slice(i < 2 ? 0 : from > i ? 0 : from, to < 0 ? undefined : i + to + 1).trim();
+}
+
+/**
+ * A table of things to eat, each with what it does "for 1 minute": one button a
+ * row. {effect, evidence, by}, `by` the sentence that says it is eaten.
+ */
+function eatenTable(parts, record, at) {
+  const rows = parts.flat().filter((s) => / \| /.test(s)).slice(0, 13);
+  const said = parts.flat().filter((s) => !/ \| /.test(s));
+  const by = said.find((s) => EATEN.test(s) && !/sugarbomb that/.test(s));
+  const minutes = said.filter((s) => /\beach\b[^.]*\beffect\b/i.test(s)).map(minutesIn).find(Boolean);
+  if (rows.length < 2 || !by || !minutes) return [];
+  const action = /bonus action/i.test(by) ? 'bonus' : 'action';
+  return rows.filter((r) => !/\b(?:effect|result)$/i.test(r)).map((row) => {
+    const [called, ...rest] = row.split(' | ');
+    const does = rest.join('. ');
+    const effects = standing(does, at);
+    return { evidence: row, by, effect: { type: 'action_option', name: `${record.name}: ${called}`.slice(0, 78), action, cost: null, save: null, text: does, consumes: true, ...(effects.length ? { lays: { minutes, effects } } : {}) } };
+  });
+}
+
+/** Rules somebody writes as words, a line each: "resistance to fire". Those not understood come back in `odd`. */
+export function readGiven(text) {
+  const effects = [];
+  const odd = [];
+  for (const line of String(text || '').split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const found = [line, `You have ${line}`, `You gain a ${line}`, `Your ${line}`].map((s) => standing(s.replace(/\u2019/g, "'"), {})).find((x) => x.length);
+    if (found) effects.push(...found); else odd.push(line);
+  }
+  return { effects, odd };
+}
+
+/** "2d8 if the target is a structure", where 1d8 is there already: one more. */
+function moreThan(big, small) {
+  const [a, die] = big.split('d').map(Number);
+  const [b, same] = tidy(small).split('d').map(Number);
+  return die === same && a > b ? `${a - b}d${die}` : tidy(big);
+}
+
+/** "If you expend the last charge, roll a d20. On a 1, the staff turns to dust." */
+function lastOf(all, cost) {
+  const m = cost && /\blast charge, roll a d20\. On a 1, ([^.]*)/i.exec(all);
+  return m ? { lastCharge: cap(m[1]) } : {};
+}
+
+const NOT_SPELLS = /^(?:it|a|an|the|this|these|those|spells?|one|following|that|as if|using|any|spell attack|from it)\b|\bspells?\b/i;
+/** The spells a sentence lets them cast: {name, cost?, level?, free?}. */
+function spellsIn(s, pool) {
+  const list = pool && /^[^a-z]*[A-Z][\w' -]* \(\d+ charges?\),/.test(s);
+  if ((!list && !/\bcast(?:ing)?\b/i.test(s)) || /\bwhen you cast\b|\bcreatures that know\b|\bas if (?:you'd|cast)\b|\bwhile the effect\b/i.test(s)) return [];
+  const out = [];
+  const add = (name, more = {}) => {
+    const n = name.trim().toLowerCase().replace(/^(?:either|or|and|the) /, '');
+    if (n.length > 2 && n.length < 34 && n.split(' ').length < 6 && !NOT_SPELLS.test(n) && !out.some((x) => x.name === n)) out.push({ name: n, ...more });
+  };
+  if (pool) {
+    for (const m of s.matchAll(/([a-z][a-z' /-]{2,32}?) \((\d+) charges?(?:, [^)]*)?\)/gi)) add(m[1].replace(/^.*\b(?:following spells[^:]*|cast)\s*:?\s*/i, ''), { cost: { resource: pool.name, amount: Number(m[2]) } });
+    if (!out.length) {
+      for (const m of s.matchAll(/\b(\d+) (?:of (?:its|the [\w']+) )?charges? to cast (?:either )?(?:the )?([a-z][a-z' /,-]+?)(?= or \d+ charge| \(|[.]|$| using| on yourself|, regardless)/gi)) {
+        for (const n of m[2].split(/, (?:or |and )?| or /)) add(n.replace(/ spell$/, ''), { cost: { resource: pool.name, amount: Number(m[1]) } });
+      }
+    }
+  }
+  if (out.length) return out;
+  const each = (words) => words.split(/, (?:or |and )?| or (?:the )?/);
+  for (const m of s.matchAll(/\bcast(?:ing)? ([a-z][a-z' /-]+?) at will\b/gi)) for (const n of each(m[1].replace(/^the | (?:spell|cantrip)s?$/g, ''))) add(n, { free: true });
+  if (out.length) return out;
+  for (const m of s.matchAll(/\bcast(?:ing)? (?:either )?the ([a-z][a-z' /,-]+?) (spell|cantrip)\b(?:[^.]*?\bat (\d)(?:st|nd|rd|th) level)?/gi)) for (const n of each(m[1])) {
+    add(n, { free: /\bat will\b/i.test(s), ...(m[3] ? { level: Number(m[3]) } : {}) });
+  }
+  return out;
+}

@@ -9,6 +9,8 @@ import { db, notSaved } from '../core/db.js';
 import { slug } from '../core/rules2024.js';
 import { CLASS_NAMES, firstLevel, idFor, levelGaps } from './reader.js';
 import { reguess } from './rules.js';
+import { changeCopies, giveItem, itemBench, itemWrong, openItem, reread } from './item-bench.js';
+import { suggestForItem } from './item-rules.js';
 
 /** Kinds nothing in the app can use yet. Saying so is better than saving something dead. */
 export const DEAD_WORDS = {
@@ -242,21 +244,28 @@ export function contentRow(x, { draw, saved }) {
   const gaps = fields.filter(([k]) => record[k] === null || record[k] === undefined || record[k] === '').map(([k]) => CALLED[k]);
   const about = { monster: `challenge ${record.crText ?? record.cr ?? 'not known'}, ${countWords(record)}`, 'magic-item': record.rarity || 'rarity not known',
     spell: record.level === 0 ? 'cantrip' : `level ${record.level ?? 'not known'}` }[kind];
+  const item = kind === 'magic-item';
+  if (item && x.open) openItem(x);
+  const rules = item && !x.done ? (record.effects || suggestForItem(record).rules).length : 0;
+  const live = rules ? ` ${rules} ${rules === 1 ? 'rule' : 'rules'} ${record.effects ? 'ticked' : 'found in it'}.` : '';
   const row = el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, KIND_NAMES[kind]),
-    el('span', { class: 'hb-info' }, `${record.name || 'No name yet'}: ${about}. ${x.done ? 'It is in your library.' : gaps.length ? `Not found: ${gaps.join(', ')}.` : 'It is not saved yet.'}`),
+    el('span', { class: 'hb-info' }, `${record.name || 'No name yet'}: ${about}. ${x.done ? 'It is in your library.' : gaps.length ? `Not found: ${gaps.join(', ')}.` : x.had ? 'It is in your library. Saving changes it.' : 'It is not saved yet.'}${live}`),
     x.done ? null : el('button', { type: 'button', class: 'act ghost small', 'aria-expanded': String(Boolean(x.open)), 'aria-label': `Look at ${record.name || 'it'} and change it`, onClick: () => { x.open = !x.open; draw(); } }, x.open ? 'Close' : 'Look and change'),
+    x.done && item ? el('button', { type: 'button', class: 'act small', 'aria-label': `Give ${record.name} to a hero`, onClick: () => giveItem(record) }, 'Give to a hero') : null,
+    x.done || !x.leave ? null : el('button', { type: 'button', class: 'act ghost small', onClick: x.leave }, 'Leave it'),
     x.done ? null : el('button', { type: 'button', class: 'act small', 'aria-label': `Save ${record.name || 'it'}`, disabled: Boolean(x.busy), onClick: () => keep(x, { draw, saved }) }, 'Save'));
   if (!x.open || x.done) return row;
   x.uid ||= `x${n += 1}`;
   const form = el('div', { class: 'hb-words-form' }, el('div', { class: 'hb-head' }, [['name', 'Name'], ...fields].map(([k, label, as]) => {
     const long = k === 'text';
     const input = el(long ? 'textarea' : 'input', { 'data-keep': `${x.uid}:${k}`, ...(long ? { rows: '6' } : { type: 'text', value: record[k] === null || record[k] === undefined ? '' : k === 'cr' ? record.crText ?? record.cr : record[k] }),
-      onInput: typed((e) => { record[k] = as ? as(e.target.value) : e.target.value; if (k === 'cr') record.crText = e.target.value.trim() || null; }), onChange: () => afterPress(draw) }, long ? record.text || '' : null);
+      onInput: typed((e) => { record[k] = as ? as(e.target.value) : e.target.value; if (k === 'cr') record.crText = e.target.value.trim() || null; }), onFocus: () => { x.before = structuredClone(record); }, onChange: () => { if (item && x.before) { reread(x, x.before); x.before = structuredClone(record); } afterPress(draw); } }, long ? record.text || '' : null);
     return field(label, input, long);
   })));
   for (const [k, label] of [['traits', 'Traits'], ['actions', 'Actions'], ['bonusActions', 'Bonus actions'], ['reactions', 'Reactions'], ['legendaryActions', 'Legendary actions']]) {
     if (record[k]?.length) form.append(el('h4', {}, label), el('div', { html: md(record[k].map((a) => `**${a.name}.** ${a.text}`).join('\n\n')) }));
   }
+  if (item) form.append(itemBench(x, { draw, at: x.uid }));
   return el('div', {}, row, form);
 }
 
@@ -266,15 +275,24 @@ async function keep(x, { draw, saved }) {
   if (x.busy) return;
   const { record } = x;
   if (!String(record.name || '').trim()) { x.open = true; draw(); toast('Give it a name first.', 'warn'); return; }
-  record.id = idFor(record.name);
+  if (x.kind === 'magic-item') {
+    // Nobody lets a rule count that they have not seen.
+    if (!x.looked && (record.effects?.length || suggestForItem(record).rules.length)) { x.open = true; draw(); toast('Look over what the sheet will do, then save it.', 'info'); return; }
+    const wrong = itemWrong(x);
+    if (wrong) { x.open = true; draw(); toast(wrong, 'warn'); return; }
+    if (!record.effects?.length) delete record.effects;
+  }
+  if (!x.had) record.id = idFor(record.name);
   x.busy = true;
   try {
-    const got = await db.add(STORES[x.kind], record, { wait: 8000 });
-    if (!got.made) {
+    const got = x.had ? { made: await db.put(STORES[x.kind], record) } : await db.add(STORES[x.kind], record, { wait: 8000 });
+    if (x.had) await changeCopies(x.had, record);
+    else if (!got.made) {
       if (!window.confirm(`You have "${got.record.name || record.name}" already. Put this one in its place?`)) { x.busy = false; draw(); return; }
       await db.put(STORES[x.kind], record);
     }
     x.done = true;
+    x.leave?.();
     toast(`Saved ${record.name}. ${{ monster: 'You find it in encounters.', 'magic-item': 'You find it among the magic items.', spell: 'You find it among the spells.' }[x.kind]}`, 'ok');
     await saved();
   } catch (err) {

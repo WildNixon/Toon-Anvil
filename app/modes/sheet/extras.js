@@ -10,6 +10,7 @@
 import { el, getState, inTurn, toast } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
+import { spendResource } from '../../core/engine.js';
 import { SMITE, payFor, smites } from '../../core/spellcast.js';
 import { saveWorked } from '../../app.js';
 import { armed, takeRollMode } from './rollmode.js';
@@ -51,7 +52,7 @@ const melee = (atk) => atk.melee || atk.kind === 'unarmed';
 /** What goes with this attack as the boxes stand now. */
 function chosen(atk, d) {
   own(d);
-  const extras = acts.extrasFor(d).filter((x) => (x.always || ticked.has(x.key)) && x.fits(atk));
+  const extras = acts.extrasFor(d).filter((x) => (x.always || (ticked.has(x.key) && !x.off)) && x.fits(atk));
   const ways = ticked.has(SMITING) && melee(atk) ? smites(d) : null;
   const smite = ways?.length ? ways.find((w) => w.key === smiteWith) || ways[0] : null;
   return { extras: smite ? [...extras, { ...smite, key: SMITING, name: SMITE.name, type: 'radiant', once: true }]
@@ -75,7 +76,7 @@ export function extrasBar(d, redraw) {
   const flip = (key) => (on) => { if (on) ticked.add(key); else ticked.delete(key); redraw(); };
   const boxes = acts.extrasFor(d).map((x) => (x.always
     ? el('p', { class: 'fine' }, `${x.name} ${x.dice}: added for you ${x.when}`)
-    : box({ name: x.name, dice: x.dice, hint: x.when, on: ticked.has(x.key), onTick: flip(x.key) })));
+    : box({ name: x.name, dice: x.dice, hint: x.when, on: ticked.has(x.key) && !x.off, off: Boolean(x.off), onTick: flip(x.key) })));
 
   const ways = smites(d);
   if (ways) {
@@ -171,6 +172,24 @@ async function swingNow(atk, d, what) {
     paidLast = performance.now();
     paidFor = what;
     await logAfter('spell_cast', { spell: SMITE.name, level: smite.level });
+  }
+  // Charges an item's dice cost go when they hit. A natural 1 hits nobody.
+  const priced = res.fumble ? [] : extras.filter((x) => x.cost);
+  if (priced.length) {
+    const events = [];
+    const saved = await saveWorked((c, now) => {
+      events.length = 0;
+      for (const x of priced) {
+        const paid = spendResource(c, now, x.cost.resource, x.cost.amount);
+        if (paid.error) throw new Error(`Not enough ${x.cost.resource}`);
+        c.resourceState = paid.resourceState;
+        events.push(...paid.events);
+      }
+    });
+    if (!saved) return null;
+    paidLast = performance.now();
+    paidFor = what;
+    for (const ev of events) await logAfter(ev.type, ev.payload);
   }
   takeRollMode();
   // Said, not refused: the DM may have ended it a moment ago.

@@ -18,6 +18,7 @@ import { authHeaders } from '../core/session.js';
 import { bring, doorPanel, fromBook, kindWords, useDoor } from './door.js';
 import { blankBrew, contentRow, headFields, leftRows, missing, placeOf, underFeatures, wordsForm } from './correct.js';
 import { understand } from './reader.js';
+import { giveItem, makerPanel } from './item-bench.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
 import { EFFECT_TYPES, effectProblems } from './effects.js';
 import {
@@ -53,7 +54,12 @@ function paint() {
   container.innerHTML = '';
   container.append(importPanel());
   if (showDrop) container.append(dropPanel());
+  if (fromBooks.length) {
+    container.append(el('div', { class: 'panel rivets accent hb-from-books' }, el('span', { class: 'lvl accent' }, 'From a book'), el('h3', {}, 'Magic items to look over'),
+      fromBooks.map((x) => contentRow(x, { draw, saved: readOwn }))));
+  }
   if (staged) container.append(reviewPanel(staged));
+  container.append(makerPanel({ draw, row: (x) => contentRow(x, { draw, saved: readOwn }) }));
   container.append(libraryPanel());
   if (own.length) container.append(ownPanel());
 }
@@ -445,6 +451,9 @@ function dropPanel() {
   return panel;
 }
 
+/** Magic items picked out of a book, waiting for a look. */
+let fromBooks = [];
+
 /** Ingest one drop-folder file through the right adapter. */
 async function ingestDropFile(f) {
   if (f.kind !== 'content' && f.kind !== 'subclass' && f.kind !== 'subclass-merge' && f.kind !== 'pdf') {
@@ -485,6 +494,13 @@ async function ingestDropFile(f) {
 
       const store = { monster: 'custom-monsters', magic_item: 'custom-items',
         spell: 'custom-spells' }[f.contentKind];
+      if (store === 'custom-items') {
+        // Its words may be rules, and those want a look before they count.
+        fromBooks = [{ kind: 'magic-item', record: parsed.record, open: true }, ...fromBooks.filter((x) => !x.done && x.record.id !== parsed.record.id)];
+        draw();
+        container.querySelector('.hb-from-books')?.scrollIntoView({ block: 'start' });
+        return;
+      }
       await db.put(store, parsed.record);
       await readOwn();
       const pct = Math.round(parsed.coverage * 100);
@@ -1383,7 +1399,7 @@ async function readOwn() {
 
 const lineOf = (store, r) => (r._error ? 'Its file is damaged' : {
   'custom-monsters': `Challenge ${r.cr ?? 'unknown'}`,
-  'custom-items': r.rarity || 'Rarity unknown',
+  'custom-items': [r.rarity || 'Rarity unknown', r.effects?.length ? `${r.effects.length} ${r.effects.length === 1 ? 'rule' : 'rules'} on the sheet` : 'words only', r.curse && (r.curseTold ? 'cursed, and they know' : 'cursed, and they do not know')].filter(Boolean).join(', '),
   'custom-spells': r.level === 0 ? 'Cantrip' : `Level ${r.level}`,
 }[store]);
 
@@ -1409,6 +1425,16 @@ async function removeOwn(store, row) {
   await readOwn();
 }
 
+/** Items of the library that are open: by id, as contentRow() has them. */
+const openOwn = new Map();
+function lookAt(r) {
+  const { shadowed, _error, ...record } = structuredClone(r);
+  if (shadowed) record.id = shadowed;
+  // Saved before the app read rules: then they are suggested now. An item with none ticked says so.
+  openOwn.set(r.id, { kind: 'magic-item', record, had: structuredClone(record), open: true, leave: () => { openOwn.delete(r.id); draw(); } });
+  draw();
+}
+
 function ownPanel() {
   const panel = el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'Library'),
     el('h3', {}, 'Your monsters, items and spells'));
@@ -1418,7 +1444,10 @@ function ownPanel() {
       const name = r.name || r.id;
       list.append(el('div', { class: 'own-row', style: 'display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--etch)' },
         el('div', { style: 'flex:1' }, el('strong', {}, name), el('div', { class: 'mono muted', style: 'font-size:11px' }, lineOf(store, r))),
+        store === 'custom-items' && !r._error ? el('button', { type: 'button', class: 'act small', 'aria-label': `Give ${name} to a hero`, onClick: () => giveItem(r) }, 'Give') : null,
+        store === 'custom-items' && !r._error && !openOwn.has(r.id) ? el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Look at ${name} and change it`, onClick: () => lookAt(r) }, 'Look and change') : null,
         el('button', { class: 'act ghost small', 'aria-label': `Remove ${name}`, onClick: () => removeOwn(store, r) }, 'Remove')));
+      if (openOwn.has(r.id)) list.append(contentRow(openOwn.get(r.id), { draw, saved: readOwn }));
     }
     panel.append(list);
   }

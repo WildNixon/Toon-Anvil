@@ -94,6 +94,7 @@ function pickTarget(living) {
 /** Damage riders that always apply (e.g. Apotheosis while active). */
 function riderDice(derived) {
   return (derived.damageRiders || [])
+    .filter((r) => r.itemId === undefined)
     .filter((r) => r.trigger === 'unarmed_hit' || r.trigger === 'on_hit')
     .map((r) => ({ dice: r.dice, type: r.damageType, source: r._from?.name }));
 }

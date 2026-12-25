@@ -614,7 +614,7 @@ CHEST_FIELDS = ("id", "campaignId", "currency", "updatedAt")
 # chest it is whole again, for that is read from the disk.
 THING_FIELDS = ("id", "name", "customName", "kind", "category", "qty", "weight", "damage", "properties", "mastery", "ac",
                 "armorClass", "base", "bonus", "rarity", "magical", "attunement", "attunementNote", "equipped", "attuned",
-                "charges", "valueGp", "costCp", "notes", "text", "homebrew")
+                "charges", "valueGp", "costCp", "notes", "text", "homebrew", "effects", "itemKind", "magic", "from")
 
 
 def _only(record, fields) -> dict:

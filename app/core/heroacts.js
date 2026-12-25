@@ -11,6 +11,8 @@ import { namesFor, readRolls } from './tilts.js';
 import {
   resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
 } from './engine.js';
+import { roll } from './dice.js';
+import { howLong, take, usedOne } from './items.js';
 
 /**
  * Roll one attack with everything the sheet knows about it.
@@ -24,13 +26,18 @@ export function rollAttack(atk, d, {
   advantage = false, disadvantage = false, extraDamage = [], target = null, rng,
 } = {}) {
   const res = resolveAttack(atk, {
-    attackerName: d.name, critRange: d.critRange || 20,
+    attackerName: d.name, critRange: atk.critRange || d.critRange || 20,
     advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
     extraDamage, target, rng, dice: atk.dice || [],
   });
   const set = natTriggers(d, res.roll.nat, rng);
-  return { ...res, told: set.told, events: [...res.events, ...set.events] };
+  // "When you roll a 20 with it, the target must save": for this weapon only.
+  const saves = res.hit === false ? [] : (atk.hitSaves || []).filter((s) => !s.nat || res.roll.nat >= s.nat)
+    .map((s) => ({ text: `${s.from}: ${saveWords(s)}${s.text || ''}`, tone: 'info' }));
+  return { ...res, told: [...set.told, ...saves], events: [...res.events, ...set.events] };
 }
+
+const saveWords = (s) => (s.ability ? `${s.ability.toUpperCase()} save, DC ${s.saveDc ?? 'from the DM'}. ` : '');
 
 const weapon = (a) => a.kind === 'weapon';
 
@@ -62,6 +69,15 @@ const MARKS = {
  */
 export function extrasFor(d) {
   const out = (d.damageRiders || []).filter((r) => r.dice).map((r) => {
+    // An item's dice go by the item: a sword called Frenzy is no barbarian.
+    if (r.itemId !== undefined) {
+      const left = r.cost ? d.resources.find((p) => p.name === r.cost.resource)?.current ?? 0 : null;
+      const when = [r.when, r.oncePerTurn && 'once a turn', r.cost && `spends ${r.cost.amount} of the ${left} left`].filter(Boolean);
+      return { key: [r.source, r.itemId, r.dice, r.damageType, r.when].join('|'), name: r.source, dice: r.dice, type: r.damageType || null,
+        once: Boolean(r.oncePerTurn || r.cost), when: when.join(', ') || 'on every hit with it',
+        always: !when.length, ...(r.cost ? { cost: r.cost, off: left < r.cost.amount } : {}),
+        fits: (a) => (r.itemId ? a.itemId === r.itemId : r.attacks !== 'unarmed' || a.kind === 'unarmed') };
+    }
     const known = RIDERS[r.source];
     const name = known?.name || r.source || 'Extra damage';
     return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
@@ -117,19 +133,36 @@ export function rollTable(table, rng) {
  * price cannot be paid. A price in something this hero has no pool of is not
  * charged: homebrew may name one the app never learned to count.
  */
-export function useAction(a, hero, d) {
+export function useAction(a, hero, d, rng) {
   let paid = { events: [] };
   if (a.cost?.resource && d.resources.some((r) => r.name === a.cost.resource)) {
     paid = spendResource(hero, d, a.cost.resource, a.cost.amount);
     if (paid.error) return { error: `Not enough ${a.cost.resource}` };
   }
+  const used = a.consumes || a.lays ? useThing(a, hero) : { patch: {}, told: [] };
+  if (used.error) return used;
+  // "If you expend the last charge, roll a d20. On a 1" it is gone. Said, and
+  // left to the table: nobody's staff is thrown away by a button.
+  const last = a.lastCharge && paid.resourceState?.[a.cost?.resource] === 0 ? roll('1d20', { rng }).total : null;
   const save = a.save
     ? `: ${String(a.save.ability || 'a').toUpperCase()} save, DC ${a.saveDc ?? 'from the DM'}` : '';
   return {
-    patch: paid.resourceState ? { resourceState: paid.resourceState } : {},
+    patch: { ...(paid.resourceState ? { resourceState: paid.resourceState } : {}), ...used.patch },
     events: [...paid.events, { type: 'homebrew_trigger', payload: { feature: a.name, result: 'used' } }],
-    told: [{ text: `${a.name} used${save}`, tone: 'info' }],
+    told: [{ text: `${a.name} used${save}`, tone: 'info' }, ...used.told,
+      ...(last ? [{ text: `The last charge: a ${last} on the d20. ${last === 1 ? a.lastCharge : 'It holds'}`, tone: last === 1 ? 'bad' : 'ok' }] : [])],
   };
+}
+
+/** Eat it, break it, put it on: one fewer in the pack, and what it does for a time. */
+function useThing(a, hero) {
+  const pack = hero.inventory || [];
+  if (a.consumes && !pack.some((i) => i.id === a.itemId)) return { error: `No ${a.from || a.name} left` };
+  const patch = a.consumes ? { inventory: usedOne(pack, a.itemId) } : {};
+  if (!a.lays) return { patch, told: [] };
+  patch.taken = take(hero, a.from || a.name, a.lays);
+  const now = patch.taken.at(-1);
+  return { patch, told: [{ text: `${now.name} works for ${howLong(now.minutes)}`, tone: 'ok' }] };
 }
 
 /** Who says so: {up, down}, the names for the card. */

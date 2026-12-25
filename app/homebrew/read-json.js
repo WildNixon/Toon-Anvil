@@ -6,6 +6,8 @@
  * text and numbers, and a rule only when validateEffect() has nothing against it.
  */
 
+import { rulesOn } from '../core/items.js';
+import { plainBonus } from './parse-content.js';
 import { slug } from '../core/rules2024.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
@@ -180,10 +182,10 @@ function toolsMonster(m) {
 const RARE = { none: null, unknown: null, 'unknown (magic)': null };
 function toolsItem(i) {
   const r = str(i.rarity);
-  return { id: idFor(i.name), name: str(i.name), kind: i.wondrous ? 'Wondrous Item' : str(i.type).split('|')[0] === 'P' ? 'Potion' : i.weapon ? 'Weapon' : i.armor ? 'Armor' : i.staff ? 'Staff'
+  return plussed({ id: idFor(i.name), name: str(i.name), kind: i.wondrous ? 'Wondrous Item' : str(i.type).split('|')[0] === 'P' ? 'Potion' : i.weapon ? 'Weapon' : i.armor ? 'Armor' : i.staff ? 'Staff'
     : { RG: 'Ring', RD: 'Rod', WD: 'Wand', SC: 'Scroll', M: 'Weapon', R: 'Weapon', LA: 'Armor', MA: 'Armor', HA: 'Armor', S: 'Armor' }[str(i.type).split('|')[0]] || 'Wondrous Item',
   rarity: r in RARE ? RARE[r] : upper(r) || null, attunement: Boolean(i.reqAttune), attunementNote: typeof i.reqAttune === 'string' && i.reqAttune !== 'optional' ? tidy(untag(i.reqAttune)).replace(/^by /, '') : null,
-  text: entries(i.entries), source: str(i.source) || null, custom: true };
+  text: entries(i.entries), source: str(i.source) || null, custom: true });
 }
 
 /* ------------------------------------------------------------------ */
@@ -205,7 +207,14 @@ const open5eSpell = (s) => ({ id: idFor(s.slug || s.name), name: str(s.name), le
   components: typeof s.components === 'string' ? s.components : [s.verbal && 'V', s.somatic && 'S', s.material && 'M'].filter(Boolean).join(', ') || null, material: str(s.material_specified || (typeof s.material === 'string' ? s.material : '')) || null,
   duration: str(s.duration) || null, concentration: s.concentration === true || /^yes/i.test(s.concentration), ritual: s.ritual === true || /^yes/i.test(s.ritual), text: str(s.desc), higherLevel: str(s.higher_level) || null, source: str(s.document__title) || null, custom: true });
 
-const open5eItem = (i) => ({ id: idFor(i.slug || i.name), name: str(i.name), kind: upper(str(i.type || obj(i.category).name)) || 'Wondrous Item', rarity: upper(str(obj(i.rarity).name || i.rarity)) || null,
+/** A plus in the words is the weapon's own, unless it only counts sometimes. */
+const plussed = (r) => { const bonus = plainBonus(r.kind, r.text); return bonus ? { ...r, bonus } : r; };
+
+/** An item somebody kept from this app: its rules and its curse come along, to be looked over. */
+const ownItem = (i) => ({ ...open5eItem(i), attunement: i.attunement === true, attunementNote: str(i.attunementNote) || null, source: str(i.source) || null,
+  ...(str(i.kind) ? { kind: str(i.kind) } : {}), ...(num(i.bonus) ? { bonus: num(i.bonus) } : {}), ...(str(i.curse) ? { curse: str(i.curse) } : {}), effects: rulesOn(i) });
+
+const open5eItem = (i) => plussed({ id: idFor(i.slug || i.name), name: str(i.name), kind: upper(str(i.type || i.kind || obj(i.category).name)) || 'Wondrous Item', rarity: upper(str(obj(i.rarity).name || i.rarity)) || null,
   attunement: i.requires_attunement === true || /requires/i.test(i.requires_attunement), attunementNote: null, text: str(i.desc || i.text), source: str(i.document__title) || null, custom: true });
 
 /* ------------------------------------------------------------------ */
@@ -222,7 +231,7 @@ function one(data, meta) {
   if (d.challenge_rating !== undefined || (d.armor_class !== undefined && d.hit_points !== undefined)) return [content('monster', open5eMonster(d), NEEDS.monster)];
   if (d.casting_time !== undefined) return [content('spell', open5eSpell(d), NEEDS.spell)];
   if (d.castingTime !== undefined && d.name) return [content('spell', { ...open5eSpell({ ...d, casting_time: d.castingTime, desc: d.text }) }, NEEDS.spell)];
-  if (d.rarity !== undefined && d.name) return [content('magic-item', open5eItem(d), NEEDS['magic-item'])];
+  if (d.rarity !== undefined && d.name) return [content('magic-item', (Array.isArray(d.effects) ? ownItem : open5eItem)(d), NEEDS['magic-item'])];
   if (d.ac !== undefined && d.hp !== undefined && d.abilities) {
     return [content('monster', { ...toolsMonster({ ...d, ac: [d.ac], hp: { average: d.hp, formula: d.hitDice }, speed: {}, type: str(d.type), size: '' }), size: str(d.size) || null, speed: str(d.speed) || null,
       abilities: scores((k) => obj(d.abilities)[k]?.score, (k) => obj(d.abilities)[k]?.save), cr: num(d.cr), crText: str(d.crText ?? d.cr) || null, skills: str(d.skills) || null, senses: str(d.senses) || null, languages: str(d.languages) || null,

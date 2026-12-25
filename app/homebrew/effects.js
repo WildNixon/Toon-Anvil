@@ -154,6 +154,59 @@ export const EFFECT_TYPES = {
   },
 };
 
+/**
+ * What only a magic item does. A list of its own: a subclass is not offered
+ * these, and its importer does not take them.
+ */
+const AMOUNT = { value: 'amount' };
+export const ITEM_ONLY = {
+  ac_bonus: { label: 'Bonus to armour class', hint: 'Counts with and without armour',
+    fields: { ...AMOUNT, unless: 'unless' }, example: { value: 1 } },
+  save_bonus: { label: 'Bonus to saving throws', hint: 'To all of them, or to some',
+    fields: { ...AMOUNT, abilities: 'abilities' }, example: { value: 1 } },
+  check_bonus: { label: 'Bonus to ability checks', hint: 'To every check, skills and initiative with it',
+    fields: AMOUNT, example: { value: 1 } },
+  skill_bonus: { label: 'Bonus to skills', hint: 'To the skills you choose',
+    fields: { ...AMOUNT, skills: 'skills' }, example: { value: 2, skills: ['stealth'] } },
+  initiative_bonus: { label: 'Bonus to initiative', hint: 'Added when they roll for it', fields: AMOUNT, example: { value: 1 } },
+  attack_bonus: { label: 'Bonus to hit', hint: 'On a weapon: with that weapon. On anything else: with every weapon. A plain +1, +2 or +3 weapon has its own box',
+    fields: AMOUNT, example: { value: 1 } },
+  damage_bonus: { label: 'Bonus to damage', hint: 'On a weapon: with that weapon. On anything else: with every weapon',
+    fields: AMOUNT, example: { value: 1 } },
+  spell_dc: { label: 'Bonus to spell save DC', hint: 'For the spells of the hero', fields: AMOUNT, example: { value: 1 } },
+  speed_bonus: { label: 'Faster or slower', hint: 'Feet added to walking. -5 is five feet slower',
+    fields: AMOUNT, example: { value: 10 } },
+  hp_max: { label: 'More hit points', hint: 'Added to the most they can have', fields: AMOUNT, example: { value: 5 } },
+  ability_set: { label: 'An ability score of a fixed height', hint: 'Such as a Strength of 19. Nothing for a hero who is above it',
+    fields: { ability: 'ability', value: 'number' }, example: { ability: 'str', value: 19 } },
+  ability_change: { label: 'A higher or lower ability score', hint: 'Such as 2 more, up to 20, or 4 fewer, down to 7',
+    fields: { ability: 'ability', value: 'signed', limit: 'number?' }, example: { ability: 'con', value: 2, limit: 20 } },
+  vulnerability: { label: 'Vulnerability to damage', hint: 'Double damage of the types you choose. Most often a curse',
+    fields: { types: 'damageTypes' }, example: { types: ['radiant'] } },
+  weapon_change: { label: 'A weapon that works another way', hint: 'Other dice, another damage type, more properties, another ability',
+    fields: { dice: 'dice', damageType: 'damageType?', properties: 'string', ability: 'ability?', proficient: 'boolean' }, example: { damageType: 'fire' } },
+  hit_save: { label: 'Something that follows a hit', hint: 'Said when this weapon hits, or only when the d20 shows a high number',
+    fields: { nat: 'number?', ability: 'ability?', dc: 'dc', text: 'text' }, example: { nat: 20, ability: 'con', dc: 13, text: 'On a failure the target cannot move until the end of its next turn.' } },
+};
+
+/** The kinds from EFFECT_TYPES that a thing can have too. The rest hang on a class. */
+const SHARED = ['ac_formula', 'unarmed_strike', 'resource', 'action_option', 'reaction_option', 'damage_rider', 'crit_range', 'resistance',
+  'immunity', 'condition_immunity', 'speed_grant', 'proficiency', 'advantage_rule', 'toggle', 'roll_table'];
+const forItem = (type, more) => ({ ...EFFECT_TYPES[type], ...more, fields: { ...EFFECT_TYPES[type].fields, ...more.fields } });
+/** All an item may have, as the item bench offers it. */
+export const ITEM_TYPES = {
+  ...ITEM_ONLY,
+  ...Object.fromEntries(SHARED.map((t) => [t, EFFECT_TYPES[t]])),
+  resource: forItem('resource', { label: 'Charges or uses', hint: 'So many, and how many come back at dawn',
+    fields: { recharge: 'itemRecharge', regain: 'dice?' }, example: { name: 'Charges', max: 3, recharge: 'dawn' } }),
+  action_option: forItem('action_option', { hint: 'A button on the sheet: a spell from a staff, a potion drunk, a button pressed',
+    fields: { action: 'actionType', dc: 'actionDc', consumes: 'boolean', lays: 'lays' },
+    example: { name: 'Use it', action: 'action', cost: null, save: null, text: '' } }),
+  damage_rider: forItem('damage_rider', { hint: 'Dice to add to a hit. With words for when, or with a price, they are a box to tick beside the attacks',
+    fields: { when: 'string', cost: 'cost', attacks: 'attacks' }, example: { trigger: 'on_hit', dice: '1d4', damageType: 'fire' } }),
+};
+export const typeOf = (type) => ITEM_TYPES[type] || EFFECT_TYPES[type];
+
 export const ACTION_TYPES = {
   action: 'Action', bonus: 'Bonus Action', reaction: 'Reaction',
   magic: 'Magic action', utility: 'Utility action', free: 'No action',
@@ -191,11 +244,32 @@ export function formulaProblem(formula) {
   } catch { return 'This does not add up. Try "pb + cha" or "level / 2"'; }
 }
 
+export const UNLESS = { armor: 'Not with armour on', 'armor or shield': 'Not with armour or a shield', heavy: 'Not in heavy armour' };
+const priceOf = (c) => `${c.amount} ${c.amount === 1 ? c.resource.replace(/^(Charge|Use)s$/, '$1') : c.resource}`;
+const plus = (v) => (typeof v === 'number' && v >= 0 ? `+${v}` : typeof v === 'number' ? String(v) : `+ ${v}`);
+
 /** A one-line human description of an effect, for the mapping editor. */
 export function describeEffect(effect) {
-  const t = EFFECT_TYPES[effect.type];
+  const t = typeOf(effect.type);
   if (!t) return effect.type;
   switch (effect.type) {
+    case 'ac_bonus': return `${plus(effect.value)} to armour class${UNLESS[effect.unless] ? `, ${UNLESS[effect.unless].toLowerCase()}` : ''}`;
+    case 'save_bonus': return `${plus(effect.value)} to ${effect.abilities?.length ? `${effect.abilities.join(', ').toUpperCase()} saves` : 'all saving throws'}`;
+    case 'check_bonus': return `${plus(effect.value)} to ability checks`;
+    case 'skill_bonus': return `${plus(effect.value)} to ${(effect.skills || []).join(', ')}`;
+    case 'initiative_bonus': return `${plus(effect.value)} to initiative`;
+    case 'attack_bonus': return `${plus(effect.value)} to hit`;
+    case 'damage_bonus': return `${plus(effect.value)} to damage`;
+    case 'spell_dc': return `${plus(effect.value)} to spell save DC`;
+    case 'speed_bonus': return `${plus(effect.value)} feet of speed`;
+    case 'hp_max': return `${plus(effect.value)} hit points`;
+    case 'ability_set': return `${(effect.ability || '').toUpperCase()} of ${effect.value}`;
+    case 'ability_change': return `${plus(effect.value)} ${(effect.ability || '').toUpperCase()}${effect.limit ? `, ${effect.value < 0 ? 'not below' : 'up to'} ${effect.limit}` : ''}`;
+    case 'vulnerability': return `Vulnerable to ${(effect.types || []).join(', ')}`;
+    case 'weapon_change': return `This weapon: ${[effect.dice && `${effect.dice} damage`, effect.damageType && `${effect.damageType} damage`,
+      effect.properties, effect.ability && `uses ${effect.ability.toUpperCase()} if better`, effect.proficient && 'its bearer is proficient'].filter(Boolean).join(', ')}`;
+    case 'hit_save': return `On ${effect.nat ? `a natural ${effect.nat}${effect.nat < 20 ? ' or more' : ''}` : 'a hit'}: ${effect.ability
+      ? `${effect.ability.toUpperCase()} save, DC ${effect.dc ?? 'from the DM'}` : effect.text}`;
     case 'ac_formula':
       return `AC = ${effect.base} + ${(effect.ability || '').toUpperCase()} mod`
         + (effect.secondAbility ? ` + ${effect.secondAbility.toUpperCase()} mod` : '')
@@ -208,13 +282,19 @@ export function describeEffect(effect) {
         + `${(effect.replace || '').toUpperCase()} for `
         + (effect.scope || []).map((s) => SUBSTITUTION_SCOPES[s] || s).join(', ');
     case 'resource':
+      if (effect.recharge === 'dawn' || effect.recharge === 'days') {
+        return `${effect.name}: ${effect.max}, ${effect.recharge === 'days' ? 'put back by hand' : `${effect.regain || 'all'} back at dawn`}`;
+      }
       return `Resource: ${effect.name} (max ${effect.max}, ${effect.recharge || 'long'} rest)`;
     case 'action_option':
       return `${ACTION_TYPES[effect.action] || effect.action}: ${effect.name}`
-        + (effect.cost ? ` - ${effect.cost.amount} ${effect.cost.resource}` : '');
+        + (effect.cost ? ` - ${priceOf(effect.cost)}` : '')
+        + (effect.save?.ability && effect.save.dc !== 'spell' ? `, ${effect.save.ability.toUpperCase()} save, DC ${effect.save.dc}` : '')
+        + (effect.consumes ? ', used up' : '')
+        + (effect.lays ? `, for ${effect.lays.minutes} minutes: ${(effect.lays.effects || []).map(describeEffect).join('; ') || 'nothing yet'}` : '');
     case 'damage_rider':
       return `+${effect.dice} ${effect.damageType || 'weapon'} damage ${effect.trigger === 'unarmed_hit' ? 'on an unarmed hit'
-        : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}`;
+        : 'on a hit'}${effect.oncePerTurn ? ', once a turn' : ''}${effect.when ? `, ${effect.when}` : ''}${effect.cost ? `, for ${priceOf(effect.cost)}` : ''}`;
     case 'crit_range':
       return `Critical hit on ${effect.range}-20`;
     case 'resistance':  return `Resistance to ${(effect.types || []).join(', ')}`;
@@ -262,7 +342,26 @@ export function effectProblems(effect) {
     return false;
   };
   const some = (field, say) => { if (!(e[field] || []).length) bad(field, say); };
+  if (ITEM_ONLY[e.type]?.fields === AMOUNT || ['ac_bonus', 'save_bonus', 'skill_bonus'].includes(e.type)) {
+    if (need('value', 'Say how much') && typeof e.value !== 'number' && formulaProblem(e.value)) bad('value', formulaProblem(e.value));
+    else if (e.value === 0) bad('value', 'Nought changes nothing');
+  }
   switch (e.type) {
+    case 'skill_bonus': some('skills', 'Choose at least one skill'); break;
+    case 'ability_set': case 'ability_change':
+      if (need('ability', 'Choose an ability') && !ABILITY.test(e.ability)) bad('ability', 'Choose an ability');
+      if (need('value', 'Say how much') && !(e.type === 'ability_set' ? isWhole(e.value, 1, 30) : isWhole(e.value, -20, 20) && e.value)) {
+        bad('value', e.type === 'ability_set' ? 'A whole number from 1 to 30' : 'A whole number such as 2 or -4');
+      }
+      break;
+    case 'weapon_change':
+      if (e.dice && !DIE.test(e.dice)) bad('dice', 'One kind of die, such as 1d8 or 2d6');
+      if (!e.dice && !e.damageType && !e.properties && !e.ability && !e.proficient) bad('damageType', 'Say at least one thing that is different');
+      break;
+    case 'hit_save':
+      if (e.nat && !isWhole(e.nat, 2, 20)) bad('nat', 'A number from 2 to 20, or nothing for every hit');
+      if (!e.ability) need('text', 'Say what happens');
+      break;
     case 'ac_formula':
       if (need('base', 'Say the number it starts from') && !isWhole(e.base, 1, 30)) bad('base', 'A whole number from 1 to 30');
       if (need('ability', 'Choose an ability') && !ABILITY.test(e.ability)) bad('ability', 'Choose an ability');
@@ -294,7 +393,7 @@ export function effectProblems(effect) {
     case 'crit_range':
       if (need('range', 'Say the lowest roll that is critical') && !isWhole(Number(e.range), 2, 19)) bad('range', 'A whole number from 2 to 19');
       break;
-    case 'resistance': case 'immunity':
+    case 'resistance': case 'immunity': case 'vulnerability':
       some('types', 'Choose at least one type of damage');
       if ((e.types || []).includes('chosen')) bad('types', 'The type is the player\'s to choose. Choose it here');
       break;
@@ -327,6 +426,18 @@ export function effectProblems(effect) {
       break;
     case 'reaction_option': need('name', 'Give it a name'); break;
     default: break;
+  }
+  return out;
+}
+
+/** What is wrong with a rule on an item, as effectProblems() says it. */
+export function itemProblems(e) {
+  if (!ITEM_TYPES[e?.type]) return [{ field: 'type', say: 'An item cannot have this kind of rule', code: `unknown effect type "${e?.type}"` }];
+  const out = effectProblems(e);
+  if (e.type === 'resource' && e.regain && !/^[1-9]\d?d[1-9]\d{0,2}(?:\s*[+-]\s*\d+)?$/i.test(e.regain)) out.push({ field: 'regain', say: 'Dice such as 1d3 or 1d6+2. Leave it empty for all of them', code: 'resource: regain' });
+  if (e.lays) {
+    if (!(e.lays.minutes >= 1)) out.push({ field: 'lays', say: 'Say how many minutes it works', code: 'action_option: minutes' });
+    for (const x of e.lays.effects || []) for (const p of itemProblems(x)) out.push({ field: 'lays', say: `${describeEffect(x)}: ${p.say}`, code: p.code });
   }
   return out;
 }

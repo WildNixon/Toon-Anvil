@@ -1,0 +1,191 @@
+/**
+ * What the things a hero carries do.
+ *
+ * An item's rules are `effects`, the same rules a feature has (homebrew/effects.js
+ * lists them), written on the item itself when it is given out. They are a copy
+ * on purpose: an adventure's items are the DM's alone, so a player's phone could
+ * not look them up. derive() takes them in like every other source.
+ *
+ * Pure: a pack in, a pack out. Nothing here draws or saves.
+ */
+
+const dict = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+const list = (x) => Array.isArray(x);
+const line = (x) => typeof x === 'string' && x.trim() !== '';
+const number = (x) => typeof x === 'number' && Number.isFinite(x);
+const DICE = /^[1-9]\d?d[1-9]\d{0,2}(?:\s*[+-]\s*\d+)?$/i;
+const amount = (e) => number(e.value) || line(e.value);
+
+/** Rules about the weapon they are written on, and about no other. */
+export const OF_WEAPON = ['attack_bonus', 'damage_bonus', 'damage_rider', 'crit_range', 'weapon_change', 'hit_save'];
+
+/**
+ * What each rule needs for derive() to survive it. A pack can come from
+ * anywhere, and one odd item must not take the whole sheet down. What is not
+ * named here does nothing on an item.
+ */
+const NEEDS = {
+  ac_bonus: amount, save_bonus: (e) => amount(e) && (!e.abilities || list(e.abilities)), check_bonus: amount, attack_bonus: amount, damage_bonus: amount,
+  spell_dc: amount, speed_bonus: amount, hp_max: amount, initiative_bonus: amount,
+  skill_bonus: (e) => amount(e) && list(e.skills),
+  ability_set: (e) => line(e.ability) && number(e.value),
+  ability_change: (e) => line(e.ability) && number(e.value) && (e.limit === undefined || e.limit === null || number(e.limit)),
+  ac_formula: (e) => number(e.base), unarmed_strike: (e) => line(e.die),
+  resistance: (e) => list(e.types), immunity: (e) => list(e.types), vulnerability: (e) => list(e.types),
+  condition_immunity: (e) => list(e.conditions),
+  speed_grant: (e) => line(e.mode) && (number(e.value) || e.value === 'equal'),
+  proficiency: (e) => line(e.kind) && list(e.values) && e.values.every(line),
+  advantage_rule: (e) => line(e.on),
+  toggle: (e) => line(e.key) && list(e.options) && e.options.every(dict),
+  damage_rider: (e) => DICE.test(e.dice),
+  crit_range: (e) => number(e.range) && e.range >= 2,
+  weapon_change: () => true, hit_save: (e) => line(e.text) || line(e.ability),
+  resource: (e) => line(e.name) && amount({ value: e.max }),
+  action_option: (e) => line(e.name) && (!e.cost || (dict(e.cost) && line(e.cost.resource) && number(e.cost.amount)))
+    && (!e.lays || (dict(e.lays) && list(e.lays.effects))),
+  reaction_option: (e) => line(e.name),
+  roll_table: (e) => line(e.name) && list(e.entries) && e.entries.every(dict),
+};
+
+/** The rules on it that can be read. */
+export const rulesOn = (item) => (list(item?.effects) ? item.effects : [])
+  .filter((e) => dict(e) && Object.hasOwn(NEEDS, e.type) && NEEDS[e.type](e));
+
+const isWeapon = (item) => item.kind === 'weapon';
+/** A magic weapon nobody has yet said the make of: its rules have nothing to be on. */
+export const needsMaking = (item) => /^weapon\b/i.test(item?.itemKind || '') && !isWeapon(item);
+
+/** 'equip', 'attune' or 'on': what is still to be done before its rules count. */
+export function itemState(item) {
+  if (item.attunement && !item.attuned) return item.equipped ? 'attune' : 'equip';
+  return item.equipped ? 'on' : 'equip';
+}
+
+/** What is eaten, drunk or broken is used out of the pack: nobody wears a potato. */
+const fromPack = (rules) => {
+  const uses = rules.filter((e) => e.type === 'action_option' && e.consumes);
+  const paid = new Set(uses.map((e) => e.cost?.resource).filter(Boolean));
+  return rules.filter((e) => uses.includes(e) || (e.type === 'resource' && paid.has(e.name)));
+};
+
+const canon = (e) => JSON.stringify(Object.keys(e).sort().map((k) => [k, e[k]]));
+
+/**
+ * The things whose rules count now, in the shape derive() collects from.
+ *
+ * The same thing twice does not add up, but a second blade of one name still
+ * has its own dice, and a second wand its own charges. Charges are kept by
+ * name, so each pool is called after its item: two wands are two pools.
+ * `all` is every thing in the pack, worn or not, for what a night gives back.
+ */
+export function wornItems(inventory, { all = false } = {}) {
+  const seen = new Set();
+  const names = new Map();
+  const out = [];
+  for (const [at, item] of (list(inventory) ? inventory : []).entries()) {
+    if (!dict(item) || !line(item.name)) continue;
+    const every = rulesOn(item);
+    if (!every.length) continue;
+    const copy = (names.get(item.name) || 0) + 1;
+    names.set(item.name, copy);
+    const on = all || itemState(item) === 'on';
+    const pools = new Set(every.filter((e) => e.type === 'resource').map((e) => e.name));
+    const called = (pool) => (pools.has(pool) ? `${item.name}${copy > 1 ? ` (${copy})` : ''}: ${pool}` : pool);
+    const thing = { id: item.id || `at-${at}`, weapon: isWeapon(item) };
+    const effects = (on ? every : fromPack(every))
+      .filter((e) => !(needsMaking(item) && OF_WEAPON.includes(e.type)) && (thing.weapon || !['weapon_change', 'hit_save'].includes(e.type)))
+      .filter((e) => {
+        if (e.type === 'resource' || (thing.weapon && OF_WEAPON.includes(e.type))) return true;
+        const key = `${item.name}|${canon(e)}`;
+        return seen.has(key) ? false : Boolean(seen.add(key));
+      })
+      .map((e) => ({ ...e,
+        ...(e.type === 'resource' ? { name: called(e.name) } : {}),
+        ...(e.cost ? { cost: { ...e.cost, resource: called(e.cost.resource) } } : {}) }));
+    if (effects.length) out.push({ id: `item:${thing.id}`, name: item.name, origin: 'Item', item: thing, effects });
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* eaten, drunk, and still working                                     */
+/* ------------------------------------------------------------------ */
+
+/** What they took that still works: {id, name, minutes, effects}, with rules like an item's. */
+export const takenNow = (hero) => (list(hero?.taken) ? hero.taken : []).filter((t) => dict(t) && line(t.name) && number(t.minutes) && t.minutes > 0);
+
+export const asTaken = (hero) => takenNow(hero).map((t) => ({ id: `taken:${t.id}`, name: t.name, origin: 'Taken',
+  item: { id: null, weapon: false }, effects: rulesOn(t) }));
+
+/** Another one of the same: the longer time counts, or with `adds` the two together. */
+export function take(hero, name, { minutes, adds = false, effects }) {
+  const had = takenNow(hero).find((t) => t.name === name);
+  const time = Math.max(1, Math.trunc(Number(minutes)) || 1);
+  const now = { id: had?.id || `t-${Math.random().toString(36).slice(2, 9)}`, name, effects,
+    minutes: had ? (adds ? had.minutes + time : Math.max(had.minutes, time)) : time };
+  return [...takenNow(hero).filter((t) => t !== had), now];
+}
+
+/** After so many minutes: what still works. */
+export const later = (hero, minutes) => takenNow(hero).map((t) => ({ ...t, minutes: t.minutes - minutes })).filter((t) => t.minutes > 0);
+
+/** "3 hours", "1 minute" */
+export function howLong(minutes) {
+  const [n, word] = minutes >= 1440 && minutes % 1440 === 0 ? [minutes / 1440, 'day']
+    : minutes >= 60 ? [Math.round(minutes / 6) / 10, 'hour'] : [minutes, 'minute'];
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** One fewer in the pack; the last one is gone from it. */
+export const usedOne = (inventory, id) => inventory.flatMap((i) => (i.id !== id ? [i]
+  : (Number(i.qty) || 1) > 1 ? [{ ...i, qty: i.qty - 1 }] : []));
+
+/* ------------------------------------------------------------------ */
+/* dawn                                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The charges after a night, for longRest(). The app has no clock for dawn, so
+ * a long rest brings it. "Regains 1d3" is rolled; a pool with no dice is full;
+ * one that takes days is left for somebody to put back by hand.
+ * {state, back: [{name, n}]}, where `state` holds only the pools not yet full.
+ */
+export function atDawn(hero, rollDice) {
+  const state = {};
+  const back = [];
+  for (const e of wornItems(hero.inventory, { all: true }).flatMap((f) => f.effects).filter((x) => x.type === 'resource')) {
+    const now = hero.resourceState?.[e.name];
+    if (!Number.isFinite(now)) continue;
+    const max = Number(e.max);
+    if (e.recharge === 'days') { state[e.name] = now; continue; }
+    if (!e.regain || !DICE.test(e.regain) || !Number.isFinite(max)) continue;
+    const after = Math.min(max, now + Math.max(0, rollDice(e.regain)));
+    if (after < max) state[e.name] = after;
+    if (after > now) back.push({ name: e.name, n: after - now });
+  }
+  return { state, back };
+}
+
+/* ------------------------------------------------------------------ */
+/* from the library into a pack                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What goes along from a library entry when it is given out. A curse stays
+ * behind unless the DM has said it: everybody at the table can read a hero's
+ * pack. `itemKind` keeps "Weapon (longsword)", since a pack's own `kind` is a code.
+ */
+export function ruled(entry) {
+  const rules = rulesOn(entry);
+  if (!entry?.custom && !rules.length && !entry?.itemKind) return {};
+  const told = !entry.curse || entry.curseTold;
+  const kind = entry.itemKind || entry.kind;
+  return structuredClone({
+    // Which entry it was, so that a change to the entry finds its copies.
+    ...(entry.custom && entry.id ? { from: entry.id } : entry.from ? { from: entry.from } : {}),
+    ...(entry.text ? { text: told && entry.curse ? `${entry.text}\n${entry.curse}` : entry.text } : {}),
+    ...(entry.attunementNote ? { attunementNote: entry.attunementNote } : {}),
+    ...(/^(?:weapon|armou?r)\b/i.test(kind || '') && !/^(?:weapon|armor)$/.test(kind) ? { itemKind: kind } : {}),
+    ...(rules.length ? { effects: rules.filter((e) => told || !e.curse) } : {}),
+  });
+}

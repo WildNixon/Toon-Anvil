@@ -316,6 +316,12 @@ button.weapon-word { border: 0; background: none; cursor: pointer; text-decorati
 :where([data-seat='player']) .item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-top: 1px solid var(--etch); }
 :where([data-seat='player']) .item-name { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
 :where([data-seat='player']) .item-name small { display: block; font-size: 13px; color: var(--muted); }
+:where([data-seat='player']) .item-about { flex: 1 1 100%; order: 9; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+:where([data-seat='player']) .item-about summary { min-height: 32px; padding: 4px 0; cursor: pointer; color: var(--muted); }
+:where([data-seat='player']) .item-about summary.is-waiting { color: var(--warn); }
+:where([data-seat='player']) .item-about summary.is-working { color: var(--ok); }
+:where([data-seat='player']) .item-about ul { margin: 4px 0; padding-left: 20px; }
+:where([data-seat='player']) .deed-from { display: block; font-size: 13px; color: var(--muted); }
 :where([data-seat='player']) .item-on { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; cursor: pointer; }
 :where([data-seat='player']) .found { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid var(--etch); }
 :where([data-seat='player']) .found .eyebrow { flex: 1 0 100%; }

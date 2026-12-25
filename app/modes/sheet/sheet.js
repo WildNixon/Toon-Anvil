@@ -16,6 +16,8 @@ import {
   suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
+import { howLong, itemState, rulesOn } from '../../core/items.js';
+import { describeEffect } from '../../homebrew/effects.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
@@ -1028,7 +1030,8 @@ function defencesPanel(d) {
   const imm = d.immunities || [];
   const cimm = d.conditionImmunities || [];
   const dice = d.hitDice.pools;
-  if (!res.length && !imm.length && !cimm.length && !dice.length) return null;
+  const weak = d.vulnerabilities || [];
+  if (!res.length && !imm.length && !cimm.length && !weak.length && !dice.length) return null;
 
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Defences'));
@@ -1040,6 +1043,7 @@ function defencesPanel(d) {
   };
   line('Resistant to', res, 'ok');
   line('Immune to', imm, 'accent');
+  line('Vulnerable to', weak, 'bad');
   line('Cannot be', cimm, 'warn');
   if (dice.length) {
     list.append(el('dt', {}, 'Hit dice'),
@@ -1099,11 +1103,13 @@ function kitPanel(d) {
 
   const panel = el('div', { class: 'panel rivets' });
   if (actions.length) {
-    panel.append(el('h3', {}, 'Feature actions'));
+    panel.append(el('h3', {}, actions.some((a) => a.itemId) ? 'Feature and item actions' : 'Feature actions'));
     for (const a of actions) {
       panel.append(el('div', { class: 'deed' },
         el('div', { class: 'deed-what' }, el('strong', {}, a.name),
           a.cost ? el('span', { class: 'deed-cost' }, `${a.cost.amount} ${a.cost.resource}`) : null,
+          a.saveDc ? el('span', { class: 'deed-cost' }, `${String(a.save?.ability || '').toUpperCase()} save, DC ${a.saveDc}`) : null,
+          a.itemId && a.from !== a.name ? el('small', { class: 'deed-from' }, `From ${a.from}`) : null,
           a.text ? el('div', { class: 'deed-text' }, a.text) : null),
         el('button', { class: 'act small', 'aria-label': `Use ${a.name}`,
           onClick: () => useFeatureAction(a) }, 'Use')));
@@ -1149,6 +1155,7 @@ function attacksPanel(d) {
   }
   for (const x of d.saveDcs.filter((s) => !s.spells)) facts.push(`${x.name} save DC ${x.saveDc}`);
   if (d.critRange < 20) facts.push(`crits on ${d.critRange}-20`);
+  for (const a of d.attacks) if (a.critRange < d.critRange) facts.push(`crits on ${a.critRange}-20 with your ${a.name}`);
   if (facts.length) {
     panel.append(el('p', { class: 'attack-facts' }, facts.map((f) => el('span', {}, f))));
   }
@@ -1540,7 +1547,8 @@ function spendPanel(d) {
     panel.append(stones('play-spend', d.resources.map((r) => ({
       id: r.name, label: r.name, left: r.current, max: r.max,
       note: r.shortRest ? `${r.shortRest} back on a short rest`
-        : r.recharge === 'short' ? 'Back on a short rest' : 'Back on a long rest',
+        : r.recharge === 'short' ? 'Back on a short rest'
+          : r.recharge === 'days' ? 'Put back by hand' : r.regain ? `${r.regain} back on a long rest` : 'Back on a long rest',
       cut: cutOf(r.name), colour: '--accent-text',
       spend: () => (r.gives ? recover(r) : spendResource(r, 1)),
       back: () => spendResource(r, -1),
@@ -1894,6 +1902,20 @@ async function sayWhich(it) {
   draw();
 }
 
+/** The words of a magic item, and whether its rules count now. */
+function aboutItem(it, could) {
+  const rules = rulesOn(it);
+  if (!it.text && !rules.length) return null;
+  // What is drunk or thrown works from the pack.
+  const waits = rules.some((e) => e.type !== 'action_option' || !e.consumes) && {
+    equip: `Does nothing until it is equipped${it.attunement && !it.attuned ? ' and attuned to' : ''}`, attune: 'Does nothing until you attune to it' }[itemState(it)];
+  const [head, tone] = !rules.length ? ['Played from its words', ''] : could ? [`Say which ${could.what} it is first`, 'is-waiting'] : waits ? [waits, 'is-waiting'] : ['Working', 'is-working'];
+  return el('details', { class: 'item-about', 'data-keep': `about:${it.id}` }, el('summary', { class: tone }, head),
+    it.attunementNote ? el('p', { class: 'fine' }, `Attunement by ${it.attunementNote}`) : null,
+    rules.length ? el('ul', {}, rules.map((e) => el('li', {}, describeEffect(e)))) : null,
+    it.text ? el('div', { class: 'item-text', html: md(it.text) }) : null);
+}
+
 function inventoryPanel(d) {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('h3', {}, 'Inventory'));
@@ -1908,6 +1930,14 @@ function inventoryPanel(d) {
     el('div', {}, el('small', {}, 'Attuned'), el('strong', {}, `${d.attuned} of ${d.attunementLimit}`))));
 
   if (getState().characterId) panel.append(tradesOf(getState().characterId));
+  for (const t of d.taken || []) {
+    panel.append(el('div', { class: 'item is-on' }, el('div', { class: 'item-name' }, el('strong', {}, t.name),
+      el('small', {}, `Works for ${howLong(t.minutes)} more: ${t.effects.map(describeEffect).join(', ')}`)),
+    el('button', { class: 'act ghost small', 'aria-label': `End ${t.name}`, onClick: async () => {
+      await saveCharacter((c) => ({ ...c, taken: (c.taken || []).filter((x) => x.id !== t.id) }));
+      draw();
+    } }, 'It is over')));
+  }
   if (!d.inventory.length) panel.append(el('p', { class: 'muted' }, 'Nothing carried. Visit the Market.'));
   if (!books && d.inventory.some((it) => it.kind === 'magic')) {
     readBooks().then((b) => { if (b && panel.isConnected) draw(); });
@@ -1918,7 +1948,8 @@ function inventoryPanel(d) {
     panel.append(el('div', { class: `item${it.equipped ? ' is-on' : ''}` },
       el('div', { class: 'item-name' }, el('strong', {}, it.name), n > 1 ? ` x${n}` : '',
         it.weight ? el('small', {}, String(it.weight).replace(/^([\d./ ]+)$/, '$1 lb')) : null,
-        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null),
+        it.bonus && it.attunement && !it.attuned ? el('small', {}, `+${it.bonus} once attuned`) : null,
+        aboutItem(it, could)),
       could ? el('button', { class: 'act small', onClick: () => sayWhich(it) },
         could.bases.length > 1 || could.entries.length > 1 ? `Which ${could.what}?` : `Use as ${could.what === 'weapon' ? 'a weapon' : 'armour'}`) : null,
       el('label', { class: 'item-on' }, el('input', {

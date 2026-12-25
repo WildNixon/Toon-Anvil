@@ -14,6 +14,7 @@
 
 import { seededRng } from '../../core/rng.js';
 import { roll } from '../../core/dice.js';
+import { ruled } from '../../core/items.js';
 import { magicPrice, mayTurnUp, packId } from '../shop/stock.js';
 
 /** Coin totals are written as dice expressions with a multiplier: "6d6*100". */
@@ -104,8 +105,8 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
         taken.add(pick.id);
         items.push({
           id: pick.id, name: pick.name, rarity: pick.rarity,
-          kind: pick.kind, attunement: pick.attunement, source: 'srd',
-          costCp: magicPrice(pick) || 0,
+          kind: pick.kind, attunement: pick.attunement, source: pick.custom ? 'homebrew' : 'srd',
+          costCp: magicPrice(pick) || 0, ...ruled(pick),
         });
       }
     }
@@ -140,7 +141,7 @@ export function hoardFromWords(words, magicItems = []) {
     const at = left.indexOf(name);
     if (at < 0 || /[a-z0-9]/.test(left[at - 1]) || /[a-z0-9]/.test(left[at + name.length])) continue;
     left = `${left.slice(0, at)}|${left.slice(at + name.length)}`;
-    items.push({ id: m.id, name: m.name, rarity: m.rarity, kind: m.kind, attunement: m.attunement, source: 'srd', costCp: magicPrice(m) || 0 });
+    items.push({ id: m.id, name: m.name, rarity: m.rarity, kind: m.kind, attunement: m.attunement, source: m.custom ? 'homebrew' : 'srd', costCp: magicPrice(m) || 0, ...ruled(m) });
   }
   return { words: text, coins, valuables: [], items, totalGp: totalGp(coins) };
 }
@@ -160,7 +161,10 @@ export function applyToCharacter(character, hoard) {
 
   const inventory = [...(character.inventory || [])];
   for (const item of hoard.items) {
+    // Already the weapon it is to be, when the DM said which before giving it.
+    if (item.made) { inventory.push({ ...item.made, id: packId() }); continue; }
     inventory.push({
+      ...ruled({ ...item, custom: item.source === 'homebrew' }),
       id: packId(), name: item.name, kind: 'magic', qty: 1, equipped: false,
       costCp: item.costCp ?? (magicPrice(item) || 0),
       magical: true, rarity: item.rarity, attunement: item.attunement,

@@ -9,6 +9,7 @@
  */
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
+import { ruled } from '../../core/items.js';
 
 export const SHOP_TYPES = {
   general:   { label: 'General store', kinds: ['gear'], markup: 1.0 },
@@ -66,7 +67,7 @@ export async function loadCatalog() {
     ...equipment.armor.map((a) => ({ ...a, kind: 'armor' })),
     ...onSale(equipment.gear),
     ...magic.filter((m) => magicPrice(m) && (m.custom || !listed.has(m.name))).map((m) => ({
-      ...m, kind: 'magic', costCp: magicPrice(m),
+      ...m, itemKind: m.kind, kind: 'magic', costCp: magicPrice(m),
     })),
   ];
 }
@@ -84,6 +85,7 @@ export function carry(item, costCp = item.costCp || 0) {
     category: item.category, weight: item.weight, damage: item.damage,
     properties: item.properties, mastery: item.mastery, ac: item.ac,
     rarity: item.rarity, attunement: item.attunement, equipped: false, costCp,
+    ...ruled(item),
   };
 }
 

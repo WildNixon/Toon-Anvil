@@ -15,6 +15,22 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Added
+- **Magic items that work.** An item's words are read into rules: bonuses,
+  resistances, extra dice, charges, spells, saves. The DM sees each rule beside
+  the sentence it came from, ticks what is right, and adds or changes rules by
+  hand. What the app cannot work out stays as words on the item.
+- **They count like any other item.** Rules start when the item is equipped, and
+  attuned to if it asks for that. Charges are spent and come back at a long rest.
+  Extra dice belong to their own weapon. Food and drink is used up and wears off.
+- **Several items on one page.** A page of item cards is taken apart into items.
+- **Make a magic item.** Choose a form, rarity and theme, or leave it to chance.
+- **Tune an item.** One number, all of them, or another rarity. The words and the
+  rules change together, with a rough verdict on how strong it is.
+- **Give an item to a hero** from the library. A change to it can go to the packs
+  that hold it already.
+- **Curses stay with the DM** until the DM says the players know.
+
 ## [3.7.0] - 2026-12-25
 
 What others do for a hero now counts on that hero's sheet, heroes can trade, and
