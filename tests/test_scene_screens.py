@@ -187,7 +187,8 @@ class TheDesk(Evening):
         dm.wait_for_selector(".talk-panel.is-on")
         self.shows(dm, "Interest 2 of 5", ".talk-clocks")
         # The clocks: two taps are two steps, and one change.
-        dm.evaluate("""() => { for (let i = 0; i < 2; i += 1) document.querySelector('.talk-panel [data-keep="talk:interest:up"]').click(); }""")
+        dm.evaluate("""() => { const up = () => document.querySelector('.talk-panel [data-keep="talk:interest:up"]').click();
+          up(); setTimeout(up, 150); }""")
         self.shows(dm, "Interest 4 of 5", ".talk-clocks")
         self.came(lambda: [t.get("hand") for t in self.disk("scenes", rid)["turns"]], [{"interest": 2}])
         dm.wait_for_function("() => !document.querySelector('.talk-panel [data-keep^=\"talk:back:\"]').disabled")
@@ -234,6 +235,13 @@ class TheDesk(Evening):
         dm.fill(short, "sing to them")
         dm.press(short, "Enter")
         self.told(dm, "That was not understood")
+
+    def test_a_second_tap_after_the_first_was_saved_is_not_a_second_turn(self):
+        dm = self.opened()
+        dm.evaluate("""() => { const go = () => [...document.querySelectorAll('.talk-go button')].find((x) => x.textContent === 'No roll: it works').click();
+          go(); setTimeout(go, 300); }""")
+        dm.wait_for_timeout(1500)
+        self.assertEqual(len(self.scene()["turns"]), 1)
 
     def test_an_answer_that_was_lost_plays_nothing_twice(self):
         dm = self.opened()
@@ -447,7 +455,7 @@ class TheDmDecides(Evening):
         for want in ("16 for how clever they are", "2 more for what they said", "and more, because they suspect you", "+3 from Guidance",
                      "Advantage: Enhance Ability.", "Disadvantage: Frightened.", "So one die.", "That is 15"):
             self.assertIn(want, said)
-        self.assertNotRegex(said, r"3 (more )?because they suspect")
+        self.assertNotIn("3 more", said)
         dm.click(f"{card} summary:has-text('Change it first')")
         dm.click(f"{card} .talk-tick:has-text('Not Frightened for this')")
         self.shows(dm, "So the better of two dice.", card)
