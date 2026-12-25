@@ -127,7 +127,9 @@ export const packId = () => `it-${Date.now().toString(36)}-${Math.random().toStr
 
 /**
  * One thing as it goes into a pack: what the sheet reads, and no more. The
- * category is what tells a bow from a sword, so it always travels.
+ * category is what tells a bow from a sword, so it always travels. `costCp` is
+ * what was paid, which a sale goes by. Bought for less than the book asks, it
+ * keeps that price too, in `listCp`: a spell asks what a thing is worth.
  */
 export function carry(item, costCp = item.costCp || 0) {
   return {
@@ -135,6 +137,7 @@ export function carry(item, costCp = item.costCp || 0) {
     category: item.category, weight: item.weight, damage: item.damage,
     properties: item.properties, mastery: item.mastery, ac: item.ac,
     rarity: item.rarity, attunement: item.attunement, equipped: false, costCp,
+    ...(item.costCp > costCp ? { listCp: item.costCp } : {}),
     // A DM's own item is in no book on a phone that has not read it: its words travel with it.
     ...(item.custom && item.text ? { text: item.text } : {}),
     ...(item.custom && item.effects?.length ? { effects: item.effects } : {}),

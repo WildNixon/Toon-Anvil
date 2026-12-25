@@ -25,7 +25,7 @@ export { loadMaterials };
 /* the spell's own words                                               */
 /* ------------------------------------------------------------------ */
 
-const LONG = /^(\d+) (minute|hour)s?\b/;
+const LONG = /^(\d+)\s*(minute|hour)s?\b/i;
 
 /** Does casting it need Concentration? A spell that takes a minute or more does while it is cast, and so does a Ritual. */
 export const needsFocus = (spell, { ritual = false } = {}) => (
@@ -42,7 +42,7 @@ export function canRitual(d, spell) {
 /** How long the Ritual takes: ten minutes more than the spell does. */
 export function ritualMinutes(spell) {
   const m = LONG.exec(spell.castingTime || '');
-  return 10 + (m ? Number(m[1]) * (m[2] === 'hour' ? 60 : 1) : 0);
+  return 10 + (m ? Number(m[1]) * (m[2].toLowerCase() === 'hour' ? 60 : 1) : 0);
 }
 
 /** How many it reaches from a slot of this level, or null when the spell does not say it takes more from a bigger one. */
@@ -93,14 +93,17 @@ export function castNow(hero, d, spell, how = {}, { turn = null, agreed = [], re
 
   const questions = [];
   const held = hero.concentration || null;
-  const focus = needsFocus(spell, { ritual: Boolean(how.ritual) });
+  // A feature may cast it in a time of its own (Pact of the Chain), and only without a slot.
+  const granted = (d.grantedSpells || []).find((s) => s.name === spell.name);
+  const time = (paid === 'free' && granted?.castingTime) || spell.castingTime;
+  const focus = needsFocus({ ...spell, castingTime: time }, { ritual: Boolean(how.ritual) });
   if (focus && held) {
     questions.push({ kind: 'concentration', key: `concentration:${held}`, on: held, long: !spell.concentration });
   }
   const before = slotsThisTurn(hero, turn);
   if (fromSlot && before.length) questions.push({ kind: 'slot', key: `slot:${turn}:${before.length}`, spells: [...before] });
 
-  const parts = materialsFor(spell);
+  const parts = granted?.noMaterial ? [] : materialsFor(spell);
   const taken = takeMaterials(hero.inventory, parts);
   const waved = Array.isArray(hero.hasMaterials) && hero.hasMaterials.includes(spell.id);
   const without = [];
@@ -168,8 +171,9 @@ export function questionWords(q, spell) {
 /* ------------------------------------------------------------------ */
 
 /** Not worked out in spell-mechanics.json, though each asks for a save at once. */
-const ALSO_ASKS = new Set(['calm-emotions', 'confusion', 'counterspell', 'enlarge-reduce', 'faerie-fire', 'gust-of-wind',
-  'hideous-laughter', 'levitate', 'polymorph', 'ray-of-enfeeblement', 'resilient-sphere', 'reverse-gravity', 'slow', 'true-polymorph']);
+const ALSO_ASKS = new Set(['animal-messenger', 'calm-emotions', 'confusion', 'counterspell', 'enlarge-reduce', 'enthrall',
+  'faerie-fire', 'gust-of-wind', 'hideous-laughter', 'levitate', 'polymorph', 'ray-of-enfeeblement', 'resilient-sphere',
+  'reverse-gravity', 'scrying', 'slow', 'true-polymorph']);
 
 /**
  * The save this casting asks of the DM's foes, or null: { spellId, save, dc,

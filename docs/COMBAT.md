@@ -148,11 +148,11 @@ the damage by kind. It names no foe and changes nothing in the fight.
 - **A Ritual** is said above the fight, "10 minutes pass", until the DM puts it
   away. No clock moves by it.
 
-**What the app settles, for every save**, also one called by hand: Evasion; each
-kind of damage by itself, halved and then resisted; Petrified; a golem that
-regains hit points from its own kind; Undead Fortitude; Bloodied Frenzy; and
-Aura of Authority, where the DM says who stands within 10 feet. **For a spell
-only:** Magic Resistance, and the few spells whose own words favour or doom some
+**What the app settles, for every save**, also one called by hand: Evasion, a
+foe's or a hero's; each kind of damage by itself, halved and then resisted;
+Petrified; a golem that regains hit points from its own kind; Undead Fortitude;
+Bloodied Frenzy; and Aura of Authority, where the DM says who stands within
+10 feet. **For a spell only:** Magic Resistance, and the few spells whose own words favour or doom some
 kind of creature.
 
 **What it leaves to the DM and names on the foe's line**, "Yours to settle":
@@ -163,9 +163,10 @@ words, and nothing is rolled until the DM presses.
 
 **What the server sees to.** A player never writes the fight. An `ask` is
 rebuilt from what is known, and one without a real save and DC is taken off. It
-is refused (403) for a hero another player holds, for no hero at all, and with
-a DC that hero could not have. That last is a range: the sheet's own number is
-worked out in the browser, so the DM's line also says when the caster's sheet
-has another DC. The other players hear of the cast without its save DC, and no
-phone is sent who among the foes was asked, how they rolled or why, which casts
+is refused (403) for a hero another player holds, for no hero at all, and, when
+the server has that hero's sheet and can tell, with a DC that hero could not
+have. That last is a range: the sheet's own number is worked out in the browser,
+so the DM's line also says when the caster's sheet has another DC. A Ritual is
+refused too for a hero another player holds. The other players hear of the cast
+without its save DC, and no phone is sent who among the foes was asked, how they rolled or why, which casts
 are settled, or the damage waiting.

@@ -2162,6 +2162,10 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             why = _refuse_fight_word(ev, profile)
             if why:
                 return why
+        # The DM's screen says a Ritual aloud, fight or no fight, so it is held to its caster.
+        if ev.get("type") == "spell_cast" and isinstance(ev.get("payload"), dict) and ev["payload"].get("ritual") \
+                and str(ev.get("characterId")) in others:
+            return "only the player of that hero says that they cast a Ritual"
         if ev.get("type") == "spell_cast" and isinstance(ev.get("payload"), dict) and ev["payload"].get("ask") \
                 and profile is not None and profile.get("role") != "dm":
             why = _refuse_ask(ev, others)

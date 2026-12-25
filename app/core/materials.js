@@ -41,7 +41,9 @@ const PRICE = /([0-9][0-9,]*(?:\.[0-9]+)?)\s*GP(?!\p{L})/iu;
 /** What one of these is worth, in copper, or null when nobody has said. */
 export function worthOf(entry) {
   if (Number(entry?.valueGp) > 0) return Math.round(Number(entry.valueGp) * 100);
-  if (Number(entry?.costCp) > 0) return Number(entry.costCp);
+  // What was paid, or the book's price when it was a bargain (carry() in stock.js).
+  const cost = Math.max(Number(entry?.costCp) || 0, Number(entry?.listCp) || 0);
+  if (cost > 0) return cost;
   const said = PRICE.exec(String(entry?.name || ''));
   return (said && Math.floor(Number(said[1].replace(/,/g, '')) * 100 + 0.5)) || null;
 }

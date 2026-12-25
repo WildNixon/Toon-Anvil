@@ -10,6 +10,7 @@ import json
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 import tests.test_words as words
 from tests._harness import LiveServer, table
@@ -98,6 +99,18 @@ class AtTheServer(unittest.TestCase):
         self.assertEqual((told["payload"], told["summary"]), ({"label": "Fireball, DEX save", "total": 28}, "Fireball, DEX save: 28"))
         for who in (KIM, DM):
             self.assertEqual(table.redact_events([dice], who)[0], dice)
+
+    def test_a_ritual_is_said_by_its_own_player(self):
+        def why(who, hid, **said):
+            ev = {"type": "spell_cast", "characterId": hid, "payload": {"spell": "Alarm", "level": 1, **said}}
+            return table.refuse_readers([ev], who)
+        held = {"profiles": {p["id"]: p for p in (KIM, DM, {"id": "p-ann", "role": "player", "characterIds": ["ann"]})}}
+        with mock.patch.object(table, "read", lambda: held):
+            self.assertEqual(why(KIM, "ann", ritual=True, minutes=99999), "only the player of that hero says that they cast a Ritual")
+            for who, hid, said in ((KIM, "kim", {"ritual": True}), (KIM, "free", {"ritual": True}), (DM, "ann", {"ritual": True}),
+                                   (None, "ann", {"ritual": True}), (KIM, "ann", {})):
+                with self.subTest(who=who, hero=hid, said=said):
+                    self.assertIsNone(why(who, hid, **said))
 
     def test_the_range_of_a_dc(self):
         """5: proficiency 3, and 16 to 20 in the best score. An honest one is always in it."""
@@ -308,6 +321,7 @@ out.evades = [settle(row('assassin'), fire(29), true), settle(row('assassin'), f
 out.stone = [settle(row('ogre', { conditions: ['Petrified'] }), fire(29), false), settle(typed('T', { conditions: ['Petrified'] }), [{ amount: 9, type: null }], false)].map((x) => x[0]);
 out.golem = settle(row('iron-golem', { hp: 70 }), fire(28), false);
 out.flesh = settle(row('flesh-golem'), [{ amount: 21, type: 'lightning' }], true);
+out.down = settle(row('iron-golem', { hp: 0 }), fire(29), false);
 out.troll = settle(row('troll', { hp: 20 }), fire(28), false);
 out.zombie = [settle(row('zombie', { hp: 10, hpMax: 15 }), fire(11), false, 13), settle(row('zombie', { hp: 10, hpMax: 15 }), fire(11), false, 12),
   settle(row('zombie', { hp: 10, hpMax: 15 }), [{ amount: 11, type: 'radiant' }], false, 20)];
@@ -317,6 +331,7 @@ out.kinds = f.callDamage(Object.assign(call('x', [{ amount: 15, type: 'fire' }, 
 """)
         self.assertEqual((got["evades"], got["stone"]), ([0, 14, 29], [14, 4]))
         self.assertEqual(got["golem"], [0, 28, 80, False, None])                # no higher than it had at most
+        self.assertEqual(got["down"], [0, 0, 0, False, None], "one at 0 does not get up by it")
         self.assertEqual(got["flesh"][:3], [0, 10, 50])
         self.assertEqual(got["troll"], [28, 0, 0, False, None])
         stands, falls, holy = got["zombie"]
@@ -570,6 +585,56 @@ class TheDesk(Table):
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 18)
         self.assertEqual({c["name"]: c["hp"] for c in self.shared()["combatants"]}["Ogre"], 58)
 
+    def test_a_hero_missed_while_another_save_is_open(self):
+        """The next save was asked before the sheet's own save failed: the DM is told what to put on by hand."""
+        dm = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        self.cast("Ice Storm", {**BALL, "damage": [{"amount": 10, "type": "cold"}, {"amount": 4, "type": "bludgeoning"}]})
+        self.cast("Hold Person", HOLD)
+        self.until(dm, "() => document.querySelectorAll('.cast-call').length === 2")
+        dm.click("button[aria-label='Ask for the save against Ice Storm, cast by Kim Ironhand']")
+        dm.click(".call-who button:text-is('Ann Ashdown')")
+        dm.click(".call-form button:text-is('Ask 1')")
+        dm.click("button[aria-label='Ann Ashdown made it']")
+        held, slow = [], [True]
+        dm.route("**/api/characters/ann**", lambda r: r.fallback() if r.request.method == "GET" else held.append(r) if slow[0] else r.abort())
+        dm.click(".call-open button:text-is('Apply to 1')")
+        self.press(dm, "Ask for the save")
+        dm.click(".call-form button:text-is('Ask 1')")
+        self.shows(dm, "Hold Person", ".call-open")
+        self.assertTrue(held, "her sheet was not on its way")
+        slow[0] = False
+        for r in held:
+            r.abort()
+        self.told(dm, "Another save is open by now, so put it on by hand with Hit: Ann Ashdown 5 cold and 2 bludgeoning.")
+        self.assertFalse(dm.evaluate("() => window.said.some((t) => t.includes('still in the save'))"))
+        self.assertEqual((self.disk("characters", "ann")["hp"]["current"], self.shared()["call"]["label"]), (28, "Hold Person"))
+
+    def test_the_evasion_of_a_hero(self):
+        rogue = {"classes": [{"class": "rogue", "subclass": None, "level": 9}]}
+        self.keep("characters", {**hero("ann", "Ann Ashdown"), **rogue})
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), **rogue, "conditions": ["Incapacitated"]})
+        dm = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        for passed, left, words_ in ((False, 5, "takes 5 (Evasion)"), (True, 0, "takes nothing (Evasion)")):
+            before = {h: self.disk("characters", h)["hp"]["current"] for h in ("ann", "kim")}
+            self.cast("Fireball", {**BALL, "damage": [{"amount": 10, "type": "fire"}]})
+            self.shows(dm, "Fireball", ".cast-call")
+            self.press(dm, "Ask for the save")
+            for who in ("Ann Ashdown", "Kim Ironhand"):
+                dm.click(f".call-who button:text-is('{who}')")
+            dm.click(".call-form button:text-is('Ask 2')")
+            for who in ("Ann Ashdown", "Kim Ironhand"):
+                dm.click(f"button[aria-label='{who} {'made it' if passed else 'failed'}']")
+            with self.subTest(passed=passed):
+                self.assertIn(words_, dm.locator(".call-open li:has-text('Ann')").inner_text())
+                self.assertNotIn("Evasion", dm.locator(".call-open li:has-text('Kim')").inner_text())
+                dm.click(".call-open button:text-is('Apply to 2')")
+                self.came(lambda: self.disk("characters", "kim")["hp"]["current"], before["kim"] - (5 if passed else 10))
+                self.came(lambda: self.disk("characters", "ann")["hp"]["current"], before["ann"] - left)
+        self.assertEqual([e["payload"]["amount"] for e in self.story("damage_taken") if e["characterId"] == "ann"], [5])
+        self.assertEqual(dm.crashed, [])
+
     def test_a_hero_takes_two_kinds_as_one_blow(self):
         self.keep("characters", {**hero("ann", "Ann Ashdown"), "concentration": {"name": "Bless", "spellId": "bless"},
                                  "inventory": [{"id": "r", "name": "Cloak", "equipped": True, "attunement": False,
@@ -603,8 +668,10 @@ class TheDesk(Table):
         dm = self.desk()
         dm.wait_for_timeout(1100)
         self.assertEqual(dm.locator(".ritual-note").count(), 0)
+        self.cast("Wish", None, ritual=True, minutes=99999)        # no such Ritual, so nothing is said
         self.cast("Detect Magic", None, ritual=True, minutes=10)
         self.shows(dm, "Kim Ironhand casts Detect Magic as a Ritual. 10 minutes pass.", ".ritual-note")
+        self.assertEqual(dm.locator(".ritual-note").count(), 1)
         shoot(dm, "ritual", ".ritual-note")
         self.press(dm, "Put it away")
         self.assertEqual(dm.locator(".ritual-note").count(), 0)

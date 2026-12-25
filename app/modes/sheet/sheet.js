@@ -34,6 +34,7 @@ import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
 import { armed, rollModeBar, takeRollMode } from './rollmode.js';
 import { giveSlotBack } from '../../core/casting.js';
+import { forgetTry } from './agree.js';
 import { castSpell, fontButton, otherTime, ritualButton } from './cast.js';
 import { addedDice, extrasBar, stand, swing } from './extras.js';
 import { useRow } from './use.js';
@@ -1490,6 +1491,7 @@ function spendPanel(d) {
 }
 
 async function spendResource(r, amount) {
+  forgetTry();
   await saveCharacter((c) => {
     const state = { ...(c.resourceState || {}) };
     const cur = state[r.name] ?? r.max;
@@ -1632,6 +1634,7 @@ function freeCast(d, name) {
 
 /** A tap on a slot's stones: it is spent on something unnamed. */
 async function spendSlot(level, pact) {
+  forgetTry();
   const saved = await saveWorked((c, d) => {
     const { error, events, ...spent } = engineUseSlot(c, d, level, { pact });
     if (error) throw new Error(error);
@@ -1648,6 +1651,7 @@ async function spendSlot(level, pact) {
  * The casting was no casting, so this turn has not had its slot either.
  */
 async function slotBack(level) {
+  forgetTry();
   await saveCharacter((c) => giveSlotBack(c, level));
   draw();
 }

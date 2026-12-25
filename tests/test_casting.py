@@ -93,6 +93,23 @@ class Concentration(unittest.TestCase):
         self.assertEqual(got, [[[long], None, ["Commune"]], [[long], None, ["Water Walk"]], [[], "Bless", []],
                                [["You are concentrating on Bless. Casting it again ends the first one."], "Bless", ["Bless"]]])
 
+    def test_a_time_typed_another_way_is_as_long(self):
+        got = rules("""
+          const h = hero('cleric', 9, { concentration: 'Bless' });
+          say(['10 Minutes', '10minutes', '1 HOUR', '10 minutes', 'Action', '1 minuteman'].map((castingTime) => { const s = { ...spell('cure-wounds'), castingTime };
+            return [casting.needsFocus(s), casting.ritualMinutes(s), keys(cast(h, s)).length]; }));""")
+        self.assertEqual(got, [[True, 20, 1], [True, 20, 1], [True, 70, 1], [True, 20, 1], [False, 10, 0], [False, 10, 0]])
+
+    def test_a_feature_that_casts_it_as_an_action(self):
+        """Pact of the Chain: "as a Magic action". The Ritual and a slot keep the spell's own hour."""
+        got = rules("""
+          const h = hero('warlock', 3, { concentration: 'Hex', inventory: [{ id: 'i', name: 'Incense', qty: 9, valueGp: 10 }],
+            choices: { 'eldritch-invocation-1': 'pact-of-the-chain' } });
+          const held = (how) => keys(cast(h, 'find-familiar', how)).includes('concentration:Hex');
+          const done = cast(h, 'find-familiar', { free: true }, { agreed: ['material:uses:i'] });
+          say([held({ free: true }), held({}), held({ ritual: true }), done.ok, done.hero.concentration]);""")
+        self.assertEqual(got, [False, True, True, True, "Hex"])
+
     def test_another_device_changed_it_meanwhile(self):
         got = rules("""
           const h = hero('wizard', 5, { concentration: 'Bless' });
@@ -209,6 +226,28 @@ class Materials(unittest.TestCase):
         got = rules("""say([{ name: 'Diamond worth 300 GP' }, { name: 'Ink, 2.5 gp' }, { name: 'Ruby (1,500GP), once 9 GP' }, { name: 'Rope of 30 gpf' },
           { name: 'Agate, 5 GP', costCp: 70 }, { name: 'Agate', valueGp: 2, costCp: 70 }, { name: 'Dust, 0.001 GP' }, { name: 'Coal', valueGp: 0 }].map(mat.worthOf));""")
         self.assertEqual(got, [30000, 250, 150000, None, 70, 200, None, None])
+
+    def test_a_bargain_is_worth_what_the_book_asks(self):
+        got = rules("""
+          const stock = await import(app + 'modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          const buy = (name, share) => { const item = catalog.find((i) => i.name === name); return stock.carry(item, Math.round(item.costCp * share)); };
+          const inks = [0.5, 1, 1.2].map((share) => buy('Ink', share));
+          say([[['Holy Symbol (Amulet)', 'bless'], ['Holy Water', 'protection-from-evil-and-good'], ['Ink', 'illusory-script']].map(([name, id]) => {
+              const item = buy(catalog.find((i) => i.name.toLowerCase() === name.toLowerCase())?.name, 0.95);
+              const h = hero('cleric', 9, { inventory: [item] });
+              const got = agree(h, id);
+              return [cast(h, id).questions.map((q) => q.state), got.hero.inventory.length, got.without];
+            }), inks.map((i) => [i.costCp, i.listCp ?? null, mat.worthOf(i)])]);""")
+        self.assertEqual(got, [[[[], 1, []], [["uses"], 0, []], [["uses"], 0, []]],
+                               [[500, 1000, 1000], [1000, None, 1000], [1200, None, 1200]]])
+
+    def test_a_feature_that_needs_no_material(self):
+        """Dragon Companion: "without a Material component", from a slot as well as free."""
+        got = rules("""
+          const ask = (level, how) => cast(hero('', 0, { classes: [{ class: 'sorcerer', subclass: 'draconic-sorcery', level }] }), 'summon-dragon', how);
+          say([ask(17, {}), ask(18, {}), ask(18, { pool: 'Free Summon Dragon' })].map((g) => [g.ok, g.paid, keys(g), g.without]));""")
+        self.assertEqual(got, [[False, None, ["material:missing:0"], []], [True, "slot", [], []], [True, "pool", [], []]])
 
     def test_there_it_asks_and_is_used_up(self):
         got = rules("""
@@ -425,12 +464,12 @@ class WhatTheDmIsAsked(unittest.TestCase):
                          "its first hit is no save's")
         self.assertEqual(got[3], {"spellId": "hold-person", "save": "wis", "dc": 15, "half": False, "damage": [], "targets": 2})
 
-    def test_the_fourteen_nobody_rolls_for_ask_too(self):
+    def test_the_seventeen_nobody_rolls_for_ask_too(self):
         got = rules(self.ASK + """say(['calm-emotions', 'confusion', 'counterspell', 'enlarge-reduce', 'faerie-fire', 'gust-of-wind', 'hideous-laughter', 'levitate',
-          'polymorph', 'ray-of-enfeeblement', 'resilient-sphere', 'reverse-gravity', 'slow', 'true-polymorph', 'magic-missile', 'fire-bolt', 'haste', 'bless'].map((id) => {
+          'polymorph', 'ray-of-enfeeblement', 'resilient-sphere', 'reverse-gravity', 'slow', 'true-polymorph', 'enthrall', 'animal-messenger', 'scrying', 'magic-missile', 'fire-bolt', 'haste', 'bless'].map((id) => {
             const cls = spell(id).classes[0].toLowerCase(); const a = asked(cls, 17, id); return a && a.save + a.dc + a.damage.length; }));""")
-        self.assertEqual(got[:14], [f"{a}180" for a in ("cha", "wis", "con", "con", "dex", "str", "wis", "con", "wis", "con", "dex", "dex", "wis", "wis")])
-        self.assertEqual(got[14:], [None] * 4)
+        self.assertEqual(got[:17], [f"{a}180" for a in ("cha", "wis", "con", "con", "dex", "str", "wis", "con", "wis", "con", "dex", "dex", "wis", "wis", "wis", "cha", "wis")])
+        self.assertEqual(got[17:], [None] * 4)
 
     def test_the_players_words(self):
         got = rules("""const a = { save: 'wis', dc: 15, targets: 2 };

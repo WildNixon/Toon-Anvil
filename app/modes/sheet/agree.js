@@ -88,11 +88,18 @@ export async function askFirst(spell, how, mech) {
 
 /* A save can land and its answer be lost, and the look that follows it too.
  * The player is told that it was not saved, and presses again. So what the last
- * try would have left is kept, and a hero who stands just so has paid. */
+ * try would have left is kept, and a hero who stands just so has paid. Only
+ * for a minute, and not once the player has changed the slots by hand: after
+ * that a hero can stand just so with nothing paid. */
 const PAID = ['slotState', 'pactUsed', 'resourceState', 'slotTurn', 'concentration', 'inventory', 'hasMaterials'];
 const paidParts = (hero) => JSON.stringify(PAID.map((k) => hero[k] ?? null));
-let unsure = null;      // { hero, spell, left, got }
-const landed = (hero, spell) => unsure?.hero === hero.id && unsure.spell === spell.name && unsure.left === paidParts(hero);
+const SURE_AFTER = 60000;
+let unsure = null;      // { hero, spell, left, got, at }
+const landed = (hero, spell) => unsure?.hero === hero.id && Date.now() - unsure.at < SURE_AFTER
+  && unsure.spell === spell.name && unsure.left === paidParts(hero);
+
+/** Slots or points were changed by hand: what a lost try would have left says nothing any more. */
+export function forgetTry() { unsure = null; }
 
 /** Did the last try at this spell pay after all? Then there is nothing more to choose or to ask. */
 export const paidAlready = (spell) => landed(getState().character, spell);
@@ -125,7 +132,7 @@ export async function payCast(spell, how, mech, yes) {
       if (!out.ok) throw new Error(refusal(out.reason, spell, how));
       got = { ...out, was: d };
       const left = paidParts(out.hero);
-      sure = left === before ? null : { hero: c.id, spell: spell.name, left, got };
+      sure = left === before ? null : { hero: c.id, spell: spell.name, left, got, at: Date.now() };
       put(c, out.hero);
     });
     if (!saved) { unsure = sure || unsure; return null; }

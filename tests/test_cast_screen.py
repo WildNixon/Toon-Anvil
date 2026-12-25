@@ -199,6 +199,37 @@ class SlowPhone(Casting):
         self.assertEqual(self.kim()["slotState"], {"3": 2})
 
 
+    def refused(self):
+        """A Fireball that never reached the server, and a server that is back."""
+        self.caster("wizard", 5, ["fireball"])
+        page = self.book()
+        page.route("**/api/characters/kim*", lambda r: r.abort())
+        self.cast(page, "Fireball")
+        self.until(page, "() => window.said.some((t) => t.startsWith('Not saved'))")
+        page.unroute("**/api/characters/kim*")
+        self.heard_all(page)
+        self.assertEqual((self.kim().get("slotState") or {}, self.spells()), ({}, []))
+        return page
+
+    def test_a_slot_tapped_away_does_not_pay_for_a_refused_one(self):
+        page = self.refused()
+        page.locator("main .stone-line", has_text="Level 3").locator("button:not(.stone-back)").first.click()
+        self.came(lambda: self.kim().get("slotState"), {"3": 1})
+        page.wait_for_timeout(600)
+        self.cast(page, "Fireball")
+        self.came(lambda: [p.get("spell") for p in self.spells()], [None, "Fireball"])
+        self.assertEqual(self.kim()["slotState"], {"3": 2})
+
+    def test_after_a_minute_a_refused_one_is_forgotten(self):
+        page = self.refused()
+        self.keep("characters", {**self.kim(), "slotState": {"3": 1}})          # spent on another device
+        self.heard_all(page)
+        page.evaluate("() => { const now = Date.now; Date.now = () => now() + 61000; }")
+        self.cast(page, "Fireball")
+        self.came(lambda: [p.get("spell") for p in self.spells()], ["Fireball"])
+        self.assertEqual(self.kim()["slotState"], {"3": 2})
+
+
 class Rituals(Casting):
     def test_with_no_slot_left(self):
         self.caster("wizard", 3, ["detect-magic", "find-familiar", "magic-missile"], slotState={"1": 4, "2": 2})

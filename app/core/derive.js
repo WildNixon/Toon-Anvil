@@ -435,8 +435,10 @@ export function derive(character, sources = {}) {
       if ((e._from?.classLevel ?? totalLevel) >= Number(lvl)) {
         // Whatever capitals an import gave them.
         for (const n of names.map(spellName)) {
-          // Free at will, or free while its pool lasts; otherwise a slot.
-          const free = { ...(e.atWill ? { atWill: true } : {}), ...(e.pool ? { pool: e.pool } : {}) };
+          // Free at will, or free while its pool lasts; otherwise a slot. The
+          // free casting may take another time, and a feature may waive the materials.
+          const free = { ...(e.atWill ? { atWill: true } : {}), ...(e.pool ? { pool: e.pool } : {}),
+            ...(e.castingTime ? { castingTime: e.castingTime } : {}), ...(e.noMaterial ? { noMaterial: true } : {}) };
           const had = alwaysPrepared.find((s) => s.name === n);
           if (had) Object.assign(had, free);
           else alwaysPrepared.push({ name: n, from: e._from?.name, atLevel: Number(lvl), ...free,

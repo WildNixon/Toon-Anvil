@@ -1300,26 +1300,43 @@ export async function applyCall(statOf = (c) => c.stat || null) {
     const c = find(d.id) || { id: d.id, name: d.name };
     try {
       // eslint-disable-next-line no-await-in-loop
-      done.push({ ...d, ...await landOnHero(c, rules3.savedParts(call, d.id)) });
+      done.push({ ...d, ...await landOnHero(c, call) });
     } catch { missed.push(d); }
   }
   if (missed.length) {
-    askAgain(call, missed.map((d) => d.id));
-    toast(`${missed.map((d) => d.name).join(' and ')}: the sheet could not be saved, so nothing landed on them. `
-      + 'They are still in the save. Press Apply again.', 'bad');
+    const back = askAgain(call, missed.map((d) => d.id));
+    toast(`${missed.map((d) => d.name).join(' and ')}: the sheet could not be saved, so nothing landed on them. ${back
+      ? 'They are still in the save. Press Apply again.'
+      : `Another save is open by now, so put it on by hand with Hit: ${missed.map((d) => `${d.name} ${leftWords(call, d.id)}`).join('; ')}.`}`, 'bad');
   }
   return done;
 }
 
+const hurts = (parts) => parts.some((p) => p.amount > 0);
+/** What the save leaves this hero of each kind, before their defences. Evasion is on the sheet. */
+const leftOn = (call, id, hero) => rules3.savedParts(call, id, { evades: rules3.heroEvades(call, derive(hero, rules || {})) });
+
+/** The same as the DM reads it: "9 bludgeoning and 7 cold". */
+function leftWords(call, id) {
+  const hero = (getState().characters || []).find((x) => x.id === find(id)?.characterId);
+  return (hero ? leftOn(call, id, hero) : rules3.savedParts(call, id)).filter((p) => p.amount > 0)
+    .map((p) => `${p.amount}${p.type ? ` ${p.type}` : ''}`).join(' and ') || 'nothing';
+}
+
 /** What is left of a save, on a hero's own sheet and in the Story. */
-async function landOnHero(c, parts) {
-  if (!parts.some((p) => p.amount > 0)) return { amount: 0, downed: false };
+async function landOnHero(c, call) {
+  if (!hurts(rules3.savedParts(call, c.id))) return { amount: 0, downed: false };
   let res = null;
   await changeHero(c, (hero) => {
+    // Runs again when another device was first: by the hero as they are then.
+    res = null;
+    const parts = leftOn(call, c.id, hero);
+    if (!hurts(parts)) return hero;
     const out = strikeParts(hero, rules, parts);
     res = out.res;
     return out.hero;
   });
+  if (!res) return { amount: 0, downed: false };
   const { landed, downed, ended } = outcome(res, 0);
   const who = { characterId: c.characterId || null };
   await logAfter('damage_taken', { target: c.name, amount: landed, via: 'dm' }, who);
@@ -1328,10 +1345,10 @@ async function landOnHero(c, parts) {
   return { amount: landed, downed };
 }
 
-/** Put these back into the save with the answers they gave. */
+/** Put these back into the save with the answers they gave. False when another save is open by now. */
 function askAgain(call, ids) {
   if (!state.call) state.call = { ...call, targets: [], answers: {} };
-  else if (state.call.id !== call.id) return;      // another save by now: the toast has said it
+  else if (state.call.id !== call.id) return false;
   for (const id of ids) {
     if (!find(id) || state.call.targets.includes(id)) continue;
     state.call.targets = [...state.call.targets, id];
@@ -1339,6 +1356,7 @@ function askAgain(call, ids) {
   }
   if (!state.call.targets.length) state.call = null;
   publish({ quiet: true });
+  return true;
 }
 
 /* ---------- a cast that asks for a save ---------- */
@@ -1357,9 +1375,13 @@ export function answerCast(id) {
   state.asked = [...state.asked.filter((x) => x !== id), id].slice(-rules3.ASKED_KEPT);
 }
 
+// The book's longest is 70 minutes. A day and ten leaves room for homebrew.
+const RITUAL_MOST = 1450;
+const isMinutes = (n) => Number.isInteger(n) && n >= 1 && n <= RITUAL_MOST;
+
 /** Rituals cast since this page was opened, until pressed away: [{ id, characterId, spell, minutes }]. */
 export const ritualsHeard = () => (castLines || []).filter((ev) => ev.payload?.ritual === true && typeof ev.id === 'string'
-  && !seenRituals.has(ev.id) && Number.isFinite(ev.payload.minutes))
+  && !seenRituals.has(ev.id) && isMinutes(ev.payload.minutes))
   .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
     spell: String(ev.payload.spell || 'a spell').slice(0, 60), minutes: ev.payload.minutes }));
 

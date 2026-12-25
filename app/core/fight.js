@@ -693,10 +693,16 @@ export function savedParts(call, id, { evades = false } = {}) {
   return partsOf(call).map((p) => ({ amount: left(p.amount), type: p.type }));
 }
 
+/** Does this save leave less to whoever has Evasion? */
+const evadable = (call) => call.ability === 'dex' && Boolean(call.half);
+
+/** A hero with Evasion, by their sheet as derive() has it. It does nothing while they are Incapacitated. */
+export const heroEvades = (call, d) => evadable(call) && !d.condition.idle.length && d.features.some((f) => f.name === 'Evasion');
+
 /** What each one takes: all of it, half of it or none. Null with no damage. */
-export function callDamage(call, id) {
+export function callDamage(call, id, how = {}) {
   if (!call.damage || !call.answers[id]) return null;
-  return savedParts(call, id).reduce((n, p) => n + p.amount, 0);
+  return savedParts(call, id, how).reduce((n, p) => n + p.amount, 0);
 }
 
 /**
@@ -726,21 +732,22 @@ export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng } = {
     const stat = statOf(c);
     const defence = (key) => (Array.isArray(c[key]) ? c[key] : parseDefences(stat?.[key]));
     const { stone } = conditionRules(c.conditions);
-    const evades = call.ability === 'dex' && call.half && !idle(c)
+    const evades = evadable(call) && !idle(c)
       && traitsOf(stat).some((t) => /^Evasion$/i.test(t.name));
     let amount = 0;
     let healed = 0;
     let radiant = false;
+    const before = Number(c.hp) || 0;
     for (const p of savedParts(call, c.id, { evades })) {
       const type = String(p.type || 'untyped').toLowerCase();
       const absorbs = traitsOf(stat).some((t) => t.name.toLowerCase() === `${type} absorption`);
       const n = mitigate(p.amount, type, { resistances: stone ? [type] : defence('resistances'),
         vulnerabilities: defence('vulnerabilities'), immunities: absorbs ? [] : defence('immunities') }).amount;
-      if (absorbs) { healed += n; continue; }
+      // One that is at 0 already does not get up again by it.
+      if (absorbs) { if (before > 0) healed += n; continue; }
       amount += n;
       if (type === 'radiant' && n > 0) radiant = true;
     }
-    const before = Number(c.hp) || 0;
     const had = Number(c.temp) || 0;
     const spared = Math.min(had, amount);
     let hp = Math.min(Number(c.hpMax) || before, Math.max(0, before - amount + spared + healed));

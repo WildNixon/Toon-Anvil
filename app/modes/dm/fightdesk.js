@@ -25,8 +25,8 @@ import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { conditionRules } from '../../core/conditions.js';
 import {
-  ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, foeEdge, hitChance,
-  leftToDm, multiattack, readActions, saveMod, spread, timerWords, traitEdge, usualDamage,
+  ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, foeEdge, heroEvades,
+  hitChance, leftToDm, multiattack, readActions, saveMod, spread, timerWords, traitEdge, usualDamage,
 } from '../../core/fight.js';
 import * as runner from './runner.js';
 
@@ -255,18 +255,21 @@ function callPanel({ characters, sources, monsters, redraw }) {
     const c = find(id);
     if (!c) continue;
     const a = call.answers[id];
-    const takes = callDamage(call, id);
+    // A hero's bonus is on their sheet, with what hampers them, and so is Evasion.
+    const hero = heroOf(c, characters);
+    const sheet = hero && derive(hero, sources);
+    const evades = Boolean(sheet) && heroEvades(call, sheet);
+    const takes = callDamage(call, id, { evades });
     const line = el('li', { class: `call-one${a ? (a.pass ? ' is-made' : ' is-failed') : ' is-waiting'}` },
       el('strong', {}, c.name),
       el('span', { class: 'call-said' }, c.kind === 'pc' && !a && session.isOpen()
         ? 'asked on their phone' : answerWords(call, a)),
-      takes === null ? null : el('span', { class: 'call-takes' }, takes ? `takes ${takes}` : 'takes nothing'));
+      takes === null ? null : el('span', { class: 'call-takes' }, 
+        `${takes ? `takes ${takes}` : 'takes nothing'}${evades ? ' (Evasion)' : ''}`));
     const acts = el('span', { class: 'btnrow' });
     if (!a) {
-      // The app can roll for anybody whose bonus it knows. A hero's is on
-      // their sheet, with what hampers them.
-      const hero = heroOf(c, characters);
-      const save = hero ? derive(hero, sources).saves?.[call.ability] : null;
+      // The app can roll for anybody whose bonus it knows.
+      const save = sheet?.saves?.[call.ability] || null;
       const mod = hero ? save?.mod : saveMod(stat(c), call.ability);
       if (save?.fails) {
         acts.append(el('span', { class: 'muted fine' }, 'cannot make this save'));
