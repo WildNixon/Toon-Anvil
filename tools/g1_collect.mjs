@@ -56,6 +56,12 @@ globalThis.fetch = async (url, opts) => {
   }
 };
 
+/* A shelf's keys are drawn at random, so that they tell a player nothing. Here
+   the draw is a count, so that two runs write the same rows. No rule reads it. */
+let drawn = 0;
+Object.defineProperty(globalThis.crypto, 'getRandomValues', { configurable: true,
+  value: (into) => { for (let i = 0; i < into.length; i += 1) { drawn += 1; into[i] = Math.imul(drawn, 2654435761) >>> 0; } return into; } });
+
 const started = new Date().toISOString();
 const json = async (rel) => JSON.parse(await readFile(path.join(ROOT, rel), 'utf8'));
 const load = async (rel) => {

@@ -15,6 +15,20 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- **A player's screen no longer says what a shop sold or what was won.** At an
+  open table the server reads each purchase and each haggle a player sends. One
+  in another player's hero's name is refused; so is a purchase of something the
+  player is not shown, and haggling further than the DM allows, more than
+  fifteen dearer, or at a shop that does not haggle. The DM, and a game with no
+  table open, write as before.
+- **A haggle in the Story is held at both ends.** One that said a hero pays
+  thousands of percent more stood as written. It now stands at fifteen dearer,
+  the most a run of lost tries could come to.
+- **A new shop's stock keys say nothing.** They began with a thing's place on
+  the shelf, so a gap showed how much was under the counter. Shops kept before
+  this keep their keys.
+
 ## [3.8.0] - 2026-12-25
 
 An item that is worn does what it says. Wands count their charges, potions are

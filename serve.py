@@ -2569,7 +2569,8 @@ class Handler(SimpleHTTPRequestHandler):
 
         if mod is not None:
             seats = mod.read().get("open")
-            why = mod.refuse_readers(events, mod.whoami(self._token()) if seats else None)
+            poster = mod.whoami(self._token()) if seats else None
+            why = mod.refuse_readers(events, poster) or mod.refuse_counter(events, poster)
             if why:
                 return self._send_json({"error": why}, 403)
 
