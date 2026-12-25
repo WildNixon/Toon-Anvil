@@ -2423,8 +2423,9 @@ _SAVE_DC = re.compile(r"(\bsave) DC \d+")
 
 
 def _cast_heard(ev: dict) -> dict:
-    """A cast as the other players hear of it: what it is and what was rolled,
-    and not the save the DM is asked for. Whether the DC is said is the DM's."""
+    """A cast, or the dice of one, as the other players hear of it: what it is
+    and what was rolled, and not the save the DM is asked for. Whether the DC is
+    said is the DM's."""
     line = ev.get("payload")
     if isinstance(line, dict):
         line = {k: _SAVE_DC.sub(r"\1", v) if isinstance(v, str) else v for k, v in line.items() if k != "ask"}
@@ -2493,7 +2494,7 @@ def redact_events(events: list, profile: dict | None) -> list:
                     ev.pop("summary", None)
             out.append(ev)
             continue
-        if kind == "spell_cast" and ev.get("characterId") not in (profile.get("characterIds") or []):
+        if kind in ("spell_cast", "roll") and ev.get("characterId") not in (profile.get("characterIds") or []):
             ev = _cast_heard(ev)
 
         out.append(ev)

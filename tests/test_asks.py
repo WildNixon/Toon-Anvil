@@ -91,6 +91,13 @@ class AtTheServer(unittest.TestCase):
         self.assertEqual(table.redact_events([line], KIM)[0], line)            # the caster's own
         self.assertEqual(table.redact_events([line], DM)[0], line)
         self.assertIn("ask", line["payload"])
+        # The dice of that cast are a line of their own, in every phone's Dice list.
+        dice = {"id": "e2", "type": "roll", "characterId": "kim", "payload": {"label": "Fireball, DEX save DC 13", "total": 28},
+                "summary": "Fireball, DEX save DC 13: 28"}
+        told = table.redact_events([dice], ann)[0]
+        self.assertEqual((told["payload"], told["summary"]), ({"label": "Fireball, DEX save", "total": 28}, "Fireball, DEX save: 28"))
+        for who in (KIM, DM):
+            self.assertEqual(table.redact_events([dice], who)[0], dice)
 
     def test_the_range_of_a_dc(self):
         """5: proficiency 3, and 16 to 20 in the best score. An honest one is always in it."""
@@ -647,6 +654,7 @@ class FromTheSheet(Table):
         kim = self.open("sheet", token=self.kim)
         kim.set_viewport_size({"width": 390, "height": 844})
         kim.evaluate(FALLS, MID)                                 # each d6 a 4: 32 fire
+        ann = self.open("sheet", token=self.ann)
         kim.click("main .tabs button:text-is('Spells')")
         self.tap(kim, "Fireball")
         self.shows(kim, "The DM is asked: DEX save DC 14")
@@ -672,6 +680,9 @@ class FromTheSheet(Table):
                   [("kim", "Ogre", 32), ("kim", "Stone Golem", 32), ("kim", "Zombie", 32)])
         self.came(lambda: [e["payload"]["name"] for e in self.story("kill")], ["Zombie"])
         shoot(dm, "whole-desk-landed")
+        # Ann's phone names the spell and its dice, and not the DC.
+        self.shows(ann, "Fireball, DEX save", ".dice-rail")
+        self.assertNotIn("DC", ann.inner_text(".dice-rail"))
         shoot(kim, "whole-phone-landed")
         # A second slot on this very turn is asked about, by the desk's own mark. The
         # ids of the Story are dealt by the same dice, so those have to fall another way.
@@ -693,7 +704,7 @@ class FromTheSheet(Table):
         self.press(kim, "Cast it, and let Hold Person go", ".action-sheet")
         self.shows(dm, "Kim Ironhand casts Detect Magic as a Ritual. 10 minutes pass.", ".ritual-note")
         shoot(dm, "whole-desk-ritual")
-        self.assertEqual((dm.crashed, kim.crashed), ([], []))
+        self.assertEqual((dm.crashed, kim.crashed, ann.crashed), ([], [], []))
 
 
 if __name__ == "__main__":
