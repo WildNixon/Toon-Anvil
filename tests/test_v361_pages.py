@@ -100,6 +100,26 @@ class EveryKind(Door):
         self.assertEqual(self.disk("custom-monsters", "ink-blob")["hp"], 22)
         self.to_the_sheet("Oath of Ink", "paladin", 7, "Signed Name", "1d6 psychic damage", "Blot")
 
+    def test_a_sheet_opened_before_the_save_is_back_gets_it_too(self):
+        page = self.bench()
+        self.drop(page, "tools.json")
+        self.review(page)
+        self.saved(page, "Oath of Ink")
+        self.keep("characters", {**hero("lee", "Lee"), "classes": [{"class": "paladin", "subclass": None, "level": 7}]})
+        page = self.page(role="player", last="lee")
+        page.goto(f"{self.base}/#build")
+        name, held = "Oath of Ink (homebrew)", []
+        page.wait_for_selector(f"main option:text-is('{name}')", state="attached")
+        page.route("**/api/characters/lee*", lambda r: held.append((r, r.fetch())) if r.request.method == "PUT" else r.fallback())
+        page.locator("select", has=page.locator(f"option:text-is('{name}')")).select_option(label=name)
+        self.came(lambda: page.wait_for_timeout(50) or len(held), 1)
+        page.goto(f"{self.base}/#sheet")
+        page.click("main [data-rendered='sheet'] button:text-is('Features')")
+        page.wait_for_selector("main h3:text-is('Features')")
+        self.assertNotIn("Signed Name", page.inner_text("main"))
+        held[0][0].fulfill(response=held[0][1])
+        self.shows(page, "Signed Name", "main")
+
     def test_pasted_text(self):
         page = self.bench()
         self.press(page, "Paste text")
