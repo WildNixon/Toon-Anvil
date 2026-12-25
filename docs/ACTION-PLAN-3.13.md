@@ -23,7 +23,31 @@ and a player's side, and put in an order as an update. The pictures are in
 `docs/CHECKS-WIRING.html`: what joins to what, and where a check sits in an
 evening at the table.
 
-Nothing here is built. No file under `app/` was changed.
+## 0. Where it stands
+
+Most of it is built, on the branch `claude/confident-hypatia-aaj15h`, joined
+with 3.12.0. It is not released: the version is still 3.12.0. Sections 1 to 7
+are the plan as it was written before that.
+
+| ID | Built | Still to do |
+|---|---|---|
+| CHK-01 | All, in `core/fight.js` and not in a new file | |
+| CHK-02 | All | |
+| CHK-03 | All | |
+| CHK-04 | For a DC the player types. Halfling Luck and Indomitable Might are named beside the chance and not counted in it | A DC the DM says, with CHK-05 |
+| CHK-05 | On the DM's own screen: pick the check and the DC, ask out loud, press "Watch for it", and each roll is marked as it comes | The call on the players' phones. It needs the server |
+| CHK-06 | All | |
+| CHK-07 | All. Heavy armour's disadvantage on Stealth counts too, which it did not before | |
+| CHK-08 | The chance, and the count of who passed, on the DM's screen | One call to every phone, with CHK-05 |
+| CHK-09 | A foe's passive Perception and skills, to roll in a fight | A hero's Stealth total kept as the DC to find them |
+| CHK-10 | Help with a skill | Help with a tool |
+| CHK-11 | | All |
+| CHK-12 | All | |
+| CHK-13 | What a tool makes, with materials and days | Starting one |
+| CHK-14 | All | |
+
+Where it meets 3.12's talk: Reliable Talent counts there, and a Help for the
+next check neither counts there nor is used up, because a talk has its own.
 
 ## 1. The research, source by source
 
@@ -251,12 +275,13 @@ is reviewed by somebody who did not write it.
 
 ## 8. What has not been tried
 
-Nothing in this plan is built, so nothing in it has been used. Three of the
-eight sources could not be read. The 2024 rules for tool and skill together,
-the Lucky feat, and the cost and time of crafting are written from memory and
-not from the SRD file. A group check is a rule of the DM's book, and whether
-the SRD carries it was not checked. The numbers in section 1 were worked out
-by a short program written for this plan, not by code in the app. The 3.11.0
-code was read on its branch and not run. 3.12's code was not read at all: its
-builders' branches are not on GitHub, so section 6 rests on its plan and its
-design.
+No evening has been played with it: it has been used by tests and by programs
+that press the buttons, and not by people. Three of the eight sources could
+not be read, and the Lucky feat is written from memory.
+
+Read in the SRD since the plan was written: a tool and a fitting skill
+together give advantage; making a thing costs half its price and takes a day
+for every 10 GP, shared among those who work on it; the DC to influence
+somebody is 15 or their Intelligence, whichever is higher. A group check is
+**not** in the SRD. The app says "at least half" and does not name the SRD
+for it.
