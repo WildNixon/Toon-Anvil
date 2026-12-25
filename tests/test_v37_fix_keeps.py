@@ -153,6 +153,42 @@ class Rules(unittest.TestCase):
         self.assertEqual(got, ["lost", {"things": {"Rope": 1, "Crown": 1}, "coins": {"gp": 905}},
                                {"things": {"Rope": 1, "Crown": 1, "Oil": 1}, "coins": {"gp": 1005}}])
 
+    def test_the_very_same_chest_is_left(self):
+        """Nothing is known of an earlier save, and it is there: its coins too, not only its things."""
+        got = self.node(self.KEEP + """
+          await real.put('chests', chest('party', [{ id: 'r1', name: 'Rope', qty: 2 }], { gp: 50 }));
+          await box.put('chests', chest('party', [{ id: 'r1', name: 'Rope', qty: 2 }], { gp: 50 }));
+          for (let i = 0; i < 3; i += 1) { landed.clear(); await save(); }
+          const same = await inside('party');
+          await box.put('chests', chest('party', [{ id: 'r1', name: 'Rope', qty: 3 }], { gp: 60 }));
+          await save();
+          console.log(JSON.stringify([same, await inside('party')]));
+        """)
+        self.assertEqual(got, [{"things": {"Rope": 2}, "coins": {"gp": 50}}, {"things": {"Rope": 3}, "coins": {"gp": 60}}])
+
+    def test_a_lost_answer_and_then_a_second_hand(self):
+        """It was written, the answer was lost, and somebody took a coin before it was saved again."""
+        got = self.node(self.KEEP + """
+          await real.put('chests', chest('party', [{ id: 'r1', name: 'Rope', qty: 1 }], { gp: 5 }));
+          const deaf = (writes) => Object.assign(Object.create(real), { put: async (kind, r) => {
+            if (kind !== 'chests') return real.put(kind, r);
+            if (writes) await real.put(kind, structuredClone(r));
+            throw new Error('lost'); } });
+          const spend = async () => { const c = await real.get('chests', 'party');
+            await real.put('chests', { ...c, currency: { gp: c.currency.gp - 1 } }); };
+          const fill = (gp) => box.put('chests', chest('party', [{ id: 'b1', name: 'Crown', qty: 1 }], { gp }));
+          const out = [];
+          for (const [gp, tries] of [[900, [true]], [1000, [false]], [1100, [true, false]], [1200, [true, true]]]) {
+            await fill(gp);
+            for (const writes of tries) { await save(deaf(writes)).catch(() => {}); await spend(); }
+            await save(); await save();
+            out.push(await inside('party'));
+          }
+          console.log(JSON.stringify(out));
+        """)
+        self.assertEqual([x["things"] for x in got], [{"Rope": 1, "Crown": 1}] * 4)
+        self.assertEqual([x["coins"]["gp"] for x in got], [904, 1003, 1101, 1199])
+
     def test_what_came_with_an_adventure_never_turns_up_by_chance(self):
         got = self.node("""
           const { makeShop } = await import(`${at}/modes/shop/stock.js`);

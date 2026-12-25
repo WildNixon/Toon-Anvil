@@ -434,19 +434,27 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
     }
   }
 
-  /** True when something was written. */
+  /**
+   * True when something was written. Each write leaves a mark in the chest's
+   * `saves`: when only the answer was lost, that says it is in there already,
+   * also when somebody took a coin out since.
+   */
   const keepChest = async (key, record, found) => {
     let there = found;
     for (let tries = 0; ; tries += 1) {
       if (there?._error) throw new Error('the party chest in your library cannot be read');
       let last = landed.get(key)?.id === record.id ? landed.get(key) : { named: new Map() };
-      // Written last time, and only the answer was lost: not a second time.
-      if (last.tried && there && same(there, last.tried.record)) last = { id: record.id, ...last.tried };
+      const arrived = last.tried?.findLast((t) => there?.saves?.includes(t.mark));
+      if (arrived) last = { id: record.id, ...arrived };
+      // The very same one, by the ids of its things. Coins have none.
+      else if (!last.held && record.inventory?.some((x) => x?.id) && there && same(there, { ...record, saves: there.saves })) last = { ...last, held: record };
       const named = new Map(last.named);
-      const next = there ? intoChest(there, record, last.held, named) : record;
+      const next = there ? intoChest(there, record, last.held, named) : { ...record };
       const kept = { id: record.id, held: structuredClone(record), named };
       if (there && same(there, next)) { landed.set(key, kept); return false; }
-      landed.set(key, { ...last, id: record.id, tried: { record: structuredClone(next), held: kept.held, named } });
+      const mark = Math.random().toString(36).slice(2, 12);
+      next.saves = [...listOf(there?.saves), mark].slice(-8);
+      landed.set(key, { ...last, id: record.id, tried: [...(last.tried || []), { mark, held: kept.held, named }] });
       try {
         // Only onto what was read: somebody may be at that chest now.
         // eslint-disable-next-line no-await-in-loop
