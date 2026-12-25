@@ -108,3 +108,4 @@ order, is D2.
 - 2026-12-24: D1 and D3 to D6 answered by the user, each picked from a list in the founding session; the words quoted are the user's. MKT-01 and MKT-02 gained what D6 and D4 ask for. My reading, not the user's words: "a little" in D4 is one step of the five at most.
 - 2026-12-25: D7, on the user's words. 3.12 follows 3.11; its milestone and rows are written when its plan is.
 - 2026-12-25: M5, lane G5 and SOC-01 to SOC-06, from `docs/ACTION-PLAN-3.12.md` and `research/3.12-design.md`. The Count table is as it was made, before any PASS, with the six new rows added.
+- 2026-12-25: `research/3.12-design.md` and contract G5 brought into line with 3.11.0 (`b4a1865`), before any lane or builder. SOC-01 to SOC-06 stand as written; the band is untouched.
