@@ -235,7 +235,7 @@ function customPart(shop, change, follows) {
   const top = !['unfriendly', 'neutral', 'friendly'].includes(repute(set).id);
   const hides = repute(now).reserve && !repute(set).reserve;
   return el('div', { class: 'shop-rule', 'data-custom': '' },
-    el('label', { class: 'check', style: 'white-space:normal' }, el('input', {
+    el('label', { class: 'check' }, el('input', {
       type: 'checkbox', checked: on, 'aria-label': 'Good custom raises it by one step',
       onChange: (e) => { const ticked = e.target.checked; change((s, paid) => setCustom(ownRegard(s, paid), ticked, paid)); },
     }), ' Good custom raises it by one step'),

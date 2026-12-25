@@ -346,9 +346,9 @@ function hagglePart(derived) {
         title: ways[way].open ? '' : 'It failed today. Try it again tomorrow.',
         onClick: () => haggle(way),
       }, derived ? `${label} ${sign(derived.skills[way].mod)}` : label))),
-      el('small', {}, [`${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left today`,
-        advantage ? 'you have Advantage with a friend' : null,
-        failed.length ? `${failed.join(' and ')} failed today` : null].filter(Boolean).join(', ')),
+      el('small', {}, [`${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left today.`,
+        advantage ? 'You have Advantage with a friend.' : null,
+        failed.length ? `${failed.join(' and ')} failed today.` : null].filter(Boolean).join(' ')),
       el('small', {}, 'A threat that fails costs 10%, not 5. A lie found out ends it for the day.')));
 }
 

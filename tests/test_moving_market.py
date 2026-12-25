@@ -373,17 +373,19 @@ class Screens(Shown):
 
     def test_a_price_that_moved_sells_nothing_until_it_is_pressed_again(self):
         page = self.counter({**SHOP, "custom": {"on": False, "from": 0}})
-        # Another phone buys one while this one cannot hear of it: the label stands, the price does not.
-        page.evaluate("""async () => { const { db } = await import('/core/db.js'); const read = db.eventsAfter.bind(db);
-          const at = await read('', {}); window.deaf = true;
-          db.eventsAfter = async (c, o) => (window.deaf ? { events: [], cursor: c || at.cursor, held: {} } : read(c, o)); }""")
-        self.says(("purchase", {"stockKey": "k2", "good": "plate-armor", "regionId": "r1", "priceCp": 150000}),
-                  ("purchase", {"stockKey": "k1", "good": "rope", "regionId": "r1", "priceCp": 100}))
-        page.evaluate("() => { window.deaf = false; document.querySelector(\"button[aria-label='Buy Rope for 1 GP']\").click(); }")
+        # Another phone buys one. This one's read of the Story is on its way when the old label is pressed.
+        held, wait = [], [True]
+        page.route(re.compile(r"/api/events\?cursor="), lambda r: held.append(r) if wait else r.continue_())
+        self.says(("purchase", {"stockKey": "k1", "good": "rope", "regionId": "r1", "priceCp": 100}))
+        page.click("button[aria-label='Buy Rope for 1 GP']")
+        self.came(lambda: bool(held), True)
+        wait.clear()
+        for asked in held:
+            asked.continue_()
         self.shows(page, "The price is now 1 GP, 1 SP", "#toast")
-        self.assertEqual((len(self.story("purchase")), self.disk("characters", "kim")["inventory"]), (2, []))
+        self.assertEqual((len(self.story("purchase")), self.disk("characters", "kim")["inventory"]), (1, []))
         page.click("button[aria-label='Buy Rope for 1 GP, 1 SP']")
-        self.came(lambda: len(self.story("purchase")), 3)
+        self.came(lambda: len(self.story("purchase")), 2)
         said = self.story("purchase")[-1]["payload"]
         self.assertEqual((said["good"], said["regionId"], said["day"]), ("rope", "r1", 12))
         self.assertEqual(said["priceCp"], 110)
@@ -399,15 +401,18 @@ class Screens(Shown):
         self.assertRegex(page.inner_text(".goods tr:has(button):has-text('Rope')"), r"\b1\b")
 
     def test_good_custom_at_the_counter_and_on_the_desk(self):
-        self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 31000}))
+        self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 31000}), ("purchase", {"stockKey": "k1", "day": 12}),
+                  ("purchase", {"stockKey": "k2", "day": 1}))
         desk = self.desk()
+        self.shows(desk, "2 of 3", self.FOLD)          # one rope sold today; the plate of day 1 has come in again
+        self.assertNotIn("0 of 1", desk.inner_text(self.FOLD))
         self.shows(desk, "310 of 500 GP spent here", self.FOLD)
         self.shows(desk, "1 of 1", self.FOLD)
         self.shows(desk, "next on day", self.FOLD)
         page = self.counter()
         self.says(("purchase", {"stockKey": "gone", "good": "x", "priceCp": 19000}))
         self.shows(page, "Friendly: Tobias takes a twentieth off, for good custom.", ".stall-regard")
-        self.shows(page, "you have Advantage", ".haggle")
+        self.shows(page, "You have Advantage", ".haggle")
         self.assertNotIn("Cloak of Protection", page.inner_text(".goods"))
         self.assertEqual(self.disk("shops", "s1"), SHOP, "nothing was written")
 
