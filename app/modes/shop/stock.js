@@ -10,7 +10,8 @@
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
 import { slug } from '../../core/rules2024.js';
-import { clampRepute, HAGGLE_LOWEST, haggleRules, repute, tidy } from './pricing.js';
+import { clampRepute, haggleRules, repute, tidy } from './pricing.js';
+import { haggledSoFar, leftNow } from './market.js';
 
 export const SHOP_TYPES = {
   general:   { label: 'General store', kinds: ['gear'], markup: 1.0 },
@@ -43,12 +44,16 @@ const VENDORS = ['Aldric', 'Brenna', 'Corvin', 'Delphine', 'Ewan', 'Fenna',
 export const RARITY_CP = { common: 10000, uncommon: 40000, rare: 400000,
   'very rare': 4000000, legendary: 20000000 };
 
+/** The wondrous things that are used up. They say so only in their prose, so they are named here. */
+const USED_UP = new Set(['bead-of-force', 'bead-of-nourishment', 'dust-of-disappearance', 'dust-of-dryness',
+  'dust-of-sneezing-and-choking', 'feather-token-anchor', 'feather-token-bird', 'feather-token-fan',
+  'feather-token-swan-boat', 'feather-token-tree', 'feather-token-whip', 'sovereign-glue', 'universal-solvent']);
+
 /**
- * Used once and gone: a potion, an arrow. The table's own note: "Halve the
- * value for a consumable item other than a Spell Scroll". A wondrous thing
- * that is used up says so only in its prose, and is priced whole.
+ * Used once and gone: a potion, an arrow, a pinch of dust. The table's own
+ * note: "Halve the value for a consumable item other than a Spell Scroll".
  */
-export const usedUp = (item) => /^potion\b/i.test(item?.kind || '')
+export const usedUp = (item) => USED_UP.has(item?.id) || /^potion\b/i.test(item?.kind || '')
   || /ammunition/i.test(item?.qualifier || '') || /^ammunition\b/i.test(item?.name || '');
 
 /**
@@ -213,7 +218,7 @@ export function makeShop(catalog, typeKey, sizeKey, { campaignId = null, random 
     id: `shop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     name: `${vendor}'s ${type.label}`,
     vendor, type: typeKey, size: sizeKey, campaignId,
-    standing: 0, factionId: null, haggle: haggleRules(null),
+    standing: 0, factionId: null, haggle: haggleRules(null), custom: { on: true, from: 0 },
     // The dearest few are not on the shelf. They are shown to friends, until the DM says otherwise.
     holdBack: true,
     stock: holdBack(stock),
@@ -285,32 +290,46 @@ export const onShelf = (shop) => (shop?.stock || [])
   .filter((item) => !item.reserve || repute(standingOf(shop)).reserve);
 
 /**
- * What is left of each thing, what this hero's haggling has come to, and how
- * many times they have tried today. A day that the campaign does not count is
- * one long day. The attitude never stands past what the DM allows now, even
- * when it was won under a looser rule, and never more than fifteen dearer:
- * a line in the Story is only what some screen wrote.
+ * What is left of each thing on this day, what this hero's haggling has come
+ * to, and how many times they have tried today. A day that the campaign does
+ * not count is one long day. The attitude never stands past what the DM
+ * allows now, even when it was won under a looser rule, and never more than
+ * fifteen dearer: a line in the Story is only what some screen wrote.
  */
 export function standing(shop, events, characterId = null, day = null) {
-  const sold = {};
-  let attitude = 0;
-  let tried = 0;
-  for (const ev of events) {
-    if (ev.payload?.shopId !== shop.id) continue;
-    if (ev.type === 'purchase') sold[ev.payload.stockKey] = (sold[ev.payload.stockKey] || 0) + 1;
-    else if (ev.type === 'haggle' && ev.characterId === characterId) {
-      attitude = Number(ev.payload.attitude) || 0;
-      // One from before tries were counted has no day: it was some earlier day.
-      if (day === null || ev.payload.day === day) tried += 1;
-    }
-  }
-  const left = {};
-  for (const item of shop.stock || []) left[item.key] = Math.max(0, item.qty - (sold[item.key] || 0));
-  const rules = haggleRules(shop);
-  // Where the DM has ended haggling, the price asked is the price: what was
-  // won or lost before is set aside, and comes back if haggling does.
-  return { left, attitude: rules.on ? Math.max(HAGGLE_LOWEST, Math.min(rules.most, attitude)) : 0, tried,
-    triesLeft: Math.max(0, rules.tries - tried) };
+  const { attitude, tried, triesLeft } = haggledSoFar(shop, events, characterId, day);
+  return { left: leftNow(shop, events, day), attitude, tried, triesLeft };
+}
+
+/**
+ * Whether the DM is offered to price this shop again: it was opened before
+ * 3.7 put prices right. Every shop made since has all three of these, and
+ * none before had them unless the DM set each by hand.
+ */
+export const wasPricedBefore = (shop) => shop?.priced !== true
+  && ['factionId', 'haggle', 'standing'].some((field) => shop?.[field] === undefined);
+
+/**
+ * An old shop with its prices from the books as they are now, and nothing
+ * else changed. No chance in it, so a second press gives the same. A thing no
+ * book has keeps its price: `unknown` counts those, `changed` the prices that
+ * are another than before.
+ */
+export function priceAgain(shop, catalog) {
+  const markup = SHOP_TYPES[shop.type]?.markup || 1;
+  const called = (text) => String(text || '').trim().toLowerCase();
+  let changed = 0;
+  let unknown = 0;
+  const stock = (shop.stock || []).map((row) => {
+    const id = /^a?\d+-(.+)$/.exec(row.key)?.[1];
+    const entry = (id && (catalog.find((i) => i.id === id) || catalog.find((i) => i.replaces === id)))
+      || catalog.find((i) => called(i.name) === called(row.name));
+    if (!(entry?.costCp > 0)) { unknown += 1; return row; }
+    const priceCp = Math.max(1, tidy(entry.costCp * markup));
+    if (priceCp !== row.priceCp) changed += 1;
+    return { ...row, priceCp, costCp: entry.costCp };
+  });
+  return { shop: { ...shop, stock, priced: true }, changed, unknown };
 }
 
 /** The kept shops of one campaign, or of no campaign at all. */

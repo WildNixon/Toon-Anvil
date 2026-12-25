@@ -52,7 +52,17 @@ class WhatAPlayerIsSent(unittest.TestCase):
         seen = table.redact_shop({**SHOP, "factionId": "fac-salt-guild-abc", "standing": 5}, PLAYER)
         self.assertNotIn("factionId", seen)
         self.assertNotIn("salt", json.dumps(seen).lower())
-        self.assertEqual(seen["standing"], 5)
+        self.assertEqual((seen["standing"], seen["regard"]), (5, 5))
+
+    def test_how_good_custom_is_counted_is_never_sent(self):
+        # What a player is told is the regard in effect, and not when the DM last spoke or what they took off.
+        for more in ({}, {"factionId": "fac-salt-guild-abc"}, {"regard": 9}):
+            seen = table.redact_shop({**SHOP, **more, "standing": 1, "custom": {"on": False, "from": 41200}}, PLAYER)
+            with self.subTest(more):
+                self.assertNotIn("custom", seen)
+                self.assertNotIn("41200", json.dumps(seen))
+                self.assertEqual(seen["regard"], 1)
+        self.assertEqual(len(table.redact_shop({**SHOP, "regard": 9}, PLAYER)["stock"]), 2)
 
     def test_a_regard_that_is_no_number_is_neutral(self):
         for odd in ("friendly", None, [], {"a": 1}, "nan", "inf", "5", True, float("inf"), float("nan")):
@@ -62,7 +72,7 @@ class WhatAPlayerIsSent(unittest.TestCase):
         self.assertEqual(len(self.names({**SHOP, "standing": -(10 ** 400)})), 2)
         self.assertEqual([len(self.names({**SHOP, "standing": n})) for n in (1.4, 1.5, 2.5)], [2, 3, 3])
         self.assertEqual(table.redact_shop("not a shop", PLAYER), "not a shop")
-        self.assertEqual(table.redact_shop({"id": "x", "stock": "none"}, PLAYER), {"id": "x", "stock": "none"})
+        self.assertEqual(table.redact_shop({"id": "x", "stock": "none"}, PLAYER), {"id": "x", "stock": "none", "regard": 0})
 
     def test_the_rule_is_the_one_every_other_route_uses(self):
         self.assertIs(table.PLAYER_SEES["shops"], table.redact_shop)
@@ -267,7 +277,7 @@ class AtTheCounter(Screens):
     def test_haggling_ends_where_the_dm_said(self):
         page = self.counter({**SHOP, "haggle": {"on": True, "tries": 1, "most": 5}})
         self.shows(page, "1 try left today", ".haggle")
-        self.press(page, "Haggle")
+        page.click(".haggle button[data-way='persuasion']")
         self.came(lambda: len(self.story("haggle")), 1)
         said = self.story("haggle")[0]["payload"]
         self.assertLessEqual(said["attitude"], 5)
@@ -324,7 +334,7 @@ class AtAnOpenTable(Screens):
         self.shows(page, "Cloak of Protection", ".goods")
         page.click("button[aria-label='Buy Rope for 9 SP, 5 CP']")
         self.came(lambda: [e["payload"]["stockKey"] for e in self.story("purchase")], ["k1"])
-        self.press(page, "Haggle")
+        page.click(".haggle button[data-way='persuasion']")
         self.came(lambda: len(self.story("haggle")), 1)
         said = self.story("haggle")[0]
         self.assertEqual(said["characterId"], "kim")
@@ -373,11 +383,11 @@ class OnTheDesk(Screens):
         # Past the most there is, it is kept at the most, and the box says so.
         page.fill(f"{fold} input[aria-label='Most off, in percent']", "50")
         page.press(f"{fold} input[aria-label='Most off, in percent']", "Tab")
-        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 30})
+        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 30, "dc": 15})
         self.until(page, "(s) => document.querySelector(s)?.value === '30'", f"{fold} input[aria-label='Most off, in percent']")
         page.fill(f"{fold} input[aria-label='Most off, in percent']", "10")
         page.press(f"{fold} input[aria-label='Most off, in percent']", "Tab")
-        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 10})
+        self.came(lambda: self.disk("shops", "s1").get("haggle"), {"on": True, "tries": 3, "most": 10, "dc": 15})
         page.fill(f"{fold} input[aria-label='Regard for the party']", "-7")
         page.press(f"{fold} input[aria-label='Regard for the party']", "Tab")
         self.came(lambda: self.disk("shops", "s1")["standing"], -7)

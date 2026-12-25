@@ -9,11 +9,15 @@ import { wholeLog } from '../../core/events.js';
 import { activeCampaign, priceModFor } from '../../core/campaign.js';
 import { field } from '../../ui/kit.js';
 import {
-  HAGGLE_MOST, HAGGLE_TRIES, REPUTE_MAX, REPUTE_MIN, asPrice, clampRepute, haggleRules, repute, unitPrice,
+  HAGGLE_DC, HAGGLE_MOST, HAGGLE_TRIES, REPUTE_MAX, REPUTE_MIN, asPrice, clampRepute, haggleRules, repute,
 } from '../shop/pricing.js';
 import {
-  SHOP_TYPES, SETTLEMENT, editShelf, findInCatalog, loadCatalog, makeShop, standing, standingOf, shopsOf,
+  SHOP_TYPES, SETTLEMENT, editShelf, findInCatalog, loadCatalog, makeShop, priceAgain, standing, standingOf, shopsOf,
+  wasPricedBefore,
 } from '../shop/stock.js';
+import {
+  askingPrice, followFaction, hereOf, nextCart, regardNow, setCustom, setRegard, tradeOf,
+} from '../shop/market.js';
 import { aboutItem } from '../shop/describe.js';
 import { smithy } from '../shop/magic.js';
 
@@ -63,8 +67,8 @@ const KINDS = { weapon: 'Weapon', armor: 'Armour', gear: 'Gear', magic: 'Magic' 
  * of a button. A button that is drawn again under the finger is never pressed.
  */
 function shelves(shop, edit = null, note = null) {
-  const { left } = standing(shop, events);
-  const regard = standingOf(shop);
+  const here = hereOf(campaign);
+  const { left } = standing(shop, events, null, here.day);
   const wrap = el('div', { class: 'scroll-x' });
   const table = el('table', { class: edit ? 'shop-shelf shelf-draft' : 'shop-shelf' });
   const head = edit ? ['Item', 'Kind', 'Book price', 'Its price, in GP', 'Asked', 'Count', '']
@@ -91,7 +95,8 @@ function shelves(shop, edit = null, note = null) {
       onChange: keep, onBlur: keep });
   };
   for (const item of shop.stock) {
-    const ask = (cp) => asPrice(unitPrice(cp, 0, priceModFor(campaign), regard));
+    const ask = (cp) => asPrice(askingPrice(shop, { ...item, priceCp: cp }, events, here).priceCp);
+    const { demand } = askingPrice(shop, item, events, here);
     const asked = el('td', { class: 'mono', 'data-head': 'Asked' }, ask(item.priceCp));
     const kind = [KINDS[item.kind] || item.kind, item.rarity || (item.kind === 'magic' ? 'no rarity' : null)]
       .filter(Boolean).join(', ');
@@ -99,11 +104,12 @@ function shelves(shop, edit = null, note = null) {
       table.append(el('tr', {},
         el('td', {}, el('strong', {}, item.name),
           item.reserve ? el('small', { class: 'shelf-kept' }, 'Kept for friends') : null,
+          demand > 1 ? el('small', { class: 'shelf-kept' }, `Bought up here: ${Math.round((demand - 1) * 100)}% dearer`) : null,
           aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
         el('td', {}, kind),
         el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
         asked,
-        el('td', { class: 'mono' }, String(left[item.key]))));
+        el('td', { class: 'mono' }, `${left[item.key]} of ${item.qty}`)));
       continue;
     }
     table.append(el('tr', { 'data-row': item.key },
@@ -178,22 +184,84 @@ function shelfDesk(shop, edit) {
 /** Why the price asked is not the price written: the region, and the regard. */
 function whyAsked(shop) {
   const mod = priceModFor(campaign);
-  const step = repute(standingOf(shop));
+  const step = repute(regardNow(shop, events).now);
   const parts = [mod !== 1 ? `the region's prices are ×${mod}` : null,
     step.mod !== 1 ? `${step.label.toLowerCase()} regard makes it ×${step.mod}` : null].filter(Boolean);
   return el('p', { class: 'muted', style: 'font-size:14px' },
     'Book price is what the rules say it is worth. Asked is what a player pays before haggling: '
-    + `this keeper's own price${parts.length ? `, and ${parts.join(', and ')}` : ''}.`);
+    + `this keeper's own price${parts.length ? `, and ${parts.join(', and ')}` : ''}. What the party buys up is dearer in this region for ten days.`);
 }
+
+/** When goods come in, for a campaign that counts its days. */
+function carts(shop) {
+  const next = nextCart(shop, hereOf(campaign).day);
+  return next === null ? null
+    : el('p', { class: 'muted', 'data-carts': '' }, `Goods come in every ${tradeOf(shop).every} days, next on day ${next}.`);
+}
+
+/** A shop from before 3.7, whose prices the DM may have worked out again: one tap, no question. */
+function pricedBefore(shop, redraw) {
+  if (!wasPricedBefore(shop)) return null;
+  return el('div', { class: 'btnrow', 'data-price-again': '' },
+    el('button', { class: 'act ghost', onClick: async () => {
+      let done = null;
+      try {
+        catalog = await loadCatalog();
+        // Worked out from the shop as it is stored: another screen may have done it already.
+        await changeRecord('shops', shop, (now) => {
+          done = wasPricedBefore(now) ? priceAgain(now, catalog) : null;
+          return done ? done.shop : now;
+        });
+      } catch (err) { toast(String(err.message || err), 'bad'); return; }
+      await readShops();
+      toast(done ? `${done.changed} of ${shop.stock.length} prices changed${
+        done.unknown ? `. ${done.unknown} ${done.unknown === 1 ? 'thing is' : 'things are'} in no book, and kept as they were` : ''}`
+        : 'Another screen has priced it again already', 'ok');
+      redraw();
+    } }, 'Price it again'),
+    el('span', { class: 'muted' }, 'This shop was opened before prices were put right.'));
+}
+
+const gold = (cp) => (cp / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+/** Whether good custom raises the regard, how far it has come, and what it has done. */
+function customPart(shop, change, follows) {
+  const { set, now, step, raised, on, spent, need } = regardNow(shop, events);
+  if (follows) {
+    return el('div', { class: 'shop-rule' },
+      el('p', { class: 'shop-says' }, `Good custom does not raise it while it follows ${follows.name}.`));
+  }
+  const here = Math.max(0, spent - (Number(shop.custom?.from) || 0));
+  const top = !['unfriendly', 'neutral', 'friendly'].includes(repute(set).id);
+  const hides = repute(now).reserve && !repute(set).reserve;
+  return el('div', { class: 'shop-rule', 'data-custom': '' },
+    el('label', { class: 'check', style: 'white-space:normal' }, el('input', {
+      type: 'checkbox', checked: on, 'aria-label': 'Good custom raises it by one step',
+      onChange: (e) => { const ticked = e.target.checked; change((s, paid) => setCustom(ownRegard(s, paid), ticked, paid)); },
+    }), ' Good custom raises it by one step'),
+    raised ? el('button', { class: 'act ghost small',
+      onClick: () => change((s, paid) => setRegard(s, now, paid)) }, `Set the regard to ${step} (${now})`) : null,
+    el('p', { class: 'shop-says' }, !on ? 'However much the party spends here, the regard stays as you set it.'
+      : raised ? `Good custom has made it ${step}.${hides ? ' What is kept for friends stays hidden until you set the regard yourself.' : ''
+      } ${gold(here)} of ${gold(need)} GP spent here.`
+        : top ? `A shop that is ${repute(set).label} is not raised by custom.`
+          : shop.factionId ? 'The faction it followed is gone. Set its regard, and good custom counts again.'
+            : `${gold(here)} of ${gold(need)} GP spent here towards it.`));
+}
+
+/** A shop whose faction is gone follows nobody, once the DM has said anything of its regard. */
+const ownRegard = (shop, spent) => (shop.factionId && !factionOf(shop) ? followFaction(shop, null, spent) : shop);
 
 /**
  * What the DM decides about one shop: how it regards the party, and how far
- * a player may haggle. `change(fn)` keeps it: at once for an open shop, in
- * the draft for one not open yet.
+ * a player may haggle. `change(fn)` keeps what `fn(shop, spent)` gives: at
+ * once for an open shop, in the draft for one not open yet. `spent` is the
+ * coin the party has spent there, as the Story has it when it is kept.
  */
 function rulesOf(shop, change) {
   const regard = standingOf(shop);
-  const step = repute(regard);
+  const current = regardNow(shop, events);
+  const step = repute(current.now);
   const rules = haggleRules(shop);
   const follows = factionOf(shop);
   // Kept when the box is left as well as when it changes: a box drawn again
@@ -206,7 +274,7 @@ function rulesOf(shop, change) {
       // and is not taken for something still to be saved when drawn again.
       e.target.value = String(typed);
       e.target.defaultValue = String(typed);
-      if (typed !== value) change((s) => set(s, typed));
+      if (typed !== value) change((s, spent) => set(s, typed, spent));
     };
     return el('input', { type: 'number', min: String(lo), max: String(hi), step: '1', value: String(value),
       'aria-label': label, 'data-keep': `shop-rule:${shop.id}:${label}`, ...more, onChange: keep, onBlur: keep });
@@ -216,31 +284,34 @@ function rulesOf(shop, change) {
   const factions = campaign?.factions || [];
   box.append(el('div', { class: 'shop-rule' },
     field('Regard for the party', num('Regard for the party', regard, REPUTE_MIN, REPUTE_MAX,
-      (s, v) => ({ ...s, standing: v }), follows ? { disabled: true } : {})),
+      (s, v, spent) => setRegard(ownRegard(s, spent), v, spent), follows ? { disabled: true } : {})),
     factions.length ? field('Follows a faction', el('select', {
       'aria-label': 'Follows a faction',
-      onChange: (e) => change((s) => {
-        const f = factions.find((x) => x.id === e.target.value);
-        return { ...s, factionId: f ? f.id : null, standing: f ? clampRepute(f.standing) : standingOf(s) };
-      }),
+      onChange: (e) => {
+        const f = factions.find((x) => x.id === e.target.value) || null;
+        change((s, spent) => followFaction(s, f, spent));
+      },
     }, el('option', { value: '', selected: !follows }, 'None: its own regard'),
     ...factions.map((f) => el('option', { value: f.id, selected: follows?.id === f.id }, f.name)))) : null,
     el('p', { class: 'shop-says', 'data-repute': step.id },
-      el('strong', {}, step.label), `: ${shop.vendor || 'the keeper'} ${step.says}.`,
+      el('strong', {}, step.label), `: ${shop.vendor || 'the keeper'} ${current.raised && !repute(regard).reserve ? step.asks || step.says : step.says}.`,
       follows ? ` It moves with ${follows.name}'s standing.` : ` From ${REPUTE_MIN} to ${REPUTE_MAX}.`)));
+  box.append(customPart(shop, change, follows));
 
   box.append(el('div', { class: 'shop-rule' },
     el('label', { class: 'check' }, el('input', {
       type: 'checkbox', checked: rules.on, 'aria-label': 'Players may haggle here',
-      onChange: (e) => change((s) => ({ ...s, haggle: { ...haggleRules(s), on: e.target.checked } })),
+      onChange: (e) => { const on = e.target.checked; change((s) => ({ ...s, haggle: { ...haggleRules(s), on } })); },
     }), ' Players may haggle here'),
     rules.on ? field('Tries for each hero, a day', num('Tries for each hero, a day', rules.tries, 1, HAGGLE_TRIES,
       (s, v) => ({ ...s, haggle: { ...haggleRules(s), tries: v } }))) : null,
     rules.on ? field('Most off, in percent', num('Most off, in percent', rules.most, 0, HAGGLE_MOST,
       (s, v) => ({ ...s, haggle: { ...haggleRules(s), most: v } }))) : null,
+    rules.on ? field('How stubborn the keeper is (DC)', num('How stubborn the keeper is (DC)', rules.dc, ...HAGGLE_DC,
+      (s, v) => ({ ...s, haggle: { ...haggleRules(s), dc: v } }))) : null,
     el('p', { class: 'shop-says' }, !rules.on ? 'The price asked is the price.'
       : !step.haggles ? `As things stand nobody haggles here: ${step.label.toLowerCase()} regard.`
-        : `A win takes 5% or more off, a loss puts 5% on. Nobody gets past ${rules.most}% off.`)));
+        : `A win takes 5% or more off, a loss puts 5% on, and a failed threat 10%. A way that failed is shut for that hero until the next day, and a lie found out ends their haggling for the day. Nobody gets past ${rules.most}% off.`)));
   return box;
 }
 
@@ -251,7 +322,7 @@ function haggledHere(shop) {
   if (!who.length) return null;
   const rules = haggleRules(shop);
   return el('ul', { class: 'shop-haggled' }, who.map((id) => {
-    const { attitude, tried } = standing(shop, events, id, campaign?.day ?? null);
+    const { attitude, tried } = standing(shop, events, id, hereOf(campaign).day);
     const name = heroes.find((h) => h.id === id)?.name || 'Somebody';
     return el('li', {}, `${name}: ${attitude > 0 ? `${attitude}% off` : attitude < 0 ? `${-attitude}% dearer` : 'the price asked'}`
       + `, ${Math.min(tried, rules.tries)} of ${rules.tries} tries today`);
@@ -337,7 +408,7 @@ export function shopsPanel(draw) {
           redraw();
         },
       }, 'Open this shop')));
-    panel.append(rulesOf(draft, (fn) => { draft = fn(draft); afterPress(redraw); }));
+    panel.append(rulesOf(draft, (fn) => { draft = fn(draft, 0); afterPress(redraw); }));
     panel.append(whyAsked(draft));
     panel.append(shelfDesk(draft, edit));
     panel.append(shelves(draft, edit, note));
@@ -347,8 +418,12 @@ export function shopsPanel(draw) {
     const fold = el('details', { style: 'margin-top:14px', 'data-shop': shop.id });
     fold.setAttribute('data-keep', `shop-fold:${shop.id}`); fold.setAttribute('data-opened', 'false');
     fold.append(el('summary', { style: 'cursor:pointer;font-weight:600' }, shop.name));
+    fold.append(carts(shop) || '', pricedBefore(shop, redraw) || '');
     fold.append(rulesOf(shop, async (fn) => {
-      try { await changeRecord('shops', shop, fn); } catch (err) {
+      // What was spent up to now, and not when this was drawn: the count starts again from here.
+      events = await wholeLog().catch(() => events);
+      const { spent } = regardNow({ ...shop, regard: undefined }, events);
+      try { await changeRecord('shops', shop, (s) => fn(s, spent)); } catch (err) {
         toast(String(err.message || err), 'bad'); return;
       }
       await readShops();
