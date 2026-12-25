@@ -631,8 +631,9 @@ function easeExhaustion(character, derived) {
  * Long rest: full HP, all slots, resources and Hit Dice back, -1 exhaustion.
  * The rules end no other condition, but nearly all have run out after eight
  * hours, so they go. The sheet asks first, and `over` names those that do.
+ * `spellOver` is false for a spell that the DM lets last longer than that.
  */
-export function longRest(character, derived, { over = null } = {}) {
+export function longRest(character, derived, { over = null, spellOver = true } = {}) {
   if (!(derived.hp.current > 0)) return cannotRest();
   const passed = whatPasses(character, derived,
     over || (character.conditions || []).filter((c) => !OUTLASTS_A_NIGHT.includes(c)));
@@ -644,10 +645,10 @@ export function longRest(character, derived, { over = null } = {}) {
       resourceState: {},
       ...easeExhaustion(character, derived),
       deathSaves: { successes: 0, failures: 0 },
-      concentration: null,
-      ...(character.concentrationId ? { concentrationId: null } : {}),
-      ...(character.concentrationSaves || character.concentrationLast
-        ? { concentrationSaves: null, concentrationLast: null } : {}),
+      ...(character.concentration && !spellOver ? {} : { concentration: null,
+        ...(character.concentrationId ? { concentrationId: null } : {}),
+        ...(character.concentrationSaves || character.concentrationLast
+          ? { concentrationSaves: null, concentrationLast: null } : {}) }),
       hitDice: { ...(character.hitDice || {}), spent: {}, remaining: derived.level },
       ...passed.patch,
     },

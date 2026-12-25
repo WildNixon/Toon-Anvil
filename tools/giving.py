@@ -11,6 +11,9 @@ app/data/effects.json. A page sends a name out of that list, never a rule.
     left     rounds left over from a fight that is done
     hold     {by, id, spell}: it lasts while that one keeps that concentration
     over     {why, ...}: it does not count now, and may come back
+    said     the DM chose its time
+    longer   the time that had run out when its caster said it was extended
+    calmed   {stance: how it stood}: what the turn of nothing after it ended
 
 A hero who concentrates on a spell of the list has a `concentrationClock`
 {id, name, key, level, time, ends, ...}: when that casting is over, for
@@ -649,7 +652,8 @@ def lasting(clock, entry, fight, bearers) -> dict:
         if _later(e, left):
             # A turn of the bearer's is a moment, and says nothing about another fight.
             new = ("ends", "left") if _dict(e.get("time")).get("turn") else _LENGTH
-            clock = {**{k: v for k, v in clock.items() if k not in new}, **{k: e[k] for k in new if k in e}}
+            clock = {**{k: v for k, v in clock.items() if k not in new}, **{k: e[k] for k in new if k in e},
+                     **({} if _dict(e.get("time")).get("turn") else {"said": True})}
     return clock
 
 
@@ -1005,6 +1009,7 @@ def build(ask, dm, giver=None, brew=None) -> tuple:
         if not dm:
             raise Refused("Only the DM says how long it lasts.", 403)
         entry["time"] = plain_time(ask.get("time"))
+        entry["said"] = True
     return entry, spec
 
 
@@ -1030,12 +1035,14 @@ _LENGTH = ("time", "ends", "left", "day")
 
 
 def _the_better(old, new) -> dict:
-    """The same spell again: the stronger of the two, and the later end. What
+    """The same spell again: the stronger of the two, and the later end, but for
+    a time the DM said (`said`), which counts as long as it is that casting. What
     the DM made up, or another choice of the same spell, is simply the new one."""
     if old.get("over") or old.get("name") != new.get("name") or str(new.get("key")).startswith("own:") \
             or _dict(old.get("hold")).get("id") != _dict(new.get("hold")).get("id"):
         return new
-    keep = (_STRENGTH if _power(old) > _power(new) else ()) + (_LENGTH if _later(old, new) else ())
+    longer = not new.get("said") and (old.get("said") and old.get("hold") or _later(old, new))
+    keep = (_STRENGTH if _power(old) > _power(new) else ()) + ((*_LENGTH, "said") if longer else ())
     return {**{k: v for k, v in new.items() if k not in keep}, **{k: old[k] for k in keep if k in old}}
 
 

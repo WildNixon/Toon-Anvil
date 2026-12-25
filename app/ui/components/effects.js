@@ -546,6 +546,10 @@ export function fill(at, hero, live, redraw) {
 export function restOver(kind) {
   let off = [];
   return {
+    /** Does the spell they hold end with it? A night ends all but what the DM timed. Null: its time is not known. */
+    spell({ concentrationId: id, concentrationClock: clock }) {
+      return id && clock?.id === id && clock.time ? restEnds(kind)(clock) || (kind === 'long' && !clock.said) : null;
+    },
     from(hero) { const out = g.without(hero, restEnds(kind)); off = out.off; Object.assign(hero, out.hero); },
     async tell() {
       for (const e of off) await logAfter('effect_ended', { name: e.name, from: e.from?.name, why: 'rest' }); // eslint-disable-line no-await-in-loop

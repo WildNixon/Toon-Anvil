@@ -741,7 +741,7 @@ function askRest(kind, d) {
   });
 }
 
-/** Has the spell they hold run out after an hour? One nobody knows is left alone. */
+/** Has the spell they hold run out after an hour, by its text? One nobody knows is left alone. */
 function goneInAnHour(d) {
   const known = allSpells || getState().compendium?.spells || [];
   const lasts = d.concentration && known.find((s) => s.name === d.concentration)?.duration;
@@ -755,10 +755,11 @@ async function rest(kind) {
   if (!said) return;
   let res;
   // What was laid on them runs out in that time as well.
-  const { effects, toGive } = getState().character;
-  const over = effects?.length || toGive?.length ? (await needEffects()).restOver(kind) : null;
+  const { effects, toGive, concentrationClock } = getState().character;
+  const over = effects?.length || toGive?.length || concentrationClock ? (await needEffects()).restOver(kind) : null;
   const saved = await saveWorked((c, d) => {
-    res = kind === 'long' ? engineLongRest(c, d, said) : engineShortRest(c, d, { ...said, spellOver: goneInAnHour(d) });
+    const how = { ...said, spellOver: over?.spell(c) ?? (kind === 'long' || goneInAnHour(d)) };
+    res = kind === 'long' ? engineLongRest(c, d, how) : engineShortRest(c, d, how);
     if (res.error) throw new Error(res.error);
     Object.assign(c, res.patch);
     over?.from(c);

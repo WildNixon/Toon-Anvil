@@ -384,11 +384,12 @@ function later(old, e) {
   return span(old) - gone > span(e);
 }
 
-/** The same spell again: the stronger of the two, and the later end. */
+/** The same spell again: the stronger of the two, and the later end, but for a time
+ *  the DM said (`said`), which counts as long as it is that casting. */
 function better(old, e) {
   if (old.over || old.name !== e.name || e.key.startsWith('own:') || old.hold?.id !== e.hold?.id) return e;
   const power = (whole(old.level) - whole(e.level)) || (whole(old.amount) - whole(e.amount));
-  const keep = [...(power > 0 ? STRENGTH : []), ...(later(old, e) ? LENGTH : [])];
+  const keep = [...(power > 0 ? STRENGTH : []), ...(!e.said && ((old.said && old.hold) || later(old, e)) ? [...LENGTH, 'said'] : [])];
   return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !keep.includes(k))),
     ...Object.fromEntries(keep.filter((k) => k in old).map((k) => [k, old[k]])) };
 }
@@ -425,7 +426,7 @@ export function lasting(giver, entry, fight, bearers) {
     if (later(e, left)) {
       const keys = e.time?.turn ? ['ends', 'left'] : LENGTH;
       clock = { ...Object.fromEntries(Object.entries(clock).filter(([k]) => !keys.includes(k))),
-        ...Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]])) };
+        ...Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]])), ...(e.time?.turn ? {} : { said: true }) };
     }
   }
   return { ...giver, concentrationClock: clock };
@@ -458,6 +459,8 @@ export async function entryFor(ask, giver, row) {
   const entry = ask.own ? { ...ask.own, key: `own:${ask.own.name.trim().toLowerCase()}`, rules: ask.own.rules || [] }
     : fromList(ask.key, spec, ask);
   if (ask.time || ask.own) entry.time = ask.time || {};
+  if (ask.time) entry.said = true;
+  if (clock?.longer) entry.longer = clock.longer;
   entry.id = ask.act;
   entry.at = new Date().toISOString();
   entry.from = giver ? { name: giver.name || 'somebody', hero: giver.id } : row ? { name: row.name, row: row.id } : { name: 'the DM', dm: true };

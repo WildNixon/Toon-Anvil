@@ -158,7 +158,37 @@ class Slips(Doors):
         self.assertEqual([x for x in self.ended() if x[0] == "concentration_broken"], [("concentration_broken", "ann", "Haste")], "told once")
 
 
+class Times(last.Last):
+    def test_a_shorter_time_for_who_has_it_already(self):
+        self.fight(1, 1)
+        self.holding("ann", "Bless", "b-1")
+        self.dm_gives("ann", "bless", "bob", time={"rounds": 20})
+        self.dm_gives("ann", "bless", "bob", time={"rounds": 12})
+        self.assertEqual(self.ends("bob", "Bless"), 13)
+        self.give("ann", "bless", "bob")
+        self.assertEqual(self.ends("bob", "Bless"), 13, "the same casting once more says nothing about its time")
+
+
 class AtATable(screens.Table):
+    def test_the_dms_time_lasts_over_a_rest(self):
+        self.table()
+        hp = self.disk("characters", "ann")["hp"]
+        for time_, kind, stays in (({"minutes": 480}, "Short", True), ({"rounds": 10}, "Short", False), ({}, "Long", True), ({"minutes": 480}, "Long", False)):
+            with self.subTest(time=time_, kind=kind):
+                self.give("ann", concentration="Bless", concentrationId=f"b-{len(time_)}{kind}{stays}", concentrationClock=None, effects=[], hp=hp)
+                self.give("bob")
+                self.request("POST", "/api/give", {"act": f"act-{kind}-{stays}-000", "do": "give", "key": "bless", "by": "ann",
+                                                   "to": [{"hero": "bob"}], "time": time_}, token=self.dm)
+                self.assertEqual(self.has("bob"), ["Bless"])
+                ann = self.phone("ann", self.ann)
+                self.overview(ann)
+                ann.click(f"main button:text-is('{kind} rest')")
+                if kind == "Short":
+                    ann.click(".action-sheet button:text-is('Take the rest')")
+                self.told(ann, f"{kind} rest taken")
+                self.came(lambda: (self.disk("characters", "ann").get("concentration"), self.has("bob")), ("Bless", ["Bless"]) if stays else (None, []))
+                ann.close()
+
     def test_two_owed_on_the_screen(self):
         a = self.disk("characters", "ann")
         known = ["haste", "hold-person", "bane"]
