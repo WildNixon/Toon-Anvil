@@ -16,7 +16,9 @@ import { describe } from './events.js';
 import { COIN_CP } from './rules2024.js';
 import { inWords } from './store.js';
 
-export const CHEST = 'chest';
+// Sides that are no hero. No record can have such an id; tools/trading.py says the same.
+export const CHEST = ':chest';
+export const DM = ':dm';
 export const COINS = ['pp', 'gp', 'ep', 'sp', 'cp'];
 export const WAYS = [['approve', 'I approve each trade'], ['free', 'They trade freely, I am told'], ['off', 'No trading']];
 export const running = (t) => t.state === 'open' || t.state === 'waiting';
@@ -217,7 +219,7 @@ async function hereNow(what, body) {
   };
   const lines = [];
   const tell = (t, went, cp, day, more = {}) => t.sides.forEach((side, i) => {
-    if (side.hero === CHEST || side.hero === 'dm' || !(went[0].length || went[1].length)) return;
+    if (side.hero === CHEST || side.hero === DM || !(went[0].length || went[1].length)) return;
     const payload = { with: t.sides[1 - i].name, gave: went[i], got: went[1 - i], delta: cp[1 - i] - cp[i],
       ...(Number.isInteger(day) ? { day } : {}), ...more };
     lines.push({ id: `${t.id}-${t.state}-${i}`, ts: now, type: 'traded', actor: 'table', characterId: side.hero, campaignId: t.campaignId,
@@ -225,7 +227,7 @@ async function hereNow(what, body) {
   });
   const keep = async (t, bags) => {
     const files = [['trades', t]];
-    t.sides.forEach((s, i) => { if (bags[i] && s.hero !== 'dm') files.push([s.hero === CHEST ? 'chests' : 'characters', bags[i]]); });
+    t.sides.forEach((s, i) => { if (bags[i] && s.hero !== DM) files.push([s.hero === CHEST ? 'chests' : 'characters', bags[i]]); });
     try { await db.putTogether(files, lines); } catch (err) { throw new Error(notSaved(err)); }
     return { ok: true, id: t.id, state: t.state, rev: t.rev, missing: t.missing || [] };
   };
@@ -233,7 +235,7 @@ async function hereNow(what, body) {
   if (what === 'back') {
     const t = structuredClone(await db.get('trades', body.trade) || {});
     if (t.state !== 'done') throw new Error('That was taken back already.');
-    const bags = await Promise.all(t.sides.map((s) => (s.hero === 'dm' ? null : bagOf(s.hero, t.campaignId))));
+    const bags = await Promise.all(t.sides.map((s) => (s.hero === DM ? null : bagOf(s.hero, t.campaignId))));
     const [next, went, missing] = backHere(t.sides, t.moved, bags);
     if (!went[0].length && !went[1].length) throw new Error('Nothing of it is there any more, so nothing was taken back.');
     Object.assign(t, { state: 'back', ended: now, missing });
@@ -252,7 +254,7 @@ async function hereNow(what, body) {
     const pile = { inventory: (body.items || []).map((x, i) => ({ ...x, id: `it-${id}-${i}`, qty: x.qty || 1, equipped: false })),
       currency: { ...body.coins } };
     bags = [pile, await readChest(t.campaignId)];
-    t.sides = [sideFrom({ items: pile.inventory.map((x) => ({ id: x.id, qty: x.qty })), coins: body.coins }, pile, 'dm', 'The DM'),
+    t.sides = [sideFrom({ items: pile.inventory.map((x) => ({ id: x.id, qty: x.qty })), coins: body.coins }, pile, DM, 'The DM'),
       { hero: CHEST, name: chestName, items: [], coins: {}, yes: true, worth: 0 }];
   } else {
     const where = [body.from, body.to].map((h) => hero(h)?.campaignId).filter(Boolean);

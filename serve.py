@@ -1606,6 +1606,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = kind_dir("characters") / f"{cid}.json"
         with _write_lock:
             together.mend(DATA)
+            if cid.lower() in mod.NO_HERO or not path.exists():
+                return {"ok": False, "error": "that hero is not here any more."}
             try:
                 hero = read_record(path)
             except (Damaged, OSError):
@@ -1710,6 +1712,7 @@ class Handler(SimpleHTTPRequestHandler):
         seat = who["id"] if seated else "here"
         me = {"dm": not seated or who.get("role") == "dm", "solo": not seated, "heroes": (who or {}).get("characterIds") or []}
         me["name"] = "You" if not seated else "The DM" if me["dm"] else str(who.get("name") or "A player")[:60]
+        me["seat"] = seat
         ident, do = payload.get("act"), payload.get("do")
         if not isinstance(ident, str) or not together.ID.match(ident) or ident.startswith("settle-") \
                 or not isinstance(do, str) or do not in trading.Desk.DOES:
@@ -1720,17 +1723,22 @@ class Handler(SimpleHTTPRequestHandler):
                 together.mend(DATA)
                 said = together.said_before(DATA, ident, seat)
                 if said is not None:
-                    return self._send_json({**said, "again": True}, said.get("status", 200))
+                    return self._send_json(self._reads({**said, "again": True}, who), said.get("status", 200))
                 if gives_too_much(seat):
                     raise together.Refused("That is a lot in one minute. Wait a moment.", 429)
+                if (kind_dir("trades") / f"{trading.trade_id(ident)}.json").exists():
+                    # Its answer is tidied away by now. A second trade by that
+                    # id would be written over the first, and over its log.
+                    raise together.Refused("That was asked before.")
                 desk = trading.Desk(me, mod.trading_way(table) if seated else "free", heroes_kept(), claimed,
                                     trades_kept, chest_kept, day_kept, now_iso(),
-                                    table.get("campaignId") if seated else campaign_played())
+                                    table.get("campaignId") if seated else campaign_played(),
+                                    {p.stem for p in kind_dir("campaigns").glob("*.json")})
                 records, lines, answer = desk.act(do, payload, ident)
                 change_together(mod, who, ident, records, lines, answer)
         except together.Refused as no:
-            return self._send_json({"error": no.words, **no.more}, no.status)
-        return self._send_json(answer, answer.get("status", 200))
+            return self._send_json(self._reads({"error": no.words, **no.more}, who), no.status)
+        return self._send_json(self._reads(answer, who), answer.get("status", 200))
 
     @staticmethod
     def _own_fight(raw):
@@ -2145,6 +2153,9 @@ class Handler(SimpleHTTPRequestHandler):
         if payload is None:
             return self._send_json({"error": "bad json body"}, 400)
         payload["id"] = rid       # the address decides, so no hero poses as another
+        mod = self._table()
+        if parts[1] == "characters" and mod and rid.lower() in mod.NO_HERO:
+            return self._send_json({"error": "a hero cannot have that id"}, 400)
         if parts[1] == "maps":
             payload.pop("picture", None)      # ours, made anew for each answer
         path = kind_dir(parts[1]) / f"{rid}.json"

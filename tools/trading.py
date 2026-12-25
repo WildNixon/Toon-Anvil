@@ -9,11 +9,14 @@ it did, and it stays when it is over. No page writes one.
     rev             moves with every change of what is in it. A yes names the
                     one it was said to, so nobody agrees to what they did not see
     sides           two of {hero, name, items, coins, yes, worth}. `hero` is an id,
-                    "chest", or "dm" for loot. items: {id, name, qty, print, worth}
+                    or CHEST, or DM for loot. items: {id, name, qty, print, worth}
     gone            why it could not be done, until it is changed
     moved           [[{id, was, name, qty}], ...] what went from each side, for
                     taking it back
-    log             [{at, day, who, what, said, note}]
+    endedBy         who turned it down or called it off: "The DM", or "Kim (Bob)",
+                    a player and their hero
+    log             [{at, day, who, seat, hero, what, said, note}]. `who` is what the
+                    seat was called then. Players rename themselves, a seat stays
 
 What moves is taken from the heroes as they are on disk at that moment, never
 from the record: the record says which things, and what they looked like when
@@ -31,7 +34,9 @@ import json
 
 from together import Refused
 
-CHEST = "chest"
+# Sides that are no hero. No record can have such an id (safe_id in serve.py),
+# so nobody can own one, or be taken for one. app/core/trade.js has the same.
+CHEST, DM = ":chest", ":dm"
 COINS = {"pp": 1000, "gp": 100, "ep": 50, "sp": 10, "cp": 1}
 WAYS = ("approve", "free", "off")
 MOST_THINGS = 60                # on one side
@@ -64,7 +69,7 @@ def held(n) -> float:
     """A number off the disk, as the app reads it: what is no number is none."""
     try:
         n = float(n)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
     return n if 0 <= n < 1e15 else 0
 
@@ -187,7 +192,7 @@ def take(bag, side) -> tuple:
                 thing["attuned"] = False
             out.append(thing)
     purse = pay(bag.get("currency"), side["coins"]) if side["coins"] else bag.get("currency")
-    if purse is None:
+    if side["coins"] and purse is None:
         lost.append(words({"items": [], "coins": side["coins"]})[0])
     if lost:
         raise Gone(lost)
@@ -283,6 +288,11 @@ def _home(bag, thing, other: str) -> dict:
 # what is asked for
 # --------------------------------------------------------------------------
 
+def trade_id(ident: str) -> str:
+    """The trade that begins with this act."""
+    return f"tr-{ident}"
+
+
 def _and(names) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}" if names else ""
 
@@ -300,17 +310,19 @@ def sentence(p) -> str:
 class Desk:
     """One request, over the records as they are on disk under the write lock.
 
-    `me` is {dm, solo, name, heroes}. `chest(cid)` gives the campaign's chest,
+    `me` is {dm, solo, name, seat, heroes}. `campaign` is the table's, or the
+    one being played when there is no table. `worlds` are those there are: in
+    Build anybody may type any word for a hero's campaign. `chest(cid)` gives the campaign's chest,
     `day(cid)` its day. act() answers (records, lines, answer) for
     change_together, or raises Refused.
     """
 
     DOES = ("offer", "change", "yes", "no", "approve", "refuse", "back", "loot")
 
-    def __init__(self, me, way, heroes, claimed, trades, chest, day, now, campaign):
+    def __init__(self, me, way, heroes, claimed, trades, chest, day, now, campaign, worlds=()):
         self.me, self.way, self.heroes, self.claimed = me, way, heroes, claimed
         self.trades, self.chest, self.day, self.now, self.campaign = trades, chest, day, now, campaign
-        self.records, self.lines = {}, []
+        self.worlds, self.records, self.lines = worlds, {}, []
 
     def act(self, do, ask, ident):
         answer = getattr(self, f"_{do}")(ask, ident)
@@ -337,10 +349,15 @@ class Desk:
     def _name(self, hid) -> str:
         return "Party chest" if hid == CHEST else str(self.heroes[hid].get("name") or "Somebody")[:60]
 
+    def _by(self, trade) -> dict:
+        """Who does this, so that another name later does not make it another's."""
+        hero = next((s["name"] for s in trade["sides"] if s["hero"] in self.me["heroes"]), None)
+        return {"who": self.me["name"], "seat": self.me["seat"], **({"hero": hero} if hero and not self.me["dm"] else {})}
+
     def _note(self, trade, what, said=True, **more):
         day = self.day(trade["campaignId"])
         trade["log"] = [*trade.get("log", []), {
-            "at": self.now, **({"day": day} if whole(day) else {}), "who": self.me["name"], "what": what,
+            "at": self.now, **({"day": day} if whole(day) else {}), **self._by(trade), "what": what,
             **({"said": [words(s) for s in trade["sides"]], "worth": [s["worth"] for s in trade["sides"]]} if said else {}),
             **more}][-60:]
 
@@ -359,6 +376,8 @@ class Desk:
         if not trade or not (self.me["dm"] or any(s["hero"] in self.me["heroes"] for s in trade["sides"])):
             raise Refused("That trade is not here any more.", 404)
         trade = copy.deepcopy(trade)
+        if not self.me["dm"] and trade.get("campaignId") != self.campaign and any(s["hero"] == CHEST for s in trade["sides"]):
+            raise Refused("That is the chest of another campaign.", 403)
         if trade["state"] not in states:
             raise Refused({"done": "That trade is done already.", "off": "That trade was called off.",
                            "refused": "That trade was turned down.", "back": "That was taken back already.",
@@ -382,6 +401,8 @@ class Desk:
                 raise Refused("You can only offer what your own hero has.", 403)
         self._allowed()
         where = [self.heroes[h].get("campaignId") for h in (a, b) if h != CHEST]
+        if not dm and self.campaign and any(c in self.worlds and c != self.campaign for c in where):
+            raise Refused("That hero is in another campaign than this table.", 403)
         if all(where) and len(set(where)) > 1:
             raise Refused("That hero is in another campaign.", 403)
         if not dm and b != CHEST and b not in self.claimed:
@@ -389,8 +410,8 @@ class Desk:
         mine = [t for t in self.trades(None) if t.get("state") in OPEN and t.get("by") in self.me["heroes"]] if not dm else []
         if len(mine) >= MOST_OPEN:
             raise Refused("You have many offers open. Call some off first.", 429)
-        trade = {"id": f"tr-{ident}", "kind": "move" if dm and not self.me["solo"] else "trade", "state": "open", "rev": 1,
-                 "by": a, "campaignId": next((c for c in where if c), None) or self.campaign, "startedAt": self.now, "sides": []}
+        trade = {"id": trade_id(ident), "kind": "move" if dm and not self.me["solo"] else "trade", "state": "open", "rev": 1,
+                 "by": a, "campaignId": self._home(where, CHEST in (a, b)), "startedAt": self.now, "sides": []}
         for hid, part in ((a, ask.get("give")), (b, ask.get("want"))):
             side = {"hero": hid, "name": self._name(hid), **offer(part, self._bag(hid, trade), self._name(hid)),
                     "yes": hid == CHEST or self._mine(hid)}
@@ -399,6 +420,11 @@ class Desk:
             raise Refused("Put something in first.", 400)
         self._note(trade, "offered")
         return self._settle(trade)
+
+    def _home(self, where, chest):
+        """The campaign it happens in. At a table the chest is the table's:
+        what is written on a hero does not open another one."""
+        return self.campaign if chest and not self.me["solo"] else next((c for c in where if c), None) or self.campaign
 
     def _settle(self, trade):
         """Both said yes: it is done, or it is the DM's to look at."""
@@ -438,14 +464,14 @@ class Desk:
         for side, bag in zip(trade["sides"], bags):
             if side["hero"] == CHEST:
                 self.records[("chests", bag["id"])] = bag
-            elif bag is not None and side["hero"] != "dm":
+            elif bag is not None and side["hero"] != DM:
                 self.records[("characters", side["hero"])] = bag
 
     def _tell(self, trade, went, cp, **more):
         """One line on each hero's own day, with the coin that came or went."""
         day = self.day(trade["campaignId"])
         for i, side in enumerate(trade["sides"]):
-            if side["hero"] in (CHEST, "dm") or not (went[0] or went[1]):
+            if side["hero"] in (CHEST, DM) or not (went[0] or went[1]):
                 continue
             p = {"with": trade["sides"][1 - i]["name"], "gave": went[i], "got": went[1 - i], "delta": cp[1 - i] - cp[i],
                  **({"day": day} if whole(day) else {}), **more}
@@ -503,7 +529,8 @@ class Desk:
         if self.me["dm"] and not off:
             return self._refuse(ask, _ident)
         self._end(trade, "off" if off else "refused")
-        trade["endedBy"] = self.me["name"]
+        by = self._by(trade)
+        trade["endedBy"] = f"{by['who']} ({by['hero']})" if "hero" in by else by["who"]
         self._note(trade, trade["state"])
         return self._answer(trade)
 
@@ -528,7 +555,7 @@ class Desk:
     def _back(self, ask, _ident):
         self._only_dm()
         trade = self._open(ask, "done")
-        bags = [None if s["hero"] == "dm" else self._bag(s["hero"], trade) for s in trade["sides"]]
+        bags = [None if s["hero"] == DM else self._bag(s["hero"], trade) for s in trade["sides"]]
         bags, went, missing = give_back(trade["sides"], trade["moved"], bags)
         if not any(went):
             raise Refused("Nothing of it is there any more, so nothing was taken back.", 409, missing=missing)
@@ -555,9 +582,9 @@ class Desk:
             raise Refused("That is not something for the chest.", 400)
         named = [{**i, "id": f"it-{ident}-{n}", "qty": i.get("qty", 1), "equipped": False} for n, i in enumerate(items)]
         pile = {"inventory": named, "currency": {c: MOST_COINS for c in COINS}}
-        trade = {"id": f"tr-{ident}", "kind": "loot", "state": "open", "rev": 1, "by": "dm", "campaignId": cid, "startedAt": self.now}
+        trade = {"id": trade_id(ident), "kind": "loot", "state": "open", "rev": 1, "by": DM, "campaignId": cid, "startedAt": self.now}
         gives = offer({"items": [{"id": i["id"], "qty": i["qty"]} for i in named], "coins": coins}, pile, "The DM")
-        trade["sides"] = [{"hero": "dm", "name": "The DM", **gives, "yes": True},
+        trade["sides"] = [{"hero": DM, "name": "The DM", **gives, "yes": True},
                           {"hero": CHEST, "name": "Party chest", "items": [], "coins": {}, "yes": True}]
         for s in trade["sides"]:
             s["worth"] = side_worth(s)
@@ -574,16 +601,38 @@ class Desk:
 # who sees it
 # --------------------------------------------------------------------------
 
+# What a player is sent, field by field. One that is not in here stays with the
+# DM: the log, what a side is worth, `moved`, and whatever comes to be written
+# into a trade or a thing later on.
+TRADE_FIELDS = ("id", "kind", "state", "rev", "by", "campaignId", "startedAt", "ended", "endedBy", "note", "gone", "updatedAt")
+SIDE_FIELDS = ("hero", "name", "coins", "yes")
+OFFERED_FIELDS = ("id", "name", "qty", "attunement", "worn")
+CHEST_FIELDS = ("id", "campaignId", "currency", "updatedAt")
+# As carry() in stock.js, loot.js and the sheet write a thing. Taken out of the
+# chest it is whole again, for that is read from the disk.
+THING_FIELDS = ("id", "name", "customName", "kind", "category", "qty", "weight", "damage", "properties", "mastery", "ac",
+                "armorClass", "base", "bonus", "rarity", "magical", "attunement", "attunementNote", "equipped", "attuned",
+                "charges", "valueGp", "costCp", "notes", "text", "homebrew")
+
+
+def _only(record, fields) -> dict:
+    return {k: record[k] for k in fields if k in record}
+
+
+def _rows(rows) -> list:
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
 def for_player(trade, heroes, age: float) -> dict | None:
-    """A trade as one of its two players has it. The log and what things are
-    worth together are the DM's. `age`: seconds since it ended."""
-    if not isinstance(trade.get("sides"), list) or not any(
-            isinstance(s, dict) and s.get("hero") in heroes for s in trade["sides"]):
+    """A trade as one of its two players has it. `age`: seconds since it ended."""
+    sides = _rows(trade.get("sides"))
+    if not any(s.get("hero") in heroes for s in sides):
         return None
     if trade.get("state") not in OPEN and age > SEEN_AFTER:
         return None
-    out = {k: v for k, v in trade.items() if k not in ("log", "moved", "missing")}
-    out["sides"] = [{**{k: v for k, v in s.items() if k != "worth"},
-                     "items": [{k: v for k, v in i.items() if k not in ("worth", "print")} for i in s.get("items") or []]}
-                    for s in trade["sides"]]
-    return out
+    return {**_only(trade, TRADE_FIELDS), "sides": [
+        {**_only(s, SIDE_FIELDS), "items": [_only(i, OFFERED_FIELDS) for i in _rows(s.get("items"))]} for s in sides]}
+
+
+def chest_for_player(chest) -> dict:
+    return {**_only(chest, CHEST_FIELDS), "inventory": [_only(i, THING_FIELDS) for i in _rows(chest.get("inventory"))]}

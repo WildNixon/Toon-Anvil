@@ -135,6 +135,7 @@ class WhoIsTold(Table):
         self.assertEqual(self.get("/api/events?cursor=", token=self.dm).body["held"], {})
 
     def test_a_hero_takes_what_they_were_told_along(self):
+        self.file("characters", {"id": "ann", "name": "Ann"})
         self.tell(["ann"])
         bo = next(p["id"] for p in table.read()["profiles"].values() if p["name"] == "Bo")
         cursor = self.get("/api/events?cursor=", token=self.bo).body["cursor"]

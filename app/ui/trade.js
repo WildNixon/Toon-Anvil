@@ -15,17 +15,18 @@ import { activeCampaign } from '../core/campaign.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { askSheet } from './kit.js';
-import { CHEST, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, worthOf } from '../core/trade.js';
+import { CHEST, DM, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, worthOf } from '../core/trade.js';
 
 /* ---- who is looking ---- */
 
 /** 'player' at a table, 'dm' at one, or 'alone'. */
 export const seat = () => (!session.isOpen() ? 'alone' : session.isDm() ? 'dm' : 'player');
-const speaksFor = (id) => (seat() === 'player' ? (session.me()?.characterIds || []).includes(id) : seat() === 'alone' && id !== 'dm');
+const speaksFor = (id) => (seat() === 'player' ? (session.me()?.characterIds || []).includes(id) : seat() === 'alone' && id !== DM);
 const myside = (t) => t.sides.find((s) => speaksFor(s.hero));
 const heroes = () => getState().characters || [];
-const campaignFor = async (hero) => hero?.campaignId
-  || (session.isOpen() ? session.current()?.campaignId : (await activeCampaign().catch(() => null))?.id) || null;
+/** Whose chest it is. At a table it is the table's, whatever a hero has written down. */
+const campaignFor = async (hero) => (session.isOpen() ? session.current()?.campaignId
+  : hero?.campaignId || (await activeCampaign().catch(() => null))?.id) || null;
 
 /* ---- what is known, read once for every place that shows it ---- */
 

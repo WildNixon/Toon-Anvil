@@ -216,7 +216,7 @@ class TheDm(Table):
         self.way("off")
         self.ask("yes", "bob", 403, trade=t["id"], rev=t["rev"])
         self.offer("ann", "bob", sold(gp=1), want=403)
-        self.offer("ann", "chest", sold(gp=1), want=403)
+        self.offer("ann", trading.CHEST, sold(gp=1), want=403)
         self.ask("no", "ann", trade=t["id"])
         self.offer("ann", "eve", sold(gp=1), who="dm")
         # And it stands the next evening.
@@ -300,7 +300,7 @@ class Hostile(Table):
     def test_offers_that_are_refused(self):
         for want, why, a, b, give, back in (
             (403, "from another's hero", "bob", "ann", sold(["lamp"]), {}),
-            (403, "from the chest as if it were theirs", "chest", "ann", sold(), {}),
+            (403, "from the chest as if it were theirs", trading.CHEST, "ann", sold(), {}),
             (403, "to a hero nobody plays", "ann", "eve", sold(gp=1), {}),
             (404, "to nobody", "ann", "zed", sold(gp=1), {}),
             (400, "to themselves", "ann", "ann", sold(gp=1), {}),
@@ -354,7 +354,7 @@ class Hostile(Table):
 
 class Chest(Table):
     def test_in_and_out_under_the_same_setting(self):
-        t = self.offer("ann", "chest", sold([("arr", 5)], gp=2))
+        t = self.offer("ann", trading.CHEST, sold([("arr", 5)], gp=2))
         self.assertEqual(t["state"], "waiting")
         self.ask("approve", "dm", trade=t["id"], rev=t["rev"])
         self.assertEqual(self.has("camp", "chests"), ({"Arrow": 5}, 200))
@@ -362,16 +362,16 @@ class Chest(Table):
         self.assertNotEqual(self.call("GET", "/api/chests/camp")[0], 200)
         self.way("free")
         thing = self.disk("chests", "camp")["inventory"][0]["id"]
-        self.assertEqual(self.offer("cid", "chest", {}, sold([(thing, 3)]))["state"], "done")
+        self.assertEqual(self.offer("cid", trading.CHEST, {}, sold([(thing, 3)]))["state"], "done")
         self.assertEqual((self.has("cid")[0], self.has("camp", "chests")[0]), ({"Garnet": 1, "Arrow": 3}, {"Arrow": 2}))
         self.assertEqual([e["payload"]["with"] for e in self.lines()], ["Party chest"] * 2)
 
     def test_two_reach_for_the_last_one(self):
         self.way("free")
-        self.offer("ann", "chest", sold(["sw"]))
+        self.offer("ann", trading.CHEST, sold(["sw"]))
         out = []
         go = [threading.Thread(target=lambda w=w: out.append(self.call("POST", "/api/trade", {
-            "act": f"act-grab-{w}", "do": "offer", "from": w, "to": "chest", "want": sold(["sw"])}, self.seats[w])[0])) for w in ("bob", "cid")]
+            "act": f"act-grab-{w}", "do": "offer", "from": w, "to": trading.CHEST, "want": sold(["sw"])}, self.seats[w])[0])) for w in ("bob", "cid")]
         [t.start() for t in go]
         [t.join() for t in go]
         self.assertEqual(sorted(out), [200, 409])
@@ -488,9 +488,9 @@ class Alone(Table):
             ["back", {"trade": 0}],                       # a second time
             ["offer", {"from": "eve", "to": "ann", "give": sold(gp=9)}],
             ["back", {"trade": 2}],                       # ten of the fifteen are left
-            ["offer", {"from": "ann", "to": "chest", "give": sold([("arr", 20)])}],
+            ["offer", {"from": "ann", "to": trading.CHEST, "give": sold([("arr", 20)])}],
             ["offer", {"from": "eve", "to": "ann", "give": {}, "want": sold(["sw"])}],
-            ["offer", {"from": "bob", "to": "chest", "give": sold([("arr", 3)])}],   # another 'arr' is in there
+            ["offer", {"from": "bob", "to": trading.CHEST, "give": sold([("arr", 3)])}],   # another 'arr' is in there
             ["offer", {"from": "ann", "to": "bob", "give": sold([("arr", 1)])}],
             ["offer", {"from": "bob", "to": "ann", "give": sold(gp=5000)}],
             ["offer", {"from": "bob", "to": "ann", "give": {}, "want": {}}],

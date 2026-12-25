@@ -10,7 +10,7 @@ import { el, getState, toast } from '../../core/store.js';
 import { dayWords, calendarOf } from '../../core/calendar.js';
 import { fromCopper } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
-import { CHEST, readChest, running, sideSays, WAYS } from '../../core/trade.js';
+import { CHEST, DM, readChest, running, sideSays, WAYS } from '../../core/trade.js';
 import { builder, card, shows, step, trades } from '../../ui/trade.js';
 
 const PAGE = 20;
@@ -66,7 +66,7 @@ function logRow(t, cal) {
   }
   if ((t.log || []).length > 1) {
     foot.append(el('details', { 'data-keep': `fold:trade:${t.id}` }, el('summary', {}, 'Step by step'),
-      el('ol', {}, t.log.map((x) => el('li', {}, `${when(x.at, x.day, cal)}: `, el('strong', {}, `${x.who} `), DID[x.what] || x.what,
+      el('ol', {}, t.log.map((x) => el('li', {}, `${when(x.at, x.day, cal)}: `, el('strong', {}, `${x.who}${x.hero ? ` (${x.hero})` : ''} `), DID[x.what] || x.what,
         x.said && ['offered', 'changed'].includes(x.what) ? `: ${x.said.map((s, i) => `${t.sides[i].name} gives ${s.join(', ') || 'nothing'}`).join('; ')}` : '',
         x.note ? ` (${x.note})` : '')))));
   }
@@ -96,7 +96,7 @@ export function tradesPanel({ campaign, redraw }) {
     const all = trades().filter((t) => !campaign || !t.campaignId || t.campaignId === campaign.id);
     const open = all.filter(running);
     const over = all.filter((t) => !running(t));
-    const inIt = new Map(all.flatMap((t) => t.sides).filter((s) => s.hero !== 'dm').map((s) => [s.hero, s.name]));
+    const inIt = new Map(all.flatMap((t) => t.sides).filter((s) => s.hero !== DM).map((s) => [s.hero, s.name]));
     if (who && !inIt.has(who)) who = '';
     const list = over.filter((t) => !who || t.sides.some((s) => s.hero === who));
     const folded = box.querySelector('.trade-log')?.open;

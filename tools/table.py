@@ -29,6 +29,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote_to_bytes
@@ -287,6 +288,13 @@ def close_table() -> dict:
     return {"ok": True, "closed": True}
 
 
+def dms_name(name) -> bool:
+    """Does this name say "the DM"? In the Story and the trade log, and on the
+    other phones, those words are the DM, so no player goes by them."""
+    plain = unicodedata.normalize("NFKC", str(name or "")).casefold()
+    return re.sub(r"[\W_]+", "", plain) in ("dm", "thedm", "dungeonmaster", "thedungeonmaster")
+
+
 def join(code: str, name: str) -> dict:
     """Join with a code. Returns a token bound to a NEW player profile.
 
@@ -314,6 +322,8 @@ def join(code: str, name: str) -> dict:
             return {"ok": False, "error": "that code does not match."}
 
         clean = (name or "Player").strip()[:40] or "Player"
+        if dms_name(clean):
+            return {"ok": False, "error": "that is what the DM is called here. Join under your own name."}
         pid = f"p-{re.sub(r'[^a-z0-9]+', '-', clean.lower()).strip('-') or 'player'}"
         # Nor the seat of somebody who has left: an old hero may name it as its
         # owner, and the next Kim is not always the same Kim.
@@ -497,7 +507,8 @@ def restyle_profile(profile_id: str, patch: dict) -> dict:
         prof = data.get("profiles", {}).get(profile_id)
         if not prof:
             return {"ok": False, "error": "no such profile"}
-        if isinstance(patch.get("name"), str) and patch["name"].strip():
+        if isinstance(patch.get("name"), str) and patch["name"].strip() \
+                and (prof.get("role") == "dm" or not dms_name(patch["name"].strip()[:40])):
             prof["name"] = patch["name"].strip()[:40]
         colour = patch.get("colour")
         if colour is None or (isinstance(colour, str)
@@ -645,6 +656,11 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
                 "trades", "chests", "custom-monsters", "custom-items", "custom-spells"}
 
+# Words that no hero has for an id. In a trade the chest and the DM go by
+# ":chest" and ":dm" (trading.py), which cannot be an id at all; these two are
+# kept free as well, for whoever reads the bare word.
+NO_HERO = {"chest", "dm"}
+
 
 # --------------------------------------------------------------------------
 # what a player is allowed to SEE
@@ -689,7 +705,7 @@ def what_decides(path: Path) -> dict | None:
             rec = read_record(path)
             if not isinstance(rec, dict):
                 return None
-            brief = {k: rec[k] for k in ("name", "shown", "kind", "pictureWho", "dmOnly") if k in rec}
+            brief = {k: rec[k] for k in ("id", "name", "shown", "kind", "pictureWho", "dmOnly") if k in rec}
             # Whether a handout is there for a reader is in who reads what is on it.
             parts = rec.get("parts")
             brief["parts"] = [{"id": "", "text": "x" if _says(x["text"]) else "", "who": x.get("who")}
@@ -1004,6 +1020,8 @@ def may_write(profile: dict | None, kind: str, record_id: str,
 
     if kind == "profiles":
         if record_id == profile["id"]:
+            if dms_name((incoming or {}).get("name")):
+                return False, "that is what the DM is called here. Pick another name."
             return True, ""
         return False, "you can only change your own profile."
 
@@ -1215,11 +1233,17 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     return out
 
 
+# The only fields of a person that a player is ever sent. An adventure writes
+# the name of its book on the people it brings in, and that is the DM's.
+NPC_FIELDS = ("id", "name", "campaignId", "disposition", "firstMet", "where", "want", "portrait", "shown", "updatedAt")
+
+
 @reads_links
 def redact_npc(record: dict, profile: dict | None) -> dict:
     """Players meet the person, not the DM's page about them.
 
-    An NPC filed out of a book carries the start of that page in `notes`.
+    An NPC filed out of a book carries the start of that page in `notes`, and
+    one out of an adventure the book's name: only NPC_FIELDS go out.
     One the DM has not shown yet is None: absent, name, id and all. A person
     without `shown` was saved by 3.0.0, where everybody was visible.
     """
@@ -1229,7 +1253,7 @@ def redact_npc(record: dict, profile: dict | None) -> dict:
         return record
     if record.get("shown", True) is not True:
         return None
-    return {**{k: v for k, v in record.items() if k not in ("notes", "ties")}, **_ties_for(record, profile)}
+    return {**{k: record[k] for k in NPC_FIELDS if k in record}, **_ties_for(record, profile)}
 
 
 # A page of the World book: lore, a place, a quest or a handout. The record and
@@ -1631,6 +1655,7 @@ def redact_prep(record: dict, profile: dict | None) -> dict | None:
     return record if profile is None or profile.get("role") == "dm" else None
 
 
+@reads_links
 def redact_trade(record: dict, profile: dict | None) -> dict | None:
     """A trade is its two players' and the DM's, and the log in it the DM's."""
     if profile is None or profile.get("role") == "dm":
@@ -1643,9 +1668,18 @@ def redact_trade(record: dict, profile: dict | None) -> dict | None:
     return trading.for_player(record, profile.get("characterIds") or [], age)
 
 
+@reads_links
 def redact_chest(record: dict, profile: dict | None) -> dict | None:
-    """What the party owns together is for everybody with a seat."""
-    return None if profile is not None and profile.get("role") == "unseated" else record
+    """What the party owns together is for everybody with a seat, at the table
+    of its campaign. The chest of another one is not there."""
+    if profile is None or profile.get("role") == "dm":
+        return record
+    data = read()
+    if profile.get("role") == "unseated" or not isinstance(record, dict) \
+            or data.get("open") and record.get("id") != (data.get("campaignId") or "party"):
+        return None
+    import trading                                             # noqa: PLC0415
+    return trading.chest_for_player(record)
 
 
 @reads_links
