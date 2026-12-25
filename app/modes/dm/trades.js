@@ -11,6 +11,7 @@ import { dayWords, calendarOf } from '../../core/calendar.js';
 import { fromCopper } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
 import { CHEST, DM, readChest, running, sideSays, WAYS } from '../../core/trade.js';
+import { isVeiled } from '../../core/veil.js';
 import { builder, card, shows, step, trades } from '../../ui/trade.js';
 
 const PAGE = 20;
@@ -90,7 +91,7 @@ export function tradesPanel({ campaign, redraw }) {
       () => { chest = null; chestSays.textContent = 'The party chest could not be read. Look again in a moment.'; });
   };
   const sayChest = (c) => {
-    const items = (c.inventory || []).map((i) => ({ name: i.name, qty: i.qty || 1 }));
+    const items = (c.inventory || []).map((i) => ({ name: isVeiled(i) ? `${i.name} (veiled)` : i.name, qty: i.qty || 1 }));
     chestSays.replaceChildren(el('strong', {}, 'Party chest: '), items.length || Object.values(c.currency || {}).some(Boolean)
       ? sideSays({ items, coins: c.currency }) : 'empty');
   };

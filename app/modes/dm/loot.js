@@ -209,6 +209,9 @@ export function giveOne(hoard, from, index, character) {
   };
 }
 
+/** A magic item of a hoard as it would lie in a pack, with nobody given it yet; null for a place that has none. */
+export const itemOf = (hoard, index) => giveOne(hoard, 'items', index, {}).character.inventory?.[0] || null;
+
 /** One thing from the books, by its catalog entry, into a pack: a gift that was in no hoard. */
 export function giveNamed(character, entry) {
   if (!entry?.name || !character) return character;

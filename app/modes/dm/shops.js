@@ -4,12 +4,12 @@
  */
 
 import { el, keeping, toast } from '../../core/store.js';
-import { changeRecord, db } from '../../core/db.js';
+import { changeRecord, db, notSaved } from '../../core/db.js';
 import { wholeLog } from '../../core/events.js';
 import { activeCampaign, priceModFor } from '../../core/campaign.js';
 import { field } from '../../ui/kit.js';
 import {
-  HAGGLE_DC, HAGGLE_MOST, HAGGLE_TRIES, REPUTE_MAX, REPUTE_MIN, asPrice, clampRepute, haggleRules, repute,
+  HAGGLE_DC, HAGGLE_MOST, HAGGLE_TRIES, REPUTE_MAX, REPUTE_MIN, asPrice, clampRepute, haggleRules, repute, tidy,
 } from '../shop/pricing.js';
 import {
   SHOP_TYPES, SETTLEMENT, editShelf, findInCatalog, loadCatalog, makeShop, priceAgain, standing, standingOf, shopsOf,
@@ -20,6 +20,8 @@ import {
 } from '../shop/market.js';
 import { aboutItem } from '../shop/describe.js';
 import { smithy } from '../shop/magic.js';
+import { moveDrawer, openDraft, putOnShelf } from './drawer.js';
+import { changeThing, waitingThings } from './drawer-panel.js';
 
 let draft = null;
 // The name typed for the draft, kept while its shelf is worked on. Null: the name it was stocked with.
@@ -31,15 +33,19 @@ let heroes = [];
 let campaign = null;
 let books = null;
 let hung = null;
+// What waits in the drawer, and which of it is chosen for the shelf, with the price and the count typed for it.
+let things = [];
+const out = { id: '', price: null, count: 1 };
 const shown = { type: 'general', size: 'town' };
 
 const factionOf = (shop) => (campaign?.factions || []).find((f) => f.id === shop.factionId) || null;
 
 export async function readShops() {
   campaign = await activeCampaign();
-  const [all, log, people] = await Promise.all([
-    db.list('shops'), wholeLog(), db.list('characters').catch(() => [])]);
+  const [all, log, people, waits] = await Promise.all([
+    db.list('shops'), wholeLog(), db.list('characters').catch(() => []), waitingThings(campaign).catch(() => [])]);
   heroes = people;
+  things = waits;
   if (!books) books = await smithy().catch(() => null);
   // A shop that follows a faction stands where the faction stands. The
   // number is kept on the shop too, so a phone that may not read the faction
@@ -143,7 +149,7 @@ function shelves(shop, edit = null, note = null) {
  * dearest few back for friends or keep nothing back, and put one more thing
  * on it by its name in the books.
  */
-function shelfDesk(shop, edit) {
+function shelfDesk(shop, edit, put) {
   const kept = shop.stock.filter((i) => i.reserve).length;
   const name = el('input', { type: 'text', 'aria-label': 'Add a thing by name', 'data-keep': 'shop-draft:add',
     placeholder: 'Rope, Longsword, Cloak of Protection' });
@@ -178,7 +184,115 @@ function shelfDesk(shop, edit) {
       field('Add a thing by name', name),
       el('button', { class: 'act ghost', onClick: add }, 'Add to the shelf'),
       el('p', { class: 'shop-says' },
-        'The name as a book spells it. It comes at this kind of shop\'s price, one of it; change both in its row.')));
+        'The name as a book spells it. It comes at this kind of shop\'s price, one of it; change both in its row.')),
+    outOfTheDrawer(shop, put));
+}
+
+/** The thing the DM pressed "Put on a shelf" for, in the drawer. */
+export function chooseForShelf(id) { Object.assign(out, { id, price: null, count: 1 }); }
+
+/**
+ * Out of the drawer, onto the shelf. The thing stays the drawer's until the
+ * shop is opened: a draft that is left costs nothing.
+ */
+function outOfTheDrawer(shop, put) {
+  const on = new Set(openDraft(shop).drawn.map((d) => d.recordId));
+  const free = things.filter((r) => !on.has(r.id));
+  const row = el('div', { class: 'shop-rule', 'data-out-of-drawer': '' });
+  if (!free.length) {
+    row.append(el('p', { class: 'shop-says' }, on.size ? 'Everything that was in the drawer is on this shelf.' : 'Nothing is in the drawer to put on a shelf.'));
+    return row;
+  }
+  const record = free.find((r) => r.id === out.id) || free[0];
+  if (record.id !== out.id) Object.assign(out, { id: record.id, price: null, count: 1 });
+  const asks = (r) => Math.max(1, tidy((r.thing.costCp || 100) * (SHOP_TYPES[shop.type]?.markup || 1)));
+  const price = el('input', { type: 'number', min: '0.01', step: '0.01', value: String((out.price ?? asks(record)) / 100),
+    onInput: (e) => { out.price = Math.round(Number(e.target.value) * 100); } });
+  const count = el('input', { type: 'number', min: '1', max: '99', step: '1', value: String(out.count),
+    onInput: (e) => { out.count = Number(e.target.value); } });
+  const which = el('select', { onChange: (e) => {
+    chooseForShelf(e.target.value);
+    price.value = String(asks(free.find((r) => r.id === e.target.value)) / 100);
+    count.value = '1';
+  } }, ...free.map((r) => el('option', { value: r.id, selected: r === record }, r.thing.name)));
+  row.append(field('Out of the drawer', which), field('Its price, in GP', price), field('Count', count),
+    el('button', { class: 'act ghost', onClick: () => {
+      const chosen = free.find((r) => r.id === which.value);
+      const priceCp = Math.round(Number(price.value) * 100);
+      if (put(chosen, { priceCp, qty: Number(count.value) })) { chooseForShelf(''); toast(`${chosen.thing.name} is on the shelf, at the end`, 'ok'); } else toast('It needs a price, and a count from 1 to 99', 'bad');
+    } }, 'Put it on the shelf'),
+    el('p', { class: 'shop-says' }, 'It leaves the drawer when the shop opens, and stands there as itself. One that you made is never restocked.'));
+  return row;
+}
+
+/* The draft whose last save nobody can say the end of: the next press looks before it does anything. */
+const unsure = new Set();
+
+/**
+ * Open a draft: each thing out of the drawer is claimed first, then the shop
+ * is saved. { state, say, shop, draft }: `state` is 'open', 'draft' (nothing is
+ * open, and every claim is put back) or 'unknown' (the save may have landed and
+ * nobody could look: nothing is put back, and the next press looks again).
+ */
+export async function openShop(asDraft, name) {
+  let now = asDraft;
+  const { id } = now;
+  const claims = { day: Number.isInteger(campaign?.day) ? campaign.day : null };
+  const ours = (r) => r.state === 'shelf' && r.shopId === id;
+  /** Every claim for this shop is the drawer's again, but those of `keep`. True when all of them are. */
+  const release = async (keep = new Set()) => {
+    let all = true;
+    try {
+      for (const r of (await db.list('drawer')).filter((x) => ours(x) && !keep.has(x.id))) {
+        // eslint-disable-next-line no-await-in-loop
+        const done = await changeThing(r.id, (x) => (ours(x) ? moveDrawer(x, { op: 'back' }) : { record: x, ok: true })).catch(() => null);
+        if (!done?.ok) all = false;
+      }
+    } catch { all = false; }
+    return all;
+  };
+  const look = () => db.get('shops', id).then((shop) => ({ shop }), () => null);
+  const opened = (shop, left = []) => {
+    unsure.delete(id);
+    return { state: 'open', shop, draft: null, say: `${shop.name} is open${left.length ? `, without ${left.join(' and ')}: it has left the drawer already` : ''}` };
+  };
+  const dunno = () => { unsure.add(id); return { state: 'unknown', shop: null, draft: now, say: 'It is not known if the shop is open. Press again.' }; };
+  const drawnOf = () => openDraft(now).drawn;
+
+  if (unsure.has(id)) {
+    const found = await look();
+    if (!found) return dunno();
+    if (found.shop) return opened(found.shop);
+    // What was claimed for a row that was taken off since is given up now.
+    await release(new Set(drawnOf().map((d) => d.recordId)));
+    unsure.delete(id);
+  }
+  const left = [];
+  const notOpen = async (err) => {
+    const all = await release();
+    return { state: 'draft', shop: null, draft: now, say: `${notSaved(err)}${all ? '' : ' Some of it is listed as on a shelf. Take it back into the drawer.'}` };
+  };
+  for (const { key, recordId } of drawnOf()) {
+    let got;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      got = await changeThing(recordId, (r) => (ours(r) ? { record: r, ok: true } : moveDrawer(r, { op: 'shelf', shopId: id, ...claims })));
+    } catch (err) { return notOpen(err); }
+    if (got?.ok) continue;
+    left.push(now.stock.find((row) => row.key === key).name);
+    now = editShelf(now, { op: 'remove', key });
+  }
+  // Whether the dearest were held back was a choice about the draft, and so was what came out of
+  // the drawer. What is kept for friends is on each row; the rest is not part of a kept shop.
+  const { shop: asStocked } = openDraft(now);
+  try {
+    const { record } = await db.add('shops', { ...asStocked, name: name || now.name });
+    return opened(record, left);
+  } catch (err) {
+    const found = await look();
+    if (!found) return dunno();
+    return found.shop ? opened(found.shop, left) : notOpen(err);
+  }
 }
 
 /** Why the price asked is not the price written: the region, and the regard. */
@@ -362,6 +476,7 @@ function afterPress(fn) {
   else setTimeout(() => (pressed ? waiting.push(fn) : fn()), 0);
 }
 
+let opening = false;  // two quick presses are one shop
 let closing = null;   // the shop whose Close was pressed once: a redraw does not take the question back
 
 export function shopsPanel(draw) {
@@ -374,6 +489,8 @@ export function shopsPanel(draw) {
   };
   panel.append(el('span', { class: 'lvl' }, 'Shops'));
   panel.append(el('h3', {}, 'Open a shop for the party'));
+  const wanted = !draft && things.find((r) => r.id === out.id);
+  if (wanted) panel.append(el('p', { role: 'status' }, `Stock a shop first. ${wanted.thing.name} is then chosen under "Out of the drawer".`));
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
     'An open shop stands in every player\'s Market. What one of them buys is gone '
     + 'for the others.'));
@@ -406,23 +523,27 @@ export function shopsPanel(draw) {
       el('button', {
         class: 'act',
         onClick: async () => {
-          // Whether the dearest were held back was a choice about the draft. What is
-          // kept for friends is on each row; the tick itself is not part of a kept shop.
-          const { holdBack, ...asStocked } = draft;
-          const shop = { ...asStocked, name: name.value.trim() || draft.name };
-          try { await db.put('shops', shop); } catch (err) {
-            toast(String(err.message || err), 'bad'); return;
-          }
-          draft = null;
-          named = null;
-          await readShops();
-          toast(`${shop.name} is open`, 'ok');
+          if (opening) return;
+          opening = true;
+          try {
+            const done = await openShop(draft, name.value.trim());
+            draft = done.draft;
+            if (!draft) named = null;
+            toast(done.say, { open: 'ok', draft: 'bad', unknown: 'warn' }[done.state]);
+          } finally { opening = false; }
+          await readShops().catch(() => {});
           redraw();
         },
       }, 'Open this shop')));
     panel.append(rulesOf(draft, (fn) => { draft = fn(draft, 0); afterPress(redraw); }));
     panel.append(whyAsked(draft));
-    panel.append(shelfDesk(draft, edit));
+    panel.append(shelfDesk(draft, edit, (record, how) => {
+      const next = putOnShelf(draft, record, how);
+      if (next === draft) return false;
+      draft = next;
+      redraw();
+      return true;
+    }));
     panel.append(shelves(draft, edit, note));
   }
 
