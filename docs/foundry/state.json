@@ -1,48 +1,56 @@
 {
- "updated": "2026-12-25T13:52:18+00:00",
+ "updated": "2026-12-25T17:56:22+00:00",
  "now": {
-  "headline": "3.10.0 is done: G3 PASS, main's 3.7.0 joined in. 3.11 is next, then 3.12.",
-  "position": "3.11 on claude/m4-base",
-  "tree": "393a63e",
+  "headline": "3.11.0 is done: G4 PASS. 3.12, social scenes, is being built.",
+  "position": "3.12 on claude/m5-base: the grader writes G5",
+  "tree": "b4a1865",
   "plan_file": "docs/foundry/state.json (the shift's blocks)"
  },
  "shift": {
-  "id": "s311",
-  "title": "3.11, a forge for items",
-  "when": "not started; it starts on the user's call",
+  "id": "s312",
+  "title": "3.12, social scenes",
+  "when": "right after s311, on the user's word of 2026-12-25",
   "plan_file": "docs/foundry/state.json (these blocks)",
-  "milestone": "M4",
+  "milestone": "M5",
   "crew_max": 6,
   "heavy_ok": false,
   "before_start": [],
   "blocks": [
    {
-    "time": "1h",
-    "title": "G4 contract, then the grader's prereg and lane",
-    "done_when": "the contract for 3.11 is committed and an independent grader has pinned it and registered G4 before any 3.11 code exists"
+    "time": "3h",
+    "title": "G5 contract brought up to 3.11, then the grader's prereg and lane",
+    "done_when": "an independent grader has pinned the contract and registered G5 before any 3.12 code exists"
    },
    {
     "time": "3h",
-    "title": "M4: made items and the DM's drawer (FORGE-01, 02)",
+    "title": "M5: the scene's rules, the server and the desk (SOC-01 to 06)",
     "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree"
    },
    {
-    "time": "3h",
-    "title": "M4: unidentified loot (FORGE-03)",
-    "done_when": "handed in, reviewed GO, the project's tests and gym green on the merged tree",
-    "checkpoint": "G4"
-   },
-   {
     "time": "1h",
-    "title": "G4 counted run, then 3.11.0 released",
-    "done_when": "G4 has a counted verdict; on PASS, VERSION and its mirrors say 3.11.0 and the changelog has its entry",
-    "checkpoint": "G4"
+    "title": "G5 counted run, then 3.12.0 released",
+    "done_when": "G5 has a counted verdict; on PASS, VERSION and its mirrors say 3.12.0 and the changelog has its entry",
+    "checkpoint": "G5"
    }
   ]
  },
  "queue": [],
  "blockers": [],
  "log": [
+  {
+   "date": "2026-12-25",
+   "time": "17:56",
+   "slot": "night",
+   "title": "3.11.0 built, reviewed, measured",
+   "by": "MGR-1",
+   "done": [],
+   "not_done": [],
+   "verdicts": [
+    "G4 PASS"
+   ],
+   "commits": [],
+   "next": "3.12: build SOC-01 to 06"
+  },
   {
    "date": "2026-12-25",
    "time": "13:52",
@@ -111,9 +119,9 @@
   {
    "id": "M4",
    "title": "3.11, a forge for items",
-   "status": "planned",
+   "status": "done",
    "lane": "G4",
-   "note": ""
+   "note": "3.11.0; G4 PASS 683/683, run 20261225-175531-d961"
   },
   {
    "id": "M5",
@@ -426,6 +434,84 @@
    "status": "planned",
    "from": "R247",
    "shift": "s310"
+  },
+  {
+   "id": "F015",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "with two DM windows, taking back a thing while it is handed over veiled loses what it is",
+   "plan": "mended in 3.11.0; tests/test_drawer_desk.py TwoWindows",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R292",
+   "shift": "s311"
+  },
+  {
+   "id": "F016",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "Mithral Armor asks Strength and hinders Stealth",
+   "plan": "mended in 3.11.0; tests/test_items.py Mithral",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R293",
+   "shift": "s311"
+  },
+  {
+   "id": "F017",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "a lost answer puts a new thing in the drawer twice",
+   "plan": "mended in 3.11.0; tests/test_drawer_desk.py TheAnswerIsLost",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R294",
+   "shift": "s311"
+  },
+  {
+   "id": "F018",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "of two made things with one name only one counts",
+   "plan": "refuted by the check: things of one name do not add up, as the books' own do not",
+   "owner": "MGR-1",
+   "status": "dropped",
+   "from": "R295",
+   "shift": "s311"
+  },
+  {
+   "id": "F019",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "at a table for another campaign the shelf desk says the drawer is empty",
+   "plan": "mended in 3.11.0; tests/test_drawer_table.py",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R296",
+   "shift": "s311"
+  },
+  {
+   "id": "F020",
+   "at": "2026-12-25",
+   "lane": "G4",
+   "run_id": null,
+   "verdict": null,
+   "what": "a drawer file held by another program is named to a player in a list",
+   "plan": "mended in 3.11.0; tests/test_drawer.py",
+   "owner": "MGR-1",
+   "status": "fixed",
+   "from": "R299",
+   "shift": "s311"
   }
  ],
  "notes": [

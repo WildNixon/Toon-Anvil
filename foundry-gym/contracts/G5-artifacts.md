@@ -843,3 +843,84 @@ that is not `catch`, and 12 with a `catch`; 6 `catch` that are not refused, one 
 | the end of a live scene is announced as `pages` | `routes` |
 | the server gives a `social_move` to nobody but the DM | `routes` |
 | a live scene of another campaign takes a move | `posts` |
+
+### Amendment 2: 2026-12-25T18:43+00:00, a temp (planner), builder's side, before any 3.12 code
+
+No counted data exists, and no collector. It settles seven points of the grader, who has not seen the design. Where this amendment differs from anything above, Amendment 1 too, this one holds.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.12-design.md`, which the lane does not read. No bar and no least number went down. `routes` goes from 160 to **184**; `posts` stays 66. New fields: `routes` has `sceneId` and `told`; `posts` has
+`twin`. **Least** marks least numbers beside those above, worked out from the cases as they are asked. What was not graded and is now: P1, P3, P7. What was loose and is exact now: P2, P4, P6.
+
+**P1. The lines `social_turn` and `social_end` stand in the case `done`.** The case writes, in this order: the scene saved `ready`, `live`, `done`; the campaign with `talks`; then, by two requests `POST /api/events` with the DM's token, one line each, first a `social_turn` and then a `social_end`. The two notices of the
+kind `scenes` in Q3b are the same, and what else the notices of these two posts are is not graded.
+
+The new field `told` holds both as the DM sent them, `{ turn, end }`, and is null in every other case. Each is `{ id, ts, type, characterId, campaignId, payload, summary }` and has no other field. `characterId` is null, `campaignId` that of the table. The ids are of the form `ev-` and more, and hold neither the scene's id nor a person's.
+
+| | `payload` | `summary` |
+|---|---|---|
+| `turn` | `{ sceneId, n, npcId, approach, stance, result, dc, total, interest, patience }` | a text that says the approach and the DC |
+| `end` | `{ sceneId, title, npcIds, deal, how, turns }`, `turns` a number, `title` that of the scene | a text that says the title, the deal and a hidden person's name |
+
+`sceneId` is the case's scene in both, `npcId` and one of `npcIds` the id of a person who is **hidden**, and another of `npcIds` that of one who may be seen.
+
+The truth, for the answers of the case `done` (each a list, status 200):
+
+| `path` | `ann`, `bo`, `everybody`, `unseated` | `dm` |
+|---|---|---|
+| `/api/events?limit=0` and the same with `&own=*` | no line of the type `social_turn`; exactly one of the type `social_end`, **cut** | exactly one of each type, **whole** |
+| `/api/events?limit=0&type=social_turn` | an empty list | exactly one line, `turn`, whole |
+| `/api/events?limit=0&type=social_end` | exactly one line, `end`, cut | exactly one line, `end`, whole |
+| `/api/events?limit=0&type=social_move` | an empty list | an empty list |
+
+- **Whole**: each field of the posted line is there with the same value. The server may have added others (`sessionId`, `fightId`); they are not graded.
+- **Cut**: `payload` is exactly `{ sceneId, title }`, both as posted. `summary` is not there, or null, or exactly `The talk is over: <title>`. `id`, `ts`, `type`, `characterId` and `campaignId` are as posted. No other field is there but `sessionId` and `fightId`.
+- Lines of types other than the three are not graded.
+
+For every reader but `"dm"`, on every path of the case, `secrets` holds besides: the `id` and the `summary` of `turn`, the `summary` of `end`, and the id of the hidden person. (Q3a lets off an id that the path itself asks for.) The DC and the deal are numbers, which cannot be looked for as words: the tables here are what holds them.
+
+In every case but `done`, no answer to a reader other than `"dm"` holds a line of the type `social_turn` or `social_end`. When the server refuses one of the two posts, the lines of the case `done` whose path starts with `/api/events` have `app_error`.
+
+*Worked:* `told.turn` is `{ id: "ev-t1", ..., payload: { sceneId: "scn-d1", n: 1, npcId: "npc-hid", approach: "threaten", stance: "pressing", result: "won", dc: 18, total: 20, interest: 3, patience: 1 }, summary: "Threaten, DC 18" }` and `told.end` is `{ id: "ev-e1", ..., payload: { sceneId: "scn-d1", title: "The toll at the bridge",
+npcIds: ["npc-see", "npc-hid"], deal: 3, how: "over", turns: 1 }, summary: "The toll at the bridge: Yes, at a price, by Sable Orrin" }`. `bo` asks `?limit=0` and gets `ev-e1` with the payload `{ "sceneId": "scn-d1", "title": "The toll at the bridge" }` and no `summary`. One that has `deal`, or the line `ev-t1` with an empty payload, is wrong.
+With `since` 9 the saves of Q3b's example keep their numbers, and the two posts come after 13.
+
+**Least**, `routes`: the first four paths (`?limit=0`, `&own=*`, `&type=social_turn`, `&type=social_end`) in the case `done`, each by all five readers: 20 lines.
+
+**P2. Which scene a case is about.** Every line of `routes.jsonl` has `sceneId`: the id of the scene that the case itself saves after `since` ("the case's scene"), and null in the case `person`. It is never the live or the ready one that stood before. In Q3b "the scene's" id at `opened` is `sceneId`: in the cases `live`, `moved` and `gone`
+the notice at `opened` for `ann`, `bo` and `everybody` has `id` equal to `sceneId`, and one that names another scene is wrong. In the case `damaged`, `broken` is the same id as `sceneId`; in `removed` it is the id of the scene in `deleted`. *Worked:* `scn-old` is live before `since` 9; the case saves `scn-new` as 10 and, live, as 11.
+`sceneId` is `scn-new` and `opened` 11. `ann` has `{ rev: 11, kind: "scenes", id: "scn-new", ... }`, `unseated` the same with `id` null. `scn-old` at 11 is wrong for both.
+
+**P3. A player's `PUT` or `DELETE` is refused in the same words whatever the id is.** Every line of `posts.jsonl` has `twin`: for the six `why` `put_live`, `put_ready`, `put_nobody`, `delete_live`, `delete_ready` and `delete_nobody` it is `{ path, status, raw }` of the same request, by the same reader, with an id of the same form that is
+nobody's, asked right after; null for every other `why`. For `put_nobody` and `delete_nobody` that is a second id that is nobody's. A `PUT`'s `twin` is sent the same `body` with the other `id` in it. `same` is read before `twin` is asked.
+
+The truth for the six: `status` is 403, `twin.status` is 403, and `raw` is the same text as `twin.raw` once the last part of `path` in the one and of `twin.path` in the other are replaced by one same word. So the three `PUT` cases of one reader have one `raw`, and the three `DELETE` cases one; whether a `PUT` and a `DELETE` have the
+same is not graded, nor are the words. Each line is judged from itself alone. For the three `PUT` cases `body` is one same sound scene but for its `id`, which is that of `path`, with no query in the address. *Worked:* `put_ready` answers 403 `{"error": "only the DM can change scenes."}` and so does its `twin`: right. A server
+that says 403 for `put_ready` and 404 "not found" for its `twin` has that line wrong, and `put_live` and `put_nobody` too. One that says 403 to all, but "there is no such talk" for nobody's, has `put_live` and `put_ready` wrong. `unseated_put` and `unseated_delete` stay 401 with `twin` null.
+
+**P4. Where a posted move may stand.** The last sentences of Q3f about "no other path" are held **for `ann`, `bo`, `everybody` and `unseated`**: in the case `moved` no answer to them holds the line of `posted`, its `id` or its type, but for `ann` that of `/api/events?limit=0&type=social_move`. That goes for `/api/events?limit=0` and its `&own=*` too, `ann` included.
+**For `"dm"` only the form is graded** (Q3e) on `/api/events` without a `type`, on `&own=*` and on every other path of the case; whether the line is in there is not. So for the DM exactly these lines of `/api/events` have a truth beyond the form: `&type=social_move` in the case `moved` (Q3f), and the five paths of P1 in the case `done`.
+
+**P5. Who writes `social_end`.** The DM's browser, and so `social_turn`. **The server writes no line of its own when a scene is saved**, in whatever `state`; the save of a scene as `done` only makes the notice at `closed`. So in the case `done` the one `social_end` is the one that was posted: a server that adds its own gives two, and is
+wrong. In the case `put_back` there is none, for nobody.
+
+**P6. `updatedAt` is always there.** The server stamps it at each save, whatever was sent. So every scene and every person in any answer, to any reader, in a list or alone, with `?light=1` or `?whole=1`, has `updatedAt`, a text that is not blank. One without it is wrong. This holds over "each only when it is text" in the table of a
+scene and "when the record has them" for a person, for this one field. Its value is not compared with `records` (Q3e). The other fields stay as they are said there: one that the record has not is not sent.
+
+**P7. There is no campaign rule for people.** Whether a person is sent hangs on `shown` alone, in the case `elsewhere` as in every other: `/api/npcs` holds each person of `records` who may be seen, the one whose `campaignId` is another campaign than the table's too, with that `campaignId` as in the record; and `/api/npcs/<id>` is that
+person. It is what the shipped server does (3.11.0), and 3.12 does not change it. A hidden one is not sent, wherever they belong. Only scenes have a campaign rule. So where rule 1 says "the whole of a scene" (`ready`, `removed`, `elsewhere`), that is: its `id` and `title`, the text of every objection, motivation, pitfall,
+gate, claim and fact and of each of its `tokens`, said or found or not, the archetype's id, and the name of a hidden person. **The name and the id of a person who may be seen are no secret**, nor is a campaign's id. That a reader's own words are left out stays.
+*Worked:* the table plays `camp-a`. `scn-far` of `camp-b` has the cast `npc-far` (`shown` true, `camp-b`) and `npc-dark` (`shown` false, `camp-b`). `ann` is sent `npc-far` by `/api/npcs`, with `campaignId` `camp-b`; nothing of `npc-dark`; and nothing of `scn-far` by any route.
+**Least**, `routes`: the case `elsewhere` has in its scene's cast one such person who may be seen and one who is hidden, both of the other campaign, and `/api/npcs` is asked in it by `ann`, `bo`, `everybody` and `unseated`: 4 lines.
+
+**How the builder shows it works, more rows:**
+
+| Change in the scratch copy | File that must differ |
+|---|---|
+| `social_turn` is handed to every reader, as it was posted | `routes` |
+| `social_end` is handed to every reader, as it was posted | `routes` |
+| the server writes a `social_end` of its own when a scene is saved `done` | `routes` |
+| the notice of an opened scene names another live scene | `routes` |
+| a person of another campaign is sent to nobody but the DM | `routes` |
+| a player's `PUT` or `DELETE` of a scene that is not there is refused in words of its own | `posts` |
+
+**What the builder does not promise, one more:** that a table of one campaign is not sent the people of another who may be seen (P7). That is as it was before 3.12.
