@@ -15,6 +15,20 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- **A save you apply hurts the heroes first** and is written in the Story after.
+  On slow wifi, reloading the DM's screen right after Apply could leave them
+  unhurt with the save gone.
+- **A die added to a roll counts at once**, Bardic Inspiration and its kind. It
+  could be spent for nothing when its line did not reach the Story.
+- **"Take it back" is heard while "Show it" is still being saved**, and so is a
+  second hero. On slow wifi the press was lost and the handout stayed on the
+  phones.
+- **"Hidden from players" in the World book counts at once**, also while the
+  page is still being shown.
+- A Chronicle that stands open gets the DM's line also when it is long on its
+  way.
+
 ## [3.11.0] - 2026-12-25
 
 A forge for items. The DM makes a thing, keeps it out of sight, and hands it over

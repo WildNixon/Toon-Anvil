@@ -79,7 +79,9 @@ function leaving(key) {
 /**
  * Tell it, and keep the way back for ten seconds. `item` is what the buttons
  * stand under. `host.act(save)` runs a save that resolves the page as it is
- * now, keeps it, says so when it fails, and draws again.
+ * now, keeps it, says so when it fails, and draws again. `act(save, what)`:
+ * the same `what` pressed twice is one press. Each deed has its own, because
+ * "Take it back" pressed while "Show it" is still being saved is not that one.
  */
 export async function tellNow(page, item, who, { act, redraw, campaign }, { what = [item.id], now = false } = {}) {
   const key = keyOf(page, item);
@@ -97,7 +99,7 @@ export async function tellNow(page, item, who, { act, redraw, campaign }, { what
       });
     }
     return done.page;
-  });
+  }, `${key}:tell:${now}:${what}:${who}`);
   if (undos.has(key)) toUndo(key, from);
   return kept;
 }
@@ -117,15 +119,19 @@ export function undoStrip(page, item, { act, campaign }, keep = `reveal:${keyOf(
         undos.delete(keyOf(page, item));
         toast('Taken back. They may have seen it for a moment.', 'ok');
         return back;
-      });
+      }, `${keyOf(page, item)}:undo`);
       then();
     } }, 'Undo'));
 }
 
 /** Take all of it off the phones and out of the notes, wherever it is open. */
 export function takeBack(page, { act }) {
-  for (const key of [...undos.keys()]) if (key.startsWith(`${page.id}:`)) undos.delete(key);
-  return act(() => hideAgain(page, 'page'));
+  return act(async () => {
+    const saved = await hideAgain(page, 'page');
+    // Not before: one that is still being shown only now has its Undo.
+    for (const key of [...undos.keys()]) if (key.startsWith(`${page.id}:`)) undos.delete(key);
+    return saved;
+  }, `${page.id}:back`);
 }
 
 /** The honest question before it is hidden. Resolves false when they stay. */
@@ -134,8 +140,11 @@ export async function askToHide(page, item, { campaign, act }) {
   const who = now === 'party' ? 'The players' : namesOf(item, campaign, now);
   if (!window.confirm(`Hide this again?\n\nIt goes from their phones and from their Story. ${who} may have read it already.${
     shownTo(page) === true && item.id !== 'page' ? ' The name of the page stays where they can see it.' : ''}`)) return false;
-  undos.delete(keyOf(page, item));
-  await act(() => hideAgain(page, item.id));
+  await act(async () => {
+    const saved = await hideAgain(page, item.id);
+    undos.delete(keyOf(page, item));
+    return saved;
+  }, `${keyOf(page, item)}:hide`);
   return true;
 }
 
@@ -189,7 +198,7 @@ export function revealRow(page, item, { campaign, act, redraw, label, ready = ()
   if (!quick && now !== 'party' && item.id !== 'page' && item.id !== 'picture') {
     bar.append(el('button', { type: 'button', class: 'act ghost small', 'aria-pressed': String(item.tonight === true), 'data-keep': keep('pin'),
       'aria-label': `Ready for tonight: ${label}`, title: 'Puts it on the "Ready to reveal" list on the Stage and the Deck',
-      onClick: () => act(() => changePart(page, item.id, { tonight: item.tonight !== true })) }, 'Ready for tonight'));
+      onClick: () => act(() => changePart(page, item.id, { tonight: item.tonight !== true }), `${key}:pin`) }, 'Ready for tonight'));
   }
   if (now.length && !undo && !(item.id === 'page' && !quick)) {
     bar.append(el('button', { type: 'button', class: 'act ghost small', 'data-keep': keep('hide'),
@@ -209,7 +218,7 @@ export function revealRow(page, item, { campaign, act, redraw, label, ready = ()
       left.filter((h) => h.here).map((h) => el('button', { type: 'button', class: 'act ghost small',
         'aria-label': `Only to ${h.name}`, onClick: () => say([h.id]) }, h.name)),
       el('button', { type: 'button', class: 'act ghost small',
-        onClick: () => act(() => (whole ? changePage(page, (n) => ({ ...n, tonight: false })) : changePart(page, item.id, { tonight: false }))) }, 'Not tonight')));
+        onClick: () => act(() => (whole ? changePage(page, (n) => ({ ...n, tonight: false })) : changePart(page, item.id, { tonight: false })), `${key}:pin`) }, 'Not tonight')));
     return row;
   }
   // Those who are named on it and are not to be chosen any more stay named.
@@ -226,7 +235,7 @@ export function revealRow(page, item, { campaign, act, redraw, label, ready = ()
         names: Object.fromEntries([...picked].map((id) => [id, heroName(id, item, campaign)])) });
       choosing.delete(key);
       return saved;
-    });
+    }, `${key}:later`);
   } }, 'Choose now, reveal later');
   const verb = item.id === 'page' ? 'Show' : 'Reveal';
   const paint = () => {
@@ -333,7 +342,7 @@ function paint(host) {
           el('span', { class: 'ready-text' }, words.trim().replace(/\s+/g, ' ').slice(0, 140) || 'No text yet.')),
         now.length && !undos.has(keyOf(page, item))
           ? el('p', { class: 'fine' }, `Told so far: ${toWhom(item, camp, now)}.`) : null,
-        revealRow(page, item, { campaign: camp, act: (save) => act(save, keyOf(page, item)), redraw: repaint, label: page.name || 'this', quick: true, whole,
+        revealRow(page, item, { campaign: camp, act, redraw: repaint, label: page.name || 'this', quick: true, whole,
           ready: () => (whole && !whole.length ? 'Nothing in it is marked for the players yet. Open it in the World book.' : null) }));
     }))));
 }
