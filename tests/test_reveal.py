@@ -211,6 +211,10 @@ class SeeItAs(Table):
         self.fill("chests", {"id": "camp-x", "inventory": [], "currency": {"gp": 3}})
         self.fill("drawer", {"id": "mk-1", "campaignId": "camp-x", "state": "veiled", "to": "ann", "shopId": None, "veil": SECRET, "day": 1,
                              "thing": {"name": SECRET, "kind": "magic", "text": SECRET}, "cover": {"name": SECRET, "text": SECRET}})
+        self.fill("scenes", {"id": "scn-1", "campaignId": "camp-x", "title": "At the mill", "state": "live", "cast": ["n1", "n2"], "speaker": "n1", "interest": 3,
+                             "objections": [{"id": "o1", "text": SECRET, "tags": [], "shown": False}], "people": {"n1": {"name": SECRET, "reply": SECRET}},
+                             "tokens": [{"id": "t1", "heroId": h, "kind": "prep", "text": f"{h.upper()}ONLY"} for h in ("ann", "bo")]},
+                  {"id": "scn-2", "campaignId": "camp-x", "title": SECRET, "state": "ready", "cast": ["n1"]})
         for kind in ("shops", "homebrew", "custom-monsters", "custom-items", "custom-spells", "profiles"):
             self.fill(kind, {"id": f"{kind}-1", "name": f"A {kind}"})
         self.ids["characters"] = ["ann", "bo", "cy"]

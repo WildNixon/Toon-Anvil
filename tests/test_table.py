@@ -427,7 +427,8 @@ class RedactEvents(WithTable):
         self.assertEqual(table.WORLD_TYPES, {
             "day_advanced", "clock_advanced", "faction_standing", "region_moved",
             "campaign_founded", "section_filed", "price_changed", "quest_state",
-            "clock_effect", "note_shown", "traded", "item_known"})
+            "clock_effect", "note_shown", "traded", "item_known",
+            "social_turn", "social_end", "rumour_heard"})
 
 
 if __name__ == "__main__":
