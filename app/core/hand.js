@@ -131,6 +131,10 @@ export function tick(by, fight, keep) {
   });
 }
 
+/** Whoever plays alone says how long it lasts, and the giver holds the spell as long. */
+const holdOn = async (giver, entry, fight, bearers, day = {}) => entry.hold
+  && changeRecord('characters', giver, (c) => g.lasting(c, { ...day, ...entry }, fight, bearers));
+
 /** Lay it on heroes kept on this device. */
 async function giveLocal(ask, fight) {
   const ids = ask.to.map((t) => t.hero);
@@ -142,7 +146,9 @@ async function giveLocal(ask, fight) {
     const day = camp && (await db.get('campaigns', camp).catch(() => null))?.day;
     return Number.isInteger(day) ? { day } : {};
   };
-  const gone = g.endsOthers(entry, spec, ids.map((id) => `hero:${id}`));
+  const heads = ids.map((id) => `hero:${id}`);
+  if (ask.time && giver) await holdOn(giver, entry, fight, heads, await dayOf(giver));
+  const gone = g.endsOthers(entry, spec, heads);
   for (const other of gone ? await db.list('characters') : []) {
     let off = [];
     // eslint-disable-next-line no-await-in-loop
@@ -232,6 +238,7 @@ export async function hand(ask, rows = null) {
   if (feet.length) {
     const giver = getState().characters.find((c) => c.id === ask.by) || null;
     const { entry, spec } = await g.entryFor(ask, giver, fight?.combatants.find((c) => c.id === ask.by));
+    if (ask.time && giver) await holdOn(giver, entry, fight, feet);
     keep(g.layOnRows({ ...fight, effects }, feet, entry, spec));
   }
   await readHeroes();

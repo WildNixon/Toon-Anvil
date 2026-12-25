@@ -32,6 +32,50 @@ class Last(rules.Rules):
         return self.change(hid, concentration=last["on"], concentrationId=last["held"], concentrationLast=None, **more)
 
 
+class TheDmSaysHowLong(Last):
+    def test_more_rounds(self):
+        self.fight(1, 1)
+        self.holding("ann", "Bless", "b-1")
+        self.dm_gives("ann", "bless", "bob", time={"rounds": 20})
+        self.fight(12, 1)
+        self.assertEqual((self.on("bob"), self.holds("ann")), (["Bless"], "Bless"))
+        self.give("ann", "bless", "cid")
+        self.assertEqual(self.ends("cid", "Bless"), 21, "whoever gets it later has it as long")
+        self.fight(21, 1)
+        self.assertEqual((self.on("bob"), self.on("cid"), self.holds("ann")), ([], [], None))
+
+    def test_minutes_until_a_rest_and_for_good(self):
+        for i, time in enumerate(({"minutes": 60}, {"rest": "short"}, {})):
+            with self.subTest(time):
+                self.fight(1, 1, fightId=f"f-{i}")
+                self.holding("ann", "Bless", f"b-{i}")
+                self.dm_gives("ann", "bless", "bob", time=time)
+                self.fight(51, 1)
+                self.assertEqual((self.on("bob"), self.holds("ann")), (["Bless"], "Bless"))
+
+    def test_late_in_the_spell(self):
+        for i, time in enumerate(({"minutes": 1}, {"turn": "end", "of": "bearer"}, {"rounds": 1})):
+            with self.subTest(time):
+                self.fight(1, 1, fightId=f"f-{i}")
+                self.holding("ann", "Bless", f"b-{i}")
+                self.give("ann", "bless", "cid")
+                self.fight(10, 3)
+                self.dm_gives("ann", "bless", "bob", time=time)
+                self.fight(11, 1)
+                self.assertEqual((self.on("bob"), self.holds("ann"), self.on("cid")), (["Bless"], "Bless", []))
+                self.fight(11, 3)
+                there = "minutes" in time
+                self.assertEqual((bool(self.on("bob")), bool(self.holds("ann"))), (there, there))
+
+    def test_less_is_for_that_one(self):
+        self.fight(1, 1)
+        self.holding("ann", "Bless", "b-1")
+        self.dm_gives("ann", "bless", "bob", time={"rounds": 2})
+        self.give("ann", "bless", "cid")
+        self.fight(3, 1)
+        self.assertEqual((self.on("bob"), self.on("cid"), self.holds("ann")), ([], ["Bless"], "Bless"))
+
+
 class AloneAtThisComputer(Last):
     def setUp(self):
         super().setUp()
@@ -84,6 +128,40 @@ class OddTimes(Last):
         for odd in rules.OneOddHero.odd_ones(rules.OneOddHero):
             for e in (odd, {k: v for k, v in odd.items() if k != "over"}):
                 giving.lay_on_hero({"id": "bob", "effects": [e]}, new, fight)
+
+
+class WithoutAServer(unittest.TestCase):
+    """core/giving.js in node."""
+    node = rules.TheSheet.node
+
+    SETUP = """
+      const fight = (round, turn = 0, ids = ['ann', 'bob', 'cid']) => ({ fightId: 'f', started: true, round, turn,
+        combatants: ids.map((id, i) => ({ id: `c${i}`, characterId: id })) });
+      const all = {};
+      const put = (id, more) => { all[id] = { id, name: id, hp: { max: 10, current: 10 }, effects: [], ...more }; };
+      let was = null;
+      const settle = (f) => {                         // as settleLocal() in hand.js
+        for (const stop of [false, true]) for (const id of Object.keys(all)) {
+          all[id] = g.settleHero(all[id], f, (x) => all[x], was, null, true, stop).hero || all[id];
+        }
+        was = f;
+      };
+      const give = async (key, by, to, f, time) => {
+        const { entry } = await g.entryFor({ key, act: `${key}-${to}`, level: list[key].level, ...(time ? { time } : {}) }, all[by]);
+        if (time) all[by] = g.lasting(all[by], entry, f, [`hero:${to}`]);
+        all[to] = g.layOnHero(all[to], entry, f);
+      };
+      const on = (id) => all[id].effects.filter((e) => !e.over).map((e) => e.name);
+      const holding = (spell, id) => ({ concentration: spell, concentrationId: id });
+    """
+
+    def test_the_dms_time(self):
+        out = self.node(self.SETUP + """const got = [];
+          for (const time of [{ rounds: 20 }, { minutes: 60 }, {}]) {
+            put('ann', holding('Bless', 'b')); put('bob'); was = null; settle(fight(1));
+            await give('bless', 'ann', 'bob', fight(1), time); settle(fight(12)); got.push([on('bob'), all.ann.concentration]);
+          } return got;""")
+        self.assertEqual(out, [[["Bless"], "Bless"]] * 3)
 
 
 if __name__ == "__main__":

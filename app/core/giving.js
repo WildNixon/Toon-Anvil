@@ -337,6 +337,27 @@ function timedIn(entry, fight, bearer) {
   return e;
 }
 
+/** The giver after the DM said how long these have it: the spell goes on as long as the longest. */
+export function lasting(giver, entry, fight, bearers) {
+  const id = giver.concentrationId;
+  if (!id || entry.hold?.id !== id) return giver;
+  let [clock] = sound([giver.concentrationClock]);
+  if (!(clock?.id === id && clock.time)) clock = newClock(giver, entry.level);
+  if (!clock) return giver;
+  clock = timedIn(clock, fight, fight?.combatants?.[0]?.id);
+  for (const who of bearers) {
+    const e = timedIn(entry, fight, who);
+    const left = clock.ends && running(fight) && clock.ends.fight === fight.fightId
+      ? { ...clock, left: Math.max(1, roundsLeft(fight, clock.ends)) } : clock;
+    if (later(e, left)) {
+      const keys = e.time?.turn ? ['ends', 'left'] : LENGTH;
+      clock = { ...Object.fromEntries(Object.entries(clock).filter(([k]) => !keys.includes(k))),
+        ...Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]])) };
+    }
+  }
+  return { ...giver, concentrationClock: clock };
+}
+
 /** Which effects on others a new casting ends: (bearer, e) => bool, or null. See ends_others() in giving.py. */
 export function endsOthers(entry, spec, targets) {
   const giver = giverOf(entry);

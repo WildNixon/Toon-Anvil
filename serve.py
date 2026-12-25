@@ -1846,6 +1846,8 @@ class Handler(SimpleHTTPRequestHandler):
             clock = clock or giving.new_clock({**giver, "concentrationId": entry["hold"]["id"]}, entry.get("level"))
             if clock:
                 clock = giving.started(clock, fight, entry.get("level"), day_of(giver))
+                if "time" in ask:
+                    clock = giving.lasting(clock, {**day_of(giver), **entry}, fight, [*(f"hero:{h}" for h in heads), *feet])
                 now[by] = {**giver, "concentrationClock": clock}
                 if "time" not in ask:
                     # Whoever gets it later has it as long as the first.

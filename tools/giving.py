@@ -392,12 +392,12 @@ def _spell_time(hero, fight, was, day, timed) -> tuple:
     last = _dict(hero.get("concentrationLast"))
     clock = (sound([hero.get("concentrationClock")]) or [{}])[0]
     if _line(spell) and _line(ident) and spell and ident and not (
-            clock.get("id") == ident and clock.get("name") == spell and clock.get("time")):
+            clock.get("id") == ident and clock.get("name") == spell and "time" in clock):
         clock = new_clock(hero, clock.get("level") if (clock.get("id"), clock.get("name")) == (ident, spell) else None)
     elif not clock.get("id") or clock["id"] != (ident if spell else last.get("held")):
         clock = {}
     rows = _rows(fight)
-    now, _, back = settle([clock] if clock.get("time") else [], rows[0].get("id") if rows else None,
+    now, _, back = settle([clock] if "time" in clock else [], rows[0].get("id") if rows else None,
                               fight, lambda _: None, was, day, timed)
     clock = now[0] if now else {}
     if clock:
@@ -442,6 +442,20 @@ def started(clock, fight, level, day) -> dict:
     rows = _rows(fight)
     clock = {**({"level": level} if level else {}), **day, **clock}
     return _timed(clock, fight, rows[0].get("id") if rows else None)
+
+
+def lasting(clock, entry, fight, bearers) -> dict:
+    """The clock after the DM said how long these have it. It goes on as long as
+    the longest: the giver does not lose the spell while somebody still has it."""
+    for who in bearers:
+        e, left = _timed(entry, fight, who), clock
+        if clock.get("ends") and running(fight) and clock["ends"]["fight"] == fight["fightId"]:
+            left = {**clock, "left": max(1, rounds_left(fight, clock["ends"]))}
+        if _later(e, left):
+            # A turn of the bearer's is a moment, and says nothing about another fight.
+            new = ("ends", "left") if _dict(e.get("time")).get("turn") else _LENGTH
+            clock = {**{k: v for k, v in clock.items() if k not in new}, **{k: e[k] for k in new if k in e}}
+    return clock
 
 
 def settle_rows(rows, fight, heroes, was=None) -> dict:
