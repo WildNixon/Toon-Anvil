@@ -27,6 +27,8 @@ import { oneAtATime } from './extras.js';
 let campaign = null;
 let known = false;        // the campaign has answered, if only to say there is none
 let reading = null;
+let asked = 0;            // reads begun, and the newest that has answered: an older answer changes nothing
+let heard = 0;
 let following = false;
 const keeping = new Set();  // the counts being put on today's day, so one is saved once
 let redraw = null;        // draws the sheet again: whatever the last row was given
@@ -41,7 +43,11 @@ const shown = () => Boolean(document.querySelector('.item-use'));
  * `known` only says that one did, once.
  */
 function read() {
+  asked += 1;
+  const nth = asked;
   const mine = Promise.resolve().then(() => db.list('campaigns')).then(activeCampaign).then((c) => {
+    if (nth < heard) return true;
+    heard = nth;
     const turned = !known || (c?.id ?? null) !== (campaign?.id ?? null)
       || (c?.day ?? null) !== (campaign?.day ?? null);
     campaign = c;

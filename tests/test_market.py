@@ -467,6 +467,21 @@ class ADraftShelf(Screens):
         self.assertEqual(self.opened()["standing"], 7)
         self.assertEqual(page.crashed, [])
 
+    def test_closing_a_shop_still_asks_once_after_its_panel_is_drawn_again(self):
+        page = self.stocked()
+        page.click("button:text-is('Open this shop')")
+        self.came(lambda: bool(self.opened()), True)
+        sid = self.opened()["id"]
+        fold = f"details[data-shop='{sid}']"
+        page.click(f"{fold} > summary")
+        page.fill(f"{fold} input[aria-label='Regard for the party']", "6")
+        self.slow_press(page, f"{fold} button:text-is('Close this shop')")
+        self.came(lambda: (self.opened() or {}).get("standing"), 6)
+        page.wait_for_timeout(400)
+        page.click(f"{fold} button:text-is('Close it for good?')")
+        self.came(self.opened, None)
+        self.assertEqual(page.crashed, [])
+
 
 class OneThingToOneHero(Screens):
     """One thing out of a hoard, to one hero (ITEM-06). The buttons are in app/modes/dm/panels.js."""

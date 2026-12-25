@@ -264,13 +264,22 @@ function haggledHere(shop) {
  * under the finger is a new one and the press falls on nothing.
  */
 let pressed = false;
+let waiting = [];
 document.addEventListener('pointerdown', () => { pressed = true; }, true);
-for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { pressed = false; }, true);
-function afterPress(fn) {
-  const soon = () => setTimeout(() => (pressed ? afterPress(fn) : fn()), 0);
-  if (!pressed) { soon(); return; }
-  document.addEventListener('pointerup', soon, { once: true, capture: true });
+for (const end of ['pointerup', 'pointercancel']) {
+  document.addEventListener(end, () => {
+    pressed = false;
+    const go = waiting;
+    waiting = [];
+    go.forEach(afterPress);
+  }, true);
 }
+function afterPress(fn) {
+  if (pressed) waiting.push(fn);
+  else setTimeout(() => (pressed ? waiting.push(fn) : fn()), 0);
+}
+
+let closing = null;   // the shop whose Close was pressed once: a redraw does not take the question back
 
 export function shopsPanel(draw) {
   const panel = el('div', { class: 'panel rivets' });
@@ -348,17 +357,17 @@ export function shopsPanel(draw) {
     fold.append(haggledHere(shop) || '');
     fold.append(whyAsked(shop));
     fold.append(shelves(shop));
-    let sure = false;
     fold.append(el('button', {
       class: 'act ghost small', style: 'margin-top:8px',
       onClick: async (e) => {
-        if (!sure) { sure = true; e.target.textContent = 'Close it for good?'; return; }
+        if (closing !== shop.id) { closing = shop.id; e.target.textContent = 'Close it for good?'; return; }
+        closing = null;
         await db.del('shops', shop.id);
         await readShops();
         toast(`${shop.name} has closed`, 'ok');
         redraw();
       },
-    }, 'Close this shop'));
+    }, closing === shop.id ? 'Close it for good?' : 'Close this shop'));
     panel.append(fold);
   }
   return panel;

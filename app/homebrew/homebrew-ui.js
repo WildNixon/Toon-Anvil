@@ -1390,7 +1390,7 @@ const changeItemRules = (row, what, change) => saving(async () => {
       const made = setItemRules(now, change(now.effects || []));
       wrong = made.problems[0] || null;
       return made.record;
-    });
+    }, { read: async () => (await db.get('custom-items', shadowed || row.id)) ?? { ...stored, id: shadowed || row.id } });
   } catch (err) { toast(notSaved(err), 'bad'); return; }
   if (wrong) { toast(wrong, 'bad'); return; }
   itemRules = { id: row.id };

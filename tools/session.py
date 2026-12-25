@@ -154,6 +154,17 @@ class Night:
                 self.dm.evaluate(TAP, f"+ {hid.title()}")
             self.dm.evaluate(TAP, "Roll initiative & start")
             self.dm.wait_for_timeout(500)
+        if self.scene == "fight":
+            # The night starts when every phone shows the fight. Eight nights open
+            # their browsers in the same moment, and a first tap in that rush
+            # timed the opening of the screens and not the play.
+            end = time.time() + 20
+            for hid, page in self.phones.items():
+                while (page.evaluate(ROW, hid.title()) or {}).get("hp") != HP_MAX:
+                    if time.time() > end:
+                        raise RuntimeError(f"{hid}'s phone never showed the fight")
+                    page.wait_for_timeout(50)
+            self.dm.wait_for_timeout(1000)
 
     def open(self, token, mode, **context):
         page = self.browser.new_context(**context).new_page()

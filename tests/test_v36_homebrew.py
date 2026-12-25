@@ -323,6 +323,30 @@ class ItemRulesOnTwoScreens(Bench):
         self.came(self.rules, [self.STRONG])
         self.assertEqual(page.crashed, [])
 
+    def test_two_rules_removed_quickly_are_both_gone_with_no_server(self):
+        page = self.page(role="dm")
+        crashed = []
+        page.on("pageerror", lambda e: crashed.append(str(e)))
+        page.goto(f"{self.base}/?storage=memory#dm-setup")
+        page.wait_for_selector("main button:visible")
+        page.evaluate("async (r) => { await (await import('/core/db.js')).db.put('custom-items', r); }",
+                      {**self.SASH, "effects": [*self.SASH["effects"], {"type": "save_bonus", "value": 1}, self.STRONG]})
+        if page.inner_text("#seat") != "Dungeon Master":
+            page.click("#seat")
+            page.wait_for_selector("#seat:text-is('Dungeon Master')")
+        page.evaluate("() => { location.hash = '#dm-world'; }")
+        page.wait_for_timeout(300)
+        page.evaluate("() => { location.hash = '#dm-setup'; }")
+        page.locator("summary:has-text('1 custom item')").evaluate("(s) => s.click()")
+        page.locator("button[aria-label='Rules of Moon Sash']").evaluate("(b) => b.click()")
+        page.wait_for_selector(".own-rules button", state="attached")
+        page.evaluate("""() => { const all = [...document.querySelectorAll('.own-rules button')];
+          for (const w of ['Armor Class', 'saving throw']) all.find((x) => (x.getAttribute('aria-label') || '').match(new RegExp(`^Remove the rule.*${w}`))).click(); }""")
+        kept = "async () => JSON.stringify((await (await import('/core/db.js')).db.get('custom-items', 'moon-sash')).effects)"
+        page.wait_for_timeout(800)
+        self.assertEqual(json.loads(page.evaluate(kept)), [self.STRONG])
+        self.assertEqual(crashed, [])
+
 
 class KeepThisVersion(Bench):
     def keep_it(self, page):

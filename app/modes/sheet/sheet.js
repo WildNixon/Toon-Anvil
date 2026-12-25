@@ -145,8 +145,7 @@ let allSpells = null;
  * The spells of this hero: {byId, byName, lost}. A name two spells share is the
  * rules' own, and `lost` is what is written in the book and is nowhere to be found.
  */
-function spellsOf({ spellcasting: sc }) {
-  const list = allSpells || getState().compendium?.spells || [];
+function spellsOf({ spellcasting: sc }, list = allSpells || getState().compendium?.spells || []) {
   const byId = new Map(list.map((s) => [s.id, s]));
   const byName = new Map([...list].reverse().map((s) => [s.name, s]));
   return { byId, byName, lost: [...sc.known, ...sc.prepared].filter((id) => !byId.has(id)),
@@ -156,10 +155,11 @@ function spellsOf({ spellcasting: sc }) {
 /** Homebrew spells are asked for only when the rules do not know one: most heroes wait for nothing. */
 async function readOwnSpells() {
   const { derived } = getState();
-  allSpells = null;
-  if (!derived?.spellcasting) return;
-  const { lost, missing } = spellsOf(derived);
-  if (lost.length || missing) allSpells = await compendiumWithCustom('spells');
+  if (!derived?.spellcasting) { allSpells = null; return; }
+  const { lost, missing } = spellsOf(derived, getState().compendium?.spells || []);
+  // The old list stands until the new one is here: a draw in between would
+  // say that a spell of this table's own is not found.
+  allSpells = lost.length || missing ? await compendiumWithCustom('spells') : null;
 }
 
 /**
