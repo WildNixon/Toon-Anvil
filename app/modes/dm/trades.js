@@ -59,7 +59,7 @@ function logRow(t, cal) {
       t.missing?.length ? ` Not there any more: ${t.missing.join(', ')}.` : ''));
   const foot = el('div', { class: 'trade-foot' });
   if (t.state === 'done') {
-    foot.append(el('button', { type: 'button', class: 'act ghost small', onClick: async (e) => {
+    foot.append(el('button', { type: 'button', class: 'act ghost small', 'data-keep': `trade:${t.id}:back`, onClick: async (e) => {
       const out = await step('back', { trade: t.id }, [e.currentTarget]);
       if (out) toast(out.missing?.length ? `Taken back, but not there any more: ${out.missing.join(', ')}` : 'Taken back.', out.missing?.length ? 'warn' : 'ok');
     } }, 'Take it back'));
@@ -103,7 +103,7 @@ export function tradesPanel({ campaign, redraw }) {
     if (who && !inIt.has(who)) who = '';
     const list = over.filter((t) => !who || t.sides.some((s) => s.hero === who));
     const folded = box.querySelector('.trade-log')?.open;
-    box.replaceChildren(el('h3', {}, 'Trades'),
+    box.replaceChildren(el('h3', { tabindex: '-1', 'data-keep': 'trades:head' }, 'Trades'),
       ...(session.isOpen() ? [el('label', { class: 'trade-way' }, el('span', { class: 'eyebrow' }, 'Between heroes'), waySelect(redraw))] : []),
       ...open.sort((a, b) => (b.state === 'waiting') - (a.state === 'waiting')).map((t) => card(t)),
       chestSays,

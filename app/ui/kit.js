@@ -22,30 +22,51 @@ const nameOf = (n) => n.getAttribute('aria-label') || (n.tagName === 'SELECT' ? 
 const canTake = (n) => n.isConnected && !n.disabled && n.offsetParent;
 const lost = () => (document.activeElement || document.body) === document.body;
 
+const CONTROLS = 'button, input, select, textarea, summary, a[href]';
+const HEADS = 'h1, h2, h3, h4';
+
 /**
  * Remember who has the focus. What this returns gives it back when it was lost
  * by then: to them, to the control drawn in their place, or to the nearest that
- * is still there. A finger leaves no focus, and gets none.
+ * is still there. One with a key of its own (data-keep) is that one or none:
+ * the next Enter would do the same to something else, so without it the focus
+ * waits on the heading it stood under, where a key does nothing. Asked again,
+ * it goes on from there once the control is drawn. A finger leaves no focus,
+ * and gets none.
  */
 export function holdFocus(at = document.activeElement) {
   if (!at || at === document.body) return () => {};
+  const { keep } = at.dataset;
   const name = nameOf(at);
   const around = [];
+  let waits = null;
   for (let p = at.parentElement; p && p !== document.body; p = p.parentElement) around.push(p);
+  const under = around.map((p) => p.querySelector(HEADS)?.textContent).find(Boolean);
   return () => {
-    if (!lost()) return;
+    if (!lost() && document.activeElement !== waits) return;
+    const homes = [...around, document.querySelector('main')].filter((home) => home?.isConnected);
+    const inside = (home, what) => [...home.querySelectorAll(what)].filter(canTake);
     let to = canTake(at) && at;
-    for (const home of [...around, document.querySelector('main')]) {
-      if (to) break;
-      const all = home?.isConnected ? [...home.querySelectorAll('button, input, select, textarea, summary, a[href]')].filter(canTake) : [];
-      to = all.find((n) => (at.dataset.keep ? n.dataset.keep === at.dataset.keep : n.tagName === at.tagName && nameOf(n) === name)) || all[0];
+    if (keep || !at.matches(CONTROLS)) {
+      for (const home of homes) to ||= keep && inside(home, CONTROLS).find((n) => n.dataset.keep === keep);
+      if (!to && lost()) {
+        for (const home of homes) to ||= home.matches('[tabindex]:not(main)') ? home : inside(home, HEADS).find((h) => h.textContent === under);
+        for (const home of homes) to ||= inside(home, HEADS)[0];
+        if (to && !to.hasAttribute('tabindex')) to.tabIndex = -1;
+        waits = to;
+      }
+    } else {
+      for (const home of homes) {
+        const all = to ? [] : inside(home, CONTROLS);
+        to ||= all.find((n) => n.tagName === at.tagName && nameOf(n) === name) || all[0];
+      }
     }
     to?.focus({ preventScroll: true });
   };
 }
 
 /** Again when the page is redrawn for what was just done, until they go on themselves. */
-function giveBack(back) {
+export function giveBack(back) {
   back();
   const eyes = new MutationObserver(back);
   const ways = ['keydown', 'pointerdown'];
@@ -53,6 +74,12 @@ function giveBack(back) {
   setTimeout(stop, 5000);
   for (const w of ways) document.addEventListener(w, stop, true);
   eyes.observe(document.body, { childList: true, subtree: true });
+}
+
+/** Do what a button is for, which may redraw what it stands in, and leave the focus with it. */
+export async function keepFocus(work) {
+  const back = holdFocus();
+  try { return await work(); } finally { giveBack(back); }
 }
 
 /** What is redrawn in a sheet does not lose the focus. */
