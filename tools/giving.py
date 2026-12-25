@@ -62,7 +62,9 @@ _FITS = {
     **dict.fromkeys(("key", "name", "says", "at", "after", "group"), _line),
     **dict.fromkeys(("level", "amount", "left", "day"), lambda n: _count(n) and n == int(n)),
     "from": lambda x: isinstance(x, dict) and all(k not in x or _line(x[k]) for k in ("name", "hero", "row")),
-    "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more")),
+    "time": lambda t: isinstance(t, dict) and all(k not in t or _count(t[k]) for k in ("rounds", "minutes", "more"))
+    and all(k not in t or _line(t[k]) for k in ("turn", "of", "rest")),
+    "longer": lambda x: isinstance(x, dict),
     "ends": lambda x: isinstance(x, dict) and _line(x.get("fight")) and _count(x.get("round")),
     "hold": lambda x: isinstance(x, dict) and _line(x.get("by")) and _line(x.get("id")),
     "over": lambda x: isinstance(x, dict) and _line(x.get("why")) and ("day" not in x or _count(x["day"])),
@@ -264,6 +266,18 @@ def _rows(fight) -> list:
     return [c for c in rows if isinstance(c, dict)] if isinstance(rows, list) else []
 
 
+def _span_of(e) -> dict:
+    return {k: e[k] for k in _LENGTH if k in e}
+
+
+def _extended(e, heroes) -> dict:
+    """The new time of one that was over, when its caster said that the spell
+    was extended. Only for one that had it as long as the spell."""
+    hold = _dict(e.get("hold"))
+    clock = _clock_of(_dict(heroes(hold["by"][5:]))) if str(hold.get("by")).startswith("hero:") else {}
+    return _span_of(clock) if clock.get("id") == hold.get("id") and "time" in clock and clock.get("longer") == _span_of(e) else {}
+
+
 def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tuple:
     """(effects as they are now, ended, came back). `was` is the fight before
     this change, for what was timed in one that is done. `timed` is False when
@@ -273,6 +287,9 @@ def settle(effects, bearer, fight, heroes, was=None, day=None, timed=True) -> tu
     for one in sound(effects):
         e = copy.deepcopy(one)
         had = e.get("over")
+        more = _extended(e, heroes) if had else {}
+        if more:
+            e = {**{k: v for k, v in e.items() if k not in _LENGTH}, **more}
         ends = e.get("ends")
         if timed and ends and not (running(fight) and fight["fightId"] == ends.get("fight")):
             # The fight it was timed in is done.
@@ -327,30 +344,45 @@ def _minutes(e) -> float:
     return FOREVER
 
 
-def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=False) -> tuple:
+def settle_hero(hero, fight, heroes, was=None, day=None, timed=True, playing=None, stop=True) -> tuple:
     """(hero as they are now or None when nothing moved, lines for the Story).
-    `playing`: a fight is on, on a screen nobody here can see."""
+    `playing`: the fight on the one screen that plays with no table, as it last
+    said, for when this is not the clock. Without `stop` nobody lets go yet by
+    what is on them: it may be about to go, when the giver is settled."""
     if not hero.get("effects") and not hero.get("concentration") and not hero.get("concentrationClock"):
         return None, []
     ident = hero.get("id")
     bearer = f"hero:{ident}"
-    now, told = _spell_time(dict(hero), fight, was, day, timed)
+    now, told = _spell_time(dict(hero), fight, was, day, timed, heroes)
     if isinstance(hero.get("effects"), list) and hero["effects"]:
         effects, ended, back = settle(hero["effects"], bearer, fight, lambda i: now if i == ident else heroes(i), was, day, timed)
-        now["effects"] = _aftermath(effects, ended, back, fight, bearer, playing and not timed)
+        now["effects"] = _aftermath(effects, ended, back, playing if playing and not timed else fight, bearer)
         keep_hp(now, hp_given(hero["effects"]), ended, back)
         told = [line("effect_ended", hero, e, why=e["over"]["why"]) for e in ended] \
             + [line("effect_back", hero, e) for e in back] + told
-    now, lost = stopped(now)
+    now, lost = stopped(now) if stop else (now, [])
     if now == hero:
         return None, []
     return now, told + lost
 
 
+def _given_back(hero) -> dict:
+    """A turn of nothing had broken their concentration, and it never came: Haste is on them again."""
+    last = _dict(hero.get("concentrationLast"))
+    by, spell, due = last.get("by"), last.get("on"), last.get("due")
+    if hero.get("concentration") or not spell or not _line(by) or not by.endswith("-after") or _clock_of(hero).get("over"):
+        return hero
+    on = {e["id"]: e for e in sound(hero.get("effects"))}
+    if by in on or on.get(by[:-6], {"over": 1}).get("over"):
+        return hero
+    return {**hero, "concentration": spell, "concentrationId": last.get("held"), "concentrationLast": None,
+            "concentrationSaves": {"on": spell, "due": due} if due and isinstance(due, list) else None}
+
+
 def stopped(hero) -> tuple:
     """Who can take no action by what is on them keeps no concentration and no
     Rage, whoever brought it: conditionEnds() in engine.js. (hero, lines)"""
-    lines = []
+    hero, lines = _given_back(hero), []
     for down in conditions_now(hero.get("effects")):
         if down not in IDLE:
             continue
@@ -363,7 +395,8 @@ def stopped(hero) -> tuple:
             hero = {**hero, "toggles": {**toggles, **over}}
         spell = hero.get("concentration")
         if spell:
-            hero = _let_go(hero, "condition", condition=down)
+            by = next(e["id"] for e in counting(hero["effects"]) for r in e.get("rules") or [] if r.get("condition") == down)
+            hero = _let_go(hero, "condition", condition=down, by=by)
             lines.append({"type": "concentration_broken", "characterId": hero.get("id"),
                           "payload": {"spell": spell, "why": "condition", "condition": down}})
     return hero, lines
@@ -383,29 +416,49 @@ def _let_go(who, why, **more) -> dict:
                                   "due": due if isinstance(due, list) else [], **({"held": held} if held else {}), **more}}
 
 
-def _spell_time(hero, fight, was, day, timed) -> tuple:
+def _timed_by(hero, ident, fight, heroes):
+    """The row by which this fight is the clock of what they hold: their own, or
+    of somebody in it who has it from them. None: it is the fight of others."""
+    me = f"hero:{hero.get('id')}"
+    for c in _rows(fight) if running(fight) else []:
+        hid, rid = c.get("characterId"), c.get("id")
+        on = _dict(heroes(hid) if _line(hid) else None).get("effects") or _dict(fight.get("effects")).get(rid if _line(rid) else None)
+        if f"hero:{hid}" == me or any(_dict(e.get("hold")).get("by") == me and e["hold"]["id"] == ident for e in sound(on)):
+            return rid
+    return None
+
+
+def _clock_of(hero) -> dict:
+    return (sound([hero.get("concentrationClock")]) or [{}])[0]
+
+
+def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
     """A spell of a minute is over after a minute, also for its caster: then
-    there is nothing left to give. (hero, lines)"""
+    there is nothing left to give. The clock that ended it says so (`ended`), and
+    stays when the note of it was read: a turn taken back gives it back. (hero, lines)"""
     spell, ident = hero.get("concentration"), hero.get("concentrationId")
     last = _dict(hero.get("concentrationLast"))
-    clock = (sound([hero.get("concentrationClock")]) or [{}])[0]
+    clock = _clock_of(hero)
     if _line(spell) and _line(ident) and spell and ident and not (
-            clock.get("id") == ident and clock.get("name") == spell and clock.get("time")):
-        clock = new_clock(hero, clock.get("level") if (clock.get("id"), clock.get("name")) == (ident, spell) else None)
-    elif not clock.get("id") or clock["id"] != (ident if spell else last.get("held")):
+            clock.get("id") == ident and clock.get("name") == spell and "time" in clock):
+        same = clock if (clock.get("id"), clock.get("name")) == (ident, spell) else {}
+        clock = new_clock(hero, same.get("level"))
+        if clock and "longer" in same:
+            clock["longer"] = same["longer"]
+    elif not clock.get("id") or clock["id"] != (
+            ident if spell else last.get("held") if last else clock.get("ended") and clock["id"]):
         clock = {}
-    rows = _rows(fight)
-    now, _, back = settle([clock] if clock.get("time") else [], rows[0].get("id") if rows else None,
-                              fight, lambda _: None, was, day, timed)
+    now, _, back = settle([clock] if "time" in clock else [], _timed_by(hero, clock.get("id"), fight, heroes),
+                          fight, lambda _: None, was, day, timed)
     clock = now[0] if now else {}
     if clock:
         hero = {**hero, "concentrationClock": clock}
     elif "concentrationClock" in hero:
         hero = {k: v for k, v in hero.items() if k != "concentrationClock"}
     if spell and clock.get("over"):
-        return _let_go(hero, "time"), [{"type": "concentration_broken", "characterId": hero.get("id"),
+        return _let_go({**hero, "concentrationClock": {**clock, "ended": True}}, "time"), [{"type": "concentration_broken", "characterId": hero.get("id"),
                                         "payload": {"spell": spell, "why": "time"}}]
-    if back and not spell and last.get("why") == "time":
+    if back and not spell and clock.pop("ended", None) and last.get("why", "time") == "time":
         return {**hero, "concentration": clock["name"], "concentrationId": clock["id"], "concentrationLast": None}, []
     return hero, []
 
@@ -422,24 +475,42 @@ def new_clock(hero, level=None) -> dict:
 
 def clock_from_page(hero, was) -> None:
     """A player's page says what was cast and from which slot. How long that
-    lasts, and since when, is the server's to say."""
-    clock = hero.get("concentrationClock")
+    lasts, and since when, is the server's to say. `longer` is the time that was
+    over when the spell was extended, and has to be that."""
+    clock, old = hero.get("concentrationClock"), _clock_of(_dict(was))
     if clock and clock != _dict(was).get("concentrationClock"):
-        hero["concentrationClock"] = {k: v for k, v in _dict(clock).items() if k in ("id", "name", "level")}
+        known = ("id", "name", "level")
+        if old.get("over") and old.get("id") == _dict(clock).get("id") and _dict(clock).get("longer") == _span_of(old):
+            known += ("longer",)
+        hero["concentrationClock"] = {k: v for k, v in _dict(clock).items() if k in known}
 
 
 def casting(hero, spec) -> dict:
     """The clock of the casting they concentrate on, when it is of this spell."""
-    clock = (sound([hero.get("concentrationClock")]) or [{}])[0]
+    clock = _clock_of(hero)
     return clock if spec.get("concentration") and hero.get("concentration") == spec["name"] == clock.get("name") \
         and clock.get("id") == hero.get("concentrationId") else {}
 
 
-def started(clock, fight, level, day) -> dict:
-    """The clock with what the first gift knows of it."""
-    rows = _rows(fight)
+def started(clock, fight, level, day, who) -> dict:
+    """The clock with what the first gift knows of it, timed by the fight when
+    one of `who` is in it: the giver, or somebody who gets it."""
     clock = {**({"level": level} if level else {}), **day, **clock}
-    return _timed(clock, fight, rows[0].get("id") if rows else None)
+    return _timed(clock, fight, next((w for w in who if running(fight) and _row_at(fight, w) is not None), None))
+
+
+def lasting(clock, entry, fight, bearers) -> dict:
+    """The clock after the DM said how long these have it. It goes on as long as
+    the longest: the giver does not lose the spell while somebody still has it."""
+    for who in bearers:
+        e, left = _timed(entry, fight, who), clock
+        if clock.get("ends") and running(fight) and clock["ends"]["fight"] == fight["fightId"]:
+            left = {**clock, "left": max(1, rounds_left(fight, clock["ends"]))}
+        if _later(e, left):
+            # A turn of the bearer's is a moment, and says nothing about another fight.
+            new = ("ends", "left") if _dict(e.get("time")).get("turn") else _LENGTH
+            clock = {**{k: v for k, v in clock.items() if k not in new}, **{k: e[k] for k in new if k in e}}
+    return clock
 
 
 def settle_rows(rows, fight, heroes, was=None) -> dict:
@@ -459,27 +530,27 @@ def stop_rows(fight) -> dict:
     lain = _dict(_dict(fight).get("effects"))
     rows = []
     for c in _rows(fight):
-        if c.get("concentrating") and _line(c.get("id")) and lain.get(c["id"]):
-            now, _ = stopped({**c, "effects": lain[c["id"]], "concentration": c["concentrating"], "toggles": None})
-            if not now["concentration"]:
-                c = {**c, "concentrating": None, **{k: now[k] for k in ("concentrationId", "concentrationSaves", "concentrationLast")}}
+        if (c.get("concentrating") or c.get("concentrationLast")) and _line(c.get("id")) and lain.get(c["id"]):
+            now, _ = stopped({**c, "effects": lain[c["id"]], "concentration": c.get("concentrating"), "toggles": None})
+            if now["concentration"] != c.get("concentrating"):
+                c = {**c, "concentrating": now["concentration"], **{k: now.get(k) for k in ("concentrationId", "concentrationSaves", "concentrationLast")}}
         rows.append(c)
     return {**fight, "combatants": rows} if lain and rows != _rows(fight) else fight
 
 
-def settle_all(heroes, fight, was=None, day=None, timed=True, playing=False) -> tuple:
+def settle_all(heroes, fight, was=None, day=None, timed=True, playing=None) -> tuple:
     """Everybody, until nothing moves: who is stunned lets go of a spell, and
     then it ends for others. ({id: hero} of those that changed, the fight,
     lines). `day` is (campaign, its day)."""
     now, changed, lines = dict(heroes), {}, []
-    find = now.get
-    for _ in range(len(now) + 3):
+    find, stop = now.get, False
+    for _ in range(2 * len(now) + 6):
         moved = False
         for hid, hero in list(now.items()):
             if hero is UNREAD or day and hero.get("campaignId") not in (None, day[0]):
                 continue
             try:
-                new, told = settle_hero({**hero, "id": hid}, fight, find, was, day and day[1], timed, playing)
+                new, told = settle_hero({**hero, "id": hid}, fight, find, was, day and day[1], timed, playing, stop)
             except Exception as err:   # noqa: BLE001  one odd record is no reason for the table to stand still
                 sys.stderr.write(f"  effects of {hid} not settled: {err!r}\n")
                 continue
@@ -489,27 +560,29 @@ def settle_all(heroes, fight, was=None, day=None, timed=True, playing=False) -> 
                 moved = True
         if isinstance(fight, dict) and fight.get("effects"):
             rows = settle_rows(fight["effects"], fight, find, was)
-            new = stop_rows({**fight, "effects": rows})
+            new = {**fight, "effects": rows}
+            new = stop_rows(new) if stop else new
             if new != fight:
                 fight, moved = new, True
-        if not moved:
+        if stop and not moved:
             break
+        stop = not moved
     return changed, fight, lines
 
 
-def _aftermath(effects, ended, back, fight, bearer, playing=False) -> list:
+def _aftermath(effects, ended, back, fight, bearer) -> list:
     """What the end of one brings: after Haste comes a turn of nothing. It is a
-    turn of a fight: with none, the six seconds are over before anybody asks."""
+    turn of a fight that they are in: with none, the six seconds are over before
+    anybody asks."""
     gone = {f"{e['id']}-after" for e in back}
     out = [e for e in effects if e.get("id") not in gone]
     here = running(fight) and _row_at(fight, bearer) is not None
     for e in ended:
         spec = catalogue().get(e.get("after") or "")
-        if spec and (here or playing) and not any(x.get("id") == f"{e['id']}-after" for x in out):
+        if spec and here and not any(x.get("id") == f"{e['id']}-after" for x in out):
             new = {**_from_spec(e["after"], spec, {}), "id": f"{e['id']}-after",
                    "from": e.get("from") or {}, "at": e.get("at")}
-            if here:
-                new["ends"] = anchor(new, fight, bearer)
+            new["ends"] = anchor(new, fight, bearer)
             out.append(new)
     return out
 

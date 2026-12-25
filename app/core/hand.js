@@ -77,13 +77,14 @@ async function settleLocal(fight, was, day = null, timed = true) {
   const all = await db.list('characters');
   const heroes = (id) => all.find((c) => c.id === id);
   let moved = false;
-  for (const hero of all) {
+  // Twice: what is on somebody may be about to go, when its giver is settled.
+  for (const stop of [false, true]) for (const [i, hero] of all.entries()) {
     if (day && hero.campaignId && hero.campaignId !== day.campaign) continue;
-    if (!g.settleHero(hero, fight, heroes, was, day?.day ?? null, timed).hero) continue;
+    if (!g.settleHero(hero, fight, heroes, was, day?.day ?? null, timed, stop).hero) continue;
     let lines = [];
     // eslint-disable-next-line no-await-in-loop
-    await changeRecord('characters', hero, (c) => {
-      const s = g.settleHero(c, fight, heroes, was, day?.day ?? null, timed);
+    all[i] = await changeRecord('characters', hero, (c) => {
+      const s = g.settleHero(c, fight, heroes, was, day?.day ?? null, timed, stop);
       lines = s.lines;
       return s.hero || c;
     });
@@ -124,12 +125,18 @@ export function tick(by, fight, keep) {
     await g.catalogue();
     if (fight.effects) keepRows({ fight, keep: put }, g.settleRows(fight.effects, now, heroes, was));
     if (!characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId)) return false;
-    if (db.mode !== 'server') return settleLocal(now, was);
-    const { changed } = await db.give({ do: 'clock', fight: now, was });
+    // With what lies on the rows: a foe may be the only one here who has a hero's spell.
+    const all = { ...now, effects: fight.effects };
+    if (db.mode !== 'server') return settleLocal(all, was);
+    const { changed } = await db.give({ do: 'clock', fight: all, was });
     if (changed?.length) await readAndSay();
     return Boolean(changed?.length);
   });
 }
+
+/** Whoever plays alone says how long it lasts, and the giver holds the spell as long. */
+const holdOn = async (giver, entry, fight, bearers, day = {}) => entry.hold
+  && changeRecord('characters', giver, (c) => g.lasting(c, { ...day, ...entry }, fight, bearers));
 
 /** Lay it on heroes kept on this device. */
 async function giveLocal(ask, fight) {
@@ -142,7 +149,9 @@ async function giveLocal(ask, fight) {
     const day = camp && (await db.get('campaigns', camp).catch(() => null))?.day;
     return Number.isInteger(day) ? { day } : {};
   };
-  const gone = g.endsOthers(entry, spec, ids.map((id) => `hero:${id}`));
+  const heads = ids.map((id) => `hero:${id}`);
+  if (ask.time && giver) await holdOn(giver, entry, fight, heads, await dayOf(giver));
+  const gone = g.endsOthers(entry, spec, heads);
   for (const other of gone ? await db.list('characters') : []) {
     let off = [];
     // eslint-disable-next-line no-await-in-loop
@@ -232,6 +241,7 @@ export async function hand(ask, rows = null) {
   if (feet.length) {
     const giver = getState().characters.find((c) => c.id === ask.by) || null;
     const { entry, spec } = await g.entryFor(ask, giver, fight?.combatants.find((c) => c.id === ask.by));
+    if (ask.time && giver) await holdOn(giver, entry, fight, feet);
     keep(g.layOnRows({ ...fight, effects }, feet, entry, spec));
   }
   await readHeroes();

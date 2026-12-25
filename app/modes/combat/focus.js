@@ -34,10 +34,15 @@ export function answerSave(who, id, { kept = false, roll = null } = {}) {
 /** It did not end after all. Saves that were still open are open again. */
 export function takeBack(who, id) {
   const last = who.concentrationLast;
+  const clock = who.concentrationClock;
   if (who.concentration || !last || last.id !== id) return { hero: who, counted: false, events: [] };
   return { counted: true, events: [{ type: 'concentration_back', payload: { spell: last.on } }],
     hero: { ...who, concentration: last.on, concentrationId: last.held || null, concentrationLast: null,
-      concentrationSaves: last.due?.length ? { on: last.on, due: last.due } : null } };
+      concentrationSaves: last.due?.length ? { on: last.on, due: last.due } : null,
+      // Extended: its time once more, from now, for all who had it to the end. core/giving.js counts it.
+      ...(last.why === 'time' && last.held ? { concentrationClock: { id: last.held, name: last.on,
+        ...(clock?.id === last.held ? { ...(clock.level ? { level: clock.level } : {}), longer: Object.fromEntries(
+          ['time', 'ends', 'left', 'day'].filter((k) => k in clock).map((k) => [k, clock[k]])) } : {}) } } : {}) } };
 }
 
 /** The DM typed what it is now. Nothing is: they let it go. */
@@ -109,8 +114,8 @@ export function focusNote({ key, name, held, save, up, act, named = false }) {
     if (!last || read.has(last.id)) return null;
     box.append(el('p', {}, `${describe('concentration_broken', { ...last, spell: last.on })}.`),
       el('div', { class: 'btnrow' },
-        // A spell whose minute is over is cast again, not kept.
-        up && last.why !== 'time' ? press('back', last.id, named ? 'They still have it' : 'I still have it') : null,
+        // A spell whose minute is over is cast again, not kept, but for a sorcerer's Extended Spell.
+        up ? press('back', last.id, last.why === 'time' ? 'It was extended' : named ? 'They still have it' : 'I still have it') : null,
         press('ok', last.id, 'OK')));
     return box;
   }
