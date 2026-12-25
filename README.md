@@ -87,12 +87,12 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
-| **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. |
+| **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. A card for the talk that is on. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
 | **Chronicle** | Event log with export to Markdown, printable HTML and raw JSON, open-thread tracking, and Deeds - achievements earned only from the record, dated in words, never teased. |
-| **DM** | Seven tools: live encounter runner, party dashboard, treasure, improv generators, XP budgeter, bestiary, rules reference. All offline. Also: an adventure's PDF opened as pages, monsters, items and people; effects for anybody in a fight; and a say in every trade, with a log. |
+| **DM** | Seven tools: live encounter runner, party dashboard, treasure, improv generators, XP budgeter, bestiary, rules reference. All offline. Also: an adventure's PDF opened as pages, monsters, items and people; effects for anybody in a fight; and a say in every trade, with a log; and a talk with somebody, turn by turn. |
 | **Sandbox** | Throwaway in-memory session with an export path back out. |
 | **Settings** | Storage mode, keys, who does each job, local ambience, the sound-effects switch (off until you tap it) and the volume, both remembered per device. |
 
@@ -285,7 +285,7 @@ screen, and **See it as a player** shows what one player has on their phone.
 
 | Screen | What it shows |
 |---|---|
-| **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
+| **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Under the fight stands **a talk**. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
 | **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, the **drawer** of things you made, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
@@ -489,6 +489,18 @@ the odds; legendary actions and recharge are kept for the DM. A phone says
 the turn. A phone still never writes the fight: it says its piece as a line in
 the Story for its own hero, and the server refuses anything else. See
 `docs/COMBAT.md`.
+
+**A talk with somebody** (goes out with 3.12). The DM picks who and what it is
+about, and opens it. The person has two clocks, how interested they are and how
+much patience is left, things they object to, and things that move them or put
+them off. A phone shows what they have said and how patient they are, and sends
+one move: a way to go on, a manner, and one throw of the dice that stays as it
+fell. The DM's panel says what it comes to, with the DC taken apart, and the DM
+uses it, changes it or puts it aside. Nothing moves by itself, and the last
+step can be taken back. At the end the DM ticks what stays: the person's
+regard, a faction's standing, a rumour. The DC, how the person feels and what
+nobody has said yet never leave the server. Each person's own side of it is in
+the World book, under "In a talk".
 
 **The world reaches the players — minus the secrets.** The day and the
 weather are always shared (in-world facts, computed client-side from the
@@ -829,11 +841,11 @@ Two rules keep it honest:
 - **The coverage bar rises when the suite grows.** A fixed bar goes green
   forever while the ratio of tested to shipped quietly falls.
 
-**Include UI tier** drives the real app the way a person does — 76 journeys
+**Include UI tier** drives the real app the way a person does — 78 journeys
 that click, type, and then check what the *screen* says. It builds a
 character, levels it, damages it, rests it off, toggles conditions, generates
 a shop and buys something, is given a thing and told later what it is, runs an
-encounter through initiative, records a
+encounter through initiative, plays out a talk from the DM's side and from a phone, records a
 roleplay beat and finds it in the chronicle, exports for a DM, searches the
 bestiary, ingests the shipped example end to end, seats a second client and
 keeps the two in step, and plays on a phone-width screen.
