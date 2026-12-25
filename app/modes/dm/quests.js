@@ -309,7 +309,8 @@ function offers(campaign, events, open, onCampaign) {
   };
   return el('details', { class: 'desk-fold quest-offers', 'data-keep': 'quest:offers', 'data-opened': 'false' },
     el('summary', {}, `From the players' notes: ${list.length}`),
-    quests.map(row), others.length && quests.length ? el('h4', { class: 'eyebrow' }, 'Promises and secrets') : null, others.map(row));
+    quests.map(row), others.length && quests.length ? el('h4', { class: 'eyebrow' },
+      others.some((t) => t.kind === 'rumour') ? 'Promises, secrets and rumours' : 'Promises and secrets') : null, others.map(row));
 }
 
 /* ------------------------------------------------------------------ */
