@@ -52,6 +52,8 @@ export const EVENT_TYPES = {
   downed:             { cat: 'combat', label: 'Dropped to 0 HP', notable: true },
   death_save:         { cat: 'combat', label: 'Death saving throw', notable: true },
   spell_cast:         { cat: 'combat', label: 'Cast a spell' },
+  // A slot into Sorcery Points or points into a slot: core/sorcery.js.
+  magic_converted:    { cat: 'combat', label: 'Turned magic about' },
   resource_spent:     { cat: 'combat', label: 'Spent a resource' },
   condition_gained:   { cat: 'combat', label: 'Gained a condition' },
   condition_cleared:  { cat: 'combat', label: 'Lost a condition' },
@@ -256,6 +258,18 @@ function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
   }[why] || lost;
 }
 
+/**
+ * A casting. With no `spell` it is a slot somebody tapped away: "Cast
+ * undefined" once reached the Chronicle verbatim.
+ */
+function castLine({ spell, level, ritual, minutes, used, without }) {
+  const said = (list, words) => (Array.isArray(list) && list.length ? list.map(words).join(' and ') : '');
+  const gone = said(used, (u) => (u?.qty > 1 ? `${u.qty} x ${u.name}` : u?.name || 'a material'));
+  const lacked = said(without, (what) => what);
+  return `Cast ${spell || 'a spell'}${ritual ? ` as a Ritual${minutes ? `, ${plural(minutes, 'minute')}` : ''}` : level ? ` at level ${level}` : ''}`
+    + `${gone ? `, using up ${gone}` : ''}${lacked ? `${gone ? ' and' : ''} without ${lacked}` : ''}`;
+}
+
 /** A short human sentence for an event, used when no summary is supplied. */
 export function describe(type, p = {}) {
   switch (type) {
@@ -278,9 +292,10 @@ export function describe(type, p = {}) {
     case 'damage_dealt':return `Dealt ${p.amount} ${p.damageType || ''} damage to ${p.target || 'a foe'}`.replace(/\s+/g, ' ');
     case 'damage_taken':return `Took ${p.amount} ${p.damageType || ''} damage${p.from ? ` from ${p.from}` : ''}`.replace(/\s+/g, ' ');
     case 'healed':      return `Healed ${p.amount}`;
-    // p.spell missing = a bare slot tile spend; "Cast undefined" once
-    // reached the Chronicle verbatim.
-    case 'spell_cast':  return `Cast ${p.spell || 'a spell'}${p.level ? ` at level ${p.level}` : ''}`;
+    case 'spell_cast':  return castLine(p);
+    case 'magic_converted': return p.from === 'slot'
+      ? `Turned a level ${p.level}${p.pact ? ' pact' : ''} slot into ${plural(p.points, 'Sorcery Point')}`
+      : `Made a level ${p.level} slot for ${plural(p.points, 'Sorcery Point')}`;
     case 'resource_spent': return `Spent ${p.amount} ${p.resource}`;
     case 'death_save':  return `Death save: ${p.result}`;
     case 'downed':      return 'Dropped to 0 hit points';

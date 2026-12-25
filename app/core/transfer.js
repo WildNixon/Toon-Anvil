@@ -106,14 +106,14 @@ export function heroProblems(data, classIds = null) {
     }
   }
   if (data.name != null && typeof data.name !== 'string') out.push('Its name is damaged.');
-  for (const k of ['skills', 'expertise', 'feats', 'conditions', 'inventory', 'customFeatures']) {
+  for (const k of ['skills', 'expertise', 'feats', 'conditions', 'inventory', 'customFeatures', 'hasMaterials']) {
     if (data[k] != null && !Array.isArray(data[k])) out.push(`Its ${k} list is damaged.`);
   }
   if (Array.isArray(data.inventory) && !data.inventory.every(isObject)) {
     out.push('Its inventory has a damaged item.');
   }
   for (const k of ['hp', 'currency', 'spells', 'slotState', 'resourceState', 'toggles',
-    'deathSaves', 'abilityBonuses', 'choices']) {
+    'deathSaves', 'abilityBonuses', 'choices', 'madeSlots', 'slotTurn']) {
     if (data[k] != null && !isObject(data[k])) out.push(`Its ${k} is damaged.`);
   }
   for (const k of ['hp', 'currency']) {

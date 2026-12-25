@@ -637,6 +637,8 @@ export function longRest(character, derived, { over = null } = {}) {
     patch: {
       hp: { ...character.hp, current: derived.hp.max, temp: 0 },
       slotState: {},
+      // A slot made of Sorcery Points is gone in the morning, spent or not.
+      ...(character.madeSlots ? { madeSlots: null } : {}),
       ...(character.pactUsed ? { pactUsed: 0 } : {}),
       resourceState: {},
       ...easeExhaustion(character, derived),

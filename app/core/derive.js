@@ -408,7 +408,17 @@ export function derive(character, sources = {}) {
   let casting = saveDcs.find((x) => x.spells)
     || (ch.spellcastingAbility ? numbersFor(null, null, ch.spellcastingAbility) : null);
 
-  const slots = spellSlotsFor(ch.classes || []);
+  // Slots made of Sorcery Points stand beside the class's own (core/sorcery.js).
+  // The list is copied: spellSlotsFor() hands out the shared table.
+  const slots = [...spellSlotsFor(ch.classes || [])];
+  const made = {};
+  for (let lvl = 1; lvl <= 5; lvl += 1) {
+    const n = ch.madeSlots?.[lvl];
+    if (!Number.isInteger(n) || n < 1) continue;
+    made[lvl] = n;
+    while (slots.length < lvl) slots.push(0);
+    slots[lvl - 1] += n;
+  }
   const warlockLevel = (ch.classes || [])
     .filter((c) => String(c.class).toLowerCase() === 'warlock')
     .reduce((n, c) => n + c.level, 0);
@@ -562,6 +572,7 @@ export function derive(character, sources = {}) {
       leans: casting.leans,
       gifts,
       slots,
+      made,
       slotState: ch.slotState || {},
       pact,
       damageBonuses: spellDamage,
