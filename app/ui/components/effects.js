@@ -199,9 +199,11 @@ export async function gift(what, giver, live = null, rows = null) {
   inHand.add(act);
   return { key, spec, all, act, what, giver, rows, harm: Boolean(spec.harm) };
 }
+/** Does it need no concentration when cast from this slot? Bestow Curse from level 5. */
+export const lastsAlone = (spell, level) => Object.values(list).some((s) => s.spell === spell && s.concentration && !g.isHeld(s, level));
 /** Before a price is paid: what it takes, and what they hold until then. Then `owe` writes it down. */
 export const before = (hero, how, paid, d) => ({ took: priceOf(how, paid, d), was: heldNow(hero) });
-export { combatRows, counted, nowOver, owe };
+export { combatRows, counted, newAct, nowOver, owe };
 export const release = (one) => { if (one) inHand.delete(one.act); };
 
 /**

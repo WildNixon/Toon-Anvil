@@ -185,6 +185,20 @@ class HerOwnSave(Doors):
         self.assertEqual((one["was"]["concentrationClock"], one["since"]), (was["concentrationClock"], {"fight": "f-1", "round": 1, "of": "c2"}))
 
 
+class Curse(Doors):
+    def test_its_level_is_kept_for_who_gets_it_later(self):
+        self.change("ann", self.dm, **WIZARD)
+        for level, minutes, held in ((4, 10, True), (5, 480, False)):
+            with self.subTest(level):
+                self.cast("ann", "Bestow Curse", f"c-{level}", level=level)
+                self.assertEqual(self.disk("characters", "ann")["concentrationClock"]["level"], level)
+                self.change("ann", notes="another save")
+                self.fight(level, 1)
+                self.give("ann", "bestow-curse", "c4", choice="str")
+                one = self.disk("encounters", "current")["effects"]["c4"][0]
+                self.assertEqual((one["level"], one["time"], "hold" in one), (level, {"minutes": minutes}, held))
+
+
 class NoServer(unittest.TestCase):
     """The same in core/giving.js, and both say the same."""
     node, SETUP = rules.TheSheet.node, WithoutAServer.SETUP
@@ -261,6 +275,25 @@ class AtATable(screens.Table):
                 ann.click(".action-sheet button:text-is('Nobody: it missed, or they saved')")
                 self.came(lambda: self.has("bob"), ["Worn out by Haste"])
                 self.came(lambda: [e["payload"]["spell"] for e in self.story("concentration_broken")], ["Haste"])
+
+    def test_a_curse_of_level_5_is_given_later_and_ends_no_other_spell(self):
+        a = self.disk("characters", "ann")
+        self.keep("characters", {**a, **WIZARD, "concentration": "Bless", "concentrationId": "b-1", "spells": {"known": ["bestow-curse"], "prepared": ["bestow-curse"]}})
+        self.table()
+        fight = self.disk("encounters", "current")
+        self.keep("encounters", {**fight, "started": False, "combatants": []})
+        ann = self.phone("ann", self.ann)
+        self.cast(ann, "Bestow Curse")
+        self.level(ann, 5)
+        self.came(self.spent, {"5": 1})
+        self.assertEqual(self.disk("characters", "ann")["concentrationId"], "b-1")
+        self.overview(ann)
+        self.shows(ann, "Bestow Curse is paid for, and nobody has it yet.", effects.PANEL)
+        self.request("PUT", "/api/encounters/current", fight, token=self.dm)
+        self.press(ann, "Give it", effects.PANEL + " .given-mine:has-text('Bestow Curse')")
+        self.pick(ann, "Goblin 5")
+        self.came(lambda: [(e["level"], e["time"], "hold" in e) for e in self.disk("encounters", "current").get("effects", {}).get("c5", [])],
+                  [(5, {"minutes": 480}, False)])
 
 
 class OnThisDevice(effects.Effects):

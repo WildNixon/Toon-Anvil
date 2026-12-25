@@ -209,11 +209,13 @@ export function stopped(hero) {
   return { hero, lines };
 }
 
-/** The time of the spell they concentrate on, from now, or null when the list does not say it. */
+/** The time of the spell they concentrate on, from now, or null when the list does not
+ *  say it, and only its level when it needs no concentration from that slot on. */
 function newClock(hero, level) {
   const name = hero.concentration;
   const [key, spec] = Object.entries(list || {}).find(([, s]) => s.name === name && s.concentration) || [];
-  if (!spec || !isHeld(spec, level)) return null;
+  if (!spec) return null;
+  if (!isHeld(spec, level)) return { id: hero.concentrationId, name, level };
   const time = (spec.longer || []).findLast(([at]) => whole(level) >= at)?.[1] || spec.time || {};
   return { id: hero.concentrationId, name, key, ...(level ? { level } : {}), time: { ...time } };
 }
@@ -236,10 +238,11 @@ function spellTime(hero, fight, was, day, timed, heroes) {
   if (spell && id && !(clock?.id === id && clock.name === spell && clock.time)) {
     const same = clock?.id === id && clock.name === spell ? clock : {};
     clock = newClock(hero, same.level);
-    if (clock && same.longer) clock.longer = same.longer;
+    if (clock?.time && same.longer) clock.longer = same.longer;
   } else if (!clock || clock.id !== (spell ? id : last ? last.held : clock.ended && clock.id)) clock = null;
+  const untimed = clock?.time ? null : clock;
   const { out, back } = settle(clock?.time ? [clock] : [], timedBy(hero, clock?.id, fight, heroes), fight, () => null, was, day, timed);
-  [clock] = out;
+  clock = out[0] || untimed;
   if (clock) hero = { ...hero, concentrationClock: clock };
   else if ('concentrationClock' in hero) { hero = { ...hero }; delete hero.concentrationClock; }
   if (spell && clock?.over) {
@@ -409,7 +412,7 @@ export function lasting(giver, entry, fight, bearers) {
   if (!id || entry.hold?.id !== id) return giver;
   let [clock] = sound([giver.concentrationClock]);
   if (!(clock?.id === id && clock.time)) clock = newClock(giver, entry.level);
-  if (!clock) return giver;
+  if (!clock?.time) return giver;
   clock = timedIn(clock, fight, running(fight) && [`hero:${giver.id}`, ...bearers].find((who) => rowAt(fight, who) >= 0));
   for (const who of bearers) {
     const e = timedIn(entry, fight, who);

@@ -1796,19 +1796,22 @@ async function castIt(spell, pay, mech, { numbers, tap, one, said }) {
     now = d;
     lvl = paid.level;
     hampered = d.hampered.length > 0;
-    // Until it is given, the spell before it only waits to end.
-    const owes = one && said !== 'nobody' && { act: one.act, name: one.spec.name };
+    const alone = Boolean(spell.concentration && fx?.lastsAlone(spell.id, lvl));
+    // Until it is given, the spell before it only waits to end. With nobody here to
+    // get it, and no concentration to give it from later, it is owed as well.
+    const owes = one ? said !== 'nobody' && { act: one.act, name: one.spec.name } : alone && { act: fx.newAct(), name: spell.name };
+    const holds = spell.concentration && !alone;
     const before = owes && fx.before(c, pay, paid, d);
     Object.assign(c, paid.patch);
     ended = [];
-    if (spell.concentration) {
+    if (holds) {
       const held = startConcentration(c, spell.name, 'cast', lvl);
       ended = owes ? [] : held.events;
       Object.assign(c, held.hero);
     }
     if (owes) {
       Object.assign(c, fx.owe(c, { ...owes, spell: spell.id, level: lvl, took: before.took,
-        ...(spell.concentration ? { was: before.was, held: c.concentrationId } : {}) }));
+        ...(holds ? { was: before.was, held: c.concentrationId } : {}) }));
     }
   }));
   if (!saved) return;

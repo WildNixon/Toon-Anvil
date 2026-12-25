@@ -506,14 +506,15 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
             clock.get("id") == ident and clock.get("name") == spell and "time" in clock):
         same = clock if (clock.get("id"), clock.get("name")) == (ident, spell) else {}
         clock = new_clock(hero, same.get("level"))
-        if clock and "longer" in same:
+        if "time" in clock and "longer" in same:
             clock["longer"] = same["longer"]
     elif not clock.get("id") or clock["id"] != (
             ident if spell else last.get("held") if last else clock.get("ended") and clock["id"]):
         clock = {}
+    untimed = {} if "time" in clock else clock
     now, _, back = settle([clock] if "time" in clock else [], _timed_by(hero, clock.get("id"), fight, heroes),
                           fight, lambda _: None, was, day, timed)
-    clock = now[0] if now else {}
+    clock = now[0] if now else untimed
     if clock:
         hero = {**hero, "concentrationClock": clock}
     elif "concentrationClock" in hero:
@@ -527,11 +528,14 @@ def _spell_time(hero, fight, was, day, timed, heroes) -> tuple:
 
 
 def new_clock(hero, level=None) -> dict:
-    """The time of the spell they concentrate on, from now. Empty when the list does not say it."""
+    """The time of the spell they concentrate on, from now. Empty when the list does not say it,
+    and only its level when it needs no concentration from that slot on."""
     spell = hero["concentration"]
     key, spec = next(((k, s) for k, s in catalogue().items() if s["name"] == spell and s.get("concentration")), (None, None))
-    if not spec or not is_held(spec, level):
+    if not spec:
         return {}
+    if not is_held(spec, level):
+        return {"id": hero["concentrationId"], "name": spell, "level": level}
     time = next((t for at, t in reversed(spec.get("longer") or []) if _whole(level) >= at), spec.get("time") or {})
     return {"id": hero["concentrationId"], "name": spell, "key": key, **({"level": level} if level else {}), "time": dict(time)}
 
