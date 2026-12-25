@@ -186,6 +186,11 @@
 :where([data-seat='dm']) .clock-tools { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 :root[data-seat='dm'] .clock-tools button.act.small { padding-inline: 7px; }
 :where([data-seat='dm']) .faction-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+:where([data-seat='dm']) .faction-step { margin-left: 8px; color: var(--muted); font: 500 14px/1.3 var(--ui); white-space: nowrap; }
+/* What a changed standing would do to those tied to it: asked, never done by itself. */
+:where([data-seat='dm']) .ripples:not([hidden]) { margin: 0 0 12px; padding: 2px 10px; border-left: 4px solid var(--accent-2); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+:where([data-seat='dm']) .ripple-row .grow { overflow-wrap: anywhere; }
+:where([data-seat='dm']) .ripple-row .btnrow { margin: 0; }
 :where([data-seat='dm']) .region-row .chip { margin-left: 8px; }
 :where([data-seat='dm']) .region-row .is-wide { margin-top: -2px; }
 :where([data-seat='dm']) .shelf { margin-top: 14px; }
@@ -325,6 +330,8 @@
   :where([data-seat='dm']) .builder-pair > :last-child { order: -1; }
   :where([data-seat='dm']) .faction-row { gap: 6px; }
   :where([data-seat='dm']) .faction-row strong { flex: 1 1 60px; }
+  :where([data-seat='dm']) .ripple-row > * { flex: 1 1 100%; }
+  :root[data-seat='dm'] .ripple-row .btnrow button.act.small { min-height: 44px; flex: 1 1 120px; }
 }
 :where([data-seat='dm']) .check-row .act { white-space: nowrap; }
 @media (max-width: 720px) { :where([data-seat='dm']) .check-row .btnrow { justify-content: flex-start; } }
@@ -357,6 +364,8 @@
 :where([data-seat='dm']) .book-field { margin-top: 16px; max-width: 74ch; }
 :where([data-seat='dm']) .book-field > textarea { display: block; min-height: 62px; line-height: 1.5; field-sizing: content; }
 :where([data-seat='dm']) .book-field > textarea + .act, :where([data-seat='dm']) .book-field > .book-waits + .act, :where([data-seat='dm']) .book-field > .link-more + .act { margin-top: 6px; }
+:where([data-seat='dm']) .book-stand { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+:where([data-seat='dm']) .book-step { font: 600 15px/1.3 var(--ui); }
 :where([data-seat='dm']) .book-part { margin-top: 6px; }
 :where([data-seat='dm']) .book-part select { width: auto; max-width: 100%; }
 :where([data-seat='dm']) .book-label { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; margin-bottom: 4px; }

@@ -15,6 +15,7 @@
  */
 
 import { db, HAS_READERS, READERS_CHANGED } from './db.js';
+import { standingWords } from './regard.js';
 import { toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
@@ -259,7 +260,7 @@ function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
 export function describe(type, p = {}) {
   switch (type) {
     case 'day_advanced':     return `Day ${p.day} dawns`;
-    case 'faction_standing': return `${p.name || 'A faction'}: standing ${p.value}`;
+    case 'faction_standing': return `${p.name || 'A faction'}: ${standingWords(p.value)}`;
     case 'region_moved':     return `The party crossed into ${p.regionName || 'a new region'}`;
     case 'campaign_founded': return `${p.name || 'A campaign'} begins${p.source ? `, from ${p.source}` : ''}`;
     case 'section_filed':    return `${p.title || 'A section'} filed as ${p.as}`;

@@ -9,9 +9,10 @@
     "'attunement' names every item of the book that needs it, for a pack entry that holds only a name; tests/test_items.py holds it to the book.",
     "All 307 items were read for a lasting bonus to a score, Armor Class, saves, the spell save DC, speed or skills, and for resistance and immunity. What is not here gives none, or is named below.",
     "The engine has no rule for: a bonus to spell attack rolls (Staff of Power, Staff of the Magi, Staff of the Woodlands, both Talismans, Wand of the War Mage, Robe of the Archmagi); a bonus to ability checks (Stone of Good Luck); +1 to the Proficiency Bonus (Ioun Stone of Mastery); a speed that is 30 unless it is higher (Boots of Striding and Springing); +5 to only the Athletics checks to climb or swim (the gloves of that name); a bonus with only longbows and shortbows (Bracers of Archery); Unarmed Strikes with claws (Demon Armor); darkvision (Goggles of Night, Robe of Eyes); resistance to ranged weapons only (Shield of Missile Attraction); a condition that only magic may not give (Ring of Free Action); immunity to one spell (Brooch of Shielding).",
-    "It depends on something this file cannot say: the damage type (Armor of Resistance, Armor of Vulnerability, Ring of Resistance, Dragon Scale Mail) or the plane (Ring of Elemental Command) the thing was made for; being no dwarf (the rest of the Belt of Dwarvenkind: Resistance to Poison, darkvision); a ruby left in the Helm of Brilliance; the belt or gauntlets worn with the Hammer of Thunderbolts; who attacks (Arrow-Catching Shield); dim light (Cloak of the Bat).",
+    "It depends on something this file cannot say: the damage type (Armor of Resistance, Armor of Vulnerability, Ring of Resistance, Dragon Scale Mail) or the plane (Ring of Elemental Command) the thing was made for; being no dwarf (the rest of the Belt of Dwarvenkind: Resistance to Poison, darkvision); a ruby left in the Helm of Brilliance; the belt or gauntlets worn with the Hammer of Thunderbolts; who attacks (Arrow-Catching Shield); dim light (the flight of the Cloak of the Bat).",
     "It lasts only for a time or after an action: potions, Boots of Speed, Winged Boots, Wings of Flying, Broom and Carpet of Flying, the Defender's moved bonus, the light of the Rod of Alertness, the shell of the Armor of Invulnerability, the ram of the Rod of Lordly Might. The manuals and tomes raise a score once, for good, on the hero's own sheet.",
-    "Advantage on a check or a save is rolled since 3.6.1, and the items that give nothing else are still to be written here. It is written where the item has another rule too, and an item that gives nothing else is left out rather than called counted (Boots and Cloak of Elvenkind, Eyes of the Eagle, Mantle of Spell Resistance, Ring of Spell Turning, Spellguard Shield, Holy Avenger, Periapt of Health, Necklace of Adaptation, Quarterstaff of the Acrobat, Staff of the Magi, Robe of Eyes, Cloak of the Bat, Eyes of Minute Seeing, Talisman of the Sphere, Rope of Climbing)."
+    "Lasting Advantage on a named check or save is here in the item's own words. Where core/tilts.js understands all of them (\"Dexterity (Stealth) checks\") the roll takes it. Where they turn on something the app cannot see (sight, a spell, poison, a form the thing has now) it is a line on the sheet, no roll takes it, and the pack says so in place of \"counted\".",
+    "Advantage that is not here: on a rope or for climbing with one (Rope of Climbing), beside a lit candle (Candle of Invocation), on some attack rolls (Oathbow, Ring of Elemental Command), for a time (Mysterious Deck, Potion of Climbing), and what the Belt of Dwarvenkind gives only to one who is no dwarf."
   ],
   "items": {
     "cloak-of-protection": [
@@ -158,6 +159,54 @@
     ],
     "weapon-of-warning": [
       {"type": "advantage_rule", "mode": "advantage", "on": "Initiative rolls"}
+    ],
+    "boots-of-elvenkind": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity (Stealth) checks"}
+    ],
+    "cloak-of-elvenkind": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity (Stealth) checks"}
+    ],
+    "cloak-of-the-bat": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity (Stealth) checks"}
+    ],
+    "quarterstaff-of-the-acrobat": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Dexterity (Acrobatics) checks while it is a quarterstaff or a 10-foot pole"}
+    ],
+    "eyes-of-the-eagle": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Wisdom (Perception) checks that rely on sight"}
+    ],
+    "robe-of-eyes": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Wisdom (Perception) checks that rely on sight"}
+    ],
+    "eyes-of-minute-seeing": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Intelligence (Investigation) checks to examine something within 1 foot"}
+    ],
+    "talisman-of-the-sphere": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "Intelligence (Arcana) checks to control a Sphere of Annihilation"}
+    ],
+    "mantle-of-spell-resistance": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells"}
+    ],
+    "ring-of-spell-turning": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells"}
+    ],
+    "staff-of-the-magi": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells"}
+    ],
+    "spellguard-shield": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells and other magical effects"}
+    ],
+    "holy-avenger": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against spells and other magical effects"}
+    ],
+    "necklace-of-adaptation": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws to avoid or end the Poisoned condition"}
+    ],
+    "periapt-of-health": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws to avoid or end the Poisoned condition"}
+    ],
+    "dragon-scale-mail": [
+      {"type": "advantage_rule", "mode": "advantage", "on": "saving throws against the breath weapons of Dragons"}
     ]
   },
   "attunement": [

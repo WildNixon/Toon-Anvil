@@ -19,6 +19,7 @@ import { isShownPage, keepPages, pagesOf, partsOf, shownTo } from '../core/pages
 import { asSeen, STATES, stepsOf } from '../core/quests.js';
 import { lineOf as lineOfEvent } from '../core/timeline.js';
 import { derive } from '../core/derive.js';
+import { standingWords } from '../core/regard.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
 import { makeFinder } from './find-index.js';
@@ -167,7 +168,7 @@ function makeHeld(seat) {
     put('places', some(c?.regions).map((r) => ({ id: r.id, name: said(r.name) || 'No name', about: cap(r.terrain),
       text: () => plainLinks(words(r.terrain, dm ? r.note : '')), record: dm ? r : { ...r, note: '' } })));
     put('factions', some(c?.factions).filter((f) => dm || f.public).map((f) => ({ id: f.id, name: said(f.name) || 'No name',
-      about: `Standing ${Number(f.standing) || 0}`, hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
+      about: standingWords(f.standing), hidden: dm && !f.public, text: () => plainLinks(words(dm ? f.agenda : '')),
       record: dm ? f : { ...f, agenda: '' } })));
     put('fights', dm ? some(c?.encounterTemplates).map((t) => ({ id: t.id, name: said(t.name) || 'No name',
       about: fightLine(t), text: () => fightLine(t), record: t })) : []);
@@ -247,7 +248,7 @@ function makeHeld(seat) {
     const p = ev.payload || {};
     const find = (list, id) => some(me.campaign?.[list]).find((x) => x.id === id);
     if (ev.type === 'clock_advanced' && find('clocks', p.clockId)) return `${find('clocks', p.clockId).label} struck`;
-    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: standing ${p.value}`;
+    if (ev.type === 'faction_standing' && find('factions', p.factionId)) return `${find('factions', p.factionId).name}: ${standingWords(p.value)}`;
     return said(ev.summary) || EVENT_TYPES[ev.type]?.label || said(ev.type);
   }
 

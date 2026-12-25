@@ -20,6 +20,7 @@ import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
 import { derive } from '../../core/derive.js';
 import { currentRegion } from '../../core/campaign.js';
+import { standingTone, standingWords } from '../../core/regard.js';
 import { nextPanel, readAnswers } from './next.js';
 import { timelinePanel, todayWords } from './timeline.js';
 import { weatherFor } from '../../core/weather.js';
@@ -196,9 +197,8 @@ function worldPanel() {
   const factions = campaign.factions || [];
   if (factions.length) {
     box.append(el('ul', { class: 'world-factions', 'aria-label': 'How they regard the party' }, factions.map((f) => {
-      const n = Number(f.standing) || 0;
-      return el('li', { class: n > 2 ? 'is-ok' : n < -2 ? 'is-bad' : '' }, `${f.name} `,
-        el('strong', {}, `${n >= 0 ? '+' : ''}${n}`));
+      const tone = standingTone(f.standing);
+      return el('li', { class: tone && `is-${tone}` }, `${f.name}: `, el('strong', {}, standingWords(f.standing)));
     })));
   }
   return box;

@@ -25,6 +25,7 @@ import { diceRail } from './dicerail.js';
 import { activeCampaign, currentRegion, listMaps } from '../../core/campaign.js';
 import { calendarOf, dayWords } from '../../core/calendar.js';
 import { weatherFor } from '../../core/weather.js';
+import { standingTone, standingWords } from '../../core/regard.js';
 import { again, db, dataFile, listTogether } from '../../core/db.js';
 import * as fightside from './fightside.js';
 
@@ -249,9 +250,9 @@ export function worldStrip() {
   const factions = () => {
     for (const f of campaign.factions || []) {
       strip.append(el('span', {
-        class: `chip ${f.standing > 2 ? 'ok' : f.standing < -2 ? 'bad' : ''}`,
+        class: `chip ${standingTone(f.standing)}`,
         title: 'How they currently regard the party',
-      }, `${f.name} ${f.standing >= 0 ? '+' : ''}${f.standing}`));
+      }, `${f.name}: ${standingWords(f.standing)}`));
     }
   };
   if (!region) {

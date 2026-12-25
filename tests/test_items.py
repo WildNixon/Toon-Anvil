@@ -59,7 +59,7 @@ class TheDataFile(unittest.TestCase):
 
     def test_every_key_is_an_item_of_the_book(self):
         self.assertEqual([k for k in self.rules if k not in self.books], [])
-        self.assertEqual(len(self.rules), 44)
+        self.assertEqual(len(self.rules), 60)
 
     def test_each_rule_is_in_the_items_own_words(self):
         for key, effects in self.rules.items():
@@ -85,8 +85,13 @@ class TheDataFile(unittest.TestCase):
                         self.assertIn(f"base Armor Class is {e['base']} plus your {NAMES[e['ability']]} modifier", text)
                     elif e["type"] == "advantage_rule":
                         self.assertIn("Advantage on", text)
-                        if e["on"] == "Initiative rolls":
-                            self.assertRegex(text, r"Advantage on [^.]*Initiative rolls")
+                        # Every word that can narrow it is one of the text's. The
+                        # few put in to join them are named.
+                        said = set(re.findall(r"[a-z0-9]+", text.lower()))
+                        own = set(re.findall(r"[a-z0-9]+", e["on"].lower())) - {
+                            "a", "an", "the", "it", "is", "that", "rely", "on", "to", "or", "end", "while", "saves", "within", "deal"}
+                        self.assertEqual(sorted(w for w in own if w not in said and w.rstrip("s") not in said
+                                                and f"{w}s" not in said), [])
                     elif e["type"] in ("resistance", "immunity"):
                         said = re.search(rf"\b{e['type'].capitalize()} to ([^.]*?) damage\b", text).group(1).lower()
                         self.assertEqual([t for t in e["types"] if t not in said], [])
@@ -776,6 +781,25 @@ console.log(JSON.stringify({
             "spider": [["poison"], 30], "gloves": {"walk": 30, "climb": 30, "swim": 30}, "ring": 40, "thief": 5,
             "first": [False, True, True], "axe": 3, "off": []})
 
+    def test_lasting_advantage_is_rolled_where_the_words_can_be_read(self):
+        got = ask(ENGINE + """
+const { readRolls } = await import(app + 'core/tilts.js');
+const rules = (await read('item-effects.json')).items;
+const lean = Object.entries(rules).filter(([, es]) => es.every((e) => e.type === 'advantage_rule'));
+const of = (name, more) => { const it = worn(name, { id: 'x', ...more }); const d = see([it]);
+  return [d.skills.stealth.advantage === true, d.advantages.length, countedWords({ inventory: d.inventory }, d.itemEffects).x]; };
+console.log(JSON.stringify({ rolled: lean.filter(([, es]) => readRolls(es[0].on)).map(([k]) => k).sort(),
+  told: lean.filter(([, es]) => !readRolls(es[0].on)).length, bare: see([]).skills.stealth.advantage === true,
+  boots: of('Boots of Elvenkind'), cloak: of('Cloak of Elvenkind'), off: of('Cloak of Elvenkind', { attuned: false }),
+  bag: of('Boots of Elvenkind', { equipped: false }), eyes: of('Eyes of the Eagle'), mantle: of('Mantle of Spell Resistance') }));""")
+        says = "You say when it counts"
+        self.assertEqual(got, {"rolled": ["boots-of-elvenkind", "cloak-of-elvenkind", "cloak-of-the-bat",
+                                          "ioun-stone-awareness", "rod-of-alertness", "sentinel-shield", "weapon-of-warning"],
+                               "told": 13, "bare": False, "boots": [True, 1, "counted"], "cloak": [True, 1, "counted"],
+                               "off": [False, 0, "Attune to count it"], "bag": [False, 0, got["bag"][2]],
+                               "eyes": [False, 1, says], "mantle": [False, 1, says]})
+        self.assertNotEqual(got["bag"][2], "counted")
+
     def test_an_entry_that_is_only_a_name_still_needs_its_attunement(self):
         got = ask(ENGINE + """
 const bare = { id: 'c', name: 'Cloak of Protection', equipped: true };
@@ -883,6 +907,23 @@ class OnTheSheet(Screens):
         self.assertEqual(page.locator(".item:has-text('A silver key') .item-counted").count(), 0)
         self.assertEqual(page.locator(".item:has-text('A silver key') button:text-is('Attune')").count(), 0)
         self.assertEqual(page.locator(".item:has-text('Ring of Protection') button:text-is('Attune')").count(), 1)
+        self.assertEqual(page.crashed, [])
+
+    def test_boots_of_elvenkind_put_two_dice_in_a_stealth_check(self):
+        self.keep("characters", {**hero("kim", "Kim Ironhand"), "inventory": [
+            thing("b", "Boots of Elvenkind", attunement=False, equipped=True),
+            thing("m", "Mantle of Spell Resistance", equipped=True, attuned=True)]})
+        page = self.open("sheet")
+        page.locator("button.skill:has-text('Stealth')").click()
+        page.locator("#rollcards .rollcard:has-text('Stealth'):has-text('Boots of Elvenkind')").first.wait_for()
+        log = self.sandbox.data / "events.jsonl"
+        self.came(lambda: [(e["payload"]["advantage"], len(e["payload"]["faces"])) for e in map(json.loads,
+                  log.read_text(encoding="utf-8").splitlines()) if e["type"] == "roll"] if log.exists() else [], [(True, 2)])
+        # What no roll can know of stays in words.
+        self.press(page, "Features")
+        self.shows(page, "saving throws against spells")
+        self.press(page, "Inventory")
+        self.shows(page, "You say when it counts")
         self.assertEqual(page.crashed, [])
 
     def test_attuning_to_the_gauntlets_makes_strength_19(self):

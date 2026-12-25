@@ -103,6 +103,7 @@ def tools_on_path() -> None:
 
 
 tools_on_path()
+import table  # noqa: E402
 from shelf import file_hash, now_iso  # noqa: E402
 from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E402
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
@@ -481,6 +482,53 @@ def moment(ts) -> str | None:
     return when.replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
+def new_lines(had: list, forget):
+    """The lines the log has gained since `had` ([(file, bytes read)]), which
+    is brought up to date on the way. `forget()` is called first when the log is
+    another one than it was: a file set aside, put in front or cut short. Then
+    all of it is read again. The caller holds the lock of what it keeps."""
+    files = event_files()
+    if len(files) < len(had) or any(
+            str(p) != name or p.stat().st_size < done
+            for p, (name, done) in zip(files, had)):
+        had.clear()
+        forget()
+    for i, path in enumerate(files):
+        if i == len(had):
+            had.append((str(path), 0))
+        done = had[i][1]
+        if path.stat().st_size == done:
+            continue
+        with path.open("rb") as fh:
+            fh.seek(done)
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    break                    # still being written
+                done += len(line)
+                yield line
+        had[i] = (str(path), done)
+
+
+_spent: dict = {"files": [], "by": {}}
+_spent_lock = threading.Lock()
+
+
+def shop_spent(shop_id) -> float:
+    """The copper that went over one shop's counter, out of the whole Story.
+    Kept until the log grows, so a list of shops reads it once."""
+    with _spent_lock:
+        by = _spent["by"]
+        for line in new_lines(_spent["files"], by.clear):
+            ev = parse_event(line) if b'"purchase"' in line else None
+            sale = table.spent_by(ev) if ev else None
+            if sale:
+                by[sale[0]] = by.get(sale[0], 0) + sale[1]
+        return by.get(shop_id, 0) if isinstance(shop_id, str) else 0
+
+
+# table.py says what a player is sent of a shop, and the log is read here.
+table.shop_spent = shop_spent
+
 _readers = {"files": [], "changed": {}, "count": 0, "notes": []}
 _readers_lock = threading.Lock()
 
@@ -492,33 +540,13 @@ def readers_changed(mod) -> tuple[dict, int]:
     every answer needs it, and only a handful of lines in a log are changes."""
     word, note = mod.READERS_CHANGED.encode(), mod.NOTE_SHOWN.encode()
     with _readers_lock:
-        files, had = event_files(), _readers["files"]
-        # A file set aside, put in front or cut short: read it all again.
-        if len(files) < len(had) or any(
-                str(p) != name or p.stat().st_size < done
-                for p, (name, done) in zip(files, had)):
-            _readers.update(files=[], changed={}, count=0, notes=[])
-            had = _readers["files"]
-        for i, path in enumerate(files):
-            if i == len(had):
-                had.append((str(path), 0))
-            done = had[i][1]
-            if path.stat().st_size == done:
-                continue
-            with path.open("rb") as fh:
-                fh.seek(done)
-                for line in fh:
-                    if not line.endswith(b"\n"):
-                        break                    # still being written
-                    done += len(line)
-                    ev = parse_event(line) if word in line or note in line else None
-                    if ev and ev.get("type") == mod.NOTE_SHOWN:
-                        _readers["notes"].append(ev)
-                    if ev and ev.get("type") == mod.READERS_CHANGED \
-                            and isinstance(ev.get("payload"), dict):
-                        _readers["changed"][mod.line_key(ev, ev["payload"])] = ev["payload"].get("for")
-                        _readers["count"] += 1
-            had[i] = (str(path), done)
+        for line in new_lines(_readers["files"], lambda: _readers.update(changed={}, count=0, notes=[])):
+            ev = parse_event(line) if word in line or note in line else None
+            if ev and ev.get("type") == mod.NOTE_SHOWN:
+                _readers["notes"].append(ev)
+            if ev and ev.get("type") == mod.READERS_CHANGED and isinstance(ev.get("payload"), dict):
+                _readers["changed"][mod.line_key(ev, ev["payload"])] = ev["payload"].get("for")
+                _readers["count"] += 1
         return _readers["changed"], _readers["count"]
 
 
