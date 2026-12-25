@@ -23,6 +23,9 @@ export const ITEM_RULES = await dataFile('item-effects.json', {});
 /** The name an item's rules are found under: a forged weapon keeps its book name in `magic`. */
 export const itemKey = (item) => slug(item?.magic || item?.name || '');
 
+/** Mithral, says the book, asks no Strength and hinders no Stealth, whatever the plain armour under it does. */
+export const hindersNobody = (item) => !isVeiled(item) && item?.magic === 'Mithral Armor';
+
 const ASKS = new Set(ITEM_RULES.attunement || []);
 
 /** Must it be attuned to? As the entry says, or as the book does where the entry is only a name. Nobody is told so of a veiled thing. */

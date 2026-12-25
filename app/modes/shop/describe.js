@@ -11,6 +11,7 @@
  */
 
 import { cap, el, md } from '../../core/store.js';
+import { hindersNobody } from '../../core/items.js';
 import { isVeiled, UNSAID } from '../../core/veil.js';
 import { asPrice } from './pricing.js';
 import { entriesNamed } from './magic.js';
@@ -61,8 +62,9 @@ export function describeItem(item, { equipment = null, items = null } = {}) {
   const mastery = item.mastery || book?.mastery;
   if (!dash(mastery)) facts.push(`Mastery: ${cap(mastery)}`);
   const strength = item.strength || book?.strength;
-  if (!dash(strength)) facts.push(`Needs ${strength}`);
-  if (/disadvantage/i.test(item.stealth || book?.stealth || '')) facts.push('Disadvantage on Stealth');
+  const light = hindersNobody(item);
+  if (!dash(strength) && !light) facts.push(`Needs ${strength}`);
+  if (!light && /disadvantage/i.test(item.stealth || book?.stealth || '')) facts.push('Disadvantage on Stealth');
   const attunement = item.attunement ?? magic?.attunement;
   if (attunement) facts.push(`Needs attunement${magic?.attunementNote ? ` ${magic.attunementNote}` : ''}${item.bonus && !item.attuned && item.id ? ', and does nothing more until then' : ''}`);
   const weight = item.weight || book?.weight;

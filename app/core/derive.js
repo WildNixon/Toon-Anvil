@@ -28,7 +28,7 @@ import { DAMAGE_TYPES } from './engine.js';
 import {
   applyIncreases, backgroundGifts, brewSkills, capstones, castingNote, heroFeats, rulesHere, skillsDue, skillTrait, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
-import { wornEffects } from './items.js';
+import { hindersNobody, wornEffects } from './items.js';
 
 /** The skills these features give outright, so that no pick offers them again. */
 const givenSkills = (features) => features.flatMap((f) => (f.effects || [])
@@ -962,6 +962,7 @@ function isShield(item) {
 
 /** The Strength heavy armour asks for. A pack keeps only the armour's name. */
 function strengthNeeded(item) {
+  if (hindersNobody(item)) return 0;
   const said = /(\d+)/.exec(item?.strength || '')?.[1];
   if (said) return Number(said);
   const name = item?.base || item?.name || '';

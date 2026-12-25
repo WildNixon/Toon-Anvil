@@ -9,6 +9,7 @@
 
 import { compendium, compendiumWithCustom } from '../../core/db.js';
 import { slug } from '../../core/rules2024.js';
+import { hindersNobody } from '../../core/items.js';
 import { isVeiled } from '../../core/veil.js';
 import { actionSheet } from '../../ui/kit.js';
 import { carry, magicPrice } from './stock.js';
@@ -63,8 +64,10 @@ export function forge(entry, base, { bonus }, costCp = magicPrice(entry) || 0) {
   const alone = entry.name.toLowerCase().includes(base.name.toLowerCase())
     || (entry.qualifier || '').toLowerCase() === base.name.toLowerCase() || WIELDED.test(text);
   const deals = /\bdeals ([A-Z][a-z]+) damage instead of/.exec(text)?.[1];
+  // The mithral version has neither field, so that nothing says it hinders.
+  const { strength, stealth, ...light } = base;
   return {
-    ...carry({ ...base, name: plain ? `${base.name}, ${plain[2]}` : alone ? entry.name : `${entry.name} (${base.name})`,
+    ...carry({ ...(hindersNobody({ magic: entry.name }) ? light : base), name: plain ? `${base.name}, ${plain[2]}` : alone ? entry.name : `${entry.name} (${base.name})`,
       damage: base.damage && deals ? base.damage.replace(/[A-Za-z]+$/, deals) : base.damage,
       properties: /with the Finesse property/.test(text) ? `Finesse, ${base.properties}` : base.properties,
       rarity: entry.rarity, attunement: entry.attunement }, costCp),

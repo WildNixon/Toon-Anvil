@@ -75,7 +75,7 @@ const drawer = await load('modes/dm/drawer.js', 'moveDrawer', 'handTo', 'heldBy'
 const veil = await load('core/veil.js', 'coverProblems', 'veiledEntry');
 const stock = await load('modes/shop/stock.js', 'carry', 'editShelf', 'standing');
 const market = await load('modes/shop/market.js', 'purchaseEvent');
-const magic = await load('modes/shop/magic.js', 'forge');
+const magic = await load('modes/shop/magic.js', 'forge', 'madeOn');
 const deriveJs = await load('core/derive.js', 'derive');
 
 const inBook = (name) => json(`app/data/compendium/${name}.json`);
@@ -255,8 +255,7 @@ function forged(name, base) {
   const entry = magicItems.find((m) => m.name === name) || fail(`the book has no ${name}`);
   const list = [...equipment.weapons.map((w) => ({ ...w, kind: 'weapon' })), ...equipment.armor.map((a) => ({ ...a, kind: 'armor' }))];
   const plain = list.find((b) => b.id === base) || fail(`the book has no ${base}`);
-  const bonus = { 'Holy Avenger': 3, 'Dragon Scale Mail': 1, 'Dwarven Plate': 2 }[name] || 0;
-  return bare(stock.carry(magic.forge(entry, plain, { bonus })));
+  return bare(stock.carry(magic.forge(entry, plain, said('madeOn()', magic.madeOn(entry, equipment)))));
 }
 const bare = ({ id, qty, equipped, attuned, charges, note, veil: _, custom, ...thing }) => copy(thing);
 const booked = (name) => bare(stock.carry(magicItems.find((m) => m.name === name) || fail(`the book has no ${name}`)));
@@ -267,7 +266,7 @@ const OTHERS = {
   scales: () => forged('Dragon Scale Mail', 'scale-mail'),
   dwarven: () => forged('Dwarven Plate', 'plate-armor'),
   // It says of itself that it hinders nobody: the plain Chain Mail under it does.
-  mithral: () => { const { stealth, strength, ...thing } = forged('Mithral Armor', 'chain-mail'); return thing; },
+  mithral: () => forged('Mithral Armor', 'chain-mail'),
   poison: () => booked('Potion of Poison'),
   cloak: () => booked('Cloak of Protection'),
   sash: () => ({ name: 'Harbour Sash', kind: 'magic', rarity: 'Rare', attunement: false, costCp: 400000, text: 'Woven from old rigging. It keeps a blow away.',

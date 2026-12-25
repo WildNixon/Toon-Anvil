@@ -1013,5 +1013,37 @@ class TheEditor(Screens):
         self.assertEqual(page.crashed, [])
 
 
+@unittest.skipUnless(NODE, "needs node")
+class Mithral(unittest.TestCase):
+    """"The mithral version of the armor doesn't": no Strength asked, and Stealth not hindered."""
+
+    def test_it_hinders_nobody_whoever_put_it_in_the_pack(self):
+        got = ask("""
+          globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+          const { forge, madeOn } = await import(app + 'modes/shop/magic.js');
+          const { describeItem } = await import(app + 'modes/shop/describe.js');
+          const { veiledEntry } = await import(app + 'core/veil.js');
+          const { derive } = await import(app + 'core/derive.js');
+          const equipment = await read('compendium/equipment.json');
+          const items = await read('compendium/magic-items.json');
+          const sources = { equipment, homebrew: [] };
+          for (const k of ['classes', 'species', 'backgrounds', 'feats']) sources[k] = await read(`compendium/${k}.json`);
+          const plate = { ...equipment.armor.find((a) => a.name === 'Plate Armor'), kind: 'armor' };
+          const on = (name) => { const e = items.find((m) => m.name === name); return forge(e, plate, madeOn(e, equipment)); };
+          const seen = (it) => {
+            const hero = { id: 'h', name: 'H', classes: [{ class: 'fighter', level: 1 }], abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+              species: 'human', inventory: [{ ...it, equipped: true }] };
+            return [derive(hero, sources).speeds.walk, describeItem(it, { equipment, items }).facts.filter((f) => /Needs Str|Stealth/.test(f)), 'strength' in it, 'stealth' in it];
+          };
+          const mithral = on('Mithral Armor');
+          console.log(JSON.stringify({ made: seen(mithral), told: seen({ ...mithral, strength: 'Str 15', stealth: 'Disadvantage' }).slice(0, 2), other: seen(on('Armor, +1')),
+            look: seen(veiledEntry(mithral, { name: 'Bright plate' }, equipment, 'u-0123456789abcdef')) }));""")
+        heavy = [20, ["Needs Str 15", "Disadvantage on Stealth"], True, True]
+        self.assertEqual(got["made"], [30, [], False, False])
+        self.assertEqual(got["told"], [30, []], "one that a pack holds from before")
+        self.assertEqual(got["other"], heavy, "other magic plate is as heavy as plate")
+        self.assertEqual(got["look"], heavy, "and a look says what plate says, until the DM says more")
+
+
 if __name__ == "__main__":
     unittest.main()
