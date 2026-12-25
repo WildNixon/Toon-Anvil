@@ -17,4 +17,4 @@ version = 1
 paths = ["foundry-gym/gym_kit.py", "foundry-gym/run.py"]
 
 [lanes.G1]
-paths = ["foundry-gym/lanes/g1_example.py", "foundry-gym/prereg/G1.json", "foundry-gym/contracts/G1-artifacts.md"]
+paths = ["foundry-gym/lanes/g1_items.py", "foundry-gym/prereg/G1.json", "foundry-gym/contracts/G1-artifacts.md", "app/", "tools/g1_collect.mjs", "tools/table.py", "VERSION"]
