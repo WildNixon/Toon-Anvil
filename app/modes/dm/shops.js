@@ -16,7 +16,7 @@ import {
   wasPricedBefore,
 } from '../shop/stock.js';
 import {
-  askingPrice, followFaction, hereOf, nextCart, regardNow, setCustom, setRegard, tradeOf,
+  askingPrice, boughtUp, followFaction, hereOf, nextCart, regardNow, setCustom, setRegard, tradeOf,
 } from '../shop/market.js';
 import { aboutItem } from '../shop/describe.js';
 import { smithy } from '../shop/magic.js';
@@ -104,7 +104,7 @@ function shelves(shop, edit = null, note = null) {
       table.append(el('tr', {},
         el('td', {}, el('strong', {}, item.name),
           item.reserve ? el('small', { class: 'shelf-kept' }, 'Kept for friends') : null,
-          demand > 1 ? el('small', { class: 'shelf-kept' }, `Bought up here: ${Math.round((demand - 1) * 100)}% dearer`) : null,
+          boughtUp(demand) ? el('small', { class: 'shelf-kept' }, boughtUp(demand)) : null,
           aboutItem(`shelf:${shop.id}:${item.key}`, item, books)),
         el('td', {}, kind),
         el('td', { class: 'mono' }, item.costCp ? asPrice(item.costCp) : 'none'),
@@ -266,7 +266,10 @@ function rulesOf(shop, change) {
   const follows = factionOf(shop);
   // Kept when the box is left as well as when it changes: a box drawn again
   // while it was typed in holds the typed number and has no change to tell of.
-  const num = (label, value, lo, hi, set, more = {}) => {
+  // The number a box already says is kept again only when it was typed, and
+  // `says(typed)` finds something in it: going through a box is no word.
+  const num = (label, value, lo, hi, set, more = {}, says = () => false) => {
+    let touched = false;
     const keep = (e) => {
       const empty = e.target.value === '';
       const typed = empty ? value : Math.min(hi, Math.max(lo, Math.round(Number(e.target.value)) || 0));
@@ -274,17 +277,22 @@ function rulesOf(shop, change) {
       // and is not taken for something still to be saved when drawn again.
       e.target.value = String(typed);
       e.target.defaultValue = String(typed);
-      if (typed !== value) change((s, spent) => set(s, typed, spent));
+      const again = touched && !empty && says(typed);
+      touched = false;
+      if (typed !== value || again) change((s, spent) => set(s, typed, spent));
     };
     return el('input', { type: 'number', min: String(lo), max: String(hi), step: '1', value: String(value),
-      'aria-label': label, 'data-keep': `shop-rule:${shop.id}:${label}`, ...more, onChange: keep, onBlur: keep });
+      'aria-label': label, 'data-keep': `shop-rule:${shop.id}:${label}`, ...more,
+      onInput: () => { touched = true; }, onChange: keep, onBlur: keep });
   };
   const box = el('div', { class: 'shop-rules', 'data-rules': shop.id });
 
   const factions = campaign?.factions || [];
   box.append(el('div', { class: 'shop-rule' },
     field('Regard for the party', num('Regard for the party', regard, REPUTE_MIN, REPUTE_MAX,
-      (s, v, spent) => setRegard(ownRegard(s, spent), v, spent), follows ? { disabled: true } : {})),
+      (s, v, spent) => setRegard(ownRegard(s, spent), v, spent), follows ? { disabled: true } : {},
+      // The shop's own number again: it ends what good custom raised, and lets go of a faction that is gone.
+      (typed) => typed !== current.now || (!!shop.factionId && !follows))),
     factions.length ? field('Follows a faction', el('select', {
       'aria-label': 'Follows a faction',
       onChange: (e) => {

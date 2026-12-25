@@ -46,7 +46,8 @@ export const tradeOf = (shop) => own(TRADE, shop?.size) || TRADE.town;
 
 /** Where and when the party stands, as a price needs it. */
 export function hereOf(campaign) {
-  return { day: wholeDay(campaign?.day), regionId: currentRegion(campaign)?.id ?? null, regionMod: priceModFor(campaign) };
+  return { day: wholeDay(campaign?.day), regionId: currentRegion(campaign)?.id ?? null, regionMod: priceModFor(campaign),
+    campaignId: campaign?.id ?? null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -135,22 +136,34 @@ function missingOf(shop, row, qty, days, today) {
 /* the price                                                           */
 /* ------------------------------------------------------------------ */
 
-/** What a thing is known by in every shop of a region: its name, without capitals or marks. */
-export const goodOf = (row) => slug(row?.name);
+const OTHER_LETTER = /(?![a-z])\p{L}/iu;
+
+/**
+ * What a thing is known by in every shop of a region: its name, without
+ * capitals or marks. slug() knows a to z alone, and would make one good of
+ * every name in Greek: a name with any other letter in it is kept whole, in
+ * small letters.
+ */
+export function goodOf(row) {
+  const name = String(row?.name || '');
+  return OTHER_LETTER.test(name) ? name.trim().toLowerCase() : slug(name);
+}
 
 /**
  * How much dearer a thing is for being bought up here. A purchase counts ten
  * steps on its day and one less each day after; ten steps are 5%. `bought` is
  * how many purchases still count. A line from before 3.9 does not say what
- * and where, and counts for nothing.
+ * and where, and counts for nothing. Nor does one of another campaign: two
+ * may hold the same region, id and all. One that names no campaign counts.
  */
 export function demandFor(good, events, here) {
   let steps = 0;
   let bought = 0;
-  const { day = null, regionId = null } = here || {};
+  const { day = null, regionId = null, campaignId = null } = here || {};
   if (Number.isInteger(day) && regionId !== null) {
     for (const ev of events) {
       if (ev.type !== 'purchase' || ev.payload?.good !== good || ev.payload.regionId !== regionId) continue;
+      if (ev.campaignId && ev.campaignId !== campaignId) continue;
       const on = wholeDay(ev.payload.day);
       if (on === null || on > day || day - on >= DEMAND.fades) continue;
       steps += DEMAND.fades - (day - on);
@@ -160,6 +173,12 @@ export function demandFor(good, events, here) {
   // Counted in steps, and divided once, so that every machine gives the same.
   const whole = DEMAND.fades / DEMAND.each;
   return { factor: (whole + Math.min(whole * DEMAND.most, steps)) / whole, steps, bought };
+}
+
+/** What the label says of it, or null where it does not come to one percent. */
+export function boughtUp(demand) {
+  const percent = Math.round((demand - 1) * 100);
+  return percent >= 1 ? `Bought up here: ${percent}% dearer` : null;
 }
 
 /**
