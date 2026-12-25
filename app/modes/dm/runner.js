@@ -30,14 +30,16 @@
  * the UI is still a number sitting in the payload.
  */
 
-import { el, getState, setState, toast } from '../../core/store.js';
+import { el, getState, inWords, setState, toast } from '../../core/store.js';
+import { bringing } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
   conditionEnds, dropStances, endConcentration, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
-import { d20 } from '../../core/dice.js';
+import { rollOwn } from '../../core/dice.js';
+import { laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
@@ -590,10 +592,9 @@ function admit(combatant) {
 }
 
 /** Initiative for one of them, with the advantage or disadvantage they have. */
-const rollFor = (c, rng) => d20({
-  mod: c.initMod, advantage: Boolean(c.initAdvantage),
-  disadvantage: Boolean(c.initDisadvantage), rng, dice: c.initDice || [],
-}).total;
+const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage: c.initAdvantage,
+  disadvantage: c.initDisadvantage, dice: c.initDice }
+  : laidOn(c.initMod, { effects: state.effects?.[c.id], conditions: c.conditions }, 'initiative', 'check', 'check:dex'), {}, rng).total;
 
 /* ---------- initiative the players rolled themselves ---------- */
 
@@ -1091,7 +1092,7 @@ function heldNote(c, characters, redraw, notSaved) {
   if (!focus) { import('../combat/focus.js').then((m) => { focus = m; redraw(); }, () => {}); return null; }
   const hero = isLinked(c) && heroOf(c, characters);
   return focus.rowNote(c, hero && derive(hero, rules),
-    { hidesOnly: Boolean(hero), change: (work) => changeHeld(c.id, work) }, redraw, notSaved);
+    { laid: { effects: state.effects?.[c.id], conditions: c.conditions }, hidesOnly: Boolean(hero), change: (work) => changeHeld(c.id, work) }, redraw, notSaved);
 }
 
 /* ---------- effects ---------- */
@@ -1728,15 +1729,23 @@ function combatantRow(c, index, redraw, { readOnly = false, mine = null, charact
   const list = names.length ? names : COMMON;
   const conds = el('div', { class: 'btnrow' });
   for (const name of list.filter((n) => COMMON.includes(n)
-    || (c.conditions.includes(n) && !(linked && n === 'Exhaustion')))) {
-    const on = c.conditions.includes(name);
+    || (now.conditions.includes(n) && !(linked && n === 'Exhaustion')))) {
+    const on = now.conditions.includes(name);
+    const from = on ? bringing(laid, name) : [];
+    const own = linked ? hero?.conditions?.includes(name) : c.conditions.includes(name);
     conds.append(el('button', {
       class: `act ${on ? '' : 'ghost '}small`, 'aria-pressed': String(on),
-      onClick: () => {
+      onClick: async () => {
+        if (from.length) {
+          const m = await needEffects();
+          if (!await m.takeOffWith(name, linked ? { hero: c.characterId } : { row: c.id }, laid, ownRows())) return;
+          if (isShared()) await hearFight();
+          if (!own) { redraw(); return; }
+        }
         if (linked) { setHeroCondition(c.id, name, !on).then(redraw, notSaved); return; }
         toggleCondition(c.id, name); redraw();
       },
-    }, name));
+    }, from.length ? `${name}, from ${inWords(from.map((e) => e.name))}` : name));
   }
   conds.append(el('span', { class: 'c-gap' }), el('button', {
     class: 'act ghost small',

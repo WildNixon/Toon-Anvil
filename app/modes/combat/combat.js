@@ -11,10 +11,12 @@
  */
 
 import { tiltWords } from '../../core/tilts.js';
-import { getState, setState, sources, el, sign, toast } from '../../core/store.js';
+import { getState, setState, sources, el, inWords, sign, toast } from '../../core/store.js';
+import { bringing } from '../../core/given.js';
 import { changeRecord, compendium } from '../../core/db.js';
 import { log, logAfter } from '../../core/events.js';
-import { d20, fmt } from '../../core/dice.js';
+import { fmt, rollOwn } from '../../core/dice.js';
+import { laidOn } from '../../core/laid.js';
 import {
   applyDamage, conditionEnds, deathSave, oweSave, setExhaustion, DAMAGE_TYPES,
 } from '../../core/engine.js';
@@ -24,10 +26,11 @@ import { derive } from '../../core/derive.js';
 import { CONDITIONS, isExhaustion } from '../../core/rules2024.js';
 import { saveCharacter, saveWorked } from '../../app.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
+import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
 import { damageKind } from '../../ui/ribbon.js';
-import { byHand, rowNote } from './focus.js';
+import { byHand, rowNote, saveAfterAll } from './focus.js';
 import { armed, takeRollMode, rollModeBar } from '../sheet/rollmode.js';
-import { addedDice, extrasBar, stand, swing } from '../sheet/extras.js';
+import { addedDice, deathAfterAll, extrasBar, offerDice, stand, swing } from '../sheet/extras.js';
 import { classOf, crest } from '../../ui/classes.js';
 
 export const title = 'Combat';
@@ -45,10 +48,12 @@ const enc = () => getState().encounter;
 let fx = null;      // ui/components/effects.js, for the first who needs it
 const needEffects = () => import('../../ui/components/effects.js').then(async (m) => { await m.ready(); fx = m; return m; });
 const effectsOf = (c) => (c.hero ? c.hero.effects : enc()?.effects?.[c.id]) || [];
-/** This fight as the clock and the door know one. */
-const asFight = (e) => ({ fightId: e?.id, started: Boolean(e?.started), round: e?.round || 0, turn: e?.turn || 0,
-  combatants: e?.combatants || [], effects: e?.effects });
-const ownRows = () => ({ fight: asFight(enc()), keep(effects) { if (enc()) setState({ encounter: { ...enc(), effects } }); } });
+/** What lies on a row that has no sheet, as laidOn() reads it. */
+const laidHere = (c) => ({ effects: effectsOf(c), conditions: c.conditions });
+/** A d20 test of somebody in this fight, and what they may still add to it. */
+function offerFor(c, model, roll) {
+  if (c.derived?.offers?.length && roll.settle !== null) offerDice(pushRollCard(model), roll, draw, { character: c.hero, derived: c.derived });
+}
 
 /** With no table open this screen is the clock of its own fight. */
 function runClock() {
@@ -57,14 +62,21 @@ function runClock() {
   if (!fx) needEffects().then(() => draw(), () => {});
   import('../../core/hand.js').then(async (m) => {
     const before = JSON.stringify(enc()?.effects);
-    const { fight, keep } = ownRows();
+    const { fight, keep } = m.combatRows();
     if ((await m.tick('combat', fight, keep) || JSON.stringify(enc()?.effects) !== before)
       && container?.dataset.rendered === 'combat') draw();
   }).catch((err) => toast(String(err.message || err), 'bad'));
 }
 
 async function giveEffect(to = []) {
-  try { await (await needEffects()).dmGive({ to, rows: ownRows() }); } catch (err) { toast(String(err.message || err), 'bad'); }
+  try {
+    const m = await needEffects();
+    await m.dmGive({ to, rows: m.combatRows(), async prepare(by, spell) {
+      // It ends with the giver's concentration, so the giver has to have one.
+      const c = enc()?.combatants.find((x) => x.id === by);
+      if (c && !heroOf(c) && c.concentrating !== spell) await changeHeld(c, byHand(spell));
+    } });
+  } catch (err) { toast(String(err.message || err), 'bad'); }
   draw();
 }
 
@@ -137,9 +149,14 @@ async function changeHeld(c, work) {
 function heldNote(c) {
   if (!c.concentrating && !c.concentrationLast) return null;
   const yours = c.characterId && c.characterId === getState().characterId;
-  return rowNote(c, c.derived, { change: (work) => changeHeld(c, work),
+  return rowNote(c, c.derived, { laid: laidHere(c), change: (work) => changeHeld(c, work),
     mode: () => (yours ? { advantage: armed() === 'adv', disadvantage: armed() === 'dis' } : {}) }, (out) => {
     if (yours && out?.rolled && out.counted) takeRollMode();
+    if (out?.rolled && out.kept === false) {
+      const label = `${c.name}: save to keep ${out.spell}`;
+      offerFor(c, cardModel({ label, roll: out.rolled, extra: `DC ${out.dc}` }),
+        { kind: 'save', label, total: out.rolled.total, settle: saveAfterAll(out, (work) => changeHeld(c, work)) });
+    }
     draw();
   });
 }
@@ -202,12 +219,15 @@ function controlPanel() {
 
 async function startEncounter() {
   const e = { ...enc() };
+  const rolled = [];
   for (const c of e.combatants) {
     if (c.initiative === null || c.initiative === undefined) {
-      const d = now(c).derived;
-      const r = d20(d ? { mod: d.initiative, advantage: d.initiativeAdvantage,
-        disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice } : { mod: c.initiativeMod || 0 });
+      const seen = now(c);
+      const d = seen.derived;
+      const r = rollOwn(d ? { mod: d.initiative, advantage: d.initiativeAdvantage, disadvantage: d.initiativeDisadvantage, dice: d.initiativeDice }
+        : laidOn(c.initiativeMod, laidHere(c), 'initiative', 'check', 'check:dex'));
       c.initiative = r.total;
+      rolled.push([seen, r]);
     }
   }
   e.combatants.sort((a, b) => b.initiative - a.initiative);
@@ -220,6 +240,22 @@ async function startEncounter() {
   });
   toast(`Initiative: ${e.combatants.map((c) => `${c.name} ${c.initiative}`).join(', ')}`);
   draw();
+  for (const [c, r] of rolled) {
+    const label = `${c.name}: initiative`;
+    offerFor(c, cardModel({ label, roll: r }), { kind: 'initiative', label, total: r.total, settle: (total) => moveUp(c.id, total) });
+  }
+}
+
+/** A die was added to somebody's initiative: they stand elsewhere, and whoever acts now still does. */
+function moveUp(id, total) {
+  const e = { ...enc() };
+  if (!e.combatants?.some((c) => c.id === id)) return true;
+  const active = e.combatants[e.turn];
+  const nobodyYet = e.round === 1 && e.turn === 0;
+  e.combatants = e.combatants.map((c) => (c.id === id ? { ...c, initiative: total } : c)).sort((a, b) => b.initiative - a.initiative);
+  e.turn = nobodyYet ? 0 : e.combatants.findIndex((c) => c.id === active.id);
+  setState({ encounter: e });
+  return true;
 }
 
 async function nextTurn() {
@@ -302,9 +338,11 @@ function trackerPanel() {
       c.conditions?.length || (c.hero && c.hp <= 0) ? el('div', { class: 'fighter-marks' },
         c.hero && c.hp <= 0 ? el('span', { class: 'chip warn' },
           `Death saves: ${c.derived.deathSaves.successes} made, ${c.derived.deathSaves.failures} failed`) : null,
-        (c.conditions || []).map((cond) => el('span', { class: 'chip bad' },
-          cond.rounds ? `${cond.name} ${cond.rounds}r` : cond.name || cond))) : null,
-      fx && effectsOf(c).length ? el('div', { class: 'fighter-marks' }, fx.chips(effectsOf(c), asFight(e))) : null,
+        (c.conditions || []).map((cond) => {
+          const from = bringing(effectsOf(c), cond.name || cond).map((x) => x.name);
+          return el('span', { class: 'chip bad' }, `${cond.name || cond}${cond.rounds ? ` ${cond.rounds}r` : ''}${from.length ? `, from ${inWords(from)}` : ''}`);
+        })) : null,
+      fx && effectsOf(c).length ? el('div', { class: 'fighter-marks' }, fx.chips(effectsOf(c), fx.combatRows().fight)) : null,
       heldNote(c)),
     el('div', { class: 'fighter-hands' }, amount, kind,
       el('button', {
@@ -399,7 +437,8 @@ async function editCombatant(index) {
     title: seen.name,
     actions: [
       { id: 'effect', label: 'Give an effect' },
-      ...(fx ? effectsOf(seen).filter((x) => !x.over).map((x) => ({ id: `off:${x.id}`, label: `Take off ${x.name}` })) : []),
+      ...(fx ? effectsOf(seen).filter((x) => !x.over).flatMap((x) => [...(x.one ? [{ id: `use:${x.id}`, label: `Use ${x.name}` }] : []),
+        { id: `off:${x.id}`, label: `Take off ${x.name}` }]) : []),
       { id: 'condition', label: 'Add condition' },
       { id: 'clear', label: 'Clear conditions' },
       { id: 'conc', label: 'Set concentration' },
@@ -410,12 +449,14 @@ async function editCombatant(index) {
     ],
   });
   if (!choice) return;
-  if (choice === 'effect') { await giveEffect([seen.hero ? { hero: c.characterId } : { row: c.id }]); return; }
-  if (choice.startsWith('off:')) {
-    await fx.takeOff(seen.hero ? { hero: c.characterId } : { row: c.id }, choice.slice(4), ownRows());
+  const on = seen.hero ? { hero: c.characterId } : { row: c.id };
+  if (choice.startsWith('off:') || choice.startsWith('use:')) {
+    const e = effectsOf(seen).find((x) => x.id === choice.slice(4));
+    if (choice.startsWith('off:')) await fx.takeOff(on, e.id, fx.combatRows()); else await fx.useOne(on, e, { rows: fx.combatRows() });
     draw();
     return;
   }
+  if (choice === 'effect') { await giveEffect([on]); return; }
   if (choice === 'condition') {
     const name = await actionSheet({
       title: 'Condition',
@@ -451,6 +492,13 @@ async function editCombatant(index) {
     if (seen.hero && !await changeHero(c, (hero) => ({ ...hero,
       conditions: (hero.conditions || []).filter(isExhaustion) }))) return;
     c.conditions = [];
+    setState({ encounter: e });
+    // What an effect brings goes with the effect, and that is their choice.
+    for (const name of new Set(seen.conditions.map((x) => x.name || x).filter((x) => bringing(effectsOf(seen), x).length))) {
+      await fx.takeOffWith(name, on, effectsOf(now(c)), fx.combatRows()); // eslint-disable-line no-await-in-loop
+    }
+    draw();
+    return;
   } else if (choice === 'conc') {
     const what = await sheetPrompt({
       title: 'Concentration',
@@ -461,7 +509,9 @@ async function editCombatant(index) {
     await changeHeld(c, byHand(what));
   } else if (choice.startsWith('death')) {
     const mode = { [choice.split(':')[1]]: true };
-    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode) : deathSave(undefined, mode);
+    const own = seen.hero ? null : laidOn(0, laidHere(c), 'save', 'death');
+    const res = seen.hero ? acts.rollDeathSave(seen.derived, undefined, mode)
+      : deathSave(undefined, { ...own, advantage: own.advantage || mode.advantage, disadvantage: own.disadvantage || mode.disadvantage });
     if (seen.hero) {
       let counted = false;
       const saved = await changeHero(c, (hero) => {
@@ -478,6 +528,9 @@ async function editCombatant(index) {
     }
     toast(`${seen.name} death save: ${res.roll.total} - ${res.outcome}`,
       res.successes || res.outcome === 'revive' ? 'ok' : 'bad');
+    const label = `${seen.name}: death save`;
+    offerFor(seen, cardModel({ label, roll: res.roll }), { kind: 'save', label, total: res.roll.total,
+      settle: deathAfterAll(res, (edit) => changeHero(c, edit), { characterId: c.characterId }) });
   } else if (choice === 'remove') {
     e.combatants.splice(index, 1);
     if (e.turn >= e.combatants.length) e.turn = 0;
@@ -646,6 +699,10 @@ async function rollAttack(a, d) {
   if (!res) return;
   toast(`${a.name}: ${fmt(res.roll)} to hit · ${res.total} damage`
     + `${res.crit ? ' (CRIT)' : ''}${tiltWords(a.tilt).map((x) => ` · ${x}`).join('')}`, res.crit ? 'ok' : 'info');
+  if (d.offers.length) {
+    const label = `${a.name} to hit`;
+    offerDice(pushRollCard(cardModel({ label, roll: res.roll, extra: `${res.total} damage` })), { kind: 'attack', label, total: res.roll.total }, draw);
+  }
   await tell(res);
   if (res.usedUp) draw();
 }
