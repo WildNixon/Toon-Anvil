@@ -558,3 +558,19 @@ nothing of how much is kept back. No rule reads a key but to tell rows apart. Th
 **What the server refuses** (`refuse_counter` in `tools/table.py`) is no part of this lane, and the project's own tests hold it. With 3.9 it has to
 know the regard in effect, the three ways, and a price that no counter could ask: a purchase a player writes at more than four
 times the price on the shelf is refused, for the coin spent raises a shop's regard.
+
+### Amendment 3: 2026-12-25T04:05+00:00, MGR-1 (manager), after two dev runs, before any counted run
+
+No counted data exists. It answers S6 and Q9 of the grader and two findings of the review (R188, R189). No bar moves.
+
+**S6 is settled by each thing's own text.** `elemental-gem`, `manual-of-golems` and `candle-of-invocation` are one thing each, and using it up destroys it or
+ends its magic: they join the thirteen of Amendment 2, so sixteen are priced at half. `necklace-of-fireballs`, `bag-of-beans` and `deck-of-illusions` hold many uses and
+stay whole; that is this app's own choice. **Least:** `price_again` holds 1 line with each of the three that join, and 1 with one of the three that stay whole.
+
+**`good` of a name in another script (R188).** Where a name holds a letter outside a to z, `good` is the name with its outer spaces cut and its letters made small.
+Every other name keeps the rule it had. **Least:** `demand` 1 line where two things so named are bought in one region and only one makes the asked one dearer.
+
+**Another campaign's sales (R189).** A purchase whose record carries a `campaignId` that is not the campaign's own adds nothing to `demand`. One with no `campaignId` counts, as before. No line of this lane
+carries one; the project's own tests hold it.
+
+**Q9.** Amendment 2's "no rule reads a key but to tell rows apart" is corrected: `price_again` looks for the id after the first dash of an old key, and `shelf_days` draws a row's chance from the whole key. Both stand as they were.
