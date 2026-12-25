@@ -126,3 +126,18 @@ each answer, what the lane now does. "Ungraded today" and "accepts either" above
   would be judged at 6, `1d6`, `dusk`. The rows have neither, so a PASS says nothing about them.
 - **B6, B7, added:** at least 3 units with a score both set and raised where the order matters, and at least 2
   with a `needsArmor` rule on a hero with a shield and no body armour.
+
+## Amendment 2, read (2026-12-25T00:55+00:00, EMP-03, the grader's third round)
+
+No counted data existed. Prereg amendment A2 pins the contract at sha256 `d2537949…1340` and gives each answer in
+full. In short:
+
+- **Taken:** a line with `app_error` is a wrong unit whatever else it holds, and cases lost to it make the word FAIL
+  and not MEASURING; the drinker is named in a potion's record; a thing given by name is spelled as the books do.
+- **Already so:** the Robe of Stars at 6, `1d6`, `dusk`, one star a use.
+- **B8, added:** all 44 things with a count that comes back have a line.
+- **Refused:** counting B1, B4, B5 and the short shelves by what a case was built to ask. The lane counts what the
+  line truly exercises: numbers that move, a row truly kept back, a hoard that truly holds two things, a draft that
+  truly has fewer than six rows. No bar moves.
+- **Refused:** "one of the 19 further items moves a number this lane reads". By its text `ioun-stone-mastery` moves
+  saving throws too (the Proficiency Bonus rises by 1). A row that has it is left ungraded.

@@ -110,7 +110,7 @@
   ],
   "contract": {
     "path": "foundry-gym/contracts/G1-artifacts.md",
-    "sha256": "20d339d394fad23b322a268f29995f2bfa87a25f835cbdd4b263c18bc33601c0",
+    "sha256": "d2537949dc6ab3602dfd1790fc09294ece0c7deeefdf59a374c52efd6ec51340",
     "commit": "4a5c0177699f63bd23f39d45d1c7cf074fb2b7df",
     "blob": "f37ecee70bbb8616839336f31eeb4bd11ab5a48e",
     "comment": "Read and pinned by EMP-01 on 2026-12-25. A later change to the contract is pinned by a dated amendment, never by editing this block (the one exception: the sha256 line, with the old value kept in the amendment)."
@@ -167,6 +167,49 @@
           "that a use of 2 charges or more is accepted when it may be: the script asks only for 1, or for too many",
           "attune.jsonl's attuned_after and the `event` of potions.jsonl and give.jsonl are put together by the command from the app's answer: that a screen writes them is not shown",
           "giveNamed(): the contract says no screen calls it, so the units given by name show a function no button reaches"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "at": "2026-12-25T00:55+00:00",
+      "by": "EMP-03 (g1-grader-3): the lane's independent grader, third round. Not the builder (TMP-01), not the fixers who wrote the contract's amendments (TMP-04, TMP-09). Read the contract, the grader's own files and the rules data; did not open the builder's code, the tests, the design note or the reviews.",
+      "counted_data_existed": false,
+      "written_before": "foundry-gym/series/G1.json held no point and foundry-gym/grades did not exist. This grader had collected and graded no dev run when this was written; the row counts the contract states were read.",
+      "why": "The contract gained its Amendment 2 (2026-12-25T00:46+00:00). This pins it and brings the lane into line where it is right.",
+      "contract_sha256_before": "20d339d394fad23b322a268f29995f2bfa87a25f835cbdd4b263c18bc33601c0",
+      "contract_sha256": "d2537949dc6ab3602dfd1790fc09294ece0c7deeefdf59a374c52efd6ec51340",
+      "contract_commit": "9371b732f13ab0afa24a7a61ede62506e66664c1",
+      "contract_blob": "37b2ab03c2493629517fedb8c765a6c39123f548",
+      "grader_version": "g1-items-v3 (was g1-items-v2; no series point under either)",
+      "bars_moved": "none lowered. The threshold, every min_n number, the controls and the decision rule's order stand. One coverage line is added.",
+      "coverage_added": {
+        "charges: things whose text gives a count that comes back (of 44)": 44
+      },
+      "taken": {
+        "app_error": "a line with the field is a wrong unit whatever else it holds, also where the lane could not otherwise grade it. Two such lines with different ids and the same inputs are two wrong units. A coverage line that is short by no more than the file's app_error lines (those that do not already carry it) no longer says MEASURING: the word is then FAIL. This moves MEASURING to FAIL only; it cannot give a PASS, since a run with one such line has a wrong unit.",
+        "story_records": "event is judged as the app's own answer; in potions.jsonl event.characterId must be the drinker, 'g1-hero' (new, stricter).",
+        "give_by_name": "give.name must be a name of the books, as they spell it (new, stricter).",
+        "robe_of_stars": "6, 1d6, dusk, most 1. This is what the lane already held from the item's text ('Six stars', 'remove one of the stars and expend it', 'Daily at dusk, 1d6 removed stars reappear'); nothing in the truth moved."
+      },
+      "refused": {
+        "kept_back": "the contract counts a shelf whose last word on reserve is a tick. The lane keeps counting shelves that, played by the rules, open with a row kept back (12).",
+        "small_shelves": "the contract counts arcane dealers in a hamlet. The lane keeps counting drafts that truly have fewer than six rows (4).",
+        "rich_hoards": "the contract counts a hoard asked for. The lane keeps counting hoards that truly hold two things or more, and coins (12): one thing out of one shows nothing.",
+        "units_that_move": "the contract counts a promised item worn. The lane keeps counting units whose true numbers differ from the bare hero's (32 and 4).",
+        "one_moves_a_number": "the contract says one of the 19 further items moves a number this lane reads (thunderous-greatclub). By the text ioun-stone-mastery does too: the Proficiency Bonus rises by 1, and with it the saves the hero is proficient in. Whether it is one of the 19 the lane does not know. Added to the lane's OUTSIDE list, so a row that has it is left ungraded; the contract promises none."
+      },
+      "what_the_lane_cannot_see_changes": {
+        "no_longer": [
+          "a Robe of Stars' stars",
+          "who builds the Story's record: it is now the app's function",
+          "giveNamed() reaching no button: the contract says a screen now calls it"
+        ],
+        "also": [
+          "that a screen logs the record once the thing is saved",
+          "the second record, healed, of a potion that heals",
+          "a module or a function that is missing altogether: the command writes nothing and the run is VOID, not FAIL",
+          "a pack entry the app's carry() makes wrongly without failing: the line breaks the contract's promises and is a wrong unit, but shows no coverage, so the word can be MEASURING with the wrong units named"
         ]
       }
     }

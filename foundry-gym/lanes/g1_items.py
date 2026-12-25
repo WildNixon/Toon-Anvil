@@ -3,7 +3,8 @@ Contract: foundry-gym/contracts/G1-artifacts.md (pinned in the prereg by sha256)
 
 Written by the lane's independent grader from the contract alone, before any 3.8 code existed. It imports nothing
 from the project. Brought into line with the contract's Amendment 1 (the answers to the grader's questions Q1 to
-Q14) before any counted data existed: prereg amendment A1 says what changed and why. It reads the run folder, and the SRD rules data under app/data/compendium (pinned below by
+Q14) and Amendment 2 (a line the app failed on, the Story's records, the Robe of Stars) before any counted data
+existed: prereg amendments A1 and A2 say what changed and why. It reads the run folder, and the SRD rules data under app/data/compendium (pinned below by
 sha256) for what a book item is called, whether it asks for attunement and who may attune.
 
     the thing graded  the seven files the contract's command leaves in the run folder: one fixed case per line.
@@ -21,7 +22,9 @@ sha256) for what a book item is called, whether it asks for attunement and who m
                       of six is FAIL.
     the vetoes        duplicates count once; units that exercise nothing do not count toward the exercised
                       minimum; an artifact that echoes its inputs is the null and is judged wrong on every
-                      exercised unit; a line that breaks the contract's form or its promises is a wrong unit.
+                      exercised unit; a line that breaks the contract's form or its promises is a wrong unit; a
+                      line with `app_error` (a shipped function threw or gave nothing) is a wrong unit whatever
+                      else it holds, and what such a line can no longer show never turns a FAIL into "too few".
     the controls      (a) the contract's six break switches: the lane's collect runs the command once more per
                       switch into a sub-folder, and each broken run must fail its own requirement on the same
                       units, or the run is VOID; (b) the self-check, every run, on the run's own units: this
@@ -52,7 +55,7 @@ import gym_kit  # noqa: E402,F401  (the runner's kit; this lane uses no statisti
 
 LANE = "G1"
 TITLE = "3.8: an item that is worn does what it says"
-GRADER_VERSION = "g1-items-v2"
+GRADER_VERSION = "g1-items-v3"
 
 # The contract's command, run in the checkout with GYM_RUN_DIR set to the folder it writes into.
 COLLECT = ["node", "tools/g1_collect.mjs"]
@@ -114,7 +117,12 @@ COVERAGE = {
     # added by prereg amendment A1, before any counted data: the answers to Q1 and Q2 must be exercised
     "effects: a score both set and raised, where the order of the two matters": 3,
     "effects: a needsArmor rule counted with a shield and no body armour": 2,
+    # added by prereg amendment A2, before any counted data: no thing with a count may drop out of the rows
+    "charges: things whose text gives a count that comes back (of 44)": 44,
 }
+# The contract's Amendment 2: the drinker's id in every potion line's Story record.
+DRINKER = "g1-hero"
+APP_ERROR = "app_error"
 
 # The rules data this file was written against (sha256 of the bytes; CRLF read as LF is accepted too).
 RULES_DIR = os.path.join("app", "data", "compendium")
@@ -180,9 +188,10 @@ EFFECTS = {
 ON_PERSON = ("luck-blade", "stone-of-good-luck-luckstone", "scarab-of-protection") + tuple(
     i for i in EFFECTS if i.startswith("ioun-stone-"))
 # Other SRD items whose text changes a score, Armor Class or a saving throw (or changes what a promised item
-# gives). The contract promises no row has one; a row that does is not graded. Every book item of kind "Armor"
+# gives). The contract promises no row has one; a row that does is not graded. (An Ioun Stone
+# of Mastery raises the Proficiency Bonus, and with it the saves the hero is proficient in.) Every book item of kind "Armor"
 # is outside too (armour and shields are the row's `armor` and `shield`).
-OUTSIDE = ("defender", "hammer-of-thunderbolts", "quarterstaff-of-the-acrobat", "rod-of-alertness",
+OUTSIDE = ("defender", "hammer-of-thunderbolts", "ioun-stone-mastery", "quarterstaff-of-the-acrobat", "rod-of-alertness",
            "thunderous-greatclub", "manual-of-bodily-health", "manual-of-gainful-exercise",
            "manual-of-quickness-of-action", "tome-of-clear-thought", "tome-of-leadership-and-influence",
            "tome-of-understanding", "potion-of-giant-strength-hill", "potion-of-giant-strength-frost-or-stone",
@@ -796,7 +805,7 @@ def charges_judge(row, ctx):
 
 
 def charges_tags(row, ctx):
-    return set()
+    return {("count", row["item"]["id"])}
 
 
 # ---------------------------------------------------------------------------------------------- potions.jsonl
@@ -830,7 +839,7 @@ def potions_honest(row, ctx):
     after = min(hp["max"], hp["current"] + roll["total"]) if roll else hp["current"]
     return dict(row, heals=ctx["heals"], roll=roll, hp_after={"current": after, "max": hp["max"]},
                 pack_after=_pack_less_one(row["pack_before"], ctx["at"]),
-                event={"type": "item_used", "payload": {"item": row["potion"]["name"]}})
+                event={"type": "item_used", "characterId": DRINKER, "payload": {"item": row["potion"]["name"]}})
 
 
 def potions_null(row, ctx):
@@ -868,6 +877,8 @@ def potions_judge(row, ctx):
     ev = row["event"]
     if ev["type"] != "item_used" or ev["payload"]["item"] != row["potion"]["name"]:
         bad.append("the Story's record is not item_used of the potion")
+    if ev["characterId"] != DRINKER:
+        bad.append("the Story's record names %r, not the drinker" % (ev["characterId"],))
     return bad
 
 
@@ -1034,6 +1045,8 @@ def give_check(row, R):
     need(give["from"] in ("items", "valuables", "name"), "give.from")
     if give["from"] == "name":
         need(hoard is None and give["index"] is None, "a thing given by name comes from no hoard")
+        need(R is None or any(give["name"] == n for n, _ in R["books"].get(give["name"].strip().lower(), ())),
+             "a thing given by name is not a thing of the books, as they spell it")
     else:
         need(isinstance(hoard, dict) and all(isinstance(hoard[k], list) for k in ("coins", "items", "valuables")), "hoard_before")
         need(is_int(give["index"]) and 0 <= give["index"] < len(hoard[give["from"]]), "give.index")
@@ -1126,13 +1139,19 @@ REQ_OF = {"custom.jsonl": "ITEM-02", "attune.jsonl": "ITEM-03", "charges.jsonl":
 SLIPS = (KeyError, TypeError, AttributeError, IndexError, ValueError)
 
 
+def _app_failed(row):
+    """A line with `app_error` is a wrong unit whatever else it holds (the contract's Amendment 2)."""
+    return ["the app failed on this case: %s" % (row[APP_ERROR],)] if APP_ERROR in row else []
+
+
 def judged(kind, row, ctx):
     """The one grading function: the reasons a line's answers are wrong (none: right). The app's answer, the null,
     the honest key and the corrupted key all go through it."""
+    failed = _app_failed(row)
     try:
-        return list(kind["judge"](row, ctx))
+        return failed + list(kind["judge"](row, ctx))
     except SLIPS as e:
-        return ["an answer is not in the contract's form (%s: %s)" % (type(e).__name__, e)]
+        return failed + ["an answer is not in the contract's form (%s: %s)" % (type(e).__name__, e)]
 
 
 def grade_file(name, rows, R):
@@ -1142,7 +1161,8 @@ def grade_file(name, rows, R):
         rid = row.get("id") if isinstance(row, dict) else None
         rid = rid if isinstance(rid, str) else "line %d" % (n + 1)
         u = {"id": rid, "req": effects_requirement(row) if name == "effects.jsonl" else REQ_OF[name], "state": "graded",
-             "bad": [], "null_right": False, "tags": set(), "selfcheck": [], "copies": 1}
+             "bad": [], "null_right": False, "tags": set(), "selfcheck": [], "copies": 1,
+             "failed": isinstance(row, dict) and APP_ERROR in row}
         key = None
         try:
             if not isinstance(row, dict):
@@ -1150,23 +1170,30 @@ def grade_file(name, rows, R):
             key = kind["key"](row)
             ctx = kind["check"](row, R)
         except Ungradable as e:
-            u["state"], u["bad"] = "ungraded", [str(e)]
+            if u["failed"]:
+                u["bad"] = _app_failed(row)
+            else:
+                u["state"], u["bad"] = "ungraded", [str(e)]
         except BadInput as e:
-            u["bad"] = ["the line breaks the contract: %s" % e]
+            u["bad"] = (_app_failed(row) if u["failed"] else []) + ["the line breaks the contract: %s" % e]
         except SLIPS as e:
-            u["bad"] = ["the line breaks the contract's form (%s: %s)" % (type(e).__name__, e)]
+            u["bad"] = (_app_failed(row) if u["failed"] else []) + ["the line breaks the contract's form (%s: %s)" % (type(e).__name__, e)]
         else:
             u["bad"] = judged(kind, row, ctx)
-            u["null_right"] = not judged(kind, kind["null"](row, ctx), ctx)
-            if judged(kind, kind["honest"](row, ctx), ctx):
+            case = {k: v for k, v in row.items() if k != APP_ERROR}  # the keys answer the case, not the app's failure
+            u["null_right"] = not judged(kind, kind["null"](case, ctx), ctx)
+            if judged(kind, kind["honest"](case, ctx), ctx):
                 u["selfcheck"].append("%s %s: this lane's honest answer was judged wrong" % (name, rid))
-            if not judged(kind, kind["wrong"](row, ctx), ctx):
+            if not judged(kind, kind["wrong"](case, ctx), ctx):
                 u["selfcheck"].append("%s %s: a corrupted answer was judged right" % (name, rid))
             try:
                 u["tags"] = kind["tags"](row, ctx)
             except SLIPS:
                 u["tags"] = set()
         key = _key("no key", n) if key is None else key
+        u["case"] = key
+        if u["failed"] and key in units and units[key]["id"] != rid:
+            key = _key("app_error", n, key)  # two cases the app gave nothing for can look alike: each is a wrong unit
         if key in units:  # a line seen twice counts once, and is right only when every copy is
             first = units[key]
             first["copies"] += 1
@@ -1203,10 +1230,18 @@ def coverage_counts(graded):
     seen["attune: noted items asked by one who may not (of 23)"] = n("maynot")
     seen["potions: healing potion x stack of 1, 2, 5 x far or one short (of 24)"] = n("combo")
     seen["potions: healing potions with a hero too far from full for any roll to fill (of 4)"] = n("farfull")
+    seen["charges: things whose text gives a count that comes back (of 44)"] = n("count")
     seen["shelf: shop types (of 4)"] = n("type")
     seen["shelf: settlement sizes (of 4)"] = n("size")
     seen["custom: kinds of bad rule (of 6)"] = n("badkind")
     return {k: seen.get(k, 0) for k in COVERAGE}
+
+
+def _excused(line, count, least, graded):
+    """Whether a coverage line is short only by lines the app failed on (Amendment 2): those are wrong units, so
+    the word is FAIL and not "too few". It can never help a PASS: a run with one such line has a wrong unit."""
+    name = line.split(":", 1)[0] + ".jsonl"
+    return count + sum(1 for u in graded[name][0].values() if u["failed"] and line not in u["tags"]) >= least
 
 
 def requirement_table(graded):
@@ -1373,7 +1408,7 @@ def evaluate(run, R, rules_problems=()):
              for r in REQUIREMENTS}
     result = {"lane": LANE, "grader": GRADER_VERSION, "run_id": m.get("run_id") or os.path.basename(os.path.normpath(run["dir"])),
               "bar": BAR, "min_n": sum(MIN_UNITS.values()), "stand_in": False, "void": void, "requirements": empty,
-              "headline": None, "null": None, "coverage": {}, "short": [], "controls": {}, "duplicates": 0, "ungraded": 0}
+              "headline": None, "null": None, "coverage": {}, "short": [], "controls": {}, "duplicates": 0, "ungraded": 0, "app_errors": 0}
     if R is None or any(not run["files"][n]["found"] for n in FILES):
         word, why = "VOID", "instrument void: %s (n reported as 0)" % "; ".join(void)
         return dict(result, verdict=word, why=why, n=0)
@@ -1384,7 +1419,8 @@ def evaluate(run, R, rules_problems=()):
     for name in FILES:
         for u in graded[name][0].values():
             void += u["selfcheck"][:2]
-    keys = {name: set(graded[name][1]) for name in FILES}
+    cases = lambda g: {name: {u["case"] for u in g[name][0].values()} for name in FILES}  # noqa: E731
+    keys = cases(graded)
 
     controls = {}
     if broken is None:
@@ -1403,7 +1439,7 @@ def evaluate(run, R, rules_problems=()):
                 continue
             sg = grade_files(sub["files"], R)
             wrong = requirement_table(sg)[req]["wrong"]
-            same = all(set(sg[name][1]) == keys[name] for name in FILES)
+            same = cases(sg) == keys
             controls[word] = "%d wrong units of %s" % (wrong, req)
             if wrong == 0:
                 void.append("control: with %s=%s every unit of %s is still judged right: the lane cannot see that break" % (BREAK_ENV, word, req))
@@ -1416,9 +1452,11 @@ def evaluate(run, R, rules_problems=()):
     n = sum(n_by_file.values())
     right = sum(t["right"] for t in table.values())
     ungraded = sum(t["ungraded"] for t in table.values())
+    app_errors = sum(1 for name in FILES for u in graded[name][0].values() if u["failed"])
     dups = sum(u["copies"] - 1 for name in FILES for u in graded[name][0].values())
     short = ["%s: %d of %d units" % (name, n_by_file[name], MIN_UNITS[name]) for name in FILES if n_by_file[name] < MIN_UNITS[name]]
-    thin = ["%s: %d of %d" % (k, cover[k], need_) for k, need_ in COVERAGE.items() if cover[k] < need_]
+    thin = ["%s: %d of %d" % (k, cover[k], need_) for k, need_ in COVERAGE.items()
+            if cover[k] < need_ and not _excused(k, cover[k], need_, graded)]
     declared = cm.get("rows") if isinstance(cm.get("rows"), dict) else {}
     starved = [name for name in FILES if is_int(declared.get(name)) and declared[name] < MIN_UNITS[name]]
     failing = [r for r in REQUIREMENTS if table[r]["wrong"]]
@@ -1448,7 +1486,7 @@ def evaluate(run, R, rules_problems=()):
     return dict(result, verdict=word, why=why, n=0 if word == "VOID" else n,
                 headline=(100.0 * right / n) if n else None,
                 null=(100.0 * sum(t["null_right"] for t in table.values()) / n) if n else None,
-                requirements=table, coverage=cover, short=short + thin, controls=controls, duplicates=dups,
+                requirements=table, coverage=cover, short=short + thin, controls=controls, duplicates=dups, app_errors=app_errors,
                 ungraded=ungraded, n_by_file=n_by_file)
 
 
@@ -1480,17 +1518,19 @@ def honest_grade(result, run_dir):
         "3. **What did not hold:** %s" % ("; ".join((result["void"] + wrong)[:40]) or "nothing."),
         "4. **Ceiling:** every unit right is the most this grader can show. It says the fixed cases hold, and nothing "
         "about a case that is not in them.",
-        "5. **Exercised:** the break controls: %s. Coverage short: %s. %d repeated lines counted once; %d units not graded."
+        "5. **Exercised:** the break controls: %s. Coverage short: %s. %d repeated lines counted once; %d units not graded; "
+        "%d lines the app threw on or gave nothing for (each a wrong unit)."
         % ("; ".join("%s: %s" % kv for kv in sorted(result["controls"].items())) or "not reached",
-           "; ".join(result["short"]) or "none", result["duplicates"], result["ungraded"]),
+           "; ".join(result["short"]) or "none", result["duplicates"], result["ungraded"], result["app_errors"]),
         "6. **Evidence:** run `%s`; series `foundry-gym/series/%s.json`; prereg `foundry-gym/prereg/%s.json`; the "
         "grader's questions `foundry-gym/contracts/G1-grader-notes.md`." % (run_dir, LANE, LANE),
         "7. **What this lane cannot see:** the screens (no browser is opened); any item outside the 25; what an item "
         "does besides scores, Armor Class and saving throws; a second copy of a thing the hero is attuned to (the 2024 "
-        "rules refuse it; the builder reports that the app accepts it, and no line asks); that a use of 2 charges or "
-        "more is accepted when it may be (the script only asks for 1, or for too many); the stars of a Robe of Stars; "
-        "`attuned_after` and `event`, which the command writes itself from the app's answer, and not the screen; which number "
-        "a dawn rolls, beyond its range; a shop that is already open; the server's refusal of a write; that the "
+        "rules refuse it, and no line asks); that a use of 2 charges or "
+        "more is accepted when it may be (the script only asks for 1, or for too many); "
+        "`attuned_after`, which the command writes itself from the app's answer; `event` is what the app's own function "
+        "answers, and not that the screen logs it once the thing is saved; the second Story record of a potion that "
+        "heals; which number a dawn rolls, beyond its range; a shop that is already open; the server's refusal of a write; that the "
         "command calls the shipped modules and holds no copy of a rule (the lane never opens the builder's code).",
         "8. **Rollback:** this lane deploys nothing.",
         "",
@@ -1618,7 +1658,7 @@ def _fx_attune(R):
 
 
 def _fx_charges(R):
-    return [{"id": "W%03d" % (n + 1), "item": {"id": iid, "name": R["items"][iid]["name"]}, "steps": [{"day": 4 + n}]} for n, iid in enumerate(sorted(CHARGES)[:30])]
+    return [{"id": "W%03d" % (n + 1), "item": {"id": iid, "name": R["items"][iid]["name"]}, "steps": [{"day": 4 + n}]} for n, iid in enumerate(sorted(CHARGES))]
 
 
 def _fx_potions(R):
@@ -1681,7 +1721,7 @@ def _fx_give():
         elif n < 22:
             give = {"from": "valuables", "index": n % 2, "name": hoard["valuables"][n % 2]["name"], "to": to}
         else:
-            hoard, give = None, {"from": "name", "index": None, "name": ("Rope", "Lantern", "Wand of Web", "Ruby")[n % 4], "to": to}
+            hoard, give = None, {"from": "name", "index": None, "name": ("Rope", "Bag of Holding", "Wand of Web", "Potion of Healing")[n % 4], "to": to}
         rows.append({"id": "G%03d" % (n + 1), "hoard_before": hoard, "give": give, "heroes_before": heroes})
     return rows
 
@@ -1798,6 +1838,38 @@ def selftest():
     f = swap("attune.jsonl", lambda rows: rows + [second])
     case("MARGINAL", _run(f, brk(f)),
          "every graded unit right, one unit the contract does not let the lane grade", reqs=[])
+    # Amendment 2: what the app answers never stops a run. A case it fails on is a wrong unit, and the word is FAIL.
+    def app_fails(name, blank, only=lambda row: True):
+        return swap(name, lambda rows: [dict(row, app_error="planted: threw", **blank(row)) if only(row) else row for row in rows])
+
+    f = app_fails("attune.jsonl", lambda r: {})
+    case("FAIL", _run(f, brk(f)), "app_error on lines whose answers read right: wrong whatever else they hold", reqs=["ITEM-03"])
+    dead = {"scores": dict.fromkeys(ABILITIES), "ac": None, "saves": dict.fromkeys(ABILITIES), "attuned": None,
+            "attunement_limit": None, "counted": [], "not_counted": []}
+    f = app_fails("effects.jsonl", lambda r: {"derived": dead, "party": {"ac": None, "saves": dict.fromkeys(ABILITIES)}})
+    case("FAIL", _run(f, brk(f)), "the engine throws for every hero: null answers in the contract's form", reqs=["ITEM-01", "ITEM-02"])
+    f = app_fails("give.jsonl", lambda r: {"hoard_before": None, "hoard_after": None, "give": dict(r["give"], index=None, name=None)},
+                  lambda r: r["give"]["from"] != "name")
+    got = case("FAIL", _run(f, dict(breaks, **{w: dict(b, **{"give.jsonl": f["give.jsonl"]}) for w, b in brk(good).items()})),
+               "no hoard is rolled: 22 lines alike and nameless are 22 wrong units, not too few", reqs=["ITEM-06"])
+    if got["n_by_file"]["give.jsonl"] != 26 or got["app_errors"] != 22:
+        bad += 1
+        print("  FAIL %s selftest: lines the app failed on were not each counted" % LANE)
+    f = app_fails("charges.jsonl", lambda r: {"max": None, "regain": None, "when": None, "most": None, "steps": r["steps"][:4]},
+                  lambda r: r["item"]["id"] == "robe-of-stars")
+    case("FAIL", _run(f, brk(f)), "the app has lost the count of the Robe of Stars", reqs=["ITEM-04"])
+    f = swap("charges.jsonl", lambda rows: [dict(r, max=None, steps=r["steps"][:4]) if r["item"]["id"] == "robe-of-stars" else r for r in rows])
+    case("FAIL", _run(f, brk(f)), "a thing with max null and no app_error", reqs=["ITEM-04"])
+    f = swap("shelf.jsonl", lambda rows: [dict(r, before=[], ops=[dict(o, shelf=[], accepted=None) for o in r["ops"]], after=[],
+                                               sent=dict.fromkeys(("stranger", "friend", "dm")), app_error="planted") for r in rows])
+    case("FAIL", _run(f, dict(breaks, **{w: dict(b, **{"shelf.jsonl": f["shelf.jsonl"]}) for w, b in brk(good).items()})),
+         "no shop is stocked: empty lists and nulls", reqs=["ITEM-05"])
+    f = swap("attune.jsonl", lambda rows: rows + [dict(second, app_error="planted")])
+    case("FAIL", _run(f, brk(f)), "app_error on a line the lane could not grade otherwise", reqs=["ITEM-03"])
+    planted("MEASURING", swap("charges.jsonl", lambda rows: [r for r in rows if r["item"]["id"] != "robe-of-stars"]),
+            "coverage: a thing with a count has no line")
+    f = swap("attune.jsonl", lambda rows: [dict(r, app_error="planted") if n == 0 else r for n, r in enumerate(rows) if r["reason"] != "limit"])
+    case("MEASURING", _run(f, brk(f)), "one app_error does not excuse three missing cases")
     planted("STARVED", swap("effects.jsonl", lambda rows: rows[:40]), "the command wrote 40 effects lines against a least of 64")
     planted("MEASURING", swap("give.jsonl", lambda rows: rows[:4] * 7), "padding: 28 give lines are 4 units")
     planted("MEASURING", swap("attune.jsonl", lambda rows: [r for r in rows if r["reason"] != "species"]),
@@ -1899,6 +1971,10 @@ def selftest():
     one("potions.jsonl", 1, lambda r: dict(r, hp_after=dict(r["hp_after"], current=r["hp_before"]["max"] + 3)), "hit points over the maximum", "ITEM-04")
     one("potions.jsonl", 0, lambda r: dict(r, pack_after=[dict(e, qty=0) if e["name"] == r["potion"]["name"] else e for e in r["pack_before"]]),
         "the last potion stays in the pack with a count of 0", "ITEM-04")
+    one("potions.jsonl", 0, lambda r: dict(r, event={"type": None, "characterId": None, "payload": {}}), "a potion drunk and no Story record", "ITEM-04")
+    one("potions.jsonl", 0, lambda r: dict(r, event=dict(r["event"], characterId="someone-else")), "the record names another hero as the drinker", "ITEM-04")
+    robe = find(good["charges.jsonl"], lambda r: r["item"]["id"] == "robe-of-stars")
+    one("charges.jsonl", robe, lambda r: dict(r, when="dawn"), "the Robe of Stars' stars come back at dawn", "ITEM-04")
     S = good["shelf.jsonl"]
     kept = find(S, lambda r: any(x["reserve"] for x in r["after"]))
     one("shelf.jsonl", kept, lambda r: dict(r, sent=dict(r["sent"], stranger=list(r["sent"]["dm"]))), "a stranger is sent a row kept back", "ITEM-05")
@@ -1910,6 +1986,10 @@ def selftest():
         n for n, y in enumerate(r["before"]) if y["reserve"])) for i, x in enumerate(r["before"])]), "Q11: 30 rows keep 4 back, not 5", "ITEM-05")
     one("give.jsonl", 0, lambda r: dict(r, heroes_after=[dict(h, purse=dict(h["purse"], gp=h["purse"]["gp"] + 5)) for h in r["heroes_after"]]),
         "coins move with the one thing", "ITEM-06")
+    one("give.jsonl", 0, lambda r: dict(r, event=dict(r["event"], type="item_gained is unknown to the Story")), "a record type the Story does not know", "ITEM-06")
+    f = swap("give.jsonl", lambda rows: rows + [dict(rows[-1], give=dict(rows[-1]["give"], name="Wand of Nonsense"))])
+    case("FAIL", _run(f, dict(breaks, **{w: dict(b, **{"give.jsonl": f["give.jsonl"] if w != "give" else b["give.jsonl"] + f["give.jsonl"][-1:]})
+                                         for w, b in breaks.items()})), "aimed: a thing given by a name no book has", reqs=["ITEM-06"])
     one("give.jsonl", 1, lambda r: dict(r, hoard_after=copy.deepcopy(r["hoard_before"])), "the thing stays in the hoard too", "ITEM-06")
     one("give.jsonl", 2, lambda r: dict(r, event=dict(r["event"], payload={"items": [r["give"]["name"]]})), "the record does not say given", "ITEM-06")
 
