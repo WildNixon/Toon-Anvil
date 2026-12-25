@@ -1,8 +1,9 @@
-# The road from 3.7 to 3.11
+# The road from 3.7 to 3.12
 
 This is the roadmap the Shiro Foundry's tools read. It holds the four releases
-`docs/ACTION-PLAN-3.7.md` put in an order, and nothing else: that plan says why
-each thing is wanted and what the code has today, and is the place to read
+`docs/ACTION-PLAN-3.7.md` put in an order, and a fifth, 3.12, which
+`docs/ACTION-PLAN-3.12.md` plans (D7), and nothing else: those plans say why
+each thing is wanted and what the code has today, and are the place to read
 first. `docs/ROADMAP.md` stays the project's own record of what each release
 was for.
 
@@ -10,7 +11,7 @@ Its decisions were answered on 2026-12-24. Nothing below is built yet.
 
 ## The goal
 
-Toon Anvil 3.11 is out: the four releases of the action plan are each built,
+Toon Anvil 3.12 is out: the five releases of the two plans are each built,
 each proved by a measure somebody other than its builder wrote, and each
 released with its version, changelog and checks in step.
 
@@ -32,17 +33,19 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 | **R2 Market** | 3.9: prices and shelves move with the days | MKT-01–05 | M2 | — |
 | **R3 Casting** | 3.10: a cast is checked, and reaches the DM | CAST-01–07 | M3 | — |
 | **3.11 Forge** | 3.11: the DM makes items and hands them out | every P0 | M4 | — |
+| **3.12 Talk** | 3.12: a talk that matters is settled by rules | SOC-01–06 | M5 | — |
 
 ## Milestones
 
-**Lanes** (each milestone's gym lane): M1 G1, M2 G2, M3 G3, M4 G4.
+**Lanes** (each milestone's gym lane): M1 G1, M2 G2, M3 G3, M4 G4, M5 G5.
 
 | Milestone | Theme | Closes | Why here |
 |---|---|---|---|
 | M1 | 3.8, items that do things | ITEM-01–06 | First: an Equipped tick that does nothing is what a player notices next |
 | M2 | 3.9, a market that moves | MKT-01–05 | After M1: its shelf editing is what restocking fills |
 | M3 | 3.10, casting, checked | CAST-01–07 | After M2: one release at a time on one branch |
-| M4 | 3.11, a forge for items | FORGE-01–03 | Last. After M1, whose effects a made item carries, and M3 |
+| M4 | 3.11, a forge for items | FORGE-01–03 | After M1, whose effects a made item carries, and M3 |
+| M5 | 3.12, social scenes | SOC-01–06 | Last (D7). After M2, whose ripples a scene's end sets off, and M4, whose new kind of record it stands beside |
 
 ## Requirements and where they stand
 
@@ -69,13 +72,19 @@ Story (a made-up haggle or purchase) is a separate piece of work.
 | FORGE-01 | P0 | Planned | M4 | A made item: a base, one or two properties and a quirk, priced by the rarity they add up to |
 | FORGE-02 | P0 | Planned | M4 | Made items wait where only the DM can read them, to be changed, opened in a shop, handed to one hero, or thrown away. The server does not send them to a player |
 | FORGE-03 | P1 | Planned | M4 | A thing handed over can keep its words back until the DM says what it is |
+| SOC-01 | P0 | Planned | M5 | A turn in a social scene moves Interest and Patience by the settled rules, the same way for the same seed. With every extra off, one roll decides at the 2024 DC. The DM can do any of it by hand and take it back |
+| SOC-02 | P0 | Planned | M5 | What a hero did in the Story is played as a token: one that fits an objection answers it with no roll. A lie that is shown up raises Suspicion by 2 |
+| SOC-03 | P1 | Planned | M5 | In every state the person has an answer to give and a line to say it with, and no AI model is needed for it |
+| SOC-04 | P0 | Planned | M5 | The engine that ships, played by seed, comes to the band of `research/3.12-band.md` |
+| SOC-05 | P0 | Planned | M5 | A phone is sent the allowed fields of a live scene and no others, by any route: no feeling, no Suspicion, no unsaid objection, and Interest only where the DM ticked it. It can post no move but its own hero's |
+| SOC-06 | P0 | Planned | M5 | A scene ends once: a person's regard moves by at most 1, a faction tied to them by 1, and one rumour line opens a thread |
 
 ### Count
 
 | P | PASS | Part | Planned | Decided | Open | Total |
 |---|---|---|---|---|---|---|
-| **P0** | 0 | 0 | 12 | 0 | 0 | 12 |
-| **P1** | 0 | 0 | 9 | 0 | 0 | 9 |
+| **P0** | 0 | 0 | 17 | 0 | 0 | 17 |
+| **P1** | 0 | 0 | 10 | 0 | 0 | 10 |
 | **P2** | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ## Decisions
@@ -98,3 +107,4 @@ order, is D2.
 - 2026-12-24: first draft, from `docs/ACTION-PLAN-3.7.md` section 4.
 - 2026-12-24: D1 and D3 to D6 answered by the user, each picked from a list in the founding session; the words quoted are the user's. MKT-01 and MKT-02 gained what D6 and D4 ask for. My reading, not the user's words: "a little" in D4 is one step of the five at most.
 - 2026-12-25: D7, on the user's words. 3.12 follows 3.11; its milestone and rows are written when its plan is.
+- 2026-12-25: M5, lane G5 and SOC-01 to SOC-06, from `docs/ACTION-PLAN-3.12.md` and `research/3.12-design.md`. The Count table is as it was made, before any PASS, with the six new rows added.
