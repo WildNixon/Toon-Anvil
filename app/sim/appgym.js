@@ -34,6 +34,8 @@ import * as levelup from '../core/levelup.js';
 import { checkAll, INVARIANT_IDS } from './invariants.js';
 import { serverBase } from '../core/db.js';
 import { STANDARD_ARRAY } from '../core/rules2024.js';
+import * as drawerMoves from '../modes/dm/drawer.js';
+import { basesOf, makeItem } from '../modes/shop/making.js';
 
 /**
  * Render a monster to conventional statblock text.
@@ -220,6 +222,66 @@ export function makeChar(over = {}) {
  * a seeded rng. Scenarios must not depend on each other's state; the runner
  * gives each a fresh Check and they are safe to reorder.
  */
+/* ------------------------------------------------------------------ */
+/* the drawer                                                          */
+/* ------------------------------------------------------------------ */
+
+/** A Watchful Ring of the Gecko: two Uncommon properties, so it is Rare. */
+const GECKO = { base: 'ring', properties: [{ id: 'ward-1' }, { id: 'climb' }], quirk: { id: 'hums' } };
+
+/** The modules of a made thing and of the drawer, as a mutation left them, and the books they ask for. */
+async function drawerParts(ctx) {
+  const [drawer, making, veil] = await Promise.all([
+    import('../modes/dm/drawer.js'), import('../modes/shop/making.js'), import('../core/veil.js')]);
+  return { drawer: { ...drawer, ...ctx.drawer }, making: { ...making, ...ctx.making }, veil: { ...veil, ...ctx.veil },
+    books: { equipment: ctx.sources.equipment, items: ctx.magicItems } };
+}
+
+/**
+ * A table of its own for one scenario: a campaign, two heroes, and a store that
+ * can be made to fail. `spoil` puts its own functions in front of the store's
+ * for as long as `work` runs; each is given the kind, the real call, and what
+ * was passed. The store the other suites share is put back at the end.
+ */
+async function atTheDrawer(ctx, play) {
+  const { db, initDb, MemoryAdapter } = await import('../core/db.js');
+  const { setState, getState } = await import('../core/store.js');
+  const { CHEST } = await import('../core/trade.js');
+  const panel = await import('../modes/dm/drawer-panel.js');
+  const parts = await drawerParts(ctx);
+  const shared = await db.init();
+  const was = { characters: getState().characters, characterId: getState().characterId };
+  const store = new MemoryAdapter();
+  await initDb({ inject: store });
+  const spoil = async (over, work) => {
+    for (const [name, fn] of Object.entries(over)) {
+      store[name] = async (...args) => fn(args[0], () => MemoryAdapter.prototype[name].apply(store, args), args[1]);
+    }
+    try { await work(); } finally { for (const name of Object.keys(over)) delete store[name]; }
+  };
+  try {
+    await db.put('campaigns', { id: 'gym-drawer', name: 'Gym drawer', active: true, day: 3 });
+    const heroes = [];
+    for (const name of ['Mira', 'Bo']) {
+      heroes.push(await db.put('characters', makeChar({ id: `gym-${name.toLowerCase()}`, name, campaignId: 'gym-drawer', inventory: [] })));
+    }
+    setState({ characters: heroes, characterId: null });
+    await play({
+      ...parts, db, panel, spoil, CHEST,
+      lines: () => store.events,
+      record: (id) => db.get('drawer', id),
+      hero: (name) => db.get('characters', `gym-${name}`),
+      make: async () => {
+        const { item } = parts.making.makeItem(GECKO, parts.books);
+        return (await db.add('drawer', parts.drawer.newRecord({ thing: item, made: GECKO, campaignId: 'gym-drawer' }))).record.id;
+      },
+    });
+  } finally {
+    await initDb({ inject: shared });
+    setState(was);
+  }
+}
+
 export const SUITES = [
 
   /* ---------------- derivation ------------------------------------ */
@@ -11657,6 +11719,412 @@ export const SUITES = [
       },
     ],
   },
+  /* ---------------- a made thing ---------------------------------- */
+  {
+    id: 'making',
+    title: 'The DM makes a thing',
+    why: 'A made thing has to be worth what the book would ask, do what it says, and still be '
+       + 'itself when it has been over a counter: a DM\'s own ring once lost its rule there (R114).',
+    scenarios: [
+      {
+        id: 'a_recipe_comes_to_a_thing',
+        title: 'A base, one or two properties and a quirk come to one name, one rarity and one price',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making', 'items', 'shop');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const books = { equipment: sources.equipment, items: magicItems };
+          const quirk = { id: 'candle' };
+          const made = (base, ids, more = {}) => m.makeItem({ base, properties: ids.map((id) => ({ id })), quirk, ...more }, books).item;
+          c.eq(m.basesOf(books.equipment).length, 59, 'every weapon, armour and shield of the book, and eight worn things');
+          const sword = made('longsword', ['edge-1']);
+          c.eq([sword.name, sword.rarity, sword.costCp, sword.bonus, sword.damage, sword.attunement],
+            ['Truehoned Longsword', 'Uncommon', 41500, 1, '1d8 Slashing', false], 'the value of its rarity, and the plain sword under it');
+          const ring = made('ring', ['ward-1', 'climb']);
+          c.eq([ring.name, ring.rarity, ring.costCp, ring.attunement], ['Watchful Ring of the Gecko', 'Rare', 400000, true],
+            'two Uncommon properties make a Rare thing');
+          c.ok(ring.text.endsWith('\n\n_Quirk._ Candles lean toward it.'), 'and its quirk stands last in its words');
+          const plate = made('plate-armor', ['glow']);
+          c.eq([plate.costCp > 150000, plate.strength, plate.stealth], [true, 'Str 15', 'Disadvantage'],
+            'made plate costs more than plain, and is as heavy and as loud');
+          c.eq(['strength', 'stealth'].filter((f) => f in made('chain-shirt', ['glow'])), [], 'a chain shirt asks for neither');
+          c.eq([made('ring', ['swim'], { name: '  The  Wet One ' }).name, made('ring', ['swim'], { name: '   ' }).name],
+            ['The Wet One', 'Otterquick Ring'], 'the DM\'s own name is kept, and spaces are none');
+          const wrong = (recipe) => m.makeProblems({ base: 'ring', properties: [{ id: 'swim' }], quirk, ...recipe }, books);
+          c.eq([wrong({}), wrong({ base: 'shield' }), wrong({ properties: [{ id: 'ward-1' }, { id: 'ward-2' }] }), wrong({ properties: [{ id: 'proof' }] }),
+            wrong({ name: 'Ring of Protection' }), wrong({ quirk: null, properties: [] }), m.makeProblems(null, books)],
+          [[], ['fit'], ['twice'], ['type'], ['taken'], ['none', 'quirk'], ['base', 'none', 'quirk']], 'and what is wrong is said, in one order');
+        },
+      },
+      {
+        id: 'roll_one',
+        title: 'A thing made by chance is one that can be, and the same for the same seed',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const books = { equipment: sources.equipment, items: magicItems };
+          const roll = (seed, more = {}) => m.rollRecipe({ seed, fits: null, rarity: null, ...more }, books);
+          const twelve = [...Array(12)].map((_, i) => JSON.stringify(roll(i + 1)));
+          c.eq(twelve, [...Array(12)].map((_, i) => JSON.stringify(roll(i + 1))), 'the same seed gives the same thing');
+          c.ok(new Set(twelve).size >= 8, 'and other seeds give others', String(new Set(twelve).size));
+          c.eq(twelve.flatMap((r) => m.makeProblems(JSON.parse(r), books)), [], 'none has anything wrong with it');
+          c.eq(['weapon', 'shield', 'armor', 'worn'].map((fits) => {
+            const r = roll(3, { fits, rarity: 'Legendary' });
+            return r && m.makeItem(r, books).item.rarity;
+          }), [null, null, 'Legendary', 'Legendary'], 'no weapon and no shield comes to Legendary, and it says so');
+        },
+      },
+      {
+        id: 'worn_it_does_what_it_says',
+        title: 'A made thing on a hero does what its words say, once it counts',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making', 'derive', 'items');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const { carry } = await import('../modes/shop/stock.js');
+          const books = { equipment: sources.equipment, items: magicItems };
+          const it = (base, ids, more = {}) => ({ ...carry(m.makeItem({ base, properties: ids.map((id) => ({ id })), quirk: { id: 'salt' } }, books).item),
+            equipped: true, attuned: true, ...more });
+          const see = (...inventory) => derive(makeChar({ inventory }), sources);
+          const bare = see();
+          const ring = see(it('ring', ['ward-1', 'might-19']));
+          c.eq([ring.ac - bare.ac, ring.abilities.str], [1, 19], 'a Watchful Ring of the Ox: +1 to Armor Class, and Strength 19');
+          c.eq(see(it('ring', ['ward-1', 'might-19'], { attuned: false })).ac, bare.ac, 'not attuned to, it does nothing');
+          const hit = (more) => see(it('longsword', ['edge-2', 'quick'], more)).attacks.find((a) => /Longsword/.test(a.name)).attackBonus;
+          c.eq(hit() - hit({ attuned: false }), 2, 'a Starhoned sword that asks for attunement gives its +2 only then');
+          c.eq(see(it('shield', ['boss-1'])).ac - bare.ac, 3, 'a Steadfast Shield is a shield and one more');
+        },
+      },
+      {
+        id: 'over_the_counter_it_stays_itself',
+        title: 'A made thing, and a DM\'s own, have their words and rules when they are bought',
+        async run(c, { sources, magicItems, making }) {
+          c.feature('making', 'shop', 'market', 'inventory');
+          const m = { ...await import('../modes/shop/making.js'), ...making };
+          const stock = await import('../modes/shop/stock.js');
+          const market = await import('../modes/shop/market.js');
+          const { describeItem } = await import('../modes/shop/describe.js');
+          const books = { equipment: sources.equipment, items: magicItems };
+          const shop = { id: 'gym-shop', name: 'Gym', type: 'general', size: 'city', holdBack: false, stock: [] };
+          const shelve = (item, priceCp = 500000) => stock.editShelf(shop, { op: 'add', item: { ...item, id: 'thing' }, priceCp }).stock[0];
+          const made = m.makeItem({ base: 'longsword', properties: [{ id: 'edge-1' }], quirk: { id: 'moths' } }, books).item;
+          const row = shelve(made);
+          c.ok(/^[0-9a-z]{1,8}-thing$/.test(row.key), 'the key of its row says neither its name nor its place', row.key);
+          const bought = stock.carry(row, 500000);
+          const want = { ...made, qty: 1, equipped: false, costCp: 500000 };
+          c.eq(Object.keys({ ...want, ...bought }).filter((f) => f !== 'id' && JSON.stringify(bought[f]) !== JSON.stringify(want[f])), [],
+            'the buyer gets every field of it, at the price that was paid, and nothing else');
+          const own = { id: 'gym-sash', name: 'Gym Sash', kind: 'magic', rarity: 'Rare', custom: true, costCp: 400000, text: 'It is warm.',
+            effects: [{ type: 'ac_bonus', value: 1, needsArmor: false }] };
+          const kept = { key: '4-gym-sash', name: 'Gym Sash', kind: 'magic', rarity: 'Rare', costCp: 400000, qty: 1, priceCp: 460000,
+            text: own.text, effects: own.effects };
+          for (const [from, said] of [[shelve(own), 'a shelf of today'], [kept, 'a shelf that 3.8 kept']]) {
+            const got = stock.carry(from, 460000);
+            c.eq([got.text, got.effects, 'custom' in got], [own.text, own.effects, false], `a DM's own thing keeps its words and its +1 from ${said}`);
+          }
+          const tongue = forge(magicItems.find((i) => i.name === 'Flame Tongue'),
+            { ...sources.equipment.weapons.find((w) => w.id === 'longsword'), kind: 'weapon' }, { bonus: 0 });
+          const burning = stock.carry(shelve(tongue));
+          c.eq([burning.name, burning.magic], ['Flame Tongue (Longsword)', 'Flame Tongue'], 'a book\'s own name for a made weapon is bought with it');
+          c.ok(/Fire damage/.test(describeItem(burning, books).text), 'so its Fire damage is still told');
+          const open = { ...shop, stock: [{ ...row, qty: 2 }, { ...shelve(sources.equipment.weapons.find((w) => w.id === 'longsword')), qty: 2 }] };
+          const sold = open.stock.flatMap((r) => [1, 2].map(() => market.purchaseEvent({ shop: open, row: r, priceCp: 1 }, { id: 'c', day: 1 })));
+          c.eq(Object.values(stock.standing(open, sold, null, 365).left), [0, 2], 'a year on the plain sword is back, and the made one is not');
+        },
+      },
+    ],
+  },
+  /* ---------------- the DM's drawer --------------------------------- */
+  {
+    id: 'drawer',
+    title: 'The drawer: kept, given once, and said when the DM says it',
+    why: 'Two saves make one gift. Whichever of them is lost, nobody may get a thing twice, '
+       + 'nobody may lose it, and no player may read what the DM has not said.',
+    scenarios: [
+      {
+        id: 'moves_and_refusals',
+        title: 'Every move does the whole of it, or gives the same record back and says why',
+        async run(c, ctx) {
+          c.feature('drawer');
+          const { drawer, making, books } = await drawerParts(ctx);
+          const { moveDrawer } = drawer;
+          const rec = drawer.newRecord({ thing: making.makeItem(GECKO, books).item, made: GECKO, now: 'n' });
+          const token = drawer.newToken();
+          c.ok(/^mk-[0-9a-f]{16}$/.test(rec.id) && /^u-[0-9a-f]{16}$/.test(token) && token !== drawer.newToken(), 'ids and tokens are random, and say nothing');
+          c.eq([rec.thing.rarity, rec.thing.costCp], ['Rare', 400000], 'two Uncommon properties make a Rare thing');
+          const sword = making.makeItem({ base: 'longsword', properties: [{ id: 'edge-1' }], quirk: { id: 'hums' } }, books).item;
+          c.eq(sword.costCp, 41500, 'and a made longsword costs its rarity and the longsword under it');
+          const cover = { name: '  A  grey ring ', text: '' };
+          const no = (r, op, why) => { const out = moveDrawer(r, op, books); c.ok(!out.ok && out.why === why && out.record === r, `${op.op} is refused for "${why}", and nothing moved`, `${out.why}`); };
+          const go = (r, op) => { const out = moveDrawer(r, op, books); c.ok(out.ok && out.why === 'ok', `${op.op} is done`, out.why); return out.record; };
+          const given = go(rec, { op: 'give', to: 'mira', day: 3 });
+          c.eq([given.state, given.to, given.day], ['given', 'mira', 3], 'given, to whom and when');
+          no(given, { op: 'give', to: 'bo' }, 'state');
+          no(rec, { op: 'give', to: '' }, 'hero');
+          no(given, { op: 'change', recipe: GECKO }, 'state');
+          no({ ...rec, made: null }, { op: 'change', recipe: GECKO }, 'not made');
+          no(rec, { op: 'change', recipe: { ...GECKO, quirk: null } }, 'problems');
+          const hawk = go(rec, { op: 'change', recipe: { ...GECKO, properties: [{ id: 'hawk' }] } });
+          c.eq([hawk.id, hawk.createdAt, hawk.thing.name], [rec.id, 'n', 'Hawkeyed Ring'], 'changed, it is the same record with another thing in it');
+          no(rec, { op: 'veil', to: '', cover, veil: token }, 'hero');
+          no(rec, { op: 'veil', to: 'mira', cover: { name: 'the WATCHFUL ring of the Gecko, perhaps' }, veil: token }, 'cover');
+          no(rec, { op: 'veil', to: 'mira', cover, veil: 'u-1' }, 'token');
+          const veiled = go(rec, { op: 'veil', to: 'mira', cover, veil: token, day: '3' });
+          c.eq([veiled.cover, veiled.day], [{ name: 'A grey ring', text: '' }, null], 'the cover is tidied, and a day that is no whole number is none');
+          no(rec, { op: 'shelf' }, 'shop');
+          no(rec, { op: 'known', said: 1 }, 'state');
+          no(veiled, { op: 'known', said: 0 }, 'nobody');
+          const known = go(veiled, { op: 'known', said: 2, day: 5 });
+          for (const r of [veiled, known]) {
+            no(r, { op: 'back', held: 1 }, 'held');
+            no(r, { op: 'back' }, 'held');
+            no(r, { op: 'throw' }, 'held');
+            no(r, { op: 'throw', held: 2 }, 'held');
+          }
+          c.eq(go(known, { op: 'back', held: 0 }), rec, 'taken back it is as it was before');
+          c.eq(go(go(rec, { op: 'shelf', shopId: 's' }), { op: 'back' }), rec, 'off a shelf nobody is asked who holds it');
+          c.eq(go(veiled, { op: 'throw', held: 0 }), null, 'thrown away there is nothing');
+          no(rec, { op: 'back' }, 'state');
+          no(rec, { op: 'lend' }, 'op');
+          no(rec, { op: 'toString' }, 'op');
+          c.eq(drawer.newRecord({ thing: { name: 'Pearl', kind: 'gem', valueGp: 100 } }), null, 'a gem is not put in the drawer');
+          const odd = drawer.newRecord({ thing: { name: 'Orb', kind: 'magic', id: 'x', qty: 3, note: 'mine', custom: true, dmOnly: true, book: 'b', source: 's', charges: 2, ac: undefined } });
+          c.eq(odd.thing, { name: 'Orb', kind: 'magic' }, 'a thing leaves behind what was one pack\'s, and where it came from');
+          const here = drawer.drawerOf([{ ...rec, id: 'a', campaignId: 'x', createdAt: '1' }, { ...rec, id: 'b', createdAt: '2' }, { ...rec, id: 'c', campaignId: 'y' }, given], { id: 'x' });
+          c.eq([here.waiting.map((r) => r.id), here.out.map((r) => r.id)], [['b', 'a'], [given.id]], 'a campaign has its own and those of none, the newest first');
+        },
+      },
+      {
+        id: 'the_look_is_not_the_thing',
+        title: 'Veiled, a pack holds the look and nothing of the truth',
+        async run(c, ctx) {
+          c.feature('drawer', 'veil');
+          const { drawer, making, veil, books } = await drawerParts(ctx);
+          const thing = { ...making.makeItem(GECKO, books).item, nobodyHeardOf: 'SECRET' };
+          const rec = drawer.newRecord({ thing, made: GECKO });
+          const token = drawer.newToken();
+          const out = drawer.handTo(rec, { id: 'mira', name: 'Mira', inventory: [] }, { cover: { name: 'A grey ring' }, token, equipment: books.equipment, campaign: { id: 'c', day: 4 } });
+          c.eq(Object.keys(out.entry).filter((k) => !veil.VEIL_KEYS.includes(k)), [], 'the entry has only what a look may have');
+          const told = JSON.stringify([out.hero, out.event]);
+          c.eq(['Watchful', 'Gecko', 'SECRET', 'Rare', 'ac_bonus', rec.id].filter((w) => told.includes(w)), [], 'and neither the hero nor the Story has a word of the truth');
+          c.eq([out.entry.veil, out.event.payload], [token, { items: ['A grey ring'], given: true, day: 4 }], 'but the token, and what it looks like');
+          c.eq(out.record.thing, rec.thing, 'the truth stands whole in the drawer');
+          for (const day of ['3', 2.5, null]) {
+            const camp = { id: 'c', day };
+            const plain = drawer.handTo(rec, { id: 'mira', name: 'Mira' }, { campaign: camp });
+            const said = drawer.sayTo(out.record, out.hero, camp).event;
+            c.ok(plain.ok && !('day' in plain.event.payload) && plain.record.day === null && !('day' in said.payload), `a campaign whose day is ${JSON.stringify(day)} gives the line no day`);
+          }
+        },
+      },
+      {
+        id: 'out_of_a_hoard_onto_a_shelf',
+        title: 'A DM\'s own ring and a Flame Tongue go through the drawer and over the counter whole',
+        async run(c, ctx) {
+          c.feature('drawer', 'shop', 'items');
+          const { drawer, books } = await drawerParts(ctx);
+          const { itemOf, hoardFromWords } = await import('../modes/dm/loot.js');
+          const { carry, makeShop } = await import('../modes/shop/stock.js');
+          const { describeItem } = await import('../modes/shop/describe.js');
+          const own = { id: 'own', name: 'Gym Oak Ring', kind: 'Ring', rarity: 'Uncommon', attunement: false, custom: true, dmOnly: true, text: 'It warms the hand.', effects: [{ type: 'ac_bonus', value: 1, needsArmor: false }] };
+          const hoard = hoardFromWords('a Gym Oak Ring', [own]);
+          const ring = drawer.newRecord({ thing: itemOf(hoard, 0) });
+          const flame = books.items.find((m) => m.name === 'Flame Tongue');
+          const on = madeOn(flame, books.equipment);
+          const sword = drawer.newRecord({ thing: forge(flame, on.bases.find((b) => b.name === 'Longsword'), on) });
+          let draft = makeShop([], 'arcane', 'town');
+          for (const [r, priceCp] of [[ring, 50000], [sword, 390000]]) {
+            const next = drawer.putOnShelf(draft, r, { priceCp, qty: 1 });
+            c.ok(next !== draft && next.stock.length === draft.stock.length + 1, `${r.thing.name} is on the shelf`);
+            draft = next;
+          }
+          c.ok(drawer.putOnShelf(draft, ring, { priceCp: 100, qty: 1 }) === draft, 'one thing stands on one row');
+          for (const how of [{ priceCp: 0, qty: 1 }, { priceCp: 100, qty: 100 }, { priceCp: 100 }, { priceCp: 1.5, qty: 1 }, {}]) {
+            c.ok(drawer.putOnShelf(makeShop([], 'arcane', 'town'), ring, how).stock.length === 0, `${JSON.stringify(how)} puts nothing on a shelf`);
+          }
+          const { shop, drawn } = drawer.openDraft(draft);
+          c.eq(drawn.map((d) => d.recordId), [ring.id, sword.id], 'the shop knows which rows came out of the drawer');
+          c.ok(!('drawn' in shop) && !('holdBack' in shop) && !JSON.stringify(shop).includes(ring.id), 'and tells nobody');
+          c.ok(shop.stock.every((r) => /^[0-9a-z]{1,8}-thing$/.test(r.key) && !('custom' in r)), 'a key says nothing of the thing');
+          const [boughtRing, boughtSword] = shop.stock.map((r) => carry(r, r.priceCp));
+          c.eq([boughtRing.text, boughtRing.effects, 'custom' in boughtRing], [own.text, own.effects, false], 'the buyer has the ring\'s words and its rule');
+          const wearing = (inventory) => derive(makeChar({ inventory }), ctx.sources).ac;
+          c.eq(wearing([{ ...boughtRing, equipped: true }]) - wearing([]), 1, 'and worn, it gives its +1');
+          c.eq([boughtSword.magic, boughtSword.base, boughtSword.listCp > boughtSword.costCp], ['Flame Tongue', 'Longsword', true], 'the sword is still a Flame Tongue on a longsword, bought for less');
+          c.ok(/2d6 Fire/i.test(describeItem(boughtSword, books).text), 'and its words still tell of the fire');
+          const again = drawer.putOnShelf({ ...draft, stock: draft.stock.slice(1) }, ring, { priceCp: 100, qty: 1 });
+          c.eq(drawer.openDraft(again).drawn.length, 2, 'taken off the draft it can be put on again');
+        },
+      },
+      {
+        id: 'given_once_whatever_is_lost',
+        title: 'A hero\'s save that is refused, that is not answered, and that nobody can look after',
+        async run(c, ctx) {
+          c.feature('drawer', 'veil');
+          await atTheDrawer(ctx, async ({ db, panel, make, record, hero, spoil, lines }) => {
+            const cover = { name: 'A grey ring', text: 'Plain.' };
+            const has = async (what) => ((await hero('mira')).inventory || []).filter((i) => i.name === what).length;
+            const TRUE = 'Watchful Ring of the Gecko';
+            for (const [how, name] of [[null, TRUE], [cover, cover.name]]) {
+              const as = how ? 'veiled' : 'as itself';
+              // Refused.
+              let id = await make();
+              let was = lines().length;
+              await spoil({ put: (kind, write) => { if (kind === 'characters') throw new Error('refused'); return write(); } }, async () => {
+                const out = await panel.giveOut(id, 'gym-mira', { cover: how });
+                c.ok(!out.ok && /still in the drawer/.test(out.say), `${as}: a save that was refused is said`, out.say);
+              });
+              c.eq([(await record(id)).state, (await record(id)).veil, await has(name), lines().length - was], ['waiting', null, 0, 0], `${as}: the thing is in the drawer again, in no pack and in no line`);
+              // It landed, its answer was lost, and the pack was changed since.
+              await spoil({ put: async (kind, write) => {
+                const out = await write();
+                if (kind !== 'characters') return out;
+                out.inventory = [...out.inventory, { id: 'rope', name: 'Rope', qty: 1 }];
+                throw new Error('no answer');
+              } }, async () => { const out = await panel.giveOut(id, 'gym-mira', { cover: how }); c.ok(out.ok, `${as}: a gift that landed is made, though nobody answered`, out.say); });
+              c.eq([(await record(id)).state, await has(name), lines().length - was], [how ? 'veiled' : 'given', 1, 1], `${as}: once in the pack, and once in the Story`);
+              const twice = await panel.giveOut(id, 'gym-bo', { cover: how });
+              c.ok(!twice.ok && /left the drawer already/.test(twice.say) && !(await hero('bo')).inventory.length, `${as}: nobody gets it a second time`, twice.say);
+              // And nobody can look.
+              id = await make();
+              was = lines().length;
+              await spoil({ put: (kind, write) => { if (kind === 'characters') throw new Error('gone'); return write(); }, list: (kind, read) => { if (kind === 'characters') throw new Error('gone'); return read(); } }, async () => {
+                const out = await panel.giveOut(id, 'gym-mira', { cover: how });
+                c.ok(!out.ok && /not known if Mira got it/.test(out.say), `${as}: when nobody can look, the DM is told so`, out.say);
+              });
+              c.eq([(await record(id)).state, lines().length - was], [how ? 'veiled' : 'given', 0], `${as}: and nothing is put back on a guess`);
+            }
+            const id = await make();
+            const none = await panel.giveOut(id, 'gym-nobody');
+            c.ok(!none.ok && (await record(id)).state === 'waiting', 'a hero who is gone gets nothing, and the thing stays');
+            const [one, two] = await Promise.all([panel.giveOut(id, 'gym-bo'), panel.giveOut(id, 'gym-mira')]);
+            c.eq([one.ok, two.ok].filter(Boolean).length, 1, 'given twice in one moment it is given once');
+            c.ok((await db.list('drawer')).length > 0, 'and the records are the drawer\'s');
+          });
+        },
+      },
+      {
+        id: 'opened_once_whatever_is_lost',
+        title: 'A shop\'s save that is refused, that is not answered, and that nobody can look after',
+        async run(c, ctx) {
+          c.feature('drawer', 'shop');
+          await atTheDrawer(ctx, async ({ db, make, record, spoil, drawer }) => {
+            const { openShop } = await import('../modes/dm/shops.js');
+            const { makeShop, editShelf } = await import('../modes/shop/stock.js');
+            const stocked = async (...ids) => {
+              let draft = makeShop([], 'arcane', 'town', { campaignId: 'gym-drawer' });
+              for (const id of ids) draft = drawer.putOnShelf(draft, await record(id), { priceCp: 100, qty: 1 });
+              return draft;
+            };
+            const state = async (id) => (await record(id)).state;
+            const a = await make();
+            let draft = await stocked(a);
+            await spoil({ add: (kind, write) => { if (kind === 'shops') throw new Error('refused'); return write(); } }, async () => {
+              const out = await openShop(draft, 'Gym');
+              c.eq([out.state, out.draft.stock.length], ['draft', 1], 'refused, the draft stays with its shelf');
+            });
+            c.eq([await state(a), await db.get('shops', draft.id)], ['waiting', undefined], 'and the thing is the drawer\'s again');
+            await spoil({ add: async (kind, write) => { await write(); if (kind === 'shops') throw new Error('no answer'); } }, async () => {
+              c.eq((await openShop(draft, 'Gym')).state, 'open', 'a shop that landed is open, though nobody answered');
+            });
+            c.eq([await state(a), (await record(a)).shopId, 'drawn' in await db.get('shops', draft.id)], ['shelf', draft.id, false], 'and the thing is on its shelf');
+
+            const [b, d] = [await make(), await make()];
+            draft = await stocked(b, d);
+            const blind = { add: (kind, write) => { if (kind === 'shops') throw new Error('gone'); return write(); }, get: (kind, read) => { if (kind === 'shops') throw new Error('gone'); return read(); } };
+            await spoil(blind, async () => {
+              const out = await openShop(draft, 'Gym');
+              c.ok(out.state === 'unknown' && /not known if the shop is open/.test(out.say), 'when nobody can look, the DM is told so', out.say);
+              c.eq((await openShop(draft, 'Gym')).state, 'unknown', 'and pressed again it looks first');
+            });
+            c.eq([await state(b), await state(d)], ['shelf', 'shelf'], 'nothing is put back on a guess');
+            draft = editShelf(draft, { op: 'remove', key: draft.stock[0].key });
+            const out = await openShop(draft, 'Gym');
+            c.eq([out.state, out.shop.stock.length, await state(b), await state(d)], ['open', 1, 'waiting', 'shelf'], 'the next press opens it, and gives back what was taken off since');
+
+            const [e, f] = [await make(), await make()];
+            draft = await stocked(e, f);
+            await db.put('drawer', { ...await record(e), state: 'given', to: 'gym-bo' });
+            const less = await openShop(draft, 'Gym');
+            c.ok(less.state === 'open' && less.shop.stock.length === 1 && /without Watchful Ring of the Gecko/.test(less.say), 'a thing that has left the drawer meanwhile is left off, by name', less.say);
+          });
+        },
+      },
+      {
+        id: 'said_to_all_who_hold_it',
+        title: 'Say what it is: wherever the look lies now, once each, and held until all know',
+        async run(c, ctx) {
+          c.feature('drawer', 'veil', 'trade');
+          await atTheDrawer(ctx, async ({ db, panel, make, record, hero, spoil, lines }) => {
+            const cover = { name: 'A grey ring', text: '' };
+            const TRUE = 'Watchful Ring of the Gecko';
+            const id = await make();
+            await panel.giveOut(id, 'gym-mira', { cover });
+            const [look] = (await hero('mira')).inventory;
+            // One became three hands: a part went to another hero, a part into the chest.
+            await db.put('characters', { ...await hero('bo'), inventory: [{ ...look, id: 'b1', qty: 2, note: 'Ours?', equipped: true }] });
+            await db.put('chests', { id: 'party', campaignId: null, inventory: [{ ...look, id: 'c1' }], currency: {} });
+            const was = lines().length;
+            await spoil({ put: (kind, write, rec) => { if (rec.id === 'gym-bo') throw new Error('refused'); return write(); } }, async () => {
+              const out = await panel.sayOut(id);
+              c.ok(out.ok && /Not told: Bo/.test(out.say), 'who was not told is named', out.say);
+            });
+            c.eq([(await record(id)).state, (await hero('mira')).inventory[0].name, (await db.get('chests', 'party')).inventory[0].name, (await hero('bo')).inventory[0].name],
+              ['known', TRUE, TRUE, cover.name], 'the rest know, in a pack and in the chest');
+            c.eq(lines().slice(was).map((e) => [e.type, e.characterId, e.payload.was, e.payload.item]), [['item_known', 'gym-mira', cover.name, TRUE], ['item_known', null, cover.name, TRUE]], 'each has a line, and the chest is nobody\'s');
+            for (const away of [panel.takeBack, panel.throwAway]) {
+              const out = await away(id);
+              c.ok(!out.ok && /Bo still holds it/.test(out.say) && await record(id), 'while one holds the look the truth cannot go', out.say);
+            }
+            const again = await panel.sayOut(id);
+            c.ok(again.ok && /^Bo knows/.test(again.say), 'the next press tells the one who was left', again.say);
+            const [told] = (await hero('bo')).inventory;
+            c.eq([told.name, told.id, told.qty, told.note, told.equipped, 'veil' in told, 'attuned' in told], [TRUE, 'b1', 2, 'Ours?', true, false, false], 'in its place, as many as they were, with their note');
+            const n = lines().length;
+            c.ok(!(await panel.sayOut(id)).ok && lines().length === n, 'and then nobody is told twice');
+            c.ok((await panel.takeBack(id)).ok && (await record(id)).state === 'waiting', 'now it can be taken back');
+
+            const lone = await make();
+            await panel.giveOut(lone, 'gym-mira', { cover });
+            for (const [kind, broken, name] of [['characters', { id: 'gym-kim', name: 'Kim', _error: 'unreadable' }, 'Kim'], ['chests', { id: 'gym-chest', _error: 'unreadable' }, 'party chest']]) {
+              await spoil({ list: async (k, read) => (k === kind ? [...await read(), broken] : read()) }, async () => {
+                for (const away of [panel.takeBack, panel.throwAway]) {
+                  const out = await away(lone);
+                  c.ok(!out.ok && out.say.includes(name), `while ${name} cannot be read, nobody says that it is held by none`, out.say);
+                }
+              });
+            }
+            await db.put('characters', { ...await hero('mira'), inventory: [] });
+            c.ok(/Nobody holds it any more/.test((await panel.sayOut(lone)).say), 'sold or dropped, there is nobody to tell');
+            c.ok((await panel.throwAway(lone)).ok && !(await record(lone)), 'and it can be thrown away');
+          });
+        },
+      },
+      {
+        id: 'into_the_party_chest',
+        title: 'Into the party chest, veiled and as itself',
+        async run(c, ctx) {
+          c.feature('drawer', 'trade');
+          await atTheDrawer(ctx, async ({ db, panel, make, record, spoil, lines, CHEST }) => {
+            const cover = { name: 'A grey ring', text: '' };
+            const inIt = async () => ((await db.get('chests', 'gym-drawer'))?.inventory || []).map((i) => i.name);
+            const [a, b, d] = [await make(), await make(), await make()];
+            const was = lines().length;
+            c.ok((await panel.giveOut(a, CHEST)).ok && (await panel.giveOut(b, CHEST, { cover })).ok, 'both go in');
+            c.eq([await inIt(), (await record(a)).state, (await record(b)).state, (await record(b)).to], [['Watchful Ring of the Gecko', cover.name], 'given', 'veiled', CHEST], 'one as itself, one as its look');
+            c.ok(!lines().slice(was).some((e) => e.type === 'item_gained'), 'the trade log tells of it, and the Story of no hero');
+            c.ok(!JSON.stringify((await db.list('trades')).filter((t) => t.sides[0].items[0].name === cover.name)).match(/Watchful|u-[0-9a-f]{16}/), 'and the log has neither the truth nor the token');
+            await spoil({ putTogether: () => { throw new Error('refused'); } }, async () => {
+              const out = await panel.giveOut(d, CHEST, { cover });
+              c.ok(!out.ok && /still in the drawer/.test(out.say), 'a loot that failed is said', out.say);
+            });
+            c.eq([(await record(d)).state, (await inIt()).length], ['waiting', 2], 'and the thing waits again');
+            const said = await panel.sayOut(b);
+            c.ok(said.ok && /party chest knows/.test(said.say), 'said, the one in the chest is told', said.say);
+            c.eq(await inIt(), ['Watchful Ring of the Gecko', 'Watchful Ring of the Gecko'], 'and is the thing');
+          });
+        },
+      },
+    ],
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -12390,6 +12858,35 @@ export const MUTATIONS = [
         const out = ctx.engine.longRest(...args);
         const { madeSlots, ...patch } = out.patch || {};
         return out.patch ? { ...out, patch } : out;
+      } } }),
+  },
+  {
+    id: 'made_without_its_base',
+    what: 'makeItem() prices a made thing without the plain thing under it',
+    // As the book's own table reads at first sight: +1 plate would cost less than plate.
+    patch: () => ({ making: {
+      makeItem: (recipe, books) => {
+        const out = makeItem(recipe, books);
+        const base = basesOf(books?.equipment).find((b) => b.id === recipe?.base);
+        return out.item ? { ...out, item: { ...out.item, costCp: out.item.costCp - base.costCp } } : out;
+      } } }),
+  },
+  {
+    id: 'the_drawer_gives_twice',
+    what: 'moveDrawer() gives a thing that was given already',
+    patch: () => ({ drawer: {
+      moveDrawer: (record, op, books) => drawerMoves.moveDrawer(op?.op === 'give' && record
+        ? { ...record, state: 'waiting' } : record, op, books) } }),
+  },
+  {
+    id: 'the_veil_is_a_copy',
+    what: 'a veiled thing goes into the pack as the thing itself under another name',
+    patch: () => ({ drawer: {
+      handTo: (record, hero, more) => {
+        const out = drawerMoves.handTo(record, hero, more);
+        if (!out.ok || !more?.cover) return out;
+        const entry = { ...record.thing, ...out.entry };
+        return { ...out, entry, hero: { ...out.hero, inventory: [...out.hero.inventory.slice(0, -1), entry] } };
       } } }),
   },
 ];

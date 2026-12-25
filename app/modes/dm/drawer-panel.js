@@ -182,7 +182,7 @@ export async function sayOut(id, { saveCharacter = null } = {}) {
     let out = null;
     // eslint-disable-next-line no-await-in-loop
     await tell(hero, nameOf(hero), async () => {
-      await intoPack(hero, (c) => { out = sayTo(c, record, campaign); return out.hero; }, saveCharacter);
+      await intoPack(hero, (c) => { out = sayTo(record, c, campaign); return out.hero; }, saveCharacter);
       if (out?.event) lines.push(out.event);
       return out?.said || 0;
     });
