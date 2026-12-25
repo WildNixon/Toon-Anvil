@@ -538,3 +538,23 @@ field that is taken off, or that the contract says is not there, may be missing 
 command's cases now. For F1: `GYM_RUN_DIR` may be a folder inside a run folder; the command does the same there.
 
 **What 3.11 adds.** A row that has `made` true (a thing the DM made) never comes back, whatever its `kind` and `rarity`. No line of this lane has such a row; G4 grades it.
+
+### Amendment 2: 2026-12-25T03:13+00:00, MGR-1 (manager), before any 3.9 code
+
+No counted data exists, and no 3.9 code or collector. The user had pull requests 1 and 3 merged into this branch after
+Amendment 1 was written. Where this and the text above differ, this one holds.
+
+**S4 is changed: a thing that is used up is priced at half, as the SRD has it.** The app priced thirteen of them whole. Beside a
+potion (`kind` begins with "Potion") and ammunition, a thing of the books is used up when its id is one of these thirteen:
+`bead-of-force`, `bead-of-nourishment`, `dust-of-disappearance`, `dust-of-dryness`, `dust-of-sneezing-and-choking`,
+`feather-token-anchor`, `feather-token-bird`, `feather-token-fan`, `feather-token-swan-boat`, `feather-token-tree`,
+`feather-token-whip`, `sovereign-glue`, `universal-solvent`. A Spell Scroll keeps its own price, as before, and is not halved.
+This is the price the book gives, wherever a rule above asks for it: `price_again.jsonl`, and any price of a shelf made by the
+app. **Least:** `price_again` 3 lines with a row that is one of the thirteen, of two rarities. For restocking such a thing is magic of its rarity, as it was.
+
+**A shelf's keys.** `makeShop` and `editShelf` draw a row's `key` at random (8 characters or fewer, a dash, the thing's id), so that a key says
+nothing of how much is kept back. No rule reads a key but to tell rows apart. The command draws them as a count, so that two runs write the same rows.
+
+**What the server refuses** (`refuse_counter` in `tools/table.py`) is no part of this lane, and the project's own tests hold it. With 3.9 it has to
+know the regard in effect, the three ways, and a price that no counter could ask: a purchase a player writes at more than four
+times the price on the shelf is refused, for the coin spent raises a shop's regard.
