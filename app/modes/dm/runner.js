@@ -33,7 +33,7 @@
 import { el, getState, setState, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import {
-  applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
+  applyDamage, DAMAGE_TYPES, mitigate, settleDeathSaves, gainTemp, setExhaustion,
   conditionEnds, dropStances, endConcentration, oweSave, savesDue,
 } from '../../core/engine.js';
 import { sheetPrompt } from '../../ui/kit.js';
@@ -76,6 +76,8 @@ export const state = {
   timers: [],
   call: null,
   notes: null,
+  // The casts whose save the DM has seen to, by the id of their line.
+  asked: [],
 };
 
 /** The one shared encounter. A table runs one fight at a time. */
@@ -94,6 +96,7 @@ export function reset() {
   state.timers = [];
   state.call = null;
   state.notes = null;
+  state.asked = [];
   lastStep = null;
   lastHp.clear();
   lastBands.clear();
@@ -173,6 +176,7 @@ export function snapshot() {
     timers: state.timers,
     call: state.call,
     notes: state.notes,
+    asked: state.asked,
     combatants: state.combatants.map(({ stat, ...rest }) => rest),
   };
 }
@@ -191,6 +195,7 @@ export function adopt(record) {
   state.call = record.call && Array.isArray(record.call.targets)
     ? { ...record.call, answers: record.call.answers || {} } : null;
   state.notes = record.notes || null;
+  state.asked = Array.isArray(record.asked) ? record.asked : [];
   // Keep the id counter ahead of whatever arrived, or the next combatant
   // added collides with one already in the list.
   for (const c of state.combatants) {
@@ -742,7 +747,20 @@ export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
  * applied once whoever pressed the button. Returns { hero, res }.
  */
 export function strikeHero(hero, sources, delta, damageType = null) {
+  return strikeWith(hero, derive(hero, sources), delta, damageType);
+}
+
+/**
+ * One blow of several kinds: each goes by the sheet's own defences and they
+ * land as one sum, so whoever concentrates owes one save.
+ */
+function strikeParts(hero, sources, parts) {
   const d = derive(hero, sources);
+  const sum = parts.reduce((n, p) => n + mitigate(p.amount, p.type, d).amount, 0);
+  return strikeWith(hero, d, -sum, null);
+}
+
+function strikeWith(hero, d, delta, damageType) {
   const res = applyDamage(
     { hp: d.hp, hpMax: d.hp.max, temp: d.hp.temp, concentrating: d.concentration },
     delta,
@@ -791,26 +809,6 @@ async function changeHero(c, edit) {
 }
 
 /**
- * Monster defences are prose, not arrays.
- *
- * The compendium stores them as written: "Bludgeoning, Lightning, Piercing,
- * Slashing" for resistances, and for immunities a semicolon separates damage
- * types from CONDITION immunities - "Poison, Thunder; Exhaustion, Grappled".
- * mitigate() wants damage types only, so the tail is dropped here rather than
- * being passed along to be silently ignored.
- */
-export function parseDefences(value) {
-  if (!value) return [];
-  if (Array.isArray(value)) return value.map((s) => String(s).toLowerCase());
-  return String(value)
-    .replace(/_/g, '')
-    .split(';')[0]
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-}
-
-/**
  * Add monsters. Several of the same kind become separate combatants with
  * their own HP, because "goblin 3 is bloodied" is the whole point.
  */
@@ -846,9 +844,9 @@ export function addMonsters(monster, count = 1) {
       // Read from the STATBLOCK, not the instantiated combatant - instantiate()
       // does not carry defences through, so taking them from `m` silently gave
       // every monster no resistances at all.
-      resistances: parseDefences(monster.resistances),
-      immunities: parseDefences(monster.immunities),
-      vulnerabilities: parseDefences(monster.vulnerabilities),
+      resistances: rules3.parseDefences(monster.resistances),
+      immunities: rules3.parseDefences(monster.immunities),
+      vulnerabilities: rules3.parseDefences(monster.vulnerabilities),
       stat: monster,
       notes: '',
     });
@@ -909,6 +907,7 @@ export function rollInitiative() {
   state.fightId = `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   state.gone = [];
   state.notes = null;
+  state.asked = [];
   lastStep = null;
   syncFightMood();
 }
@@ -1249,11 +1248,15 @@ export function setReacted(id, on) {
 
 /* ---------- a save, asked of many ---------- */
 
-/** Ask. `modOf(row)` is the save bonus of one the app may roll for, or null. */
-export function openCall(spec, modOf) {
+/**
+ * Ask. `modOf(row)` is the save bonus of one the app may roll for, or null,
+ * and `edgeOf(row)` what bends their roll: foeEdge() in core/fight.js.
+ */
+export function openCall(spec, modOf, edgeOf = null) {
   state.call = rules3.newCall(spec);
-  rules3.rollCall(state.call, state.combatants, modOf, cryptoRng('save'));
-  return state.call;
+  const { call } = state;
+  rules3.rollCall(call, state.combatants, modOf, cryptoRng('save'), edgeOf && ((c) => edgeOf(c, call)));
+  return call;
 }
 
 export function closeCall() { state.call = null; }
@@ -1266,26 +1269,118 @@ export function answerCall(id, answer) { return Boolean(state.call) && rules3.an
 
 /**
  * Everybody who has answered takes what the save leaves them, as one press.
- * Whoever has not answered stays asked. Resolves to what was done.
+ * Whoever has not answered stays asked. Resolves to what was done:
+ * [{ id, name, pass, amount, healed, stays, downed }].
+ *
+ * The fight goes to the table first. Two windows of one DM may both press:
+ * the server takes one of them, and the other does nothing more, or a hero
+ * would be hurt twice.
  */
-export async function applyCall() {
+export async function applyCall(statOf = (c) => c.stat || null) {
   const call = state.call;
   if (!call) return [];
-  const done = [];
-  for (const id of [...call.targets]) {
-    const a = call.answers[id];
-    const c = find(id);
-    if (!a || !c) continue;
-    const amount = rules3.callDamage(call, id);
-    // eslint-disable-next-line no-await-in-loop
-    const res = amount ? await blow(id, -amount, call.type, { quiet: true }) : null;
-    done.push({ id, name: c.name, pass: a.pass, amount: res?.landed ?? 0, downed: Boolean(res?.downed) });
+  const settled = rules3.settleCall(call, state.combatants, { statOf, rng: cryptoRng('save') });
+  if (!settled.length) return [];
+  const heroes = settled.filter((d) => isLinked(find(d.id)));
+  const did = rules3.landCall(state, settled, { linked: isLinked, by: creditedHero() });
+  // In the rows that are there: the screen holds them.
+  for (const now of did.fight.combatants) Object.assign(find(now.id), now);
+  state.call = did.fight.call;
+  state.asked = did.fight.asked;
+  if ((await publish({ quiet: true })).moved) {
+    throw new Error('The fight was changed in another window and is shown as it is now. Nothing was applied from here.');
   }
-  if (state.call === call) {
-    const left = call.targets.filter((id) => !done.some((d) => d.id === id));
-    state.call = left.length ? { ...call, targets: left } : null;
+  const done = settled.filter((d) => !heroes.includes(d)).map((d) => ({ ...d, downed: d.falls }));
+  for (const ev of did.events) {
+    // eslint-disable-next-line no-await-in-loop
+    await logAfter(ev.type, ev.payload, { characterId: ev.characterId });
+  }
+  const missed = [];
+  for (const d of heroes) {
+    const c = find(d.id) || { id: d.id, name: d.name };
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      done.push({ ...d, ...await landOnHero(c, rules3.savedParts(call, d.id)) });
+    } catch { missed.push(d); }
+  }
+  if (missed.length) {
+    askAgain(call, missed.map((d) => d.id));
+    toast(`${missed.map((d) => d.name).join(' and ')}: the sheet could not be saved, so nothing landed on them. `
+      + 'They are still in the save. Press Apply again.', 'bad');
   }
   return done;
+}
+
+/** What is left of a save, on a hero's own sheet and in the Story. */
+async function landOnHero(c, parts) {
+  if (!parts.some((p) => p.amount > 0)) return { amount: 0, downed: false };
+  let res = null;
+  await changeHero(c, (hero) => {
+    const out = strikeParts(hero, rules, parts);
+    res = out.res;
+    return out.hero;
+  });
+  const { landed, downed, ended } = outcome(res, 0);
+  const who = { characterId: c.characterId || null };
+  await logAfter('damage_taken', { target: c.name, amount: landed, via: 'dm' }, who);
+  if (ended) await tellEnds(c, [ended]);
+  if (downed) await logAfter('downed', { name: c.name, target: c.name }, who);
+  return { amount: landed, downed };
+}
+
+/** Put these back into the save with the answers they gave. */
+function askAgain(call, ids) {
+  if (!state.call) state.call = { ...call, targets: [], answers: {} };
+  else if (state.call.id !== call.id) return;      // another save by now: the toast has said it
+  for (const id of ids) {
+    if (!find(id) || state.call.targets.includes(id)) continue;
+    state.call.targets = [...state.call.targets, id];
+    state.call.answers = { ...state.call.answers, [id]: call.answers[id] };
+  }
+  if (!state.call.targets.length) state.call = null;
+  publish({ quiet: true });
+}
+
+/* ---------- a cast that asks for a save ---------- */
+
+// The last casts of the Story, as this screen read them. What still waits is
+// worked out from them each time: a save that is dropped waits again.
+let castLines = null;
+const seenRituals = new Set();
+const openedAt = Date.now();
+
+/** The casts that wait for the DM: [{ id, characterId, spell, ask }]. */
+export const castsWaiting = () => rules3.openAsks(castLines || [], state);
+
+/** "Nothing to ask": this one is seen to. */
+export function answerCast(id) {
+  state.asked = [...state.asked.filter((x) => x !== id), id].slice(-rules3.ASKED_KEPT);
+}
+
+/** Rituals cast since this page was opened, until pressed away: [{ id, characterId, spell, minutes }]. */
+export const ritualsHeard = () => (castLines || []).filter((ev) => ev.payload?.ritual === true && typeof ev.id === 'string'
+  && !seenRituals.has(ev.id) && Number.isFinite(ev.payload.minutes))
+  .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
+    spell: String(ev.payload.spell || 'a spell').slice(0, 60), minutes: ev.payload.minutes }));
+
+export function ritualSeen(id) { seenRituals.add(id); }
+
+/** Take the casts in. True when what waits, or a Ritual to tell of, is not what it was. */
+export function takeCasts(events) {
+  const key = () => JSON.stringify([castsWaiting().map((x) => x.id), ritualsHeard().map((x) => x.id)]);
+  const was = key();
+  // A Ritual from before this page was opened is in the Story. The clocks are
+  // asked once, for the first read: what comes after that is new.
+  if (!castLines) for (const ev of events || []) if (!(Date.parse(ev.ts) >= openedAt)) seenRituals.add(ev.id);
+  castLines = events || [];
+  return key() !== was;
+}
+
+/** Read them, for the DM or with no table, fight or no fight. */
+export async function hearCasts() {
+  if (isShared() && !session.isDm()) return false;
+  const events = await query({ type: 'spell_cast', limit: 60 }).catch(() => null);
+  return Boolean(events) && takeCasts(events);
 }
 
 /* ---------- what the players say into the fight ---------- */
@@ -1339,8 +1434,8 @@ export async function hearWords() {
 
 /** Everything the DM's fight hears from the phones. True when a row changed. */
 export async function hearTable() {
-  const [rolls, words] = await Promise.all([hearRolls(), hearWords()]);
-  return rolls || words;
+  const [rolls, words, casts] = await Promise.all([hearRolls(), hearWords(), hearCasts()]);
+  return rolls || words || casts;
 }
 
 /** The Story is about the heroes: what a foe lost is only on the screen. */
@@ -1393,7 +1488,7 @@ const heroOf = (c, characters) => (c.kind === 'pc'
 // Who the DM said it was, for one turn. The next turn starts from whoever is up.
 let namedFor = null;
 
-const turnKey = () => `${state.fightId}|${state.round}|${state.combatants[state.turn]?.id}`;
+const turnKey = () => rules3.turnKeyOf(state);
 
 /**
  * The hero a hit on a foe counts for: the one whose turn it is, unless the

@@ -19,12 +19,14 @@ import { d20, roll } from '../../core/dice.js';
 import { cryptoRng } from '../../core/rng.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
+import { compendium } from '../../core/db.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
+import { conditionRules } from '../../core/conditions.js';
 import {
-  ABILITY_NAMES, QUICK_FOES, callDamage, callWaiting, hitChance, multiattack, readActions,
-  saveEdge, saveMod, spread, timerWords, usualDamage,
+  ABILITY_NAMES, BY_THE_DM, QUICK_FOES, auraKeepers, callDamage, callFrom, callWaiting, foeEdge, hitChance,
+  leftToDm, multiattack, readActions, saveMod, spread, timerWords, traitEdge, usualDamage,
 } from '../../core/fight.js';
 import * as runner from './runner.js';
 
@@ -60,6 +62,60 @@ function reactionLines(redraw) {
 }
 
 /* ------------------------------------------------------------------ */
+/* a cast that asks for a save                                         */
+/* ------------------------------------------------------------------ */
+
+const heroCalled = (id, characters) => (id && ((characters || []).find((x) => x.id === id)?.name
+  || fight.combatants.find((c) => c.characterId === id)?.name)) || 'A player';
+
+// The book of spells and what reads it, fetched when the first cast waits:
+// most fights open without them.
+let book = null;
+
+/** The DC on the caster's own sheet, when it is another than the one asked with. */
+function sheetDc(open, characters, sources, redraw) {
+  if (!book) {
+    book = {};
+    Promise.all([compendium('spells'), import('../../core/heroacts.js')])
+      .then(([spells, { castingFor }]) => { book = { spells, castingFor }; redraw(); }, () => { book = null; });
+  }
+  const hero = (characters || []).find((x) => x.id === open.characterId);
+  const spell = hero && book?.spells?.find((s) => s.id === open.ask.spellId);
+  const dc = spell && book.castingFor(derive(hero, sources), spell)?.saveDc;
+  return Number.isFinite(dc) && dc !== open.ask.dc ? dc : null;
+}
+
+/** One line for each cast that waits, until the DM asks for its save or says there is none. */
+function castLines({ characters, sources, redraw }) {
+  const busy = fight.call || draft ? 'One save is asked at a time: finish this one first.' : null;
+  return runner.castsWaiting().filter((open) => open.id !== draft?.open?.id).map((open) => {
+    const who = heroCalled(open.characterId, characters);
+    const { save, dc, targets } = open.ask;
+    const other = sheetDc(open, characters, sources, redraw);
+    return el('div', { class: 'react-call cast-call', role: 'group', 'aria-label': `${open.spell}, cast by ${who}` },
+      el('span', { class: 'cast-said' }, el('strong', {}, `${who} cast ${open.spell}`),
+        `: ${save.toUpperCase()} save DC ${dc}${targets ? `, ${plural(targets, 'target')}` : ''}`,
+        other ? el('small', {}, ` ${who}'s sheet says DC ${other} now.`) : null,
+        busy ? el('small', {}, ` ${busy}`) : null),
+      el('span', { class: 'btnrow' },
+        el('button', { class: 'act small', type: 'button', disabled: Boolean(busy), title: busy,
+          'aria-label': `Ask for the save against ${open.spell}, cast by ${who}`,
+          onClick: () => askFor(open, redraw) }, 'Ask for the save'),
+        el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Nothing to ask for ${open.spell}, cast by ${who}`,
+          onClick: () => { runner.answerCast(open.id); redraw(); } }, 'Nothing to ask')));
+  });
+}
+
+/** The fight's own form, filled in. Nobody is ticked unless it can only be them. */
+function askFor(open, redraw) {
+  const foes = fight.combatants.filter((c) => !isDown(c) && sideOf(c) === 'enemy');
+  const { save, dc, half, damage = [], targets } = open.ask;
+  ask({ open, ability: save, dc: String(dc), half: half === true, label: open.spell,
+    parts: damage.map((p) => ({ damage: String(p.amount), type: p.type || '' })),
+    targets: new Set(targets && foes.length <= targets ? foes.map((c) => c.id) : []) }, redraw);
+}
+
+/* ------------------------------------------------------------------ */
 /* a save, asked of many                                               */
 /* ------------------------------------------------------------------ */
 
@@ -67,8 +123,9 @@ function reactionLines(redraw) {
 // themselves (their data-keep carries them over a redraw); what is pressed
 // rather than typed is kept here.
 let draft = null;
-const newDraft = (more = {}) => ({ ability: 'dex', targets: new Set(), dc: '', damage: '', type: '', half: true,
-  label: '', said: false, ...more });
+const newDraft = (more = {}) => ({ ability: 'dex', targets: new Set(), inAura: new Set(), dc: '', parts: null, half: true,
+  label: '', said: false, open: null, ...more });
+const MOST_KINDS = 3;
 
 /** Start asking, filled in from a monster's own action when there is one. */
 function ask(more = {}, redraw) {
@@ -90,18 +147,24 @@ function callForm({ monsters, redraw }) {
 
   const dc = el('input', { type: 'number', min: '1', max: '40', value: draft.dc, placeholder: '13',
     'data-keep': 'call:dc', 'aria-label': 'DC' });
-  const damage = el('input', { type: 'number', min: '0', value: draft.damage, placeholder: 'none',
-    'data-keep': 'call:damage', 'aria-label': 'Damage on a failure' });
-  const type = el('select', { 'data-keep': 'call:type', 'aria-label': 'Damage type' },
-    el('option', { value: '' }, 'untyped'),
-    ...DAMAGE_TYPES.map((t) => el('option', { value: t, selected: draft.type === t || null }, t)));
+  // A line for each kind of damage: fire and radiant are resisted apart.
+  const kinds = (draft.parts?.length ? draft.parts : [{ damage: '', type: '' }]).slice(0, MOST_KINDS).map((p, i) => {
+    const nth = i ? ` ${i + 1}` : '';
+    return { damage: el('input', { type: 'number', min: '0', value: p.damage, placeholder: 'none',
+      'data-keep': `call:damage${i || ''}`, 'aria-label': `Damage on a failure${nth}` }),
+    type: el('select', { 'data-keep': `call:type${i || ''}`, 'aria-label': `Damage type${nth}` },
+      el('option', { value: '' }, 'untyped'),
+      ...DAMAGE_TYPES.map((t) => el('option', { value: t, selected: p.type === t || null }, t))) };
+  });
   // A tick is pressed and not typed: the draft keeps it over a redraw.
   const half = el('input', { type: 'checkbox', checked: draft.half || null });
   const said = el('input', { type: 'checkbox', checked: draft.said || null, 'data-call': 'said' });
   half.addEventListener('change', () => { draft.half = half.checked; });
   said.addEventListener('change', () => { draft.said = said.checked; });
   box.append(el('div', { class: 'call-line' },
-    el('label', {}, 'DC', dc), el('label', {}, 'Damage on a failure', damage), el('label', {}, 'Type', type)),
+    el('label', {}, 'DC', dc), el('label', {}, 'Damage on a failure', kinds[0].damage), el('label', {}, 'Type', kinds[0].type)),
+  ...kinds.slice(1).map((k) => el('div', { class: 'call-line' },
+    el('label', {}, 'And damage of another kind', k.damage), el('label', {}, 'Type', k.type))),
   el('div', { class: 'call-line' },
     el('label', { class: 'check' }, half, 'Half on a save'),
     session.isOpen() ? el('label', { class: 'check' }, said, 'Tell the players the DC') : null));
@@ -125,13 +188,34 @@ function callForm({ monsters, redraw }) {
         redraw();
       } }, c.name))));
 
+  // An aura helps whoever stands near, and the board has no scale.
+  const stat = (c) => statOf(c, monsters);
+  const keepers = auraKeepers(up, stat);
+  const near = up.filter((c) => !keepers.some((k) => k.id === c.id) && keepers.some((k) => k.side === sideOf(c)));
+  if (near.length) {
+    const words = `Who is within 10 feet of ${keepers.map((k) => k.name).join(' or ')}?`;
+    box.append(el('div', { class: 'btnrow call-who call-near', role: 'group', 'aria-label': words },
+      el('span', { class: 'call-ask' }, words),
+      near.map((c) => el('button', { class: 'pick', type: 'button', 'aria-pressed': String(draft.inAura.has(c.id)),
+        'aria-label': `${c.name} is within 10 feet`,
+        onClick: () => {
+          if (draft.inAura.has(c.id)) draft.inAura.delete(c.id); else draft.inAura.add(c.id);
+          redraw();
+        } }, c.name))));
+  }
+
   box.append(el('div', { class: 'btnrow' },
     el('button', { class: 'act', type: 'button', disabled: !draft.targets.size,
       onClick: () => {
-        const spec = { ability: draft.ability, dc: Number(dc.value) || 13, damage: Number(damage.value) || null,
-          type: type.value || null, half: half.checked, showDc: said.checked, label: draft.label,
-          targets: [...draft.targets] };
-        runner.openCall(spec, (c) => saveMod(statOf(c, monsters), spec.ability));
+        const parts = kinds.map((k) => ({ amount: Number(k.damage.value) || 0, type: k.type.value || null }));
+        const targets = [...draft.targets];
+        const inAura = [...draft.inAura];
+        // What the DM typed over holds, for a cast as for any other.
+        const spec = { ...(draft.open ? callFrom(draft.open, { targets, inAura }) : { label: draft.label, targets, inAura }),
+          ability: draft.ability, dc: Number(dc.value) || 13, half: half.checked, showDc: said.checked,
+          ...(draft.parts ? { parts } : { damage: parts[0].amount || null, type: parts[0].type }) };
+        runner.openCall(spec, (c) => saveMod(stat(c), spec.ability),
+          (c, call) => foeEdge(c, call, { rows: fight.combatants, statOf: stat }));
         if (draft.spends) runner.setRecharge(draft.spends.id, draft.spends.name, false);
         draft = null;
         redraw();
@@ -144,7 +228,8 @@ function callForm({ monsters, redraw }) {
 function answerWords(call, a) {
   if (!a) return 'has not answered';
   const how = { hand: 'real dice', player: 'their phone', app: null, dm: null }[a.by];
-  const total = Number.isFinite(a.total) ? `${a.total}${how ? `, ${how}` : ''}: ` : a.why ? `${a.why}: ` : '';
+  const by = [how, a.why].filter(Boolean).join(', ');
+  const total = Number.isFinite(a.total) ? `${a.total}${by ? `, ${by}` : ''}: ` : a.why ? `${a.why}: ` : '';
   return `${total}${a.pass ? 'made it' : 'failed'}`;
 }
 
@@ -152,11 +237,18 @@ function callPanel({ characters, sources, monsters, redraw }) {
   const call = fight.call;
   const waiting = callWaiting(call);
   const box = el('div', { class: 'call call-open', role: 'group', 'aria-label': 'The save being asked' });
-  const hurts = call.damage ? `${call.damage}${call.type ? ` ${call.type}` : ''}${call.half ? ', half on a save' : ', none on a save'}` : null;
+  const kinds = call.parts?.length > 1 ? call.parts.map((p) => `${p.amount} ${p.type || 'untyped'}`).join(' and ')
+    : `${call.damage}${call.type ? ` ${call.type}` : ''}`;
+  const hurts = call.damage ? `${kinds}${call.half ? ', half on a save' : ', none on a save'}` : null;
   box.append(el('h4', {}, `${ABILITY_NAMES[call.ability]} save, DC ${call.dc}${call.label ? `: ${call.label}` : ''}`),
     el('p', { class: 'muted fine' }, [hurts, session.isOpen()
       ? (call.showDc ? 'The players were told the DC.' : 'The players see which save, and not the DC.') : null]
       .filter(Boolean).join(' · ')));
+  if (BY_THE_DM[call.from?.spellId]) {
+    box.append(el('p', { class: 'fine call-words' }, `The spell says: "${BY_THE_DM[call.from.spellId]}" Say who made it, or roll for them.`));
+  }
+  const stat = (x) => statOf(x, monsters);
+  const about = { rows: fight.combatants, statOf: stat };
 
   const list = el('ul', { class: 'call-list' });
   for (const id of call.targets) {
@@ -175,16 +267,17 @@ function callPanel({ characters, sources, monsters, redraw }) {
       // their sheet, with what hampers them.
       const hero = heroOf(c, characters);
       const save = hero ? derive(hero, sources).saves?.[call.ability] : null;
-      const mod = hero ? save?.mod : saveMod(statOf(c, monsters), call.ability);
+      const mod = hero ? save?.mod : saveMod(stat(c), call.ability);
       if (save?.fails) {
         acts.append(el('span', { class: 'muted fine' }, 'cannot make this save'));
       } else if (Number.isFinite(mod)) {
         acts.append(el('button', { class: 'act small', type: 'button', 'aria-label': `Roll for ${c.name}`,
           onClick: () => {
             // A hero's sheet has counted their conditions and their rules already.
-            const edge = save || saveEdge(c.conditions, call.ability);
+            const edge = save || foeEdge(c, call, about);
             const r = d20({ mod, advantage: Boolean(edge.advantage), disadvantage: Boolean(edge.disadvantage), rng: cryptoRng('save') });
-            runner.answerCall(id, { total: r.total, nat: r.nat, by: 'app' });
+            runner.answerCall(id, { total: r.total, nat: r.nat, by: 'app',
+              ...(save ? {} : { faces: r.faces, why: edge.why.join('; ') }) });
             redraw();
           } }, `Roll ${sign(mod)}`));
       }
@@ -198,6 +291,8 @@ function callPanel({ characters, sources, monsters, redraw }) {
         'aria-label': `Turn it over for ${c.name}`, title: 'Legendary Resistance, a reroll, or your own ruling',
         onClick: () => { runner.decideCall(id, !a.pass); redraw(); } }, a.pass ? 'Fails after all' : 'Makes it after all'));
     }
+    const yours = c.kind === 'pc' ? [] : leftToDm(c, call, about);
+    if (yours.length) line.append(el('span', { class: 'call-yours' }, `Yours to settle: ${yours.join(', ')}`));
     line.append(acts);
     list.append(line);
   }
@@ -207,11 +302,21 @@ function callPanel({ characters, sources, monsters, redraw }) {
   const foot = el('div', { class: 'btnrow' });
   foot.append(el('button', { class: 'act', type: 'button', disabled: !ready,
     onClick: () => {
-      runner.applyCall().then((done) => {
+      const landing = runner.applyCall(stat);
+      redraw();              // the save is off the desk before the sheets are written
+      landing.then((done) => {
+        if (!done.length) { redraw(); return; }
         const failed = done.filter((d) => !d.pass).length;
         const fell = done.filter((d) => d.downed).map((d) => d.name);
-        toast(`${plural(failed, 'failed', 'failed')}, ${done.length - failed} made it`
-          + `${fell.length ? `. Down: ${fell.join(', ')}` : ''}`, fell.length ? 'bad' : 'ok');
+        const said = [`${plural(failed, 'failed', 'failed')}, ${done.length - failed} made it`,
+          fell.length && `Down: ${fell.join(', ')}`,
+          ...done.filter((d) => d.healed > 0).map((d) => `${d.name} regains ${d.healed}`),
+          ...done.filter((d) => d.stays).map((d) => (d.stays.saved
+            ? `${d.name} stays up at 1: Undead Fortitude, ${d.stays.total} against DC ${d.stays.dc}`
+            : `Undead Fortitude did not hold ${d.name}: ${d.stays.total} against DC ${d.stays.dc}`)),
+          ...done.filter((d) => d.amount > 0 && d.hp === 0 && !d.downed && find(d.id)?.kind !== 'pc')
+            .map((d) => `${d.name} is at 0, and what becomes of it is yours to say`)];
+        toast(said.filter(Boolean).join('. '), fell.length ? 'bad' : 'ok');
         if (call.damage) sfx.play('hit');
         redraw();
       }, (err) => { toast(String(err.message || err), 'bad'); redraw(); });
@@ -227,7 +332,9 @@ function callPanel({ characters, sources, monsters, redraw }) {
 
 /** What stands above the order: calls from players, and the save. */
 export function top(ctx) {
-  const out = reactionLines(ctx.redraw);
+  // Another window may have asked for it, or the fight has ended.
+  if (draft?.open && !runner.castsWaiting().some((x) => x.id === draft.open.id)) draft = null;
+  const out = [...reactionLines(ctx.redraw), ...castLines(ctx)];
   if (fight.call) out.push(callPanel(ctx));
   else if (draft) out.push(callForm(ctx));
   else {
@@ -252,9 +359,26 @@ const swingsNow = () => {
   return swings.list;
 };
 
-function swing(c, act) {
+/**
+ * How it rolls by the rules: { mode, words }, from its own traits and what
+ * hampers it. No words: nothing bends its attacks.
+ */
+function ruleOf(c, monsters) {
+  const { attacks: down, attacksUp } = conditionRules(c.conditions);
+  const up = [...traitEdge(c, { rows: fight.combatants, statOf: (x) => statOf(x, monsters) }).attack, ...attacksUp];
+  if (!up.length && !down.length) return { mode: '', words: null };
+  const mode = down.length ? (up.length ? '' : 'dis') : 'adv';
+  return { mode, words: `by the rules: ${{ adv: 'advantage', dis: 'disadvantage', '': 'one d20' }[mode]} (${[...up, ...down].join(', ')})` };
+}
+/** The DM's own choice in the box holds until they put it back. */
+const modeOf = (c, monsters) => {
+  const chosen = edges.get(c.id) || '';
+  return chosen === 'one' ? '' : chosen || ruleOf(c, monsters).mode;
+};
+
+function swing(c, act, monsters) {
   const target = find(aims.get(c.id));
-  const mode = edges.get(c.id) || '';
+  const mode = modeOf(c, monsters);
   const rng = cryptoRng('monster');
   const r = d20({ mod: act.bonus, advantage: mode === 'adv', disadvantage: mode === 'dis', rng });
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, rng }).total) }));
@@ -317,7 +441,7 @@ function actsRow(c, { monsters, redraw, notSaved }) {
 
   const attacks = acts.filter((a) => a.kind === 'attack');
   const target = find(aims.get(c.id));
-  const mode = edges.get(c.id) || '';
+  const mode = modeOf(c, monsters);
   if (attacks.length) {
     // A button and a sheet, not a list in the line: a line holds its own
     // name and nobody else's until the DM puts one there.
@@ -332,11 +456,16 @@ function actsRow(c, { monsters, redraw, notSaved }) {
         aims.set(c.id, picked === 'none' ? null : picked);
         redraw();
       } }, target ? `At ${target.name}, AC ${target.ac}` : 'Choose a target');
+    const rule = ruleOf(c, monsters).words;
+    const chosen = !rule && edges.get(c.id) === 'one' ? '' : edges.get(c.id) || '';
     const edge = el('select', { 'aria-label': `How ${c.name} rolls`, 'data-keep': `edge:${c.id}` },
-      [['', 'one d20'], ['adv', 'advantage'], ['dis', 'disadvantage']]
-        .map(([v, words]) => el('option', { value: v, selected: v === mode || null }, words)));
+      [...(rule ? [['', rule], ['one', 'one d20']] : [['', 'one d20']]), ['adv', 'advantage'], ['dis', 'disadvantage']]
+        .map(([v, words]) => el('option', { value: v, selected: v === chosen || null }, words)));
     edge.addEventListener('change', () => { edges.set(c.id, edge.value); redraw(); });
-    box.append(el('div', { class: 'acts-aim' }, aim, edge));
+    const keepers = auraKeepers(fight.combatants, (x) => statOf(x, monsters));
+    const near = keepers.some((k) => k.id === c.id) ? [] : keepers.filter((k) => k.side === sideOf(c));
+    box.append(el('div', { class: 'acts-aim' }, aim, edge,
+      near.length ? el('span', { class: 'fine' }, `Advantage within 10 feet of ${near.map((k) => k.name).join(' or ')}`) : null));
   }
 
   const buttons = el('div', { class: 'btnrow acts-list' });
@@ -345,14 +474,14 @@ function actsRow(c, { monsters, redraw, notSaved }) {
     const words = option.map((o) => `${o.n} × ${o.name}`).join(' and ');
     buttons.append(el('button', { class: 'act small', type: 'button', 'aria-label': `Multiattack: ${words}`,
       onClick: () => {
-        for (const o of option) for (let i = 0; i < o.n; i += 1) swing(c, byName.get(o.name));
+        for (const o of option) for (let i = 0; i < o.n; i += 1) swing(c, byName.get(o.name), monsters);
         redraw();
       } }, `Multiattack: ${words}`));
   }
   for (const a of attacks) {
     buttons.append(el('button', { class: 'act ghost small', type: 'button', title: oddsWords(a, target, mode),
       'aria-label': `${a.name}, ${sign(a.bonus)} to hit`,
-      onClick: () => { swing(c, a); redraw(); } },
+      onClick: () => { swing(c, a, monsters); redraw(); } },
     `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(a, target, mode)}`)));
   }
   for (const a of acts.filter((x) => x.kind === 'save')) {
@@ -361,9 +490,9 @@ function actsRow(c, { monsters, redraw, notSaved }) {
       'aria-label': `${a.name}: ask for the save`,
       onClick: () => {
         const rng = cryptoRng('monster');
-        const dmg = a.parts.reduce((n, p) => n + Math.max(0, roll(p.dice, { rng }).total), 0);
+        const parts = a.parts.map((p) => ({ damage: String(Math.max(0, roll(p.dice, { rng }).total)), type: p.type || '' }));
         const up = fight.combatants.filter((x) => x.id !== c.id && !isDown(x) && sideOf(x) !== sideOf(c));
-        ask({ ability: a.ability, dc: String(a.dc), damage: dmg ? String(dmg) : '', type: a.parts[0]?.type || '',
+        ask({ ability: a.ability, dc: String(a.dc), parts: parts.length ? parts : null,
           half: a.half || !a.parts.length, label: a.name, targets: new Set(up.map((x) => x.id)),
           spends: a.recharge ? { id: c.id, name: a.name } : null }, redraw);
       } }, `${a.name}, DC ${a.dc} ${ABILITY_NAMES[a.ability].slice(0, 3)}`,

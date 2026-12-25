@@ -818,7 +818,8 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
     # What the fight is worth is how hard the DM made it - never a player's,
     # whatever is decided about hit points. Nor is what the DM was told at the
     # start of a turn: a recharge is rolled there.
-    record = {k: v for k, v in record.items() if k not in ("gone", "notes")}
+    # Which casts the DM has asked a save for says that a foe was asked.
+    record = {k: v for k, v in record.items() if k not in ("gone", "notes", "asked")}
     heroes = {c.get("id") for c in record.get("combatants") or []
               if isinstance(c, dict) and c.get("kind") == "pc"}
     if isinstance(record.get("call"), dict):
@@ -2025,6 +2026,112 @@ def _refuse_fight_word(ev: dict, profile: dict) -> str | None:
     return None
 
 
+# What a cast says to the DM: `ask` on a "spell_cast" line. The DM's fight makes
+# a save of it, so it is small, whole, and from the player of that hero.
+ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
+DAMAGE_TYPES = ("acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing",
+                "poison", "psychic", "radiant", "slashing", "thunder")
+ASK_PARTS = 3
+_SPELL_ID = re.compile(r"[a-z0-9-]{1,60}\Z")
+
+
+def _whole(said, low: int, high: int) -> bool:
+    """A whole number as it was written: 15.0, "15" and true are none."""
+    return isinstance(said, int) and not isinstance(said, bool) and low <= said <= high
+
+
+def _asked(ev: dict) -> dict | None:
+    """The `ask` of a cast with what is known and nothing else, or None."""
+    line = ev.get("payload")
+    ask = line.get("ask") if isinstance(line, dict) else None
+    if not isinstance(ask, dict) or not isinstance(ask.get("save"), str) or ask["save"] not in ABILITIES \
+            or not _whole(ask.get("dc"), 1, 40):
+        return None
+    sent = ask.get("damage")
+    damage = [{"amount": p["amount"], "type": p.get("type")} for p in (sent if isinstance(sent, list) else [])[:ASK_PARTS]
+              if isinstance(p, dict) and _whole(p.get("amount"), 0, 999)
+              and (p.get("type") is None or (isinstance(p["type"], str) and p["type"] in DAMAGE_TYPES))]
+    out = {"save": ask["save"], "dc": ask["dc"], "half": ask.get("half") is True, "damage": damage}
+    if _whole(ask.get("targets"), 1, 20):
+        out["targets"] = ask["targets"]
+    if isinstance(ask.get("spellId"), str) and _SPELL_ID.match(ask["spellId"]):
+        out["spellId"] = ask["spellId"]
+    return out
+
+
+def plain_ask(ev: dict) -> dict:
+    """A cast with its `ask` made plain. One that is not sound is taken off,
+    and the line stays: the cast did happen."""
+    line = ev.get("payload")
+    if ev.get("type") != "spell_cast" or not isinstance(line, dict) or "ask" not in line:
+        return ev
+    ask = _asked(ev)
+    return dict(ev, payload={**{k: v for k, v in line.items() if k != "ask"}, **({"ask": ask} if ask else {})})
+
+
+_DC_RULES = re.compile(r'"type"\s*:\s*"(?:spell_dc|ability_set|ability_increase)"')
+
+
+def _own_rules_reach_a_dc() -> bool:
+    """Does any homebrew here change a save DC or a score? Then nobody here
+    can say what a DC is at most."""
+    for path in (ROOT / "data" / "homebrew").glob("*.json"):
+        try:
+            if _DC_RULES.search(path.read_text(encoding="utf-8")):
+                return True
+        except (OSError, UnicodeDecodeError):
+            return True
+    return False
+
+
+def dc_range(hero) -> tuple[int, int] | None:
+    """The lowest and the highest spell save DC this hero could have, or None
+    when that cannot be told.
+
+    The sheet's own number is worked out in the browser (derive.js), from more
+    than is known here: feats, the background, what is worn. So this is a range,
+    and an honest cast is always in it. The DM's screen has the sheet and says
+    when the two differ.
+    """
+    if not isinstance(hero, dict) or odd_level(hero):
+        return None
+    scores = []
+    for part in ("abilities", "abilityBonuses"):
+        if not isinstance(hero.get(part) or {}, dict):
+            return None
+    for ab in ABILITIES:
+        base, more = (hero.get("abilities") or {}).get(ab, 10), (hero.get("abilityBonuses") or {}).get(ab, 0)
+        if not _is_number(base) or not _is_number(more):
+            return None
+        scores.append(base + more)
+    level = max(1, min(20, total_level(hero)))
+    ten = 8 + 2 + (level - 1) // 4
+    # What the background and every Ability Score Improvement up to here could
+    # add to one score, 20 at most; an epic boon and a capstone go over that.
+    grown = 1 + level // 4 + (level >= 6) + 2 * (level >= 10)
+    best = max(max(scores), min(20, max(scores) + 2 * grown)) + (5 if level >= 19 else 0)
+    rows = hero.get("inventory")
+    rows = [i for i in rows if isinstance(i, dict)] if isinstance(rows, list) else []
+    more = 1 if any(str(c.get("class")).lower() == "sorcerer" for c in hero.get("classes") or []) else 0
+    if any(i.get("attuned") or i.get("effects") or i.get("attunement") is False for i in rows):
+        best, more = max(best, 30), more + 2            # a score that an item sets, and the Robe of the Archmagi
+    return ten + math.floor((min(scores) - 10) / 2), ten + math.floor((best - 10) / 2) + more
+
+
+def _refuse_ask(ev: dict, others: set) -> str | None:
+    """Why a player may not ask the DM for this save, or None."""
+    hero = ev.get("characterId")
+    if not isinstance(hero, str) or not hero:
+        return "choose your hero first, so that the cast has a caster"
+    if hero in others:
+        return "only the player of that hero asks the DM for a save"
+    ask = _asked(ev)
+    span = dc_range(_read_by_id("characters", hero)) if ask else None
+    if span and not span[0] <= ask["dc"] <= span[1] and not _own_rules_reach_a_dc():
+        return "that is not a save DC this hero could have"
+    return None
+
+
 def refuse_readers(events: list, profile: dict | None) -> str | None:
     """Why these new events may not be written like this, or None.
 
@@ -2053,6 +2160,11 @@ def refuse_readers(events: list, profile: dict | None) -> str | None:
             return "that hero has another player, and only they write their lines"
         if ev.get("type") in FIGHT_WORDS and profile is not None and profile.get("role") != "dm":
             why = _refuse_fight_word(ev, profile)
+            if why:
+                return why
+        if ev.get("type") == "spell_cast" and isinstance(ev.get("payload"), dict) and ev["payload"].get("ask") \
+                and profile is not None and profile.get("role") != "dm":
+            why = _refuse_ask(ev, others)
             if why:
                 return why
         if ev.get("type") == READERS_CHANGED:
@@ -2307,6 +2419,19 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     return True
 
 
+_SAVE_DC = re.compile(r"(\bsave) DC \d+")
+
+
+def _cast_heard(ev: dict) -> dict:
+    """A cast as the other players hear of it: what it is and what was rolled,
+    and not the save the DM is asked for. Whether the DC is said is the DM's."""
+    line = ev.get("payload")
+    if isinstance(line, dict):
+        line = {k: _SAVE_DC.sub(r"\1", v) if isinstance(v, str) else v for k, v in line.items() if k != "ask"}
+    said = ev.get("summary")
+    return dict(ev, payload=line, **({"summary": _SAVE_DC.sub(r"\1", said)} if isinstance(said, str) else {}))
+
+
 def redact_events(events: list, profile: dict | None) -> list:
     """Strip the DM's prep out of the shared event log.
 
@@ -2368,6 +2493,8 @@ def redact_events(events: list, profile: dict | None) -> list:
                     ev.pop("summary", None)
             out.append(ev)
             continue
+        if kind == "spell_cast" and ev.get("characterId") not in (profile.get("characterIds") or []):
+            ev = _cast_heard(ev)
 
         out.append(ev)
     names: dict = {}

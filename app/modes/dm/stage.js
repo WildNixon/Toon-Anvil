@@ -25,7 +25,7 @@ import { openBoard } from './board.js';
 import { draw as drawChart } from '../../ui/charts/index.js';
 import {
   runnerPanel, followHeroes, onFightMoved, publish, state as fight, addMonsters, setTokenPosition, standsOn,
-  sendTrouble, onSendTrouble,
+  sendTrouble, onSendTrouble, ritualsHeard, ritualSeen,
 } from './runner.js';
 import * as desk from './fightdesk.js';
 import { mapView } from '../../ui/map.js';
@@ -145,7 +145,7 @@ function paint() {
   const main = el('div', { class: 'cockpit-main' });
   const rail = el('div', { class: 'cockpit-rail' });
 
-  main.append(runnerPanel({
+  main.append(...ritualNotes(), runnerPanel({
     characters: getState().characters || [],
     sources: ctx.sources(), monsters: ctx.monsters, redraw: draw, desk,
   }));
@@ -182,6 +182,21 @@ function paint() {
 
   cockpit.append(main, rail);
   box.append(cockpit);
+}
+
+/**
+ * A Ritual takes ten minutes that the players may not have, fight or no fight,
+ * so it is said until it is pressed away. No clock moves by it: what the time
+ * costs is the DM's to say.
+ */
+function ritualNotes() {
+  return ritualsHeard().map(({ id, characterId, spell, minutes }) => {
+    const who = (getState().characters || []).find((x) => x.id === characterId)?.name || 'A player';
+    return el('div', { class: 'strip ritual-note', role: 'status' },
+      el('span', { class: 'grow' }, `${who} casts ${spell} as a Ritual. ${minutes} minutes pass.`),
+      el('button', { class: 'act ghost small', type: 'button', 'aria-label': `Put away the note about ${spell}`,
+        onClick: () => { ritualSeen(id); draw(); } }, 'Put it away'));
+  });
 }
 
 /** Between fights: the clocks as they stand. They are moved on the Deck. */

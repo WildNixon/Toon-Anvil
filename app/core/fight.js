@@ -14,7 +14,9 @@
 
 import { conditionRules } from './conditions.js';
 import { d20, parse } from './dice.js';
+import { concentrationDc, endConcentration, mitigate, oweSave } from './engine.js';
 import { defaultRng } from './rng.js';
+import { readRolls } from './tilts.js';
 
 /* ------------------------------------------------------------------ */
 /* the odds                                                            */
@@ -292,6 +294,15 @@ function placeAfter(list, from, by = 1) {
   return from;
 }
 
+/**
+ * Which turn it is, as text that is the same on every screen, or null when no
+ * fight runs. Next moves it on; Back brings the earlier one back.
+ */
+export function turnKeyOf(fight) {
+  const up = fight?.started && fight.fightId ? fight.combatants?.[fight.turn || 0] : null;
+  return up ? `${fight.fightId}|${fight.round}|${up.id}` : null;
+}
+
 /** Who is up after the one who is up now, or null before the fight. */
 export function nextUp(fight) {
   const list = fight?.combatants || [];
@@ -457,24 +468,184 @@ export function saveEdge(conditions, ability) {
   return ability === 'dex' && does.dexSave.length ? { disadvantage: true } : {};
 }
 
+/* ---------- what a foe is, and what it has ---------- */
+
+const isPlant = (stat) => /^plant\b/i.test(stat?.type || '');
+const isConstruct = (stat) => /^construct\b/i.test(stat?.type || '');
+const isLarge = (stat) => /^(large|huge|gargantuan)\b/i.test(stat?.size || '');
+/** Some blocks have the conditions with no ";" before them. */
+const neverTires = (stat) => String(stat?.immunities || '').split(/[;,]/)
+  .some((x) => x.trim().toLowerCase() === 'exhaustion');
+const traitsOf = (stat) => (Array.isArray(stat?.traits) ? stat.traits : []).filter((t) => t?.name);
+const has = (stat, start) => traitsOf(stat).some((t) => t.name.toLowerCase().startsWith(start.toLowerCase()));
+/** At 0 hit points it is not over: the words of its own trait say when. */
+const outlastsZero = (stat) => has(stat, 'Misty Escape') || traitsOf(stat).some((t) => /dies only if/i.test(t.text || ''));
+const idle = (row) => conditionRules(row.conditions).idle.length > 0;
+const onSide = (row) => (row.side === 'ally' || row.kind === 'pc' ? 'ally' : 'enemy');
+const itsOwn = (row) => row.stat || null;
+
+/** Their text gives Advantage to whoever is being fought. */
+const FOUGHT = new Set(['charm-monster', 'charm-person', 'dominate-beast', 'dominate-monster', 'dominate-person',
+  'modify-memory']);
+/**
+ * Their text bends the save by something no stat block shows. The card shows
+ * these words, the DM decides, and nothing is rolled until they ask for the die.
+ */
+export const BY_THE_DM = {
+  enthrall: 'Any creature you or your companions are fighting automatically succeeds on this save.',
+  'animal-messenger': 'If the target\'s Challenge Rating isn\'t 0, it automatically succeeds.',
+  geas: 'The target automatically succeeds if it can\'t understand your command.',
+  scrying: 'The save is modified by how well you know the target and the sort of physical connection you have to it.',
+};
+
+// Two sentences, read whole. A trait that says it in any other way changes no roll.
+const BLOODIED = /^While Bloodied, (?:the )?(.+?) has Advantage on ([^.,]+)\.$/i;
+const AURA = /^While in a 10-foot Emanation originating from (?:the )?(.+?), (?:the )?\1 and its allies have Advantage on ([^.,]+), provided (?:the )?\1 doesn['’]t have the Incapacitated condition\.$/i;
+const bloodied = (row) => Number(row.hpMax) > 0 && Number(row.hp) * 2 <= Number(row.hpMax);
+const auraOf = (stat) => traitsOf(stat).map((t) => ({ name: t.name, rolls: AURA.exec((t.text || '').trim())?.[2] }))
+  .find((t) => t.rolls) || null;
+/** Its aura, or null while it is down or cannot act. */
+const auraHolds = (row, statOf) => (Number(row.hp) > 0 && !idle(row) ? auraOf(statOf(row)) : null);
+
+/** Who has such an aura, and stands and is able: [{ id, name, side }]. */
+export const auraKeepers = (rows, statOf = itsOwn) => (rows || []).filter((c) => auraHolds(c, statOf))
+  .map((c) => ({ id: c.id, name: c.name, side: onSide(c) }));
+
+/**
+ * The traits of its own, or of one beside it, that give Advantage:
+ * { attack: [name], save: [name] }. `inAura` are those the DM says stand
+ * within 10 feet: the board has no scale. `ability` is which save.
+ */
+export function traitEdge(row, { rows = [], statOf = itsOwn, inAura = [], ability = null } = {}) {
+  const out = { attack: [], save: [] };
+  const give = (name, rolls) => {
+    const keys = readRolls(rolls) || [];
+    if (keys.includes('attack') && !out.attack.includes(name)) out.attack.push(name);
+    if ((keys.includes('save') || (ability && keys.includes(`save:${ability}`))) && !out.save.includes(name)) out.save.push(name);
+  };
+  for (const t of traitsOf(statOf(row))) {
+    const rolls = BLOODIED.exec((t.text || '').trim())?.[2];
+    if (rolls && bloodied(row)) give(t.name, rolls);
+  }
+  for (const c of rows.some((x) => x.id === row.id) ? rows : [row, ...rows]) {
+    const near = c.id === row.id || ([...(inAura || [])].includes(row.id) && onSide(c) === onSide(row));
+    const aura = near && auraHolds(c, statOf);
+    if (aura) give(aura.name, aura.rolls);
+  }
+  return out;
+}
+
+/**
+ * How a foe rolls the save of this call: { fails?, passes?, waits?,
+ * advantage?, disadvantage?, why: [text] }. `waits`: nothing is rolled until
+ * the DM has said so.
+ */
+export function foeEdge(row, call, { rows = [], statOf = itsOwn } = {}) {
+  const stat = statOf(row);
+  const spell = call.from?.spellId || null;
+  const base = saveEdge(row.conditions, call.ability);
+  const out = {};
+  const why = [];
+  if (base.fails) { out.fails = true; why.push('cannot move'); }
+  if (spell === 'blight' && isPlant(stat)) { out.fails = true; why.push('a Plant fails'); }
+  if (!out.fails && spell === 'flesh-to-stone' && isConstruct(stat)) { out.passes = true; why.push('a Construct succeeds'); }
+  if (!out.fails && spell === 'sleep' && neverTires(stat)) { out.passes = true; why.push('immune to Exhaustion'); }
+
+  const up = traitEdge(row, { rows, statOf, inAura: call.inAura, ability: call.ability }).save;
+  const down = [];
+  if (call.from) {
+    if (has(stat, 'Magic Resistance')) up.push('Magic Resistance');
+    if (FOUGHT.has(spell) && onSide(row) === 'enemy') up.push('being fought');
+    if (spell === 'ensnaring-strike' && isLarge(stat)) up.push('Large or larger');
+    if (spell === 'shatter' && isConstruct(stat)) down.push('a Construct');
+    if (has(stat, 'Greater Magic Resistance')) { out.waits = true; why.push('Greater Magic Resistance: it succeeds by itself'); }
+    if (BY_THE_DM[spell]) out.waits = true;
+  }
+  if (call.ability === 'dex') down.push(...conditionRules(row.conditions).dexSave);
+  if (up.length && !down.length) out.advantage = true;
+  if (down.length && !up.length) out.disadvantage = true;
+  why.push(...up.map((n) => `Advantage, ${n}`), ...down.map((n) => `Disadvantage, ${n}`));
+  return { ...out, why };
+}
+
+/**
+ * What the card names for one foe and does not do: [text]. A trait is named
+ * as its stat block names it.
+ */
+export function leftToDm(row, call, { rows = [], statOf = itsOwn } = {}) {
+  const stat = statOf(row);
+  const spell = call.from?.spellId || null;
+  const out = [];
+  for (const t of traitsOf(stat)) {
+    if (/^(Legendary Resistance|Greater Magic Resistance|Misty Escape)/i.test(t.name) || /dies only if/i.test(t.text || '')
+      || (!call.from && /^Magic Resistance/i.test(t.name))) out.push(t.name);
+  }
+  if (!stat && row.kind !== 'pc') {
+    const said = { shatter: 'A Construct has Disadvantage', blight: 'A Plant fails', 'flesh-to-stone': 'A Construct succeeds',
+      sleep: 'One immune to Exhaustion succeeds', 'ensnaring-strike': 'Large or larger has Advantage' }[spell];
+    if (said) out.push(said);
+  }
+  const aura = !auraHolds(row, statOf) && ![...(call.inAura || [])].includes(row.id)
+    && rows.find((c) => c.id !== row.id && onSide(c) === onSide(row) && auraHolds(c, statOf));
+  if (aura) out.push(auraOf(statOf(aura)).name);
+  return out;
+}
+
+/* ---------- a cast that asks ---------- */
+
+const isWhole = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+const isSound = (ask) => Boolean(ask) && Object.hasOwn(ABILITY_NAMES, ask.save) && isWhole(ask.dc, 1, 40)
+  && (ask.damage === undefined || Array.isArray(ask.damage));
+
+/**
+ * The casts of this fight that ask for a save and that the DM has not seen
+ * to: [{ id, characterId, spell, ask }], oldest first. One that is being asked
+ * now is not among them.
+ */
+export function openAsks(events, fight) {
+  if (!fight?.started || !fight.fightId) return [];
+  const done = new Set(fight.asked || []);
+  const now = fight.call?.from?.event;
+  return (events || []).filter((ev) => ev?.type === 'spell_cast' && ev.fightId === fight.fightId
+    && typeof ev.id === 'string' && ev.id && !done.has(ev.id) && ev.id !== now && isSound(ev.payload?.ask))
+    .map((ev) => ({ id: ev.id, characterId: ev.characterId || null,
+      spell: String(ev.payload.spell || 'a spell').slice(0, 60), ask: ev.payload.ask }));
+}
+
+/** One of those as what newCall() is asked with. */
+export const callFrom = (open, { targets, inAura = [] }) => ({ ability: open.ask.save, dc: open.ask.dc,
+  half: open.ask.half === true, label: open.spell, showDc: false, parts: open.ask.damage || [], targets, inAura,
+  from: { event: open.id, spellId: open.ask.spellId || null, characterId: open.characterId } });
+
+/* ---------- the call ---------- */
+
 /**
  * One save for many: { id, ability, dc, label, showDc, damage, type, half,
  * targets: [combatant id], answers: { id: { total, nat, by, pass } } }.
  * `by` is who gave the answer: 'app' (rolled here), 'player' (their phone
  * rolled), 'hand' (real dice, typed) or 'dm' (decided, with no total).
+ *
+ * Given, it also keeps `parts` ([{ amount, type }], and `damage` is their
+ * sum), `inAura`, and `from`, the cast that asks: { event, spellId,
+ * characterId }. None of the three is ever sent to a player.
  */
-export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true }) {
-  const n = Math.floor(Number(damage));
+export function newCall({ ability, dc, targets, label = '', showDc = false, damage = null, type = null, half = true,
+  parts = null, inAura = null, from = null }) {
+  const kinds = parts && parts.map((p) => ({ amount: Math.floor(Number(p?.amount)) || 0, type: p?.type || null }))
+    .filter((p) => p.amount > 0);
+  const n = kinds ? kinds.reduce((sum, p) => sum + p.amount, 0) : Math.floor(Number(damage));
   return { id: `s${newId()}`, ability, dc: Math.max(1, Math.min(40, Math.floor(Number(dc) || 10))),
     label: String(label || '').trim().slice(0, 60), showDc: Boolean(showDc),
-    damage: Number.isFinite(n) && n > 0 ? n : null, type: type || null, half: Boolean(half),
-    targets: [...new Set(targets)], answers: {} };
+    damage: Number.isFinite(n) && n > 0 ? n : null,
+    type: (kinds ? kinds.length === 1 && kinds[0].type : type) || null, half: Boolean(half),
+    targets: [...new Set(targets)], answers: {},
+    ...(kinds ? { parts: kinds } : {}), ...(inAura ? { inAura: [...new Set(inAura)] } : {}), ...(from ? { from: { ...from } } : {}) };
 }
 
 /** A total came in. The first one stands: a second is not a second try. */
-export function answerCall(call, id, { total, nat = null, by = 'app' }) {
+export function answerCall(call, id, { total, nat = null, by = 'app', faces = null, why = null }) {
   if (!call.targets.includes(id) || call.answers[id] || !Number.isFinite(total)) return false;
-  call.answers[id] = { total, nat, by, pass: total >= call.dc };
+  call.answers[id] = { total, nat, by, pass: total >= call.dc, ...(faces ? { faces } : {}), ...(why ? { why } : {}) };
   return true;
 }
 
@@ -486,29 +657,147 @@ export function decideCall(call, id, pass) {
 
 /**
  * Roll for everybody the app can roll for: `modOf(row)` gives the bonus, or
- * null for one whose save nobody knows. Heroes are left to their players.
+ * null for one whose save nobody knows. `edgeOf(row)` is foeEdge() in the
+ * DM's fight. Heroes are left to their players, and one that `waits` to the DM.
  */
-export function rollCall(call, rows, modOf, rng = defaultRng) {
+export function rollCall(call, rows, modOf, rng = defaultRng, edgeOf = null) {
   for (const c of rows) {
     if (!call.targets.includes(c.id) || call.answers[c.id] || c.kind === 'pc') continue;
-    const edge = saveEdge(c.conditions, call.ability);
-    if (edge.fails) { call.answers[c.id] = { by: 'dm', pass: false, why: 'cannot move' }; continue; }
+    const edge = edgeOf ? edgeOf(c) : saveEdge(c.conditions, call.ability);
+    if (edge.waits) continue;
+    if (edge.fails || edge.passes) {
+      call.answers[c.id] = { by: 'dm', pass: !edge.fails, why: edge.why?.[0] || 'cannot move', ...(edgeOf ? { faces: [] } : {}) };
+      continue;
+    }
     const mod = modOf(c);
     if (mod === null || mod === undefined) continue;
-    const r = d20({ mod, disadvantage: Boolean(edge.disadvantage), rng });
-    answerCall(call, c.id, { total: r.total, nat: r.nat, by: 'app' });
+    const r = d20({ mod, advantage: Boolean(edge.advantage), disadvantage: Boolean(edge.disadvantage), rng });
+    answerCall(call, c.id, { total: r.total, nat: r.nat, by: 'app',
+      ...(edgeOf ? { faces: r.faces, why: (edge.why || []).join('; ') } : {}) });
   }
 }
 
 /** Who has not answered yet. */
 export const callWaiting = (call) => call.targets.filter((id) => !call.answers[id]);
 
+/** What it does, by kind. One with no `parts` is one kind. */
+const partsOf = (call) => (call.parts ? call.parts : call.damage ? [{ amount: call.damage, type: call.type }] : []);
+
+/**
+ * What the save leaves of each kind, before anybody's defences:
+ * [{ amount, type }]. Each kind is halved by itself, rounded down.
+ */
+export function savedParts(call, id, { evades = false } = {}) {
+  const pass = Boolean(call.answers[id]?.pass);
+  const left = (n) => (evades ? (pass ? 0 : Math.floor(n / 2)) : !pass ? n : call.half ? Math.floor(n / 2) : 0);
+  return partsOf(call).map((p) => ({ amount: left(p.amount), type: p.type }));
+}
+
 /** What each one takes: all of it, half of it or none. Null with no damage. */
 export function callDamage(call, id) {
-  const a = call.answers[id];
-  if (!call.damage || !a) return null;
-  if (!a.pass) return call.damage;
-  return call.half ? Math.floor(call.damage / 2) : 0;
+  if (!call.damage || !call.answers[id]) return null;
+  return savedParts(call, id).reduce((n, p) => n + p.amount, 0);
+}
+
+/**
+ * Damage types only. The compendium writes defences as prose, "Poison,
+ * Thunder; Exhaustion, Grappled": after the ";" come conditions.
+ */
+export function parseDefences(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.map((s) => String(s).toLowerCase());
+  return String(value)
+    .replace(/_/g, '')
+    .split(';')[0]
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * What each one who has answered takes, in the order of the fight:
+ * [{ id, name, pass, amount, healed, stays, hp, temp, falls }]. It changes
+ * nothing. `stays` is the save of Undead Fortitude, { dc, face, total, saved },
+ * or null. `falls`: this blow brought it to 0, and no trait of its says that
+ * is not the end.
+ */
+export function settleCall(call, rows, { statOf = itsOwn, rng = defaultRng } = {}) {
+  return (rows || []).filter((c) => call.targets.includes(c.id) && call.answers[c.id]).map((c) => {
+    const stat = statOf(c);
+    const defence = (key) => (Array.isArray(c[key]) ? c[key] : parseDefences(stat?.[key]));
+    const { stone } = conditionRules(c.conditions);
+    const evades = call.ability === 'dex' && call.half && !idle(c)
+      && traitsOf(stat).some((t) => /^Evasion$/i.test(t.name));
+    let amount = 0;
+    let healed = 0;
+    let radiant = false;
+    for (const p of savedParts(call, c.id, { evades })) {
+      const type = String(p.type || 'untyped').toLowerCase();
+      const absorbs = traitsOf(stat).some((t) => t.name.toLowerCase() === `${type} absorption`);
+      const n = mitigate(p.amount, type, { resistances: stone ? [type] : defence('resistances'),
+        vulnerabilities: defence('vulnerabilities'), immunities: absorbs ? [] : defence('immunities') }).amount;
+      if (absorbs) { healed += n; continue; }
+      amount += n;
+      if (type === 'radiant' && n > 0) radiant = true;
+    }
+    const before = Number(c.hp) || 0;
+    const had = Number(c.temp) || 0;
+    const spared = Math.min(had, amount);
+    let hp = Math.min(Number(c.hpMax) || before, Math.max(0, before - amount + spared + healed));
+    let stays = null;
+    if (before > 0 && hp === 0 && !radiant && has(stat, 'Undead Fortitude')) {
+      const dc = 5 + amount;
+      const r = d20({ mod: saveMod(stat, 'con') ?? 0, rng,
+        advantage: traitEdge(c, { rows, statOf, inAura: call.inAura, ability: 'con' }).save.length > 0 });
+      stays = { dc, face: r.nat, total: r.total, saved: r.total >= dc };
+      if (stays.saved) hp = 1;
+    }
+    return { id: c.id, name: c.name, pass: call.answers[c.id].pass, amount, healed, stays, hp, temp: had - spared,
+      falls: before > 0 && hp === 0 && !outlastsZero(stat) };
+  });
+}
+
+/** How many settled casts a fight remembers. */
+export const ASKED_KEPT = 60;
+
+/**
+ * The other half: { fight, events }, the fight after `done` (what
+ * settleCall() answered) and what the Story says of it. The fight given is
+ * not touched. A row for which `linked` is true is a hero with a sheet: they
+ * leave the call, and their hit points and their lines are the runner's.
+ * `by` is the hero a blow counts for when no cast says whose it was.
+ */
+export function landCall(fight, done, { linked = () => false, by = null } = {}) {
+  const call = fight.call || null;
+  const events = [];
+  const took = new Map((done || []).map((d) => [d.id, d]));
+  const hero = call?.from ? call.from.characterId ?? null : by;
+  const combatants = (fight.combatants || []).map((c) => {
+    const d = took.get(c.id);
+    if (!d || linked(c)) return c;
+    let next = { ...c, hp: d.hp, temp: d.temp };
+    const ours = onSide(c) === 'ally';
+    const characterId = ours ? c.characterId || null : hero;
+    const say = (type, payload) => events.push({ type, characterId, payload });
+    if (d.amount > 0) say(ours ? 'damage_taken' : 'damage_dealt', { target: c.name, amount: d.amount, via: 'stage' });
+    if (d.amount > 0 && c.concentrating) {
+      // One blow, so one save for the sum of its kinds. At 0 there is none to make.
+      const who = { concentration: c.concentrating, concentrationSaves: c.concentrationSaves };
+      const ended = d.hp === 0 ? endConcentration(who, 'down') : null;
+      const held = ended ? ended.hero : { ...oweSave(who, concentrationDc(d.amount)), concentrationLast: null };
+      next = { ...next, concentrating: held.concentration || null, concentrationSaves: held.concentrationSaves || null,
+        concentrationLast: held.concentrationLast || null };
+      // The Story is about the heroes: what a foe lost is only on the DM's screen.
+      if (ended && c.kind === 'pc') for (const e of ended.events) say(e.type, e.payload);
+    }
+    if (d.falls) say(ours ? 'downed' : 'kill', { name: c.name, target: c.name });
+    return next;
+  });
+  if (!call || !took.size) return { fight: { ...fight, combatants }, events };
+  const targets = call.targets.filter((id) => !took.has(id));
+  const event = call.from?.event;
+  return { events, fight: { ...fight, combatants, call: targets.length ? { ...call, targets } : null,
+    ...(event ? { asked: [...(fight.asked || []).filter((id) => id !== event), event].slice(-ASKED_KEPT) } : {}) } };
 }
 
 /**
