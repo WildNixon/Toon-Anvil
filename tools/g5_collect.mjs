@@ -550,6 +550,8 @@ function handCases() {
   add(one(), [turn({ id: 'ev-4' }, [8, 2]), set({ heard: heard('ev-4', 'ev-3'), leans: { 'hero-a': { up: ['Charmed'], down: [], off: [], attitude: null } } }), back], 'back frees a move', 'another stays');
   add(one(), [set({ showInterest: true }), back], 'refused nothing_before');
   add(one(), [hand({ feel: { trust: 2 } }), set({ showInterest: true, title: 'By the water' }), back]);
+  add(one({ kind: 'scholar' }, { tokens: [{ id: 'tok-6', heroId: 'hero-b', kind: 'prep', text: 'A borrowed robe', tags: [] }] }), [turn({ approach: 'evidence' }, [17, 2]), set({ tokens: [] }), back, turn({ approach: 'evidence' }, [2, 17])]);
+  add(one({ f: 1 }), [turn({ approach: 'threaten' }, [18, 2]), back, set({ leans: { 'hero-b': { up: [], down: [], off: ['Frightened'], attitude: 'friendly' } } }), turn({ approach: 'bargain' }, [11, 2])]);
 
   // A lie shown up: by the talk itself, and refused for every reason.
   const claims = [{ id: 'c1', npcId: 'npc-a', text: 'We have never met the smugglers.', turn: 1, caught: false }, { id: 'c3', npcId: 'npc-a', text: 'The crates are ours.', turn: 3, caught: false }];
@@ -712,6 +714,7 @@ function tokenCases() {
   add('secret', 'The harbour master owes the guild three debts', 'money honour power', ['honour duty'], 'first');
   add('favour', 'Watched the children for a night', '', ['family'], 'none');
   add('force', 'Five wolves', '', ['faith', 'safety'], 'second');
+  for (const [i, text] of ['A song of the sea', 'Three blue stones', 'An old coat', 'The way through the marsh', 'A key to no door', 'Salt', 'A name on a wall'].entries()) add('prep', text, '', [['money', 'law', 'family'][i % 3], 'power duty'].slice(0, 1 + (i % 2)), 'none', { interest: i % 5 });
   return cases;
 }
 
@@ -981,7 +984,7 @@ function endRows() {
       const again = ask('endOf', () => social.endOf(copy(out.scene), end, rules));
       const open = ask('openThreads', () => openThreads([{ id: 'ev-rumour', ts: '2026-12-01T21:00:00.000Z', type: 'rumour_heard', payload: { what: out.rumour, threadKey: `rumour:${c.scene.id}` } }]));
       return { out, after, twice, later, again: { refused: said('endOf().refused', again.refused), scene: said('endOf().scene', again.scene), by: again.by ?? null, faction: again.faction ?? null, rumour: again.rumour ?? null },
-        open: given('openThreads().threads', open.threads).map((t) => ({ kind: said('a thread: kind', t.kind), key: said('a thread: key', t.key) })) };
+        open: open.map((t) => ({ kind: said('a thread: kind', t.kind), key: said('a thread: key', t.key) })) };
     }) };
   });
 }
@@ -1106,7 +1109,7 @@ function routePlan() {
     if (name === 'moved') {
       posted = { id: 'ev-posted-by-ann', type: 'social_move', characterId: 'hero-a', payload: { sceneId: base.id, approach: 'deceive', stance: 'sincere', find: null, help: false, skill: 'deception', bonus: 5, dice: [14, 9],
         total: null, token: null, claim: 'Posted claim: we are the new bellringers', say: 'Posted words: the bell was promised to us', lean: null, added: null, from: null, throw: 'throw-ann-9' } };
-      writes.push({ method: 'POST', path: '/api/events', body: posted, by: 'ann', told: true });
+      writes.push({ method: 'POST', path: '/api/events', body: { ...posted, ts: '2026-12-01T20:30:00.000Z' }, by: 'ann', told: true });
     }
     if (name === 'gone') { writes.push({ method: 'DELETE', path: `/api/npcs/${gone.id}`, body: null }); deleted = [gone]; }
     if (name === 'person') {
@@ -1177,7 +1180,7 @@ function postPlan() {
     lean: null, added: null, from: null, throw: `throw-post-${n}`, ...more });
   const line = (why, reader, payload, { hero = HERO[reader] ?? 'hero-a', type = 'social_move', more = [] } = {}) => {
     n += 1;
-    asks.push({ reader, method: 'POST', path: '/api/events', body: { id: `ev-post-${n}`, type, characterId: hero, payload: typeof payload === 'function' ? payload() : good(payload) }, why, twin: null, asks: [why, `${why} by ${reader}`, ...more] });
+    asks.push({ reader, method: 'POST', path: '/api/events', body: { id: `ev-post-${n}`, ts: '2026-12-01T20:30:00.000Z', type, characterId: hero, payload: typeof payload === 'function' ? payload() : good(payload) }, why, twin: null, asks: [why, `${why} by ${reader}`, ...more] });
   };
   const both = (why, one, two = one, more) => { line(why, 'ann', one, more); line(why, 'bo', two, more); };
 
