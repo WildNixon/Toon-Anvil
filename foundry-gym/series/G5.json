@@ -1,0 +1,19 @@
+{
+ "meta": {
+  "lane": "G5",
+  "grader": "g5-social-v3",
+  "prereg": "G5-v1-a-talk-settled-by-rules"
+ },
+ "points": [
+  {
+   "run_id": "20261225-210200-5183",
+   "verdict": "PASS",
+   "n": 2313,
+   "why": "all six requirements hold on every unit: 2313 of 2313 distinct units right, the null 46; each of the six break switches was seen to fail its requirement",
+   "headline": 100.0,
+   "commit": "551138f6d86d7f72aace6d55a773ecdf1913c6e8",
+   "run_dir": "out/gym/G5/20261225-210200-5183",
+   "ts": 1798232570.0335839
+  }
+ ]
+}
