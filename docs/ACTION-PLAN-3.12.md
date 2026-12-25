@@ -28,7 +28,8 @@ Five sentences are all the rest:
 5. Push hard only where you know it matters.
 
 What the party has done counts. A secret they learned, a promise they kept, a handout or a fight
-they won can be played as a **token**. One that fits an objection answers it with no roll. The talk
+they won can be played as a **token**. One that fits an objection answers it with no roll and brings
+them a step nearer, but never the last step: somebody still has to ask. The talk
 ends when Patience is gone, when Interest is full, or when the party stops. Interest then says what
 they get, in six steps from "a no that costs you" to "yes, and more".
 
@@ -57,6 +58,7 @@ exactly and not sampled.
 |---|---|---|
 | Just talks | 46 | 26 |
 | Holds one token that fits | 67 | 45 |
+| Holds two that fit | 82 | 62 |
 | Finds out first, then asks | 53 | 36 |
 | Always pushes | 29 | 18 |
 
@@ -64,6 +66,14 @@ A scene is about three rolls. A draft of the engine, played 20,000 times for eac
 plan, came within a point of these numbers, and the six kinds of person all came within two points
 of each other: they differ in what moves them and how they answer, not in how hard they are.
 **Nobody has played it at a table yet.**
+
+Two things a second reading found, and what was done:
+
+- **Two tokens that fit were a sure yes with no roll**, for anybody, against anybody. Now a token
+  takes Interest no further than 3. The table's other numbers did not change.
+- **Lying is best done Guarded, nearly always.** With Deception +5 it wins 46 in 100, and 37 when
+  Sincere. So for a careful liar Suspicion is mainly the price of a lie that comes out. Your plan
+  gives Guarded that shield, so it stays; see section 7.
 
 ## 4. The order of the work
 
@@ -116,5 +126,9 @@ Built as the first column says unless you say otherwise. None of these holds up 
 | A person's Suspicion stays with them after the scene | It fades | Two points of it take a good talker from 46 to 32 |
 | DC from Intelligence, with a "flat 15" tick for each scene | Always 15 | A very clever person is harder to persuade, which some find odd |
 | A yes lifts a tied faction by 1, a no that costs lowers it by 1 | Never, or only when you say | You see it with a tick before it happens |
+| **A token never gives the yes by itself** | It always adds a step | Then two that fit win every talk with no roll, a Hostile person's too |
+| **Only kept promises are tokens, not open ones.** The wiring page says "Open promises" | Open ones too | An open promise is what the party still owes. As a token it would pay for making promises and not for keeping them. The list is made in one place, `handOf()` |
+| A failed lie told Guarded adds no Suspicion, as in your plan | It adds 1 | Guarded is still the best way to lie then (56 against 51 in 100 with +7), but a liar would feel Suspicion more often |
+| One roll alone, with no steps, ends in a yes or a no | The six steps there too | A lost roll would come out as "Yes, at a price" |
 | The rumour line is told to everybody when you leave its tick on | Off to begin with | It is a thread the players can follow |
 | You ask the model for its words with a press | None at all | It is off unless you have one |

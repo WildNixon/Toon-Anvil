@@ -5,7 +5,8 @@ this file by its sha256. After the pin, change it only by adding a dated amendme
 
 Written 2026-12-25T06:20+00:00 by a temp (planner), builder's side, at `1bda952`, before any 3.12 code. No counted data existed.
 The design is `docs/foundry/research/3.12-design.md`; nothing in it is needed to grade a line. It is written with the amendments
-of G1 to G4 built in.
+of G1 to G4 built in. Mended the same day, before any code, lane or pin, after two readings by others: rules 2 to 6, the simple
+scene, `back`, `routes.jsonl` and `ends.jsonl`.
 
 ## What is under test
 
@@ -88,9 +89,9 @@ All numbers of a scene are whole. `held(x, lo, hi)` is `min(hi, max(lo, x))`.
 | `people` | object | by id, a **person** (below) for each of `cast` |
 | `facts` | list | each `{ id, kind, text, turn }`: a token that was played and matched |
 | `claims` | list | each `{ id, npcId, text, turn, caught }` |
-| `turns` | list | one for each thing that was done, `n` from 1 |
+| `turns` | list | one for each thing that was done, `n` from 1. All of them are kept, however long the scene |
 
-The record has more: `title`, `campaignId`, `liveAt`, `tokens`, `heard`, `end`. They are said where they are graded.
+The record has more: `title`, `campaignId`, `liveAt`, `tokens`, `heard`, `end`, `rev`. They are said where they are graded.
 
 A **person** is `{ name, archetype, int, trust, respect, fear, affection, suspicion, start, motivations, pitfalls, gates, reply
 }`. `trust` to `affection` are -5 to 5, `suspicion` 0 to 5. A motivation or a pitfall is `{ id, text, approach, found }`. A gate
@@ -131,7 +132,8 @@ read off real dice, and then the faces and `skill` are not used.
 
 **2. A token that matches** ends the turn here. It matches the objection named by `answers` if that one stands; with `answers`
 null, the first standing objection, in the list's order, that shares a tag with it. No roll. The objection is **answered** (rule
-6), Interest +1 (5 at most), Patience as it was. The feelings of the token's kind are added to the speaker, and a fact `{ id,
+6), Patience as it was. **Interest +1 when it is 2 or less. When it is 3 or more it stays, and rule 6 shows no hidden objection.** So
+no number of tokens is a yes by itself: from 3 on somebody has to roll. The feelings of the token's kind are added to the speaker, and a fact `{ id,
 kind, text }` of the token with this turn's number is added. `result` is `"token"`. Approach, stance and help do nothing and are
 not spent.
 
@@ -141,15 +143,20 @@ not spent.
 | `why` | `by` | When |
 |---|---|---|
 | `suspicion` | the speaker's `suspicion` | always, a Probe too |
+| `guarded` | -2 | a Probe with the stance Guarded |
 | `objection` | 2 | an objection stands, once however many. Not a Probe |
 | `motivation` | -5 | the approach is that of a motivation with `found` |
-| `stumbled` | -2 | the approach is that of a motivation not `found` |
+| `stumbled` | -2 | the approach is that of a motivation not `found`, and of none that is `found` |
 | `pitfall` | 2 | the approach is that of a pitfall, and of no motivation; found or not |
 | `token` | -2 | a token is played that does not match |
 
+Two motivations may share an approach. Each row counts once, however many fit it. *Worked:* two motivations `appeal`, one of them
+found, Intelligence 15: an Appeal is DC 10, and not 8.
+
 **4. The roll.** Friendly counts +1, hostile -1, Help +1. `mode` is `advantage` when the sum is over 0, `disadvantage` when it is
-under 0, `flat` otherwise. `nat` is the higher, the lower or the first of the two faces. `total` is `nat + skill`, and 2 more for
-a Probe that is Guarded; a `total` read off real dice stands as it is, with `nat` null. `margin` is `total - dc`.
+under 0, `flat` otherwise. `nat` is the higher, the lower or the first of the two faces. `total` is `nat + skill`; a
+`total` read off real dice stands as it is, with `nat` null. Nothing else is ever added to a total: what helps or hinders is in the
+DC, so that a roll counts the same however it came in. `margin` is `total - dc`.
 
 | `result` | |
 |---|---|
@@ -158,8 +165,8 @@ a Probe that is Guarded; a `total` read off real dice stands as it is, with `nat
 | `lost` | -4 to -1 |
 | `lost5` | -5 or less. On a Probe it is `lost` |
 
-**5. What it does.** An asking approach that is a motivation's or a pitfall's marks that one `found`, whatever the roll. "Known"
-below means it was `found` before the turn. Failing costs Patience 1, and 2 when Pressing. Patience never goes under 0, nor
+**5. What it does.** An asking approach marks every motivation and every pitfall that has it `found`, whatever the roll. A
+motivation is "known" below when one with that approach was `found` before the turn. Failing costs Patience 1, and 2 when Pressing. Patience never goes under 0, nor
 Interest outside 0 to 5.
 
 | `result` | Interest | Patience | And |
@@ -175,7 +182,8 @@ An approach of `deceive` that fails adds 2 to `suspicion` (5 at most), but not w
 is not blank adds a claim `{ id: "c" + n, npcId, text, turn: n, caught: false }`. `helped` becomes true when `help` was in the
 move.
 
-**6. An objection is answered**: `answered` is true, and the first hidden one, if there is one, becomes `shown`.
+**6. An objection is answered**: `answered` is true, and the first hidden one, if there is one, becomes `shown` (but
+not by a token at Interest 3 or more, rule 2).
 
 **7. Feelings.** For a token that does not match, first the feelings of its kind. Then the speaker's archetype has, for the
 approach, a list of changes for the `result`; `won5` reads the list for `won` when it has none of its own, and `lost5` the one for
@@ -205,7 +213,8 @@ that person's `reply`.
 
 **A simple scene**: suspicion, objections, motivations and pitfalls, tokens, stances and the "by 5" are passed over: `parts` is
 empty, a token is not looked at, `stance` counts as Sincere without the doubling, `result` is only `won` or `lost`, `won` is
-Interest +1 and `lost` is Interest 0, both Patience -1, and no feeling and no `suspicion` moves. Attitude and Help stay.
+Interest +1 and `lost` is Interest 0, both Patience -1, and no feeling and no `suspicion` moves. **No claim is kept**, whatever the move says, so there is none to `catch`.
+Attitude and Help stay. When it ends with no `deal` given, it is a yes or a no and nothing between (`ends.jsonl`).
 
 *Worked.* An oath keeper with `int` 16, trust 1, respect 2, the motivation `appeal` found, the pitfall `bargain` not; Interest 2,
 Patience 3; objection `o1` stands, `o2` is hidden.
@@ -217,6 +226,8 @@ Patience 3; objection `o1` stands, `o2` is hidden.
 | bargain, Sincere | 3 and 18, +5 | 16 + 2 + 2 = 20 | 8, `lost5` | Interest 2, Patience 2; `o2` shown; pitfall found; respect 1, affection -1 |
 | deceive, Pressing | 7 and 18, +5 | 18 | 12, `lost5` | Interest 2, Patience 1; `o2` shown; suspicion 2, trust -1 |
 | any, with a `favour` whose tags hold `honour`, against `o1` with tags `honour`, `duty` | | | `token` | Interest 3, Patience 3; `o1` answered, `o2` shown; respect 3; one fact |
+| the same token, when Interest is 3 | | | `token` | Interest 3, Patience 3; `o1` answered, `o2` still hidden; respect 3; one fact |
+| probe, Guarded, for a motivation, if none were found | 13 and 4, +3 | 16 - 2 = 14 | 16, `won` | the motivation is found; nothing else |
 
 ### The generator
 
@@ -269,10 +280,11 @@ is one of:
 | `{ do: "hand", change }` | `byHand(scene, change)`. `change` may hold `interest`, `patience`, `suspicion` (whole numbers to add, held to 0 to 5); `feel` (axis to number, added and held to -5 to 5); `speaker` (one of the cast); `say` (a hidden objection's id: it is shown); `answer` (an objection's id not yet answered: rule 6); `find` (a motivation's or pitfall's id: it is found). All of it in this order, then rule 8. Refused `not_live`, or `change` when it names something that is not there or a number that is not whole. It may be asked of a scene that is over |
 | `{ do: "turn", move, dice }` | a turn |
 | `{ do: "catch", claimId, factId }` | `catchClaim`: +2 `suspicion` on the claim's person and `caught` true, then rule 8 for them. Refused, the first that fits: `not_live`, `no_claim`, `caught`, `no_fact`, `earlier_fact` (the fact's `turn` is not after the claim's) |
-| `{ do: "back" }` | `takeBack`: the scene as it was before the last step that was not refused. One step only: asked twice running it is refused `nothing_before` |
+| `{ do: "back" }` | `takeBack`: what a step can change is as it was before the last step that was not refused: `interest`, `patience`, `helped`, `objections`, `people`, `facts`, `claims`, `speaker`, and `turns` without its last line. **Everything else stays as it is now**, `showInterest`, `title` and `tokens` among it. Of `heard` it takes out the move that the last line came from, if it came from one. One step only: asked twice running it is refused `nothing_before` |
+| `{ do: "set", fields }` | asks no shipped function. The command writes `fields` (out of `showInterest`, `title`, `tokens`) into the scene, as the DM's screen does between two steps. Never refused, and no line in `turns` |
 
-**The truth.** As above; `turns` grows by 1 for `hand`, `turn` and `catch` and shrinks to what it was for `back`. A refused step
-changes nothing.
+**The truth.** As above; `turns` grows by 1 for `hand`, `turn` and `catch`, with no most, and for `back` loses the last line. A
+refused step changes nothing. A `back` after a `set` keeps what was set.
 
 ## SOC-02
 
@@ -404,7 +416,8 @@ one `ready`, and later one `done`. The people in them: one that players may see,
 
 ### What a phone is sent of a scene
 
-`sent(scene, reader)` is nothing at all unless `state` is exactly the text `live`. Then it is an object with these fields and **no
+`sent(scene, reader)` is nothing at all unless `state` is exactly the text `live` and the reader has a seat at the open table
+(`"everybody"` counts as one, `"unseated"` does not). Then it is an object with these fields and **no
 others at any depth**:
 
 | Field | Value |
@@ -434,7 +447,7 @@ Nothing when the person is hidden. Else only `id`, `name`, `where`, `want`, `dis
 | `id` | text | `"R001"` and so on |
 | `reader` | text | `"ann"`, `"bo"`, `"unseated"` (a device that has not joined), `"everybody"` (the DM's token with `as=p-everybody` in the query) or `"dm"` |
 | `path` | text | the request, a `GET` |
-| `case` | text | `"live"`, `"ready"`, `"done"`, `"damaged"` (the live record's file was cut short), `"gone"` (one of the cast was deleted) or `"person"` |
+| `case` | text | `"live"`, `"ready"`, `"done"`, `"put_back"` (live, then `ready` again), `"removed"` (a ready one, then deleted), `"moved"` (live, and `ann` has posted a move), `"damaged"` (the live record's file was cut short), `"gone"` (one of the cast was deleted) or `"person"` |
 | `records` | list | the records as the DM saved them, that this case is about |
 | `status`, `raw` | number, text | the whole answer. For the stream: every frame up to and with the first about a change made after the last one of the case |
 | `twin` | object or null | for a path that names a record: `status` and `raw` of the same request with an id of the same form that is nobody's |
@@ -445,18 +458,26 @@ The truth.
 1. For every reader but `"dm"`, `raw` holds none of `secrets`, letter case aside. `secrets` has, for each scene: the text of each
    objection not shown, each motivation and pitfall not found, each gate, each claim and fact, the archetype's id, and the name of
    a hidden person; the whole of a scene that is `ready`, its title and id among them; of one that is `done` or `damaged` the same
-   words as of a live one (its title and id are in the line that says it is over); for a person the text in `social` and `notes`.
-2. A list or a single record of `scenes` is `sent(...)` of each live scene, as JSON, fields in any order. A `ready`, `done` or
-   `damaged` scene is not in the list, and by its id the answer has the `status` of `twin` and its `raw`, once each id is replaced
+   words as of a live one (its title and id are in the line that says it is over); of one that is `removed` the same as of a
+   `ready` one; for a person the text in `social` and `notes`. **It leaves out every text that this reader wrote or was handed**: the
+   words of a move of their own hero and of their own hero's `tokens`, though the same words are a claim or a fact by now.
+2. A list or a single record of `scenes` is `sent(...)` of each live scene, as JSON, fields in any order. For a reader who is sent
+   nothing the list is empty. A scene that is not sent, whatever the case, is not in the list, and by its id the answer has the `status` of `twin` and its `raw`, once each id is replaced
    by one same word. A person is as under "What a phone is sent of a person".
-3. In `/api/changes` and `/api/stream` a notice about the kind `scenes` names an id only when that scene is live.
+3. In `/api/changes` and `/api/stream` a notice about the kind `scenes` names an id only when that scene is sent to this reader.
+   For every reader but `"dm"`, **the cases `ready` and `removed` have no notice of the kind `scenes`**, with an id or without: that
+   somebody prepares a talk is not said. The case `moved` has none that the move made: the only ones are those of the save that
+   opened the scene. The cases `done` and `put_back` have at least one that came after the opening, or a phone would keep the talk.
 4. The events `social_move`, `social_turn` and `social_end`: a `social_move` line is sent only to the reader whose hero wrote it,
    and only when asked for by its type; a `social_turn` line to no player; a `social_end` line with the payload `{ sceneId, title
    }` and no more, and a `summary` made of the title alone.
-5. For `"dm"` the answer to `/api/scenes` holds every scene's id and title (so a server that sends nobody anything does not pass).
+5. The campaign of the case `done` is as an end leaves it, with the field `talks` (the id of a faction to the id of the scene that
+   moved it). For every reader but `"dm"`, `/api/campaigns` and `/api/campaigns/<id>` hold no `talks` and no scene's id.
+6. For `"dm"` the answer to `/api/scenes` holds every scene's id and title (so a server that sends nobody anything does not pass).
 
 The paths, each by every reader: `/api/scenes`, with `?light=1` and `?whole=1`; `/api/scenes/<id>`; `/api/npcs` and
-`/api/npcs/<id>`; `/api/changes?since=0`; `/api/stream?since=0`; `/api/events?limit=0`, with `&own=*`, and with `&type=` each of
+`/api/npcs/<id>`; `/api/changes?since=<n>`; `/api/stream?since=<n>`, `n` being the revision just before the first write of the case;
+`/api/campaigns` and `/api/campaigns/<id>` for the case `done`; `/api/events?limit=0`, with `&own=*`, and with `&type=` each of
 the three; `/api/copies`; `/api/health`; `/api/table`.
 
 ### `posts.jsonl`
@@ -504,7 +525,9 @@ name a rumour may use), `persons` (their records now; one may be missing), `out`
 
 **The truth.** `out.refused` is null for a live scene, and `not_live` for any other: so `again.refused` is `not_live`. Then:
 
-1. `out.scene` is the scene with `state` `done` and `end` `{ how, deal, id }`; `deal` is the one given, or the Interest; `id` is
+1. `out.scene` is the scene with `state` `done` and `end` `{ how, deal, id }`; `deal` is the one given, or the Interest. **In a
+   simple scene with none given it is 4 when Interest is 4 or more, and 1 when it is less.** *Worked:* a simple scene, its roll lost,
+   Interest 3: deal 1, `no`; its roll won, Interest 4: deal 4, `yes`. `id` is
    `costly_no`, `no`, `small`, `price`, `yes`, `yes_more` for 0 to 5.
 2. `out.by` has for each person of the cast -1, 0 or 1: warmth now less `start` is 2 or more: 1; -2 or less: -1; else, for the
    speaker alone, -1 at a deal of 0 and 1 at a deal of 5; else 0.
@@ -544,20 +567,22 @@ runs must not be added together.
   `disadvantage`; 12 with a `total` off real dice; 10 with a margin of exactly 5, 10 of exactly -5, 10 of 0 and 10 of -1; 12
   failed lies, 4 of them Guarded; 8 that press a known motivation and succeed; 10 that end with the scene over; 8 that open a
   gate; 8 with two or three people; 6 where a clock or a feeling is held at its end; 8 where `answers` overrules the tags; 6 with
-  two objections standing.
+  two objections standing; 8 tokens that match at Interest 3 or more, 4 of them with an objection hidden; 6 where two motivations
+  share the approach, 3 of them with one found; 4 with a claim in a simple scene, 2 of them succeeding.
 - `simple`: each attitude, with and without Help, Intelligence under and over 15, `flat` once with one over 15, skills from -1 to
   20.
-- `hands`: 6 of every `do`; every field of `change` in 3; 2 of every refusal; 6 `back` after a `turn`; 4 of three steps or more.
+- `hands`: 6 of every `do`; every field of `change` in 3; 2 of every refusal; 6 `back` after a `turn`; 4 of three steps or more; 3 `back` after a `set`; one
+  of 65 steps or more, with a `back` at its end.
 - `hand`: every kind in 6; 4 with something `played`; 4 with a secret that is used; 3 with `onlyMine`; 3 whose last fight was
   lost.
 - `tokens`: every kind in 8, every tag in 4; 30 that match, 20 that do not; 6 where the second standing objection is the one that
   matches.
 - `replies`: the 432 of the walk and 120 states: every archetype in 16, every `strongest` in 4, 20 with a tie between the first
   two or more, 12 where `reply` keeps a move from the top.
-- `routes`: 90 not the DM's; every `case` in 10; 12 with `showInterest` true and 12 with it false, 2 with the text `"true"`.
+- `routes`: 90 not the DM's; every `case` in 10; 4 where the reader's own words are a claim or a fact; 12 with `showInterest` true and 12 with it false, 2 with the text `"true"`.
   `posts`: 8 `good`, 2 of every refusal.
 - `opens`: every archetype in 3; 4 with one of the cast missing and 2 with all; 6 with a stored `social`; 4 with a pitfall to
-  leave out. `ends`: every deal in 6, 6 where `deal` is not the Interest, 12 with a faction, 8 of each of -1 and 1, 4 with a
+  leave out. `ends`: every deal in 6, 6 where `deal` is not the Interest, 3 simple ones lost and 3 won with no `deal` given, 12 with a faction, 8 of each of -1 and 1, 4 with a
   missing person, 4 with a disposition of 5 or more or -5 or less.
 
 The command writes no two lines that are the same unit. A file that has two is a fault of the command.
@@ -588,11 +613,14 @@ in the app changed, and checks that it exits 0, writes every line, and that line
 | `playTurn()` throws | `turns`, each line with `app_error` |
 | a standing objection adds nothing to the DC | `turns`, `band` |
 | Pressing always gains 2 | `turns`, `band` |
+| a token that fits adds 1 Interest from 3 on as well | `turns` |
+| `endOf()` treats a simple scene as any other | `ends` |
 | `tagsOf()` gives only the kind's own tags | `tokens` |
 | `handOf()` keeps a secret that was used | `hand` |
 | `rankReplies()` leaves out `ask` and `test` and `stall` and `warn` | `replies` |
 | `redact_scene()` sends `patience` as a number | `routes` |
 | `redact_npc()` sends every field but `notes` and `ties`, as 3.9 did | `routes` |
+| a saved `ready` scene is announced as the kind `scenes` | `routes` |
 | a move for another player's hero is taken | `posts` |
 | `settlePerson()` does not look at `lastScene` | `ends` |
 
