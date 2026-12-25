@@ -348,7 +348,8 @@ class Night:
             return {"disk": (disk["hp"]["current"], sorted(disk.get("conditions") or [])),
                     "DM's row": (row["hp"], row["conditions"]), "Story": told,
                     "phone": page.evaluate(MARKED)}
-        due, end = (want, sorted(marks)), time.time() + 2.5
+        # Late is not wrong: a phone with a quarter of the speed takes 4 s for two marks at once.
+        due, end = (want, sorted(marks)), time.time() + 10
         right = {"disk": due, "DM's row": due, "Story": self.taps, "phone": due[1]}
         while (seen := look()) != right and time.time() < end:
             page.wait_for_timeout(50)
