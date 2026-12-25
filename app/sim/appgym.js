@@ -12229,7 +12229,8 @@ export const BARS = {
   // And again (63 -> 70) when the coverage audit brought the change feed's
   // client, the store, effect shapes, founding, the charts and the map
   // into the logic tier.
-  minFeaturesCovered: 70,
+  // And again (70 -> 73) with a thing made, the drawer and the veil.
+  minFeaturesCovered: 73,
   // The mutation check used to sit beside the gate: a green board with a
   // mutation that escaped was still reported as a pass. A mutation that
   // survives is a defect class the gym cannot see, so it is a bar now, and

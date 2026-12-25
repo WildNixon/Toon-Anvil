@@ -368,7 +368,7 @@ function makerPanel(act, redraw) {
     const other = propertyOf(form[key === 'first' ? 'second' : 'first']);
     const can = MAKING.properties.filter((p) => p.id === form[key] || ((!base || p.fits.includes(base.fits)) && p.family !== other?.family));
     const select = pick(label, form[key], (v) => { form[key] = v; }, option('', key === 'first' ? 'Choose ...' : 'Nothing more', form[key]),
-      ...can.map((p) => option(p.id, `${capital(p.front.replace('{Type}', '... '))}: ${saysOf(p)}${
+      ...can.map((p) => option(p.id, `${capital(p.front.replace('{Type}', ''))}: ${capital(saysOf(p))}${
         base && !p.fits.includes(base.fits) ? ' (does not fit)' : ''}`, form[key])));
     const type = needsType(form[key]) ? field('Against what', pick(`${label}: against what`, form.types[form[key]] || '',
       (v) => { form.types[form[key]] = v; }, option('', 'Choose ...', form.types[form[key]] || ''),

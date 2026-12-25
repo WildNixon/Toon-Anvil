@@ -570,7 +570,7 @@
 :where([data-seat='dm']) .loot-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--etch); }
 :where([data-seat='dm']) .loot-name { flex: 1 1 180px; font-size: 14px; overflow-wrap: anywhere; }
 :where([data-seat='dm']) .loot-give { display: flex; gap: 8px; min-width: 0; }
-:where([data-seat='dm']) .loot-give select { flex: 0 1 200px; min-width: 0; min-height: 44px; font-size: 16px; }
+:where([data-seat='dm']) .loot-give select { flex: 1 1 110px; max-width: 200px; min-width: 0; min-height: 44px; font-size: 16px; }
 :where([data-seat='dm']) .loot-give button { flex: none; min-width: 64px; min-height: 44px; }
 :where([data-seat='dm']) .loot-gift { margin-top: 18px; }
 :where([data-seat='dm']) .loot-gift .loot-line { align-items: end; border-bottom: 0; }
@@ -734,10 +734,11 @@
 :where([data-seat='dm']) .drawer-thing { padding: 12px 0; border-top: 1px solid var(--etch); }
 :where([data-seat='dm']) .drawer-thing h4 { margin: 0; font: 600 17px/1.3 var(--ui); overflow-wrap: anywhere; }
 :where([data-seat='dm']) .drawer-thing p { margin: 2px 0; overflow-wrap: anywhere; }
-:where([data-seat='dm']) .drawer-thing .loot-give { margin-top: 8px; }
+:where([data-seat='dm']) .drawer-thing :is(.loot-give, .btnrow) { margin-top: 8px; }
 :where([data-seat='dm']) .loot-give { flex-wrap: wrap; }
 :where([data-seat='dm']) .drawer .act, :where([data-seat='dm']) .drawer summary { min-height: 44px; }
 :where([data-seat='dm']) .drawer summary { display: flex; align-items: center; }
 :where([data-seat='dm']) [data-out-of-drawer] :is(select, input, button) { min-height: 44px; font-size: 16px; }
 :where([data-seat='dm']) [data-out-of-drawer] > div { min-width: 0; max-width: 100%; }
 :where([data-seat='dm']) [data-out-of-drawer] select { max-width: 100%; }
+:where([data-seat='dm']) .shop-rule[data-out-of-drawer] input[type='number'] { width: 11ch; }

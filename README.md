@@ -87,7 +87,7 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Homebrew** | Ingests PDF / HTML / Markdown / JSON / text, by file, folder or paste, with everything correctable before it is saved. Balance verdict, auto-balance, play guide, and all four outputs (page, sheet HTML, sheet PDF, JSON). |
 | **Emulator** | Campaigns 1→20, seeded and reproducible. Per-feature ablation with bootstrap confidence intervals. "Plays most like" on measured behaviour. |
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies, and the skills a species gives. |
-| **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. |
+| **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. A thing the DM has not said the truth of is only its look. Spells and features given to others count on their sheets and run out by themselves. Trades between heroes, and a party chest. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
 | **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
@@ -287,12 +287,22 @@ screen, and **See it as a player** shows what one player has on their phone.
 |---|---|
 | **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
 | **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
-| **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
+| **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, the **drawer** of things you made, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
 | **World book** | Everybody and everything written down: people, factions, places, lore, quests, handouts and events, linked to each other. Each text says who can read it, and **Reveal** shows it to everybody or to chosen heroes. New things start hidden. Also here: who knows whom, and the whole world out as Markdown notes and back in. |
 | **Story** | The whole party's event log as it happens — every roll, purchase and promise with the character's name on it — plus the open threads: promises unkept, secrets unused, NPCs met once. Headed by day and session, searchable, one campaign at a time, and exported whole as Markdown, a printable page or JSON. Read-only: the story is what the table did. |
 | **Lobby** | Where a session starts, for both seats: the DM sets the campaign (resume one, begin from a book, drop a PDF, or start blank), opens the table — the code shows big, with a join link and QR, and only to the DM's seat — and everyone waits in one queue that shows who has arrived, what they picked, and what the room is playing. |
 | **Setup** | Before the campaign: forge a **quick party** of ready SRD heroes for the join gate, the forge toggle, and the homebrew workshop — homebrew is added and accepted by the DM here, before the start, and stays a DM-only tool after. Hosting itself lives in the Lobby; Setup keeps a status strip and Close for disaster recovery. |
+
+**The drawer is where you make a thing and keep it.** Choose what it is made
+on, one or two things it does and a quirk, or roll one. Its name, its rarity
+and its price come from those. It waits where no player can see it until you
+give it to a hero, put it in the party chest or put it on the shelf of a shop.
+Give it **veiled**, and the hero has what it looks like, in your words: a plain
+sword still swings, and the rest is not sent to any player's screen. Whoever
+holds it when you press **Say what it is** then has the thing itself in its
+place. Treasure out of a hoard, or out of a book by its name, can be given
+veiled too.
 
 **Treasure and improv results still say where they came from** — SRD content
 is marked `SRD`, authored tables are marked `authored`, and a DM reading one
@@ -785,7 +795,7 @@ Two harnesses run in the browser once the server is up:
 | Page | Asks |
 |---|---|
 | `/sim/sim.html` | **Is this subclass balanced?** Campaigns, ablation, auto-tune. |
-| `/sim/gym.html` | **Does the app work?** Graded integration tests across 43 suites. |
+| `/sim/gym.html` | **Does the app work?** Graded integration tests across 45 suites. |
 
 ### The application gym
 
@@ -819,10 +829,11 @@ Two rules keep it honest:
 - **The coverage bar rises when the suite grows.** A fixed bar goes green
   forever while the ratio of tested to shipped quietly falls.
 
-**Include UI tier** drives the real app the way a person does — 75 journeys
+**Include UI tier** drives the real app the way a person does — 76 journeys
 that click, type, and then check what the *screen* says. It builds a
 character, levels it, damages it, rests it off, toggles conditions, generates
-a shop and buys something, runs an encounter through initiative, records a
+a shop and buys something, is given a thing and told later what it is, runs an
+encounter through initiative, records a
 roleplay beat and finds it in the chronicle, exports for a DM, searches the
 bestiary, ingests the shipped example end to end, seats a second client and
 keeps the two in step, and plays on a phone-width screen.
@@ -841,12 +852,12 @@ suite gets ignored, and an ignored suite is worse than none.
 across runs.
 
 **Mutation check** answers the question a green suite cannot answer about
-itself: *would it notice if something broke?* It injects 48 mutations, each a
+itself: *would it notice if something broke?* It injects 51 mutations, each a
 known defect — resistance that stops halving, hit points allowed to go
 negative, resource pools that never refuse, roll tables that pick an index
 instead of rolling the die, encounters that ignore the monster cap, a change
 feed that re-renders a tab on its own writes, a dice feed that forgets its
-allowlist — and confirms the board goes red for each. It is a bar, not a
+allowlist, a drawer that gives one thing twice — and confirms the board goes red for each. It is a bar, not a
 note beside the board: a mutation that survives fails the run, because it
 names a defect class the gym cannot see, and the response is to write the
 missing assertion, not to enjoy the green.
