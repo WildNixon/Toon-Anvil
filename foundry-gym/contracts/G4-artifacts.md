@@ -575,3 +575,48 @@ A break may make lines of another requirement wrong as well; only its own is pro
 ## Amendments
 
 None yet. Each one: the date and time, who wrote it, whether counted data existed, what changed and why.
+
+### Amendment 1: 2026-12-25T02:19+00:00, TMP-15 (builder), before any 3.11 code
+
+No counted data exists: `foundry-gym/series/G4.json` is not there. No line of 3.11 code was written, and no collector. It
+answers `G4-grader-notes.md`. ("None yet" above is from before it.) Where this amendment and the text above differ, this one holds.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.11-design.md`, which the lane does not read. In the lane and its
+prereg: two more fields of a made armour, Q3 is graded now, `sent` in `routes.jsonl`, `later` in `shelf.jsonl`, the variety of `rolls.jsonl`, and the coverage lines marked **least**.
+
+**Q1. Made armour keeps what its base asks.** The book fields taken from an `armor` base and from the `shield` are `kind`, `category`, `weight`, `ac`,
+**`strength`** and **`stealth`**. The last two are copied as the book spells them (`"Str 15"`, `"Disadvantage"`), and are absent when the book has `"--"` there. So a made Plate Armor has
+`strength` `"Str 15"` and `stealth` `"Disadvantage"`, a made Padded Armor `stealth` alone, a made Chain Shirt and a made shield neither. Weapons and worn things never have them. The SRD's magic armour keeps both too: its
+Mithral Armor says of itself, as its own property, that it does not.
+
+- They are fields of `item`, so of `thing`, and so of the `entry` of `hands.jsonl`, of `bought`, and of a told entry in `said.jsonl`: "every field of `thing`" holds as it stands.
+- The veiled entry does not have them. It names its `base`, which every player's book has.
+- **Least**, in `made.jsonl`: 4 sound lines of armour with `stealth`, 2 of them with `strength` too, and 2 of armour or shields with neither. This lane grades the record. `worn.jsonl` still has no hero without the Strength.
+
+**Q2, Q4 and Q7** are as the grader reads them. `why` is `"ok"` for a hand-over that was done; `event` has `type`, `characterId` and `payload` alone; a refused line repeats record and hero; `stranger` is compared without its order; `speeds` always has both keys. `GET /api/drawer/<id>` by `dm`, of a
+record that is there and whole, is 200 and an object whose `id` is that id; the DM has no other lines than the three lists and that. For the other readers, `unseated` among them, `GET /api/drawer` with any query is 200 and the JSON list `[]` itself, with no object around it.
+
+**Q3. Forms left open.**
+
+- A recipe's `name` that is there and is neither text nor null: the code `name`. (Then `taken` is not looked at.)
+- A `quirk` whose `id` is null is a quirk with no `id`: it is taken by its `words`.
+- A `day` that is no whole number, of a campaign that is there: `day` of the record is null, and `event.payload` has no `day`. The same in `hands`, `veil` and `said`.
+- A `veiled` or `known` record whose `cover` is null: everything as it stands, and `was` in the payload is null.
+- `to` of spaces only is text and not empty. What `rollRecipe()` gives has no `name` key at all.
+
+A line with one of these is graded so. None is asked for.
+
+**Q5.** No line of `worn.jsonl` has more than three made things that are attuned, nor two shields worn at one time.
+
+**Q6. What the asker sent is no leak.** A new field of each line of `routes.jsonl`: `sent` (text or null), the body of the request as sent; null when there is none. A word of `secrets` that stands in `path` or in `sent` (letter case aside, percent escapes read) is not looked for in that line; every other one is. So an answer that
+repeats the id it was asked for is no leak, and one that says the thing's name, or another record's id, is. All else stays: with `names` the answers must still be alike once the ids are replaced, so a server cannot say "no such thing" for one and "not yours" for the other. A `sent` holds nothing of the record but its id. Every line
+of a reader other than `"dm"` keeps at least one secret that is looked for.
+
+**Q8. Seeds differ.** `rolls.jsonl` holds, over and above the 24 lines, 12 lines with `fits` null and `rarity` null and the seeds 1 to 12: **the listed seeds**. Two recipes are the same when `base`, `properties` in their order (with `type`) and `quirk` agree. At least two thirds of the 12 recipes, 8, must differ: the number of different ones among them
+is counted, and when it is under 8 each listed line whose recipe an earlier listed line already has is a wrong unit. `rolls.jsonl` has at least 36 lines.
+
+**A made thing is never restocked.** 3.9 lets carts fill a shelf again. A made thing is one of its kind, and none comes back, whatever its `kind` and `rarity`. A new field of `shelf.jsonl`: `later` (list, one for each of `drawn`, in order): how many of that row are left on day 365, after all of its `qty` were sold on day 1, as the
+shipped `standing()` of `stock.js` answers for the opened shop and records made by 3.9's `purchaseEvent()`. The truth is 0 for each one whose `thing.made` is true. For a thing that was not made here it is not graded: 3.9's rule holds, by its kind and rarity. **Least:** 8 lines with a made thing in `drawn`, 3 of them a weapon, armour or shield (a plain row of that kind
+would come back) and 3 of rarity Common (whose chance is 1).
+
+**The grader's F1 to F6 and B1 to B4** are taken as they stand, F5 as changed by Q6, and are promises of the command's cases now. For F1: the command writes over a `manifest.json` that is there already. For F2: `GYM_RUN_DIR` may be a folder inside a run folder.

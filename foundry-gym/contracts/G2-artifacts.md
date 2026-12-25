@@ -462,3 +462,79 @@ A fault in these steps of a screen's own code would not show here; the project's
 ## Amendments
 
 Each one: the date and time, who wrote it, whether counted data existed, what changed, why, and what it moves.
+
+### Amendment 1: 2026-12-25T02:19+00:00, TMP-15 (builder), before any 3.9 code
+
+No counted data exists: `foundry-gym/series/G2.json` is not there. No line of 3.9 code was written, and no collector. It
+answers `G2-grader-notes.md`. Where this amendment and the text above differ, this one holds.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.9-design.md`, which the lane does not read. In the
+lane and its prereg: Q0's least numbers, Q1 to Q3 are graded now, a sale's day in `shelf_days`, the player's side of
+`regard`, and the coverage lines marked **least** below.
+
+**Q0. `"ways"`.** Rule 5 of `haggle.jsonl` keeps its order, and `"caught"` stands before `"ways"`. So `"ways"` is never the
+answer: it is struck from rule 5 and from the refusals the cases must hold. **Least**, in its place: 2 refused lines where this
+hero lost by all three ways that day. Their `why` is `"caught"`, unless `"off"`, `"regard"` or `"floor"` holds before it.
+
+**Q1. A purchase whose day is no whole number.** A day is a **whole number** when it is a number with no part after the point
+(so -5 is one, and 2.5, `"3"`, true and null are not).
+
+- `demand.jsonl`: an entry of `bought` whose `day` is not a whole number adds nothing to `steps`. One below 0 is a day like
+  any other: `age = campaign.day - day`. With `campaign` null, `demand` is 1 whatever the days are.
+- `shelf_days.jsonl`: rule 1 becomes: *the day of a sale is `max(0, day)` when it is a whole number. A sale with any other day
+  is left out: it takes nothing off the shelf and no cart brings it back.* Rules 2 to 5 are worked out over the sales that are left. Rule 6
+  (a look with `day` null: the campaign counts no days) counts **every** sale of the row, whatever its day.
+- `regard.jsonl` asks no day: such a purchase counts as coin spent like any other.
+- **Least:** `demand` 2 lines with such a purchase of the same thing in the same region; in `shelf_days` the 4 lines of sales with
+  a day that is null, part of a day, below 0 or text stay as asked, and in the three that are left out some dated look has another `left` than if the
+  sale had counted.
+
+**Q2. `ripples.jsonl`.** `value` of a `stand` and of each entry of `both` is a number, and is made `held(round(value), -10, 10)` before anything
+else; `delta` and `standings` use that. When `both` sets one faction more than once the last one counts and the others are as
+if not there: `delta` is that value less the standing from before the save, once. A `stand`, or an entry of `both`, for a faction that
+is not there changes nothing and suggests nothing; the other entries of the `both` count as they are. A `delta` of 0 adds no entry.
+**Least:** 2 lines with a value past 10 or below -10, 1 with one faction set twice, 1 with a faction that is not there.
+
+**Q3. `steps.jsonl`, and every regard and standing.** Text is not a number, whatever stands in it, and nor are true and false: they
+read as no standing, so `n` is 0. `"3"` gives `"Neutral (0)"`, and `chart_dm` and `chart_player` `"Neutral"`. `tie` of such a line is not graded, as above. **Least:** 1 of
+the 5 other values is text that reads as a number.
+
+**Q4. `regard.jsonl`: what a player is sent.** A player is never sent `custom`, nor how much coin the party has spent when the DM last
+spoke, whether or not the shop follows a faction. A phone cannot work the raise out without them, so **the server says the regard
+in effect**: the shop as a player is sent it has a field `regard`, `now` of the rules above and nothing else, worked out by the server from the shop's
+record and the purchases in the Story. The DM, and an app with no table, are sent the record as it is, with `custom` and no `regard`.
+
+- `player.standing` and `player.step` stay as they are: `now` and `step` of the last step, given by the same shipped function from the shop as
+  sent. The function takes `regard` as it stands and counts no coin again.
+- `player.custom` is **null in every line**. (`{ "on": false }` for a shop that follows a faction is struck.)
+- Two new fields of `player`: `regard` (number or null: the field as sent) and `fields` (list of text: the name of every field of
+  the shop as sent, order not promised). One new field of the line: `record_fields` (list of text: the name of every field on the DM's record at the end).
+- The truth: `regard` equals `now` of the last step. `fields` is `record_fields` less `factionId` and `custom`, and `regard` with them, and nothing more.
+- The server is handed the row's `log` as its Story. In a run with `G2_BREAK` `demand` it is handed an empty one, as the app is.
+- This is not a secret that the Story keeps as well: a player reads each purchase there with its price, as today. What is refused is the
+  shop's own count, and with it whether the DM switched custom off.
+
+**Q5. A purchase with a `day` where `campaign` is null.** As the grader reads it: a record has a `day` only when there is a campaign, and the record is not held to the case's `day`.
+
+**Q6. A shop that is not offered.** `after`, `changed`, `unknown`, `offered_after` and `twice_same` are all null.
+
+**Q7. What a case does not say.** As the grader reads it: a record is held to what its case says, and for the rest to the form under "`log`". A
+field that is taken off, or that the contract says is not there, may be missing or null. The `event` of `ripples.jsonl` has `characterId` null. `good` is always that of the record's own `item`.
+
+**The SRD, S1 to S5.** What the SRD says is quoted from `app/data/compendium/glossary.json`; the rest is **this app's own choice**, and the DM may rule otherwise at the table.
+
+| Point | The SRD | This app's own choice |
+|---|---|---|
+| S1, the DC | "a default DC equal to 15 or the monster's Intelligence score, whichever is higher" | 15 for every keeper, for a keeper has no Intelligence score here; and the DM's own number, 5 to 30. "The SRD's default" in rule 1 means this |
+| S2, a way that failed | "you must wait 24 hours (or a duration set by the GM) before urging it in the same way again" | the campaign's day stands for the 24 hours; with no days counted the way stays shut |
+| S2, more of haggling | nothing | that haggling is by three ways, the number of tries, 5% and more for a win, 5% for a loss, 10% for a failed threat, and that a lie found out ends the day |
+| S3, Hostile | "You have Disadvantage on an ability check to influence a Hostile creature" | a Hostile or an Unfriendly keeper does not haggle at all. The SRD has it so for one who is Unwilling: "no ability check is necessary; it doesn't comply" |
+| S3, Friendly | "You have Advantage on an ability check to influence a Friendly creature" | that Revered counts as Friendly |
+| S4, a thing that is used up | not in the app's data | half price for a potion and for ammunition only. Dust, beads and the like are priced whole, for the data has no mark for them |
+| S5, selling | not in the app's data | half of what was paid, times the region's dial of 0.5 to 2, so up to all of it and never more |
+| Restocking, demand, good custom, ripples, the five steps and their prices | nothing | all of it |
+
+**The grader's readings and least numbers.** "How the least numbers are read", the table "Added by this prereg" and F1 to F5 are taken as they stand, and are promises of the
+command's cases now. For F1: `GYM_RUN_DIR` may be a folder inside a run folder; the command does the same there.
+
+**What 3.11 adds.** A row that has `made` true (a thing the DM made) never comes back, whatever its `kind` and `rarity`. No line of this lane has such a row; G4 grades it.

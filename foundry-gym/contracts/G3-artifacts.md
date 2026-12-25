@@ -560,3 +560,75 @@ no longer dropping `asked`, rows of that requirement are wrong, and the command 
 ## Amendments
 
 None yet. Each one: the date and time, who wrote it, whether counted data existed, what changed and why.
+
+### Amendment 1: 2026-12-25T02:19+00:00, TMP-15 (builder), before any 3.10 code
+
+No counted data exists: `foundry-gym/series/G3.json` is not there. No line of 3.10 code was written, and no collector. It
+answers `G3-grader-notes.md`. ("None yet" above is from before it.) Where this amendment and the text above differ, this one holds.
+
+**What this moves.** This file (so its pin), and `docs/foundry/research/3.10-design.md`, which the lane does not read. In the lane and its
+prereg: Q1 to Q11 are graded now, `settled.jsonl` has new fields, `circle-of-death` has other names, and there are coverage lines marked **least**.
+
+**Q12. The two fields named `pact`.** The input of a `"to points"` step is **`by_pact`** (true: a Pact Magic slot is given up; false: an ordinary
+one). It is on every `"to points"` step and on no other, and is part of "same unit". `pact` is the answer, on every step: the Pact Magic
+slots left. Where "The truth" says "for `pact` true" it means `by_pact`.
+
+**Q1. Plant Growth** (`concentration.jsonl`). `castingTime` names two times, "Action (Overgrowth) or 8 hours (Enrichment)", and is the only one that does. The
+app casts the first, Overgrowth, so by the rule as it stands the casting needs no Concentration, and a line with it is graded so. The Enrichment is
+not offered as a casting; the sheet says that its 8 hours need Concentration.
+
+**Q2. A price in a name** (`materials.jsonl`, rule 4). The price is the **first** place in the name, from the left, that fits
+`[0-9][0-9,]*(\.[0-9]+)?`, then any spaces, then `GP` in any letter case with no letter after it. The commas are left out, and the worth is
+`floor(number x 100 + 0.5)` copper: `2.5 GP` is 250. When that is 0 the worth is not known. No name has a number that begins with a point.
+
+**Q3. Circle of Death.** Its text asks for "the powder of a crushed black pearl worth 500+ GP", so the powder is the thing asked for. Its row in the table
+becomes: names `black pearl powder`, `powdered black pearl`, `black pearl dust`, `crushed black pearl`; price 500; consumed no; kind thing (the powder of one
+pearl). Rules 1 to 7 are as they stand. So "Powdered black pearl" and "Powder of a crushed black pearl" fit, and a whole "Black Pearl" does **not**: as with *Stoneskin* and a whole
+diamond, the sheet warns and the table decides.
+
+**Q4. A yes that comes again** (`turns.jsonl`). A question is known by its turn key and the number of names in the list. A cast that counts,
+with `reuse` true, asks nothing when a question with the same two had `say` `"yes"` earlier in the script, also when an undo stands between: `asked` is empty and `ok` true. With `reuse` false, or when no such
+question had its yes, the rules are as they stand.
+
+**Q5 to Q10. `settled.jsonl` follows the SRD** where the app's data states a rule. The texts are in `spells.json`, `conditions.json` and the `traits` of `monsters.json`. **The type** of a
+foe is the monster's `type`; a **trait** is an entry of its `traits`, by `name`. A foe with no monster has neither.
+
+New fields of a foe. Input: `hp_max` (whole number, `hp` or more). Answers: `healed` (number: hit points regained; null where `landed` is null), `stays` (object or null, Q10) and `leaves` (list
+of text, below; null when `open` is false). The truth, in place of the list above where they differ:
+
+1. **`fails`** is also true when `ask.spellId` is `blight` and the type is `plant` (Q6: "A Plant creature automatically fails the save").
+2. **Disadvantage** also when `ask.spellId` is `shatter` and the type is `construct` (Q5: "A Construct has Disadvantage on the save"). It meets Advantage as Restrained does: a golem with Magic Resistance rolls `"normal"`.
+3. **Each entry of `ask.damage`** by itself, `n` its amount, in this order. `half(n)` is half rounded down.
+   1. *The save.* With **Evasion**: `n = 0` on a save, `half(n)` on a failure. Else: on a save `half(n)` when `ask.half` is true and 0 when not; on a failure `n`. Evasion holds (Q8) when a trait
+      is named `Evasion`, `ask.save` is `"dex"`, `ask.half` is true, and `conditions` holds none of Incapacitated, Paralyzed, Petrified, Stunned, Unconscious (each of them brings Incapacitated, and then "It can't use this trait").
+   2. *Resistance.* `half(n)`, **once**, when the monster resists the type or `conditions` holds Petrified (Q7: "You have Resistance to all damage"). Petrified counts for a foe with no monster too.
+   3. *Vulnerability.* Doubled.
+   4. *Absorption* (Q9). When a trait is named `<Type> Absorption` and the entry is of that type, `healed` grows by `n` and the entry lands 0. These are `clay-golem` acid, `flesh-golem` and `shambling-mound` lightning, `iron-golem` fire.
+   5. *Immunity.* Else, when the monster is immune, the entry lands 0. Else it lands `n`.
+4. `landed` and `healed` are the sums. `hp_after = min(hp_max, max(0, hp - landed + healed))`, all at one time. (The data does not say which is first when one spell does both; this is the app's choice.)
+5. **Undead Fortitude** (Q10). When a trait has that name, the `hp_after` of rule 4 is 0, and no entry of type `radiant` landed more than 0, the foe makes the Constitution save of its trait: `stays` is `{ "dc", "face", "total", "saved" }`, with
+   `dc = 5 + landed`, `face` 1 to 20 (which is not promised), `total = face + abilities.con.save`, `saved` true when `total >= dc`. Saved: `hp_after` is 1. The app rolls it for a ticked foe also when `said` is there. In
+   every other case, and for a foe not ticked, `stays` is null.
+6. **What is left to the DM.** `leaves` is what the card names because the app does not settle it. For a foe with a monster: the names of its traits, whole and in the monster's order, that begin with `Legendary Resistance`, `Greater Magic Resistance`, `Aura of Authority`,
+   `Bloodied Frenzy` or `Misty Escape`, or whose text holds the words `dies only if` (`troll`, `troll-limb`: Regeneration). For a foe with no monster: `["Construct"]` when `ask.spellId` is `shatter`, `["Plant"]` when it is `blight`, else empty. It
+   is given for every foe when `open` is true, ticked or not, and changes no other answer but the next.
+7. **`events`.** `damage_dealt` as above. `kill` when `hp_after` is 0, **save** when the foe has a trait that begins with `Misty Escape`, or one whose text holds `dies only if`: it stands at 0 hit points, no `kill` is written, and the DM says what becomes of it. Regained hit
+   points and the save of rule 5 are in no record: a player would read a foe's trait there.
+
+"No row has a `rakshasa`" and "No monster in a row has a defence said in more words than the type's name" stay promises. Allies who stand in an Aura of Authority are the DM's.
+
+*Worked.* Fireball, 28 fire, DC 15, half. An assassin (`hp` 97) that saves: `landed` 0; that fails: 14. A Petrified ogre fails without a die: 14. An iron golem of 100 of 252, failing: `landed` 0, `healed` 28, `hp_after` 128. A zombie of 15 that fails: `landed` 28, `stays.dc`
+33, so it falls; of 10 and an ask of 11 that lands whole, `dc` is 16. A troll of 20: `hp_after` 0, `damage_dealt` and no `kill`, `leaves` `["Regeneration"]`.
+
+**Least** in `settled.jsonl`, for ticked foes in open lines, inside the 40: 2 of Shatter and a Construct, one of them with Magic Resistance; 2 of Blight and a Plant; 2 Petrified with damage; 3 with Evasion, a save and a failure among them (`said` may be used) and one kept from it by a
+condition; 3 that regain, 1 of them held at `hp_max`; 3 with `stays`, 1 of them saved, and 1 zombie at 0 by `radiant`; 2 at 0 with no `kill`, the `vampire` and a troll; 3 with a `Legendary Resistance` in `leaves`; 1 of Shatter or Blight with no monster. Which face a die shows is fixed by the
+command's sequence, so its cases are chosen to show these.
+
+**Q11. `clean`.** A number written with a point (`15.0`) is not a whole number for the server: as `dc` the answer is null, as `amount` the entry is dropped, as `targets` it is left out. An entry of `damage` with a good `amount` and no `type` at all is the same as `type` null: it is
+kept, as `{ "amount", "type": null }`.
+
+**Q14 and the last sentence of "What the builder does not promise".** Of the two sentences, one **is** in the repository's data: `glossary.json`, the entry `magic` (the Magic action): "If you cast a spell that has a casting time of 1 minute or longer, you must take the
+Magic action on each turn of that casting, and you must maintain Concentration while you do so." The other, one spell slot a turn, is in none of the files under `app/data/compendium`; they were searched for it. Its source is the SRD 5.2.1 document, the chapter on Spells, "One Spell with a Spell Slot per Turn":
+on a turn you can expend only one spell slot to cast a spell. It is given from memory, and the reviewer of 3.10 checks it against the document.
+
+**Taken as the grader has them:** Q13 (an undo empties the list, though one slot of that turn may still be spent), Q15 (each kind of damage is halved by itself; the SRD's words allow half the sum too, and this is the app's choice), Q16, Q17, Q18, Q19 and Q20; F1 to F6; B1 to B6. They are promises of the command's cases now.
