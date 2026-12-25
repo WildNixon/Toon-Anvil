@@ -148,11 +148,13 @@ export async function changeScene(scene, fn, { act = letters(10) } = {}) {
   // Pressed before: what is stored says whether that one is in, and the copy
   // in this window does not. A browser's own store takes any save as it comes,
   // so there it is always looked at first.
-  const look = tried.has(act) || db.mode !== 'server'
-    ? { read: async () => { const now = await db.get('scenes', scene.id); if (!now) throw gone(); return now; } } : {};
+  const stored = { read: async () => { const now = await db.get('scenes', scene.id); if (!now) throw gone(); return now; } };
+  const looks = tried.has(act) || db.mode !== 'server';
   tried.add(act);
   try {
-    const out = soundScene(await changeRecord('scenes', scene, change, look));
+    let out = soundScene(await changeRecord('scenes', scene, change, looks ? stored : {}));
+    // Nothing to change in the copy that was here. That is an answer only when the stored one says it too.
+    if (!looks && !out.acts.includes(act)) out = soundScene(await changeRecord('scenes', scene, change, stored));
     tried.delete(act);
     return out;
   } catch (err) {
@@ -387,11 +389,13 @@ async function surely(kind, id, isIn, save) {
   }
 }
 
-/** One line in the Story, by an id that says which: looked for first, so it is there once. */
+/** One line in the Story, by an id that says which: looked for before it is written, and again when nobody answered. */
 async function once(type, payload, { id, characterId = null, ...opts }) {
-  const there = await db.queryEvents({ type, limit: 0 });
-  if (there.some((e) => e.id === id && (e.characterId || null) === characterId)) return;
-  await log(type, payload, { ...opts, id, characterId });
+  const isIn = async () => (await db.queryEvents({ type, limit: 0 })).some((e) => e.id === id && (e.characterId || null) === characterId);
+  if (await isIn()) return;
+  try { await log(type, payload, { ...opts, id, characterId }); } catch (err) {
+    if (!await isIn().catch(() => false)) throw err;
+  }
 }
 
 const isDone = (due) => !list(due.people).length && !due.faction && !said(due.rumour) && !list(due.secrets).length && !due.end;

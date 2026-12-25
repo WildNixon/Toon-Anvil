@@ -227,6 +227,8 @@ class WhatAPhoneIsSent(Talks):
 
 class WhoSavesOne(Talks):
     def test_only_the_dm(self):
+        for rules in (table.SHARED_KINDS, table.HIDES_WHOLE, serve.COPY_KINDS):
+            self.assertIn("scenes", rules)
         self.talk()
         for token, status in ((self.ann, 403), (None, 401)):
             for path in ("/api/scenes/scn-abc", "/api/scenes/scn-none", "/api/scenes/scn-abc?changed=title"):
@@ -308,7 +310,7 @@ class WhatIsHeard(Talks):
         self.addCleanup(conn.close)
 
         def said():
-            while True:
+            for _ in range(40):          # a word now and then that nothing changed keeps the line open for ever
                 got = res.fp.readline()
                 if got.startswith(b"data: "):
                     return json.loads(got[6:])
@@ -395,6 +397,9 @@ class AMove(Talks):
         for token, hero in ((self.ann, "bo"), (self.bo, "ann"), (self.dm, "ann"), (self.ann, "nobody")):
             self.assertEqual(self.send(move(1, hero), token=token).status, 403)
         self.assertEqual(self.post("/api/events", [move(1)]).status, 401)
+        # Nor does a DM with a hero of their own: they have the panel.
+        table.set_owner(table.whoami(self.dm)["id"], "cy")
+        self.assertEqual(self.send(move(1, "cy"), token=self.dm).body["error"], "a move in a talk is from a player at the table")
         self.assertEqual(self.moves(self.dm), [])
 
     def test_a_talk_that_is_not_on_takes_none_and_says_no_more(self):
