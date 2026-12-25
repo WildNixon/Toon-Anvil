@@ -14,7 +14,7 @@ import { fromCopper } from '../core/rules2024.js';
 import { activeCampaign } from '../core/campaign.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
-import { askSheet, atTheFoot, holdFocus } from './kit.js';
+import { askSheet, atTheFoot, giveBack, holdFocus } from './kit.js';
 import { CHEST, DM, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, worthOf } from '../core/trade.js';
 
 /* ---- who is looking ---- */
@@ -77,7 +77,7 @@ export async function step(what, body, buttons = []) {
     toast(err.message || String(err), 'bad');
     if (err.moved || err.gone) await readAgain();
     return null;
-  } finally { for (const b of buttons) b.disabled = false; back(); }
+  } finally { for (const b of buttons) b.disabled = false; giveBack(back); }
 }
 
 /** Without a server nothing announces that heroes changed. */
@@ -94,7 +94,7 @@ async function afterwards() {
 
 /* ---- the card ---- */
 
-const act = (words, onClick, look = '') => el('button', { type: 'button', class: `act small ${look}`, onClick }, words);
+const act = (words, onClick, look = '', keep = null) => el('button', { type: 'button', class: `act small ${look}`, 'data-keep': keep, onClick }, words);
 
 function stateWords(t) {
   const mine = myside(t);
@@ -139,17 +139,19 @@ export function card(t, { done = () => {} } = {}) {
   const mine = myside(t);
   const at = seat();
   const [a, b] = t.sides;
+  // By its trade: "Approve" on the next card is another button.
+  const own = (words, onClick, look) => act(words, onClick, look, `trade:${t.id}:${words}`);
   const box = el('article', { class: `trade-card is-${t.state}`, 'data-trade': t.id });
   const other = changed(t);
   if (other) {
     box.append(el('div', { class: 'trade-warn', role: 'alert' }, el('p', {}, 'This trade was changed a moment ago. Look at both sides again.'),
-      act('I have seen it', () => {
+      own('I have seen it', () => {
         looked.delete(t.id);
         if (word?.dataset.trade === t.id) dropWord();
         fillAll();
       })));
   }
-  const yes = (words, onClick) => { const button = act(words, onClick); button.disabled = other; return button; };
+  const yes = (words, onClick) => { const button = own(words, onClick); button.disabled = other; return button; };
   const go = (what, body, said) => async () => {
     if (box.dataset.busy) return;
     box.dataset.busy = 'yes';
@@ -176,18 +178,18 @@ export function card(t, { done = () => {} } = {}) {
   const rev = { rev: t.rev };
   if (running(t) && at === 'dm') {
     if (t.state === 'waiting') row.append(yes('Approve', go('approve', rev, became)));
-    row.append(act('Change it', change, 'ghost'), act('Refuse', async () => {
+    row.append(own('Change it', change, 'ghost'), own('Refuse', async () => {
       const note = await askNote();
       if (note !== null) await go('refuse', { note }, 'Refused. They can read why.')();
     }, 'ghost'));
   } else if (running(t) && db.mode !== 'server') {
     // It came with a copy of a table. One person at one screen agrees with nobody.
-    row.append(act('Call it off', go('no', {}, 'Called off.'), 'ghost'));
+    row.append(own('Call it off', go('no', {}, 'Called off.'), 'ghost'));
   } else if (running(t) && mine) {
     if (!mine.yes) row.append(yes('Yes, trade', go('yes', rev, became)));
-    if (mine.hero !== CHEST) row.append(act('Change my side', change, 'ghost'));
-    row.append(speaksFor(t.by) ? act('Call it off', go('no', {}, 'Called off.'), 'ghost') : act('No', go('no', {}, 'Turned down.'), 'ghost'));
-  } else if (t.state === 'done' && at !== 'player') row.append(act('Take it back', go('back', {}, 'Taken back.'), 'ghost'));
+    if (mine.hero !== CHEST) row.append(own('Change my side', change, 'ghost'));
+    row.append(speaksFor(t.by) ? own('Call it off', go('no', {}, 'Called off.'), 'ghost') : own('No', go('no', {}, 'Turned down.'), 'ghost'));
+  } else if (t.state === 'done' && at !== 'player') row.append(own('Take it back', go('back', {}, 'Taken back.'), 'ghost'));
   if (row.children.length) box.append(row);
   return box;
 }
@@ -200,7 +202,7 @@ const askNote = () => askSheet('Refuse this trade', (close) => {
 
 /** One trade over the screen, as it stands now. */
 export const openTrade = (id) => askSheet('A trade', (close) => {
-  const box = el('div', { class: 'trade-one' });
+  const box = el('div', { class: 'trade-one', tabindex: '-1' });
   return shows(box, () => {
     const t = known.find((x) => x.id === id);
     box.replaceChildren(t ? card(t, { done: () => close(true) }) : el('p', { class: 'muted' }, 'That trade is not here any more.'));
