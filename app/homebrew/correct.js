@@ -280,7 +280,8 @@ async function keep(x, { draw, saved }) {
     if (!x.looked && (record.effects?.length || suggestForItem(record).rules.length)) { x.open = true; draw(); toast('Look over what the sheet will do, then save it.', 'info'); return; }
     const wrong = itemWrong(x);
     if (wrong) { x.open = true; draw(); toast(wrong, 'warn'); return; }
-    if (!record.effects?.length) delete record.effects;
+    // "None of these" is an answer, and is kept, or the next look would tick them all again.
+    if (!record.effects?.length && !suggestForItem(record).rules.length) delete record.effects;
   }
   if (!x.had) record.id = idFor(record.name);
   x.busy = true;

@@ -11,7 +11,8 @@
 import { el, getState, inWords, setState, sources, toast } from '../core/store.js';
 import { changeRecord, compendium, db, notSaved } from '../core/db.js';
 import { logAfter } from '../core/events.js';
-import { ruled } from '../core/items.js';
+import { ruled, settleCharges } from '../core/items.js';
+import { plainBonus, plusUnder } from './parse-content.js';
 import { actionSheet } from '../ui/kit.js';
 import { saveCharacter } from '../app.js';
 import { ITEM_TYPES, itemProblems } from './effects.js';
@@ -32,13 +33,33 @@ export function openItem(x) {
 
 /** Its words were changed: what they said before goes, what they say now comes, and what was written by hand stays. */
 export function reread(x, before) {
+  const { record } = x;
+  // The weapon's own plus goes with its words. One that was never in them stays.
+  const plus = (r) => plainBonus(r.kind, r.text || '') || (/^weapon\b/i.test(r.kind || '') && plusUnder(r.text) ? 0 : null);
+  if (plus(before) !== plus(record)) { if (plus(record) === null) delete record.bonus; else record.bonus = plus(record); }
   if (!x.looked) return;
-  const old = suggestForItem(before).rules;
-  const now = suggestForItem(x.record).rules;
-  const was = new Set((x.record.effects || []).map(canon));
-  const known = new Set(old.map((r) => canon(r.effect)));
-  const own = (x.record.effects || []).filter((e) => !known.has(canon(e)));
-  x.record.effects = [...own, ...now.filter((r) => { const k = canon(r.effect); return known.has(k) ? was.has(k) : r.sure; }).map((r) => r.effect)];
+  const old = suggestForItem(before).rules.map((r) => r.effect);
+  const now = suggestForItem(record).rules;
+  const was = new Set((record.effects || []).map(canon));
+  const known = new Set(old.map(canon));
+  const own = (record.effects || []).filter((e) => !known.has(canon(e)));
+  // A new name or a mended comma makes no new rule: each is paired with the one
+  // it was, exactly, then but for name and words, then as the only one of its type.
+  const bare = (r) => (e) => canon({ ...e, text: null }).replaceAll(JSON.stringify(r.name || '').slice(1, -1), '\u0000').replaceAll(`"${r.id}-`, '"\u0000-');
+  const spare = new Set(old.keys());
+  const partner = new Map();
+  const pair = (a, b) => now.forEach((r, i) => {
+    if (partner.has(i)) return;
+    const j = [...spare].find((n) => a(old[n]) === b(r.effect));
+    if (j !== undefined) { spare.delete(j); partner.set(i, j); }
+  });
+  pair(canon, canon);
+  pair(bare(before), bare(record));
+  now.forEach((r, i) => {
+    const alike = [...spare].filter((n) => old[n].type === r.effect.type);
+    if (!partner.has(i) && alike.length === 1 && now.filter((y, k) => !partner.has(k) && y.effect.type === r.effect.type).length === 1) { spare.delete(alike[0]); partner.set(i, alike[0]); }
+  });
+  record.effects = [...own, ...now.filter((r, i) => (partner.has(i) ? was.has(canon(old[partner.get(i)])) : r.sure)).map((r) => r.effect)];
 }
 
 /** Tick or untick. A rule that hangs on a switch or on charges brings them along. */
@@ -172,7 +193,8 @@ export function makerPanel({ draw, row }) {
 /* giving it out                                                       */
 /* ------------------------------------------------------------------ */
 
-const heroSave = (hero, edit) => (getState().characterId === hero.id ? saveCharacter(edit) : changeRecord('characters', hero, edit));
+const heroSave = (hero, edit) => (getState().characterId === hero.id ? saveCharacter(edit)
+  : changeRecord('characters', hero, (c) => settleCharges({ inventory: structuredClone(c.inventory) }, edit(c))));
 
 /** Into the pack of a hero, as the weapon it is to be when it could be several. */
 export async function giveItem(record) {
@@ -198,10 +220,13 @@ export async function changeCopies(before, record) {
   const heroes = (await db.list('characters').catch(() => [])).filter((h) => (h.inventory || []).some(isIt));
   if (!heroes.length) return;
   if (!window.confirm(`${inWords(heroes.map((h) => h.name || 'Somebody'))} ${heroes.length === 1 ? 'has' : 'have'} "${before.name}" already. Change it in the pack too?`)) return;
+  const [{ madeOn }, equipment] = await Promise.all([import('../modes/shop/magic.js'), compendium('equipment')]);
+  // As the forge reads it: an item from before there was a box for the plus has it in its words.
+  const plus = madeOn(record, equipment)?.bonus;
   const over = (i) => {
     const { text, effects, attunementNote, ...rest } = i;
     return { ...rest, ...ruled(record), attunement: record.attunement, rarity: record.rarity, name: i.name.replace(before.name, () => record.name),
-      ...(i.magic ? { magic: record.name } : {}), ...(i.base ? { bonus: record.bonus || 0 } : {}), ...(record.attunement ? {} : { attuned: false }) };
+      ...(i.magic ? { magic: record.name } : {}), ...(i.base ? { bonus: plus ?? i.bonus ?? 0 } : {}), ...(record.attunement ? {} : { attuned: false }) };
   };
   for (const h of heroes) await heroSave(h, (c) => ({ ...c, inventory: (c.inventory || []).map((i) => (isIt(i) ? over(i) : i)) }));
   setState({ characters: await db.list('characters') });

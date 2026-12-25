@@ -212,6 +212,38 @@ def put(bag, arrived, coins, mark: str) -> tuple:
     return {**bag, "inventory": now, **({"currency": get_coins(bag.get("currency"), coins)} if coins else {})}, moved
 
 
+def _pools(bag) -> list:
+    """(thing's id, {pool: the name its charges are kept under}), as withRules() in app/core/items.js names them."""
+    seen, out = {}, []
+    for at, thing in enumerate(bag.get("inventory") or []):
+        rules = thing.get("effects") if isinstance(thing, dict) else None
+        name = thing.get("name") if isinstance(thing, dict) else None
+        if not isinstance(name, str) or not name.strip() or not isinstance(rules, list) or not any(isinstance(e, dict) for e in rules):
+            continue
+        seen[name] = seen.get(name, 0) + 1
+        called = f"{name} ({seen[name]})" if seen[name] > 1 else name
+        out.append((thing.get("id") or f"at-{at}", {e["name"]: f"{called}: {e['name']}" for e in rules
+                    if isinstance(e, dict) and e.get("type") == "resource" and isinstance(e.get("name"), str)}))
+    return out
+
+
+def settle_charges(before, after):
+    """Charges are kept by name. When the first of two wands goes, the other must
+    not take over its count. settleCharges() in app/core/items.js does the same."""
+    if not isinstance(after, dict) or not isinstance(before, dict) or not isinstance(after.get("resourceState"), dict):
+        return after
+    was, now = _pools(before), _pools(after)
+    if was == now:
+        return after
+    state = dict(after["resourceState"])
+    left = {tid: {pool: state.pop(key) for pool, key in pools.items() if key in state} for tid, pools in was}
+    for tid, pools in now:
+        for pool, key in pools.items():
+            if pool in left.get(tid, {}):
+                state[key] = left[tid][pool]
+    return {**after, "resourceState": state}
+
+
 def swap(sides, bags, mark: str) -> tuple:
     """Both sides out of their bags first, and then in: ([bag, bag], moved)."""
     lost, out = [], []
@@ -225,11 +257,12 @@ def swap(sides, bags, mark: str) -> tuple:
     (a, from_a), (b, from_b) = out
     b, moved_a = put(b, from_a, sides[0]["coins"], f"{mark}-a")
     a, moved_b = put(a, from_b, sides[1]["coins"], f"{mark}-b")
-    return [a, b], [moved_a, moved_b]
+    return [settle_charges(bags[0], a), settle_charges(bags[1], b)], [moved_a, moved_b]
 
 
 def give_back(sides, moved, bags) -> tuple:
     """What is still there of it goes home: ([bag, bag], what went, what is missing)."""
+    was = bags
     bags, went, missing = list(bags), [[], []], []
     for i in (0, 1):
         home, away = i, 1 - i
@@ -269,7 +302,7 @@ def give_back(sides, moved, bags) -> tuple:
             if bags[home] is not None:
                 bags[home] = {**bags[home], "currency": get_coins(bags[home].get("currency"), coins)}
         bags[away] = {**bags[away], "inventory": inv, **({"currency": purse} if sides[i]["coins"] else {})}
-    return bags, went, missing
+    return [settle_charges(w, b) for w, b in zip(was, bags)], went, missing
 
 
 def _home(bag, thing, other: str) -> dict:

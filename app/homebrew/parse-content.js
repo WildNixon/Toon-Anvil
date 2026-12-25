@@ -305,6 +305,31 @@ export function plainBonus(kind, text) {
   return said && !/\b(?:against|between|instead|if|when|until|during|for \d)\b/i.test(said[0]) ? Number(said[1]) : 0;
 }
 
+const CURSE_AT = [/(?:^|\n|[.!?]["\u201d]?\s+)(\**(?:curse|cursed)\**[.:])/i, /(?:^|\n)(\**curse\**)(?=\n|$)/i,
+  /(?:^|\n|[.!?]["\u201d]?\s+)((?:this|the) (?!target|creature|bearer|wearer|wielder|attacker|victim)[\w'\u2019 -]{1,40}? is cursed\b)/i];
+/** "Ember." at the head of a line: the next power, and no more of the curse. */
+const NEXT_HEAD = /^\**(?!curse)((?![^.]*\b(?:has|have|is|are|[Yy]ou|can)\b)[A-Z0-9][\w'\u2019 -]{2,40})\.\**(?:\s|$)/;
+
+/** A line that gives something and takes nothing is no part of a curse. */
+const GIFT = /\byou can\b|\b(?:advantage|resistance|immunity|darkvision|bonus)\b/i;
+const HARM = /\bcurse|\bdisadvantage|\bvulnerab|\bunwilling|\bremove|\bpenalty|\breduced|\b(?:can(?:'|\u2019)t|cannot) (?!be used)|\byou (?:must|take)\b/i;
+
+/**
+ * What an item's words say, and what only its DM should read yet: {text, curse}.
+ * A curse runs from where it is named to the next headed line, or to the end.
+ * Too much kept back is a box to tick; too little is the secret told.
+ */
+export function splitCurse(text) {
+  const src = String(text || '');
+  const found = CURSE_AT.map((re) => re.exec(src)).filter(Boolean).map((m) => m.index + m[0].length - m[1].length);
+  if (!found.length) return { text: src, curse: null };
+  const from = Math.min(...found);
+  const lines = src.slice(from).split('\n');
+  const next = lines.findIndex((l, i) => i > 0 && l.trim() && (NEXT_HEAD.exec(l.trim())?.[1].split(' ').length <= 6 || (GIFT.test(l) && !HARM.test(l))));
+  const curse = (next < 0 ? lines : lines.slice(0, next)).join('\n').trim();
+  return { text: [src.slice(0, from).trimEnd(), ...(next < 0 ? [] : [lines.slice(next).join('\n')])].filter(Boolean).join('\n'), curse };
+}
+
 export function parseMagicItem(text, meta = {}) {
   const src = String(text || '').replace(/\r/g, '');
   const lines = src.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -332,9 +357,8 @@ export function parseMagicItem(text, meta = {}) {
 
   // The notes to a star are read already.
   const words = body.filter((l) => !/^\*\s*\S/.test(l) || !/\*/.test(typeLine));
-  const cursed = words.findIndex((l) => /^\**(?:curse|cursed)\b\**[.:]/i.test(l));
-  const [curse] = cursed < 0 ? [null] : words.splice(cursed, 1);
-  const told = clean(words.join('\n'));
+  const { text: rest, curse } = splitCurse(words.join('\n'));
+  const told = clean(rest);
   if (!told) missing.push('description');
   const bonus = plainBonus(kind, told);
   const choices = rarities.length > 1 ? rarities : /varies/i.test(typeLine) ? [...new Set(raritiesIn(told))] : [];

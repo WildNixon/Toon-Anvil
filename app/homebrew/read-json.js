@@ -7,7 +7,7 @@
  */
 
 import { rulesOn } from '../core/items.js';
-import { plainBonus } from './parse-content.js';
+import { plainBonus, splitCurse } from './parse-content.js';
 import { slug } from '../core/rules2024.js';
 import { validateEffect } from './effects.js';
 import { fromMarkdown, plain, tidy } from './blocks.js';
@@ -207,8 +207,12 @@ const open5eSpell = (s) => ({ id: idFor(s.slug || s.name), name: str(s.name), le
   components: typeof s.components === 'string' ? s.components : [s.verbal && 'V', s.somatic && 'S', s.material && 'M'].filter(Boolean).join(', ') || null, material: str(s.material_specified || (typeof s.material === 'string' ? s.material : '')) || null,
   duration: str(s.duration) || null, concentration: s.concentration === true || /^yes/i.test(s.concentration), ritual: s.ritual === true || /^yes/i.test(s.ritual), text: str(s.desc), higherLevel: str(s.higher_level) || null, source: str(s.document__title) || null, custom: true });
 
-/** A plus in the words is the weapon's own, unless it only counts sometimes. */
-const plussed = (r) => { const bonus = plainBonus(r.kind, r.text); return bonus ? { ...r, bonus } : r; };
+/** A curse is the DM's to tell. A plus in the words is the weapon's own, unless it only counts sometimes. */
+const plussed = (r) => {
+  const { text, curse } = splitCurse(r.text);
+  const bonus = plainBonus(r.kind, text);
+  return { ...r, text, ...(curse ? { curse } : {}), ...(bonus ? { bonus } : {}) };
+};
 
 /** An item somebody kept from this app: its rules and its curse come along, to be looked over. */
 const ownItem = (i) => ({ ...open5eItem(i), attunement: i.attunement === true, attunementNote: str(i.attunementNote) || null, source: str(i.source) || null,

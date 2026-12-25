@@ -254,7 +254,7 @@ export function derive(character, sources = {}) {
   for (const e of byType('proficiency')) {
     if (e.kind === 'save') for (const v of e.values || []) saveProfs.add(v);
   }
-  const saveBonusOf = (ab) => totalOf(byType('save_bonus').filter((e) => !e.abilities || e.abilities.includes(ab)));
+  const saveBonusOf = (ab) => totalOf(byType('save_bonus').filter((e) => !burdened[e.unless] && (!e.abilities || e.abilities.includes(ab))));
   const checkBonus = totalOf(byType('check_bonus'));
   const saves = Object.fromEntries(ABILITIES.map((ab) => {
     const prof = saveProfs.has(ab);
@@ -559,6 +559,9 @@ export function derive(character, sources = {}) {
   const triggers = byType('trigger').map((e) => ({ ...e, from: e._from?.name }));
   const choices = picks.list;
   choices.push(...feats.choices, ...grown.choices);
+
+  // "Against your spell save DC", on a weapon.
+  for (const h of attacks.flatMap((a) => a.hitSaves || [])) if (h.dc === 'spell') h.saveDc = (casting || saveDcs[0])?.saveDc ?? null;
 
   /* ---- 11. inventory ------------------------------------------------- */
   const carried = (ch.inventory || []).reduce(

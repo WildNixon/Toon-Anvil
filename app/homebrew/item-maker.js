@@ -70,12 +70,30 @@ export function knobs(record) {
   return out;
 }
 
+/** Each "+1 bonus to this and that", up to the next such. */
+const phrases = (n) => new RegExp(`\\+${n}((?: magical)? bonus to (?:(?!\\+\\d)[^.;])*)`, 'gi');
+const PLUS = { ...Object.fromEntries(Object.entries(NAMED).map(([type, words]) => [`value:${type}`, new RegExp(`\\b${words}\\b`, 'i')])),
+  'bonus:weapon': /^(?: magical)? bonus to (?:the )?attack/i, 'bonus:armour': /^(?: magical)? bonus to (?:your )?(?:AC|armou?r class)/i };
+const ownPlus = (record) => (/^armou?r\b/i.test(record.kind || '') ? 'bonus:armour' : 'bonus:weapon');
+
+/** One number for two rules, "+1 bonus to AC and saving throws", turns for both. */
+function tied(record, key, from) {
+  const plain = ownPlus(record);
+  const has = Object.keys(PLUS).filter((k) => (k.startsWith('bonus') ? k === plain && record.bonus === from
+    : allRules(record.effects).some((e) => `value:${e.type}` === k && e.value === from)
+      // On armour its plus is not a second rule for armour class.
+      && !(k === 'value:ac_bonus' && plain === 'bonus:armour' && record.bonus === from && key !== k)));
+  const all = new Set([key === 'bonus' ? plain : key]);
+  const said = [...`${record.text || ''}\n${record.curse || ''}`.matchAll(phrases(from))].map((m) => has.filter((k) => PLUS[k].test(m[1])));
+  for (let n = -1; n !== all.size;) { n = all.size; for (const together of said) if (together.some((k) => all.has(k))) together.forEach((k) => all.add(k)); }
+  return all;
+}
+
 /** The same change made to a piece of words. */
 function inWords(text, key, from, to) {
   if (!text) return text;
   const [what] = key.split(':');
-  if (what === 'bonus') return text.replace(new RegExp(`\\+${from}(?= bonus to (?:the )?(?:attack|your AC|AC|armou?r class))`, 'gi'), `+${to}`);
-  if (what === 'value') return text.replace(new RegExp(`\\+${from}(?= bonus to [^.]*?${NAMED[key.slice(6)]})`, 'gi'), `+${to}`);
+  if (what === 'bonus' || what === 'value') return text.replace(phrases(from), (all, rest) => (key.split('&').some((k) => PLUS[k].test(rest)) ? `+${to}${rest}` : all));
   if (what === 'dc') return text.replace(new RegExp(`\\bDC (of )?${from}\\b`, 'g'), `DC $1${to}`);
   if (what === 'dice') {
     // "1d8 damage, or 2d8 if the target is a wall": the second goes along with the first.
@@ -97,7 +115,7 @@ function inRule(e, key, from, to) {
   const [what] = key.split(':');
   const x = { ...e };
   if (x.text) x.text = inWords(x.text, key, from, to);
-  if (what === 'value' && x.type === at && x.value === from) x.value = to;
+  if (what === 'value' && key.split('&').includes(`value:${x.type}`) && x.value === from) x.value = to;
   if (what === 'max' && x.type === 'resource' && x.name === at) {
     x.max = to;
     // "Regains 1 charge" of one charge is all of them.
@@ -122,13 +140,18 @@ function inRule(e, key, from, to) {
 export function turn(record, key, to) {
   const knob = knobs(record).find((k) => k.key === key);
   if (!knob) return record;
-  const value = knob.kind === 'dice' ? to : clamp(Math.trunc(Number(to)) || knob.min, knob.min, knob.max);
+  const plus = key === 'bonus' || key.startsWith('value:');
+  const all = plus ? [...tied(record, key, knob.value)] : [key];
+  const most = all.includes(ownPlus(record)) ? 3 : knob.max;
+  const value = knob.kind === 'dice' ? to : clamp(Math.trunc(Number(to)) || knob.min, knob.min, most);
   if (value === knob.value || (knob.kind === 'dice' && !partsOf(value))) return record;
   const next = clone(record);
-  next.text = inWords(next.text, key, knob.value, value);
-  if (next.curse) next.curse = inWords(next.curse, key, knob.value, value);
-  if (key === 'bonus') next.bonus = value;
-  if (next.effects) next.effects = next.effects.map((e) => inRule(e, key, knob.value, value));
+  // The kind of change is the first word: "value" for all that are pluses.
+  const change = plus ? all.sort((a, b) => b.localeCompare(a)).join('&') : key;
+  next.text = inWords(next.text, change, knob.value, value);
+  if (next.curse) next.curse = inWords(next.curse, change, knob.value, value);
+  if (all.includes(ownPlus(record)) || key === 'bonus') next.bonus = value;
+  if (next.effects) next.effects = next.effects.map((e) => inRule(e, change, knob.value, value));
   return next;
 }
 
@@ -140,7 +163,12 @@ export function shift(record, step) {
   const all = knobs(record);
   // From the far end, so that 13 -> 14 does not then meet the 14 that was there.
   const order = all.sort((a, b) => (step > 0 ? -1 : 1) * ((a.kind === 'dice' ? average(a.value) : a.value) - (b.kind === 'dice' ? average(b.value) : b.value)));
-  for (const k of order) out = turn(out, k.key, notch(k, step));
+  for (const k of order) {
+    // One that shares its number with another has gone along with that one.
+    const plus = k.key === 'bonus' || k.key.startsWith('value:');
+    if (plus && knobs(out).find((x) => x.key === k.key)?.value !== k.value) continue;
+    out = turn(out, k.key, notch(k, step));
+  }
   return out;
 }
 

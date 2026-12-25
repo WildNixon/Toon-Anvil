@@ -52,8 +52,11 @@ export const rulesOn = (item) => (list(item?.effects) ? item.effects : [])
   .filter((e) => dict(e) && Object.hasOwn(NEEDS, e.type) && NEEDS[e.type](e));
 
 const isWeapon = (item) => item.kind === 'weapon';
+/** A staff that says it is a weapon as well. */
+const AS_WEAPON = /\bwielded as a magic (?:quarterstaff|club|greatclub|mace|spear|dagger|javelin|handaxe|flail|warhammer|battleaxe|shortsword|longsword)\b/i;
 /** A magic weapon nobody has yet said the make of: its rules have nothing to be on. */
-export const needsMaking = (item) => /^weapon\b/i.test(item?.itemKind || '') && !isWeapon(item);
+export const needsMaking = (item) => Boolean(item) && !isWeapon(item) && item.kind !== 'armor'
+  && (/^weapon\b/i.test(item.itemKind || '') || AS_WEAPON.test(item.text || ''));
 
 /** 'equip', 'attune' or 'on': what is still to be done before its rules count. */
 export function itemState(item) {
@@ -70,6 +73,53 @@ const fromPack = (rules) => {
 
 const canon = (e) => JSON.stringify(Object.keys(e).sort().map((k) => [k, e[k]]));
 
+/** Every thing with rules: {item, id, every, pools, called}, `called` the name a pool of it goes by on the sheet. */
+function withRules(inventory) {
+  const names = new Map();
+  return (list(inventory) ? inventory : []).flatMap((item, at) => {
+    const every = dict(item) && line(item.name) ? rulesOn(item) : [];
+    if (!every.length) return [];
+    const copy = (names.get(item.name) || 0) + 1;
+    names.set(item.name, copy);
+    const pools = every.filter((e) => e.type === 'resource').map((e) => e.name);
+    return [{ item, id: item.id || `at-${at}`, every, pools,
+      called: (pool) => (pools.includes(pool) ? `${item.name}${copy > 1 ? ` (${copy})` : ''}: ${pool}` : pool) }];
+  });
+}
+
+/**
+ * The hero after a change to the pack, with every thing's charges still its own.
+ * They are kept by name, and a name can pass to another: the first of two wands
+ * is dropped, or a wand gets a new name. What has left takes its count along,
+ * so that the next one of that name is full. tools/trading.py does the same.
+ */
+export function settleCharges(before, after) {
+  if (!dict(after?.resourceState) || !dict(before)) return after;
+  const [was, now] = [withRules(before.inventory), withRules(after.inventory)];
+  const keys = (things) => JSON.stringify(things.map((t) => [t.id, t.pools.map(t.called)]));
+  if (keys(was) === keys(now)) return after;
+  const state = { ...after.resourceState };
+  const left = new Map(was.map((t) => [t.id, t.pools.map((p) => {
+    const n = state[t.called(p)];
+    delete state[t.called(p)];
+    return [p, n];
+  })]));
+  for (const t of now) {
+    const had = left.get(t.id) || [];
+    t.pools.forEach((p, i) => {
+      const own = had.find(([name]) => name === p) || (had.length === t.pools.length && !t.pools.includes(had[i][0]) ? had[i] : null);
+      if (own && own[1] !== undefined) state[t.called(p)] = own[1];
+    });
+  }
+  return { ...after, resourceState: state };
+}
+
+/** The pool of the thing itself that a price is paid from: {recharge}, or null. */
+export function ownPool(inventory, id, resource) {
+  const t = withRules(inventory).find((x) => x.id === id);
+  return t?.every.find((e) => e.type === 'resource' && t.called(e.name) === resource) || null;
+}
+
 /**
  * The things whose rules count now, in the shape derive() collects from.
  *
@@ -80,18 +130,10 @@ const canon = (e) => JSON.stringify(Object.keys(e).sort().map((k) => [k, e[k]]))
  */
 export function wornItems(inventory, { all = false } = {}) {
   const seen = new Set();
-  const names = new Map();
   const out = [];
-  for (const [at, item] of (list(inventory) ? inventory : []).entries()) {
-    if (!dict(item) || !line(item.name)) continue;
-    const every = rulesOn(item);
-    if (!every.length) continue;
-    const copy = (names.get(item.name) || 0) + 1;
-    names.set(item.name, copy);
+  for (const { item, id, every, called } of withRules(inventory)) {
     const on = all || itemState(item) === 'on';
-    const pools = new Set(every.filter((e) => e.type === 'resource').map((e) => e.name));
-    const called = (pool) => (pools.has(pool) ? `${item.name}${copy > 1 ? ` (${copy})` : ''}: ${pool}` : pool);
-    const thing = { id: item.id || `at-${at}`, weapon: isWeapon(item) };
+    const thing = { id, weapon: isWeapon(item) };
     const effects = (on ? every : fromPack(every))
       .filter((e) => !(needsMaking(item) && OF_WEAPON.includes(e.type)) && (thing.weapon || !['weapon_change', 'hit_save'].includes(e.type)))
       .filter((e) => {
@@ -119,7 +161,9 @@ export const asTaken = (hero) => takenNow(hero).map((t) => ({ id: `taken:${t.id}
 
 /** Another one of the same: the longer time counts, or with `adds` the two together. */
 export function take(hero, name, { minutes, adds = false, effects }) {
-  const had = takenNow(hero).find((t) => t.name === name);
+  // Two powers of one ring are two things. The same one again goes on longer.
+  const same = (list(effects) ? effects : []).map(canon).join();
+  const had = takenNow(hero).find((t) => t.name === name && rulesOn(t).map(canon).join() === same);
   const time = Math.max(1, Math.trunc(Number(minutes)) || 1);
   const now = { id: had?.id || `t-${Math.random().toString(36).slice(2, 9)}`, name, effects,
     minutes: had ? (adds ? had.minutes + time : Math.max(had.minutes, time)) : time };
@@ -177,15 +221,17 @@ export function atDawn(hero, rollDice) {
  */
 export function ruled(entry) {
   const rules = rulesOn(entry);
-  if (!entry?.custom && !rules.length && !entry?.itemKind) return {};
+  // `from`: it is a copy already, as a shop has it on the shelf.
+  if (!entry?.custom && !entry?.from && !rules.length && !entry?.itemKind) return {};
   const told = !entry.curse || entry.curseTold;
   const kind = entry.itemKind || entry.kind;
   return structuredClone({
     // Which entry it was, so that a change to the entry finds its copies.
-    ...(entry.custom && entry.id ? { from: entry.id } : entry.from ? { from: entry.from } : {}),
+    // By the id it is saved under: the list calls it "-custom" when a book has that id.
+    ...(entry.from || (entry.custom && entry.id) ? { from: entry.from || entry.shadowed || entry.id } : {}),
     ...(entry.text ? { text: told && entry.curse ? `${entry.text}\n${entry.curse}` : entry.text } : {}),
     ...(entry.attunementNote ? { attunementNote: entry.attunementNote } : {}),
-    ...(/^(?:weapon|armou?r)\b/i.test(kind || '') && !/^(?:weapon|armor)$/.test(kind) ? { itemKind: kind } : {}),
+    ...(/^(?:weapon|armou?r)\b/i.test(kind || '') && !/^(?:weapon|armor)$/.test(kind) ? { itemKind: kind, ...(number(entry.bonus) ? { bonus: entry.bonus } : {}) } : {}),
     ...(rules.length ? { effects: rules.filter((e) => told || !e.curse) } : {}),
   });
 }

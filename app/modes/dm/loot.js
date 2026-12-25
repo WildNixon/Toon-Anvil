@@ -136,7 +136,7 @@ export function hoardFromWords(words, magicItems = []) {
   const coins = Object.entries(sums).filter(([, amount]) => amount > 0).map(([unit, amount]) => ({ unit, amount }));
   let left = ` ${text.toLowerCase()} `;
   const items = [];
-  for (const m of [...magicItems].filter((x) => x?.name).sort((a, b) => b.name.length - a.name.length)) {
+  for (const m of [...magicItems].filter((x) => x?.name).sort((a, b) => b.name.length - a.name.length || Boolean(b.custom) - Boolean(a.custom))) {
     const name = m.name.toLowerCase();
     const at = left.indexOf(name);
     if (at < 0 || /[a-z0-9]/.test(left[at - 1]) || /[a-z0-9]/.test(left[at + name.length])) continue;

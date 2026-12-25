@@ -14,7 +14,9 @@ import { actionSheet } from '../../ui/kit.js';
 import { carry, magicPrice } from './stock.js';
 
 /** "wielded as a magic Quarterstaff that grants a +2 bonus to attack rolls" */
-const WIELDED = /\bmagic ([A-Z][a-z]+) that grants a \+([1-3]) bonus to attack rolls and damage rolls/;
+const WIELDED = /\bmagic ([a-z]+) that grants an? \+([1-3]) bonus to attack (?:rolls )?and damage rolls/i;
+/** The same staff with no plus of its own. */
+const AS_ONE = /\bwielded as a magic ([a-z]+)\b/i;
 const TO_HIT = /\+([1-3]) bonus to (?:the )?attack (?:rolls )?and damage rolls made with (?:this|it)/;
 const TO_AC = /\+([1-3]) bonus to (?:Armor Class|AC)\b(?! against)/;
 
@@ -32,10 +34,10 @@ export function madeOn(entry, { weapons = [], armor = [] } = {}) {
   const text = entry.text || '';
   // Homebrew keeps it in the kind: "Weapon (longsword)".
   const said = entry.qualifier || /\(([^)]+)\)/.exec(entry.kind || '')?.[1] || '';
-  const staff = WIELDED.exec(text);
+  const staff = WIELDED.exec(text) || AS_ONE.exec(text);
   if (staff) {
-    const bases = weapons.filter((w) => w.name === staff[1]);
-    return bases.length ? { what: 'weapon', bases, bonus: Number(staff[2]) } : null;
+    const bases = weapons.filter((w) => w.name.toLowerCase() === staff[1].toLowerCase());
+    return bases.length ? { what: 'weapon', bases, bonus: Number(staff[2]) || 0 } : null;
   }
   const kind = /^(weapon|armou?r)\b/i.exec(entry.kind || '')?.[0].toLowerCase();
   if (!kind || /\b(?:ammunition|arrow|bolt|bullet|needle)s?\b/i.test(said)) return null;
@@ -62,7 +64,7 @@ export function forge(entry, base, { bonus }, costCp = magicPrice(entry) || 0) {
   const text = entry.text || '';
   const plain = /^(weapon|armor|shield), (\+\d)$/i.exec(entry.name);
   const alone = entry.name.toLowerCase().includes(base.name.toLowerCase())
-    || (entry.qualifier || '').toLowerCase() === base.name.toLowerCase() || WIELDED.test(text);
+    || (entry.qualifier || '').toLowerCase() === base.name.toLowerCase() || WIELDED.test(text) || AS_ONE.test(text);
   const deals = /\bdeals ([A-Z][a-z]+) damage instead of/.exec(text)?.[1];
   return {
     ...ruled(entry), ...carry({ ...base, name: plain ? `${base.name}, ${plain[2]}` : alone ? entry.name : `${entry.name} (${base.name})`,
@@ -85,14 +87,19 @@ export async function smithy() {
  */
 export function entriesNamed(name, items) {
   const id = slug(name);
-  const hit = items.find((m) => m.name === name) || items.find((m) => slug(m.name) === id);
+  // The DM's own of that name goes before the book's.
+  const hit = items.find((m) => m.custom && slug(m.name) === id) || items.find((m) => m.name === name) || items.find((m) => slug(m.name) === id);
   return hit ? [hit] : items.filter((m) => m.replaces && m.replaces === id);
 }
 
 /** What a thing in a pack could be put to use as, or null. */
 export function unmade(item, { equipment, items }) {
   if (item.base || item.kind === 'weapon' || item.kind === 'armor') return null;
-  const entries = entriesNamed(item.name, items);
+  // The entry it was given out from; or, where the reader may not see that
+  // entry, the thing itself, which has all of its words and rules; or the name.
+  const from = item.from && items.find((m) => m.custom && (m.shadowed || m.id) === item.from);
+  const itself = (item.from || item.itemKind) && { ...item, kind: item.itemKind || '' };
+  const entries = from ? [from] : itself && madeOn(itself, equipment) ? [itself] : entriesNamed(item.name, items);
   const made = entries[0] && madeOn(entries[0], equipment);
   return made ? { entries, ...made } : null;
 }

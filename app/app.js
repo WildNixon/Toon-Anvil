@@ -15,6 +15,7 @@ import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
+import { settleCharges } from './core/items.js';
 import * as session from './core/session.js';
 import { BACKUP_KINDS, contentsOf, countOf, keepIn, sandboxFile } from './core/transfer.js';
 import * as live from './core/live.js';
@@ -207,7 +208,8 @@ export async function saveCharacter(patch, { failed = null } = {}) {
   try {
     saves += 1;
     next = await changeRecord('characters', character, (c) => {
-      const edited = typeof patch === 'function' ? patch(c) : { ...c, ...patch };
+      const before = { inventory: structuredClone(c.inventory) };      // an edit may write into it
+      const edited = settleCharges(before, typeof patch === 'function' ? patch(c) : { ...c, ...patch });
       // Reconcile on every save, not just on load. Levelling up in Build is an
       // edit, and without this the character keeps its old current HP against
       // its new maximum - a level 5 fighter reading 10 of 34 and looking

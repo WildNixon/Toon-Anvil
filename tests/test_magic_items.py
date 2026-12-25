@@ -148,6 +148,149 @@ class Engine(unittest.TestCase):
                         text="Fletcher's Friend\nWondrous item, rare\nYou gain a +2 bonus to attack and damage rolls made with these magic arrows.")
         self.assertEqual(out, 2)
 
+    def test_what_is_said_of_others_is_not_the_wearers(self):
+        out = self.node("""return given.texts.map((text) => suggestForItem({ id: 'x', name: 'X', kind: 'Ring', text }).rules.filter((r) => r.sure).map((r) => `${r.effect.type} ${r.effect.value ?? r.effect.types ?? ''}`));""",
+                        texts=["You gain a +1 bonus to AC. Creatures of your choice within 5 feet of you gain a +2 bonus to AC.",
+                               "Each friendly creature within 10 feet of you has resistance to necrotic damage.",
+                               "Enemies in the light have vulnerability to radiant damage.",
+                               "The chain has AC 20, 30 hit points, and immunity to poison and psychic damage.",
+                               "The blade ignores resistance to slashing damage.",
+                               "You and friendly creatures within 10 feet of you have resistance to cold damage.",
+                               "When a creature you can see is hurt, you have resistance to fire damage.",
+                               "While wearing this ring, you have resistance to cold damage."])
+        self.assertEqual(out, [["ac_bonus 1"], [], [], [], [], ["resistance cold"], [], ["resistance cold"]])
+
+    def test_a_narrow_bonus_stays_narrow(self):
+        out = self.node("""return given.texts.map((text) => suggestForItem({ id: 'x', name: 'X', kind: 'Ring', text }).rules.map((r) => [r.effect.type, r.effect.value, r.effect.attacks || r.effect.unless || '']));""",
+                        texts=["You gain a +1 bonus to spell attack rolls and to the saving throw DCs of your sorcerer spells.",
+                               "You gain a +2 bonus to damage rolls with unarmed strikes.",
+                               "You gain a +1 bonus to damage rolls of spells that deal fire damage.",
+                               "You gain a +2 bonus to death saving throws.",
+                               "You gain a +2 bonus to Constitution saving throws to maintain concentration on spells.",
+                               "Your hit point maximum increases by 2 for each level you have.",
+                               "If you are wearing no armor and using no shield, you gain a +2 bonus to AC and saving throws."])
+        self.assertEqual(out, [[["spell_dc", 1, ""]], [["damage_bonus", 2, "unarmed"]], [], [], [], [["hp_max", "2 * level", ""]],
+                               [["ac_bonus", 2, "armor or shield"], ["save_bonus", 2, "armor or shield"]]])
+
+    def test_numbers_that_go_by_the_hero(self):
+        out = self.node("""const sash = read(given.sash), heart = read(given.heart), fists = read(given.fists);
+          const plate = { id: 'p', ...carry({ ...equipment.armor.find((a) => /^Plate/.test(a.name)), kind: 'armor' }), equipped: true };
+          const club = { id: 'c', ...carry({ ...equipment.weapons.find((w) => w.name === 'Club'), kind: 'weapon' }), equipped: true };
+          const save = (pack) => sheet(hero(pack)).saves.wis.mod;
+          const hurt = (pack, n) => sheet(hero(pack)).attacks.find((a) => a.name === n).damageBonus;
+          const most = (pack) => { const d = sheet(hero(pack)); return d.hpMax ?? d.hp?.max ?? d.maxHp; };
+          return [save([inPack(sash, on)]) - save([]), save([inPack(sash, on), plate]) - save([plate]), most([inPack(heart, on)]) - most([]),
+            hurt([inPack(fists, on), club], 'Club') - hurt([club], 'Club'), hurt([inPack(fists, on), club], 'Unarmed Strike') - hurt([club], 'Unarmed Strike')];""",
+                        sash="Bare Sash\nWondrous item, rare\nIf you are wearing no armor, you gain a +2 bonus to AC and saving throws.",
+                        heart="Oxheart\nWondrous item, rare\nYour hit point maximum increases by 1 for each level you have.",
+                        fists="Knuckle Wraps\nWondrous item, rare\nYou gain a +2 bonus to damage rolls with unarmed strikes.")
+        self.assertEqual(out, [2, 0, 5, 0, 2])
+
+    def test_dice_for_one_kind_of_foe(self):
+        out = self.node("""return given.texts.map((text) => suggestForItem({ id: 'x', name: 'X', kind: 'Weapon (longsword)', text }).rules.map((r) => r.effect.when || ''));""",
+                        texts=["When you hit a fiend or an undead with it, that creature takes an extra 2d10 radiant damage.",
+                               "When you hit an undead with this sword, that creature takes an extra 3d6 radiant damage.",
+                               "When you hit a dragon with this sword, the dragon takes an extra 2d6 fire damage.",
+                               "When you hit a creature with this sword, that creature takes an extra 1d6 fire damage."])
+        self.assertEqual(out, [["against a fiend or an undead"], ["against an undead"], ["against a dragon"], [""]])
+
+    def test_one_or_more_charges_cost_one(self):
+        out = self.node("""return given.texts.map((t) => suggestForItem({ id: 'x', name: 'Wand', kind: 'Wand', text: `This wand has 7 charges. ${t}` }).rules
+          .filter((r) => r.effect.type === 'action_option').map((r) => r.effect.cost?.amount || 0));""",
+                        texts=["While holding it, you can use an action to expend 1 or more of its charges to cast the burning hands spell (save DC 15) from it.",
+                               "You can expend 1 or more charges to cast the healing word spell.",
+                               "You can use an action to expend 1 to 3 charges to make a ranged spell attack.",
+                               "You can use an action to cast the shield spell at will."])
+        self.assertEqual(out, [[1], [1], [1], [0]])
+
+    def test_a_save_says_what_failing_does(self):
+        out = self.node("""const hit = given.texts.map((t) => suggestForItem({ id: 'x', name: 'X', kind: 'Weapon (longsword)', text: `When you roll a 20 on an attack roll made with this weapon, the target must succeed on a DC 15 Dexterity saving throw or ${t}.` }).rules[0].effect.text);
+          const blade = read(given.blade); const h = hero([asWeapon(blade, 'Longsword', on)], { classes: [{ class: 'cleric', level: 5 }] });
+          const d = sheet(h); return [hit, d.attacks.find((a) => a.name.startsWith('Knell')).hitSaves[0].saveDc === d.saveDcs[0].saveDc];""",
+                        texts=["catch fire until the end of its next turn", "drop what it holds", "be blinded"],
+                        blade="Knell\nWeapon (longsword), rare\nWhen you roll a 20 on an attack roll with this weapon, the target must succeed on a Constitution saving throw against your spell save DC or be stunned.")
+        self.assertEqual(out, [["Catch fire until the end of its next turn.", "Drop what it holds.", "Be blinded."], True])
+
+    def test_a_curse_is_kept_whole(self):
+        out = self.node("""const seen = (r) => { const rec = { ...r, effects: suggestForItem(r).rules.map((x) => x.effect) }; const p = carry({ ...rec, kind: 'magic', itemKind: r.kind });
+            return [Boolean(r.curse), /radiant|unwilling|cursed/i.test(p.text), (p.effects || []).some((e) => e.type === 'vulnerability'), /ember/i.test(p.text)]; };
+          const head = "Gorefang\\nRing, rare (requires attunement)\\n";
+          return [...given.texts.map((t) => seen(parseMagicItem(head + t, { name: 'Gorefang' }).record)),
+            seen(fromJson(JSON.stringify({ name: 'Gorefang', type: 'Ring', rarity: 'rare', requires_attunement: 'requires attunement', desc: given.json })).results[0].record)];""",
+                        texts=["Ember lives in it.\nCurse. This ring is cursed, and attuning to it extends the curse to you.\nWhile cursed, you have vulnerability to radiant damage.\nYou are unwilling to part with it.",
+                               "Ember lives in it. Curse. While attuned to this ring, you have vulnerability to radiant damage.",
+                               "Ember lives in it.\nCurse\nWhile attuned to this ring, you have vulnerability to radiant damage.",
+                               "Ember lives in it. This ring is cursed. While attuned to this ring, you have vulnerability to radiant damage.",
+                               "Curse. While attuned to this ring, you have vulnerability to radiant damage.\nEmber Sight. You can see an ember in the dark."],
+                        json="Ember lives in it.\n\n**Curse.** While attuned to this ring, you have vulnerability to radiant damage.")
+        self.assertEqual(out, [[True, False, False, True]] * 6)
+
+    def test_a_staff_is_a_weapon_too(self):
+        out = self.node("""const r = read(given.text); const sword = { id: 's', ...carry({ ...equipment.weapons.find((w) => w.name === 'Longsword'), kind: 'weapon' }), equipped: true };
+          const raw = inPack(r, on); const dice = (pack) => sheet(hero([pack, sword])).riders?.length ?? sheet(hero([pack, sword])).damageRiders?.length;
+          const made = magic.unmade(raw, { equipment, items: [] }); const it = { id: 'x', ...magic.forge(made.entries[0], made.bases[0], made), ...on };
+          return [items.needsMaking(raw), made.bases.map((b) => b.name), it.bonus, sheet(hero([it, sword])).attacks.map((a) => a.name)];""",
+                        text="Staff of the Cairn\nStaff, rare (requires attunement)\nThis staff can be wielded as a magic quarterstaff that grants a +2 bonus to attack and damage rolls made with it. When you hit a creature with this staff, it deals an extra 1d6 thunder damage.")
+        self.assertEqual(out[:3], [True, ["Quarterstaff"], 2])
+        self.assertIn("Staff of the Cairn", out[3])
+
+    def test_a_jar_is_empty_after_its_last_dose(self):
+        out = self.node("""const r = read(given.text); let h = hero([inPack(r, { qty: 2 })]); const seen = [];
+          for (let n = 0; n < 6; n += 1) { const d = sheet(h); const a = d.actions.find((x) => x.consumes); const x = acts.useAction(a, h, d); if (x.error) { seen.push(x.error); break; }
+            h = { ...h, ...x.patch }; seen.push([h.inventory[0]?.qty || 0, sheet(h).resources.find((p) => /Uses/.test(p.name))?.current ?? 0]); }
+          return seen;""",
+                        text="Tarwick Balm\nWondrous item, uncommon\nThis jar holds 3 uses of a thick syrup. As an action, you can swallow one use. You regain 2d8 + 2 hit points.")
+        self.assertEqual(out, [[2, 2], [2, 1], [1, 3], [1, 2], [1, 1], [0, 0]])
+
+    def test_two_powers_of_one_thing_work_side_by_side(self):
+        out = self.node("""const fire = { type: 'resistance', types: ['fire'] }, wings = { type: 'speed_grant', mode: 'fly', value: 60 };
+          let h = hero([]); for (const [minutes, e] of [[60, wings], [1, fire], [60, wings]]) h = { ...h, taken: items.take(h, 'Vane', { minutes, effects: [e] }) };
+          return items.takenNow(h).map((t) => [t.minutes, t.effects[0].type]);""")
+        self.assertEqual(sorted(out), [[1, "resistance"], [60, "speed_grant"]])
+
+    PACKS = [{"id": "a", "name": "Wand", "effects": [{"type": "resource", "name": "Charges", "max": 7}]},
+             {"id": "b", "name": "Wand", "effects": [{"type": "resource", "name": "Charges", "max": 7}]}]
+
+    def test_charges_stay_with_their_thing(self):
+        a, b = self.PACKS
+        state = {"Wand: Charges": 0, "Wand (2): Charges": 5, "Rage": 1}
+        cases = [[[b], state], [[a], state], [[], state], [[{**a, "name": "Rod"}, b], state], [[a, b], state]]
+        want = [{"Wand: Charges": 5, "Rage": 1}, {"Wand: Charges": 0, "Rage": 1}, {"Rage": 1}, {"Rod: Charges": 0, "Wand: Charges": 5, "Rage": 1}, state]
+        out = self.node("""return given.cases.map(([inventory, resourceState]) => items.settleCharges({ inventory: given.packs }, { inventory, resourceState }).resourceState);""", cases=cases, packs=self.PACKS)
+        self.assertEqual(out, want)
+        from tools.trading import settle_charges
+        self.assertEqual([settle_charges({"inventory": self.PACKS}, {"inventory": i, "resourceState": s})["resourceState"] for i, s in cases], want)
+
+    def test_numbers_said_together_turn_together(self):
+        out = self.node("""const all = given.texts.map(([kind, text, key]) => { const r = parseMagicItem(`X\\n${kind}, rare\\n${text}`, { name: 'X' }).record; r.effects = suggestForItem(r).rules.map((x) => x.effect);
+            const t = maker.turn(r, key, 2), s = maker.shift(r, 1); const show = (y) => [y.text.match(/\\+\\d/g).join(), y.bonus || 0, y.effects.map((e) => e.value).join()]; return [show(t), show(s)]; });
+          return all;""",
+                        texts=[["Ring", "You gain a +1 bonus to AC and saving throws while wearing this ring.", "value:ac_bonus"],
+                               ["Ring", "You gain a +1 bonus to AC and saving throws while wearing this ring.", "value:save_bonus"],
+                               ["Weapon (longsword)", "You gain a +1 bonus to attack and damage rolls made with this magic weapon. While holding this sword, you gain a +1 bonus to AC.", "bonus"]])
+        self.assertEqual(out[0], [["+2", 0, "2,2"]] * 2)
+        self.assertEqual(out[1], [["+2", 0, "2,2"]] * 2)
+        self.assertEqual(out[2], [["+2,+1", 2, "1"], ["+2,+2", 2, "2"]])
+
+    def test_bought_is_as_good_as_given(self):
+        out = self.node("""const own = { ...read(given.bell), custom: true }; const shelf = carry({ ...own, kind: 'magic', itemKind: own.kind }); const bought = carry(shelf);
+          const mine = { ...read(given.blade), custom: true, id: 'flame-tongue-custom', shadowed: 'flame-tongue' }, book = { id: 'flame-tongue', name: 'Flame Tongue', kind: 'Weapon (Any Melee Weapon)', text: '', rarity: 'Rare' };
+          const pack = carry(carry({ ...mine, kind: 'magic', itemKind: mine.kind })); const forge = (list) => { const m = magic.unmade(pack, { equipment, items: list }); return magic.forge(m.entries[0], m.bases[0], m); };
+          return [bought.text === own.text, bought.from, bought.attunementNote, pack.from, [[book, mine], [book]].map((l) => { const f = forge(l); return [f.bonus, f.effects?.length || 0, f.from]; })];""",
+                        bell="Whispering Bell\nWondrous item, uncommon (requires attunement by a bard)\nWhen rung in moonlight the bell answers one question with a riddle.",
+                        blade="Flame Tongue\nWeapon (longsword), rare\nYou gain a +2 bonus to attack and damage rolls made with this magic weapon. The sword deals an extra 1d6 cold damage on a hit.")
+        self.assertEqual(out, [True, "whispering-bell", "a bard", "flame-tongue", [[2, 1, "flame-tongue"]] * 2])
+
+    def test_words_and_rules_never_part(self):
+        """Every dial of made items: read again, the words still say what the rules do."""
+        out = self.node("""const c = (e) => JSON.stringify(e, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
+          const same = (r) => { const now = new Set(suggestForItem(r).rules.map((x) => c(x.effect))); return r.effects.every((e) => now.has(c(e))); };
+          const bad = []; for (let seed = 0; seed < 300; seed += 1) { const r = maker.makeItem({ seed });
+            for (const k of maker.knobs(r)) if (!same(maker.turn(r, k.key, k.kind === 'dice' ? maker.nextDice(k.value, 1) : k.value + 1))) bad.push([seed, k.key]);
+            for (const x of [maker.shift(r, 1), maker.shift(r, -1), ...maker.RARITIES.map((q) => maker.asRarity(r, q))]) if (!same(x)) bad.push([seed, x.rarity]); }
+          return bad;""")
+        self.assertEqual(out, [])
+
     def test_what_only_counts_sometimes_is_never_always_on(self):
         texts = ["Hill Splitter\nWeapon (maul), rare\nThe maul deals an extra 2d6 bludgeoning damage against creatures made of stone.",
                  "Twin Thorn\nWeapon (dagger), rare\nYou gain a +2 bonus to attack and damage rolls made with this magic weapon while you are in dim light."]
@@ -230,6 +373,63 @@ class OnScreen(Bench):
         self.assertEqual(about.locator("summary").inner_text(), "Working")
         self.until(sheet, "() => document.querySelectorAll('.item-about li').length === 2", None)
         self.shot(sheet, "pack")
+
+    def test_a_choice_outlives_a_new_name(self):
+        page = self.bench()
+        out = page.evaluate("""async (cloak) => {
+          const at = (p) => import(new URL(p, location.origin + '/'));
+          const [bench, maker, parse] = await Promise.all([at('homebrew/item-bench.js'), at('homebrew/item-maker.js'), at('homebrew/parse-content.js')]);
+          const change = (record, more) => { const x = { record: structuredClone(record), looked: true }; const before = structuredClone(record); Object.assign(x.record, more); bench.reread(x, before); return x.record; };
+          const food = maker.makeItem({ seed: 4, form: 'eaten', rarity: 'Rare', theme: 'fire' });
+          const mantle = { ...parse.parseMagicItem(cloak, { name: 'Tidewalker Mantle' }).record, effects: [] };
+          const blade = parse.parseMagicItem('New Blade\\nWeapon (longsword), rare\\nYou gain a +1 bonus to attack and damage rolls made with this magic weapon.', { name: 'New Blade' }).record;
+          return [food.effects.length, change(food, { name: 'Grandmas Cake' }).effects.length, change(mantle, { name: 'Wet Coat' }).effects.length,
+            change(mantle, { text: mantle.text.replace('+1', '+2') }).effects.length,
+            blade.bonus, change({ ...blade, effects: [] }, { text: blade.text.replace('+1', '+2') }).bonus]; }""", CLOAK)
+        self.assertEqual(out[0], out[1])
+        self.assertGreater(out[0], 0)
+        self.assertEqual(out[2:], [0, 0, 1, 2])
+
+    def test_a_change_reaches_the_packs(self):
+        charges = [{"type": "resource", "name": "Charges", "max": 5, "recharge": "dawn"}]
+        self.keep("custom-items", {"id": "tick-wand", "name": "Tick Wand", "kind": "Wand", "rarity": "Rare", "custom": True,
+                                   "text": "This wand has 5 charges and regains all expended charges daily at dawn.", "effects": charges})
+        self.keep("custom-items", {"id": "cloak-of-protection", "name": "Cloak of Protection", "kind": "Wondrous item", "rarity": "Rare", "custom": True,
+                                   "text": "You gain a +1 bonus to AC while wearing this cloak.", "effects": [{"type": "ac_bonus", "value": 1}]})
+        kim = self.disk("characters", "kim")
+        kim["inventory"] = [{"id": "w", "name": "Tick Wand", "from": "tick-wand", "kind": "magic", "qty": 1, "equipped": True, "effects": charges}]
+        kim["resourceState"] = {"Tick Wand: Charges": 1}
+        self.keep("characters", kim)
+        page = self.bench()
+        page.locator("details[data-keep='custom-items'] > summary").click()
+        page.get_by_role("button", name="Give Cloak of Protection to a hero").click()
+        self.told(page, "is in the pack of Kim Ironhand")
+        page.get_by_role("button", name="Look at Cloak of Protection and change it").click()
+        page.get_by_role("button", name="To armour class: more").click()
+        page.locator(".hb-found:has-text('Cloak of Protection')").get_by_role("button", name="Save").click()
+        self.told(page, "Changed for Kim Ironhand")
+        pack = {i["name"]: i for i in self.disk("characters", "kim")["inventory"]}
+        self.assertEqual(pack["Cloak of Protection"]["effects"][0]["value"], 2)
+
+        page.get_by_role("button", name="Look at Tick Wand and change it").click()
+        page.fill("[data-keep$=':name']", "Tock Wand")
+        page.press("[data-keep$=':name']", "Tab")
+        self.assertEqual(page.locator(".item-bench .rule-tick input:checked").count(), 1)
+        page.get_by_role("button", name="Save Tock Wand").click()
+        self.until(page, "() => !document.querySelector('.item-bench')", None)
+        kim = self.disk("characters", "kim")
+        self.assertIn("Tock Wand", [i["name"] for i in kim["inventory"]])
+        self.assertEqual(kim["resourceState"], {"Tock Wand: Charges": 1})
+
+    def test_none_of_these_is_an_answer(self):
+        page = self.bench()
+        self.drop_text(page, CLOAK)
+        page.locator(".hb-found:has-text('Tidewalker Mantle')").get_by_role("button", name="Look at").click()
+        while page.locator(".item-bench .rule-tick input:checked").count():
+            page.locator(".item-bench .rule-tick input:checked").first.click()
+        page.locator(".hb-found:has-text('Tidewalker Mantle')").get_by_role("button", name="Save").click()
+        page.locator(".hb-found:has-text('Tidewalker Mantle')").get_by_role("button", name="Give").wait_for()
+        self.assertEqual(self.disk("custom-items", "tidewalker-mantle").get("effects"), [])
 
     def test_make_one_and_keep_it(self):
         page = self.bench()

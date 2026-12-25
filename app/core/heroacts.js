@@ -12,7 +12,7 @@ import {
   resolveAttack, fireTriggers, rollOnTable, spendResource, deathSave,
 } from './engine.js';
 import { roll } from './dice.js';
-import { howLong, take, usedOne } from './items.js';
+import { howLong, ownPool, take, usedOne } from './items.js';
 
 /**
  * Roll one attack with everything the sheet knows about it.
@@ -139,8 +139,12 @@ export function useAction(a, hero, d, rng) {
     paid = spendResource(hero, d, a.cost.resource, a.cost.amount);
     if (paid.error) return { error: `Not enough ${a.cost.resource}` };
   }
-  const used = a.consumes || a.lays ? useThing(a, hero) : { patch: {}, told: [] };
+  // A jar with doses left in it stays, and so does one that fills itself again.
+  const jar = a.consumes && paid.resourceState && ownPool(hero.inventory, a.itemId, a.cost.resource);
+  const stays = jar && (paid.resourceState[a.cost.resource] > 0 || jar.recharge !== 'days');
+  const used = a.consumes || a.lays ? useThing(a, hero, stays) : { patch: {}, told: [] };
   if (used.error) return used;
+  if (jar && !stays) paid.resourceState = Object.fromEntries(Object.entries(paid.resourceState).filter(([k]) => k !== a.cost.resource));
   // "If you expend the last charge, roll a d20. On a 1" it is gone. Said, and
   // left to the table: nobody's staff is thrown away by a button.
   const last = a.lastCharge && paid.resourceState?.[a.cost?.resource] === 0 ? roll('1d20', { rng }).total : null;
@@ -155,10 +159,10 @@ export function useAction(a, hero, d, rng) {
 }
 
 /** Eat it, break it, put it on: one fewer in the pack, and what it does for a time. */
-function useThing(a, hero) {
+function useThing(a, hero, stays = false) {
   const pack = hero.inventory || [];
   if (a.consumes && !pack.some((i) => i.id === a.itemId)) return { error: `No ${a.from || a.name} left` };
-  const patch = a.consumes ? { inventory: usedOne(pack, a.itemId) } : {};
+  const patch = a.consumes && !stays ? { inventory: usedOne(pack, a.itemId) } : {};
   if (!a.lays) return { patch, told: [] };
   patch.taken = take(hero, a.from || a.name, a.lays);
   const now = patch.taken.at(-1);

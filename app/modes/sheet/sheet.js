@@ -16,7 +16,7 @@ import {
   suggestHitDice, gainTemp, setExhaustion, conditionEnds, savesDue, startConcentration,
 } from '../../core/engine.js';
 import * as acts from '../../core/heroacts.js';
-import { howLong, itemState, rulesOn } from '../../core/items.js';
+import { howLong, itemState, needsMaking, rulesOn } from '../../core/items.js';
 import { readRolls, tiltWords } from '../../core/tilts.js';
 import { bringing } from '../../core/given.js';
 import { payFor, planSpell, planWords, rollSpell, slotChoices } from '../../core/spellcast.js';
@@ -1915,7 +1915,7 @@ function aboutItem(it, could) {
   // What is drunk or thrown works from the pack.
   const waits = rules.some((e) => e.type !== 'action_option' || !e.consumes) && {
     equip: `Does nothing until it is equipped${it.attunement && !it.attuned ? ' and attuned to' : ''}`, attune: 'Does nothing until you attune to it' }[itemState(it)];
-  const [head, tone] = !rules.length ? ['Played from its words', ''] : could ? [`Say which ${could.what} it is first`, 'is-waiting'] : waits ? [waits, 'is-waiting'] : ['Working', 'is-working'];
+  const [head, tone] = !rules.length ? ['Played from its words', ''] : could || needsMaking(it) ? [`Say which ${could?.what || 'weapon'} it is first`, 'is-waiting'] : waits ? [waits, 'is-waiting'] : ['Working', 'is-working'];
   const says = rules.length ? el('ul', {}) : null;
   if (says) inPlainWords(rules, (lines) => says.replaceChildren(...lines.map((l) => el('li', {}, l))));
   return el('details', { class: 'item-about', 'data-keep': `about:${it.id}` }, el('summary', { class: tone }, head),

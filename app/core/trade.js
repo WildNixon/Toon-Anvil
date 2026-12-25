@@ -13,6 +13,7 @@
 
 import { authHeaders, CLIENT_ID, db, notSaved, serverBase } from './db.js';
 import { describe } from './events.js';
+import { settleCharges } from './items.js';
 import { COIN_CP } from './rules2024.js';
 import { inWords } from './store.js';
 
@@ -138,7 +139,7 @@ export function swapHere(sides, bags, mark) {
   };
   const [b, toB] = put(out[1].bag, out[0].went, sides[0].coins, 'a');
   const [a, toA] = put(out[0].bag, out[1].went, sides[1].coins, 'b');
-  return [[a, b], [toB, toA]];
+  return [[settleCharges(bags[0], a), settleCharges(bags[1], b)], [toB, toA]];
 }
 
 const sameThing = (a, b) => {
@@ -184,7 +185,7 @@ export function backHere(sides, moved, was) {
     }
     bags[away] = { ...bags[away], inventory: inv, ...(some ? { currency: purse } : {}) };
   });
-  return [bags, went, missing];
+  return [bags.map((b, i) => (b ? settleCharges(was[i], b) : b)), went, missing];
 }
 
 let turn = Promise.resolve();

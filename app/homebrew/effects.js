@@ -164,16 +164,16 @@ export const ITEM_ONLY = {
   ac_bonus: { label: 'Bonus to armour class', hint: 'Counts with and without armour',
     fields: { ...AMOUNT, unless: 'unless' }, example: { value: 1 } },
   save_bonus: { label: 'Bonus to saving throws', hint: 'To all of them, or to some',
-    fields: { ...AMOUNT, abilities: 'abilities' }, example: { value: 1 } },
+    fields: { ...AMOUNT, abilities: 'abilities', unless: 'unless' }, example: { value: 1 } },
   check_bonus: { label: 'Bonus to ability checks', hint: 'To every check, skills and initiative with it',
     fields: AMOUNT, example: { value: 1 } },
   skill_bonus: { label: 'Bonus to skills', hint: 'To the skills you choose',
     fields: { ...AMOUNT, skills: 'skills' }, example: { value: 2, skills: ['stealth'] } },
   initiative_bonus: { label: 'Bonus to initiative', hint: 'Added when they roll for it', fields: AMOUNT, example: { value: 1 } },
   attack_bonus: { label: 'Bonus to hit', hint: 'On a weapon: with that weapon. On anything else: with every weapon. A plain +1, +2 or +3 weapon has its own box',
-    fields: AMOUNT, example: { value: 1 } },
+    fields: { ...AMOUNT, attacks: 'attacks' }, example: { value: 1 } },
   damage_bonus: { label: 'Bonus to damage', hint: 'On a weapon: with that weapon. On anything else: with every weapon',
-    fields: AMOUNT, example: { value: 1 } },
+    fields: { ...AMOUNT, attacks: 'attacks' }, example: { value: 1 } },
   spell_dc: { label: 'Bonus to spell save DC', hint: 'For the spells of the hero', fields: AMOUNT, example: { value: 1 } },
   speed_bonus: { label: 'Faster or slower', hint: 'Feet added to walking. -5 is five feet slower',
     fields: AMOUNT, example: { value: 10 } },
@@ -257,12 +257,12 @@ export function describeEffect(effect) {
   if (!t) return effect.type;
   switch (effect.type) {
     case 'ac_bonus': return `${plus(effect.value)} to armour class${UNLESS[effect.unless] ? `, ${UNLESS[effect.unless].toLowerCase()}` : ''}`;
-    case 'save_bonus': return `${plus(effect.value)} to ${effect.abilities?.length ? `${effect.abilities.join(', ').toUpperCase()} saves` : 'all saving throws'}`;
+    case 'save_bonus': return `${plus(effect.value)} to ${effect.abilities?.length ? `${effect.abilities.join(', ').toUpperCase()} saves` : 'all saving throws'}${UNLESS[effect.unless] ? `, ${UNLESS[effect.unless].toLowerCase()}` : ''}`;
     case 'check_bonus': return `${plus(effect.value)} to ability checks`;
     case 'skill_bonus': return `${plus(effect.value)} to ${(effect.skills || []).join(', ')}`;
     case 'initiative_bonus': return `${plus(effect.value)} to initiative`;
-    case 'attack_bonus': return `${plus(effect.value)} to hit`;
-    case 'damage_bonus': return `${plus(effect.value)} to damage`;
+    case 'attack_bonus': return `${plus(effect.value)} to hit${effect.attacks === 'unarmed' ? ' with unarmed strikes' : ''}`;
+    case 'damage_bonus': return `${plus(effect.value)} to damage${effect.attacks === 'unarmed' ? ' with unarmed strikes' : ''}`;
     case 'spell_dc': return `${plus(effect.value)} to spell save DC`;
     case 'speed_bonus': return `${plus(effect.value)} feet of speed`;
     case 'hp_max': return `${plus(effect.value)} hit points`;
