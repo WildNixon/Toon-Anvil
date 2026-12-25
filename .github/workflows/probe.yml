@@ -1,0 +1,66 @@
+# Temporary: why does the G5 collector now and then never end on a Mac?
+name: probe
+on:
+  push:
+    branches: [claude/bold-franklin-o752iv]
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: node --version; which -a python3 node
+      - name: Many runs, and a look at each that hangs
+        run: |
+          cat > probe.py <<'P'
+          import os, re, subprocess, sys, tempfile, time
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          from tests.test_g5_collect import scratch
+          top = Path(tempfile.mkdtemp())
+          old = "spawnSync('python3', [path.join(ROOT, 'tools/g5_collect.py')], { input: asked,"
+          trees = {}
+          for kind in ("pipes", "file-in"):
+              tree = scratch(top / kind, server=False)
+              p = tree / "tools" / "g5_collect.mjs"; s = p.read_text(encoding="utf-8"); assert s.count(old) == 1
+              if kind == "file-in":
+                  s = s.replace(old, "spawnSync('python3', [path.join(ROOT, 'tools/g5_collect.py')], { stdio: [openSync(asks, 'r'), 'pipe', 'pipe'],")
+                  s = s.replace("  const run = spawnSync(", "  const asks = path.join(RUN, 'asked.json');\n  writeFileSync(asks, asked);\n  const run = spawnSync(")
+                  s = s.replace("import { spawnSync } from 'node:child_process';", "import { spawnSync } from 'node:child_process';\nimport { openSync, writeFileSync } from 'node:fs';")
+              p.write_text(s, encoding="utf-8"); trees[kind] = tree
+          def one(job):
+              kind, n = job
+              run = top / f"run-{kind}-{n}"; run.mkdir()
+              t = time.monotonic()
+              proc = subprocess.Popen(["node", str(trees[kind] / "tools" / "g5_collect.mjs")], env={**os.environ, "GYM_RUN_DIR": str(run)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+              try:
+                  proc.communicate(timeout=25)
+                  return kind, proc.returncode, round(time.monotonic() - t, 1)
+              except subprocess.TimeoutExpired:
+                  ps = subprocess.run(["ps", "-axo", "pid,ppid,stat,etime,time,command"], capture_output=True, text=True).stdout
+                  kids = [l for l in ps.splitlines() if re.search(rf"\b{proc.pid}\b", l)]
+                  out = [f"HANG {kind} {n}", *kids, "files: " + str(sorted(x.name for x in run.iterdir()))]
+                  for l in kids:
+                      pid = l.split()[0]
+                      if pid.isdigit():
+                          out.append(subprocess.run(["sample", pid, "1"], capture_output=True, text=True).stdout[:5000])
+                          out.append(subprocess.run(["lsof", "-p", pid], capture_output=True, text=True).stdout[-1800:])
+                  proc.kill()
+                  print("\n".join(out), flush=True)
+                  return kind, "hang", 25
+          end = time.monotonic() + 600
+          got = []
+          with ThreadPoolExecutor(3) as pool:
+              def many(w):
+                  n = 0
+                  while time.monotonic() < end:
+                      n += 1
+                      got.append(one((("pipes", "file-in")[(n + w) % 2], f"{w}-{n}")))
+              list(pool.map(many, range(3)))
+          for kind in trees:
+              mine = [g for g in got if g[0] == kind]
+              print(kind, len(mine), "runs,", sum(g[1] == "hang" for g in mine), "hung,", sum(g[1] not in (0, "hang") for g in mine), "red, slowest", max(g[2] for g in mine if g[1] != "hang"))
+          P
+          python probe.py
