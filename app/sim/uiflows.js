@@ -1319,6 +1319,12 @@ export const FLOWS = [
         c.eq(JSON.stringify(now()), before, 'Not now leaves the hero as they were');
         press('Fly');
         await answer('Cast it, and let Bless go');
+        // And who gets it: the caster, when others are at the table too.
+        const give = await waitFor(() => [...doc.querySelectorAll('.action-sheet button')].find((b) => b.textContent === 'Give it'));
+        c.ok(!!give, 'then it asks who gets it');
+        c.eq({ ...now().slotState }, {}, 'and is not paid for until that is said');
+        if (give?.disabled) doc.querySelector('.action-sheet input[type=checkbox]')?.click();
+        give?.click();
         c.ok(await waitFor(() => (now().concentration === 'Fly' ? true : null)), 'a yes casts it');
         c.eq({ ...now().slotState }, { 3: 1 }, 'for one slot');
 
