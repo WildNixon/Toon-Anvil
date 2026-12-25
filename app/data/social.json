@@ -1,0 +1,116 @@
+{
+  "about": "The words and tables of a social scene. All of it is this project's own. What the numbers come to is in docs/foundry/research/3.12-numbers.md.",
+  "v": 1,
+  "tags": {
+    "money": ["coin", "gold", "silver", "debt", "pay", "paid", "price", "rich", "poor", "bribe", "wage"],
+    "safety": ["danger", "threat", "hurt", "kill", "guard", "safe", "fear", "protect", "attack"],
+    "law": ["law", "judge", "court", "crime", "warrant", "arrest", "seal", "licence", "thief"],
+    "honour": ["honour", "oath", "word", "promise", "shame", "insult", "debt", "respect"],
+    "family": ["father", "mother", "son", "daughter", "brother", "sister", "child", "wife", "husband", "family"],
+    "faith": ["temple", "god", "goddess", "prayer", "priest", "holy", "relic", "curse"],
+    "power": ["rule", "crown", "throne", "army", "guild", "rival", "command", "lord", "lady"],
+    "truth": ["proof", "letter", "ledger", "witness", "map", "record", "saw", "true"],
+    "duty": ["order", "duty", "post", "task", "serve", "mission", "work"],
+    "secrecy": ["secret", "hidden", "hide", "nobody", "whisper", "mask", "alone", "quiet"]
+  },
+  "approaches": {
+    "appeal": {"name": "Appeal", "does": "Speak to what they feel", "skills": ["persuasion", "performance", "animal handling"]},
+    "bargain": {"name": "Bargain", "does": "Offer something for something", "skills": ["persuasion"]},
+    "threaten": {"name": "Threaten", "does": "Say what happens if they refuse", "skills": ["intimidation"]},
+    "deceive": {"name": "Deceive", "does": "Tell them something that is not so", "skills": ["deception"]},
+    "evidence": {"name": "Present evidence", "does": "Show them how things are", "skills": ["persuasion", "investigation"]},
+    "probe": {"name": "Probe", "does": "Find out what moves them", "skills": ["insight"]}
+  },
+  "stances": {
+    "guarded": {"name": "Guarded", "does": "Give little away. Best for a Probe, and for a lie. Never a great success."},
+    "sincere": {"name": "Sincere", "does": "Mean it. If they warm to you, they warm twice as much."},
+    "pressing": {"name": "Pressing", "does": "Push. It pays where you know what moves them. Failing costs twice the patience."}
+  },
+  "tokens": {
+    "evidence": {"name": "Evidence", "tags": ["truth"], "feel": {"respect": 1}},
+    "favour": {"name": "Favour", "tags": ["honour"], "feel": {"respect": 1}},
+    "secret": {"name": "Secret", "tags": ["secrecy"], "feel": {"fear": 1}},
+    "force": {"name": "Show of force", "tags": ["safety"], "feel": {"fear": 1}},
+    "prep": {"name": "Something prepared", "tags": [], "feel": {}}
+  },
+  "rumours": {
+    "costly_no": ["Word is that {who} threw some strangers out, and is telling everybody why.", "They say {who} will not hear certain names spoken now."],
+    "no": ["Somebody asked {who} for a favour and went away with nothing.", "{who} was seen shaking their head at a table of strangers."],
+    "small": ["{who} let something slip to people from out of town.", "They say {who} knows more than they told those strangers."],
+    "price": ["{who} has struck a bargain, and is waiting to be paid.", "Somebody owes {who} now. Nobody will say what."],
+    "yes": ["{who} has given their word to some newcomers.", "They say {who} has picked a side at last."],
+    "yes_more": ["{who} speaks well of some newcomers to anybody who will listen.", "People say those strangers could ask {who} for anything."]
+  },
+  "moves": {
+    "agree": {"name": "Gives ground", "when": {"interest": 3, "clear": true}, "or": {"interest": 4}, "goal": [0, 1, 3], "feel": {"trust": 1}, "cost": 1, "says": ["nods slowly and gives a little ground", "lets the point go and moves on to how it could be done"]},
+    "offer": {"name": "Offers less", "when": {"interest": 2}, "goal": [0, 2, 2], "feel": {"respect": 1}, "cost": 1, "says": ["names something smaller than what was asked", "offers half of it, and watches how that lands"]},
+    "ask": {"name": "Asks for something back", "goal": [1, 2, 1], "feel": {"trust": 1, "fear": -1}, "cost": 0, "says": ["asks what is in it for them", "says what they would want first"]},
+    "object": {"name": "Says what troubles them", "when": {"standing": true}, "goal": [2, 1, 0], "feel": {}, "cost": 0, "says": ["comes back to the thing nobody has answered", "says it again, slower, as if you had not heard"]},
+    "stall": {"name": "Puts it off", "goal": [1, 1, 0], "feel": {"fear": 1}, "cost": 0, "says": ["finds a reason to talk about it tomorrow", "straightens things on the table and does not answer"]},
+    "test": {"name": "Tests you", "goal": [1, 1, 0], "feel": {"trust": -1}, "cost": -1, "says": ["asks something they already know the answer to", "asks the same question a second way"]},
+    "warn": {"name": "Warns you", "goal": [2, 0, 0], "feel": {"respect": -1, "affection": -1}, "cost": 1, "says": ["tells you plainly to be careful what you say next", "lowers their voice and names what you stand to lose"]},
+    "leave": {"name": "Starts to leave", "when": {"patienceMost": 1, "interestMost": 3}, "goal": [3, 1, 0], "feel": {"trust": -1, "fear": 1}, "cost": 0, "says": ["stands, and reaches for the door", "has already begun to turn away"]}
+  },
+  "looks": {
+    "trust+": ["Open", "At ease with you"],
+    "trust-": ["Guarded", "Watching your hands"],
+    "respect+": ["Attentive", "Choosing words with care"],
+    "respect-": ["Barely listening", "Smiling at the wrong moments"],
+    "fear+": ["Rattled", "Pale, eyes on the way out"],
+    "fear-": ["Unafraid", "Leaning in, quite calm"],
+    "affection+": ["Warm", "Smiling before you finish"],
+    "affection-": ["Cold", "Jaw set"],
+    "suspicion+": ["Doubtful", "Weighing every word"],
+    "none": ["Hard to read", "Giving nothing away"]
+  },
+  "closes": {
+    "plenty": ["in no hurry", "with time to spare"],
+    "thin": ["glancing at the light outside", "answering shorter than before"],
+    "last": ["on their last scrap of patience", "one wrong word from the end"]
+  },
+  "patience": [
+    {"from": 3, "id": "plenty", "name": "Plenty of patience"},
+    {"from": 2, "id": "thin", "name": "Patience wearing thin"},
+    {"from": 0, "id": "last", "name": "Last chance"}
+  ],
+  "deals": [
+    {"id": "costly_no", "name": "A no that costs you", "does": "They refuse, and the party is worse off for having asked.", "faction": -1},
+    {"id": "no", "name": "A no", "does": "They refuse. Nothing else changes.", "faction": 0},
+    {"id": "small", "name": "A small thing", "does": "Not what was asked, but something: a name, a hint, a night's shelter.", "faction": 0},
+    {"id": "price", "name": "Yes, at a price", "does": "They want something hard first, or do only half.", "faction": 0},
+    {"id": "yes", "name": "Yes", "does": "They do what was asked, in the way they prefer.", "faction": 1},
+    {"id": "yes_more", "name": "Yes, and more", "does": "They do it gladly and add something nobody asked for.", "faction": 1}
+  ],
+  "archetypes": {
+    "keeper": { "name": "Careful keeper", "does": "Runs something small and means to go on running it.",
+      "feels": {"appeal": {"won": {"affection": 1}}, "bargain": {"won": {"respect": 1}}, "threaten": {"won": {"trust": -1, "fear": 1}, "lost": {"trust": -1}}, "deceive": {"lost5": {"trust": -1}}, "evidence": {"won": {"respect": 1}}},
+      "weights": {"goal": 2, "feel": 1, "risk": 1}, "lean": {"object": 1},
+      "motivations": [{"text": "The door open and the shelves full", "approach": "bargain"}], "pitfalls": [{"text": "Being ordered about in their own place", "approach": "threaten"}],
+      "objections": [{"text": "And who pays if this goes wrong?", "tags": ["money"]}, {"text": "The last people who asked brought trouble to my door.", "tags": ["safety"]}] },
+    "official": { "name": "Bought official", "does": "Holds an office, and lives beyond its wage.",
+      "feels": {"appeal": {"won": {"respect": -1}}, "bargain": {"won": {"affection": 1}}, "threaten": {"won": {"trust": -1, "fear": 2}, "lost": {"respect": -1, "affection": -1}}, "deceive": {"lost5": {"trust": -1}}, "evidence": {"won": {"fear": 1}, "lost": {"respect": -1}}},
+      "weights": {"goal": 2, "feel": 1, "risk": 3}, "lean": {"offer": 1, "stall": 1, "agree": -1},
+      "motivations": [{"text": "Coin that leaves no trace", "approach": "bargain"}], "pitfalls": [{"text": "Talk of what is right", "approach": "appeal"}],
+      "objections": [{"text": "It would have to be worth my while.", "tags": ["money"]}, {"text": "There are people above me who read everything.", "tags": ["secrecy", "power"]}] },
+    "ringleader": { "name": "Wary ringleader", "does": "Leads people who would take their place tomorrow.",
+      "feels": {"appeal": {"won": {"affection": 1}, "lost": {"respect": -1}}, "bargain": {"won": {"respect": 1}}, "threaten": {"won": {"respect": 1, "fear": 1}, "lost": {"trust": -1, "respect": -1}}, "deceive": {"lost": {"trust": -1}, "lost5": {"trust": -2}}, "evidence": {"won": {"trust": 1}}},
+      "weights": {"goal": 2, "feel": 2, "risk": 2}, "lean": {"test": 2, "agree": -1, "warn": 1},
+      "motivations": [{"text": "Knowing who in the house is disloyal", "approach": "evidence"}], "pitfalls": [{"text": "A story that does not add up", "approach": "deceive"}],
+      "objections": [{"text": "Who sent you? Nobody walks in here by chance.", "tags": ["truth", "secrecy"]}, {"text": "If I help you, my own people will call it weakness.", "tags": ["power", "honour"]}] },
+    "oathkeeper": { "name": "Oath keeper", "does": "Swore to something once and has not bent since.",
+      "feels": {"appeal": {"won": {"affection": 1}}, "bargain": {"won": {"respect": -1}, "lost": {"respect": -1, "affection": -1}}, "threaten": {"won": {"trust": -1, "respect": 1}, "lost": {"trust": -2}}, "deceive": {"lost": {"trust": -1}, "lost5": {"trust": -2}}, "evidence": {"won": {"trust": 1, "respect": 1}}},
+      "weights": {"goal": 1, "feel": 2, "risk": 1}, "lean": {"object": 1, "offer": -1, "stall": -1},
+      "motivations": [{"text": "Those who cannot defend themselves", "approach": "appeal"}], "pitfalls": [{"text": "Being offered a price", "approach": "bargain"}],
+      "objections": [{"text": "I gave my word, and it was not to you.", "tags": ["honour", "duty"]}, {"text": "Who is hurt if you are wrong?", "tags": ["safety", "truth"]}] },
+    "scholar": { "name": "Proud scholar", "does": "Has read more than you, and would like it noticed.",
+      "feels": {"appeal": {"won": {"affection": 1}}, "bargain": {"won": {"respect": 1}}, "threaten": {"won": {"trust": -1, "affection": -1, "fear": 1}, "lost": {"affection": -1}}, "deceive": {"lost": {"respect": -1}, "lost5": {"trust": -1, "respect": -1}}, "evidence": {"won": {"respect": 1, "affection": 1}, "lost5": {"respect": -1}}},
+      "weights": {"goal": 2, "feel": 1, "risk": 1}, "lean": {"test": 1, "object": 1, "leave": -1},
+      "motivations": [{"text": "A thing nobody has written down yet", "approach": "evidence"}], "pitfalls": [{"text": "Being hurried by people with swords", "approach": "threaten"}],
+      "objections": [{"text": "You are guessing. Show me.", "tags": ["truth"]}, {"text": "My name would be on it, and not yours.", "tags": ["honour", "power"]}] },
+    "survivor": { "name": "Frightened survivor", "does": "Saw what happened, and has been hiding from it.",
+      "feels": {"appeal": {"won": {"trust": 1}}, "bargain": {"won": {"respect": 1}}, "threaten": {"won": {"trust": -2, "fear": 2}, "lost": {"trust": -2, "fear": 1}}, "deceive": {"lost5": {"trust": -1, "fear": 1}}, "evidence": {"won": {"fear": 1}}},
+      "weights": {"goal": 1, "feel": 2, "risk": 1}, "lean": {"stall": 1, "warn": -2},
+      "motivations": [{"text": "Somebody who will stay until morning", "approach": "appeal"}], "pitfalls": [{"text": "A raised voice", "approach": "threaten"}],
+      "objections": [{"text": "If they learn I talked, I am dead.", "tags": ["safety", "secrecy"]}, {"text": "My sister still lives down there.", "tags": ["family"]}] }
+  }
+}
