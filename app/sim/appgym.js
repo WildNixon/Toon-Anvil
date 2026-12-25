@@ -921,7 +921,7 @@ export const SUITES = [
           const { partyRow } = await import('../modes/dm/party.js');
           const books = await (await import('../core/db.js')).compendium('magic-items');
           const keys = Object.keys(ITEM_RULES.items || {});
-          c.eq(keys.length, 44, 'the passive items of the SRD that are built');
+          c.eq(keys.length, 60, 'the passive items of the SRD that are built');
           c.eq(keys.filter((k) => !books.some((m) => m.id === k)), [], 'each key is an id in magic-items.json');
           c.eq(books.filter((m) => itemKey(m) !== m.id).map((m) => m.id), [], 'the key of every book item is its id');
           const pack = keys.slice(0, 3).map((k, n) => {
@@ -7810,8 +7810,9 @@ export const SUITES = [
             'the hostile do not sell, the unfriendly do not haggle, and friends see under the counter');
 
           c.eq(haggleRules({}), HAGGLE, 'a shop from before the limits has the usual ones');
-          c.eq(haggleRules({ haggle: { on: false, tries: 99, most: -4 } }), { on: false, tries: 10, most: 0 },
+          c.eq(haggleRules({ haggle: { on: false, tries: 99, most: -4, dc: 44 } }), { on: false, tries: 10, most: 0, dc: 30 },
             'and a limit is kept within its bounds');
+          c.eq([haggleRules({}).dc, haggleRules({ haggle: { dc: 1 } }).dc], [15, 5], 'the number to beat is 15 until the DM says another, and never under 5');
           c.eq([haggled(0, true, 20, 20), haggled(15, true, 20, 20), haggled(5, true, 20, 10), haggled(0, false, 3, 20), haggled(-15, false, 3, 20)],
             [9, 20, 10, -5, -15], 'a win never passes what the DM allows, a loss never fifteen dearer');
 
@@ -10965,6 +10966,242 @@ export const SUITES = [
       },
     ],
   },
+
+  /* ---------------- a market that moves ---------------------------- */
+  {
+    id: 'moving_market',
+    title: 'A market that moves',
+    why: 'A shop is written once, and its shelf, its prices and its regard are worked out from '
+       + 'the day and the Story. Nothing is saved that could be looked at, so a rule that '
+       + 'stopped working would look like a quiet week.',
+    scenarios: [
+      {
+        id: 'the_shelf_fills_again',
+        title: 'Goods come in as the days pass, by the size of the place, and nothing is written',
+        async run(c, { market }) {
+          c.feature('shop', 'economy', 'restock');
+          const { nextCart, comesBack } = await import('../modes/shop/market.js');
+          const row = (key, qty, more = {}) => ({ key, name: key, kind: 'gear', qty, priceCp: 100, ...more });
+          const shop = { id: 'shop-a1', size: 'town', stock: [row('0-rope', 5), row('0-cloak', 1, { kind: 'magic', rarity: 'Uncommon' }),
+            row('3-crown', 1, { kind: 'magic', rarity: 'Legendary' })] };
+          const before = structuredClone(shop);
+          const sold = (stockKey, day) => ({ type: 'purchase', characterId: 'h', payload: { shopId: 'shop-a1', stockKey, day } });
+          const log = [...Array.from({ length: 6 }, () => sold('0-rope', 1)), sold('0-rope', 3), sold('0-cloak', 1), sold('3-crown', 1)];
+          const left = (key, day) => market.standing(shop, log, null, day).left[key];
+          c.eq([1, 2, 3, 6, 10].map((d) => left('0-rope', d)), [0, 1, 1, 3, 5],
+            'a town\'s cart comes every four days with two of a thing, and six sold of five leave a debt of five');
+          c.eq([nextCart(shop, 1), nextCart(shop, 2), nextCart(shop, null)], [2, 6, null], 'the day of the next one can be said, where days are counted');
+          c.eq([left('0-cloak', 1), left('0-cloak', 2)], [0, 1], 'a rarer thing comes back by chance, the same chance on every screen');
+          c.eq([left('3-crown', 1), left('3-crown', 4000)], [0, 0], 'and a legend never does');
+          c.eq(shop.stock.map(comesBack), ['yes', 'perhaps', 'no'], 'which is what the shelf says of each');
+          c.eq([left('0-rope', 10), left('0-rope', 1)], [5, 0], 'a day set back has the shelf of that day');
+          c.eq(left('0-rope', null), 0, 'with no days counted nothing comes in');
+          c.same(shop, before, 'and the shop is as it was written');
+          const t0 = performance.now();
+          const old = market.standing({ ...shop, size: 'city' }, log, null, 1e6).left;
+          c.ok(old['0-rope'] === 5 && performance.now() - t0 < 500, 'a million days on it is still quick');
+        },
+      },
+      {
+        id: 'an_old_shop_is_priced_again',
+        title: 'A shop from before prices were put right gets them with one press',
+        async run(c) {
+          c.feature('shop', 'economy');
+          const stock = await import('../modes/shop/stock.js');
+          const catalog = await stock.loadCatalog();
+          const old = { id: 'o', type: 'smith', size: 'town', stock: [
+            { key: '0-longsword', name: 'Longsword', kind: 'weapon', qty: 2, priceCp: 1433, costCp: 1500 },
+            { key: '1-heirloom', name: 'Grandfather\'s Axe', kind: 'weapon', qty: 1, priceCp: 77, costCp: 77, reserve: true }] };
+          c.ok(stock.wasPricedBefore(old), 'it is offered');
+          const { shop, changed, unknown } = stock.priceAgain(old, catalog);
+          c.eq([shop.stock[0].priceCp, shop.stock[0].qty, changed], [1600, 2, 1], 'the sword asks what a smith asks for it, and is no fewer');
+          c.eq([shop.stock[1], unknown], [old.stock[1], 1], 'what no book has keeps its price');
+          c.ok(!stock.wasPricedBefore(shop), 'and it is not offered twice');
+          c.eq(stock.priceAgain(shop, catalog).shop.stock, shop.stock, 'nor would twice be another price');
+          c.ok(!stock.wasPricedBefore(stock.makeShop(catalog, 'smith', 'town')), 'a shop made now is never offered it');
+        },
+      },
+      {
+        id: 'what_is_bought_up_gets_dearer',
+        title: 'Demand raises a price and wears off, and buying to sell never makes coin',
+        async run(c) {
+          c.feature('shop', 'economy', 'demand');
+          const { askingPrice, demandFor, goodOf, hereOf, purchaseEvent } = await import('../modes/shop/market.js');
+          const { offerFor } = await import('../modes/shop/pricing.js');
+          const { carry } = await import('../modes/shop/stock.js');
+          const on = (day, region = 'vale', priceMod = 1) => ({ id: 'c', day, currentRegionId: region, regions: [{ id: region, name: region, priceMod }] });
+          const row = { key: '0-rope', name: 'Rope', kind: 'gear', qty: 12, priceCp: 100 };
+          const shop = { id: 's', size: 'city', standing: 0, stock: [row] };
+          const buy = (priceCp, campaign, at = shop) => purchaseEvent({ shop: at, row, name: row.name, priceCp, characterId: 'h' }, campaign);
+          const asks = (events, campaign) => askingPrice(shop, row, events, hereOf(campaign), 'h').priceCp;
+          const one = [buy(100, on(5), { ...shop, id: 'another' })];
+          c.eq([asks([], on(5)), asks(one, on(5)), asks(one, on(15))], [100, 110, 100], 'one bought in any shop of the region is felt that day, and is over in ten');
+          c.eq([asks(one, on(5, 'coast')), asks(one, null)], [100, 100], 'in another region it is not, nor where there is no campaign');
+          const many = Array.from({ length: 30 }, () => buy(100, on(5)));
+          c.eq(demandFor(goodOf(row), many, hereOf(on(5))).factor, 1.5, 'and it never goes past half as much again');
+          // Bought by the dearest friend where it is cheapest, sold where it is dearest.
+          const dear = { ...shop, standing: 10, haggle: { most: 20 } };
+          const events = [{ type: 'haggle', characterId: 'h', payload: { shopId: 's', attitude: 20, day: 1 } }];
+          let purse = 0;
+          for (let i = 0; i < 10; i += 1) {
+            const { priceCp } = askingPrice(dear, row, events, hereOf(on(5, 'vale', 0.5)), 'h');
+            events.push(buy(priceCp, on(5, 'vale', 0.5), dear));
+            purse += offerFor(carry(row, priceCp), hereOf(on(5, 'coast', 2)).regionMod) - priceCp;
+          }
+          c.ok(purse <= 0, 'ten bought and sold back leave no more coin than before', String(purse));
+        },
+      },
+      {
+        id: 'good_custom_raises_a_regard',
+        title: 'Good custom raises a shop\'s regard by one step, and the DM\'s word is the last',
+        async run(c) {
+          c.feature('shop', 'reputation', 'custom');
+          const { followFaction, purchaseEvent, regardNow, setCustom, setRegard } = await import('../modes/shop/market.js');
+          const { onShelf } = await import('../modes/shop/stock.js');
+          const row = { key: '0-rope', name: 'Rope', kind: 'gear', qty: 1, priceCp: 100 };
+          const shop = { id: 's', size: 'town', standing: 0, stock: [row, { ...row, key: '1-gem', reserve: true }] };
+          const spend = (priceCp) => purchaseEvent({ shop, row, name: 'Rope', priceCp, characterId: 'h' }, null);
+          const now = (s, ...coins) => regardNow(s, coins.map(spend)).now;
+          c.eq([now(shop, 49999), now(shop, 25000, 25000), now(shop, 900000)], [0, 2, 2], 'at 500 GP a town\'s shop is friendly, and more buys no more');
+          c.eq([-3, 4, -8, 8].map((standing) => now({ ...shop, standing }, 50000)), [-1, 6, -8, 8],
+            'one step from where it stood; the hostile sell nothing, and above revered there is nothing');
+          c.eq([now(setRegard(shop, 1, 50000), 50000), now(setRegard(shop, 1, 50000), 50000, 50000)], [1, 2], 'what the DM types stands, and custom counts anew');
+          c.eq([now(setCustom(shop, false, 0), 50000), now(followFaction(shop, { id: 'f', standing: 1 }, 0), 50000)], [0, 1],
+            'nothing is raised where the DM took it off, or where the shop follows a faction');
+          c.eq(regardNow({ ...shop, regard: 2 }, []).now, 2, 'a phone that is told the regard counts nothing itself');
+          c.eq(onShelf(shop).map((i) => i.key), ['0-rope'], 'and what is kept for friends goes by the number the DM set');
+        },
+      },
+      {
+        id: 'three_ways_to_haggle',
+        title: 'Persuasion, Intimidation and Deception each cost what they cost',
+        async run(c) {
+          c.feature('shop', 'haggle');
+          const { haggleDoor, haggleEvent, tryHaggle } = await import('../modes/shop/market.js');
+          const shop = { id: 's', name: 'S', standing: 0, haggle: { dc: 12 }, custom: { on: false, from: 0 }, stock: [] };
+          const on = (day) => ({ id: 'c', day });
+          const attempt = (way, faces, { log = [], day = 3, s = shop } = {}) => {
+            const dice = [...faces];
+            const got = tryHaggle(s, log, 'h', day, way, { mod: 2, rng: { die: () => dice.shift() } });
+            return { ...got, log: got.ok ? [...log, haggleEvent(s, 'h', got, on(day))] : log };
+          };
+          const won = attempt('persuasion', [10]);
+          c.eq([won.success, won.roll, won.attitude, attempt('persuasion', [9]).success], [true, 12, 7, false], 'the DM\'s number is the one to reach');
+          const [talk, threat, lie] = ['persuasion', 'intimidation', 'deception'].map((way) => attempt(way, [2]));
+          c.eq([talk.attitude, threat.attitude, lie.attitude], [-5, -10, -5], 'a threat that fails costs twice as much');
+          c.eq([attempt('persuasion', [20], talk).why, attempt('intimidation', [20], talk).ok, attempt('persuasion', [20], { log: talk.log, day: 4 }).ok],
+            ['failed', true, true], 'a way that failed is shut for the day, and the others are not');
+          c.eq([haggleDoor(shop, lie.log, 'h', 3).why, haggleDoor(shop, lie.log, 'other', 3).open], ['caught', true], 'a lie found out ends the day, for the one who told it');
+          const friend = attempt('persuasion', [3, 18], { s: { ...shop, standing: 3 } });
+          c.eq([friend.nat, friend.success], [18, true], 'a friend is asked with Advantage');
+          c.eq([attempt('bribery', [20]).why, attempt('persuasion', [20], { s: { ...shop, standing: -3 } }).why], ['way', 'regard'], 'and there is no fourth way, nor any with the unfriendly');
+        },
+      },
+    ],
+  },
+
+  /* ---------------- standings that ripple -------------------------- */
+  {
+    id: 'ripples',
+    title: 'A standing that ripples',
+    why: 'What a change of one faction\'s standing does to those tied to it is only suggested, and '
+       + 'is kept out of the players\' sight. One that ran on by itself, or was done twice, would '
+       + 'move a world the DM thought was still.',
+    scenarios: [
+      {
+        id: 'a_change_is_suggested',
+        title: 'A friend follows and an enemy goes the other way, once the DM says so',
+        async run(c) {
+          c.feature('world', 'ripples', 'ties');
+          const { answering, ripplesOf, rippling, standAt } = await import('../core/ripples.js');
+          const tie = (id, feeling) => ({ id: `t-${id}`, to: { kind: 'factions', id }, words: 'knows', way: 'out', feeling });
+          let camp = { id: 'c', day: 4, factions: [
+            { id: 'salt', name: 'Salt Guild', standing: 0, ties: [tie('watch', 2), tie('veil', -1)] },
+            { id: 'watch', name: 'Harbour Watch', standing: 0, ties: [tie('crown', 2)] },
+            { id: 'veil', name: 'The Veil', standing: -10 }, { id: 'crown', name: 'The Crown', standing: 0 }] };
+          const save = (change) => { camp = rippling(change)(camp) ?? camp; };
+          const says = () => ripplesOf(camp).map((r) => [r.from, r.to, r.moved, r.by]);
+          const stands = () => camp.factions.map((f) => f.standing);
+          save(standAt('salt', 1));
+          c.eq([says(), stands()], [[], [1, 0, -10, 0]], 'a small change suggests nothing yet');
+          save(standAt('salt', 4));
+          c.eq(says(), [['salt', 'watch', 4, 2]], 'four up is two for a dear friend, and an enemy at the end of the scale has nowhere to go');
+          c.eq(stands(), [4, 0, -10, 0], 'and nobody has moved but the one the DM moved');
+          const stale = answering('salt>watch', 1, true);
+          save(stale.change);
+          c.eq([stale.done(), stands()[1]], [null, 0], 'a yes to what is no longer so does nothing');
+          const yes = answering('salt>watch', 2, true);
+          save(yes.change);
+          c.eq([yes.done(), stands(), says()], [{ factionId: 'watch', value: 2 }, [4, 2, -10, 0], []], 'accepted, it is done, and goes no further than one tie');
+          const twice = answering('salt>watch', 2, true);
+          save(twice.change);
+          c.eq([twice.done(), stands()[1]], [null, 2], 'the second screen to say yes finds it gone');
+          save(standAt('salt', 0));
+          c.eq(says(), [['salt', 'watch', -4, -2]], 'taken back, the way back is suggested where it was done, and nothing where it was not');
+          save(answering('salt>watch', -2, false).change);
+          c.eq([says(), stands()[1]], [[], 2], 'and left, it is gone and nothing has moved');
+        },
+      },
+      {
+        id: 'two_presses_one_answer',
+        title: 'Do it pressed twice moves the standing once, with the shop that follows it',
+        async run(c, { db }) {
+          c.feature('world', 'ripples', 'shop');
+          const { answering, ripplesOf, standAt } = await import('../core/ripples.js');
+          const { changeCampaign } = await import('../core/campaign.js');
+          const seen = await db.put('campaigns', { id: 'gym-ripple', name: 'Gym', day: 1, factions: [
+            { id: 'salt', name: 'Salt Guild', standing: 0, ties: [{ id: 't', to: { kind: 'factions', id: 'watch' }, words: 'friend of', way: 'out', feeling: 2 }] },
+            { id: 'watch', name: 'Harbour Watch', standing: 0 }] });
+          await db.put('shops', { id: 'gym-ripple-shop', campaignId: 'gym-ripple', factionId: 'watch', standing: 0, stock: [] });
+          try {
+            const both = await changeCampaign(structuredClone(seen), standAt('salt', 8));
+            c.eq(ripplesOf(both).map((r) => [r.id, r.by]), [['salt>watch', 4]], 'a standing set on the Deck is saved with what it suggests');
+            const [one, two] = [answering('salt>watch', 4, true), answering('salt>watch', 4, true)];
+            const [, last] = await Promise.all([one, two].map((a) => changeCampaign(structuredClone(both), a.change)));
+            c.eq([one.done(), two.done(), last.factions[1].standing, ripplesOf(last).length], [{ factionId: 'watch', value: 4 }, null, 4, 0],
+              'the first press is done, and the second finds it answered');
+            c.eq((await db.get('shops', 'gym-ripple-shop')).standing, 4, 'the shop that follows has moved with it');
+          } finally {
+            await db.del('campaigns', 'gym-ripple');
+            await db.del('shops', 'gym-ripple-shop');
+          }
+        },
+      },
+      {
+        id: 'a_strike_ripples_too',
+        title: 'A clock that strikes suggests the same as the DM\'s own hand',
+        async run(c) {
+          c.feature('world', 'ripples', 'clocks');
+          const { ripplesOf, rippling } = await import('../core/ripples.js');
+          const { fillClock } = await import('../core/strikes.js');
+          const camp = { id: 'c', day: 5, factions: [{ id: 'f', name: 'The Veil', standing: 0 },
+            { id: 'g', name: 'Wardens', standing: 1, ties: [{ id: 't', to: { kind: 'factions', id: 'f' }, words: 'hates', way: 'both', feeling: -2 }] }],
+          clocks: [{ id: 'k', label: 'Siege', size: 2, filled: 0, strikes: [{ id: 'a', kind: 'standing', factionId: 'f', by: 6 }] }] };
+          const after = rippling((now) => { fillClock(now, 'k', 2); })(camp);
+          c.eq(after.factions.map((f) => f.standing), [6, 1], 'the strike moves the one it names');
+          c.eq(ripplesOf(after).map((r) => [r.to, r.by, r.value]), [['g', -3, -2]], 'and asks about the one tied to it, on whichever record the tie is');
+        },
+      },
+      {
+        id: 'a_standing_has_one_name',
+        title: 'Hostile to Revered, in the same words wherever a standing is said',
+        async run(c, { events }) {
+          c.feature('world', 'reputation');
+          const { describe } = events;
+          const { standingWords } = await import('../core/regard.js');
+          const { buildMetric } = await import('../core/chartdata.js');
+          const { readWorld } = await import('../core/ties.js');
+          c.eq([-7, -2, 0, 3, 10, 44, null, '3'].map(standingWords),
+            ['Hostile (-7)', 'Unfriendly (-2)', 'Neutral (0)', 'Friendly (+3)', 'Revered (+10)', 'Revered (+10)', 'Neutral (0)', 'Neutral (0)'],
+            'the step, and the number it comes from; text is no number');
+          const campaign = { id: 'c', day: 1, factions: [{ id: 'f', name: 'The Veil', standing: 3, public: true }] };
+          c.eq(describe('faction_standing', { factionId: 'f', value: 3 }), 'A faction: Friendly (+3)', 'the Story says it, and names nobody');
+          c.eq(buildMetric('standings', [], { campaign, seat: 'player', form: 'diverging' }).rows.map((r) => r.note), ['Friendly'], 'so does the chart');
+          c.ok(readWorld({ campaign }).ties.some((t) => t.words === 'stands at Friendly (+3) with'), 'and the web of ties');
+        },
+      },
+    ],
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -11671,6 +11908,13 @@ export const MUTATIONS = [
     patch: (ctx) => ({ effects: { ...ctx.effects,
       resolveFormula: (f) => (typeof f === 'number' ? f
         : /^\d+$/.test(String(f || '').trim()) ? parseInt(f, 10) : 0) } }),
+  },
+  {
+    id: 'no_cart_comes',
+    what: 'a shelf that was bought empty never fills again',
+    // As it was before 3.9: every count is right on the day of the sale, and wrong ever after.
+    patch: (ctx) => ({ market: { ...ctx.market,
+      standing: (shop, events, who) => ctx.market.standing(shop, events, who, null) } }),
   },
 ];
 

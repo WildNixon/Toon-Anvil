@@ -89,7 +89,7 @@ the connectors — is in the changelog, one dated entry per epic.
 | **Build** | Roster, identity, class / level / multiclass, four ability methods, proficiencies. |
 | **Play** | AC, HP, proficiency, initiative, passive Perception, all 15 conditions and what they do to the rolls, damage / heal, short and long rest, resource pools, attacks, features, inventory, attunement and Heroic Inspiration. |
 | **Combat** | Encounters, initiative order, adding your character, SRD monsters, or custom combatants. |
-| **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. Every thing says what it is and does. Haggling goes as far as the DM allows, and a shop that likes the party charges less and shows what it keeps under the counter. |
+| **Market** | Shops the DM has opened, and generated stock at SRD prices with per-shop variance. Every thing says what it is and does. Goods that were sold come in again as the days pass, more often in a city than in a hamlet, and what the party buys up gets dearer for a while. A hero haggles by Persuasion, Intimidation or Deception, as far as the DM allows. A shop that likes the party charges less and shows what it keeps under the counter, and good custom can raise its regard by one step. |
 | **Roleplay** | Structured beats — promises, secrets, quests, choices, people met — recorded through an in-app form. |
 | **Chronicle** | Event log with export to Markdown, printable HTML and raw JSON, open-thread tracking, and Deeds - achievements earned only from the record, dated in words, never teased. |
 | **DM** | Seven tools: live encounter runner, party dashboard, treasure, improv generators, XP budgeter, bestiary, rules reference. All offline. |
@@ -282,7 +282,7 @@ screen, and **See it as a player** shows what one player has on their phone.
 | Screen | What it shows |
 |---|---|
 | **Stage** | The cockpit: the fight holds the middle (one initiative list, party and monsters together, resistances applied by the engine, **ally/foe sides**, concentration that actually asks for the save), and one foldable rail beside it carries the **battle board** (tokens on the campaign map, dragged by the DM and watched by the players), party vitals, the **dice rail**, the **prepared-encounter drawer**, one-tap ambience, and a **voice changer** - hold to speak through a pitch shifter, saved per monster and NPC, all on the DM's own machine. Plus the DM's levers: the forge, per-character and party-wide level-up grants, assigning characters. |
-| **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart, public toggles and SECRET agendas plus a standing-over-days chart, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
+| **Deck** | The campaign as a control panel. The in-game **day** and its **weather** (computed from the campaign's seed — deterministic, so every screen derives the same sky and any day is recomputable), **clocks** (pressure that fills a segment at a time — tie one to the calendar and every day advances it; public ones show on the players' strip, secret ones are stripped by the server), the **interactive map** (drop the setting's image; pan, zoom, pin locations, factions, quests and the party; reveal pins one by one), **factions** with standings set on the chart and named from Hostile to Revered, public toggles and SECRET agendas plus a standing-over-days chart; when one moves, the Deck asks whether those tied to it move too, and only the DM is asked, and the **economy**: a price per region, set on its chart, that the players' Market actually charges — change it and their open screens re-price, live. The **chart board** holds the charts of the campaign: the DM chooses what each one asks, and which the players can see. Also ingests a setting document: split by headings, file each section as a region, faction, NPC or lore with one click. |
 | **World** | The prep: bestiary, encounter builder, treasure hoards, shops for the party, improv generators, rules reference — behind sub-tabs, each with its own search. Nothing here redraws off the live feed, so a half-typed search survives a player's die roll. |
 | **Prep** | The next session: a sheet of eight short steps that opens beside the fight on the Stage, a recap drafted from what players may know, and the date, with who is coming. |
 | **World book** | Everybody and everything written down: people, factions, places, lore, quests, handouts and events, linked to each other. Each text says who can read it, and **Reveal** shows it to everybody or to chosen heroes. New things start hidden. Also here: who knows whom, and the whole world out as Markdown notes and back in. |
@@ -480,8 +480,10 @@ the Story for its own hero, and the server refuses anything else. See
 weather are always shared (in-world facts, computed client-side from the
 same seed the DM uses). The map shows players **only revealed pins**, and a
 faction only if the DM marked it public; agendas, hidden pins and pin notes
-are stripped by the **server**, never merely undrawn. The Market wears the
-current region's price dial and says so above the counter.
+are stripped by the **server**, never merely undrawn. So is what a change of
+standing suggests for the factions tied to it. The Market wears the current
+region's price dial and says so above the counter. A shop tells a player how it
+regards the party, and not how that is counted or whom the shop follows.
 
 **Enemy hit points are hidden by default**, with a toggle for the DM. Players
 see a band — unhurt, hurt, bloodied, down — which is roughly what you can tell
@@ -779,7 +781,7 @@ Two harnesses run in the browser once the server is up:
 | Page | Asks |
 |---|---|
 | `/sim/sim.html` | **Is this subclass balanced?** Campaigns, ablation, auto-tune. |
-| `/sim/gym.html` | **Does the app work?** Graded integration tests across 40 suites. |
+| `/sim/gym.html` | **Does the app work?** Graded integration tests across 42 suites. |
 
 ### The application gym
 
@@ -835,7 +837,7 @@ suite gets ignored, and an ignored suite is worse than none.
 across runs.
 
 **Mutation check** answers the question a green suite cannot answer about
-itself: *would it notice if something broke?* It injects 45 mutations, each a
+itself: *would it notice if something broke?* It injects 46 mutations, each a
 known defect — resistance that stops halving, hit points allowed to go
 negative, resource pools that never refuse, roll tables that pick an index
 instead of rolling the die, encounters that ignore the monster cap, a change
