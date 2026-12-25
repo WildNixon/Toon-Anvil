@@ -103,6 +103,9 @@ let redrawRail = null;      // renews the side panels and leaves the hero alone
 
 export async function render(root) {
   container = root;
+  // The sheet is up already, and the hero in hand may be newer than it. The
+  // side panels are read below, and a mark or a wound does not wait for them.
+  if (drawn?.isConnected) { draw(); drawn = root; }
   // The rail needs the table before it can draw it. Solo play skips the
   // fetch entirely - there is nothing to ask the server about.
   if (session.isOpen() && !session.isDm()) {

@@ -875,7 +875,12 @@ async function changeNow(kind, base, fn, wait) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await db.put(kind, next, from, { check: true, wait });
+      const out = await db.put(kind, next, from, { check: true, wait });
+      // Refused, and then nothing was left to change: `out` is the record that
+      // came with the refusal, and this screen may have read a newer one since.
+      if (out !== from || tries === 1) return out;
+      // eslint-disable-next-line no-await-in-loop
+      return await db.get(kind, base.id, { wait }).catch(() => null) || out;
     } catch (err) {
       // Refused is an answer. Silence is not: on bad wifi the save can land
       // and only the reply be lost, and a phone that then kept the old number

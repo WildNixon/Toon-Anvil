@@ -51,6 +51,10 @@ drunk from the pack, and the DM works a shelf before opening it.
 - A bonus to Armor Class from a ring or a cloak counts with no armour on.
 
 ### Fixed
+- A phone could go back to an older hero, and stay there until the hero changed
+  again, when the DM and the player marked the same condition at once.
+- A mark from the DM shows on the phone before the side panels are read, so it
+  comes sooner on a slow connection.
 - A press on a button straight after typing in a box of a shop is no longer lost.
 - An item of the DM's own keeps its words when it is bought or handed out.
 
