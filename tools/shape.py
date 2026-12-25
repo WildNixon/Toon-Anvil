@@ -10,6 +10,10 @@ out of a hero a player brings.
 
 Only kinds are judged: whether a level or a score is allowed by the rules is
 for others to say. What is missing or null is always fine.
+
+A talk (`scenes`) and what a person of the DM's feels (`social` of an `npcs`)
+are judged the same way: SCENE and SOCIAL. Their twin is soundScene() in
+app/core/scenes.js, for one that was saved before this was asked.
 """
 from __future__ import annotations
 
@@ -34,6 +38,39 @@ HERO = {
     "hp": PLAINS, "currency": PLAINS, "abilities": PLAINS, "abilityBonuses": PLAINS, "deathSaves": PLAINS,
     "spells": {"prepared": [ANY], "known": [ANY]},
     "slotState": {}, "resourceState": {}, "toggles": {}, "choices": {},
+}
+
+# What moves a person in a talk, or puts them off, and what gives when a feeling is strong.
+_MOVES = [{"id": WORD, "text": WORD, "approach": WORD, "found": PLAIN}]
+_GATES = [{"id": WORD, "axis": WORD, "at": PLAIN, "text": WORD, "open": PLAIN}]
+_FEELS = {k: PLAIN for k in ("int", "trust", "respect", "fear", "affection", "suspicion")}
+# `social` of a person.
+SOCIAL = {
+    "archetype": WORD, **_FEELS, "motivations": _MOVES, "pitfalls": _MOVES, "gates": _GATES,
+    "talks": [{"id": WORD, "at": WORD}],
+}
+# What a step of a talk can change, and so what stands in `before` too.
+_STEP = {
+    "interest": PLAIN, "patience": PLAIN, "helped": PLAIN, "speaker": WORD,
+    "objections": [{"id": WORD, "text": WORD, "tags": [WORD], "shown": PLAIN, "answered": PLAIN}],
+    "people": {"": {"name": WORD, "archetype": WORD, **_FEELS, "start": PLAIN, "motivations": _MOVES, "pitfalls": _MOVES,
+                    "gates": _GATES, "reply": WORD}},
+    "facts": [{"id": WORD, "kind": WORD, "text": WORD, "turn": PLAIN}],
+    "claims": [{"id": WORD, "npcId": WORD, "text": WORD, "turn": PLAIN, "caught": PLAIN}],
+}
+# A talk (app/core/scenes.js).
+SCENE = {
+    "id": WORD, "campaignId": WORD, "title": WORD, "state": WORD, "after": WORD, "liveAt": WORD, "sessionId": WORD,
+    "cast": [WORD], **_STEP, "flat": PLAIN, "simple": PLAIN, "showInterest": PLAIN, "rev": PLAIN,
+    "tokens": [{"id": WORD, "heroId": WORD, "kind": WORD, "text": WORD, "tags": [WORD], "sessionId": WORD}],
+    "heard": [{"id": WORD, "heroId": WORD, "what": WORD, "throw": WORD}],
+    "turns": [{"n": PLAIN, "heroId": WORD, "token": {"id": WORD, "kind": WORD, "text": WORD}, "moveId": WORD,
+               "replies": {}, "hand": {}}],
+    "acts": [WORD],
+    "leans": {"": {"up": [WORD], "down": [WORD], "off": [WORD], "attitude": WORD}},
+    "before": _STEP, "end": {"how": WORD, "deal": PLAIN, "id": WORD},
+    "due": {"people": [{"id": WORD, "by": PLAIN}], "faction": {"id": WORD, "by": PLAIN}, "rumour": WORD, "end": PLAIN,
+            "secrets": [{}]},
 }
 # Names a browser asks every value for: one of these stops it anywhere.
 NOT_NAMES = {"toString", "valueOf", "toJSON", "__proto__", "constructor", "hasOwnProperty"}
@@ -62,13 +99,13 @@ def _is(value, kind) -> bool:
     return all(_is(value.get(k), k_kind) for k, k_kind in kind.items())
 
 
-def wrong_in_hero(hero: dict, keys=None) -> str | None:
+def wrong_in(record: dict, kinds: dict, keys=None) -> str | None:
     """The first field that cannot be, or None. `keys`: only those are new."""
-    for key in (HERO if keys is None else [k for k in keys if k in HERO]):
-        if not _is(hero.get(key), HERO[key]):
+    for key in (kinds if keys is None else [k for k in keys if k in kinds]):
+        if not _is(record.get(key), kinds[key]):
             return key
     # Walked with a list of its own: how deep it goes is up to whoever sent it.
-    left = [hero.get(k) for k in keys] if keys is not None else [hero]
+    left = [record.get(k) for k in keys] if keys is not None else [record]
     while left:
         here = left.pop()
         if isinstance(here, dict):
@@ -79,3 +116,15 @@ def wrong_in_hero(hero: dict, keys=None) -> str | None:
         elif isinstance(here, list):
             left.extend(here)
     return None
+
+
+def wrong_in_hero(hero: dict, keys=None) -> str | None:
+    return wrong_in(hero, HERO, keys)
+
+
+def wrong_in_social(person: dict, keys=None) -> str | None:
+    """The first field of a person's `social` that cannot be, or None."""
+    social = person.get("social")
+    if social is None or keys is not None and "social" not in keys:
+        return None
+    return wrong_in(social, SOCIAL) if isinstance(social, dict) else "kind"

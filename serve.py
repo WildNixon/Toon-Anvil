@@ -55,6 +55,8 @@ except OSError:
 KINDS = {"characters", "campaigns", "homebrew", "npcs", "pages", "preps", "shops", "encounters", "maps", "trades", "chests",
          # What the DM made or keeps out of sight: app/modes/dm/drawer.js.
          "drawer",
+         # Talks with the DM's people: app/core/scenes.js.
+         "scenes",
          # Content ingested from a dropped PDF or written by hand. Kept apart
          # from app/data/compendium so the bundled SRD can be rebuilt without
          # taking somebody's homebrew with it.
@@ -319,19 +321,23 @@ _streams = 0
 _stream_lock = threading.Lock()
 
 
-def bump(kind: str, rid: str | None = None, by: str | None = None, about: list | None = None) -> int:
+def bump(kind: str, rid: str | None = None, by: str | None = None, about: list | None = None,
+         unseen: bool = False) -> int:
     """Record that something changed. Returns the new revision.
 
     `by` is the client that caused it, so a browser can ignore the echo of its
     own write. Without that a tab re-renders on its own keystrokes and the
     cursor jumps mid-word. `about` is the lines of the log it is for, when only
-    some readers have them; _changes asks, and it is never sent.
+    some readers have them; _changes asks, and it is never sent. Nor is `unseen`:
+    no player may know that this happened, and by the time they ask, the record
+    may be gone and nobody could say so any more.
     """
     global _rev
     with _rev_wake:
         _rev += 1
         _changes.append({"rev": _rev, "kind": kind, "id": rid,
-                         "by": by, "at": time.time(), **({"about": about} if about else {})})
+                         "by": by, "at": time.time(), **({"about": about} if about else {}),
+                         **({"unseen": True} if unseen else {})})
         if len(_changes) > MAX_CHANGES:
             del _changes[:-MAX_CHANGES]
         _rev_wake.notify_all()
@@ -760,6 +766,19 @@ def suggestions_of(mod, heroes: list) -> tuple[dict, set]:
     return asked, answered
 
 
+def moves_sent(mod, heroes: set) -> dict:
+    """{(hero, line id): what it says} of the moves these heroes sent the DM in talks."""
+    sent = {}
+    for path in event_files():
+        with path.open("rb") as fh:
+            for line in fh:
+                ev = parse_event(line) if b'"social_move' in line else None
+                if ev and ev.get("type") == mod.SOCIAL_MOVE and ev.get("characterId") in heroes \
+                        and isinstance(ev.get("payload"), dict):
+                    sent.setdefault((ev["characterId"], ev.get("id")), ev["payload"])
+    return sent
+
+
 def seal_place(viewer: str, file: int, offset: int) -> str:
     once = secrets.token_bytes(16)
     plain = file.to_bytes(4, "big") + offset.to_bytes(8, "big")
@@ -1029,8 +1048,15 @@ def copy_all() -> None:
     tidy_copies(DATA)
 
 
-def _plain_name(rec: dict | None) -> str | None:
+def _live_talk(kind: str, record) -> bool:
+    """Is this a talk that the phones at the open table have, or had?"""
+    return kind == "scenes" and table.live_here(record)
+
+
+def _plain_name(rec: dict | None, kind: str) -> str | None:
     name = rec.get("name") if rec else None
+    if rec and name is None and kind == "scenes":
+        name = rec.get("title")
     if rec and name is None and isinstance(rec.get("thing"), dict):
         name = rec["thing"].get("name")         # in the drawer it is the thing that has one
     return name if isinstance(name, str) and name else None
@@ -1060,13 +1086,13 @@ def copies_kept() -> list[dict]:
             state = "gone"
         except (Damaged, OSError):
             state = "damaged"
-        days, last, name = [], now, _plain_name(now)
+        days, last, name = [], now, _plain_name(now, kind)
         for day, copy in copies:
             try:
                 rec = read_record(copy)
             except (Damaged, OSError):
                 continue
-            name = name or _plain_name(rec)
+            name = name or _plain_name(rec, kind)
             if all(r is None or content(rec) != content(r) for r in (now, last)):
                 clock = copy.stem.partition("~")[2]
                 days.append({"day": day, "at": rec.get("updatedAt"),
@@ -1089,10 +1115,11 @@ def keep_replaced(kind: str, rid: str, path: Path) -> None:
     write_whole(kept, patiently(path.read_text, "utf-8"))
 
 
-def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
+def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> tuple[dict, dict | None]:
     """Put one day's copy back. What it replaces is kept first, under a name of
     its own that no later save writes over, or, when it is damaged, to one side.
-    If it cannot be kept, nothing is replaced."""
+    If it cannot be kept, nothing is replaced. Gives (the record as it is now,
+    what it was before or None)."""
     path = kind_dir(kind) / f"{rid}.json"
     with _write_lock:
         together.mend(DATA)
@@ -1114,7 +1141,7 @@ def restore_copy(kind: str, rid: str, day: str, clock: str = "") -> dict:
         rec["id"] = rid
         rec["updatedAt"] = write_stamp()
         write_whole(path, json.dumps(rec, ensure_ascii=False, indent=1))
-    return rec
+    return rec, now
 
 
 def _active(path: Path) -> bool:
@@ -1578,14 +1605,16 @@ class Handler(SimpleHTTPRequestHandler):
         out, seen = [], {}
         for c in items:
             about = c.get("about")
-            c = {k: v for k, v in c.items() if k != "about"}
+            unseen = c.get("unseen")
+            c = {k: v for k, v in c.items() if k not in ("about", "unseen")}
             if c["by"] != client:
                 c["by"] = None
-            if about and not whole and not (mod and any(mod.event_is_there(ev, me, seen) for ev in about)):
+            if not whole and (unseen or about and not (mod and any(mod.event_is_there(ev, me, seen) for ev in about))):
                 # A line they may not have is not "something in the log": they
                 # would look, find nothing, and know. Left out, the number of
                 # the next one would say it. So it is what every save of a
-                # hidden page is.
+                # hidden page is. So is a talk that is only prepared, or a move
+                # that somebody sent the DM.
                 c.update(kind="pages", id=None)
             out.append(c)
         items = out
@@ -2263,12 +2292,17 @@ class Handler(SimpleHTTPRequestHandler):
         player = me is not None and me.get("role") != "dm"
         if player and int(self.headers["Content-Length"]) > PLAYERS_MOST:
             return self._send_json(*self.TOO_LONG)
+        keys = changed[0].split(",") if changed else None
         if parts[1] == "characters":
             # Every screen at the table opens every hero, so one that cannot
             # be opened is nobody's to save.
-            wrong = shape.wrong_in_hero(payload, changed[0].split(",") if changed else None)
+            wrong = shape.wrong_in_hero(payload, keys)
             if wrong:
                 return self._send_json({"error": f"not saved: the hero's {wrong} cannot be read"}, 400)
+        if parts[1] == "scenes" and (wrong := shape.wrong_in(payload, shape.SCENE, keys)):
+            return self._send_json({"error": f"not saved: the talk's {wrong} cannot be read"}, 400)
+        if parts[1] == "npcs" and shape.wrong_in_social(payload, keys):
+            return self._send_json({"error": "not saved: the person's social cannot be read"}, 400)
 
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
@@ -2281,6 +2315,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Damaged:
                 damaged = True
             mod = self._table()
+            live = _live_talk(parts[1], stored)    # before what was changed is laid into it
             linked = 0
             if stored is not None and (seen := self._reads(stored, me)) != stored:
                 # A player saves the hero as they were sent them.
@@ -2391,7 +2426,7 @@ class Handler(SimpleHTTPRequestHandler):
                     mod._given.pop(key, None)
                 elif key not in mod._given and key != (old or {}).get("id"):
                     mod.just_given(payload)
-        rev = bump(parts[1], rid, self._client())
+        rev = bump(parts[1], rid, self._client(), unseen=parts[1] == "scenes" and not (live or _live_talk(parts[1], payload)))
         if parts[1] == "characters":
             # A grant is a promise to reach a level; once the character is
             # there, the promise is kept and the gate closes again. Whoever
@@ -2458,14 +2493,15 @@ class Handler(SimpleHTTPRequestHandler):
                     or not isinstance(day, str) or not DAY_RE.fullmatch(day):
                 return self._send_json({"error": "bad copy"}, 400)
             try:
-                rec = restore_copy(kind, rid, day, clock)
+                rec, was = restore_copy(kind, rid, day, clock)
             except FileNotFoundError:
                 return self._send_json({"error": "that copy is not kept any more"}, 404)
             except Damaged:
                 return self._send_json({"error": "that copy is damaged too"}, 409)
             # Authorless: every screen has to read it again, the asker's too.
             return self._send_json({"ok": True, "id": rid, "updatedAt": rec["updatedAt"],
-                                    "rev": bump(kind, rid, None)})
+                                    "rev": bump(kind, rid, None, unseen=kind == "scenes" and not (
+                                        _live_talk(kind, was) or _live_talk(kind, rec)))})
 
         if parsed.path == "/api/quit":
             # Stopping is something the app can ASK for, so that closing it
@@ -3169,6 +3205,12 @@ class Handler(SimpleHTTPRequestHandler):
                     if len(asked.keys() - answered) > mod.SUGGESTIONS_WAITING:
                         return self._send_json({"error": "the DM has enough from you to read for "
                                                 "now. Send this one later."}, 429)
+                if any(ev.get("type") == mod.SOCIAL_MOVE for ev in events):
+                    events, refused = self._moves(mod, events)
+                    if refused:
+                        return self._send_json(*refused)
+                    if not events:
+                        return self._send_json({"ok": True, "written": 0, "rev": _rev})
                 events = mod.stamp_events([mod.plain_ask(mod.plain_suggestion(mod.plain_answer(ev))) for ev in events], who, idle)
             for ev in events:
                 ev.setdefault("ts", now_iso())
@@ -3187,13 +3229,44 @@ class Handler(SimpleHTTPRequestHandler):
         asides = mod.ASIDES if mod else ()
         unsaid = (*asides, mod.NOTE_SHOWN) if mod else ()
         rev = _rev
-        if any(ev.get("type") in asides for ev in events):
+        if any(ev.get("type") in asides and ev.get("type") != mod.SOCIAL_MOVE for ev in events):
             rev = bump("pages", "suggested", self._client())
+        for scene in sorted({ev["payload"]["sceneId"] for ev in events if mod and ev.get("type") == mod.SOCIAL_MOVE}):
+            # The DM's poll hears which talk it is for. Nobody else hears that anybody moved.
+            rev = bump("scenes", scene, self._client(), unseen=True)
         said = [ev for ev in events if ev.get("for") != "me" and ev.get("type") not in unsaid]
         if said:
             some = mod is not None and all(mod.for_some(ev) for ev in said)
             rev = bump("events", None, self._client(), said if some else None)
         return self._send_json({"ok": True, "written": len(events), "rev": rev})
+
+    def _moves(self, mod, events: list) -> tuple[list, tuple | None]:
+        """(what of these lines is still to be written, a refusal or None), for
+        moves in a talk. Called under _write_lock.
+
+        First whether it was sent before: word for word it is the same press,
+        whose answer was lost, and that holds when the DM has used it since or
+        the talk is over. Only then what the talk says to it.
+        """
+        sent, new = moves_sent(mod, {ev.get("characterId") for ev in events if ev.get("type") == mod.SOCIAL_MOVE}), []
+        for ev in events:
+            if ev.get("type") != mod.SOCIAL_MOVE:
+                new.append(ev)
+                continue
+            ev = mod.plain_move(ev)
+            key = (ev["characterId"], ev["id"])
+            if key in sent:
+                if sent[key] != ev["payload"]:
+                    return [], ({"error": "that one was sent already"}, 409)
+                continue
+            why = mod.refuse_talk(ev)
+            if why:
+                return [], ({"error": why}, 403)
+            sent[key] = ev["payload"]
+            if mod.moves_waiting(ev, sent) > mod.MOVES_WAITING:
+                return [], ({"error": mod.MOVES_ENOUGH}, 429)
+            new.append(ev)
+        return new, None
 
     @saves
     def do_DELETE(self) -> None:
@@ -3215,8 +3288,9 @@ class Handler(SimpleHTTPRequestHandler):
             together.mend(DATA)
             if not path.exists():
                 return self._send_json({"error": "not found"}, 404)
+            gone = None
             try:
-                read_record(path)
+                gone = read_record(path)
                 text, when = patiently(path.read_text, "utf-8"), path.stat().st_mtime
                 patiently(path.unlink)
                 keep_copy(parts[1], rid, text, when)
@@ -3225,7 +3299,8 @@ class Handler(SimpleHTTPRequestHandler):
                 text = "{}"
             self._settle_after(parts[1], rid, plain_json(text), None, self._viewer())
         return self._send_json({"ok": True, "deleted": rid,
-                                "rev": bump(parts[1], rid, self._client())})
+                                "rev": bump(parts[1], rid, self._client(),
+                                            unseen=parts[1] == "scenes" and not _live_talk(parts[1], gone))})
 
     # ---- the change stream ----------------------------------------------
     #
