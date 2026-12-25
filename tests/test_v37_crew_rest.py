@@ -140,7 +140,8 @@ class TheSave(Fight):
         dm.click(crew.APPLY)
         self.came(lambda: self.hp("kim"), 13)
         self.came(lambda: (self.disk("characters", "ann").get("deathSaves") or {}).get("failures"), 1)
-        self.assertEqual(len([e for e in self.story("damage_taken") if e.get("characterId") == "kim"]), 1)
+        # The Story is written after the sheets, so it is waited for: one blow each.
+        self.came(lambda: sorted(e.get("characterId") for e in self.story("damage_taken")), ["ann", "kim"])
         out = dm.evaluate("""async () => { const f = await import('/core/fight.js'); const e = await import('/core/engine.js');
           const call = f.newCall({ ability: 'con', dc: 10, targets: ['a'], parts: [{ amount: 9, type: 'piercing' }, { amount: 7, type: 'necrotic' }] });
           f.decideCall(call, 'a', false); const all = f.savedParts(call, 'a'); f.decideCall(call, 'a', true); const half = f.savedParts(call, 'a');
