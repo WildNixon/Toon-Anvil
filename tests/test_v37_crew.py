@@ -1,0 +1,358 @@
+"""What a crew of testers found in the fight and at the door, before 3.7's fight
+was released: a press that counted twice, a Back that took too much, a hero
+nobody could open, a picture out of the DM's computer.
+
+Run: python3 -m unittest tests.test_v37_crew
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import tests.test_v37_fight as fight
+import tests.test_words as words
+from tests._harness import LiveServer
+from tests.test_link import hero
+
+setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
+Table, Screens = fight.Table, words.Screens
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import shape  # noqa: E402
+
+APPLY = ".call-open button:text-matches('^Appl')"
+# Every die falls low, so that nobody who rolls here makes the save.
+LOW = "() => { crypto.getRandomValues = (a) => a.fill(0); }"
+
+
+class Fight(Table):
+    def setUp(self):
+        super().setUp()
+        self.dm_page = self.desk()
+
+    def hp(self, who):
+        return self.disk("characters", who)["hp"]["current"]
+
+    def on(self, who):
+        return self.disk("characters", who).get("conditions") or []
+
+    def ask(self, damage="10", failed=("Kim Ironhand", "Ann Ashdown")):
+        dm = self.dm_page
+        self.press(dm, "Call for a save")
+        self.press(dm, "Everyone", ".call-form")
+        dm.fill("[data-keep^='call:dc']", "15")
+        dm.fill("[data-keep^='call:damage']", damage)
+        dm.click(".call-form button:text-matches('^Ask')")
+        for who in failed:
+            dm.click(f".call-open li:has-text('{who}') button:text-is('Failed')")
+
+    def effect(self, who, name, ends):
+        row = self.more(self.dm_page, who)
+        row.locator("[data-keep^='effect-name']").fill(name)
+        row.locator("[data-keep^='effect-ends']").select_option(label=ends)
+        row.locator("button:text-is('Add effect')").click()
+        self.came(lambda: any(t["name"] == name for t in self.shared().get("timers", [])), True)
+
+
+class OnePressOneBlow(Fight):
+    def test_apply_pressed_twice_is_one_blow(self):
+        dm = self.dm_page
+        dm.evaluate(LOW)
+        self.fight(dm, ("Ogre", 1))
+        ogre = self.shared()["combatants"][2]["hp"]
+        self.ask()
+        # Slow enough for the second press to fall while the first is saved.
+        dm.route("**/api/characters/*", lambda r: (dm.wait_for_timeout(200), r.continue_()))
+        dm.dblclick(APPLY)
+        self.came(lambda: self.shared().get("call"), None)
+        dm.wait_for_timeout(600)
+        self.assertEqual((self.hp("kim"), self.hp("ann")), (18, 18))
+        self.assertEqual(self.shared()["combatants"][2]["hp"], ogre - 10)
+        self.assertEqual(dm.crashed, [])
+
+    def test_a_sheet_that_was_not_saved_is_the_only_one_still_asked(self):
+        dm = self.dm_page
+        dm.evaluate(LOW)
+        self.fight(dm, ("Ogre", 1))
+        ogre = self.shared()["combatants"][2]["hp"]
+        self.ask()
+        away = "**/api/characters/ann*"
+        dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else r.abort())
+        dm.click(APPLY)
+        self.shows(dm, "Apply to 1", ".call-open")
+        self.assertEqual((self.hp("kim"), self.hp("ann")), (18, 28))
+        dm.unroute(away)
+        dm.click(APPLY)
+        self.came(lambda: self.hp("ann"), 18)
+        self.came(lambda: self.shared().get("call"), None)
+        self.assertEqual((self.hp("kim"), self.shared()["combatants"][2]["hp"]), (18, ogre - 10))
+
+    def test_a_concentrating_hero_who_falls_does_not_leave_the_save_open(self):
+        # What Kim holds lies on the ogre, in the fight: when she falls it is the
+        # server that ends it there, and the desk reads the fight anew.
+        self.keep("characters", {**self.disk("characters", "kim"), "concentration": "Bane", "concentrationId": "b-1",
+                                 "hp": {"max": 28, "current": 5, "temp": 0}})
+        dm = self.dm_page = self.desk()
+        self.fight(dm, ("Ogre", 1))
+        ogre = self.shared()["combatants"][2]
+        given = self.post("/api/give", {"act": "act-00000001", "do": "give", "key": "bane", "by": "kim",
+                                        "to": [{"row": ogre["id"]}], "time": {"rounds": 10}}, token=self.dm)
+        self.assertEqual(given.status, 200)
+        self.shows(dm, "Bane", ".combatant:last-child")
+        dm.evaluate(LOW)
+        self.ask()
+        dm.click(APPLY)
+        self.came(lambda: self.hp("kim"), 0)
+        self.came(lambda: self.hp("ann"), 18)
+        self.came(lambda: self.shared().get("call"), None)
+        dm.wait_for_timeout(500)
+        self.assertEqual(dm.locator(APPLY).count(), 0)
+        self.assertEqual(self.shared()["combatants"][2]["hp"], ogre["hp"] - 10)
+
+    def test_an_attack_applied_twice_is_one_blow(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        self.press(dm, "Next turn")
+        self.press(dm, "Next turn")
+        # A natural 10 hits armour class 11, and the damage is what it is.
+        dm.evaluate("() => { crypto.getRandomValues = (a) => a.fill(2 ** 31); }")
+        row = self.line(dm, "Ogre")
+        row.locator("button:text-is('Choose a target')").click()
+        dm.click(".action-sheet button:has-text('Kim Ironhand, AC 11')")
+        row.locator(".acts-list button.ghost").first.click()
+        dm.route("**/api/characters/*", lambda r: (dm.wait_for_timeout(200), r.continue_()))
+        row.locator(".swing button:text-matches('^Apply')").dblclick()
+        self.sees(row, "landed on Kim Ironhand")
+        dm.wait_for_timeout(500)
+        blows = [e["payload"]["amount"] for e in self.story("damage_taken")]
+        self.assertEqual(len(blows), 1)
+        self.assertEqual(self.hp("kim"), 28 - blows[0])
+
+
+class TheTurn(Fight):
+    def test_back_takes_the_step_back_and_nothing_else(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        self.press(dm, "Next turn")
+        self.effect("Kim Ironhand", "Stunned", "end of their next turn")
+        self.came(lambda: self.on("kim"), ["Stunned"])
+        self.press(dm, "Back")
+        self.shows(dm, "Kim Ironhand's turn", ".fight-now")
+        self.assertEqual([t["name"] for t in self.shared()["timers"]], ["Stunned"])
+        self.assertEqual(self.on("kim"), ["Stunned"])
+        for _ in range(6):                    # the turn that was taken back, and her next
+            self.press(dm, "Next turn")
+        self.came(lambda: self.on("kim"), [])
+
+    def test_next_and_back_at_once_keep_the_end(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        self.effect("Ann Ashdown", "Stunned", "start of their next turn")
+        self.came(lambda: self.on("ann"), ["Stunned"])
+        dm.evaluate("""() => { const b = (t) => [...document.querySelectorAll('button')].find((x) => x.textContent === t);
+          b('Next turn').click(); b('Back').click(); }""")
+        self.came(lambda: (self.on("ann"), [t["name"] for t in self.shared()["timers"]]), (["Stunned"], ["Stunned"]))
+        dm.wait_for_timeout(500)
+        self.assertEqual(self.on("ann"), ["Stunned"])
+        self.press(dm, "Next turn")
+        self.came(lambda: self.on("ann"), [])
+
+    def test_whoever_is_next_begins_when_the_one_who_is_up_leaves(self):
+        dm = self.dm_page
+        self.fight(dm, ("Adult Red Dragon", 1))
+        self.press(dm, "Next turn")
+        dragon = lambda: next(c for c in self.shared()["combatants"] if c["name"] == "Adult Red Dragon")  # noqa: E731
+        self.line(dm, "Adult Red Dragon").locator(".uses button").first.click()
+        self.came(lambda: dragon()["legendary"]["left"] < 3, True)
+        self.effect("Adult Red Dragon", "Slowed", "start of their next turn")
+        self.more(dm, "Ann Ashdown").locator("button[aria-label='Take Ann Ashdown out of the fight']").click()
+        self.shows(dm, "Adult Red Dragon's turn", ".fight-now")
+        self.came(lambda: (dragon()["legendary"]["left"], self.shared()["timers"], self.shared()["round"]), (3, [], 1))
+
+    def test_a_new_round_begins_when_the_last_one_leaves_on_their_turn(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        self.press(dm, "Next turn")
+        self.press(dm, "Next turn")
+        self.more(dm, "Ogre").locator("button[aria-label='Take Ogre out of the fight']").click()
+        self.shows(dm, "Kim Ironhand's turn", ".fight-now")
+        self.came(lambda: (self.shared()["round"], self.shared()["turn"]), (2, 0))
+
+    def test_what_the_fight_counted_ends_with_it(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        self.effect("Kim Ironhand", "Stunned", "end of their next turn")
+        self.more(dm, "Ann Ashdown").locator("[data-keep^='effect-name']").fill("Poisoned")
+        self.line(dm, "Ann Ashdown").locator("[data-keep^='effect-ends']").select_option(label="until removed")
+        self.line(dm, "Ann Ashdown").locator("button:text-is('Add effect')").click()
+        self.came(lambda: (self.on("kim"), self.on("ann")), (["Stunned"], ["Poisoned"]))
+        self.press(dm, "Clear")
+        self.came(lambda: self.on("kim"), [])
+        self.assertEqual(self.on("ann"), ["Poisoned"])          # nobody said when that ends
+
+    def test_a_breath_has_a_form_of_its_own(self):
+        dm = self.dm_page
+        self.fight(dm, ("Adult Red Dragon", 1))
+        self.press(dm, "Next turn")
+        self.press(dm, "Next turn")
+        self.press(dm, "Call for a save")
+        dm.fill("[data-keep^='call:dc']", "12")
+        dm.fill("[data-keep^='call:damage']", "5")
+        dm.click("button[aria-label='Fire Breath: ask for the save']")
+        self.shows(dm, "A save against Fire Breath", ".call-form")
+        self.assertEqual(dm.input_value("[data-keep^='call:dc']"), "21")
+        self.assertGreater(int(dm.input_value("[data-keep^='call:damage']")), 5)
+
+
+class TheRollIsKept(Fight):
+    def test_a_save_that_was_not_sent_is_sent_and_not_rolled_again(self):
+        dm = self.dm_page
+        self.fight(dm, ("Ogre", 1))
+        kim = self.open("sheet", token=self.kim)
+        self.ask(failed=())
+        lost = {"on": True}
+
+        def door(route):
+            if lost["on"] and "save_rolled" in (route.request.post_data or ""):
+                return route.abort()
+            return route.fallback()
+        kim.route("**/api/events*", door)
+        kim.click(".save-ask button:text-matches('^Roll it')")
+        self.shows(kim, "It has not reached the DM yet", ".save-ask")
+        total = kim.inner_text(".save-ask p strong")
+        self.assertEqual(kim.locator(".save-ask button:text-matches('^Roll it')").count(), 0)
+        kim.reload()                                                 # what a player tries first
+        self.shows(kim, "It has not reached the DM yet", ".save-ask")
+        self.assertEqual(kim.inner_text(".save-ask p strong"), total)
+        lost["on"] = False
+        self.press(kim, "Send it again", ".save-ask")
+        self.shows(kim, f"save: {total}", ".save-said")
+        self.came(lambda: [str(e["payload"]["total"]) for e in self.story("save_rolled")], [total])
+        self.assertEqual(len([e for e in self.story("roll") if e.get("characterId") == "kim"]), 1)
+
+
+ODD = [1, -1, "x", True, [], {}, [1], [None], [[]], ["x"], {"a": 1}, {"a": [1]}, [{}], [{"id": 1, "name": {}}], 1e300,
+       {"toString": 1}, [{"toString": 1}]]
+
+
+def odd_heroes(base):
+    """A hero with one part of a wrong kind, for every part that is read."""
+    for key in [*shape.HERO, "species", "background", "concentration", "notes"]:
+        for v in ODD:
+            yield key, {**base, key: v}
+    for key in ("hp", "abilities", "currency", "spells", "deathSaves"):
+        for k in {**(base.get(key) or {}), "prepared": 1, "gp": 1}:
+            for v in ODD:
+                yield f"{key}.{k}", {**base, key: {**(base.get(key) or {}), k: v}}
+    for v in ODD:
+        for k in ("name", "kind", "qty", "ac", "damage", "properties", "bonus", "weight", "category"):
+            item = {"id": "i1", "name": "Longsword", "kind": "weapon", "equipped": True, k: v}
+            yield f"item.{k}", {**base, "inventory": [item]}
+        for k in ("class", "subclass", "level"):
+            yield f"class.{k}", {**base, "classes": [{"class": "fighter", "level": 3, k: v}]}
+        for k in ("name", "level", "effects", "text", "id"):
+            yield f"feature.{k}", {**base, "customFeatures": [{"name": "A", "level": 1, "effects": [], k: v}]}
+
+
+class AHeroNobodyCanOpen(Screens):
+    def test_one_is_refused_and_one_from_before_stops_nobody(self):
+        self.keep("characters", hero("ann", "Ann Ashdown"))
+        self.host()
+        kim = self.seat("Kim", "kim")
+        for odd in ({"inventory": [None]}, {"classes": [None]}, {"conditions": {"a": 1}}, {"name": {"toString": 1}}):
+            key = next(iter(odd))
+            said = self.put(f"/api/characters/kim?changed={key}", odd, token=kim)
+            self.assertEqual(said.status, 400, odd)
+            self.assertIn(key, said.body["error"])
+        before = self.disk("characters", "kim")
+        self.assertEqual(self.put("/api/characters/kim?changed=notes", {"notes": "hi"}, token=kim).status, 200)
+        self.assertEqual(self.disk("characters", "kim")["inventory"], before["inventory"])
+        # Saved by 3.7.0, which did not ask.
+        self.sandbox.write_record("characters", "kim", {**before, "inventory": [None], "classes": [None],
+                                                        "conditions": {"a": 1}, "feats": 5})
+        for place in ("dm-stage", "dm-prep", "dm-deck"):
+            dm = self.open(place, role="dm", token=self.dm)
+            self.assertNotIn("could not start", dm.inner_text("body"))
+            self.assertGreater(len(dm.inner_text("main")), 100, place)
+            self.assertEqual(dm.crashed, [], place)
+
+    def test_every_odd_part_is_refused_or_can_be_opened(self):
+        page = self.open("sheet")
+        base = hero("kim", "Kim")
+        all_of_them = list(odd_heroes(base))
+        broke = page.evaluate("""async (all) => {
+          const { derive } = await import('/core/derive.js'); const { sources } = await import('/core/store.js');
+          const { soundHero } = await import('/core/db.js');
+          const open = (h) => { try { String(h.name); derive(h, sources()); return null; } catch (e) { return String(e.message); } };
+          return all.map(([what, h]) => [what, JSON.stringify(h[what.split('.')[0]]) || '', open(structuredClone(h)), open(soundHero(structuredClone(h)))]);
+        }""", [[k, h] for k, h in all_of_them])
+        self.assertGreater(sum(1 for b in broke if b[2]), 50)             # the list has teeth
+        self.assertEqual([b for b in broke if b[3]], [])                  # read as it is now, each one opens
+        self.assertEqual([(b[0], b[1][:80]) for b, (_, h) in zip(broke, all_of_them)
+                          if b[2] and not shape.wrong_in_hero(h)], [])    # and what would break is not saved
+        self.assertIsNone(shape.wrong_in_hero(base))
+        same = page.evaluate("async (h) => JSON.stringify((await import('/core/db.js')).soundHero(structuredClone(h))) === JSON.stringify(h)", base)
+        self.assertTrue(same)                                             # a good hero is left as they are
+
+
+class ThePdf(LiveServer):
+    def test_a_sheets_words_are_words(self):
+        try:
+            import make_pdf
+            from reportlab.platypus import paraparser
+        except ImportError:
+            self.skipTest("reportlab is not here")
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = f'<img src="{tmp}/no-such.png" width="9" height="9"/> <b & </font>'
+            sheet = {k: bad for k in ("name", "class", "level", "ruleset", "ac", "acSource", "hp", "hitDie", "initiative",
+                                      "speed", "proficiencyBonus", "passivePerception")}
+            sheet |= {"source": {"document": bad, "licenseUrl": bad}, "otherSpeeds": [bad], "tools": [bad],
+                      "abilities": {a: {"score": bad, "mod": bad, "save": bad} for a in make_pdf.ABILITY_ORDER},
+                      "spellcasting": {"saveDc": bad, "ability": bad, "attackBonus": bad, "slots": [2], "alwaysPrepared": [bad]},
+                      "substitutions": {bad: {"with": bad, "replace": bad}},
+                      "attacks": [{"name": bad, "bonus": bad, "damage": bad, "damageBonus": bad, "types": [bad], "mastery": bad}],
+                      "riders": [{"dice": bad, "type": bad, "trigger": bad}],
+                      "resources": [{"name": bad, "max": 2, "recharge": bad}],
+                      "actions": [{"name": bad, "action": bad, "cost": bad}],
+                      "toggles": [{"name": bad, "options": [bad]}], "features": [{"level": bad, "name": bad, "origin": bad}],
+                      "rollTables": [{"name": bad, "die": bad, "entries": [{"n": 1, "text": bad}]}]}
+            seen = []
+            was = paraparser.ParaParser.start_img
+            paraparser.ParaParser.start_img = lambda _self, attributes: seen.append(attributes)
+            try:
+                out = make_pdf.build(sheet, Path(tmp) / "a.pdf")
+            finally:
+                paraparser.ParaParser.start_img = was
+            self.assertEqual(seen, [])
+            self.assertTrue(out.read_bytes().startswith(b"%PDF"))
+
+    def test_what_went_wrong_does_not_say_which_files_are_here(self):
+        try:
+            import reportlab  # noqa: F401
+        except ImportError:
+            self.skipTest("reportlab is not here")
+        said = self.post("/api/pdf", {"sheet": {"name": "Kim", "attacks": [5]}})
+        self.assertEqual((said.status, said.body), (500, {"error": "that sheet could not be made into a PDF"}))
+        fine = self.post("/api/pdf", {"sheet": {"name": 'Kim <img src="/etc/hostname">'}})
+        self.assertEqual(fine.status, 200)
+
+
+class TheStory(Screens):
+    def test_a_line_whose_summary_is_no_sentence_does_not_stop_prep(self):
+        self.host()
+        kim = self.seat("Kim", "kim")
+        odd = {"id": "e1", "type": "promise_made", "ts": "2026-12-20T10:00:00.000Z", "characterId": "kim", "campaignId": "c",
+               "summary": {"a": 1}, "payload": {"what": "a boat"}}
+        self.assertEqual(self.post("/api/events", [odd], token=kim).status, 200)
+        dm = self.open("dm-prep", role="dm", token=self.dm)
+        self.shows(dm, "Ask who comes", "main")
+        self.assertGreater(len(dm.inner_text("main")), 100)
+        self.assertNotIn("[object", dm.inner_text("main"))
+        self.assertEqual(dm.crashed, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

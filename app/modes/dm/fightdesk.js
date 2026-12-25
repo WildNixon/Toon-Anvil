@@ -67,14 +67,15 @@ function reactionLines(redraw) {
 // themselves (their data-keep carries them over a redraw); what is pressed
 // rather than typed is kept here.
 let draft = null;
-const newDraft = (more = {}) => ({ ability: 'dex', targets: new Set(), dc: '', damage: '', type: '', half: true,
+let drafts = 0;               // each form has fields of its own: what was typed in one is not for the next
+const newDraft = (more = {}) => ({ n: (drafts += 1), ability: 'dex', targets: new Set(), dc: '', damage: '', type: '', half: true,
   label: '', said: false, ...more });
 
 /** Start asking, filled in from a monster's own action when there is one. */
 function ask(more = {}, redraw) {
   draft = newDraft(more);
   redraw();
-  queueMicrotask(() => document.querySelector('.call-form [data-keep="call:dc"]')?.focus());
+  queueMicrotask(() => document.querySelector('.call-form [data-keep^="call:dc"]')?.focus());
 }
 
 const sideOf = (c) => (c.side === 'enemy' ? 'enemy' : 'ally');
@@ -89,10 +90,10 @@ function callForm({ monsters, redraw }) {
       onClick: () => { draft.ability = id; redraw(); } }, name.slice(0, 3)))));
 
   const dc = el('input', { type: 'number', min: '1', max: '40', value: draft.dc, placeholder: '13',
-    'data-keep': 'call:dc', 'aria-label': 'DC' });
+    'data-keep': `call:dc:${draft.n}`, 'aria-label': 'DC' });
   const damage = el('input', { type: 'number', min: '0', value: draft.damage, placeholder: 'none',
-    'data-keep': 'call:damage', 'aria-label': 'Damage on a failure' });
-  const type = el('select', { 'data-keep': 'call:type', 'aria-label': 'Damage type' },
+    'data-keep': `call:damage:${draft.n}`, 'aria-label': 'Damage on a failure' });
+  const type = el('select', { 'data-keep': `call:type:${draft.n}`, 'aria-label': 'Damage type' },
     el('option', { value: '' }, 'untyped'),
     ...DAMAGE_TYPES.map((t) => el('option', { value: t, selected: draft.type === t || null }, t)));
   // A tick is pressed and not typed: the draft keeps it over a redraw.
@@ -203,19 +204,24 @@ function callPanel({ characters, sources, monsters, redraw }) {
   box.append(list);
 
   const ready = call.targets.length - waiting.length;
+  const busy = runner.isApplying();
   const foot = el('div', { class: 'btnrow' });
-  foot.append(el('button', { class: 'act', type: 'button', disabled: !ready,
+  foot.append(el('button', { class: 'act', type: 'button', disabled: !ready || busy,
     onClick: () => {
-      runner.applyCall().then((done) => {
+      runner.applyCall().then((out) => {
+        if (!out) return;
+        const { done, missed } = out;
         const failed = done.filter((d) => !d.pass).length;
         const fell = done.filter((d) => d.downed).map((d) => d.name);
-        toast(`${plural(failed, 'failed', 'failed')}, ${done.length - failed} made it`
+        if (done.length) toast(`${plural(failed, 'failed', 'failed')}, ${done.length - failed} made it`
           + `${fell.length ? `. Down: ${fell.join(', ')}` : ''}`, fell.length ? 'bad' : 'ok');
-        if (call.damage) sfx.play('hit');
+        if (missed.length) toast(`Not saved for ${missed.map((m) => m.name).join(', ')}, still asked: ${missed[0].why}. Try again.`, 'bad');
+        if (call.damage && done.length) sfx.play('hit');
         redraw();
       }, (err) => { toast(String(err.message || err), 'bad'); redraw(); });
-    } }, call.damage ? `Apply to ${ready}` : 'Done'),
-  el('button', { class: 'act ghost', type: 'button', title: 'Nobody takes anything',
+      redraw();
+    } }, busy ? 'Applying' : call.damage ? `Apply to ${ready}` : 'Done'),
+  el('button', { class: 'act ghost', type: 'button', title: 'Nobody takes anything', disabled: busy,
     onClick: () => { runner.closeCall(); redraw(); } }, 'Drop it'));
   if (waiting.length && ready) {
     foot.append(el('span', { class: 'muted fine' }, `${plural(waiting.length, 'has', 'have')} not answered and will stay asked.`));
@@ -266,7 +272,8 @@ const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' +
 
 function swingLine(s, redraw, notSaved) {
   const target = find(s.target);
-  const total = s.parts.reduce((n, p) => n + p.amount, 0);
+  // One that was saved is not given again when the next could not be.
+  const total = s.parts.reduce((n, p) => n + (p.landed == null ? p.amount : 0), 0);
   const how = s.roll.isCrit ? 'a critical hit' : s.roll.isFumble ? 'a natural 1, misses'
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit ? ' is-crit' : ''}${s.done ? ' is-done' : ''}` },
@@ -279,12 +286,16 @@ function swingLine(s, redraw, notSaved) {
     acts.append(el('button', { class: 'act small', type: 'button',
       'aria-label': `Apply ${total} to ${target.name}`,
       onClick: async () => {
+        if (s.done) return;
         s.done = 'on its way';
+        redraw();
         try {
-          let landed = 0;
           // Each kind of damage by itself: fire and slashing are resisted apart.
-          for (const p of s.parts) landed += (await runner.blow(target.id, -p.amount, p.type, { quiet: true }))?.landed || 0;
-          s.done = `${landed} landed on ${target.name}`;
+          for (const p of s.parts) {
+            // eslint-disable-next-line no-await-in-loop
+            if (p.landed == null) p.landed = (await runner.blow(target.id, -p.amount, p.type, { quiet: true }))?.landed || 0;
+          }
+          s.done = `${s.parts.reduce((n, p) => n + p.landed, 0)} landed on ${target.name}`;
           sfx.play('hit');
           redraw();
         } catch (err) { s.done = null; notSaved(err); }

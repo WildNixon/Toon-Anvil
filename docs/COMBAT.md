@@ -127,7 +127,7 @@ finding may become here:
   changed or dropped and nobody has lost a hit point.
 - **A foe's rolls stay with the DM.** A phone is sent which heroes are asked
   and what they answered, and nothing of the foes.
-- **Back.** One step is kept. Back straight after Next puts everything as it
-  was. Further back moves the marker only, as before.
+- **Back.** One step is kept. Back straight after Next takes that step back, and
+  leaves what was done since. Further back moves the marker only, as before.
 - **Dead foes are passed over.** A foe at 0 hit points gets no turn. A hero
   at 0 does: that is when death saves are made.

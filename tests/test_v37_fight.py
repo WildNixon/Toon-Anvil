@@ -237,8 +237,8 @@ class TheSave(Table):
     def ask(self, dm, ability="Dex", dc="15", damage="28", who="Everyone", say=False):
         self.press(dm, "Call for a save")
         dm.click(f".call-form button.pick:text-is('{ability}')")
-        dm.fill("[data-keep='call:dc']", dc)
-        dm.fill("[data-keep='call:damage']", damage)
+        dm.fill("[data-keep^='call:dc']", dc)
+        dm.fill("[data-keep^='call:damage']", damage)
         if say:
             dm.check("[data-call='said']")
         dm.click(f".call-picks button:text-is('{who}')")
