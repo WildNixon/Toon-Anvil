@@ -1,0 +1,116 @@
+# G3 grader's notes on the contract
+
+Written 2026-12-25T01:47+00:00 by EMP-05 (the lane's independent grader), from
+`foundry-gym/contracts/G3-artifacts.md` at sha256 `aa46973c002de6e8d5b2971b390bd356bdd4482c86074757799bb810af8ad67f`,
+before any 3.10 code and before any counted data. I did not open the design note or any code of the app, its tools
+or its tests. This file holds forms and questions only; no outcome of a run goes here.
+
+I checked every table of the contract against the text of the spells: targets, the 51 materials (price, consumed),
+the damage, the saves, the Sorcerer's costs and least levels. They agree. What does not is below.
+
+**Q12 must be answered before the code is written**: as the contract stands, a line of `points.jsonl` cannot be built.
+
+## Where a line is left ungraded
+
+A line of this kind is left out and counted, and a run with one cannot say PASS (it says MARGINAL). There are two
+ways out for the builder: keep such lines out of the cases, or answer by a dated amendment, which I then pin and grade.
+In Q5 to Q10 the SRD text stands in the app's own data, and the contract's rule gives another answer. I would grade
+by the SRD if the contract took it over; I do not grade the app wrong for following its contract, nor right against
+the rules. All six are about `settled.jsonl`.
+
+- **Q1. Plant Growth** (`concentration.jsonl`). Its casting time is "Action (Overgrowth) or 8 hours (Enrichment)". By
+  the contract's rule it needs no Concentration, since the text does not begin with a number; the 8 hours do need it.
+  The line has no field for which one was cast.
+- **Q2. A price in a name** (`materials.jsonl`). "A number followed by `GP`": which one, when a name has two different
+  ones, or a part of a coin such as `2.5 GP`?
+- **Q3. Circle of Death** (`materials.jsonl`). The spell asks for "the powder of a crushed black pearl", and rule 2
+  (Dust) refuses an entry named "Powdered black pearl", which is the very thing asked for. Only a pack with such an
+  entry is ungraded; "Black Pearl" is graded by the contract.
+- **Q4. A yes that comes again** (`turns.jsonl`). The contract says no later question of a script had its yes before.
+  After an undo one can: cast, cast (yes), undo, cast, cast with `reuse`. The last question has the same turn key and
+  as many names as one agreed to.
+- **Q5. Shatter and a Construct.** "A Construct has Disadvantage on the save." The contract's `mode` has only
+  Restrained. Ungraded: any line of Shatter with a foe whose `type` holds "construct", ticked or not.
+- **Q6. Blight and a Plant.** "A Plant creature automatically fails the save." The contract's `fails` is for `"str"` and
+  `"dex"` only. Ungraded: any line of Blight with a foe whose `type` holds "plant", ticked or not.
+- **Q7. Petrified.** The condition gives Resistance to all damage. The contract names it among the conditions that fail
+  a save, and takes only the monster's own defences. Ungraded: a ticked Petrified foe and an ask with damage. (With
+  no damage it is graded, and fails the save.)
+- **Q8. Evasion** (`assassin`). A Dexterity save for half: nothing on a success, half on a failure. Ungraded: a ticked
+  assassin and such an ask.
+- **Q9. A foe that gains from the damage**: Clay Golem (acid), Flesh Golem and Shambling Mound (lightning), Iron Golem
+  (fire). They take none and regain that many hit points. The contract has them immune and says no more. Ungraded:
+  such a foe, ticked, and that type.
+- **Q10. A foe that does not die at 0**: Zombie and Ogre Zombie (Undead Fortitude: a Constitution save to stay at 1),
+  Vampire (it turns to mist). The contract writes a `kill`. Ungraded: such a ticked foe when a failed save would bring
+  it to 0.
+- **Q11. Numbers and gaps in `clean`** (`server.jsonl`). A number written `15.0`, which the contract says no row has; and an
+  entry of `damage` with no `type` at all: is that the same as `type` null, or is the entry dropped?
+
+## Questions I answered, and graded by
+
+- **Q12. Two fields named `pact`** (`points.jsonl`). A `"to points"` step has an input `pact` (true or false) and an answer
+  `pact` (the Pact Magic slots left), and one JSON object holds a name once. **Graded by:** `pact` is the answer, on every
+  step; the input is named **`by_pact`**. Both are in the step, and `by_pact` is part of the "same unit" key. A
+  `"to points"` step with no `by_pact` cannot be graded, and the run then says MEASURING. The builder should confirm the
+  name by an amendment, or name another one, which I will take.
+- **Q13. An undo after two slots on one turn** (`turns.jsonl`). The contract empties the whole list. One slot of that turn
+  is still spent, so by the 2024 rule the next slot on it should be questioned too. **Graded by the contract:** the
+  sheet's "+1 back" does not say which casting it takes back, the SRD does not speak of it, and nothing is refused.
+- **Q14. What the data says of a long casting.** The contract says the sentence "a long casting needs Concentration" is
+  not in the repository's data. It is: `glossary.json`, under the Magic action. The rule is right. No change.
+- **Q15. Two kinds of damage and a save.** Each kind is halved and rounded down by itself (the contract). The SRD's "half as
+  much damage" could also mean half the sum, which differs by 1 when both are odd. **Graded by the contract.**
+- **Q16. Advantage for a creature being fought** (Charm Person and five more). Always given, since the DM is asked only in
+  a fight that has begun. **Graded by the contract.**
+- **Q17. `half` for a spell with no damage** is not looked at in `asks.jsonl`. In `settled.jsonl` it must be true or false.
+- **Q18. `words` for one target** begins `1 target`, and the next character is not a letter (so not `1 targets`).
+- **Q19. The minutes of a Ritual** stand in `words` as one number: 70 for Find Familiar, not "1 hour and 10 minutes".
+- **Q20. A clean ask that is not an object** (text, a list, null): nothing is kept, null.
+
+## What the lane does that the contract does not say
+
+- **F1.** The command's `manifest.json` and the runner's are one path. The lane moves the command's file (the one with a
+  `contract` field) to `g3-manifest.json` in the same folder. The command does nothing different.
+- **F2.** The seven break switches are run inside every run, each into an empty sub-folder `control-break-<word>/` of the
+  run folder, so the command runs eight times. Each broken run must say its word in its manifest, hold the same cases,
+  have a wrong unit in **every** file of its requirement (so `ask` must be seen in `asks`, `settled` and `server`), and leave
+  the units of the other files judged as they were. Otherwise the run is VOID.
+- **F3.** A counted run with `G3_BREAK` set is VOID. For a broken dev run by hand, set it and run `dev`: the lane grades
+  the broken run as it is, and skips the controls.
+- **F4.** `spells.json`, `classes.json` and `monsters.json` are pinned by sha256. If 3.10 changes one, the run is VOID until
+  I have read the change and pinned it.
+- **F5.** Inputs are held to the contract's promises, and a line that breaks one is a wrong unit: a cantrip in
+  `concentration.jsonl`; a spell not on the class's list; an unprepared Wizard's Ritual; a Ritual of a spell that is none; two
+  pack entries with one id; a casting with no slot left; a `sold` where nothing was named; a rakshasa or a half-dragon; a foe
+  with Exhaustion; a player with `bo` and `ask` false.
+- **F6.** Coverage is counted by what a line truly exercises, worked out from its inputs by the lane's own truth. Where the
+  contract's words leave room: "two slots on one turn key", "three" and "a `no`" count lines where the truth asks a
+  question; "a cantrip, a Ritual or a free casting between" counts when a slot goes before and after it on the same turn
+  key; the refusals of `points.jsonl` count by the step, everything else by the line; the defences, Magic Resistance,
+  Restrained and the DM's word count only for a ticked foe in a line that is open; "immune" and the like only when the
+  ask has that type.
+
+## Bars the prereg adds to the contract's least numbers
+
+So that each requirement has units that an app which checks nothing gets wrong. The cases must meet them, or the run
+says MEASURING.
+
+- **B1.** Units the null gets wrong: `concentration` 20, `rituals` 29, `targets` 51, `materials` 70, `turns` 10, `points` 20,
+  `asks` 70, `settled` 30, `server` 21.
+- **B2. `materials`:** `has` true for a consumed material that is there, at least 1 (it must still ask); `has` true for one that
+  is not consumed and is missing, at least 1; a price read from the name, at least 2; a `sold` after which another entry
+  serves, at least 1.
+- **B3. `turns`:** `reuse` true on a cast where something is asked, at least 2.
+- **B4. `asks`:** each cantrip at two hero levels with different numbers of dice.
+- **B5. `settled`, by the dice dealt:** a foe that rolled and failed, in 5 lines; that rolled and saved, in 5; that rolled, saved
+  and takes half, in 3; two different faces under Disadvantage, in 2; a foe brought to 0, in 3. The command deals its dice
+  by a fixed sequence, so its cases can be chosen to show these.
+- **B6.** All seven requirements must hold on every unit, P0 and P1 alike, as in lane G1.
+
+## What the lane cannot see
+
+The screens and the wire; spells the contract does not name; what a spell does after its first save; whether a d20 is
+fair, and that a 1 or a 20 is no more than its number, unless a line happens to roll one; Legendary Resistance; an
+unprepared Wizard's Ritual; the cases of Q1 to Q10; and that the command calls the shipped modules and holds no copy of a
+rule, which is a reviewer's to check.
