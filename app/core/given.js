@@ -71,3 +71,7 @@ export function conditionsNow(effects) {
 /** The entries of it by one name, as what `derive` collects from. */
 export const asFeatures = (effects) => together(effects).map(([e, rules]) => ({ id: `given:${e.id}`, name: e.name, given: e,
   effects: rules.map((r) => (e.one ? { ...r, one: true } : r)) }));
+
+/** The effects that bring a condition, none of them when another keeps it off. */
+export const bringing = (effects, condition) => (conditionsNow(effects).includes(condition)
+  ? together(effects).filter(([, rules]) => rules.some((r) => r.type === 'condition' && r.condition === condition)).map(([e]) => e) : []);

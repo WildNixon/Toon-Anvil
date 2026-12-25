@@ -18,6 +18,61 @@ export function tabRound(e, box, stops = 'button, input') {
   (e.shiftKey ? all.at(-1) : all[0])?.focus();
 }
 
+const nameOf = (n) => n.getAttribute('aria-label') || (n.tagName === 'SELECT' ? '' : n.textContent.trim());
+const canTake = (n) => n.isConnected && !n.disabled && n.offsetParent;
+const lost = () => (document.activeElement || document.body) === document.body;
+
+/**
+ * Remember who has the focus. What this returns gives it back when it was lost
+ * by then: to them, to the control drawn in their place, or to the nearest that
+ * is still there. A finger leaves no focus, and gets none.
+ */
+export function holdFocus(at = document.activeElement) {
+  if (!at || at === document.body) return () => {};
+  const name = nameOf(at);
+  const around = [];
+  for (let p = at.parentElement; p && p !== document.body; p = p.parentElement) around.push(p);
+  return () => {
+    if (!lost()) return;
+    let to = canTake(at) && at;
+    for (const home of [...around, document.querySelector('main')]) {
+      if (to) break;
+      const all = home?.isConnected ? [...home.querySelectorAll('button, input, select, textarea, summary, a[href]')].filter(canTake) : [];
+      to = all.find((n) => (at.dataset.keep ? n.dataset.keep === at.dataset.keep : n.tagName === at.tagName && nameOf(n) === name)) || all[0];
+    }
+    to?.focus({ preventScroll: true });
+  };
+}
+
+/** Again when the page is redrawn for what was just done, until they go on themselves. */
+function giveBack(back) {
+  back();
+  const eyes = new MutationObserver(back);
+  const ways = ['keydown', 'pointerdown'];
+  const stop = () => { eyes.disconnect(); for (const w of ways) document.removeEventListener(w, stop, true); };
+  setTimeout(stop, 5000);
+  for (const w of ways) document.addEventListener(w, stop, true);
+  eyes.observe(document.body, { childList: true, subtree: true });
+}
+
+/** What is redrawn in a sheet does not lose the focus. */
+function keepsFocus(sheet) {
+  let at = null;
+  let back;
+  sheet.addEventListener('focusin', (e) => { at = e.target; back = holdFocus(at); });
+  // Left by themselves, or taken away: a moment later shows which.
+  sheet.addEventListener('focusout', (e) => setTimeout(() => { if (e.target === at && lost() && canTake(at)) at = null; }));
+  new MutationObserver(() => { if (at && !(at.isConnected && at.disabled)) back(); })
+    .observe(sheet, { childList: true, subtree: true, attributeFilter: ['disabled'] });
+}
+
+/** Put a notice at the foot of the page. The roll cards stand above it while it is there. */
+export function atTheFoot(notice) {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--notice',
+    `${Math.max(0, ...[...document.querySelectorAll('.handout-notice')].map((n) => n.offsetHeight))}px`)).observe(notice);
+  document.body.append(notice);
+}
+
 const sheets = new Map();
 /** A style sheet that only one thing needs. Resolves when it is here; lost, the next one who asks tries again. */
 export function loadSheet(href, lost = 'It did not open. Try again.') {
@@ -38,9 +93,12 @@ export function loadSheet(href, lost = 'It did not open. Try again.') {
  */
 function openSheet(title, fill, first = '.sheet-act') {
   return new Promise((resolve) => {
-    const from = document.activeElement;
+    const back = holdFocus();
     const backdrop = el('div', { class: 'sheet-backdrop' });
-    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
+    const done = (v) => { document.removeEventListener('keydown', keys); backdrop.remove(); giveBack(back); resolve(v); };
+    // With the focus nowhere, Escape still belongs to the sheet on top.
+    const keys = (e) => { if (e.key === 'Escape' && lost() && !backdrop.nextElementSibling?.matches('.sheet-backdrop')) done(null); };
+    document.addEventListener('keydown', keys);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
     const sheet = el('div', { class: 'action-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       el('h3', {}, title), fill(done));
@@ -49,6 +107,7 @@ function openSheet(title, fill, first = '.sheet-act') {
       if (e.key === 'Tab') tabRound(e, sheet);
     });
     backdrop.append(sheet);
+    keepsFocus(sheet);
     document.body.append(backdrop);
     const go = sheet.querySelector(first);
     // A button that waits for a choice takes no focus, and the keys would stay behind the sheet.

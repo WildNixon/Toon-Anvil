@@ -20,6 +20,8 @@ import { log } from '../../core/events.js';
 import { activeCampaign, stampDay, writePerson } from '../../core/campaign.js';
 import { toCopper } from '../../core/rules2024.js';
 import { trade } from '../../core/trade.js';
+import { homeOf } from './trades.js';
+import * as session from '../../core/session.js';
 
 /** Label + control, matching the layout dm.js uses elsewhere. */
 function field(label, control) {
@@ -43,6 +45,14 @@ function sourceChip(source) {
 /* ------------------------------------------------------------------ */
 /* treasure                                                            */
 /* ------------------------------------------------------------------ */
+
+/** The campaign loot belongs to. An open table has its own, or none, whatever else is being played. */
+async function lootCampaign() {
+  const camp = await activeCampaign().catch(() => null);
+  if (!session.isOpen()) return camp;
+  const id = homeOf(camp);
+  return !id ? null : camp?.id === id ? camp : db.get('campaigns', id).catch(() => null);
+}
 
 export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
   const panel = el('div', { class: 'panel rivets' });
@@ -158,7 +168,7 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
           setState({ characters: await db.list('characters') });
           const got = [...h.items, ...h.valuables].map((x) => x.name);
           const cp = toCopper(Object.fromEntries(h.coins.map((x) => [x.unit, x.amount])));
-          const camp = await activeCampaign().catch(() => null);
+          const camp = await lootCampaign();
           const whose = { characterId: ch.id, campaignId: camp?.id };
           if (got.length) await log('item_gained', stampDay({ items: got }, camp), whose);
           if (cp) await log('gold_change', stampDay({ delta: cp }, camp), whose);
@@ -172,10 +182,10 @@ export function lootPanel({ tables, magicItems, loot, redraw, saveCharacter }) {
         const button = e.currentTarget;
         button.disabled = true;
         const pile = applyToCharacter({}, h);
-        const camp = await activeCampaign().catch(() => null);
+        const home = homeOf(await lootCampaign());
         try {
           await trade('loot', { items: pile.inventory.map(({ id, ...it }) => it), coins: pile.currency,
-            ...(camp?.active ? { campaign: camp.id } : {}) });
+            ...(home ? { campaign: home } : {}) });
           toast(`${h.totalGp.toLocaleString()} gp of loot into the party chest`, 'ok');
         } catch (err) { toast(err.message, 'bad'); }
         button.disabled = false;

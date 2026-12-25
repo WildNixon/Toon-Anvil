@@ -17,15 +17,38 @@ const random = () => Math.random().toString(36).slice(2, 12);
 /** One name for one act. Kept through every retry, so that it happens once. */
 export const newAct = () => `a-${Date.now().toString(36)}-${random()}${random()}`;
 
-/** What the clock and the door need of a fight. The rows' own business stays here. */
+/** What the clock and the door need of a fight, and the page of who is in it. The rows' own business stays here. */
 const bare = (f) => f && { fightId: f.fightId, started: f.started, round: f.round, turn: f.turn,
-  combatants: (f.combatants || []).map((c) => ({ id: c.id, name: c.name, characterId: c.characterId || null,
+  combatants: (f.combatants || []).map((c) => ({ id: c.id, name: c.name, side: c.side || null, characterId: c.characterId || null,
     concentrating: c.concentrating || null, concentrationId: c.concentrationId || null, concentrationLast: c.concentrationLast || null })) };
 
-/** The fight on this screen when no table is open: { by, fight }. */
-let shown = null;
-export const shownFight = () => shown?.fight || null;
 const table = () => session.isOpen();
+
+/**
+ * Solo Combat's fight as {fight, keep}: `keep` takes the effects on its rows,
+ * and {row id: what else changes on it}.
+ * It lives in the store, so Play reaches its foes as well.
+ */
+export function combatRows() {
+  const e = getState().encounter;
+  return { fight: { fightId: e?.id, started: Boolean(e?.started), round: e?.round || 0, turn: e?.turn || 0,
+    combatants: e?.combatants || [], effects: e?.effects },
+  keep(effects, rows = {}) {
+    const { encounter: now } = getState();
+    if (now) setState({ encounter: { ...now, effects, combatants: (now.combatants || []).map((c) => (rows[c.id] ? { ...c, ...rows[c.id] } : c)) } });
+  } };
+}
+
+/** The fight whose clock ticked last on this screen: { by, fight, keep }. */
+let shown = null;
+/** The fight on this device when no table is open, with the way to its rows, or null. */
+function here() {
+  if (table()) return null;
+  if (shown && shown.by !== 'combat') return shown;
+  const rows = combatRows();
+  return g.running(rows.fight) ? rows : null;
+}
+export const shownFight = () => here()?.fight || null;
 const oneByOne = inTurn();
 
 /** Read every hero again: others' records moved, and this tab may not hear of it. */
@@ -73,8 +96,8 @@ async function settleLocal(fight, was, day = null, timed = true) {
 }
 
 /** With no server: a hero let go of a spell, or a campaign's day moved. */
-export const settleHere = (kind, now) => oneByOne(() => settleLocal(shownFight(), null,
-  kind === 'campaigns' && Number.isInteger(now.day) ? { campaign: now.id, day: now.day } : null, Boolean(shown)));
+export const settleHere = (kind, now) => oneByOne(() => settleLocal(bare(shownFight()), null,
+  kind === 'campaigns' && Number.isInteger(now.day) ? { campaign: now.id, day: now.day } : null, Boolean(here())));
 
 /** A foe who can take no action by what is on them lets go of their spell too. */
 const keepRows = ({ fight, keep }, effects) => keep(effects, g.stopRows({ ...fight, effects }));
@@ -94,11 +117,12 @@ export function tick(by, fight, keep) {
     const key = JSON.stringify([by, now, held, fight.effects]);
     if (key === last) return false;
     last = key;
-    const was = shown?.fight;
-    shown = g.running(now) ? { by, fight: now } : null;
+    const was = shown && bare(shown.fight);
+    const put = (effects, rows) => { if (shown?.by === by) shown.fight.effects = effects; keep(effects, rows); };
+    shown = g.running(now) ? { by, fight: { ...now, effects: fight.effects }, keep: put } : null;
     const heroes = (id) => characters.find((c) => c.id === id);
     await g.catalogue();
-    if (fight.effects) keepRows({ fight, keep }, g.settleRows(fight.effects, now, heroes, was));
+    if (fight.effects) keepRows({ fight, keep: put }, g.settleRows(fight.effects, now, heroes, was));
     if (!characters.some((c) => c.effects?.length || c.concentrationClock || c.concentrationId)) return false;
     if (db.mode !== 'server') return settleLocal(now, was);
     const { changed } = await db.give({ do: 'clock', fight: now, was });
@@ -152,8 +176,9 @@ async function giveLocal(ask, fight) {
 
 /**
  * Do one act: { act, do, key | own, by, to: [{hero} | {row}], level, amount, choice, time, on, effect }.
- * `rows` is {fight, keep} for a fight that is only on this screen. Throws what
- * the server said; lost on the way, the same ask can be sent again.
+ * `rows` is {fight, keep} for a fight that is only on this screen; left out, it
+ * is the one this device knows of. Throws what the server said; lost on the way,
+ * the same ask can be sent again.
  */
 export async function hand(ask, rows = null) {
   ask.act ||= newAct();
@@ -162,12 +187,17 @@ export async function hand(ask, rows = null) {
     await readHeroes();
     return out;
   }
-  const fight = rows ? bare(rows.fight) : shownFight();
-  const effects = rows?.fight.effects || {};
+  const at = rows || here();
+  const fight = at && bare(at.fight);
+  const effects = at?.fight.effects || {};
+  const keep = (next) => {
+    if (!at) throw Object.assign(new Error('That fight is over.'), { refused: true });
+    keepRows(at, next);
+  };
   if (ask.do !== 'give') {
     const { hero, row } = ask.on;
     if (row) {
-      keepRows(rows, { ...effects, [row]: g.rowWithout(effects[row], ask.effect, fight, row) });
+      keep({ ...effects, [row]: g.rowWithout(effects[row], ask.effect, fight, row) });
       return { ok: true };
     }
     if (db.mode === 'server') await db.give({ ...ask, fight });
@@ -201,8 +231,8 @@ export async function hand(ask, rows = null) {
   }
   if (feet.length) {
     const giver = getState().characters.find((c) => c.id === ask.by) || null;
-    const { entry, spec } = await g.entryFor(ask, giver, fight.combatants.find((c) => c.id === ask.by));
-    keepRows(rows, g.layOnRows({ ...fight, effects }, feet, entry, spec));
+    const { entry, spec } = await g.entryFor(ask, giver, fight?.combatants.find((c) => c.id === ask.by));
+    keep(g.layOnRows({ ...fight, effects }, feet, entry, spec));
   }
   await readHeroes();
   return { ok: true };

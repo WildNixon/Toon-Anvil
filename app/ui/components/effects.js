@@ -11,8 +11,12 @@ import { DAMAGE_TYPES } from '../../core/engine.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import * as session from '../../core/session.js';
 import * as g from '../../core/giving.js';
-import { hand, newAct, restEnds, shownFight } from '../../core/hand.js';
-import { askSheet, loadSheet } from '../kit.js';
+import { bringing } from '../../core/given.js';
+import { combatRows, hand, newAct, readHeroes, restEnds, shownFight } from '../../core/hand.js';
+import { given, giveBack, heldNow, owe, priceOf } from '../../core/owed.js';
+import { db } from '../../core/db.js';
+import { saveWorked } from '../../app.js';
+import { askSheet, holdFocus, loadSheet } from '../kit.js';
 import { safeRollPayload } from './dicerail.js';
 import { cardModel, pushRollCard } from './rollcard.js';
 
@@ -45,6 +49,7 @@ export function timeLeft(e, fight) {
   return 'until it is taken off';
 }
 
+const plain = (on) => (on === 'D20 Tests' ? 'every d20 roll' : on);
 const RULE_WORDS = {
   ac_bonus: (r) => `${sign(r.value)} AC`, ac_floor: (r) => `AC at least ${r.value}`,
   attack_bonus: (r) => `${sign(r.value)} to hit`, damage_bonus: (r) => `${sign(r.value)} damage`,
@@ -52,8 +57,8 @@ const RULE_WORDS = {
   speed_bonus: (r) => `${sign(r.value)} feet speed`,
   speed_times: (r) => ({ 0: 'no speed', 0.5: 'half speed', 2: 'double speed' }[r.value] || `speed times ${r.value}`),
   hp_max: (r) => `${sign(r.value)} maximum hit points`, temp_hp: (r) => `${r.value} temporary hit points`,
-  roll_die: (r) => `${r.less ? 'subtract' : 'add'} ${r.dice} ${r.less ? 'from' : 'to'} ${r.on}`,
-  advantage_rule: (r) => `${r.mode} on ${r.on}`, resistance: (r) => `resistance to ${inWords(r.types)}`,
+  roll_die: (r) => `${r.less ? 'subtract' : 'add'} ${r.dice} ${r.less ? 'from' : 'to'} ${plain(r.on)}`,
+  advantage_rule: (r) => `${r.mode} on ${plain(r.on)}`, resistance: (r) => `resistance to ${inWords(r.types)}`,
   condition: (r) => r.condition,
 };
 const does = (e) => e.says || inWords((e.rules || []).map((r) => RULE_WORDS[r.type]?.(r)).filter(Boolean)) || 'Nothing the app counts';
@@ -62,24 +67,31 @@ const does = (e) => e.says || inWords((e.rules || []).map((r) => RULE_WORDS[r.ty
 
 /**
  * Send one act, and the same one again when nobody answered: it has a name,
- * so it happens once. Null when it was refused or called off; the reason is
- * on the screen by then.
+ * so it happens once. {done}, or {words} when it was refused, and {lost} when
+ * nobody can say: no answer came and they had enough of trying, or the server fell over it.
  */
-async function send(ask, rows) {
+async function sent(ask, rows) {
   ask.act = ask.act || newAct();
   for (;;) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await hand(ask, rows);
+      return { done: await hand(ask, rows) };
     } catch (err) {
-      if (err.status || err.refused) { toast(String(err.message || err), 'bad'); return null; }
+      // Only a request that got no answer is worth sending again (db.js marks it).
+      if (err.status || err.refused || !err.why) return { words: String(err.message || err), lost: err.status >= 500 };
       // eslint-disable-next-line no-await-in-loop
       const more = await askSheet('No answer', (done) => [
         el('p', {}, 'It may not have arrived. Sent again, it still counts only once.'),
         el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(true) }, 'Try again')]);
-      if (!more) return null;
+      if (!more) return { lost: true };
     }
   }
+}
+/** The same, with the reason on the screen. Null when it did not happen. */
+async function send(ask, rows) {
+  const { done, words } = await sent(ask, rows);
+  if (words) toast(words, 'bad');
+  return done || null;
 }
 
 const busy = new Set();
@@ -95,6 +107,19 @@ const lift = (act, on, e, rows) => once(e.id, () => send({ do: act, on, effect: 
 
 /** The same by its id, for a menu. */
 export const takeOff = (on, id, rows) => lift('end', on, { id }, rows);
+
+/**
+ * Somebody pressed a condition that an effect brings: say which, and offer to
+ * take that off. Null when none brings it, true when one was taken off.
+ */
+export async function takeOffWith(condition, on, effects, rows) {
+  const from = bringing(effects, condition);
+  if (!from.length) return null;
+  const id = await askSheet(condition, (done) => [
+    el('p', {}, `${condition} comes from ${inWords(from.map((e) => `${e.name}, given by ${e.from?.name || 'somebody'}`))}. It goes when that goes.`),
+    ...from.map((e) => el('button', { type: 'button', class: 'act sheet-act', onClick: () => done(e.id) }, `Take off ${e.name}`))], 'Leave it');
+  return id ? Boolean(await takeOff(on, id, rows)) : false;
+}
 
 /* ---------- who ---------- */
 
@@ -149,59 +174,144 @@ export const givenBy = (what, giver) => Object.entries(list).find(([, s]) => !s.
   && (what.spell ? s.spell === what.spell : s.feature === what.feature
     && (giver.classes || []).some((c) => c.class === s.class)))?.[0] || null;
 
+/** Who may get this from this giver: [{to, name, foe}]. A bad one is for foes. */
+const takers = (spec, giver, fight) => people(giver.id, fight).filter((p) => (spec.harm ? !p.to.hero
+  : (spec.any || !p.foe) && !(spec.others && p.to.hero === giver.id)));
+const nobodyHere = (spec) => (spec.harm ? `${spec.name} can be given in a fight.` : `Nobody else is here to get ${spec.name}.`);
+
+const inHand = new Set();         // acts this page is busy with; the panel is silent about them
+
 /**
- * A spell was cast or a feature used: ask who gets what it lays on. Nothing is
- * asked when it is for the caster alone, or for foes when there are none.
+ * What a casting or the use of a feature lays on somebody: {key, spec, all, act,
+ * harm}, or null when it lays nothing, or nobody the app knows of could get it.
+ * `what` is {spell | feature, act}. Whoever has one gives it back with release().
  */
-export async function offer({ spell, feature, level }, giver, live = null, rows = null) {
+export async function gift(what, giver, live = null, rows = null) {
   await ready();
-  const key = givenBy({ spell, feature }, giver);
-  if (!key) return false;
+  const key = givenBy(what, giver);
+  if (!key) return null;
   const spec = list[key];
   const fight = fightOf(rows, live);
-  const ask = { act: newAct(), do: 'give', key, by: giver.id, ...(spec.level ? { level: level || spec.level } : {}) };
-  let to = [{ hero: giver.id }];
-  if (!spec.self) {
-    const all = people(giver.id, fight).filter((p) => (spec.harm ? !p.to.hero : (spec.any || !p.foe) && !(spec.others && p.to.hero === giver.id)));
-    if (!all.length) return false;
-    const most = g.mostTargets(spec, ask.level);
-    const picked = all.length === 1 ? [all[0].to] : [];
-    if (spec.choices) ask.choice = spec.choices[0].key;
-    const own = g.byLevel(spec, giver);
-    // The aura of a paladin gives their Charisma modifier, "minimum bonus of +1".
-    const aura = spec.byAbility ? Math.max(1, getState().derived?.mods?.[spec.byAbility] || 0) : null;
-    if (spec.amount && own === null) ask.amount = aura ?? spec.amount[0];
-    const said = await askSheet(spec.name, (done) => {
-      const go = el('button', { type: 'button', class: 'act sheet-act', disabled: !picked.length, onClick: () => done(true) }, 'Give it');
-      const says = el('p', { class: 'fine' });
-      const tell = () => { says.textContent = does(g.fromList(key, spec, { ...ask, amount: own ?? ask.amount })); };
-      tell();
-      return [says,
-        spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; tell(); })) : null,
-        ask.amount && !aura ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
-        whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go].filter(Boolean);
-    });
-    if (!said) return false;
-    to = picked;
-  } else if (spec.choices) {
+  const all = spec.self ? null : takers(spec, giver, fight);
+  if (all && !all.length) return null;
+  const act = what.act || newAct();
+  inHand.add(act);
+  return { key, spec, all, act, what, giver, rows, harm: Boolean(spec.harm) };
+}
+/** Before a price is paid: what it takes, and what they hold until then. Then `owe` writes it down. */
+export const before = (hero, how, paid, d) => ({ took: priceOf(how, paid, d), was: heldNow(hero) });
+export { combatRows, owe };
+export const release = (one) => { if (one) inHand.delete(one.act); };
+
+/**
+ * Ask who gets it. What to send; or 'off' when it was called off, and then
+ * nothing may have been spent; or 'nobody' when it is for somebody the app does
+ * not know, or for nobody after all. That is only offered with `alone`.
+ */
+export const choose = (one, level, { alone = true } = {}) => once(`ask:${one.key}`, async () => {
+  const { key, spec, all, act, giver, what } = one;
+  const ask = { act, do: 'give', key, by: giver.id, to: [{ hero: giver.id }], ...(spec.level ? { level: Math.max(spec.level, level || 0) } : {}) };
+  if (!all) {
+    if (!spec.choices) return ask;
     ask.choice = await askSheet(spec.name, (done) => spec.choices.map((c) => el('button', { type: 'button', class: 'act sheet-act',
       onClick: () => done(c.key) }, c.label)));
-    if (!ask.choice) return false;
+    return ask.choice ? ask : 'off';
   }
-  const out = await once(`give:${key}`, () => send({ ...ask, to }, rows));
-  if (out) toast(`${spec.name} given`, 'ok');
-  return Boolean(out);
+  const most = g.mostTargets(spec, ask.level);
+  const picked = all.length === 1 ? [all[0].to] : [];
+  if (spec.choices) ask.choice = spec.choices[0].key;
+  const own = g.byLevel(spec, giver);
+  // The aura of a paladin gives their Charisma modifier, "minimum bonus of +1".
+  const aura = spec.byAbility ? Math.max(1, getState().derived?.mods?.[spec.byAbility] || 0) : null;
+  if (spec.amount && own === null) ask.amount = aura ?? spec.amount[0];
+  const said = await askSheet(spec.name, (done) => {
+    const go = el('button', { type: 'button', class: 'act sheet-act', disabled: !picked.length, onClick: () => done('give') }, 'Give it');
+    const says = el('p', { class: 'fine' });
+    const tell = () => { says.textContent = does(g.fromList(key, spec, { ...ask, amount: own ?? ask.amount })); };
+    tell();
+    return [says,
+      spec.choices ? field('Which one?', picker(spec.choices.map((c) => [c.key, c.label]), ask.choice, (v) => { ask.choice = v; tell(); })) : null,
+      ask.amount && !aura ? field('How much?', picker(amounts(spec).map((n) => [n, n]), ask.amount, (v) => { ask.amount = +v; tell(); })) : null,
+      whoBoxes(all, picked, most, () => { go.disabled = !picked.length; }), go,
+      alone ? el('button', { type: 'button', class: 'act ghost sheet-act', onClick: () => done('nobody') },
+        spec.harm ? 'Nobody: it missed, or they saved' : what.feature ? 'Use it for nobody here' : 'Cast it for nobody here') : null].filter(Boolean);
+  });
+  return said === 'give' ? { ...ask, to: picked } : said || 'off';
+}).then((said) => said ?? 'off');
+
+/** Did it arrive after all, when no answer came? Throws when that cannot be read either. */
+async function landed(act, live) {
+  await readHeroes();
+  const fight = session.isOpen() ? await db.get('encounters', 'current') || live : shownFight();
+  return [...getState().characters.map((c) => c.effects), ...Object.values(fight?.effects || {})].flat()
+    .some((e) => e?.id?.startsWith(`${act}-`));
+}
+
+/** What was paid for it goes back, exactly, and the Story hears of it. */
+async function undo(act, why = '') {
+  let out;
+  if (!await saveWorked((c) => { out = giveBack(c, act); Object.assign(c, out.hero); })) return;
+  for (const ev of out.events) await logAfter(ev.type, ev.payload); // eslint-disable-line no-await-in-loop
+  if (out.back?.took) await logAfter('journal', { text: `${out.back.name} reached nobody, so what it cost is back` });
+  const said = [why.replace(/\.?$/, why && '.'), out.back?.took ? `What ${out.back.name} cost is back.` : ''].filter(Boolean).join(' ');
+  if (said) toast(said, why ? 'bad' : 'ok');
+}
+const closed = (hero, act) => (hero.toGive?.some((x) => x.act === act) ? saveWorked((c) => Object.assign(c, given(c, act))) : null);
+
+/**
+ * Carry out what choose() said, for what may be paid for already: it arrives,
+ * or it costs nothing. True when somebody has it.
+ */
+export async function finish(one, said) {
+  const { act, spec, rows } = one;
+  if (said === 'off') { await undo(act); return false; }
+  if (said === 'nobody') { await closed(getState().character, act); return false; }
+  const out = await once(`give:${act}`, () => sent(said, rows));
+  if (!out) return false;
+  if (!out.done && out.lost) {
+    try { out.done = await landed(act); } catch {
+      toast(`Nobody knows if ${spec.name} arrived. Look under Effects when the server answers.`, 'warn');
+      return false;
+    }
+  }
+  if (!out.done) { await undo(act, out.words); return false; }
+  await closed(getState().character, act);
+  toast(`${spec.name} given`, 'ok');
+  return true;
+}
+
+/** "Give it" once more, for what is paid for or held and nobody has. */
+const giveNow = (what, hero, live, level, owed) => once(`now:${what.spell || what.feature}`, async () => {
+  const one = await gift(what, hero, live);
+  if (!one) return;
+  try {
+    const said = await choose(one, level, { alone: owed });
+    if (said !== 'off') await finish(one, said);
+  } finally { release(one); }
+});
+
+/** Features that cost something else than a use of their own. */
+const COSTS = { 'Stunning Strike': ['Focus Points', 1], 'Quivering Palm': ['Focus Points', 4],
+  'Abjure Foes': ['Channel Divinity', 1], "Nature's Sanctuary": ['Wild Shape', 1] };
+/** What one use of a feature takes: {name, n, left, of}, or null for one that costs nothing. */
+export function costOf(feature, d) {
+  const [name, n] = COSTS[feature] || [feature, 1];
+  const r = d.resources.find((x) => x.name === name);
+  return r ? { name, n, left: r.current, of: r.max } : null;
 }
 
 /** "Give it" under an opened feature that lays something on somebody else. */
 export async function giveAt(at, feature, live, press) {
   await ready();
-  const { character } = getState();
+  const { character, derived } = getState();
   const key = character && givenBy({ feature }, character);
   if (!key || at.querySelector('.give-at')) return;
-  const nobody = list[key].harm && !(live || shownFight())?.combatants?.some((c) => !c.characterId);
-  at.append(nobody ? el('p', { class: 'fine give-at' }, `${list[key].name} can be given in a fight.`)
-    : el('button', { type: 'button', class: 'act small give-at', onClick: press }, `Give ${list[key].name}`));
+  const spec = list[key];
+  if (!spec.self && !takers(spec, character, live || shownFight()).length) { at.append(el('p', { class: 'fine give-at' }, nobodyHere(spec))); return; }
+  const cost = costOf(feature, derived);
+  const off = Boolean(cost) && cost.left < cost.n;
+  at.append(...[el('button', { type: 'button', class: 'act small give-at', 'data-keep': `give-at:${feature}`, disabled: off, onClick: press }, `Give ${spec.name}`),
+    cost ? el('small', { class: 'give-cost' }, off ? ` No ${cost.name} left` : ` Costs ${cost.n} ${cost.name}, ${cost.left} left`) : null].filter(Boolean));
 }
 
 /* ---------- the DM's sheet ---------- */
@@ -234,6 +344,13 @@ function ownRules(f) {
   if (f.resist) rules.push({ type: 'resistance', types: [f.resist] });
   if (f.condition) rules.push({ type: 'condition', condition: f.condition });
   return rules;
+}
+
+/** Does it only take away, or bring a condition nobody wants? Then it is shown as a bad one. */
+function isBad(rules) {
+  const takes = (r) => (r.type === 'condition' ? r.condition !== 'Invisible' : r.type === 'advantage_rule' ? r.mode === 'disadvantage'
+    : r.type === 'roll_die' ? Boolean(r.less) : r.value < 0);
+  return rules.length > 0 && rules.every(takes);
 }
 
 /**
@@ -279,9 +396,9 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
         el('div', { class: 'give-grid' }, NUMBERS.map(([k, words, most]) => field(words, el('input', { type: 'number', inputmode: 'numeric',
           min: k === 'hp_max' || k === 'temp_hp' ? 0 : -most, max: most, value: form.numbers[k] || '', placeholder: '0', onInput: (e) => { form.numbers[k] = e.target.value; } })))),
         el('div', { class: 'give-pair' }, field('A die', picker([['', 'none'], ...['1d4', '1d6', '1d8', '1d10', '1d12'].flatMap((x) => [[x, `+${x}`], [`-${x}`, `-${x}`]])], form.die, (v) => { form.die = v; })),
-          field('on', picker(ROLLS, form.dieOn, (v) => { form.dieOn = v; }))),
-        el('div', { class: 'give-pair' }, field('Leaning', picker([['', 'none'], ['advantage', 'advantage'], ['disadvantage', 'disadvantage']], form.lean, (v) => { form.lean = v; })),
-          field('on', picker(ROLLS, form.leanOn, (v) => { form.leanOn = v; }))),
+          field('The die counts on', picker(ROLLS, form.dieOn, (v) => { form.dieOn = v; }))),
+        el('div', { class: 'give-pair' }, field('Advantage or disadvantage', picker([['', 'none'], ['advantage', 'advantage'], ['disadvantage', 'disadvantage']], form.lean, (v) => { form.lean = v; })),
+          field('It counts on', picker(ROLLS, form.leanOn, (v) => { form.leanOn = v; }))),
         el('div', { class: 'give-pair' }, field('Resistance', picker([['', 'none'], ...DAMAGE_TYPES.map((t) => [t, t])], form.resist, (v) => { form.resist = v; })),
           field('Condition', picker([['', 'none'], ...CONDITIONS.filter((c) => c !== 'Exhaustion').map((c) => [c, c])], form.condition, (v) => { form.condition = v; })))];
       const timing = () => {
@@ -296,7 +413,7 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
       };
       go.onclick = () => done(true);
       paint();
-      return [field('What?', el('select', { class: 'give-what', onChange: (e) => { form.key = e.target.value; form.time = ''; form.amount = null; paint(); } },
+      return [field('What?', el('select', { class: 'give-what', onChange: (e) => { form.key = e.target.value; form.time = ''; form.amount = null; form.level = null; form.choice = null; paint(); } },
         el('option', { value: '', selected: !form.key }, 'My own effect'),
         group('Good for them', kinds.filter(([, s]) => !s.harm)), group('Bad for them', kinds.filter(([, s]) => s.harm)))),
       body, whoBoxes(all, picked, 60, check), go];
@@ -304,8 +421,9 @@ export async function dmGive({ to = [], live = null, rows = null, prepare = null
     if (!said) return false;
     const spec = list[form.key];
     const by = (fight?.combatants || []).some((c) => c.id === form.by || c.characterId === form.by) ? form.by : '';
+    const rules = ownRules(form);
     const ask = { do: 'give', to: picked, ...(by ? { by } : {}), ...(spec ? askOf(spec)
-      : { own: { name: form.name, says: form.says, rules: ownRules(form) } }),
+      : { own: { name: form.name, says: form.says, rules, ...(isBad(rules) ? { harm: true } : {}) } }),
     ...(spec && !form.time ? {} : { time: timeOf(form.time ? form : { time: 'none' }) }) };
     // eslint-disable-next-line no-await-in-loop
     if (by && spec?.concentration && prepare) await prepare(by, spec.name);
@@ -337,35 +455,55 @@ function lines(effects, fight, act) {
       el('button', { type: 'button', class: 'act ghost small', 'data-keep': `off:${e.id}`, 'aria-label': `Take off ${e.name}`, onClick: () => act('end', e) }, 'Take it off')) : null)));
 }
 
+/** Is there nobody any more whom this could go to? */
+function gone(x, hero, fight) {
+  const spec = list[givenBy(x, hero)];
+  return !spec || (!spec.self && !takers(spec, hero, fight).length);
+}
+
 /** "Effects" on Play. Null when there is nothing to say. */
 export function heroPanel(hero, live, redraw) {
   const has = (hero.effects || []).filter((e) => !e.over);
   const holds = hero.concentration && Object.entries(list).find(([, s]) => s.name === hero.concentration && s.concentration && !s.hidden);
-  if (!has.length && !holds) return null;
+  const owed = (hero.toGive || []).filter((x) => !inHand.has(x.act));
+  if (!has.length && !holds && !owed.length) return null;
   const fight = live || shownFight();
   const panel = el('section', { class: 'panel rivets effects', 'aria-label': 'Effects' }, el('h3', {}, 'Effects'));
   if (has.length) {
     panel.append(lines(has, fight, async (what, e) => {
-      if (what === 'use') await useOne(hero, e); else await lift('end', { hero: hero.id }, e);
+      if (what === 'use') await useOne({ hero: hero.id }, e); else await lift('end', { hero: hero.id }, e);
       redraw();
     }));
   }
-  if (holds) {
+  for (const x of owed) {
+    const button = (words, onClick, ghost = '') => el('button', { type: 'button', class: `act${ghost} small`, onClick }, words);
+    panel.append(el('div', { class: 'given-mine' }, el('p', {}, `${x.name} is paid for, and nobody has it yet.`),
+      gone(x, hero, fight) ? null : button('Give it', () => giveNow({ spell: x.spell, feature: x.feature, act: x.act }, hero, live, x.level, true).then(redraw)),
+      button('Take it back', () => once(`back:${x.act}`, async () => {
+        if (await landed(x.act).catch(() => null)) await closed(hero, x.act); else await undo(x.act);
+      }).then(redraw), ' ghost')));
+  }
+  if (holds && !(hero.toGive || []).some((x) => x.name === hero.concentration)) {
     const mine = hero.concentrationId || hero.concentration;
     const on = getState().characters.filter((c) => (c.effects || []).some((e) => !e.over && e.hold?.id === mine)).map((c) => c.name)
       .concat(Object.entries(fight?.effects || {}).filter(([, es]) => es.some((e) => !e.over && e.hold?.id === mine))
         .map(([id]) => fight.combatants.find((c) => c.id === id)?.name).filter(Boolean));
-    panel.append(el('div', { class: 'given-mine' }, el('p', {}, on.length ? `Your ${hero.concentration} is on ${inWords(on)}.` : `Nobody has your ${hero.concentration} yet.`),
-      on.length ? null : el('button', { type: 'button', class: 'act small', onClick: () => offer({ spell: holds[1].spell, level: hero.concentrationClock?.level }, hero, live).then(redraw) }, 'Give it')));
+    const spec = holds[1];
+    const some_ = spec.self || takers(spec, hero, fight).length;
+    const cast = hero.concentrationClock;         // which slot it was, for how many it is for
+    panel.append(el('div', { class: 'given-mine' }, el('p', {}, on.length ? `Your ${hero.concentration} is on ${inWords(on)}.`
+      : `Nobody has your ${hero.concentration} yet.${some_ ? '' : ` ${nobodyHere(spec)}`}`),
+    on.length || !some_ ? null : el('button', { type: 'button', class: 'act small', onClick: () => giveNow({ spell: spec.spell }, hero, live,
+      cast?.id === mine ? cast.level ?? null : null, false).then(redraw) }, 'Give it')));
   }
   return panel;
 }
 
 /** The panel in its frame on the sheet, again with each turn. */
 export function fill(at, hero, live, redraw) {
-  const kept = document.activeElement?.closest?.('.effects-at button')?.getAttribute('data-keep');
+  const back = holdFocus();
   at.replaceChildren(heroPanel(hero, live, redraw) || '');
-  if (kept) at.querySelector(`[data-keep="${CSS.escape(kept)}"]`)?.focus();
+  back();
 }
 
 /** What a rest ends: taken from the hero in the same save as the rest, and told after it. */
@@ -381,9 +519,9 @@ export function restOver(kind) {
 }
 
 /** Add a one-use die: gone from the sheet first, and only then rolled. */
-async function useOne(hero, e, first = null) {
+export async function useOne(on, e, { first = null, rows } = {}) {
   const die = e.rules.find((r) => r.type === 'roll_die');
-  if (!await lift('use', { hero: hero.id }, e)) return null;
+  if (!await lift('use', on, e, rows)) return null;
   if (!die) return null;
   const r = roll(die.dice);
   const label = first ? `${first.label}, with ${e.name}` : e.name;
@@ -395,16 +533,26 @@ async function useOne(hero, e, first = null) {
 }
 
 const KEYS = { attack: 'attack', spell: 'attack', save: 'save', initiative: 'initiative' };
-/** Under a roll just made: the dice this hero may add to it, once. */
-export function offerOn(card, { kind, label, total }, hero, d, redraw) {
+/**
+ * Under a roll just made: the dice this hero may add to it, once. What hung on
+ * the total is put right by `settle(total)`, which is false when that was not saved.
+ */
+export function offerOn(card, { kind, label, total, settle }, hero, d, redraw) {
   const of = KEYS[kind] || 'check';
   const fits = (d.offers || []).filter((o) => o.keys.some((k) => k.split(':')[0] === of || (of === 'initiative' && k === 'check')));
   if (!fits.length) return;
   card.append(el('div', { class: 'rc-offers' }, fits.map((o) => {
     const e = hero.effects.find((x) => x.id === o.one);
+    let sum = null;          // with the die, which falls once
     const b = el('button', { type: 'button', class: 'act small', onClick: async () => {
       b.disabled = true;
-      if (await useOne(hero, e, { label, total }) === null) b.disabled = false; else { b.remove(); redraw(); }
+      try {
+        sum ??= await useOne({ hero: hero.id }, e, { first: { label, total } });
+        if (sum === null) return;
+        if (settle && await settle(sum) === false) { b.textContent = 'Count it'; return; }
+        b.remove();
+        redraw();
+      } finally { b.disabled = false; }
     } }, `${o.less ? 'Take off' : 'Add'} ${o.dice}: ${o.from}`);
     return b;
   })));
@@ -416,7 +564,8 @@ export function rowPanel(c, fight, { rows = null, act = false, redraw } = {}) {
   const effects = (hero ? hero.effects : fight?.effects?.[c.id]) || [];
   if (!effects.some((e) => !e.over)) return null;
   return lines(effects, fight, act ? async (what, e) => {
-    await lift(what, hero ? { hero: hero.id } : { row: c.id }, e, rows);
+    const on = hero ? { hero: hero.id } : { row: c.id };
+    if (what === 'use') await useOne(on, e, { rows }); else await lift(what, on, e, rows);
     redraw();
   } : null);
 }

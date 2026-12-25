@@ -15,7 +15,7 @@ import { el, md } from '../core/store.js';
 import { db } from '../core/db.js';
 import { hasPicture, partsOf } from '../core/pages.js';
 import { mapView, pictureOf } from './map.js';
-import { tabRound } from './kit.js';
+import { atTheFoot, tabRound } from './kit.js';
 
 const NOW = 60;                  // seconds after which it waits in the notes
 
@@ -111,7 +111,7 @@ function tellQuietly(page) {
       if (now) openHandout(now);
     } }, 'Look'),
     el('button', { class: 'act ghost small', onClick: dropNotice }, 'Later'));
-  document.body.append(node);
+  atTheFoot(node);
   notice = { id: page.id, node };
 }
 

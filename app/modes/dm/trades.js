@@ -74,12 +74,15 @@ function logRow(t, cal) {
   return row;
 }
 
+/** Whose chest and Story it is here: the open table's, or the campaign being played with none open. An id, or null. */
+export const homeOf = (campaign) => (session.isOpen() ? session.current()?.campaignId : campaign?.active ? campaign.id : null) || null;
+
 /** The whole panel. `campaign` is the one being played, or null. */
 export function tradesPanel({ campaign, redraw }) {
   const box = el('section', { class: 'panel rivets dm-trades', 'aria-label': 'Trades' });
   const chestSays = el('p', { class: 'trade-chest' });
   const cal = campaign ? calendarOf(campaign) : null;
-  const home = (session.isOpen() ? session.current()?.campaignId : campaign?.active ? campaign.id : null) || null;
+  const home = homeOf(campaign);
   const readTheChest = () => {
     const now = trades();
     if (chest?.id === home && chest.with === now) { sayChest(chest.bag); return; }

@@ -20,6 +20,7 @@ import { el, sign } from '../../core/store.js';
 
 const MAX_CARDS = 4;
 const CARD_MS = 9000;
+const OFFER_MS = 21000;
 
 /**
  * The last few rolls, kept because the cards do not keep themselves.
@@ -118,7 +119,10 @@ export function pushRollCard(model, doc = document) {
 
   host.append(card);
   while (host.children.length > MAX_CARDS) host.firstElementChild.remove();
-  setTimeout(() => card.remove(), CARD_MS);
+  setTimeout(() => {
+    // A die they may still add takes longer to decide on.
+    if (card.querySelector('.rc-offers button')) setTimeout(() => card.remove(), OFFER_MS); else card.remove();
+  }, CARD_MS);
 
   history.push(model);
   while (history.length > HISTORY_MAX) history.shift();

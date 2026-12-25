@@ -246,6 +246,16 @@ async function hereNow(what, body) {
     return keep(t, next);
   }
 
+  // One that came with a copy of a table. Nobody here can answer it, so it can only end.
+  if (body.trade) {
+    if (what !== 'no') throw new Error('On this device a trade is done at once. Call this one off and make it again.');
+    const t = structuredClone(await db.get('trades', body.trade) || {});
+    if (!t.sides || !running(t)) throw new Error('That trade is over already.');
+    Object.assign(t, { state: 'off', ended: now });
+    step(t, 'off');
+    return keep(t, []);
+  }
+
   const id = `tr-${newAct()}`;
   const t = { id, kind: what === 'loot' ? 'loot' : 'trade', state: 'done', rev: 1, startedAt: now, ended: now, sides: [] };
   let bags;
