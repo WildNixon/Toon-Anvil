@@ -291,6 +291,55 @@ class Engine(unittest.TestCase):
           return bad;""")
         self.assertEqual(out, [])
 
+    def test_a_clause_is_read_for_itself(self):
+        out = self.node("""return given.texts.map((text) => suggestForItem({ id: 'x', name: 'X', kind: 'Ring', text }).rules.filter((r) => r.sure && r.effect.type !== 'advantage_rule').map((r) => `${r.effect.type} ${r.effect.attacks || r.effect.abilities || ''}`.trim()));""",
+                        texts=["While wearing this ring, you gain a +1 bonus to AC and saving throws, and you have advantage on Constitution saving throws to maintain concentration.",
+                               "You gain a +1 bonus to saving throws, including death saving throws.",
+                               "You gain a +1 bonus to attack and damage rolls made with weapons and unarmed strikes.",
+                               "The wearer has resistance to fire damage.", "The wearer of this ring is immune to poison damage.",
+                               "A creature wearing this cloak has a +1 bonus to AC.",
+                               "While wearing this mask, you can speak with undead and have resistance to necrotic damage.",
+                               "You can see creatures that are invisible and gain a +1 bonus to AC.",
+                               "You can let one creature within 10 feet of you stand firm and have resistance to fire damage.",
+                               "The creature has resistance to cold damage."])
+        self.assertEqual(out, [["ac_bonus", "save_bonus"], ["save_bonus"], ["damage_bonus", "attack_bonus"], ["resistance"], ["immunity"],
+                               ["ac_bonus"], ["resistance"], ["ac_bonus"], [], []])
+
+    def test_a_cursed_foe_is_no_curse_on_the_thing(self):
+        out = self.node("""const r = read(given.text); return [r.curse || null, r.effects.find((e) => e.type === 'resource').recharge];""",
+                        text="Marker\nWeapon (longsword), rare\nThe sword has 3 charges. As an action, you can expend 1 charge to mark a foe within 60 feet. The marked creature is cursed for 1 minute. The sword regains all charges at dawn.")
+        self.assertEqual(out, [None, "dawn"])
+
+    def test_the_books_own_stay_the_books_own(self):
+        """Every weapon and armour of the book, bought as a shop sells it, is asked for as the book says."""
+        out = self.node("""const all = await json('compendium/magic-items.json'); const list = all.items || all;
+          const names = (m) => m && [m.bases.map((b) => b.name), m.bonus];
+          const mine = { id: 'flame-tongue-custom', shadowed: 'flame-tongue', custom: true, name: 'Flame Tongue', kind: 'Wondrous item', text: '' };
+          const wrong = list.filter((m) => JSON.stringify(names(magic.unmade(carry(carry({ ...m, itemKind: m.kind, kind: 'magic' })), { equipment, items: [...list, mine] }))) !== JSON.stringify(names(magic.madeOn(m, equipment)))
+            && !/^(?:weapon|armor)$/.test(m.kind));
+          return [list.length > 100, wrong.map((m) => m.name)];""")
+        self.assertEqual(out, [True, []])
+
+    def test_a_staffs_plus_in_its_own_sentence(self):
+        out = self.node("""const r = read(given.text); return magic.madeOn(r, equipment).bonus;""",
+                        text="Ash Staff\nStaff, rare\nThis staff can be wielded as a magic quarterstaff. You gain a +2 bonus to attack and damage rolls made with this staff.")
+        self.assertEqual(out, 2)
+
+    def test_a_wand_is_not_filled_by_a_visit_to_the_chest(self):
+        from tools import trading
+        a, b = self.PACKS
+        hero = {"id": "kim", "inventory": [{**a, "qty": 1}, {**b, "qty": 1}], "resourceState": {"Wand: Charges": 0, "Wand (2): Charges": 5}}
+        chest = {"id": "party", "inventory": [], "currency": {}}
+        side = lambda items, name: {"name": name, "coins": {}, "items": items}  # noqa: E731
+        go = [side([{"id": "a", "name": "Wand", "qty": 1}], "Kim"), side([], "Chest")]
+        (gone, kept), moved = trading.swap(go, [hero, chest], "t1")
+        self.assertEqual([gone["resourceState"], kept["resourceState"]], [{"Wand: Charges": 5}, {"Wand: Charges": 0}])
+        (home, empty), _, missing = trading.give_back(go, moved, [gone, kept])
+        self.assertEqual([home["resourceState"], empty["resourceState"], missing], [{"Wand: Charges": 5, "Wand (2): Charges": 0}, {}, []])
+        out = self.node("""const { swapHere, backHere } = await load('core/trade.js'); const [out, moved] = swapHere(given.go, given.bags, 't1'); const [back] = backHere(given.go, moved, out);
+          return [...out, ...back].map((x) => x.resourceState);""", go=go, bags=[hero, chest])
+        self.assertEqual(out, [gone["resourceState"], kept["resourceState"], home["resourceState"], {}])
+
     def test_what_only_counts_sometimes_is_never_always_on(self):
         texts = ["Hill Splitter\nWeapon (maul), rare\nThe maul deals an extra 2d6 bludgeoning damage against creatures made of stone.",
                  "Twin Thorn\nWeapon (dagger), rare\nYou gain a +2 bonus to attack and damage rolls made with this magic weapon while you are in dim light."]

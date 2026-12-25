@@ -306,7 +306,7 @@ export function plainBonus(kind, text) {
 }
 
 const CURSE_AT = [/(?:^|\n|[.!?]["\u201d]?\s+)(\**(?:curse|cursed)\**[.:])/i, /(?:^|\n)(\**curse\**)(?=\n|$)/i,
-  /(?:^|\n|[.!?]["\u201d]?\s+)((?:this|the) (?!target|creature|bearer|wearer|wielder|attacker|victim)[\w'\u2019 -]{1,40}? is cursed\b)/i];
+  /(?:^|\n|[.!?]["\u201d]?\s+)((?:this|the) (?![\w'\u2019 -]*\b(?:target|creature|foe|enemy|bearer|wearer|wielder|attacker|victim)\b)[\w'\u2019 -]{1,40}? is cursed\b)/i];
 /** "Ember." at the head of a line: the next power, and no more of the curse. */
 const NEXT_HEAD = /^\**(?!curse)((?![^.]*\b(?:has|have|is|are|[Yy]ou|can)\b)[A-Z0-9][\w'\u2019 -]{2,40})\.\**(?:\s|$)/;
 

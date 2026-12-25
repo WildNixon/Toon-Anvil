@@ -1915,7 +1915,9 @@ function aboutItem(it, could) {
   // What is drunk or thrown works from the pack.
   const waits = rules.some((e) => e.type !== 'action_option' || !e.consumes) && {
     equip: `Does nothing until it is equipped${it.attunement && !it.attuned ? ' and attuned to' : ''}`, attune: 'Does nothing until you attune to it' }[itemState(it)];
-  const [head, tone] = !rules.length ? ['Played from its words', ''] : could || needsMaking(it) ? [`Say which ${could?.what || 'weapon'} it is first`, 'is-waiting'] : waits ? [waits, 'is-waiting'] : ['Working', 'is-working'];
+  // An arrow is no weapon of its own, and the app does not know which is on the string.
+  const ammo = needsMaking(it) && /\b(?:ammunition|arrow|bolt|bullet|needle)s?\b/i.test(it.itemKind || '');
+  const [head, tone] = !rules.length || ammo ? ['Played from its words', ''] : could || needsMaking(it) ? [`Say which ${could?.what || 'weapon'} it is first`, 'is-waiting'] : waits ? [waits, 'is-waiting'] : ['Working', 'is-working'];
   const says = rules.length ? el('ul', {}) : null;
   if (says) inPlainWords(rules, (lines) => says.replaceChildren(...lines.map((l) => el('li', {}, l))));
   return el('details', { class: 'item-about', 'data-keep': `about:${it.id}` }, el('summary', { class: tone }, head),

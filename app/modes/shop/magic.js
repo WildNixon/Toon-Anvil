@@ -37,7 +37,7 @@ export function madeOn(entry, { weapons = [], armor = [] } = {}) {
   const staff = WIELDED.exec(text) || AS_ONE.exec(text);
   if (staff) {
     const bases = weapons.filter((w) => w.name.toLowerCase() === staff[1].toLowerCase());
-    return bases.length ? { what: 'weapon', bases, bonus: Number(staff[2]) || 0 } : null;
+    return bases.length ? { what: 'weapon', bases, bonus: Number(staff[2] ?? TO_HIT.exec(text)?.[1]) || 0 } : null;
   }
   const kind = /^(weapon|armou?r)\b/i.exec(entry.kind || '')?.[0].toLowerCase();
   if (!kind || /\b(?:ammunition|arrow|bolt|bullet|needle)s?\b/i.test(said)) return null;
@@ -98,8 +98,10 @@ export function unmade(item, { equipment, items }) {
   // The entry it was given out from; or, where the reader may not see that
   // entry, the thing itself, which has all of its words and rules; or the name.
   const from = item.from && items.find((m) => m.custom && (m.shadowed || m.id) === item.from);
-  const itself = (item.from || item.itemKind) && { ...item, kind: item.itemKind || '' };
-  const entries = from ? [from] : itself && madeOn(itself, equipment) ? [itself] : entriesNamed(item.name, items);
+  const itself = item.from && { ...item, kind: item.itemKind || '' };
+  // With no `from` it is the book's, whatever the DM has called by that name.
+  const inBook = items.some((m) => !m.custom && slug(m.name) === slug(item.name));
+  const entries = from ? [from] : itself && madeOn(itself, equipment) ? [itself] : entriesNamed(item.name, inBook ? items.filter((m) => !m.custom) : items);
   const made = entries[0] && madeOn(entries[0], equipment);
   return made ? { entries, ...made } : null;
 }

@@ -69,10 +69,16 @@ const SOMEBODY = "allies|ally|enemies|enemy|foes?|creatures?|targets?|undead|fie
  * 30 hit points, and immunity to poison damage".
  */
 function notTheirs(s, at) {
-  const head = s.slice(0, at);
+  // "The wearer has" says "you have".
+  const head = s.slice(0, at).replace(/\b(?:the|any) (?:wearer|wielder|bearer|user|owner|holder)(?: of (?:this|the) [a-z]+)?\b|\b(?:a|any|the) creature (?:wearing|holding|wielding|attuned to) (?:this|the) [a-z]+\b/gi, 'you');
   if (/\bignor\w*\b[^.]*$|\bAC \d+\b[^.]*\bhit points\b[^.]*$|\b(?:the|this) [a-z]+ (?:itself )?(?:has|is) (?:\w+ )?$/i.test(head)) return true;
   const you = [...head.matchAll(/(?<!\b(?:of|to|from|near|with|by|against|than|around|other than) )\byou\b(?! (?:choose|can see))/gi)].at(-1)?.index ?? -1;
-  const who = [...head.matchAll(rx(`(?<!\\b(?:be|as|are|considered) )\\b(?:${SOMEBODY})\\b(?! types?\\b| (?:that|who) (?:eat|drink|swallow|consume|wear|hold|wield)s?\\b| (?:wearing|holding|wielding|attuned)\\b)(?:(?!(?<!\\b(?:of|to|from|near|with|by|than|around)) you (?:gain|have|are)\\b)[^.;])*?\\b(?:gains?|has|have|is|are|becomes?|suffers?)\\b`, 'gi'))].at(-1);
+  const who = [...head.matchAll(rx(`(?<!\\b(?:be|as|are|considered) )\\b(?:${SOMEBODY})\\b(?! types?\\b| (?:that|who) (?:eat|drink|swallow|consume|wear|hold|wield)s?\\b| (?:wearing|holding|wielding|attuned)\\b)(?:(?!(?<!\\b(?:of|to|from|near|with|by|than|around)) you (?:gain|have|are)\\b)[^.;])*?\\b(?:gains?|has|have|is|are|becomes?|suffers?)\\b`, 'gi'))].filter((x) => {
+    // "You can speak with undead and have resistance": they are only spoken of, and the having is yours.
+    const pre = head.slice(0, x.index);
+    return !(/\band (?:gains?|has|have|is|are|becomes?|suffers?)$|\b(?:that|who) are$/i.test(x[0]) && /\b(?:you|can)\b[^,]*$/i.test(pre)
+      && !/\blet\b[^,]*$|\byou and [\w ]{0,40}$/i.test(pre) && /\band (?:\w+ )?(?:gain|have|are) (?:an? )?$/i.test(head));
+  }).at(-1);
   return Boolean(who) && who.index + who[0].length > you && !/\byou and [\w ]{0,40}$/i.test(head.slice(0, who.index));
 }
 
@@ -93,8 +99,10 @@ function standing(s, { weapon, armour }) {
     const value = Number(m[1]);
     const to = m[2].toLowerCase();
     if (/\b(?:ac|armou?r class)\b/.test(to) && !armour) add({ type: 'ac_bonus', value });
-    if (/\bsaving throws?\b(?! dcs?\b)|\bsaves\b/.test(to) && !/\bdeath sav|\bconcentration\b/.test(to)) {
-      const only = [...to.matchAll(rx(`\\b(${ABILITY})\\b`, 'g'))].map((x) => AB[x[1]]);
+    // Of this bonus, and not of the clause after it.
+    const own = to.split(/,? including\b|,? and (?:you )?(?:have|gain|are|can)\b/)[0];
+    if (/\bsaving throws?\b(?! dcs?\b)|\bsaves\b/.test(own) && !/\bdeath sav|\bconcentration\b/.test(own)) {
+      const only = [...own.matchAll(rx(`\\b(${ABILITY})\\b`, 'g'))].map((x) => AB[x[1]]);
       add({ type: 'save_bonus', value, ...(only.length ? { abilities: only } : {}) });
     }
     const skills = Object.keys(SKILLS).filter((k) => rx(`\\b${k}\\b`).test(to));
@@ -102,7 +110,7 @@ function standing(s, { weapon, armour }) {
     else if (/\bability checks\b/.test(to)) add({ type: 'check_bonus', value });
     if (/\binitiative\b/.test(to)) add({ type: 'initiative_bonus', value });
     if (/\bspell save dcs?\b|\b(?:save|saving throw) dcs? of (?:your|the)\b/.test(to)) add({ type: 'spell_dc', value });
-    const fists = /\bunarmed\b/.test(to) ? { attacks: 'unarmed' } : {};
+    const fists = /\bunarmed\b/.test(own) && !/(?<!natural )\bweapons?\b/.test(own) ? { attacks: 'unarmed' } : {};
     if (/\battack (?:rolls )?and damage rolls\b/.test(to) && !weapon && !/\bspells?\b|\bcantrips?\b/.test(to) && !AMMO.test(to)) add({ type: 'attack_bonus', value, ...fists }, add({ type: 'damage_bonus', value, ...fists }));
     else if (/\bdamage rolls\b/.test(to) && !/attack/.test(to) && !weapon && !/\bspells?\b|\bcantrips?\b/.test(to) && !AMMO.test(to)) add({ type: 'damage_bonus', value, ...fists });
   }

@@ -244,6 +244,18 @@ def settle_charges(before, after):
     return {**after, "resourceState": state}
 
 
+def charges_along(giver, left, to, pairs):
+    """What changes hands takes what is left in it along: chargesAlong() in
+    app/core/items.js. One off a stack is a full one."""
+    if not isinstance(giver, dict) or not isinstance(giver.get("resourceState"), dict) or not isinstance(to, dict):
+        return to
+    was, now, had = dict(_pools(giver)), dict(_pools(to)), giver["resourceState"]
+    stays = {i.get("id") for i in (left or {}).get("inventory") or [] if isinstance(i, dict)}
+    state = {now[b][pool]: had[key] for a, b in pairs if a not in stays and a in was and b in now
+             for pool, key in was[a].items() if pool in now[b] and key in had}
+    return {**to, "resourceState": {**(to.get("resourceState") or {}), **state}} if state else to
+
+
 def swap(sides, bags, mark: str) -> tuple:
     """Both sides out of their bags first, and then in: ([bag, bag], moved)."""
     lost, out = [], []
@@ -255,14 +267,17 @@ def swap(sides, bags, mark: str) -> tuple:
     if lost:
         raise Gone(lost)
     (a, from_a), (b, from_b) = out
+    left_a, left_b = a, b
     b, moved_a = put(b, from_a, sides[0]["coins"], f"{mark}-a")
     a, moved_b = put(a, from_b, sides[1]["coins"], f"{mark}-b")
-    return [settle_charges(bags[0], a), settle_charges(bags[1], b)], [moved_a, moved_b]
+    a = charges_along(bags[1], left_b, settle_charges(bags[0], a), [(m["was"], m["id"]) for m in moved_b])
+    b = charges_along(bags[0], left_a, settle_charges(bags[1], b), [(m["was"], m["id"]) for m in moved_a])
+    return [a, b], [moved_a, moved_b]
 
 
 def give_back(sides, moved, bags) -> tuple:
     """What is still there of it goes home: ([bag, bag], what went, what is missing)."""
-    was = bags
+    was, pairs = bags, [[], []]
     bags, went, missing = list(bags), [[], []], []
     for i in (0, 1):
         home, away = i, 1 - i
@@ -288,7 +303,10 @@ def give_back(sides, moved, bags) -> tuple:
                 thing["attuned"] = False
             went[i].append({"name": ref["name"], "qty": n})
             if bags[home] is not None:
+                before = len(bags[home].get("inventory") or [])
                 bags[home] = _home(bags[home], thing, ref["id"])
+                if len(bags[home]["inventory"]) > before:
+                    pairs[home].append((ref["id"], thing["id"]))
         purse, coins = bags[away].get("currency"), sides[i]["coins"]
         if coins:
             left = pay(purse, coins)
@@ -302,7 +320,7 @@ def give_back(sides, moved, bags) -> tuple:
             if bags[home] is not None:
                 bags[home] = {**bags[home], "currency": get_coins(bags[home].get("currency"), coins)}
         bags[away] = {**bags[away], "inventory": inv, **({"currency": purse} if sides[i]["coins"] else {})}
-    return [settle_charges(w, b) for w, b in zip(was, bags)], went, missing
+    return [charges_along(was[1 - i], bags[1 - i], settle_charges(was[i], bags[i]), pairs[i]) for i in (0, 1)], went, missing
 
 
 def _home(bag, thing, other: str) -> dict:

@@ -114,6 +114,24 @@ export function settleCharges(before, after) {
   return { ...after, resourceState: state };
 }
 
+/**
+ * Things that change hands take what is left in them along, or an empty wand
+ * would be full after a visit to the chest. `from` is the giver as they were,
+ * `left` as they are now, `pairs` what each thing was called and is called.
+ */
+export function chargesAlong(from, left, to, pairs) {
+  if (!dict(from?.resourceState) || !dict(to)) return to;
+  const [was, now] = [withRules(from.inventory), withRules(to.inventory)];
+  const stays = new Set((list(left?.inventory) ? left.inventory : []).map((i) => i?.id));
+  const state = {};
+  for (const [a, b] of pairs) {
+    const [t, n] = [was.find((x) => x.id === a), now.find((x) => x.id === b)];
+    if (stays.has(a) || !t || !n) continue;       // one off a stack is a full one
+    for (const p of t.pools) if (n.pools.includes(p) && from.resourceState[t.called(p)] !== undefined) state[n.called(p)] = from.resourceState[t.called(p)];
+  }
+  return Object.keys(state).length ? { ...to, resourceState: { ...(to.resourceState || {}), ...state } } : to;
+}
+
 /** The pool of the thing itself that a price is paid from: {recharge}, or null. */
 export function ownPool(inventory, id, resource) {
   const t = withRules(inventory).find((x) => x.id === id);

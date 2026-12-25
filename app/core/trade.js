@@ -13,7 +13,7 @@
 
 import { authHeaders, CLIENT_ID, db, notSaved, serverBase } from './db.js';
 import { describe } from './events.js';
-import { settleCharges } from './items.js';
+import { chargesAlong, settleCharges } from './items.js';
 import { COIN_CP } from './rules2024.js';
 import { inWords } from './store.js';
 
@@ -139,7 +139,8 @@ export function swapHere(sides, bags, mark) {
   };
   const [b, toB] = put(out[1].bag, out[0].went, sides[0].coins, 'a');
   const [a, toA] = put(out[0].bag, out[1].went, sides[1].coins, 'b');
-  return [[settleCharges(bags[0], a), settleCharges(bags[1], b)], [toB, toA]];
+  const along = (i, to, moved) => chargesAlong(bags[i], out[i].bag, settleCharges(bags[1 - i], to), moved.map((m) => [m.was, m.id]));
+  return [[along(1, a, toA), along(0, b, toB)], [toB, toA]];
 }
 
 const sameThing = (a, b) => {
@@ -152,6 +153,7 @@ export function backHere(sides, moved, was) {
   const bags = [...was];
   const went = [[], []];
   const missing = [];
+  const pairs = [[], []];
   [0, 1].forEach((home) => {
     const away = 1 - home;
     const { coins, name } = { coins: sides[home].coins, name: sides[away].name };
@@ -169,7 +171,10 @@ export function backHere(sides, moved, was) {
       const mine = [...thingsOf(bags[home])];
       const twin = mine.findIndex((x) => x?.id === thing.id);
       if (twin >= 0 && sameThing(mine[twin], thing)) mine[twin] = { ...mine[twin], qty: countOf(mine[twin]) + n };
-      else mine.push(twin >= 0 ? { ...thing, id: ref.id } : thing);
+      else {
+        mine.push(twin >= 0 ? { ...thing, id: ref.id } : thing);
+        pairs[home].push([ref.id, mine.at(-1).id]);
+      }
       bags[home] = { ...bags[home], inventory: mine };
     }
     const some = copperOf(coins) > 0;
@@ -185,7 +190,7 @@ export function backHere(sides, moved, was) {
     }
     bags[away] = { ...bags[away], inventory: inv, ...(some ? { currency: purse } : {}) };
   });
-  return [bags.map((b, i) => (b ? settleCharges(was[i], b) : b)), went, missing];
+  return [bags.map((b, i) => (b ? chargesAlong(was[1 - i], bags[1 - i], settleCharges(was[i], b), pairs[i]) : b)), went, missing];
 }
 
 let turn = Promise.resolve();
