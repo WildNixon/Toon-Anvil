@@ -362,6 +362,59 @@ export class MemoryAdapter {
 /* Server                                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * What a hero must look like for every screen to open them: HERO in
+ * tools/shape.py, which refuses to save any other, and the effects laid on them. One that was saved before
+ * that is read without the parts that are of the wrong kind, because a single
+ * hero like that stopped the DM's whole app.
+ */
+const PLAINS = { '': 'plain' };
+const SOUND = {
+  name: 'word', speed: 'plain', acBonus: 'plain', initiativeBonus: 'plain', exhaustion: 'plain',
+  spellcastingAbility: 'plain',
+  classes: [{ class: 'word', subclass: 'word', level: 'plain' }],
+  skills: ['word'], expertise: ['word'], savingThrows: ['word'], conditions: ['word'], feats: ['any'],
+  inventory: [{ name: 'word', damage: 'word', qty: 'plain' }],
+  customFeatures: [{ name: 'word', text: 'word', effects: [{}] }],
+  effects: [{}],
+  hp: PLAINS, currency: PLAINS, abilities: PLAINS, abilityBonuses: PLAINS, deathSaves: PLAINS,
+  spells: { prepared: ['any'], known: ['any'] },
+  slotState: {}, resourceState: {}, toggles: {}, choices: {},
+};
+const NOT_NAMES = ['toString', 'valueOf', 'toJSON', '__proto__', 'constructor', 'hasOwnProperty'];
+const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** `value` without what is not of its kind, or undefined when none of it is. */
+function soundPart(value, kind) {
+  if (value === null || value === undefined || kind === 'any') return value;
+  if (kind === 'word') return typeof value === 'string' ? value : undefined;
+  if (kind === 'plain') return typeof value !== 'object' ? value : undefined;
+  if (Array.isArray(kind)) {
+    if (!Array.isArray(value)) return undefined;
+    return value.map((v) => soundPart(v, kind[0])).filter((v) => v !== null && v !== undefined);
+  }
+  if (!isRecord(value)) return undefined;
+  for (const k of '' in kind ? Object.keys(value) : Object.keys(kind)) {
+    const now = soundPart(value[k], kind[k] ?? kind['']);
+    if (now === undefined) delete value[k]; else value[k] = now;
+  }
+  return value;
+}
+
+/** A hero as they came off the wire, made fit to be opened. Changed in place. */
+export function soundHero(hero) {
+  if (!isRecord(hero)) return hero;
+  const left = [hero];
+  while (left.length) {
+    const here = left.pop();
+    for (const k of Object.keys(here)) {
+      if (NOT_NAMES.includes(k)) delete here[k];
+      else if (here[k] && typeof here[k] === 'object') left.push(here[k]);
+    }
+  }
+  return soundPart(hero, SOUND);
+}
+
 class ServerAdapter {
   constructor(base) {
     this.base = base.replace(/\/$/, '');
@@ -375,7 +428,8 @@ class ServerAdapter {
    * a hit and delivered after it would put the old number back on the screen,
    * and the next hit would start from it. So a hero never goes back in time.
    */
-  #newest(hero) {
+  #newest(read) {
+    const hero = soundHero(read);
     const had = this.heroes.get(hero?.id);
     if (had && String(hero.updatedAt || '') < String(had.updatedAt || '')) return had;
     if (hero?.id) this.heroes.set(hero.id, hero);
@@ -477,7 +531,7 @@ class ServerAdapter {
       return kind === 'characters' ? this.#newest(out.record) : out.record;
     } catch (err) {
       // What the server holds is the truth, whatever its date says.
-      if (err.stored && kind === 'characters') this.heroes.set(record.id, err.stored);
+      if (err.stored && kind === 'characters') this.heroes.set(record.id, soundHero(err.stored));
       throw err;
     }
   }

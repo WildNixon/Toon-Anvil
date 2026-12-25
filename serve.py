@@ -110,6 +110,7 @@ from table import (PICTURE_FIELD, PICTURE_TYPES, Damaged, FileBusy,  # noqa: E40
                    light_record, list_map, patiently, picture_of, plain_json, read_map, read_page,
                    read_record, set_aside, write_whole)
 import giving  # noqa: E402
+import shape  # noqa: E402
 import together  # noqa: E402
 import trading  # noqa: E402
 
@@ -2249,6 +2250,12 @@ class Handler(SimpleHTTPRequestHandler):
         player = me is not None and me.get("role") != "dm"
         if player and int(self.headers["Content-Length"]) > PLAYERS_MOST:
             return self._send_json(*self.TOO_LONG)
+        if parts[1] == "characters":
+            # Every screen at the table opens every hero, so one that cannot
+            # be opened is nobody's to save.
+            wrong = shape.wrong_in_hero(payload, changed[0].split(",") if changed else None)
+            if wrong:
+                return self._send_json({"error": f"not saved: the hero's {wrong} cannot be read"}, 400)
 
         # Read, judge and write under one lock, so nothing lands in between.
         with _write_lock:
@@ -2696,8 +2703,10 @@ class Handler(SimpleHTTPRequestHandler):
                 with _write_lock:
                     build_pdf(sheet, path)
             except Exception as exc:                       # noqa: BLE001
-                return self._send_json(
-                    {"error": f"{type(exc).__name__}: {exc}"}, 500)
+                # What went wrong is for the DM's own window. Sent back, it
+                # told a player which files this computer has.
+                print(f"  A sheet could not be made: {type(exc).__name__}: {exc}", file=sys.stderr)
+                return self._send_json({"error": "that sheet could not be made into a PDF"}, 500)
 
             body = path.read_bytes()
             self.send_response(200)

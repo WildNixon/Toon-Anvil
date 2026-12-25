@@ -124,11 +124,15 @@ finding may become here:
   screen. The DM can turn any answer over with one tap before applying, which
   is also how Legendary Resistance and a natural 20 house rule are played.
 - **Damage is applied once, by one press.** Until then the call can be
-  changed or dropped and nobody has lost a hit point.
+  changed or dropped and nobody has lost a hit point. While it is under way
+  the button says Applying, and a second press does nothing. The fight goes to
+  the table first and the sheets are written after it. A hero whose sheet could
+  not be saved stays asked, and the DM is told why. A fight that is read again
+  from the server in the middle hurts nobody twice.
 - **A foe's rolls stay with the DM.** A phone is sent which heroes are asked
   and what they answered, and nothing of the foes.
-- **Back.** One step is kept. Back straight after Next puts everything as it
-  was. Further back moves the marker only, as before.
+- **Back.** One step is kept. Back straight after Next takes that step back, and
+  leaves what was done since. Further back moves the marker only, as before.
 - **Dead foes are passed over.** A foe at 0 hit points gets no turn. A hero
   at 0 does: that is when death saves are made.
 

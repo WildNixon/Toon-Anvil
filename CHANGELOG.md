@@ -15,6 +15,14 @@ and are left as they are.
 
 ## [Unreleased]
 
+### Fixed
+- **A hero nobody can open is not saved.** One sent by hand, with an item that is
+  no item, stopped the DM's app for good. It is refused now, and one that was
+  saved before is opened without the broken part.
+- **The words on a hero are only words in the PDF.** A joined player could write
+  a name that put a picture from the DM's computer into their own PDF, or find
+  out whether a file is there. Both were possible in 3.7.0.
+
 ## [3.9.0] - 2026-12-25
 
 A market that moves, and a fight that keeps the turn. The fight's plan and its
@@ -69,7 +77,8 @@ reasons are in `docs/COMBAT.md`; the market's are in `docs/ACTION-PLAN-3.7.md`.
 
 ### Changed
 - **Next turn does the turn.** It ends what ends, starts the round, and gives
-  back reactions and legendary actions. Back undoes that one step whole.
+  back reactions and legendary actions. Back takes that step back, and nothing
+  you did since.
 - **What others laid on somebody counts in the fight's own rolls**: Bless on a
   save from the phone, Bane on a goblin's save and on its attacks.
 - **A foe at 0 hit points gets no turn.** A hero at 0 still does: death saves.

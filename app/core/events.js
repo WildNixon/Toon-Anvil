@@ -503,7 +503,7 @@ export function openThreads(events, quests = [], { all = false } = {}) {
     .map((t) => ({
       kind: { secret_learned: 'secret', quest_step: 'quest' }[t.event.type] || 'promise',
       key: t.key,
-      summary: t.event.summary,
+      summary: typeof t.event.summary === 'string' ? t.event.summary : '',
       since: t.event.ts,
       for: t.event.for,
       payload: t.event.payload,

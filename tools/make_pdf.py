@@ -68,6 +68,17 @@ def styles():
     }
 
 
+class Told(str):
+    """Markup of our own, with the sheet's words in it told()."""
+
+
+def told(value) -> str:
+    """Words out of a hero, as words. Paragraph reads its text as markup, and
+    a hero called <img src="..."> put that picture off this computer in a
+    player's PDF. So whatever a sheet says goes through here on its way in."""
+    return escape("" if value is None else str(value))
+
+
 def sign(n) -> str:
     try:
         n = int(n)
@@ -102,9 +113,9 @@ def grid(data, widths, st, header=False, align_mono=()):
 
 def stat_row(cells, st):
     """The boxed stat strip along the top."""
-    data = [[Paragraph(f"<font size=6 color='#3a4247'>{k.upper()}</font><br/>"
-                       f"<font size=15><b>{v}</b></font>"
-                       + (f"<br/><font size=6 color='#3a4247'>{s}</font>" if s else ""),
+    data = [[Paragraph(f"<font size=6 color='#3a4247'>{told(k.upper())}</font><br/>"
+                       f"<font size=15><b>{told(v)}</b></font>"
+                       + (f"<br/><font size=6 color='#3a4247'>{s if isinstance(s, Told) else told(s)}</font>" if s else ""),
                        st["body"]) for k, v, s in cells]]
     t = Table(data, colWidths=[(180 * mm) / len(cells)] * len(cells), hAlign="LEFT")
     t.setStyle(TableStyle([
@@ -144,12 +155,12 @@ def build(sheet: dict, out_path: Path) -> Path:
     doc.addPageTemplates([PageTemplate(id="p", frames=[frame], onPage=decorate)])
 
     flow = []
-    flow.append(Paragraph(sheet.get("name", "Character"), st["title"]))
+    flow.append(Paragraph(told(sheet.get("name", "Character")), st["title"]))
     src = sheet.get("source") or {}
     flow.append(Paragraph(
-        f"{sheet.get('class', '')} &middot; level {sheet.get('level')} &middot; "
-        f"D&amp;D {sheet.get('ruleset', '2024')}"
-        + (f" &middot; {src.get('document')}" if src.get("document") else ""),
+        f"{told(sheet.get('class', ''))} &middot; level {told(sheet.get('level'))} &middot; "
+        f"D&amp;D {told(sheet.get('ruleset', '2024'))}"
+        + (f" &middot; {told(src.get('document'))}" if src.get("document") else ""),
         st["sub"]))
 
     # --- abilities
@@ -168,7 +179,7 @@ def build(sheet: dict, out_path: Path) -> Path:
         ("HP", sheet.get("hp", "—"), f"d{sheet.get('hitDie', 8)} hit dice"),
         ("Init", sign(sheet.get("initiative", 0)), ""),
         ("Speed", sheet.get("speed", 30),
-         "<br/>".join(["feet", *(escape(str(s)) for s in sheet.get("otherSpeeds") or [])])),
+         Told("<br/>".join(["feet", *(told(s) for s in sheet.get("otherSpeeds") or [])]))),
         ("Prof", sign(sheet.get("proficiencyBonus", 2)), ""),
         ("Passive", sheet.get("passivePerception", 10), "perception"),
     ]
@@ -182,7 +193,7 @@ def build(sheet: dict, out_path: Path) -> Path:
     subs = sheet.get("substitutions") or {}
     if subs:
         txt = "; ".join(
-            f"{v['with'].upper()} replaces {v['replace'].upper()} for {k}"
+            f"{told(str(v['with']).upper())} replaces {told(str(v['replace']).upper())} for {told(k)}"
             for k, v in subs.items()
         )
         flow.append(Spacer(1, 4))
@@ -207,13 +218,13 @@ def build(sheet: dict, out_path: Path) -> Path:
     if riders:
         flow.append(Paragraph(
             "Riders: " + " · ".join(
-                f"+{r['dice']} {r.get('type') or ''} on {r.get('trigger')}"
+                f"+{told(r['dice'])} {told(r.get('type'))} on {told(r.get('trigger'))}"
                 for r in riders), st["note"]))
 
     tools = [str(t) for t in sheet.get("tools") or []]
     if tools:
         flow.append(Paragraph("Tools", st["h2"]))
-        flow.append(Paragraph(escape(" · ".join(tools)), st["body"]))
+        flow.append(Paragraph(told(" · ".join(tools)), st["body"]))
 
     # --- resources and slots
     res = sheet.get("resources") or []
@@ -237,7 +248,7 @@ def build(sheet: dict, out_path: Path) -> Path:
         flow.append(grid(rows, [26 * mm, 150 * mm], st, align_mono=(0, 1)))
         if sc.get("alwaysPrepared"):
             flow.append(Paragraph("Always prepared", st["h2"]))
-            flow.append(Paragraph(" · ".join(sc["alwaysPrepared"]), st["body"]))
+            flow.append(Paragraph(told(" · ".join(str(x) for x in sc["alwaysPrepared"])), st["body"]))
 
     # --- actions and stances
     actions = sheet.get("actions") or []
@@ -252,7 +263,7 @@ def build(sheet: dict, out_path: Path) -> Path:
     toggles = sheet.get("toggles") or []
     for t in toggles:
         flow.append(Paragraph(
-            f"<b>{t.get('name')}:</b> {' / '.join(t.get('options') or [])} "
+            f"<b>{told(t.get('name'))}:</b> {told(' / '.join(str(o) for o in t.get('options') or []))} "
             f"<font size=7 color='#3a4247'>(switchable)</font>", st["body"]))
 
     # --- features
@@ -272,7 +283,7 @@ def build(sheet: dict, out_path: Path) -> Path:
         if not rows:
             continue
         flow.append(KeepTogether([
-            Paragraph(f"{t.get('name')} ({t.get('die')})", st["h2"]),
+            Paragraph(f"{told(t.get('name'))} ({told(t.get('die'))})", st["h2"]),
             grid(rows, [12 * mm, 164 * mm], st, align_mono=(0,)),
         ]))
 
@@ -280,7 +291,7 @@ def build(sheet: dict, out_path: Path) -> Path:
     lic = (src.get("licenseUrl") or "")
     flow.append(Paragraph(
         "Generated by Toon Anvil from the same derivation engine the app plays with. "
-        + (f"Source licence: {lic}" if lic else ""), st["note"]))
+        + (f"Source licence: {told(lic)}" if lic else ""), st["note"]))
 
     doc.build(flow)
     return out_path
