@@ -100,11 +100,11 @@ class OnePressOneBlow(Fight):
         dm.route(away, lambda r: r.fallback() if r.request.method == "GET" else held.append(r) if not held else r.abort())
         dm.click(APPLY)
         self.came(lambda: self.hp("kim"), 18)
+        self.came(lambda: len(held), 1)
         self.press(dm, "Call for a save")                     # while Ann's sheet is on its way
         dm.fill("[data-keep^='call:dc']", "17")
         dm.fill("[data-keep^='call:damage']", "33")
         dm.select_option("[data-keep^='call:type']", "fire")
-        self.assertTrue(held)
         held[0].abort()
         self.shows(dm, "Apply to 1", ".call-open")            # the last save is back
         dm.unroute(away)

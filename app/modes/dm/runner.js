@@ -1399,16 +1399,17 @@ async function landAll(call, settled, atTable) {
   applying.set(call.id, null);
   atTable();
   const done = settled.filter((d) => !heroes.includes(d)).map((d) => ({ ...d, downed: d.falls }));
-  for (const ev of did.events) {
-    // eslint-disable-next-line no-await-in-loop
-    await logAfter(ev.type, ev.payload, { characterId: ev.characterId });
-  }
   const missed = [];
+  // The sheets first and the Story after them: the table has closed the save by
+  // now, so a hero who still waits when this page goes away is never hurt.
+  const tells = [];
   for (const d of heroes) {
     const c = find(d.id) || { id: d.id, name: d.name };
     try {
       // eslint-disable-next-line no-await-in-loop
-      done.push({ ...d, ...await landOnHero(c, call) });
+      const { tell, ...took } = await landOnHero(c, call);
+      done.push({ ...d, ...took });
+      if (tell) tells.push(tell);
     } catch (err) { missed.push({ ...d, why: String(err.why || err.message || err) }); }
   }
   if (missed.length) {
@@ -1417,6 +1418,11 @@ async function landAll(call, settled, atTable) {
       ? 'They are still in the save. Press Apply again.'
       : `Another save is open by now, so put it on by hand with Hit: ${missed.map((d) => `${d.name} ${leftWords(call, d.id)}`).join('; ')}.`}`, 'bad');
   }
+  for (const ev of did.events) {
+    // eslint-disable-next-line no-await-in-loop
+    await logAfter(ev.type, ev.payload, { characterId: ev.characterId });
+  }
+  for (const tell of tells) await tell(); // eslint-disable-line no-await-in-loop
   return done;
 }
 
@@ -1431,7 +1437,7 @@ function leftWords(call, id) {
     .map((p) => `${p.amount}${p.type ? ` ${p.type}` : ''}`).join(' and ') || 'nothing';
 }
 
-/** What is left of a save, on a hero's own sheet and in the Story. */
+/** What is left of a save, on a hero's own sheet. `tell` writes it in the Story. */
 async function landOnHero(c, call) {
   if (!hurts(rules3.savedParts(call, c.id))) return { amount: 0, downed: false };
   let res = null;
@@ -1450,10 +1456,11 @@ async function landOnHero(c, call) {
   if (!res) return { amount: 0, downed: false };
   const { landed, downed, ended } = outcome(res, 0);
   const who = { characterId: c.characterId || null };
-  await logAfter('damage_taken', { target: c.name, amount: landed, via: 'dm' }, who);
-  if (ended) await tellEnds(c, [ended]);
-  if (downed) await logAfter('downed', { name: c.name, target: c.name }, who);
-  return { amount: landed, downed };
+  return { amount: landed, downed, tell: async () => {
+    await logAfter('damage_taken', { target: c.name, amount: landed, via: 'dm' }, who);
+    if (ended) await tellEnds(c, [ended]);
+    if (downed) await logAfter('downed', { name: c.name, target: c.name }, who);
+  } };
 }
 
 /** Put these back into the save with the answers they gave. False when another save is open by now. */

@@ -182,9 +182,9 @@ async function amendPage(id, save) {
 
 /** What dm/reveal.js wants of a screen. `act` resolves the page as saved, or null. */
 const revealHost = () => ({ campaign, redraw: () => { if (container.dataset.rendered === 'dm-book') draw(); },
-  act: async (save) => {
+  act: async (save, what) => {
     let saved = null;
-    const did = await press(async () => { saved = await save(); pages.put(saved); tellLinks('pages'); }, 'reveal');
+    const did = await press(async () => { saved = await save(); pages.put(saved); tellLinks('pages'); }, what);
     return did ? saved : null;
   } });
 
@@ -675,10 +675,13 @@ function webButton(label, at = null) {
     } })).catch((err) => toast(err.message || String(err), 'bad')) }, label);
 }
 
-/** Two buttons, one of them pressed: how it is now, and the other way. */
+/**
+ * Two buttons, one of them pressed: how it is now, and the other way. While a
+ * save is on its way they still say how it was, and either is a real press.
+ */
 function shownSwitch({ open, yes, set }) {
   const one = (on, label) => el('button', { class: 'act ghost small', 'aria-pressed': String(open === on),
-    'data-keep': `book:shown:${on}`, onClick: () => { if (open !== on) press(() => set(on)); } }, label);
+    'data-keep': `book:shown:${on}`, onClick: () => { if (open !== on || turn.waiting()) press(() => set(on)); } }, label);
   return el('div', { class: 'btnrow book-shown', role: 'group', 'aria-label': 'Who can see this' },
     one(false, 'Hidden from players'), one(true, yes));
 }

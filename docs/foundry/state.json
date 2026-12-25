@@ -1,9 +1,9 @@
 {
- "updated": "2026-12-25T17:56:22+00:00",
+ "updated": "2026-12-25T18:41:31+00:00",
  "now": {
   "headline": "3.11.0 is done: G4 PASS. 3.12, social scenes, is being built.",
-  "position": "3.12 on claude/m5-base: the grader writes G5",
-  "tree": "b4a1865",
+  "position": "3.12: three builders on claude/m5-base",
+  "tree": "b1631a6",
   "plan_file": "docs/foundry/state.json (the shift's blocks)"
  },
  "shift": {
@@ -19,7 +19,8 @@
    {
     "time": "3h",
     "title": "G5 contract brought up to 3.11, then the grader's prereg and lane",
-    "done_when": "an independent grader has pinned the contract and registered G5 before any 3.12 code exists"
+    "done_when": "an independent grader has pinned the contract and registered G5 before any 3.12 code exists",
+    "status": "done"
    },
    {
     "time": "3h",
@@ -135,7 +136,8 @@
   "G1": "M1",
   "G2": "M2",
   "G3": "M3",
-  "G4": "M4"
+  "G4": "M4",
+  "G5": "M5"
  },
  "rota": {
   "slots": [
@@ -192,6 +194,15 @@
    "builder": "TMP-28",
    "grader": "EMP-15",
    "set_at": "2026-12-25 13:52",
+   "note": ""
+  },
+  {
+   "lane": "G5",
+   "milestone": "M5",
+   "shift": "s312",
+   "builder": "TMP-33",
+   "grader": "EMP-17",
+   "set_at": "2026-12-25 18:41",
    "note": ""
   }
  ],
@@ -515,6 +526,11 @@
   }
  ],
  "notes": [
+  {
+   "at": "2026-12-25T18:41+00:00",
+   "by": "MGR-1",
+   "text": "3.12's design was brought up to 3.11.0; its plan for the user gained four rows in section 7, told to the user on 2026-12-25"
+  },
   {
    "at": "2026-12-25T13:52+00:00",
    "by": "MGR-1",
