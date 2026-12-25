@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import random
+import re
 import threading
 import time
 import unittest
@@ -21,7 +22,20 @@ setUpModule, tearDownModule = words.setUpModule, words.tearDownModule
 
 VEX = "[Baron Vex](people/npc-baron-vex)"
 ILSE = "[Old name](people/npc-ilse)"
-SOON = 1.5          # seconds, on a machine that is doing other things as well
+
+
+def pace() -> float:
+    """How much slower this machine is than the one the limit was set on: never under 1, and 3 at most."""
+    best = 9.0
+    for _ in range(3):
+        at = time.perf_counter()
+        for i in range(60000):
+            len(re.sub("[aeiou]", "-", f"some words {i}"))
+        best = min(best, time.perf_counter() - at)
+    return min(3.0, max(1.0, best / .065))
+
+
+SOON = 1.5 * pace()  # seconds, on a machine that is doing other things as well
 
 
 def world(i, kind, **payload):
