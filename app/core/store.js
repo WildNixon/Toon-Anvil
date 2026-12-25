@@ -123,7 +123,7 @@ export function md(text) {
 
 // The form is explained at the top of ui/links.js. The server has the same
 // pattern in tools/table.py, and never sends a player one.
-export const LINK = /\[([^[\]\n]*)\]\((people|pages|places|factions|maps|heroes)\/([^()[\] \n]+)\)/g;
+export const LINK = /\[([^[\]\n]*)\]\((people|pages|places|factions|maps|heroes|monsters)\/([^()[\] \n]+)\)/g;
 export const GAP = '...';
 
 /** The link itself, whatever the name has in it. */
@@ -142,6 +142,8 @@ export const refs = { known: () => null, seat: () => 'alone' };
 
 function readLink(name, kind, id) {
   const seat = refs.seat();
+  // "Three thugs" are words of the text, and not the name of the stat block.
+  if (kind === 'monsters') return { name: name || GAP, opens: seat === 'dm' };
   const now = refs.known(kind, id) ?? null;
   return { name: now ?? (seat === 'alone' ? GAP : name || GAP), opens: seat === 'dm' && now !== null };
 }

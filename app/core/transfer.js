@@ -13,9 +13,9 @@ import { ABILITIES } from './rules2024.js';
 import { isObject } from './store.js';
 
 export const BACKUP_FORMAT = 'toon-anvil-backup';
-// 2 holds pages and prep sheets. 3.0.1 reads up to 1 and would leave them out without a word,
-// so a file with none in it still says 1 and one with some is refused there.
-export const BACKUP_VERSION = 2;
+// An older app must refuse a file it would leave something out of, and only that one. 3.0.1 reads
+// up to 1, and pages and prep sheets make it 2. 3.6.1 reads up to 2, and what newer() finds makes it 3.
+export const BACKUP_VERSION = 3;
 const SANDBOX = 'toon-anvil-sandbox';
 
 /** Seats belong to a table, not to the work: tokens and joins stay behind. */
@@ -29,6 +29,7 @@ const NOUNS = {
   'custom-monsters': ['custom monster', 'custom monsters'],
   'custom-items': ['custom item', 'custom items'],
   'custom-spells': ['custom spell', 'custom spells'],
+  trades: ['trade', 'trades'], chests: ['party chest', 'party chests'],
   events: ['Story entry', 'Story entries'],
 };
 export const nounOf = (kind) => NOUNS[kind]?.[0] || 'record';
@@ -218,6 +219,21 @@ export const asCopy = (hero) => ({
 /** A list as a server sends it leaves out the pictures of pages. */
 const whole = (db, kind) => (db.listWhole ? db.listWhole(kind) : db.list(kind));
 
+const some = (x) => Boolean(x && typeof x === 'object' && Object.values(x).some((v) => (Array.isArray(v) ? v.length : v)));
+
+/** What 3.6.1 has no place for: trades, chests, effects, and what only the DM may look up. */
+const newer = (records) => Boolean(records.trades?.length || records.chests?.length)
+  || ['characters', 'encounters'].some((kind) => records[kind]?.some((r) => some(r.effects)))
+  || Object.values(records).some((rows) => rows.some((r) => r.dmOnly));
+
+/** The oldest number that is true of these records. */
+const versionFor = (records) => (newer(records) ? 3 : records.pages?.length || records.preps?.length ? 2 : 1);
+
+/** A sandbox as a file. It has no number, so one with something newer in it goes out as a backup, which has. */
+export const sandboxFile = ({ records, events }) => (newer(records)
+  ? { format: BACKUP_FORMAT, version: versionFor(records), exportedAt: new Date().toISOString(), records, events }
+  : { kind: SANDBOX, exported: new Date().toISOString(), ...records, events });
+
 /** All of it, as one object. Throws rather than leave something out unsaid. */
 export async function makeBackup(db, version = '') {
   const records = {};
@@ -232,7 +248,7 @@ export async function makeBackup(db, version = '') {
   // restoring a copy without them would lose a player's words.
   const events = (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e);
   return {
-    format: BACKUP_FORMAT, version: records.pages.length || records.preps.length ? BACKUP_VERSION : 1, app: version,
+    format: BACKUP_FORMAT, version: versionFor(records), app: version,
     exportedAt: new Date().toISOString(), records, events,
   };
 }
@@ -267,7 +283,7 @@ export async function restore(db, plan, { replace = false } = {}) {
     && !rows.some(([k, r]) => k === 'campaigns' && r.id === c.id));
   for (const [kind, row] of rows) {
     // eslint-disable-next-line no-await-in-loop
-    await db.put(kind, kind === 'campaigns' && playing ? { ...row, active: false } : { ...row });
+    await db.put(kind, kind === 'campaigns' && playing ? { ...row, active: false } : { ...row }, null, { restore: true });
   }
   return { records: rows.length, events: await db.restoreEvents(plan.events) };
 }
@@ -314,10 +330,67 @@ export async function contentsOf(db, kinds) {
   return { records, events: (await db.queryEvents({ limit: 0, own: '*' })).map(({ seq, ...e }) => e) };
 }
 
+const listOf = (x) => (Array.isArray(x) ? x : []);
+const qtyOf = (x) => Math.max(1, Math.floor(Number(x.qty)) || 1);
+const withQty = (x, n) => (qtyOf(x) === n ? x : { ...x, qty: n });
+
+/**
+ * A sandbox's party chest put into the one that is there. It is found by its
+ * campaign, so it cannot stand beside it under another id. What came into the
+ * sandbox's since `before`, as it was last saved, goes in, what was taken out
+ * goes out, and the rest of `there` stays. `named` keeps which thing got
+ * another id because its own was taken.
+ */
+function intoChest(there, now, before, named) {
+  const byId = (chest) => {
+    const out = new Map();
+    for (const x of listOf(chest?.inventory).filter(isObject)) {
+      const id = named.get(x.id) || x.id;
+      let key = id || JSON.stringify(x);
+      while (out.has(key)) key += '+';
+      out.set(key, id ? { ...x, id } : x);
+    }
+    return out;
+  };
+  const was = byId(before);
+  const mine = byId(now);
+  const inventory = [];
+  for (const x of listOf(there.inventory).filter(isObject)) {
+    const id = x.id || JSON.stringify(x);
+    const had = was.get(id);
+    const has = mine.get(id);
+    if (had) {
+      const n = qtyOf(x) + (has ? qtyOf(has) : 0) - qtyOf(had);
+      if (n > 0) inventory.push(withQty(has && same(withQty(x, 1), withQty(had, 1)) ? has : x, n));
+      mine.delete(id);
+    } else {
+      inventory.push(x);
+      if (!has) continue;
+      mine.delete(id);
+      if (same(x, has)) continue;
+      const other = `${id}-${Math.random().toString(36).slice(2, 7)}`;
+      named.set(id, other);
+      mine.set(other, { ...has, id: other });
+    }
+  }
+  for (const [id, x] of mine) {
+    // Taken out over there since: only what was added here is new.
+    const n = qtyOf(x) - (was.has(id) ? qtyOf(was.get(id)) : 0);
+    if (n > 0) inventory.push(withQty(x, n));
+  }
+  const currency = { ...there.currency };
+  for (const c of new Set([...Object.keys(now.currency || {}), ...Object.keys(before?.currency || {})])) {
+    const more = (Number(now.currency?.[c]) || 0) - (Number(before?.currency?.[c]) || 0);
+    if (more) currency[c] = Math.max(0, (Number(currency[c]) || 0) + more);
+  }
+  return { ...there, inventory, currency };
+}
+
 /**
  * Write a sandbox's work beside what `real` holds, and change nothing there: a
  * record whose id is taken by another goes in under a new one, and what points
  * at it goes along. One that is there already is left, line and record alike.
+ * A party chest is the one thing that is put together: see intoChest().
  *
  * `landed` remembers what this sandbox saved before ('kind/id' -> { id, saved }),
  * so that saving again brings that up to date, unless somebody has changed it
@@ -331,14 +404,15 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
   const at = new Map(all.map(({ key, row }) => [key, landed.get(key)?.id || row.id]));
 
   const moves = () => {
-    const moved = all.filter(({ key, row }) => at.get(key) !== row.id);
+    // Not a chest: its id is its campaign's or 'party', and both words mean something else everywhere else.
+    const moved = all.filter(({ kind, key, row }) => kind !== 'chests' && at.get(key) !== row.id);
     return { ids: new Map(moved.map(({ key, row }) => [row.id, at.get(key)])),
       links: new Map(moved.map(({ key }) => [key, at.get(key)])) };
   };
   const final = ({ kind, row, key }, to) => {
     const id = at.get(key);
     const out = { ...repoint(row, to), id };
-    if (id !== row.id) out.name = `${row.name || 'Untitled'} (copy)`;
+    if (id !== row.id && kind !== 'chests') out.name = `${row.name || 'Untitled'} (copy)`;
     // One campaign is being played at a time, and it is the one already there.
     if (kind === 'campaigns' && out.active && [...have[kind].values()].some((c) => c.active && c.id !== id)) out.active = false;
     return out;
@@ -350,19 +424,60 @@ export async function keepIn(real, { records, events }, landed = new Map()) {
   // A record that moves changes what points at it, which may then have to move too.
   for (let again = true; again;) {
     again = false;
+    // A party chest is found by its campaign's id, so it goes where that goes, and nowhere else.
+    for (const { kind, row, key } of all) if (kind === 'chests') at.set(key, at.get(`campaigns/${row.id}`) || at.get(key));
     const to = moves();
     for (const one of all) {
-      if (mayWrite(one) || same(have[one.kind].get(at.get(one.key)), final(one, to))) continue;
+      if (one.kind === 'chests' || mayWrite(one) || same(have[one.kind].get(at.get(one.key)), final(one, to))) continue;
       at.set(one.key, `${one.row.id}-copy-${Math.random().toString(36).slice(2, 7)}`);
       again = true;
     }
   }
+
+  /**
+   * True when something was written. Each write leaves a mark in the chest's
+   * `saves`: when only the answer was lost, that says it is in there already,
+   * also when somebody took a coin out since.
+   */
+  const keepChest = async (key, record, found) => {
+    let there = found;
+    for (let tries = 0; ; tries += 1) {
+      if (there?._error) throw new Error('the party chest in your library cannot be read');
+      let last = landed.get(key)?.id === record.id ? landed.get(key) : { named: new Map() };
+      const arrived = last.tried?.findLast((t) => there?.saves?.includes(t.mark));
+      if (arrived) last = { id: record.id, ...arrived };
+      // The very same one, by the ids of its things. Coins have none.
+      else if (!last.held && record.inventory?.some((x) => x?.id) && there && same(there, { ...record, saves: there.saves })) last = { ...last, held: record };
+      const named = new Map(last.named);
+      const next = there ? intoChest(there, record, last.held, named) : { ...record };
+      const kept = { id: record.id, held: structuredClone(record), named };
+      if (there && same(there, next)) { landed.set(key, kept); return false; }
+      const mark = Math.random().toString(36).slice(2, 12);
+      next.saves = [...listOf(there?.saves), mark].slice(-8);
+      landed.set(key, { ...last, id: record.id, tried: [...(last.tried || []), { mark, held: kept.held, named }] });
+      try {
+        // Only onto what was read: somebody may be at that chest now.
+        // eslint-disable-next-line no-await-in-loop
+        const put = there ? { made: true, record: await real.put('chests', next, there, { check: true }) } : await real.add('chests', next);
+        if (put.made) { landed.set(key, kept); return true; }
+        there = put.record;
+      } catch (err) {
+        if (!err.stored || tries > 4) throw err;
+        there = err.stored;
+      }
+    }
+  };
 
   const to = moves();
   const done = { records: 0, copies: 0, events: 0 };
   for (const one of all) {
     const record = final(one, to);
     const there = have[one.kind].get(record.id);
+    if (one.kind === 'chests') {
+      // eslint-disable-next-line no-await-in-loop
+      if (await keepChest(one.key, record, there)) done.records += 1;
+      continue;
+    }
     if (there && same(there, record)) continue;
     // eslint-disable-next-line no-await-in-loop
     const saved = (await real.put(one.kind, record)) || record;

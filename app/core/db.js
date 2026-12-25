@@ -23,7 +23,7 @@
  */
 export const KINDS = ['characters', 'campaigns', 'homebrew', 'npcs', 'pages', 'preps', 'shops', 'maps',
   'encounters',
-  'custom-monsters', 'custom-items', 'custom-spells', 'profiles'];
+  'custom-monsters', 'custom-items', 'custom-spells', 'trades', 'chests', 'profiles'];
 
 /** Which compendium each custom store extends. */
 export const CUSTOM_KINDS = {
@@ -33,7 +33,7 @@ export const CUSTOM_KINDS = {
 };
 
 const DB_NAME = 'toon-anvil';
-const DB_VERSION = 3;         // 2: pages, 3: prep sheets
+const DB_VERSION = 4;         // 2: pages, 3: prep sheets, 4: trades
 const EVENT_STORE = 'events';
 
 /* ------------------------------------------------------------------ */
@@ -97,9 +97,9 @@ function tx(db, store, mode, fn) {
         ? fault({ why: 'a newer Toon Anvil is open in another tab. Reload this page', method: mode === 'readonly' ? 'GET' : 'PUT' }, err) : err);
       return;
     }
-    const s = t.objectStore(store);
+    const s = t.objectStore([].concat(store)[0]);
     let out;
-    try { out = fn(s); } catch (err) { reject(err); return; }
+    try { out = fn(s, t); } catch (err) { reject(err); return; }
     t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
@@ -265,6 +265,15 @@ class IndexedDBAdapter {
     });
     return events.length;
   }
+  /** Records of several kinds and their lines in the log: all of it is kept, or none. */
+  async putTogether(files, events) {
+    const at = new Date().toISOString();
+    const names = [...new Set([...files.map(([kind]) => kind), EVENT_STORE])];
+    await tx(this.db, names, 'readwrite', (_s, t) => {
+      for (const [kind, record] of files) t.objectStore(kind).put({ ...record, updatedAt: at });
+      for (const ev of events) t.objectStore(EVENT_STORE).add(ev);
+    });
+  }
   async #log() { return tx(this.db, EVENT_STORE, 'readonly', (st) => st.getAll()); }
   /** History goes in FRONT: the log is read as oldest first. */
   async restoreEvents(events) {
@@ -336,6 +345,11 @@ export class MemoryAdapter {
 
   async eventsAfter(_cursor, filter) { return allAgain(this.events, filter); }
 
+  async putTogether(files, events) {
+    for (const [kind, record] of files) this.stores.get(kind).set(record.id, { ...record, updatedAt: new Date().toISOString() });
+    this.events.push(...events);
+  }
+
   /** Drop everything - called between simulated campaigns. */
   reset() {
     for (const store of this.stores.values()) store.clear();
@@ -375,6 +389,7 @@ class ServerAdapter {
       headers: {
         'Content-Type': 'application/json',
         'X-Toon-Client': CLIENT_ID,
+        'X-Toon-App': '3.7',       // it knows what others lay on a hero: hp_from_old_page() in giving.py
         ...authHeaders(),
       },
       ...(wait ? { signal: endsAfter(wait) } : {}),
@@ -444,11 +459,13 @@ class ServerAdapter {
    *
    * With `check` too, the server says 409 instead of writing over a field
    * somebody else changed since `base`. changeRecord() below is the caller.
+   * `restore`: it comes out of a backup, so what lay on a fight comes along.
    */
-  async put(kind, record, base = null, { check = false, wait = 0 } = {}) {
+  async put(kind, record, base = null, { check = false, wait = 0, restore = false } = {}) {
     const keys = base ? changedKeys(base, record) : [];
     if (check && !keys.length) return base;
-    const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : '';
+    // Out of a backup it is put back as it was: nothing ends or begins by it.
+    const only = keys.length ? `?changed=${encodeURIComponent(keys.join(','))}` : restore ? '?restore=1' : '';
     const body = check
       ? { ...record, _was: Object.fromEntries(keys.map((k) => [k, base[k]])) } : record;
     try {
@@ -496,6 +513,9 @@ class ServerAdapter {
     await this.#json(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return true;
   }
+
+  /** Lay an effect on somebody, take it off or use it up. The server decides, and asked twice with one `act` it does it once. */
+  give(ask) { return again(() => this.#json('/api/give', { method: 'POST', body: JSON.stringify(ask), wait: 12000 }), [500, 1500]); }
 
   async appendEvents(events) {
     const body = JSON.stringify(events);
@@ -824,13 +844,22 @@ export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
 
 const lines = new Map();   // one for each record being changed right now
 
+/** A concentration that ended, a casting that was given or a new day may end what others have from it. */
+const moves = (kind, was, now) => (kind === 'characters'
+  ? was.concentrationId !== now.concentrationId || was.concentration !== now.concentration
+    || JSON.stringify(was.toGive || null) !== JSON.stringify(now.toGive || null)
+  : kind === 'campaigns' && was.day !== now.day);
+
 async function changeNow(kind, base, fn, wait) {
   let from = base;
   for (let tries = 1; ; tries += 1) {
     const next = fn(structuredClone(from));
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await db.put(kind, next, from, { check: true, wait });
+      const saved = await db.put(kind, next, from, { check: true, wait });
+      // With a server it settles this by itself.
+      if (db.mode !== 'server' && moves(kind, from, saved)) import('./hand.js').then((m) => m.settleHere(kind, saved)).catch(() => {});
+      return saved;
     } catch (err) {
       // Refused is an answer. Silence is not: on bad wifi the save can land
       // and only the reply be lost, and a phone that then kept the old number

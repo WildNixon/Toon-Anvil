@@ -13,7 +13,8 @@
  */
 
 import { conditionRules } from './conditions.js';
-import { d20, parse } from './dice.js';
+import { parse, rollOwn } from './dice.js';
+import { counted, laidOn } from './laid.js';
 import { defaultRng } from './rng.js';
 
 /* ------------------------------------------------------------------ */
@@ -486,16 +487,17 @@ export function decideCall(call, id, pass) {
 
 /**
  * Roll for everybody the app can roll for: `modOf(row)` gives the bonus, or
- * null for one whose save nobody knows. Heroes are left to their players.
+ * null for one whose save nobody knows, and `lain(row)` the effects on it, so
+ * Bane counts here too. Heroes are left to their players.
  */
-export function rollCall(call, rows, modOf, rng = defaultRng) {
+export function rollCall(call, rows, modOf, rng = defaultRng, lain = () => null) {
   for (const c of rows) {
     if (!call.targets.includes(c.id) || call.answers[c.id] || c.kind === 'pc') continue;
-    const edge = saveEdge(c.conditions, call.ability);
-    if (edge.fails) { call.answers[c.id] = { by: 'dm', pass: false, why: 'cannot move' }; continue; }
+    const effects = lain(c);
+    if (saveEdge(counted(c, effects).conditions, call.ability).fails) { call.answers[c.id] = { by: 'dm', pass: false, why: 'cannot move' }; continue; }
     const mod = modOf(c);
     if (mod === null || mod === undefined) continue;
-    const r = d20({ mod, disadvantage: Boolean(edge.disadvantage), rng });
+    const r = rollOwn(laidOn(mod, { effects, conditions: c.conditions }, 'save', `save:${call.ability}`), {}, rng);
     answerCall(call, c.id, { total: r.total, nat: r.nat, by: 'app' });
   }
 }

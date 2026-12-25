@@ -17,7 +17,7 @@ import { rollAbilityScores } from '../../core/dice.js';
 import { setChoice } from '../../core/derive.js';
 import { backgroundGifts } from '../../core/feats.js';
 import {
-  forget, levelChanges, openQuestions, pickBackground,
+  forget, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -682,12 +682,7 @@ function identityPanel(ch, compendium, homebrew) {
 
   grid.append(field('Species', picker(
     compendium.species || [], ch.species,
-    (v) => update((c) => {
-      const next = { ...c, species: v, choices: { ...(c.choices || {}) } };
-      delete next.choices['feat:species'];
-      forget(next.choices, 'feat:species');
-      return next;
-    }),
+    (v) => update((c) => pickSpecies(c, v, getState().derived)),
   ), 'species'));
 
   grid.append(field('Background', picker(
@@ -945,7 +940,19 @@ function choiceField(c) {
     // What a score is today helps in choosing, and misleads once chosen.
     c.options.map((o) => ({ id: o.key,
       name: o.note && o.key !== c.value ? `${o.label} (${o.note})` : o.label })),
-    c.value, (v) => update((next) => answer(next, c, v)), 'Not chosen yet',
+    c.value, (v) => {
+      let lost = null;
+      return update((next) => {
+        const held = next.choices?.[c.key];
+        const ticked = (list) => (list || []).some((s) => s.toLowerCase() === held);
+        const before = ticked(next.skills);
+        const out = answer(next, c, v);
+        // Given up without a word: a tick from the class, or what another device answered.
+        lost = c.ticks && held && held !== v && !c.ticks.given.includes(held) && !ticked(out.skills)
+          && (before || held !== c.value) ? held : null;
+        return out;
+      }, () => lost && toast(`${cap(lost)} is given up.${v ? ` ${c.name}: ${cap(v)}.` : ''}`));
+    }, 'Not chosen yet',
   ), c.key);
   box.querySelector('select').setAttribute('aria-label', c.name);
   if (c.problem) {
@@ -1130,7 +1137,7 @@ function showQuestion(key) {
   if (!at) return;
   // The control itself, to the middle: the bars stick to the top of the page
   // and would cover a heading scrolled up there.
-  const control = at.querySelector('select, input, button') || at;
+  const control = at.querySelector(':is(select, input, button):enabled') || at;
   control.scrollIntoView({ block: 'center' });
   control.focus({ preventScroll: true });
 }
@@ -1154,16 +1161,19 @@ function skillsPanel(ch, compendium) {
   if (fromBg.length) {
     panel.append(el('p', { class: 'muted' }, `${bg.name} gives ${fromBg.join(' and ')}. Pick others for your class.`));
   }
+  const species = (compendium.species || []).find((s) => s.id === ch.species)?.name;
 
   const chosen = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const { derived } = getState();
+  const named = new Set((derived?.choices || []).filter((c) => c.ticks).map((c) => c.value));
 
   const grid = el('div', { class: 'skill-picks' });
   for (const [skill, ab] of Object.entries(SKILLS)) {
     const prof = chosen.has(skill);
     const exp = Boolean(derived?.skills?.[skill]?.expertise);
-    // A skill that came with the background or a feat is theirs without a tick here.
-    const given = !prof && derived?.skills?.[skill]?.proficient;
+    // A skill that came with the species, the background, a feat or homebrew is theirs without a tick here.
+    const from = derived?.skills?.[skill]?.from;
+    const given = (!prof && derived?.skills?.[skill]?.proficient) || (species && from === species) || named.has(skill);
     const mod = derived?.skills?.[skill]?.mod ?? abilityMod(ch.abilities?.[ab] ?? 10);
     const row = el('label', { class: `skill-pick${prof || given ? ' is-on' : ''}` });
     row.append(el('input', {
@@ -1178,7 +1188,7 @@ function skillsPanel(ch, compendium) {
       }),
     }));
     row.append(el('span', { class: 'pick-what' }, cap(skill)));
-    if (given) row.append(el('span', { class: 'skill-has' }, 'has it'));
+    if (given) row.append(el('span', { class: 'skill-has' }, from ? `from ${from}` : 'has it'));
     row.append(el('span', { class: 'skill-sum' },
       `${ab.toUpperCase()} ${sign(mod)}`));
     if (prof || given) {

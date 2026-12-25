@@ -16,7 +16,7 @@ import { activeCampaign } from './core/campaign.js';
 import { derive } from './core/derive.js';
 import { settleDeathSaves } from './core/engine.js';
 import * as session from './core/session.js';
-import { BACKUP_KINDS, contentsOf, countOf, keepIn } from './core/transfer.js';
+import { BACKUP_KINDS, contentsOf, countOf, keepIn, sandboxFile } from './core/transfer.js';
 import * as live from './core/live.js';
 import * as theme from './ui/theme.js';
 import { CLASSES, classOf, crest, wearClass } from './ui/classes.js';
@@ -910,7 +910,11 @@ async function watchTheTable() {
         });
       } while (before !== saves);
       if (fresh && getState().characterId === mine) {
+        const was = getState().character;
         setState({ character: fresh });
+        if (JSON.stringify(was?.effects || []) !== JSON.stringify(fresh.effects || [])) {
+          import('./ui/components/effects.js').then((m) => m.tellMoved([was, fresh]), () => {});
+        }
         // Only the screens this character is ON. The DM's screens listen for
         // themselves, and World promises a half-typed search is never wiped.
         if (HERO_SCREENS.includes(getState().mode)) await renderMode();
@@ -1107,9 +1111,7 @@ async function keepSandbox() {
 async function downloadSandbox() {
   const { records, events, total } = await sandboxContents();
   if (!total) { toast('Nothing made yet', 'warn'); return; }
-  const bundle = {
-    kind: 'toon-anvil-sandbox', exported: new Date().toISOString(), ...records, events,
-  };
+  const bundle = sandboxFile({ records, events });
   saveJson(`toon-anvil-sandbox-${new Date().toISOString().slice(0, 10)}.json`, bundle);
   sandboxKept = total;
   await refreshSandboxBar();
@@ -1363,6 +1365,7 @@ async function boot() {
   }, window.requestIdleCallback ? { timeout: 1000 } : 200);
   if (db.mode === 'server') {
     again(() => import('./modes/table/heard.js')).then((m) => m.listen()).catch(() => {});
+    again(() => import('./ui/trade.js')).then((m) => m.listen()).catch(() => {});
   }
 
   // Overlays, in rank order. A table being open outranks the seat question:

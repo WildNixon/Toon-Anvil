@@ -32,6 +32,7 @@ import { statTile } from '../../ui/kit.js';
 import { effectLine } from './strikes.js';
 import { heroName } from '../../core/reveal.js';
 import { readSuggested, suggestedPanel } from './suggested.js';
+import { tradesPanel } from './trades.js';
 
 let box = null;
 let campaign = null;
@@ -110,6 +111,7 @@ function paint() {
     const asked = suggestedPanel({ campaign, redraw: draw });
     if (asked) box.append(asked);
     box.append(headlinePanel(events, part));
+    if (campaign || events.length) box.append(tradesPanel({ campaign, redraw: () => {} }));
     box.append(timelinePanel(() => ({ campaign, log: all })));
     if (!events.length) return;   // nothing to chart, chase or search yet
     box.append(chartsRow(all));

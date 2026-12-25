@@ -15,7 +15,7 @@
  */
 
 import { db, HAS_READERS, READERS_CHANGED } from './db.js';
-import { toast } from './store.js';
+import { inWords, toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
 /* taxonomy                                                            */
@@ -56,6 +56,10 @@ export const EVENT_TYPES = {
   condition_cleared:  { cat: 'combat', label: 'Lost a condition' },
   concentration_broken: { cat: 'combat', label: 'Concentration ended' },
   concentration_back: { cat: 'combat', label: 'Concentration held after all' },
+  effect_given:       { cat: 'combat', label: 'Gave an effect' },
+  effect_gained:      { cat: 'combat', label: 'Got an effect' },
+  effect_ended:       { cat: 'combat', label: 'An effect ended' },
+  effect_back:        { cat: 'combat', label: 'An effect held after all' },
   homebrew_trigger:   { cat: 'combat', label: 'Homebrew feature fired', notable: true },
   // A player saying "I'm done" out loud, in a form the DM's screen can see.
   // The server refuses player writes to the shared encounter and that is
@@ -72,6 +76,8 @@ export const EVENT_TYPES = {
   sale:               { cat: 'shop', label: 'Sold something' },
   haggle:             { cat: 'shop', label: 'Haggled' },
   gold_change:        { cat: 'shop', label: 'Wealth changed' },
+  // Both heroes get one, from whoever did the trade: tools/trading.py.
+  traded:             { cat: 'shop', label: 'Traded' },
   item_gained:        { cat: 'shop', label: 'Gained an item' },
   item_lost:          { cat: 'shop', label: 'Lost an item' },
   attuned:            { cat: 'shop', label: 'Attuned to an item' },
@@ -248,6 +254,7 @@ function endedWords({ spell = 'a spell', why, dc, roll, condition, to }) {
     condition: `${lost}: ${condition}`,
     dead: `${lost} by dying`,
     rest: `${spell} ran out during a rest`,
+    time: `The time of ${spell} is over`,
     'let go': `Let go of ${spell}`,
     changed: `Stopped concentrating on ${spell}, now on ${to}`,
     cast: to === spell ? `The first ${spell} ended when it was cast again` : `Stopped concentrating on ${spell} to cast ${to}`,
@@ -300,6 +307,12 @@ export function describe(type, p = {}) {
     case 'quest_state': return { rumour: 'A quest is a rumour', open: 'A quest is open', done: 'A quest is done',
       failed: 'A quest has failed' }[p.state] || 'A quest changed';
     case 'feature_gained': return `Gained ${(p.features || []).join(', ') || 'a feature'}`;
+    case 'traded': {
+      const [gave, got, who] = [inWords(p.gave || []), inWords(p.got || []), p.with || 'somebody'];
+      if (p.back) return `Trade with ${who} taken back: ${[got && `got ${got}`, gave && `gave ${gave}`].filter(Boolean).join(', ')}`;
+      if (gave && got) return `Traded ${gave} to ${who} for ${got}`;
+      return gave ? `Gave ${gave} to ${who}` : `Got ${got} from ${who}`;
+    }
     case 'item_gained': return `Gained ${(p.items || []).join(', ') || 'an item'}`;
     case 'item_lost':   return `Lost ${p.item || 'an item'}`;
     case 'attuned':     return `Attuned to ${p.item || 'an item'}`;
@@ -309,6 +322,11 @@ export function describe(type, p = {}) {
     case 'save_rolled': return `${p.who || 'Someone'} rolled ${p.total} on a save${p.by === 'hand' ? ', with real dice' : ''}`;
     case 'reaction_called': return `${p.who || 'Someone'} called a reaction${p.what ? `: ${p.what}` : ''}`;
     case 'rest_short':  return 'Took a short rest';
+    case 'effect_given':  return `Gave ${p.name} to ${inWords(p.to || [])}`;
+    case 'effect_gained': return `${p.name}${p.from ? ` from ${p.from}` : ''}`;
+    case 'effect_ended':  return `${p.name} ${{ concentration: `ended: ${p.from || 'the giver'} stopped concentrating`,
+      hand: 'was taken off', used: 'was used', day: 'ran out with the day', rest: 'ran out during a rest' }[p.why] || 'has ended'}`;
+    case 'effect_back':   return `${p.name} is still there`;
     case 'rest_long':   return 'Took a long rest';
     case 'journal':     return p.text ? String(p.text).slice(0, 120) : 'Journal entry';
     default:            return EVENT_TYPES[type]?.label || type;

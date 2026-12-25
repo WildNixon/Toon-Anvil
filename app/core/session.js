@@ -238,6 +238,24 @@ export async function setForge(open) {
   return out;
 }
 
+/** How heroes trade at this table: 'approve', 'free' or 'off'. Alone, nobody is asked. */
+export const trading = () => (isOpen() ? cached?.trading || 'approve' : 'free');
+
+/** DM only. */
+export async function setTrading(how) {
+  const out = await api('/api/table/trading', { method: 'POST', body: JSON.stringify({ how }) });
+  await refresh();
+  return out;
+}
+
+/** DM only: may players lay effects on each other's heroes? */
+export async function setGiving(open) {
+  const out = await api('/api/table/giving', { method: 'POST', body: JSON.stringify({ open }) });
+  await refresh();
+  return out;
+}
+export const givingOpen = () => cached?.giving !== false;
+
 /** DM only. characterId 'party' grants every player's character at once. */
 export async function grant({ characterId, toLevel = null, revoke = false }) {
   const out = await api('/api/table/grant', {

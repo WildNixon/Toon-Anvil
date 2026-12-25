@@ -15,7 +15,7 @@
 
 import { el, sign, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { d20, roll } from '../../core/dice.js';
+import { average, d20, roll, rollOwn } from '../../core/dice.js';
 import { cryptoRng } from '../../core/rng.js';
 import { CONDITIONS } from '../../core/rules2024.js';
 import { DAMAGE_TYPES } from '../../core/engine.js';
@@ -24,7 +24,7 @@ import * as sfx from '../../core/sfx.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import {
   ABILITY_NAMES, QUICK_FOES, callDamage, callWaiting, hitChance, multiattack, readActions,
-  saveEdge, saveMod, spread, timerWords, usualDamage,
+  saveMod, spread, timerWords, usualDamage,
 } from '../../core/fight.js';
 import * as runner from './runner.js';
 
@@ -182,8 +182,7 @@ function callPanel({ characters, sources, monsters, redraw }) {
         acts.append(el('button', { class: 'act small', type: 'button', 'aria-label': `Roll for ${c.name}`,
           onClick: () => {
             // A hero's sheet has counted their conditions and their rules already.
-            const edge = save || saveEdge(c.conditions, call.ability);
-            const r = d20({ mod, advantage: Boolean(edge.advantage), disadvantage: Boolean(edge.disadvantage), rng: cryptoRng('save') });
+            const r = rollOwn(save || runner.ownRoll(c, mod, 'save', `save:${call.ability}`), {}, cryptoRng('save'));
             runner.answerCall(id, { total: r.total, nat: r.nat, by: 'app' });
             redraw();
           } }, `Roll ${sign(mod)}`));
@@ -256,11 +255,11 @@ function swing(c, act) {
   const target = find(aims.get(c.id));
   const mode = edges.get(c.id) || '';
   const rng = cryptoRng('monster');
-  const r = d20({ mod: act.bonus, advantage: mode === 'adv', disadvantage: mode === 'dis', rng });
+  const r = rollOwn(runner.ownRoll(c, act.bonus, 'attack'), { advantage: mode === 'adv', disadvantage: mode === 'dis' }, rng);
   const parts = act.parts.map((p) => ({ type: p.type, amount: Math.max(0, roll(p.dice, { crit: r.isCrit, rng }).total) }));
   swingsNow().push({ id: Math.random().toString(36).slice(2), by: c.id, name: act.name, roll: r, parts,
     target: target?.id || null,
-    hit: r.isCrit ? true : r.isFumble ? false : target ? r.total >= target.ac : null });
+    hit: r.isCrit ? true : r.isFumble ? false : target ? r.total >= runner.nowOf(target).ac : null });
 }
 
 const partsWords = (parts) => parts.map((p) => `${p.amount} ${p.type}`).join(' + ');
@@ -272,7 +271,7 @@ function swingLine(s, redraw, notSaved) {
     : s.hit === null ? null : s.hit ? 'hits' : 'misses';
   const line = el('li', { class: `swing${s.hit === false ? ' is-miss' : ''}${s.roll.isCrit ? ' is-crit' : ''}${s.done ? ' is-done' : ''}` },
     el('span', {}, el('strong', {}, s.name), ` ${s.roll.total} to hit`,
-      target ? ` ${target.name}, AC ${target.ac}` : '', how ? `: ${how}` : '',
+      target ? ` ${target.name}, AC ${runner.nowOf(target).ac}` : '', how ? `: ${how}` : '',
       s.hit === false ? '' : `. ${partsWords(s.parts)}`));
   const acts = el('span', { class: 'btnrow' });
   if (s.done) acts.append(el('span', { class: 'muted fine' }, s.done));
@@ -301,11 +300,15 @@ function swingLine(s, redraw, notSaved) {
 }
 
 /** What one swing is worth against whoever is aimed at, in a few words. */
-function oddsWords(act, target, mode) {
+function oddsWords(c, act, target, mode) {
   const usual = act.parts.reduce((n, p) => n + spread(p.dice).mean, 0);
   if (!target) return `about ${Math.round(usual)}`;
-  const m = { advantage: mode === 'adv', disadvantage: mode === 'dis' };
-  return `${pct(hitChance(act.bonus, target.ac, m).hit)} to hit, about ${usualDamage(act, target.ac, m).toFixed(1)} a swing`;
+  // With what lies on both of them: a die that is added counts as its average.
+  const own = runner.ownRoll(c, act.bonus, 'attack');
+  const m = { advantage: own.advantage || mode === 'adv', disadvantage: own.disadvantage || mode === 'dis' };
+  const bonus = Math.round(own.mod + own.dice.reduce((n, x) => n + average(x.dice) * (x.less ? -1 : 1), 0));
+  const { ac } = runner.nowOf(target);
+  return `${pct(hitChance(bonus, ac, m).hit)} to hit, about ${usualDamage({ ...act, bonus }, ac, m).toFixed(1)} a swing`;
 }
 
 function actsRow(c, { monsters, redraw, notSaved }) {
@@ -326,12 +329,12 @@ function actsRow(c, { monsters, redraw, notSaved }) {
         const others = fight.combatants.filter((x) => x.id !== c.id && !isDown(x));
         const foes = others.filter((x) => sideOf(x) !== sideOf(c));
         const picked = await actionSheet({ title: `Who does ${c.name} attack?`, actions: [
-          ...[...foes, ...others.filter((x) => !foes.includes(x))].map((x) => ({ id: x.id, label: `${x.name}, AC ${x.ac}` })),
+          ...[...foes, ...others.filter((x) => !foes.includes(x))].map((x) => ({ id: x.id, label: `${x.name}, AC ${runner.nowOf(x).ac}` })),
           { id: 'none', label: 'No target' }] });
         if (!picked) return;
         aims.set(c.id, picked === 'none' ? null : picked);
         redraw();
-      } }, target ? `At ${target.name}, AC ${target.ac}` : 'Choose a target');
+      } }, target ? `At ${target.name}, AC ${runner.nowOf(target).ac}` : 'Choose a target');
     const edge = el('select', { 'aria-label': `How ${c.name} rolls`, 'data-keep': `edge:${c.id}` },
       [['', 'one d20'], ['adv', 'advantage'], ['dis', 'disadvantage']]
         .map(([v, words]) => el('option', { value: v, selected: v === mode || null }, words)));
@@ -350,10 +353,10 @@ function actsRow(c, { monsters, redraw, notSaved }) {
       } }, `Multiattack: ${words}`));
   }
   for (const a of attacks) {
-    buttons.append(el('button', { class: 'act ghost small', type: 'button', title: oddsWords(a, target, mode),
+    buttons.append(el('button', { class: 'act ghost small', type: 'button', title: oddsWords(c, a, target, mode),
       'aria-label': `${a.name}, ${sign(a.bonus)} to hit`,
       onClick: () => { swing(c, a); redraw(); } },
-    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(a, target, mode)}`)));
+    `${a.name} ${sign(a.bonus)}`, el('small', { class: 'acts-odds' }, ` ${oddsWords(c, a, target, mode)}`)));
   }
   for (const a of acts.filter((x) => x.kind === 'save')) {
     const spent = c.recharge?.find((r) => r.name === a.name && !r.ready);

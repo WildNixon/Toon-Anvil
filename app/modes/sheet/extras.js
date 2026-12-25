@@ -7,7 +7,7 @@
  * not know who stands beside whom.
  */
 
-import { el, inTurn, toast } from '../../core/store.js';
+import { el, getState, inTurn, toast } from '../../core/store.js';
 import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, payFor, smites } from '../../core/spellcast.js';
@@ -103,6 +103,29 @@ export function extrasBar(d, redraw) {
   }
   return boxes.length ? el('div', { class: 'extras', role: 'group', 'aria-label': 'Extra dice' }, boxes) : null;
 }
+
+/**
+ * Under a roll just made, {kind, label, total, settle}: the dice they may still
+ * add, once. `settle` puts right what hung on the total; null when no die can.
+ */
+export function offerDice(card, roll, redraw, { character, derived } = getState()) {
+  if (!derived?.offers?.length || roll.settle === null) return;
+  import('../../ui/components/effects.js').then(async (m) => { await m.ready(); m.offerOn(card, roll, character, derived, redraw); }).catch(() => {});
+}
+
+/**
+ * For offerDice(): what a die does to a death save that is counted already.
+ * Null for one that no die changes: a 1, a 20 and a success stay what they are.
+ * `change(edit)` saves the hero, and answers nothing when that was refused.
+ */
+export const deathAfterAll = (res, change, whose = {}) => (res.outcome !== 'failure' ? null : async (total) => {
+  if (total < 10) { toast('It stays a failure', 'bad'); return true; }
+  let counted = false;
+  if (!await change((hero) => { const out = acts.turnDeathSave(hero); counted = out.counted; return out.hero; })) return false;
+  if (counted) await logAfter('journal', { text: `The death save is a success after all, with ${total}` }, whose);
+  toast(counted ? 'That makes it a success' : 'There is nothing to save from any more', 'ok');
+  return true;
+});
 
 /** Change a stance, and pay for it. False when it was refused. */
 export async function stand(key, value) {

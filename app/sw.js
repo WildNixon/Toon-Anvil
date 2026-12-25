@@ -26,7 +26,7 @@
 //
 // History: this used to be a hand-bumped counter (it reached nine, when the
 // compendium went IMMUTABLE and spell-mechanics.json joined the shell).
-const VERSION = 'toon-anvil-v3.6.1';
+const VERSION = 'toon-anvil-v3.7.0';
 
 /** Immutable between releases: safe to serve from cache without asking. */
 const IMMUTABLE = new RegExp('/(data/fonts|data/compendium|icons|assets/sfx)/');
@@ -41,6 +41,7 @@ const SHELL = [
   './ui/classes.js',
   './ui/theme.js',
   './ui/kit.js',
+  './ui/prose.js',
   './ui/map.js',
   './ui/web.js',
   './ui/web.css',
@@ -72,6 +73,15 @@ const SHELL = [
   './core/derive.js',
   './core/conditions.js',
   './core/tilts.js',
+  './core/given.js',
+  './core/laid.js',
+  './core/trade.js',
+  './ui/trade.js',
+  './modes/dm/trades.js',
+  './core/giving.js',
+  './core/hand.js',
+  './core/owed.js',
+  './data/effects.json',
   './core/feats.js',
   './core/levelup.js',
   './core/dice.js',
@@ -86,6 +96,7 @@ const SHELL = [
   './core/live.js',
   './core/rng.js',
   './core/campaign.js',
+  './core/adventure.js',
   './core/pages.js',
   './core/ties.js',
   './core/quests.js',
@@ -148,6 +159,8 @@ const SHELL = [
   './modes/dm/setup-mode.js',
   './modes/dm/dm.css',
   './modes/dm/deck.js',
+  './modes/dm/adventure.js',
+  './modes/dm/adventure-pages.js',
   './modes/table/known.js',
   './modes/dm/suggested.js',
   './modes/dm/prep.js',
@@ -221,6 +234,8 @@ const SHELL = [
   './ui/components/liveside.js',
   './ui/components/fightside.js',
   './ui/components/rollcard.js',
+  './ui/components/effects.js',
+  './ui/components/effects.css',
   './modes/dm/founding.js',
   './modes/lobby/lobby.js',
   './modes/lobby/close.js',

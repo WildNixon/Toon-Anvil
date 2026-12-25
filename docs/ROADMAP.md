@@ -4,7 +4,8 @@
 
 **Built, not released.** Written 2026-12-24, against 3.6.0. All thirteen rows
 are in and tested (`tests/test_v37_fight.py`); they sit under Unreleased in the
-changelog until a table has played a night on them. The research and the
+changelog until a table has played a night on them. 3.7.0 went out without
+them, with what is listed under that number below. The research and the
 reasons are in `docs/COMBAT.md`; the chart is `docs/flow/v37.plan.toml`.
 
 The fight was a list with hit points. 3.7 makes it keep the turn: what ends,
@@ -87,16 +88,18 @@ hero has on the sheet without somebody choosing it.
 - A switch, off at the start, lets a recap go to a service the DM chose.
 - The Chrome side panel is gone.
 
-## Then: 3.8
+## 3.7.0: effects, trades and adventures
+
+**Built, reviewed and released on 2026-12-25.**
 
 - **Effects from the party and the DM.** A buff is given to a hero, is listed on
-  their sheet, counts by itself, and runs out in rounds during a fight. The
-  running out is built in 3.7: effects there end on a turn.
+  their sheet, counts by itself, and runs out in rounds during a fight.
 - **Trading between heroes.** Items and coins, both sides agree, and the DM
   approves each trade (the default), only watches, or switches it off. Every
   trade is logged for the DM in all three. A party chest.
 - **Adventures.** A PDF becomes pages in the World book, monsters, items and
   people, and only the DM sees them until they are shown.
+- **Skills from a species** are a question of their own in Build.
 
 ## After 3.6
 

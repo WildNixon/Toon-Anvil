@@ -8,7 +8,10 @@
 import { getState, el, inTurn, keeping, sign, toast } from '../../core/store.js';
 import { db } from '../../core/db.js';
 import { log, logAfter, logOf } from '../../core/events.js';
-import { d20, fmt } from '../../core/dice.js';
+import { fmt, rollOwn } from '../../core/dice.js';
+import { tiltWords } from '../../core/tilts.js';
+import { cardModel, pushRollCard } from '../../ui/components/rollcard.js';
+import { offerDice } from '../sheet/extras.js';
 import { fromCopper, toCopper, COIN_CP } from '../../core/rules2024.js';
 import { saveCharacter, go } from '../../app.js';
 import { unitPrice, sellBack } from './pricing.js';
@@ -293,25 +296,40 @@ function hagglePart(attitude, derived) {
         ? `You rolled ${last.roll} against ${last.dc}. ${who} ${last.success ? 'softened' : 'bristled'}.`
         : `Win and ${who} comes down. Lose and the price goes up.`)),
     el('div', { class: 'haggle-try' }, el('button', { class: 'act ghost small', onClick: haggle }, 'Haggle'),
-      derived ? el('small', {}, `Persuasion ${sign(derived.skills.persuasion.mod)}`) : null));
+      derived ? el('small', {}, odds(derived.skills.persuasion)) : null));
 }
+
+/** "Persuasion +5 +1d4, with disadvantage" */
+const odds = ({ mod, dice, advantage, disadvantage }) => `Persuasion ${sign(mod)}${dice.map((x) => ` ${x.less ? '-' : '+'}${x.dice}`).join('')}${
+  advantage === disadvantage ? '' : advantage ? ', with advantage' : ', with disadvantage'}`;
 
 async function haggle() {
   const { derived } = getState();
   if (!derived) return toast('Select a character first', 'bad');
-  const mod = derived.skills.persuasion.mod;
-  const r = d20({ mod });
+  const own = derived.skills.persuasion;
+  const r = rollOwn(own);
   const dc = 12 + Math.floor(Math.random() * 5);
-  const won = r.total >= dc;
+  const { id, name } = shop;
   const now = counter().attitude;
-  const attitude = won ? Math.min(20, now + 5 + Math.floor(r.nat / 5)) : Math.max(-15, now - 5);
-  await log('haggle', {
-    vendor: shop.name, shopId: shop.id, roll: r.total, dc, success: won, attitude,
-  });
-  events = await shopLog().catch(() => events);
+  // The last line of a hero is how the keeper feels about them, so a die added
+  // afterwards writes the same try again with what it came to.
+  const say = async (total) => {
+    const success = total >= dc;
+    await log('haggle', { vendor: name, shopId: id, roll: total, dc, success,
+      attitude: success ? Math.min(20, now + 5 + Math.floor(r.nat / 5)) : Math.max(-15, now - 5) });
+    events = await shopLog().catch(() => events);
+    return success;
+  };
+  const won = await say(r.total);
   toast(`Persuasion ${fmt(r)} vs DC ${dc} - ${won ? 'they soften' : 'they bristle'}`,
     won ? 'ok' : 'bad');
   draw();
+  const because = tiltWords(own.tilt);
+  if (derived.offers.length || because.length || r.added?.length) {
+    const label = 'Haggling (Persuasion)';
+    offerDice(pushRollCard(cardModel({ label, roll: r, extra: `DC ${dc}`, why: because.join(', ') })), { kind: 'skill', label, total: r.total,
+      settle: won ? null : async (total) => { toast(await say(total) ? 'They soften after all' : 'They still bristle', 'info'); return true; } }, draw);
+  }
   return null;
 }
 

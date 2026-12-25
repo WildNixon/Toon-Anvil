@@ -15,7 +15,7 @@
 
 import { el, getState, sign, sources, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
-import { d20 } from '../../core/dice.js';
+import { rollOwn } from '../../core/dice.js';
 import { log } from '../../core/events.js';
 import * as session from '../../core/session.js';
 import * as sfx from '../../core/sfx.js';
@@ -121,7 +121,7 @@ function askCard(fight, c, redraw) {
     const leans = save.advantage === save.disadvantage ? '' : save.advantage ? ', with advantage' : ', with disadvantage';
     row.append(el('button', { class: 'act', type: 'button',
       onClick: once(async () => {
-        const r = d20({ mod: save.mod, advantage: Boolean(save.advantage), disadvantage: Boolean(save.disadvantage) });
+        const r = rollOwn(save);
         const label = `${ability} save`;
         pushRollCard(cardModel({ label, roll: r, why: tiltWords(save.tilt).join(', ') || null }));
         // The table's dice show it like any other roll of theirs.

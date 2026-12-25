@@ -272,6 +272,10 @@ class OnTheSheet(Held, Screens):
         page = self.open("sheet")
         page.click("main .tabs >> text=Spells")
         page.locator("main button:text-is('Cast'):visible").first.click()
+        # Asked first, and nothing is paid or given up until that is answered.
+        page.wait_for_selector(".give-who")
+        self.assertEqual(self.spell(), "Bless")
+        page.click(".action-sheet button:text-is('Cast it for nobody here')")
         self.came(self.spell, "Fly")
         self.came(self.ended, ["Stopped concentrating on Bless to cast Fly"])
         self.assertEqual(self.owed(), [])

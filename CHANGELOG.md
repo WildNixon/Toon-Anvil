@@ -48,6 +48,8 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
 ### Changed
 - **Next turn does the turn.** It ends what ends, starts the round, and gives
   back reactions and legendary actions. Back undoes that one step whole.
+- **What others laid on somebody counts in the fight's own rolls**: Bless on a
+  save from the phone, Bane on a goblin's save and on its attacks.
 - **A foe at 0 hit points gets no turn.** A hero at 0 still does: death saves.
 - A player is still never sent what the DM keeps: a foe's save, the damage
   waiting on it, legendary actions left, or whether the breath is back.
@@ -56,6 +58,48 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
 - **A phone misses nothing while it draws itself again.** What the DM did in
   that moment was told to nobody, so Play and Party could go on showing the
   fight as it was: a save that never came, or one already settled.
+
+## [3.7.0] - 2026-12-25
+
+What others do for a hero now counts on that hero's sheet, heroes can trade, and
+an adventure opens from its PDF. Reload any page that is still open from 3.6.1.
+
+### Added
+- **Effects from the party and the DM.** Cast Bless, or use a feature such as
+  Bardic Inspiration, and choose who gets it. It is listed on their sheet and
+  counts by itself in AC, saves, attacks and the rest. The DM can give anything
+  on the list, or an effect of their own, to heroes and to foes.
+- **Effects run out.** In a fight they count down in rounds and end with the
+  giver's concentration. Outside one they last until a rest or a new day. A turn
+  taken back brings them back. The DM can set another time, and can turn giving
+  off for players.
+- **A cast that is called off costs nothing**: the slot comes back, and so does
+  the spell that was held before it.
+- **Trading between heroes.** Items and coins, and both sides have to agree. The
+  DM approves each trade, which is how it starts, lets them trade freely, or turns
+  it off. The DM has a log of every trade in all three.
+- **A party chest** for what the party owns together. Loot can go into it.
+- **Open this adventure.** An adventure's PDF becomes pages in the World book,
+  monsters, magic items and people. The DM looks each over first, players see
+  none of it until it is shown, and "Take it all back" keeps what the DM added.
+- **Skills from a species.** Build asks a human for the skill of their choice and
+  an elf for Insight, Perception or Survival, and the sheet says where a skill is
+  from. A homebrew subclass that gives skills of your choice asks for them too.
+
+### Changed
+- Build says when a hero has a class skill too many, and which skill was taken
+  twice. Nothing is taken away. If you had ticked your species' skill among the
+  class skills, name it in the new question and that tick is free again.
+- A bard, ranger or rogue taken as a second class gives the one skill the rules
+  say. Such a hero may read "1 more skill".
+- A backup holds trades, party chests and what lies on somebody in a fight.
+
+### Fixed
+- Haggling in the shop follows conditions that give disadvantage.
+
+### Not yet
+- A magic weapon spell counts on every weapon of the hero, and the temporary hit
+  points of Heroism are a reminder each turn.
 
 ## [3.6.1] - 2026-12-24
 
@@ -744,7 +788,8 @@ The table half. Toon Anvil 1.0 measured homebrew; 2.0 also hosts the game.
 The workshop: ingest, map, simulate, grade, balance, emit. See the `v1.0.0`
 tag and the README's status tables, which are the 1.0 release notes.
 
-[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...HEAD
+[Unreleased]: https://github.com/WildNixon/Toon-Anvil/compare/v3.7.0...HEAD
+[3.7.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.1...v3.7.0
 [3.6.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.6.0...v3.6.1
 [3.6.0]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.1...v3.6.0
 [3.5.1]: https://github.com/WildNixon/Toon-Anvil/compare/v3.5.0...v3.5.1

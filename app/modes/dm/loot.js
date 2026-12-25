@@ -14,7 +14,7 @@
 
 import { seededRng } from '../../core/rng.js';
 import { roll } from '../../core/dice.js';
-import { magicPrice, packId } from '../shop/stock.js';
+import { magicPrice, mayTurnUp, packId } from '../shop/stock.js';
 
 /** Coin totals are written as dice expressions with a multiplier: "6d6*100". */
 export function rollCoinExpr(expr, rng) {
@@ -91,7 +91,7 @@ export function rollHoard({ tables, magicItems, cr = 5, seed = 1, individual = f
   if (!individual) {
     const want = Math.max(0, roll(band.magicItems.count, { rng }).total);
     const pool = magicItems.filter(
-      (m) => band.magicItems.rarities.includes(m.rarity),
+      (m) => mayTurnUp(m) && band.magicItems.rarities.includes(m.rarity),
     );
     // Draw without replacement: a hoard of three identical wands is a bug
     // report waiting to happen.

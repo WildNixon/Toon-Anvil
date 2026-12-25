@@ -9,7 +9,8 @@
 import { readRolls } from '../../core/tilts.js';
 import { el, sign, toast } from '../../core/store.js';
 import { describe } from '../../core/events.js';
-import { d20 } from '../../core/dice.js';
+import { addedWords, rollOwn } from '../../core/dice.js';
+import { laidOn } from '../../core/laid.js';
 import { asHolder } from '../../core/combatant.js';
 import { endConcentration, savesDue, startConcentration } from '../../core/engine.js';
 
@@ -33,10 +34,15 @@ export function answerSave(who, id, { kept = false, roll = null } = {}) {
 /** It did not end after all. Saves that were still open are open again. */
 export function takeBack(who, id) {
   const last = who.concentrationLast;
+  const clock = who.concentrationClock;
   if (who.concentration || !last || last.id !== id) return { hero: who, counted: false, events: [] };
   return { counted: true, events: [{ type: 'concentration_back', payload: { spell: last.on } }],
-    hero: { ...who, concentration: last.on, concentrationLast: null,
-      concentrationSaves: last.due?.length ? { on: last.on, due: last.due } : null } };
+    hero: { ...who, concentration: last.on, concentrationId: last.held || null, concentrationLast: null,
+      concentrationSaves: last.due?.length ? { on: last.on, due: last.due } : null,
+      // Extended: its time once more, from now, for all who had it to the end. core/giving.js counts it.
+      ...(last.why === 'time' && last.held ? { concentrationClock: { id: last.held, name: last.on,
+        ...(clock?.id === last.held ? { ...(clock.level ? { level: clock.level } : {}), longer: { ...Object.fromEntries(
+          ['time', 'ends', 'left', 'day'].filter((k) => k in clock).map((k) => [k, clock[k]])), n: (clock.longer?.n || 0) + 1 } } : {}) } } : {}) } };
 }
 
 /** The DM typed what it is now. Nothing is: they let it go. */
@@ -50,18 +56,21 @@ export const byHand = (what) => (who) => {
 const speaks = (list) => (list || []).some((a) => !a.when
   && readRolls(a.on)?.some((k) => k === 'save' || k === 'save:con' || k === 'concentration'));
 export const concentrationEdge = (d) => speaks((d.advantages || []).filter((a) => a.mode !== 'disadvantage'));
-const rollConcentration = (d, { advantage = false, disadvantage = false } = {}) => d20({ mod: d.saves.con.mod,
-  advantage: advantage || concentrationEdge(d), disadvantage: disadvantage || Boolean(d.saves.con.disadvantage) || speaks(d.disadvantages) });
 
 /* ---------- the screens ---------- */
 
-/** How a hero's save is rolled: { mod, advantage, roll(mode) }. */
-export const saveOf = (d) => ({ mod: d.saves.con.mod, advantage: concentrationEdge(d),
-  roll: (mode) => rollConcentration(d, mode) });
+const rolls = (own) => ({ ...own, roll: (mode) => rollOwn(own, mode) });
+/** How a hero's save is rolled: { mod, advantage, disadvantage, dice, roll(mode) }. */
+export const saveOf = (d) => rolls({ mod: d.saves.con.mod, advantage: concentrationEdge(d),
+  disadvantage: Boolean(d.saves.con.disadvantage) || speaks(d.disadvantages), dice: d.concentrationDice });
 
-/** A foe's, or null for one typed in by hand: nobody knows its Constitution. */
-export const plainSave = (mod) => (Number.isFinite(mod) ? { mod, advantage: false,
-  roll: (mode = {}) => d20({ mod, ...mode }) } : null);
+/**
+ * A foe's, with what lies on it (`laid` is {effects, conditions}), or null for
+ * one typed in by hand: nobody knows its Constitution.
+ */
+export const plainSave = (mod, laid) => (Number.isFinite(mod) ? rolls(laidOn(mod, laid, 'save', 'save:con', 'concentration')) : null);
+
+const leaning = (s) => (Boolean(s.advantage) === Boolean(s.disadvantage) ? '' : `, with ${s.advantage ? 'advantage' : 'disadvantage'}`);
 
 /**
  * A thumb that bounces is one tap. What it would hit the second time is another
@@ -105,7 +114,8 @@ export function focusNote({ key, name, held, save, up, act, named = false }) {
     if (!last || read.has(last.id)) return null;
     box.append(el('p', {}, `${describe('concentration_broken', { ...last, spell: last.on })}.`),
       el('div', { class: 'btnrow' },
-        up ? press('back', last.id, named ? 'They still have it' : 'I still have it') : null,
+        // A spell whose minute is over is cast again, not kept, but for a sorcerer's Extended Spell.
+        up ? press('back', last.id, last.why === 'time' ? 'It was extended' : named ? 'They still have it' : 'I still have it') : null,
         press('ok', last.id, 'OK')));
     return box;
   }
@@ -125,7 +135,7 @@ export function focusNote({ key, name, held, save, up, act, named = false }) {
       ? `${due.length} Constitution saves to keep ${spell}, one for each hit: ${dcs.join(', then ')}`
       : `${dcs[0]} Constitution save to keep ${spell}`),
     el('div', { class: 'btnrow' },
-      save ? press('roll', due[0].id, `Roll it ${sign(save.mod)}${save.advantage ? ', with advantage' : ''}`,
+      save ? press('roll', due[0].id, `Roll it ${sign(save.mod)}${leaning(save)}`,
         { ghost: false, roll: save.roll }) : null,
       press('kept', due[0].id, named ? 'Kept it' : 'I kept it'),
       press('lost', due[0].id, named ? 'Lost it' : 'I lost it'), short ? letGo : null));
@@ -135,11 +145,23 @@ export function focusNote({ key, name, held, save, up, act, named = false }) {
 
 /**
  * The note in a list of fighters. `d` is the hero's sheet, when the row stands
- * for one; `more` goes to respond().
+ * for one, and `laid` what lies on it when there is none; `more` goes to respond().
  */
-export const rowNote = (c, d, more, done, failed) => focusNote({ key: c.id, name: c.name, named: true,
-  held: asHolder(c), up: c.hp > 0, save: d ? saveOf(d) : plainSave(c.conSave),
+export const rowNote = (c, d, { laid, ...more }, done, failed) => focusNote({ key: c.id, name: c.name, named: true,
+  held: asHolder(c), up: c.hp > 0, save: d ? saveOf(d) : plainSave(c.conSave, laid),
   act: (kind, id, roll) => respond(kind, id, { name: c.name, roll, ...more }).then(done, failed) });
+
+/**
+ * For offerDice(): a save that was lost, and the die somebody may still add.
+ * `out` is what respond() answered; what ended comes back when it reaches the DC.
+ */
+export const saveAfterAll = (out, change) => async (total) => {
+  if (total < out.dc) return true;
+  const back = await change((who) => takeBack(who, out.hero.concentrationLast?.id)).catch(() => null);
+  if (!back) return false;
+  toast(back.counted ? `${out.spell} holds after all: ${total} against DC ${out.dc}` : 'That was already settled', back.counted ? 'ok' : 'info');
+  return true;
+};
 
 const undone = (who) => ({ hero: who, counted: false, events: [] });
 
@@ -165,7 +187,8 @@ export async function respond(kind, id, { name = null, roll = null, mode = () =>
   });
   if (!out) return null;
   if (!out.counted) { toast('That was already settled', 'info'); return out; }
-  const against = rolled ? `: ${rolled.total} against DC ${out.dc}` : '';
+  const more = addedWords(rolled?.added);
+  const against = rolled ? `: ${rolled.total} against DC ${out.dc}${more && `, with${more}`}` : '';
   if (kind === 'back') toast(`${name || 'You'} still ${name ? 'has' : 'have'} ${spell}`, 'ok');
   else if (out.kept) toast(`${name || 'You'} ${name ? 'keeps' : 'keep'} ${spell}${against}`, 'ok');
   else if (out.kept === false) toast(`${name || 'You'} ${name ? 'loses' : 'lose'} ${spell}${against}`, 'bad');

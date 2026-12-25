@@ -272,7 +272,7 @@ class CountedLines(Base):
 
     HIDDEN = (world(1, "quest_state", questId="q", state="done"), world(2, "clock_effect", clockId="c1"),
               world(3, "clock_advanced", clockId="c1"), world(4, "faction_standing", factionId="f1"),
-              world(5, "section_filed", name="x"))
+              world(5, "section_filed", name="x"), {**world(6, "traded"), "characterId": "bo"})
 
     def ids(self, query, token):
         got = self.get(f"/api/events?{query}", token=token).body

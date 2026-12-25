@@ -26,7 +26,7 @@ export function rollAttack(atk, d, {
   const res = resolveAttack(atk, {
     attackerName: d.name, critRange: d.critRange || 20,
     advantage: advantage || Boolean(atk.advantage), disadvantage: disadvantage || Boolean(atk.disadvantage),
-    extraDamage, target, rng,
+    extraDamage, target, rng, dice: atk.dice || [],
   });
   const set = natTriggers(d, res.roll.nat, rng);
   return { ...res, told: set.told, events: [...res.events, ...set.events] };
@@ -65,7 +65,9 @@ export function extrasFor(d) {
     const known = RIDERS[r.source];
     const name = known?.name || r.source || 'Extra damage';
     return { key: name, name, dice: r.dice, type: r.damageType || null, once: Boolean(r.oncePerTurn),
-      when: r.oncePerTurn ? 'once a turn' : 'on a hit', always: false, fits: () => true, ...known };
+      when: r.oncePerTurn ? 'once a turn' : 'on a hit',
+      // What somebody laid on them is in every hit it is for.
+      always: r.given, fits: r.weapons === 'any' ? weapon : () => true, ...known };
   });
   const mark = MARKS[d.concentration];
   if (mark) {
@@ -148,7 +150,7 @@ export function deathEdge(d) {
  */
 export function rollDeathSave(d, rng, mode = {}) {
   const edge = deathEdge(d);
-  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty,
+  return deathSave(rng, { mod: (d.d20Penalty || 0) + (d.saves?.con?.bonus || 0), twenty: edge.twenty, dice: d.deathDice || [],
     advantage: Boolean(mode.advantage) || edge.advantage,
     disadvantage: Boolean(mode.disadvantage) || edge.disadvantage });
 }
@@ -168,6 +170,16 @@ export function takeDeathSave(hero, res) {
   return { counted: true, hero: { ...hero, deathSaves: {
     successes: Math.min(3, (ds.successes || 0) + res.successes),
     failures: Math.min(3, (ds.failures || 0) + res.failures) } } };
+}
+
+/**
+ * A die turned a failed death save round: {hero, counted}. Not when somebody's
+ * healing has wiped that save out in the meantime.
+ */
+export function turnDeathSave(hero) {
+  const ds = hero.deathSaves || {};
+  if (Number(hero.hp?.current ?? 1) > 0 || !(ds.failures > 0)) return { hero, counted: false };
+  return { counted: true, hero: { ...hero, deathSaves: { ...ds, failures: ds.failures - 1, successes: Math.min(3, (ds.successes || 0) + 1) } } };
 }
 
 /**

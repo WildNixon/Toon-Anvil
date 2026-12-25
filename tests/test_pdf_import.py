@@ -345,7 +345,8 @@ class Heavy(Shelf):
     def test_the_bare_text_is_limited_too(self):
         # The bare text comes from another reader, which leaves out drawings in drawings.
         self.limits(START=0.0, PER_PAGE=0.0)
-        (serve.INBOX / "thick.pdf").write_bytes(pdfs.big_book(20)[0])
+        # Thick, so that no computer has read it before the first look at the clock (0.4 s on a Mac).
+        (serve.INBOX / "thick.pdf").write_bytes(pdfs.big_book(100)[0])
         readers = self.counted()
         for _ in range(2):
             self.assertIn("too heavy", self.get("/library/inbox/thick.pdf").body["error"])

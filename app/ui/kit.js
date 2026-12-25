@@ -18,6 +18,88 @@ export function tabRound(e, box, stops = 'button, input') {
   (e.shiftKey ? all.at(-1) : all[0])?.focus();
 }
 
+const nameOf = (n) => n.getAttribute('aria-label') || (n.tagName === 'SELECT' ? '' : n.textContent.trim());
+const canTake = (n) => n.isConnected && !n.disabled && n.offsetParent;
+const lost = () => (document.activeElement || document.body) === document.body;
+
+const CONTROLS = 'button, input, select, textarea, summary, a[href]';
+const HEADS = 'h1, h2, h3, h4';
+
+/**
+ * Remember who has the focus. What this returns gives it back when it was lost
+ * by then: to them, to the control drawn in their place, or to the nearest that
+ * is still there. One with a key of its own (data-keep) is that one or none:
+ * the next Enter would do the same to something else, so without it the focus
+ * waits on the heading it stood under, where a key does nothing. Asked again,
+ * it goes on from there once the control is drawn. A finger leaves no focus,
+ * and gets none.
+ */
+export function holdFocus(at = document.activeElement) {
+  if (!at || at === document.body) return () => {};
+  const { keep } = at.dataset;
+  const name = nameOf(at);
+  const around = [];
+  let waits = null;
+  for (let p = at.parentElement; p && p !== document.body; p = p.parentElement) around.push(p);
+  const under = around.map((p) => p.querySelector(HEADS)?.textContent).find(Boolean);
+  return () => {
+    if (!lost() && document.activeElement !== waits) return;
+    const homes = [...around, document.querySelector('main')].filter((home) => home?.isConnected);
+    const inside = (home, what) => [...home.querySelectorAll(what)].filter(canTake);
+    let to = canTake(at) && at;
+    if (keep || !at.matches(CONTROLS)) {
+      for (const home of homes) to ||= keep && inside(home, CONTROLS).find((n) => n.dataset.keep === keep);
+      if (!to && lost()) {
+        for (const home of homes) to ||= home.matches('[tabindex]:not(main)') ? home : inside(home, HEADS).find((h) => h.textContent === under);
+        for (const home of homes) to ||= inside(home, HEADS)[0];
+        if (to && !to.hasAttribute('tabindex')) to.tabIndex = -1;
+        waits = to;
+      }
+    } else {
+      for (const home of homes) {
+        const all = to ? [] : inside(home, CONTROLS);
+        to ||= all.find((n) => n.tagName === at.tagName && nameOf(n) === name) || all[0];
+      }
+    }
+    to?.focus({ preventScroll: true });
+  };
+}
+
+/** Again when the page is redrawn for what was just done, until they go on themselves. */
+export function giveBack(back) {
+  back();
+  const eyes = new MutationObserver(back);
+  const ways = ['keydown', 'pointerdown'];
+  const stop = () => { eyes.disconnect(); for (const w of ways) document.removeEventListener(w, stop, true); };
+  setTimeout(stop, 5000);
+  for (const w of ways) document.addEventListener(w, stop, true);
+  eyes.observe(document.body, { childList: true, subtree: true });
+}
+
+/** Do what a button is for, which may redraw what it stands in, and leave the focus with it. */
+export async function keepFocus(work) {
+  const back = holdFocus();
+  try { return await work(); } finally { giveBack(back); }
+}
+
+/** What is redrawn in a sheet does not lose the focus. */
+function keepsFocus(sheet) {
+  let at = null;
+  let back;
+  sheet.addEventListener('focusin', (e) => { at = e.target; back = holdFocus(at); });
+  // Left by themselves, or taken away: a moment later shows which.
+  sheet.addEventListener('focusout', (e) => setTimeout(() => { if (e.target === at && lost() && canTake(at)) at = null; }));
+  new MutationObserver(() => { if (at && !(at.isConnected && at.disabled)) back(); })
+    .observe(sheet, { childList: true, subtree: true, attributeFilter: ['disabled'] });
+}
+
+/** Put a notice at the foot of the page. The roll cards stand above it while it is there. */
+export function atTheFoot(notice) {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--notice',
+    `${Math.max(0, ...[...document.querySelectorAll('.handout-notice')].map((n) => n.offsetHeight))}px`)).observe(notice);
+  document.body.append(notice);
+}
+
 const sheets = new Map();
 /** A style sheet that only one thing needs. Resolves when it is here; lost, the next one who asks tries again. */
 export function loadSheet(href, lost = 'It did not open. Try again.') {
@@ -38,9 +120,12 @@ export function loadSheet(href, lost = 'It did not open. Try again.') {
  */
 function openSheet(title, fill, first = '.sheet-act') {
   return new Promise((resolve) => {
-    const from = document.activeElement;
+    const back = holdFocus();
     const backdrop = el('div', { class: 'sheet-backdrop' });
-    const done = (v) => { backdrop.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); resolve(v); };
+    const done = (v) => { document.removeEventListener('keydown', keys); backdrop.remove(); giveBack(back); resolve(v); };
+    // With the focus nowhere, Escape still belongs to the sheet on top.
+    const keys = (e) => { if (e.key === 'Escape' && lost() && !backdrop.nextElementSibling?.matches('.sheet-backdrop')) done(null); };
+    document.addEventListener('keydown', keys);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) done(null); });
     const sheet = el('div', { class: 'action-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       el('h3', {}, title), fill(done));
@@ -49,19 +134,25 @@ function openSheet(title, fill, first = '.sheet-act') {
       if (e.key === 'Tab') tabRound(e, sheet);
     });
     backdrop.append(sheet);
+    keepsFocus(sheet);
     document.body.append(backdrop);
-    sheet.querySelector(first)?.focus();
+    const go = sheet.querySelector(first);
+    // A button that waits for a choice takes no focus, and the keys would stay behind the sheet.
+    (go?.disabled ? sheet.querySelector('input:enabled, select:enabled, .sheet-act:enabled') : go)?.focus();
   });
 }
 
 const choice = (words, onClick, look = '') => el('button', { type: 'button', class: `act ${look}sheet-act`, onClick }, words);
-const cancel = (done) => choice('Cancel', () => done(null), 'ghost ');
+const cancel = (done, words = 'Cancel') => choice(words, () => done(null), 'ghost ');
 
 /**
  * A question of our own making: `fill(done)` returns what goes in the sheet,
  * and calls done(answer). Resolves null when it is called off.
  */
-export const askSheet = (title, fill) => openSheet(title, (done) => [fill(done), cancel(done)].flat());
+export const askSheet = (title, fill, shut) => openSheet(title, (done) => [fill(done), cancel(done, shut)].flat());
+
+/** Something to read, with one way out. */
+export const showSheet = (title, fill) => openSheet(title, (done) => [fill(done), choice('Close', () => done(null), 'ghost ')].flat());
 
 /**
  * A bottom action sheet - the phone-sized replacement for window.prompt

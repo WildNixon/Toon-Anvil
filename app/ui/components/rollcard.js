@@ -20,6 +20,7 @@ import { el, sign } from '../../core/store.js';
 
 const MAX_CARDS = 4;
 const CARD_MS = 9000;
+const OFFER_MS = 21000;
 
 /**
  * The last few rolls, kept because the cards do not keep themselves.
@@ -54,6 +55,7 @@ export function cardModel({ label, roll, extra = null, why = null }) {
     total: roll.total,
     faces,
     mod: roll.mod || 0,
+    added: roll.added || [],
     advantage: !!roll.advantage,
     disadvantage: !!roll.disadvantage,
     crit: !!roll.isCrit,
@@ -102,6 +104,10 @@ export function pushRollCard(model, doc = document) {
   }
   detail.append(dice);
   if (model.mod) detail.append(el('span', { class: 'rc-mod' }, sign(model.mod)));
+  // The die somebody else added, by its name.
+  for (const x of model.added || []) {
+    detail.append(el('span', { class: 'rc-added' }, el('span', { class: 'face used' }, `${x.n < 0 ? '-' : '+'}${Math.abs(x.n)}`), ` ${x.from}`));
+  }
   row.append(detail);
   card.append(row);
 
@@ -113,7 +119,10 @@ export function pushRollCard(model, doc = document) {
 
   host.append(card);
   while (host.children.length > MAX_CARDS) host.firstElementChild.remove();
-  setTimeout(() => card.remove(), CARD_MS);
+  setTimeout(() => {
+    // A die they may still add takes longer to decide on.
+    if (card.querySelector('.rc-offers button')) setTimeout(() => card.remove(), OFFER_MS); else card.remove();
+  }, CARD_MS);
 
   history.push(model);
   while (history.length > HISTORY_MAX) history.shift();

@@ -305,11 +305,11 @@ class Answers(Door):
     def test_an_adventure_goes_to_the_shelf_of_the_deck(self):
         page = self.bench()
         page.route("**/api/shelf", lambda r: r.fulfill(json={"ok": True, "name": "mill.pdf", "category": "adventures", "slug": "mill", "document": "mill", "subclasses": [], "why": None, "scanned": 0,
-                   "kinds": [{"kind": "magic_item", "count": 1, "url": "/x"}, {"kind": "monster", "count": 3, "url": "/y"}], "say": "Found an adventure: The Mill.", "adventure": {"title": "The Mill"}})
+                   "kinds": [{"kind": "magic_item", "count": 1, "url": "/x"}, {"kind": "monster", "count": 3, "url": "/y"}], "say": "Found an adventure: The Mill.", "adventure": None})
                    if r.request.method == "POST" else r.fulfill(json={"categories": {"options": [{"slug": f"b{i}", "name": f"Book {i}", "category": "options", "hash": str(i)} for i in range(6)],
                                                                                  "adventures": [{"slug": "mill", "name": "mill.pdf", "category": "adventures", "hash": "m", "written": {}}]}}))
         self.drop(page, ("mill.pdf", b"%PDF-1.4"))
-        self.shows(page, "Its own screen comes in a later version", ".hb-report")
+        self.shows(page, "It is filed under Adventures.", ".hb-report")
         self.assertIn("1 magic item and 3 monsters", page.locator(".hb-report").inner_text())
         self.press(page, "Open in the Deck")
         self.shows(page, "On the shelf")
