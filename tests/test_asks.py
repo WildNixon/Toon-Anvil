@@ -403,8 +403,8 @@ class TheDesk(Table):
         self.assertEqual((rows["Zombie"], rows["Ogre"]), (0, 68 - 22))
         self.came(lambda: sorted((e["characterId"], e["payload"]["target"], e["payload"]["amount"]) for e in self.story("damage_dealt")),
                   [("kim", "Ogre", 22), ("kim", "Zombie", 22)])
-        self.assertEqual([e["payload"]["name"] for e in self.story("kill")], ["Zombie"])
-        self.assertEqual([(e["characterId"], e["payload"]["amount"]) for e in self.story("damage_taken")], [("ann", 22)])
+        self.came(lambda: [e["payload"]["name"] for e in self.story("kill")], ["Zombie"])
+        self.came(lambda: [(e["characterId"], e["payload"]["amount"]) for e in self.story("damage_taken")], [("ann", 22)])
         # Hold Person is still there, and only one foe stands: it is ticked by itself.
         self.assertEqual(dm.locator(".cast-call").count(), 1)
         self.press(dm, "Ask for the save")
@@ -502,6 +502,19 @@ class TheDesk(Table):
         self.came(lambda: {c["name"]: c["hp"] for c in self.shared()["combatants"]}["Zombie"], 1)
         self.assertEqual(self.story("kill"), [])
 
+    def test_a_monsters_own_save_keeps_its_kinds_apart(self):
+        dm = self.desk()
+        dm.evaluate(FALLS, MID)
+        self.fight(dm, ("Salamander", 1))
+        self.press(dm, "Next turn")
+        self.press(dm, "Next turn")
+        dm.click("button[aria-label='Constrict: ask for the save']")
+        dm.wait_for_selector(".call-form")
+        self.assertEqual([dm.input_value(f"[data-keep='call:type{k}']") for k in ("", "1")], ["bludgeoning", "fire"])
+        dm.click(".call-form button:text-is('Ask 2')")
+        self.came(lambda: [p["type"] for p in ((self.shared().get("call") or {}).get("parts") or [])], ["bludgeoning", "fire"])
+        self.assertNotIn("from", self.shared()["call"])
+
     def test_two_windows_and_one_blow(self):
         dm = self.desk()
         dm.evaluate(FALLS, LOW)
@@ -565,7 +578,7 @@ class TheDesk(Table):
         dm.click(".call-open button:text-is('Apply to 1')")
         self.came(lambda: self.disk("characters", "ann")["hp"]["current"], 28 - 9 - 3)
         self.assertEqual(len(self.disk("characters", "ann")["concentrationSaves"]["due"]), 1)
-        self.assertEqual([e["payload"]["amount"] for e in self.story("damage_taken")], [12])
+        self.came(lambda: [e["payload"]["amount"] for e in self.story("damage_taken")], [12])
 
     def test_the_sheet_beside_the_dc(self):
         self.keep("characters", wizard())
