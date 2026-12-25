@@ -944,8 +944,8 @@ function skillsPanel(d) {
         log('journal', { text: `${cap(skill)}: ${fmt(r)}` });
         tellTable('skill', cap(skill), r, null, why, tiltWords(info.tilt));
       },
-    }, el('span', { class: 'skill-name' }, cap(skill), why || leaning(info)
-      ? el('small', {}, [why, leaning(info)].filter(Boolean).join(' · ')) : null),
+    }, el('span', { class: 'skill-name' }, cap(skill), why || info.from || leaning(info)
+      ? el('small', {}, [why, info.from && `from ${info.from}`, leaning(info)].filter(Boolean).join(' · ')) : null),
     el('span', { class: 'skill-mod' }, sign(info.mod))));
   }
   panel.append(list);

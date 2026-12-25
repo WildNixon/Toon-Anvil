@@ -17,7 +17,7 @@ import { rollAbilityScores } from '../../core/dice.js';
 import { setChoice } from '../../core/derive.js';
 import { backgroundGifts } from '../../core/feats.js';
 import {
-  forget, levelChanges, openQuestions, pickBackground,
+  forget, levelChanges, openQuestions, pickBackground, pickSpecies,
 } from '../../core/levelup.js';
 import { saveCharacter, selectCharacter, go } from '../../app.js';
 import * as session from '../../core/session.js';
@@ -682,12 +682,7 @@ function identityPanel(ch, compendium, homebrew) {
 
   grid.append(field('Species', picker(
     compendium.species || [], ch.species,
-    (v) => update((c) => {
-      const next = { ...c, species: v, choices: { ...(c.choices || {}) } };
-      delete next.choices['feat:species'];
-      forget(next.choices, 'feat:species');
-      return next;
-    }),
+    (v) => update((c) => pickSpecies(c, v, getState().derived)),
   ), 'species'));
 
   grid.append(field('Background', picker(
@@ -965,6 +960,8 @@ function choiceField(c) {
  */
 function answer(next, c, v) {
   setChoice(next, c, v || '');
+  // Ticked for the class before the species asked: that tick is free again.
+  if (/^species:/.test(c.key)) next.skills = (next.skills || []).filter((s) => s.toLowerCase() !== v);
   if (c.panel !== 'feats') return next;
   next.choices = { ...(next.choices || {}) };
   // Another feat asks other questions, and another spell list has other spells.
@@ -1154,6 +1151,7 @@ function skillsPanel(ch, compendium) {
   if (fromBg.length) {
     panel.append(el('p', { class: 'muted' }, `${bg.name} gives ${fromBg.join(' and ')}. Pick others for your class.`));
   }
+  const species = (compendium.species || []).find((s) => s.id === ch.species)?.name;
 
   const chosen = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const { derived } = getState();
@@ -1162,8 +1160,9 @@ function skillsPanel(ch, compendium) {
   for (const [skill, ab] of Object.entries(SKILLS)) {
     const prof = chosen.has(skill);
     const exp = Boolean(derived?.skills?.[skill]?.expertise);
-    // A skill that came with the background or a feat is theirs without a tick here.
-    const given = !prof && derived?.skills?.[skill]?.proficient;
+    // A skill that came with the species, the background or a feat is theirs without a tick here.
+    const from = derived?.skills?.[skill]?.from;
+    const given = (!prof && derived?.skills?.[skill]?.proficient) || (species && from === species);
     const mod = derived?.skills?.[skill]?.mod ?? abilityMod(ch.abilities?.[ab] ?? 10);
     const row = el('label', { class: `skill-pick${prof || given ? ' is-on' : ''}` });
     row.append(el('input', {
@@ -1178,7 +1177,7 @@ function skillsPanel(ch, compendium) {
       }),
     }));
     row.append(el('span', { class: 'pick-what' }, cap(skill)));
-    if (given) row.append(el('span', { class: 'skill-has' }, 'has it'));
+    if (given) row.append(el('span', { class: 'skill-has' }, from ? `from ${from}` : 'has it'));
     row.append(el('span', { class: 'skill-sum' },
       `${ab.toUpperCase()} ${sign(mod)}`));
     if (prof || given) {

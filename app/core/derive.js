@@ -26,7 +26,7 @@ import { readRolls, tiltsOf } from './tilts.js';
 import { asFeatures } from './given.js';
 import { DAMAGE_TYPES } from './engine.js';
 import {
-  applyIncreases, backgroundGifts, capstones, castingNote, heroFeats, rulesHere, toolGrants, toolNames, toolsHeld,
+  applyIncreases, backgroundGifts, capstones, castingNote, heroFeats, rulesHere, skillTrait, spareTicks, toolGrants, toolNames, toolsHeld,
 } from './feats.js';
 
 /** The skills these features give outright, so that no pick offers them again. */
@@ -56,7 +56,7 @@ export function derive(character, sources = {}) {
     features.filter((f) => /^feat:/.test(f.id)), [...picks.skills, ...givenSkills(features), ...tools(picks.effectsOf)
       .map((t) => t.name.toLowerCase())]);
   features.push(...feats.features);
-  picks.settleOptions(feats.holds, feats.skills, new Set(tools().map((t) => slug(t.name))));
+  picks.settleOptions(feats.holds, new Set([...feats.skills, ...givenSkills(features)]), new Set(tools().map((t) => slug(t.name))));
 
   /* What is worn, which decides what may be used at all. */
   const shieldWorn = (ch.inventory || []).some((i) => i.equipped && isShield(i));
@@ -245,8 +245,12 @@ export function derive(character, sources = {}) {
 
   const skillProfs = new Set((ch.skills || []).map((s) => s.toLowerCase()));
   const expertise = new Set((ch.expertise || []).map((s) => s.toLowerCase()));
+  const skillFrom = {};       // who gave it, for those that nobody had to tick
   for (const e of byType('proficiency')) {
-    if (e.kind === 'skill') for (const v of e.values || []) skillProfs.add(v.toLowerCase());
+    if (e.kind === 'skill') for (const v of (e.values || []).map((x) => x.toLowerCase())) {
+      skillProfs.add(v);
+      skillFrom[v] ||= /^Species \((.+)\)$/.exec(e._from.origin)?.[1] || e._from.name;
+    }
   }
   picks.settleExpertise(skillProfs, expertise);
   const skillBonus = Object.fromEntries(Object.keys(checkBonus ? SKILLS : {}).map((s) => [s, checkBonus]));
@@ -260,6 +264,7 @@ export function derive(character, sources = {}) {
     return [skill, {
       ability: ab,
       proficient: prof,
+      from: skillFrom[skill] || null,
       expertise: exp,
       half: exp || prof ? 0 : jack,
       bonus: skillBonus[skill] || 0,
@@ -781,9 +786,12 @@ function choiceOptions(e, f, ch, sources) {
     case 'expertise': return [];                  // settleExpertise fills these
     case 'skills': {
       const have = new Set((ch.skills || []).map((s) => s.toLowerCase()));
+      // One ticked for the class may be the answer, and one that is stays it.
+      const spare = e.ticked ? spareTicks(ch, sources) : new Set();
+      const mine = (s) => e.ticked && Object.entries(ch.choices || {}).some(([k, v]) => v === s && k.startsWith(e.key));
       return Object.keys(SKILLS)
-        .filter((s) => (!e.only || e.only.includes(s)) && !have.has(s))
-        .map((s) => ({ key: s, label: capital(s),
+        .filter((s) => (!e.only || e.only.includes(s)) && (!have.has(s) || spare.has(s) || mine(s)))
+        .map((s) => ({ key: s, label: capital(s), ...(have.has(s) ? { note: 'already ticked' } : {}),
           effects: [{ type: 'proficiency', kind: 'skill', values: [s] }] }));
     }
     case 'tools': return toolNames(sources.equipment, e.kinds).map((n) => ({ key: slug(n), label: n,
@@ -862,6 +870,11 @@ export function setChoice(character, choice, value) {
   if (choice.value && choice.value !== value && /expertise/.test(choice.key)
     && (character.expertise || []).length) {
     character.expertise = character.expertise.filter((s) => s.toLowerCase() !== choice.value);
+  }
+  // The skill of a species goes as it came. A tick left from before it was
+  // asked for would stay behind as a class skill, and so would expertise in it.
+  if (/^species:/.test(choice.key) && choice.value && choice.value !== value) {
+    for (const k of ['skills', 'expertise']) character[k] = (character[k] || []).filter((s) => s.toLowerCase() !== choice.value);
   }
   return character;
 }
@@ -993,7 +1006,7 @@ function collectFeatures(ch, sources) {
   if (species) {
     const traitEffects = overlay.species?.[species.id] || {};
     for (const t of species.traits || []) {
-      push((t.effects || []).length ? t : { ...t, effects: traitEffects[t.name] || [] },
+      push({ ...t, effects: skillTrait(species, t, t.effects?.length ? t.effects : traitEffects[t.name] || []) },
         `Species (${species.name})`, 1);
     }
   }

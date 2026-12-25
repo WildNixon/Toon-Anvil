@@ -23,7 +23,7 @@ import { STANDARD_ARRAY, abilityMod } from './rules2024.js';
 
 /**
  * Eight archetypes. `skills` are the CLASS choices (the background adds its
- * own two on top) and `extraSkill` is the one a human or an elf adds;
+ * own two on top, and a human's or an elf's own is among `choices`);
  * `bonuses` come from the background's three listed abilities, 2024-style
  * (+2/+1). The background's feat follows from the background, so `magic` only
  * says which spells Magic Initiate brings. `choices` answers the rest of what
@@ -36,20 +36,20 @@ export const RECIPES = [
     speciesId: 'human', backgroundId: 'soldier',
     priority: ['str', 'con', 'dex', 'wis', 'cha', 'int'],
     bonuses: { str: 2, con: 1 },
-    choices: { 'feat:species': 'alert', 'fighting-style-fighter': 'defense', 'tool-background-soldier': 'dice' },
+    choices: { 'species:skillful': 'survival', 'feat:species': 'alert', 'fighting-style-fighter': 'defense', 'tool-background-soldier': 'dice' },
     practised: ['greatsword', 'longbow', 'javelin'],
-    skills: ['Perception', 'Insight'], extraSkill: 'Survival',
+    skills: ['Perception', 'Insight'],
     kit: { weapon: 'Greatsword', armor: 'Chain Mail' },
     spells: null,
     names: ['Berrick', 'Maren', 'Aldous', 'Petra', 'Corvin', 'Sable', 'Odo', 'Wren'],
   },
   {
     id: 'arcanist', label: 'Arcanist', classId: 'wizard',
-    choices: { 'elven-lineage': 'high-elf' },
+    choices: { 'elven-lineage': 'high-elf', 'species:keen-senses': 'perception' },
     speciesId: 'elf', backgroundId: 'sage',
     priority: ['int', 'con', 'dex', 'wis', 'cha', 'str'],
     bonuses: { int: 2, con: 1 },
-    skills: ['Investigation', 'Insight'], extraSkill: 'Perception',
+    skills: ['Investigation', 'Insight'],
     magic: { ability: 'int', cantrips: ['Minor Illusion', 'Ray of Frost'], spell: 'Mage Armor' },
     kit: { weapon: 'Quarterstaff' },
     spells: {
@@ -215,8 +215,7 @@ function forgeOne(recipe, sources, rng, seed, i) {
     abilities,
     abilityBonuses: {},
     abilityMethod: 'array',
-    skills: [...new Set([...recipe.skills, ...gifts.skills,
-      ...(recipe.extraSkill ? [recipe.extraSkill] : [])])],
+    skills: [...new Set([...recipe.skills, ...gifts.skills])],
     expertise: [],
     feats: [],
     hp: { max: maxHp, current: maxHp, temp: 0 },

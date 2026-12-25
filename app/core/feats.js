@@ -126,6 +126,56 @@ export function backgroundGifts(bg) {
       .map((s) => s.trim()).filter(Boolean) };
 }
 
+/* ------------------------------------------------------------------ */
+/* skills                                                              */
+/* ------------------------------------------------------------------ */
+
+const skillsIn = (text) => Object.keys(SKILLS).filter((s) => new RegExp(`\\b${s}\\b`, 'i').test(text));
+const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+
+/** "Choose 2: Arcana, History, or Religion" as { n, from }. `from` is empty when any will do. */
+export function classSkills(cls) {
+  const said = cls?.skillChoices || '';
+  return { n: Number(/choose\s+(?:any\s+)?(\d+)/i.exec(said)?.[1]) || 0, from: skillsIn(said.split(':')[1] || '') };
+}
+
+/**
+ * The effects of a species trait, with the skill it gives or lets them choose.
+ * Read from its words ("You gain proficiency in one skill of your choice"),
+ * as the origin feat is, so that it holds for every species. An effect that
+ * says it already, or says how many and not which, goes before the words.
+ */
+export function skillTrait(species, trait, effects) {
+  const ask = (n, only, i = 0) => ({ type: 'choice', from: 'skills', key: `species:${slug(trait.name)}${i ? `:${i + 1}` : ''}`,
+    name: `Skill from ${species.name}`, count: [[1, n]], pool: 'skill', ticked: true, ...(only.length ? { only } : {}) });
+  const isSkill = (e) => (e.type === 'proficiency' && e.kind === 'skill') || (e.type === 'choice' && e.from === 'skills');
+  if (effects.some(isSkill)) {
+    return effects.map((e, i) => (isSkill(e) && e.choose > 0 ? ask(e.choose, (e.values || []).map((v) => v.toLowerCase()), i) : e));
+  }
+  const out = [...effects];
+  for (const [, said] of (trait.text || '')
+    .matchAll(/(?:^|[.!:][*_]*\s+|\n)[*_]*You (?:also )?(?:(?:gain|have) proficiency|are proficient) (?:in|with) ([^.]+)/gi)) {
+    const many = /\b(one|two|three|four|five|\d+) (?:(?:additional|extra|other|more|of the following) )*skills?\b/i.exec(said);
+    const given = skillsIn(many ? said.slice(0, many.index) : said);
+    if (many) out.push(ask(COUNT[many[1].toLowerCase()] || Number(many[1]), skillsIn(said.slice(many.index)), out.length));
+    if (!many && given.length > 1 && /\bor\b/i.test(said)) out.push(ask(1, given, out.length));
+    else if (given.length) out.push({ type: 'proficiency', kind: 'skill', values: given });
+  }
+  return out;
+}
+
+/**
+ * Ticks that can be the species' own: before it was asked for, people ticked
+ * it among the class skills. All of them when there are more than the class
+ * gives, else the ones that are not on its list.
+ */
+export function spareTicks(ch, sources) {
+  const { n, from } = classSkills((sources.classes || []).find((c) => c.id === String(ch.classes?.[0]?.class).toLowerCase()));
+  const bg = backgroundGifts((sources.backgrounds || []).find((b) => b.id === ch.background)).skills.map((s) => s.toLowerCase());
+  const ticks = [...new Set((ch.skills || []).map((s) => s.toLowerCase()))].filter((s) => !bg.includes(s));
+  return new Set(!n ? [] : ticks.length > n ? ticks : ticks.filter((s) => from.length && !from.includes(s)));
+}
+
 /** Said beside an increase chosen here, when the old text box holds some too. */
 function typedToo(ch) {
   const list = Object.entries(ch.abilityBonuses || {}).filter(([, v]) => v)
