@@ -18,7 +18,8 @@ import { authHeaders } from '../core/session.js';
 import { scrapeFile, scrape } from './scraper.js';
 import { extract } from './ingest.js';
 import { acceptSuggestions, isOn, mappingStats } from './mapping.js';
-import { EFFECT_TYPES, effectProblems } from './effects.js';
+import { EFFECT_TYPES, describeEffect, effectProblems } from './effects.js';
+import { ITEM_RULE_KINDS, setItemRules } from '../core/items.js';
 import {
   anyChange, balancedNumbers, fingerprint, finished, goneBack, hasMore, isChanged, keysOf, mergedInto, reopen, same, settle, stage,
   withBalance, withClashes, withOwnNumbers,
@@ -1368,6 +1369,48 @@ function libraryPanel() {
 /* ------------------------------------------------------------------ */
 
 let own = [];   // [{ store, rows }], only the kinds there are any of
+let itemRules = null;   // { id, picking, form }: the item whose rules are open, and the rule being written
+
+// An item has no pools, stances or tables of its own for a rule to lean on.
+const ITEM_HAS = { classPools: [], pools: [], toggles: [], unarmoured: new Set(), tables: [], tools: null,
+  weapons: [], spells: new Set() };
+
+/** Keep an item's rules: all of them or none, and the reason in words. */
+async function keepItemRules(row, effects) {
+  const { custom, shadowed, ...stored } = row;
+  const { record, problems } = setItemRules({ ...stored, id: shadowed || row.id }, effects);
+  if (problems.length) { toast(problems[0], 'bad'); return; }
+  try { await db.put('custom-items', record); } catch (err) { toast(notSaved(err), 'bad'); return; }
+  itemRules = { id: row.id };
+  toast(`${row.name || row.id}: ${effects.length ? countRules(effects.length) : 'no rules now'}`, 'ok');
+  await readOwn();
+}
+const countRules = (n) => `${n} rule${n === 1 ? '' : 's'}`;
+
+/** The rules of one item of the DM's own, with the form the subclasses use, cut to what an item may have. */
+function itemRulesBox(row) {
+  const rules = row.effects || [];
+  const box = el('div', { class: 'own-rules', role: 'group', 'aria-label': `Rules of ${row.name || row.id}` });
+  box.append(el('p', { class: 'muted fine' }, rules.length
+    ? 'These count while the thing is equipped and, if it asks for it, attuned to. A pack that holds it already keeps the rules it came with.'
+    : 'It has no rules: the sheet shows its words and counts nothing. Add one for it to count while it is worn.'));
+  rules.forEach((e, n) => box.append(el('div', { class: 'rule-line' }, el('span', {}, describeEffect(e)),
+    el('button', { class: 'act ghost small', 'aria-label': `Remove the rule: ${describeEffect(e)}`,
+      onClick: () => keepItemRules(row, rules.filter((_, i) => i !== n)) }, 'Remove'))));
+  if (itemRules.form) {
+    box.append(ruleForm(itemRules.form, { id: `item:${row.id}`, have: ITEM_HAS, isNew: true,
+      done: (effect) => keepItemRules(row, [...rules, effect]),
+      cancel: () => { itemRules = { id: row.id }; draw(); } }));
+  } else if (itemRules.picking) {
+    box.append(kindPicker((type) => {
+      itemRules = type ? { id: row.id, form: begin(type, { name: row.name || row.id }, ITEM_HAS) } : { id: row.id };
+      draw();
+    }, ITEM_RULE_KINDS));
+  } else {
+    box.append(el('button', { class: 'act small', onClick: () => { itemRules = { id: row.id, picking: true }; draw(); } }, 'Add a rule'));
+  }
+  return box;
+}
 
 async function readOwn() {
   const lists = await Promise.all(Object.entries(CUSTOM_KINDS).map(async ([store, name]) => {
@@ -1416,7 +1459,12 @@ function ownPanel() {
       const name = r.name || r.id;
       list.append(el('div', { class: 'own-row', style: 'display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--etch)' },
         el('div', { style: 'flex:1' }, el('strong', {}, name), el('div', { class: 'mono muted', style: 'font-size:11px' }, lineOf(store, r))),
+        store === 'custom-items' && !r._error ? el('button', { class: 'act ghost small', 'aria-label': `Rules of ${name}`,
+          'aria-expanded': String(itemRules?.id === r.id),
+          onClick: () => { itemRules = itemRules?.id === r.id ? null : { id: r.id }; draw(); } },
+        (r.effects || []).length ? `Rules (${r.effects.length})` : 'Rules') : null,
         el('button', { class: 'act ghost small', 'aria-label': `Remove ${name}`, onClick: () => removeOwn(store, r) }, 'Remove')));
+      if (store === 'custom-items' && itemRules?.id === r.id) list.append(itemRulesBox(r));
     }
     panel.append(list);
   }

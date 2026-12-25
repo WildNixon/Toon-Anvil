@@ -32,7 +32,7 @@ const ANSWERS = { halve: 'It halves the damage', dice: 'It takes dice off the da
 
 const LABELS = {
   base: 'Starts from', ability: 'Ability', secondAbility: 'And a second ability', allowShield: 'A shield still counts',
-  requiresNoArmor: 'Only without armour', die: 'Damage die', types: 'Types of damage', magical: 'Counts as magical',
+  requiresNoArmor: 'Only without armour', needsArmor: 'Only while armour is worn', die: 'Damage die', types: 'Types of damage', magical: 'Counts as magical',
   with: 'Use this ability', replace: 'In place of this one', scope: 'For', name: 'Name', max: 'How many',
   recharge: 'Comes back on', cost: 'It costs', save: 'The target saves with', text: 'What it does, in words',
   action: 'What it takes', conditions: 'Conditions', forcedMove: 'Feet it moves the target', aoe: 'It hits everybody in an area',
@@ -41,7 +41,9 @@ const LABELS = {
   on: 'On', natRange: 'When the d20 shows', byLevel: 'Spells by level', entries: 'Results', options: 'Ways it can stand',
   rollTable: 'Table', response: 'What it does',
 };
-const labelOf = (field, kind) => (kind === 'rollMode' ? 'The hero rolls with' : LABELS[field]);
+const labelOf = (field, kind, type) => (kind === 'rollMode' ? 'The hero rolls with'
+  : field === 'value' && type === 'ability_set' ? 'The score'
+    : field === 'value' && (type === 'ac_bonus' || type === 'save_bonus') ? 'How much' : LABELS[field]);
 const HELP = {
   max: 'A number, or level, pb (proficiency bonus), str to cha, with + - * /',
   die: 'Such as 1d8. Write 1 to leave the die as it is', dice: 'Such as 1d6',
@@ -131,11 +133,11 @@ export function idleWords(e, have) {
 /* the kinds                                                           */
 /* ------------------------------------------------------------------ */
 
-/** The list of kinds. `pick(type)` or `pick(null)` when it is called off. */
-export function kindPicker(pick) {
+/** The list of kinds, or only `kinds` of them. `pick(type)` or `pick(null)` when it is called off. */
+export function kindPicker(pick, kinds = null) {
   return el('div', { class: 'rule-form', role: 'group', 'aria-label': 'Choose a kind of rule' },
     el('h4', {}, 'What should the sheet do?'),
-    el('div', { class: 'rule-kinds' }, Object.entries(EFFECT_TYPES).filter(([type]) => type !== 'narrative_only')
+    el('div', { class: 'rule-kinds' }, Object.entries(EFFECT_TYPES).filter(([type]) => type !== 'narrative_only' && (!kinds || kinds.includes(type)))
       .map(([type, t]) => el('button', { type: 'button', onClick: () => pick(type) }, el('strong', {}, t.label), el('small', {}, t.hint)))),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act ghost small', onClick: () => pick(null) }, 'Cancel')));
 }
@@ -389,7 +391,7 @@ export function ruleForm(form, { id, have, isNew, done, cancel }) {
       if (!ctl.dataset.keep) ctl.dataset.keep = key;
       ctl.id = key;
       ctl.setAttribute('aria-describedby', note.id);
-      return el('div', { class: wide }, el('label', { class: 'field', for: key }, labelOf(field, kind)), ctl, note);
+      return el('div', { class: wide }, el('label', { class: 'field', for: key }, labelOf(field, kind, e.type)), ctl, note);
     }
     return el('div', { class: wide }, ctl.matches('fieldset') ? null : el('label', { class: 'field', for: ctl.querySelector('[id]').id }, LABELS[field]), ctl, note);
   };

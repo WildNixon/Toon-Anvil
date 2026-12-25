@@ -459,5 +459,41 @@ class OnTheDesk(Screens):
         self.assertEqual(page.crashed, [])
 
 
+class TheEditor(Screens):
+    """ITEM-02: the rule form of the subclasses, offered on an item of the DM's own."""
+
+    SASH = {"id": "moonlit-sash", "name": "Moonlit Sash", "kind": "Wondrous Item", "rarity": "Rare",
+            "attunement": False, "text": "A sash of grey silk."}
+
+    def rules(self):
+        return self.disk("custom-items", "moonlit-sash").get("effects", [])
+
+    def test_the_dm_gives_an_item_of_their_own_a_rule_and_takes_it_away(self):
+        self.keep("custom-items", self.SASH)
+        page = self.open("dm-setup", role="dm")
+        page.click("summary:has-text('1 custom item')")
+        page.click("button[aria-label='Rules of Moonlit Sash']")
+        self.shows(page, "It has no rules", ".own-rules")
+        self.press(page, "Add a rule", ".own-rules")
+        kinds = page.locator(".own-rules .rule-kinds button strong").all_inner_texts()
+        self.assertEqual(len(kinds), 9)
+        for kind in ("Bonus to Armor Class", "Bonus to saving throws", "An ability score that is set"):
+            self.assertIn(kind, kinds)
+        self.assertNotIn("Something to spend", kinds)
+        page.click(".own-rules .rule-kinds button:has-text('Bonus to Armor Class')")
+        page.fill(".own-rules .rule-form input[type=number]", "9")
+        self.press(page, "Add this rule", ".own-rules")
+        self.shows(page, "A whole number from 1 to 5", ".own-rules")
+        self.assertEqual(self.rules(), [])
+        page.fill(".own-rules .rule-form input[type=number]", "2")
+        self.press(page, "Add this rule", ".own-rules")
+        self.came(self.rules, [{"type": "ac_bonus", "value": 2, "needsArmor": False}])
+        self.shows(page, "+2 to Armor Class", ".own-rules")
+        self.shows(page, "Rules (1)", ".own-row")
+        page.click("button[aria-label='Remove the rule: +2 to Armor Class']")
+        self.came(self.rules, [])
+        self.assertEqual(page.crashed, [])
+
+
 if __name__ == "__main__":
     unittest.main()
