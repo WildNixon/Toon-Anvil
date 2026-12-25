@@ -14,7 +14,7 @@ import { fromCopper } from '../core/rules2024.js';
 import { activeCampaign } from '../core/campaign.js';
 import * as live from '../core/live.js';
 import * as session from '../core/session.js';
-import { askSheet } from './kit.js';
+import { askSheet, atTheFoot, holdFocus } from './kit.js';
 import { CHEST, COINS, copperOf, countOf, readChest, readTrades, running, sideSays, sideWords, swapHere, trade, worthOf } from '../core/trade.js';
 
 /* ---- who is looking ---- */
@@ -45,8 +45,13 @@ export async function readAgain() {
   landed = mine;
   known = now;
   // One made this moment is not on the page yet, and must not miss this.
-  for (const p of [...places]) { if (p.node.isConnected || Date.now() - p.at < 5000) p.fill(); else places.delete(p); }
+  fillAll();
   return known;
+}
+function fillAll() {
+  const back = holdFocus();
+  for (const p of [...places]) { if (p.node.isConnected || Date.now() - p.at < 5000) p.fill(); else places.delete(p); }
+  back();
 }
 export const trades = () => known;
 /** A place that shows trades: `fill` runs now, and again whenever they changed while it is on the screen. */
@@ -59,17 +64,19 @@ export function shows(node, fill) {
 
 /** Do one step from a button. True when it was done; when not, the words say why. */
 export async function step(what, body, buttons = []) {
+  const back = holdFocus();
   for (const b of buttons) b.disabled = true;
   try {
     const out = await trade(what, body);
     ours.add(`${out.id}/${out.state}`);
+    if (what === 'change') made.set(out.id, out.rev);
     await afterwards();
     return out;
   } catch (err) {
     toast(err.message || String(err), 'bad');
     if (err.moved || err.gone) await readAgain();
     return null;
-  } finally { for (const b of buttons) b.disabled = false; }
+  } finally { for (const b of buttons) b.disabled = false; back(); }
 }
 
 /** Without a server nothing announces that heroes changed. */
@@ -117,12 +124,31 @@ export function slowed(sides, bags) {
   });
 }
 
+const looked = new Map();         // trade -> its sides as seen here
+const made = new Map();           // trade -> the rev made here
+/** Changed since they looked? A yes is for what they saw. */
+function changed(t) {
+  const now = JSON.stringify(t.sides.map((s) => [s.items.map((i) => [i.id, i.qty]), s.coins]));
+  if (!running(t) || !looked.has(t.id) || made.get(t.id) === t.rev) looked.set(t.id, now);
+  return looked.get(t.id) !== now;
+}
+
 /** A trade with its buttons. `done` closes what it stands in. */
 export function card(t, { done = () => {} } = {}) {
   const mine = myside(t);
   const at = seat();
   const [a, b] = t.sides;
   const box = el('article', { class: `trade-card is-${t.state}`, 'data-trade': t.id });
+  const other = changed(t);
+  if (other) {
+    box.append(el('div', { class: 'trade-warn', role: 'alert' }, el('p', {}, 'This trade was changed a moment ago. Look at both sides again.'),
+      act('I have seen it', () => {
+        looked.delete(t.id);
+        if (word?.dataset.trade === t.id) dropWord();
+        fillAll();
+      })));
+  }
+  const yes = (words, onClick) => { const button = act(words, onClick); button.disabled = other; return button; };
   const go = (what, body, said) => async () => {
     if (box.dataset.busy) return;
     box.dataset.busy = 'yes';
@@ -148,13 +174,16 @@ export function card(t, { done = () => {} } = {}) {
   const change = () => builder({ trade: t }).then((ok) => { if (ok) done(); });
   const rev = { rev: t.rev };
   if (running(t) && at === 'dm') {
-    if (t.state === 'waiting') row.append(act('Approve', go('approve', rev, became)));
+    if (t.state === 'waiting') row.append(yes('Approve', go('approve', rev, became)));
     row.append(act('Change it', change, 'ghost'), act('Refuse', async () => {
       const note = await askNote();
       if (note !== null) await go('refuse', { note }, 'Refused. They can read why.')();
     }, 'ghost'));
+  } else if (running(t) && db.mode !== 'server') {
+    // It came with a copy of a table. One person at one screen agrees with nobody.
+    row.append(act('Call it off', go('no', {}, 'Called off.'), 'ghost'));
   } else if (running(t) && mine) {
-    if (!mine.yes) row.append(act('Yes, trade', go('yes', rev, became)));
+    if (!mine.yes) row.append(yes('Yes, trade', go('yes', rev, became)));
     if (mine.hero !== CHEST) row.append(act('Change my side', change, 'ghost'));
     row.append(speaksFor(t.by) ? act('Call it off', go('no', {}, 'Called off.'), 'ghost') : act('No', go('no', {}, 'Turned down.'), 'ghost'));
   } else if (t.state === 'done' && at !== 'player') row.append(act('Take it back', go('back', {}, 'Taken back.'), 'ghost'));
@@ -197,19 +226,23 @@ function picker(id, bag, name, had, changed) {
   const box = el('div', { class: 'trade-pick' });
   const things = (bag.inventory || []).filter((x) => x && x.id);
   if (!things.length) box.append(el('p', { class: 'muted' }, 'No things here.'));
-  for (const it of things) {
+  // What is gone since stands here too, to be taken out.
+  const gone = (had?.items || []).filter((i) => !things.some((x) => x.id === i.id));
+  for (const it of [...gone, ...things]) {
+    const lost = gone.includes(it);
     const has = countOf(it);
-    const n = has > 1 ? el('input', { type: 'number', min: '1', max: String(has), step: '1', inputmode: 'numeric', value: String(picked.get(it.id) || 1),
+    const n = has > 1 && !lost ? el('input', { type: 'number', min: '1', max: String(has), step: '1', inputmode: 'numeric', value: String(picked.get(it.id) || 1),
       'aria-label': `How many ${it.name}`, hidden: !picked.has(it.id), onInput: () => { picked.set(it.id, Number(n.value)); changed(); } }) : null;
     const worn = [it.equipped && 'worn', it.attuned && 'attuned'].filter(Boolean).join(' and ');
     const tick = el('input', { type: 'checkbox', checked: picked.has(it.id), onChange: () => {
-      if (tick.checked) picked.set(it.id, n ? Number(n.value) : 1); else picked.delete(it.id);
+      if (tick.checked) picked.set(it.id, n ? Number(n.value) : lost ? has : 1); else picked.delete(it.id);
       if (n) n.hidden = !tick.checked;
       changed();
     } });
     box.append(el('div', { class: 'trade-thing' }, el('label', {}, tick, el('span', {}, it.name || 'Something', has > 1 ? ` x${has}` : '',
+      lost ? el('small', {}, ' Not there any more. Untick it to take it out.') : null,
       worn ? el('small', {}, ` ${worn[0].toUpperCase()}${worn.slice(1)}. It arrives neither worn nor attuned.`) : null,
-      seat() !== 'player' && worthOf(it) ? el('small', {}, ` ${fromCopper(worthOf(it))}${has > 1 ? ' each' : ''}`) : null)), n));
+      !lost && seat() !== 'player' && worthOf(it) ? el('small', {}, ` ${fromCopper(worthOf(it))}${has > 1 ? ' each' : ''}`) : null)), n));
   }
   const purse = bag.currency || {};
   box.append(el('div', { class: 'trade-coins', role: 'group', 'aria-label': `Coins from ${name}` }, COINS.map((c) => el('label', {},
@@ -225,7 +258,7 @@ function picker(id, bag, name, had, changed) {
 function wrong(side, bag) {
   for (const i of side.items) {
     const there = (bag.inventory || []).find((x) => x?.id === i.id);
-    if (!there) return `${i.name} is not there any more. Take it out.`;
+    if (!there) return `${i.name} is not there any more. Untick it to take it out.`;
     if (!Number.isInteger(i.qty) || i.qty < 1 || i.qty > countOf(there)) return `${side.name} has ${countOf(there)} ${i.name}.`;
   }
   if (Object.values(side.coins).some((n) => !Number.isInteger(n) || n < 0)) return 'Coins are whole numbers, and none of them below nothing.';
@@ -253,7 +286,8 @@ export function builder({ from = null, to = null, trade: t = null }) {
     const readSides = () => picks.map((p) => p.side());
     const sum = () => {
       const sides = readSides();
-      const bad = sides.map((s, i) => wrong(s, bags[i])).find(Boolean);
+      // The other side is not theirs to put right.
+      const bad = sides.map((s, i) => (picks[i].fixed ? '' : wrong(s, bags[i]))).find(Boolean);
       const some = sides.some((s) => sideWords(s).length);
       const heavy = some && !bad ? slowed(sides, bags) : [];
       const lines = sides.map((s) => el('p', {}, el('strong', {}, `${s.name} gives: `), sideSays(s)));
@@ -363,10 +397,10 @@ const dropWord = () => { word?.remove(); word = null; };
 function tell(words, id) {
   dropWord();
   word = el('div', { class: 'handout-notice trade-word', role: 'status' }, el('span', {}, words),
-    el('button', { type: 'button', class: 'act small', onClick: () => { dropWord(); openTrade(id); } }, 'Look'),
+    el('button', { type: 'button', class: 'act small', onClick: () => { openTrade(id); dropWord(); } }, 'Look'),
     el('button', { type: 'button', class: 'act ghost small', onClick: dropWord }, 'Later'));
   word.dataset.trade = id;
-  document.body.append(word);
+  atTheFoot(word);
 }
 
 const waitsForMe = (t) => (seat() === 'dm' ? t.state === 'waiting' : seat() === 'player' && t.state === 'open' && myside(t) && !myside(t).yes);
