@@ -593,7 +593,7 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
       ...(derived.shortRestEasesExhaustion && derived.exhaustion
         ? easeExhaustion(character, derived) : {}),
       ...passed.patch,
-      ...(ended?.events.length ? { concentration: null, concentrationSaves: null, concentrationLast: null } : {}),
+      ...(ended?.events.length ? { concentration: null, concentrationId: null, concentrationSaves: null, concentrationLast: null } : {}),
     },
     healed,
     rolled,

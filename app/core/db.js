@@ -842,7 +842,8 @@ export function changeRecord(kind, base, fn, { read = null, wait = 0 } = {}) {
 const lines = new Map();   // one for each record being changed right now
 
 /** A concentration that ended or a new day may end what others have from it. */
-const moves = (kind, was, now) => (kind === 'characters' ? was.concentrationId !== now.concentrationId
+const moves = (kind, was, now) => (kind === 'characters'
+  ? was.concentrationId !== now.concentrationId || was.concentration !== now.concentration
   : kind === 'campaigns' && was.day !== now.day);
 
 async function changeNow(kind, base, fn, wait) {
