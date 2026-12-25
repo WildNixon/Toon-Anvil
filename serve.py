@@ -2302,6 +2302,7 @@ class Handler(SimpleHTTPRequestHandler):
                     payload = giving.stop_rows(payload)
             if parts[1] == "characters" and player:
                 giving.clock_from_page(payload, before)
+                giving.owed_from_page(payload, before)
             if parts[1] == "characters" and before and "X-Toon-App" not in self.headers and "restore" not in query:
                 giving.hp_from_old_page(payload, before)
             payload["updatedAt"] = write_stamp()

@@ -536,12 +536,39 @@ def new_clock(hero, level=None) -> dict:
     return {"id": hero["concentrationId"], "name": spell, "key": key, **({"level": level} if level else {}), "time": dict(time)}
 
 
+HELD = ("concentration", "concentrationId", "concentrationSaves", "concentrationLast", "concentrationClock")
+
+
+def owed_from_page(hero, was) -> None:
+    """A player's page says what is paid for and not given yet. What they held
+    before it, and since when it waits, is as this side knew it at that save."""
+    if not isinstance(hero.get("toGive"), list) or hero["toGive"] == _dict(was).get("toGive"):
+        return
+    was = _dict(was)
+    known = {x["act"]: x for x in _owed(was) if _line(x.get("act"))}
+    out = []
+    for x in _owed(hero):
+        new = {k: v for k, v in x.items() if k not in ("was", "since")}
+        if _line(x.get("act")) and x["act"] in known:
+            new.update({k: known[x["act"]][k] for k in ("was", "since") if k in known[x["act"]]})
+        elif isinstance(x.get("was"), dict) and all(x["was"].get(k) == was.get(k) for k in HELD[:2]) \
+                and x.get("held") != was.get("concentrationId"):
+            new["was"] = {k: was.get(k) for k in HELD}
+        out.append(new)
+    hero["toGive"] = out
+
+
 def clock_from_page(hero, was) -> None:
     """A player's page says what was cast and from which slot. How long that
     lasts, and since when, is the server's to say. `longer` is the time that was
-    over when the spell was extended, and has to be that."""
-    clock, old = hero.get("concentrationClock"), _clock_of(_dict(was))
-    if clock and clock != _dict(was).get("concentrationClock"):
+    over when the spell was extended, and has to be that. A casting that is given
+    back brings the clock of the spell before it, as it was kept here."""
+    was = _dict(was)
+    clock, old, ident = hero.get("concentrationClock"), _clock_of(was), hero.get("concentrationId")
+    if ident and ident == was.get("concentrationId") == old.get("id") and hero.get("concentration") == old.get("name"):
+        hero["concentrationClock"] = was["concentrationClock"]
+    elif clock and clock != was.get("concentrationClock") and not any(
+            _dict(x.get("was")).get("concentrationClock") == clock and x["was"].get("concentrationId") == ident for x in _owed(was)):
         known = ("id", "name", "level")
         if old.get("over") and old.get("id") == _dict(clock).get("id") and _dict(clock).get("longer") == _span_of(old):
             known += ("longer",)

@@ -141,6 +141,50 @@ class ItEndsForGood(Doors):
         self.assertEqual(self.on("bob"), ["Worn out by Haste"])
 
 
+class HerOwnSave(Doors):
+    """A player's page says what was cast, and not since when."""
+
+    def test_given_back_it_ends_when_it_would_have(self):
+        self.fight(1, 1)
+        self.cast("ann", "Bless", "b-1")
+        for n, token in enumerate((None, self.dm)):
+            self.fight(5 + n, 1)
+            self.cast("ann", "Hold Person", f"p-{n}", f"owed-000{n}", token)
+            self.back("ann", f"owed-000{n}", token)
+            self.assertEqual(self.disk("characters", "ann")["concentrationClock"]["ends"]["round"], 11)
+        self.fight(11, 1)
+        self.assertIsNone(self.disk("characters", "ann")["concentration"])
+
+    def test_a_clock_taken_off_or_changed_stays(self):
+        self.fight(1, 1)
+        self.cast("ann", "Bless", "b-1")
+        clock = self.disk("characters", "ann")["concentrationClock"]
+        self.fight(9, 1)
+        for new in (None, {"id": "b-1", "name": "Bless", "level": 4}, {**clock, "time": {"rounds": 99}, "ends": None}):
+            with self.subTest(new):
+                self.change("ann", concentrationClock=new)
+                self.assertEqual(self.disk("characters", "ann")["concentrationClock"], clock)
+
+    def test_a_page_cannot_make_an_old_spell_wait(self):
+        self.haste()
+        self.cast("ann", "Hold Person", "p-1", "owed-0001")
+        self.fight(1, 2)
+        owed = self.disk("characters", "ann")["toGive"]
+        was = {"concentration": "Haste", "concentrationId": "h-1"}
+        self.change("ann", toGive=[{**owed[0], "was": was}, {"act": "owed-0002", "name": "X", "held": "p-1", "was": was}])
+        self.assertEqual([x.get("was") for x in self.disk("characters", "ann")["toGive"]], [None, None])
+
+    def test_nor_say_how_long_the_old_one_had(self):
+        self.fight(1, 1)
+        self.cast("ann", "Bless", "b-1")
+        now = self.disk("characters", "ann")
+        was = {k: now.get(k) for k in HELD}
+        self.change("ann", concentration="Bane", concentrationId="b-2", concentrationClock=None, toGive=[
+            {"act": "owed-0001", "name": "Bane", "held": "b-2", "since": {"round": 1}, "was": {**was, "concentrationClock": {**was["concentrationClock"], "time": {"minutes": 999}}}}])
+        one = self.disk("characters", "ann")["toGive"][0]
+        self.assertEqual((one["was"]["concentrationClock"], one["since"]), (was["concentrationClock"], {"fight": "f-1", "round": 1, "of": "c2"}))
+
+
 class NoServer(unittest.TestCase):
     """The same in core/giving.js, and both say the same."""
     node, SETUP = rules.TheSheet.node, WithoutAServer.SETUP
