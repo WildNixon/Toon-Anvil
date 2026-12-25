@@ -10,6 +10,7 @@ from unittest import mock
 
 import tests.test_words as words
 from tests._harness import ROOT, serve, table
+from tests.test_handouts import LATE
 from tests.test_private import Seated
 from tests.test_words import CAMPAIGN, Screens
 
@@ -222,6 +223,20 @@ class OnTheScreens(Screens):
 
     def pages(self):
         return [json.loads(p.read_text(encoding="utf-8")) for p in (self.sandbox.data / "pages").glob("*.json")]
+
+    def test_hidden_again_while_it_is_still_being_shown(self):
+        self.host()
+        self.keep("pages", {**PAGE, "shown": False})
+        phone, page = self.open("table", token=self.seat("Kim", "kim")), self.desk(token=self.dm)
+        self.press(page, "Pages 1")
+        page.click(".book-row:has-text('The Weir')")
+        page.evaluate(LATE, [2400, "/api/"])
+        self.press(page, "Players can see this page")
+        self.shows(phone, "Notes from the DM", "main")
+        self.press(page, "Hidden from players")
+        self.until(phone, "() => !document.querySelector('.dm-notes')")
+        self.assertEqual(self.pages()[0]["shown"], False)
+        self.until(page, "() => document.querySelector('.book-shown [aria-pressed=true]').textContent === 'Hidden from players'")
 
     def test_the_dm_writes_one_and_a_player_reads_it(self):
         self.host()

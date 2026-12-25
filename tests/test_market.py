@@ -706,6 +706,8 @@ class OneThingToOneHero(Screens):
           const pick = (n, id) => { at(n).value = id; at(n).dispatchEvent(new Event('change')); };
           const first = at(0).nextElementSibling; const second = at(1)?.nextElementSibling;
           pick(0, 'bo'); pick(1, 'kim'); first?.click(); first?.click(); second?.click(); }""")
+        # The line goes once the first gift is saved and in the Story, and then another may begin.
+        self.until(page, "(n) => document.querySelectorAll('select[data-give]').length === n", was - 1)
         self.shows(page, "to Bo Reed")
         page.wait_for_timeout(400)
         self.assertEqual((len(self.pack("bo")), len(self.pack("kim"))), (1, 3))

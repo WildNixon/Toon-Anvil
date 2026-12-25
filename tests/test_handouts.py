@@ -229,6 +229,12 @@ PASTE = """async ([sel, b64, type]) => { const d = new DataTransfer();
   document.querySelector(sel).dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }"""
 
 
+# Slow wifi: what this screen saves is on its way for a while. `[ms, path]`, in the page's quick time.
+LATE = """([ms, path]) => { const own = window.fetch; window.fetch = async (u, o) => {
+  if ((o?.method || 'GET') !== 'GET' && String(u).includes(path)) await new Promise((ok) => setTimeout(ok, ms));
+  return own(u, o); }; }"""
+
+
 class AtTheTable(Screens):
     def setUp(self):
         super().setUp()
@@ -313,6 +319,35 @@ class AtTheTable(Screens):
         self.give(desk, "Bo Reed", also=[])
         self.up(bo)
         self.came(lambda: self.disk("pages", "pg-h")["pictureWho"], ["kim", "bo"])
+
+    def test_taken_back_while_it_is_still_being_shown(self):
+        self.write()
+        kim, bo = self.open("table", token=self.kim), self.open("table", token=self.bo)
+        desk = self.desk()
+        self.entry(desk)
+        desk.evaluate(LATE, [2400, "/api/"])
+        # Two heroes, one straight after the other: both get it.
+        self.give(desk, "Kim Ironhand")
+        self.up(kim)
+        self.give(desk, "Bo Reed")
+        self.up(bo)
+        self.press(desk, "Take it back")
+        self.up(kim, False)
+        self.up(bo, False)
+        self.assertEqual(self.disk("pages", "pg-h")["shown"], False)
+        self.until(desk, "() => !document.querySelector('.handout-now').innerText.includes('Take it back')")
+        self.assertEqual(desk.locator(".reveal-done").count(), 0, "nothing says that it is shown")
+        self.assertEqual([p.crashed for p in (kim, bo, desk)], [[], [], []])
+
+    def test_a_line_that_is_long_on_its_way_reaches_the_open_chronicle(self):
+        self.write()
+        bo, desk = self.open("chronicle", token=self.bo), self.desk()
+        self.entry(desk)
+        desk.evaluate(LATE, [4000, "/api/events"])
+        self.give(desk)
+        self.up(bo)
+        bo.keyboard.press("Escape")
+        self.shows(bo, "From the DM: The letter", "main")
 
     def test_one_line_one_notice_and_one_undo(self):
         self.write(shown=False, pictureWho="party", tonight=True)
