@@ -281,7 +281,7 @@ function yourTurn(at) {
         Object.entries(rules.stances).map(([id, s]) => press(s.name, draft.stance === id, '', set({ stance: id }))),
         el('p', { class: 'fine' }, rules.stances[draft.stance]?.does)),
     scene.simple || probe ? null : hand(at),
-    scene.helped ? null : el('label', { class: 'talk-tick' }, el('input', { type: 'checkbox', checked: draft.help, 'data-talk-help': '',
+    scene.helped ? null : el('label', { class: 'talk-tick' }, el('input', { type: 'checkbox', checked: draft.help, 'data-keep': `talk:help:${key}`,
       onChange: (e) => { draft.help = e.target.checked; } }), 'Somebody helps me', el('small', {}, 'Once in a talk')),
     draft.approach ? rolling(at, d) : el('p', { class: 'fine' }, 'Pick a way to go on.'),
     prepared(at),

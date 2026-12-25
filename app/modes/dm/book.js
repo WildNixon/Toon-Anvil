@@ -30,6 +30,7 @@ import {
   isShownPage, partsOf, removePage, removePart, shownTo, sorter,
 } from '../../core/pages.js';
 import { questFields } from './quests.js';
+import { personFields } from './social.js';
 import { eventFields } from './timeline.js';
 import { lineOf } from '../../core/timeline.js';
 import { questStart, stateOf, STATES } from '../../core/quests.js';
@@ -828,6 +829,7 @@ const PANES = {
       text('want', 'Wants', open, { long: true, placeholder: 'What they want' }),
       standingField({ key: `people:${p.id}:disposition`, value: Number(p.disposition) || 0, most: 10, open,
         save: (n) => SAVES.people(p.id, { disposition: n }) }),
+      personFields(p, async (fn) => { await amendPerson(p.id, (now) => changeRecord('npcs', now, fn)); return mustFind(everybody, p.id); }),
       notes(p, say),
     ];
   },

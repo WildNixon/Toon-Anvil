@@ -16,7 +16,7 @@
  * whatever a screen offers, and these panels do not offer it.
  */
 
-import { getState, setState, sources, el, sign } from '../../core/store.js';
+import { getState, setState, sources, el, sign, toast } from '../../core/store.js';
 import { rollHistory, onRoll } from './rollcard.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
@@ -78,7 +78,10 @@ export function refreshFeeds(root) {
 
 /** The kinds a screen showing this must re-read on. */
 export const LIVE_KINDS = ['encounters', 'table', 'characters', 'campaigns',
-  'maps', 'npcs', 'events'];
+  'maps', 'npcs', 'events', 'scenes'];
+
+// What the talk a phone is shown is made of: the names in it go by who is shown.
+const TALK_NEWS = ['scenes', 'table', 'npcs', 'campaigns'];
 
 // What a map answer is made of. A blow in the fight is none of it. A person is:
 // a pin that opens one says so only while the DM shows them.
@@ -94,10 +97,14 @@ export async function refreshLive(news = null) {
   // A hero alone changes nothing below. A table can: it decides who may see.
   if (news && !news.gap && news.changes?.length && !staleSince
     && news.changes.every((c) => ['characters', 'events'].includes(c.kind))) { await heroes; return; }
+  // A turn of the talk is no news of the fight, the world or the map.
+  if (news && !news.gap && news.changes?.length && !staleSince
+    && news.changes.every((c) => ['characters', 'events', 'scenes'].includes(c.kind))) { await Promise.all([heroes, readTalk()]); return; }
   // Lost is not gone: the last world stays, and is asked for again.
   const lost = (err) => { if (!err?.refused) askAgain(); };
   // Together, because none of them needs the answer of another.
-  await Promise.all([heroes, readFight(),
+  const talks = !news || news.gap || !news.changes?.length || news.changes.some((c) => TALK_NEWS.includes(c.kind));
+  await Promise.all([heroes, readFight(), talks ? readTalk() : null,
     activeCampaign().then((c) => { campaign = c; }, lost),
     dmTables ? null : dataFile('dm-tables.json', null).then((t) => { dmTables = t; }, () => {})]);
   // The DM put another map on the table: everybody goes there.
@@ -144,6 +151,35 @@ async function readFight() {
     askAgain();
   }
 }
+
+/* ---- the talk that is on ---- */
+
+let talk = null;          // what the server sent of it, or null
+let talkReads = 0;
+let sceneside = null;     // its card, fetched for the first talk and not for every phone
+
+async function readTalk() {
+  talkReads += 1;
+  const mine = talkReads;
+  if (!session.isOpen() || session.isDm()) { talk = null; return; }
+  try {
+    // Two can be on for a moment: the one that opened first is the one.
+    const now = (await db.list('scenes')).filter((s) => !s._error && s.state === 'live')
+      .sort((a, b) => String(a.liveAt || '').localeCompare(String(b.liveAt || '')))[0] || null;
+    if (now && !sceneside) {
+      const card = await again(() => import('./sceneside.js'));
+      await card.ready();
+      sceneside = card;
+    }
+    if (mine !== talkReads) return;
+    if (talk && !now) toast('The talk is over.');
+    talk = now;
+  } catch { /* the last one stays, as the fight does */ }
+}
+
+/** The card for the talk, or null. In a fight it is one line. */
+export const talkPanel = (redraw) => (session.isOpen() && !session.isDm()
+  ? sceneside?.scenePanel(talk, redraw, { fight: fightIsOn() }) || null : null);
 
 async function readMap() {
   const id = looking || tableMap;
@@ -343,6 +379,8 @@ export function railPanels(redraw, { act = null } = {}) {
     }
     // Between turns: the one thing a player may want to do is react.
     if (fightIsOn()) out.push(...fightside.betweenTurns(record, redraw));
+    const said = talkPanel(redraw);
+    if (said) out.push(said);
     const world = worldStrip();
     if (world) out.push(fold('The world', world, false));
     if (fightIsOn()) {

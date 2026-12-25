@@ -38,7 +38,7 @@ import { notesPanel, questsPanel, readNotes, shownEvents, wantedOnTable } from '
 // too - see components/liveside.js.
 import {
   LIVE_KINDS, refreshLive, liveMap, liveRecord, liveCampaign, turnBanner,
-  fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId, fightAsks,
+  fightPanel, dicePanel, refreshFeeds, fightIsOn, lookAt, liveMaps, tableMapId, fightAsks, talkPanel,
 } from '../../ui/components/liveside.js';
 
 export const title = 'Table';
@@ -155,6 +155,8 @@ function paint() {
 
   // While it lasts the fight comes before the heroes: on a phone the order of
   // turns is what everybody is waiting on. A wide screen shows both at once.
+  const talk = talkPanel(draw);
+  if (talk) container.append(talk);
   const cols = el('div', { class: 'party-cols' });
   const heroes = heroesPanel();
   const side = el('div', { class: 'party-side' }, sidePanels());
