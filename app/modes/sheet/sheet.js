@@ -101,22 +101,13 @@ let redrawRail = null;      // renews the side panels and leaves the hero alone
 
 export async function render(root) {
   container = root;
-  // The rail needs the table before it can draw it. Solo play skips the
-  // fetch entirely - there is nothing to ask the server about.
-  if (session.isOpen() && !session.isDm()) {
-    await refreshLive().catch(() => { /* the rail simply stays empty */ });
-    // A newer render took over while this one read. Carrying on marked the
-    // wrong root as drawn, and the side panels then never moved again.
-    if (container !== root) return;
-  }
-  await readOwnSpells();
-  if (container !== root) return;
-  draw();
-  drawn = root;
-
   // Redraw when the DM moves the fight on. Drop the previous listener
   // first: this mode is re-rendered on every mode switch, and stacking
   // them paints this screen over whatever replaced it.
+  //
+  // Before the first read, not after the drawing. The last listener may have
+  // let go already, and what changed while this one read was then told to
+  // nobody: a save that was asked never came, and one that was settled stayed.
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe(LIVE_KINDS, async (news) => {
     if (container?.dataset.rendered !== 'sheet') {
@@ -131,6 +122,19 @@ export async function render(root) {
     // in that moment took 5 damage instead of the number typed.
     if (container === drawn) (redrawRail || draw)();
   });
+
+  // The rail needs the table before it can draw it. Solo play skips the
+  // fetch entirely - there is nothing to ask the server about.
+  if (session.isOpen() && !session.isDm()) {
+    await refreshLive().catch(() => { /* the rail simply stays empty */ });
+    // A newer render took over while this one read. Carrying on marked the
+    // wrong root as drawn, and the side panels then never moved again.
+    if (container !== root) return;
+  }
+  await readOwnSpells();
+  if (container !== root) return;
+  draw();
+  drawn = root;
 }
 
 /** The rules' spells with this table's own behind them, once a hero needs one. */

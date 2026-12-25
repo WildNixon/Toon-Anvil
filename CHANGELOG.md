@@ -52,6 +52,11 @@ The fight keeps the turn. The plan and its reasons are in `docs/COMBAT.md` and
 - A player is still never sent what the DM keeps: a foe's save, the damage
   waiting on it, legendary actions left, or whether the breath is back.
 
+### Fixed
+- **A phone misses nothing while it draws itself again.** What the DM did in
+  that moment was told to nobody, so Play and Party could go on showing the
+  fight as it was: a save that never came, or one already settled.
+
 ## [3.6.1] - 2026-12-24
 
 Your own homebrew comes in, and the sheet applies rules it only used to show.

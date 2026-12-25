@@ -48,21 +48,15 @@ let unsubscribe = null;
 let events = [];
 let skies = null;
 
+let drawn = null;           // the last root render() finished drawing
+let wanted = null;          // a pin or note to open, until a render has opened it
+
 export async function render(root) {
   container = root;
-  const want = wantedOnTable();
-  await refresh();
-  if (want?.map) {
-    await lookAt(want.map).catch(() => {});
-    openPin(`table:${want.map}`, want.pin || null);
-    tab = 'map';
-  }
-  draw();
-  if (want) showWanted(want);
-
   // Re-read when the DM changes the fight. Subscribing on every render would
   // stack listeners - each mode is re-rendered on mode switches and on live
-  // updates - so the previous one is dropped first.
+  // updates - so the previous one is dropped first. And before the first read:
+  // what changed while this one read was told to nobody (see sheet.js).
   if (unsubscribe) unsubscribe();
   unsubscribe = live.subscribe([...LIVE_KINDS, 'pages', 'notes'],
     async (news) => {
@@ -77,7 +71,10 @@ export async function render(root) {
       await refreshBoard();
       return;
     }
-    if (news.changes.length && news.changes.every((c) => c.kind === 'notes')) { draw(); return; }
+    if (news.changes.length && news.changes.every((c) => c.kind === 'notes')) {
+      if (container === drawn) draw();
+      return;
+    }
     // The DM writes in a hidden page and every phone hears that pages changed.
     if (!news.gap && news.changes.every((c) => c.kind === 'pages')) {
       if (!await readNotes()) return;
@@ -85,8 +82,23 @@ export async function render(root) {
       await readLog();
     } else await refresh(news);
     await mapIdle();
-    if (container.dataset.rendered === 'table') draw();
+    // A render still on its way draws this itself.
+    if (container === drawn && container.dataset.rendered === 'table') draw();
   });
+
+  wanted = wantedOnTable() || wanted;
+  await refresh();
+  if (container !== root) return;        // a newer render took over
+  const want = wanted;
+  wanted = null;
+  if (want?.map) {
+    await lookAt(want.map).catch(() => {});
+    openPin(`table:${want.map}`, want.pin || null);
+    tab = 'map';
+  }
+  draw();
+  drawn = root;
+  if (want) showWanted(want);
 }
 
 async function refresh(news = null) {
