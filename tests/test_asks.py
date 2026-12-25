@@ -484,6 +484,8 @@ class TheDesk(Table):
         box = "select[aria-label='How Berserker rolls']"
         self.assertNotIn("Bloodied", dm.locator(box).inner_text())
         self.shows(dm, "Advantage within 10 feet of Hobgoblin Captain", ".acts-aim")
+        # The other window starts from this turn, so the table must have it first.
+        self.came(lambda: (lambda f: f["combatants"][f["turn"]]["name"])(self.shared()), "Berserker")
         shown = self.shared()
         for c in shown["combatants"]:
             if c["name"] == "Berserker":
