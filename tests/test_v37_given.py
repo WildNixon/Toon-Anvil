@@ -444,10 +444,12 @@ class TwoLanguages(unittest.TestCase):
             out.push([now, off.map((e) => e.id), g.rowWithout(hero.effects, st.off, was, 'c4')]);
             return out;
           })));"""
-        done = subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT / "app/core/giving.js")],
-                              input=json.dumps(stories), capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["node", "--input-type=module", "-e", js, (ROOT / "app/core/giving.js").as_uri()],
+                              input=json.dumps(stories), capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-        for i, (st, theirs) in enumerate(zip(stories, json.loads(done.stdout), strict=True)):
+        got = json.loads(done.stdout)
+        self.assertEqual(len(got), len(stories))
+        for i, (st, theirs) in enumerate(zip(stories, got)):
             self.assertEqual(told(st), theirs, f"story {i}")
 
 

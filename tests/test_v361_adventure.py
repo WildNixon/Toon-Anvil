@@ -161,7 +161,7 @@ class FromTheDropToTheFight(Mill):
         page.locator(".adv-contents").wait_for()
         self.turn(page, "1. The Traitor's Yard")
         # The boxes look like boxes, a table is a table, and the book's own code is only words.
-        self.assertEqual(page.locator(".adv-box.is-read .link-view").inner_text().strip(), BOX)
+        self.came(lambda: page.locator(".adv-box.is-read .link-view").inner_text().strip(), BOX)
         self.assertEqual(page.locator(".adv-box.is-side td").all_inner_texts(), ["1", "A SECRETKEY"])
         self.assertIn("<img", page.locator(".book-pane").inner_text())
         self.assertIsNone(page.evaluate("() => window.hacked ?? null"))

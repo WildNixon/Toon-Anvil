@@ -188,7 +188,7 @@ class TheList(unittest.TestCase):
           const at = process.argv[1];
           globalThis.fetch = async (u) => ({ ok: true, json: async () => JSON.parse(await readFile(new URL(u), 'utf8')) });
           globalThis.location = { origin: '', hostname: 'localhost' };
-          const json = async (p) => JSON.parse(await readFile(`${at}/app/data/${p}`, 'utf8'));
+          const json = async (p) => JSON.parse(await readFile(new URL(`${at}/app/data/${p}`), 'utf8'));
           const { derive } = await import(`${at}/app/core/derive.js`);
           const { catalogue, fromList } = await import(`${at}/app/core/giving.js`);
           const { readRolls } = await import(`${at}/app/core/tilts.js`);
@@ -212,7 +212,7 @@ class TheList(unittest.TestCase):
             }
           }
           process.stdout.write(JSON.stringify(dead));"""
-        done = subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT)], capture_output=True, text=True, timeout=120)
+        done = subprocess.run(["node", "--input-type=module", "-e", js, ROOT.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual(json.loads(done.stdout), [])
 

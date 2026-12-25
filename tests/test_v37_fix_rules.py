@@ -420,10 +420,10 @@ class TheSheet(unittest.TestCase):
             self.skipTest("node is not installed")
         js = """
           const { readFile } = await import('node:fs/promises');
-          const at = process.argv[1]; const given = JSON.parse(process.argv[2]);
+          const at = process.argv[1]; const given = JSON.parse((await import('node:fs')).readFileSync(0, 'utf8'));
           globalThis.fetch = async (u) => ({ ok: true, json: async () => JSON.parse(await readFile(new URL(u), 'utf8')) });
           globalThis.location = { origin: '', hostname: 'localhost' };
-          const json = async (p) => JSON.parse(await readFile(`${at}/app/data/${p}`, 'utf8'));
+          const json = async (p) => JSON.parse(await readFile(new URL(`${at}/app/data/${p}`), 'utf8'));
           const { derive } = await import(`${at}/app/core/derive.js`);
           const g = await import(`${at}/app/core/giving.js`);
           const sources = { srdEffects: await json('srd-effects.json') };
@@ -436,8 +436,8 @@ class TheSheet(unittest.TestCase):
           const sheet = (cls, level, ...keys) => derive(hero(cls, level, lay(...keys)), sources);
           const out = await (async () => {""" + body + """})();
           process.stdout.write(JSON.stringify(out));"""
-        done = subprocess.run(["node", "--input-type=module", "-e", js, str(ROOT), json.dumps(given)],
-                              capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["node", "--input-type=module", "-e", js, ROOT.as_uri()], input=json.dumps(given),
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         return json.loads(done.stdout)
 

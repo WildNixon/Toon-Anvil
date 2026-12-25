@@ -533,7 +533,7 @@ class Alone(Table):
               return Boolean(other && (await real.get('chests', other.id)));
             })() }));
         """
-        done = subprocess.run(["node", "--input-type=module", "-e", js, (serve.ROOT / "app").as_uri()], capture_output=True, text=True, timeout=60,
+        done = subprocess.run(["node", "--input-type=module", "-e", js, (serve.ROOT / "app").as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=60,
                               input=json.dumps({"heroes": [hero(h) for h in HEROES], "steps": steps,
                                                 "camp": {"id": "camp", "name": "Camp", "day": 4, "active": True}}))
         self.assertEqual(done.returncode, 0, done.stderr)

@@ -34,7 +34,7 @@ class Rules(unittest.TestCase):
           const t = await import(`${at}/core/transfer.js`);
           const bare = async (store, kind) => (await store.list(kind)).map(({ updatedAt, ...r }) => r);
         """ + body
-        done = subprocess.run(["node", "--input-type=module", "-e", js, (serve.ROOT / "app").as_uri()], capture_output=True, text=True,
+        done = subprocess.run(["node", "--input-type=module", "-e", js, (serve.ROOT / "app").as_uri()], capture_output=True, text=True, encoding="utf-8",
                               timeout=60, input=json.dumps(given))
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
