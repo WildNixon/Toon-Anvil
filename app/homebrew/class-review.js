@@ -8,11 +8,11 @@ import { cap, el, listsHere } from '../core/store.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS } from '../core/rules2024.js';
 import { afterPress, field, select, typed } from './correct.js';
 import { partRow, placeOf, small, title } from './origin.js';
-import { CASTS_AS, GREAT, MIND, benchedPart, cell, classWarns, columnsOn, newColumn, newEntry, newFeature, newList, newPool, poolProblem } from './class.js';
+import { CASTS_AS, GREAT, MIND, benchedPart, cell, classWarns, columnsOn, countedOn, newColumn, newEntry, newFeature, newList, newPool, poolProblem } from './class.js';
 
 const LEVELS = Array.from({ length: 20 }, (_, i) => i + 1);
 const FEATS_AT = [4, 6, 8, 10, 12, 14, 16];
-const RESTS = [['short', 'On a short or long rest'], ['long', 'On a long rest']];
+const rests = (p) => [['short', 'All on a short or long rest'], ['one', `${p.back > 1 ? p.back : 'One'} back on a short rest, all on a long rest`], ['long', 'All on a long rest']];
 const CHANGES = [['never', 'Never'], ['level', 'One of them at each new level'], ['rest', 'After a long rest']];
 const HOW = [['none', 'It does not cast'], ['as', 'It casts as a class of the rules does'], ['points', 'It pays for spells with what it can spend']];
 
@@ -41,7 +41,7 @@ export function classReview(o, hooks) {
   const numbers = [['', 'Choose'], ...o.columns.filter((c) => c.kind === 'number').map((c) => [c.uid, c.name || 'A column with no name'])];
   const dice = o.columns.filter((c) => c.kind === 'die').map((c) => [c.uid, c.name || 'A column with no name']);
   const box = (heading, words, ...inside) => el('section', { class: 'hb-part' }, el('h4', {}, heading), words ? el('p', { class: 'muted' }, words) : null, ...inside);
-  const gone = (some, x, called) => small('Remove', () => { some.splice(some.indexOf(x), 1); draw(); }, { 'aria-label': `Remove ${called}` });
+  const gone = (some, x, called, then = null) => small('Remove', () => { some.splice(some.indexOf(x), 1); then?.(); draw(); }, { 'aria-label': `Remove ${called}` });
   const fold = (keep, sum, open, ...inside) => el('details', { class: 'hb-feature', 'data-keep': `${at}:${keep}`, open, 'data-opened': String(open) }, el('summary', {}, sum), el('div', { class: 'hb-body' }, ...inside));
 
   /* ---- the facts ---- */
@@ -82,7 +82,7 @@ export function classReview(o, hooks) {
         field('It is', pick([['number', 'A number'], ['die', 'A die']], c.kind, `${c.uid}:kind`, (v) => { c.kind = v; }))),
       twenty(c.values, c.kind, c.uid, c.name || 'This column'),
       el('p', { class: 'muted' }, `${uses.length ? `Used for ${uses.join(', ')}.` : 'It is only shown.'}${c._read ? ' Read from the table on the page.' : ''}`),
-      el('div', { class: 'btnrow' }, gone(o.columns, c, c.name || 'this column')));
+      el('div', { class: 'btnrow' }, gone(o.columns, c, c.name || 'this column', () => letGo(o, c))));
   }), el('div', { class: 'btnrow' }, small('Add a number', () => { const c = newColumn({ _open: true }); o.columns.push(c); hooks.redrawAt(`${at}:${c.uid}:name`); })));
 
   /* ---- what it can spend ---- */
@@ -93,7 +93,7 @@ export function classReview(o, hooks) {
     const own = plain ? null : field('Written out', text(p, 'max', `${p.uid}:formula`, wrong && p.max ? { 'aria-invalid': 'true' } : {}));
     if (own) hint(own, wrong && p.max ? wrong : '1 + int, or 2 * pb');
     return el('div', { class: 'hb-one' }, el('div', { class: 'hb-head' }, field('Name', text(p, 'name', `${p.uid}:name`, { maxlength: '60' })), amount, own,
-      field('It comes back', pick(RESTS, p.recharge, `${p.uid}:recharge`, (v) => { p.recharge = v; })),
+      field('It comes back', pick(rests(p), p.recharge, `${p.uid}:recharge`, (v) => { p.recharge = v; })),
       field('The most at once', pick([['', 'No limit'], ...numbers.slice(1)], p.most, `${p.uid}:most`, (v) => { p.most = v; })),
       field('Each one is a die', pick([['', 'No'], ...dice], p.die, `${p.uid}:die`, (v) => { p.die = v; }))),
     el('div', { class: 'btnrow' }, gone(o.pools, p, p.name || 'this')));
@@ -142,10 +142,11 @@ export function classReview(o, hooks) {
   /* ---- its features ---- */
   const levelField = (f) => field('Level', el('input', { type: 'number', min: '1', max: '20', value: String(f.level), 'data-keep': `${at}:${f.id}:level`,
     onInput: typed((e) => { f.level = Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)); f._guess = false; }) }));
+  const counted = countedOn(o);
   const own = o.features.map((f, i) => [f, i]).filter(([f]) => !f._list).sort(([a], [b]) => a.level - b.level);
   const row = el('div', { class: 'btnrow' }, small('Add a feature', () => { const f = newFeature(o); o.features.push(f); hooks.redrawAt(`${placeOf(o, f)}:name`); }, { class: 'act ghost small hb-add' }));
   if (o._taken) row.append(small(`Put ${o._taken.f.name || 'it'} back`, () => { o.features.splice(o._taken.i, 0, o._taken.f); o._taken = null; draw(); }, { class: 'act ghost small hb-undo' }));
-  const features = box('Features', null, ...own.map(([f, i]) => partRow(o, f, i, 'feature', parts, { shut: true, more: [levelField(f)],
+  const features = box('Features', null, ...own.map(([f, i]) => partRow(o, f, i, 'feature', parts, { shut: true, more: [levelField(f)], counted: counted(f),
     lead: el('span', { class: 'lvl ghost' }, `L${f.level}${f._guess ? ', a guess' : ''}`) })), row);
 
   const warns = classWarns(o);
@@ -156,6 +157,13 @@ export function classReview(o, hooks) {
     leftOut(o, at, draw), facts, features, columns, pools, lists, magic, area('About it, in words', 'about', '4'),
     el('div', { class: 'btnrow' }, el('button', { type: 'button', class: 'act', onClick: hooks.save }, 'Save'), el('button', { type: 'button', class: 'act ghost', onClick: hooks.discard }, o._saved ? 'Close' : 'Discard')));
   return panel;
+}
+
+/** A column that is taken away is let go by what was set to it here. A list keeps the numbers it had. */
+function letGo(o, c) {
+  for (const p of o.pools) for (const k of ['max', 'most', 'die']) if (p[k] === c.uid) p[k] = '';
+  for (const l of o.lists) if (l.count === c.uid) Object.assign(l, { count: '', values: [...c.values] });
+  if (o.cast.most === c.uid) o.cast.most = '';
 }
 
 /** What the page has and its level table does not name: most often a subclass's. Nothing is thrown away unasked. */

@@ -14,7 +14,7 @@
  * this screen simply does not offer it.
  */
 
-import { getState, sources, el, keeping, toast } from '../../core/store.js';
+import { classNamed, getState, sources, el, keeping, toast } from '../../core/store.js';
 import * as session from '../../core/session.js';
 import * as live from '../../core/live.js';
 import { wholeLog } from '../../core/events.js';
@@ -265,7 +265,7 @@ function heroesPanel() {
   return box;
 }
 
-const lineOf = (c) => (c.classes || []).map((k) => `${String(k.class || '').replace(/^./, (x) => x.toUpperCase())} ${k.level}`).join(' / ');
+const lineOf = (c) => (c.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ');
 
 function heroCard(character, { own, up }) {
   const d = sheet(character);

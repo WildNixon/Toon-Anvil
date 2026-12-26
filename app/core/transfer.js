@@ -10,7 +10,7 @@
 
 import { KINDS, readable } from './db.js';
 import { ABILITIES } from './rules2024.js';
-import { isObject } from './store.js';
+import { inWords, isObject } from './store.js';
 
 export const BACKUP_FORMAT = 'toon-anvil-backup';
 // An older app must refuse a file it would leave something out of, and only that one. 3.0.1 reads
@@ -143,7 +143,10 @@ export function tidyHero(data) {
 
 /**
  * Read a file's text. { heroes, records, events } or { error }.
- * `records` is null for a file that holds a single hero.
+ * `records` is null for a file that holds a single hero. A backup says in
+ * `warnings` which hero has a class that is neither in it nor in `classIds`:
+ * the sheet of such a hero says so and counts nothing on it, and everything
+ * else in the file is good.
  */
 export function readFile(text, classIds = null) {
   let data;
@@ -178,8 +181,15 @@ export function readFile(text, classIds = null) {
     }
     if (rows.length) records[kind] = rows;
   }
+  const known = classIds && new Set([...classIds, ...(records.homebrew || []).filter((r) => r.kind === 'class').map((r) => r.id)]);
+  const warnings = [];
   for (const h of records.characters || []) {
-    const wrong = heroProblems(h, classIds);
+    const wrong = heroProblems(h);
+    const odd = known && !wrong.length ? [...new Set(h.classes.map((c) => c.class.toLowerCase()))].filter((id) => !known.has(id)) : [];
+    if (odd.length) {
+      warnings.push(`${h.name || h.id} has ${odd.length > 1 ? 'classes that are' : 'a class that is'} not in this file and not here: ${inWords(odd)}. `
+        + `The hero comes back, and ${odd.length > 1 ? 'those classes count once they are' : 'that class counts once it is'} added.`);
+    }
     if (wrong.length) {
       return { error: `${h.name || h.id} is damaged. ${wrong.join(' ')} Nothing was changed.` };
     }
@@ -188,7 +198,7 @@ export function readFile(text, classIds = null) {
   if (!Array.isArray(events) || !events.every((e) => isObject(e) && typeof e.type === 'string')) {
     return { error: 'Its Story is damaged. Nothing was changed.' };
   }
-  return { heroes: records.characters || [], records, events, exportedAt: data.exportedAt };
+  return { heroes: records.characters || [], records, events, exportedAt: data.exportedAt, ...(warnings.length ? { warnings } : {}) };
 }
 
 /* ------------------------------------------------------------------ */

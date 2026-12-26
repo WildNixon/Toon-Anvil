@@ -11,7 +11,7 @@
  * read without a name, which is how the store leaves those lines out.
  */
 
-import { getState, plainLinks, refs, sources, watch } from '../core/store.js';
+import { classNamed, getState, plainLinks, refs, sources, watch } from '../core/store.js';
 import { compendium, compendiumWithCustom, db } from '../core/db.js';
 import { CAMPAIGN_KEY, castOf, listMaps, mapIsShown } from '../core/campaign.js';
 import { CATEGORIES, describe, EVENT_TYPES, forCampaign, wholeLog } from '../core/events.js';
@@ -198,7 +198,7 @@ function makeHeld(seat) {
   function drawHeroes() {
     const own = getState().characterId;
     put('heroes', (getState().characters || []).map((c) => ({ id: c.id, name: said(c.name) || 'Unnamed',
-      about: (c.classes || []).map((k) => `${cap(k.class)} ${k.level}`).join(' / ') || 'Still being made',
+      about: (c.classes || []).map((k) => `${classNamed(k.class)} ${k.level}`).join(' / ') || 'Still being made',
       record: { hero: c, own: !dm && (session.isOpen() ? session.mayEdit(c) : c.id === own) } })));
   }
 

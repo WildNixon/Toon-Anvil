@@ -4,7 +4,7 @@
  * record at once, so a redraw or a refused save loses none of it.
  */
 
-import { cap, el, md, toast } from '../core/store.js';
+import { cap, classNamed, el, md, toast } from '../core/store.js';
 import { db, notSaved } from '../core/db.js';
 import { ABILITIES, ABILITY_NAMES, slug } from '../core/rules2024.js';
 import { CLASS_NAMES, firstLevel, idFor, levelGaps, ownClasses } from './reader.js';
@@ -70,7 +70,7 @@ export function headFields(brew, { draw, readAs = null }) {
     field('Class', cls), field('Edition', select([['2014', '2014'], ['2024', '2024']], brew.ruleset || '2014', (v) => { brew.ruleset = v; draw(); }, `${at}:rules`)),
     readAs ? field('What it is', select(Object.entries(KIND_NAMES), 'subclass', readAs, `${at}:kind`)) : null);
   const say = !brew.class ? `${brew._otherClass ? `The page names ${brew._otherClass}, which is not one of the twelve classes here. ` : 'The page does not say which class this is for. '}Choose one, or no hero can pick it in Build.`
-    : brew._was && brew._classSure === false && brew.class === brew._was.class ? `The class is a guess from the words on the page. Is it ${cap(brew.class)}?` : '';
+    : brew._was && brew._classSure === false && brew.class === brew._was.class ? `The class is a guess from the words on the page. Is it ${classNamed(brew.class)}?` : '';
   box.append(...ownMagic(brew, at, draw));
   return [box, brew._blank && !brew.class ? null : say && el('p', { class: 'is-warn hb-ask' }, say)].filter(Boolean);
 }

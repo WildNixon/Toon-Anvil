@@ -11,7 +11,7 @@
  * rules.js, also through a new import of the same page.
  */
 
-import { cap, getState, listsHere, setState, sources as rules, el, inTurn, inWords, keeping, md, saveFile, saveJson, toast } from '../core/store.js';
+import { cap, classNamed, getState, listsHere, setState, sources as rules, el, inTurn, inWords, keeping, md, saveFile, saveJson, toast } from '../core/store.js';
 import { CUSTOM_KINDS, changeRecord, compendiumWithCustom, db, notSaved, serverBase } from '../core/db.js';
 import { BACKUP_KINDS, countOf, nounOf } from '../core/transfer.js';
 import { authHeaders } from '../core/session.js';
@@ -347,7 +347,7 @@ function dropPanel() {
           });
           tick.checked = selected.has(idx);
           row.append(tick);
-          row.append(el('span', { class: 'chip' }, s.class || '?'));
+          row.append(el('span', { class: 'chip' }, s.class ? classNamed(s.class) : '?'));
           row.append(el('span', { style: 'flex:1;font-size:13px' }, s.name));
           // Say whether the document named this or we guessed, because the
           // two deserve very different amounts of trust.
@@ -622,7 +622,7 @@ function reviewPanel(brew) {
 
   panel.append(el('span', {
     class: 'lvl', style: brew.accent ? `background:${brew.accent}` : '',
-  }, `${brew.kind} · ${brew.class || 'class not known'} · ${brew.ruleset}`));
+  }, `${brew.kind} · ${brew.class ? classNamed(brew.class) : 'class not known'} · ${brew.ruleset}`));
   panel.append(el('h3', {
     tabindex: '-1', style: brew.accent ? `color:${brew.accent}` : '',
   }, brew.name || 'A new subclass'));
@@ -1361,7 +1361,7 @@ function libraryPanel() {
     const info = el('div', { class: 'hb-info' });
     info.append(el('div', {}, el('strong', {}, b.name || b.id), moved.length ? el('span', { class: 'chip ok', style: 'margin-left:8px' }, 'Balanced') : null));
     info.append(el('div', { class: 'mono muted', style: 'font-size:11px' },
-      isOrigin(b) && !b._error ? originLine(b) : `${b.class || 'class not known'} · ${stats.live}/${stats.features} features live · `
+      isOrigin(b) && !b._error ? originLine(b) : `${b.class ? classNamed(b.class) : 'class not known'} · ${stats.live}/${stats.features} features live · `
       + `${stats.effects} effects · ${b.sourceFile || 'manual'}`));
     if (moved.length) {
       info.append(el('details', { class: 'hb-changes', 'data-keep': `balanced:${b.id}` },

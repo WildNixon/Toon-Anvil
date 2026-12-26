@@ -81,7 +81,7 @@ const EMPTY = () => ({ id: '', kind: 'class', name: '', ruleset: '2024', sourceF
   columns: [], pools: [], lists: [], style: '', great: {}, cast: { how: 'none', as: 'wizard', ability: '', pool: '', cost: null, most: '' }, spells: '' });
 
 export const newColumn = (more = {}) => ({ uid: uid(), key: null, name: '', kind: 'number', values: LEVELS.map(() => ''), ...more });
-export const newPool = (more = {}) => ({ uid: uid(), name: '', max: 'classlevel', recharge: 'long', most: '', die: '', on: null, ...more });
+export const newPool = (more = {}) => ({ uid: uid(), name: '', max: 'classlevel', recharge: 'long', back: 1, most: '', die: '', on: null, ...more });
 export const newList = (more = {}) => ({ uid: uid(), key: null, name: '', count: '', values: LEVELS.map(() => ''), changes: 'never', on: null, ...more });
 export const newEntry = (listId, more = {}) => ({ ...part('', ''), _list: listId, cost: '', needs: null, repeatable: false, prerequisite: '', suggestions: [], ...more });
 
@@ -120,6 +120,7 @@ function open(saved) {
     p.effects = live(f.effects).filter((e) => !takenUp(o, e, p, f, d, entries));
     return p;
   });
+  o._had = list(d.columns).map((c) => ({ key: c.key, name: c.name }));
   const { castsAs, ability, points } = obj(d.casting);
   o.cast = { ...o.cast, how: points ? 'points' : CASTS_AS.includes(castsAs) ? 'as' : 'none', as: castsAs || 'wizard', ability: ability || '',
     pool: o.pools.find((p) => p.name === points?.pool)?.uid || '', cost: points?.cost && typeof points.cost === 'object' ? points.cost : null, most: byKey(o, points?.most) };
@@ -136,7 +137,7 @@ function takenUp(o, e, p, f, d, entries) {
   if (greatLevel) { if (e.key) { o.great[greatLevel] = String(e.count[0][0]); o._greatOn = p.id; } return true; }
   if (e.type === 'choice' && e.key === `fighting-style-${d.id}`) { o.style = String(f.level); return true; }
   if (e.type === 'resource' && e.own) {
-    const pool = newPool({ name: e.name, max: e.max, recharge: e.recharge, most: byKey(o, e.most), die: byKey(o, e.die), on: p.id });
+    const pool = newPool({ name: e.name, max: e.max, recharge: e.shortRest ? 'one' : e.recharge, back: Number(e.shortRest) || 1, most: byKey(o, e.most), die: byKey(o, e.die), on: p.id });
     pool.max = byKey(o, e.max) || (typeof e.max === 'string' ? e.max : 'classlevel');
     o.pools.push(pool);
     return true;
@@ -177,7 +178,7 @@ function factsIn(blocks) {
 }
 
 const NOT_A_FEATURE = /^(?:hit points|proficienc(?:y|ies)|(?:starting )?equipment|class features|hit (?:point )?dic?e|quick build|creating an? .*|core .* traits|multiclass.*|becoming an? .*|as a (?:level|multiclass).*|the .* table|.* features(?: table)?|ability score (?:improvement|increase)s?|epic boon|feats?)$/i;
-const DULL_COLUMN = /^(?:level|(?:class )?features?|prof(?:iciency|\.)? ?bonus|\d(?:st|nd|rd|th)?|spell slots?|slot level|spells known|[-\s]*(?:spell slots per.*)?|)$/i;
+const DULL_COLUMN = /^(?:level|(?:class )?features?|prof(?:iciency|\.)?(?: ?bonus)?|pb|\d(?:st|nd|rd|th)?|spell slots?|slot level|spells known|[-\s]*(?:spell slots per.*)?|)$/i;
 
 /** The level table of the page: { features: { level: [names] }, columns: [{ name, cells }], slots }. */
 function levelTable(blocks) {
@@ -195,11 +196,20 @@ function levelTable(blocks) {
     const features = Object.fromEntries([...at].map(([n, r]) => [n, (r[feat] || '').split(/,(?![^(]*\))|;|\n/).map((s) => s.trim()).filter((s) => /\w/.test(s))]));
     const columns = head.map((name, i) => ({ name, i })).filter(({ name, i }) => i !== lvl && i !== feat && !DULL_COLUMN.test(name))
       .map(({ name, i }) => ({ name: title(name.toLowerCase()).replace(/^\w/, (c) => c.toUpperCase()), cells: LEVELS.map((n) => at.get(n)?.[i] ?? ''), missing: LEVELS.filter((n) => !at.has(n)) }));
+    dropBonus(head, columns);
     const slotAt = head.map((h, i) => [Number(/^(\d)(?:st|nd|rd|th)?$/.exec(h)?.[1]) || 0, i]).filter(([n]) => n);
     const slots = LEVELS.map((n) => slotAt.map(([, i]) => Number(/\d+/.exec(at.get(n)?.[i] ?? '')?.[0]) || 0));
     return { features, columns, slots: Math.max(0, ...slotAt.map(([n]) => n)), slotRows: slots, missing: LEVELS.filter((n) => !at.has(n)) };
   }
   return null;
+}
+
+/** The proficiency bonus under half its name ("Bonus") or another one, where no column is headed as that. */
+function dropBonus(head, columns) {
+  if (head.some((h) => /^(?:prof|pb$)/i.test(h))) return;
+  const at = columns.findIndex((c) => /^bonus$/i.test(c.name));
+  const by = at >= 0 ? at : columns.findIndex((c) => c.cells.some((x) => /^\+/.test(x)) && c.cells.every((x, i) => !/\d/.test(x) || Number(/\d+/.exec(x)[0]) === 2 + Math.floor(i / 4)));
+  if (by >= 0) columns.splice(by, 1);
 }
 
 /** An entry as a page writes it: "Glow (5 sparks)" with "Prerequisite: 5th level" before its text. */
@@ -281,10 +291,18 @@ function read(found) {
   o._pools = o.pools.map((p) => p.name);
   const guessed = new Map(kept.map((f) => [f.name, f._guess]));
   const parts = [...kept.map((f) => ({ ...f, ...part(f.name, f.text), level: f.level, costs: f.costs })), ...entries];
+  styleIn(o, kept);
   const out = benched(o, parts, (b) => stage(b));
+  if (o.cast.how === 'none' && !o._warn.some((w) => /Pact Magic/.test(w)) && (o._mind || givesSpells(out))) out._guess.cast = true;
   for (const f of out.features) if (!isEntry(f) && guessed.get(f.name)) f._guess = true;
   return out;
 }
+/** A feature that is called for it gives a fighting style, at its level. */
+function styleIn(o, features) {
+  const f = features.find((x) => /^fighting styles?$/i.test(x.name.trim()));
+  if (f) o.style = String(f.level);
+}
+const givesSpells = (o) => o.features.some((f) => (f.suggestions || []).some((s) => s.effect?.type === 'always_prepared_spells'));
 /** A table and its headings call one thing nearly the same: "Great Engine (6th level)" and "Great Engines". */
 function alike(a, b) {
   const [x, y] = [a, b].map((n) => bareName(n).split('-').map(singular));
@@ -332,6 +350,23 @@ const LIMIT = /\b(?:limit|maximum|max|at once)\b/i;
 const KNOWN = /\bknown$|^known\b/i;
 const SPELL_COLUMN = /^(?:cantrips(?: known)?|prepared spells|spells prepared)$/i;
 
+const HOW_MANY = /\b(all|every|one|two|three|four|five|six|an? expended|(?<!level )\d+)\b|\b(short)\b|\blong\b/gi;
+/** When a pool is full again, from the sentences about it that name a rest: one back on a short one and all on a long one is a way of its own. */
+function comesBack(sentences) {
+  let short = false;
+  for (const s of sentences) {
+    const said = [...s.matchAll(HOW_MANY)].map((m) => ({ n: m[1]?.toLowerCase(), short: Boolean(m[2]) }));
+    const at = said.findIndex((x) => x.short);
+    if (at < 0) continue;
+    short = true;
+    // "Regain one on a short rest, and all on a long one", or "after a short rest you regain one".
+    const many = said[0].n ? said.slice(0, at).findLast((x) => x.n) : said[at + 1];
+    const n = !many?.n || /^(?:all|every)$/.test(many.n) ? 0 : /^an? /.test(many.n) ? 1 : numberIn(many.n);
+    if (n) return { recharge: 'one', back: n };
+  }
+  return { recharge: short ? 'short' : 'long' };
+}
+
 /** The columns that say how much there is to spend, each a pool with the rest its words name. */
 function readPools(o, sections, features, all) {
   const out = [];
@@ -344,7 +379,7 @@ function readPools(o, sections, features, all) {
     const steps = stepsFrom(c.values);
     const asLevel = steps.every(([l, n]) => l === n) && steps.length === 20;
     const back = [...all.matchAll(/[^.]*\brest\b[^.]*\./gi)].map((m) => m[0]).filter((s) => new RegExp(`\\b${escaped(bare)}`, 'i').test(s));
-    out.push(newPool({ name: c.name, max: asLevel ? 'classlevel' : c.uid, recharge: back.some((s) => /\bshort\b/i.test(s)) ? 'short' : 'long',
+    out.push(newPool({ name: c.name, max: asLevel ? 'classlevel' : c.uid, ...comesBack(back),
       most: o.columns.find((x) => LIMIT.test(x.name) && first(x.name) === first(c.name))?.uid || '', die: o.columns.find((x) => x.kind === 'die' && first(x.name) === first(c.name))?.uid || '', _read: back.length > 0 }));
     if (asLevel) o.columns = o.columns.filter((x) => x !== c);
   }
@@ -382,6 +417,8 @@ function readCasting(o, all, table) {
     || /\b8 \+ (?:your )?(?:proficiency bonus \+ (?:your )?(\w+) modifier|(\w+) modifier \+ (?:your )?proficiency bonus)/i.exec(all)?.slice(1).find(Boolean)
     || /\b(\w+) (?:modifier )?as (?:your|the) spell ?casting ability\b/i.exec(all)?.[1];
   o.cast.ability = ABILITIES.find((a) => ABILITY_NAMES[a].toLowerCase() === String(said || '').toLowerCase()) || '';
+  // A save DC alone is no magic.
+  if (/\bspell ?casting ability\b/i.test(all) && o.cast.ability) o._mind = o.cast.ability;
   if (/\bpact magic\b/i.test(all)) o._warn.push('The page speaks of Pact Magic. It is set to "It does not cast": choose another way, or leave it.');
   else if (table?.slots) {
     o.cast.how = 'as';
@@ -414,6 +451,7 @@ function readTools(found, meta) {
   Object.assign(o, { weaponProficiencies: upper(text(start.weapons)), toolProficiencies: upper(text(start.tools)) });
   o.cast.ability = ABILITIES.includes(d.spellcastingAbility) ? d.spellcastingAbility : '';
   const features = list(found._features).filter((f) => f?.name && f.className === d.name && !NOT_A_FEATURE.test(f.name)).map((f) => ({ ...feature(plain(untag(f.name)), toolsText(f.entries), Number(f.level) || 1) }));
+  styleIn(o, features);
   return benched(o, features.map((f) => ({ ...f, ...part(f.name, f.text), level: f.level })), (b) => stage(b));
 }
 
@@ -492,6 +530,23 @@ function lacks(o) {
 /** What is wrong with how many a pool holds, in words, or null. */
 export const poolProblem = (o, p) => (p.max === 'classlevel' || o.columns.some((c) => c.uid === p.max) ? null : p.max ? formulaProblem(p.max, columnsOn(o)) : 'Say how many there are');
 
+/** Does a rule name this column in one of its numbers or dice? Its words do not count. */
+const WORDY = ['type', 'text', 'name', 'label', 'on', 'when', 'key', 'from'];
+const names = (e, key) => (typeof e === 'string' ? new RegExp(`\\b${key}\\b`).test(e)
+  : Boolean(e) && typeof e === 'object' && Object.entries(e).some(([k, v]) => !WORDY.includes(k) && names(v, key)));
+
+/** The columns this class was saved with and has no more, each with the rules that go by it: its own, and those of its subclasses. */
+function orphans(o) {
+  const now = columnsOn(o).map((c) => c.key);
+  const subs = (getState().homebrew || []).filter((h) => h?.kind === 'subclass' && !h._error && o._saved && h.class === o._saved.id);
+  return list(o._had).filter((c) => !now.includes(c.key)).flatMap((c) => {
+    const users = [...acceptSuggestions(o).features.filter((f) => live(f.effects).some((e) => names(e, c.key))).map((f) => f.name || 'A feature with no name'),
+      ...subs.flatMap((s) => [...list(s.features).filter((f) => live(f?.effects).some((e) => names(e, c.key))).map((f) => `${f.name} of ${s.name}`),
+        ...(obj(obj(s.casting).points).most === c.key ? [`the casting of ${s.name}`] : [])])];
+    return users.length ? [`"${c.name}" is no longer a number of this class, and these use it: ${users.join('; ')}. Those rules count for nothing until they name something else.`] : [];
+  });
+}
+
 const nameOf = (id) => borrowedClass(id)?.name || upper(id);
 /** What was not found, or does not fit: said, and never refused. */
 export function classWarns(o) {
@@ -507,6 +562,10 @@ export function classWarns(o) {
     const bare = LEVELS.filter((n) => !levels.has(n));
     if (own.length && bare.length) out.push(`No feature was found for ${bare.length === 1 ? 'level' : 'levels'} ${inWords(bare.map(String))}. A subclass may give one there.`);
   }
+  if (o.cast.how === 'none' && o._guess?.cast) {
+    out.push(`${o._mind ? `The page names ${ABILITY_NAMES[o._mind]} as its spellcasting ability` : 'Its features give it spells'}, and it is set to "It does not cast". Choose how it casts.`);
+  }
+  out.push(...orphans(o));
   if (o.cast.how === 'as') {
     const as = nameOf(o.cast.as);
     const mind = ABILITY_NAMES[o.cast.ability || MIND[o.cast.as]];
@@ -543,7 +602,7 @@ function carrier(features, item, level, named) {
 }
 
 /** The record to write, with nothing of the bench in it. */
-export function finish(o) {
+export function finish(o, on = null) {
   const parts = acceptSuggestions(o).features;
   const id = o._saved?.id || (o.name.trim() ? slug(o.name) : '');
   const columns = columnsOn(o);
@@ -552,8 +611,8 @@ export function finish(o) {
   const stepsOfPool = (p) => columns.find((c) => c.key === keyFor(o, p.max))?.steps;
   for (const p of o.pools.filter((x) => x.name.trim())) {
     carrier(features, p, stepsOfPool(p)?.[0]?.[0] || 1, [p.name.trim(), singular(p.name.trim().replace(/\s+(?:points?|dice|die|uses?)$/i, ''))]).effects
-      .push({ type: 'resource', own: true, name: p.name.trim(), max: keyFor(o, p.max) || p.max, recharge: p.recharge,
-        ...(keyFor(o, p.most) ? { most: keyFor(o, p.most) } : {}), ...(keyFor(o, p.die) ? { die: keyFor(o, p.die) } : {}) });
+      .push({ type: 'resource', own: true, name: p.name.trim(), max: keyFor(o, p.max) || p.max, recharge: p.recharge === 'one' ? 'long' : p.recharge,
+        ...(p.recharge === 'one' ? { shortRest: p.back || 1 } : {}), ...(keyFor(o, p.most) ? { most: keyFor(o, p.most) } : {}), ...(keyFor(o, p.die) ? { die: keyFor(o, p.die) } : {}) });
   }
   const options = {};
   for (const l of o.lists.filter((x) => x.name.trim())) {
@@ -579,6 +638,7 @@ export function finish(o) {
     carrier(features, { on: o._greatOn, make: 'Great spells' }, at[0][0], ['Great spells']).effects.push({ type: 'resource', own: true, name: greatPool(n), max: at, recharge: 'long' },
       { type: 'choice', key: `own:${id}:great-${n}`, name: `Spell of level ${n}, once a Long Rest`, from: 'spells', lists: [id], levels: [n], count: at, usesPool: greatPool(n) });
   }
+  for (const f of features) if (f.effects.some((e) => e.own || (e.type === 'choice' && /^(?:own:|fighting-style-)/.test(e.key)))) on?.add(f._id);
   const { how, as, ability, cost } = o.cast;
   const typed = spellsSaid(o.spells).spells;
   const pool = o.pools.find((p) => p.uid === o.cast.pool);
@@ -597,6 +657,13 @@ export function finish(o) {
     spellList: typed.length ? typed : how === 'as' ? structuredClone(borrowedClass(as)?.spellList || []) : [],
     options, features: features.map(({ _id, ...f }) => f).sort((a, b) => a.level - b.level), subclasses: [], basedOn: o.basedOn || null, progression: progressionOf(o, columns, features),
   };
+}
+
+/** Why a feature with no rule of its own counts all the same, as the review says it, or null. */
+export function countedOn(o) {
+  const on = new Set();
+  finish(o, on);
+  return (f) => (on.has(f.id) ? 'counted below' : /^(?:(?:two|three) )?extra attacks?\b/i.test(f.name.trim()) ? 'counted' : null);
 }
 
 /** The level table, as feats.js and spellBudget() read it: the feats, and how many spells are prepared. */

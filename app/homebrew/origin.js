@@ -633,13 +633,13 @@ function featFields(o, { at, set, say, area, draw }) {
  * class has many, so they are `shut`, and each has a `lead` before its name and
  * `more` fields beside it.
  */
-export function partRow(o, f, i, one, { draw, redrawAt, rules }, { shut = false, lead = null, more = [] } = {}) {
+export function partRow(o, f, i, one, { draw, redrawAt, rules }, { shut = false, lead = null, more = [], counted = null } = {}) {
   const at = placeOf(o, f);
   const called = f.name || `${one} ${i + 1}`;
   const on = live(acceptSuggestions({ features: [f] }).features[0].effects).length;
   const open = !shut || Boolean(f._edit);
   const box = el('details', { class: 'hb-feature', 'data-keep': at, open, 'data-opened': String(open) },
-    el('summary', {}, lead, lead ? ' ' : '', el('strong', {}, f.name || cap(`${one} ${i + 1}`)), ' ', el('span', { class: `chip ${on ? 'ok' : ''}` }, on ? `${on} live` : 'text only')));
+    el('summary', {}, lead, lead ? ' ' : '', el('strong', {}, f.name || cap(`${one} ${i + 1}`)), ' ', el('span', { class: `chip ${on || counted ? 'ok' : ''}` }, on ? `${on} live` : counted || 'text only')));
   const body = el('div', { class: 'hb-body' });
   if (f._edit) {
     body.append(el('div', { class: 'hb-words-form' }, el('div', { class: 'hb-head' },

@@ -537,7 +537,7 @@ const perDie = (die, con) => Math.max(1, (die + 1) / 2 + con);
 export function suggestHitDice(derived) {
   let missing = derived.hp.max - derived.hp.current;
   const out = {};
-  for (const p of [...(derived.hitDice?.pools || [])].sort((a, b) => b.die - a.die)) {
+  for (const p of (derived.hitDice?.pools || []).filter((x) => x.die).sort((a, b) => b.die - a.die)) {
     const gain = perDie(p.die, derived.mods?.con || 0);
     while ((out[p.class] || 0) < p.left && missing >= gain / 2) {
       out[p.class] = (out[p.class] || 0) + 1;
@@ -575,7 +575,8 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
   const rolled = [];
   let any = spendHitDice;
   for (const p of [...pools].sort((a, b) => b.die - a.die)) {
-    const n = Math.max(0, Math.min(p.left, Math.floor(dice ? Number(dice[p.class]) || 0 : any)));
+    // A die nobody knows, of a class that is not here, is not spent.
+    const n = p.die ? Math.max(0, Math.min(p.left, Math.floor(dice ? Number(dice[p.class]) || 0 : any))) : 0;
     if (!dice) any -= n;
     spent[p.class] = p.max - p.left + n;
     for (let i = 0; i < n; i += 1) {
@@ -592,7 +593,7 @@ export function shortRest(character, derived, { dice = null, spendHitDice = 0, r
     patch: {
       resourceState,
       hp: { ...character.hp, current: hp },
-      hitDice: { ...(character.hitDice || {}), ...(pools[0] ? { die: pools[0].die } : {}), spent,
+      hitDice: { ...(character.hitDice || {}), ...(pools[0]?.die ? { die: pools[0].die } : {}), spent,
         remaining: pools.reduce((n, p) => n + p.left, 0) - rolled.length },
       ...(derived.spellcasting?.pact ? { pactUsed: 0 } : {}),
       ...(derived.shortRestEasesExhaustion && derived.exhaustion

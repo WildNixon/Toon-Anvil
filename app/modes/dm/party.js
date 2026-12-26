@@ -14,7 +14,7 @@
  * player's.
  */
 
-import { el, getState, inWords, keeping, sign, toast } from '../../core/store.js';
+import { classNamed, el, getState, inWords, keeping, sign, toast } from '../../core/store.js';
 import { derive } from '../../core/derive.js';
 import { countedWords } from '../../core/items.js';
 import { ABILITIES, ABILITY_NAMES, SKILLS, fromCopper, slug, toCopper } from '../../core/rules2024.js';
@@ -57,7 +57,7 @@ export function partyRow(character, sources, d = derive(character, sources)) {
     id: character.id,
     name: character.name || 'Unnamed',
     classes: (character.classes || [])
-      .map((c) => `${c.class} ${c.level}`).join(' / ') || 'level 0',
+      .map((c) => `${classNamed(c.class)} ${c.level}`).join(' / ') || 'level 0',
     level: d.level,
     ac: d.ac,
     hp: d.hp,

@@ -13,7 +13,7 @@
 
 import { derive } from '../core/derive.js';
 import { seededRng } from '../core/rng.js';
-import { STANDARD_ARRAY } from '../core/rules2024.js';
+import { STANDARD_ARRAY, scoreOrder } from '../core/rules2024.js';
 import { d20, roll } from '../core/dice.js';
 import {
   resolveAttack, applyDamage, deathSave, fireTriggers,
@@ -117,11 +117,11 @@ function startingInventory(classId, equipment) {
 }
 
 export function makeCharacter(classId, subclassId, level, sources, opts = {}) {
-  const priority = PRIORITY[classId] || PRIORITY.fighter;
+  const cls = (sources.classes || []).find((c) => c.id === classId);
+  const priority = PRIORITY[classId] || (cls?.custom ? scoreOrder(cls, { class: classId, subclass: subclassId }, sources.homebrew) : PRIORITY.fighter);
   const abilities = {};
   priority.forEach((ab, i) => { abilities[ab] = STANDARD_ARRAY[i]; });
 
-  const cls = (sources.classes || []).find((c) => c.id === classId);
   const hitDie = cls?.hitDie || 8;
 
   const hero = {

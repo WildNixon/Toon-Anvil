@@ -12,7 +12,7 @@ import { CATEGORY_LABELS, uploadPdf, verdictLine } from '../core/shelf.js';
 import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow } from './correct.js';
 import { ORIGINS } from './origin.js';
-import { cap } from '../core/store.js';
+import { cap, classNamed } from '../core/store.js';
 
 const MOST = 200;        // files of one drop
 let reports = [];        // { id, name, busy, results, why, note, pdf, book }, newest first
@@ -276,7 +276,7 @@ function reportRow(r) {
   for (const { brew } of brews) {
     const state = app.stateOf(brew);
     box.append(el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, 'Subclass'),
-      el('span', { class: 'hb-info' }, `${brew.name}: ${brew.class || 'class not known'}, ${howMany(brew.features.length, 'feature', 'features')}. ${{ open: 'It is open below.', saved: 'It is in your library.' }[state] || 'It is not saved.'}`),
+      el('span', { class: 'hb-info' }, `${brew.name}: ${brew.class ? classNamed(brew.class) : 'class not known'}, ${howMany(brew.features.length, 'feature', 'features')}. ${{ open: 'It is open below.', saved: 'It is in your library.' }[state] || 'It is not saved.'}`),
       state === 'open' ? small('Go to it', () => app.stageAll([brew]), { 'aria-label': `Go to ${brew.name}` })
         : state === 'saved' ? null : small('Open the review', () => app.stageAll([brew]), { 'aria-label': `Open the review of ${brew.name}` })));
   }
@@ -329,7 +329,7 @@ function bookRows(r) {
   for (const s of subs.slice(0, r.all ? 500 : 12)) {
     const n = Array.isArray(s.features) ? s.features.length : s.features;
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'chip' }, 'Subclass'),
-      el('span', { class: 'hb-info' }, `${s.name}: ${s.class || 'class not known'}, ${howMany(n, 'feature', 'features')}${s.levels?.length ? ` at level ${inWords([...new Set(s.levels)].map(String))}` : ''}.`),
+      el('span', { class: 'hb-info' }, `${s.name}: ${s.class ? classNamed(s.class) : 'class not known'}, ${howMany(n, 'feature', 'features')}${s.levels?.length ? ` at level ${inWords([...new Set(s.levels)].map(String))}` : ''}.`),
       small(r.opening === (s.id || s.index) ? 'Opening...' : 'Open the review', () => openFromBook(r, s), { 'aria-label': `Open the review of ${s.name}`, disabled: Boolean(r.opening) })));
   }
   if (subs.length > 12 && !r.all) out.push(small(`Show all ${subs.length}`, () => { r.all = true; app.draw(); }, { class: 'act ghost small' }));

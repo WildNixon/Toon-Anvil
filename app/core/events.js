@@ -17,7 +17,7 @@
 import { db, HAS_READERS, READERS_CHANGED, SUGGESTED } from './db.js';
 import { standingWords } from './regard.js';
 import { fromCopper } from './rules2024.js';
-import { inWords, toast } from './store.js';
+import { classNamed, inWords, toast } from './store.js';
 
 /* ------------------------------------------------------------------ */
 /* taxonomy                                                            */
@@ -364,7 +364,7 @@ export function describe(type, p = {}) {
     case 'downed':      return 'Dropped to 0 hit points';
     case 'concentration_broken': return endedWords(p);
     case 'concentration_back': return `Still concentrating on ${p.spell || 'a spell'} after all`;
-    case 'level_up':    return `Reached level ${p.level}${p.class ? ` (${p.class})` : ''}`;
+    case 'level_up':    return `Reached level ${p.level}${p.class ? ` (${classNamed(p.class)})` : ''}`;
     case 'purchase':    return `Bought ${p.item}${p.price ? ` for ${p.price}` : ''}`;
     case 'sale':        return `Sold ${p.item}${p.price ? ` for ${p.price}` : ''}`;
     case 'haggle':      return `Haggled with ${p.vendor || 'a merchant'}`;

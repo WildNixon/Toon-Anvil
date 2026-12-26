@@ -2275,6 +2275,32 @@ options: { knacks: [{ id, name, cost, level, repeatable, prerequisite, text, eff
   nothing moved: 240 heroes (each class at each level) and all 144 pairs give the
   same bytes before and after.
 
+**What must hold around it** (put right after the review of the first build):
+
+- **Missing.** With a class, a subclass, a species or a feat that is in no list
+  here, `derive()` uses the maximum that was saved, so a blow, a heal and a rest
+  count from the true number. A maximum set by hand still comes first. The die
+  of a missing class is not known (`die: null`): none is spent on a short rest,
+  and what was spent stays written.
+- **Beside another.** A pool of a class of the table's own that something else
+  of the hero has by the same name is called after its class too, "Coils
+  (Tinker)", with everything that pays from it. The bundled one keeps its name.
+- **Changed.** A column that is taken away is named in the review with every rule
+  that went by it, also those of its subclasses. Until they name something else
+  such a rule counts for nothing, and the sheet says so (`derived.missing`).
+- **A die that starts later** is no die before that: no extra damage, and a bare
+  fist does 1.
+- **A pool** may give one back on a short rest and all on a long one
+  (`recharge: 'long', shortRest: 1`), read from the words and in the review.
+- **A backup** brings such a hero back. A class that is neither in the file nor
+  here is said before restoring, and refuses nothing. One hero alone, in Build,
+  is still refused when the class is not here.
+- **What a hero may give** (`giving.py`) counts the skills, tools and raised
+  scores of the class's rules up to the hero's level, and its tool when it is the
+  first class. The features themselves are not given to others.
+- **A made-up hero** for the printed sheet and for the balance measure puts the
+  best scores where the class says: primary ability, casting, saves, Constitution.
+
 **The reader** takes the facts from bold labels, two-cell rows and "label: value"
 lines, and the rest from the level table: feats, the subclass's level, and each
 column it does not know. A column named as something spent becomes a pool, one that
@@ -2451,11 +2477,12 @@ one that is there, and **no server file is changed**.
 | `app/homebrew/class.js`, `class-review.js` (new; `sw.js`), `origin.js`, `effects.js`, `rule-form.js`, `mapping.js`, `rules.js`, `read-json.js`, `correct.js`, `door.js`, `reader.js`, `homebrew-ui.js` | no |
 | `app/modes/build/build.js`, `app/modes/sheet/sheet.js`, `cast.js`, `agree.js`, `app/modes/lobby/lobby.js` | no |
 | `tests/test_own_class.py`, `tests/own_class_pages.py` (new) | no |
-| `serve.py`, `tools/table.py`, `tools/giving.py`, `app/modes/shop/pricing.js` | not touched |
+| `app/core/engine.js`, `transfer.js`, `events.js`, `app/homebrew/sheet.js`, `emit-html.js`, `app/sim/campaign.js`, `app/modes/settings/settings.js`, `table.js`, `party.js`, `chronicle.js`, `app/ui/find-data.js`, `tools/giving.py`, `tools/make_pdf.py` | no |
+| `serve.py`, `tools/table.py`, `app/modes/shop/pricing.js` | not touched |
 
 ### Tests
 
-New file `tests/test_own_class.py`.
+New files `tests/test_own_class.py` and `tests/test_own_class_holds.py`.
 
 1. `test_a_class_file_opens_a_review` - **today**: "is a whole class. Build
    cannot use a class of your own yet".

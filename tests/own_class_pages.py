@@ -148,3 +148,45 @@ You always carry a flask that is never empty.
 
 Intelligence is your spellcasting ability for your lamplighter spells. Your spell save DC equals 8 plus your proficiency bonus plus your Intelligence modifier.
 """
+
+# Two words in its name, a caster by Wisdom, "Bonus" alone over the proficiency column, one use back on a short rest.
+KELP = """# Kelp Wright
+
+You build with what the tide leaves.
+
+## Class Features
+
+**Hit Dice:** 1d12 per kelp wright level
+
+**Primary Ability:** Wisdom
+
+**Saving Throws:** Wisdom, Charisma
+
+**Skills:** Choose two from Nature, Survival, and Medicine
+
+**Armor:** Light armor
+
+**Weapons:** Simple weapons
+
+**Tools:** Smith's Tools
+
+""" + level_table({1: "Brine, Extra Attack", 2: "Fighting Style", 3: "Kelp Wright Subclass", 4: "Ability Score Improvement", 5: "Deep Rites", 8: "Ability Score Improvement",
+                   12: "Ability Score Improvement", 16: "Ability Score Improvement", 19: "Epic Boon"},
+                  [("Brine Points", [(1, 3), (5, 11), (9, 15)]), ("Brine Limit", [(1, 1), (5, 3)]), ("Foam Die", [(5, "d8"), (11, "d10")])]).replace("Proficiency Bonus", "Bonus") + """
+
+### Level 1: Brine
+
+You have a number of Brine Points as the table shows. You can spend them on spells of this class. Wisdom is your spellcasting ability for these spells. You regain one expended Brine Point when you finish a Short Rest, and you regain all expended Brine Points when you finish a Long Rest.
+
+### Level 1: Extra Attack
+
+You can attack twice, instead of once, whenever you take the Attack action on your turn.
+
+### Level 2: Fighting Style
+
+You choose a way to fight.
+
+### Level 5: Deep Rites
+
+The deep answers you.
+"""

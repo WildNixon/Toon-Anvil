@@ -84,6 +84,25 @@ export function spellSlotsFor(classes = [], defs = []) {
   return FULL_CASTER_SLOTS[Math.min(20, casterLevel)] || [];
 }
 
+/** The ability each caster of the rules casts with. */
+export const CASTING_ABILITY = {
+  bard: 'cha', cleric: 'wis', druid: 'wis', paladin: 'cha', ranger: 'wis',
+  sorcerer: 'cha', warlock: 'cha', wizard: 'int',
+};
+
+/**
+ * Which ability of a class of the table's own gets the best score, for a hero
+ * nobody made: those it calls primary, what it casts with, its saving throws,
+ * then the body. `entry` is the hero's { class, subclass }.
+ */
+export function scoreOrder(cls, entry, homebrew = []) {
+  const said = String(cls.primaryAbility || '').toLowerCase();
+  const at = (a) => said.indexOf(ABILITY_NAMES[a].toLowerCase());
+  const how = castingOf(entry, [cls], homebrew);
+  return [...new Set([...ABILITIES.filter((a) => at(a) >= 0).sort((a, b) => at(a) - at(b)), how.ability || CASTING_ABILITY[how.as],
+    ...(cls.savingThrows || []), 'con', 'dex', 'str', 'wis', 'cha', 'int'])].filter((a) => ABILITIES.includes(a));
+}
+
 /** At which level a class chooses its subclass; Infinity for one that never does. */
 export const subclassAt = (cls) => (cls?.custom ? cls.subclassLevel || 3
   : Math.min(...(cls?.subclasses || []).flatMap((s) => (s.features || []).map((f) => f.level))));
@@ -92,10 +111,11 @@ export const subclassAt = (cls) => (cls?.custom ? cls.subclassLevel || 3
 export const columnsAt = (columns, level) => (columns || []).map((c) => ({ name: c.name,
   value: String(atSteps(c.steps, level) || '').replace(/^1(?=d)/, '') })).filter((c) => c.value);
 
-/** The same for every class of a derived hero, by the class's name. */
+/** The same for every class of a derived hero, by the class's name. One that is how many a pool of its own name holds is said by the pool. */
 export function columnsOf(d) {
   const by = new Map(d.features.filter((f) => f.columns?.length).map((f) => [f.className, f]));
-  return [...by.values()].flatMap((f) => columnsAt(f.columns, f.classLevel).map((c) => ({ ...c, className: f.className })));
+  const pool = (c, f) => d.features.some((x) => x.className === f.className && (x.effects || []).some((e) => e.type === 'resource' && e.name === c.name && e.max === c.key));
+  return [...by.values()].flatMap((f) => columnsAt(f.columns.filter((c) => !pool(c, f)), f.classLevel).map((c) => ({ ...c, className: f.className })));
 }
 
 /**

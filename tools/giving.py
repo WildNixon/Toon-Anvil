@@ -1014,9 +1014,33 @@ def _records_of(giver, brew, only=None) -> list:
     return out
 
 
+def _own_classes(giver, brew) -> list:
+    """Each class of the table's own that this hero has: (record, rules, first).
+    The rules are those of its features up to the hero's level in it, and of
+    what was picked from its lists. The record's other words are not read as
+    given: it also names the skills that it only offers."""
+    out = []
+    picked = {str(v) for k, v in _dict(giver.get("choices")).items() if str(k).startswith("own:")}
+    for i, c in enumerate(_classes(giver)):
+        rec = _dict(brew(str(c["class"]).lower())) if brew and _line(c.get("class")) and c["class"] else {}
+        if rec.get("kind") != "class":
+            continue
+        have = [f for f in (rec.get("features") if isinstance(rec.get("features"), list) else []) if (_whole(_dict(f).get("level")) or 1) <= _whole(c.get("level"))]
+        have += [o for some in _dict(rec.get("options")).values() if isinstance(some, list) for o in some if str(_dict(o).get("id")) in picked]
+        rules = [r for f in have for r in (_dict(f).get("effects") if isinstance(_dict(f).get("effects"), list) else []) if isinstance(r, dict)]
+        out.append((rec, rules, i == 0))
+    return out
+
+
+def _own_class_gives(giver, brew, kind) -> list:
+    """The names of the skills or tools the rules of their own class make them proficient with."""
+    return [v for _, rules, _ in _own_classes(giver, brew) for r in rules if r.get("type") == "proficiency" and r.get("kind") == kind
+            for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
+
+
 def _own_increases(giver, brew) -> list:
-    """The rules that raise a score on the traits of their own species and on their own feats."""
-    rules = []
+    """The rules that raise a score on the traits of their own species, on their own feats and in their own class."""
+    rules = [r for _, some, _ in _own_classes(giver, brew) for r in some]
     for rec in _records_of(giver, brew, ("species", "feat")):
         for part in [rec.get("rule"), *(rec.get("traits") if isinstance(rec.get("traits"), list) else [])]:
             rules += _dict(part).get("effects") if isinstance(_dict(part).get("effects"), list) else []
@@ -1080,7 +1104,7 @@ def may_know(giver, skill, brew=None) -> bool:
         return True
     told = [b.get("skillProficiencies") for b in _backgrounds if b.get("id") == giver.get("background")] \
         + [r.get("values") for r in worn_rules(giver) if r.get("type") == "proficiency" and r.get("kind") == "skill"] \
-        + [giver.get("customFeatures")] + _records_of(giver, brew)
+        + [giver.get("customFeatures")] + _records_of(giver, brew) + _own_class_gives(giver, brew, "skill")
     return said(skill) in said(json.dumps(told))
 
 
@@ -1122,7 +1146,9 @@ def may_use(giver, tool, brew=None) -> bool:
             for v in (r.get("values") if isinstance(r.get("values"), list) else [])]
     if want in [_slug(v) for v in worn if _line(v)]:
         return True
-    told = [giver.get("customFeatures")] + _records_of(giver, brew)
+    told = [giver.get("customFeatures")] + _records_of(giver, brew) + _own_class_gives(giver, brew, "tool") \
+        + [rec.get("toolProficiencies") for rec, _, first in _own_classes(giver, brew)
+           if first and "choose" not in str(rec.get("toolProficiencies")).lower()]
     return f"-{want}-" in f"-{_slug(json.dumps(told, ensure_ascii=False).replace(chr(0x2019), chr(39)))}-"
 
 

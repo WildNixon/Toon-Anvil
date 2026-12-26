@@ -110,7 +110,7 @@ export function listsHere(state = getState()) {
 }
 
 /** What a class is called, by its id: "Tinker". */
-export const classNamed = (id) => listsHere().classes.find((c) => c.id === String(id || '').toLowerCase())?.name || cap(String(id || ''));
+export const classNamed = (id) => (state.compendium ? listsHere().classes : []).find((c) => c.id === String(id || '').toLowerCase())?.name || cap(String(id || ''));
 
 // Where a hero's feats are named: a slot, or a fighting style. Two styles are
 // the class's own and no feat.

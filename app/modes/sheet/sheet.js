@@ -236,6 +236,11 @@ function paint() {
       `${notHereLine(gone)} Hit points are left as they were until ${gone.length > 1 ? 'they are' : 'it is'}.`));
   }
 
+  if (derived.missing) {
+    main.append(el('p', { class: 'panel said not-here' }, `${inWords(derived.missing.map((m) => `${m.from} (${m.word})`))} ${derived.missing.length > 1 ? 'name numbers' : 'names a number'} that the class does not have any more, so what rests on ${
+      derived.missing.length > 1 ? 'them' : 'it'} is not counted. The DM can put it right under Homebrew.`));
+  }
+
   // Armed is armed wherever you are: the act bar and the spells roll from
   // other tabs, and advantage nobody can see is a wrong roll.
   if (tab !== 'overview' && armed()) main.append(rollModeBar());
@@ -732,7 +737,7 @@ async function dropTemp() {
  */
 function askRest(kind, d) {
   const long = kind === 'long';
-  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.left > 0);
+  const pools = long || d.hp.current >= d.hp.max ? [] : d.hitDice.pools.filter((p) => p.die && p.left > 0);
   // Those an effect brings end with it, and not by a tick here.
   const own = getState().character.conditions || [];
   const over = new Set(long ? own.filter((c) => !OUTLASTS_A_NIGHT.includes(c)) : []);
@@ -1243,7 +1248,7 @@ function defencesPanel(d) {
   line('Cannot be', cimm, 'warn');
   if (dice.length) {
     list.append(el('dt', {}, 'Hit dice'),
-      el('dd', {}, dice.map((p) => `${p.left} of ${p.max} left, d${p.die}`).join(' and ')));
+      el('dd', {}, dice.map((p) => `${p.left} of ${p.max} left${p.die ? `, d${p.die}` : ''}`).join(' and ')));
   }
   panel.append(list);
   return panel;

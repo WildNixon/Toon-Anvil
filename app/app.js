@@ -9,7 +9,7 @@
 import { initDb, db, changeRecord, compendia, compendium as book, openRealStore, again, dataFile, listTogether,
   ownComputer } from './core/db.js';
 import { getState, setState, sources, subscribe, watch, esc, el, $, toast, onListenerTime,
-  cap, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
+  classNamed, listsHere, notHere, saveJson, captureFields, restoreFields, refocus, giveBack, sendTyped, drafts, FOCUS }
   from './core/store.js';
 import { setContext, subscribe as onEvent } from './core/events.js';
 import { activeCampaign } from './core/campaign.js';
@@ -753,7 +753,7 @@ async function mountRibbon() {
 }
 
 function describeClasses(ch) {
-  const parts = (ch.classes || []).map((c) => `${cap(c.class)} ${c.level}`);
+  const parts = (ch.classes || []).map((c) => `${classNamed(c.class)} ${c.level}`);
   return parts.length ? parts.join(' / ') : 'Level 0';
 }
 

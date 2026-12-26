@@ -15,6 +15,7 @@
  * concession of the whole ingest design.
  */
 
+import { FORMULA_WORDS, oddWord } from '../core/formula.js';
 import { classFormula } from '../core/rules2024.js';
 
 export { isActive, resolveFormula } from '../core/formula.js';
@@ -190,10 +191,6 @@ export const SUBSTITUTION_SCOPES = {
 /* helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-/** What a formula may name besides numbers, as formulaProblem() checks it. */
-const FORMULA_WORDS = new Set(['level', 'classlevel', 'pb', 'prof', 'proficiencybonus', 'str', 'dex',
-  'con', 'int', 'wis', 'cha', 'strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']);
-
 /** Is this a word the formulas have already? Then no column of a class may be called that. */
 export const isFormulaWord = (word) => FORMULA_WORDS.has(word) || classFormula(word, 1) !== null;
 
@@ -208,7 +205,7 @@ export function formulaProblem(formula, columns = []) {
   const said = src.match(/[a-z_]+/gi) || [];
   const die = said.find((w) => own('die').includes(w));
   if (die) return `"${die}" is a die, and this is a number`;
-  const odd = said.find((w) => !FORMULA_WORDS.has(w.toLowerCase()) && !own('number').includes(w));
+  const odd = oddWord(src, columns || []);
   if (odd) return `"${odd}" is not a word it knows. Use level, pb, ${[...own('number'), 'or str'].join(', ')}, dex, con, int, wis, cha`;
   const sum = src.replace(/[a-z_]+/gi, '(3)');
   // Two values side by side would be read as one number, or not at all.

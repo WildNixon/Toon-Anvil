@@ -353,7 +353,7 @@ class Answers(Door):
         page.wait_for_function("() => document.querySelectorAll('.hb-review').length === 4")
         said = " ".join(page.locator(".hb-door").inner_text().split())
         for words in ("notes.docx cannot be read here", "Web Page, Filtered", "list of names or links", "It is empty.", "Puddlefolk is a species. Look it over before it is saved.",
-                      "College of Echoes: bard, 4 features", "Ditch Warden Conclave: ranger, 2 features", "Lamp Heron: challenge 1"):
+                      "College of Echoes: Bard, 4 features", "Ditch Warden Conclave: Ranger, 2 features", "Lamp Heron: challenge 1"):
             self.assertIn(words, said)
         # The sentence stays, and says what to do next.
         page.locator(".hb-report", has_text="links.html").get_by_text("Paste the text").click()
