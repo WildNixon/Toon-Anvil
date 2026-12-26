@@ -8,9 +8,10 @@
 
 import { el, inWords, toast } from '../core/store.js';
 import { authHeaders, serverBase } from '../core/db.js';
-import { CATEGORY_LABELS, uploadPdf, verdictLine } from '../core/shelf.js';
+import { CATEGORY_LABELS, followBook, nowReading, stopReading, uploadId, uploadPdf, verdictLine } from '../core/shelf.js';
 import { ACCEPT, READS, insteadOf, readBrought } from './read-file.js';
 import { contentRow, DEAD_WORDS } from './correct.js';
+import { CLASS_NAMES } from './reader.js';
 import { cap } from '../core/store.js';
 
 const MOST = 200;        // files of one drop
@@ -33,8 +34,10 @@ const howMany = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export async function bring(files, { folder = false, open = true } = {}) {
   const known = files.filter((f) => READS.test(f.name));
   const other = files.filter((f) => !READS.test(f.name));
-  const now = known.slice(0, MOST);
-  left = sayLeft(other, folder, known.length - now.length);
+  // A second press on a file that is on its way does not bring it again.
+  const same = (a, b) => a && a.name === b.name && a.size !== undefined && a.size === b.size && a.lastModified === b.lastModified;
+  const now = known.slice(0, MOST).filter((f) => !reports.some((r) => r.busy && same(r.file, f)));
+  left = sayLeft(other, folder, Math.max(0, known.length - MOST));
   const rows = now.map((file) => ({ id: nextId++, name: file.name, busy: true, file }));
   // The same file again takes the place of its old answer.
   reports = [...rows, ...reports.filter((r) => r.busy || !rows.some((n) => n.name === r.name))];
@@ -78,9 +81,54 @@ function sayLeft(other, folder, tooMany) {
   return said.join(' ') || null;
 }
 
-/** What the server found in a PDF. It says it itself; an older one is asked for its list. */
+/** How far a book is, on the row that is there already: a whole new screen each second would take the focus. */
+function tellOn(row) {
+  return (now) => {
+    const was = row.now;
+    row.now = { hash: was?.hash, ...now };
+    if (now.hash && now.hash !== was?.hash) keepNote(row);
+    if (was?.stage !== now.stage || Boolean(was?.hash) !== Boolean(row.now.hash)) { app.draw(); return; }
+    const at = document.querySelector(`[data-on-its-way="${row.id}"]`);
+    if (at) at.textContent = now.words;
+  };
+}
+
+// The book on its way, for a page that is loaded anew meanwhile.
+const NOTE = 'toonanvil.bookOnItsWay';
+function keepNote(row) {
+  try { if (row) localStorage.setItem(NOTE, JSON.stringify({ name: row.name, id: row.sent, hash: row.now?.hash || null })); else localStorage.removeItem(NOTE); } catch { /* private mode */ }
+}
+
+let looked = false;
+/** The book this browser sent before the page was closed or loaded anew, if it is not done. */
+async function pickUp() {
+  if (looked) return;
+  looked = true;
+  let note = null;
+  try { note = JSON.parse(localStorage.getItem(NOTE)); } catch { /* none, or not ours */ }
+  if (!note?.name || reports.some((r) => r.busy)) return;
+  const { status, reading } = await nowReading();
+  if (!status) { looked = false; return; }
+  const mine = (reading || []).find((r) => (note.hash ? r.hash === note.hash : r.upload === note.id));
+  if (!mine && !note.hash) { keepNote(null); return; }        // closed while it was sent: nothing was kept
+  const row = { id: nextId++, name: note.name, busy: true, sent: note.id, now: { stage: 'reading', words: 'Reading it.', hash: mine?.hash || note.hash } };
+  reports = [row, ...reports];
+  app.draw();
+  await foundInPdf(row, await followBook({ hash: row.now.hash }, tellOn(row)));
+  app.draw();
+}
+
 async function bringPdf(row) {
-  const res = await uploadPdf(row.file);
+  row.sent = uploadId();
+  keepNote(row);
+  app.draw();
+  await foundInPdf(row, await uploadPdf(row.file, null, tellOn(row), row.sent));
+}
+
+/** What the server found in a PDF. It says it itself; an older one is asked for its list. */
+async function foundInPdf(row, res) {
+  // With the app gone in the middle of a reading, the next visit asks for the book again.
+  if (res.status || !row.now?.hash) keepNote(null);
   row.busy = false;
   row.results = [];
   row.pdf = res;
@@ -121,7 +169,10 @@ async function openFromBook(row, s) {
 /** A record the splitter wrote, with its text as the sheet shows it. */
 export function fromBook(rec, { file = null, scanned = 0 } = {}) {
   const words = (t) => String(t || '').replace(/^\s*\|[\s|:-]+\|\s*$\n?/gm, '').replace(/^\s*\|(.*)\|\s*$/gm, (_, r) => r.split('|').map((c) => c.trim()).join(' | ')).replace(/^- /gm, '\u2022 ');
-  return { ...rec, sourceFile: rec.sourceFile || file, kind: 'subclass', _classSure: rec.classSource ? rec.classSource === 'said' : Boolean(rec.class),
+  // A class of the book's own, such as an artificer, is none that Build knows. The person hears its name and chooses.
+  const other = rec.class && !CLASS_NAMES.includes(rec.class);
+  return { ...rec, sourceFile: rec.sourceFile || file, kind: 'subclass', _classSure: rec.classSource ? ['said', 'chapter'].includes(rec.classSource) : Boolean(rec.class),
+    ...(other ? { class: null, _otherClass: rec.class.replace(/\b[a-z]/g, (c) => c.toUpperCase()) } : {}),
     ...(scanned ? { _scanned: true } : {}),
     features: (rec.features || []).map(({ levelGuessed, ...f }) => ({ ...f, text: words(f.text), ...(levelGuessed ? { _guess: true } : {}) })) };
 }
@@ -170,6 +221,7 @@ function choose(folder) {
 }
 
 export function doorPanel(extra = []) {
+  pickUp();
   const panel = el('div', { class: 'panel rivets accent hb-door' }, el('span', { class: 'lvl accent' }, 'Import'), el('h3', {}, 'Ingest a homebrew page'),
     el('p', { class: 'muted' }, 'Bring a subclass, a monster, an item or a spell from anywhere: a saved web page, a Homebrewery or GM Binder file, notes in Markdown or text, JSON, or a PDF. '
       + 'You then see what was found, put right what is wrong, and save it.'));
@@ -256,7 +308,15 @@ function reportRow(r) {
     el('div', { class: 'hb-report-head' }, el('strong', {}, name),
       r.busy ? null : el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Put away the answer about ${name}`, onClick: () => { reports = reports.filter((x) => x !== r); app.draw(); } }, 'Put away')));
   if (r.busy) {
-    box.append(el('p', { class: 'muted' }, /\.pdf$/i.test(r.name) ? 'Reading. A big book takes a minute or two.' : 'Reading.'));
+    if (!/\.pdf$/i.test(r.name)) { box.append(el('p', { class: 'muted' }, 'Reading.')); return box; }
+    // Not read aloud each second: the change of a stage draws the row anew, and that is.
+    box.append(el('p', { class: 'muted', 'aria-live': 'off', 'data-on-its-way': String(r.id) }, r.now?.words || (r.sent ? 'Sending it.' : 'Waiting for the file before it.')),
+      el('p', { class: 'muted' }, r.now?.stage === 'reading'
+        ? 'A big book takes a minute or two. You can leave this page: the reading goes on, and what was found is kept in the library.'
+        : r.now?.stage === 'gone' ? 'If you closed it, start it again. This page then goes on by itself.'
+          : 'You can go to another part of the app, but do not close or reload this window until the file is sent.'));
+    const stop = r.now?.stop || (r.now?.hash && (async () => (await stopReading(r.now.hash)).stopped));
+    if (stop && r.now?.stage !== 'gone') box.append(el('button', { type: 'button', class: 'act ghost small', 'aria-label': `Stop ${name}`, onClick: async (e) => { const at = e.target; at.disabled = true; if (await stop() === false) at.disabled = false; } }, 'Stop'));
     return box;
   }
   if (r.note) box.append(el('p', { class: 'is-warn' }, r.note));
@@ -298,7 +358,8 @@ export const kindWords = (counts) => inWords(Object.entries(counts || {}).filter
 function bookRows(r) {
   const { pdf } = r;
   const out = [el('p', {}, r.say)];
-  if (pdf.scanned) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only a picture of the text, so some words may be missing or wrong.`));
+  // The sentence above says it already, but for a scan whose letters a program read, and an adventure with maps.
+  if (pdf.scanned && !/only pictures|is a picture/.test(r.say || '')) out.push(el('p', { class: 'is-warn' }, `${howMany(pdf.scanned, 'page is', 'pages are')} only pictures, and could not be read.`));
   const subs = pdf.subclasses || [];
   for (const s of subs.slice(0, r.all ? 500 : 12)) {
     const n = Array.isArray(s.features) ? s.features.length : s.features;
@@ -312,7 +373,7 @@ function bookRows(r) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, `Also in it: ${kindWords(Object.fromEntries(kinds.map((k) => [k.kind, k.count])))}.`),
       small('Show them in the library', () => app.openBook(r.book), { class: 'act ghost small' })));
   }
-  if (!subs.length && !kinds.length) out.push(byHand());
+  if (!subs.length && !kinds.length && pdf.why !== 'unfinished') out.push(byHand());
   if (pdf.adventure) {
     out.push(el('div', { class: 'hb-found' }, el('span', { class: 'hb-info' }, 'It is an adventure. Its pages, people, monsters and items come in after you have looked them over.'),
       small('Open this adventure', async () => (await import('../modes/dm/shared.js')).openAdventure(pdf.document || pdf.slug, pdf.name))));
