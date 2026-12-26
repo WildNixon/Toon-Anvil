@@ -289,18 +289,20 @@ class CountedLines(Base):
               world(5, "section_filed", name="x"), {**world(6, "traded"), "characterId": "bo"},
               world(7, "social_turn", text="x"))
 
+    RULES = tuple(world(n, kind, rule="own-aaaa") for n, kind in ((10, "rule_changed"), (11, "rule_step"), (12, "rule_roll")))
+
     def ids(self, query, token):
         got = self.get(f"/api/events?{query}", token=token).body
         return [e["id"] for e in (got["events"] if isinstance(got, dict) else got)]
 
     def test_a_hidden_line_is_not_counted(self):
-        self.assertEqual({ev["type"] for ev in self.HIDDEN}, {
+        self.assertEqual({ev["type"] for ev in (*self.HIDDEN, *self.RULES)}, {
             t for t in table.WORLD_TYPES if table.for_some({"type": t})}, "every kind that can be hidden is tried")
         asks = ("limit=1", "limit=2", "limit=0", "cursor=", "limit=1&type=roll," + ",".join(e["type"] for e in self.HIDDEN),
                 "limit=1&since=2026-12-24T00:00:00Z", "limit=1&campaign=camp-x")
         before = {(a, t): self.ids(a, t) for a in asks for t in (self.ann, None)}
         self.assertEqual(before["limit=1", self.ann], ["r2"])
-        for ev in self.HIDDEN:
+        for ev in (*self.HIDDEN, *self.RULES):
             self.log(ev)
             self.assertEqual({(a, t): self.ids(a, t) for a, t in before}, before, ev["type"])
             self.assertEqual(self.ids("limit=1", self.dm), [ev["id"]])
@@ -322,7 +324,9 @@ class CountedLines(Base):
             self.assertEqual(hidden, [{"kind": "pages", "id": None, "by": None}])
             for ev in self.HIDDEN:
                 self.assertEqual(self.news(lambda ev=ev: self.log(ev), token), hidden, ev["type"])
-        for ev in self.HIDDEN:
+            for ev in self.RULES:       # beside a save of the DM's own, of which nothing is said either
+                self.assertEqual(self.news(lambda ev=ev: self.log(ev), token), [], ev["type"])
+        for ev in (*self.HIDDEN, *self.RULES):
             self.assertEqual([c["kind"] for c in self.news(lambda ev=ev: self.log(ev), self.dm)], ["events"],
                              "the DM's screens look at the log")
         self.assertEqual([c["kind"] for c in self.news(

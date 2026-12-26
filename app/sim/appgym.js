@@ -10790,7 +10790,7 @@ export const SUITES = [
         async run(c, { events, sources }) {
           c.feature('dm', 'runner');
           const runner = await import('../modes/dm/runner.js');
-          const start = () => {
+          const start = async () => {
             runner.reset();
             runner.addCharacter(makeChar({ id: 'hero' }), sources);
             runner.addMonsters({ id: 'o', name: 'Ogre', cr: 2, xp: 450, ac: 11, hp: 59 }, 2);
@@ -10799,13 +10799,15 @@ export const SUITES = [
             const press = (label, n = 0) => [...panel().querySelectorAll('button')]
               .filter((b) => b.textContent === label)[n].click();
             press('Roll initiative & start');
+            // Rules that waited for the last fight are looked for first.
+            for (let n = 0; n < 250 && !runner.state.started; n += 1) await new Promise((ok) => { setTimeout(ok, 20); });
             return press;
           };
           const newest = async (type) => (await events.query({ type })).at(-1);
           const ask = window.confirm;
           window.confirm = () => true;
           try {
-            let press = start();
+            let press = await start();
             const first = runner.state.fightId;
             const began = await newest('encounter_start');
             c.eq([began.payload.xp, began.payload.difficulty], [900, 'high'],
@@ -10823,7 +10825,7 @@ export const SUITES = [
             c.eq(won.summary, 'Encounter won after 1 round', 'in words');
             c.eq([won.fightId, runner.state.fightId], [first, null], 'then it is over');
 
-            press = start();
+            press = await start();
             c.ok(runner.state.fightId && runner.state.fightId !== first,
               'the next fight is another one');
             const hero = runner.state.combatants.findIndex((x) => x.kind === 'pc');
@@ -10861,6 +10863,8 @@ export const SUITES = [
             const press = (label) => [...panel().querySelectorAll('button')]
               .find((b) => b.textContent.trim() === label).click();
             press('Roll initiative & start');
+            // Rules that waited for the last fight are looked for first.
+            for (let n = 0; n < 250 && !runner.state.started; n += 1) await new Promise((ok) => { setTimeout(ok, 20); });
             const foe = runner.state.combatants.find((x) => x.kind === 'monster');
             const hit = (who, n) => {
               const at = panel().querySelectorAll('input[type=number]')[runner.state.combatants.indexOf(who)];

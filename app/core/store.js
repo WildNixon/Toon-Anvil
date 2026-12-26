@@ -41,6 +41,8 @@ let state = {
   homebrew: [],
   compendium: {},
   encounter: keptFight(),
+  // The rules of the table (core/tablerules.js). undefined: not read yet. null: none.
+  tableRules: undefined,
   toast: null,
 };
 
@@ -106,8 +108,8 @@ function soundClass(h) {
   return sound.get(h);
 }
 
-/** What derive() needs, out of the state: the rules, and the homebrew beside them. */
-export function sources({ compendium: c, homebrew } = getState()) {
+/** What derive() needs, out of the state: the rules, the homebrew beside them, and the rules of the table. */
+export function sources({ compendium: c, homebrew, tableRules } = getState()) {
   const and = (list, kind) => {
     const own = ownOf(homebrew, kind, c);
     return own.length ? [...(list || []), ...own] : list || [];
@@ -116,7 +118,7 @@ export function sources({ compendium: c, homebrew } = getState()) {
     classes: and(c.classes, 'class'), species: and(c.species, 'species'),
     backgrounds: and(c.backgrounds, 'background'), feats: and(c.feats, 'feat'),
     srdEffects: c.srdEffects || {}, equipment: c.equipment,
-    homebrew: homebrew || [],
+    homebrew: homebrew || [], tableRules,
   };
 }
 

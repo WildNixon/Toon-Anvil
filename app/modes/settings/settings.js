@@ -27,7 +27,7 @@ import {
 } from './connectors-panel.js';
 import { fresh, keepingFocus, whyNoKeys } from './keys.js';
 import { forgetList } from './jobs.js';
-import { startSandbox, refreshChrome, wearLook } from '../../app.js';
+import { go, startSandbox, refreshChrome, wearLook } from '../../app.js';
 import * as session from '../../core/session.js';
 import * as theme from '../../ui/theme.js';
 import { soundButton } from '../../ui/soundtoggle.js';
@@ -80,6 +80,7 @@ function drawAll() {
   container.append(backupPanel());
   container.append(appearancePanel());
   container.append(seatPanel());
+  container.append(rulesPanel());
   container.append(connectorPanel());
   container.append(ambiencePanel());
 }
@@ -361,6 +362,17 @@ function stagedBox() {
 
 /* ------------------------------------------------------------------ */
 
+/** The rules of the table: the DM changes them, a player reads what the DM has shown. */
+function rulesPanel() {
+  const dm = session.isDm();
+  return el('div', { class: 'panel rivets' }, el('span', { class: 'lvl' }, 'The table'),
+    el('h3', {}, dm ? 'The rules of your table' : 'House rules at this table'),
+    el('p', { class: 'muted', style: 'font-size:14px' }, dm ? 'Every rule the app knows, what is on, and what a change would do.'
+      : 'What your DM plays in another way than the book.'),
+    el('button', { class: 'act ghost', onClick: async () => (dm ? go('dm-mechanics')
+      : (await import('../sheet/houserules.js')).openHouseRules()) }, dm ? 'Open Mechanics' : 'Read the house rules'));
+}
+
 function seatPanel() {
   const panel = el('div', { class: 'panel rivets' });
   panel.append(el('span', { class: 'lvl' }, 'Seat'));
@@ -384,7 +396,7 @@ function seatPanel() {
   const dm = session.isDm();
   panel.append(el('p', { class: 'muted', style: 'font-size:14px' },
     `This device is ${dm ? "in the DM's seat: the whole app is the "
-      + "captain's screens - Stage, Deck, Prep, World, World book, Story, Setup"
+      + "captain's screens - Stage, Deck, Prep, World, World book, Story, Mechanics, Setup"
       : "in a player's seat: the whole app is about playing"}. `
     + 'The plaque in the top bar switches it too. At a real table the '
     + 'server decides what you may change, whatever the menu shows.'));

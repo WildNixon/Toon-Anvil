@@ -570,7 +570,7 @@ class TheLook(unittest.TestCase):
           globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
           const t = await import(app + 'core/transfer.js');
           const out = [];
-          for (const version of [1, 2, 3, 4, 6]) {
+          for (const version of [1, 2, 3, 4, 7]) {
             const file = t.readFile(JSON.stringify({ format: 'toon-anvil-backup', version, records: { characters: [{ id: 'ann', name: 'Ann', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, classes: [{ class: 'fighter', level: 1 }], inventory: [{ id: 'r', name: 'Rope' }] }],
               ...(version > 2 ? { chests: [{ id: 'c', inventory: [] }] } : {}) }, events: [] }));
             out.push(file.error ? file.error : Object.entries(file.records).filter(([, r]) => r.length).map(([k, r]) => [k, r.length]));
@@ -632,14 +632,16 @@ class AnOlderStore(Screens):
           const names = {}; for (const k of KINDS) names[k] = (await db.list(k)).map((r) => r.name);
           await db.put('drawer', { id: 'mk-1', thing: { name: 'A' } });
           return [db.mode, names, (await db.queryEvents({})).map((e) => e.id), (await db.list('drawer')).map((r) => r.id)]; }""")
-        kinds = serve.KINDS - {"drawer", "scenes"}
-        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in kinds}, "drawer": [], "scenes": []}, ["e1"], ["mk-1"]])
+        new = ("drawer", "scenes", "rules-dm", "rule-counts")
+        kinds = serve.KINDS - set(new)
+        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in kinds}, **{k: [] for k in new}}, ["e1"], ["mk-1"]])
 
     def test_and_one_from_before_there_were_talks(self):
-        """3.11 made the store at 5. It opens at 6 with a place for talks, and all that was in it."""
+        """3.11 made the store at 5. It opens at 7 with a place for talks, and all that was in it."""
         page = self.page(role="dm")
         page.goto(f"{self.base}/manifest.webmanifest")
-        old = sorted(serve.KINDS - {"scenes"})
+        new = ("scenes", "rules-dm", "rule-counts")
+        old = sorted(serve.KINDS - set(new))
         page.evaluate("""(kinds) => new Promise((done, bad) => {
           localStorage.setItem('toonanvil.dataSource', 'local');
           const req = indexedDB.open('toon-anvil', 5);
@@ -659,7 +661,7 @@ class AnOlderStore(Screens):
           const { newScene } = await import('/core/scenes.js'); const scene = newScene({ title: 'At the mill' });
           const made = [await db.add('scenes', scene), await db.add('scenes', { ...scene, title: 'Twice' })];
           return [db.mode, names, (await db.queryEvents({})).map((e) => e.id), made.map((m) => [m.made, m.record.title])]; }""")
-        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in old}, "scenes": []}, ["e1"], [[True, "At the mill"], [False, "At the mill"]]])
+        self.assertEqual(got, ["local", {**{k: [f"One of {k}"] for k in old}, **{k: [] for k in new}}, ["e1"], [[True, "At the mill"], [False, "At the mill"]]])
 
 
 if __name__ == "__main__":

@@ -18,7 +18,8 @@ and are left as they are.
 Checks: a skill, a tool or a saving throw outside a fight, from "what are my
 chances" to the DM asking every phone at once. The 2024 rules. Spells the DM
 makes, a species, a background, a feat and a whole class of your own in Build,
-and more of a PDF read. Not released: the version is still 3.12.0.
+more of a PDF read, and the rules a table plays by, on a page of their own. Not
+released: the version is still 3.12.0.
 
 What a player does reaches the fight. Reload any page that is still open.
 
@@ -42,6 +43,59 @@ What a player does reaches the fight. Reload any page that is still open.
   book here has. One press makes it, or says which spell is meant by the name.
 - **A pack of spells.** All of the DM's spells in one file and back again, with a look
   at each before it is kept. Nothing is written over unasked.
+- **The rules of a table, underneath.** Every rule a table can bend or add is written
+  down in twelve families, each with how far the app carries it. Most say "Not built
+  yet". The campaign keeps what a table plays by, every phone has it before its first
+  sheet, and a change can be seen before it is made, wait for a fight to end, and be
+  taken back.
+- **Mechanics, a page of its own for the DM.** Every rule stands in its family, with
+  how many are on and how many you changed. Search looks through all of them. Open a
+  rule and it says what a change would do to each hero before you press, what the book
+  says, who it touches, who knows, and what was changed when, with Undo. Sets change a
+  whole table at once. Rules go out to a file and come in from one, and nothing is
+  switched until you have seen what it would do. Nine rules can be changed today, the
+  ones below. The others say "Not built yet" or where their switch is.
+- **House rules at this table.** Players read the rules you changed, in the same
+  families, from the sheet and from Settings: what the book says, and after it only
+  what is different at this table. A secret one is never named there.
+- **System shock can be kept to yourself**, and it still works on your screen. The save
+  you ask for names no rule. Instant death cannot be secret: the players' own Damage
+  button plays it.
+- **What a sandbox takes along.** Kept in your library, its rules go with its campaign
+  and never onto another one. Where that campaign has other rules already, the
+  sandbox's goes in beside it as a copy.
+- **The first four rules a table can bend, in the fight.** Flanking: a tick beside a
+  hero's extra dice, and on the line of a foe, gives Advantage, +2 or +1 in melee, and
+  the DM reads it on the hit. Each side can roll initiative once, a plain d20, and
+  whoever walks in later takes their side's number. A tie goes to the better modifier,
+  the heroes or the foes. Opportunity attacks can be off.
+- **Rests as the table has them.** A long rest can give no hit points back, and then
+  Hit Dice can be spent at it. It can give back all Hit Dice, half or none, and ease
+  0, 1 or 2 levels of exhaustion. A day can hold a number of short rests, which the
+  sheet counts and then offers no more. How long a rest is and "a safe place" are
+  words the player reads before they rest.
+- **Critical hits as the table has them.** The dice rolled twice as in the book, or at
+  their most with a roll on top, or the dice and the number both doubled: for a hero's
+  attacks, for spells that roll to hit and for foes. A foe's critical hit can be a
+  plain one against heroes below a level, and the DM's line says so.
+- **Dying as the table has it.** The number a death save needs, from 5 to 15. Failures
+  can stay until a short or a long rest, whoever heals the hero. Dropping to 0 can
+  cost a level of exhaustion or two, and the sixth kills. When the table goes back to
+  the book, failures kept from before are forgotten the next time that hero drops.
+- **Instant death.** A hero struck to 0 dies at once when what is left over is as much
+  as their most hit points, as the rulebook has it. A new campaign has it. One from
+  before plays on without it, and the DM is offered it once.
+- **System shock.** After one blow of half a hero's hit points the fight offers the DM
+  a Constitution save. What a failure does is the DM's to say.
+- **Natural 20 and 1 outside attacks.** On checks, on saving throws or on both, a 20 on
+  the die always makes it and a 1 never does. The chances, the roll's card, the DM's
+  list and the save for a concentration count it the same.
+- **A change that waits for the end of a fight** is made when the DM clears the fight,
+  and before the next initiative is rolled. Several changes of one rule wait together,
+  and taking a set drops what waits and says so first.
+- **Whose phone is behind.** When a player's last roll was by the rules as they were,
+  a line above the DM's order says whose, and to load the app again there. Also at a
+  table that was opened without a campaign.
 - **The chance of a check.** A skill or a tool on the sheet says its chance against
   a DC in words and as a figure, with what lies on the hero counted in. What it
   cannot count it names beside the number.
@@ -181,6 +235,14 @@ What a player does reaches the fight. Reload any page that is still open.
   Ollama running it asks your model for 48 lines, says which look faulty, and
   writes them side by side for you to read. It tells a model that sent nothing
   from one that used up its room by thinking.
+
+- **The server's guard for the rules of a table**, before there is a page to switch
+  them on. Players are sent the rules you show them, field by field, and never the
+  setting that is yours, your book's file name, or a step nobody has reached. Rules
+  you keep secret, with their counts and their lines in the Story, reach no phone,
+  and nothing says that one was saved. A rule you hide later takes its old lines
+  with it. No rule of a table can change an ability score, a spell save DC or the
+  most hit points. A backup that holds such rules is refused by 3.12.0 and older.
 
 ### Changed
 - An empty answer from Ollama is said in words, "The model sent no words back", for

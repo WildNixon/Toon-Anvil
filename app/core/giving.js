@@ -9,7 +9,7 @@
 
 import { compendiumWithCustom, dataFile, db } from './db.js';
 import { asHolder, fromHolder } from './combatant.js';
-import { conditionEnds, endConcentration, NEEDS_YOU_AWAKE } from './engine.js';
+import { conditionEnds, endConcentration, NEEDS_YOU_AWAKE, upAgain } from './engine.js';
 import { bringing, conditionsNow, counting, rulesNow, sound } from './given.js';
 import * as live from './live.js';
 import { before, behind, head, nowOver } from './owed.js';
@@ -98,7 +98,7 @@ function keepHp(hero, before, ended, back) {
   if (Number.isFinite(hp.max)) hp.max = Math.max(1, hp.max + more);
   if (more > 0) {
     hp.current = now + (back.length ? back.reduce((n, e) => n + whole(e.over?.lost), 0) : more);
-    if (now <= 0 && hp.current > 0) hero.deathSaves = { successes: 0, failures: 0 };
+    if (now <= 0 && hp.current > 0) hero.deathSaves = upAgain(hero.deathSaves);
     return;
   }
   hp.current = Math.min(now, Number.isFinite(hp.max) ? hp.max : now);

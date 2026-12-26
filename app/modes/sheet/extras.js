@@ -12,9 +12,10 @@ import { logAfter } from '../../core/events.js';
 import * as acts from '../../core/heroacts.js';
 import { SMITE, smites } from '../../core/spellcast.js';
 import { castEvent } from '../../core/casting.js';
-import { fmt, roll } from '../../core/dice.js';
+import { fmt, makesIt, roll } from '../../core/dice.js';
 import { spendResource } from '../../core/engine.js';
-import { chanceWords, spread } from '../../core/fight.js';
+import { chanceWords, flankGives, spread } from '../../core/fight.js';
+import { settingsOf } from '../../core/tablerules.js';
 import { saveWorked } from '../../app.js';
 import { askFirst, payCast } from './agree.js';
 import { oneAtATime, secondTap } from '../../ui/taps.js';
@@ -23,6 +24,7 @@ import { safeRollPayload } from '../../ui/components/dicerail.js';
 import { armed, takeRollMode } from './rollmode.js';
 
 const SMITING = 'smite';
+const FLANK = 'flank';         // stays ticked: whoever flanks a foe strikes it more than once
 let ticked = new Set();
 let smiteWith = null;       // the key of the slot picked for it
 let whose = null;
@@ -47,6 +49,9 @@ function chosen(atk, d) {
 /** " + 3d6 + 2d8" for beside the weapon's own dice, or nothing. */
 export const addedDice = (atk, d) => chosen(atk, d).extras.map((x) => ` + ${x.dice}`).join('');
 
+/** What flanking gives this attack as its box stands now, or null. */
+const flanking = (atk) => (ticked.has(FLANK) && melee(atk) ? flankGives(getState().tableRules) : null);
+
 /** One box. `hint` says what it needs. */
 function box({ name, dice, hint, on, off = false, more = null, onTick }) {
   return el('div', { class: `extra${on ? ' is-on' : ''}` },
@@ -62,6 +67,12 @@ export function extrasBar(d, redraw) {
   const boxes = acts.extrasFor(d).map((x) => (x.always
     ? el('p', { class: 'fine' }, `${x.name} ${x.dice}: added for you ${x.when}`)
     : box({ name: x.name, dice: x.dice, hint: x.when, on: ticked.has(x.key), onTick: flip(x.key) })));
+
+  const flank = d.attacks.some(melee) && flankGives(getState().tableRules);
+  if (flank) {
+    boxes.unshift(box({ name: 'Flanking', dice: flank.words, on: ticked.has(FLANK), onTick: flip(FLANK),
+      hint: 'to hit in melee, when an ally stands on the other side of the foe. Untick it when that ends' }));
+  }
 
   const ways = smites(d);
   if (ways) {
@@ -105,7 +116,7 @@ export function offerDice(card, roll, redraw, { character, derived } = getState(
  * `change(edit)` saves the hero, and answers nothing when that was refused.
  */
 export const deathAfterAll = (res, change, whose = {}) => (res.outcome !== 'failure' ? null : async (total) => {
-  if (total < 10) { toast('It stays a failure', 'bad'); return true; }
+  if (total < (res.dc ?? 10)) { toast('It stays a failure', 'bad'); return true; }
   let counted = false;
   if (!await change((hero) => { const out = acts.turnDeathSave(hero); counted = out.counted; return out.hero; })) return false;
   if (counted) await logAfter('journal', { text: `The death save is a success after all, with ${total}` }, whose);
@@ -169,7 +180,7 @@ export function secondTry(one, redraw) {
   show(st);
 }
 
-const passed = (st, r = st.roll) => (st.passes ? st.passes(r) : st.dc === null ? Boolean(st.yes) : r.total >= st.dc);
+const passed = (st, r = st.roll) => (st.passes ? st.passes(r) : st.dc === null ? Boolean(st.yes) : makesIt(r, st.dc, st.said?.byFace));
 
 /** The card as it stands now: one total, and under it what may still be done. */
 function show(st) {
@@ -346,7 +357,7 @@ async function rollAgain(st) {
     if (next === false) return false;
     st.settle = next;
     return true;
-  } : st.settle ? () => st.settle(st.roll.total) : null;
+  } : st.settle ? () => st.settle(st.roll.total, st.roll) : null;
   await count(st);
 }
 
@@ -372,7 +383,7 @@ async function dieFell(st, sum, given) {
     .find((c) => ![...tries].some((x) => x.card === c) && c.querySelector('.rc-label')?.textContent.startsWith(start));
   const name = theirs?.querySelector('.rc-label').textContent.slice(start.length) || 'a die';
   st.roll = plus(before, { n: sum - given, from: name });
-  if (st.settle && await st.settle(st.roll.total) === false) { st.roll = before; return false; }
+  if (st.settle && await st.settle(st.roll.total, st.roll) === false) { st.roll = before; return false; }
   st.names.push(name);
   st.changed = true;
   if (theirs) dropCard(theirs);
@@ -453,7 +464,9 @@ async function swingNow(atk, d, what) {
   const spell = smite && smiteSpell();
   const yes = smite && await askFirst(spell, smite.how);
   if (smite && !yes) return null;
-  const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis',
+  const flank = flanking(atk);
+  const res = acts.rollAttack(atk, d, { advantage: armed() === 'adv', disadvantage: armed() === 'dis', flank,
+    crits: settingsOf(getState().tableRules, 'critical-hits')?.damage,
     extraDamage: acts.asDamage(atk, extras) });
   if (smite && !res.fumble) {
     const paid = await payCast(spell, smite.how, undefined, yes);
@@ -469,5 +482,5 @@ async function swingNow(atk, d, what) {
   const used = res.fumble ? [] : extras.filter((x) => x.once);
   for (const x of used) ticked.delete(x.key);
   if (res.fumble && smite) toast('A miss, so no slot was spent on the smite', 'info');
-  return { ...res, usedUp: used.length > 0 };
+  return { ...res, flank, usedUp: used.length > 0 };
 }

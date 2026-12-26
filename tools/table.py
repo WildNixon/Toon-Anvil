@@ -451,6 +451,8 @@ def status(token: str | None = None, seat: dict | None = None) -> dict:
         # rest of the campaign record never rides the table status.
         "campaignId": data.get("campaignId"),
         "campaignName": data.get("campaignName"),
+        # Which rules this table plays by, for a phone to say which it has. None: as the app plays.
+        "rules": _shown(data.get("campaignId") or (campaign_marked() if data.get("open") else None))[1],
         "grants": visible_grants,
         # For the DM, who is told when a recap opens (app/core/recap.js).
         **({"sessionId": session_now(data)} if me and me.get("role") == "dm" else {}),
@@ -667,7 +669,7 @@ def consume_grant(character_id: str, record: dict | None) -> bool:
 # Kinds a player may never write, whatever they own. These change the shared
 # world rather than one character.
 SHARED_KINDS = {"homebrew", "campaigns", "npcs", "pages", "preps", "shops", "encounters", "maps",
-                "trades", "chests", "drawer", "scenes", "custom-monsters", "custom-items", "custom-spells"}
+                "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts", "custom-monsters", "custom-items", "custom-spells"}
 
 # Words that no hero has for an id. In a trade the chest and the DM go by
 # ":chest" and ":dm" (trading.py), which cannot be an id at all; these two are
@@ -719,7 +721,7 @@ def what_decides(path: Path) -> dict | None:
             if not isinstance(rec, dict):
                 return None
             brief = {k: rec[k] for k in ("id", "name", "shown", "kind", "pictureWho", "dmOnly",
-                                       "state", "campaignId") if k in rec}      # the last two for a talk
+                                       "state", "campaignId", "counts") if k in rec}      # for a talk, and for counts
             # Whether a handout is there for a reader is in who reads what is on it.
             parts = rec.get("parts")
             brief["parts"] = [{"id": "", "text": "x" if _says(x["text"]) else "", "who": x.get("who")}
@@ -875,8 +877,9 @@ def redact_encounter(record: dict, profile: dict | None) -> dict:
         # half of what it was hit for.
         # What a foe has left to do with - legendary actions, a breath that is
         # or is not back, its reaction - is the DM's to know as well.
-        return ("xp",) if c.get("kind") == "pc" else (
-            "xp", "resistances", "immunities", "vulnerabilities",
+        # What a rule of the table counts on a row may be a secret rule's.
+        return ("xp", "ruleCounts") if c.get("kind") == "pc" else (
+            "xp", "ruleCounts", "resistances", "immunities", "vulnerabilities",
             "conSave", "concentrationSaves", "concentrationLast", "given",
             "legendary", "recharge", "reacted")
 
@@ -1240,6 +1243,424 @@ def _ties_for(record: dict, profile: dict) -> dict:
     return {"ties": out} if out else {}
 
 
+# --------------------------------------------------------------------------
+# the rules a table plays by (docs/ACTION-PLAN-MECHANICS.md)
+# --------------------------------------------------------------------------
+#
+# A campaign's `tableRules` holds what players are shown and nothing else:
+# {v, seen, set: {id: {on, settings, only, not}}, own: [records]}. The DM's own
+# is in a record of the kind `rules-dm` and the counts of shown trackers in one
+# of the kind `rule-counts`, both with the campaign's id. A secret rule is never
+# in the campaign, so a slip in what a campaign sends cannot tell of it.
+
+# The rules the app comes with: {"rules": [records]}. Not under ROOT, which a test moves.
+RULE_BOOK = Path(__file__).resolve().parent.parent / "app" / "data" / "table-rules.json"
+RULE_LINES = {"rule_changed", "rule_step", "rule_roll"}
+_OWN_RULE = re.compile(r"own-[a-z0-9]{4,24}\Z")            # never made out of the name
+_RULE_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_-]{0,59}\Z")
+RULE_KINDS = {"variant", "subsystem", "gate", "effect", "tracker", "words"}
+RULE_SETTINGS = {"switch", "choice", "number", "dice"}
+RULE_SOURCES = {"srd", "house", "book", "own"}
+# No rule of a table reaches a score, a spell save DC or the most hit points:
+# the server's check of a DC a player asks for (dc_range) would be off.
+RULE_NEVER = {"ability_set", "ability_increase", "spell_dc", "hp_max", "hp_bonus"}
+# Where one ability may stand for another. Only what is named here: the sheet reads
+# hit points with no scope at all, so a word nobody thought of could reach them.
+RULE_SCOPES = {"unarmored_defense", "attack", "spell_attack", "initiative", "save"}
+RULE_REFUSED = ("not saved: a rule of the table cannot change an ability score, a spell save DC "
+                "or the most hit points a hero has.")
+_NO_KEYS = {"__proto__", "constructor", "prototype"}
+# The fields of an effect that a phone is sent. A new one that a sheet reads is added here.
+EFFECT_FIELDS = {
+    "type", "v", "name", "text", "says", "value", "each", "base", "ability", "secondAbility", "allowShield", "requiresNoArmor",
+    "requiresNoShield", "needsArmor", "die", "dice", "types", "magical", "monkWeapons", "with", "replace", "scope", "max", "min",
+    "recharge", "action", "cost", "resource", "amount", "range", "save", "dc", "damageType", "oncePerTurn", "trigger", "on",
+    "condition", "conditions", "forcedMove", "aoe", "expectedDamage", "mode", "kind", "values", "key", "options", "label",
+    "default", "natRange", "rollTable", "response", "halve", "resist", "damageTypes", "requiresToggle", "minLevel", "less",
+    "skills", "weapons", "abilities", "unless", "uses", "usesPool", "once", "when", "roll", "lay", "rules", "time", "minutes",
+    "onFail", "concentration", "replaces"}
+
+
+def _said(text, most: int) -> str | None:
+    return text[:most] if isinstance(text, str) else None
+
+
+def _figure(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) <= 1e9
+
+
+def _changes_a_score(effect: dict) -> bool:
+    if isinstance(effect.get("type"), str) and effect["type"] in RULE_NEVER:
+        return True
+    # With no scope it is for every use of the score.
+    scope = effect.get("scope")
+    return effect.get("type") == "ability_substitution" and not (
+        isinstance(scope, list) and scope and all(isinstance(s, str) and s in RULE_SCOPES for s in scope))
+
+
+def _effect_seen(x, deep: int = 0):
+    """An effect, or a value in one, from the fields that are known; None for anything else."""
+    if isinstance(x, dict):
+        if deep > 6 or _changes_a_score(x):
+            return None
+        out = {k: _effect_seen(v, deep + 1) for k, v in x.items() if k in EFFECT_FIELDS}
+        return {k: v for k, v in out.items() if v is not None}
+    if isinstance(x, list):
+        return [y for y in (_effect_seen(v, deep + 1) for v in x[:40]) if y is not None] if deep <= 6 else None
+    return x if isinstance(x, bool) or _figure(x) else _said(x, 400)
+
+
+def _effects_seen(rules) -> list:
+    return [e for e in (_effect_seen(r) for r in _dicts(rules)[:40]) if e and isinstance(e.get("type"), str)]
+
+
+def _plain_value(v) -> bool:
+    return isinstance(v, bool) or _figure(v) or isinstance(v, str) and bool(_RULE_WORD.match(v))
+
+
+def _settings_seen(settings) -> list:
+    """What a player may know of the settings a rule has. One marked `dm` is not there."""
+    out = []
+    for s in _dicts(settings)[:40]:
+        if s.get("dm") not in (None, False) or not isinstance(s.get("key"), str) or not _RULE_WORD.match(s["key"]) \
+                or not isinstance(s.get("kind"), str) or s["kind"] not in RULE_SETTINGS:
+            continue
+        clean = {"key": s["key"], "kind": s["kind"]}
+        if isinstance(s.get("says"), str):
+            clean["says"] = s["says"][:200]
+        clean.update((k, s[k]) for k in ("least", "most") if _figure(s.get(k)))
+        if isinstance(s.get("carried"), str) and _RULE_WORD.match(s["carried"]):
+            clean["carried"] = s["carried"]
+        if isinstance(s.get("options"), list):
+            clean["options"] = [{"v": o["v"], **({"says": o["says"][:200]} if isinstance(o.get("says"), str) else {})}
+                                for o in _dicts(s["options"])[:40] if _plain_value(o.get("v"))]
+        out.append(clean)
+    return out
+
+
+def _values_seen(values, settings: list) -> dict:
+    """The settings of a rule as they stand: those that `settings` (as a player
+    knows them) names, each holding what such a setting can hold."""
+    def fits(s, v):
+        if s["kind"] == "switch":
+            return isinstance(v, bool)
+        if s["kind"] == "number":
+            return _figure(v) and s.get("least", v) <= v <= s.get("most", v)
+        return _plain_value(v) and any(type(o["v"]) is type(v) and o["v"] == v for o in s.get("options") or [])
+    values = values if isinstance(values, dict) else {}
+    return {s["key"]: values[s["key"]] for s in settings if s["key"] in values and fits(s, values[s["key"]])}
+
+
+def _own_rule_seen(r: dict, reached) -> dict | None:
+    """A rule the DM made, field by field, or None when it is none a player may have."""
+    if not isinstance(r.get("id"), str) or not _OWN_RULE.match(r["id"]) or not isinstance(r.get("name"), str) \
+            or not isinstance(r.get("kind"), str) or r["kind"] not in RULE_KINDS \
+            or r.get("hidden") or r.get("secret") or r.get("seen") == "secret":
+        return None
+    out = {"id": r["id"], "name": r["name"][:80], "kind": r["kind"]}
+    out.update((k, r[k]) for k in ("family", "scope") if isinstance(r.get(k), str) and _RULE_WORD.match(r[k]))
+    out.update((k, r[k][:600]) for k in ("says", "onSays", "offSays") if isinstance(r.get(k), str))
+    if isinstance(r.get("source"), dict) and isinstance(r["source"].get("from"), str) and r["source"]["from"] in RULE_SOURCES:
+        out["source"] = {"from": r["source"]["from"]}       # never the file's name or its page
+    if isinstance(r.get("hooks"), list):
+        out["hooks"] = [h for h in r["hooks"][:40] if isinstance(h, str) and _RULE_WORD.match(h)]
+    for key, seen in (("settings", _settings_seen(r.get("settings"))), ("rules", _effects_seen(r.get("rules")))):
+        if seen:
+            out[key] = seen
+    most = reached(r) if reached else None
+    steps = [{"from": s["from"], "says": _said(s.get("says"), 400) or "", **({"rules": rules} if (rules := _effects_seen(s.get("rules"))) else {})}
+             for s in _dicts(r.get("steps"))[:40] if most is not None and _figure(s.get("from")) and s["from"] <= most]
+    if steps:
+        out["steps"] = steps
+    return out
+
+
+_rule_files: dict = {}            # path: (what the file looked like, what was read of it)
+
+
+def _file_kept(path: Path, take):
+    """`take(record)` of a file, from memory while the file is as it was. None
+    when it is not there; raises Damaged or OSError when nobody can read it."""
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        _rule_files.pop(path, None)
+        return None
+    sig, had = (st.st_mtime_ns, st.st_size, st.st_ino), _rule_files.get(path)
+    if had is None or had[0] != sig:
+        had = _rule_files[path] = (sig, take(read_record(path)))
+    return had[1]
+
+
+def rule_book() -> dict:
+    """The rules the app comes with, by id."""
+    try:
+        return _file_kept(RULE_BOOK, lambda b: {r["id"]: r for r in _dicts(b.get("rules")) if isinstance(r.get("id"), str)}) or {}
+    except (OSError, Damaged):
+        return {}
+
+
+def _hidden_ids(record: dict) -> frozenset | None:
+    hidden = record.get("hidden", {})
+    if not isinstance(hidden, dict) or not isinstance(hidden.get("set", {}), dict) or not isinstance(hidden.get("own", []), list):
+        return None
+    return frozenset([*hidden.get("set", {}), *(str(r.get("id")) for r in _dicts(hidden.get("own")))])
+
+
+def _secret_rules(campaign_id) -> frozenset | None:
+    """The ids of the rules the DM keeps to themselves, or None when nobody can say."""
+    if not isinstance(campaign_id, str) or not _LINK_ID.match(campaign_id):
+        return None
+    try:
+        kept = _file_kept(ROOT / "data" / "rules-dm" / f"{campaign_id}.json", lambda r: (_hidden_ids(r),))
+    except (OSError, Damaged):
+        return None
+    return frozenset() if kept is None else kept[0]
+
+
+def campaign_marked() -> str | None:
+    """The id of the campaign marked as the one being played. A pickup game names
+    none when it opens, and its phones play by the rules of that one."""
+    for path in sorted((ROOT / "data" / "campaigns").glob("*.json")):
+        try:
+            if _file_kept(path, lambda c: isinstance(c, dict) and bool(c.get("active"))):
+                return path.stem
+        except (OSError, Damaged):
+            continue
+    return None
+
+
+def _heroes_among(ids) -> list:
+    """Those of the ids that are heroes. An id is made out of a name, so a
+    hidden person's, slipped in among them, would tell of that person."""
+    return [i for i in ids if isinstance(i, str) and _LINK_ID.match(i) and (ROOT / "data" / "characters" / f"{i}.json").is_file()]
+
+
+def _counts_of(record, rule_id: str) -> dict:
+    """{"table": n, "heroes": {id: n}}, each only when it is there and a number."""
+    counts = record.get("counts") if isinstance(record, dict) else None
+    c = counts.get(rule_id) if isinstance(counts, dict) else None
+    if not isinstance(c, dict):
+        return {}
+    heroes = c.get("heroes") if isinstance(c.get("heroes"), dict) else {}
+    heroes = {h: heroes[h] for h in _heroes_among(heroes) if _figure(heroes[h])}
+    return {**({"table": c["table"]} if _figure(c.get("table")) else {}), **({"heroes": heroes} if heroes else {})}
+
+
+def player_rules(record: dict, steps: bool = True) -> dict:
+    """The rules of a campaign as a player may know them, BUILT UP from known
+    fields, never copied. FAILS CLOSED: one that cannot be read is {}, a rule
+    nobody knows is left out, and one the DM keeps to themselves is secret
+    whatever the campaign says (a copy put back may name it still).
+    `steps` False leaves out what depends on the counts."""
+    rules, secret = record.get("tableRules"), _secret_rules(record.get("id"))
+    if not isinstance(rules, dict) or secret is None or not isinstance(rules.get("set", {}), dict) \
+            or not isinstance(rules.get("own", []), list):
+        return {}
+    counts = _read_by_id("rule-counts", record.get("id")) if steps else None
+
+    def reached(r):
+        c = _counts_of(counts, r["id"])
+        return max([*c.get("heroes", {}).values(), *([c["table"]] if "table" in c else []),
+                    r["starts"] if _figure(r.get("starts")) else 0])
+
+    own = {}
+    for r in _dicts(rules.get("own")):
+        seen = _own_rule_seen(r, reached if steps else None)
+        if seen and seen["id"] not in secret:
+            own.setdefault(seen["id"], seen)
+    book, laid = rule_book(), {}
+    for rid, state in rules.get("set", {}).items():
+        if rid in secret or not isinstance(state, dict) or rid not in own and rid not in book:
+            continue
+        settings = own[rid].get("settings") or [] if rid in own else _settings_seen(book[rid].get("settings"))
+        clean = {"on": state["on"]} if isinstance(state.get("on"), bool) else {}
+        if isinstance(state.get("settings"), dict):
+            clean["settings"] = _values_seen(state["settings"], settings)
+        for key in ("only", "not"):
+            if key in state and (state[key] is None or isinstance(state[key], list)):
+                clean[key] = state[key] and [h for h in state[key][:100] if isinstance(h, str) and _LINK_ID.match(h)]
+        laid[rid] = clean
+    return {**{k: rules[k] for k in ("v", "seen") if _whole(rules.get(k), 0, 10**9)}, "set": laid, "own": list(own.values())}
+
+
+_rules_shown: dict = {}           # path of a campaign: (what the files looked like, ids, stamp)
+
+
+def _shown(campaign_id) -> tuple[frozenset, str | None]:
+    """(the ids of the rules a player is shown in this campaign, their stamp).
+
+    The stamp is for a phone to say which rules it has. It changes with what a
+    player may read of them and with nothing else, so it tells of no secret; and
+    not with a count, or every step would say that the rules had changed."""
+    if not isinstance(campaign_id, str) or not _LINK_ID.match(campaign_id):
+        return frozenset(), None
+    path = ROOT / "data" / "campaigns" / f"{campaign_id}.json"
+
+    def looks(p):
+        try:
+            st = p.stat()
+            return st.st_mtime_ns, st.st_size, st.st_ino
+        except OSError:
+            return None
+    sig = (looks(path), looks(ROOT / "data" / "rules-dm" / path.name), looks(RULE_BOOK))
+    had = _rules_shown.get(path)
+    if had is None or had[0] != sig:
+        record = _read_by_id("campaigns", campaign_id)
+        if record is None or _secret_rules(campaign_id) is None:
+            return frozenset(), None           # not kept: a file that is in use is read the next time
+        view = player_rules({**record, "id": campaign_id}, steps=False) if "tableRules" in record else None
+        ids = frozenset([*view.get("set", {}), *(r["id"] for r in view.get("own", []))]) if view else frozenset()
+        text = json.dumps(view, sort_keys=True, ensure_ascii=False)
+        had = (sig, ids, None if view is None else hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12])
+        _rules_shown[path] = had
+    return had[1], had[2]
+
+
+def rules_in_sight() -> list:
+    """Which rules players are shown, in every campaign: the log a phone holds
+    is another log once one of them is shown or hidden."""
+    found = ((p.stem, sorted(_shown(p.stem)[0])) for p in sorted((ROOT / "data" / "campaigns").glob("*.json")))
+    return [x for x in found if x[1]]
+
+
+def _rules_named(ev: dict) -> list:
+    """The rules a line of the Story says it is from: beside its payload or in it."""
+    return [x["rule"] for x in (ev, ev.get("payload")) if isinstance(x, dict) and x.get("rule") is not None]
+
+
+def of_a_rule(ev: dict) -> bool:
+    return ev.get("type") in RULE_LINES or bool(_rules_named(ev))
+
+
+def _rule_heard(ev: dict) -> dict:
+    """What a rule did, as a player is told it: a NEW line from known fields.
+    Its name is not one of them, the screen has it with the rule; nor is a
+    sentence, which could say what a setting of the DM's was moved to."""
+    said = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+    rid = _rules_named(ev)[0]
+    out = {"rule": rid}
+    if isinstance(said.get("on"), bool):
+        out["on"] = said["on"]
+    if isinstance(said.get("hero"), str) and _LINK_ID.match(said["hero"]):
+        out["hero"] = said["hero"]
+    if isinstance(said.get("dice"), str) and re.fullmatch(r"[0-9d+ -]{1,20}", said["dice"]):
+        out["dice"] = said["dice"]
+    out.update((k, said[k]) for k in ("day", "from", "to", "total", "nat") if _figure(said.get(k)))
+    if isinstance(said.get("settings"), dict):
+        rec = rule_book().get(rid)
+        if rec is None:
+            rules = (_read_by_id("campaigns", ev.get("campaignId")) or {}).get("tableRules")
+            rec = next((r for r in _dicts(rules.get("own") if isinstance(rules, dict) else None) if r.get("id") == rid), {})
+        settings = _values_seen(said["settings"], _settings_seen(rec.get("settings")))
+        if settings:
+            out["settings"] = settings
+    return {**{k: ev[k] for k in ("id", "ts", "type", "cat", "v", "characterId", "campaignId", "sessionId", "fightId") if k in ev},
+            "payload": out}
+
+
+def may_be_secret(record: dict) -> bool:
+    """May the DM keep this rule to themselves? Only when it changes no number on
+    a hero's sheet and no player can press it: a phone cannot work with a rule it
+    was not sent. Worked out here and never believed from the record. A hook that
+    begins with "dm:" is a moment on the DM's screen. mayBeSecret() in
+    app/core/tablerules.js is its twin."""
+    hooks = record.get("hooks") or []
+    if record.get("rules") or record.get("spend") or record.get("whose") == "player" or record.get("lock"):
+        return False
+    if any(s.get("rules") for s in _dicts(record.get("steps"))):
+        return False
+    if not isinstance(hooks, list) or any(not isinstance(h, str) or not h.startswith("dm:") for h in hooks):
+        return False
+    return record.get("kind") in ("effect", "tracker", "words") or bool(hooks)
+
+
+def _odd_in(value) -> str | None:
+    """What may stand nowhere in the rules of a table, or None. Walked with a
+    list of its own: how deep it goes is up to whoever sent it."""
+    left = [value]
+    while left:
+        here = left.pop()
+        if isinstance(here, dict):
+            if _NO_KEYS & here.keys():
+                return "not saved: a rule of the table has a name in it that cannot be."
+            if _changes_a_score(here):
+                return RULE_REFUSED
+            left.extend(here.values())
+        elif isinstance(here, list):
+            left.extend(here)
+    return None
+
+
+def _odd_rules(rules) -> str | None:
+    """What is wrong with {set, own}, or None."""
+    if rules is None:
+        return None
+    if not isinstance(rules, dict):
+        return "not saved: the rules of the table cannot be read."
+    laid, own = rules.get("set", {}), rules.get("own", [])
+    if not isinstance(laid, dict) or not all(isinstance(s, dict) for s in laid.values()) \
+            or not isinstance(own, list) or not all(isinstance(r, dict) for r in own):
+        return "not saved: the rules of the table cannot be read."
+    ids = [r.get("id") for r in own]
+    if not all(isinstance(i, str) and _OWN_RULE.match(i) and i not in rule_book() for i in ids) or len(set(ids)) != len(ids):
+        return "not saved: a rule of your own has an id that cannot be."
+    return _odd_in(rules)
+
+
+def refuse_rules(kind: str, record: dict, keys=None) -> str | None:
+    """Why a campaign or a `rules-dm` is not saved, or None. `keys`: only those are new."""
+    why = None
+    if kind == "campaigns" and (keys is None or "tableRules" in keys):
+        rules = record.get("tableRules")
+        if (why := _odd_rules(rules)) or not rules:
+            return why
+        if any(r.get("hidden") or r.get("secret") or r.get("seen") == "secret" for r in rules.get("own", [])):
+            return "not saved: a secret rule is not kept with what players are sent."
+    if kind == "rules-dm" and (keys is None or "hidden" in keys):
+        hidden = record.get("hidden")
+        if (why := _odd_rules(hidden)):
+            return why
+        if hidden:
+            why = _odd_secret(hidden.get("set", {}), hidden.get("own", []), record.get("id"))
+    if kind == "rules-dm":             # what will be laid into a campaign one day
+        why = why or next((odd for k in ("sets", "wait") if (keys is None or k in keys) and (odd := _odd_in(record.get(k)))), None)
+    return why
+
+
+def _odd_secret(laid: dict, own: list, campaign_id) -> str | None:
+    """Why these rules cannot be the DM's own secret, or None. One that is only
+    named is looked up, also in what the campaign shows: one of the DM's own that
+    nobody can look up is refused. A name the app does not know (any more) passes:
+    no player is sent a rule of that name."""
+    book, ids = rule_book(), {*laid, *(r["id"] for r in own)}
+    if any(i not in book for i in ids if not _OWN_RULE.match(i)) and not book:
+        return "not saved: the app's own rules cannot be read, so nobody can say which may be secret."
+    if any(_OWN_RULE.match(i) and not any(r["id"] == i for r in own) for i in laid):
+        return "not saved: a rule of your own is kept secret with all that it says, and this one is only named."
+    shown = (_read_by_id("campaigns", campaign_id) or {}).get("tableRules")
+    shown = _dicts(shown.get("own") if isinstance(shown, dict) else None)
+    if not all(may_be_secret(r) for r in [*own, *(book[i] for i in ids if i in book), *(r for r in shown if any(r.get("id") == i for i in ids))]):
+        return "not saved: a rule that moves a number on a hero's sheet, or that a player presses, cannot be secret."
+    return None
+
+
+def redact_rules_dm(record: dict, profile: dict | None) -> dict | None:
+    """The DM's own part of the rules of a table: no player is sent any of it."""
+    return record if profile is None or profile.get("role") == "dm" else None
+
+
+def redact_rule_counts(record: dict, profile: dict | None) -> dict | None:
+    """The counts of the rules this campaign shows now, or None: there is none."""
+    if profile is None or profile.get("role") == "dm":
+        return record
+    if not isinstance(record, dict) or not isinstance(record.get("counts"), dict):
+        return None
+    shown = _shown(record.get("id"))[0]
+    counts = {rid: c for rid in record["counts"] if rid in shown and (c := _counts_of(record, rid))}
+    return {"id": record["id"], "counts": counts} if counts else None
+
+
 @reads_links
 def redact_campaign(record: dict, profile: dict | None) -> dict:
     """Strip the campaign's secrets for players.
@@ -1297,6 +1718,11 @@ def redact_campaign(record: dict, profile: dict | None) -> dict:
     # The board is the DM's until an entry says it is shown.
     if "board" in record:
         out["board"] = player_board(record)
+    if "tableRules" in record:
+        # Its links are read before its texts are cut to length: half a link looks like none, and keeps its name.
+        out["tableRules"] = player_rules({**record, "tableRules": without_links(record["tableRules"], profile, {})})
+        for state in out["tableRules"].get("set", {}).values():
+            state.update((k, _heroes_among(state[k])) for k in ("only", "not") if state.get(k))
     # Only a hidden map's id: one that is gone was never a secret.
     if hidden_map(record.get("mapId"), profile):
         out["mapId"] = None
@@ -2137,6 +2563,8 @@ PLAYER_SEES = {
     "maps": redact_map,
     "encounters": redact_encounter,
     "scenes": redact_scene,      # a talk that is on, and little of it
+    "rules-dm": redact_rules_dm,
+    "rule-counts": redact_rule_counts,
     "shops": redact_shop,        # the shelf and its prices, less what is kept for friends
     "homebrew": OPEN,            # the rules everybody plays by
     "custom-monsters": redact_custom,     # a shared bestiary, like the bundled one
@@ -2146,10 +2574,10 @@ PLAYER_SEES = {
 }
 # Kinds whose rule can answer None. Even the id of such a record is a secret,
 # because ids are made out of names ("npc-baron-vex").
-HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "scenes", "custom-monsters",
-               "custom-items", "custom-spells"}
+HIDES_WHOLE = {"npcs", "pages", "preps", "maps", "trades", "chests", "drawer", "scenes", "rules-dm", "rule-counts",
+               "custom-monsters", "custom-items", "custom-spells"}
 # Kinds no player hears of at all, not even that one was saved.
-DMS_OWN = {"preps", "drawer"}
+DMS_OWN = {"preps", "drawer", "rules-dm"}
 
 
 def hidden_from(profile: dict | None, kind: str, record: dict | None) -> bool:
@@ -2187,7 +2615,7 @@ WORLD_TYPES = {
     "day_advanced", "clock_advanced", "faction_standing", "region_moved",
     "campaign_founded", "section_filed", "price_changed", "quest_state",
     "clock_effect", "note_shown", "traded", "item_known",
-    "social_turn", "social_end", "rumour_heard",
+    "social_turn", "social_end", "rumour_heard", *RULE_LINES,
 }
 
 
@@ -2959,7 +3387,8 @@ def _check_heard(ev: dict) -> dict:
 
 def for_some(ev: dict) -> bool:
     """Is this a line that some readers have and others do not hear of?"""
-    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded")
+    return ev.get("type") in _WORLD_ONLY or ev.get("type") in _WORLD_GATED or ev.get("type") in ("quest_state", "traded") \
+        or of_a_rule(ev)
 
 
 def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
@@ -2969,6 +3398,10 @@ def event_is_there(ev: dict, profile: dict | None, seen: dict) -> bool:
     if profile is None or profile.get("role") == "dm":
         return True
     kind = ev.get("type")
+    if of_a_rule(ev):                 # by what is shown NOW: a rule hidden later takes its old lines with it
+        named, shown = _rules_named(ev), _shown(ev.get("campaignId"))[0]
+        if not named or not all(isinstance(r, str) and r in shown for r in named):
+            return False
     if kind in _WORLD_ONLY:
         return False
     if kind == "traded":              # what two heroes gave each other is theirs to tell
@@ -3030,6 +3463,9 @@ def redact_events(events: list, profile: dict | None) -> list:
         kind = ev.get("type")
 
         if not event_is_there(ev, profile, seen):
+            continue
+        if kind in RULE_LINES:
+            out.append(_rule_heard(ev))
             continue
         if kind == "quest_state":
             out.append(_quest_line(ev, profile, seen["quests"]))

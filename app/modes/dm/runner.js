@@ -35,15 +35,17 @@ import { bringing, rulesNow } from '../../core/given.js';
 import { derive } from '../../core/derive.js';
 import {
   applyDamage, DAMAGE_TYPES, settleDeathSaves, gainTemp, setExhaustion,
-  conditionEnds, dropStances, endConcentration, oweSave, savesDue, startConcentration,
+  conditionEnds, dropStances, endConcentration, keeps, oweSave, savesDue, startConcentration,
 } from '../../core/engine.js';
+import { activeCampaign, rulesWait } from '../../core/campaign.js';
 import { actionSheet, sheetPrompt } from '../../ui/kit.js';
 import { addedWords, rollOwn } from '../../core/dice.js';
 import { counted, laidOn } from '../../core/laid.js';
 import { againstWords } from '../../core/conditions.js';
 import { asHolder, fromHolder, instantiate } from '../../core/combatant.js';
 import { cryptoRng } from '../../core/rng.js';
-import { log, logAfter, query, setContext, subscribe } from '../../core/events.js';
+import { log, logAfter, query, RULE_STAMPED, setContext, subscribe } from '../../core/events.js';
+import { byFace, isOn, settingsOf } from '../../core/tablerules.js';
 import { CONDITIONS, CR_XP, SKILLS, encounterBudget, fightDifficulty } from '../../core/rules2024.js';
 import { title } from '../../core/feats.js';
 import * as rules3 from '../../core/fight.js';
@@ -644,6 +646,10 @@ function admit(combatant) {
   return combatant;
 }
 
+/** How this table rolls initiative and who wins a tie. */
+const order = () => settingsOf(getState().tableRules, 'initiative');
+const bySides = () => order()?.rolls === 'sides';
+
 /** Initiative for one of them, with the advantage or disadvantage they have. */
 const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage: c.initAdvantage,
   disadvantage: c.initDisadvantage, dice: c.initDice }
@@ -654,6 +660,7 @@ const rollFor = (c, rng) => rollOwn(c.characterId ? { mod: c.initMod, advantage:
  * them, as the rulebook advises and as every DM with six goblins does.
  */
 function initFor(c, rng) {
+  if (bySides()) return rules3.sideNumber(state.combatants, c) ?? rng.die(20);
   const first = c.group && state.combatants.find((x) => x !== c && x.group === c.group && x.init !== null);
   return first ? first.init : rollFor(c, rng);
 }
@@ -684,7 +691,7 @@ export function rollsFor(events, now = Date.now()) {
 /** Put them in the rows. A number the DM typed stays. True when one changed. */
 export function takeRolls(rolls = rolled) {
   rolled = rolls;
-  if (state.started) return false;
+  if (state.started || bySides()) return false;       // one roll for the side, and it is the DM's
   let changed = false;
   for (const c of state.combatants) {
     const total = c.kind === 'pc' ? rolled.get(c.characterId) : undefined;
@@ -785,9 +792,13 @@ export const isLinked = (c) => c.kind === 'pc' && saved.has(c.characterId);
  * sheet, the ribbon and the DM's Hit all come through here, so resistance is
  * applied once whoever pressed the button. One blow of several kinds (`parts`)
  * lands as one sum, so whoever concentrates owes one save. Returns { hero, res }.
+ *
+ * What the table's rules do to who is struck down is here too, so `sources` are
+ * sources() of the store. `res.killed` says in a sentence that they died at once.
  */
 export function strikeHero(hero, sources, delta, damageType = null, parts = null) {
   const d = derive(hero, sources);
+  const rule = settingsOf(sources.tableRules, 'dying');
   const res = applyDamage(
     { hp: d.hp, hpMax: d.hp.max, temp: d.hp.temp, concentrating: d.concentration },
     delta,
@@ -806,8 +817,33 @@ export function strikeHero(hero, sources, delta, damageType = null, parts = null
   if (res.failedSave) {
     // Hurt while down is a failed death save, and a stable hero is dying again.
     const ds = hero.deathSaves || {};
-    next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: 1 }
-      : { successes: ds.successes || 0, failures: Math.min(3, (ds.failures || 0) + 1) };
+    const keep = keeps(rule) ? { keep: rule.keep } : {};
+    next.deathSaves = ds.successes >= 3 ? { successes: 0, failures: keep.keep && ds.keep ? Math.min(3, (ds.failures || 0) + 1) : 1, ...keep }
+      : { ...keep, successes: ds.successes || 0, failures: Math.min(3, (ds.failures || 0) + 1) };
+  }
+  // Failures kept from the last time count only while the table still keeps them.
+  if (!keeps(rule) && next.deathSaves?.keep) {
+    const { keep, ...ds } = next.deathSaves;
+    next.deathSaves = d.hp.current > 0 ? { successes: 0, failures: 0 } : ds;
+  }
+  if (took && res.hp === 0) {
+    const real = took.amount - took.absorbed;
+    const { max } = d.hp;
+    // The SRD: what is left over at 0, or a blow to who is at 0 already, as great as their most hit points.
+    if (isOn(sources.tableRules, 'instant-death') && max > 0 && real - Math.max(0, d.hp.current) >= max) {
+      next.deathSaves = { successes: 0, failures: 3 };
+      res.killed = `${d.name || 'A hero'} dies at once: ${real - Math.max(0, d.hp.current)} damage ${res.downed ? 'was left over' : 'while down'}, and ${max} is their most hit points`;
+      res.toll = [{ type: 'journal', payload: { text: res.killed } }];
+    } else if (res.downed && rule?.exhaustion) {
+      next = setExhaustion(next, (d.exhaustion || 0) + rule.exhaustion);
+      res.toll = [{ type: 'condition_gained', payload: { condition: 'Exhaustion', level: next.exhaustion } }];
+      if (next.exhaustion >= 6) {
+        next.deathSaves = { successes: 0, failures: 3 };
+        res.killed = `${d.name || 'A hero'} dies: dropping to 0 brought the sixth level of exhaustion`;
+        res.toll.push({ type: 'journal', payload: { text: res.killed } });
+      }
+    }
+    res.events.push(...(res.toll || []));
   }
   return { hero: settleDeathSaves(next), res };
 }
@@ -928,6 +964,7 @@ export function remove(id) {
  */
 export function rollInitiative() {
   const rng = cryptoRng('init');
+  if (bySides()) rules3.rollSides(state.combatants, order().ties, rng);
   for (const c of state.combatants) {
     if (c.init === null) c.init = initFor(c, rng);
   }
@@ -947,6 +984,59 @@ export function rollInitiative() {
   begun = { fight: state.fightId, saved: isShared() ? 0 : Date.now() };
   steps = [];
   syncFightMood();
+}
+
+/**
+ * The button: a change of the rules that waited for the last fight comes
+ * first, so that this one is rolled by it. The Story hears of the fight.
+ */
+let beginning = false;
+export async function startFight() {
+  if (beginning || state.started) return;
+  beginning = true;
+  try {
+    // Where nothing waits the fight begins with the press, as it always has.
+    if (rulesWait()) await waitedFor();
+    rollInitiative();
+    const { xp, unrated, difficulty } = fightReport();
+    log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty }, { characterId: null });
+  } finally { beginning = false; }
+}
+
+/** Rules the DM changed "when this fight ends", read fresh: another window may have said so, and this one not heard it. */
+async function waitedFor() {
+  if (!session.isDm()) return;
+  try {
+    const { rulesAfterFight } = await import('../../core/ruledesk.js');
+    await rulesAfterFight(await activeCampaign(), null);
+  } catch (err) {
+    toast(`A rule that waited for the end of the fight is not changed yet: ${err.message}`, 'bad');
+  }
+}
+
+/**
+ * Whose phone rolled by rules older than the table's, since the last change:
+ * their hero's ids. The order of the Story decides, every phone has its own clock.
+ * A rule that is hidden or shown changes the stamp and has no line there: then
+ * what was rolled until this screen noticed says nothing of anybody's phone.
+ */
+let behind = [];
+let stamped = { now: undefined, last: null, from: null };
+export const phonesBehind = () => behind;
+export async function hearPhones() {
+  if (!isShared() || !session.isDm() || !getState().tableRules) { behind = []; return false; }
+  const [events, desk] = await Promise.all([query({ type: [...RULE_STAMPED, 'rule_changed'], limit: 120 }), import('../../core/ruledesk.js')]).catch(() => []);
+  if (!events) return false;
+  const at = (id) => events.findLastIndex((e) => e.id === id);
+  const told = events.findLastIndex((e) => e.type === 'rule_changed');
+  const stamp = session.current()?.rules ?? null;
+  const quiet = stamped.now !== undefined && stamped.now !== stamp && told <= at(stamped.last);
+  const last = events.at(-1)?.id ?? null;
+  stamped = { now: stamp, last, from: quiet ? last : stamped.from };
+  const now = desk.whoseIsBehind(events.slice(Math.max(told, stamped.from ? at(stamped.from) : -1) + 1), stamp);
+  const changed = now.join() !== behind.join();
+  behind = now;
+  return changed;
 }
 
 /**
@@ -989,10 +1079,10 @@ export function endFight() {
     if (over.length) toast(`Over with the fight: ${over.map(([t, c]) => `${t.name} on ${c.name}`).join(', ')}`, 'ok');
     tellSheets(over, false);
   }
-  return clearShared();
+  return Promise.resolve(clearShared()).then(async (out) => { await waitedFor(); return out; });
 }
 
-export function sort() { rules3.sortOrder(state.combatants); }
+export function sort() { rules3.sortOrder(state.combatants, order()?.ties); }
 
 /** One place earlier (-1) or later (+1) in the order. The marker stays on whoever is up. */
 export function moveInOrder(id, by) {
@@ -1126,6 +1216,16 @@ export function applyTo(id, delta, damageType = null, parts = null) {
 }
 
 /** What the screen and the Story need to know about one press of Hit or Heal. */
+/* System shock: a blow of half a hero's hit points offers the DM a save. It is this screen's alone. */
+let shocks = [];
+export const shocksWaiting = () => shocks.filter((x) => x.fight === state.fightId && find(x.on)?.hp > 0);
+export function dropShock(id) { shocks = shocks.filter((x) => x.id !== id); }
+function shockFrom(c, amount) {
+  const rule = settingsOf(getState().tableRules, 'system-shock');
+  if (!rule?.on || !(amount > 0) || amount * 2 < c.hpMax) return;
+  shocks = [...shocks, { id: nextId(), on: c.id, name: c.name, amount, dc: rule.dc, fight: state.fightId }];
+}
+
 function outcome(res, delta) {
   const landed = res.events.find((e) => e.type === 'damage_taken');
   return {
@@ -1133,6 +1233,9 @@ function outcome(res, delta) {
     mitigation: landed?.payload.mitigation || null,
     downed: res.downed,
     failedSave: Boolean(res.failedSave),
+    killed: res.killed || null,
+    toll: res.toll || [],
+    shocks: !res.killed && res.hp > 0 && landed ? landed.payload.amount : 0,
     ended: res.events.find((e) => e.type === 'concentration_broken') || null,
     concentrationDc: res.downed ? null : (res.concentrationDc || null),
   };
@@ -1160,8 +1263,9 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
       toast(`${c.name} must make a DC ${res.concentrationDc} Constitution `
         + `save or lose ${c.concentrating}`, 'warn');
     }
-    if (res?.downed) toast(`${c.name} is down`, 'bad');
-    if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
+    if (res?.killed) toast(res.killed, 'bad');
+    else if (res?.downed) toast(`${c.name} is down`, 'bad');
+    else if (res?.failedSave) toast(`${c.name} was already down: one failed death save`, 'bad');
     sfx.play(delta < 0 ? 'hit' : 'heal');
   }
   // Whose it was. A blow to the party is damage TAKEN, by that hero. One to
@@ -1176,6 +1280,8 @@ export async function blow(id, delta, type = null, { quiet = false, parts = null
   log(delta > 0 ? 'healed' : ours ? 'damage_taken' : 'damage_dealt',
     { target: c.name, amount: res?.landed ?? Math.abs(delta), via: linked ? 'dm' : 'stage' }, who);
   if (res?.ended) tellEnds(c, [res.ended]);
+  if (res?.toll?.length) tellEnds(c, res.toll);
+  if (linked && res) shockFrom(c, res.shocks);
   if (res?.downed) log(ours ? 'downed' : 'kill', { name: c.name, target: c.name }, who);
   return res;
 }
@@ -1355,7 +1461,7 @@ export const ownRoll = (c, mod, ...keys) => laidOn(mod, { effects: lain(c), cond
  * and `edgeOf(row)` what bends their roll: foeEdge() in core/fight.js.
  */
 export function openCall(spec, modOf, edgeOf = null) {
-  state.call = rules3.newCall(spec);
+  state.call = rules3.newCall({ ...spec, naturals: byFace(getState().tableRules, 'save') });
   const { call } = state;
   rules3.rollCall(call, state.combatants, modOf, cryptoRng('save'), edgeOf && ((c) => edgeOf(c, call)), lain);
   return call;
@@ -1512,11 +1618,14 @@ async function landOnHero(c, call) {
   paid.set(call.id, [...(paid.get(call.id) || []), c.id]);
   if (state.call?.id === call.id) outOfCall([c.id]);
   if (!res) return { amount: 0, downed: false };
-  const { landed, downed, ended } = outcome(res, 0);
+  const { landed, downed, ended, killed, toll, shocks: shook } = outcome(res, 0);
+  if (killed) toast(killed, 'bad');
+  shockFrom(c, shook);
   const who = { characterId: c.characterId || null };
   return { amount: landed, downed, tell: async () => {
     await logAfter('damage_taken', { target: c.name, amount: landed, via: 'dm' }, who);
     if (ended) await tellEnds(c, [ended]);
+    if (toll.length) await tellEnds(c, toll);
     if (downed) await logAfter('downed', { name: c.name, target: c.name }, who);
   } };
 }
@@ -1722,8 +1831,8 @@ export async function hearWords() {
 
 /** Everything the DM's fight hears from the phones. True when a row changed. */
 export async function hearTable() {
-  const [rolls, words, casts] = await Promise.all([hearRolls(), hearWords(), hearCasts()]);
-  return rolls || words || casts;
+  const all = await Promise.all([hearRolls(), hearWords(), hearCasts(), hearPhones()]);
+  return all.some(Boolean);
 }
 
 /** The Story is about the heroes: what a foe lost is only on the screen. */
@@ -1969,11 +2078,8 @@ export function runnerPanel({ characters = [], sources, monsters = [], redraw,
     controls.append(el('button', {
       class: 'act',
       onClick: () => {
-        rollInitiative();
-        const { xp, unrated, difficulty } = fightReport();
-        log('encounter_start', { combatants: state.combatants.length, xp, unrated, difficulty },
-          { characterId: null });
-        redraw();
+        const begun = startFight();
+        if (state.started) redraw(); else begun.then(redraw);
       },
     }, 'Roll initiative & start'));
   } else if (state.started) {

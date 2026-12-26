@@ -17,6 +17,7 @@
  */
 
 import { el, sign } from '../../core/store.js';
+import { makesIt } from '../../core/dice.js';
 
 const MAX_CARDS = 4;
 const CARD_MS = 9000;
@@ -55,10 +56,12 @@ export const facesDecide = (kind) => ['attack', 'spell', 'death'].includes(kind)
  * `kind` says what was rolled; without one the roll's own flags are taken as
  * they are. `dc` is a DC this player knows, and the card then says whether it
  * was met. It stays on the card: no DC goes into an event. `floor` is whose
- * rule lifted a low face, and `lines` is what else is to be said.
+ * rule lifted a low face, `byFace` says that a 20 and a 1 decide at this table,
+ * and `lines` is what else is to be said.
  */
-export function cardModel({ label, roll, extra = null, why = null, kind = null, dc = null, floor = null, lines = [] }) {
+export function cardModel({ label, roll, extra = null, why = null, kind = null, dc = null, floor = null, byFace = false, lines = [] }) {
   const decides = kind === null || facesDecide(kind);
+  const face = byFace && !roll.lifted && (roll.nat === 20 ? 'a 20 on the die always makes it' : roll.nat === 1 && 'a 1 on the die never makes it');
   let marked = false;
   const faces = (roll.faces || []).map((v) => {
     const used = !marked && v === roll.nat;
@@ -76,9 +79,9 @@ export function cardModel({ label, roll, extra = null, why = null, kind = null, 
     crit: decides && !!roll.isCrit,
     fumble: decides && !!roll.isFumble,
     natural: !decides && !roll.lifted && (roll.nat === 20 || roll.nat === 1) ? roll.nat : null,
-    verdict: dc === null ? null : { dc, passed: roll.total >= dc },
+    verdict: dc === null ? null : { dc, passed: makesIt(roll, dc, byFace) },
     extra,
-    lines: [...(roll.lifted ? [`${roll.lifted.from} counts as ${roll.lifted.to}${floor?.from ? `: ${floor.from}` : ''}`] : []), ...lines],
+    lines: [...(roll.lifted ? [`${roll.lifted.from} counts as ${roll.lifted.to}${floor?.from ? `: ${floor.from}` : ''}`] : []), ...(face ? [`At this table ${face}.`] : []), ...lines],
     // Where the modifier came from, in words. The faces already say what
     // the dice did; this says what the sheet added and why.
     why: why || null,

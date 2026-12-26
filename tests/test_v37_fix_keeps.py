@@ -58,6 +58,14 @@ class Rules(unittest.TestCase):
             "what a person feels": ({"npcs": [{"id": "n", "name": "Maren", "social": {"trust": 1}}]}, 3),
             "a person": ({"npcs": [{"id": "n", "name": "Maren"}]}, 1),
             "a turn's line": ({}, 5, "social_turn"), "a move's line": ({}, 5, "social_move"), "an end's line": ({}, 5, "social_end"),
+            # 3.12 has no rules of a table. It would leave the DM's own out, and hand a phone the rest whole.
+            "rules of the DM's own": ({"rules-dm": [{"id": "c"}], "scenes": [{"id": "scn-1"}]}, 6), "counts": ({"rule-counts": [{"id": "c"}]}, 6),
+            "a campaign with rules": ({"campaigns": [{"id": "c", "tableRules": {"set": {"flanking": {"on": True}}}}]}, 6),
+            "a campaign with a rule of its own": ({"campaigns": [{"id": "c", "tableRules": {"set": {}, "own": [{"id": "own-abcd"}]}}]}, 6),
+            # Every campaign is founded with this, and 3.12 loses nothing by it.
+            "a campaign as it is founded": ({"campaigns": [{"id": "c", "tableRules": {"v": 1, "seen": 1, "set": {}, "own": []}}]}, 1),
+             "a campaign": ({"campaigns": [{"id": "c"}]}, 1),
+            "a rule's line": ({}, 6, "rule_step"),
             "a rumour's line": ({}, 1, "rumour_heard"),
         }
         got = self.node("""
@@ -179,6 +187,35 @@ class Rules(unittest.TestCase):
           console.log(JSON.stringify([await inside('cbox'), await inside(id), moved.campaignId === id, moved.name || null, (await real.get('characters', 'ann')).campaignId === id]));
         """)
         self.assertEqual(got, [{"things": {"Rope": 1}, "coins": {}}, {"things": {"Lamp": 1}, "coins": {}}, True, None, True])
+
+    def test_the_rules_of_a_table_go_with_their_campaign(self):
+        """They are found by the campaign's id: beside another campaign they would hide its rules."""
+        got = self.node(self.KEEP + """
+          const mine = { id: 'cbox', hidden: { set: { flanking: { on: true } }, own: [] } };
+          const rules = async (store) => Object.fromEntries((await bare(store, 'rules-dm')).map((r) => [r.id, r]));
+          await box.put('rules-dm', mine); await box.put('rule-counts', { id: 'cbox', counts: { x: { table: 3 } } });
+          await box.appendEvents([{ id: 'e1', ts: '2026-01-01T00:00:00Z', type: 'beat', campaignId: 'cbox', payload: {} }]);
+          const out = [];
+          for (const there of ['nothing', 'another campaign', 'another with rules', 'the same with other rules']) {
+            const lib = new MemoryAdapter(); const at = new Map(); const keep = async () => t.keepIn(lib, await t.contentsOf(box, kinds), at);
+            if (there.startsWith('another')) await lib.put('campaigns', { id: 'cbox', name: 'Another', tableRules: { set: { flanking: { on: true } } } });
+            if (there.startsWith('the same')) await lib.put('campaigns', await box.get('campaigns', 'cbox'));
+            if (there.endsWith('rules')) await lib.put('rules-dm', { id: 'cbox', hidden: { set: {}, own: [{ id: 'own-real', name: 'R' }] } });
+            const first = await keep(); const second = await keep();
+            // What the sandbox changes after it was kept once comes after.
+            await box.put('rules-dm', { ...mine, log: ['x'] }); await keep(); await box.put('rules-dm', mine);
+            const camps = (await bare(lib, 'campaigns')).map((c) => c.id); const home = camps.find((id) => id !== 'cbox') || 'cbox'; const all = await rules(lib);
+            out.push([there, camps.length, (await bare(lib, 'pages'))[0].campaignId === home, (await lib.queryEvents({ limit: 0 }))[0].campaignId === home,
+              (await bare(lib, 'rule-counts')).map((r) => r.id === home), all[home].hidden.set.flanking?.on ?? null, all[home].log ?? null, 'name' in all[home],
+              home === 'cbox' ? null : all.cbox?.hidden.own.map((r) => r.id) ?? 'none', second.records, first.copies]);
+          }
+          console.log(JSON.stringify(out));
+        """)
+        #                     campaigns, page, line, counts, its rules, brought up to date, a name, what stood there, twice, copies
+        self.assertEqual(got, [["nothing", 1, True, True, [True], True, ["x"], False, None, 0, 0],
+                               ["another campaign", 2, True, True, [True], True, ["x"], False, "none", 0, 1],
+                               ["another with rules", 2, True, True, [True], True, ["x"], False, ["own-real"], 0, 1],
+                               ["the same with other rules", 2, True, True, [True], True, ["x"], False, ["own-real"], 0, 1]])
 
     def test_a_lost_answer_or_a_second_hand_doubles_nothing(self):
         got = self.node(self.KEEP + """

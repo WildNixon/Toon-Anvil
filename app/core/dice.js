@@ -44,19 +44,34 @@ export function parse(expr) {
  * @param {string} expr e.g. "2d6+3"
  * @param {object} [opts] {crit} - crit doubles the DICE only, never the flat
  *   modifier, per the 2024 rules.
+ *   `crits` is what a critical hit does at this table: 'double' as in the book,
+ *   'most' (the dice at their most, and a roll), 'all' (the flat number twice
+ *   as well), or 'none' where that hit is a plain one.
  */
-export function roll(expr, { crit = false, rng = null } = {}) {
+export function roll(expr, { crit = false, crits = 'double', rng = null } = {}) {
   const spec = parse(expr);
+  const way = crit ? crits || 'double' : 'none';
+  const flat = way === 'all' ? spec.flat * 2 : spec.flat;
   const rolls = [];
-  let total = spec.flat;
+  let total = flat;
   for (const group of spec.dice) {
-    const count = crit ? group.n * 2 : group.n;
-    const values = [];
-    for (let i = 0; i < count; i += 1) values.push(rollDie(group.sides, rng));
+    const count = way === 'none' ? group.n : group.n * 2;
+    const values = way === 'most' ? Array(group.n).fill(group.sides) : [];
+    while (values.length < count) values.push(rollDie(group.sides, rng));
     rolls.push({ ...group, count, values });
     total += group.sign * values.reduce((a, b) => a + b, 0);
   }
-  return { expr: spec.source, total, rolls, flat: spec.flat, crit };
+  return { expr: spec.source, total, rolls, flat, crit };
+}
+
+/**
+ * Does a check or a save make it? `byFace` where a 20 on the die always does
+ * and a 1 never (byFace() in tablerules.js). A die that a rule lifted, such as
+ * Reliable Talent, counts as what it was lifted to, and typed dice have no face.
+ */
+export function makesIt({ total, nat = null, lifted = null }, dc, byFace = false) {
+  const face = lifted ? lifted.to : nat;
+  return byFace && face === 20 ? true : byFace && face === 1 ? false : total >= dc;
 }
 
 /**

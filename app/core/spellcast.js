@@ -97,7 +97,7 @@ export function planSpell(spell, mech, d, { slotLevel = spell.level } = {}) {
   // the file, which was made for the simulator, leaves its dice out.
   if (spell.id === 'divine-smite') {
     return { name: spell.name, kind: 'auto', times: 1, dice: `${1 + slotLevel}d8`, type: 'radiant',
-      note: 'after a critical hit roll these dice once more; 1d8 more against a Fiend or an Undead' };
+      note: "after a critical hit these dice count as the weapon's do; 1d8 more against a Fiend or an Undead" };
   }
   // What a made spell does was filled in by hand (spellwork.js): it is taken at its word.
   const made = mech?.source === 'made';
@@ -183,7 +183,7 @@ export function planWords(p) {
  * lands with no save, one for each ray or dart: [{total, nat, crit, parts}],
  * with a null total for one that never misses.
  */
-export function rollSpell(p, d, { advantage = false, disadvantage = false, rng } = {}) {
+export function rollSpell(p, d, { advantage = false, disadvantage = false, crits, rng } = {}) {
   const rolls = [];
   const events = [];
   const told = [];
@@ -195,11 +195,13 @@ export function rollSpell(p, d, { advantage = false, disadvantage = false, rng }
     const atk = { name: p.name, attackBonus: p.toHit, damage: p.dice, damageBonus: 0,
       damageTypes: [p.type || 'chosen'] };
     for (let i = 1; i <= p.times; i += 1) {
-      const res = resolveAttack(atk, { attackerName: d.name, rng, dice: p.dieMore || [], extraDamage: p.also ? [p.also] : [],
+      const res = resolveAttack(atk, { attackerName: d.name, crits, rng, dice: p.dieMore || [], extraDamage: p.also ? [p.also] : [],
         advantage: advantage || p.advantage || d.condition?.attacksUp.length > 0,
         disadvantage: disadvantage || p.disadvantage || d.condition?.attacks.length > 0 });
       amounts.push(res.total);
-      if (!res.fumble) hits.push({ total: res.roll.total, nat: res.roll.nat, crit: res.crit, parts: [{ amount: res.total, type: p.type || null }] });
+      // Each kind by itself: a foe may resist one of the two.
+      if (!res.fumble) hits.push({ total: res.roll.total, nat: res.roll.nat, crit: res.crit,
+        parts: res.damageParts.map((x, at) => ({ amount: x.amount, type: [p, p.also][at].type || null })) });
       rolls.push({ label: `${p.name}${p.times > 1 ? ` ${i} of ${p.times}` : ''} to hit`, d20: res.roll,
         total: res.roll.total, crit: res.crit, extra: res.fumble ? 'A miss'
           : p.also ? partWords(res.damageParts.map((x, at) => ({ n: x.amount, type: [p, p.also][at].type }))) : `${res.total} ${typeWords(p)}`,

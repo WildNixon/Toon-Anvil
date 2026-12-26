@@ -19,7 +19,8 @@ import { counting } from '../../core/given.js';
 import { hand, newAct } from '../../core/hand.js';
 import { passiveOf, skillMod } from '../../core/fight.js';
 import { laidOn } from '../../core/laid.js';
-import { addedWords, rollOwn } from '../../core/dice.js';
+import { addedWords, makesIt, rollOwn } from '../../core/dice.js';
+import { byFace } from '../../core/tablerules.js';
 import { cryptoRng } from '../../core/rng.js';
 import { keepFocus } from '../../ui/kit.js';
 
@@ -117,7 +118,7 @@ export function hiddenPanel(heroes, { foes = [], statOf = () => null, laid = nul
           (again || (() => {}))();
         } }, 'Roll Perception'),
         last ? el('span', { class: 'fine', 'aria-live': 'polite', 'data-rolled': '' },
-          `${c.name} rolled `, el('strong', { class: 'mono' }, String(last.total)), `: ${last.total >= now.dc ? 'finds' : 'does not find'} ${name}. `,
+          `${c.name} rolled `, el('strong', { class: 'mono' }, String(last.total)), `: ${makesIt(last, now.dc, byFace(getState().tableRules, 'check')) ? 'finds' : 'does not find'} ${name}. `,
           `d20 ${last.faces.length > 1 ? `${last.faces.join(' and ')}, took ${last.nat}` : last.nat}${how}${last.mod ? ` ${sign(last.mod)}` : ''}${addedWords(last.added)}. Only you see it.`) : null);
     }));
     // The panel may go with the press: the focus then waits where ui/kit.js puts it, and not at the top of the page.
