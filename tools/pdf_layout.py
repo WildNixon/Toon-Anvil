@@ -703,6 +703,8 @@ def _shaded_tables(page, chars, body):
             same[2].append(x1)
         else:
             bands.append([top, foot, [x0, x1]])
+    # One tinted cell alone, a line high: the name of a group of rows, where it stands at the left edge of a table.
+    singles = [b for b in bands if len(b[2]) == 2 and b[1] - b[0] < 2.6 * body]
     bands = sorted((b for b in bands if len(b[2]) > 2), key=lambda b: (b[2][0], b[0]))
     if not bands:
         return [], chars
@@ -779,6 +781,22 @@ def _shaded_tables(page, chars, body):
         if len({k for r in last for k in _spread(r, edges)}) < 2:
             last = []
         rows = [(x, h) for x, h in [(heading, True), (first, False), *rows, (last, False)] if x]
+        # The name of a group on its own tinted cell is a row of its own, and so is what stands over it and under it.
+        groups_at = [b for b in singles if abs(b[2][0] - x0) < 1.5 and b[2][1] <= x1 + 1.5]
+        if groups_at:
+            apart = []
+            for lines, is_head in rows:
+                now = []
+                for r in lines:
+                    named = any(b[0] < y_of(r) - 0.25 * size_of(r) < b[1] for b in groups_at) and set(_spread(r, edges)) == {0}
+                    if named:
+                        apart += [(now, is_head)] if now else []
+                        apart.append(([r], False))
+                        now = []
+                    else:
+                        now.append(r)
+                apart += [(now, is_head)] if now else []
+            rows = apart
         out = []
         for lines, is_head in rows:
             made = []
@@ -1769,7 +1787,7 @@ class Document:
                 self.furniture += [ln.text for ln in p["lines"] if not BUYER.search(ln.text)]
                 self.buyer.update(ln.text for ln in p["lines"] if BUYER.search(ln.text))
                 p["lines"], p["picture"] = [], True
-            elif (much > 0.7 or drawn) and not self.ocr and sum(len(ln.text) for ln in left) < 250:
+            elif (much > 0.7 or drawn or sum(len(ln.text) for ln in left) < 60) and not self.ocr and sum(len(ln.text) for ln in left) < 250:
                 self.titled.append(p["number"])
         for p in pages:                        # an empty sheet of the book's own paper
             if p["picture"] and p.get("pictures") and paper and not covered(p["pictures"], paper):

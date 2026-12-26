@@ -331,6 +331,33 @@ class Tables(unittest.TestCase):
         got, text = self.first(draw)
         self.assertEqual(self.rows(text), [list(r) for r in rows])
 
+    def test_the_name_of_a_group_on_a_tinted_cell_of_its_own_is_a_row(self):
+        """LIB-55: every second row is tinted, and a row that names a group has its tint under the first cell only.
+        The rows over and under such a one are rows of their own, and the group is no part of the heading."""
+        rows = [("Ware", "Buy", "Sell"), "Small Lamps", ("Wick lamp", "3 gp", "1 gp"), "Great Lamps", ("Ship lamp", "40 gp", "20 gp"), ("Tower lamp", "90 gp", "45 gp"),
+                ("Mirror lamp", "70 gp", "35 gp"), "Odd Lamps", ("Dark lamp", "8 gp", "4 gp"), ("Singing lamp", "12 gp", "6 gp"), ("Lamp of salt", "5 gp", "2 gp")]
+        widths = (90, 40, 40)
+
+        def draw(p):
+            p.para("These are sold in the yard.")
+            p.y -= 6
+            for i, row in enumerate(rows):
+                p.y -= 13
+                at = p.x
+                for k, w in enumerate(widths):
+                    if i % 2 and (k == 0 or not isinstance(row, str)):
+                        p.c.setFillGray(0.87)
+                        p.c.rect(at, p.y, w, 13, stroke=0, fill=1)
+                        p.c.setFillGray(0)
+                    p.c.setFont(BOLD if i == 0 else SANS, 9)
+                    if not isinstance(row, str) or k == 0:
+                        p.c.drawString(at + 3, p.y + 3.5, row if isinstance(row, str) else row[k])
+                    at += w
+            p.y -= 10
+            p.para("Nobody else sells them.")
+        got, text = self.first(draw)
+        self.assertEqual(self.rows(text), [[r, "", ""] if isinstance(r, str) else list(r) for r in rows])
+
     def test_two_shaded_tables_side_by_side_stay_two(self):
         def two(p):
             at = p.y

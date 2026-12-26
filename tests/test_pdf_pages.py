@@ -116,6 +116,22 @@ class Pictures(unittest.TestCase):
         self.assertIn("On pages 2 and 3 only a few words stand over a picture.", report["say"])
         self.assertFalse(report["ocr"])
 
+    def test_a_picture_on_half_a_page_with_only_its_caption_is_named(self):
+        """LIB-02: a block that is a picture, and under it who drew it. Nothing else is on the page."""
+        p = Press(size=11)
+        road(p)
+        p.next_page()
+        p.c.drawImage(scan(31), 40, 310, 260, 440)
+        p.c.drawImage(scan(33), 320, 40, 270, 420)
+        p.c.setFont(SANS, 10)
+        p.c.drawString(60, 290, "Drawn by a lamplighter")
+        p.next_page()
+        p.para(prose(p.rand, 12))
+        p.c.drawImage(scan(32), 320, 100, 240, 300)                                 # a picture beside a page of words is nothing to speak of
+        report, files = read(p.done())
+        self.assertEqual((report["titled"], report["unread"]), ([2], []))
+        self.assertIn("Drawn by a lamplighter", everything(files))
+
     def test_a_name_s_line_on_a_scan_goes_nowhere(self):
         p = Press()
         for n in (1, 2):
