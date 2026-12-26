@@ -290,6 +290,26 @@ SPELL_SIG = re.compile(
 )
 
 
+def spell_line(body: str, label: str) -> str | None:
+    """One line of a spell's head, and no more than the line: under some of them
+    the text begins with no empty line between."""
+    m = re.search(rf"^\s*\*\*{re.escape(label)}:?\*\*[ \t]*(\S.*)$", norm(body), flags=re.M | re.I)
+    return clean(m.group(1)) if m else None
+
+
+def one_under_the_other(text: str) -> str:
+    """A table printed in two halves side by side, "1d10 Species 1d10 Species",
+    as one: read line by line it would go 1, 6, 2, 7."""
+    def mend(m: re.Match) -> str:
+        rows = parse_html_tables(m.group(0))[0]
+        half = len(rows[0]) // 2
+        if not half or rows[0][:half] != rows[0][half:] or any(len(r) != 2 * half for r in rows):
+            return m.group(0)
+        rows = [rows[0][:half]] + [r[:half] for r in rows[1:]] + [r[half:] for r in rows[1:]]
+        return "\n\n".join("\n".join(r) for r in rows)
+    return re.sub(r"<table.*?</table>", mend, text, flags=re.S | re.I)
+
+
 def parse_spells(blocks: list[Block]) -> list[dict[str, Any]]:
     spells = []
     for b in blocks:
@@ -324,12 +344,12 @@ def parse_spells(blocks: list[Block]) -> list[dict[str, Any]]:
                        norm(b.body), flags=re.S | re.I)
 
         # Twelve spells say "Component:", also when they list several.
-        components = labelled(body, "Components") or labelled(body, "Component") or ""
+        components = spell_line(body, "Components") or spell_line(body, "Component") or ""
         material = None
         mm = re.search(r"M\s*\((.+?)\)\s*$", components)
         if mm:
             material = mm.group(1).strip()
-        duration = labelled(body, "Duration") or ""
+        duration = spell_line(body, "Duration") or ""
 
         spells.append({
             "id": slug(b.title),
@@ -337,14 +357,14 @@ def parse_spells(blocks: list[Block]) -> list[dict[str, Any]]:
             "level": 0 if cantrip else int(lvl),
             "school": school.capitalize(),
             "classes": [c.strip() for c in classes.split(",")] if classes else [],
-            "castingTime": labelled(body, "Casting Time") or "",
-            "range": labelled(body, "Range") or "",
+            "castingTime": spell_line(body, "Casting Time") or "",
+            "range": spell_line(body, "Range") or "",
             "components": re.sub(r"\s*\(.*", "", components).strip(),
             "material": material,
             "duration": duration,
             "concentration": "concentration" in duration.lower(),
-            "ritual": "ritual" in (labelled(body, "Casting Time") or "").lower(),
-            "text": clean(desc),
+            "ritual": "ritual" in (spell_line(body, "Casting Time") or "").lower(),
+            "text": clean(one_under_the_other(desc)),
             "higherLevel": higher,
             "cantripUpgrade": clean(cm.group(1)) if cm else None,
             "source": "SRD 5.2.1",
