@@ -134,7 +134,8 @@ the wiring map, and pictures at 360, 390, 768, 1366 and 1920 px.
 
 ## 9. What was built, and what differs
 
-Built as 3.14.0. The two questions of section 8 were settled the way the first option says.
+Built as 3.14.0. The two questions of section 8 were settled the way the first option says; the switch for
+words stands under At the table, on the right of the desk, and not in Setup.
 
 - **Your turn on a phone** ends at 634 px at level 20 and 582 px at level 1, on a phone of 360 by 740 whose menu
   starts at 676 px. So a turn needs no scrolling.

@@ -1344,6 +1344,7 @@ html:not([data-seat='dm']) .left-one { min-height: 44px; }
   }
   body:has(.card-up) #quick { bottom: calc(24px + var(--foot) + var(--notice, 0px)); }
   body:has(#quick) .hero-hp { display: none; }     /* it is at the top, where it is changed */
+  body:has(#quick) .end-turn { width: calc(100% - 44px); }     /* the button does not cover it */
   body:has(#quick) #view { padding-bottom: 76px; }
 }
 .quick-ways .act { flex: 1 1 30%; min-height: 48px; }

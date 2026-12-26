@@ -28,7 +28,7 @@ A phone for the player and a desk for the DM.
   over, and a number says how many wait. **Later** puts a card at the back.
 - **A word to one person.** Players write to each other or to the DM, and the DM to one
   or to all. Nobody else at the table is told. The DM sees that one player wrote to
-  another, and not what, and can turn that off in Setup. The words are kept in the log
+  another, and not what, and can turn that off under **At the table**, on the desk. The words are kept in the log
   file on the DM's computer, like everything that is said.
 - **The quick button** of a phone: attack, cast, check, save, hit points and a word, from
   any screen.
